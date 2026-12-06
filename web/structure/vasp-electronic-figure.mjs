@@ -1,0 +1,270 @@
+import {dosValue,dosOffset} from './vasp-electronic-series.mjs';
+
+const esc=value=>String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'})[c]);
+const fmt=n=>Number.isFinite(n) ? String(Number(n.toPrecision(9))) : '';
+const xml=n=>Number(n.toFixed(2));
+const color=(value,fallback='#2472b8')=>/^#[a-f0-9]{6}$/i.test(value) ? value : fallback;
+const palette=['#2472b8','#e07636','#267f70','#a05db5','#aa4f68'];
+const tick=n=>String(Number(n.toPrecision(5)));
+const tidy=(s,n)=>String(s || '').length>n ? String(s).slice(0,n-1)+'…' : String(s || '');
+const clean=s=>String(s ?? '').replace(/[\r\n\t]/g,' ');
+const glyphWidth=char=>/^[ilI1 .·|/-]$/.test(char) ? .34 : /^[mwMW@]$/.test(char) ? 1 :
+    /^[\x20-\x7e]$/.test(char) ? .69 : 1;
+
+function fitLegend(label,width,font) {
+    const chars=Array.from(label),limit=width/font;
+    const size=chars.reduce((total,char)=>total+glyphWidth(char),0);
+    if (size<=limit) return label;
+    let prefix='',suffix='',remaining=limit-1,index=chars.length-1;
+    const suffixLimit=Math.max(0,remaining*.62);
+    let suffixWidth=0;
+    while (index>=0 && suffixWidth+glyphWidth(chars[index])<=suffixLimit) {
+        const char=chars[index--];
+        suffix=char+suffix;
+        suffixWidth+=glyphWidth(char);
+    }
+    remaining-=suffixWidth;
+    for (const char of chars.slice(0,index+1)) {
+        remaining-=glyphWidth(char);
+        if (remaining<0) break;
+        prefix+=char;
+    }
+    return prefix.trimEnd()+'…'+suffix.trimStart();
+}
+const spinName=(s,count)=>count===2 ? (s ? 'down' : 'up') : 'total';
+
+export function electronicPlotGeometry(model,width,height) {
+    const activeBand=Boolean(model.band),activeDos=model.dos.length>0;
+    const {energy:[lo,hi]}=model;
+    const ratio=Math.max(.7,Math.min(4,width/1050,height/630));
+    const left=103*ratio,right=36*ratio,w=width-left-right,top=95*ratio;
+    const legendsPerRow=Math.max(2,Math.min(5,Math.floor(w/(132*ratio))));
+    const legendCount=model.dos.length+(activeBand ? (model.style.spin==='all' ? model.band.spin : 1) : 0)+
+        (model.bandOverlay ? (model.style.spin==='all' ? model.bandOverlay.band.spin : 1) : 0);
+    const bottom=(88+Math.max(0,Math.ceil(legendCount/legendsPerRow)-1)*16)*ratio,h=height-top-bottom;
+    const spacing=activeBand && activeDos ? 29*ratio : 0;
+    const bandWidth=activeBand ? (activeDos ? (w-spacing)*.68 : w) : 0;
+    const dosX=left+bandWidth+spacing,dosWidth=w-bandWidth-spacing;
+    const y=energy=>top+h*(hi-energy)/(hi-lo);
+    const energyAt=screenY=>hi-(screenY-top)*(hi-lo)/h;
+    const ks=model.path?.positions,first=ks?.[0],last=ks?.at(-1);
+    const bandX=value=>last===first ? left+bandWidth/2 : left+bandWidth*(value-first)/(last-first);
+    const kAt=screenX=>first+(last-first)*(screenX-left)/bandWidth;
+    let min=0,max=0;
+    for (const row of model.dos) for (let i=0;i<row.energy.length;i++) {
+        const offset=dosOffset(row,model),e=row.energy[i]-offset;
+        if (e<lo && (i===row.energy.length-1 || row.energy[i+1]-offset<lo) ||
+            e>hi && (!i || row.energy[i-1]-offset>hi)) continue;
+        const v=dosValue(row,i);min=Math.min(min,v);max=Math.max(max,v);
+    }
+    if (max===min) max=min+1;
+    const densityX=value=>dosX+dosWidth*(value-min)/(max-min);
+    return {activeBand,activeDos,ratio,top,left,w,h,bandWidth,dosX,dosWidth,legendsPerRow,y,energyAt,kAt,bandX,
+        densityX,densityMin:min,densityMax:max};
+}
+
+export function electronicFigure(model,{width=1600,height=940,transparent=false}={}) {
+    if (![width,height].every(n=>Number.isSafeInteger(n)&&n>=400&&n<=5000)||width*height>16000000)
+        throw Error('图表尺寸须为 400–5000 像素，总像素须在 1600 万以内。');
+    const {band,path,dos,reference,energy:[lo,hi],style,projection,edges}=model;
+    const {activeBand,activeDos,ratio,top,left,w,h,bandWidth,dosX,dosWidth,legendsPerRow,y,bandX,
+        densityX,densityMin,densityMax}=electronicPlotGeometry(model,width,height);
+    if (!activeBand && !activeDos) throw Error('请先读取能带或 DOS 数据。');
+    if (h<100 || w<100) throw Error('曲线较多，请增加图表高度或减少显示的曲线。');
+    const font=(style.font||15)*ratio,stroke=style.line*ratio,ink='#17283c',muted='#52667d',grid='#d9e3ed';
+    const text=(s,x,y,anchor='start',size=font,extra='')=>'<text x="'+xml(x)+'" y="'+xml(y)+'" text-anchor="'+anchor+'" font-size="'+xml(size)+'" '+extra+'>'+esc(s)+'</text>';
+    const line=(x1,y1,x2,y2,c,weight=ratio,dash='')=>'<path d="M '+xml(x1)+' '+xml(y1)+' L '+xml(x2)+' '+xml(y2)+'" fill="none" stroke="'+c+'" stroke-width="'+xml(weight)+'"'+(dash ? ' stroke-dasharray="'+dash+'"' : '')+'/>';
+    const rect=(x,y,w,h,c)=>'<rect x="'+xml(x)+'" y="'+xml(y)+'" width="'+xml(w)+'" height="'+xml(h)+'" fill="'+c+'"/>';
+    const comparisonZero=model.bandOverlay?.reference;
+    const zeroText=(model.alignmentLabel || (reference.source ? '零点 '+fmt(reference.offset)+' eV · '+reference.source : '原始能量 (eV)'))+
+        (comparisonZero?.source ? ' · 对比零点 '+fmt(comparisonZero.offset)+' eV · '+comparisonZero.source : '')+
+        (projection && activeBand ? ' · PROCAR '+projection.orbital+' · '+(projection.ions.length ? '原子 '+projection.ions.join(',') : '全部原子') : '');
+    const referenceDetails=[...(model.alignmentLabel && activeBand ? ['能带 '+fmt(reference.offset)+' eV · '+reference.source] : []),
+        ...dos.filter(row=>row.reference).map(row=>row.label+' '+fmt(row.reference.offset)+' eV · '+row.reference.source)];
+    const description=[zeroText,...referenceDetails].join('\n');
+    const items=['<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'">',
+        '<title>'+esc(style.title)+'</title><desc>'+esc(description)+'</desc>',
+        transparent ? '' : rect(0,0,width,height,'#ffffff'),
+        '<defs><clipPath id="eb">'+rect(left,top,bandWidth,h,'#fff')+'</clipPath><clipPath id="ed">'+rect(dosX,top,dosWidth,h,'#fff')+'</clipPath></defs>',
+        '<g font-family="Arial,Microsoft YaHei,sans-serif" fill="'+ink+'">',
+        text(tidy(style.title,Math.floor(width/(font*1.5))),24*ratio,34*ratio,'start',font*1.55,'font-weight="bold"'),
+        text(tidy(zeroText,Math.floor(width/(font*.75))),24*ratio,61*ratio,'start',font*.81,'fill="'+muted+'"')];
+    const panels=[...(activeBand ? [[left,bandWidth,'能带']] : []),...(activeDos ? [[dosX,dosWidth,model.dosKind==='integral' ? '积分 DOS' : '态密度']] : [])];
+    const tickCount=Math.max(3,Math.min(9,style.ticks || 5));
+    for (let i=0;i<tickCount;i++) {
+        const at=lo+(hi-lo)*i/(tickCount-1),yy=y(at);
+        for (const [x,span] of panels) items.push(line(x,yy,x+span,yy,grid));
+        items.push(text(tick(at),left-10*ratio,yy+font*.36,'end',font*.88));
+    }
+    for (const [x,span,title] of panels) {
+        const bottomY=top+h;
+        items.push(line(x,top,x+span,top,grid),line(x+span,top,x+span,bottomY,grid),
+            line(x,bottomY,x+span,bottomY,ink),line(x,top,x,bottomY,ink),
+            text(title,x+span/2,top-10*ratio,'middle',font*.90));
+        if ((reference.source || model.alignmentLabel) && lo<0 && hi>0) items.push(line(x,y(0),x+span,y(0),'#73859b',ratio,'6 4'));
+    }
+    items.push(text(reference.source || model.alignmentLabel ? 'E − E₀ (eV)' : 'E (eV)',23*ratio,top+h/2,'middle',font,
+        ' transform="rotate(-90 '+xml(23*ratio)+' '+xml(top+h/2)+')"'));
+    const caption=[];
+    if (activeBand) {
+        const x=bandX;
+        const axisTicks=path.ticks.length ? path.ticks : Array.from({length:Math.min(5,band.nk)},(_,i)=>{
+            const q=Math.round(i*(band.nk-1)/Math.max(1,Math.min(5,band.nk)-1));return {x:path.positions[q],label:q+1};
+        });
+        for (const tick of axisTicks) {
+            const xx=x(tick.x);
+            items.push(line(xx,top,xx,top+h,grid),text(tick.label,xx,top+h+23*ratio,'middle',font*.85));
+        }
+        items.push(text(path.axis,left+bandWidth/2,top+h+47*ratio,'middle',font*.90),'<g clip-path="url(#eb)">');
+        const stride=Math.max(1,Math.ceil(band.nk*band.nb/115000));
+        for (let s=0;s<band.spin;s++) {
+            if (style.spin!=='all' && style.spin!==spinName(s,band.spin) && band.spin===2) continue;
+            const shade=s ? color(style.secondary,palette[1]) : color(style.primary,palette[0]);
+            const name=model.bandLabel || '能带';
+            caption.push({label:band.spin===2 ? name+(s ? ' ↓' : ' ↑') : name,shade,dash:Boolean(s)});
+            const fragments=[],dots=[];
+            for (let b=0;b<band.nb;b++) {
+                let preceding;
+                for (let k=0;k<band.nk;k++) {
+                    if (path.gaps[k]) preceding=undefined;
+                    if (path.kind==='line' && k%stride && !path.gaps[k] && !path.gaps[k+1] && k!==band.nk-1) continue;
+                    const i=k*band.nb+b, energy=band.energies[s][i]-reference.offset;
+                    const current={x:x(path.positions[k]),energy};
+                    if (preceding && !path.gaps[k] && Math.max(energy,preceding.energy)>=lo && Math.min(energy,preceding.energy)<=hi)
+                        fragments.push('M'+xml(preceding.x)+' '+xml(y(preceding.energy))+'L'+xml(current.x)+' '+xml(y(energy)));
+                    const weight=projection?.weights[s][i];
+                    if ((path.kind==='line' || k%stride===0) && energy>=lo && energy<=hi && (weight>0.001 || path.kind!=='line')) {
+                        const r=weight>0.001 ? (1.0+3.1*Math.sqrt(Math.min(1,weight)))*ratio : 1.7*ratio;
+                        dots.push('<circle cx="'+xml(current.x)+'" cy="'+xml(y(energy))+'" r="'+xml(r)+'"/>');
+                    }
+                    preceding=current;
+                }
+            }
+            items.push('<path d="'+fragments.join('')+'" fill="none" stroke="'+shade+'" stroke-width="'+xml(stroke)+'"'+(s ? ' stroke-dasharray="5 3"' : '')+'/>',
+                '<g fill="'+shade+'" fill-opacity=".65">'+dots.join('')+'</g>');
+        }
+        if (model.bandOverlay) {
+            const peer=model.bandOverlay;
+            const stride=Math.max(1,Math.ceil(peer.band.nk*peer.band.nb/115000));
+            for (let s=0;s<peer.band.spin;s++) {
+                if (peer.band.spin===2 && style.spin!=='all' && style.spin!==spinName(s,peer.band.spin)) continue;
+                const shade=s ? '#a05db5' : '#267f70', dash=s ? '2 4' : '8 4', parts=[];
+                const spin=peer.band.spin===2 ? (s ? ' ↓' : ' ↑') : '';
+                caption.push({label:peer.label+spin,shade,dash:true});
+                for (let b=0;b<peer.band.nb;b++) {
+                    let last;
+                    for (let k=0;k<peer.band.nk;k++) {
+                        if (peer.path.gaps[k]) last=undefined;
+                        if (k%stride && !peer.path.gaps[k] && !peer.path.gaps[k+1] && k!==peer.band.nk-1) continue;
+                        const e=peer.band.energies[s][k*peer.band.nb+b]-peer.reference.offset;
+                        const at=x(peer.path.positions[k]);
+                        if (last && Math.max(e,last.e)>=lo && Math.min(e,last.e)<=hi)
+                            parts.push('M'+xml(last.x)+' '+xml(y(last.e))+'L'+xml(at)+' '+xml(y(e)));
+                        last={e,x:at};
+                    }
+                }
+                items.push('<path d="'+parts.join('')+'" fill="none" stroke="'+shade+'" stroke-width="'+xml(stroke)+'"'+
+                    ' stroke-dasharray="'+dash+'"/>');
+            }
+        }
+        for (const entry of [model,model.bandOverlay].filter(Boolean)) for (const pin of entry.bandPins || []) {
+            const e=pin.index.energy-entry.reference.offset,xx=x(entry.path.positions[pin.index.k-1]);
+            if (e<lo || e>hi) continue;
+            items.push('<circle cx="'+xml(xx)+'" cy="'+xml(y(e))+'" r="'+xml((entry===model ? 6 : 9)*ratio)+
+                '" fill="none" stroke="'+color(pin.color)+'" stroke-width="'+xml(2*ratio)+'" data-band-pick="true"/>');
+        }
+        if (style.showEdges && Number.isFinite(edges?.gap)) {
+            for (const [name,edge,index] of [['VBM',edges.vbm,edges.vIndex],['CBM',edges.cbm,edges.cIndex]]) {
+                const e=edge-reference.offset;
+                if (e<lo || e>hi || band.spin===2 && style.spin!=='all' && spinName(index.spin,band.spin)!==style.spin) continue;
+                const xx=x(path.positions[index.k-1]),yy=y(e);
+                items.push('<circle cx="'+xml(xx)+'" cy="'+xml(yy)+'" r="'+xml(4*ratio)+'" fill="#ffffff" stroke="'+ink+'"/>',
+                    text(name,Math.min(xx+7*ratio,left+bandWidth-30*ratio),yy-5*ratio,'start',font*.75));
+            }
+        }
+        items.push('</g>');
+    }
+    if (activeDos) {
+        const min=densityMin,max=densityMax,x=densityX;
+        for (let i=0;i<4;i++) {
+            const at=min+(max-min)*i/3,xx=x(at);
+            items.push(line(xx,top,xx,top+h,grid),text(tick(at),xx,top+h+23*ratio,'middle',font*.78));
+        }
+        items.push(text(model.dosUnit || (model.dosKind==='integral' ? '态数' : '态 / eV'),dosX+dosWidth/2,top+h+47*ratio,'middle',font*.90),
+            '<g clip-path="url(#ed)">');
+        if (min<0) items.push(line(x(0),top,x(0),top+h,'#8ca0b8'));
+        for (const row of dos) {
+            const parts=[],stride=Math.max(1,Math.ceil(row.energy.length/13000));
+            let prev;
+            for (let i=0;i<row.energy.length;i++) {
+                if (i%stride && i!==row.energy.length-1) continue;
+                const energy=row.energy[i]-dosOffset(row,model),value=dosValue(row,i);
+                if (prev && energy>=lo && prev[1]<=hi)
+                    parts.push('M'+xml(x(prev[0]))+' '+xml(y(prev[1]))+'L'+xml(x(value))+' '+xml(y(energy)));
+                prev=[value,energy];
+            }
+            const fallback=row.spin==='down' && !row.caseIndex ? color(style.secondary,palette[1]) :
+                row.caseIndex ? palette[(row.caseIndex+1)%palette.length] : color(style.primary,palette[0]);
+            const c=color(row.color,fallback);
+            caption.push({label:row.label,shade:c,dash:row.spin==='down'});
+            items.push('<path d="'+parts.join('')+'" fill="none" stroke="'+c+'" stroke-width="'+xml(stroke)+'"'+(row.spin==='down' ? ' stroke-dasharray="5 3"' : '')+'/>');
+        }
+        items.push('</g>');
+    }
+    const legendWidth=w/legendsPerRow;
+    for (const [i,{label,shade,dash}] of caption.entries()) {
+        const x=left+i%legendsPerRow*legendWidth;
+        const yy=height-13*ratio-(Math.ceil(caption.length/legendsPerRow)-1-Math.floor(i/legendsPerRow))*15*ratio;
+        const legendFont=font*.77;
+        items.push('<g><title>'+esc(label)+'</title>',
+            line(x,yy-4*ratio,x+15*ratio,yy-4*ratio,shade,stroke,dash ? '5 3' : ''),
+            text(fitLegend(label,legendWidth-27*ratio,legendFont),x+20*ratio,yy,'start',legendFont),'</g>');
+    }
+    items.push('</g></svg>');
+    return items.join('');
+}
+
+export function electronicDat(type,model) {
+    const {band,path,dos,reference,projection,sources,style,edges}=model;
+    const lines=['# energy_reference_eV='+fmt(reference.offset)+'; source='+clean(reference.source || 'unshifted'),
+        '# band_source='+clean(sources.band || '')+'; kpoints_source='+clean(sources.kpoints || ''),
+        '# dos_kind='+model.dosKind+'; dos_selection='+clean(model.selection || ''),
+        '# mode='+model.mode+'; energy_window_eV='+model.energy.map(fmt).join(',')+'; spin='+style.spin+
+            '; mirror_spin_down='+String(style.mirror)+'; gap_scope='+clean(edges?.scope || ''),
+        ...(model.alignmentLabel ? ['# alignment='+clean(model.alignmentLabel)] : [])];
+    const [lo,hi]=model.energy;
+    const decimal=n=>Number.isFinite(n) ? String(n) : '';
+    function append(cells) {
+        if (lines.length>=420000) throw Error('导出点数过多。请缩小能量范围或选择单一自旋后重试。');
+        lines.push(cells.join('\t'));
+    }
+    if (type==='dos') {
+        lines.push('source\tseries\tspin\tenergy_raw_eV\tenergy_aligned_eV\tvalue\tvalue_plotted\tdos_kind\tselection\tnormalization\tdivisor\tunit\tvalue_normalized\treference_eV\treference_source\treference_type');
+        for (const row of dos) for (const [i,e] of row.energy.entries()) {
+            const aligned=e-dosOffset(row,model);
+            if (aligned<lo || aligned>hi) continue;
+            append([clean(row.source),clean(row.label),row.spin,decimal(e),decimal(aligned),decimal(row.values[i]),decimal(dosValue(row,i)),
+                row.kind || model.dosKind,clean(row.filter),row.basis || 'cell',row.divisor ?? 1,clean(row.unit || model.dosUnit),
+                decimal(row.values[i]/(row.divisor ?? 1)),decimal(dosOffset(row,model)),clean(row.reference?.source || reference.source),
+                clean(row.reference?.kind || reference.kind)]);
+        }
+    } else {
+        if (edges?.gap) lines.push('# gap_eV='+decimal(edges.gap)+'; gap_type='+edges.kind+
+            '; direct_gap_eV='+decimal(edges.direct?.gap)+'; VBM_k='+edges.vIndex.k+'; CBM_k='+edges.cIndex.k);
+        lines.push('# path_kind='+path.kind+'; projection_source='+clean(projection ? sources.procar : '')+
+            '; projection_orbital='+clean(projection?.orbital || '')+'; projection_ions='+clean(projection?.ions.join(',') || ''),
+            'k_index\tpath_x\tsegment_start\tkx\tky\tkz\tspin\tband\tenergy_raw_eV\tenergy_aligned_eV\toccupation\tweight');
+        for (let s=0;s<band.spin;s++) {
+            const spin=spinName(s,band.spin);
+            if (band.spin===2 && style.spin!=='all' && style.spin!==spin) continue;
+            for (let k=0;k<band.nk;k++) for (let b=0;b<band.nb;b++) {
+                const i=k*band.nb+b,e=band.energies[s][i];
+                const aligned=e-reference.offset;
+                if (aligned<lo || aligned>hi) continue;
+                append([k+1,decimal(path.positions[k]),path.gaps[k] ? 1 : 0,...band.points[k].slice(0,3).map(decimal),spin,b+1,
+                    decimal(e),decimal(aligned),decimal(band.occupations[s][i]),decimal(projection?.weights[s][i])]);
+            }
+        }
+    }
+    return lines.join('\n')+'\n';
+}

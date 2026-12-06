@@ -1,0 +1,226 @@
+import {paintChart,bindCurveReadout,curveLegend,seriesColor} from './msd-panel.mjs';
+import {mountFigureExport} from './analysis-figure.mjs';
+import {mountAnalysisLayout} from './analysis-layout.mjs';
+import {mountAnalysisPresets,captureFields,applyFields} from './analysis-presets.mjs';
+import {advancedControls,cardStatus,resultContext} from './panel-controls.mjs';
+import {rdfData,rdfFirstShell,rdfRadiusLimit} from './rdf.mjs';
+
+export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,run,cancel,save,saveChart,selection,frame}) {
+    const panel = el('details','swb-rdf');
+    const title = el('summary','','径向分布与配位统计 (RDF)');
+    const badge = cardStatus(title,el);
+    help.add(title,'按中心元素和邻居元素统计距离分布及配位数，可对所选帧取平均。');
+    const form = el('form','swb-form');
+    const start = input('number',{min:1,step:1,required:true,value:'1'});
+    const end = input('number',{min:1,step:1,required:true,value:'1'});
+    const stride = input('number',{min:1,step:1,required:true,value:'1'});
+    const pairs = input('text',{placeholder:'Li-O, Li-Li',maxLength:120,required:true});
+    const range = input('number',{min:0,step:'any',required:true,value:'4'});
+    const bins = input('number',{min:8,max:1000,step:1,required:true,value:'100'});
+    const cutoff = input('number',{min:0,step:'any',required:true,value:'3'});
+    const mode = choices([['bulk','三维周期 RDF'],['plane','二维平面投影 RDF'],['counts','每个中心的距离计数']]);
+    const windows = Object.assign(el('textarea'),{rows:2,maxLength:230,placeholder:'升温: 1-50\n平衡: 51-100'});
+    const settingsFields = {start,end,stride,pairs,range,bins,cutoff,mode,windows};
+    const frameFields = el('div','swb-toolbar');
+    frameFields.append(field('RDF 起始帧',start),field('RDF 结束帧',end),field('采样间隔 (帧)',stride,'每隔指定帧数取一帧。'));
+    const controls = el('div','swb-toolbar');
+    controls.append(field('元素对（中心–邻居）',pairs,'例如 Li-O, O-Li。前者统计 Li 周围的 O，后者以 O 为中心。'),
+        field('最大半径',range,'长度采用当前结构单位。周期体系中须小于最短周期晶面间距的一半。'),
+        field('分箱数',bins,'将半径范围划分成等宽小段。'),
+        field('配位截断',cutoff,'按此半径统计每个中心的配位数。'),
+        field('统计方式',mode,'三维 RDF 适用于三个周期方向的体相；二维 RDF 在两个周期轴张成的平面上投影距离。距离计数适用于团簇或需保留三维距离的薄膜。'));
+    const actions = el('div','swb-toolbar');
+    const radiusHint = el('p','swb-hint swb-rdf-radius');
+    const useRadius = button('采用当前帧半径上限',() => {
+        const limit = currentLimit();
+        if (!limit) return;
+        range.value = String(limit*(1-1e-8));
+        if (cutoff.valueAsNumber > limit) cutoff.value = range.value;
+        refreshRadius(); context.update();
+    });
+    const calculate = el('button','swb-primary','计算 RDF'); calculate.type = 'submit';
+    const suggested = button('使用当前元素',() => {
+        const options = selection();
+        if (options.length) pairs.value = options.length === 1 ? options[0]+'-'+options[0] : options.slice(0,2).join('-');
+        context.update();
+    });
+    const stop = button('取消 RDF',() => { stop.disabled = true; status.textContent = '正在取消 RDF…'; void cancel?.().catch(() => {}); });
+    const show = button('查看 RDF 图表',openChart);
+    stop.hidden = show.hidden = true;
+    actions.append(calculate,suggested,useRadius,stop,show);
+    const windowField = field('比较的帧区间（可选）',windows,
+        '每行填“名称: 起始帧-结束帧”，最多六段。填写后将这些区间叠加绘图，并对每段分别统计配位。');
+    form.append(frameFields,controls,radiusHint,actions,advancedControls(el,windowField));
+    range.addEventListener('input',refreshRadius);
+    onSubmit(form,compute);
+    const status = el('p','swb-measure'); status.setAttribute('role','status');
+    const progress = el('progress','swb-msd-progress'); progress.hidden = true;
+    progress.setAttribute('aria-label','RDF 计算进度');
+    const dialog = el('dialog','swb-result-dialog');
+    const heading = el('header','swb-toolbar');
+    heading.append(el('h3','','RDF 与配位统计'),button('关闭 RDF 图表',() => dialog.close()));
+    const plot = el('canvas','swb-msd-chart'); plot.setAttribute('aria-label','径向分布曲线');
+    const legend = el('div','swb-msd-selection');
+    const conditions = el('p','swb-hint'), readings = el('p','swb-hint swb-msd-readout');
+    const contextStatus = el('p','swb-result-context'), chartContext = el('p','swb-result-context');
+    const summary = el('div','swb-fit-result');
+    const graph = choices([['rdf','径向分布'],['integral','累计配位数']]);
+    graph.addEventListener('change',repaint);
+    const shellCurve = choices([]);
+    shellCurve.addEventListener('change',repaint);
+    const shellStatus = el('p','swb-hint'); shellStatus.setAttribute('role','status');
+    const cutoffStatus = el('p','swb-hint');
+    const useValley = button('用第一谷重新统计',() => {
+        const series = result?.series.find(row => row.label === shellCurve.value);
+        const shell = series && rdfFirstShell(result,series);
+        if (shell?.valley == null) return;
+        cutoff.value = String(shell.valley);
+        void compute();
+    });
+    const shellActions = el('div','swb-toolbar');
+    shellActions.append(field('峰谷参考曲线',shellCurve),useValley,button('按选定截断重算',compute));
+    const dataActions = el('div','swb-toolbar');
+    dataActions.append(button('导出 RDF DAT',() => write(false)),button('导出配位统计 DAT',() => write(true)));
+    const exportStatus = el('p','swb-hint'); exportStatus.setAttribute('role','status');
+    const figure=mountFigureExport(doc,()=>{
+        if (!result) return;
+        const integral=graph.value==='integral',row=result.series.find(item=>item.label===shellCurve.value);
+        const shell=!integral && row ? rdfFirstShell(result,row) : null;
+        return {kind:integral ? 'coordination' : 'rdf',title:integral ? '累计配位数' : '径向分布函数 (RDF)',
+            xLabel:'距离 ('+result.units+')',yLabel:integral ? '累计配位数' : result.mode==='counts' ? '每中心的邻居数 / 箱' : 'g(r)',
+            note:conditions.textContent,guides:[{x:result.cutoff,color:'#92a0b5'},
+                {x:shell?.peak,color:'#de8134'},{x:shell?.valley,color:'#39b79e'}],
+            curves:result.series.flatMap((item,i)=>selected.has(item.label) ? [{label:item.label,color:seriesColor(i),
+                x:result.radii,y:integral ? item.integral : item.values}] : [])};
+    },saveChart);
+    mountAnalysisLayout(dialog,{heading,chart:[field('图表内容',graph),plot,readings,legend,conditions,chartContext],
+        sidebar:[summary,cutoffStatus,shellStatus],footer:[dataActions,figure,exportStatus],
+        controls:[shellActions],controlsName:'配位截断与峰谷参考'});
+    panel.append(title,form,progress,status,contextStatus,dialog);
+    const win = doc.defaultView;
+    const observer = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(repaint) : null;
+    observer?.observe(plot);
+    let count = 0, running = false, disposed = false, manualEnd = false, result, geometry;
+    let selected = new Set(), chartSeries = [], template;
+    panel.append(mountAnalysisPresets(doc,'rdf',{capture:()=>({fields:captureFields(settingsFields),graph:graph.value,selected:[...selected]}),
+        restore:value=>{applyFields(settingsFields,value.fields);template=value;manualEnd=end.value!==String(count);context.update();refreshRadius();}}));
+    const context = resultContext([contextStatus,chartContext],Object.values(settingsFields),()=>Boolean(result));
+    form.addEventListener('input',context.update);
+    form.addEventListener('change',context.update);
+    bindCurveReadout(plot,readings,()=>result && ({geometry,x:result.radii,xUnit:result.units,
+        yUnit:graph.value === 'integral' ? '个' : result.mode === 'counts' ? '个/箱' : '',series:chartSeries,selected}));
+    end.addEventListener('input',() => { manualEnd = true; });
+    const number = value => Number(value.toPrecision(5));
+    function currentLimit() {
+        try { return rdfRadiusLimit(frame?.()); } catch { return null; }
+    }
+    function refreshRadius() {
+        const limit = currentLimit();
+        useRadius.disabled = !limit || running;
+        if (!limit) {
+            radiusHint.textContent = frame?.() ? '当前帧没有可用于估算半径上限的周期轴。请先确认周期边界。' : '';
+            return;
+        }
+        radiusHint.textContent = '当前帧上限 '+number(limit)+' '+(frame().units === 'angstrom' ? 'Å' : '原始长度单位')+
+            (range.valueAsNumber > limit ? ' · 输入半径超过当前帧上限。' : ' · 变胞轨迹按所选帧中最小的上限检查。');
+    }
+    plot.addEventListener('click',event => {
+        if (!geometry || !result || running) return;
+        const x = (event.clientX-plot.getBoundingClientRect().left-geometry.left)*result.range/geometry.plotWidth;
+        if (x <= 0 || x > result.range) return;
+        cutoff.value = String(number(x)); context.update();
+        cutoffStatus.textContent = '已选择 '+cutoff.value+' '+result.units+'，重新计算后会更新配位统计。';
+    });
+    function repaint() {
+        if (!dialog.open || !result) return;
+        const integral = graph.value === 'integral';
+        const row = result.series.find(row => row.label === shellCurve.value);
+        const shell = row && rdfFirstShell(result,row);
+        shellStatus.textContent = shell ? '第一峰 '+number(shell.peak)+' '+result.units+
+            (shell.valley === null ? ' · 未找到清晰的第一谷' : ' · 第一谷 '+number(shell.valley)+' '+result.units)
+            : '所选曲线未找到清晰的第一峰。';
+        useValley.disabled = shell?.valley == null || running;
+        const guides = [{value:result.cutoff,color:'#92a0b5'}];
+        if (shell && !integral) guides.push({value:shell.peak,color:'#de8134'});
+        if (shell?.valley != null && !integral) guides.push({value:shell.valley,color:'#39b79e'});
+        chartSeries = result.series.map(row=>({key:row.label,label:row.label,values:integral ? row.integral : row.values}));
+        geometry = paintChart(plot,{times:result.radii,xMax:result.range,xLabel:'距离 ('+result.units+')',guides,
+            yLabel:integral ? '累计配位数' : result.mode === 'counts' ? '每中心的邻居数 / 箱' : 'g(r)',channels:chartSeries},selected,win);
+    }
+    function openChart() {
+        if (!result || dialog.open) return;
+        exportStatus.textContent = '';
+        dialog.showModal(); repaint();
+    }
+    async function compute() {
+        if (!run || !count || running || !form.reportValidity()) return;
+        running = true; calculate.disabled = true; stop.hidden = false; stop.disabled = false;
+        if (dialog.open) dialog.close();
+        const snapshot = context.start();
+        let completed = false;
+        progress.hidden = false; progress.value = 0; progress.max = 1;
+        status.textContent = '正在计算 RDF…';
+        try {
+            const parsed = pairs.value.trim().split(/[,\uFF0C;\uFF1B\s]+/).map(pair => pair.split(/[-–:]/)
+                .map(element => element.charAt(0).toUpperCase()+element.slice(1).toLowerCase()));
+            const segments = windows.value.trim().split('\n').filter(line => line.trim()).map(line => {
+                const match = /^\s*([^:：]+)\s*[:：]\s*(\d+)\s*[-–]\s*(\d+)\s*$/.exec(line);
+                if (!match) throw Error('比较区间格式应为“名称: 起始帧-结束帧”。');
+                return {name:match[1].trim(),start:Number(match[2])-1,end:Number(match[3])-1};
+            });
+            const computed = await run({start:start.valueAsNumber-1,end:end.valueAsNumber-1,stride:stride.valueAsNumber,
+                range:range.valueAsNumber,bins:bins.valueAsNumber,cutoff:cutoff.valueAsNumber,mode:mode.value,pairs:parsed,windows:segments},({done,total}) => {
+                if (disposed || stop.disabled) return;
+                progress.max = total; progress.value = done; status.textContent = '已统计 '+done+' / '+total+' 帧';
+            });
+            if (disposed) return;
+            if (stop.disabled) { status.textContent = '已取消计算。'+(result ? ' 保留上一次 RDF 结果。' : ''); return; }
+            result = computed; completed = true;
+            context.complete(snapshot);
+            const chosen=result.series.map(row=>row.label).filter(label=>template?.selected?.includes(label));
+            selected=new Set(chosen.length ? chosen : result.series.map(row=>row.label));
+            if (template?.graph==='integral' || template?.graph==='rdf') graph.value=template.graph;
+            template=null;
+            const previous = shellCurve.value;
+            shellCurve.replaceChildren(...result.series.map(row => {
+                const option = el('option','',row.label); option.value = row.label; return option;
+            }));
+            if (selected.has(previous)) shellCurve.value = previous;
+            cutoffStatus.textContent = '配位截断 '+number(result.cutoff)+' '+result.units+'。可点图选择新的距离，或使用第一谷。';
+            legend.replaceChildren(...curveLegend({el,input,field},result.series.map(row=>({key:row.label,label:row.label})),selected,repaint));
+            const modeLabel = [...mode.options].find(option=>option.value === result.mode)?.textContent || result.mode;
+            conditions.textContent = '第 '+(result.start+1)+'–'+(result.end+1)+' 帧 · 每 '+result.stride+' 帧采样 · '+modeLabel+
+                ' · 最大半径 '+number(result.range)+' '+result.units+' · '+result.bins+' 箱 · 截断 '+number(result.cutoff)+' '+result.units;
+            badge(result.series.length+' 条曲线');
+            readings.textContent = '';
+            summary.replaceChildren(...result.series.map(row => el('p','',row.label+' · 平均配位数 '+row.average.toPrecision(4)+
+                ' · '+row.centers+' 个中心样本 · 截断 '+result.cutoff+' '+result.units)));
+            status.textContent = result.series.length+' 条曲线 · 实际读取 '+result.uniqueFrames+' 帧'+
+                (result.total !== result.uniqueFrames ? ' · 分段样本 '+result.total+' 帧' : ''); show.hidden = false;
+        } catch (error) { if (!disposed) status.textContent = (stop.disabled ? '已取消计算。' : error.message)+
+            (result ? ' 保留上一次 RDF 结果。' : ''); }
+        finally {
+            running = false; calculate.disabled = !count; progress.hidden = stop.hidden = true; refreshRadius();
+            if (completed && !disposed) openChart();
+        }
+    }
+    async function write(coordination) {
+        if (!result || !save) return;
+        const series = result.series.filter(row => selected.has(row.label));
+        if (!series.length) { exportStatus.textContent = '请勾选要导出的元素对。'; return; }
+        try {
+            const outcome = await save(coordination ? 'coordination' : 'rdf',rdfData({...result,series},coordination));
+            exportStatus.textContent = outcome?.cancelled ? '已取消导出。' : '已保存 DAT。';
+        } catch (error) { exportStatus.textContent = error.message; }
+    }
+    return {panel,settingsFields,restore(){manualEnd = end.value !== String(count); context.update();},
+        sourceChanged(note){context.sourceChanged(note); if (running) stop.click();},update(available) {
+        refreshRadius();
+        if (count === available) return;
+        count = available;
+        start.max = end.max = Math.max(1,count);
+        if (!manualEnd) end.value = String(Math.max(1,count));
+        context.update();
+        calculate.disabled = !count || !run || running;
+    },dispose(){disposed = true; observer?.disconnect(); if (dialog.open) dialog.close();}};
+}

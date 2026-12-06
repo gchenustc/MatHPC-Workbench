@@ -1,0 +1,151 @@
+const esc=value=>String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'})[c]);
+const number=n=>String(Number(n.toPrecision(7)));
+const ink='#18283e',grid='#d8e1eb';
+const safeColor=color=>/^(?:#[\da-f]{3,8}|hsl\([\d.\s%,-]+\))$/i.test(color || '') ? color : '#457ac0';
+
+export function figureGeometry({curves,note='',guides=[]},{width=1600,height=940}={}) {
+    if (![width,height].every(n=>Number.isSafeInteger(n) && n>=400 && n<=5000) || width*height>16e6)
+        throw Error('图表尺寸须为 400–5000 像素，总像素须在 1600 万以内。');
+    let xmin=Infinity,xmax=-Infinity,ymin=Infinity,ymax=-Infinity;
+    for (const {x,y} of curves) for (let i=0;i<x.length;i++) if (Number.isFinite(x[i]) && Number.isFinite(y[i])) {
+        xmin=Math.min(xmin,x[i]); xmax=Math.max(xmax,x[i]); ymin=Math.min(ymin,y[i]); ymax=Math.max(ymax,y[i]);
+    }
+    if (!Number.isFinite(xmin)) throw Error('当前没有可导出的曲线。');
+    for (const {x} of guides) if (Number.isFinite(x)) {xmin=Math.min(xmin,x);xmax=Math.max(xmax,x);}
+    const xSingle=xmin===xmax ? xmin : undefined;
+    if (xSingle!==undefined) {xmin-=.5;xmax+=.5;}
+    const pad=(ymax-ymin)*.07 || Math.max(Math.abs(ymax)*.025,.01);
+    ymin-=pad;ymax+=pad;
+    const k=Math.max(1,width/1050),font=Math.round(15*k),titleSize=Math.round(23*k);
+    const yTicks=Array.from({length:5},(_,i)=>number(ymax-(ymax-ymin)*i/4));
+    const left=Math.max(90*k,Math.max(...yTicks.map(label=>label.length))*font*.62+38*k),right=24*k;
+    const colCount=Math.max(1,Math.floor((width-38*k)/(220*k)));
+    const columns=Math.min(colCount,Math.max(1,curves.length));
+    const legendRows=Math.ceil(curves.length/columns),legendStart=49*k;
+    const top=legendStart+(legendRows+1)*22*k,bottom=(note ? 74 : 52)*k;
+    const w=width-left-right,h=height-top-bottom;
+    if (w<100 || h<110) throw Error('曲线较多，请提高画布高度或减少勾选的曲线。');
+    const px=x=>left+(x-xmin)*w/(xmax-xmin),py=y=>top+(ymax-y)*h/(ymax-ymin);
+    return {xmin,xmax,xSingle,ymin,ymax,k,font,titleSize,yTicks,left,right,columns,legendStart,top,w,h,px,py};
+}
+
+export function figureSvg(model,{width=1600,height=940,transparent=false}={}) {
+    const {title,xLabel,yLabel,curves,note='',guides=[],regions=[]}=model;
+    const {xmin,xmax,xSingle,k,font,titleSize,yTicks,left,columns,legendStart,top,w,h,px,py}=figureGeometry(model,{width,height});
+    const text=(value,x,y,anchor='start',extra='')=>'<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'" '+extra+'>'+esc(value)+'</text>';
+    const items=['<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'">',
+        '<title>'+esc(title)+'</title><desc>'+esc(note)+'</desc>',
+        transparent ? '' : '<rect width="100%" height="100%" fill="white"/>',
+        '<defs><clipPath id="plot"><rect x="'+left+'" y="'+top+'" width="'+w+'" height="'+h+'"/></clipPath></defs>',
+        '<g font-family="Arial,system-ui,sans-serif" font-size="'+font+'" fill="'+ink+'">',
+        text(title,20*k,31*k,'start','font-size="'+titleSize+'" font-weight="bold"')];
+    const tidy=(label,max)=>String(label).length>max ? String(label).slice(0,max-1)+'…' : String(label);
+    for (const [i,curve] of curves.entries()) {
+        const x=20*k+i%columns*((width-38*k)/columns),y=legendStart+Math.floor(i/columns)*22*k;
+        items.push('<line x1="'+x+'" x2="'+(x+17*k)+'" y1="'+y+'" y2="'+y+'" stroke="'+safeColor(curve.color)+'" stroke-width="'+(2*k)+'"/>',
+            text(tidy(curve.label,Math.max(12,Math.floor(((width-38*k)/columns-30*k)/(font*.68)))),x+23*k,y+5*k));
+    }
+    for (let i=0;i<=4;i++) {
+        const x=left+w*i/4,y=top+h*i/4;
+        items.push('<path d="M '+x+' '+top+' V '+(top+h)+' M '+left+' '+y+' H '+(left+w)+'" stroke="'+grid+'" fill="none"/>',
+            text(yTicks[i],left-8*k,y+5*k,'end'));
+        if (xSingle===undefined || i===2) items.push(text(number(xSingle ?? xmin+(xmax-xmin)*i/4),x,top+h+20*k,'middle'));
+    }
+    items.push(text(xLabel,left+w/2,top+h+41*k,'middle'),
+        text(yLabel,17*k,top+h/2,'middle','transform="rotate(-90 '+17*k+' '+(top+h/2)+')"'),
+        '<g clip-path="url(#plot)">');
+    for (const region of regions) if (Number.isFinite(region.lo) && Number.isFinite(region.hi) && region.hi>region.lo)
+        items.push('<rect x="'+px(region.lo)+'" y="'+top+'" width="'+(px(region.hi)-px(region.lo))+'" height="'+h+
+            '" fill="'+safeColor(region.color)+'" fill-opacity=".12"/>');
+    for (const guide of guides) if (Number.isFinite(guide.x)) items.push('<path d="M '+px(guide.x)+' '+top+' V '+(top+h)+
+        '" stroke="'+safeColor(guide.color)+'" stroke-dasharray="6 5" fill="none"/>');
+    for (const curve of curves) {
+        const {x,y,gaps}=curve,color=safeColor(curve.color);
+        const parts=[],markers=[];
+        let bucket=[],col=-1,open=false,segmentCount=0,last;
+        function keep(point) {
+            parts.push((open ? 'L' : 'M')+px(point.x).toFixed(2)+' '+py(point.y).toFixed(2));
+            open=true;segmentCount++;last=point;
+        }
+        function flush() {
+            for (const p of [...new Set(bucket)].sort((a,b)=>a.i-b.i)) keep(p);
+            bucket=[];
+        }
+        function finish() {
+            if (segmentCount===1) markers.push('<circle cx="'+px(last.x).toFixed(2)+'" cy="'+py(last.y).toFixed(2)+
+                '" r="'+(2.6*k)+'" fill="'+color+'"/>');
+            segmentCount=0;open=false;
+        }
+        for (let i=0;i<x.length;i++) {
+            if (!Number.isFinite(x[i]) || !Number.isFinite(y[i]) || gaps?.[i]) {
+                flush();finish();
+                if (!Number.isFinite(x[i]) || !Number.isFinite(y[i])) continue;
+            }
+            const next=Math.floor(px(x[i]));
+            if (next!==col) {flush();col=next;}
+            const point={i,x:x[i],y:y[i]};
+            if (!bucket.length) bucket=[point,point,point,point];
+            else {
+                if (point.y<bucket[1].y) bucket[1]=point;
+                if (point.y>bucket[2].y) bucket[2]=point;
+                bucket[3]=point;
+            }
+        }
+        flush();finish();
+        items.push('<path d="'+parts.join(' ')+'" fill="none" stroke="'+color+'" stroke-width="'+(1.65*k)+'"'+
+            (curve.dash ? ' stroke-dasharray="7 5"' : '')+'/>',markers.join(''));
+    }
+    items.push('</g>');
+    if (note) items.push(text(tidy(note,Math.floor((width-35*k)/(font*.66))),left,height-13*k));
+    items.push('</g></svg>');
+    return items.join('');
+}
+
+export async function makeFigure(model,settings,doc=document) {
+    const svg=model.renderSvg ? model.renderSvg(settings) : figureSvg(model,settings);
+    if (settings.format==='pdf') return {format:'pdf',text:svg,width:settings.width,height:settings.height};
+    if (settings.format==='svg') return {format:'svg',text:svg};
+    const source=new Blob([svg],{type:'image/svg+xml;charset=utf-8'}),url=URL.createObjectURL(source);
+    try {
+        const image=doc.createElement('img');
+        await new Promise((resolve,reject)=>{
+            image.onload=resolve;image.onerror=()=>reject(Error('无法生成图表。'));image.src=url;
+        });
+        const canvas=doc.createElement('canvas');canvas.width=settings.width;canvas.height=settings.height;
+        canvas.getContext('2d').drawImage(image,0,0);
+        const blob=await new Promise((resolve,reject)=>canvas.toBlob(result=>result ? resolve(result) : reject(Error('无法生成 PNG。')),'image/png'));
+        return {format:'png',blob};
+    } finally {URL.revokeObjectURL(url);}
+}
+
+export function mountFigureExport(doc,model,save) {
+    const box=doc.createElement('details');box.className='rdt-figure-export';
+    if (!save) {box.hidden=true;return box;}
+    const formats=doc.defaultView.rdtNative?.saveAnalysisPdf ? ['PNG','SVG','PDF'] : ['PNG','SVG'];
+    const title=doc.createElement('summary');title.textContent='导出图表 '+formats.join(' / ');
+    const tools=doc.createElement('div');tools.className='rdt-figure-controls';
+    const format=doc.createElement('select');
+    for (const name of formats) format.append(Object.assign(doc.createElement('option'),{value:name.toLowerCase(),textContent:name}));
+    const width=Object.assign(doc.createElement('input'),{type:'number',min:400,max:5000,value:'1600'});
+    const height=Object.assign(doc.createElement('input'),{type:'number',min:400,max:5000,value:'940'});
+    const transparent=Object.assign(doc.createElement('input'),{type:'checkbox'});
+    function field(text,node) {
+        const label=doc.createElement('label'),span=doc.createElement('span');
+        span.textContent=text;label.append(span,node);return label;
+    }
+    const go=Object.assign(doc.createElement('button'),{type:'button',textContent:'保存图表'});
+    const status=doc.createElement('p');status.setAttribute('role','status');
+    go.onclick=async()=>{
+        go.disabled=true;status.textContent='';
+        try {
+            const data=model();
+            if (!data) throw Error('请先计算或勾选要导出的曲线。');
+            const result=await save({...await makeFigure(data,{format:format.value,width:width.valueAsNumber,height:height.valueAsNumber,
+                transparent:transparent.checked},doc),kind:data.kind});
+            status.textContent=result?.cancelled ? '已取消保存。' : '已保存图表。';
+        } catch (error) {status.textContent=error.message;}
+        finally {go.disabled=false;}
+    };
+    tools.append(field('图表格式',format),field('宽度 (px)',width),field('高度 (px)',height),field('图表透明背景',transparent),go);
+    box.append(title,tools,status);return box;
+}

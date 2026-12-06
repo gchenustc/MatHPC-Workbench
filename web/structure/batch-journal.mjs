@@ -1,0 +1,69 @@
+export function openBatchJournal(win) {
+    let database;
+    function open() {
+        if (!database) database = new Promise((resolve,reject) => {
+            const request = win.indexedDB.open('rdt-structure-batches',1);
+            request.onupgradeneeded = () => {
+                request.result.createObjectStore('plans');
+                request.result.createObjectStore('outcomes',{keyPath:['job','name']}).createIndex('job','job');
+            };
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+            request.onblocked = () => reject(Error('导出记录存储当前不可用。'));
+        }).catch(error => { database = undefined; throw error; });
+        return database;
+    }
+    async function access(mode,action) {
+        const db = await open();
+        return new Promise((resolve,reject) => {
+            const transaction = db.transaction(['plans','outcomes'],mode);
+            transaction.onerror = transaction.onabort = () => reject(transaction.error || Error('导出记录写入失败。'));
+            let result;
+            transaction.oncomplete = () => resolve(result);
+            action(transaction.objectStore('plans'),transaction.objectStore('outcomes'),value => { result = value; });
+        });
+    }
+    return {
+        start(key,plan) {
+            return access('readwrite',(plans,outcomes) => {
+                const previous = plans.get(key);
+                previous.onsuccess = () => {
+                    if (previous.result?.id && previous.result.id !== plan.id) {
+                        const cursor = outcomes.index('job').openKeyCursor(previous.result.id);
+                        cursor.onsuccess = () => {
+                            if (!cursor.result) return;
+                            outcomes.delete(cursor.result.primaryKey); cursor.result.continue();
+                        };
+                    }
+                    plans.put(plan,key);
+                };
+            });
+        },
+        record(key,id,changes) {
+            if (!changes.length) return Promise.resolve();
+            return access('readwrite',(plans,outcomes) => {
+                const current = plans.get(key);
+                current.onsuccess = () => {
+                    if (current.result?.id !== id) return;
+                    for (const change of changes) outcomes.put({...change,job:id});
+                };
+            });
+        },
+        load(key) {
+            return access('readonly',(plans,outcomes,set) => {
+                const entry = plans.get(key);
+                entry.onsuccess = () => {
+                    const plan = entry.result;
+                    if (!plan) { set(null); return; }
+                    const records = outcomes.index('job').getAll(plan.id);
+                    records.onsuccess = () => set({plan,records:records.result});
+                };
+            });
+        }
+    };
+}
+
+export function remainingBatchEntries(entries,records) {
+    const completed = new Set(records.filter(row => row.status === 'written' || row.status === 'skipped').map(row => row.name));
+    return entries.filter(entry => !completed.has(entry.name));
+}

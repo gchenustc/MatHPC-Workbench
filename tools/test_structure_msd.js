@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {computeMsd,msdData} from '../web/structure/msd.mjs';
+import {parseLammps} from '../web/structure/md.mjs';
+import {applyLammpsSettings} from '../web/structure/lammps-settings.mjs';
+import {exportStructure} from '../web/structure/index.mjs';
+
+const cell = [[10,0,0],[0,10,0],[0,0,10]];
+const atom = (id,element,x,y) => ({id,element,position:[x,y,0]});
+const frame = (step,atoms,other = {}) => ({cell,pbc:[true,true,true],units:'angstrom',step,atoms,explicitIds:true,...other});
+const source = (list,format = 'extxyz') => ({count:list.length,format,getFrame:i => list[i]});
+const settings = {start:0,end:2,dt:1,stepsPerFrame:1,timeBasis:'auto',coordinates:'auto',groups:['all','element','atom'],
+    directions:['total','x','y'],elements:[],ids:[],defaultDt:true};
+
+test('MSD subtracts the entire system drift before filtering and uses explicit masses', async () => {
+    const withMass = (id,element,x,mass) => ({...atom(id,element,x,0),mass});
+    const frames = [
+        frame(0,[withMass(1,'Li',9,1),withMass(2,'O',4,3)]),
+        frame(1,[withMass(2,'O',5,3),withMass(1,'Li',2,1)])
+    ];
+    const options = {...settings,end:1,groups:['all'],directions:['x'],elements:['Li']};
+    const value = async drift => (await computeMsd(source(frames),{...options,drift})).channels[0].values[1];
+    assert.equal(await value('none'),9);
+    assert.equal(await value('mean'),1);
+    assert.equal(await value('mass'),2.25);
+    const altered = [frames[0],frame(1,[withMass(1,'Li',2,2),withMass(2,'O',5,3)])];
+    await assert.rejects(computeMsd(source(altered),{...options,drift:'mass'}),/质量发生变化/);
+});
+
+test('MSD follows IDs across wrapped periodic boundaries and exports selected directional data', async () => {
+    const frames = [
+        frame(5,[atom(1,'Li',9,1),atom(2,'O',3,2)]),
+        frame(8,[atom(2,'O',3,2),atom(1,'Li',1,2)]),
+        frame(15,[atom(1,'Li',2,3),atom(2,'O',3,2)])
+    ];
+    const progress = [];
+    const result = await computeMsd(source(frames),settings,{progress:(done,total) => progress.push([done,total])});
+    assert.deepEqual([...result.times],[0,3,10]);
+    assert.deepEqual(progress,[[1,3],[2,3],[3,3]]);
+    const byKey = key => [...result.channels.find(channel => channel.key===key).values].map(n => +n.toFixed(10));
+    assert.deepEqual(byKey('all:total'),[0,2.5,6.5]);
+    assert.deepEqual(byKey('element:Li:x'),[0,4,9]);
+    assert.deepEqual(byKey('atom:1:y'),[0,1,4]);
+    assert.deepEqual(byKey('element:O:total'),[0,0,0]);
+    const dat = msdData(result,new Set(['element:Li:x','atom:1:y'])).split('\n');
+    assert.match(dat[1],/1 fs\/step \(default\)/);
+    assert.equal(dat[2],'time_fs\telement_Li_x_A2\tatom_1_y_A2');
+    assert.deepEqual(dat[5].split('\t').map(Number).map(n => +n.toFixed(10)),[10,9,4]);
+});
+
+test('MSD uses LAMMPS image flags for large crossings and changing tilted cells', async () => {
+    const row = (step,lx,xy,x,ix,iy) => [
+        'ITEM: TIMESTEP',String(step),'ITEM: NUMBER OF ATOMS','1',
+        'ITEM: BOX BOUNDS xy xz yz pp pp pp',`0 ${lx+xy} ${xy}`,'0 10 0','0 10 0',
+        'ITEM: ATOMS id element x y z ix iy iz',`8 Li ${x} 1 0 ${ix} ${iy} 0`
+    ].join('\n');
+    const parsed = parseLammps('ITEM: UNITS\nmetal\n'+row(0,10,1,2,0,0)+'\n'+row(10,12,2,3,2,1)+'\n','lammps-dump');
+    const frames = [0,1].map(i => applyLammpsSettings(parsed.getFrame(i)));
+    assert.deepEqual(frames[1].atoms[0].unwrappedPosition,[29,11,0]);
+    const result = await computeMsd(source(frames,'lammps-dump'),{...settings,end:1,groups:['all'],directions:['x','y','total']});
+    assert.equal(result.positions,'unwrapped');
+    assert.deepEqual(result.channels.map(channel => channel.values[1]),[729,100,829]);
+    await assert.rejects(computeMsd(source(frames,'lammps-dump'),{...settings,end:1,coordinates:'mic'}),/变胞轨迹/);
+});
+
+test('MSD requires confirmed atom order and uses declared frame spacing for missing steps', async () => {
+    const frames = [0,1,2].map(i => frame(undefined,[atom(1,'Li',i,0)],{explicitIds:false,pbc:[false,false,false]}));
+    await assert.rejects(computeMsd(source(frames),settings),/原子顺序一致/);
+    const result = await computeMsd(source(frames),{...settings,dt:.5,stepsPerFrame:4,assumeOrder:true,ids:['1'],elements:['Li']});
+    assert.deepEqual([...result.times],[0,2,4]);
+    assert.equal(result.withSteps,false);
+    await assert.rejects(computeMsd(source(frames),{...settings,ids:['2'],assumeOrder:true}),/没有匹配原子/);
+});
+
+test('fixed export precision align decimal columns and applies to structure formats', () => {
+    const f = frame(undefined,[atom(1,'Li',1.125,.25),atom(2,'O',-3,-.03125)]);
+    for (const format of ['xyz','extxyz','poscar','cif']) {
+        const {text} = exportStructure(f,format,{precision:4});
+        const rows = text.trimEnd().split('\n').slice(-2);
+        const decimals = row => [...row.matchAll(/\./g)].map(match => match.index);
+        assert.deepEqual(decimals(rows[0]),decimals(rows[1]),format);
+        assert.equal(rows.every(row => (row.match(/\.[0-9]{4}(?:\s|$)/g) ?? []).length===3),true,format);
+    }
+    assert.match(exportStructure(f,'xyz',{precision:0}).text,/Li +1 +0 0/);
+});

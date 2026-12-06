@@ -1,0 +1,27 @@
+// Minimal, explicit bridge for the few things a web page cannot do itself.
+// The page never receives Node, ipcRenderer, a drag cache path, or a download key.
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('rdtNative', {
+    /** True when running inside the desktop shell (vs a plain browser). */
+    available: true,
+    saveAs: name => ipcRenderer.invoke('rdt-save-as', name),
+    saveStructure: (name, text) => ipcRenderer.invoke('rdt-save-structure', {name, text}),
+    saveStructureBatch: files => ipcRenderer.invoke('rdt-save-structure-batch', files),
+    beginStructureBatch: names => ipcRenderer.invoke('rdt-structure-batch-begin', names),
+    writeStructureBatchFile: file => ipcRenderer.invoke('rdt-structure-batch-write', file),
+    endStructureBatch: () => ipcRenderer.invoke('rdt-structure-batch-end'),
+    saveStructureImage: (name, format, bytes) => ipcRenderer.invoke('rdt-save-structure-image', {name, format, bytes}),
+    saveAnalysisPdf: (name,svg,width,height) => ipcRenderer.invoke('rdt-save-analysis-pdf',{name,svg,width,height}),
+    saveCp2kArchive: (name,bytes) => ipcRenderer.invoke('rdt-save-cp2k-archive',{name,bytes}),
+    checkCp2kWsl: payload => ipcRenderer.invoke('rdt-cp2k-check-wsl',payload),
+    openStructureWindow: (server,path,mode,focus) => ipcRenderer.invoke('rdt-open-structure-window',{server,path,mode,focus}),
+    onScientificFocus: callback => { ipcRenderer.on('rdt-scientific-focus',(_event,value)=>callback(value)); },
+    structureWindowContext: () => ipcRenderer.invoke('rdt-structure-window-context'),
+    desktopDirectory: () => ipcRenderer.invoke('rdt-desktop-directory'),
+    copyTerminal: text => ipcRenderer.invoke('rdt-terminal-copy', text),
+    /** Show a file or folder in Explorer. */
+    reveal: (target) => ipcRenderer.send('rdt-reveal', target),
+    /** Open a PDF (or any page) in its own window; embedded PDF frames render blank. */
+    openWindow: (url, title) => ipcRenderer.send('rdt-open-window', { url, title })
+});

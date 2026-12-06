@@ -1,0 +1,160 @@
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const fs=require('node:fs/promises');
+const os=require('node:os');
+const {execFile}=require('node:child_process');
+const {promisify}=require('node:util');
+const test=require('node:test');
+
+const api=Promise.all([
+  import('../web/structure/cp2k-workflows.mjs'),import('../web/structure/cp2k-builder.mjs'),
+  import('../web/structure/cp2k-output.mjs'),import('../web/structure/cp2k-scan-view.mjs'),
+  import('../web/structure/cp2k-input.mjs'),import('../web/structure/cp2k-workflows-view.mjs')
+]);
+const frame={cell:[[10,0,0],[0,10,0],[0,0,10]],pbc:[true,true,true],units:'angstrom',
+  atoms:[[1,1,1],[2,1,1],[2,2,1],[2,2,2]].map((position,i)=>({id:i+1,position,element:'H',label:i===0 ? 'H_up' : i===1 ? 'H_down' : 'H'}))};
+const files=new Map([
+  ['/case/job.inp','! input\r\n@SET cutoff 350\r\n&FORCE_EVAL\r\n &DFT\r\n  @INCLUDE sub/dft.inc\r\n &END DFT\r\n&END FORCE_EVAL\r\n'],
+  ['/case/sub/dft.inc','  &MGRID\n    CUTOFF [Ry] ${cutoff}  ! keep this\n    REL_CUTOFF [Ry] 50\n  &END MGRID\n  &UNSUPPORTED\n    CUSTOM_PATH "a # b"\n  &END\n']
+]);
+
+test('source-aware editing preserves untouched comments, include paths and line endings',async()=>{
+  const [{readCp2kEditableProject,patchCp2kProject}]=await api;
+  const project=await readCp2kEditableProject('/case/job.inp',file=>files.get(file));
+  const changed=project.fields.find(row=>row.key==='CUTOFF');
+  assert.equal(changed.value,'[Ry] 350');
+  assert.equal(changed.index,1);
+  const result=patchCp2kProject(project,new Map([[changed.id,'[Ry] 500']]));
+  assert.deepEqual(result.files.map(row=>row.name),['job.inp','sub/dft.inc']);
+  assert.equal(result.files[0].text,files.get('/case/job.inp'));
+  assert.equal(result.files[1].text,files.get('/case/sub/dft.inc').replace('${cutoff}','500'));
+  assert.throws(()=>patchCp2kProject(project,new Map([[changed.id,'500\nPROJECT bad']])),/格式无效/);
+});
+
+test('advanced generation writes UKS, smearing, D3 and named KIND settings and rejects OT with smearing',async()=>{
+  const [,{buildCp2kInput,defaultCp2kOptions}]=await api;
+  const options={...defaultCp2kOptions(frame),dispersion:true,smearing:true};
+  options.overrides.H_up={magnetization:1,u:2,orbital:0};
+  options.overrides.H_down={magnetization:-1};
+  const {text}=buildCp2kInput(frame,options);
+  assert.match(text,/UKS TRUE/);
+  assert.match(text,/ELECTRONIC_TEMPERATURE \[K\] 300/);
+  assert.match(text,/TYPE DFTD3\(BJ\)/);
+  assert.match(text,/&KIND H_up[\s\S]*U_MINUS_J \[eV\] 2/);
+  assert.match(text,/&KIND H_down[\s\S]*MAGNETIZATION -1/);
+  assert.throws(()=>buildCp2kInput(frame,{...options,solver:'ot'}),/需要使用对角化/);
+});
+
+test('collective atoms and internal units match the generated structure; restart only inherits selected fields',async()=>{
+  const [{cp2kMeasure},{buildCp2kInput,defaultCp2kOptions}]=await api;
+  assert.equal(cp2kMeasure(frame,'DISTANCE',[0,1]),1);
+  assert.equal(cp2kMeasure(frame,'ANGLE',[0,1,2]),90);
+  assert.equal(Math.abs(cp2kMeasure(frame,'TORSION',[0,1,2,3])),90);
+  const collective=[{type:'DISTANCE',indices:[1,0],target:1,spring:''},{type:'ANGLE',indices:[0,1,2],target:90,spring:.01}];
+  const settings={...defaultCp2kOptions(frame),run:'MD',restartFile:'existing.restart',restartPositions:true,
+    restartVelocities:true,wavefunction:'existing.wfn',collective};
+  const {text}=buildCp2kInput(frame,settings);
+  assert.match(text,/ATOMS 2 1/);
+  assert.match(text,/COLVAR 2\s+TARGET 1\.570796/);
+  assert.match(text,/RESTART_DEFAULT FALSE\s+RESTART_POS TRUE\s+RESTART_VEL TRUE/);
+  assert.doesNotMatch(text,/RESTART_CELL TRUE/);
+  assert.match(text,/SCF_GUESS RESTART/);
+  assert.match(text,/WFN_RESTART_FILE_NAME existing\.wfn\n/);
+  assert.throws(()=>buildCp2kInput(frame,{...settings,wavefunction:'bad path.wfn'}),/无空白/);
+  assert.throws(()=>buildCp2kInput(frame,{...settings,run:'ENERGY',collective:[]}),/仅用于 MD/);
+});
+
+test('scan output reads only one complete, converged project and computes vector force differences',async()=>{
+  const [{parseCp2kScan,cp2kScanCases,validateScanManifest},{defaultCp2kOptions},,{cp2kScanRun,compareCp2kScan,cp2kScanDat}]=await api;
+  const cases=cp2kScanCases(defaultCp2kOptions(frame),parseCp2kScan('350 450','40,50','1x1x1','1e-6'));
+  assert.equal(cases.length,4);
+  assert.deepEqual(validateScanManifest({format:'RemoteDrive-Term CP2K scan v1',cases}),cases);
+  assert.throws(()=>validateScanManifest({format:'RemoteDrive-Term CP2K scan v1',cases:[{...cases[0],output:'../../other'}]}),/无效/);
+  const sample={meta:{project:cases[0].project,type:'ENERGY_FORCE',completed:true,wallSeconds:.5},
+    evaluations:[{scfOK:true,potential:-1,refs:{force:{count:1}}}]};
+  const item=async (testCase,run,vector)=>({...testCase,...await cp2kScanRun(testCase,{data:{kind:'log',runs:[run]},
+    request:()=>[{id:1,element:'H',vector}]})});
+  const a=await item(cases[0],sample,[1,0,0]);
+  const b=await item(cases[1],{...sample,meta:{...sample.meta,project:cases[1].project}},[0,1,0]);
+  const compared=compareCp2kScan([a,b],b);
+  assert.ok(compared[0].deltaForce>72 && compared[0].deltaForce<73);
+  assert.equal(compared[0].deltaEnergy,0);
+  assert.equal(compared[0].wallSeconds,.5);
+  assert.match(cp2kScanDat(compared,b),/force_delta_rms_eV_per_A/);
+  assert.equal((await item(cases[0],{...sample,meta:{...sample.meta,completed:false}},[])).ok,undefined);
+});
+
+test('WSL CP2K 9.1 accepts generated electronic options, constraints and restart syntax', {
+  skip:process.env.RDT_CP2K_BINARY ? false : 'set RDT_CP2K_BINARY, RDT_CP2K_DIRECTORY and RDT_CP2K_DATA_DIR to WSL paths'
+},async()=>{
+  const [{cp2kDependencies},{buildCp2kInput,defaultCp2kOptions},,,{cp2kInitialSource,readCp2kInput},{formatCp2kCheck}]=await api;
+  const {checkCp2kInWsl}=require('../electron/cp2k-check.js');
+  const base=defaultCp2kOptions(frame);
+  const advanced={...base,dispersion:true,smearing:true,overrides:{H_up:{magnetization:1,u:2,orbital:0},H_down:{magnetization:-1}}};
+  const motion={...base,run:'MD',collective:[{type:'TORSION',indices:[0,1,2,3],target:90,spring:.01}]};
+  const samples=[[frame,advanced],[frame,motion]];
+  if (process.env.RDT_CP2K_SAMPLES) {
+    const model=readCp2kInput(await fs.readFile(path.join(process.env.RDT_CP2K_SAMPLES,'nvt','dual_sources-1.restart'),'utf8'));
+    const restartFrame=cp2kInitialSource(model).getFrame(0);
+    samples.push([restartFrame,{...defaultCp2kOptions(restartFrame,'next',model.settings),run:'MD',
+      restartFile:'nvt/dual_sources-1.restart',restartPositions:true,restartVelocities:true,wavefunction:'previous.wfn'}]);
+  }
+  for (const [geometry,options] of samples) {
+    const {text}=buildCp2kInput(geometry,options,{constraintBasis:'lattice'});
+    const dependencies=cp2kDependencies(text);
+    const result=await checkCp2kInWsl({text,dependencies,executable:process.env.RDT_CP2K_BINARY,
+      directory:process.env.RDT_CP2K_DIRECTORY,dataDirectory:process.env.RDT_CP2K_DATA_DIR});
+    const formatted=formatCp2kCheck(result.text,dependencies);
+    assert.match(formatted,/^语法检查通过/,formatted);
+    if (options===advanced) assert.match(formatted,/可读 · dftd3.dat/);
+    if (options.restartFile) {
+      assert.match(formatted,/可读 · nvt\/dual_sources-1.restart/);
+      assert.match(formatted,/缺失或不可读 · previous.wfn/);
+    }
+  }
+});
+
+test('CP2K 9.1 real output recognizes the completion marker and wall time', {
+  skip:process.env.RDT_CP2K_SAMPLES ? false : 'set RDT_CP2K_SAMPLES to compiled CP2K sample folder'
+},async()=>{
+  const [,,{parseCp2k},,{readCp2kInput}]=await api;
+  const source=process.env.RDT_CP2K_SAMPLES;
+  const log=await fs.readFile(path.join(source,'single','simulation-report'));
+  const {runs}=await parseCp2k({size:log.length,read:(offset,n)=>log.subarray(offset,offset+n)});
+  assert.equal(runs.at(-1).meta.completed,true);
+  assert.ok(runs.at(-1).meta.wallSeconds>0);
+  const restart=await fs.readFile(path.join(source,'nvt','dual_sources-1.restart'),'utf8');
+  assert.equal(readCp2kInput(restart).hasVelocities,true);
+});
+
+test('a real NVT continuation reads the selected wavefunction and advances the saved counters', {
+  skip:process.env.RDT_CP2K_RUN==='1' && process.env.RDT_CP2K_BINARY && process.env.RDT_CP2K_SAMPLES ?
+    false : 'set RDT_CP2K_RUN=1 and real CP2K 9.1 sample settings'
+},async()=>{
+  const [,{buildCp2kInput,defaultCp2kOptions},{parseCp2k},,{cp2kInitialSource,readCp2kInput}]=await api;
+  const fixture=path.join(process.env.RDT_CP2K_SAMPLES,'nvt');
+  const scratch=await fs.mkdtemp(path.join(os.tmpdir(),'rdt-cp2k-test-restart-'));
+  try {
+    const restart='dual_sources-1.restart', wavefunction='dual_sources-RESTART.wfn';
+    await fs.copyFile(path.join(fixture,restart),path.join(scratch,restart));
+    await fs.copyFile(path.join(fixture,wavefunction),path.join(scratch,wavefunction));
+    const model=readCp2kInput(await fs.readFile(path.join(scratch,restart),'utf8'));
+    const geometry=cp2kInitialSource(model).getFrame(0);
+    const options={...defaultCp2kOptions(geometry,'test',model.settings),project:'test-next',run:'MD',steps:2,stride:1,
+      restartFile:restart,restartPositions:true,restartCell:true,restartVelocities:true,restartCounters:true,
+      restartThermostat:true,wavefunction};
+    await fs.writeFile(path.join(scratch,'input.inp'),buildCp2kInput(geometry,options,{constraintBasis:'lattice'}).text);
+    await promisify(execFile)('wsl.exe',['--cd',scratch,'--exec','env','OMP_NUM_THREADS=1',
+      'CP2K_DATA_DIR='+process.env.RDT_CP2K_DATA_DIR,process.env.RDT_CP2K_BINARY,'-i','input.inp','-o','cp2k.out'],
+    {timeout:30000,windowsHide:true});
+    const bytes=await fs.readFile(path.join(scratch,'cp2k.out'));
+    assert.doesNotMatch(bytes.toString(),/Calculation continues using ATOMIC GUESS/);
+    const {runs}=await parseCp2k({size:bytes.length,read:(at,n)=>bytes.subarray(at,at+n)});
+    assert.equal(runs.at(-1).ended,true);
+    assert.deepEqual(runs.at(-1).rows.map(row=>[row.step,row.time]),[[4,2],[5,2.5]]);
+  } finally {
+    // Delete only this known temporary test directory under os.tmpdir().
+    if (path.dirname(scratch)===os.tmpdir() && path.basename(scratch).startsWith('rdt-cp2k-test-restart-'))
+      await fs.rm(scratch,{recursive:true,force:true});
+  }
+});

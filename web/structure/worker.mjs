@@ -1,0 +1,193 @@
+import {parseStructure} from './index.mjs';
+import {decorateCp2kFrame,prepareCp2kReference,useCp2kXyzCell} from './cp2k-input.mjs';
+import {readIndex,writeIndex,compareSnapshot,collectAnchorHashes} from './range-index-cache.mjs';
+
+let source, nextChunk = 0, xdatcarIndex;
+let analysis;
+const chunks = new Map();
+function describe(source, format) {
+    const {title, count, trajectory, warnings, units, sourceUnits, cellLayout, lammps, pbcKnown, explicitIds,constraintBasis,cp2kSettings} = source;
+    return {title, format: source.format || format, count, trajectory, warnings, units, sourceUnits, cellLayout,
+        lammps, pbcKnown, explicitIds,constraintBasis,cp2kSettings,indexMode:source.indexMode, indexedSteps: typeof source.findStep === 'function'};
+}
+function readChunk(offset, length, generation) {
+    return new Promise((resolve, reject) => {
+        const chunk = ++nextChunk;
+        chunks.set(chunk, {resolve, reject});
+        self.postMessage({chunk, offset, length, generation});
+    });
+}
+async function saveXdatcarIndex(snapshot,scan,read,key) {
+    const anchors=await collectAnchorHashes(read,snapshot.size,scan.checkpoint?.offset).catch(()=>[]);
+    const entry={...snapshot,scan,anchors};
+    if (key && anchors.length) await writeIndex(key,entry);
+    return entry;
+}
+self.onmessage = async ({data}) => {
+    if (data.chunk != null) {
+        const pending = chunks.get(data.chunk);
+        if (!pending) return;
+        chunks.delete(data.chunk);
+        if (data.error) pending.reject(new Error(data.error));
+        else pending.resolve(new Uint8Array(data.buffer));
+        return;
+    }
+    const {id, action, text, format, index, step, size, reference} = data;
+    let opened = false;
+    try {
+        let value;
+        if (action === 'open' || action === 'openStream') {
+            source = null;
+            xdatcarIndex = null;
+            const cp2k=reference?.cp2k && format!=='cp2k-input' ? prepareCp2kReference(reference.cp2k) : null;
+            const cellFocus=format==='xyz' ? data.cellFocus : undefined;
+            let firstElements;
+            const decorate=current=>cp2k || cellFocus ? {...current,...(cp2k && {constraintBasis:'lattice',cp2kSettings:cp2k.model.settings}),getFrame:async i=>{
+                let frame=await current.getFrame(i);
+                if (cellFocus) {
+                    const matchedCell=i===cellFocus.ordinal && frame.step===cellFocus.step ? cellFocus.matchedCell : undefined;
+                    const candidate=cellFocus.initialCell ?? (cp2k?.model.cell?.cell && {
+                        vectors:cp2k.model.cell.cell,referenceOnly:cp2k.model.dynamicCell});
+                    const initialCell=candidate && {...candidate,referenceOnly:candidate.referenceOnly || cp2k?.model.dynamicCell};
+                    frame=useCp2kXyzCell(frame,{initialCell,matchedCell});
+                }
+                if (cp2k?.expectedFromFirst && !cp2k.expected) {
+                    firstElements ??= Promise.resolve(i===0 ? frame : current.getFrame(0)).then(first=>first.atoms.map(atom=>atom.element));
+                    cp2k.expected=await firstElements;
+                }
+                return cp2k ? decorateCp2kFrame(frame,cp2k) : frame;
+            }} : current;
+            if (action === 'open') source=decorate(parseStructure(text,format,{reference}));
+            else {
+                const args = {size, read: readChunk, format, reference,coordinateUnit:data.coordinateUnit,
+                    progress: (loaded, total) => self.postMessage({progress: {loaded, total}}),
+                    indexed(partial) {
+                        source=decorate(partial);
+                        const info = {...describe(source, format), trajectory:true, indexing:true};
+                        if (opened) self.postMessage({indexing:info});
+                        else { opened = true; self.postMessage({id, value:info}); }
+                    }};
+                if (format === 'xdatcar') {
+                    const key=!reference && size>=2*1024*1024 ? data.cacheKey : null;
+                    const previous=key ? await readIndex(key) : null;
+                    const snapshot={size,mtime:data.mtime};
+                    const mode=await compareSnapshot(previous,snapshot,readChunk);
+                    const cached=mode==='cached' ? previous.scan : undefined;
+                    const resume=mode==='append' && previous.scan?.checkpoint ? previous.scan : undefined;
+                    source=await (await import('./vasp-stream.mjs')).openVaspStream({...args,cached,resume});
+                    source.indexMode=mode;
+                    if (!reference && data.followable)
+                        xdatcarIndex=cached ? Promise.resolve(previous) : saveXdatcarIndex(snapshot,source.scan,readChunk,key);
+                    else if (key && !cached) void saveXdatcarIndex(snapshot,source.scan,readChunk,key);
+                } else if (format==='cp2k-pdb') source=decorate(await (await import('./cp2k-pdb.mjs')).openCp2kPdbStream(args));
+                else source=decorate(await (await import('./md-stream.mjs')).openMdStream(args));
+            }
+            value = describe(source, format);
+            if (opened) { self.postMessage({indexing:{...value, indexing:false}}); return; }
+        } else if (action==='refreshXdatcar' && xdatcarIndex && source) {
+            const read=(offset,length)=>readChunk(offset,length,data.generation);
+            const previous=await xdatcarIndex;
+            const snapshot={size,mtime:data.mtime};
+            const mode=await compareSnapshot(previous,snapshot,read);
+            value={mode};
+            if (mode==='append' && previous.scan.checkpoint) {
+                const {openVaspStream}=await import('./vasp-stream.mjs');
+                const next=await openVaspStream({size,read,resume:previous.scan});
+                if (next.count<source.count) value={mode:'replace'};
+                else {
+                    source=next;
+                    source.indexMode='append';
+                    const key=size>=2*1024*1024 ? data.cacheKey : null;
+                    xdatcarIndex=saveXdatcarIndex(snapshot,source.scan,read,key);
+                    value={mode,info:{...describe(source,'xdatcar'),indexing:false}};
+                }
+            } else if (mode==='append') value={mode:'replace'};
+        } else if (['msd','rdf','paths','particleProperties'].includes(action) && source) {
+            if (analysis) throw Error('已有轨迹分析正在运行。');
+            const current = source, job = new AbortController();
+            analysis = {action,job};
+            try {
+                const {applyLammpsSettings} = await import('./lammps-settings.mjs');
+                const read = async index => {
+                    const frame = await current.getFrame(index);
+                    return frame.lammps ? applyLammpsSettings(frame,data.lammpsSettings) : frame;
+                };
+                let shown = -1;
+                const context = {
+                    signal:job.signal,
+                    progress(done,total) {
+                        const percent = Math.floor(100*done/total);
+                        if (percent !== shown) { shown = percent; self.postMessage({analysis:{id,done,total}}); }
+                    }
+                };
+                let buffers;
+                const trajectory = {count:current.count,format:current.format,getFrame:read};
+                if (action === 'msd') {
+                    value = await (await import('./msd.mjs')).computeMsd(trajectory,data.settings,context);
+                    buffers = [value.times.buffer,...value.channels.map(c=>c.values.buffer)];
+                } else if (action === 'rdf') {
+                    value = await (await import('./rdf.mjs')).computeRdfWindows(trajectory,data.settings,context);
+                    buffers = value.series.flatMap(c => [c.values.buffer,c.integral.buffer]);
+                } else if (action === 'paths') {
+                    value = await (await import('./particle-analysis.mjs')).computePaths(trajectory,data.settings,context);
+                    buffers = value.tracks.map(track => track.points.buffer);
+                } else {
+                    const {atomDisplacements,atomCoordination,measuredAtomProperty}=await import('./particle-analysis.mjs');
+                    const settings = data.settings;
+                    value=settings.property==='displacement' ? atomDisplacements(data.frame,await read(settings.reference),settings) :
+                        settings.property==='coordination' ? await atomCoordination(data.frame,settings,context) :
+                            measuredAtomProperty(data.frame,settings.property,settings.component);
+                    buffers = [value.values.buffer];
+                }
+                job.signal.throwIfAborted();
+                self.postMessage({id,value},buffers);
+                return;
+            } finally { analysis = null; }
+        } else if (['cancelMsd','cancelRdf','cancelPaths','cancelParticleProperties'].includes(action)) {
+            value = analysis?.action.toLowerCase() === action.slice(6).toLowerCase();
+            if (value) analysis.job.abort(new Error('已取消轨迹分析。'));
+        } else if (action === 'symmetry') {
+            const {standardizeCrystal} = await import('./standardize.mjs');
+            value = await standardizeCrystal(data.frame,data.tolerance);
+        } else if (action === 'stepAt' && source) {
+            value = source.stepAt ? source.stepAt(index) : (await source.getFrame(index)).step;
+        } else if (action === 'nearestStep' && source) {
+            const current = source;
+            if (!Number.isFinite(step)) throw Error('对比步号无效。');
+            let best = null, distance = Infinity, min = Infinity,max = -Infinity;
+            for (let i=0;i<current.count;i++) {
+                const at = current.stepAt ? current.stepAt(i) : (await current.getFrame(i)).step;
+                if (!Number.isSafeInteger(at)) continue;
+                min = Math.min(min,at); max = Math.max(max,at);
+                const offset = Math.abs(at-step);
+                if (offset < distance) { best = {index:i,step:at}; distance = offset; }
+            }
+            value = best && {...best,min,max};
+        } else if (action === 'stepCandidates' && source?.stepAt) {
+            const wanted=new Set(data.steps); value=[];
+            for (let i=0;i<source.count;i++) if (wanted.has(source.stepAt(i))) {
+                value.push({index:i,step:source.stepAt(i)});if (value.length>24) break;
+            }
+        } else if (action === 'batchOrdinals' && source) {
+            const current = source, {start,end,stride} = data;
+            if (![start,end,stride].every(Number.isSafeInteger) || end < start || stride < 1)
+                throw Error('请输入有效的步号范围和帧间隔。');
+            value = [];
+            let matches = 0;
+            for (let i=0;i<current.count;i++) {
+                const at = current.stepAt ? current.stepAt(i) : (await current.getFrame(i)).step;
+                if (Number.isSafeInteger(at) && at >= start && at <= end && matches++%stride === 0) value.push(i);
+            }
+        } else if (action === 'frame' && source) value = await source.getFrame(index);
+        else if (action === 'findStep' && source?.findStep) {
+            const current = source, match = await current.findStep(step);
+            value = match < current.count ? match : -1;
+        }
+        else throw Error('结构尚未打开或不支持该操作');
+        self.postMessage({id, value});
+    } catch (e) {
+        const error = String(e.message || e);
+        if (opened) self.postMessage({indexing:{...describe(source, format), indexing:false, indexError:error}});
+        else self.postMessage({id, error, cellLayout: e.cellLayout});
+    }
+};

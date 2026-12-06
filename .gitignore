@@ -1,0 +1,36 @@
+# Build output and generated portable apps
+/build/
+/build-*/
+/dist/
+/out/
+/rollback-*/
+*.class
+*.exe
+*.zip
+
+# Local state, research inputs, and diagnostics
+/data/
+/test-run/
+/test-data/
+/fixtures-local/
+**/runtime/data/
+*.log
+*.dump
+.vscode/
+.idea/
+node_modules/
+__pycache__/
+
+# Connection configuration and credentials
+.env
+.env.*
+**/.ssh/
+**/known_hosts*
+**/id_rsa*
+**/id_ed25519*
+**/id_ecdsa*
+*.pem
+*.ppk
+*.pfx
+*.key
+RemoteDrive-Term-backup-*.json

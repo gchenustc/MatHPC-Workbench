@@ -1,0 +1,622 @@
+// Electron main process for RemoteDrive-Term desktop.
+// It boots the existing Java backend (cn.hpc.term.Main) as a child process, waits for
+// the HTTP port to answer, then loads the UI served by the same Java backend.
+const { app, BrowserWindow, Menu, shell, dialog, ipcMain, clipboard, nativeImage, Tray } = require('electron');
+const os = require('os');
+const { spawn } = require('child_process');
+const path = require('path');
+const http = require('http');
+const fs = require('fs');
+const {validBatchName,validateStructureBatch,writeStructureBatch} = require('./structure-batch.js');
+const {checkCp2kInWsl} = require('./cp2k-check.js');
+const PORT = 18763;
+// Packaged layout: <exe dir>/resources/app/{electron,package.json,runtime}
+// Dev layout:      <repo>/{electron,build,lib,web}
+const APP_DIR = path.join(__dirname, '..');
+const ROOT = fs.existsSync(path.join(APP_DIR, 'runtime'))
+    ? path.join(APP_DIR, 'runtime')
+    : APP_DIR;
+
+// Some shells export this, which would force Electron into headless Node mode.
+delete process.env.ELECTRON_RUN_AS_NODE;
+let serverProc = null;
+let mainWindow = null;
+let ownedServer = false;     // true only when THIS app started the java process
+let appExiting = false;      // suppress error popups during a normal shutdown
+let dialogSvc = null;        // tiny http server exposing native dialogs to the page
+
+const DIALOG_PORT = 18764;
+
+/**
+ * Native file dialogs live in the Electron main process, not in the page. This small
+ * service lets the UI ask for one over loopback HTTP:
+ *   /pick-key   -> choose a private-key file
+ *   /pick-dir   -> choose a download folder
+ *   /pick-save  -> choose where to save one file (name given as ?name=)
+ * Each replies {path} or {cancelled:true}. Only the desktop app runs it.
+ */
+function startDialogService() {
+    if (dialogSvc) return;
+    const { dialog } = require('electron');
+    const http2 = require('http');
+    const reply = (res, obj) => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(obj));
+    };
+    dialogSvc = http2.createServer((req, res) => {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        const u = new URL(req.url, 'http://127.0.0.1');
+        let job;
+        if (u.pathname === '/pick-key') {
+            job = dialog.showOpenDialog(mainWindow, {
+                title: '选择私钥文件', properties: ['openFile'],
+                filters: [{ name: '全部文件', extensions: ['*'] }]
+            }).then(r => (r.canceled || !r.filePaths[0]) ? { cancelled: true } : { path: r.filePaths[0] });
+        } else if (u.pathname === '/pick-dir') {
+            job = dialog.showOpenDialog(mainWindow, {
+                title: '选择下载保存位置', properties: ['openDirectory', 'createDirectory']
+            }).then(r => (r.canceled || !r.filePaths[0]) ? { cancelled: true } : { path: r.filePaths[0] });
+        } else if (u.pathname === '/pick-save') {
+            const name = u.searchParams.get('name') || 'download';
+            job = dialog.showSaveDialog(mainWindow, {
+                title: '保存到本机', defaultPath: name
+            }).then(r => (r.canceled || !r.filePath) ? { cancelled: true } : { path: r.filePath });
+        } else {
+            res.writeHead(404); res.end('{}'); return;
+        }
+        job.then(o => reply(res, o)).catch(() => reply(res, { cancelled: true }));
+    });
+    dialogSvc.on('error', () => {});   // a second instance must not crash the first
+    dialogSvc.listen(DIALOG_PORT, '127.0.0.1');
+}
+
+/** Probe whether something is already serving our port. */
+function portAlive() {
+    return new Promise(resolve => {
+        const req = http.get({ host: '127.0.0.1', port: PORT, path: '/', timeout: 1200 }, res => {
+            res.resume();
+            resolve(res.statusCode === 200);
+        });
+        req.on('error', () => resolve(false));
+        req.on('timeout', () => { req.destroy(); resolve(false); });
+    });
+}
+
+/** Ask the running backend what build it is and which process serves it. */
+function backendHealth() {
+    return new Promise(resolve => {
+        const req = http.get({ host: '127.0.0.1', port: PORT, path: '/health', timeout: 1500 }, res => {
+            let body = '';
+            res.setEncoding('utf8');
+            res.on('data', c => body += c);
+            res.on('end', () => {
+                try { resolve(JSON.parse(body)); } catch (e) { resolve(null); }
+            });
+        });
+        req.on('error', () => resolve(null));
+        req.on('timeout', () => { req.destroy(); resolve(null); });
+    });
+}
+
+/** Fingerprint of the files on disk, computed the same way the backend does. */
+function diskBuildStamp() {
+    let newest = 0, files = 0;
+    const walk = (dir, depth) => {
+        let entries;
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+        for (const e of entries) {
+            const p = path.join(dir, e.name);
+            if (e.isDirectory()) { if (depth > 0) walk(p, depth - 1); }
+            else if (e.isFile()) {
+                try { newest = Math.max(newest, fs.statSync(p).mtimeMs); files++; } catch (err) {}
+            }
+        }
+    };
+    const html = path.join(ROOT, 'web', 'index.html');
+    try { newest = Math.max(newest, fs.statSync(html).mtimeMs); files++; } catch (e) {}
+    // Classes live in build/cn/hpc/term/, four levels below build. Walk the whole tree:
+    // a depth limit silently dropped every .class and made stale backends look current.
+    walk(path.join(ROOT, 'build'), 16);
+    return files + '-' + Math.round(newest);
+}
+
+/**
+ * A backend left over from an earlier launch keeps the port and keeps serving the code it
+ * started with, so newly deployed files would never take effect. Compare its build with
+ * what is on disk and stop it when they differ.
+ */
+async function replaceStaleBackend() {
+    const health = await backendHealth();
+    if (!health || health.app !== 'remotedrive-term') return false;
+    const disk = diskBuildStamp();
+    if (health.build === disk) return false;
+    console.log('[rdt] backend build ' + health.build + ' != disk ' + disk + ', restarting it');
+    try { process.kill(health.pid); } catch (e) {
+        console.log('[rdt] could not stop old backend: ' + e.message);
+        return false;
+    }
+    for (let i = 0; i < 40; i++) {
+        await new Promise(r => setTimeout(r, 250));
+        if (!(await portAlive())) return true;
+    }
+    return false;
+}
+
+function javaExecutable() {
+    // Prefer a bundled JRE, then fall back to JAVA_HOME, then PATH.
+    const bundled = path.join(ROOT, 'jre', 'bin', process.platform === 'win32' ? 'java.exe' : 'java');
+    if (fs.existsSync(bundled)) return bundled;
+    if (process.env.JAVA_HOME) {
+        const p = path.join(process.env.JAVA_HOME, 'bin', process.platform === 'win32' ? 'java.exe' : 'java');
+        if (fs.existsSync(p)) return p;
+    }
+    return 'java';
+}
+
+function classpath() {
+    const sep = process.platform === 'win32' ? ';' : ':';
+    return [
+        path.join(ROOT, 'lib', 'jsch.jar'),
+        path.join(ROOT, 'lib', 'bcprov.jar'),
+        path.join(ROOT, 'build')
+    ].join(sep);
+}
+
+function startBackend() {
+    const args = [
+        '-Drdt.home=' + ROOT,
+        '-cp', classpath(),
+        'cn.hpc.term.Main',
+        '--port', String(PORT),
+        '--no-browser'
+    ];
+    const env = {...process.env};
+    delete env.RDT_NATIVE_DRAG_KEY;
+    serverProc = spawn(javaExecutable(), args, { cwd: ROOT, windowsHide: true, env });
+    ownedServer = true;
+    serverProc.stdout.on('data', d => process.stdout.write('[java] ' + d));
+    serverProc.stderr.on('data', d => process.stderr.write('[java!] ' + d));
+    serverProc.on('exit', code => {
+        ownedServer = false;
+        // A non-zero exit is usually a port conflict: another backend is already
+        // serving us and the window works fine. Only complain when nothing answers.
+        if (code === 0 || appExiting || !mainWindow) return;
+        portAlive().then(alive => {
+            if (!alive) {
+                dialog.showErrorBox('后端已退出',
+                    'Java 服务退出（代码 ' + code + '），且本机服务不可用。请确认已安装 Java 11+。');
+            }
+        });
+    });
+}
+
+function waitForServer(timeoutMs = 40000) {
+    const started = Date.now();
+    return new Promise((resolve, reject) => {
+        const tick = () => {
+            const req = http.get({ host: '127.0.0.1', port: PORT, path: '/', timeout: 1500 }, res => {
+                res.resume();
+                if (res.statusCode === 200) resolve();
+                else retry();
+            });
+            req.on('error', retry);
+            req.on('timeout', () => { req.destroy(); retry(); });
+        };
+        const retry = () => {
+            if (Date.now() - started > timeoutMs) return reject(new Error('后端启动超时'));
+            setTimeout(tick, 350);
+        };
+        tick();
+    });
+}
+
+// ---- tray: keep running in the notification area -------------------------
+// Declared near the top: createWindow()'s close handler and window-all-closed both read
+// these, and a `let` further down would leave them in the temporal dead zone.
+let tray = null;
+let quitting = false;
+// Close button hides to the tray instead of ending the session; the tray menu can turn
+// this off, and "完全退出" always quits for real.
+let closeToTray = true;
+
+function createWindow() {
+    mainWindow = new BrowserWindow({
+        width: 1440,
+        height: 900,
+        minWidth: 980,
+        minHeight: 620,
+        backgroundColor: '#0e1512',
+        title: 'RemoteDrive-Term',
+        autoHideMenuBar: true,
+        webPreferences: {
+            // The page talks to the local Java server over HTTP only; no Node integration.
+            // preload.js exposes just the two native gestures a page cannot do itself.
+            nodeIntegration: false,
+            contextIsolation: true,
+            preload: path.join(__dirname, 'preload.js'),
+            spellcheck: false,
+            // Chromium's PDF viewer is a plugin-backed component. Without this the preview
+            // frame stays blank instead of rendering the document.
+            plugins: true
+        }
+    });
+    mainWindow.setMenu(null);
+    mainWindow.loadURL('http://127.0.0.1:' + PORT + '/');
+
+    // External links open in the real browser, never inside the app shell.
+    mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+        if (/^https?:/i.test(url)) shell.openExternal(url);
+        return { action: 'deny' };
+    });
+
+    // Closing the window keeps the app in the notification area so a running session is
+    // not torn down by accident. "完全退出" in the tray menu really quits.
+    mainWindow.on('close', ev => {
+        if (quitting || !closeToTray || !tray) return;
+        ev.preventDefault();
+        mainWindow.hide();
+    });
+    mainWindow.on('closed', () => { mainWindow = null; });
+}
+
+function isAppFrame(ev) {
+    const frame = ev.senderFrame;
+    return !!(mainWindow && frame && ev.sender === mainWindow.webContents &&
+        frame === ev.sender.mainFrame && frame.url === 'http://127.0.0.1:' + PORT + '/');
+}
+
+const structureWindows = new Map();
+const structureBatches = new Map();
+const structureUrl = 'http://127.0.0.1:' + PORT + '/?structureWindow=1';
+function structureContext(ev) {
+    const context = structureWindows.get(ev.sender.id);
+    if (!context || !ev.senderFrame || ev.senderFrame !== ev.sender.mainFrame || ev.senderFrame.url !== structureUrl) return null;
+    return context;
+}
+function readScientificFocus(value) {
+    if (!value) return null;
+    const {kind,path:related,ordinal,step,ionic,atom,format,task,coordinateUnit,initialCell,matchedCell}=value;
+    const optionalPath=name=>typeof name==='string' && name.length<=4096 && !/[\x00-\x1f]/.test(name) ? name : undefined;
+    if (kind==='cp2k' && typeof related==='string' && related.startsWith('/') && optionalPath(related)) {
+        return {kind,path:related,coordinates:optionalPath(value.coordinates),cell:optionalPath(value.cell),
+            trajectory:optionalPath(value.trajectory),focus:value.focus?.kind==='frame' ? readScientificFocus(value.focus) : undefined};
+    }
+    const bounded=(n,max)=>Number.isSafeInteger(n) && n>=0 && n<=max;
+    const cp2kFormat=kind==='frame' && ['xyz','cp2k-pdb'].includes(format);
+    const hasStep=bounded(step,Number.MAX_SAFE_INTEGER);
+    const vectors=cell=>Array.isArray(cell) && cell.length===3 && cell.every(row=>
+        Array.isArray(row) && row.length===3 && row.every(n=>Number.isFinite(n) && Math.abs(n)<=1e9)) ? cell : undefined;
+    if (!['outcar','frame'].includes(kind) || typeof related!=='string' || !related.startsWith('/') ||
+        related.length>4096 || related.includes('\0') || !bounded(ordinal,300000) ||
+        (!hasStep && !(cp2kFormat && format==='cp2k-pdb' && step==null))) return null;
+    return {kind,path:related,ordinal,step:hasStep ? step : undefined,...(cp2kFormat && {format,...(task==='vibration' && {task})}),
+        ...(format==='cp2k-pdb' && ['angstrom','bohr'].includes(coordinateUnit) && {coordinateUnit}),
+        ...(cp2kFormat && format==='xyz' && {matchedCell:vectors(matchedCell),
+            ...(vectors(initialCell?.vectors) && {initialCell:{vectors:initialCell.vectors,referenceOnly:initialCell.referenceOnly!==false}})}),
+        ionic:bounded(ionic,Number.MAX_SAFE_INTEGER) ? ionic : undefined,
+        atom:bounded(atom,100000) ? atom : undefined};
+}
+async function openStructureWindow(ev,payload) {
+    if (!payload) return false;
+    const {server,path:remotePath,mode='structure'}=payload;
+    const focus=readScientificFocus(payload.focus),caller=structureContext(ev);
+    if (mode==='cp2k-structure' && (focus?.kind!=='cp2k' || focus.path!==remotePath)) return false;
+    if (!isAppFrame(ev) && (!caller || caller.server!==server || (!focus && mode!=='electronic'))) return false;
+    if (!['structure','vasp-output','electronic','cp2k-output','cp2k-structure'].includes(mode)) return false;
+    if (typeof server !== 'string' || !server || server.length > 180 || server.includes('\0') ||
+        typeof remotePath !== 'string' || !remotePath.startsWith('/') || remotePath.length > 4096 || remotePath.includes('\0')) return false;
+    for (const context of structureWindows.values()) {
+        if (context.server !== server || context.path !== remotePath || context.mode !== mode || context.win.isDestroyed()) continue;
+        if (mode==='cp2k-structure' && JSON.stringify(context.focus)!==JSON.stringify(focus)) continue;
+        if (context.win.isMinimized()) context.win.restore();
+        context.win.show(); context.win.focus();
+        if (focus) context.win.webContents.send('rdt-scientific-focus',focus);
+        return true;
+    }
+    const win = new BrowserWindow({width:1200,height:870,minWidth:720,minHeight:560,
+        show:false,title:mode==='vasp-output' ? 'VASP 计算分析' : mode==='electronic' ? 'VASP 电子结构' : mode==='cp2k-output' ? 'CP2K 计算分析' : '结构工作台',autoHideMenuBar:true,
+        webPreferences:{nodeIntegration:false,contextIsolation:true,preload:path.join(__dirname,'preload.js')}});
+    const id = win.webContents.id;
+    structureWindows.set(id,{win,server,path:remotePath,mode,focus});
+    win.setMenu(null);
+    win.webContents.setWindowOpenHandler(({url}) => {
+        if (/^https:\/\/manual\.cp2k\.org\/cp2k-9_1-branch\//.test(url)) shell.openExternal(url).catch(()=>{});
+        return {action:'deny'};
+    });
+    win.webContents.on('will-navigate',event => event.preventDefault());
+    win.on('closed',() => structureWindows.delete(id));
+    try {
+        await win.loadURL(structureUrl);
+        if (!win.isDestroyed()) win.show();
+        return !win.isDestroyed();
+    } catch {
+        if (!win.isDestroyed()) win.close();
+        return false;
+    }
+}
+
+const validExportName = name => typeof name === 'string' && name.length > 0 && name.length <= 180 &&
+    !/[\\/<>:"|?*\x00-\x1f]/.test(name) && name !== '.' && name !== '..';
+
+async function saveStructureBatch(owner, files) {
+    const invalid = validateStructureBatch(files);
+    if (invalid) return {error:invalid};
+    const {canceled,filePaths} = await dialog.showOpenDialog(owner,{title:'选择批量导出目录',
+        defaultPath:app.getPath('downloads'),properties:['openDirectory','createDirectory']});
+    if (canceled || !filePaths[0] || owner.isDestroyed()) return {cancelled:true};
+    return writeStructureBatch(filePaths[0],files);
+}
+
+let printingAnalysis=false;
+async function printAnalysisSvg(svg,width,height) {
+    const win=new BrowserWindow({show:false,webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,
+        partition:'rdt-print-figure'}});
+    try {
+        win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+        win.webContents.on('will-navigate',event=>event.preventDefault());
+        const page='<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" '+
+            'content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'">'+
+            '<style>@page{size:'+width+'px '+height+'px;margin:0}html,body{margin:0}img{display:block;width:'+width+'px;height:'+height+
+            'px}</style><img alt="">';
+        await win.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(page));
+        const data='data:image/svg+xml;base64,'+Buffer.from(svg,'utf8').toString('base64');
+        await win.webContents.executeJavaScript('document.images[0].src='+JSON.stringify(data)+'; document.images[0].decode()');
+        return await win.webContents.printToPDF({preferCSSPageSize:true,printBackground:true,
+            margins:{top:0,right:0,bottom:0,left:0}});
+    } finally { if (!win.isDestroyed()) win.destroy(); }
+}
+
+async function saveGeneratedFile(owner, name, content, title, filters) {
+    const result = await dialog.showSaveDialog(owner, {title, filters,
+        defaultPath: path.join(app.getPath('downloads'), name)});
+    if (result.canceled || !result.filePath) return {cancelled: true};
+    let tmp;
+    try {
+        tmp = await fs.promises.mkdtemp(path.join(path.dirname(result.filePath), '.rdt-structure-'));
+        const staged = path.join(tmp, 'content');
+        await fs.promises.writeFile(staged, content, {flag:'wx'});
+        await fs.promises.link(staged, result.filePath);
+        return {path:result.filePath};
+    } catch (e) {
+        return {error:e.code === 'EEXIST' ? '目标已存在，不会覆盖。请使用新文件名。' : '无法安全保存：' + (e.code || e.message)};
+    } finally {
+        if (tmp) await fs.promises.rm(tmp, {recursive:true, force:true}).catch(() => {});
+    }
+}
+
+// ---- tray: keep running in the notification area -------------------------
+// The state itself is declared near the top, before createWindow() uses it.
+
+/** A small app icon drawn in code, so no extra asset has to ship. */
+function trayIcon() {
+    const size = 16, buf = Buffer.alloc(size * size * 4);
+    const put = (x, y, b, g, r, a) => {
+        if (x < 0 || y < 0 || x >= size || y >= size) return;
+        const i = (y * size + x) * 4;
+        buf[i] = b; buf[i + 1] = g; buf[i + 2] = r; buf[i + 3] = a;
+    };
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        const d = Math.hypot(x - 7.5, y - 7.5);
+        // Rounded green disc with a lighter terminal prompt mark in the middle.
+        if (d <= 7.2) put(x, y, 80, 92, 71, 255);
+    }
+    for (let x = 5; x <= 7; x++) { put(x, 4 + (x - 5), 214, 237, 217, 255); put(x, 10 - (x - 5), 214, 237, 217, 255); }
+    for (let x = 8; x <= 11; x++) put(x, 10, 214, 237, 217, 255);
+    return nativeImage.createFromBitmap(buf, { width: size, height: size });
+}
+
+function showWindow() {
+    if (!mainWindow) { createWindow(); return; }
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+}
+
+function createTray() {
+    if (tray) return;
+    try {
+        tray = new Tray(trayIcon());
+    } catch (e) {
+        console.error('[rdt] tray unavailable: ' + e.message);
+        return;
+    }
+    const menu = Menu.buildFromTemplate([
+        { label: '打开 RemoteDrive-Term', click: showWindow },
+        { type: 'separator' },
+        {
+            label: '关闭窗口时最小化到托盘',
+            type: 'checkbox',
+            checked: closeToTray,
+            click: item => { closeToTray = item.checked; }
+        },
+        { type: 'separator' },
+        { label: '完全退出', click: () => { quitting = true; app.quit(); } }
+    ]);
+    tray.setToolTip('RemoteDrive-Term');
+    tray.setContextMenu(menu);
+    // Left click restores the window; the menu stays on right click (Windows default).
+    tray.on('click', showWindow);
+    tray.on('double-click', showWindow);
+}
+app.whenReady().then(async () => {
+    Menu.setApplicationMenu(null);
+    ipcMain.handle('rdt-open-structure-window',openStructureWindow);
+    ipcMain.handle('rdt-structure-window-context',ev => {
+        const context = structureContext(ev);
+        return context ? {server:context.server,path:context.path,...(context.mode!=='structure' ? {mode:context.mode} : {}),
+            ...(context.focus ? {focus:context.focus} : {})} : null;
+    });
+    ipcMain.handle('rdt-desktop-directory', ev => isAppFrame(ev) ? app.getPath('desktop') : null);
+    ipcMain.handle('rdt-cp2k-check-wsl',async (ev,payload)=>{
+        if (!isAppFrame(ev) && !structureContext(ev)) return {cancelled:true};
+        try {return await checkCp2kInWsl(payload);}
+        catch(error) {return {error:error.message};}
+    });
+    ipcMain.handle('rdt-save-cp2k-archive',async (ev,{name,bytes}={})=>{
+        const owner=isAppFrame(ev) ? mainWindow : structureContext(ev)?.win;
+        if (!owner) return {cancelled:true};
+        if (!validExportName(name) || !name.endsWith('.zip') || !(bytes instanceof ArrayBuffer) ||
+            bytes.byteLength<22 || bytes.byteLength>64*1024*1024)
+            return {error:'CP2K 项目 ZIP 超过 64 MiB 或名称无效。'};
+        return saveGeneratedFile(owner,name,Buffer.from(bytes),'保存 CP2K 项目 ZIP',[{name:'ZIP',extensions:['zip']}]);
+    });
+    ipcMain.handle('rdt-save-as', async (ev, name) => {
+        if (!isAppFrame(ev) || typeof name !== 'string' || !mainWindow) return {cancelled: true};
+        const safeName = name.split(/[\\/]/).pop().replace(/[<>:"|?*\x00-\x1f]/g, '_');
+        const result = await dialog.showSaveDialog(mainWindow, {
+            title: '另存为', defaultPath: path.join(app.getPath('downloads'), safeName || 'download')
+        });
+        return result.canceled || !result.filePath ? {cancelled: true} : {path: result.filePath};
+    });
+    ipcMain.handle('rdt-save-structure', async (ev, payload) => {
+        const owner = isAppFrame(ev) ? mainWindow : structureContext(ev)?.win;
+        if (!owner || !payload) return {cancelled: true};
+        const {name, text} = payload;
+        if (!validExportName(name) ||
+            typeof text !== 'string' || !text || text.includes('\0') || Buffer.byteLength(text) > 64 * 1024 * 1024)
+            return {error: '导出名称或内容无效'};
+        const extension=path.extname(name).toLowerCase(), analysis=extension==='.dat' || extension==='.svg';
+        return saveGeneratedFile(owner,name,text,analysis ? '保存分析结果' : '另存结构（不覆盖已有文件）',
+            analysis ? [{name:extension.slice(1).toUpperCase(),extensions:[extension.slice(1)]}] : []);
+    });
+    ipcMain.handle('rdt-save-analysis-pdf',async (ev,payload)=>{
+        const owner=isAppFrame(ev) ? mainWindow : structureContext(ev)?.win;
+        if (!owner || !payload) return {cancelled:true};
+        const {name,svg,width,height}=payload;
+        if (!validExportName(name) || !/\.pdf$/i.test(name) || typeof svg!=='string' || !svg.startsWith('<svg ') ||
+            Buffer.byteLength(svg)>16*1024*1024 || ![width,height].every(n=>Number.isSafeInteger(n)&&n>=400&&n<=5000) ||
+            width*height>16000000) return {error:'PDF 图表的内容或尺寸无效。'};
+        if (printingAnalysis) return {error:'另一张图表正在导出。'};
+        printingAnalysis=true;
+        try {
+            const pdf=await printAnalysisSvg(svg,width,height);
+            if (owner.isDestroyed()) return {cancelled:true};
+            return await saveGeneratedFile(owner,name,pdf,'保存矢量图表',[{name:'PDF',extensions:['pdf']}]);
+        } catch (error) {return {error:'无法生成 PDF：'+error.message};}
+        finally {printingAnalysis=false;}
+    });
+    ipcMain.handle('rdt-save-structure-batch', (ev, files) => {
+        const owner = isAppFrame(ev) ? mainWindow : structureContext(ev)?.win;
+        return owner ? saveStructureBatch(owner,files) : {cancelled:true};
+    });
+    ipcMain.handle('rdt-structure-batch-begin', async (ev, names) => {
+        const owner = isAppFrame(ev) ? mainWindow : structureContext(ev)?.win;
+        if (!owner) return {cancelled:true};
+        const id = ev.sender.id;
+        if (structureBatches.has(id)) return {error:'已有批量导出在运行。'};
+        if (!Array.isArray(names) || !names.length || !names.every(validBatchName)) return {error:'批量导出文件名无效。'};
+        const normalized = new Set(names.map(name => name.toLowerCase()));
+        if (normalized.size !== names.length) return {error:'批次内存在重复文件名。'};
+        const batch = {names:new Set(names)};
+        structureBatches.set(id,batch);
+        const cleanup = () => structureBatches.delete(id);
+        batch.release = () => { ev.sender.removeListener('destroyed',cleanup); cleanup(); };
+        ev.sender.once('destroyed',cleanup);
+        try {
+            const {canceled,filePaths} = await dialog.showOpenDialog(owner,{title:'选择批量导出目录',
+                defaultPath:app.getPath('downloads'),properties:['openDirectory','createDirectory']});
+            if (canceled || !filePaths[0] || owner.isDestroyed()) { batch.release(); return {cancelled:true}; }
+            batch.directory = filePaths[0];
+            const present = new Set((await fs.promises.readdir(batch.directory)).map(name => name.toLowerCase()));
+            return {directory:batch.directory,conflicts:names.filter(name => present.has(name.toLowerCase()))};
+        } catch (error) { batch.release(); return {error:error.message}; }
+    });
+    ipcMain.handle('rdt-structure-batch-write', async (ev, file) => {
+        if (!isAppFrame(ev) && !structureContext(ev)) return {error:'批量导出窗口已关闭。'};
+        const batch = structureBatches.get(ev.sender.id);
+        if (!batch?.directory || batch.writing || !batch.names.has(file?.name)) return {error:'该文件不在当前批次中。'};
+        batch.writing = true;
+        try {
+            const result = await writeStructureBatch(batch.directory,[file]);
+            if (!result.error) batch.names.delete(file.name);
+            return result;
+        } finally { batch.writing = false; }
+    });
+    ipcMain.handle('rdt-structure-batch-end', ev => {
+        if (!isAppFrame(ev) && !structureContext(ev)) return;
+        structureBatches.get(ev.sender.id)?.release();
+    });
+    ipcMain.handle('rdt-save-structure-image', async (ev, payload) => {
+        const owner = isAppFrame(ev) ? mainWindow : structureContext(ev)?.win;
+        if (!owner || !payload) return {cancelled:true};
+        const {name, format, bytes} = payload;
+        if (!validExportName(name) || !['png','tiff'].includes(format) || !name.endsWith('.' + format) ||
+            !(bytes instanceof ArrayBuffer) || bytes.byteLength < 12 || bytes.byteLength > 64 * 1024 * 1024) {
+            return {error:'图片名称、格式或大小无效。'};
+        }
+        const content = Buffer.from(bytes);
+        const signature = format === 'png' ? '89504e470d0a1a0a' : '49492a00';
+        if (!content.toString('hex',0,signature.length/2).startsWith(signature)) return {error:'图片内容与格式不符。'};
+        const extensions = format === 'png' ? ['png'] : ['tiff','tif'];
+        return saveGeneratedFile(owner,name,content,'保存结构图片',[{name:format.toUpperCase(),extensions}]);
+    });
+    ipcMain.handle('rdt-terminal-copy', (ev, text) => {
+        if (!isAppFrame(ev) || typeof text !== 'string' || !text || text.length > 8000000) return false;
+        clipboard.writeText(text);
+        return true;
+    });
+    ipcMain.on('rdt-reveal', (ev, target) => {
+        try {
+            const p = String(target || '');
+            if (fs.existsSync(p)) shell.showItemInFolder(p);
+            else if (fs.existsSync(path.dirname(p))) shell.openPath(path.dirname(p));
+        } catch (e) {}
+    });
+    // PDFs must be their own top-level window: Chromium's viewer stays blank inside a frame.
+    ipcMain.on('rdt-open-window', (ev, payload) => {
+        if (!isAppFrame(ev)) return;
+        const url = String((payload && payload.url) || '');
+        if (!/^\/media\?|^http:\/\/127\.0\.0\.1:\d+\/media\?/.test(url)) return;
+        const target = url.startsWith('/') ? 'http://127.0.0.1:' + PORT + url : url;
+        const title = String((payload && payload.title) || 'PDF');
+        const win = new BrowserWindow({
+            width: 1100, height: 900, title: title,
+            autoHideMenuBar: true,
+            webPreferences: { plugins: true, nodeIntegration: false, contextIsolation: true }
+        });
+        win.setMenu(null);
+        win.loadURL(target);
+    });
+    // Reuse a backend that is already running, but only when it is the same build.
+    await replaceStaleBackend();
+    if (await portAlive()) {
+        console.log('[rdt] reusing existing backend on port ' + PORT);
+    } else {
+        startBackend();
+    }
+    try {
+        await waitForServer();
+    } catch (e) {
+        dialog.showErrorBox('无法启动', '本地服务未能就绪：' + e.message + '\n请确认已安装 Java 11 或更高版本。');
+        app.quit();
+        return;
+    }
+    createWindow();
+    startDialogService();
+    createTray();
+    app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+});
+
+function stopBackend() {
+    appExiting = true;
+    if (dialogSvc) { try { dialogSvc.close(); } catch (e) {} dialogSvc = null; }
+    // Never kill a backend we did not start (it may belong to another instance).
+    if (ownedServer && serverProc && !serverProc.killed) {
+        try { serverProc.kill(); } catch (e) {}
+    }
+    serverProc = null;
+    ownedServer = false;
+}
+// Hiding to the tray must not tear down the backend: window-all-closed only fires when
+// the window is really destroyed, which now happens only on a genuine quit.
+app.on('window-all-closed', () => {
+    if (closeToTray && tray && !quitting) return;
+    stopBackend();
+    app.quit();
+});
+app.on('before-quit', () => {
+    quitting = true;
+    if (tray) { try { tray.destroy(); } catch (e) {} tray = null; }
+    stopBackend();
+});
+process.on('exit', stopBackend);

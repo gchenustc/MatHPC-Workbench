@@ -1,0 +1,890 @@
+import {add, sub, norm} from './bonds.mjs';
+import {elementStyle, displayRadius, hasFixedAxis, FIXED_OUTLINE_COLOR} from './elements.mjs';
+import {encodeTiff} from './image-export.mjs';
+import {bondCenterDepth,bondDashVisible,createSurfaceBuffer,createSurfaceLighting,mayRenderDepth} from './surface-depth.mjs';
+
+const AXES = ['X', 'Y', 'Z'];
+const CELL_AXES = ['a', 'b', 'c'];
+const IDENTITY = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+const AXIS_COLORS = ['#fda4af', '#86efac', '#93c5fd'];
+const DARK_AXIS_COLORS = ['#b91c30', '#16653b', '#2457ac'];
+export const PRIMARY_IMAGE = {shift:[0, 0, 0], delta:[0, 0, 0]};
+const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+const LIGHT = {left:[-.34,-.38],right:[.34,-.38],top:[0,-.42],front:[0,0]};
+const SURFACE = {matte:[.36,.40,.34],gloss:[.90,.46,.46],metal:[.98,.31,.70]};
+
+function shade(color, amount) {
+  const target = amount < 0 ? 0 : 255, strength = Math.abs(amount);
+  const channels = [1,3,5].map(i => parseInt(color.slice(i,i+2),16));
+  return `rgb(${channels.map(v => Math.round(v+(target-v)*strength)).join(',')})`;
+}
+
+function sphereColor(ctx,x,y,r,color,material,[dx,dy],intensity) {
+  if (!SURFACE[material] || !intensity) return color;
+  const [shine,falloff,dark] = SURFACE[material];
+  const gradient = ctx.createRadialGradient(x+r*dx,y+r*dy,0,x,y,r);
+  gradient.addColorStop(0,shade(color,shine*intensity));
+  gradient.addColorStop(falloff,shade(color,.10*intensity));
+  gradient.addColorStop(.76,color);
+  gradient.addColorStop(1,shade(color,-dark*intensity));
+  return gradient;
+}
+
+function cellCorners(frame) {
+  const cell=frame?.cell ?? frame?.referenceCell;
+  if (!cell) return [];
+  return Array.from({length:8}, (_, mask) => cell.reduce((point, row, i) => (
+    mask & (1 << i) ? point.map((n, j) => n + row[j]) : point
+  ), frame.origin || [0, 0, 0]));
+}
+
+export function imageAtomShown(index,image,{outside,mirrorSample,requiredMirrorAtoms}) {
+  return Boolean(image && outside?.atom(index,image.shift,image.retainedOnly)!==false &&
+    (image===PRIMARY_IMAGE || !mirrorSample || mirrorSample.has(index) || requiredMirrorAtoms?.has(index)));
+}
+
+export function bondImagePlacement(frame,bond,image,scene,imageAt) {
+  const {visible,hiddenBonds,outside,mirrorSample,requiredMirrorAtoms,layer,repeatImageBonds}=scene;
+  const primary=image===PRIMARY_IMAGE;
+  if (visible && (!visible.has(bond.i) || !visible.has(bond.j))) return null;
+  if (primary && hiddenBonds?.has(bond)) return null;
+  if (!primary && (repeatImageBonds===false || mirrorSample && !mirrorSample.has(bond.i) && !requiredMirrorAtoms?.has(bond.i))) return null;
+  if (outside?.bond(bond,image.shift,image.retainedOnly)===false) return null;
+  const targetShift=add(image.shift,bond.shift), wrapped=bond.shift.some(Boolean);
+  const targetShown=imageAtomShown(bond.j,imageAt(targetShift),scene);
+  if (!primary && !targetShown && !outside?.keptBond(bond,image.shift)) return null;
+  const start=add(frame.atoms[bond.i].position,image.delta);
+  const finish=wrapped ? add(start,bond.delta) : add(frame.atoms[bond.j].position,image.delta);
+  if (layer?.isolate) {
+    const fromLayer=primary ? layer.matching.has(bond.i) : layer.contains(start);
+    const toLayer=primary && !wrapped ? layer.matching.has(bond.j) : layer.contains(finish);
+    if (!fromLayer || !toLayer) return null;
+  }
+  const implicitEndpoint=wrapped && !targetShown && outside?.atom(bond.j,targetShift)!==false;
+  return {start,finish,targetShift,targetShown,implicitEndpoint};
+}
+
+export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,onBoxPick,onBoxRect,onUnavailable,onCamera}) {
+  const win = canvas.ownerDocument.defaultView;
+  let ctx;
+  try { ctx = canvas.getContext('2d'); } catch { /* Keep the form controls usable without a canvas context. */ }
+  let frame, corners = [], selected = -1, marks = [], showCell = true, panMode = false, boxMode = false, options = {};
+  let stopped = false, raf = null, center = [0, 0, 0], extent = 1, hits = [], bondHits = [], pathHits = [], drag = null;
+  let yaw = -0.47, pitch = 0.31, zoom = 1, panX = 0, panY = 0;
+  const sprites = new Map();
+  let surfaceKey,depthCanvas,depthContext,buffer,depthHits=false;
+  const schedule = () => { if (!stopped && ctx && raf === null) raf = win.requestAnimationFrame(draw); };
+  const camera = () => ({yaw,pitch,zoom,panX,panY,extent,center:[...center]});
+  const setCamera = view => {
+    if (!view || ![view.yaw,view.pitch,view.zoom,view.panX,view.panY,view.extent].every(Number.isFinite) ||
+        !Array.isArray(view.center) || view.center.length !== 3 || !view.center.every(Number.isFinite) ||
+        view.extent <= 0 || view.zoom < .05 || view.zoom > 100) return;
+    ({yaw,pitch,zoom,panX,panY,extent,center} = {...view,center:[...view.center]});
+    schedule();
+  };
+  const inLayer = (index, position, ghost) => ghost ? options.layer.contains(position) : options.layer.matching.has(index);
+  function* atomIndices(ghost) {
+    const indices = (ghost && options.mirrorSample) || options.visible;
+    if (indices) {
+      yield* indices;
+      if (ghost && options.mirrorSample) for (const i of options.requiredMirrorAtoms || [])
+        if (!indices.has(i) && (!options.visible || options.visible.has(i))) yield i;
+    }
+    else for (let i = 0; i < (frame?.atoms.length ?? 0); i++) yield i;
+  }
+  const fit = points => {
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    let hasPoints = false;
+    const include = point => {
+      if (!point.every(Number.isFinite)) return;
+      hasPoints = true;
+      point.forEach((n, i) => { lo[i] = Math.min(lo[i], n); hi[i] = Math.max(hi[i], n); });
+    };
+    if (points) points.forEach(include);
+    else {
+      for (const i of atomIndices(false)) {
+        const point = frame.atoms[i].position;
+        if ((!options.layer?.isolate || inLayer(i,point,false)) && options.outside?.atom(i,PRIMARY_IMAGE.shift)!==false) include(point);
+      }
+      if (showCell) corners.forEach(include);
+      for (const {delta,shift,retainedOnly} of options.images ?? []) {
+        for (const i of atomIndices(true)) {
+          const point = add(frame.atoms[i].position, delta);
+          if ((!options.layer?.isolate || inLayer(i,point,true)) && options.outside?.atom(i,shift,retainedOnly)!==false) include(point);
+        }
+        if (showCell && !options.primaryCellOnly && !retainedOnly) corners.forEach(point=>include(add(point,delta)));
+      }
+      options.plane?.forEach(include);
+      for (const track of options.paths?.tracks ?? []) {
+        for (let i=0;i<track.points.length;i+=3) include(track.points.subarray(i,i+3));
+      }
+      const shell = options.coordination;
+      if (shell) {
+        const vertices = new Set([...shell.faces.flat(), ...shell.edges.flat(), shell.picked]);
+        for (const i of vertices) if (shell.neighbors[i]) include(shell.neighbors[i].position);
+      }
+    }
+    center = hasPoints ? lo.map((n, i) => n / 2 + hi[i] / 2) : [0, 0, 0];
+    extent = hasPoints ? Math.hypot(...sub(hi, center)) || 1 : 1;
+    if (!Number.isFinite(extent)) extent = Math.max(...hi.map(Math.abs), ...lo.map(Math.abs), 1);
+    zoom = 1; panX = panY = 0; schedule();
+  };
+  function draw() {
+    raf = null;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) { hits = []; bondHits = []; pathHits = []; return; }
+    const dpr = Math.min(win.devicePixelRatio || 1, 2, Math.sqrt(6e6 / (w * h)));
+    const width = Math.max(1, Math.round(w * dpr)), height = Math.max(1, Math.round(h * dpr));
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    ctx.setTransform(width / w, 0, 0, height / h, 0, 0);
+    paint(ctx, w, h, false, true);
+  }
+  function paint(ctx, w, h, transparent, live) {
+    ctx.clearRect(0, 0, w, h);
+    const {background, styles, size = 1, bondLabels} = options;
+    const channels = background && /^#[a-f0-9]{6}$/i.test(background)
+      ? [1,3,5].map(i => parseInt(background.slice(i, i+2), 16)) : null;
+    const light = channels && (channels[0]*.213 + channels[1]*.715 + channels[2]*.072) > 155;
+    if (!transparent) {
+      if (channels) ctx.fillStyle = background;
+      else {
+        const gradient = ctx.createRadialGradient(w*.5,h*.42,0,w*.5,h*.42,Math.max(w,h)*.65);
+        gradient.addColorStop(0, '#1f3045'); gradient.addColorStop(1, '#0c1522');
+        ctx.fillStyle = gradient;
+      }
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const rotate = ([x, y, z]) => {
+      const u = cy*x + sy*z, v = cy*z - sy*x;
+      return [u, cp*y - sp*v, sp*y + cp*v];
+    };
+    const scale = Math.min(w, h) * 0.36 * zoom;
+    const project = point => {
+      const [x, y, z] = rotate(point.map((n, i) => (n - center[i]) / extent));
+      const depth = options.projection === 'orthographic' ? 1 : 1 / (1 - clamp(z / 4, -0.7, 0.7));
+      return {x:w / 2 + panX + scale * x * depth, y:h / 2 + panY - scale * y * depth, z, depth};
+    };
+    const line = (a, b) => { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); };
+    const {images = [], repeatImageBonds = true, mirrorSample, cellStyle = {}} = options;
+    function drawCells() {
+      if (!showCell || !corners.length) return;
+      const projected = corners.map(project);
+      ctx.lineWidth = cellStyle.width ?? 1;
+      ctx.globalAlpha = cellStyle.opacity ?? 1;
+      for (let i = 0; i < 8; i++) for (let axis = 0; axis < 3; axis++) {
+        const bit = 1 << axis;
+        if (i & bit) continue;
+        const known = Boolean(frame.cell) && frame.pbcKnown?.[axis] !== false, periodic = known && frame.pbc?.[axis] === true;
+        ctx.strokeStyle = cellStyle.color || (light ? (periodic ? '#426181' : '#657084') : periodic ? '#79a8c7' : '#7e8c9e');
+        ctx.setLineDash(periodic ? [] : known ? [4, 4] : [1, 5]);
+        line(projected[i], projected[i | bit]);
+      }
+      ctx.strokeStyle = cellStyle.color || '#657990'; ctx.fillStyle = light ? '#43536a' : '#b6c4d2'; ctx.font = '11px system-ui';
+      ctx.setLineDash([2, 4]);
+      for (const {delta,shift,retainedOnly} of options.primaryCellOnly ? [] : images) {
+        if (retainedOnly) continue;
+        const shifted = corners.map(point => project(add(point, delta)));
+        for (let i = 0; i < 8; i++) for (const bit of [1, 2, 4]) {
+          if (!(i & bit)) line(shifted[i], shifted[i | bit]);
+        }
+        ctx.fillText(`[${shift.join(', ')}]`, shifted[0].x + 3, shifted[0].y - 3);
+      }
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
+    if (!mirrorSample) drawCells();
+
+    const atoms=frame?.atoms || [],objects=[],surfaces=[];
+    let useDepth=false;
+    const addFace=(points,color,opacity)=>{
+      for (let i=1;i<points.length-1;i++) surfaces.push({kind:'face',points:[points[0],points[i],points[i+1]],color,opacity});
+    };
+    const {renderMode = 'ball-stick', overlays = true, visible, bonds = [], selectedBond, coordination, layer} = options;
+    const {material='gloss',direction='left',intensity=.72,ambient=.31,shadows=false,atomOpacity=1} = options.lighting ?? {};
+    const lamp = LIGHT[direction] ?? LIGHT.left;
+    const lighting = {lamp,intensity,ambient};
+    const {cssOf} = createSurfaceLighting(lighting);
+    const appearanceKey = [material,direction,intensity,ambient].join('|');
+    if (surfaceKey !== appearanceKey) {sprites.clear(); surfaceKey = appearanceKey;}
+    const bondStyle = options.bondStyle ?? {};
+    const bondOpacity = bondStyle.opacity ?? 1, bondMaterial = bondStyle.material ?? 'cylinder';
+    const showBonds = renderMode === 'ball-stick' && bondOpacity > 0 && bonds.length > 0;
+    const physicalScale = options.angstrom ? scale / extent : 15 * Math.sqrt(zoom);
+    const atomColor = (atom,index) => options.atomColor?.(atom,index) || styles?.get(atom.element)?.color || elementStyle(atom.element).color;
+    const radius = (p, atom) => clamp(Math.max(2.6, displayRadius(atom.element, renderMode) * physicalScale * p.depth)
+      * size * (styles?.get(atom.element)?.size ?? 1) * (options.atomScale?.(atom) ?? 1), 1, 150);
+    const atomVisible = i => !visible || visible.has(i);
+    if (live) { hits = []; bondHits = []; pathHits = []; }
+    const labels = [];
+    const displayed = [PRIMARY_IMAGE, ...images];
+    const depthTiles = new Map(), tileSize = 64;
+    function visitTiles(left,top,right,bottom,visit) {
+      const lastY = Math.min(Math.floor(h/tileSize),Math.floor(bottom/tileSize));
+      const lastX = Math.min(Math.floor(w/tileSize),Math.floor(right/tileSize));
+      for (let y=Math.max(0,Math.floor(top/tileSize));y<=lastY;y++) {
+        for (let x=Math.max(0,Math.floor(left/tileSize));x<=lastX;x++) visit(`${x},${y}`);
+      }
+    }
+    const ghostRadius = (p,atom,sampled) => sampled ? Math.min(radius(p,atom),clamp(.7*Math.sqrt(zoom),.7,2)) : radius(p,atom);
+    for (const image of displayed) for (const i of atomIndices(image !== PRIMARY_IMAGE)) {
+      const ghost=image!==PRIMARY_IMAGE;
+      if (options.outside?.atom(i,image.shift,image.retainedOnly)===false) continue;
+      const point=ghost ? add(atoms[i].position, image.delta) : atoms[i].position;
+      const matched = layer && inLayer(i, point, ghost);
+      if (layer?.isolate && !matched) continue;
+      const p = project(point);
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+      p.r=radius(p,atoms[i]);p.index=i;p.shift=ghost ? image.shift : undefined;
+      p.outsidePicked=options.outside?.focusAtom(i,image.shift);
+      p.sampled = Boolean(ghost && mirrorSample);
+      if (p.sampled) p.r = ghostRadius(p,atoms[i],true);
+      if (p.x < -p.r - 12 || p.x > w + p.r + 12 || p.y < -p.r - 12 || p.y > h + p.r + 12) continue;
+      const atom = atoms[i];
+      p.depthRadius=p.r/(scale*p.depth);
+      if (showBonds) visitTiles(p.x-p.r,p.y-p.r,p.x+p.r,p.y+p.r,key => {
+        const tile=depthTiles.get(key);
+        if (tile) tile.push(p);else depthTiles.set(key,[p]);
+      });
+      const color=atomColor(atom,i);
+      if (!ghost && shadows && p.r>=2.6) surfaces.push({kind:'atom',p:{x:p.x-lamp[0]*p.r*.85,y:p.y-lamp[1]*p.r*.85+p.r*.23,
+        z:p.z-p.depthRadius},r:p.r*1.09,dz:0,color:'#050b13',material:'flat',opacity:.17*atomOpacity});
+      surfaces.push({kind:ghost ? 'ring' : 'atom',p,r:p.r,dz:p.depthRadius,color,material,
+        opacity:ghost ? (p.sampled ? .58 : .85) : atomOpacity});
+      objects.push({z:p.z, opaque:!ghost, draw:order => {
+        paintAtom(p, atom, ghost);
+        if (matched && !layer.isolate) {
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 8, 0, 2 * Math.PI);
+          ctx.strokeStyle = '#c9bfff'; ctx.lineWidth = 1.5; ctx.stroke();
+        }
+        if (live && (ghost || atomOpacity>0)) hits.push({...p,order});
+      }});
+    }
+    const imageKeys=new Map(displayed.map(image=>[image.shift.join(','),image]));
+    const imageAt=shift=>imageKeys.get(shift.join(','));
+    const drawnEndpoints=new Set();
+    const orderKey=(i,j,shift)=>i<=j ? i+':'+j+':'+shift.join(',') : j+':'+i+':'+shift.map(n=>-n).join(',');
+    const orderStyles=new Map(),styledOrders=new Set();
+    for (const item of options.analysisLines ?? []) {
+      if (item.indices) orderStyles.set(orderKey(item.indices[0],item.indices[1],item.shift),item);
+    }
+    if (showBonds) for (const image of (repeatImageBonds ? displayed : [PRIMARY_IMAGE])) for (const bond of bonds) {
+      const placement=bondImagePlacement(frame,bond,image,options,imageAt);
+      if (!placement) continue;
+      const {start,finish,targetShift,targetShown,implicitEndpoint}=placement;
+      const a=atoms[bond.i],b=atoms[bond.j];
+      const first = project(start), second = project(finish);
+      if (![first.x, first.y, second.x, second.y].every(Number.isFinite)) continue;
+      if ((first.x < -20 && second.x < -20) || (first.x > w + 20 && second.x > w + 20) ||
+        (first.y < -20 && second.y < -20) || (first.y > h + 20 && second.y > h + 20)) continue;
+      const dx = second.x-first.x, dy = second.y-first.y, length = Math.hypot(dx,dy), dz = second.z-first.z;
+      const targetRadius=ghostRadius(second,b,Boolean(targetShown && mirrorSample && targetShift.some(Boolean)));
+      if (implicitEndpoint) {
+        const key=bond.j+':'+targetShift.join(',');
+        if (!drawnEndpoints.has(key)) {
+          drawnEndpoints.add(key);
+          const point={...second,r:targetRadius,index:bond.j,shift:targetShift,
+            outsidePicked:options.outside?.focusAtom(bond.j,targetShift)};
+          surfaces.push({kind:'ring',p:point,r:targetRadius,color:atomColor(b,bond.j),opacity:.85});
+          objects.push({z:point.z,draw:order=>{
+            paintAtom(point,b,true);
+            if (live) hits.push({...point,order});
+          }});
+        }
+      }
+      if (!(length > 0 && Number.isFinite(length))) continue;
+      const lo = ghostRadius(first,a,Boolean(mirrorSample && image !== PRIMARY_IMAGE))/length;
+      const hi = 1-targetRadius/length;
+      if (lo >= hi) continue;
+      // Interpolate along the perspective projection, including bond depth.
+      const at = t => {
+        const u = t*first.depth/((1-t)*second.depth+t*first.depth);
+        return {x:first.x+dx*t,y:first.y+dy*t,z:first.z+dz*u,depth:first.depth+(second.depth-first.depth)*u};
+      };
+      const midpoint = at((lo+hi)/2);
+      const orderStyle=image===PRIMARY_IMAGE && orderStyles.size ? orderStyles.get(orderKey(bond.i,bond.j,bond.shift)) : undefined;
+      if (orderStyle) styledOrders.add(orderStyle);
+      const width = orderStyle?.width ?? clamp(clamp(0.14 * physicalScale * (first.depth + second.depth) / 2, 2, 13) * (bondStyle.width ?? 1),.5,40);
+      const active=options.isBondSelected?.(bond,image.shift) ||
+        selectedBond===bond && image.shift.every((n,i)=>n===(options.selectedBondImage?.[i] ?? 0));
+      if (bondLabels && image === PRIMARY_IMAGE && !active && labels.length < 100) labels.push({bond, midpoint});
+      const cuts = new Set([lo,hi]);
+      if (lo<.5 && hi>.5) cuts.add(.5);
+      if (depthTiles.size) {
+        const from = at(lo), to = at(hi), pad = width*.5 + (active ? 2 : .6);
+        visitTiles(Math.min(from.x,to.x)-pad,Math.min(from.y,to.y)-pad,
+          Math.max(from.x,to.x)+pad,Math.max(from.y,to.y)+pad,key => {
+            for (const p of depthTiles.get(key) ?? []) {
+              const f=((p.x-first.x)*dx+(p.y-first.y)*dy)/(length*length);
+              const normal=Math.hypot(p.x-first.x-dx*f,p.y-first.y-dy*f), silhouette=p.r+pad;
+              if (normal>silhouette) continue;
+              const reach=Math.sqrt(silhouette*silhouette-normal*normal)/length;
+              const left=Math.max(lo,f-reach),right=Math.min(hi,f+reach);
+              if (right<=left) continue;
+              if (left>lo) cuts.add(left);
+              if (right<hi) cuts.add(right);
+              if (Math.abs(dz)>1e-10) {
+                const front=p.z+p.depthRadius*Math.sqrt(Math.max(0,1-(normal/p.r)**2));
+                const u=(front-first.z)/dz;
+                const t=u*second.depth/((1-u)*first.depth+u*second.depth);
+                if (u>0 && u<1 && t>left && t<right) cuts.add(t);
+              }
+            }
+          });
+      }
+      const slices = [...cuts].sort((x,y) => x-y);
+      const nx=-dy/length,ny=dx/length;
+      let firstBrush,secondBrush;
+      function bondBrush(color) {
+        if (material==='flat' || !intensity) return color;
+        const rx=nx*width/2,ry=ny*width/2;
+        const gradient=ctx.createLinearGradient(midpoint.x-rx,midpoint.y-ry,midpoint.x+rx,midpoint.y+ry);
+        for (const normal of [-1,-.75,-.5,-.25,0,.25,.5,.75,1])
+          gradient.addColorStop((normal+1)/2,cssOf(color,nx*normal,ny*normal,Math.sqrt(1-normal*normal),material));
+        return gradient;
+      }
+      const shadowPoint=point=>({x:point.x-lamp[0]*width*.6,y:point.y+(.42-lamp[1]*.6)*width,z:point.z-width/(scale*point.depth),depth:point.depth});
+      for (let i=1;i<slices.length;i++) {
+        const start = slices[i-1], end = slices[i], middle = (start+end)/2;
+        const from=at(start),to=at(end),atom=middle<.5 ? a : b;
+        const color=orderStyle?.color ?? (bondStyle.scheme==='uniform' ? bondStyle.color : atomColor(atom,middle<.5 ? bond.i : bond.j));
+        const opacity=orderStyle?.opacity ?? bondOpacity*(image===PRIMARY_IMAGE ? 1 : .66);
+        const surface={kind:'bond',a:from,b:to,r:width*.5+(active ? 1.5 : 0),dz:(width/2)/(scale*midpoint.depth),
+          color:active ? '#fce282' : color,material,opacity,offset:(start-lo)*length,
+          dash:!orderStyle && bondMaterial==='dash' ? [Math.max(3,width*2.4),Math.max(2,width*1.2)] : null};
+        const shadow=shadows && image===PRIMARY_IMAGE && width>=2 ? {...surface,a:shadowPoint(from),b:shadowPoint(to),
+          r:width*.54,dz:0,color:'#050b13',material:'flat',opacity:opacity*.17} : null;
+        if (shadow) surfaces.push(shadow);
+        surfaces.push(surface);
+        objects.push({z:at(middle).z,draw:order=>{
+          if (live) bondHits.push({from,to,bond,order,width,shift:image.shift,dash:surface.dash,offset:surface.offset,
+            radius:useDepth ? surface.r : width/2+(active ? 2 : 0), depthRadius:surface.dz});
+          if (useDepth) return;
+          ctx.lineCap = 'butt';
+          if (surface.dash) { ctx.setLineDash(surface.dash); ctx.lineDashOffset=surface.offset; }
+          if (shadow) {
+            ctx.globalAlpha=shadow.opacity; ctx.lineWidth=shadow.r*2; ctx.strokeStyle=shadow.color;
+            line(shadow.a,shadow.b);
+          }
+          ctx.globalAlpha=opacity;
+          if (active) { ctx.lineWidth=width+4; ctx.strokeStyle='#fce282'; line(from,to); }
+          ctx.lineWidth=width;
+          ctx.strokeStyle=middle<.5 ? (firstBrush ??= bondBrush(color)) : (secondBrush ??= bondBrush(color));
+          line(from,to);
+          ctx.setLineDash([]); ctx.lineDashOffset = 0; ctx.lineCap = 'butt'; ctx.globalAlpha = 1;
+        }});
+      }
+    }
+    const shellPoint = i => project(coordination.neighbors[i].position);
+    const projectable = p => [p.x, p.y, p.z].every(Number.isFinite);
+    const plane = options.plane?.map(project);
+    if (plane?.length && plane.every(projectable)) {
+      if (plane.length>2) addFace(plane,'#a78bfa',.22);
+      objects.push({z:plane.reduce((sum, p) => sum + p.z, 0) / plane.length, draw:() => {
+        ctx.beginPath(); ctx.strokeStyle = '#b8a8fa'; ctx.lineWidth = 1.6;
+        if (plane.length === 1) ctx.arc(plane[0].x, plane[0].y, 4, 0, 2 * Math.PI);
+        else {
+          ctx.moveTo(plane[0].x, plane[0].y);
+          for (const p of plane.slice(1)) ctx.lineTo(p.x, p.y);
+          if (plane.length > 2) {ctx.closePath();if (!useDepth) {ctx.fillStyle='#a78bfa39';ctx.fill();}}
+        }
+        ctx.stroke();
+      }});
+    }
+    if (coordination) {
+      const {faces, edges, neighbors} = coordination;
+      for (const face of faces) {
+        const points = face.map(shellPoint);
+        if (!points.every(projectable)) continue;
+        addFace(points,'#5eead4',.23);
+        objects.push({z:points.reduce((sum, p) => sum + p.z, 0) / points.length, draw:() => {
+          ctx.beginPath(); ctx.moveTo(points[0].x, points[0].y);
+          for (const p of points.slice(1)) ctx.lineTo(p.x, p.y);
+          ctx.closePath();if (!useDepth) {ctx.fillStyle='#5eead43b';ctx.fill();}
+        }});
+      }
+      for (const edge of edges) {
+        const [a, b] = edge.map(shellPoint);
+        if (!projectable(a) || !projectable(b)) continue;
+        objects.push({z:(a.z + b.z) / 2, draw:() => {
+          ctx.strokeStyle = '#6ee7d5ce'; ctx.lineWidth = 1.5; line(a, b);
+        }});
+      }
+      for (const i of new Set([...faces.flat(), ...edges.flat()])) {
+        const neighbor = neighbors[i], atom = atoms[neighbor.index];
+        if (atomVisible(neighbor.index) && imageAtomShown(neighbor.index,imageAt(neighbor.shift),options)) continue;
+        const p = shellPoint(i);
+        if (projectable(p)) {
+          const r=radius(p,atom);
+          surfaces.push({kind:'ring',p,r,color:atomColor(atom,neighbor.index),opacity:.85});
+          objects.push({z:p.z,draw:()=>paintAtom({...p,r,index:neighbor.index},atom,true)});
+        }
+      }
+    }
+    for (const {points:vertices,color,opacity} of options.fieldFaces ?? []) {
+      const points=vertices.map(project);
+      if (!points.every(projectable)) continue;
+      addFace(points,color,opacity);
+      objects.push({z:(points[0].z+points[1].z+points[2].z)/3,draw:()=>{
+        if (useDepth) return;
+        ctx.beginPath();ctx.moveTo(points[0].x,points[0].y);ctx.lineTo(points[1].x,points[1].y);
+        ctx.lineTo(points[2].x,points[2].y);ctx.closePath();ctx.fillStyle=color;ctx.globalAlpha=opacity;ctx.fill();ctx.globalAlpha=1;
+      }});
+    }
+    for (const item of options.analysisLines ?? []) {
+      if (styledOrders.has(item)) continue;
+      const a=project(item.from),b=project(item.to);
+      if (!projectable(a) || !projectable(b)) continue;
+      const {color,width,opacity,dash}=item;
+      surfaces.push({kind:'bond',a,b,r:width/2,dz:0,color,material:'flat',opacity,dash});
+      objects.push({z:(a.z+b.z)/2,draw:()=>{
+        if (useDepth) return;
+        ctx.strokeStyle=color;ctx.globalAlpha=opacity;ctx.lineWidth=width;
+        ctx.setLineDash(dash ?? []);line(a,b);ctx.setLineDash([]);ctx.globalAlpha=1;
+      }});
+    }
+    for (const item of options.analysisPoints ?? []) {
+      const p=project(item.position);
+      if (!projectable(p)) continue;
+      const {color,size=3,opacity=1,label}=item;
+      const anchor=atoms[item.anchor],ring=Boolean(anchor);
+      const r=ring ? radius(p,anchor)+Math.max(2,size/2) : size;
+      const bondWidth=clamp(clamp(.14*physicalScale*p.depth,2,13)*(bondStyle.width ?? 1),.5,40);
+      const depth=item.onBond && showBonds ? p.z+(bondWidth/2+.2)/(scale*p.depth) : p.z;
+      surfaces.push({kind:ring ? 'ring' : 'atom',p:{...p,z:depth},r,dz:0,color,material:'flat',opacity,solid:ring});
+      objects.push({z:depth,draw:()=>{
+        if (!useDepth) {
+          ctx.fillStyle=ctx.strokeStyle=color;ctx.globalAlpha=opacity;ctx.beginPath();ctx.arc(p.x,p.y,r,0,2*Math.PI);
+          if (ring) {ctx.lineWidth=1.5;ctx.stroke();} else ctx.fill();
+          ctx.globalAlpha=1;
+        }
+        if (label) {
+          ctx.font='12px system-ui';ctx.textAlign='left';ctx.fillStyle=color;ctx.fillText(label,p.x+r+3,p.y-4);
+        }
+      }});
+    }
+    const paths = options.paths;
+    if (paths?.length > 1) {
+      const stride = Math.max(1,Math.ceil(paths.length*paths.tracks.length/16000));
+      ctx.save();
+      for (const [i,track] of paths.tracks.entries()) {
+        const highlight = i === paths.selected;
+        ctx.lineWidth = highlight ? 3.5 : 1.8;
+        ctx.globalAlpha = highlight || paths.selected < 0 ? .9 : .35;
+        let previous = project(track.points.subarray(0,3));
+        for (let j=Math.min(stride,paths.length-1);j<paths.length;j=Math.min(j+stride,paths.length-1)) {
+          const next = project(track.points.subarray(j*3,j*3+3));
+          if (projectable(previous) && projectable(next)) {
+            ctx.strokeStyle = paths.color(i,j); line(previous,next);
+            if (live && onPathPick) pathHits.push({from:previous,to:next,index:i});
+          }
+          previous = next;
+          if (j === paths.length-1) break;
+        }
+      }
+      ctx.restore();
+    }
+    if (surfaces.length && ctx.drawImage && mayRenderDepth(w,h,surfaces)) {
+      try {
+        if (!depthCanvas) {
+          depthCanvas=canvas.ownerDocument.createElement('canvas');depthContext=depthCanvas.getContext('2d');
+        }
+        if (depthContext?.createImageData && depthContext.putImageData) {
+          const ratio=Math.min(live ? 1.35 : 1.65,Math.sqrt(1050000/(w*h)),
+            live ? Math.max(1.18,win.devicePixelRatio || 1) : 1.25);
+          const width=Math.max(2,Math.round(w*ratio)),height=Math.max(2,Math.round(h*ratio));
+          if (depthCanvas.width!==width) depthCanvas.width=width;
+          if (depthCanvas.height!==height) depthCanvas.height=height;
+          buffer ||=createSurfaceBuffer();
+          const pixels=buffer.paint(width,height,w,h,surfaces,{lighting});
+          const image=depthContext.createImageData(width,height);
+          image.data.set(pixels);depthContext.putImageData(image,0,0);
+          ctx.drawImage(depthCanvas,0,0,w,h);useDepth=true;
+        }
+      } catch { /* Large or unsupported surfaces use the bounded canvas drawing path. */ }
+    }
+    if (live) depthHits=useDepth;
+    objects.sort((a,b)=>a.z-b.z || Number(Boolean(a.opaque))-Number(Boolean(b.opaque))).forEach((object,order)=>object.draw(order));
+    if (paths?.length) {
+      const visibleTracks = paths.selected >= 0 ? [[paths.selected,paths.tracks[paths.selected]]] : paths.tracks.entries();
+      ctx.save(); ctx.lineWidth = 1.5;
+      for (const [i,track] of visibleTracks) {
+        const terminal = track.points.length/3-1;
+        for (const [kind,j] of [['start',0],['end',terminal],['current',paths.current]]) {
+          if (j < 0 || j >= paths.length) continue;
+          const p = project(track.points.subarray(j*3,j*3+3));
+          if (!projectable(p) || p.x < 0 || p.x > w || p.y < 0 || p.y > h) continue;
+          const r = kind === 'current' ? 7 : 4;
+          ctx.strokeStyle = light ? '#13223b' : '#faf5d5';
+          ctx.fillStyle = paths.color(i,j);
+          ctx.beginPath();
+          if (kind === 'current') ctx.arc(p.x,p.y,r,0,2*Math.PI);
+          else if (kind === 'start') ctx.rect(p.x-r,p.y-r,r*2,r*2);
+          else {
+            ctx.moveTo(p.x,p.y-r-1); ctx.lineTo(p.x+r+1,p.y); ctx.lineTo(p.x,p.y+r+1); ctx.lineTo(p.x-r-1,p.y);
+            ctx.closePath();
+          }
+          if (kind !== 'current') ctx.fill();
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+    for (const {from,to} of options.vectors ?? []) {
+      const a = project(from), b = project(to), length = Math.hypot(b.x-a.x,b.y-a.y);
+      if (!Number.isFinite(length) || length < 2) continue;
+      const dx = (b.x-a.x)/length, dy = (b.y-a.y)/length, tip = Math.min(8,length*.45);
+      ctx.strokeStyle = '#ffcf73'; ctx.lineWidth = 1.4;
+      line(a,b);
+      ctx.beginPath(); ctx.moveTo(b.x-(dx+dy*.45)*tip,b.y-(dy-dx*.45)*tip);
+      ctx.lineTo(b.x,b.y); ctx.lineTo(b.x-(dx-dy*.45)*tip,b.y-(dy+dx*.45)*tip); ctx.stroke();
+    }
+    if (mirrorSample) drawCells();
+    function spriteFor(color) {
+      if (material === 'flat' || !intensity || !canvas.ownerDocument.createElement) return null;
+      if (sprites.has(color)) return sprites.get(color);
+      if (sprites.size >= 128) sprites.clear();
+      const sprite = canvas.ownerDocument.createElement('canvas');
+      sprite.width = sprite.height = 160;
+      const brush = sprite.getContext('2d');
+      if (!brush) return null;
+      brush.fillStyle = sphereColor(brush,80,80,79,color,material,lamp,intensity);
+      brush.beginPath(); brush.arc(80,80,79,0,2*Math.PI); brush.fill();
+      sprites.set(color,sprite);
+      return sprite;
+    }
+    function paintAtom(p, atom, ghost = false) {
+      const color = atomColor(atom,p.index);
+      if (!useDepth && !ghost && shadows && p.r>=2.6) {
+        ctx.fillStyle = light ? '#202e4a30' : '#00000055';
+        ctx.beginPath(); ctx.ellipse(p.x-lamp[0]*p.r*.85,p.y-lamp[1]*p.r*.85+p.r*.24,p.r*1.13,p.r*.83,0,0,2*Math.PI); ctx.fill();
+      }
+      if (!useDepth) {
+      ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,2*Math.PI);
+      if (ghost) {
+        ctx.strokeStyle = color; ctx.lineWidth = p.sampled ? 0.85 : 1.5;
+        if (p.sampled) ctx.globalAlpha = .58;
+        ctx.setLineDash([3, 2]); ctx.stroke(); ctx.setLineDash([]);
+        if (p.sampled) ctx.globalAlpha = 1;
+      } else {
+        ctx.globalAlpha=atomOpacity;
+        const sprite = spriteFor(color);
+        if (sprite) ctx.drawImage(sprite,p.x-p.r,p.y-p.r,2*p.r,2*p.r);
+        else {ctx.fillStyle=sphereColor(ctx,p.x,p.y,p.r,color,material,lamp,intensity);ctx.fill();}
+        ctx.globalAlpha=1;
+      }
+      }
+      if (p.outsidePicked) {
+        ctx.beginPath();ctx.arc(p.x,p.y,p.r+4,0,2*Math.PI);
+        ctx.strokeStyle=light ? '#007289' : '#a1ecff';ctx.lineWidth=2;ctx.stroke();
+      } else if (options.isAtomSelected?.(p.index,p.shift) || !ghost && (p.index===selected || options.highlight?.has(p.index))) {
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 3, 0, 2 * Math.PI);
+        ctx.strokeStyle = '#fce282'; ctx.lineWidth = 2; ctx.stroke();
+      }
+      if (!ghost && p.index !== selected && options.selectionHighlight?.has(p.index)) {
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r+3, 0, 2*Math.PI);
+        ctx.strokeStyle = light ? '#007289' : '#7de3f9'; ctx.lineWidth = 1.5; ctx.stroke();
+      }
+      if (options.markKeptAtoms && options.outside.keptAtom(p.index,p.shift ?? PRIMARY_IMAGE.shift)) {
+        const x=p.x+(p.r+5)*.7, y=p.y-(p.r+5)*.7;
+        ctx.beginPath(); ctx.moveTo(x,y-4); ctx.lineTo(x+4,y); ctx.lineTo(x,y+4); ctx.lineTo(x-4,y); ctx.closePath();
+        ctx.fillStyle=light ? '#008f83' : '#4de6cf'; ctx.fill();
+        ctx.strokeStyle=light ? '#f4fffb' : '#092e2c'; ctx.lineWidth=1; ctx.stroke();
+      }
+      if (overlays && hasFixedAxis(atom)) {
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r + (!ghost && p.index === selected ? 6 : 2), 0, 2 * Math.PI);
+        ctx.strokeStyle = FIXED_OUTLINE_COLOR; ctx.lineWidth = 1.5; ctx.stroke();
+      }
+    }
+
+    ctx.font = '11px system-ui';
+    for (const {bond, midpoint} of labels) {
+      const text = Number(bond.length.toPrecision(5)).toString();
+      ctx.lineWidth = 3; ctx.strokeStyle = light ? '#ffffff' : '#0c1522';
+      ctx.fillStyle = light ? '#192636' : '#f4f7ff';
+      ctx.strokeText(text, midpoint.x + 3, midpoint.y - 5);
+      ctx.fillText(text, midpoint.x + 3, midpoint.y - 5);
+    }
+    const pick = coordination?.neighbors[coordination.picked];
+    if (pick && atoms[selected]) {
+      const centerPoint = project(atoms[selected].position), p = project(pick.position);
+      if (projectable(centerPoint) && projectable(p)) {
+        ctx.strokeStyle = '#a7f3d0'; ctx.lineWidth = 2;
+        ctx.setLineDash([5, 3]); line(centerPoint, p); ctx.setLineDash([]);
+        ctx.beginPath(); ctx.arc(p.x, p.y, radius(p, atoms[pick.index]) + 4, 0, 2 * Math.PI); ctx.stroke();
+      }
+    }
+    const markedPoints = marks.map(project);
+    ctx.strokeStyle = '#fde68a'; ctx.fillStyle = '#fff0a9'; ctx.lineWidth = 2;
+    ctx.font = 'bold 13px system-ui';
+    markedPoints.forEach((p, i) => {
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
+      if (i && Number.isFinite(markedPoints[i - 1].x) && Number.isFinite(markedPoints[i - 1].y)) line(markedPoints[i - 1], p);
+      ctx.fillText(String(i + 1), p.x + 7, p.y - 6);
+    });
+    if (selectedBond && renderMode === 'ball-stick' && bondOpacity > 0 && atomVisible(selectedBond.i) && atomVisible(selectedBond.j)) {
+      const a = atoms[selectedBond.i], b = atoms[selectedBond.j];
+      const pickedImage=images.find(image=>image.shift.every((n,i)=>n===(options.selectedBondImage?.[i] ?? 0)));
+      const origin=add(a.position,pickedImage?.delta || PRIMARY_IMAGE.delta);
+      const first=project(origin),second=project(add(origin,selectedBond.delta));
+      const text = `${Number(selectedBond.length.toPrecision(5))} ${options.units}`;
+      const x = (first.x + second.x) / 2, y = (first.y + second.y) / 2 - 10;
+      if ([x, y].every(Number.isFinite) && b) {
+        const tw = ctx.measureText(text).width;
+        ctx.fillStyle = '#0c1522'; ctx.fillRect(x - tw / 2 - 4, y - 13, tw + 8, 17);
+        ctx.fillStyle = '#fff0a9'; ctx.fillText(text, x - tw / 2, y);
+      }
+    }
+
+    ctx.font = '600 12px system-ui';
+    const latticeAxes = frame?.cell?.length === 3;
+    const axisLabels = latticeAxes ? CELL_AXES : AXES;
+    const start = {x:41, y:h - 40};
+    const axes = axisLabels.map((axis, i) => {
+      const vector = latticeAxes ? frame.cell[i] : IDENTITY[i];
+      const length = norm(vector) || 1;
+      const [x,y,z] = rotate(vector.map(n => n / length));
+      return {axis, i, x, y:-y, z};
+    });
+    const colors = light ? DARK_AXIS_COLORS : AXIS_COLORS;
+    for (const {axis,i,x,y,z} of axes.sort((a,b) => a.z - b.z)) {
+      const end = {x:start.x + x*27, y:start.y + y*27};
+      const reach = Math.hypot(x,y);
+      ctx.strokeStyle = ctx.fillStyle = colors[i];
+      ctx.lineWidth = 1.6;
+      if (reach < .14) {
+        ctx.beginPath(); ctx.arc(end.x, end.y, z >= 0 ? 3 : 4, 0, 2 * Math.PI);
+        if (z >= 0) ctx.fill(); else ctx.stroke();
+        ctx.fillText(axis, end.x + 7, end.y - 5);
+        continue;
+      }
+      const dx = x / reach, dy = y / reach;
+      line(start, end);
+      ctx.beginPath(); ctx.moveTo(end.x, end.y);
+      ctx.lineTo(end.x - 6*dx + 3*dy, end.y - 6*dy - 3*dx);
+      ctx.lineTo(end.x - 6*dx - 3*dy, end.y - 6*dy + 3*dx);
+      ctx.closePath(); ctx.fill();
+      ctx.fillText(axis, end.x + 7*dx - 3, end.y + 7*dy + 4);
+    }
+    if (!atoms.length) {
+      ctx.fillStyle = '#bccbdf'; ctx.font = '14px system-ui'; ctx.textAlign = 'center';
+      ctx.fillText(frame ? '此帧没有原子' : '暂无可显示的结构', w / 2, h / 2); ctx.textAlign = 'start';
+    }
+  }
+  const updateZoom = (factor, anchor) => {
+    const next = clamp(zoom * factor, 0.12, 32);
+    if (anchor) {
+      const ratio = next / zoom;
+      const x = anchor.x - canvas.clientWidth / 2, y = anchor.y - canvas.clientHeight / 2;
+      panX = x + (panX - x) * ratio;
+      panY = y + (panY - y) * ratio;
+    }
+    zoom = next; schedule(); onCamera?.(camera());
+  };
+  const onDown = event => {
+    if (!ctx || drag || ![0, 1, 2].includes(event.button)) return;
+    canvas.setPointerCapture?.(event.pointerId);
+    canvas.focus({preventScroll:true});
+    const box=boxMode && event.button===0 && options.interactive!==false;
+    drag={id:event.pointerId,x:event.clientX,y:event.clientY,startX:event.clientX,startY:event.clientY,
+      moved:false,box,additive:event.shiftKey,pan:panMode || event.button!==0 || event.shiftKey,pick:event.button===0};
+    canvas.classList.add('is-dragging');
+  };
+  const onMove = event => {
+    if (event.pointerId !== drag?.id) return;
+    if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 4) return;
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    drag.x = event.clientX; drag.y = event.clientY; drag.moved = true;
+    if (drag.box) { onBoxRect?.(selectionRect(drag)); return; }
+    if (drag.pan) { panX += dx; panY += dy; }
+    else { yaw = (yaw + dx * 0.009) % (2 * Math.PI); pitch = (pitch + dy * 0.009) % (2 * Math.PI); }
+    schedule();
+    onCamera?.(camera());
+  };
+  function selectionRect({startX,startY,x,y}) {
+    const rect=canvas.getBoundingClientRect(), w=canvas.clientWidth, h=canvas.clientHeight;
+    const px=value=>clamp((value-rect.left)*w/(rect.width || 1),0,w);
+    const py=value=>clamp((value-rect.top)*h/(rect.height || 1),0,h);
+    return {left:px(Math.min(startX,x)),right:px(Math.max(startX,x)),
+      top:py(Math.min(startY,y)),bottom:py(Math.max(startY,y))};
+  }
+  function pickBox(rect,additive) {
+    const {left,right,top,bottom}=rect;
+    const atoms=hits.filter(({x,y})=>x>=left && x<=right && y>=top && y<=bottom);
+    const bonds=new Map();
+    for (const hit of bondHits) {
+      const {from,to,bond,shift,dash,offset}=hit;
+      const key=bond.i+':'+[bond.j,...bond.shift,...shift].join(',');
+      if (bonds.has(key)) continue;
+      let first=0,last=1;
+      for (const [a,b,lower,upper] of [[from.x,to.x,left,right],[from.y,to.y,top,bottom]]) {
+        if (a===b) {
+          if (a<lower || a>upper) first=Infinity;
+          continue;
+        }
+        const t0=(lower-a)/(b-a),t1=(upper-a)/(b-a);
+        first=Math.max(first,Math.min(t0,t1)); last=Math.min(last,Math.max(t0,t1));
+      }
+      if (first>last) continue;
+      if (dash) {
+        const length=Math.hypot(to.x-from.x,to.y-from.y), period=dash[0]+dash[1];
+        const phase=(offset+first*length)%period;
+        if (phase>=dash[0] && (last-first)*length<period-phase) continue;
+      }
+      bonds.set(key,hit);
+    }
+    onBoxPick?.(atoms,bonds.values(),additive);
+  }
+  const onUp = event => {
+    if (event.pointerId!==drag?.id) return;
+    const gesture=drag;
+    const additive=gesture.additive || event.shiftKey;
+    drag=null;
+    canvas.classList.remove('is-dragging');
+    if (gesture.box) onBoxRect?.(null);
+    if (event.type!=='pointerup' || options.interactive===false) return;
+    if (gesture.box && gesture.moved) {
+      if (raf!==null) { win.cancelAnimationFrame(raf); draw(); }
+      pickBox(selectionRect({...gesture,x:event.clientX,y:event.clientY}),additive);
+      return;
+    }
+    if (!gesture.pick || gesture.moved) return;
+    if (raf !== null) { win.cancelAnimationFrame(raf); draw(); }
+    const rect=canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const x=(event.clientX-rect.left)*canvas.clientWidth/rect.width;
+    const y=(event.clientY-rect.top)*canvas.clientHeight/rect.height;
+    let exact,nearby;
+    function consider(target,depth,onSurface) {
+      const previous=onSurface ? exact : nearby;
+      const priority=depthHits ? depth : target.order;
+      if (previous && (priority<previous.priority || priority===previous.priority && target.order<previous.target.order)) return;
+      const candidate={target,priority};
+      if (onSurface) exact=candidate;
+      else nearby=candidate;
+    }
+    for (const p of hits) {
+      const distance=Math.hypot(x-p.x,y-p.y);
+      if (distance>p.r+3) continue;
+      const onSurface=p.shift ? Math.abs(distance-p.r)<=1 : distance<=p.r;
+      const depth=p.z+(p.shift ? 0 : p.depthRadius*Math.sqrt(Math.max(0,1-(distance/p.r)**2)));
+      consider(p,depth,onSurface);
+    }
+    for (const hit of bondHits) {
+      const {from,to,width,radius,depthRadius,dash,offset}=hit,dx=to.x-from.x,dy=to.y-from.y;
+      const length=Math.hypot(dx,dy),projected=((x-from.x)*dx+(y-from.y)*dy)/(length*length || 1);
+      const between=projected>=0 && projected<=1;
+      if (dash && (!between || !bondDashVisible(dash,offset+projected*length))) continue;
+      const t=clamp(projected,0,1),distance=Math.hypot(x-from.x-dx*t,y-from.y-dy*t);
+      if (distance>Math.max(5,width+1)) continue;
+      const depth=bondCenterDepth(from,to,t)+depthRadius*Math.sqrt(Math.max(0,1-(distance/radius)**2));
+      consider(hit,depth,between && distance<=radius);
+    }
+    const chosen=(exact || nearby)?.target;
+    if (chosen) {
+      if (chosen.bond) onBondPick?.(chosen.bond,chosen.shift,additive);
+      else if (chosen.shift) onImagePick?.(chosen.index,chosen.shift,additive);
+      else onPick?.(chosen.index,additive);
+      return;
+    }
+    let nearest = 7, hit;
+    for (const {from,to,index} of pathHits) {
+      const dx = to.x-from.x, dy = to.y-from.y;
+      const t = clamp(((x-from.x)*dx+(y-from.y)*dy)/(dx*dx+dy*dy || 1),0,1);
+      const distance = Math.hypot(x-from.x-dx*t,y-from.y-dy*t);
+      if (distance < nearest) { nearest = distance; hit = index; }
+    }
+    if (hit!==undefined && !additive) { onPathPick(hit); return; }
+    onPick?.(-1,additive);
+  };
+  const onWheel = event => {
+    event.preventDefault();
+    const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1);
+    const rect = canvas.getBoundingClientRect();
+    const x = (event.clientX - rect.left) * canvas.clientWidth / rect.width;
+    const y = (event.clientY - rect.top) * canvas.clientHeight / rect.height;
+    if (!Number.isFinite(delta)) return;
+    updateZoom(Math.exp(-clamp(delta, -400, 400) * 0.002), Number.isFinite(x) && Number.isFinite(y) ? {x,y} : null);
+  };
+  const onKey = event => {
+    if (event.key==='Escape' && drag?.box) {
+      drag=null;
+      canvas.classList.remove('is-dragging');
+      onBoxRect?.(null);
+      event.preventDefault();
+      return;
+    }
+    const dx = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+    const dy = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+    if (dx || dy) {
+      if (panMode || event.shiftKey) { panX += dx * 16; panY += dy * 16; }
+      else { yaw += dx * 0.13; pitch += dy * 0.13; }
+      schedule();
+      onCamera?.(camera());
+    } else if (event.key === '+' || event.key === '=') updateZoom(1.2);
+    else if (event.key === '-') updateZoom(1 / 1.2);
+    else if (event.key === 'Home') { yaw = -.47; pitch = .31; fit(); onCamera?.(camera()); }
+    else return;
+    event.preventDefault();
+  };
+  const ignoreContext = event => event.preventDefault();
+  const listeners = {pointerdown:onDown, pointermove:onMove, pointerup:onUp, pointercancel:onUp, lostpointercapture:onUp, wheel:onWheel, keydown:onKey, contextmenu:ignoreContext};
+  for (const [name, listener] of Object.entries(listeners)) canvas.addEventListener(name, listener, name === 'wheel' ? {passive:false} : undefined);
+  const observer = ctx && typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(schedule) : null;
+  if (observer) observer.observe(canvas);
+  if (ctx) win.addEventListener('resize', schedule);
+  else onUnavailable?.();
+  return {
+    async capture({format, transparent, scale}) {
+      if (!ctx || !frame) throw new Error('当前没有可导出的结构画面。');
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      const width = Math.round(w * scale), height = Math.round(h * scale);
+      if (!w || !h || ![1,2,3].includes(scale) || width * height > 16e6 || width > 8192 || height > 8192) {
+        throw new Error('画面过大，请降低导出分辨率。');
+      }
+      const output = canvas.ownerDocument.createElement('canvas');
+      output.width = width; output.height = height;
+      const target = output.getContext('2d', {willReadFrequently:format === 'tiff'});
+      if (!target) throw new Error('无法创建图片画布。');
+      target.setTransform(width / w, 0, 0, height / h, 0, 0);
+      paint(target, w, h, transparent, false);
+      if (format === 'tiff') return new Blob([encodeTiff(target.getImageData(0,0,width,height), transparent)], {type:'image/tiff'});
+      return new Promise((resolve, reject) => output.toBlob(blob => blob ? resolve(blob) : reject(new Error('无法编码 PNG。')), 'image/png'));
+    },
+    update(value, index, measured, settings) {
+      if (frame!==value) {
+        if (drag?.box) {
+          drag=null;
+          canvas.classList.remove('is-dragging');
+          onBoxRect?.(null);
+        }
+        frame=value; corners=cellCorners(frame);
+      }
+      selected = index; marks = measured; options = settings; schedule();
+    },
+    fit, camera, setCamera,
+    lookAlong([x, y, z]) {
+      const radial = Math.hypot(x, z);
+      if (!Number.isFinite(Math.hypot(radial, y)) || (!radial && !y)) return;
+      yaw = radial ? Math.atan2(-x, z) : 0;
+      pitch = Math.atan2(y, radial);
+      fit();
+    },
+    centerOn(point) { center = [...point]; panX = panY = 0; schedule(); },
+    reset() { yaw = -.47; pitch = .31; fit(); },
+    zoom: updateZoom,
+    showCell(value) { showCell = value; schedule(); },
+    setPanMode(value) { panMode = value; },
+    setBoxSelection(value) { boxMode=Boolean(value && onBoxPick); canvas.classList.toggle('is-box-selecting',boxMode); },
+    dispose() {
+      stopped = true;
+      if (raf !== null) win.cancelAnimationFrame(raf);
+      observer?.disconnect();
+      win.removeEventListener('resize', schedule);
+      for (const [name, listener] of Object.entries(listeners)) canvas.removeEventListener(name, listener);
+    }
+  };
+}
+

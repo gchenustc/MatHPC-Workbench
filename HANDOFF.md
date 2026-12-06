@@ -1,0 +1,27 @@
+# RemoteDrive-Term 开发交接
+
+## 目录与入口
+
+| 目录 | 内容 |
+| --- | --- |
+| `electron/` | 桌面进程、窗口、IPC、文件保存、CP2K 本机预检和批量写出 |
+| `src/cn/hpc/term/` | Java 服务、SSH/SFTP、运行配置、传输和作业 |
+| `web/index.html` | 文件、终端、作业与各科学窗口的入口 |
+| `web/structure/` | 结构解析、索引、渲染、导出、VASP、CP2K 与 Multiwfn |
+| `tools/` | Windows 构建脚本、无凭据的回环测试和科学计算回归 |
+| `docs/` | 图文手册、演示截图和第三方许可 |
+
+## 结构和分析数据流
+
+- 文件入口按格式打开结构或计算分析。大文本由范围读取器交给 Worker，工作台只取需要的帧。正在写出的数据以完整记录为载入边界。源文件、编辑副本、视图会话和导出文件各自保存。
+- CP2K 主日志与配套文件按各自实际步号、时间和能量核对。PDB 用原始注释和 `END`／`ENDMDL` 索引完整帧。普通 XYZ 可读取同一计算的初始晶胞，变胞轨迹的初始线框只用作参考。
+- VASP 分析入口读 OUTCAR，并按证据关联 OSZICAR、XDATCAR 和电子结构文件。轨迹分析、周期镜像和原子属性由工作台管理，具有独立导出的数据列和单位。
+- Multiwfn 输入是计算后的 CHG/PQR、拓扑、键级或 CUBE 文件。配对应核对的是文件角色、网格、原子坐标与关联帧。
+
+## 验证与构建
+
+运行 [README](README.md) 中的桌面构建脚本。默认创建空的运行数据目录。发布包应保持该状态，科研数据在沙箱或本机演示目录独立准备。
+
+核心回归可使用 `node --test tools/test_cp2k_output.js tools/test_structure_workbench.js tools/test_multiwfn_results.js`。完整浏览器回归运行 `tools/test_structure_live.js`，需要可执行的 Edge 或 Chromium。设置 `RDT_DOC_SCREENSHOTS` 可重捕手册中的演示图。真实 CP2K 9.1 或 Multiwfn 样本可通过测试所声明的环境变量传入，源码仓库不附带个人算例。
+
+手册入口为 [图文操作手册](docs/使用手册.md)。新增或修改功能时，记录入口、可复现样例、验收结果及相关文件。运行时账号、路径、连接参数和调试日志留在使用者本地。

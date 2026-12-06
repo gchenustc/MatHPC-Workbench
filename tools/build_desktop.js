@@ -1,0 +1,133 @@
+// Builds the portable Electron desktop app layout under build-desktop/.
+// Layout:
+//   RemoteDrive-Term.exe      (electron.exe renamed)
+//   resources/app/            (electron main + package.json)
+//   resources/app/runtime/    (build/, lib/, web/, data/)
+const fs = require('fs');
+const path = require('path');
+const { execFileSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const ELRUN = process.env.ELRUN || path.join(process.env.TEMP, 'elrun');
+const OUT = path.resolve(process.env.RDT_PACKAGE_OUT || path.join(ROOT, 'build-desktop'));
+if (OUT === ROOT || path.relative(ROOT, OUT).startsWith('..') || path.isAbsolute(path.relative(ROOT, OUT)) || !/^build-desktop(?:-[\w-]+)?$/.test(path.basename(OUT))) {
+    throw new Error('Package output must be a build-desktop[-suffix] directory in the project');
+}
+const APP = path.join(OUT, 'resources', 'app');
+
+function rm(p) { fs.rmSync(p, { recursive: true, force: true }); }
+function copyDir(src, dst, exclude) {
+    fs.mkdirSync(dst, { recursive: true });
+    for (const e of fs.readdirSync(src, { withFileTypes: true })) {
+        if (e.name === exclude) continue;
+        const s = path.join(src, e.name), d = path.join(dst, e.name);
+        if (e.isDirectory()) copyDir(s, d);
+        else fs.copyFileSync(s, d);
+    }
+}
+
+const electronExe = process.env.RDT_ELECTRON_EXE || 'electron.exe';
+if (!['electron.exe', 'RemoteDrive-Term.exe'].includes(electronExe)) throw Error('Invalid runtime executable name');
+if (!fs.existsSync(path.join(ELRUN, electronExe))) {
+    console.error('Electron runtime not found at ' + ELRUN);
+    process.exit(1);
+}
+
+function javaSources(dir) {
+    return fs.readdirSync(dir, {withFileTypes: true}).flatMap(entry => {
+        const p = path.join(dir, entry.name);
+        return entry.isDirectory() ? javaSources(p) : entry.name.endsWith('.java') ? [p] : [];
+    });
+}
+const javac = process.env.JAVA_HOME && fs.existsSync(path.join(process.env.JAVA_HOME, 'bin', 'javac.exe'))
+    ? path.join(process.env.JAVA_HOME, 'bin', 'javac.exe') : 'javac';
+for (const file of ['web/index.html','web/desktop-refresh.css','web/vendor/pdf.mjs','web/vendor/pdf.worker.mjs','electron/preload.js']) {
+    if (!fs.statSync(path.join(ROOT, file)).isFile()) throw new Error('Missing app asset: ' + file);
+}
+console.log('cleaning ' + OUT);
+rm(OUT);
+fs.mkdirSync(APP, { recursive: true });
+
+console.log('copying electron runtime…');
+for (const e of fs.readdirSync(ELRUN, { withFileTypes: true })) {
+    const s = path.join(ELRUN, e.name);
+    const d = path.join(OUT, e.name);
+    if (e.isDirectory()) {
+        if (['locales', 'resources'].includes(e.name)) {
+            if (e.name === 'resources') {
+                const defaultApp = path.join(s, 'default_app.asar');
+                if (fs.existsSync(defaultApp)) fs.copyFileSync(defaultApp, path.join(d, 'default_app.asar'));
+            } else copyDir(s, d);
+        }
+    } else if (e.isFile() && (e.name === electronExe || /\.(?:dll|pak|bin|dat|json|html)$/.test(e.name) && e.name !== 'package.json' || ['version','LICENSE'].includes(e.name))) fs.copyFileSync(s, d);
+}
+
+console.log('selecting launcher…');
+if (electronExe !== 'RemoteDrive-Term.exe') fs.renameSync(path.join(OUT, electronExe), path.join(OUT, 'RemoteDrive-Term.exe'));
+
+console.log('writing app entry…');
+fs.copyFileSync(path.join(ROOT, 'HANDOFF.md'), path.join(OUT, '开发交接.md'));
+fs.mkdirSync(path.join(APP, 'electron'), { recursive: true });
+for (const name of ['main.js', 'preload.js', 'structure-batch.js', 'cp2k-check.js']) {
+    fs.copyFileSync(path.join(ROOT, 'electron', name), path.join(APP, 'electron', name));
+}
+fs.writeFileSync(path.join(APP, 'package.json'), JSON.stringify({
+    name: 'remotedrive-term',
+    version: '1.0.0',
+    description: 'RemoteDrive-Term desktop',
+    main: 'electron/main.js'
+}, null, 2));
+
+// Launcher that clears the ELECTRON_RUN_AS_NODE variable some shells export; without
+// that, Electron starts as plain Node and no window ever appears.
+const launcher = path.join(ROOT, 'electron', '启动RemoteDrive-Term.bat');
+if (fs.existsSync(launcher)) fs.copyFileSync(launcher, path.join(OUT, '启动RemoteDrive-Term.bat'));
+
+console.log('copying runtime (build/lib/web)…');
+const RT = path.join(APP, 'runtime');
+fs.mkdirSync(RT, { recursive: true });
+const classes = path.join(RT, 'build');
+fs.mkdirSync(classes);
+execFileSync(javac, ['--release', '11', '-encoding', 'UTF-8', '-cp',
+    ['jsch.jar', 'bcprov.jar'].map(f => path.join(ROOT, 'lib', f)).join(path.delimiter),
+    '-d', classes, ...javaSources(path.join(ROOT, 'src'))], {stdio: 'inherit'});
+copyDir(path.join(ROOT, 'lib'), path.join(RT, 'lib'));
+copyDir(path.join(ROOT, 'web'), path.join(RT, 'web'), 'native-drag.js');
+
+// Never package private connection data unless an explicit seed directory is provided.
+const dataCandidates = [process.env.RDT_DATA].filter(Boolean);
+const RT_DATA = path.join(RT, 'data');
+fs.mkdirSync(RT_DATA, { recursive: true });
+let seededFrom = null;
+for (const c of dataCandidates) {
+    if (fs.existsSync(c) && fs.readdirSync(c).length > 0) {
+        copyDir(c, RT_DATA);
+        seededFrom = c;
+        break;
+    }
+}
+if (seededFrom) console.log('seeded data from ' + seededFrom + ' (' + fs.readdirSync(RT_DATA).length + ' files)');
+else console.log('no existing data found; starting with an empty configuration');
+
+console.log('writing README…');
+fs.writeFileSync(path.join(OUT, 'README.txt'), [
+    'RemoteDrive-Term 1.0 — 桌面版',
+    '',
+    '双击 RemoteDrive-Term.exe 启动。',
+    '程序会自动启动内置的 Java 服务并打开窗口，无需浏览器、无需命令行。',
+    '',
+    '需要 Java 11 或更高版本（未内置 JRE）。',
+    '数据保存在 resources/app/runtime/data 下。',
+    ''
+].join('\r\n'), 'utf8');
+
+const size = (function sum(p) {
+    let t = 0;
+    for (const e of fs.readdirSync(p, { withFileTypes: true })) {
+        const q = path.join(p, e.name);
+        t += e.isDirectory() ? sum(q) : fs.statSync(q).size;
+    }
+    return t;
+})(OUT);
+
+console.log('done: ' + OUT + '  (' + (size / 1048576).toFixed(1) + ' MB)');

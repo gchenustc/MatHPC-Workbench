@@ -1,0 +1,48 @@
+# RemoteDrive-Term
+
+RemoteDrive-Term 是面向计算材料和分子模拟工作流的 Windows 桌面应用。可以通过 SSH/SFTP 管理超算文件和作业，查看结构与轨迹，分析 VASP、CP2K 计算结果，并导出适合 Origin 绘图的数据。
+
+![RemoteDrive-Term 结构工作台演示](docs/images/03-workbench.png)
+
+## 功能入口
+
+| 任务 | 入口 | 常见结果 |
+| --- | --- | --- |
+| 管理远程计算 | 文件、终端、作业、传输 | 文件上传和下载、文本查看、作业关注、算例整理 |
+| 查看和编辑结构 | 打开可识别的结构文件 | 晶胞、周期镜像、约束、结构副本、PNG/TIFF 和结构文件 |
+| 分析轨迹 | 结构工作台 → 分析 | MSD、扩散系数、RDF、配位、氢键、占据率、轨迹事件 |
+| 查看 VASP 输出 | 打开 OUTCAR 或算例的电子结构入口 | 能量、温度、力、磁矩、能带、态密度、功函数和 DAT |
+| 查看 CP2K 输出 | 右键文件 → CP2K 计算分析 | 日志与配套文件对齐、PDB/XYZ 当前步、NEB、振动和自由能 |
+| 制作 CP2K 输入 | 结构工作台 → 导出 → 生成 CP2K 输入 | 可视设置、项目编辑、语法预检、INP 和项目 ZIP |
+| 导入 Multiwfn 结果 | 结构工作台 → 分析 → 电子结构结果（Multiwfn） | 电荷、QTAIM、键级、弱相互作用等值面和散点图 |
+
+完整步骤、界面截图和常见提示见 [图文操作手册](docs/使用手册.md)。
+
+## 运行与构建
+
+已有桌面运行目录时，双击 `RemoteDrive-Term.exe` 或同目录的启动脚本。运行需要 Java 11 或更高版本。主程序与配套文件需要放在同一目录。
+
+从本仓库打包时，需要 Windows、JDK 11 或更高版本、Node.js 22 或更高版本，以及已解压的 Electron Windows 运行时。将示例路径改为本机路径后，在 PowerShell 中执行。
+
+```powershell
+$env:ELRUN = 'C:\tools\electron-runtime'
+$env:RDT_PACKAGE_OUT = Join-Path $PWD 'build-desktop-release'
+Remove-Item Env:RDT_DATA -ErrorAction SilentlyContinue
+node tools/build_desktop.js
+node tools/test_package.js
+```
+
+若以另一个完整的 RemoteDrive-Term 桌面目录作为 Electron 运行时来源，再设置 `$env:RDT_ELECTRON_EXE = 'RemoteDrive-Term.exe'`。构建结果位于 `build-desktop-release`，在该目录启动 `RemoteDrive-Term.exe`。
+
+日常语法与科学功能回归可直接运行。最后一条使用本机 Edge，所有文件与连接均由回环演示提供。
+
+```powershell
+node --test tools/test_cp2k_output.js tools/test_structure_workbench.js tools/test_multiwfn_results.js
+node tools/test_structure_live.js 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+```
+
+## 连接数据
+
+本仓库的初始配置是空的。首次运行后，在应用内添加自己的服务器。服务器配置、账号凭据、SSH 私钥、日志、传输记录及个人算例应保存在各自的运行环境里。默认桌面运行数据目录为 `resources/app/runtime/data`。
+
+VASP、CP2K 和 Multiwfn 的安装及许可由使用者分别管理。本项目随附的是结构查看器、文件解析器和工作流界面。第三方组件见 [组件与许可说明](THIRD_PARTY_NOTICES.md)。源码维护入口见 [开发交接](HANDOFF.md)。

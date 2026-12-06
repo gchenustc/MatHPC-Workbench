@@ -1,0 +1,58 @@
+// Verifies the packaged desktop layout is complete and that main.js resolves its paths.
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
+const PKG = path.resolve(process.env.RDT_PACKAGE_OUT || path.join(ROOT, 'build-desktop'));
+let pass = 0, fail = 0;
+const check = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n); } else { fail++; console.log('  FAIL  ' + n + (x ? '  <- ' + x : '')); } };
+
+check('electron exe renamed', fs.existsSync(path.join(PKG, 'RemoteDrive-Term.exe')));
+check('launcher bat present', fs.existsSync(path.join(PKG, '启动RemoteDrive-Term.bat')));
+
+const APP_DIR = path.join(PKG, 'resources', 'app');
+check('app package.json present', fs.existsSync(path.join(APP_DIR, 'package.json')));
+const pkg = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'package.json'), 'utf8'));
+check('main entry points at electron/main.js', pkg.main === 'electron/main.js', pkg.main);
+check('main.js present', fs.existsSync(path.join(APP_DIR, 'electron', 'main.js')));
+
+const RT = path.join(APP_DIR, 'runtime');
+check('runtime present', fs.existsSync(RT));
+for (const p of ['build/cn/hpc/term/Main.class', 'build/cn/hpc/term/Bridge$RegularTransfer.class', 'lib/jsch.jar', 'lib/bcprov.jar', 'web/index.html', 'web/desktop-refresh.css', 'web/vendor/xterm.js', 'web/vendor/pdf.mjs', 'web/vendor/pdf.worker.mjs', 'data']) {
+    check('runtime/' + p, fs.existsSync(path.join(RT, p)));
+}
+
+// main.js must prefer runtime/ when present (that is the packaged layout).
+const mainSrc = fs.readFileSync(path.join(APP_DIR, 'electron', 'main.js'), 'utf8');
+check('main.js prefers runtime dir', /runtime/.test(mainSrc) && /existsSync/.test(mainSrc));
+check('main.js clears ELECTRON_RUN_AS_NODE', /delete process\.env\.ELECTRON_RUN_AS_NODE/.test(mainSrc));
+check('main.js starts java backend', /cn\.hpc\.term\.Main/.test(mainSrc));
+check('main.js waits for the port', /waitForServer/.test(mainSrc));
+
+for (const rel of ['electron/main.js', 'electron/preload.js', 'electron/structure-batch.js','electron/cp2k-check.js']) {
+    const packaged = path.join(APP_DIR, rel);
+    check(rel + ' matches source', fs.existsSync(packaged) && fs.readFileSync(packaged).equals(fs.readFileSync(path.join(ROOT, rel))));
+}
+check('desktop handoff matches source',fs.readFileSync(path.join(PKG,'开发交接.md')).equals(fs.readFileSync(path.join(ROOT,'HANDOFF.md'))));
+check('retired drag controllers and Windows executables are excluded',
+    ['electron/native','electron/native-file-drag.js','electron/virtual-file-drag.js','runtime/web/native-drag.js']
+        .every(rel => !fs.existsSync(path.join(APP_DIR, rel))));
+function filesUnder(directory) {
+    return fs.readdirSync(directory, {withFileTypes:true}).flatMap(entry => {
+        const file = path.join(directory, entry.name);
+        return entry.isDirectory() ? filesUnder(file) : [file];
+    });
+}
+const structureAssets = filesUnder(path.join(ROOT, 'web/structure')).map(file => path.relative(ROOT, file));
+for (const rel of ['web/index.html', 'web/desktop-refresh.css', 'web/vendor/pdf.mjs', 'web/vendor/pdf.worker.mjs', ...structureAssets]) {
+    const packaged = path.join(RT, rel);
+    check(rel + ' matches source', fs.existsSync(packaged) && fs.readFileSync(packaged).equals(fs.readFileSync(path.join(ROOT, rel))));
+}
+const bridgeDir = path.join(RT, 'build', 'cn', 'hpc', 'term');
+check('Java 11 bytecode', fs.readFileSync(path.join(bridgeDir, 'Main.class')).readUInt16BE(6) === 55);
+const entries = fs.readdirSync(bridgeDir);
+check('legacy staged-drag helper excluded', !entries.some(name => name.includes('StagedDrag')));
+if (!process.env.RDT_DATA) check('package starts without private data', fs.readdirSync(path.join(RT, 'data')).length === 0);
+
+console.log(`\nRESULT: ${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

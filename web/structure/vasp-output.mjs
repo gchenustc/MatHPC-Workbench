@@ -1,0 +1,458 @@
+import {scanLines} from './md-stream.mjs';
+
+const NUM = '[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eEdD][+-]?\\d+)?';
+const tokens = new RegExp(NUM,'g');
+const atStart = source => new RegExp('^'+source,'i');
+const energy = atStart('free\\s+energy\\s+TOTEN\\s*=\\s*('+NUM+')\\s+eV\\b');
+const zeroEnergy = atStart('energy\\s+without\\s+entropy\\s*=\\s*('+NUM+')\\s+energy\\s*\\(\\s*sigma\\s*->\\s*0\\s*\\)\\s*=\\s*('+NUM+')');
+const pressure = atStart('external\\s+pressure\\s*=\\s*('+NUM+')\\s+kB\\b');
+const electron = atStart('number\\s+of\\s+electron\\s+'+NUM+'\\s+magnetization\\s+(.+)$');
+const volume = atStart('volume\\s+of\\s+cell\\s*:\\s*('+NUM+')');
+const fermi = atStart('E-fermi\\s*:\\s*('+NUM+')');
+const ekin = atStart('kinetic\\s+energy\\s+EKIN\\s*=\\s*('+NUM+')');
+const etotal = atStart('total\\s+energy\\s+ETOTAL\\s*=\\s*('+NUM+')');
+const temperature = new RegExp('\\(\\s*temperature\\s+('+NUM+')\\s*K\\s*\\)','i');
+const delta = atStart('total\\s+energy-change\\s*\\(2\\.\\s*order\\)\\s*:\\s*('+NUM+')\\s*\\(\\s*('+NUM+')');
+const setting = new RegExp('\\b(IBRION|NSW|NIONS|NWRITE|ISIF|ISPIN|LORBIT|NELM|EDIFFG|EDIFF|POTIM|PSTRESS|TEBEG|TEEND|MDALGO|SMASS|NBLOCK|ENCUT|ISMEAR|SIGMA|NELECT)\\s*=\\s*('+NUM+')','g');
+const iterator = /^-+\s*Iteration\s+(\d+)\s*\(\s*(\d+)\s*\)/i;
+const separator = /^-{4,}$/;
+const axisMark = /^magnetization\s*\(\s*([xyz])\s*\)\s*$/i;
+const completeTiming = /^General timing and accounting informations?\s+for this job/i;
+const CHUNK = 1024*1024;
+const MAX_STEPS = 300_000;
+const MAX_IONS = 100_000;
+
+const number = text => Number(text?.replace(/[dD]/g,'E'));
+function numbers(line) {
+    const values = line.match(tokens)?.map(number);
+    return values?.every(Number.isFinite) && !line.replace(tokens,'').trim() ? values : null;
+}
+
+function kind(settings) {
+    if (settings.NSW === 0 || settings.IBRION === -1) return 'static';
+    if (settings.IBRION === 0) return 'md';
+    if ([1,2,3].includes(settings.IBRION)) return 'relaxation';
+    return 'other';
+}
+const location = (line,start,end) => ({line,start,end});
+const runInfo = run => ({id:run.id,version:run.version,settings:run.settings,species:run.species,saxis:run.saxis,
+    kind:run.kind,count:run.count,kmesh:run.kmesh,finished:run.finished,ionicConverged:run.ionicConverged,
+    partial:run.partial,missingSteps:run.missingSteps});
+
+function cellMetrics(vectors) {
+    const [a,b,c] = vectors;
+    const lengths = vectors.map(v=>Math.hypot(...v));
+    if (lengths.some(value=>!value)) return {};
+    const angle = (i,j) => {
+        const dot = vectors[i].reduce((sum,n,k)=>sum+n*vectors[j][k],0)/(lengths[i]*lengths[j]);
+        return Math.acos(Math.min(1,Math.max(-1,dot)))*180/Math.PI;
+    };
+    const det = a[0]*(b[1]*c[2]-b[2]*c[1])-a[1]*(b[0]*c[2]-b[2]*c[0])+a[2]*(b[0]*c[1]-b[1]*c[0]);
+    return {a:lengths[0],b:lengths[1],c:lengths[2],alpha:angle(1,2),beta:angle(0,2),gamma:angle(0,1),volume:Math.abs(det)};
+}
+
+function buildSpecies(types,counts,nions) {
+    if (!counts?.length || counts.some(n=>!Number.isSafeInteger(n) || n<1) ||
+        counts.reduce((sum,n)=>sum+n,0)!==nions) return [];
+    let start=1;
+    return counts.map((count,i)=>{
+        const element = types[i] || '';
+        const group = {element,first:start,last:start+count-1};
+        start += count;
+        return group;
+    });
+}
+
+export async function parseOutcar({size,read,progress,report,signal,resume}) {
+    if (!Number.isSafeInteger(size) || size < 1) throw Error('OUTCAR 文件为空。');
+    const base=resume?.checkpoint, start=base?.offset || 0, prefix=base?.count || 0;
+    const runs=resume ? resume.runs.slice(0,base.run.id-1).map(row=>({...row})).concat({...base.run}) : [];
+    const records=resume ? resume.records.slice(0,prefix) : [];
+    let run=runs.at(-1), step, table, lattice, phase, electronic, pending=[], recognized=Boolean(base),checkpoint=base;
+    function startRun(version = '') {
+        run = {id:runs.length+1,version,settings:{},types:[],species:[],count:0,kind:'other',
+            finished:false,ionicConverged:false,partial:false,missingSteps:0};
+        runs.push(run);
+    }
+    function freezeHeader() {
+        if (run.headerReady) return;
+        run.kind = kind(run.settings);
+        run.species = buildSpecies(run.types,run.counts,run.settings.NIONS);
+        run.headerReady = true;
+    }
+    function startStep(n,ref) {
+        freezeHeader();
+        const {incompleteScf,...current}=run;
+        checkpoint={offset:ref.start,line:ref.line,count:records.length,run:current};
+        step = {run:run.id,step:n,data:{},refs:{step:ref},tables:{},scfCount:0,scfConverged:false,complete:false};
+        electronic = undefined;
+        phase = 'scf';
+    }
+    function publish() {
+        if (!report) return;
+        report({runs:runs.map(runInfo),records:pending},{runs,records});
+        pending = [];
+    }
+    function saveStep(boundary = false) {
+        if (!step) return;
+        if (table || lattice) step.partial = true;
+        table = lattice = null;
+        const mdComplete = (run.kind !== 'md' && !step.md) || step.thermoComplete || step.loopComplete;
+        const energyComplete = Object.hasOwn(step.data,'toten') && (step.energyPair || step.loopComplete || run.finished || boundary);
+        if (energyComplete && (mdComplete || boundary || run.finished && !step.md)) {
+            if (step.magTotal?.iter === step.scfCount) {
+                const v = step.magTotal.values;
+                if (v.length===1 && run.settings.noncollinear !== true) step.data.magTotal = v[0];
+                if (v.length===3) {
+                    [step.data.magX,step.data.magY,step.data.magZ] = v;
+                    step.data.magNorm = Math.hypot(...v);
+                }
+                step.refs.magnetism ||= step.magTotal.ref;
+            }
+            if (step.magGroup?.iter === step.scfCount) {
+                for (const [key,ref] of Object.entries(step.magGroup.tables)) step.tables[key] = ref;
+            }
+            step.data.scfCount = step.scfCount || undefined;
+            if (step.lastFermi?.sub === step.scfCount) { step.data.fermi = step.lastFermi.value; step.refs.fermi = step.lastFermi.ref; }
+            if (electronic?.delta !== undefined) step.data.scfDelta = electronic.delta;
+            step.complete = mdComplete && !step.partial;
+            step.partial ||= !mdComplete;
+            run.partial ||= Boolean(step.partial);
+            const previous = records.at(-1);
+            if (previous?.run === run.id) run.missingSteps += Math.max(0,step.step-previous.step-1);
+            if (records.length >= MAX_STEPS) throw Error('OUTCAR 超过当前可索引的 300,000 个离子步。');
+            step.id = records.length;
+            records.push(step);
+            pending.push({id:step.id,run:step.run,step:step.step,data:step.data,refs:step.refs,
+                tables:Object.keys(step.tables),scfConverged:step.scfConverged,partial:step.partial});
+            run.count++;
+        } else if (step.scfCount || step.md || Object.keys(step.data).length) {
+            run.partial = true;
+            if (!run.incompleteScf || !run.count) run.incompleteScf = step;
+        }
+        step = electronic = undefined;
+    }
+    function startTable(key,ref) {
+        const expected = run.settings.NIONS;
+        if (!Number.isSafeInteger(expected) || expected < 1 || expected > MAX_IONS) return;
+        table = {key,ref,expected,count:0,max:0,sum:0,atom:1};
+    }
+    function finishTable(end) {
+        const t = table;
+        table = null;
+        if (t.count !== t.expected) return;
+        const ref = {...t.ref,end,count:t.count};
+        if (t.key === 'force') {
+            step.tables.force = ref;
+            step.refs.force = ref;
+            step.data.forceMax = t.max;
+            step.data.forceRms = Math.sqrt(t.sum/t.count);
+            step.data.forceAtom = t.atom;
+        } else {
+            if (t.key==='mx' || step.magGroup?.iter !== step.scfCount)
+                step.magGroup = {iter:step.scfCount,tables:{}};
+            step.magGroup.tables[t.key] = ref;
+            step.refs.magnetism = ref;
+        }
+    }
+    function tableLine(line,ref) {
+        const t = table, values = numbers(line);
+        if (values && (t.key==='force' ? values.length===6 : values.length>=5 && values[0]===t.count+1)) {
+            if (t.count >= t.expected) { table = null; return false; }
+            t.count++;
+            if (t.key === 'force') {
+                const force = Math.hypot(...values.slice(3));
+                t.sum += force*force;
+                if (force>t.max) { t.max=force; t.atom=t.count; }
+            }
+            return true;
+        }
+        if (separator.test(line) && !t.count || !t.count && (!line || /^#\s*of ion\b/i.test(line))) return true;
+        if (t.count===t.expected && (separator.test(line) || /^tot\s/i.test(line) || t.key!=='force' && !line)) {
+            finishTable(ref.end);
+            return true;
+        }
+        step.partial = true;
+        table = null;
+        return false;
+    }
+    function feed(raw,start,end,index,terminated) {
+        if (!terminated) { if (raw.trim() && run) run.partial = true; return; }
+        const line = raw.trim();
+        if (!line && !table) return;
+        const ref = location(index,start,end);
+        const version = /^vasp[.\s]+(\d+\.\d+\.\d+)(?=\.|\s|$)/i.exec(line);
+        if (version) {
+            if (run?.version || run?.headerReady) { saveStep(false); startRun(version[1]); }
+            else if (run) run.version = version[1];
+            else startRun(version[1]);
+            recognized = true;
+            return;
+        }
+        if (!run) startRun();
+        if (step) step.end = end;
+        const match = iterator.exec(line);
+        if (match) {
+            if (step) step.end = start;
+            const n = Number(match[1]), sub = Number(match[2]);
+            if (!Number.isSafeInteger(n) || !Number.isSafeInteger(sub) || n < 1 || sub < 1) return;
+            recognized = true;
+            if (step && (n < step.step || n===step.step && sub===1 && (step.loopComplete || run.finished))) {
+                saveStep(false);
+                const previous = run;
+                startRun(previous.version);
+                run.settings = {...previous.settings};
+                run.types = [...previous.types]; run.counts = previous.counts; run.saxis = previous.saxis; run.kmesh=previous.kmesh;
+                run.partial = true;
+            }
+            if (!step || n !== step.step) { saveStep(true); startStep(n,ref); }
+            if (table || lattice) { step.partial = true; table = lattice = null; }
+            step.end = end;
+            step.scfCount = Math.max(sub,step.scfCount);
+            electronic = {iteration:sub,ref};
+            phase = 'scf';
+            return;
+        }
+        if (table && tableLine(line,ref)) return;
+        if (lattice) {
+            const v = numbers(line);
+            if (v?.length===6) {
+                lattice.rows.push(v.slice(0,3));
+                if (lattice.rows.length===3) {
+                    const {volume:calculated,...metrics} = cellMetrics(lattice.rows);
+                    if (!Object.hasOwn(step.data,'volume') && Number.isFinite(calculated)) step.data.volume = calculated;
+                    Object.assign(step.data,metrics);
+                    if (calculated>0) step.geometryCell={...lattice.ref,end};
+                    step.refs.cell ||= lattice.ref;
+                    lattice = null;
+                }
+                return;
+            }
+            lattice = null;
+        }
+        if (completeTiming.test(line)) { run.finished=true; return; }
+        if (/reached required accuracy.*stopping structural energy minimisation/i.test(line)) { run.ionicConverged=true; return; }
+        if (!run.headerReady) {
+            for (const tag of line.matchAll(setting)) run.settings[tag[1]] = number(tag[2]);
+            const noncollinear = /\bLNONCOLLINEAR\s*=\s*\.?(T|F)\b/i.exec(line);
+            if (noncollinear) run.settings.noncollinear = noncollinear[1].toUpperCase()==='T';
+            const saxis = /^SAXIS\s*=\s*(.+)/i.exec(line);
+            if (saxis) run.saxis = numbers(saxis[1])?.slice(0,3);
+            const species = /^VRHFIN\s*=\s*([A-Z][a-z]?)\s*:/i.exec(line);
+            if (species) run.types.push(species[1]);
+            const counts = /^ions per type\s*=\s*(.+)/i.exec(line);
+            if (counts) run.counts = numbers(counts[1]);
+            const mesh = /^generate k-points for:\s*(\d+)\s+(\d+)\s+(\d+)\b/i.exec(line);
+            if (mesh) run.kmesh=mesh.slice(1).map(Number);
+        }
+        if (/^FREE\s+ENERG(?:IE|Y)\s+OF\s+THE\s+ION-ELECTRON\s+SYSTEM/i.test(line)) {
+            if (!step && /^(static)$/.test(kind(run.settings))) startStep(1,ref);
+            if (step) { phase = 'ionic'; step.refs.energy = ref; step.scfEnd = start; }
+            recognized = true;
+            return;
+        }
+        if (!step) return;
+        if (/aborting loop because EDIFF is reached/i.test(line)) { step.scfConverged = true; return; }
+        if (/^LOOP\+\s*:/i.test(line)) { step.loopComplete = true; return; }
+        if (/^ENERGY OF THE ELECTRON-ION-THERMOSTAT SYSTEM/i.test(line)) {
+            phase = 'thermo'; step.md = true; run.kind = 'md'; step.refs.thermo = ref; return;
+        }
+        if (/^POSITION\s+TOTAL-FORCE\b/i.test(line)) { startTable('force',ref); return; }
+        const axis = axisMark.exec(line);
+        if (axis) { startTable('m'+axis[1].toLowerCase(),ref); return; }
+        if (/^direct lattice vectors\s+reciprocal lattice/i.test(line)) { lattice = {rows:[],ref}; return; }
+        let saved = pressure.exec(line);
+        if (saved && run.settings.ISIF !== 0) { step.data.pressure = number(saved[1]); step.refs.pressure = ref; return; }
+        if (/^in kB\s/i.test(line) && run.settings.ISIF >= 2) {
+            const v = numbers(line.slice(5));
+            if (v?.length===6) {
+                ['xx','yy','zz','xy','yz','zx'].forEach((key,i)=>{ step.data['s'+key]=v[i]; });
+                step.refs.stress=ref;
+            }
+            return;
+        }
+        saved = volume.exec(line);
+        if (saved) { step.data.volume=number(saved[1]); step.refs.cell=ref; return; }
+        saved = energy.exec(line);
+        if (saved) {
+            if (phase==='ionic') { step.data.toten=number(saved[1]); step.refs.energy=ref; }
+            else if (phase==='scf' && electronic) { electronic.energy=number(saved[1]); electronic.ref=ref; }
+            return;
+        }
+        saved = zeroEnergy.exec(line);
+        if (saved && phase==='ionic') {
+            step.data.noEntropy=number(saved[1]); step.data.sigma0=number(saved[2]); step.energyPair=true; return;
+        }
+        saved = electron.exec(line);
+        if (saved && (run.settings.ISPIN===2 || run.settings.noncollinear)) {
+            const v = numbers(saved[1]);
+            if (v?.length===1 || v?.length===3) step.magTotal={values:v,iter:step.scfCount,ref};
+            return;
+        }
+        saved = fermi.exec(line);
+        if (saved) {
+            step.lastFermi = {value:number(saved[1]),sub:step.scfCount,ref};
+            return;
+        }
+        saved = delta.exec(line);
+        if (saved && phase==='scf' && electronic) {
+            electronic.delta=number(saved[1]); electronic.eigenDelta=number(saved[2]); return;
+        }
+        if (phase==='thermo') {
+            saved = ekin.exec(line);
+            if (saved) step.data.ekin = number(saved[1]);
+            saved = temperature.exec(line);
+            if (saved) step.data.temperature = number(saved[1]);
+            saved = etotal.exec(line);
+            if (saved) { step.data.etotal = number(saved[1]); step.thermoComplete=true; }
+        }
+    }
+    await scanLines(size-start,async (offset,length)=>{
+        signal?.throwIfAborted();
+        return read(start+offset,length);
+    },(raw,from,to,number,ended)=>feed(raw,start+from,start+to,(base?.line || 1)+number-1,ended),loaded=>{
+        publish(); progress?.(start+loaded,size);
+    });
+    signal?.throwIfAborted();
+    if (!recognized) throw Error('未找到 VASP 版本头或离子步标记。请选择 OUTCAR 文本文件。');
+    saveStep();
+    publish();
+    progress?.(size,size);
+    return {runs,records,checkpoint};
+}
+
+export function outcarBatch(output,from=0) {
+    return {runs:output.runs.map(runInfo),records:output.records.slice(from).map(row=>({
+        id:row.id,run:row.run,step:row.step,data:row.data,refs:row.refs,tables:Object.keys(row.tables),
+        scfConverged:row.scfConverged,partial:row.partial
+    }))};
+}
+
+function tagged(line,key) {
+    const result = new RegExp('(?:^|\\s)'+key+'\\s*=\\s*('+NUM+')(?=\\s|$)').exec(line);
+    return result ? number(result[1]) : undefined;
+}
+export function parseOszicar(text) {
+    const segments = [];
+    let rows = new Map(), scf = [], previousStep = 0;
+    for (const [index,line] of text.split(/\r?\n/).entries()) {
+        const iteration = /^\s*[A-Z][A-Z0-9-]*:\s*(\d+)\s+(\S+)\s+(\S+)\s+(\S+)/.exec(line);
+        if (iteration) {
+            scf.push({iteration:Number(iteration[1]),energy:number(iteration[2]),delta:number(iteration[3]),eigenDelta:number(iteration[4])});
+            continue;
+        }
+        const match = /^\s*(\d+)\s+(?=(?:F|T)\s*=)/.exec(line);
+        if (!match) continue;
+        const step = Number(match[1]), energy = tagged(line,'F');
+        if (!Number.isFinite(energy) || !Number.isSafeInteger(step) || step<1) continue;
+        if (!segments.length || step <= previousStep) { rows = new Map(); segments.push(rows); }
+        previousStep = step;
+        rows.set(step,{energy,sigma0:tagged(line,'E0'),temperature:tagged(line,'T'),etotal:tagged(line,'E'),
+            ekin:tagged(line,'EK'),magTotal:tagged(line,'mag'),scf,line:index+1,text:line.trim()});
+        scf = [];
+    }
+    return segments;
+}
+
+const equivalentEnergy = (a,b) => Math.abs(a-b) <= 0.000025 + Math.max(Math.abs(a),Math.abs(b))*1e-8;
+export function matchOszicar(output,text) {
+    const sections = parseOszicar(text), patches = [];
+    const runs = output.runs.filter(run=>run.count);
+    let verified=0, conflicts=0, unconfirmed=0;
+    if (sections.length !== runs.length) return {patches,verified,conflicts,unconfirmed:output.records.length,
+        message:'OSZICAR 与 OUTCAR 的运行段数不同，补充信息未合并。'};
+    const sectionsForRun = new Map(runs.map((run,i)=>[run.id,{section:sections[i],md:run.kind==='md'}]));
+    for (const row of output.records) {
+        const matched = sectionsForRun.get(row.run);
+        const other = matched?.section.get(row.step);
+        if (row.supplement || row.supplementScf || row.companion) {
+            delete row.supplement; delete row.supplementScf; delete row.companion;
+            if (!other) patches.push({id:row.id});
+        }
+        if (!other) { unconfirmed++; continue; }
+        if (!equivalentEnergy(row.data.toten,other.energy) || Number.isFinite(row.data.sigma0) &&
+            Number.isFinite(other.sigma0) && !equivalentEnergy(row.data.sigma0,other.sigma0)) {
+            conflicts++;
+            row.companion = {line:other.line,text:other.text,conflict:true};
+            patches.push({id:row.id,companion:row.companion});
+            continue;
+        }
+        verified++;
+        const data = {};
+        const disagrees = [];
+        for (const key of matched.md ? ['temperature','etotal','ekin','magTotal'] : ['magTotal']) {
+            if (Number.isFinite(other[key])) {
+                const tolerance = key==='temperature' ? .6 : key==='magTotal' ? .005 : .00005;
+                if (!Number.isFinite(row.data[key])) data[key]=other[key];
+                else if (Math.abs(row.data[key]-other[key])>tolerance && !equivalentEnergy(row.data[key],other[key])) disagrees.push(key);
+            }
+        }
+        conflicts+=disagrees.length;
+        row.companion = {line:other.line,text:other.text,disagrees};
+        row.supplement = data;
+        row.supplementScf = other.scf;
+        patches.push({id:row.id,data,companion:row.companion,supplemented:Object.keys(data)});
+    }
+    return {patches,verified,conflicts,unconfirmed};
+}
+
+export async function readIndexedForceOrMoment(read,ref,key,first=1,last=ref?.count,signal) {
+    if (!ref) return [];
+    const chosen = [], forceRows=key==='force' || key==='positions';
+    let id = 0;
+    await scanLines(ref.end-ref.start,(offset,length)=>{
+        signal?.throwIfAborted();
+        return read(ref.start+offset,length);
+    },raw=>{
+        const v = numbers(raw.trim());
+        if (!v || !(forceRows ? v.length===6 : v.length>=5 && v[0]===id+1)) return;
+        id++;
+        if (id>=first && id<=last) chosen.push(key==='positions' ? {position:v.slice(0,3),force:v.slice(3)} : forceRows ? v.slice(3) : v.at(-1));
+    });
+    if (id!==ref.count) throw Error('原子表与索引不一致，请重新读取 OUTCAR。');
+    return chosen;
+}
+
+export async function readOutcarScf(read,row,signal) {
+    const begin = row.refs.step.start, end = row.scfEnd ?? row.end;
+    const iterations = [];
+    let item;
+    if (end > begin) await scanLines(end-begin,(offset,length)=>{
+        signal?.throwIfAborted();
+        return read(begin+offset,length);
+    },(raw,start,stop,index)=>{
+        const line = raw.trim(), match = iterator.exec(line);
+        if (match && Number(match[1])===row.step) {
+            item = {iteration:Number(match[2]),ref:location(row.refs.step.line+index-1,begin+start,begin+stop)};
+            iterations.push(item);
+        }
+        if (!item) return;
+        const value = energy.exec(line), changes = delta.exec(line);
+        if (value) item.energy=number(value[1]);
+        if (changes) { item.delta=number(changes[1]); item.eigenDelta=number(changes[2]); }
+    });
+    return iterations.some(item=>Number.isFinite(item.energy)) ? {iterations,source:'OUTCAR'}
+        : row.supplementScf?.some(item=>Number.isFinite(item.energy)) ? {iterations:row.supplementScf,source:'OSZICAR'}
+        : {iterations,source:'OUTCAR'};
+}
+
+export async function readIndexedCell(read,ref) {
+    if (!ref) return undefined;
+    const vectors=[];
+    await scanLines(ref.end-ref.start,(offset,length)=>read(ref.start+offset,length),raw=>{
+        const row=numbers(raw.trim());
+        if (row?.length===6) vectors.push(row.slice(0,3));
+    });
+    if (vectors.length!==3 || !(cellMetrics(vectors).volume>0))
+        throw Error('晶胞与索引不一致，请重新读取 OUTCAR。');
+    return vectors;
+}
+
+export async function readOutcarExcerpt(read,ref,size) {
+    if (!ref) return '';
+    const length = Math.min(CHUNK,6144,size-ref.start);
+    if (length<=0) return '';
+    const bytes = await read(ref.start,length);
+    return new TextDecoder().decode(bytes).split(/\r?\n/).slice(0,26)
+        .map((line,i)=>String(ref.line+i).padStart(6)+'  '+line).join('\n');
+}

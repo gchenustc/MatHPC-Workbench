@@ -1,0 +1,334 @@
+import {MSD_DIRECTIONS, fitDiffusion, msdData, suggestDiffusionRange} from './msd.mjs';
+import {advancedControls,cardStatus,resultContext} from './panel-controls.mjs';
+import {mountFigureExport} from './analysis-figure.mjs';
+import {mountAnalysisLayout} from './analysis-layout.mjs';
+import {mountAnalysisPresets,captureFields,applyFields} from './analysis-presets.mjs';
+
+const COLORS = ['#4c83e6','#e26d56','#20a17d','#a46de4','#bf8c24','#218fb1','#d05d9e','#7b9a43'];
+const readable = n => Number(n.toPrecision(5)).toString();
+const split = s => [...new Set(s.trim().split(/[\s,，;；]+/).filter(Boolean))];
+const MODES = {mic:'逐帧最小镜像',raw:'原始笛卡尔坐标',unwrapped:'文件解缠坐标或镜像标志'};
+const DRIFT = {none:'保留整体位移',mean:'去除整体平均位移',mass:'去除整体质心位移'};
+export const seriesColor = i => COLORS[i] ?? `hsl(${(i*137.508)%360} 66% 48%)`;
+const linePattern = i => [[],[7,4],[2,4]][Math.floor(i/8)%3];
+
+export function paintChart(canvas, result, selected, win, fit) {
+    const ctx = canvas.getContext('2d');
+    if (!ctx || !result || !canvas.clientWidth || !canvas.clientHeight) return;
+    const w = canvas.clientWidth, h = canvas.clientHeight, dpr = Math.min(2,win.devicePixelRatio || 1);
+    canvas.width = Math.round(w*dpr); canvas.height = Math.round(h*dpr);
+    ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
+    const style = win.getComputedStyle(canvas);
+    const ink = style.getPropertyValue('--ink').trim() || '#17243a', grid = style.getPropertyValue('--line').trim() || '#d9e1ec';
+    const active = result.channels.filter(channel => selected.has(channel.key));
+    const left = 83, top = 24, plotWidth = Math.max(1,w-left-24), plotHeight = Math.max(1,h-top-54);
+    const maxTime = result.xMax ?? result.times.at(-1);
+    let max = 0;
+    for (const {values} of active) for (const value of values) max = Math.max(max,value);
+    max = max || 1;
+    const plotX = i => left + plotWidth*result.times[i]/maxTime;
+    const plotY = value => top + plotHeight*(1-value/max);
+    ctx.font = '12px system-ui'; ctx.fillStyle = ink; ctx.strokeStyle = grid;
+    for (let i=0;i<=4;i++) {
+        const x = left + plotWidth*i/4, y = top + plotHeight*i/4;
+        ctx.beginPath(); ctx.moveTo(left,y); ctx.lineTo(left+plotWidth,y); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x,top); ctx.lineTo(x,top+plotHeight); ctx.stroke();
+        ctx.textAlign = 'right'; ctx.fillText(readable(max*(1-i/4)),left-7,y+4);
+        ctx.textAlign = 'center'; ctx.fillText(readable(maxTime*i/4),x,top+plotHeight+18);
+    }
+    ctx.strokeStyle = ink; ctx.beginPath(); ctx.moveTo(left,top);
+    ctx.lineTo(left,top+plotHeight); ctx.lineTo(left+plotWidth,top+plotHeight); ctx.stroke();
+    ctx.fillText(result.xLabel || '时间 (fs)',left+plotWidth/2,h-7);
+    ctx.save(); ctx.translate(18,top+plotHeight/2); ctx.rotate(-Math.PI/2);
+    ctx.fillText(result.yLabel || `MSD (${result.unit})`,0,0); ctx.restore();
+    const stride = Math.max(1,Math.floor(result.times.length/(plotWidth*2)));
+    for (const channel of active) {
+        const idx = result.channels.indexOf(channel);
+        ctx.strokeStyle = seriesColor(idx); ctx.setLineDash(linePattern(idx)); ctx.lineWidth = 1.8; ctx.beginPath();
+        ctx.moveTo(plotX(0),plotY(channel.values[0]));
+        for (let start=1;start<result.times.length;start+=stride) {
+            const end = Math.min(result.times.length,start+stride);
+            let low=start, high=start;
+            for (let i=start+1;i<end;i++) {
+                if (channel.values[i]<channel.values[low]) low=i;
+                if (channel.values[i]>channel.values[high]) high=i;
+            }
+            for (const i of low===high ? [low] : low<high ? [low,high] : [high,low]) ctx.lineTo(plotX(i),plotY(channel.values[i]));
+        }
+        ctx.lineTo(plotX(result.times.length-1),plotY(channel.values.at(-1)));
+        ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    if (result.guides?.length) {
+        ctx.save(); ctx.setLineDash([4,4]);
+        for (const {value,color} of result.guides) {
+            if (value < 0 || value > maxTime) continue;
+            const x = left+plotWidth*value/maxTime;
+            ctx.strokeStyle = color || ink; ctx.beginPath(); ctx.moveTo(x,top); ctx.lineTo(x,top+plotHeight); ctx.stroke();
+        }
+        ctx.restore();
+    }
+    if (fit) {
+        const x = t => left+plotWidth*t/maxTime;
+        ctx.save(); ctx.beginPath(); ctx.rect(left,top,plotWidth,plotHeight); ctx.clip();
+        ctx.fillStyle = 'rgba(70,126,218,.12)'; ctx.fillRect(x(fit.start),top,x(fit.end)-x(fit.start),plotHeight);
+        for (const row of fit.fits) {
+            ctx.strokeStyle = seriesColor(result.channels.findIndex(channel => channel.key === row.key));
+            ctx.setLineDash([5,3]); ctx.beginPath();
+            ctx.moveTo(x(fit.start),plotY(row.intercept+row.slope*fit.start));
+            ctx.lineTo(x(fit.end),plotY(row.intercept+row.slope*fit.end)); ctx.stroke();
+        }
+        ctx.restore();
+    }
+    return {left,top,plotWidth,plotHeight,maxTime};
+}
+
+export function curveLegend({el,input,field},rows,selected,change) {
+    return rows.map(({key,label},i) => {
+        const control = input('checkbox',{checked:selected.has(key)});
+        const item = field(label,control);
+        const swatch = el('i','swb-msd-swatch');
+        swatch.setAttribute('aria-hidden','true');
+        swatch.style.borderColor = seriesColor(i);
+        swatch.style.borderTopStyle = ['solid','dashed','dotted'][Math.floor(i/8)%3];
+        item.prepend(swatch);
+        control.addEventListener('change',() => {
+            if (control.checked) selected.add(key); else selected.delete(key);
+            change();
+        });
+        return item;
+    });
+}
+
+export function bindCurveReadout(plot,readout,data) {
+    plot.addEventListener('pointerleave',()=>{readout.textContent = '';});
+    plot.addEventListener('pointermove',event => {
+        const info = data();
+        if (!info?.geometry || !info.x.length) return;
+        const {left,top,plotWidth,plotHeight,maxTime} = info.geometry, rect = plot.getBoundingClientRect();
+        const x = event.clientX-rect.left-left, y = event.clientY-rect.top-top;
+        if (x < 0 || x > plotWidth || y < 0 || y > plotHeight) { readout.textContent = ''; return; }
+        const target = x*maxTime/plotWidth;
+        let lo=0, hi=info.x.length-1;
+        while (lo<hi) {const mid=Math.floor((lo+hi)/2); if (info.x[mid]<target) lo=mid+1; else hi=mid;}
+        const i = lo > 0 && Math.abs(info.x[lo-1]-target) <= Math.abs(info.x[lo]-target) ? lo-1 : lo;
+        const visible = info.series.filter(row=>info.selected.has(row.key));
+        const topCurves = visible.slice(0,5).map(row=>row.label+' '+readable(row.values[i])+(info.yUnit ? ' '+info.yUnit : ''));
+        if (visible.length > topCurves.length) topCurves.push('另有 '+(visible.length-topCurves.length)+' 条曲线');
+        readout.textContent = [readable(info.x[i])+' '+info.xUnit,info.sampleInfo?.(i),...topCurves].filter(Boolean).join(' · ');
+    });
+}
+
+export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,run,cancel,save,saveChart}) {
+    const panel = el('details','swb-bond-settings swb-msd');
+    panel.append(el('summary','','均方位移 (MSD)'));
+    const badge = cardStatus(panel.firstElementChild,el);
+    help.add(panel.firstElementChild,'比较各帧和参考帧之间的位移平方。可按元素、原子和方向画曲线，选中曲线后导出 DAT。');
+    const form = el('form','swb-form swb-msd-form');
+    const frames = el('div','swb-toolbar'), time = el('div','swb-toolbar'), filters = el('div','swb-toolbar');
+    const start = input('number',{min:1,step:1,value:'1',required:true});
+    const end = input('number',{min:2,step:1,value:'2',required:true});
+    const dt = input('number',{step:'any',placeholder:'默认 1'});
+    const timeBasis = choices([['auto','优先使用原始步号'],['frames','按帧间隔']]);
+    const interval = input('number',{min:1,step:1,value:'1',required:true});
+    const elements = input('text',{placeholder:'全部元素',maxLength:256});
+    const ids = input('text',{placeholder:'全部原子',maxLength:1024});
+    const coordinates = choices([['auto','自动解缠'],['raw','使用原始坐标'],['mic','逐帧最小镜像']]);
+    const drift = choices(Object.entries(DRIFT).map(([key,label]) => [key,label]));
+    const assumeOrder = input('checkbox');
+    const averageOrigins = input('checkbox');
+    frames.append(field('起始帧',start,'此帧是位移参考，图上的时间和 MSD 在这里从零开始。'),
+        field('结束帧',end,'计算包含结束帧。可先选一小段已索引的轨迹。'));
+    time.append(field('步长 (fs/step)',dt,'填写一次模拟步的物理时间。留空按 1 fs/step 标注。'),
+        field('时间依据',timeBasis,'优先按文件的原始步号计算时间差。若步号代表帧编号，可切换为按固定帧间隔计时。'),
+        field('无步号时每帧步数',interval,'例如每 100 个模拟步保存一帧，就填 100。'));
+    filters.append(field('元素筛选',elements,'只计算指定元素的曲线，多个元素用逗号分隔。'),
+        field('原子 ID 筛选',ids,'只计算指定 ID 的曲线，可同时筛选元素。ID 使用文件中的原子编号。'),
+        field('坐标',coordinates,'解缠用于还原跨周期的连续轨迹。自动模式优先使用文件中的解缠坐标或镜像标志；固定晶胞缺少这些数据时，按相邻帧的最小镜像还原。原始坐标适合已解缠或非周期轨迹。'),
+        field('整体漂移修正',drift,'去除整体平均位移时所有原子等权；去除质心位移时按质量加权，优先使用文件中的质量。两种方式都用整个体系估计漂移，再计算筛选后的曲线。'));
+    const optionSet = (title, entries) => {
+        const set = el('fieldset','swb-msd-options');
+        set.append(el('legend','',title));
+        help.add(set.firstElementChild,title === '分组' ? '整体曲线平均所有选中的原子；按元素或按原子还可生成单独曲线。'
+            : 'X、Y、Z 是笛卡尔位移的分量；总 MSD 为三个分量平方的和。');
+        const controls = new Map(entries.map(([key,label,checked]) => {
+            const control = input('checkbox',{checked}); set.append(field(label,control)); return [key,control];
+        }));
+        return {set,controls,chosen:() => [...controls].filter(([,node]) => node.checked).map(([key]) => key)};
+    };
+    const groups = optionSet('分组',[['all','整体',true],['element','按元素',false],['atom','按原子',false]]);
+    const directions = optionSet('方向',Object.entries(MSD_DIRECTIONS).map(([key,label]) => [key,label,key==='total']));
+    const submit = el('button','swb-primary','计算 MSD'); submit.type = 'submit';
+    const stop = button('取消计算', () => { stop.disabled = true; status.textContent = '正在取消 MSD…'; void cancel?.().catch(() => {}); });
+    stop.hidden = true;
+    const contextStatus = el('p','swb-result-context'), chartContext = el('p','swb-result-context');
+    const actions = el('div','swb-toolbar');
+    const view = button('查看曲线',openChart), exportButton = button('导出 DAT',exportData);
+    view.hidden = exportButton.hidden = true;
+    actions.append(submit,stop,view,exportButton);
+    const info = el('p','swb-hint','用逗号分隔多个元素或 ID。MSD 以起始帧为参考，方向按笛卡尔坐标。逐帧最小镜像要求相邻帧位移落在最近镜像内。');
+    const status = el('p','swb-measure swb-msd-status'); status.setAttribute('role','status');
+    const progress = el('progress','swb-msd-progress');
+    progress.setAttribute('aria-label','MSD 计算进度'); progress.hidden = true;
+    form.append(frames,time,filters,groups.set,directions.set,actions,
+        advancedControls(el,field('确认各帧原子顺序一致（无显式 ID 时）',assumeOrder,
+            '缺少显式 ID 时，只能按行顺序追踪原子。确认保存时没有重新排序再启用。'),
+        field('多时间起点平均',averageOrigins,'在相同的时间间隔下，把多个起始帧得到的位移平方一起平均。需要等间隔轨迹。'),info));
+    onSubmit(form,calculate);
+    panel.append(form,progress,status,contextStatus);
+
+    const dialog = el('dialog','swb-msd-dialog'), head = el('header','swb-toolbar');
+    const chartTitle = el('h3','','均方位移 (MSD)');
+    head.append(chartTitle,button('关闭图表',() => dialog.close()));
+    chartTitle.id = 'swb-msd-chart-title'; dialog.setAttribute('aria-labelledby',chartTitle.id);
+    const plot = el('canvas','swb-msd-chart');
+    plot.setAttribute('aria-label','以飞秒为横轴的均方位移曲线');
+    const summary = el('p','swb-hint'), readings = el('p','swb-hint swb-msd-readout');
+    const selection = el('div','swb-msd-selection');
+    const saveStatus = el('p','swb-hint'); saveStatus.setAttribute('role','status');
+    const dialogExport = button('导出选中曲线 DAT',exportData,'swb-primary');
+    const fitControls = el('form','swb-toolbar swb-fit-controls');
+    const lower = input('number',{min:0,step:'any',required:true});
+    const upper = input('number',{min:0,step:'any',required:true});
+    const fitButton = el('button','swb-primary','拟合扩散系数'); fitButton.type = 'submit';
+    fitControls.append(field('拟合起点 (fs)',lower,'也可以在图上拖选时间区间。请选择近似线性的扩散阶段。'),
+        field('拟合终点 (fs)',upper),fitButton,button('推荐拟合区间',suggestFit),
+        button('清除拟合',() => { fit = null; fitHint.textContent = ''; fitStatus.textContent = ''; refreshPlot(); }));
+    onSubmit(fitControls,applyFit);
+    const fitStatus = el('div','swb-fit-result'); fitStatus.setAttribute('role','status');
+    const fitHint = el('p','swb-hint'); fitHint.setAttribute('role','status');
+    const figure=mountFigureExport(doc,()=>{
+        if (!result) return;
+        const curves=result.channels.flatMap((row,i)=>selected.has(row.key) ? [{label:row.label,color:seriesColor(i),x:result.times,y:row.values}] : []);
+        if (fit) for (const line of fit.fits) if (selected.has(line.key)) {
+            const color=seriesColor(result.channels.findIndex(row=>row.key===line.key));
+            curves.push({label:line.label+' 拟合',color,dash:true,x:[fit.start,fit.end],
+                y:[line.intercept+line.slope*fit.start,line.intercept+line.slope*fit.end]});
+        }
+        return {kind:'msd',title:'均方位移 (MSD)',xLabel:'时间 (fs)',yLabel:'MSD ('+result.unit+')',note:summary.textContent,curves};
+    },saveChart);
+    mountAnalysisLayout(dialog,{heading:head,chart:[summary,plot,readings,selection,chartContext],sidebar:[fitHint,fitStatus],
+        footer:[dialogExport,figure,saveStatus],controls:[fitControls],controlsName:'扩散系数拟合',controlsOpen:true});
+    panel.append(dialog);
+    const win = doc.defaultView;
+    let result, selected = new Set(), count = 0, running = false, disposed = false, customEnd = false, plotGeometry, fit, rangeStart, template;
+    const context = resultContext([contextStatus,chartContext],[...form.querySelectorAll('input,select')],()=>Boolean(result));
+    form.addEventListener('input',context.update);
+    form.addEventListener('change',context.update);
+    function suggestFit() {
+        if (!result) return;
+        const proposed = suggestDiffusionRange(result,selected);
+        if (!proposed) { fitHint.textContent = '所选曲线没有检测到足够长、近似线性的区间。请查看曲线并手动选择。'; return; }
+        lower.value = String(proposed.start); upper.value = String(proposed.end);
+        fitHint.textContent = '已根据「'+proposed.label+'」填入候选区间。请核对后点击「拟合扩散系数」。';
+    }
+    function applyFit() {
+        if (!result) return;
+        try {
+            fit = fitDiffusion(result,selected,lower.valueAsNumber,upper.valueAsNumber);
+            fitStatus.replaceChildren(el('p','swb-hint',`${readable(fit.start)}–${readable(fit.end)} fs · ${fit.points} 点 · 每点 ${fit.origins[0]}–${fit.origins[1]} 个时间起点`),
+                ...fit.fits.map(row => el('p','',`${row.label} · D = ${readable(row.diffusion)} ${result.unit}/fs${row.cmSquaredPerSecond === null ? '' : ` (${readable(row.cmSquaredPerSecond)} cm²/s)`} · R² ${row.rSquared === null ? '—' : readable(row.rSquared)}${row.sensitivity ? ` · 邻近区间的 D 为 ${row.sensitivity.map(readable).join('–')}` : ''}${row.diffusion < 0 ? ' · 斜率为负，请检查拟合区间' : ''}`)));
+        } catch (error) { fit = null; fitStatus.textContent = error.message; }
+        refreshPlot();
+    }
+    end.addEventListener('input',() => {customEnd = true;});
+    const refreshPlot = () => {
+        if (dialog.open) plotGeometry = paintChart(plot,result,selected,win,fit);
+        exportButton.disabled = dialogExport.disabled = !selected.size || !save;
+    };
+    const observer = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(refreshPlot) : null;
+    observer?.observe(plot);
+    function openChart() {
+        if (!result || dialog.open) return;
+        dialog.showModal(); refreshPlot();
+    }
+    const cursorTime = event => {
+        const {left,plotWidth,maxTime} = plotGeometry;
+        return Math.max(0,Math.min(maxTime,(event.clientX-plot.getBoundingClientRect().left-left)*maxTime/plotWidth));
+    };
+    plot.addEventListener('pointerdown',event => {
+        if (!plotGeometry || event.button !== 0) return;
+        rangeStart = {x:event.clientX,time:cursorTime(event)}; plot.setPointerCapture?.(event.pointerId);
+    });
+    plot.addEventListener('pointercancel',() => { rangeStart = null; });
+    plot.addEventListener('pointerup',event => {
+        if (!rangeStart || !plotGeometry) return;
+        const from = rangeStart; rangeStart = null;
+        if (Math.abs(from.x-event.clientX) < 6) return;
+        const to = cursorTime(event); lower.value = String(Math.min(from.time,to)); upper.value = String(Math.max(from.time,to));
+        applyFit();
+    });
+    bindCurveReadout(plot,readings,()=>result && ({
+        geometry:plotGeometry,x:result.times,xUnit:'fs',yUnit:result.unit,series:result.channels,selected,
+        sampleInfo:i=> (result.averageOrigins ? result.times.length-i : 1)+' 个时间起点'
+    }));
+    async function calculate() {
+        if (running || count<2 || !run) return;
+        const settings = {start:start.valueAsNumber-1,end:end.valueAsNumber-1,dt:dt.value === '' ? 1 : dt.valueAsNumber,
+            stepsPerFrame:interval.valueAsNumber,timeBasis:timeBasis.value,groups:groups.chosen(),directions:directions.chosen(),
+            elements:split(elements.value),ids:split(ids.value),coordinates:coordinates.value,drift:drift.value,assumeOrder:assumeOrder.checked,
+            defaultDt:dt.value === '',averageOrigins:averageOrigins.checked};
+        const defaultTime = dt.value === '';
+        running = true; submit.disabled = true; stop.disabled = false; stop.hidden = false;
+        const snapshot = context.start();
+        progress.hidden = false; progress.max = Math.max(1,settings.end-settings.start+1); progress.value = 0;
+        status.textContent = '正在读取参考帧…';
+        try {
+            const computed = await run(settings,({done,total}) => {
+                if (disposed || stop.disabled) return;
+                progress.max = total; progress.value = done; status.textContent = `计算进度 ${done} / ${total}`;
+            });
+            if (disposed) return;
+            if (stop.disabled) { status.textContent = '已取消计算。'+(result ? ' 保留上一次 MSD 结果。' : ''); return; }
+            result = computed; fit = null; fitStatus.textContent = fitHint.textContent = '';
+            const chosen=result.channels.map(c=>c.key).filter(key=>template?.selected?.includes(key));
+            selected=new Set(chosen.length ? chosen : result.channels.map(c=>c.key));
+            context.complete(snapshot);
+            const time = result.withSteps ? '采用原始步号' : `按每帧 ${result.stepsPerFrame} 步计时`;
+            const reference = result.averageOrigins ? '多时间起点平均' : `参考第 ${result.start+1} 帧`;
+            summary.textContent = `第 ${result.start+1}–${result.end+1} 帧 · ${reference} · ${defaultTime ? '默认 ' : ''}${result.dt} fs/step · ${time} · ${MODES[result.positions]} · ${DRIFT[result.drift]}`;
+            lower.value = template?.lower || '0'; upper.value = template?.upper || String(result.times.at(-1));
+            template=null;
+            status.textContent = `${result.channels.length} 条曲线 · ${result.times.length} 帧 · ${defaultTime ? '默认 ' : ''}${result.dt} fs/step`;
+            readings.textContent = ''; saveStatus.textContent = '';
+            view.hidden = false; exportButton.hidden = !save;
+            badge(result.channels.length+' 条曲线');
+            selection.replaceChildren(...curveLegend({el,input,field},result.channels.map(channel=>({
+                key:channel.key,label:channel.label+' ('+channel.atoms+')'
+            })),selected,()=>{ if (fit) applyFit(); else refreshPlot(); }));
+            refreshPlot();
+        } catch (error) {
+            if (!disposed) status.textContent = (stop.disabled ? '已取消计算。' : error.message || String(error))+
+                (result ? ' 保留上一次 MSD 结果。' : '');
+        } finally {
+            running = false; progress.hidden = true; stop.hidden = true; submit.disabled = count<2 || !run;
+        }
+    }
+    async function exportData() {
+        if (!save || !result) return;
+        try {
+            const outcome = await save(msdData(result,selected,fit));
+            const text = outcome?.cancelled ? '已取消导出。' : '已保存选中的 MSD 曲线。';
+            if (dialog.open) saveStatus.textContent = text; else status.textContent = text;
+        } catch (error) {
+            if (dialog.open) saveStatus.textContent = error.message; else status.textContent = error.message;
+        }
+    }
+    const settingsFields = {start,end,dt,timeBasis,interval,elements,ids,coordinates,drift,assumeOrder,averageOrigins};
+    for (const [id,control] of [...groups.controls,...directions.controls]) settingsFields['option-'+id] = control;
+    panel.append(mountAnalysisPresets(doc,'msd',{capture:()=>({fields:captureFields(settingsFields),lower:lower.value,upper:upper.value,selected:[...selected]}),
+        restore:value=>{applyFields(settingsFields,value.fields);template=value;customEnd=end.value!==String(Math.max(2,count));context.update();}}));
+    return {panel,settingsFields,restore() { customEnd = end.value !== String(Math.max(2,count)); context.update(); },
+        sourceChanged(note){context.sourceChanged(note); if (running) stop.click();},update(available) {
+        if (count === available) return;
+        count = available;
+        start.max = Math.max(1,count-1); end.max = Math.max(2,count);
+        if (!customEnd) end.value = String(Math.max(2,count));
+        context.update();
+        submit.disabled = running || count<2 || !run;
+        if (count<2 && !running) status.textContent = '至少需要两帧轨迹。';
+        else if (!running && !result) status.textContent = '';
+    },dispose() {
+        disposed = true; observer?.disconnect(); if (dialog.open) dialog.close();
+    }};
+}

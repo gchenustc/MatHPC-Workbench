@@ -1,0 +1,300 @@
+import {knownPeriodicAxes, nearestImageSolver, sub} from './visual/bonds.mjs';
+import {atomicWeight} from './atomic-weights.mjs';
+import {makeLagAccumulator} from './msd-fft.mjs';
+
+export const MSD_DIRECTIONS = Object.freeze({total:'总 MSD', x:'X', y:'Y', z:'Z'});
+const PAUSE = () => new Promise(resolve => setTimeout(resolve, 0));
+const vector = p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
+const imageCoordinates = frame => ['unwrapped','image'].includes(frame.coordinateKind);
+
+function periodicAxes(frame) {
+    if (frame.cell && (frame.pbcKnown || frame.lammps) && ![0,1,2].every(i => frame.pbcKnown?.[i] === true)) {
+        throw new Error('请先在 LAMMPS 补充信息中确认周期边界，或选择已解缠坐标。');
+    }
+    return knownPeriodicAxes(frame);
+}
+
+function sameCell(a, b) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== 3 || b.length !== 3 || !a.every(vector) || !b.every(vector)) return false;
+    const scale = Math.max(...a.flat().map(Math.abs), ...b.flat().map(Math.abs));
+    return a.every((row,i) => row.every((v,j) => Math.abs(v-b[i][j]) <= 1e-10*scale));
+}
+
+function channelsFor(frame, settings, length, drift) {
+    const requestedElements = new Set(settings.elements.map(e => e.toLowerCase()));
+    const requestedIds = new Set(settings.ids.map(String));
+    const groups = new Map(), tracked = [];
+    const add = (key,label) => {
+        if (!groups.has(key)) groups.set(key,{key,label,count:0,channels:[]});
+        const group = groups.get(key);
+        group.count++;
+        return group;
+    };
+    for (const [index,atom] of frame.atoms.entries()) {
+        const label = atom.element || 'X', id = String(atom.id);
+        const chosen = (!requestedElements.size || requestedElements.has(label.toLowerCase())) &&
+            (!requestedIds.size || requestedIds.has(id));
+        const memberOf = [];
+        if (chosen) {
+            if (settings.groups.includes('all')) memberOf.push(add('all','全部选中原子'));
+            if (settings.groups.includes('element')) memberOf.push(add('element:'+label,label));
+            if (settings.groups.includes('atom')) memberOf.push(add('atom:'+id,`${label} #${id}`));
+        }
+        if (chosen || drift !== 'none') tracked.push({index,id,element:label,groups:memberOf});
+    }
+    if (!groups.size || requestedIds.size && new Set(tracked.filter(a => a.groups.length).map(a => a.id)).size < requestedIds.size) {
+        throw new Error('选定范围内没有匹配原子，或部分原子 ID 与元素筛选不匹配。');
+    }
+    if (groups.size * settings.directions.length > 64 || groups.size * settings.directions.length * length > 1_000_000) {
+        throw new RangeError('MSD 数据过多，请缩小帧范围、选择更少的原子或方向。');
+    }
+    const channels = [];
+    for (const group of groups.values()) for (const direction of settings.directions) {
+        const channel = {key:`${group.key}:${direction}`,label:`${group.label} · ${MSD_DIRECTIONS[direction]}`,direction,
+            atoms:group.count,values:new Float64Array(length)};
+        group.channels.push(channel);
+        channels.push(channel);
+    }
+    return {tracked,groups,channels};
+}
+
+/** MSD relative to one reference frame, accumulated in Cartesian laboratory coordinates. */
+export async function computeMsd(source, settings, {signal, progress} = {}) {
+    const {start,end,dt,stepsPerFrame} = settings;
+    const drift = settings.drift ?? 'none';
+    const averageOrigins = settings.averageOrigins === true;
+    const length = end-start+1;
+    if (![start,end].every(Number.isInteger) || start < 0 || length < 2 || end >= source.count) {
+        throw new RangeError('请选择至少两个已索引的连续帧。');
+    }
+    if (!Number.isFinite(dt) || !(dt > 0) || !Number.isSafeInteger(stepsPerFrame) || stepsPerFrame < 1) {
+        throw new RangeError('时间步长须为正数，每帧间隔须为正整数。');
+    }
+    if (!['auto','raw','mic'].includes(settings.coordinates) || !['auto','frames'].includes(settings.timeBasis) ||
+        !['none','mean','mass'].includes(drift) ||
+        !settings.groups.length || !settings.groups.every(key => ['all','element','atom'].includes(key)) ||
+        !settings.directions.length || !settings.directions.every(key => Object.hasOwn(MSD_DIRECTIONS,key))) {
+        throw new Error('请至少选择一种 MSD 分组和方向。');
+    }
+    signal?.throwIfAborted();
+    const reference = await source.getFrame(start);
+    signal?.throwIfAborted();
+    const hasIds = reference.explicitIds === true;
+    if (!hasIds && source.format !== 'xdatcar' && !settings.assumeOrder) {
+        throw new Error('轨迹缺少显式原子 ID。若确认各帧的原子顺序一致，请勾选后再计算。');
+    }
+    const {tracked,groups,channels} = channelsFor(reference,settings,length,drift);
+    const selectedAtoms = tracked.filter(atom => atom.groups.length);
+    if (averageOrigins && (length*selectedAtoms.length > 9_000_000 ||
+        length*selectedAtoms.length*Math.ceil(Math.log2(2*length)) > 150_000_000))
+        throw new Error('多时间起点计算量较大，请缩短帧范围或减少选中的原子。');
+    if (averageOrigins) for (const atom of selectedAtoms) atom.history = new Float64Array(length*3);
+    const positions = settings.coordinates === 'raw' ? 'raw'
+        : settings.coordinates === 'auto' && imageCoordinates(reference) ? 'unwrapped' : 'mic';
+    const axes = positions === 'mic' ? periodicAxes(reference) : [];
+    const periodic = axes.some(Boolean);
+    const nearest = periodic ? nearestImageSolver(reference.cell,axes) : null;
+    const withSteps = settings.timeBasis === 'auto' && Number.isSafeInteger(reference.step);
+    const times = new Float64Array(length);
+    const coord = (atom,frame) => {
+        const point = positions === 'unwrapped' && frame.coordinateKind === 'image' ? atom.unwrappedPosition : atom.position;
+        if (!vector(point)) throw new Error('帧中缺少可用的原子坐标。');
+        return point;
+    };
+    let maxWeight = 0;
+    for (const atom of tracked) {
+        const sourceAtom = reference.atoms[atom.index];
+        atom.previous = atom.initial = coord(sourceAtom,reference);
+        atom.displacement = [0,0,0];
+        atom.weight = drift === 'mass' ? sourceAtom.mass ?? atomicWeight.get(atom.element) : 1;
+        if (!Number.isFinite(atom.weight) || atom.weight <= 0)
+            throw new Error(`原子 ${atom.id} 缺少有效质量。可明确提供质量，或改用等权整体位移修正。`);
+        maxWeight = Math.max(maxWeight,atom.weight);
+    }
+    const total = tracked.reduce((sum,atom) => sum+atom.weight/maxWeight,0);
+    const work = averageOrigins ? length+selectedAtoms.length : length;
+    progress?.(1,work);
+    let lastStep = reference.step;
+    let yieldAt = performance.now()+25;
+    for (let row=1; row<length; row++) {
+        signal?.throwIfAborted();
+        const frame = await source.getFrame(start+row);
+        signal?.throwIfAborted();
+        const number = start+row+1;
+        if (frame.units !== reference.units || (frame.units !== 'angstrom' && frame.sourceUnits !== reference.sourceUnits)) {
+            throw new Error(`第 ${number} 帧的长度单位发生变化。`);
+        }
+        if (frame.atoms.length !== reference.atoms.length || (frame.explicitIds === true) !== hasIds) {
+            throw new Error(`第 ${number} 帧的原子数量或 ID 信息发生变化。`);
+        }
+        if (positions === 'unwrapped' && !imageCoordinates(frame)) throw new Error(`第 ${number} 帧缺少解缠坐标或镜像标志。`);
+        if (positions === 'mic' && (periodicAxes(frame).some((value,i) => value !== axes[i]) ||
+            periodic && !sameCell(reference.cell,frame.cell))) {
+            throw new Error(`第 ${number} 帧的周期边界或晶胞发生变化。变胞轨迹请使用解缠坐标或同时输出 ix/iy/iz。`);
+        }
+        if (withSteps) {
+            if (!Number.isSafeInteger(frame.step) || frame.step <= lastStep) {
+                throw new Error(`第 ${number} 帧缺少递增的步号。若各帧间隔相同，可改用“按帧间隔”。`);
+            }
+            times[row] = (frame.step - reference.step)*dt;
+            lastStep = frame.step;
+        } else times[row] = row*stepsPerFrame*dt;
+        if (!Number.isFinite(times[row]) || times[row] <= times[row-1]) throw new Error('时间轴超过可表示范围。');
+        const byId = hasIds ? new Map(frame.atoms.map(atom => [String(atom.id),atom])) : null;
+        if (byId && byId.size !== frame.atoms.length) throw new Error(`第 ${number} 帧含有重复原子 ID。`);
+        for (const group of groups.values()) group.sum = [0,0,0];
+        const translation = [0,0,0];
+        for (const atom of tracked) {
+            const current = hasIds ? byId.get(atom.id) : frame.atoms[atom.index];
+            if (!current || (current.element || 'X') !== atom.element) throw new Error(`第 ${number} 帧的原子 ${atom.id} 缺失或元素改变。`);
+            if (drift === 'mass' && current.mass != null && current.mass !== atom.weight)
+                throw new Error(`第 ${number} 帧的原子 ${atom.id} 质量发生变化。`);
+            const point = coord(current,frame);
+            if (nearest) {
+                const image = nearest(sub(point,atom.previous));
+                if (!image) throw new Error(`第 ${number} 帧无法可靠确定原子 ${atom.id} 的最小镜像。`);
+                atom.displacement = atom.displacement.map((value,k) => value+image.delta[k]);
+                atom.previous = point;
+            } else atom.displacement = sub(point,atom.initial);
+            if (drift !== 'none') {
+                const fraction = atom.weight/maxWeight/total;
+                for (let i=0;i<3;i++) translation[i] += atom.displacement[i]*fraction;
+            }
+        }
+        for (const atom of tracked) {
+            if (!atom.groups.length) continue;
+            const corrected = atom.displacement.map((d,i) => d-translation[i]);
+            if (averageOrigins) atom.history.set(corrected,row*3);
+            const squared = corrected.map(d => d*d);
+            if (!squared.every(Number.isFinite)) throw new Error('计算位移平方时溢出。');
+            for (const group of atom.groups) for (let i=0;i<3;i++) group.sum[i] += squared[i]/group.count;
+        }
+        for (const group of groups.values()) for (const channel of group.channels) {
+            const value = channel.direction === 'total' ? group.sum[0]+group.sum[1]+group.sum[2] : group.sum['xyz'.indexOf(channel.direction)];
+            if (!Number.isFinite(value)) throw new Error('计算均方位移时溢出。');
+            channel.values[row] = value;
+        }
+        progress?.(row+1,work);
+        // Yield to the worker message queue even for an in-memory trajectory.
+        if (performance.now() >= yieldAt) { await PAUSE(); yieldAt = performance.now()+25; }
+    }
+    if (averageOrigins) {
+        const frameTime = times[1];
+        if (times.some((time,i) => Math.abs(time/frameTime-i) > 1e-8*Math.max(1,i)))
+            throw new Error('多时间起点平均需要等间隔帧；请核对步号或选择固定帧间隔。');
+        for (const channel of channels) channel.values.fill(0);
+        const accumulate = length >= 96 ? makeLagAccumulator(length) : undefined;
+        const moved = new Float64Array(length);
+        const axes = settings.directions.includes('total') ? [0,1,2] : [...new Set(settings.directions.map(d=>'xyz'.indexOf(d)))];
+        for (const [number,atom] of selectedAtoms.entries()) {
+            signal?.throwIfAborted();
+            const history = atom.history;
+            for (const axis of axes) {
+                if (accumulate) accumulate(history,axis,moved);
+                else for (let lag=1;lag<length;lag++) {
+                    let square = 0;
+                    for (let i=0;i<length-lag;i++) square += (history[(i+lag)*3+axis]-history[i*3+axis])**2;
+                    moved[lag] = square/(length-lag);
+                }
+                for (const group of atom.groups) for (const channel of group.channels) {
+                    if (channel.direction !== 'total' && 'xyz'.indexOf(channel.direction) !== axis) continue;
+                    for (let lag=1;lag<length;lag++) channel.values[lag] += moved[lag]/group.count;
+                }
+            }
+            progress?.(length+number+1,work);
+            if (performance.now() >= yieldAt) { await PAUSE(); yieldAt = performance.now()+25; }
+        }
+        if (channels.some(channel => channel.values.some(value => !Number.isFinite(value)))) throw new Error('计算均方位移时溢出。');
+    }
+    signal?.throwIfAborted();
+    const unit = reference.units === 'angstrom' ? 'Å²' : `${reference.sourceUnits || '原始长度单位'}²`;
+    return {times,channels,unit,start,end,dt,stepsPerFrame,withSteps,defaultDt:Boolean(settings.defaultDt),drift,averageOrigins,
+        positions:periodic ? 'mic' : positions === 'mic' ? 'raw' : positions};
+}
+
+export function fitDiffusion(result, selected, start, end) {
+    if (![start,end].every(Number.isFinite) || start < 0 || end <= start)
+        throw new Error('请填写有效的拟合时间范围（fs）。');
+    const left = lowerBound(result.times,start), right = lowerBound(result.times,end,true)-1;
+    const count = right-left+1;
+    if (count < 3) throw new Error('拟合区间至少需要 3 个采样点。');
+    const growth = Math.max(1,Math.round((right-left)*.1));
+    const nearby = [[left+growth,right],[left,right-growth],[Math.max(0,left-growth),right],
+        [left,Math.min(result.times.length-1,right+growth)]]
+        .filter(([a,b]) => b-a >= 2 && (a !== left || b !== right));
+    const fits = result.channels.filter(c => selected.has(c.key)).map(channel => {
+        const {slope,intercept,rSquared} = linearFit(result.times,channel.values,left,right);
+        const dimension = channel.direction === 'total' ? 3 : 1;
+        const diffusion = slope/(2*dimension);
+        const estimates = nearby.map(([a,b]) => linearFit(result.times,channel.values,a,b).slope/(2*dimension));
+        return {key:channel.key,label:channel.label,slope,intercept,diffusion,rSquared,
+            sensitivity:estimates.length ? [Math.min(...estimates),Math.max(...estimates)] : null,
+            cmSquaredPerSecond:result.unit === 'Å²' ? diffusion*.1 : null};
+    });
+    if (!fits.length) throw new Error('请勾选至少一条曲线。');
+    return {start:result.times[left],end:result.times[right],points:count,fits,
+        origins:result.averageOrigins ? [result.times.length-right,result.times.length-left] : [1,1]};
+}
+
+function lowerBound(values,target,strict = false) {
+    let lo = 0, hi = values.length;
+    while (lo < hi) {
+        const mid = (lo+hi)>>>1;
+        if (values[mid] < target || strict && values[mid] === target) lo = mid+1; else hi = mid;
+    }
+    return lo;
+}
+
+function linearFit(times,values,left,right) {
+    const n = right-left+1, start = times[left], initial = values[left];
+    let x = 0, y = 0;
+    for (let i=left;i<=right;i++) { x += (times[i]-start)/n; y += (values[i]-initial)/n; }
+    let xx = 0, xy = 0, yy = 0;
+    for (let i=left;i<=right;i++) {
+        const a = times[i]-start-x, b = values[i]-initial-y;
+        xx += a*a; xy += a*b; yy += b*b;
+    }
+    const slope = xy/xx;
+    return {slope,intercept:initial+y-slope*(start+x),rSquared:yy > 0 ? Math.min(1,(xy/xx)*(xy/yy)) : null};
+}
+
+export function suggestDiffusionRange(result,selected) {
+    const channel = result.channels.find(row => selected.has(row.key));
+    const {times} = result, length = times.length;
+    if (!channel || length < 9) return null;
+    const values = channel.values;
+    let best;
+    for (const from of [.12,.20,.28,.35]) for (const to of [.48,.58,.68,.78]) {
+        const left = Math.max(1,Math.round((length-1)*from)), right = Math.round((length-1)*to);
+        if (right-left < 5 || right-left < .22*length || values[left] <= 0) continue;
+        const exponent = Math.log(values[right]/values[left])/Math.log(times[right]/times[left]);
+        if (!(exponent >= .70 && exponent <= 1.30)) continue;
+        const fit = linearFit(times,values,left,right);
+        if (!(fit.slope > 0 && fit.rSquared >= .90)) continue;
+        const score = fit.rSquared-.18*Math.abs(exponent-1)+.08*(right-left)/length;
+        if (!best || score > best.score) best = {start:times[left],end:times[right],label:channel.label,score};
+    }
+    return best || null;
+}
+
+export function msdData(result, selected, fit) {
+    const channels = result.channels.filter(c => selected.has(c.key));
+    if (!channels.length) throw new Error('请勾选要导出的曲线。');
+    const time = result.withSteps ? 'file steps' : `frame interval ${result.stepsPerFrame} steps`;
+    const rows = [`# MSD relative to frame ${result.start+1}; length squared: ${result.unit}`,
+        `# dt = ${result.dt} fs/step${result.defaultDt ? ' (default)' : ''}; time source: ${time}; coordinate mode: ${result.positions}; system drift: ${result.drift ?? 'none'}`,
+        ['time_fs', ...channels.map(c => c.key.replace(/:/g,'_')+(result.unit === 'Å²' ? '_A2' : '_native2'))].join('\t')];
+    if (result.averageOrigins) rows[0] = '# MSD averaged across all time origins in frames '+(result.start+1)+'–'+(result.end+1)+'; length squared: '+result.unit;
+    if (result.averageOrigins) rows[2] += '\torigin_count';
+    if (fit) {
+        const notes = ['# Diffusion fit: '+fit.start+'–'+fit.end+' fs; '+fit.points+' points'];
+        for (const row of fit.fits.filter(row => selected.has(row.key))) notes.push('# '+row.key+' D='+row.diffusion+' '+result.unit+
+            '/fs; R2='+(row.rSquared ?? 'n/a')+(row.cmSquaredPerSecond === null ? '' : '; D='+row.cmSquaredPerSecond+' cm^2/s')+
+            (row.sensitivity ? '; neighbor-window D range='+row.sensitivity.join(' to ') : ''));
+        rows.splice(2,0,...notes);
+    }
+    if (!result.averageOrigins && Number.isSafeInteger(result.end)) rows[0] += '; frames '+(result.start+1)+'–'+(result.end+1);
+    for (const [i,t] of result.times.entries()) rows.push([t,...channels.map(c => c.values[i]),
+        ...(result.averageOrigins ? [result.times.length-i] : [])].join('\t'));
+    return rows.join('\n')+'\n';
+}

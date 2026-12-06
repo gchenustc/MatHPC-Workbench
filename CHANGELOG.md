@@ -1,5 +1,21 @@
 # 更新日志 · Changelog
 
+## 1.1.2 — 2026-12-07
+
+### 简体中文
+
+- 切换页面时取消目录、预览、编辑器、文件对比和科研概览的前端读取。迟到的响应不会抢回页面或弹窗。
+- 日志跟随尊重手动翻页。未变化的日志片段保留查找高亮和滚动位置，重写缩短的文件可回到可读的末尾。
+- 关闭登录密码、上传重名或批量下载弹窗时会结束等待。上传沿用启动时的服务器和目录，只有明确选择覆盖的同名文件使用覆盖策略。
+- 关闭工作台时，进行中的轨迹分析在结构任务记录中标为已取消。
+
+### English
+
+- Leaving a page cancels its pending folder, preview, editor, comparison, and science summary reads. Late replies no longer reopen a page or dialog.
+- Log following respects manual paging. Unchanged chunks keep search highlights and scroll position. A saved offset beyond a truncated file now falls back to its readable tail.
+- Closing password, upload-conflict, or batch-download dialogs releases the waiting operation. Uploads retain their original server and folder, and overwrite applies to duplicates explicitly approved for replacement.
+- Closing the workbench records an in-progress trajectory analysis as canceled.
+
 ## 1.1.1 — 2026-12-06
 
 ### 简体中文

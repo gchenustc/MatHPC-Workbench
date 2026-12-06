@@ -948,7 +948,10 @@ public final class Bridge {
         long offset;
         if ("start".equals(pos)) offset = 0;
         else if (Json.bool(p.get("follow"))) offset = Math.max(0, size - 65536);
-        else if (p.containsKey("offset")) offset = Math.max(0, Math.min(size, Json.num(p.get("offset"))));
+        else if (p.containsKey("offset")) {
+            long requested = Math.max(0, Json.num(p.get("offset")));
+            offset = requested < size ? requested : Math.max(0, size - 65536);
+        }
         else offset = Math.max(0, size - 65536);
         LinkedHashMap<String,Object> r = Json.object();
         r.put("size", size); r.put("offset", offset); r.put("time", System.currentTimeMillis());
@@ -971,10 +974,10 @@ public final class Bridge {
             return r;
         }
         long length = Math.min(65536, size - offset);
-        byte[] chunk = readAt(sftp, literalPath, offset, (int) Math.max(0, length));
+        byte[] chunk = length > 0 ? readAt(sftp, literalPath, offset, (int) length) : new byte[0];
         String text = new String(chunk, StandardCharsets.UTF_8);
         if (text.indexOf('\0') >= 0) throw new Exception("此文件包含二进制内容，无法作为文本读取");
-        r.put("length", length); r.put("text", text);
+        r.put("length", chunk.length); r.put("text", text);
         if (!Json.bool(p.get("follow"))) recent(srv, path, false);
         return r;
     }

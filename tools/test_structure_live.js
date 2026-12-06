@@ -16,6 +16,9 @@ const web = path.resolve(__dirname, '../web');
 const sid = 'structure-fixture';
 const root = '/fixture';
 const source = `${root}/XDATCAR`;
+const previewRace = root+'/reader-race.log', lockedPreview = root+'/password-reader.log';
+const logHead = 'Start of the synthetic log\n';
+const logTail = 'Tail of the synthetic log. Searchable status.\n';
 const xdatcar = [
     'Synthetic three-frame XDATCAR', '1.0', '8 0 0', '0 8 0', '0 0 8', 'Si O', '1 1',
     'Direct configuration= 4',  '0.125 0.25 0.375', '0.625 0.5 0.375',
@@ -222,7 +225,7 @@ function fixture() {
     const state = { servers: [{ id: sid, name: 'Structure fixture', host:'demo.example.invalid', port:22, user: 'fixture', start: root, mode: 'key' }],
         recent: [], favorites: [], watched: [], templates: [], ...transfer };
     const unexpected = [], calls = [], sse = new Set(), assets = new Set();
-    let holdRead, holdTail, largeStats = 0, interruption = true;
+    let holdRead, holdTail, holdRpc, largeStats = 0, interruption = true;
     const reply = (res, type, body, status = 200) => {
         res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
         res.end(body);
@@ -244,6 +247,10 @@ function fixture() {
                 const args = JSON.parse(json || '{}');
                 calls.push({ action, args });
                 if (args.server !== undefined) assert.equal(args.server, sid);
+                if (holdRpc && action===holdRpc.action && args.path===holdRpc.path && !holdRpc.entered) {
+                    holdRpc.entered=true;
+                    await holdRpc.promise;
+                }
                 let value;
                 switch (action) {
                     case 'state': value = state; break;
@@ -257,15 +264,28 @@ function fixture() {
                     case 'ptyCwd': value = {cwd:root}; break;
                     case 'jobs': value = {text:'17012|silicon-relax|RUNNING|compute|1|node01|16|00:32:00|'}; break;
                     case 'jobDetail': value = {text:'JobId=17012 JobName=silicon-relax JobState=RUNNING NumNodes=1 NumCPUs=16 RunTime=00:32:00 WorkDir=/fixture StdOut=/fixture/slurm-17012.out'}; break;
-                    case 'getPosition': value = {}; break;
+                    case 'getPosition':
+                        if (args.path===lockedPreview) {
+                            reply(res,'application/json',JSON.stringify({error:'NEED_PASSWORD'}));return;
+                        }
+                        value = {}; break;
                     case 'position': value = {}; break;
                     case 'editorRead': value = {text:files.get(args.path) || ''}; break;
                     case 'read': {
+                        if (args.path===previewRace) {
+                            const start=args.position==='start';
+                            const text=start ? logHead : logTail;
+                            value={text,size:logHead.length+logTail.length,offset:start?0:logHead.length,
+                                length:text.length,modified:1700000000000};
+                            break;
+                        }
                         const body=files.get(args.path) || '';
                         const size=Buffer.byteLength(body);
                         value={text:body,size,offset:0,length:size,modified:1700000000000};
                         break;
                     }
+                    case 'uploadPlan': value={existing:args.names.filter(name=>files.has(path.posix.join(args.dir,name)))}; break;
+                    case 'uploadData': value={done:args.files.length}; break;
                     case 'list': {
                         assert.ok(['/',root,refFolder,scfFolder].includes(args.path));
                         const entries=[...files].filter(([p])=>path.posix.dirname(p)===args.path).map(([p,text])=>({
@@ -355,6 +375,12 @@ function fixture() {
         }
     });
     return { server, files, calls, sse, assets, unexpected,
+        deferRpc(action,path) {
+            assert.equal(holdRpc,undefined);
+            let release;
+            holdRpc={action,path,promise:new Promise(resolve=>{release=resolve;}),release};
+        },
+        releaseRpc() {holdRpc?.release();holdRpc=undefined;},
         deferRead(target=source) {
             assert.equal(holdRead, undefined);
             let release;
@@ -514,6 +540,115 @@ async function exercise(cdp, f) {
     await click('#serverChoices button');
     await listing();
     await screenshot('02-files');
+    const requests=f.calls.length;
+    f.deferRpc('list','/');
+    try {
+        await click('#up');
+        await until('the parent directory request is held',()=>f.calls.slice(requests).some(call=>call.action==='list' && call.args.path==='/'));
+        await nav('设置');
+    } finally {f.releaseRpc();}
+    await wait('the pending directory operation settles', 'busyCount===0');
+    assert.equal(await cdp.eval('!!document.querySelector("#uiLanguage")'),true,
+        'a late directory listing does not replace the Settings page');
+    await nav('文件');
+    await listing();
+    const openAsText=file=>cdp.eval(`void openFile(${q(sid)},${q(file)})`);
+    const beforeRead=f.calls.length;
+    f.deferRpc('read',previewRace);
+    try {
+        await openAsText(previewRace);
+        await until('the remote preview starts reading',()=>f.calls.slice(beforeRead).some(call=>call.action==='read'));
+        await nav('设置');
+    } finally {f.releaseRpc();}
+    await wait('leaving the reader releases the busy state', 'busyCount===0');
+    assert.equal(await cdp.eval('!!document.querySelector("#uiLanguage")'),true,
+        'a late preview cannot reopen after navigating away');
+    await openAsText(previewRace);
+    await wait('the fixture log opens at the tail', `document.querySelector("#content")?.textContent===${q(logTail)} && busyCount===0`);
+    await cdp.eval('document.querySelector("#searchText").value="Searchable"');
+    await click('#searchNext');
+    const beforeFollow=f.calls.length;
+    await click('#follow');
+    await until('follow polls the file',()=>f.calls.slice(beforeFollow).some(call=>call.action==='read' && call.args.follow));
+    await wait('the unchanged poll returns', 'follow && !readerRead');
+    assert.equal(await cdp.eval('document.querySelector("#content mark").textContent'),'Searchable');
+    assert.equal(await cdp.eval('document.querySelector("#searchText").value'),'Searchable');
+    await screenshot('86-follow-search', '#searchText', true);
+    const beforeSlowPoll=f.calls.length;
+    f.deferRpc('read',previewRace);
+    try {
+        await cdp.eval('window.fixture.slowFollow=refreshRead("end",0,true); void 0');
+        await until('a second follow read is held',()=>f.calls.slice(beforeSlowPoll).some(call=>call.action==='read' && call.args.follow));
+        await click('#start');
+        await wait('manual navigation shows the start while follow is pending',`document.querySelector("#content")?.textContent===${q(logHead)}`);
+    } finally {f.releaseRpc();}
+    await cdp.eval('window.fixture.slowFollow');
+    assert.equal(await cdp.eval('document.querySelector("#content").textContent'),logHead,'the old tail cannot overwrite the beginning');
+    assert.equal(await cdp.eval('document.querySelector("#searchText").value'),'Searchable','paging retains the search term');
+    await nav('文件');
+    await listing();
+    const beforePassword=f.calls.length;
+    await openAsText(lockedPreview);
+    await wait('the test login password dialog appears','!!document.querySelector("#pwInput")');
+    await click('#closeSheet');
+    await wait('closing the password dialog releases the UI','busyCount===0');
+    assert.equal(f.calls.slice(beforePassword).some(call=>call.action==='setPassword'),false);
+    const beforeEditor=f.calls.length;
+    f.deferRpc('editorRead',previewRace);
+    try {
+        await cdp.eval(`void openEditor(${q(sid)},${q(previewRace)})`);
+        await until('the editor is reading',()=>f.calls.slice(beforeEditor).some(call=>call.action==='editorRead'));
+        await nav('设置');
+    } finally {f.releaseRpc();}
+    await wait('cancelled editor load settles','busyCount===0');
+    assert.equal(await cdp.eval('document.querySelector("#modal").children.length'),0,
+        'a late editor load does not put a dialog on another page');
+    await nav('文件');
+    await listing();
+    const previousLog=root+'/before-diff.txt', updatedLog=root+'/after-diff.txt';
+    f.files.set(previousLog,logHead);
+    f.files.set(updatedLog,logTail);
+    try {
+        await cdp.eval(`compareFiles({server:${q(sid)},path:${q(previousLog)}},{server:${q(sid)},path:${q(updatedLog)}})`);
+        assert.match(await cdp.eval('document.querySelector("#diffResult").textContent'),/^\+ Tail/m);
+        await click('#closeSheet');
+    } finally {
+        f.files.delete(previousLog); f.files.delete(updatedLog);
+    }
+    // Use only in-memory files. Closing a conflict dialog must end the upload without a write.
+    const existingUpload=root+'/upload-existing.txt';
+    f.files.set(existingUpload,'existing fixture contents');
+    try {
+        const beforeConflict=f.calls.length;
+        await cdp.eval('void task(()=>uploadFiles([new File(["fixture replacement"],"upload-existing.txt")]))');
+        await wait('the test upload conflict dialog appears','!!document.querySelector("#upOverwrite")');
+        await screenshot('87-upload-conflict');
+        await click('#closeSheet');
+        await wait('closing the conflict dialog releases the UI','busyCount===0');
+        assert.equal(f.calls.slice(beforeConflict).some(call=>call.action==='uploadData'),false);
+    } finally {f.files.delete(existingUpload);}
+    await cdp.eval(`(() => {
+        const click=HTMLInputElement.prototype.click;
+        HTMLInputElement.prototype.click=function(){window.fixture.pendingFilePicker=this;};
+        try {document.querySelector("#upload").click();}
+        finally {HTMLInputElement.prototype.click=click;}
+    })()`);
+    await cdp.eval(`void openDir(${q(sid)},${q(refFolder)})`);
+    await wait('the user browses another folder before a picker returns',`path===${q(refFolder)} && busyCount===0`);
+    const beforePicker=f.calls.length;
+    await cdp.eval(`(() => {
+        const input=window.fixture.pendingFilePicker;
+        const files=new DataTransfer();files.items.add(new File(["fixture data"],"upload-later.txt"));
+        input.files=files.files;input.dispatchEvent(new Event("change"));
+    })()`);
+    await wait('the upload finishes in its original folder','busyCount===0 && document.querySelector("#messages").textContent.includes("已上传")');
+    const upload=f.calls.slice(beforePicker).find(call=>call.action==='uploadData');
+    assert.equal(upload.args.path,root);
+    assert.equal(upload.args.policy,'rename','only confirmed duplicates may be overwritten');
+    assert.equal(await cdp.eval('path'),refFolder,'finishing an upload does not redirect the file browser');
+    await cdp.eval(`void openDir(${q(sid)},${q(root)})`);
+    await listing();
+    console.log('PASS: cancelled navigation and log polling cannot repaint stale content; modal close and upload destinations are safe');
     assert.deepEqual(await cdp.eval(`(() => {
         const row=[...document.querySelectorAll("#fileList .file")].find(node=>node.querySelector(".fileName").textContent==="XDATCAR");
         const actualOpen=openFile, opened=[];
@@ -533,6 +668,13 @@ async function exercise(cdp, f) {
         open.click();
         return [row.isConnected,row.querySelector("input").checked,selectedPaths.size];
     })()`), [true,true,1], 'file multi-select updates the checkbox without replacing the focused row');
+    const beforeDownload=f.calls.length;
+    await click('#batchDl');
+    await wait('batch download destination sheet opens','!!document.querySelector("#bdPick")');
+    await screenshot('88-batch-download');
+    await click('#closeSheet');
+    await wait('closing the batch download sheet releases the UI','busyCount===0');
+    assert.equal(f.calls.slice(beforeDownload).some(call=>call.action==='batchDownload'),false);
     await click('#multi');
     if (process.env.RDT_CP2K_ONLY !== '1') {
     await openSource();
@@ -1126,7 +1268,20 @@ async function exercise(cdp, f) {
     assert.equal(images[2].channels, 4); assert.equal(images[2].alpha, 2); assert.equal(images[2].pixel[3], 0);
     assert.equal(images[3].channels, 3); assert.deepEqual(images[3].pixel, [186,204,222]);
     for (const im of images) assert.deepEqual([im.width, im.height], [images[0].width, images[0].height]);
+    const runningMsd=`Object.keys(localStorage).filter(key=>key.startsWith("rdt.structure.job.")).map(key=>JSON.parse(localStorage.getItem(key))).find(job=>job.kind==="MSD" && job.status==="running")`;
+    await cdp.eval(`(() => {
+        const post=Worker.prototype.postMessage;
+        Worker.prototype.postMessage=function(data,...args) {
+            if (data.action!=="msd") return post.call(this,data,...args);
+            Worker.prototype.postMessage=post;
+        };
+    })()`);
+    await button('计算 MSD');
+    await wait('MSD task starts before workbench is closed', `!!(${runningMsd})`);
+    const runningJob=await cdp.eval(runningMsd);
     await button('关闭工作台');
+    await wait('closing the workbench records an analysis as cancelled',
+        `JSON.parse(localStorage.getItem(${q('rdt.structure.job.'+runningJob.id)}))?.status==="cancelled"`);
     console.log('PASS: size and color controls repaint, and PNG/TIFF preserve or remove the viewport background as selected');
     await listing();
     await clickText('#fileList .open .fileName', 'crowded.extxyz');

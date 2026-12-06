@@ -104,6 +104,14 @@ Use the ellipsis on a favorite to rename, group, annotate, or pin it. Use Bookma
 
 Drag local files into the remote list from Windows Explorer to upload them. Select regular files for batch downloads or folders for batch bookmarking. A directory must be empty before deletion. Use Compare files on each file in turn to compare across directories.
 
+Upload uses the folder you were viewing when you opened the picker. Close the conflict dialog to cancel the upload. Select Overwrite to apply that policy to the listed duplicates.
+
+Choose the default location or a specific folder for a batch download. Close the destination dialog to cancel it.
+
+![Upload conflict choices](images/87-upload-conflict.png)
+
+![Batch download destination](images/88-batch-download.png)
+
 [Screenshot 02](images/02-files.png)
 
 
@@ -121,6 +129,10 @@ Drag local files into the remote list from Windows Explorer to upload them. Sele
 ![File preview, editing, and text comparison, figure 2](images/73-text-diff.png)
 
 For large logs, jump to the beginning, end, or neighboring blocks. Search scans the loaded block. The science summary and plots read the entire file. Warning navigation helps locate diagnostics, and related calculations opens outputs in the same group. Change wrapping or font size for long lines, and use Copy path to reuse the location in Terminal.
+
+Follow updates repaints the text when the chunk changes. Going to the beginning or a neighboring block pauses following and keeps your search term. Switching pages dismisses the pending preview.
+
+![Search and highlights while following a log](images/86-follow-search.png)
 
 [Screenshot 66](images/66-file-menu.png)
 
@@ -161,7 +173,7 @@ For large logs, jump to the beginning, end, or neighboring blocks. Search scans 
 1. Set the download location in Transfers.
 2. Use the controls offered by an active transfer to pause, resume, or cancel it, and retry eligible failures from its record.
 3. Use download history to locate local files and upload history to reopen remote folders.
-4. Structure tasks tracks analyses, exports, and resumable work.
+4. Structure tasks tracks analyses, exports, and resumable work. Closing the workbench records an unfinished trajectory analysis as canceled.
 5. Check active transfers before exiting.
 
 ![Transfers, history, and structure tasks, figure 1](images/65-transfers.png)

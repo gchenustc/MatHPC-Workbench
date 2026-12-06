@@ -246,21 +246,30 @@ const date = n => new Date(n).toLocaleString('zh-CN', {
 
 // Password-mode servers keep no password on disk by default, so collect one on demand
 // instead of letting JSch fail with "Auth cancel for methods ...".
-function askPassword(serverId) {
+function askPassword(serverId, signal) {
     return new Promise(resolve => {
         const s = ((db && db.servers) || []).find(x => x.id === serverId);
+        let password = null;
+        const abort = () => closeSheet();
         sheet(`<p>${esc((s && s.name) || '该服务器')} 需要登录密码。</p>
           <label>登录密码</label>
           <input type="password" id="pwInput" autocomplete="off" placeholder="输入密码">
           <p class="muted">密码只保留在本次运行中；如需长期保存，请在「编辑连接」里勾选在本机加密保存密码。</p>
-          <div class="toolbar"><button class="primary" id="pwOk">连接</button><button id="pwCancel">取消</button></div>`);
+          <div class="toolbar"><button class="primary" id="pwOk">连接</button><button id="pwCancel">取消</button></div>`, () => {
+            signal?.removeEventListener('abort', abort);
+            resolve(password);
+        });
         $('#sheetTitle').textContent = '输入密码';
-        let settled = false;
-        const done = v => { if (settled) return; settled = true; try { closeSheet(); } catch (e) {} resolve(v); };
-        $('#pwOk').onclick = () => done($('#pwInput').value);
-        $('#pwCancel').onclick = () => done(null);
-        $('#pwInput').onkeydown = ev => { if (ev.key === 'Enter') done($('#pwInput').value); };
-        setTimeout(() => { const el = $('#pwInput'); if (el) el.focus(); }, 60);
+        const input = $('#pwInput');
+        function submit() {
+            password = input.value;
+            closeSheet();
+        }
+        $('#pwOk').onclick = submit;
+        $('#pwCancel').onclick = closeSheet;
+        input.onkeydown = event => { if (event.key === 'Enter') submit(); };
+        signal?.addEventListener('abort', abort, {once:true});
+        setTimeout(() => { if (input.isConnected) input.focus(); }, 60);
     });
 }
 async function rpc(action, data = {}, signal) {
@@ -271,12 +280,14 @@ async function rpc(action, data = {}, signal) {
     }).then(r => r.json());
 
     let res = await send(action, data);
-    if (signal?.aborted) throw signal.reason;
+    signal?.throwIfAborted();
     if (res.error === 'NEED_PASSWORD' && data.server && !data.__authRetry) {
-        const pw = await askPassword(data.server);
-        if (pw === null) throw new Error('已取消输入密码');
+        const pw = await askPassword(data.server, signal);
+        signal?.throwIfAborted();
+        if (pw === null) throw new DOMException('已取消输入密码', 'AbortError');
         await send('setPassword', {server: data.server, password: pw});
         res = await send(action, Object.assign({}, data, {__authRetry: true}));
+        signal?.throwIfAborted();
         if (res.error === 'NEED_PASSWORD') throw new Error('密码不正确，请重试');
     }
     if (res.error) throw new Error(res.error === 'NEED_PASSWORD' ? '需要输入登录密码' : res.error);
@@ -369,28 +380,32 @@ function askUploadConflicts(names) {
     return new Promise(resolve => {
         const shown = names.slice(0, 8).map(n => '<li>' + esc(n) + '</li>').join('');
         const more = names.length > 8 ? `<p class="muted">另有 ${names.length - 8} 个同名文件</p>` : '';
+        let choice = null;
         sheet(`<p>目标目录已有 <strong>${names.length}</strong> 个同名文件：</p>
           <ul style="margin:6px 0 12px 18px">${shown}</ul>${more}
           <div class="stack"><button class="primary" id="upRename">自动改名（追加编号）</button>
           <button id="upOverwrite">覆盖同名文件</button>
-          <button id="upSkip">跳过同名文件</button></div>`);
+          <button id="upSkip">跳过同名文件</button></div>`, () => resolve(choice));
         $('#sheetTitle').textContent = '发现同名文件';
-        let settled = false;
-        const done = v => { if (settled) return; settled = true; try { closeSheet(); } catch (e) {} resolve(v); };
+        const done = value => { choice = value; closeSheet(); };
         $('#upRename').onclick = () => done('rename');
         $('#upOverwrite').onclick = () => done('overwrite');
         $('#upSkip').onclick = () => done('skip');
     });
 }
-async function uploadFiles(fileList) {
+async function uploadFiles(fileList, target = {server: serverId, folder: path}) {
     const files = Array.from(fileList || []).filter(f => f && f.name);
     if (!files.length) return;
-    if (!serverId) { toast('请先选择服务器'); return; }
+    const {server, folder} = target;
+    if (!server) { toast('请先选择服务器'); return; }
     let existing = [];
     try {
-        const plan = await rpc('uploadPlan', {server: serverId, dir: path, names: files.map(f => f.name)});
+        const plan = await rpc('uploadPlan', {server, dir: folder, names: files.map(f => f.name)});
         existing = (plan && plan.existing) || [];
-    } catch (e) { /* conflict detection is best-effort */ }
+    } catch (error) {
+        if (error.name === 'AbortError') throw error;
+        // A failed preflight still allows a plain upload with conflict-safe names.
+    }
     let policy = 'rename';
     if (existing.length) {
         policy = await askUploadConflicts(existing);
@@ -399,20 +414,21 @@ async function uploadFiles(fileList) {
     let sent = 0;
     for (const f of files) {
         const dup = existing.indexOf(f.name) >= 0;
-        const use = dup ? policy : 'overwrite';
+        const use = dup ? policy : 'rename';
         if (dup && use === 'skip') continue;
         const b64 = await readFileBase64(f);
-        await rpc('uploadData', {server: serverId, path, policy: use, files: [{name: f.name, data: b64}]});
-        sent++;
+        const result = await rpc('uploadData', {server, path: folder, policy: use, files: [{name: f.name, data: b64}]});
+        sent += result.done || 0;
     }
     toast(sent ? ('已上传 ' + sent + ' 个文件') : '没有上传任何文件');
-    if (page === 'files') await loadDir(serverId, path, false, true);
+    if (page === 'files' && serverId === server && path === folder) await loadDir(server, folder, false, true);
 }
 function pickAndUpload() {
+    const target = {server: serverId, folder: path};
     const input = document.createElement('input');
     input.type = 'file';
     input.multiple = true;
-    input.onchange = () => task(() => uploadFiles(input.files));
+    input.onchange = () => task(() => uploadFiles(input.files, target));
     input.click();
 }
 // Dropping files from Explorer uploads them into the folder being browsed.
@@ -447,7 +463,7 @@ async function task(fn) {
     try {
         await fn();
     } catch (e) {
-        toast(e.message);
+        if (e.name !== 'AbortError') toast(e.message);
     } finally {
         busyCount--;
         bar.remove();
@@ -533,12 +549,38 @@ function favorite(p = path, id = serverId) {
     return db.favorites.find(f => f.path === p && f.server === id);
 }
 
+let pageRead, readerRead, renderedPage;
+function cancelPageRead() {
+    pageRead?.abort();
+    pageRead = null;
+}
+async function readForPage(read) {
+    cancelPageRead();
+    const controller = pageRead = new AbortController();
+    try {
+        const value = await read(controller.signal);
+        if (!controller.signal.aborted) return value;
+    } catch (error) {
+        if (!controller.signal.aborted) throw error;
+    } finally {
+        if (pageRead === controller) pageRead = null;
+    }
+}
 function stopFollow() {
     follow = false;
     clearTimeout(followTimer);
+    followTimer = null;
+    readerRead?.abort();
+    readerRead = null;
+    if ($('#follow')) $('#follow').textContent = '跟随更新';
 }
 
 function nav() {
+    if (page !== renderedPage) {
+        cancelPageRead();
+        if (page !== 'reader') stopFollow();
+        renderedPage = page;
+    }
     if (page !== 'structure' && typeof disposeStructurePage === 'function') disposeStructurePage();
     if (page !== 'case') { caseRequest?.abort(); caseRequest=null; }
     $('#app').classList.toggle('readerPage', page === 'reader' || page === 'structure' || page === 'case');
@@ -560,7 +602,7 @@ function nav() {
     // Remove only generated nav buttons and any previous footer, keep the brand.
     bar.querySelectorAll('button, .foot').forEach(el => el.remove());
     const foot = document.createElement('div'); foot.className = 'foot';
-    foot.textContent = 'v1.1.1 · 本地运行 · 数据仅存本机';
+    foot.textContent = 'v1.1.2 · 本地运行 · 数据仅存本机';
     bar.appendChild(foot);  // footer must be a child before insertBefore can target it
     const themeBtn = document.createElement('button');
     themeBtn.className = 'theme-toggle';
@@ -572,6 +614,7 @@ function nav() {
         b.className = page === id ? 'active' : '';
         b.innerHTML = '<b>' + icon + '</b>' + name;
         b.onclick = () => {
+            cancelPageRead();
             stopFollow();
             if (id === 'files') {
                 if (!serverId) { chooseServer(); return; }
@@ -773,13 +816,19 @@ function favCard(container, f) {
     container.append(el);
 }
 
-function sheet(html) {
+let onSheetClose;
+function sheet(html, onClose) {
+    closeSheet();
+    onSheetClose = onClose;
     $('#modal').innerHTML = `<div class="sheetback"><div class="sheet"><div class="handle"></div><div class="row between"><h2 id="sheetTitle"></h2><button class="plain" id="closeSheet">关闭</button></div>${html}</div></div>`;
     $('#closeSheet').onclick = closeSheet;
 }
 
 function closeSheet() {
+    const onClose = onSheetClose;
+    onSheetClose = undefined;
     $('#modal').innerHTML = '';
+    onClose?.();
 }
 
 function favoritesSheet() {
@@ -856,11 +905,12 @@ async function loadDir(id, p, remember = true, nocache = false) {
         path,
         scroll: window.scrollY
     };
-    let result = await rpc('list', {
+    const result = await readForPage(signal => rpc('list', {
         server: id,
         path: p,
         nocache: !!nocache
-    });
+    }, signal));
+    if (!result) return false;
     db.connectedId = id;
     if (result.file) {
         const format = structureFormat(result.file);
@@ -886,6 +936,7 @@ async function loadDir(id, p, remember = true, nocache = false) {
     render();
     window.scrollTo(0, 0);
     if (result.truncated) toast('此目录超过 20,000 项，当前展示前 20,000 项。可使用路径直达目标文件。');
+    return true;
 }
 
 function openDir(id, p, remember = true) {
@@ -934,8 +985,9 @@ function renderFiles() {
       <input id="filter" placeholder="筛选当前目录，例如 GPa、OUTCAR" value="${esc(filter)}"><div id="selectionTools"></div><div id="logs"></div><div id="fileList"></div><button id="more" style="width:100%;margin-top:14px">加载更多</button>`;
     $('#currentStar').onclick = () => toggleFav(path);
     $('#home').onclick = () => task(async () => {
-        const r = await rpc('homeDir', {server: serverId});
-        await loadDir(serverId, r.path || '/');
+        const server = serverId;
+        const r = await readForPage(signal => rpc('homeDir', {server}, signal));
+        if (r) await loadDir(server, r.path || '/');
     });
     $('#up').onclick = () => openDir(serverId, parent(path));
     $('#refresh').onclick = () => task(() => loadDir(serverId, path, false, true));
@@ -1077,14 +1129,15 @@ function drawSelection(){
      if(!list.length||list.some(e=>e.dir||e.link))throw Error('请选择普通文件，暂不支持目录和链接');
      let dir='';
      const choice=await new Promise(resolve=>{
+         let selected=null;
          sheet(`<div class="stack"><p>共 ${list.length} 个文件。</p>
              <button id="bdDefault" class="primary">下载到默认位置</button>
              <button id="bdPick">另存到指定文件夹…</button>
-             <button id="bdCancel">取消</button></div>`);
+             <button id="bdCancel">取消</button></div>`,()=>resolve(selected));
          $('#sheetTitle').textContent='批量下载';
-         $('#bdDefault').onclick=()=>{closeSheet();resolve('default')};
-         $('#bdPick').onclick=()=>{closeSheet();resolve('pick')};
-         $('#bdCancel').onclick=()=>{closeSheet();resolve(null)};
+         $('#bdDefault').onclick=()=>{selected='default';closeSheet();};
+         $('#bdPick').onclick=()=>{selected='pick';closeSheet();};
+         $('#bdCancel').onclick=closeSheet;
      });
      if(!choice)return;
      if(choice==='pick'){
@@ -1100,7 +1153,15 @@ function drawSelection(){
  $('#batchDelete').onclick=()=>{let list=picked();if(!list.length){toast('请选择项目');return}if(!confirm('确认删除以下 '+list.length+' 项？目录仅支持删除空目录。\n'+list.map(e=>join(path,e.name)).join('\n')))return;task(async()=>{let r=await rpc('batchDelete',{server:serverId,paths:list.map(e=>join(path,e.name))});toast('已删除 '+r.done+' 项'+(r.errors.length?'；失败：'+r.errors.join('；'):''));setTimeout(()=>openDir(serverId,path,false),100)})};
  $('#batchDiff').onclick=()=>{let list=picked();if(list.length!==2||list.some(e=>e.dir||e.link)){toast('请选择两个普通文本文件');return}compareFiles({server:serverId,path:join(path,list[0].name)},{server:serverId,path:join(path,list[1].name)})};
 }
-function compareFiles(a,b){task(async()=>{let left=await rpc('editorRead',a),right=await rpc('editorRead',b);showDiff(a,b,left.text,right.text)})}
+function compareFiles(a,b) {
+    return task(async () => {
+        const result=await readForPage(async signal=>{
+            const left=await rpc('editorRead',a,signal), right=await rpc('editorRead',b,signal);
+            return {left,right};
+        });
+        if (result) showDiff(a,b,result.left.text,result.right.text);
+    });
+}
 function showDiff(a,b,left,right){
  let aa=left.split('\n'),bb=right.split('\n');if(aa.length>500||bb.length>500||aa.length*bb.length>200000){toast('文件行数过多；对比支持每个文件最多 500 行、总计算量 20 万');return}
  let cols=bb.length+1,table=new Uint16Array((aa.length+1)*cols);for(let i=aa.length-1;i>=0;i--)for(let j=bb.length-1;j>=0;j--)table[i*cols+j]=aa[i]===bb[j]?1+table[(i+1)*cols+j+1]:Math.max(table[(i+1)*cols+j],table[i*cols+j+1]);
@@ -1254,11 +1315,18 @@ function openTransfers() {
     refreshTransferHistory(); refreshTransferSnapshot();
 }
 async function loadFile(id, p) {
-    let saved=await rpc('getPosition',{server:id,path:p});
-    let result = await rpc('read', {server:id,path:p,position:saved.offset!==undefined?'offset':'end',...(saved.offset!==undefined?{offset:saved.offset}:{})});
+    const opened = await readForPage(async signal => {
+        const saved = await rpc('getPosition', {server:id, path:p}, signal);
+        const result = await rpc('read', {server:id, path:p, position:saved.offset!==undefined?'offset':'end',
+            ...(saved.offset!==undefined?{offset:saved.offset}:{})}, signal);
+        return {result, scroll:saved.scroll};
+    });
+    if (!opened) return;
+    const {result, scroll} = opened;
+    stopFollow();
     db.recent = [{server: id, path: result.path || p, dir: false}].concat(
         (db.recent || []).filter(r => !(r.server === id && r.path === (result.path || p)))).slice(0, 15);
-    result.restoreScroll=saved.scroll;
+    result.restoreScroll=scroll;
     serverId = id;
     readState = {
         path: p,
@@ -1282,10 +1350,10 @@ function disposeStructurePage() {
 function structureWorker({read, progress, indexing, module = '/structure/worker.mjs'} = {}) {
     const worker = new Worker(module, {type: 'module'});
     const jobs = new Map();
-    let serial = 0, stopped = false;
-    const stop = (reason = new Error('结构工作台已关闭')) => {
+    let serial = 0, stopped;
+    const stop = (reason = new DOMException('结构工作台已关闭', 'AbortError')) => {
         if (stopped) return;
-        stopped = true; worker.terminate();
+        stopped = reason; worker.terminate();
         for (const pending of jobs.values()) pending.reject(reason);
         jobs.clear();
     };
@@ -1311,7 +1379,7 @@ function structureWorker({read, progress, indexing, module = '/structure/worker.
     };
     worker.onerror = () => stop(new Error('结构解析进程无法启动或已退出'));
     return {stop, request(action, values, onProgress) {
-        if (stopped) return Promise.reject(new Error('结构解析进程已关闭'));
+        if (stopped) return Promise.reject(stopped);
         const id = ++serial;
         return new Promise((resolve, reject) => {
             jobs.set(id, {resolve, reject, onProgress});
@@ -1953,10 +2021,17 @@ async function openCp2kStructureFromFiles(server,input,options={},plan) {
     await openStructure(server,plan.path,plan.format,plan.reference,plan.focus);
 }
 async function smartCp2kOpen(server,input) {
-    let plan;
-    try {plan=await cp2kStructurePlan(server,input);}
-    catch (_) {return loadFile(server,input);}
-    return openCp2kStructureFromFiles(server,input,{},plan);
+    const result = await readForPage(async signal => {
+        try { return {plan:await cp2kStructurePlan(server,input,{},signal)}; }
+        catch (error) {
+            signal.throwIfAborted();
+            if (error.name === 'AbortError') throw error;
+            return {plan:null};
+        }
+    });
+    if (!result) return;
+    if (!result.plan) return loadFile(server,input);
+    return openCp2kStructureFromFiles(server,input,{},result.plan);
 }
 async function openCp2kFromFiles(server,path) {
     if (!detachedStructure && window.rdtNative?.openStructureWindow) {
@@ -2804,9 +2879,8 @@ function renderReader() {
     $('#editText').onclick=()=>{openEditor(serverId,r.path)};
     // Desktop: always analyse the WHOLE remote file, never just the visible chunk.
     $('#analysisBtn').onclick = () => task(async () => {
-        
-        const r = await rpc('analysisRead', {server: serverId, path: readState.path});
-        scienceView(r);
+        const result = await readForPage(signal => rpc('analysisRead', {server: serverId, path: r.path}, signal));
+        if (result) scienceView(result);
     });
     $('#warningsBtn').onclick = warningView;
     $('#copyPath').onclick = () => { navigator.clipboard.writeText(r.path).then(()=>toast('路径已复制')).catch(()=>toast('无法复制')); };
@@ -2842,26 +2916,33 @@ function renderReader() {
         refreshRead('offset', Math.max(0, readState.offset - 65536));
     };
     $('#follow').onclick = () => {
-        follow = !follow;
-        $('#follow').textContent = follow ? '暂停跟随' : '跟随更新';
-        if (follow) refreshRead('end');
-        scheduleFollow();
+        if (follow) stopFollow();
+        else {
+            follow = true;
+            $('#follow').textContent = '暂停跟随';
+            scheduleFollow(0);
+        }
     };
     $('#reader').addEventListener('touchstart', () => {
         if (follow) {
             stopFollow();
-            $('#follow').textContent = '跟随更新';
         }
     });
     $('#searchNext').onclick = searchRead;
     showRead(r.restoreScroll===undefined);
     if(r.restoreScroll!==undefined)$('#reader').scrollTop=r.restoreScroll;
-    $('#reader').addEventListener('scroll',()=>{clearTimeout(window.positionTimer);let pos={server:serverId,path:readState.path,offset:readState.offset,scroll:$('#reader').scrollTop};window.positionTimer=setTimeout(()=>rpc('position',pos).catch(()=>{}),600);});
+    const reader = $('#reader');
+    reader.addEventListener('scroll', () => {
+        if (!reader.isConnected || !readState) return;
+        clearTimeout(window.positionTimer);
+        const pos = {server:serverId, path:readState.path, offset:readState.offset, scroll:reader.scrollTop};
+        window.positionTimer = setTimeout(() => rpc('position', pos).catch(() => {}), 600);
+    });
 }
 
 function showRead(bottom) {
     let r = readState;
-    $('#readMeta').textContent = `${size(r.size)} · 已读取 ${size(r.offset)}—${size(r.offset+r.length)} · ${date(r.time)} 更新`;
+    $('#readMeta').textContent = `${size(r.size)} · 已读取 ${size(r.offset)}—${size(r.offset+r.length)} · ${date(r.modified ?? r.time)} 更新`;
     let c = $('#content');
     c.textContent = '';
     let content=r.text||'', re=/\b(ERROR|WARNING|ZBRENT|FATAL)\b/gi, match, last=0;
@@ -2882,47 +2963,48 @@ function showRead(bottom) {
     if (bottom) $('#reader').scrollTop = $('#reader').scrollHeight;
     $('#earlier').disabled = r.offset === 0;
     $('#later').disabled = r.offset + r.length >= r.size;
-    $('#searchText').value = '';
+    searchRead.q = '';
+    searchRead.pos = 0;
 }
 async function refreshRead(position, offset, automatic = false) {
-    if (!readState || busyCount) return;
-    let p = readState.path;
-    let fn = async () => {
-        let previous = readState;
-        let result = await rpc('read', {
-            server: serverId,
-            path: p,
-            position,
-            ...(position === 'offset' ? {
-                offset
-            } : {}),
-            follow: automatic
-        });
-        if (page !== 'reader' || readState.path !== p) return;
-        readState = {
-            path: p,
-            ...result
-        };
-        showRead(position === 'end');
-        if (result.size < previous.size) toast('文件长度变小，已重新读取，计算可能重新开始写入');
-    };
-    if (automatic) {
+    if (page !== 'reader' || !readState || busyCount || (automatic && (!follow || readerRead))) return;
+    const previous = readState, server = serverId;
+    readerRead?.abort();
+    const controller = readerRead = new AbortController();
+    const {signal} = controller;
+    const stillCurrent = () => !signal.aborted && page === 'reader' && previous === readState && server === serverId;
+    async function read() {
         try {
-            await fn();
+            const result = await rpc('read', {
+                server, path:previous.path, position, ...(position === 'offset' ? {offset} : {}), follow:automatic
+            }, signal);
+            if (!stillCurrent()) return;
+            if (automatic && ['size','offset','length','modified','text','pdf','image'].every(key => result[key] === previous[key])) return;
+            readState = {path:previous.path, ...result};
+            showRead(position === 'end');
+            if (result.size < previous.size) toast('文件长度变小，已重新读取，计算可能重新开始写入');
         } catch (e) {
+            if (!stillCurrent()) return;
+            if (!automatic) throw e;
             stopFollow();
-            if ($('#follow')) $('#follow').textContent = '跟随更新';
-            toast(e.message + '；已暂停自动刷新');
+            if (e.name !== 'AbortError') toast(e.message + '；已暂停自动刷新');
         }
-    } else await task(fn);
+    }
+    try {
+        if (automatic) await read();
+        else await task(read);
+    } finally {
+        if (readerRead === controller) readerRead = null;
+    }
 }
 
-function scheduleFollow() {
+function scheduleFollow(delay = 5000) {
     clearTimeout(followTimer);
-    if (follow) followTimer = setTimeout(async () => {
+    if (!follow || page !== 'reader') return;
+    const timer = followTimer = setTimeout(async () => {
         await refreshRead('end', 0, true);
-        scheduleFollow();
-    }, 5000);
+        if (followTimer === timer) scheduleFollow();
+    }, delay);
 }
 
 function searchRead() {
@@ -2953,10 +3035,12 @@ function siblingFiles() {
         let file = basename(readState.path),
             folder = parent(readState.path),
             upper = parent(folder);
-        let listing = await rpc('list', {
-            server: serverId,
+        const server = serverId;
+        const listing = await readForPage(signal => rpc('list', {
+            server,
             path: upper
-        });
+        }, signal));
+        if (!listing) return;
         sheet('<p class="muted">选择相邻计算目录，查看其中的 ' + esc(file) + '</p><div id="siblingsList"></div>');
         $('#sheetTitle').textContent = '同组计算';
         let folders = listing.entries.filter(e => e.dir && !e.name.startsWith('.')).sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', {
@@ -2969,7 +3053,7 @@ function siblingFiles() {
             button.textContent = e.name;
             button.onclick = () => {
                 closeSheet();
-                openFile(serverId, join(join(upper, e.name), file));
+                openFile(server, join(join(upper, e.name), file));
             };
             $('#siblingsList').append(button);
         });
@@ -3518,7 +3602,12 @@ function scheduleWatch(immediate = false) {
     }, immediate ? 0 : 30000);
 }
 document.addEventListener('visibilitychange', () => { scheduleWatch(true); if (!document.hidden) refreshTransferHistory(); });
-function openEditor(id,p){task(async()=>{let r=await rpc('editorRead',{server:id,path:p}); editorSheet(id,p,r)});}
+function openEditor(id,p) {
+    return task(async ()=>{
+        const result=await readForPage(signal=>rpc('editorRead',{server:id,path:p},signal));
+        if (result) editorSheet(id,p,result);
+    });
+}
 function editorSheet(id,p,r){
  sheet('<p class="path" id="editPath"></p><p class="muted">最多 512 KB。保存前检查远程文件内容；若服务器不允许替换，将保留原文件。</p><div style="display:flex;height:45vh;overflow:hidden"><pre id="lineNumbers" class="lineno" aria-hidden="true">1</pre><textarea id="editArea" class="codeedit" spellcheck="false" wrap="off"></textarea></div><div class="toolbar"><button id="editFind">查找</button><button id="editUndo">撤销</button><button id="editSave" class="primary">保存</button></div>');$('#sheetTitle').textContent='编辑文本';$('#editPath').textContent=p;let area=$('#editArea');area.value=r.text;let gutter=$('#lineNumbers');function updateLines(){let count=area.value.split('\n').length,visible=Math.min(count,10000);gutter.textContent=Array.from({length:visible},(_,i)=>i+1).join('\n')+(count>visible?'\n…':'');gutter.scrollTop=area.scrollTop}area.addEventListener('input',updateLines);area.addEventListener('scroll',()=>gutter.scrollTop=area.scrollTop);updateLines();
  $('#editFind').onclick=()=>{let q=prompt('查找文字');if(!q)return;let start=area.value.indexOf(q,area.selectionEnd);if(start<0)start=area.value.indexOf(q);if(start<0){toast('未找到');return}area.focus();area.setSelectionRange(start,start+q.length)};
@@ -4169,10 +4258,12 @@ function goBack() {
         return;
     }
     if (page === 'files' && history.length) {
-        let old = history.pop();
+        const old = history.at(-1);
         task(async () => {
-            await loadDir(old.server, old.path, false);
-            window.scrollTo(0, old.scroll);
+            if (await loadDir(old.server, old.path, false)) {
+                if (history.at(-1) === old) history.pop();
+                window.scrollTo(0, old.scroll);
+            }
         });
         return;
     }

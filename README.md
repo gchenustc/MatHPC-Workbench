@@ -46,3 +46,41 @@ node tools/test_structure_live.js 'C:\Program Files (x86)\Microsoft\Edge\Applica
 本仓库的初始配置是空的。首次运行后，在应用内添加自己的服务器。服务器配置、账号凭据、SSH 私钥、日志、传输记录及个人算例应保存在各自的运行环境里。默认桌面运行数据目录为 `resources/app/runtime/data`。
 
 VASP、CP2K 和 Multiwfn 的安装及许可由使用者分别管理。本项目随附的是结构查看器、文件解析器和工作流界面。第三方组件见 [组件与许可说明](THIRD_PARTY_NOTICES.md)。源码维护入口见 [开发交接](HANDOFF.md)。
+
+## 引用与致谢
+
+### Multiwfn
+
+感谢 Tian Lu、Feiwu Chen 及 Multiwfn 开发团队提供的波函数分析工具、文档和示例。RemoteDrive-Term 读取 Multiwfn 导出的原子电荷、QTAIM 拓扑、键级和弱相互作用网格，并将结果与结构关联显示。导入功能使用 Multiwfn 的示例及实际输出进行验证。
+
+Multiwfn 官方网站 [www.umsyar.com/multiwfn/](https://www.umsyar.com/multiwfn/)
+
+使用 Multiwfn 生成科研结果时，请在论文正文引用以下两篇软件论文。具体分析方法的引用见软件包中的 *How to cite Multiwfn.pdf*。[Multiwfn 官方引用说明](https://www.umsyar.com/multiwfn/download.html)
+
+1. Tian Lu and Feiwu Chen. “Multiwfn: A multifunctional wavefunction analyzer.” *Journal of Computational Chemistry*, **33**, 580–592 (2012). [DOI: 10.1002/jcc.22885](https://doi.org/10.1002/jcc.22885)
+2. Tian Lu. “A comprehensive electron wavefunction analysis toolbox for chemists, Multiwfn.” *The Journal of Chemical Physics*, **161**, 082503 (2024). [DOI: 10.1063/5.0216272](https://doi.org/10.1063/5.0216272)
+
+### CP2K 与 Moyo
+
+感谢 CP2K 开发团队。RemoteDrive-Term 使用 CP2K 的输入参考构建参数目录，并按 CP2K 9.1 的实际输出验证分析流程。使用 CP2K 开展研究时，请同时查看输出中的 `REFERENCES`，引用实际所用方法的论文。[CP2K 官方网站 www.cp2k.org](https://www.cp2k.org/) · [官方引用指南](https://manual.cp2k.org/trunk/getting-started/foreword-and-faq.html)
+
+1. T. D. Kühne et al. “CP2K: An electronic structure and molecular dynamics software package – Quickstep: Efficient and accurate electronic structure calculations.” *The Journal of Chemical Physics*, **152**, 194103 (2020). [DOI: 10.1063/5.0007045](https://doi.org/10.1063/5.0007045)
+2. M. Iannuzzi et al. “The CP2K Program Package Made Simple.” *The Journal of Physical Chemistry B*, **130**, 1237–1310 (2026). [DOI: 10.1021/acs.jpcb.5c05851](https://doi.org/10.1021/acs.jpcb.5c05851)
+
+感谢 Kohei Shinohara 和 Moyo 贡献者。结构工作台使用 Moyo 进行晶体对称性识别与晶胞标准化。[Moyo 官方网站 spglib.github.io/moyo](https://spglib.github.io/moyo/) · [官方引用说明](https://github.com/spglib/moyo#how-to-cite-moyo-and-its-interfaces)
+
+1. Kohei Shinohara. *moyo: A fast and robust crystal symmetry finder, written in Rust*. Figshare 软件条目 (2026). [DOI: 10.6084/m9.figshare.31081162.v1](https://doi.org/10.6084/m9.figshare.31081162.v1)
+
+### 其他开源组件与工具
+
+感谢以下项目的维护者和贡献者提供桌面运行时、构建工具、SSH/SFTP、终端和 PDF 阅读功能。随附组件的版本和许可证见 [第三方组件说明](THIRD_PARTY_NOTICES.md)。
+
+| 项目 | 用途 | 官方地址 |
+| --- | --- | --- |
+| Electron | Windows 桌面运行时 | [www.electronjs.org](https://www.electronjs.org/) |
+| OpenJDK | Java 后端的运行与编译环境 | [openjdk.org](https://openjdk.org/) |
+| Node.js | 构建和测试脚本 | [nodejs.org](https://nodejs.org/) |
+| mwiede JSch | SSH/SFTP 连接 | [github.com/mwiede/jsch](https://github.com/mwiede/jsch) |
+| Bouncy Castle | Java 加密算法支持 | [www.bouncycastle.org](https://www.bouncycastle.org/) |
+| xterm.js 及 Fit 扩展 | 终端显示和尺寸适配 | [xtermjs.org](https://xtermjs.org/) |
+| PDF.js | PDF 预览 | [mozilla.github.io/pdf.js](https://mozilla.github.io/pdf.js/) |

@@ -164,7 +164,7 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
     const profileKey=sessionKey && 'rdt.vasp-session.v1:'+sessionKey;
     let pendingProfile=profileKey && readAnalysisState(win.localStorage,profileKey), linkBusy=false,lastSummary;
     let camera=pendingProfile?.camera;
-    let scanning=true,disposed=false,renderTimer,brush,saving=false,loadingCompanion=false,atomic=false;
+    let scanning=true,disposed=false,renderTimer,brush,brushPaint,saving=false,loadingCompanion=false,atomic=false;
     let detailPage=0,detailVersion=0,scfRows=[],detailMode='',companionNote='',optionsKey='',previousLegend='';
     const run=()=>runs.get(activeRun);
     const rows=()=>dataset.get(activeRun)?.rows || [];
@@ -429,28 +429,45 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
     }
     canvas.addEventListener('pointerdown',event=>{
         const point=at(event);
-        if (event.button!==0 || !point?.inside) return;
-        brush={x:event.clientX,start:point.target,end:point.target};
+        if (event.button!==0 || brush || !point?.inside) return;
+        brush={id:event.pointerId,x:event.clientX,start:point.target,end:point.target};
         canvas.setPointerCapture?.(event.pointerId);
     });
     canvas.addEventListener('pointermove',event=>{
         const point=at(event);
         if (!point) return;
-        if (brush) {brush.end=point.target;draw();}
+        if (brush?.id===event.pointerId) {
+            brush.end=point.target;
+            if (brushPaint===undefined) brushPaint=win.requestAnimationFrame(()=>{
+                brushPaint=undefined;
+                draw();
+            });
+        }
         if (!point.inside || !point.row) return;
         reading.textContent=['第 '+point.row.step+' 步',axis.time ? fmt(axis.value(point.row))+' '+axis.unit : '',
             ...curves.map(curve=>curve.label+' '+fmt(curve.value(point.row))+' '+curve.unit)].filter(Boolean).join(' · ');
     });
     canvas.addEventListener('pointerleave',()=>{reading.textContent='';});
-    canvas.addEventListener('pointercancel',()=>{brush=null;draw();});
+    function clearBrush() {
+        brush=null;
+        if (brushPaint!==undefined) win.cancelAnimationFrame(brushPaint);
+        brushPaint=undefined;
+    }
+    function cancelBrush(event) {
+        if (brush?.id!==event.pointerId) return;
+        clearBrush();draw();
+    }
+    canvas.addEventListener('pointercancel',cancelBrush);
+    canvas.addEventListener('lostpointercapture',cancelBrush);
     canvas.addEventListener('pointerup',event=>{
-        if (!brush) return;
-        const old=brush,point=at(event); brush=null;
+        if (brush?.id!==event.pointerId) return;
+        const old=brush,point=at(event);clearBrush();
         if (point && Math.abs(event.clientX-old.x)>7) {
             const limits=[old.start,point.target].sort((a,b)=>a-b);
             const hit=geometry.xs.filter(x=>x>=limits[0] && x<=limits[1]);
             if (hit.length) {from.value=String(hit[0]);to.value=String(hit.at(-1));refreshChart();saveProfile();}
             else if (point.row) selectRow(point.row);
+            else draw();
         } else if (point?.row) selectRow(point.row);
         else draw();
     });
@@ -683,6 +700,7 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
         },
         dispose() {
             win.removeEventListener('rdt-language-change',draw);
+            clearBrush();
             saveProfile();disposed=true;win.clearTimeout(renderTimer);observer?.disconnect();help.dispose();
             diagnostics.dispose();geometryView.dispose();comparison.dispose();if (dialog.open) dialog.close();
         }

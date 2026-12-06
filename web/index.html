@@ -560,7 +560,7 @@ function nav() {
     // Remove only generated nav buttons and any previous footer, keep the brand.
     bar.querySelectorAll('button, .foot').forEach(el => el.remove());
     const foot = document.createElement('div'); foot.className = 'foot';
-    foot.textContent = 'v1.1 · 本地运行 · 数据仅存本机';
+    foot.textContent = 'v1.1.1 · 本地运行 · 数据仅存本机';
     bar.appendChild(foot);  // footer must be a child before insertBefore can target it
     const themeBtn = document.createElement('button');
     themeBtn.className = 'theme-toggle';
@@ -603,7 +603,7 @@ function render() {
 }
 
 function title(kicker, text, button = '') {
-    return `<div class="eyebrow">${kicker}</div><div class="row between"><h1>${text}</h1>${button}</div>`;
+    return `<div class="eyebrow" data-rdt-verbatim>${kicker}</div><div class="row between"><h1>${text}</h1>${button}</div>`;
 }
 
 function renderRecentDownloads() {
@@ -840,6 +840,7 @@ function chooseServer() {
         let b = document.createElement('button');
         b.className = 'card';
         b.style.width = '100%';
+        b.dataset.rdtVerbatim = '';
         b.textContent = s.name + ' · ' + s.user;
         b.onclick = () => {
             closeSheet();
@@ -1028,10 +1029,34 @@ function drawFiles() {
             r = document.createElement('div');
         r.className = 'file row';
         r.innerHTML = `<div class="symbol">${e.dir?'▱':e.link?'↗':'≡'}</div><button class="open"><div class="fileName">${esc(middleName(e.name))}</div><div class="meta">${e.dir?'文件夹':size(e.size)} · ${date(e.modified)}</div></button><button class="star" aria-label="${e.dir?'收藏目录':'文件操作'}">${e.dir?(favorite(p)?'★':'☆'):'⋯'}</button>`;
-        if(multiMode){let check=document.createElement('input');check.type='checkbox';check.checked=selectedPaths.has(p);check.setAttribute('aria-label','选择 '+e.name);check.onchange=()=>{check.checked?selectedPaths.add(p):selectedPaths.delete(p);drawSelection()};r.prepend(check);}
-        r.querySelector('.open').onclick = () => {if(multiMode){selectedPaths.has(p)?selectedPaths.delete(p):selectedPaths.add(p);drawFiles();drawSelection()}else e.dir || e.link ? openDir(serverId, p) : openFile(serverId, p)};
-        // Desktop habits: double-click the row opens, right-click shows the context menu.
-        r.ondblclick = ev => { if (multiMode) return; ev.preventDefault(); e.dir || e.link ? openDir(serverId, p) : openFile(serverId, p); };
+        const openEntry=()=>e.dir || e.link ? openDir(serverId, p) : openFile(serverId, p);
+        const openButton=r.querySelector('.open');
+        if (multiMode) {
+            const check=document.createElement('input');
+            const syncSelection=()=>{
+                if (check.checked) selectedPaths.add(p);
+                else selectedPaths.delete(p);
+                drawSelection();
+            };
+            check.type='checkbox';
+            check.checked=selectedPaths.has(p);
+            check.setAttribute('aria-label','选择 '+e.name);
+            check.onchange=syncSelection;
+            r.prepend(check);
+            openButton.onclick=event=>{
+                if (event.detail>1) return;
+                check.checked=!check.checked;
+                syncSelection();
+            };
+        } else {
+            openButton.onclick=event=>{if (event.detail<=1) openEntry();};
+            // The open button already handles the first click of a double-click.
+            r.ondblclick=event=>{
+                if (event.target.closest('button,input')) return;
+                event.preventDefault();
+                openEntry();
+            };
+        }
         r.oncontextmenu = ev => {
             ev.preventDefault();
             fileMenu(p);
@@ -3234,7 +3259,11 @@ async function jobUsage(srvId, kind, start, end) {
 
 function jobsPage() {
     $('#app').innerHTML = title('JOBS', '我的作业') + `<div class="card"><label>服务器</label><select id="jobServer"></select><label>调度系统</label><select id="scheduler"><option value="slurm">Slurm</option><option value="pbs">PBS</option></select><button class="primary" id="loadJobs" style="width:100%;margin-top:12px">查询当前作业</button><button id="historyJobs" style="width:100%;margin-top:8px">查询历史作业</button><p class="muted">核时 = 分配核数 × 已运行时间。Slurm 查询最近 7 天；PBS 尝试 qstat -x，能否查询取决于调度器版本和权限。</p></div><div class="card"><h3>核时统计</h3><div class="row" style="gap:6px;flex-wrap:wrap"><button class="small" data-usage="today">今天</button><button class="small" data-usage="3d">近 3 天</button><button class="small" data-usage="7d">近 7 天</button><button class="small" data-usage="30d">近 30 天</button><button class="small" data-usage="month">近一月</button></div><div class="row" style="gap:8px;margin-top:10px"><input type="date" id="usageStart" style="flex:1" aria-label="开始日期"><span class="muted">至</span><input type="date" id="usageEnd" style="flex:1" aria-label="结束日期"><button id="usageCustom">统计</button></div><p class="muted">核时取调度器的 CPUTime；只统计作业本身（不含 .batch 等步骤），避免重复计算。</p></div><div id="usageResult"></div><div id="jobsSummary"></div><div id="jobsResult"></div>`;
-    db.servers.forEach(s => { let o = document.createElement('option'); o.value = s.id; o.textContent = s.name; $('#jobServer').appendChild(o); });
+    db.servers.forEach(s => {
+        const option = new Option(s.name, s.id);
+        option.dataset.rdtVerbatim = '';
+        $('#jobServer').appendChild(option);
+    });
     if (serverId) $('#jobServer').value = serverId;
     // Core-hour statistics over a selectable window (today / 3d / 7d / 30d / custom).
     // Slurm rejects "now-1month" on some versions, so the month window is an absolute date.
@@ -3558,7 +3587,7 @@ function settings() {
     });
     // Connection history and SSH config export live here now that the RemoteDrive page is gone.
     const cfgSelect = $('#rdCfgServer');
-    if (cfgSelect) cfgSelect.innerHTML = (db.servers || []).map(s => `<option value="${esc(s.id)}">${esc(s.name||s.host)}</option>`).join('');
+    if (cfgSelect) cfgSelect.innerHTML = (db.servers || []).map(s => `<option data-rdt-verbatim value="${esc(s.id)}">${esc(s.name||s.host)}</option>`).join('');
     if ($('#rdHist')) $('#rdHist').onclick = () => task(async () => {
         const r = await rpc('rdHistory');
         const o = $('#rdOut'); o.style.display = '';
@@ -3591,7 +3620,7 @@ function settings() {
     db.servers.forEach(s => {
         let d = document.createElement('div');
         d.className = 'card';
-        d.innerHTML = `<div class="row between"><h3>${esc(s.name)}</h3><span class="badge">${s.mode==='key'?'密钥':'密码'}</span></div><p class="path">${esc(s.user)} @ ${esc(s.host)}:${s.port}</p>${s.expires?'<p class="muted">到期 '+esc(new Date(s.expires).toLocaleString())+'</p>':''}<div class="toolbar"><button>打开目录</button><button>编辑 / 换钥</button><button>连接诊断</button></div>`;
+        d.innerHTML = `<div class="row between"><h3 data-rdt-verbatim>${esc(s.name)}</h3><span class="badge">${s.mode==='key'?'密钥':'密码'}</span></div><p class="path">${esc(s.user)} @ ${esc(s.host)}:${s.port}</p>${s.expires?'<p class="muted">到期 '+esc(new Date(s.expires).toLocaleString())+'</p>':''}<div class="toolbar"><button>打开目录</button><button>编辑 / 换钥</button><button>连接诊断</button></div>`;
         d.querySelectorAll('button')[0].onclick = () => openDir(s.id, s.start || '.');
         d.querySelectorAll('button')[1].onclick = () => editServer(s);
         d.querySelectorAll('button')[2].onclick = () => task(async()=>{let r=await rpc('diagnose',{server:s.id});sheet('<pre id="diagnoseResult" style="white-space:pre-wrap"></pre><p class="muted">SSH 与 SFTP 会依次尝试连接；验证时可能要求输入密码、密钥口令或动态验证码。</p>');$('#sheetTitle').textContent='连接诊断';$('#diagnoseResult').textContent=r.steps.join('\n');});
@@ -3863,7 +3892,7 @@ async function termResumeTick() {
 }
 
 async function terminalPage() {
-    const opts = (db.servers || []).map(s => `<option value="${esc(s.id)}" ${s.id===serverId?'selected':''}>${esc(s.name||s.host)}</option>`).join('');
+    const opts = (db.servers || []).map(s => `<option data-rdt-verbatim value="${esc(s.id)}" ${s.id===serverId?'selected':''}>${esc(s.name||s.host)}</option>`).join('');
     $('#app').innerHTML = `<h1>终端</h1>
       <div id="termWrap">
         <div class="card term-bar" id="termBar"><div class="row"><div class="grow"><select id="termServer">${opts||'<option value="">请先添加服务器</option>'}</select></div>

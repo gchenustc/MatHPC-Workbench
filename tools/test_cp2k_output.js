@@ -4,6 +4,46 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const modules=Promise.all([import('../web/structure/cp2k-output.mjs'),import('../web/structure/cp2k-series.mjs')]);
 
+test('chart brushing ignores axis labels and coalesces previews without delaying release', async()=>{
+    const {bindCp2kBrush}=await import('../web/structure/cp2k-analysis-state.mjs');
+    const scheduled=new Map(), previews=[], ranges=[], selected=[], captured=[];
+    let id=0;
+    const window={
+        requestAnimationFrame:fn=>{scheduled.set(++id,fn);return id;},
+        cancelAnimationFrame:ticket=>scheduled.delete(ticket)
+    };
+    const canvas=Object.assign(new EventTarget(),{
+        ownerDocument:{defaultView:window},isConnected:true,
+        getBoundingClientRect:()=>({left:20,top:30}),setPointerCapture:pointer=>captured.push(pointer)
+    });
+    bindCp2kBrush(canvas,()=>({left:10,top:10,w:100,h:80,xmin:0,xmax:100}),
+        item=>selected.push(item),range=>ranges.push(range),range=>previews.push(range));
+    function pointer(type,clientX,clientY=60,pointerId=1){
+        canvas.dispatchEvent(Object.assign(new Event(type),{button:0,clientX,clientY,pointerId}));
+    }
+    pointer('pointerdown',45,135);pointer('pointerup',45,135);
+    assert.deepEqual(captured,[]);
+    assert.deepEqual(selected,[]);
+    pointer('pointerdown',45);
+    pointer('pointermove',70);
+    pointer('pointermove',80);
+    pointer('pointermove',95,60,2);
+    assert.equal(scheduled.size,1);
+    assert.deepEqual(previews,[]);
+    const [ticket,callback]=scheduled.entries().next().value;
+    scheduled.delete(ticket);callback();
+    assert.deepEqual(previews,[[15,50]]);
+    pointer('pointermove',100);
+    pointer('pointerup',110);
+    assert.equal(scheduled.size,0,'a queued overlay cannot repaint after release');
+    assert.deepEqual(ranges,[[15,80]]);
+    pointer('pointerdown',50);
+    pointer('pointermove',60);
+    pointer('lostpointercapture',60);
+    assert.equal(scheduled.size,0);
+    assert.equal(previews.at(-1),undefined);
+});
+
 function input(text) {
     const bytes=Buffer.from(text);
     return {size:bytes.length,read:async(at,n)=>bytes.subarray(at,at+n)};

@@ -14,31 +14,51 @@ export function cp2kSpanLabel(span) {
 }
 
 export function bindCp2kBrush(canvas,getDrawing,onSelect,onRange,onBrush) {
-  let start;
-  function xAt(event) {
+  const win=canvas.ownerDocument.defaultView;
+  let start,paintRequest;
+  function plotPosition(event) {
     const drawing=getDrawing();
     if (!drawing) return;
-    const x=event.clientX-canvas.getBoundingClientRect().left-drawing.left;
+    const rect=canvas.getBoundingClientRect();
+    const x=event.clientX-rect.left-drawing.left,y=event.clientY-rect.top-drawing.top;
     const fraction=Math.max(0,Math.min(1,x/drawing.w));
-    return drawing.xmin+fraction*(drawing.xmax-drawing.xmin);
+    return {value:drawing.xmin+fraction*(drawing.xmax-drawing.xmin),inside:x>=0 && x<=drawing.w && y>=0 && y<=drawing.h};
+  }
+  function stop() {
+    start=undefined;
+    if (paintRequest!==undefined) win.cancelAnimationFrame(paintRequest);
+    paintRequest=undefined;
   }
   canvas.addEventListener('pointerdown',event=>{
-    if (event.button!==0) return;
-    const at=xAt(event);
-    if (at===undefined) return;
-    start={id:event.pointerId,value:at,origin:event.clientX};
+    if (event.button!==0 || start) return;
+    const point=plotPosition(event);
+    if (!point?.inside) return;
+    start={id:event.pointerId,value:point.value,origin:event.clientX};
     canvas.setPointerCapture?.(event.pointerId);
   });
   canvas.addEventListener('pointermove',event=>{
-    if (start?.id===event.pointerId && Math.abs(start.origin-event.clientX)>=6) onBrush([start.value,xAt(event)]);
+    if (start?.id!==event.pointerId) return;
+    const at=plotPosition(event)?.value;
+    const range=Number.isFinite(at) && Math.abs(start.origin-event.clientX)>=6 ? [start.value,at] : undefined;
+    if (!range && !start.range) return;
+    start.range=range;
+    if (paintRequest===undefined) paintRequest=win.requestAnimationFrame(()=>{
+      paintRequest=undefined;
+      if (canvas.isConnected && start) onBrush(start.range);
+    });
   });
   canvas.addEventListener('pointerup',event=>{
     if (start?.id!==event.pointerId) return;
-    const {value,origin}=start;start=undefined;
-    const at=xAt(event);
+    const {value,origin}=start;stop();
+    const at=plotPosition(event)?.value;
     if (!Number.isFinite(at)) {onBrush();return;}
     if (Math.abs(origin-event.clientX)<6) {onBrush();onSelect(at);}
     else onRange([Math.min(value,at),Math.max(value,at)]);
   });
-  canvas.addEventListener('pointercancel',()=>{start=undefined;onBrush();});
+  function cancel(event) {
+    if (start?.id!==event.pointerId) return;
+    stop();onBrush();
+  }
+  canvas.addEventListener('pointercancel',cancel);
+  canvas.addEventListener('lostpointercapture',cancel);
 }

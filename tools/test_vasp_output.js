@@ -4,6 +4,40 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const {gunzipSync} = require('node:zlib');
 
+test('large plots batch curve strokes and retain gaps and narrow extrema', async t => {
+    const {paintOutcarPlot}=await import('../web/structure/vasp-output-plot.mjs');
+    const oldDpr=globalThis.devicePixelRatio, oldStyle=globalThis.getComputedStyle;
+    t.after(()=>{
+        if (oldDpr===undefined) delete globalThis.devicePixelRatio;
+        else globalThis.devicePixelRatio=oldDpr;
+        if (oldStyle===undefined) delete globalThis.getComputedStyle;
+        else globalThis.getComputedStyle=oldStyle;
+    });
+    globalThis.devicePixelRatio=1;
+    globalThis.getComputedStyle=()=>({getPropertyValue:()=>''});
+    const strokes=[];
+    let geometry=[];
+    const noop=()=>{};
+    const context={
+        beginPath:()=>{geometry=[];},moveTo:(x,y)=>geometry.push({x,y,kind:'start'}),
+        lineTo:(x,y)=>geometry.push({x,y,kind:'line'}),
+        stroke(){if (this.strokeStyle==='probe') strokes.push(geometry);},
+        measureText:()=>({width:30}), arc:noop, rect:noop, clip:noop, fill:noop, fillText:noop,
+        save:noop, restore:noop, setTransform:noop, setLineDash:noop
+    };
+    const canvas={clientWidth:520,clientHeight:300,getContext:()=>context};
+    const rows=Array.from({length:5000},(_,i)=>({
+        step:i+(i>=2600?2:0), y:i===400?NaN:i===1001?100:i===1002?-100:0
+    }));
+    paintOutcarPlot(canvas,{rows,axis:{label:'Step',value:row=>row.step},curves:[{color:'probe',value:row=>row.y}]});
+    assert.equal(strokes.length,1,'one stroke for the entire series');
+    const segments=strokes[0].filter(point=>point.kind==='start');
+    assert.equal(segments.length,3,'missing data and skipped steps start new subpaths');
+    assert.ok(strokes[0].some(point=>point.y<34),'short positive spike survives pixel reduction');
+    assert.ok(strokes[0].some(point=>point.y>232),'short negative spike survives pixel reduction');
+    assert.ok(strokes[0].length<2500,'only the pixel envelope is drawn');
+});
+
 const header = (mode=0,nsw=4) => [
     ' vasp.5.4.4.18Apr17 (build) complex',
     ' NIONS = 2    IBRION = '+mode+' NSW = '+nsw,

@@ -109,7 +109,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     let error = '';
     const clearError = () => {
       control.removeAttribute('aria-invalid');
-      if (error && status.textContent === error) message();
+      if (error && statusMessage === error) message();
       error = '';
     };
     const commit = () => {
@@ -363,6 +363,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const draftTools = el('div', 'swb-toolbar swb-draft-tools');
   draftTools.append(copy, switchView, undo, redo);
   const status = el('div', 'swb-status'); status.setAttribute('role', 'status'); status.hidden = true;
+  let statusMessage = '';
   const notices = el('ul', 'swb-warnings'); notices.setAttribute('aria-label', '结构警告');
 
   const columns = el('div', 'swb-columns');
@@ -1228,6 +1229,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   applyToolHelp();
 
   function message(text = '', error = false) {
+    statusMessage = text;
     status.hidden = !text; status.textContent = text; status.classList.toggle('swb-error', error);
   }
   function clearReview() { exportReview = null; review.hidden = true; }

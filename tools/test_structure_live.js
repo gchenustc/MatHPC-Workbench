@@ -496,11 +496,44 @@ async function exercise(cdp, f) {
 
     await wait('fixture homepage', '!!document.querySelector("#downloadsHome")');
     await screenshot('01-overview');
+    await nav('设置');
+    const savedServerName = await cdp.eval(`(() => {
+        const savedName = db.servers[0].name;
+        db.servers[0].name = '文件';
+        settings();
+        return savedName;
+    })()`);
+    await cdp.eval('window.rdtLocale.setLanguage("en")');
+    assert.equal(await cdp.eval('document.querySelector("#settingsServers h3").textContent'), '文件',
+        'the user-assigned server name is not translated');
+    assert.equal(await cdp.eval('document.querySelector("#rdCfgServer option").textContent'), '文件',
+        'server choices preserve the original name');
+    await cdp.eval(`db.servers[0].name = ${q(savedServerName)}; window.rdtLocale.setLanguage("zh-CN")`);
     await nav('文件');
     await wait('fixture server choice', '!!document.querySelector("#serverChoices button")');
     await click('#serverChoices button');
     await listing();
     await screenshot('02-files');
+    assert.deepEqual(await cdp.eval(`(() => {
+        const row=[...document.querySelectorAll("#fileList .file")].find(node=>node.querySelector(".fileName").textContent==="XDATCAR");
+        const actualOpen=openFile, opened=[];
+        const pointer=(node, type, detail)=>node.dispatchEvent(new MouseEvent(type,{bubbles:true,cancelable:true,detail}));
+        try {
+            openFile=(server,path)=>opened.push(path);
+            const name=row.querySelector(".fileName");
+            pointer(name,"click",1);pointer(name,"click",2);pointer(name,"dblclick",2);
+            pointer(row.querySelector(".symbol"),"dblclick",2);
+            return opened;
+        } finally {openFile=actualOpen;}
+    })()`), [source,source], 'double-clicking a name or the row background opens the file once');
+    await click('#multi');
+    assert.deepEqual(await cdp.eval(`(() => {
+        const row=[...document.querySelectorAll("#fileList .file")].find(node=>node.querySelector(".fileName").textContent==="XDATCAR");
+        const open=row.querySelector(".open");
+        open.click();
+        return [row.isConnected,row.querySelector("input").checked,selectedPaths.size];
+    })()`), [true,true,1], 'file multi-select updates the checkbox without replacing the focused row');
+    await click('#multi');
     if (process.env.RDT_CP2K_ONLY !== '1') {
     await openSource();
     await frame(1, 4);
@@ -542,6 +575,20 @@ async function exercise(cdp, f) {
     await wait('workbench offers English display, edit and analysis tabs',
         '[...document.querySelectorAll(".swb [role=tab]")].slice(0,3).map(b=>b.textContent.trim()).join(",")==="Display,Edit,Analysis"');
     await screenshot('82-workbench-english', null, true);
+    await clickText('.swb summary','Atom appearance');
+    await set('Global atom size (%)',0);
+    await wait('the numeric field shows a translated validation error',
+        `document.querySelector(".swb-status").textContent.includes("Please enter a value between") &&
+        !document.querySelector(".swb-status").hidden && ${field('Global atom size (%)')}.getAttribute("aria-invalid")==="true"`);
+    await cdp.eval(`(() => {
+        const control = ${field('Global atom size (%)')};
+        control.value = '100';
+        control.dispatchEvent(new Event('input',{bubbles:true}));
+    })()`);
+    assert.equal(await cdp.eval('document.querySelector(".swb-status").hidden'),true,
+        'correcting a numeric field clears its localized validation error');
+    await set('Global atom size (%)',100);
+    await clickText('.swb summary','Atom appearance');
     await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
     await wait('restored Chinese workspace without remounting the frame',
         'document.documentElement.lang==="zh-CN" && document.querySelector(".swb-frame-label")?.textContent.includes("第")');
@@ -2422,7 +2469,11 @@ async function exercise(cdp, f) {
     try {
         await wait('CP2K shows complete records while the file tail is still blocked',
             'document.querySelector(".cp2k-output .vout-status")?.textContent.includes("仍在索引") && document.querySelector(".cp2k-step-card .vout-reading")?.textContent.includes("步 1")');
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
     } finally {f.releaseTail();}
+    await wait('the English status keeps the name of the automatically linked energy file',
+        'document.querySelector(".cp2k-output .vout-status")?.textContent==="Read thermodynamics."');
+    await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
     await wait('CP2K right-click action loads an extensionless log and its advertised energy table',
         'document.querySelector(".cp2k-output .vout-status")?.textContent.includes("已读取 thermodynamics")');
     assert.match(await cdp.eval('document.querySelector(".cp2k-output .vout-chart-head").textContent'),/时间（ps）/);
@@ -2519,7 +2570,8 @@ async function exercise(cdp, f) {
     await cp2kSet('绘图项目','temperature');
     const chartSelector='.cp2k-output .vout-chart > canvas';
     const rect=await cdp.eval(`(()=>{const node=document.querySelector(${q(chartSelector)});node.scrollIntoView({block:"center"});return node.getBoundingClientRect().toJSON();})()`);
-    const x1=rect.x+35,x2=rect.x+rect.width*.58,y=rect.y+Math.min(65,rect.height/2);
+    // Begin in the plot and drag past its left edge to include the first sample.
+    const x1=rect.x+rect.width*.58,x2=rect.x+35,y=rect.y+Math.min(65,rect.height/2);
     const drag=(type,x,extra)=>cdp.send('Input.dispatchMouseEvent',{type,x,y,...extra});
     await drag('mousePressed',x1,{button:'left',buttons:1,clickCount:1});
     await drag('mouseMoved',x2,{button:'left',buttons:1});
@@ -2917,7 +2969,7 @@ async function exercise(cdp, f) {
         await nav('传输'); await click('[data-ttab="structure"]');
         await wait('main task tab shows analysis and export results','document.querySelector("#trBody").textContent.includes("RDF") && document.querySelector("#trBody").textContent.includes("批量结构导出")');
     }
-    if (screenshotDir) {
+    if (screenshotDir && process.env.RDT_CP2K_ONLY !== '1') {
         await screenshot('64-structure-tasks');
         await click('[data-ttab="active"]');
         await screenshot('65-transfers');
@@ -2997,7 +3049,7 @@ async function main() {
         const port = await until('isolated DevTools port', async () => {
             if (browserFailure) throw browserFailure;
             try { return Number((await fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); }
-            catch (err) { if (err.code !== 'ENOENT') throw err; }
+            catch (err) { if (!['ENOENT','EBUSY'].includes(err.code)) throw err; }
         });
         const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(3000) })).json();
         const tab = targets.find(t => t.type === 'page' && t.url === 'about:blank');

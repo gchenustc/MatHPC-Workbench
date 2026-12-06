@@ -22,6 +22,7 @@
     let requestId = 0;
     const textSources = new WeakMap();
     const attributeSources = new WeakMap();
+    const translationCache = new Map();
 
     const compact = text => text.trim().replace(/\s+/gu, ' ');
     const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -41,32 +42,52 @@
         });
     }
 
-    function translated(text) {
-        if (language !== english || !dictionary || !cjk.test(text)) return text;
-        const key = compact(text);
-        const lead = text.match(/^\s*/u)[0], trail = text.match(/\s*$/u)[0];
-        if (Object.hasOwn(dictionary, key)) return lead + dictionary[key] + trail;
+    function translateKey(key) {
+        if (!cjk.test(key)) return key;
+        if (Object.hasOwn(dictionary, key)) return dictionary[key];
         const icon = key.match(navIcons)?.[0];
         if (icon) {
             const label = key.slice(icon.length);
-            if (Object.hasOwn(dictionary, label)) return lead + icon.trimEnd() + ' ' + dictionary[label] + trail;
+            if (Object.hasOwn(dictionary, label)) return icon.trimEnd() + ' ' + dictionary[label];
         }
         for (const {pattern, indexes, target} of templates) {
             const match = pattern.exec(key);
-            if (match) return lead + target.replace(/\{(\d+)\}/g, (_, i) => {
+            if (match) return target.replace(/\{(\d+)\}/g, (_, i) => {
                 const position = indexes.indexOf(Number(i));
-                return position < 0 ? '' : match[position + 1];
-            }) + trail;
+                return position < 0 ? '' : match[position + 1].trim();
+            });
         }
-        if (key.includes(' · ')) return lead + key.split(' · ').map(translated).join(' · ') + trail;
-        if (key.includes('、')) return lead + key.split('、').map(translated).join(', ') + trail;
-        return text;
+        for (const [separator, joiner] of [[' · ', ' · '], ['、', ', ']]) {
+            if (!key.includes(separator)) continue;
+            const parts = key.split(separator);
+            const localized = parts.map(cachedTranslation);
+            if (parts.some((part, index) => part !== localized[index])) return localized.join(joiner);
+            return key;
+        }
+        return key;
+    }
+    function cachedTranslation(key) {
+        if (!translationCache.has(key)) {
+            const result = translateKey(key);
+            // Live captions can have an unbounded number of paths, steps and values.
+            if (translationCache.size >= 512) translationCache.delete(translationCache.keys().next().value);
+            translationCache.set(key, result);
+        }
+        return translationCache.get(key);
+    }
+    function translated(text) {
+        if (language !== english || !dictionary || !cjk.test(text)) return text;
+        const key = compact(text);
+        const localized = cachedTranslation(key);
+        if (localized === key) return text;
+        return text.match(/^\s*/u)[0] + localized + text.match(/\s*$/u)[0];
     }
     function updateText(node) {
         const parent = node.parentElement;
         if (!parent || parent.closest(rawContent)) return;
         const previous = textSources.get(node);
         const current = node.nodeValue;
+        if (language === english && previous?.rendered === current) return;
         const source = previous?.rendered === current ? previous.source : current;
         const rendered = translated(source);
         if (rendered !== current) {
@@ -86,6 +107,7 @@
         for (const name of attributes) {
             const current = element.getAttribute(name);
             const previous = sources?.get(name);
+            if (language === english && previous?.rendered === current) continue;
             const source = current === previous?.rendered ? previous.source : current;
             const rendered = source === null ? null : translated(source);
             if (source !== rendered) {

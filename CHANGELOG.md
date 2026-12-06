@@ -1,5 +1,21 @@
 # 更新日志 · Changelog
 
+## 1.1.1 — 2026-12-06
+
+### 简体中文
+
+- 远程文件名双击只触发一次打开请求。文件列表多选在原位置更新勾选状态，保留当前焦点。
+- 切换语言时，连接名称按用户原来填写的内容显示。结构工作台更正数字输入后会清除该字段的校验提示。
+- CP2K 自动关联热力学文件后，保留文件名及关联结果提示，包含英文界面。
+- VASP 和 CP2K 图表拖选按绘制帧更新。合并曲线绘制命令的同时保留缺步断点及尖峰，改善长序列的交互。
+
+### English
+
+- Double-clicking a remote filename opens it once. Multi-select updates the checkbox in place and keeps the focused row.
+- Connection names keep their original spelling when the interface language changes. Correcting a numeric workbench field clears its own validation message.
+- CP2K keeps the linked thermodynamics filename and result message after automatic association, including in English.
+- VASP and CP2K update drag previews once per animation frame. Batched curve drawing keeps gaps and narrow extrema in long time series.
+
 ## 1.1.0 — 2026-12-06
 
 ### 简体中文

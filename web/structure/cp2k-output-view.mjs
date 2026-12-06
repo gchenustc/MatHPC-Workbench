@@ -274,13 +274,14 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
       refreshRuns(preserve?.run);
       populateFiles();
       changeDataset(preserve,changed.length ? undefined : retained);
-      if (main.data.kind==='log' && !saved && (!previous || primary.mode==='replace')) await suggestEnergy();
+      const triedEnergyLink=main.data.kind==='log' && !saved && (!previous || primary.mode==='replace') && await suggestEnergy();
+      if (disposed || ticket!==generation) return;
       if (changed.length) {
         note.textContent='以下来源有变化，需重新核对 · '+changed.join('；');
       } else if (previous || saved) {
         note.textContent=saved ? '已恢复保存的分析会话。' : primary.mode==='append' ? '主文件已增量更新。' :
           '已核对主文件与已关联来源。';
-      } else if (!note.textContent.startsWith('已读取 ')) {
+      } else if (!triedEnergyLink) {
         note.textContent='已读取 '+typeNames[main.data.kind]+'。';
       }
     } catch (error) {
@@ -310,8 +311,10 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
   async function suggestEnergy() {
     const name=main.data.runs[+runSelect.value]?.meta?.files?.energies;
     const unique=name && main.data.runs.filter(run=>run.meta?.files?.energies===name).length===1;
-    if (unique && entries.some(row=>row.name===name) && !storage.some(row=>row.name===name && row.run===+runSelect.value))
-      await addFile(name,'auto',true);
+    if (!unique || !entries.some(row=>row.name===name) || storage.some(row=>row.name===name && row.run===+runSelect.value))
+      return false;
+    await addFile(name,'auto',true);
+    return true;
   }
   function declaredEntry(key,name) {
     const exact=entries.find(entry=>entry.name===name);
@@ -342,7 +345,9 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
     const run=+runSelect.value, ticket=generation;
     const entry=entries.find(item=>item.name===name);
     if (!entry) return;
-    setBusy(true);note.textContent='正在读取 '+name+'…';
+    const ownsBusy=!busy;
+    if (ownsBusy) setBusy(true);
+    note.textContent='正在读取 '+name+'…';
     let item;
     try {
       item=await read(entry.path,format,unit ?? forceUnits.value,updateProgress);
@@ -363,7 +368,7 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
         failures.set(name,error.message);drawCoverage();
         note.textContent='无法关联 '+name+' · '+error.message;
       }
-    } finally { if (!disposed && ticket===generation) setBusy(false); }
+    } finally { if (ownsBusy && !disposed && ticket===generation) setBusy(false); }
   }
   function drawSources() {
     if (!main) return;

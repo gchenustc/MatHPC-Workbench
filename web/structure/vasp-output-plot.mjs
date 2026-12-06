@@ -71,12 +71,14 @@ export function paintOutcarPlot(canvas,{rows,axis,curves,active,brush,warning,gu
     for (const curve of curves) {
         ctx.strokeStyle=curve.color; ctx.fillStyle=curve.color; ctx.lineWidth=1.65;
         const sequence=curve.rows ?? rows, split=curve.breakBefore ?? breakBefore;
+        const starts=[];
         let previous, previousRow, pending=[], pixel=-1;
+        ctx.beginPath();
         function emit(point) {
-            if (!previous) {
-                ctx.beginPath(); ctx.arc(point.x,point.y,2.25,0,Math.PI*2); ctx.fill();
-            } else {
-                ctx.beginPath(); ctx.moveTo(previous.x,previous.y); ctx.lineTo(point.x,point.y); ctx.stroke();
+            if (previous) ctx.lineTo(point.x,point.y);
+            else {
+                starts.push(point);
+                ctx.moveTo(point.x,point.y);
             }
             previous=point;
         }
@@ -104,6 +106,15 @@ export function paintOutcarPlot(canvas,{rows,axis,curves,active,brush,warning,gu
             }
         }
         flush();
+        ctx.stroke();
+        if (starts.length) {
+            ctx.beginPath();
+            for (const {x,y} of starts) {
+                ctx.moveTo(x+2.25,y);
+                ctx.arc(x,y,2.25,0,Math.PI*2);
+            }
+            ctx.fill();
+        }
     }
     for (const {first,last,firstFit,lastFit,color} of fits) {
         ctx.strokeStyle=color; ctx.lineWidth=2.2; ctx.setLineDash([7,4]);
@@ -112,9 +123,11 @@ export function paintOutcarPlot(canvas,{rows,axis,curves,active,brush,warning,gu
     ctx.setLineDash([]);
     if (warning) {
         ctx.fillStyle='#c36532';
+        ctx.beginPath();
         for (const [i,row] of rows.entries()) if (Number.isFinite(xs[i]) && warning(row)) {
-            const x=plotX(xs[i]);ctx.beginPath();ctx.moveTo(x,top+1);ctx.lineTo(x-4,top+8);ctx.lineTo(x+4,top+8);ctx.closePath();ctx.fill();
+            const x=plotX(xs[i]);ctx.moveTo(x,top+1);ctx.lineTo(x-4,top+8);ctx.lineTo(x+4,top+8);ctx.closePath();
         }
+        ctx.fill();
     }
     ctx.restore();
     return {left,top,w,h,xmin,xmax,xs};

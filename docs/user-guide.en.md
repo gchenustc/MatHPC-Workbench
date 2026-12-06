@@ -64,7 +64,7 @@ Start the desktop app and use Settings → Language → English. Return to Setti
 
 ### 1.3 Language, appearance, backups, and connections
 
-1. Use Settings to select Simplified Chinese or English and a light, dark, or system theme.
+1. Use Settings to select Simplified Chinese or English and a light, dark, or system theme. Your connection names keep their original spelling.
 2. Review or clear connection history, diagnose a connection, configure expiry notifications, enable background job checks, or disconnect.
 3. Standard backups include connections and favorites.
 4. A credential backup requires a passphrase.
@@ -82,7 +82,8 @@ Start the desktop app and use Settings → Language → English. Return to Setti
 1. Choose a server from Files.
 2. Use breadcrumbs, Home, Up, or Path to navigate, and Refresh to reload.
 3. Filter the current folder, sort by name, time, or size, toggle dotfiles, and adjust toolbar icon size.
-4. Use the star to bookmark a directory, Favorites to reopen it, and Switch server to change hosts.
+4. Click a filename to open it. In Multi-select mode, click the name or checkbox to select that row.
+5. Use the star to bookmark a directory, Favorites to reopen it, and Switch server to change hosts.
 
 ![Remote folders, sorting, filters, and favorites, figure 1](images/02-files.png)
 
@@ -236,7 +237,7 @@ For large logs, jump to the beginning, end, or neighboring blocks. Search scans 
 ### 2.3 Atom and element appearance, material, and lighting
 
 1. Expand Element legend, Atom appearance, and Materials and lighting.
-2. Set an overall scale or individual element sizes and colors.
+2. Set an overall scale or individual element sizes and colors. If you see a range error, correct the field and commit the value with Enter or by leaving the field.
 3. Override the color for one atom or the selected group, and clear overrides to return to element colors.
 4. Change material, light direction, and intensity to inspect depth and occlusion.
 
@@ -684,7 +685,7 @@ For large logs, jump to the beginning, end, or neighboring blocks. Search scans 
 2. Verify the case.
 3. Switch between available energy, temperature, pressure, or force curves based on run type and PRINT settings.
 4. Plot verified MD time or steps.
-5. Inspect source coverage, link ancillary files, and read or refresh.
+5. Inspect source coverage, link ancillary files, and read or refresh. When CP2K identifies a unique thermodynamics file, the status shows the linked filename.
 6. Brush the range for visible-range or all-column DAT export.
 
 ![Custom log names, data sources, and incremental plotting, figure 1](images/45-cp2k-md.png)
@@ -918,7 +919,7 @@ For large logs, jump to the beginning, end, or neighboring blocks. Search scans 
 
 ### 7.1 Plot interaction, DAT, and graphics
 
-1. Hover to inspect values, use the legend to select curves, and brush ranges on supported plots.
+1. Hover to inspect values, use the legend to select curves, and drag horizontally inside a supported plot to select a range.
 2. Verify range, filters, normalization and units before exporting.
 3. Import DAT in Origin as tab-separated data.
 4. Assign the documented time, step, energy, distance, or k path to X and curve values to Y.

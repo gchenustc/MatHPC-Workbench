@@ -746,7 +746,8 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
     statusRow();
   },range=>{brush=range;paint();});
   content.hidden=true;
+  win.addEventListener('rdt-language-change',paint);
   void begin();
   return {dispose(){disposed=true;generation++;if (cursorPaint) win.cancelAnimationFrame(cursorPaint);
-    closeAux?.();inspector.dispose();observer.disconnect();reset();}};
+    win.removeEventListener('rdt-language-change',paint);closeAux?.();inspector.dispose();observer.disconnect();reset();}};
 }

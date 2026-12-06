@@ -20,8 +20,13 @@
 
 ## 验证与构建
 
-运行 [README](README.md) 中的桌面构建脚本。默认创建空的运行数据目录。发布包应保持该状态，科研数据在沙箱或本机演示目录独立准备。
+运行 [README](README.zh-CN.md) 中的桌面构建脚本。默认创建空的运行数据目录。发布包应保持该状态，科研数据在沙箱或本机演示目录独立准备。
 
 核心回归可使用 `node --test tools/test_cp2k_output.js tools/test_structure_workbench.js tools/test_multiwfn_results.js`。完整浏览器回归运行 `tools/test_structure_live.js`，需要可执行的 Edge 或 Chromium。设置 `RDT_DOC_SCREENSHOTS` 可重捕手册中的演示图。真实 CP2K 9.1 或 Multiwfn 样本可通过测试所声明的环境变量传入，源码仓库不附带个人算例。
 
-手册入口为 [图文操作手册](docs/使用手册.md)。新增或修改功能时，记录入口、可复现样例、验收结果及相关文件。运行时账号、路径、连接参数和调试日志留在使用者本地。
+手册入口为 [中文图文操作手册](docs/使用手册.md) 和 [English illustrated guide](docs/user-guide.en.md)。新增或修改功能时，记录入口、可复现样例、验收结果及相关文件。运行时账号、路径、连接参数和调试日志留在使用者本地。
+
+## 双语界面与同步发布
+
+- `web/i18n/en.json` 保存英文词条。界面显示文字与源文件、终端输出、输入值及计算数据分开。新增界面词条应维护英语翻译，并验证在编辑或分析打开时切换语言、重新启动、单独窗口和托盘的表现。
+- [维护约定](AGENTS.md) 记录桌面与 GitHub 同步发布规则。用同一提交构建桌面包并推送 GitHub。每次升级一起维护双语 README、手册和 [更新日志](CHANGELOG.md)，并核对 Release 标签、附件与桌面安装版本。

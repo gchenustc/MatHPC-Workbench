@@ -219,7 +219,7 @@ function fixture() {
     const files = new Map([[source, xdatcar], [lammpsPath, lammpsData], [slabPath, slab],
         [cifPath, symmetryCif], [perovskitePath, perovskite], [largePath,largeTrajectory],[crowdedPath,crowded],[outsidePath,outside]]);
     const transfer = { downloadHistory: [], uploadHistory: [] };
-    const state = { servers: [{ id: sid, name: 'Structure fixture', user: 'fixture', start: root, mode: 'key' }],
+    const state = { servers: [{ id: sid, name: 'Structure fixture', host:'demo.example.invalid', port:22, user: 'fixture', start: root, mode: 'key' }],
         recent: [], favorites: [], watched: [], templates: [], ...transfer };
     const unexpected = [], calls = [], sse = new Set(), assets = new Set();
     let holdRead, holdTail, largeStats = 0, interruption = true;
@@ -251,6 +251,21 @@ function fixture() {
                     case 'favoriteStatus': value = { items: [] }; break;
                     case 'transferSnapshot': value = { live: [] }; break;
                     case 'transferHistorySnapshot': value = transfer; break;
+                    case 'ptyOpen': value = {seq:1,data:'fixture@demo:~/fixture$ pwd\r\n/fixture\r\nfixture@demo:~/fixture$ '}; break;
+                    case 'ptyRead': value = {alive:true,seq:1}; break;
+                    case 'ptyResize': value = {}; break;
+                    case 'ptyCwd': value = {cwd:root}; break;
+                    case 'jobs': value = {text:'17012|silicon-relax|RUNNING|compute|1|node01|16|00:32:00|'}; break;
+                    case 'jobDetail': value = {text:'JobId=17012 JobName=silicon-relax JobState=RUNNING NumNodes=1 NumCPUs=16 RunTime=00:32:00 WorkDir=/fixture StdOut=/fixture/slurm-17012.out'}; break;
+                    case 'getPosition': value = {}; break;
+                    case 'position': value = {}; break;
+                    case 'editorRead': value = {text:files.get(args.path) || ''}; break;
+                    case 'read': {
+                        const body=files.get(args.path) || '';
+                        const size=Buffer.byteLength(body);
+                        value={text:body,size,offset:0,length:size,modified:1700000000000};
+                        break;
+                    }
                     case 'list': {
                         assert.ok(['/',root,refFolder,scfFolder].includes(args.path));
                         const entries=[...files].filter(([p])=>path.posix.dirname(p)===args.path).map(([p,text])=>({
@@ -325,7 +340,7 @@ function fixture() {
                 return;
             }
             const asset = pathname === '/' ? 'index.html' : pathname.slice(1);
-            if (req.method === 'GET' && /^(?:index\.html|desktop-refresh\.css|native-drag\.js|vendor\/[a-z0-9_.-]+\.(?:js|css)|structure\/(?:vendor\/moyo\/|visual\/)?[a-z0-9_.-]+\.(?:mjs|css|wasm|json))$/i.test(asset)) {
+            if (req.method === 'GET' && /^(?:index\.html|desktop-refresh\.css|native-drag\.js|i18n\/[a-z0-9_.-]+\.(?:js|json)|vendor\/[a-z0-9_.-]+\.(?:js|css)|structure\/(?:vendor\/moyo\/|visual\/)?[a-z0-9_.-]+\.(?:mjs|css|wasm|json))$/i.test(asset)) {
                 const type = asset.endsWith('.css') ? 'text/css' : asset === 'index.html' ? 'text/html'
                     : asset.endsWith('.wasm') ? 'application/wasm' : asset.endsWith('.json') ? 'application/json' : 'application/javascript';
                 reply(res, type + '; charset=utf-8', await fs.readFile(path.join(web, asset)));
@@ -417,6 +432,13 @@ async function exercise(cdp, f) {
     async function screenshot(name,selector,wide=false) {
         if (!screenshotDir) return;
         if (wide) await cdp.send('Emulation.setDeviceMetricsOverride',{width:1560,height:1000,deviceScaleFactor:1,mobile:false});
+        if (selector) await cdp.eval(`(() => {
+            const positions = [];
+            for (let node = document.querySelector(${q(selector)}); node; node = node.parentElement) {
+                positions.push([node, node.scrollLeft, node.scrollTop]);
+            }
+            window.rdtCaptureScroll = positions;
+        })()`);
         if (selector) await cdp.eval(`document.querySelector(${q(selector)})?.scrollIntoView({block:'nearest'})`);
         await cdp.eval(`document.head.append(Object.assign(document.createElement('style'),
             {id:'fixture-capture-style',textContent:'#messages .toast{visibility:hidden}'}))`);
@@ -428,6 +450,7 @@ async function exercise(cdp, f) {
         } finally {
             await cdp.eval('document.querySelector("#fixture-capture-style")?.remove()');
             if (wide) await cdp.send('Emulation.clearDeviceMetricsOverride');
+            if (selector) await cdp.eval('for (const [node, x, y] of window.rdtCaptureScroll) node.scrollTo(x, y); delete window.rdtCaptureScroll');
         }
     }
     const wait = (label, expr, timeout) => until(label, () => cdp.eval(expr), timeout);
@@ -515,6 +538,13 @@ async function exercise(cdp, f) {
     assert.ok(legend.every(([width, actual, expected]) => width >= 10 && actual === expected));
     assert.notEqual(legend[0][1], legend[1][1]);
     await screenshot('03-workbench');
+    await cdp.eval('window.rdtLocale.setLanguage("en")');
+    await wait('workbench offers English display, edit and analysis tabs',
+        '[...document.querySelectorAll(".swb [role=tab]")].slice(0,3).map(b=>b.textContent.trim()).join(",")==="Display,Edit,Analysis"');
+    await screenshot('82-workbench-english', null, true);
+    await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+    await wait('restored Chinese workspace without remounting the frame',
+        'document.documentElement.lang==="zh-CN" && document.querySelector(".swb-frame-label")?.textContent.includes("第")');
     assert.equal(await cdp.eval('getComputedStyle(document.querySelector(".swb-fixed-key")).display'), 'none');
     await chooseAtom();
     assert.deepEqual(await xyz(), [1, 2, 3]);
@@ -522,6 +552,7 @@ async function exercise(cdp, f) {
     await button('跳转');
     await frame(3, 29);
     await chooseAtom();
+    await screenshot("11-trajectory", null, true);
     assert.deepEqual(await xyz(), [6, 3, 1]);
     await set('原始步号', 17);
     await button('查找');
@@ -552,6 +583,7 @@ async function exercise(cdp, f) {
     assert.ok(await cdp.eval('document.querySelector(".swb-inline-edit-review").previousElementSibling.matches("form")'));
     assert.notEqual(await canvasImage(),beforeCoordinatePreview);
     assert.equal(await cdp.eval('document.querySelector(".swb-export .swb-primary").disabled'), true);
+    await screenshot("12-coordinate-edit", ".swb-edit-review", true);
     await button('取消预览');
     assert.deepEqual(await abc(), [.375, .5, .25]);
     await set('a', .59375);
@@ -569,6 +601,7 @@ async function exercise(cdp, f) {
     assert.match(await cdp.eval('document.querySelector(".swb-status").textContent'), /保留哪种坐标/);
     await set('晶胞变化时', 'cartesian');
     await button('预览晶胞修改');
+    await screenshot("13-cell-edit", ".swb-edit-review", true);
     assert.match(await cdp.eval('document.querySelector(".swb-edit-review").textContent'), /0 \/ 2/);
     await button('应用修改');
     assert.deepEqual(await xyz(), [4.75, 4, 2]);
@@ -731,6 +764,7 @@ async function exercise(cdp, f) {
     assert.equal(await cdp.eval(field('原始坐标的长度单位')+'.value'),'file');
     await chooseAtom();
     assert.deepEqual(await xyz(),[.4,.6,.8]);
+    await screenshot('76-lammps-metadata', null, true);
     assert.match(await cdp.eval('document.querySelector(".swb-frame-label").textContent'),/原始长度单位/);
     await button('关闭工作台');
     console.log('PASS: LAMMPS named view and edit recovery synchronize raw coordinates, units, and structure export');
@@ -786,6 +820,7 @@ async function exercise(cdp, f) {
     assert.notEqual(await canvasImage(), beforeAlign);
     await set('晶层显示', 'only');
     assert.deepEqual(await cdp.eval('[...document.querySelectorAll(".swb-atom-table tbody [aria-current]")].map(button => button.textContent)'), ['#1']);
+    await screenshot("14-planes", ".swb-plane-status", true);
     await set('按元素筛选', 'O');
     assert.equal(await cdp.eval('document.querySelectorAll(".swb-atom-table tbody tr").length'), 0);
     await set('按元素筛选', '');
@@ -870,6 +905,7 @@ async function exercise(cdp, f) {
     const neighborRows = () => cdp.eval('[...document.querySelectorAll(".swb-neighbor-table tbody tr")].map(row => [...row.cells].map(cell => cell.textContent))');
     assert.match(await coordinationStatus(), /#2 Ti · 配位数 6/);
     assert.equal(await cdp.eval('document.querySelector(".swb-polyhedron-status").textContent'), '8 面 · 12 边');
+    await screenshot("15-coordination", ".swb-neighbor-table", true);
     const expectedOxygen = [
         ['#3 O', '2', '[0, 0, 0]'], ['#3 O', '2', '[0, 0, 1]'],
         ['#4 O', '2', '[0, 0, 0]'], ['#4 O', '2', '[0, 1, 0]'],
@@ -899,6 +935,7 @@ async function exercise(cdp, f) {
     await tab('编辑');
     await clickText('.swb summary','单原子约束');
     assert.ok(await cdp.eval('document.querySelector(".swb-atom-table").previousElementSibling.matches("h3") && document.querySelector(".swb-atom-table fieldset.swb-atom-constraints").closest("details").open && document.querySelector(".swb-atom-table .swb-constraint-settings")'));
+    await screenshot("16-constraints", ".swb-atom-table", true);
     await set('X',.125);
     await button('固定原子');
     const atomRow = () => cdp.eval('document.querySelector(".swb-atom-table tbody tr:first-child").textContent');
@@ -1022,6 +1059,7 @@ async function exercise(cdp, f) {
     await clickText('.swb summary', '导出结构图片');
     await set('图片分辨率',1);
     await button('保存图片');
+    await screenshot("17-image-export", ".swb-image-export", true);
     await wait('opaque PNG captured', 'window.fixture.images.length === 1');
     await cdp.eval(`${field('透明背景')}.click()`);
     await button('保存图片');
@@ -1057,6 +1095,7 @@ async function exercise(cdp, f) {
     const defaultLines = await canvasImage();
     await set('线条颜色','#ff32a2'); await set('线宽 (px)',4); await set('不透明度 (%)',42);
     const customLines = await canvasImage();
+    await screenshot("18-cell-appearance", null, true);
     assert.notEqual(customLines, defaultLines);
     await cdp.eval(`${field('显示晶胞')}.click()`);
     assert.notEqual(await canvasImage(),customLines);
@@ -1076,6 +1115,7 @@ async function exercise(cdp, f) {
     await cdp.eval('delete window.fixture.rowBeforeSelect');
     await click('[data-atom-check="41"]');
     await click(carbonGroup+' > summary > strong');
+    await screenshot("19-atom-groups", ".swb-atom-table", true);
     await button('保存会话');
     await button('关闭工作台');
     await cdp.eval('openStructure('+q(sid)+','+q(crowdedPath)+',"extxyz")');
@@ -1107,7 +1147,9 @@ async function exercise(cdp, f) {
     assert.notEqual(await canvasImage(),customBond);
     await clickText('.swb summary','材质与光照');
     await set('表面材质','flat');
+    await screenshot('75-bonds-and-measurement', null, true);
     const flat = await canvasImage();
+    await screenshot("20-materials", null, true);
     await set('表面材质','metal'); await set('光照方向','right'); await set('光照强度 (%)',94);
     assert.notEqual(await canvasImage(),flat);
     await set('原子不透明度 (%)',0);
@@ -1153,6 +1195,7 @@ async function exercise(cdp, f) {
     await button('关闭会话管理'); await set('全部原子大小 (%)',150);
     await button('会话管理'); await button('恢复所选会话');
     await wait('named view restores its own style',`${field('全部原子大小 (%)')}.valueAsNumber === 220`);
+    await screenshot("21-saved-view", null, true);
     await button('复制当前帧'); await chooseAtom();
     await set('X',4.25); await button('预览原子修改'); await button('应用修改');
     await set('X',4.5); await button('预览原子修改'); await button('应用修改');
@@ -1183,6 +1226,7 @@ async function exercise(cdp, f) {
     await set('范围依据','steps'); await set('起始原始步号',16); await set('结束原始步号',30);
     await set('保存位置','remote');
     await button('导出帧范围'); await wait('remote batch review','!document.querySelector(".swb-batch-export .swb-review").hidden');
+    await screenshot("22-batch-export", ".swb-batch-export .swb-review", true);
     await button('确认批量导出');
     await wait('remote batch completed','document.querySelector(".swb-batch-export [role=status]").textContent.includes("已导出 2")');
     assert.equal(f.files.get(root+'/stru-2.vasp'),batch[0].text);
@@ -1216,8 +1260,10 @@ async function exercise(cdp, f) {
     await button('导出位移表 DAT');
     await wait('displacement table DAT','window.fixture.saves.at(-1)?.text.includes("A_ordinal")');
     await set('对齐方式','coordinates');
+    await screenshot("23-comparison-split", null, true);
     await set('布局','overlay');
     assert.equal(await cdp.eval('document.querySelectorAll(".swb-compare-pane:not([hidden]) canvas").length'),1);
+    await screenshot("24-comparison-overlay", null, true);
     await set('B 来源','remote'); await set('对比路径','SrTiO3.vasp'); await set('B 帧序号',1);
     await button('载入对比');
     await wait('external structure side reads independently','document.querySelector(".swb-compare .swb-measure").textContent.includes("B 5")');
@@ -1261,6 +1307,7 @@ async function exercise(cdp, f) {
         await clickText(section+' button','应用模板');
         assert.equal(await cdp.eval(field(label)+'.value'),expected);
     }
+    await screenshot("25-msd-fit", ".swb-msd dialog", true);
     await exportAnalysisSvg('.swb-msd','msd',/均方位移.*拟合/s);
     await button('关闭图表');
     await verifyTemplate('.swb-msd','扩散拟合','步长 (fs/step)',9);
@@ -1279,6 +1326,7 @@ async function exercise(cdp, f) {
         return before.top===after.top && after.bottom<=innerHeight && after.height>0;
     })()`),true);
     assert.match(await cdp.eval('document.querySelector(".swb-rdf dialog .swb-fit-result").textContent'),/升温.*平衡/);
+    await screenshot("26-rdf", ".swb-rdf dialog", true);
     await cdp.eval(`(() => {
         const plot = document.querySelector('.swb-rdf .swb-msd-chart'), {left,top,width,height} = plot.getBoundingClientRect();
         plot.dispatchEvent(new PointerEvent('pointermove',{clientX:left+width/2,clientY:top+height/2}));
@@ -1302,6 +1350,7 @@ async function exercise(cdp, f) {
     await wait('primitive cell preview','document.querySelector(".swb-standard-dialog[open] .swb-measure").textContent.includes("5 个原子")');
     assert.equal(await cdp.eval('document.querySelectorAll(".swb-standard-stage canvas").length'),3);
     assert.match(await cdp.eval('document.querySelector(".swb-standard-matrix").textContent'),/晶格基变换矩阵/);
+    await screenshot("27-standard-cell", ".swb-standard-stage", true);
     await button('导出所选晶胞');
     await wait('standardized cell export','window.fixture.saves.at(-1)?.name === "SrTiO3-standard-primitive.vasp"');
     await button('关闭工作台');
@@ -1329,6 +1378,7 @@ async function exercise(cdp, f) {
     await wait('same rule selects Si again','document.querySelector(".swb-particle-selection [role=status]").textContent.includes("1 个原子 · 随帧筛选")');
     await chooseAtom();
     assert.match(await cdp.eval('document.querySelector(".swb-selection-pick").textContent'),/ID 1 · 位移 3 Å · 已入选/);
+    await screenshot("28-attribute-colors", ".swb-selection-pick", true);
     await button('关闭工作台'); await listing(); await openSource(); await frame(2,17);
     await clickText('.swb summary','原子选择集与属性着色');
     await set('已保存选择集','迁移 Si'); await button('载入选择集');
@@ -1336,6 +1386,7 @@ async function exercise(cdp, f) {
     await set('轨迹起始帧',1); await set('轨迹结束帧',3);
     await button('绘制迁移轨迹');
     await wait('trajectory lines cover the selected group across all frames','document.querySelector(".swb-trajectory-paths [role=status]").textContent.includes("1 个原子 · 3 个采样帧")');
+    await screenshot("29-paths", ".swb-trajectory-paths", true);
     await button('导出轨迹 DAT');
     await wait('trajectory line export completed','window.fixture.saves.at(-1)?.name.endsWith("-paths.dat")');
     const paths = (await saves()).at(-1).text;
@@ -1376,6 +1427,7 @@ async function exercise(cdp, f) {
     await click('.swb-slab-candidates .swb-toolbar:last-child button');
     assert.match(await cdp.eval(`${field('切面偏移（0–1）')}.value`),/^0(?:\.\d{1,11})?$/);
     await wait('surface profile shows centered vacuum and selected termination','document.querySelector(".swb-slab-profile").textContent.includes("下方真空 5 Å") && document.querySelector(".swb-slab-profile").textContent.includes("上方真空 5 Å") && !!document.querySelector(".swb-slab-candidates button[aria-pressed=true]")');
+    await screenshot("30-slab", ".swb-slab-profile", true);
     await wait('slab preview contains surface composition and vacuum','document.querySelector(".swb-edit-review").textContent.includes("真空间隔 10 Å") && document.querySelector(".swb-edit-review").textContent.includes("下表面")');
     await button('应用修改');
     await wait('slab has doubled atom count','document.querySelector(".swb-frame-label").textContent.includes("10 个原子")');
@@ -1387,6 +1439,7 @@ async function exercise(cdp, f) {
     await set('构建方式','matrix');
     await set('a′ 中的 b',1); await set('b′ 中的 a',-1);
     await button('预览矩阵超胞');
+    await screenshot("31-matrix-supercell", ".swb-edit-review", true);
     await wait('non-diagonal matrix preview doubles cell volume','document.querySelector(".swb-edit-review").textContent.includes("行列式 2") && document.querySelector(".swb-edit-review").textContent.includes("×2") && document.querySelector(".swb-edit-review").textContent.includes("保留固定约束")');
     await button('应用修改');
     await wait('matrix supercell has doubled atom count','document.querySelector(".swb-frame-label").textContent.includes("10 个原子")');
@@ -1409,6 +1462,7 @@ async function exercise(cdp, f) {
     })()`);
     await clickText('#logs button','打开算例主页');
     await wait('case groups are visible','document.querySelectorAll(".rdt-case-grid section").length===4');
+    await screenshot("32-cases", null, true);
     await vbutton('置顶到首页');
     try {
         await vbutton('分析 OUTCAR');
@@ -1437,9 +1491,14 @@ async function exercise(cdp, f) {
     await vset('定位离子步',2); await vbutton('定位');
     assert.match(await cdp.eval('document.querySelector(".vout-readings").textContent'),/温度300 K/);
     await screenshot('05-vasp-outcar');
+    await cdp.eval('window.rdtLocale.setLanguage("en")');
+    await wait('VASP controls in English', 'document.querySelector(".vout").textContent.includes("Inspect source")');
+    await screenshot('83-vasp-english', null, true);
+    await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
     assert.match(await cdp.eval('document.querySelector(".vout-panel .vout-caption").textContent'),/补充数据/);
     await vbutton('核对原文');
     await wait('OUTCAR and OSZICAR source details','document.querySelector(".vout-raw").textContent.includes("OSZICAR 第 2 行")');
+    await screenshot("33-source-audit", ".vout-raw", true);
     await vbutton('关闭详情');
     await vbutton('压力与晶胞'); await vset('压力单位','GPa');
     assert.match(await cdp.eval('document.querySelector(".vout-readings").textContent'),/压力0\.6 GPa/);
@@ -1447,6 +1506,7 @@ async function exercise(cdp, f) {
     await vbutton('生成原子曲线');
     await wait('only two source force blocks available','document.querySelector(".vout-atomic .vout-caption").textContent.includes("2 步有数据")');
     await vbutton('导出 DAT');
+    await screenshot("34-force-history", ".vout-atomic", true);
     await wait('force DAT','window.fixture.saves.at(-1)?.name.endsWith("-vasp-atomForce.dat")');
     const forceDat=(await saves()).at(-1).text;
     assert.equal(forceDat.split('\n')[1],'0\t1\t1\t2\t2\t3');
@@ -1457,6 +1517,7 @@ async function exercise(cdp, f) {
     await wait('drift fit uses sampled physical time','document.querySelector(".vout-md-results").textContent.includes("-400")');
     await vbutton('导出区间统计 DAT');
     await wait('interval summary saved','window.fixture.saves.at(-1)?.name.endsWith("-vasp-md-intervals.dat")');
+    await screenshot("35-md-statistics", ".vout-md-results", true);
     assert.match((await saves()).at(-1).text,/temperature_mean_K/);
     await vbutton('导出能量与拟合曲线 DAT');
     await wait('energy fits saved','window.fixture.saves.at(-1)?.name.endsWith("-vasp-md-drift.dat")');
@@ -1471,8 +1532,10 @@ async function exercise(cdp, f) {
     await wait('atom table repeats the original numbering','document.querySelector(".vout-table tbody")?.textContent.includes("1Si")');
     await vbutton('#1');
     await wait('atom table links the original selection to the geometry preview','document.querySelector(".vout-geometry-dialog[open] .vout-atom-reading").textContent.includes("#1 Si")');
+    await screenshot("36-vasp-atom-view", ".vout-geometry-dialog", true);
     await vbutton('关闭结构预览'); await vbutton('单步 SCF 曲线');
     await wait('electronic iterations stay separate','document.querySelector(".vout-dialog[open] .vout-caption").textContent.includes("2 个电子迭代")');
+    await screenshot('79-vasp-scf', null, true);
     await vbutton('导出单步 SCF DAT');
     await wait('SCF DAT','window.fixture.saves.at(-1)?.name.endsWith("-vasp-scf-4.dat")');
     assert.match((await saves()).at(-1).text,/4\t2\t-44\t/);
@@ -1674,6 +1737,7 @@ async function exercise(cdp, f) {
     await eset('起始能量 (eV)','-0.25');await eset('结束能量 (eV)','0.25');
     await wait('pinned DOS regions survive an unrelated visible energy range',
         'document.querySelector(".electronic-integrals table")?.innerText.includes("低能区") && document.querySelector(".electronic-integrals table").innerText.includes("高能区")');
+    await screenshot("37-dos-integrals", ".electronic-integrals", true);
     await ebutton('导出 DOS 积分 DAT');
     await wait('integral DAT preserves original and normalized integrals','window.fixture.saves.at(-1)?.name.endsWith("-dos-integral.dat")');
     const integralData=(await saves()).at(-1).text;
@@ -1702,6 +1766,7 @@ async function exercise(cdp, f) {
     await cdp.eval('(()=>{const drawer=document.querySelector(".electronic-band-compare .rdt-figure-export");drawer.open=true;drawer.querySelector("select").value="svg";})()');
     await click('.electronic-band-compare .rdt-figure-export button');
     await wait('exported band comparison contains both marked pairs','window.fixture.saves.at(-1)?.name.endsWith("-bands-compare.svg")');
+    await screenshot("38-band-comparison", null, true);
     assert.equal(((await saves()).at(-1).text.match(/data-band-pick/g)||[]).length,4);
     const oldBandImage=await cdp.eval('document.querySelector(".electronic-band-compare img").src');
     await eset('对比能带文件','/fixture/EIGENVAL.broken');
@@ -1729,6 +1794,7 @@ async function exercise(cdp, f) {
     const vacuumPanel='document.querySelector(".electronic-vacuum")';
     await wait('two independent work functions derived from the slab',vacuumPanel+'.innerText.includes("5.25") && '+vacuumPanel+'.innerText.includes("3.9")');
     assert.match(await cdp.eval(vacuumPanel+'.innerText'),/4\.3/);
+    await screenshot("39-work-function", null, true);
     await ebutton('导出真空势 DAT');
     await wait('planar potentials physically exported','window.fixture.saves.at(-1)?.name.endsWith("-vacuum-potential.dat")');
     assert.match((await saves()).at(-1).text,/vacuum_minus_eV=4.85/);
@@ -1791,6 +1857,7 @@ async function exercise(cdp, f) {
     await wait('static convergence peer loaded','document.querySelector(".vout-compare .vout-compare-segments").children.length===2');
     await vset('比较模式','convergence');
     await wait('ENCUT convergence calculation renders two complete static steps','document.querySelector(".vout-compare-summary").innerText.includes("k 网格同时改变") && document.querySelector(".vout-compare-summary").innerText.includes("30")');
+    await screenshot("40-convergence", ".vout-compare-summary", true);
     await vset('参数扫描目录','/fixture');
     await vbutton('扫描目录并读取算例');
     await wait('folder scan detects both changing convergence parameters',
@@ -1838,6 +1905,7 @@ async function exercise(cdp, f) {
         await set('格式',format);await button('导出');
         await wait('format review lists geometry, masks and properties','document.querySelector(".swb-export-fields").textContent.includes("原子属性") && !document.querySelector(".swb-review").hidden');
         const saved=(await saves()).length;
+        await screenshot("41-format-review", ".swb-export-fields", true);
         await button('接受警告并导出');
         await wait('local file was generated for '+format,'window.fixture.saves.length==='+String(saved+1));
     }
@@ -1869,6 +1937,7 @@ async function exercise(cdp, f) {
     await tab('编辑');await set('原子序号（从 1 开始）',2);await button('选择');
     await wait('outside atoms have direct retain and hide controls',
         '[...document.querySelectorAll(".swb button")].some(b=>b.textContent==="保留选中的晶胞外对象" && !b.disabled && !b.closest("[hidden]"))');
+    await screenshot("42-periodic-objects", null, true);
     const beforeHide=await canvasImage();
     assert.ok(await cdp.eval('document.querySelector(".swb-selection-status").innerText.includes("ID 2")'));
     await click('.swb-selection-status button[aria-keyshortcuts=Delete]');
@@ -1902,6 +1971,7 @@ async function exercise(cdp, f) {
     await button('保存会话');
     await button('会话管理'); await set('会话名称','绘图视角'); await button('保存命名会话');
     await set('已保存会话','quick');
+    await screenshot("43-session-manager", null, true);
     const deleteQuick = async accept => {
         const previous = cdp.dialogs.length;
         const clicked = button('删除会话');
@@ -2213,6 +2283,7 @@ async function exercise(cdp, f) {
     assert.deepEqual(await atomChecks(),[0],'ordinary box selection replaces the previous selection');
     assert.match(await selectionStatus(),/1 个原子、1 条键/);
     await dragSelect(rightPick.x-10,rightPick.x+10,rightPick.y,8);
+    await screenshot("44-canvas-selection", null, true);
     assert.deepEqual(await atomChecks(),[0,1],'Shift box selection adds to the previous selection');
     assert.match(await selectionStatus(),/2 个原子、1 条键/);
     await cdp.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Delete',code:'Delete',windowsVirtualKeyCode:46});
@@ -2361,6 +2432,11 @@ async function exercise(cdp, f) {
     const openCp2kMenu=filename=>cdp.eval(`[...document.querySelectorAll('#fileList .file')].find(row=>row.querySelector('.fileName').textContent===${q(filename)}).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
     await cp2kSet('绘图项目','temperature');
     await wait('CP2K temperature curve is populated','document.querySelector(".cp2k-output .vout-reading").textContent.includes("303 K")');
+    await screenshot("45-cp2k-md", null, true);
+    await cdp.eval('window.rdtLocale.setLanguage("en")');
+    await wait('CP2K controls in English', 'document.querySelector(".cp2k-output").textContent.includes("Data sources")');
+    await screenshot('84-cp2k-english', null, true);
+    await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
     await cp2kButton('读取原子数据');
     await wait('CP2K force block can be read by atom index','document.querySelector(".cp2k-output .vout-atomic p").textContent.includes("0.3 / 0 / -0.4")');
     await cp2kButton('绘制此原子曲线');
@@ -2372,6 +2448,7 @@ async function exercise(cdp, f) {
     await wait('the second atom has a separate trace label',
         'document.querySelector(".cp2k-output .vout-legend").textContent.includes("H #2")');
     const cp2kSaveCount=await cdp.eval('window.fixture.saves.length');
+    await screenshot("46-cp2k-atomic", null, true);
     await cp2kButton('导出全部列 DAT');
     await wait('CP2K Origin DAT written','window.fixture.saves.length==='+String(cp2kSaveCount+1));
     const cp2kExport=(await saves()).at(-1);
@@ -2396,6 +2473,7 @@ async function exercise(cdp, f) {
         'document.querySelector(".cp2k-frame-inspector .vout-geometry")?.hidden===false');
     await clickText('.cp2k-output summary','当前步 · 收敛诊断');
     await wait('SCF inner iteration is visible','document.querySelector(".cp2k-scf-inspector .vout-caption")?.textContent.includes("1 次迭代")');
+    await screenshot("47-cp2k-scf", ".cp2k-scf-inspector", true);
     await cdp.eval(`(()=>{const slider=${cp2kField('定位数据记录')};
         for (const index of [1,0,1]) {slider.value=String(index);slider.dispatchEvent(new Event('input'));}})()`);
     await wait('rapid scrubbing shows only the final matched geometry',
@@ -2417,6 +2495,7 @@ async function exercise(cdp, f) {
     await clickText('dialog[open] button','读取重启状态');
     await wait('the restart state remains independent of the log and coordinate coverage',
         'document.querySelector("dialog[open] .cp2k-project-pane").textContent.includes("显式起始步 4")');
+    await screenshot("48-cp2k-restart", "dialog[open]", true);
     const enabledLayerButton=(label)=>`[...document.querySelectorAll('dialog[open] button')].some(node=>node.textContent===${q(label)} && !node.disabled)`;
     await layerSet('同目录文件',cp2kInput);
     assert.equal(await cdp.eval(enabledLayerButton('加入所选文件段')),false);
@@ -2427,6 +2506,7 @@ async function exercise(cdp, f) {
     await clickText('dialog[open] button','导出时间轴 DAT');
     await wait('timeline exported the independent source records','window.fixture.saves.at(-1)?.name.endsWith("-timeline.dat")');
     assert.match((await saves()).at(-1).text,/trajectory\ttail-coordinates\.xyz\t3\t1\.5\t1\.5/);
+    await screenshot("49-cp2k-timeline", "dialog[open]", true);
     await cdp.eval(`(()=>{const node=${layerField('此算例段的时间偏移（fs）')};node.value='0.25';node.dispatchEvent(new Event('input'));})()`);
     await clickText('dialog[open] button','更新已加入段的偏移');
     await clickText('dialog[open] button','保存到分析会话');
@@ -2488,6 +2568,7 @@ async function exercise(cdp, f) {
     await cdp.eval(`(()=>{const input=${layerField('高斯 σ（eV）')};input.value='0.3';input.dispatchEvent(new Event("input"));})()`);
     assert.equal(await cdp.eval(enabledLayerButton('导出 DAT')),false);
     await clickText('dialog[open] button','更新绘图');
+    await screenshot("50-cp2k-pdos", "dialog[open]", true);
     await clickText('dialog[open] button','导出 DAT');
     await wait('PDOS DAT contains the parameters actually used for the curve',
         'window.fixture.saves.at(-1)?.text.includes("sigma_eV 0.3")');
@@ -2509,6 +2590,7 @@ async function exercise(cdp, f) {
     const pairBefore=await cdp.eval('window.fixture.batches.length');
     await set('格式','cp2k');
     await button('导出');await button('接受警告并导出');
+    await screenshot("51-cp2k-structure-export", ".swb-export", true);
     await wait('paired CP2K output writes both files','window.fixture.batches.length==='+String(pairBefore+1));
     const pair=await cdp.eval('window.fixture.batches.at(-1)');
     assert.equal(pair.length,2);
@@ -2527,6 +2609,7 @@ async function exercise(cdp, f) {
     await builderSet('时间步长（fs）',.25);
     await wait('input preview updates for MD with a linked structure',
         'document.querySelector(".cp2k-builder-preview").value.includes("TIMESTEP [fs] 0.25")');
+    await screenshot('80-builder-controls', null, true);
     await screenshot('08-cp2k-input');
     const builderSaves=await cdp.eval('window.fixture.saves.length');
     await clickText('.cp2k-builder button','导出 .inp');
@@ -2544,6 +2627,7 @@ async function exercise(cdp, f) {
     await clickText('.cp2k-builder [role=tab]','预检与扫描');
     await clickText('.cp2k-builder summary','生成收敛测试算例');
     await cdp.eval('document.querySelector(".cp2k-builder input[placeholder=\\\"例如 300, 400, 500\\\"]").value="300,400"');
+    await screenshot("52-cp2k-scan-builder", null, true);
     await clickText('.cp2k-builder button','导出扫描项目 ZIP');
     await wait('scan archive saved','window.fixture.archives.at(-1)?.name.endsWith("-scan.zip")');
     assert.match(await cdp.eval('window.fixture.archives.at(-1).text'), /case-002\/input.inp/);
@@ -2559,6 +2643,7 @@ async function exercise(cdp, f) {
     await wait('the workbench selection becomes a group operation','!!document.querySelector(".cp2k-project-group-row")');
     await clickText('.cp2k-project-editor button','预览并暂存结构改动');
     await wait('atom group from workbench is reflected in the project diff','document.querySelector(".cp2k-project-editor .cp2k-project-diff")?.textContent.includes("COMPONENTS_TO_FIX XYZ")');
+    await screenshot("53-project-sync", null, true);
     await clickText('.cp2k-project-editor button','关闭');
     await clickText('.cp2k-builder:not(.cp2k-project-editor) button','关闭');
     await button('编辑 CP2K 项目');
@@ -2580,6 +2665,7 @@ async function exercise(cdp, f) {
     await clickText('.cp2k-project-editor [role=tab]','原文');
     await cdp.eval(`(()=>{const node=document.querySelector(".cp2k-project-source");
         node.value=node.value.replace("RUN_TYPE GEO_OPT",${q('RUN_TYPE GEO_OPT\n PRINT_LEVEL LOW')});node.dispatchEvent(new Event("input"));})()`);
+    await screenshot("54-project-source", null, true);
     await clickText('.cp2k-project-editor button','暂存原文改动');
     await wait('staged text and keyword edits compose','document.querySelector(".cp2k-project-editor .cp2k-project-diff")?.textContent.includes("PRINT_LEVEL LOW")');
     await clickText('.cp2k-project-editor [role=tab]','原文');
@@ -2590,9 +2676,14 @@ async function exercise(cdp, f) {
     await clickText('.cp2k-project-editor button','检查当前输入');
     await wait('CP2K preflight provides a clickable location in the original draft',
         '[...document.querySelectorAll(".cp2k-project-editor button")].some(button=>button.textContent==="linked.inp · 第 4 行")');
+    await screenshot("55-project-preflight", null, true);
     await clickText('.cp2k-project-editor button','linked.inp · 第 4 行');
     assert.match(await cdp.eval('(()=>{const area=document.querySelector(".cp2k-project-source");return area.value.slice(area.selectionStart,area.selectionEnd);})()'),/TYPO_TEST/);
     await clickText('.cp2k-project-editor button','撤销上一次暂存');
+    if (screenshotDir) {
+        await clickText('.cp2k-project-editor [role=tab]','参数树');
+        await screenshot('81-project-tree', null, true);
+    }
     if (process.env.RDT_CAPTURE_CP2K_UI) {
         await clickText('.cp2k-project-editor [role=tab]','参数树');
         const screenshot=await cdp.send('Page.captureScreenshot',{format:'png'});
@@ -2605,6 +2696,7 @@ async function exercise(cdp, f) {
     await openCp2kMenu('scan.json');await click('#cp2kFile');
     await wait('scan manifest compares both case logs','document.querySelector(".cp2k-scan-table tbody")?.rows.length===2');
     assert.match(await cdp.eval('document.querySelector(".cp2k-scan-table").textContent'),/0\.272113862/);
+    await screenshot("56-scan-results", null, true);
     await clickText('.vout button','导出 DAT');
     await wait('scan DAT saved','window.fixture.saves.at(-1)?.name.endsWith("-convergence.dat")');
     assert.match((await saves()).at(-1).text,/force_delta_rms_eV_per_A/);
@@ -2613,6 +2705,7 @@ async function exercise(cdp, f) {
     await openCp2kMenu('band-note');await click('#cp2kFile');
     await wait('BAND log offers the energy profile','document.querySelector(".cp2k-output") && [...document.querySelectorAll(".cp2k-output button")].some(node=>node.textContent==="NEB 能量剖面"&&!node.hidden)');
     await cp2kButton('NEB 能量剖面');
+    await screenshot("57-neb", "dialog[open]", true);
     await clickText('dialog[open] button','导出当前剖面 DAT');
     await wait('NEB profile saved','window.fixture.saves.at(-1)?.name.endsWith("-neb.dat")');
     assert.match((await saves()).at(-1).text,/replica\tpath_bohr\tenergy_Ha/);
@@ -2632,12 +2725,14 @@ async function exercise(cdp, f) {
     await wait('CUBE renders signed isosurfaces and a grid slice',
         'document.querySelector("dialog[open] .cube-field-content .vout-caption")?.textContent.includes("个面片")');
     assert.doesNotMatch(await cdp.eval('document.querySelector("dialog[open] .cube-field-content .vout-caption").textContent'),/^0 个面片/);
+    await screenshot("58-cube", "dialog[open]", true);
     await clickText('dialog[open] button','导出切片 DAT');
     await wait('CUBE slice includes Cartesian coordinates','window.fixture.saves.at(-1)?.text.includes("x_A\ty_A\tz_A\tvalue")');
     await closeScience();
     await scienceFile('demo-vibrations.mol');
     await wait('vibrations identify an imaginary mode','document.querySelector("dialog[open] .vout-status")?.textContent.includes("1 个虚频")');
     await clickText('dialog[open] button','播放模态');
+    await screenshot("59-vibrations", "dialog[open]", true);
     await clickText('dialog[open] button','导出振动 DAT');
     await wait('mode export retains its signed frequency','window.fixture.saves.at(-1)?.text.includes("1\t-24.5\t1")');
     await closeScience();
@@ -2650,6 +2745,7 @@ async function exercise(cdp, f) {
     await clickText('dialog[open] button','加入比较');
     await cdp.eval(`(()=>{const node=${layerField('已核对是同一次计算，加入上方 PDOS')};node.checked=true;node.dispatchEvent(new Event("input"));})()`);
     await clickText('dialog[open] button','更新联合图');
+    await screenshot("60-joint-bands", "dialog[open]", true);
     await clickText('dialog[open] button','导出能带和 PDOS DAT');
     await wait('joint table reports aligned band and DOS energy',
         'window.fixture.saves.at(-1)?.text.includes("pdos_energy_aligned_eV")');
@@ -2661,6 +2757,7 @@ async function exercise(cdp, f) {
     await wait('multiple CP2K files form a two-dimensional distribution',
         'document.querySelector("dialog[open] .vout-status")?.textContent.includes("2 条样本") && !document.querySelector("dialog[open] canvas[aria-label=集体变量二维采样分布]").hidden');
     await clickText('dialog[open] button','导出二维分布 DAT');
+    await screenshot("61-colvar", "dialog[open]", true);
     await wait('COLVAR histogram exports counts','window.fixture.saves.at(-1)?.text.includes("cv_x_bin_center")');
     await clickText('dialog[open] summary','原生 MetaD 自由能估算');
     await layerSet('原生 CP2K HILLS',cp2kHills);
@@ -2668,6 +2765,7 @@ async function exercise(cdp, f) {
     await cdp.eval(`(()=>{const node=${layerField('已确认历史完整、无截断高斯 / 慢增长 / 外加墙势')};node.checked=true;node.dispatchEvent(new Event("change"));})()`);
     await clickText('dialog[open] button','读取 HILLS 并重建');
     await wait('FES has drawable output','document.querySelector("dialog[open] canvas[aria-label=一维自由能估算]")?.hidden===false');
+    await screenshot("62-metad", "dialog[open]", true);
     await clickText('dialog[open] button','导出自由能 DAT');
     await wait('FES DAT includes its convergence diagnostic columns',
         'window.fixture.saves.at(-1)?.text.includes("first_half_relative_fes_eV")');
@@ -2680,6 +2778,7 @@ async function exercise(cdp, f) {
     await button('分析轨迹');
     await wait('sustained rupture appears on the workbench trajectory',
         '[...document.querySelectorAll(".swb select option")].some(node=>node.textContent.includes("断键候选 · 第 3 帧"))');
+    await screenshot('77-events', null, true);
     await button('导出事件和曲线 DAT');
     await wait('event and curve table exported','window.fixture.saves.at(-1)?.name.endsWith("-trajectory-events.dat")');
     await button('定位事件帧');
@@ -2728,6 +2827,7 @@ async function exercise(cdp, f) {
     assert.notEqual(await canvasImage(),beforePoints,'the bond critical point is visible on the canvas');
     await set('临界点类型','NCP');
     assert.notEqual(await canvasImage(),beforePoints,'the nuclear critical point rings remain visible around atoms');
+    await screenshot('78-multiwfn-topology', null, true);
     await button('导出拓扑 DAT');
     await wait('topology DAT is saved',savedDat('topology'));
     await openWorkCard('键级');
@@ -2776,6 +2876,7 @@ async function exercise(cdp, f) {
     await wait('PDB coordinates and embedded crystal appear for the selected observation',
         'document.querySelector(".cp2k-frame-inspector .vout-caption")?.textContent.includes("步 1 · PDB") && '+
         '!document.querySelector(".cp2k-frame-inspector .vout-caption")?.textContent.includes("没有匹配的晶胞")');
+    await screenshot("63-pdb-link", ".cp2k-frame-inspector", true);
     const scrubCp2k=ordinal=>cdp.eval(`(()=>{const node=${cp2kField('定位数据记录')};node.value=String(${ordinal});
         node.dispatchEvent(new Event("input"));})()`);
     await scrubCp2k(1);
@@ -2815,6 +2916,52 @@ async function exercise(cdp, f) {
     if (process.env.RDT_CP2K_ONLY !== '1') {
         await nav('传输'); await click('[data-ttab="structure"]');
         await wait('main task tab shows analysis and export results','document.querySelector("#trBody").textContent.includes("RDF") && document.querySelector("#trBody").textContent.includes("批量结构导出")');
+    }
+    if (screenshotDir) {
+        await screenshot('64-structure-tasks');
+        await click('[data-ttab="active"]');
+        await screenshot('65-transfers');
+        await nav('文件');
+        await listing();
+        await openCp2kMenu('custom-run-note');
+        await screenshot('66-file-menu');
+        await cdp.eval('closeSheet()');
+        const logExample=root+'/relax-example.log',revision=root+'/relax-example-new.log';
+        f.files.set(logExample, 'Silicon relaxation\nStep 1: -12.340 eV\nStep 2: -12.412 eV\nStatus: running\n');
+        f.files.set(revision, 'Silicon relaxation\nStep 1: -12.340 eV\nStep 2: -12.412 eV\nStep 3: -12.479 eV\nStatus: complete\n');
+        await cdp.eval(`loadFile(${q(sid)}, ${q(logExample)})`);
+        await wait('text preview opens', '!!document.querySelector("#searchText")');
+        await screenshot('72-text-preview');
+        await cdp.eval(`compareFiles({server:${q(sid)},path:${q(logExample)}},{server:${q(sid)},path:${q(revision)}})`);
+        await wait('text comparison opens','document.querySelector("#sheetTitle")?.textContent.includes("对比")');
+        await screenshot('73-text-diff');
+        await cdp.eval('closeSheet()');
+        await nav('终端');
+        await wait('terminal toolbar', '!!document.querySelector("#termConnect")');
+        await wait('fixture terminal shows a working directory', 'document.querySelector("#termCwd")?.value === "/fixture"');
+        await screenshot('67-terminal');
+        await nav('作业');
+        await screenshot('68-jobs', '#usageCustom', true);
+        await click('#loadJobs');
+        await wait('job fixture appears','!!document.querySelector("#jobsResult button")');
+        await click('#jobsResult button');
+        await wait('details and raw scheduler response','!!document.querySelector("#jobActions button")');
+        await screenshot('74-job-details', '#jobActions', true);
+        await cdp.eval('closeSheet()');
+        await nav('设置');
+        await screenshot('69-settings', null, true);
+        await cdp.eval(`(() => {const el=document.querySelector('#uiLanguage');el.value='en';el.dispatchEvent(new Event('change'));})()`);
+        await wait('English preference changes the settings and navigation in place',
+            'document.documentElement.lang==="en" && localStorage.getItem("rdt-language")==="en" && document.querySelector("#sidebar").textContent.includes("Settings")');
+        await screenshot('85-language-settings', '#uiLanguage', true);
+        await cdp.eval(`document.querySelector('#app').append(Object.assign(document.createElement('pre'),{id:'verbatim-test',textContent:'文件'}))`);
+        assert.equal(await cdp.eval('document.querySelector("#verbatim-test").textContent'),'文件','raw file content stays unchanged');
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await click('#addSettings');
+        await screenshot('70-connection-password');
+        await cdp.eval('(() => { const select=document.querySelector("#mode"); select.value="key"; select.dispatchEvent(new Event("change")); })()');
+        await screenshot('71-connection-key', '#reminderDays', true);
+        await cdp.eval('closeSheet()');
     }
     assert.ok(f.assets.has('structure/worker.mjs') && f.assets.has('structure/workbench.css'));
     assert.deepEqual(cdp.errors, [], 'uncaught renderer exceptions');

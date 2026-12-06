@@ -26,6 +26,13 @@ let appExiting = false;      // suppress error popups during a normal shutdown
 let dialogSvc = null;        // tiny http server exposing native dialogs to the page
 
 const DIALOG_PORT = 18764;
+let uiLanguage = 'zh-CN';
+let english;
+function label(chinese) {
+    if (uiLanguage !== 'en') return chinese;
+    english ??= JSON.parse(fs.readFileSync(path.join(ROOT, 'web', 'i18n', 'en.json'), 'utf8')).strings;
+    return Object.hasOwn(english, chinese) ? english[chinese] : chinese;
+}
 
 /**
  * Native file dialogs live in the Electron main process, not in the page. This small
@@ -49,17 +56,17 @@ function startDialogService() {
         let job;
         if (u.pathname === '/pick-key') {
             job = dialog.showOpenDialog(mainWindow, {
-                title: '选择私钥文件', properties: ['openFile'],
-                filters: [{ name: '全部文件', extensions: ['*'] }]
+                title: label('选择私钥文件'), properties: ['openFile'],
+                filters: [{ name: label('全部文件'), extensions: ['*'] }]
             }).then(r => (r.canceled || !r.filePaths[0]) ? { cancelled: true } : { path: r.filePaths[0] });
         } else if (u.pathname === '/pick-dir') {
             job = dialog.showOpenDialog(mainWindow, {
-                title: '选择下载保存位置', properties: ['openDirectory', 'createDirectory']
+                title: label('选择下载保存位置'), properties: ['openDirectory', 'createDirectory']
             }).then(r => (r.canceled || !r.filePaths[0]) ? { cancelled: true } : { path: r.filePaths[0] });
         } else if (u.pathname === '/pick-save') {
             const name = u.searchParams.get('name') || 'download';
             job = dialog.showSaveDialog(mainWindow, {
-                title: '保存到本机', defaultPath: name
+                title: label('保存到本机'), defaultPath: name
             }).then(r => (r.canceled || !r.filePath) ? { cancelled: true } : { path: r.filePath });
         } else {
             res.writeHead(404); res.end('{}'); return;
@@ -420,26 +427,40 @@ function createTray() {
         console.error('[rdt] tray unavailable: ' + e.message);
         return;
     }
+    updateTrayMenu();
+    tray.setToolTip('RemoteDrive-Term');
+    // Left click restores the window. Windows opens the menu on right click.
+    tray.on('click', showWindow);
+    tray.on('double-click', showWindow);
+}
+
+function updateTrayMenu() {
+    if (!tray) return;
     const menu = Menu.buildFromTemplate([
-        { label: '打开 RemoteDrive-Term', click: showWindow },
+        { label: label('打开 RemoteDrive-Term'), click: showWindow },
         { type: 'separator' },
         {
-            label: '关闭窗口时最小化到托盘',
+            label: label('关闭窗口时最小化到托盘'),
             type: 'checkbox',
             checked: closeToTray,
             click: item => { closeToTray = item.checked; }
         },
         { type: 'separator' },
-        { label: '完全退出', click: () => { quitting = true; app.quit(); } }
+        { label: label('完全退出'), click: () => { quitting = true; app.quit(); } }
     ]);
-    tray.setToolTip('RemoteDrive-Term');
     tray.setContextMenu(menu);
-    // Left click restores the window; the menu stays on right click (Windows default).
-    tray.on('click', showWindow);
-    tray.on('double-click', showWindow);
 }
 app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
+    ipcMain.handle('rdt-set-language', (ev, locale) => {
+        if (!isAppFrame(ev) && !structureContext(ev)) return false;
+        if (locale !== 'en' && locale !== 'zh-CN') return false;
+        if (locale !== uiLanguage) {
+            uiLanguage = locale;
+            updateTrayMenu();
+        }
+        return true;
+    });
     ipcMain.handle('rdt-open-structure-window',openStructureWindow);
     ipcMain.handle('rdt-structure-window-context',ev => {
         const context = structureContext(ev);
@@ -458,13 +479,13 @@ app.whenReady().then(async () => {
         if (!validExportName(name) || !name.endsWith('.zip') || !(bytes instanceof ArrayBuffer) ||
             bytes.byteLength<22 || bytes.byteLength>64*1024*1024)
             return {error:'CP2K 项目 ZIP 超过 64 MiB 或名称无效。'};
-        return saveGeneratedFile(owner,name,Buffer.from(bytes),'保存 CP2K 项目 ZIP',[{name:'ZIP',extensions:['zip']}]);
+        return saveGeneratedFile(owner,name,Buffer.from(bytes),label('保存 CP2K 项目 ZIP'),[{name:'ZIP',extensions:['zip']}]);
     });
     ipcMain.handle('rdt-save-as', async (ev, name) => {
         if (!isAppFrame(ev) || typeof name !== 'string' || !mainWindow) return {cancelled: true};
         const safeName = name.split(/[\\/]/).pop().replace(/[<>:"|?*\x00-\x1f]/g, '_');
         const result = await dialog.showSaveDialog(mainWindow, {
-            title: '另存为', defaultPath: path.join(app.getPath('downloads'), safeName || 'download')
+            title: label('另存为'), defaultPath: path.join(app.getPath('downloads'), safeName || 'download')
         });
         return result.canceled || !result.filePath ? {cancelled: true} : {path: result.filePath};
     });
@@ -474,9 +495,9 @@ app.whenReady().then(async () => {
         const {name, text} = payload;
         if (!validExportName(name) ||
             typeof text !== 'string' || !text || text.includes('\0') || Buffer.byteLength(text) > 64 * 1024 * 1024)
-            return {error: '导出名称或内容无效'};
+            return {error: label('导出名称或内容无效')};
         const extension=path.extname(name).toLowerCase(), analysis=extension==='.dat' || extension==='.svg';
-        return saveGeneratedFile(owner,name,text,analysis ? '保存分析结果' : '另存结构（不覆盖已有文件）',
+        return saveGeneratedFile(owner,name,text,analysis ? label('保存分析结果') : label('另存结构（不覆盖已有文件）'),
             analysis ? [{name:extension.slice(1).toUpperCase(),extensions:[extension.slice(1)]}] : []);
     });
     ipcMain.handle('rdt-save-analysis-pdf',async (ev,payload)=>{
@@ -491,7 +512,7 @@ app.whenReady().then(async () => {
         try {
             const pdf=await printAnalysisSvg(svg,width,height);
             if (owner.isDestroyed()) return {cancelled:true};
-            return await saveGeneratedFile(owner,name,pdf,'保存矢量图表',[{name:'PDF',extensions:['pdf']}]);
+            return await saveGeneratedFile(owner,name,pdf,label('保存矢量图表'),[{name:'PDF',extensions:['pdf']}]);
         } catch (error) {return {error:'无法生成 PDF：'+error.message};}
         finally {printingAnalysis=false;}
     });
@@ -548,7 +569,7 @@ app.whenReady().then(async () => {
         const signature = format === 'png' ? '89504e470d0a1a0a' : '49492a00';
         if (!content.toString('hex',0,signature.length/2).startsWith(signature)) return {error:'图片内容与格式不符。'};
         const extensions = format === 'png' ? ['png'] : ['tiff','tif'];
-        return saveGeneratedFile(owner,name,content,'保存结构图片',[{name:format.toUpperCase(),extensions}]);
+        return saveGeneratedFile(owner,name,content,label('保存结构图片'),[{name:format.toUpperCase(),extensions}]);
     });
     ipcMain.handle('rdt-terminal-copy', (ev, text) => {
         if (!isAppFrame(ev) || typeof text !== 'string' || !text || text.length > 8000000) return false;

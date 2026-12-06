@@ -367,6 +367,7 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
             brush:brush && [brush.start,brush.end],warning,guide});
         if (stats) paintOutcarHistogram(histogram,temperatureValues,stats);
     }
+    win.addEventListener('rdt-language-change',draw);
     function renderMetadata() {
         const current=run();
         if (!current) return;
@@ -681,6 +682,7 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
             if (first && !error && run()?.kind==='static' && active) void openDetail('scf');
         },
         dispose() {
+            win.removeEventListener('rdt-language-change',draw);
             saveProfile();disposed=true;win.clearTimeout(renderTimer);observer?.disconnect();help.dispose();
             diagnostics.dispose();geometryView.dispose();comparison.dispose();if (dialog.open) dialog.close();
         }

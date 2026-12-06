@@ -1,28 +1,32 @@
 # RemoteDrive-Term
 
-RemoteDrive-Term 是面向计算材料和分子模拟工作流的 Windows 桌面应用。可以通过 SSH/SFTP 管理超算文件和作业，查看结构与轨迹，分析 VASP、CP2K 计算结果，并导出适合 Origin 绘图的数据。
+**English** · [中文 README](README.zh-CN.md)
 
-![RemoteDrive-Term 结构工作台演示](docs/images/03-workbench.png)
+[English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases)
 
-## 功能入口
+RemoteDrive-Term is a local Windows workbench for visualizing and working with remote simulation files and results. Use a desktop interface to browse files, inspect structures, edit working copies, run analyses, prepare calculation inputs, and export data and figures. Files, Terminal, and Jobs use the selected remote server through SSH/SFTP. Switch between English and Simplified Chinese in **Settings → Language**.
 
-| 任务 | 入口 | 常见结果 |
+![Structure workbench in the demo workspace](docs/images/03-workbench.png)
+
+## What you can do
+
+| Task | Entry point | Results |
 | --- | --- | --- |
-| 管理远程计算 | 文件、终端、作业、传输 | 文件上传和下载、文本查看、作业关注、算例整理 |
-| 查看和编辑结构 | 打开可识别的结构文件 | 晶胞、周期镜像、约束、结构副本、PNG/TIFF 和结构文件 |
-| 分析轨迹 | 结构工作台 → 分析 | MSD、扩散系数、RDF、配位、氢键、占据率、轨迹事件 |
-| 查看 VASP 输出 | 打开 OUTCAR 或算例的电子结构入口 | 能量、温度、力、磁矩、能带、态密度、功函数和 DAT |
-| 查看 CP2K 输出 | 右键文件 → CP2K 计算分析 | 日志与配套文件对齐、PDB/XYZ 当前步、NEB、振动和自由能 |
-| 制作 CP2K 输入 | 结构工作台 → 导出 → 生成 CP2K 输入 | 可视设置、项目编辑、语法预检、INP 和项目 ZIP |
-| 导入 Multiwfn 结果 | 结构工作台 → 分析 → 电子结构结果（Multiwfn） | 电荷、QTAIM、键级、弱相互作用等值面和散点图 |
+| Manage remote calculations | Files, Terminal, Jobs, Transfers | Upload and download, preview and diff, job monitoring, and case navigation |
+| Inspect and edit structures | Open a recognized structure file | Trajectories, periodic images, atom selection and constraints, editing, and PNG/TIFF |
+| Analyze trajectories | Structure workbench → Analysis | MSD and diffusion, RDF and coordination, hydrogen bonds, occupancy, and trajectory events |
+| Inspect VASP output | Open OUTCAR or a case's electronic analysis | Energies, temperature, forces, moments, bands, DOS, work functions, and DAT |
+| Inspect CP2K output | Right-click the actual output → CP2K analysis | Time series, matching PDB/XYZ frames, restart comparisons, NEB, vibrations, and free energy |
+| Prepare CP2K input | Structure workbench → Export → Generate CP2K input | Visual setup, project editor, syntax preflight, INP and project ZIP |
+| View Multiwfn results | Structure workbench → Analysis → Electronic structure results (Multiwfn) | Charges, QTAIM, bond orders, weak-interaction isosurfaces, and scatter plots |
 
-完整步骤、界面截图和常见提示见 [图文操作手册](docs/使用手册.md)。
+The guide gives menu paths, steps, screenshots, and expected outputs. [Read the English illustrated guide](docs/user-guide.en.md)
 
-## 运行与构建
+## Run or build
 
-已有桌面运行目录时，双击 `RemoteDrive-Term.exe` 或同目录的启动脚本。运行需要 Java 11 或更高版本。主程序与配套文件需要放在同一目录。
+Install Java 11 or newer, extract the desktop package, and launch `RemoteDrive-Term.exe` or its companion launcher from the extracted directory. Keep the executable and runtime files together. [Download a release](https://github.com/gchenustc/RemoteDrive-Term/releases)
 
-从本仓库打包时，需要 Windows、JDK 11 或更高版本、Node.js 22 或更高版本，以及已解压的 Electron Windows 运行时。将示例路径改为本机路径后，在 PowerShell 中执行。
+To build, install JDK 11 or newer and Node.js 22 or newer on Windows. Extract an Electron Windows runtime, then adapt and run these PowerShell commands.
 
 ```powershell
 $env:ELRUN = 'C:\tools\electron-runtime'
@@ -32,55 +36,54 @@ node tools/build_desktop.js
 node tools/test_package.js
 ```
 
-若以另一个完整的 RemoteDrive-Term 桌面目录作为 Electron 运行时来源，再设置 `$env:RDT_ELECTRON_EXE = 'RemoteDrive-Term.exe'`。构建结果位于 `build-desktop-release`，在该目录启动 `RemoteDrive-Term.exe`。
+If using a complete RemoteDrive-Term desktop directory as the Electron runtime source, also set `$env:RDT_ELECTRON_EXE = 'RemoteDrive-Term.exe'`. Start the executable in the result directory.
 
-日常语法与科学功能回归可直接运行。最后一条使用本机 Edge，所有文件与连接均由回环演示提供。
+Run the parser tests and the isolated renderer regression. The renderer uses local Edge and a loopback fixture with synthetic files and connections.
 
 ```powershell
 node --test tools/test_cp2k_output.js tools/test_structure_workbench.js tools/test_multiwfn_results.js
 node tools/test_structure_live.js 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 ```
 
-## 连接数据
+## Connection data
 
-本仓库的初始配置是空的。首次运行后，在应用内添加自己的服务器。服务器配置、账号凭据、SSH 私钥、日志、传输记录及个人算例应保存在各自的运行环境里。默认桌面运行数据目录为 `resources/app/runtime/data`。
+The repository starts with an empty connection configuration. Add your servers in the app. Keep accounts, credentials, SSH keys, history, and calculation data in your own environment. The default desktop data path is `resources/app/runtime/data`.
 
-VASP、CP2K 和 Multiwfn 的安装及许可由使用者分别管理。本项目随附的是结构查看器、文件解析器和工作流界面。第三方组件见 [组件与许可说明](THIRD_PARTY_NOTICES.md)。源码维护入口见 [开发交接](HANDOFF.md)。
+Users manage VASP, CP2K, and Multiwfn installations and their licensing separately. This repository provides the viewer, parsers, and workflow interface. [Third-party notices](THIRD_PARTY_NOTICES.md) · [Maintenance handoff](HANDOFF.md)
 
-## 引用与致谢
+## Citations and acknowledgments
 
 ### Multiwfn
 
-感谢 Tian Lu、Feiwu Chen 及 Multiwfn 开发团队提供的波函数分析工具、文档和示例。RemoteDrive-Term 读取 Multiwfn 导出的原子电荷、QTAIM 拓扑、键级和弱相互作用网格，并将结果与结构关联显示。导入功能使用 Multiwfn 的示例及实际输出进行验证。
+We thank Tian Lu, Feiwu Chen, and the Multiwfn developers for the wavefunction analysis software, documentation, and examples. RemoteDrive-Term reads Multiwfn charges, QTAIM topology, bond orders, and weak-interaction grids and associates them with a structure. [Official Multiwfn website](https://www.umsyar.com/multiwfn/)
 
-Multiwfn 官方网站 [www.umsyar.com/multiwfn/](https://www.umsyar.com/multiwfn/)
+When using Multiwfn for research results, cite both software papers. See *How to cite Multiwfn.pdf* in the distribution for method-specific papers. [Official citation instructions](https://www.umsyar.com/multiwfn/download.html)
 
-使用 Multiwfn 生成科研结果时，请在论文正文引用以下两篇软件论文。具体分析方法的引用见软件包中的 *How to cite Multiwfn.pdf*。[Multiwfn 官方引用说明](https://www.umsyar.com/multiwfn/download.html)
+1. Tian Lu and Feiwu Chen. “Multiwfn: A multifunctional wavefunction analyzer.” *Journal of Computational Chemistry*, **33**, 580–592 (2012). [DOI 10.1002/jcc.22885](https://doi.org/10.1002/jcc.22885)
+2. Tian Lu. “A comprehensive electron wavefunction analysis toolbox for chemists, Multiwfn.” *The Journal of Chemical Physics*, **161**, 082503 (2024). [DOI 10.1063/5.0216272](https://doi.org/10.1063/5.0216272)
 
-1. Tian Lu and Feiwu Chen. “Multiwfn: A multifunctional wavefunction analyzer.” *Journal of Computational Chemistry*, **33**, 580–592 (2012). [DOI: 10.1002/jcc.22885](https://doi.org/10.1002/jcc.22885)
-2. Tian Lu. “A comprehensive electron wavefunction analysis toolbox for chemists, Multiwfn.” *The Journal of Chemical Physics*, **161**, 082503 (2024). [DOI: 10.1063/5.0216272](https://doi.org/10.1063/5.0216272)
+### CP2K and Moyo
 
-### CP2K 与 Moyo
+We thank the CP2K developers. RemoteDrive-Term uses the CP2K input reference for its parameter catalog and CP2K 9.1 output to validate analysis workflows. See your calculation's `REFERENCES` for the methods you used. [Official CP2K website](https://www.cp2k.org/) · [Official citation guidance](https://manual.cp2k.org/trunk/getting-started/foreword-and-faq.html)
 
-感谢 CP2K 开发团队。RemoteDrive-Term 使用 CP2K 的输入参考构建参数目录，并按 CP2K 9.1 的实际输出验证分析流程。使用 CP2K 开展研究时，请同时查看输出中的 `REFERENCES`，引用实际所用方法的论文。[CP2K 官方网站 www.cp2k.org](https://www.cp2k.org/) · [官方引用指南](https://manual.cp2k.org/trunk/getting-started/foreword-and-faq.html)
+1. T. D. Kühne et al. “CP2K: An electronic structure and molecular dynamics software package – Quickstep: Efficient and accurate electronic structure calculations.” *The Journal of Chemical Physics*, **152**, 194103 (2020). [DOI 10.1063/5.0007045](https://doi.org/10.1063/5.0007045)
+2. M. Iannuzzi et al. “The CP2K Program Package Made Simple.” *The Journal of Physical Chemistry B*, **130**, 1237–1310 (2026). [DOI 10.1021/acs.jpcb.5c05851](https://doi.org/10.1021/acs.jpcb.5c05851)
 
-1. T. D. Kühne et al. “CP2K: An electronic structure and molecular dynamics software package – Quickstep: Efficient and accurate electronic structure calculations.” *The Journal of Chemical Physics*, **152**, 194103 (2020). [DOI: 10.1063/5.0007045](https://doi.org/10.1063/5.0007045)
-2. M. Iannuzzi et al. “The CP2K Program Package Made Simple.” *The Journal of Physical Chemistry B*, **130**, 1237–1310 (2026). [DOI: 10.1021/acs.jpcb.5c05851](https://doi.org/10.1021/acs.jpcb.5c05851)
+We thank Kohei Shinohara and the Moyo contributors. The structure workbench uses Moyo to identify crystal symmetry and standardize cells. [Official Moyo website](https://spglib.github.io/moyo/) · [Official citation guidance](https://github.com/spglib/moyo#how-to-cite-moyo-and-its-interfaces)
 
-感谢 Kohei Shinohara 和 Moyo 贡献者。结构工作台使用 Moyo 进行晶体对称性识别与晶胞标准化。[Moyo 官方网站 spglib.github.io/moyo](https://spglib.github.io/moyo/) · [官方引用说明](https://github.com/spglib/moyo#how-to-cite-moyo-and-its-interfaces)
+1. Kohei Shinohara. *moyo: A fast and robust crystal symmetry finder, written in Rust*. Figshare software record (2026). [DOI 10.6084/m9.figshare.31081162.v1](https://doi.org/10.6084/m9.figshare.31081162.v1)
 
-1. Kohei Shinohara. *moyo: A fast and robust crystal symmetry finder, written in Rust*. Figshare 软件条目 (2026). [DOI: 10.6084/m9.figshare.31081162.v1](https://doi.org/10.6084/m9.figshare.31081162.v1)
+### Other open-source projects and tools
 
-### 其他开源组件与工具
+We thank the maintainers and contributors of these projects. Argos Translate helped prepare the English catalog offline. The desktop uses the bundled catalog. [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-感谢以下项目的维护者和贡献者提供桌面运行时、构建工具、SSH/SFTP、终端和 PDF 阅读功能。随附组件的版本和许可证见 [第三方组件说明](THIRD_PARTY_NOTICES.md)。
-
-| 项目 | 用途 | 官方地址 |
+| Project | Use | Official website |
 | --- | --- | --- |
-| Electron | Windows 桌面运行时 | [www.electronjs.org](https://www.electronjs.org/) |
-| OpenJDK | Java 后端的运行与编译环境 | [openjdk.org](https://openjdk.org/) |
-| Node.js | 构建和测试脚本 | [nodejs.org](https://nodejs.org/) |
-| mwiede JSch | SSH/SFTP 连接 | [github.com/mwiede/jsch](https://github.com/mwiede/jsch) |
-| Bouncy Castle | Java 加密算法支持 | [www.bouncycastle.org](https://www.bouncycastle.org/) |
-| xterm.js 及 Fit 扩展 | 终端显示和尺寸适配 | [xtermjs.org](https://xtermjs.org/) |
-| PDF.js | PDF 预览 | [mozilla.github.io/pdf.js](https://mozilla.github.io/pdf.js/) |
+| Electron | Windows desktop runtime | [electronjs.org](https://www.electronjs.org/) |
+| OpenJDK | Java runtime and compiler | [openjdk.org](https://openjdk.org/) |
+| Node.js | Build and test tooling | [nodejs.org](https://nodejs.org/) |
+| mwiede JSch | SSH/SFTP connections | [Official repository](https://github.com/mwiede/jsch) |
+| Bouncy Castle | Java cryptography | [bouncycastle.org](https://www.bouncycastle.org/) |
+| xterm.js and Fit addon | Terminal rendering and resizing | [xtermjs.org](https://xtermjs.org/) |
+| PDF.js | PDF preview | [Official website](https://mozilla.github.io/pdf.js/) |
+| Argos Translate | Offline translation catalog preparation | [Official repository](https://github.com/argosopentech/argos-translate) |

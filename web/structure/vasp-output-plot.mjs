@@ -20,7 +20,8 @@ export function paintOutcarPlot(canvas,{rows,axis,curves,active,brush,warning,gu
     }
     ctx.fillStyle=ink; ctx.font='12px system-ui';
     if (!Number.isFinite(xmin) || !Number.isFinite(ymin)) {
-        ctx.textAlign='center'; ctx.fillText('当前范围没有可绘制的数据。',width/2,height/2);
+        const message='当前范围没有可绘制的数据。';
+        ctx.textAlign='center'; ctx.fillText(globalThis.rdtLocale?.text(message) ?? message,width/2,height/2);
         return;
     }
     const singleX=xmin===xmax ? xmin : undefined;
@@ -44,7 +45,7 @@ export function paintOutcarPlot(canvas,{rows,axis,curves,active,brush,warning,gu
         ctx.textAlign='center';
         if (singleX===undefined || i===2) ctx.fillText(fmt(singleX ?? (xmin+(xmax-xmin)*i/4)),x,top+h+18);
     }
-    ctx.fillText(axis.label,left+w/2,height-6);
+    ctx.fillText(globalThis.rdtLocale?.text(axis.label) ?? axis.label,left+w/2,height-6);
     if (curves[0]?.unit) {
         ctx.save(); ctx.translate(11,top+h/2); ctx.rotate(-Math.PI/2); ctx.fillText(curves[0].unit,0,0); ctx.restore();
     }

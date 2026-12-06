@@ -14,6 +14,7 @@ const APP_DIR = path.join(PKG, 'resources', 'app');
 check('app package.json present', fs.existsSync(path.join(APP_DIR, 'package.json')));
 const pkg = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'package.json'), 'utf8'));
 check('main entry points at electron/main.js', pkg.main === 'electron/main.js', pkg.main);
+check('desktop release version matches source', pkg.version === fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim());
 check('main.js present', fs.existsSync(path.join(APP_DIR, 'electron', 'main.js')));
 
 const RT = path.join(APP_DIR, 'runtime');
@@ -44,9 +45,12 @@ function filesUnder(directory) {
     });
 }
 const structureAssets = filesUnder(path.join(ROOT, 'web/structure')).map(file => path.relative(ROOT, file));
-for (const rel of ['web/index.html', 'web/desktop-refresh.css', 'web/vendor/pdf.mjs', 'web/vendor/pdf.worker.mjs', ...structureAssets]) {
+for (const rel of ['web/index.html', 'web/i18n/locale.js', 'web/i18n/en.json', 'web/desktop-refresh.css', 'web/vendor/pdf.mjs', 'web/vendor/pdf.worker.mjs', ...structureAssets]) {
     const packaged = path.join(RT, rel);
     check(rel + ' matches source', fs.existsSync(packaged) && fs.readFileSync(packaged).equals(fs.readFileSync(path.join(ROOT, rel))));
+}
+for (const rel of ['README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'docs/使用手册.md', 'docs/user-guide.en.md']) {
+    check(rel + ' is bundled', fs.readFileSync(path.join(PKG, rel)).equals(fs.readFileSync(path.join(ROOT, rel))));
 }
 const bridgeDir = path.join(RT, 'build', 'cn', 'hpc', 'term');
 check('Java 11 bytecode', fs.readFileSync(path.join(bridgeDir, 'Main.class')).readUInt16BE(6) === 55);

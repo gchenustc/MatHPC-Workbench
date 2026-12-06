@@ -133,7 +133,7 @@ body.term-fs main{margin-left:0;padding:0}
 #termWrap.term-fs-wrap #termCard{flex:1 1 auto;min-height:0;margin:0;display:flex;flex-direction:column}
 #termWrap.term-fs-wrap #termHolder{flex:1 1 auto;height:auto;min-height:0}
 #termWrap.term-fs-wrap h1{display:none}
-</style><link rel="stylesheet" href="vendor/xterm.css"><link rel="stylesheet" href="desktop-refresh.css"><link rel="stylesheet" href="structure/workbench.css"><link rel="stylesheet" href="structure/vasp-output.css"><link rel="stylesheet" href="structure/analysis-layout.css"><link rel="stylesheet" href="structure/vasp-electronic.css"><link rel="stylesheet" href="structure/cp2k-builder.css"><main id="app"></main><nav class="nav" id="nav"></nav><div id="modal"></div><div id="messages"></div><script src="vendor/xterm.js"></script><script src="vendor/addon-fit.js"></script><script>
+</style><link rel="stylesheet" href="vendor/xterm.css"><link rel="stylesheet" href="desktop-refresh.css"><link rel="stylesheet" href="structure/workbench.css"><link rel="stylesheet" href="structure/vasp-output.css"><link rel="stylesheet" href="structure/analysis-layout.css"><link rel="stylesheet" href="structure/vasp-electronic.css"><link rel="stylesheet" href="structure/cp2k-builder.css"><main id="app"></main><nav class="nav" id="nav"></nav><div id="modal"></div><div id="messages"></div><script src="i18n/locale.js"></script><script src="vendor/xterm.js"></script><script src="vendor/addon-fit.js"></script><script>
 'use strict';
 // Theme: follow the OS by default, but let the user pin light/dark in the sidebar.
 // NOTE: `term` is declared much later, so this must not touch it here (a `let` in its
@@ -560,7 +560,7 @@ function nav() {
     // Remove only generated nav buttons and any previous footer, keep the brand.
     bar.querySelectorAll('button, .foot').forEach(el => el.remove());
     const foot = document.createElement('div'); foot.className = 'foot';
-    foot.textContent = 'v1.0 · 本地运行 · 数据仅存本机';
+    foot.textContent = 'v1.1 · 本地运行 · 数据仅存本机';
     bar.appendChild(foot);  // footer must be a child before insertBefore can target it
     const themeBtn = document.createElement('button');
     themeBtn.className = 'theme-toggle';
@@ -1100,6 +1100,7 @@ function fileMenu(p) {
     const owner=serverId;
     sheet(`<p class="path">${esc(p)}</p><div class="stack"><button id="previewFile">打开预览</button><button id="cp2kFile">CP2K 计算分析</button><button id="cp2kGeometry">打开 CP2K 结构工作台</button><button id="downloadFile">下载到本机</button><button id="downloadAsFile">另存为…</button><button id="favFile">收藏此文件</button><button id="setLog">设为文件夹主日志</button><button id="editFile">编辑文本</button><button id="compareFile">对比文件</button><button id="renameFile">重命名</button><button id="deleteFile" class="danger">删除文件</button></div>`);
     $('#sheetTitle').textContent = basename(p);
+    $('#sheetTitle').dataset.rdtVerbatim = '';
     const cp2kKind=cp2kExtraKind(p);
     if (cp2kKind) $('#cp2kFile').textContent=({volume:'打开 CUBE 三维场',vibration:'CP2K 振动与红外谱',
         band:'CP2K 能带与 PDOS',pdos:'CP2K 投影态密度',meta:'CP2K 增强采样与自由能'})[cp2kKind];
@@ -3496,7 +3497,16 @@ function editorSheet(id,p,r){
  $('#editSave').onclick=()=>task(async()=>{let result=await rpc('editorSave',{server:id,path:p,text:area.value,hash:r.hash});r.hash=result.hash;toast('已保存');});
 }
 function settings() {
-    $('#app').innerHTML = title('WORKSPACE', '我的连接', '<button id="addSettings" class="primary">＋ 添加</button>') + `<div id="settingsServers"></div><h2>密钥提醒</h2><div class="card"><p>默认在到期前 7 天、1 天和当天提醒，可在连接设置中修改。提醒使用手机本地时间，系统省电模式可能延后通知。</p><p class="muted">${db.notifications?'通知已开启':'通知未开启，首页仍显示到期状态'}</p><button id="notify">设置通知权限</button></div><h2>后台作业提醒</h2><div class="card"><p class="muted">${db.backgroundJobs?'已开启':'已关闭'}。系统约每 15 分钟或更久检查已关注的 Slurm/PBS 作业，仅使用已保存密码或无需口令的私钥；需验证码、私钥口令、VPN 或系统限制可能导致无法检查。</p><button id="bgJobs">${db.backgroundJobs?'关闭后台检查':'开启后台检查'}</button></div><h2>外观</h2><div class="card"><p class="muted">界面配色。选择会记住，下次打开沿用。</p><div class="toolbar"><button id="themeLight">浅色</button><button id="themeDark">深色</button><button id="themeAuto">跟随系统</button></div></div><h2>备份与导出</h2><div class="card"><h3>本软件备份</h3><p class="muted">导出连接与收藏。恢复时只新增条目，不覆盖已有配置。</p><div class="toolbar"><button id="backupExport">导出</button><button id="backupImport">恢复</button></div><h3 style="margin-top:16px">导出到 SSH config</h3><p class="muted">把某个连接写成 <code>~/.ssh/config</code> 里的一段，方便在系统终端直接 <code>ssh 别名</code>。只写公钥路径，不写密码或私钥内容；已存在的同名 Host 不会被覆盖。</p><div class="row"><input id="rdAlias" placeholder="Host 别名，如 island-hpc"><select id="rdCfgServer"></select></div><button id="rdExpCfg" style="margin-top:8px">写入 SSH config</button></div><div id="rdOut" class="card" style="display:none"></div><h2>连接历史</h2><div class="card"><p class="muted">记录每次连接的结果，最多保留 200 条。</p><div class="toolbar"><button id="rdHist">查看历史</button><button id="rdClr" class="danger">清空历史</button></div></div><h2>连接</h2><div class="card"><p class="muted">需要校园网络的超算，请先连接学校 VPN。断开后终端与文件浏览都会停止，配置保留。</p><button id="disconnect">断开当前连接</button></div><p class="muted" style="text-align:center">RemoteDrive-Term · 桌面版</p>`;
+    $('#app').innerHTML = title('WORKSPACE', '我的连接', '<button id="addSettings" class="primary">＋ 添加</button>') + `<div id="settingsServers"></div><h2>密钥提醒</h2><div class="card"><p>默认在到期前 7 天、1 天和当天提醒，可在连接设置中修改。提醒使用本机时间，系统省电模式可能延后通知。</p><p class="muted">${db.notifications?'通知已开启':'通知未开启，首页仍显示到期状态'}</p><button id="notify">设置通知权限</button></div><h2>后台作业提醒</h2><div class="card"><p class="muted"><span>${db.backgroundJobs?'已开启':'已关闭'}</span> · 系统约每 15 分钟或更久检查已关注的 Slurm/PBS 作业，仅使用已保存密码或无需口令的私钥；需验证码、私钥口令、VPN 或系统限制可能导致无法检查。</p><button id="bgJobs">${db.backgroundJobs?'关闭后台检查':'开启后台检查'}</button></div><h2>语言</h2><div class="card"><label for="uiLanguage">界面语言</label><select id="uiLanguage" data-rdt-language><option value="zh-CN" lang="zh-CN" translate="no">简体中文</option><option value="en" lang="en" translate="no">English</option></select></div><h2>外观</h2><div class="card"><p class="muted">界面配色。选择会记住，下次打开沿用。</p><div class="toolbar"><button id="themeLight">浅色</button><button id="themeDark">深色</button><button id="themeAuto">跟随系统</button></div></div><h2>备份与导出</h2><div class="card"><h3>本软件备份</h3><p class="muted">导出连接与收藏。恢复时只新增条目，不覆盖已有配置。</p><div class="toolbar"><button id="backupExport">导出</button><button id="backupImport">恢复</button></div><h3 style="margin-top:16px">导出到 SSH config</h3><p class="muted">把某个连接写成 <code>~/.ssh/config</code> 里的一段，方便在系统终端直接 <code>ssh 别名</code>。只写公钥路径，不写密码或私钥内容；已存在的同名 Host 不会被覆盖。</p><div class="row"><input id="rdAlias" placeholder="Host 别名，如 island-hpc"><select id="rdCfgServer"></select></div><button id="rdExpCfg" style="margin-top:8px">写入 SSH config</button></div><div id="rdOut" class="card" style="display:none"></div><h2>连接历史</h2><div class="card"><p class="muted">记录每次连接的结果，最多保留 200 条。</p><div class="toolbar"><button id="rdHist">查看历史</button><button id="rdClr" class="danger">清空历史</button></div></div><h2>连接</h2><div class="card"><p class="muted">需要校园网络的超算，请先连接学校 VPN。断开后终端与文件浏览都会停止，配置保留。</p><button id="disconnect">断开当前连接</button></div><p class="muted" style="text-align:center">RemoteDrive-Term · 桌面版</p>`;
+    const language = $('#uiLanguage');
+    language.value = window.rdtLocale.language;
+    language.onchange = async () => {
+        try { await window.rdtLocale.setLanguage(language.value); }
+        catch (error) {
+            language.value = window.rdtLocale.language;
+            toast(error.message);
+        }
+    };
     $('#addSettings').onclick = () => editServer();
     $('#bgJobs').onclick=()=>task(async()=>{db=await rpc('backgroundJobs',{enabled:!db.backgroundJobs});settings();toast(db.backgroundJobs?'后台检查已开启':'后台检查已关闭')});
     $('#backupExport').onclick=()=>{

@@ -1,0 +1,960 @@
+# RemoteDrive-Term illustrated user guide
+
+[简体中文](使用手册.md) · **English** · [README](../README.md)
+
+RemoteDrive-Term is a local Windows workbench for visualizing and working with remote calculation files and results. Use the desktop interface to examine structures, analyze trajectories and outputs, edit working copies, prepare inputs, and export figures or data. The Files, Terminal, and Jobs pages connect directly to the selected server over SSH/SFTP. Actions such as upload, remote save, and job cancellation act on the server.
+
+Start the desktop app and use Settings → Language → English. Return to Settings to switch back. Screenshots come from an isolated demo with synthetic structures, logs, files, and jobs. Most show the Chinese interface. Follow the matching layout and workflow in the language you choose.
+
+![Choose English under Settings → Language](images/85-language-settings.png)
+
+## Contents
+
+1. [Local workspace and HPC access](#workspace)
+2. [Structure and trajectory workbench](#workbench)
+3. [Trajectory, local structure, and Multiwfn](#trajectory-analysis)
+4. [VASP 5.4.4 output and electronic structure](#vasp)
+5. [CP2K 9.1 logs and scientific analysis](#cp2k-analysis)
+6. [CP2K inputs, structures, and projects](#cp2k-input)
+7. [Exports, help, and maintenance](#export-help)
+
+<a name="workspace"></a>
+
+## 1. Local workspace and HPC access
+
+- [1.1 Overview and shortcuts](#overview)
+- [1.2 Add servers, SSH keys, and expiry reminders](#connection)
+- [1.3 Language, appearance, backups, and connections](#settings)
+- [1.4 Remote folders, sorting, filters, and favorites](#files)
+- [1.5 Upload, download, batch actions, and paths](#file-actions)
+- [1.6 File preview, editing, and text comparison](#preview)
+- [1.7 Terminal, working directory, and clipboard](#terminal)
+- [1.8 Slurm/PBS queries, watched jobs, and core-hours](#jobs)
+- [1.9 Transfers, history, and structure tasks](#transfers)
+- [1.10 Calculation cases and saved entry points](#cases)
+
+<a name="overview"></a>
+
+### 1.1 Overview and shortcuts
+
+1. Open Overview at startup.
+2. Expand the cards for favorites, recent connections, downloads, watched jobs, and pinned cases.
+3. Collapse cards you seldom use.
+4. Select an entry to reopen it.
+
+![Overview and shortcuts, figure 1](images/01-overview.png)
+
+
+<a name="connection"></a>
+
+### 1.2 Add servers, SSH keys, and expiry reminders
+
+1. Open Settings → Add and set the host, port, user, and optional starting path.
+2. In password mode, leave the password blank to enter it at login, or opt in to encrypted local storage.
+3. In key mode, select a key or set its path, review the fingerprint and expiry schedule, then verify and save.
+4. Enter a passphrase when prompted.
+5. Use Edit / Replace key to verify and save a replacement.
+
+![Add servers, SSH keys, and expiry reminders, figure 1](images/70-connection-password.png)
+
+![Add servers, SSH keys, and expiry reminders, figure 2](images/71-connection-key.png)
+
+
+<a name="settings"></a>
+
+### 1.3 Language, appearance, backups, and connections
+
+1. Use Settings to select Simplified Chinese or English and a light, dark, or system theme.
+2. Review or clear connection history, diagnose a connection, configure expiry notifications, enable background job checks, or disconnect.
+3. Standard backups include connections and favorites.
+4. A credential backup requires a passphrase.
+5. Restore adds entries.
+6. Choose a connection and an alias to write SSH config.
+7. Existing aliases are preserved.
+
+![Language, appearance, backups, and connections, figure 1](images/69-settings.png)
+
+
+<a name="files"></a>
+
+### 1.4 Remote folders, sorting, filters, and favorites
+
+1. Choose a server from Files.
+2. Use breadcrumbs, Home, Up, or Path to navigate, and Refresh to reload.
+3. Filter the current folder, sort by name, time, or size, toggle dotfiles, and adjust toolbar icon size.
+4. Use the star to bookmark a directory, Favorites to reopen it, and Switch server to change hosts.
+
+![Remote folders, sorting, filters, and favorites, figure 1](images/02-files.png)
+
+Use the ellipsis on a favorite to rename, group, annotate, or pin it. Use Bookmark this file or Set as folder's main log to reopen an output directly from Overview.
+
+
+<a name="file-actions"></a>
+
+### 1.5 Upload, download, batch actions, and paths
+
+1. Use Upload to select local files and review the remote destination and conflict choice.
+2. The context menu downloads to the default location or lets you save as.
+3. Use the directory toolbar or context menu to create folders, rename, delete, or copy paths.
+4. Enter Multi-select and apply the available batch action to checked entries.
+5. Verify the server and directory before deleting.
+
+![Upload, download, batch actions, and paths, figure 1](images/66-file-menu.png)
+
+Drag local files into the remote list from Windows Explorer to upload them. Select regular files for batch downloads or folders for batch bookmarking. A directory must be empty before deletion. Use Compare files on each file in turn to compare across directories.
+
+[Screenshot 02](images/02-files.png)
+
+
+<a name="preview"></a>
+
+### 1.6 File preview, editing, and text comparison
+
+1. Open a file or choose Open preview.
+2. Search text, follow append-only output, select columns in a numeric table to plot them, or open a PDF viewer.
+3. Use Edit text and check the path before saving back to the server.
+4. Select two regular text files to compare them and verify which file is on each side.
+
+![File preview, editing, and text comparison, figure 1](images/72-text-preview.png)
+
+![File preview, editing, and text comparison, figure 2](images/73-text-diff.png)
+
+For large logs, jump to the beginning, end, or neighboring blocks. Search scans the loaded block. The science summary and plots read the entire file. Warning navigation helps locate diagnostics, and related calculations opens outputs in the same group. Change wrapping or font size for long lines, and use Copy path to reuse the location in Terminal.
+
+[Screenshot 66](images/66-file-menu.png)
+
+
+<a name="terminal"></a>
+
+### 1.7 Terminal, working directory, and clipboard
+
+1. Connect from Terminal, or open it in the current directory from Files.
+2. When the shell reports its path, select Open in Files to browse there.
+3. The toolbar clears the view, copies the selection, pastes, fits the terminal, changes font size, or enters fullscreen.
+4. Use Reconnect for a new connection or Disconnect to close it.
+5. Commands run on the selected server.
+
+![Terminal, working directory, and clipboard, figure 1](images/67-terminal.png)
+
+
+<a name="jobs"></a>
+
+### 1.8 Slurm/PBS queries, watched jobs, and core-hours
+
+1. Choose a server and scheduler, then query current jobs or history.
+2. Open details for state, elapsed time, core count, path, and raw scheduler output.
+3. Watch or unwatch a job.
+4. Verify its ID before canceling.
+5. Core-hour statistics support presets and date ranges and use job CPUTime without double-counting job steps.
+6. History depends on scheduler support and permissions.
+
+![Slurm/PBS queries, watched jobs, and core-hours, figure 1](images/68-jobs.png)
+
+![Slurm/PBS queries, watched jobs, and core-hours, figure 2](images/74-job-details.png)
+
+
+<a name="transfers"></a>
+
+### 1.9 Transfers, history, and structure tasks
+
+1. Set the download location in Transfers.
+2. Use the controls offered by an active transfer to pause, resume, or cancel it, and retry eligible failures from its record.
+3. Use download history to locate local files and upload history to reopen remote folders.
+4. Structure tasks tracks analyses, exports, and resumable work.
+5. Check active transfers before exiting.
+
+![Transfers, history, and structure tasks, figure 1](images/65-transfers.png)
+
+![Transfers, history, and structure tasks, figure 2](images/64-structure-tasks.png)
+
+
+<a name="cases"></a>
+
+### 1.10 Calculation cases and saved entry points
+
+1. Open a case overview from its file directory.
+2. Follow its grouped files to a structure, OUTCAR, or electronic analysis and verify the case directory.
+3. Pin frequently used cases to Overview.
+4. Reopen the case and choose Resume last analysis to restore its recorded entry point and settings.
+
+![Calculation cases and saved entry points, figure 1](images/32-cases.png)
+
+
+<a name="workbench"></a>
+
+## 2. Structure and trajectory workbench
+
+- [2.1 Open structures, detached windows, and frame navigation](#open-structure)
+- [2.2 Rotation, panning, projection, and cell lines](#view)
+- [2.3 Atom and element appearance, material, and lighting](#appearance)
+- [2.4 Bonds, bond lengths, bond styles, and measurement](#bonds-measure)
+- [2.5 Periodic images, individual outside objects, and wrapping](#periodic)
+- [2.6 Atom table, element groups, Shift selection, and constraints](#selection)
+- [2.7 Coordinates, cell matrix, frame copies, and undo](#edit)
+- [2.8 LAMMPS types, units, periodicity, and image flags](#lammps)
+- [2.9 Plane and layer views, normals, and coordination polyhedra](#planes)
+- [2.10 Slabs, terminations, vacuum, and matrix supercells](#modeling)
+- [2.11 Space groups and cell standardization](#symmetry)
+- [2.12 Split and overlay comparison](#compare)
+- [2.13 Quick sessions, named sessions, and drafts](#session)
+- [2.14 Single frame, batch ranges, precision, and names](#export)
+- [2.15 PNG, TIFF, and transparency](#images)
+
+<a name="open-structure"></a>
+
+### 2.1 Open structures, detached windows, and frame navigation
+
+1. Open a recognized POSCAR/CONTCAR, XDATCAR, LAMMPS dump or data, XYZ/ExtXYZ, CIF, or PDB.
+2. The desktop app opens the workbench in a separate window so you can keep browsing in the main window.
+3. Available frames display while indexing continues.
+4. Use the slider, stepping, playback, or jump by frame number or original step.
+5. Frame numbers start at 1 and original steps come from the file.
+
+![Open structures, detached windows, and frame navigation, figure 1](images/03-workbench.png)
+
+![Open structures, detached windows, and frame navigation, figure 2](images/11-trajectory.png)
+
+![Structure workbench in English](images/82-workbench-english.png)
+
+
+<a name="view"></a>
+
+### 2.2 Rotation, panning, projection, and cell lines
+
+1. Drag to rotate, pan to reposition, scroll around the pointer to zoom, and use Fit to recenter.
+2. Choose an axis view and projection as needed.
+3. In Display, toggle the cell outline and set color, width, and opacity.
+4. Set the background from the viewport toolbar.
+
+[Screenshot 03](images/03-workbench.png)
+
+![Rotation, panning, projection, and cell lines, figure 2](images/18-cell-appearance.png)
+
+
+<a name="appearance"></a>
+
+### 2.3 Atom and element appearance, material, and lighting
+
+1. Expand Element legend, Atom appearance, and Materials and lighting.
+2. Set an overall scale or individual element sizes and colors.
+3. Override the color for one atom or the selected group, and clear overrides to return to element colors.
+4. Change material, light direction, and intensity to inspect depth and occlusion.
+
+![Atom and element appearance, material, and lighting, figure 1](images/20-materials.png)
+
+![Atom and element appearance, material, and lighting, figure 2](images/28-attribute-colors.png)
+
+
+<a name="bonds-measure"></a>
+
+### 2.4 Bonds, bond lengths, bond styles, and measurement
+
+1. Enable bond detection in Display → Bonds and lengths.
+2. Tune the cutoff and turn on bond-length labels when needed.
+3. A LAMMPS dump may contain coordinates only, so infer its bonds by distance.
+4. Set width, color, material, and opacity in Bond appearance.
+5. Follow Measure to pick two, three, or four atoms for a distance, angle, or dihedral.
+6. Use the minimum image for distances across boundaries where appropriate.
+
+![Bonds, bond lengths, bond styles, and measurement, figure 1](images/75-bonds-and-measurement.png)
+
+[Screenshot 20](images/20-materials.png)
+
+
+<a name="periodic"></a>
+
+### 2.5 Periodic images, individual outside objects, and wrapping
+
+1. Set a, b, and c expansions in Periodic images.
+2. Pick outside atoms, outside bonds, or boundary endpoints in the viewer or controls to retain, hide, or reset them individually.
+3. Use the preview markers to identify retained objects.
+4. Enable wrapping to display atoms in the primary cell and update bond geometry and constraint markers.
+5. Confirm whether your analysis or structure export requires an actual coordinate transformation.
+
+![Periodic images, individual outside objects, and wrapping, figure 1](images/42-periodic-objects.png)
+
+[Screenshot 18](images/18-cell-appearance.png)
+
+
+<a name="selection"></a>
+
+### 2.6 Atom table, element groups, Shift selection, and constraints
+
+1. Open Edit → Atom table.
+2. Expand element groups and use group or per-atom checks to sync with the viewport.
+3. Switch between picking and box selection in the viewport toolbar and hold Shift to add or toggle selection.
+4. Use Delete or the status bar button for selected atoms and bonds.
+5. Deleted atoms stay in the table for restoration.
+6. Reapply bond detection to regenerate display bonds.
+7. Open single-atom constraints to set X/Y/Z mobility and verify selected atoms before applying batch constraints.
+
+![Atom table, element groups, Shift selection, and constraints, figure 1](images/19-atom-groups.png)
+
+![Atom table, element groups, Shift selection, and constraints, figure 2](images/44-canvas-selection.png)
+
+![Atom table, element groups, Shift selection, and constraints, figure 3](images/16-constraints.png)
+
+
+<a name="edit"></a>
+
+### 2.7 Coordinates, cell matrix, frame copies, and undo
+
+1. Choose Copy current frame, select an atom, enter Cartesian X/Y/Z or fractional a/b/c, then preview and apply.
+2. For an XYZ without a cell, add and confirm three lattice vectors before using fractional coordinates or periodic tools.
+3. When editing the cell, choose whether to preserve Cartesian or fractional positions.
+4. Preview, apply, and use Undo/Redo to review changes.
+5. Exports use the confirmed cell and positions of the working copy.
+
+![Coordinates, cell matrix, frame copies, and undo, figure 1](images/12-coordinate-edit.png)
+
+![Coordinates, cell matrix, frame copies, and undo, figure 2](images/13-cell-edit.png)
+
+
+<a name="lammps"></a>
+
+### 2.8 LAMMPS types, units, periodicity, and image flags
+
+1. Open LAMMPS metadata in Edit and verify type-to-element mappings, units, boundaries, and atom IDs.
+2. Check whether the dump uses wrapped, unwrapped, or scaled coordinates.
+3. Confirm units and image flags before creating a supercell or exporting.
+4. Review the format warning for unsupported properties.
+
+![LAMMPS types, units, periodicity, and image flags, figure 1](images/76-lammps-metadata.png)
+
+[Screenshot 13](images/13-cell-edit.png)
+
+
+<a name="planes"></a>
+
+### 2.9 Plane and layer views, normals, and coordination polyhedra
+
+1. Set Miller indices and plane position, then select a signed distance range along the normal.
+2. Switch to the normal view and sync the atom filter.
+3. For coordination, select a center, neighbor elements, and cutoff.
+4. Inspect image offsets, the neighbor table, and the polyhedron.
+5. These view filters help inspection.
+6. Check the actual atom count before exporting geometry.
+
+![Plane and layer views, normals, and coordination polyhedra, figure 1](images/14-planes.png)
+
+![Plane and layer views, normals, and coordination polyhedra, figure 2](images/15-coordination.png)
+
+
+<a name="modeling"></a>
+
+### 2.10 Slabs, terminations, vacuum, and matrix supercells
+
+1. Open Slab and matrix supercell on a working copy.
+2. Set (h k l), repeat count, and vacuum thickness, then list terminations.
+3. Check the profile, compositions of both surfaces, and periodic directions before applying.
+4. For a matrix supercell, set three integer rows and check determinant, volume, atom count, and constraint mapping.
+
+![Slabs, terminations, vacuum, and matrix supercells, figure 1](images/30-slab.png)
+
+![Slabs, terminations, vacuum, and matrix supercells, figure 2](images/31-matrix-supercell.png)
+
+
+<a name="symmetry"></a>
+
+### 2.11 Space groups and cell standardization
+
+1. Open Space group and standard cell and identify symmetry with the chosen tolerance.
+2. Verify the international number and symbol.
+3. Compare the original, conventional, and primitive cells and lattice transformation.
+4. Export the selected cell separately and recompute after changing tolerances.
+
+![Space groups and cell standardization, figure 1](images/27-standard-cell.png)
+
+
+<a name="compare"></a>
+
+### 2.12 Split and overlay comparison
+
+1. Use the current structure as A and choose another frame or a file on the same server for B.
+2. Verify ID or order-based pairing, choose Split or Overlay, and configure alignment and linking.
+3. When linking by step or physical time, review the matched values and residual and verify time step and atom count.
+
+![Split and overlay comparison, figure 1](images/23-comparison-split.png)
+
+![Split and overlay comparison, figure 2](images/24-comparison-overlay.png)
+
+
+<a name="session"></a>
+
+### 2.13 Quick sessions, named sessions, and drafts
+
+1. Use Save session to record the workspace for the current file.
+2. In Session manager, name, load, or delete a session.
+3. To return to the source, confirm that you are deleting the quick session or use the offered default-view and draft options.
+4. Structural editing operates on the frame copy.
+5. Export generates a structure file at the chosen destination.
+
+![Quick sessions, named sessions, and drafts, figure 1](images/43-session-manager.png)
+
+![Quick sessions, named sessions, and drafts, figure 2](images/21-saved-view.png)
+
+
+<a name="export"></a>
+
+### 2.14 Single frame, batch ranges, precision, and names
+
+1. Choose a format, coordinate decimal precision, and destination.
+2. Check whether the cell, periodicity, constraints, forces, charges, and other properties survive.
+3. VASP preserves supported selective-dynamics flags.
+4. Plain XYZ mainly stores elements and positions.
+5. For a batch, supply start, end, and stride by frame or original step.
+6. The prefix stru yields names such as stru-1.vasp.
+7. Review the names, conflict behavior, and destination before starting.
+8. Check the checkpoint to resume an interrupted batch.
+
+![Single frame, batch ranges, precision, and names, figure 1](images/41-format-review.png)
+
+![Single frame, batch ranges, precision, and names, figure 2](images/22-batch-export.png)
+
+![Single frame, batch ranges, precision, and names, figure 3](images/51-cp2k-structure-export.png)
+
+| Format | Review before exporting |
+| --- | --- |
+| VASP POSCAR | Cell, species order, Direct/Cartesian mode, and Selective Dynamics axes |
+| XYZ/ExtXYZ | Plain XYZ stores coordinates. Choose ExtXYZ if you need a cell, periodicity, or supported properties, and check the header and export review. |
+| CIF | Cell and fractional positions. Expanded symmetry-equivalent atoms can be represented in P1. |
+| PDB | CRYST1, serial numbers, and elements. Save constraints in a suitable structure format when needed. |
+| LAMMPS data | Box, types, positions, atom style, and units. Check topology and optional columns in the export review. |
+| CP2K INC + constraints INP | Include hierarchy, CELL/COORD, and FIXED_ATOMS indices and axes |
+
+
+<a name="images"></a>
+
+### 2.15 PNG, TIFF, and transparency
+
+1. Set the crop, background, cell, and visible objects.
+2. Close temporary selection or marking tools and open Export structure image.
+3. Choose PNG or TIFF, resolution multiplier, and background transparency.
+4. Save and inspect the file.
+
+![PNG, TIFF, and transparency, figure 1](images/17-image-export.png)
+
+
+<a name="trajectory-analysis"></a>
+
+## 3. Trajectory, local structure, and Multiwfn
+
+- [3.1 MSD, unwrapping, drift correction, and diffusion](#msd)
+- [3.2 RDF, coordination statistics, and presets](#rdf)
+- [3.3 Atom sets, property colors, and migration paths](#attributes)
+- [3.4 Trajectory events, intervals, and keyframes](#events)
+- [3.5 Hydrogen bonds and occupancy](#hydrogen)
+- [3.6 Multiwfn charges, QTAIM, bond orders, and weak interactions](#multiwfn)
+
+<a name="msd"></a>
+
+### 3.1 MSD, unwrapping, drift correction, and diffusion
+
+1. Set frame range, stride, time step, atom or element groups, and XYZ combinations in Analysis.
+2. If omitted, the UI indicates 1 fs/step.
+3. Choose automatic unwrapping for ordinary wrapped coordinates to track motion across boundaries, and choose the appropriate mode for pre-unwrapped data.
+4. Set drift removal deliberately and record the reference group.
+5. Fit the diffusive interval and check dimension, slope, and fit statistics.
+6. Export selected curves, fits, and DAT/SVG.
+
+![MSD, unwrapping, drift correction, and diffusion, figure 1](images/04-msd.png)
+
+![MSD, unwrapping, drift correction, and diffusion, figure 2](images/25-msd-fit.png)
+
+
+<a name="rdf"></a>
+
+### 3.2 RDF, coordination statistics, and presets
+
+1. Choose central and neighbor species, frame range, radial bin width, cutoff, and periodic treatment.
+2. Set separate intervals to compare heating and equilibrium.
+3. Read g(r), cumulative coordination, and shell statistics with legends and units.
+4. Export DAT or SVG and save or reload parameters as a preset.
+
+![RDF, coordination statistics, and presets, figure 1](images/26-rdf.png)
+
+
+<a name="attributes"></a>
+
+### 3.3 Atom sets, property colors, and migration paths
+
+1. Build a set from elements, atoms, or rules in Analysis and save it for other frames.
+2. Choose displacement, coordination, force, or moment and check property availability and color scale.
+3. Apply the set to migration paths, set range and stride, and highlight an atom.
+4. A canceled read can preserve the previous result.
+5. Export path DAT with original step IDs.
+
+[Screenshot 28](images/28-attribute-colors.png)
+
+![Atom sets, property colors, and migration paths, figure 2](images/29-paths.png)
+
+
+<a name="events"></a>
+
+### 3.4 Trajectory events, intervals, and keyframes
+
+1. Set the participating atoms or pairs, reference frame, threshold, and sampling window.
+2. Check coordinate provenance and periodic treatment, then read event entry/exit, duration, and peak.
+3. Jump to the corresponding frame and export the events or keyframes for review.
+
+![Trajectory events, intervals, and keyframes, figure 1](images/77-events.png)
+
+[Screenshot 29](images/29-paths.png)
+
+
+<a name="hydrogen"></a>
+
+### 3.5 Hydrogen bonds and occupancy
+
+1. Open Hydrogen bonds and set donors, acceptors, distance and D–H···A angle criteria.
+2. Verify geometry and boundaries.
+3. Use dashed bonds to inspect the current frame.
+4. Choose the trajectory range and sampling interval, then export bond and occupancy DAT.
+5. Occupancy is based on sampled frames.
+
+![Hydrogen bonds and occupancy, figure 1](images/09-hydrogen.png)
+
+
+<a name="multiwfn"></a>
+
+### 3.6 Multiwfn charges, QTAIM, bond orders, and weak interactions
+
+1. Import matching CHG/PQR charges, QTAIM critical points or paths, or bond-order data in the workbench Analysis tab.
+2. Verify atom IDs, coordinate matches, and units before viewing markers, colors, or signed bond orders.
+3. Use an RDG or δg CUBE for an isosurface, and a matching sign(λ₂)ρ grid to color it.
+4. Inspect the scatter plot and export DAT or PNG.
+5. Run the upstream calculation in Multiwfn.
+
+![Multiwfn charges, QTAIM, bond orders, and weak interactions, figure 1](images/10-multiwfn.png)
+
+![Multiwfn charges, QTAIM, bond orders, and weak interactions, figure 2](images/78-multiwfn-topology.png)
+
+
+<a name="vasp"></a>
+
+## 4. VASP 5.4.4 output and electronic structure
+
+- [4.1 Incremental indexing, run settings, and source audit](#outcar)
+- [4.2 Energy, temperature, pressure, forces, moments, and per-step SCF](#vasp-curves)
+- [4.3 Linked geometry, atom IDs, and trajectory matching](#vasp-links)
+- [4.4 MD interval statistics, energy drift, and presets](#vasp-md)
+- [4.5 Run comparison and ENCUT/k-mesh convergence](#vasp-compare)
+- [4.6 Bands, DOS/PDOS, projections, gaps, and integration](#electronic)
+- [4.7 Band overlays, split views, and Origin columns](#band-compare)
+- [4.8 LOCPOT planar potential, vacuum, and work function](#vacuum)
+
+<a name="outcar"></a>
+
+### 4.1 Incremental indexing, run settings, and source audit
+
+1. Open OUTCAR and check indexing, update, and follow controls.
+2. Use ionic step for static/relaxation runs and physical time for MD when POTIM and step association are known.
+3. Review IBRION, NSW, POTIM, ENCUT, k mesh, and completion in Run settings.
+4. Use the source inspector to check provenance.
+5. OSZICAR can fill gaps after verification.
+
+![Incremental indexing, run settings, and source audit, figure 1](images/05-vasp-outcar.png)
+
+![Incremental indexing, run settings, and source audit, figure 2](images/33-source-audit.png)
+
+![VASP output analysis in English](images/83-vasp-english.png)
+
+
+<a name="vasp-curves"></a>
+
+### 4.2 Energy, temperature, pressure, forces, moments, and per-step SCF
+
+1. Choose a plot category and units, toggle series in the legend, brush visible ranges, or enter a step ID.
+2. Build atom force curves by ID and select components or magnitude.
+3. Inspect printed magnetic components by atom.
+4. Per-step SCF shows electronic iterations.
+5. Select an entry in the force and moment table to locate the atom in the structure.
+6. Missing values remain blank.
+
+[Screenshot 05](images/05-vasp-outcar.png)
+
+![Energy, temperature, pressure, forces, moments, and per-step SCF, figure 2](images/34-force-history.png)
+
+![Energy, temperature, pressure, forces, moments, and per-step SCF, figure 3](images/36-vasp-atom-view.png)
+
+![Energy, temperature, pressure, forces, moments, and per-step SCF, figure 4](images/79-vasp-scf.png)
+
+
+<a name="vasp-links"></a>
+
+### 4.3 Linked geometry, atom IDs, and trajectory matching
+
+1. Use View step structure to inspect geometry printed in OUTCAR or open the matched XDATCAR frame.
+2. Review step and source evidence and verify uncertain mappings before linking.
+3. Jump back to the corresponding output step from the workbench.
+4. Matched atom properties can carry force and magnetic moment.
+
+[Screenshot 36](images/36-vasp-atom-view.png)
+
+[Screenshot 33](images/33-source-audit.png)
+
+
+<a name="vasp-md"></a>
+
+### 4.4 MD interval statistics, energy drift, and presets
+
+1. Open Interval comparison and drift and set A/B bounds in the current axis units.
+2. Review sample counts, temperature fluctuation, and the total-energy drift slope.
+3. Compare appropriate intervals for the ensemble and question.
+4. Export statistics, fit curves and figures, and save analysis presets.
+
+![MD interval statistics, energy drift, and presets, figure 1](images/35-md-statistics.png)
+
+[Screenshot 05](images/05-vasp-outcar.png)
+
+
+<a name="vasp-compare"></a>
+
+### 4.5 Run comparison and ENCUT/k-mesh convergence
+
+1. Supply peer OUTCAR paths or scan a directory.
+2. Compare time/step series or static convergence against the selected reference.
+3. Confirm complete static records and check controls, especially a changing k mesh in an ENCUT sweep or a changing ENCUT in a k-mesh sweep.
+4. Export DAT/SVG after checking energy and force differences and provenance.
+
+![Run comparison and ENCUT/k-mesh convergence, figure 1](images/40-convergence.png)
+
+[Screenshot 32](images/32-cases.png)
+
+
+<a name="electronic"></a>
+
+### 4.6 Bands, DOS/PDOS, projections, gaps, and integration
+
+1. Open Bands and DOS from a case.
+2. Link EIGENVAL, DOSCAR, KPOINTS, PROCAR, and applicable files.
+3. Choose a Fermi, manual, or case-specific reference.
+4. Check occupation, spin, band edges and gap before selecting atom/species and orbital projections.
+5. Set ranges with the controls or a brush, save multiple DOS regions, and check normalization, units and data sources.
+6. Save pairings and settings in an electronic session.
+
+![Bands, DOS/PDOS, projections, gaps, and integration, figure 1](images/06-electronic.png)
+
+![Bands, DOS/PDOS, projections, gaps, and integration, figure 2](images/37-dos-integrals.png)
+
+
+<a name="band-compare"></a>
+
+### 4.7 Band overlays, split views, and Origin columns
+
+1. Load a comparable case and check the k path and energy reference before choosing Overlay or Split.
+2. Pick bands to inspect matching positions and energy differences.
+3. Choose curves or projections and export multi-column Origin DAT, SVG, or the offered image format.
+
+![Band overlays, split views, and Origin columns, figure 1](images/38-band-comparison.png)
+
+[Screenshot 06](images/06-electronic.png)
+
+
+<a name="vacuum"></a>
+
+### 4.8 LOCPOT planar potential, vacuum, and work function
+
+1. Load LOCPOT and select the normal and energy reference.
+2. Review automatically detected plateaus or brush separate regions on both sides.
+3. Verify region width, plateau slope, and Fermi reference before reading vacuum potential minus Fermi energy for each side and exporting DAT.
+
+![LOCPOT planar potential, vacuum, and work function, figure 1](images/39-work-function.png)
+
+
+<a name="cp2k-analysis"></a>
+
+## 5. CP2K 9.1 logs and scientific analysis
+
+- [5.1 Custom log names, data sources, and incremental plotting](#cp2k-open)
+- [5.2 PDB/XYZ geometry, cells, and independent frame browsing](#cp2k-geometry)
+- [5.3 Atom forces, populations, charges, SCF, and source text](#cp2k-atomic)
+- [5.4 Restart files, timelines, and run comparison](#cp2k-restarts)
+- [5.5 Parameter sweeps and convergence summaries](#cp2k-scan)
+- [5.6 CP2K PDOS, bands, and joint aligned plots](#cp2k-electronic)
+- [5.7 CUBE isosurfaces and slices](#cube)
+- [5.8 NEB paths, vibrations, and IR spectra](#neb-vibration)
+- [5.9 Enhanced sampling, COLVAR distributions, and free energy](#metad)
+
+<a name="cp2k-open"></a>
+
+### 5.1 Custom log names, data sources, and incremental plotting
+
+1. Right-click the actual log and choose CP2K analysis.
+2. Verify the case.
+3. Switch between available energy, temperature, pressure, or force curves based on run type and PRINT settings.
+4. Plot verified MD time or steps.
+5. Inspect source coverage, link ancillary files, and read or refresh.
+6. Brush the range for visible-range or all-column DAT export.
+
+![Custom log names, data sources, and incremental plotting, figure 1](images/45-cp2k-md.png)
+
+![Custom log names, data sources, and incremental plotting, figure 2](images/07-cp2k-output.png)
+
+![CP2K output analysis in English](images/84-cp2k-english.png)
+
+
+<a name="cp2k-geometry"></a>
+
+### 5.2 PDB/XYZ geometry, cells, and independent frame browsing
+
+1. Select adjacent XYZ/PDB coordinates in Data sources.
+2. Choose the format manually for extensionless files.
+3. PDB reads the frame's CRYST1 cell; plain XYZ can inherit the initial cell from the linked run.
+4. Match records by observed step or time.
+5. If a complete matching frame is absent, switch to the independent coordinate sequence and use View this step in the workbench after checking it.
+
+![PDB/XYZ geometry, cells, and independent frame browsing, figure 1](images/63-pdb-link.png)
+
+[Screenshot 07](images/07-cp2k-output.png)
+
+
+<a name="cp2k-atomic"></a>
+
+### 5.3 Atom forces, populations, charges, SCF, and source text
+
+1. Read atom data at the current record and inspect available force/population atoms, components, and units.
+2. Expand convergence diagnostics for the selected step's SCF iterations and flags.
+3. Inspect the raw print block for provenance.
+4. Unprinted values are missing.
+5. Export rows with their original step IDs.
+
+![Atom forces, populations, charges, SCF, and source text, figure 1](images/46-cp2k-atomic.png)
+
+![Atom forces, populations, charges, SCF, and source text, figure 2](images/47-cp2k-scf.png)
+
+
+<a name="cp2k-restarts"></a>
+
+### 5.4 Restart files, timelines, and run comparison
+
+1. Open Restarts and case comparison.
+2. Read logs, coordinates, energy/cell files, and restart data as separate sources.
+3. Inspect coverage, overlaps, missing frames, explicit initial step, and offsets per segment.
+4. The last MD log entry may follow the last written coordinate frame.
+5. Verify the chosen complete geometry and restart state before exporting the timeline or generating an input.
+
+![Restart files, timelines, and run comparison, figure 1](images/48-cp2k-restart.png)
+
+![Restart files, timelines, and run comparison, figure 2](images/49-cp2k-timeline.png)
+
+
+<a name="cp2k-scan"></a>
+
+### 5.5 Parameter sweeps and convergence summaries
+
+1. Open a generated scan manifest in the case directory or load multiple runs from the analysis panel.
+2. Confirm the reference, parameter, subfolder, and log associations.
+3. Inspect energy, per-atom differences, force differences, and convergence.
+4. Keep missing items visible for follow-up and export the convergence DAT.
+
+![Parameter sweeps and convergence summaries, figure 1](images/56-scan-results.png)
+
+![Parameter sweeps and convergence summaries, figure 2](images/52-cp2k-scan-builder.png)
+
+
+<a name="cp2k-electronic"></a>
+
+### 5.6 CP2K PDOS, bands, and joint aligned plots
+
+1. Select PDOS files, states and orbitals, broadening, and reference.
+2. Read and redraw before exporting.
+3. Load bands and PDOS for a joint view, verify energy references, offsets, and k path, then export DAT with aligned energies.
+
+![CP2K PDOS, bands, and joint aligned plots, figure 1](images/50-cp2k-pdos.png)
+
+![CP2K PDOS, bands, and joint aligned plots, figure 2](images/60-joint-bands.png)
+
+
+<a name="cube"></a>
+
+### 5.7 CUBE isosurfaces and slices
+
+1. Open a CUBE volume or link it as an analysis source.
+2. Verify origin, grid vectors, cell, and coordinate units.
+3. Set isovalue, positive and negative surfaces, opacity, and slice direction and offset.
+4. Read the color scale and spatial values.
+5. Slice DAT includes real-space coordinates.
+
+![CUBE isosurfaces and slices, figure 1](images/58-cube.png)
+
+
+<a name="neb-vibration"></a>
+
+### 5.8 NEB paths, vibrations, and IR spectra
+
+1. Open the NEB profile and review iterations, replicas, and matched coordinates.
+2. Inspect forward and reverse barriers and select an image to generate a vibration input.
+3. In vibration analysis, select a frequency, mode, or IR curve and animate displacement.
+4. Export signed frequencies and available printed intensities.
+
+![NEB paths, vibrations, and IR spectra, figure 1](images/57-neb.png)
+
+![NEB paths, vibrations, and IR spectra, figure 2](images/59-vibrations.png)
+
+
+<a name="metad"></a>
+
+### 5.9 Enhanced sampling, COLVAR distributions, and free energy
+
+1. Link COLVAR or native CP2K MetaD data and check CV, time, and energy units.
+2. Choose columns and intervals for time traces and 2D distributions.
+3. For a free-energy estimate, set method and range, review split-half diagnostics and coverage, then export DAT.
+
+![Enhanced sampling, COLVAR distributions, and free energy, figure 1](images/61-colvar.png)
+
+![Enhanced sampling, COLVAR distributions, and free energy, figure 2](images/62-metad.png)
+
+
+<a name="cp2k-input"></a>
+
+## 6. CP2K inputs, structures, and projects
+
+- [6.1 Import geometry and constraints from INP/INC](#cp2k-import)
+- [6.2 Export CP2K cell, coordinates, and fixed-atom fragments](#cp2k-export)
+- [6.3 Build CP2K inputs and configure printing](#builder)
+- [6.4 Project editor, parameter tree, source, and structure sync](#project)
+- [6.5 Preflight, error navigation, and version checks](#check)
+- [6.6 Export INP or project ZIP and generate convergence sweeps](#package)
+
+<a name="cp2k-import"></a>
+
+### 6.1 Import geometry and constraints from INP/INC
+
+1. Right-click INP/INC and open the CP2K structure workbench.
+2. Check whether coordinates are inline, included, or external.
+3. Verify CELL, units, SCALED, and axes and atom lists in FIXED_ATOMS.
+4. If the file is a settings fragment, link the actual geometry.
+5. The project editor's Structure sync also shows the sources.
+
+[Screenshot 66](images/66-file-menu.png)
+
+![Import geometry and constraints from INP/INC, figure 2](images/53-project-sync.png)
+
+
+<a name="cp2k-export"></a>
+
+### 6.2 Export CP2K cell, coordinates, and fixed-atom fragments
+
+1. Confirm the edited structure and choose the CP2K paired export.
+2. Review format and atom ordering, then write the .inc with CELL/COORD and the -fixed.inp with FIXED_ATOMS.
+3. Include both fragments at the correct levels of the main input.
+4. Use the builder to generate a complete input from the same geometry.
+
+[Screenshot 51](images/51-cp2k-structure-export.png)
+
+[Screenshot 41](images/41-format-review.png)
+
+
+<a name="builder"></a>
+
+### 6.3 Build CP2K inputs and configure printing
+
+1. Use Generate CP2K input from the workbench and review the linked structure, elements and constraints.
+2. Choose the required run type, such as static, optimization, cell optimization, MD, or vibration.
+3. Set the project, cell, basis/potentials, functional, charge/spin, grids, SCF, boundaries and dispersion in their cards.
+4. Check ensemble, temperature, time step, and length for MD.
+5. Choose PRINT_LEVEL and trajectory, energy, force or restart print intervals suited to downstream analysis.
+6. Read parameter help and check units and defaults.
+
+![Build CP2K inputs and configure printing, figure 1](images/08-cp2k-input.png)
+
+![Build CP2K inputs and configure printing, figure 2](images/80-builder-controls.png)
+
+
+<a name="project"></a>
+
+### 6.4 Project editor, parameter tree, source, and structure sync
+
+1. Open Edit CP2K input from Files.
+2. Search the parameter tree for sections or keywords, read the help and stage edits.
+3. Edit comments and advanced directives in Source and switch include files from the project tree.
+4. Use Structure sync to stage the workbench cell, coordinates, and groups after reviewing a diff.
+5. Undo staged edits and review individual project files.
+
+[Screenshot 53](images/53-project-sync.png)
+
+![Project editor, parameter tree, source, and structure sync, figure 2](images/54-project-source.png)
+
+![Project editor, parameter tree, source, and structure sync, figure 3](images/81-project-tree.png)
+
+
+<a name="check"></a>
+
+### 6.5 Preflight, error navigation, and version checks
+
+1. Review the generated text, required fields and includes.
+2. Use Check current input with an available local CP2K checker and configure a WSL CP2K installation where applicable.
+3. Select a diagnostic to locate its source line.
+4. Confirm the keywords, paths and data files available in CP2K 9.1 and verify settings even after a successful preflight.
+
+![Preflight, error navigation, and version checks, figure 1](images/55-project-preflight.png)
+
+[Screenshot 54](images/54-project-source.png)
+
+
+<a name="package"></a>
+
+### 6.6 Export INP or project ZIP and generate convergence sweeps
+
+1. Save a standalone INP or use project ZIP to keep project files and relative includes together.
+2. Choose a parameter and values for a convergence sweep and inspect the subcases and manifest before exporting the scan ZIP.
+3. After running the jobs, reopen the manifest to summarize the logs.
+
+[Screenshot 52](images/52-cp2k-scan-builder.png)
+
+[Screenshot 56](images/56-scan-results.png)
+
+
+<a name="export-help"></a>
+
+## 7. Exports, help, and maintenance
+
+- [7.1 Plot interaction, DAT, and graphics](#origin)
+- [7.2 Context help and common faults](#help)
+- [7.3 Exit, desktop, and synchronized versions](#desktop)
+
+<a name="origin"></a>
+
+### 7.1 Plot interaction, DAT, and graphics
+
+1. Hover to inspect values, use the legend to select curves, and brush ranges on supported plots.
+2. Verify range, filters, normalization and units before exporting.
+3. Import DAT in Origin as tab-separated data.
+4. Assign the documented time, step, energy, distance, or k path to X and curve values to Y.
+5. Supported plots can export SVG/PDF, and the structure canvas exports PNG/TIFF.
+
+[Screenshot 06](images/06-electronic.png)
+
+[Screenshot 04](images/04-msd.png)
+
+[Screenshot 45](images/45-cp2k-md.png)
+
+
+<a name="help"></a>
+
+### 7.2 Context help and common faults
+
+1. Hover on a panel or field's help area and move away to dismiss.
+2. If a command is unavailable, check the required file or selection.
+3. Save useful results before rereading truncated or replaced logs.
+4. For frame-match warnings, verify complete frames, step IDs, and related files.
+5. For SSH failures, check VPN, credentials or passphrase, diagnostics, and connection history.
+
+[Screenshot 21](images/21-saved-view.png)
+
+[Screenshot 69](images/69-settings.png)
+
+
+<a name="desktop"></a>
+
+### 7.3 Exit, desktop, and synchronized versions
+
+1. Minimize the detached workbench to keep using the main window.
+2. If closing to the tray is enabled, use Quit from the tray menu to exit fully.
+3. Save edits and allow transfers to finish before upgrading.
+4. The desktop package, GitHub Release, bilingual docs, and changelog for a release use the same commit.
+
+[Screenshot 69](images/69-settings.png)
+
+[Screenshot 03](images/03-workbench.png)

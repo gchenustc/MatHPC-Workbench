@@ -14,6 +14,8 @@ if (OUT === ROOT || path.relative(ROOT, OUT).startsWith('..') || path.isAbsolute
     throw new Error('Package output must be a build-desktop[-suffix] directory in the project');
 }
 const APP = path.join(OUT, 'resources', 'app');
+const version = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim();
+if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('Invalid desktop version');
 
 function rm(p) { fs.rmSync(p, { recursive: true, force: true }); }
 function copyDir(src, dst, exclude) {
@@ -67,13 +69,17 @@ if (electronExe !== 'RemoteDrive-Term.exe') fs.renameSync(path.join(OUT, electro
 
 console.log('writing app entry…');
 fs.copyFileSync(path.join(ROOT, 'HANDOFF.md'), path.join(OUT, '开发交接.md'));
+for (const name of ['AGENTS.md', 'CHANGELOG.md', 'README.md', 'README.zh-CN.md', 'THIRD_PARTY_NOTICES.md']) {
+    fs.copyFileSync(path.join(ROOT, name), path.join(OUT, name));
+}
+copyDir(path.join(ROOT, 'docs'), path.join(OUT, 'docs'));
 fs.mkdirSync(path.join(APP, 'electron'), { recursive: true });
 for (const name of ['main.js', 'preload.js', 'structure-batch.js', 'cp2k-check.js']) {
     fs.copyFileSync(path.join(ROOT, 'electron', name), path.join(APP, 'electron', name));
 }
 fs.writeFileSync(path.join(APP, 'package.json'), JSON.stringify({
     name: 'remotedrive-term',
-    version: '1.0.0',
+    version,
     description: 'RemoteDrive-Term desktop',
     main: 'electron/main.js'
 }, null, 2));
@@ -111,10 +117,16 @@ else console.log('no existing data found; starting with an empty configuration')
 
 console.log('writing README…');
 fs.writeFileSync(path.join(OUT, 'README.txt'), [
-    'RemoteDrive-Term 1.0 — 桌面版',
+    'RemoteDrive-Term ' + version + ' — Windows desktop',
+    'Launch RemoteDrive-Term.exe. Java 11 or newer is required.',
+    'Choose English or Simplified Chinese in Settings → Language.',
+    'English README: README.md',
+    'English illustrated guide: docs/user-guide.en.md',
     '',
     '双击 RemoteDrive-Term.exe 启动。',
-    '程序会自动启动内置的 Java 服务并打开窗口，无需浏览器、无需命令行。',
+    '程序启动本机 Java 服务并打开窗口。可在「设置 → 语言」切换中英文。',
+    '中文 README：README.zh-CN.md',
+    '中文图文手册：docs/使用手册.md',
     '',
     '需要 Java 11 或更高版本（未内置 JRE）。',
     '数据保存在 resources/app/runtime/data 下。',

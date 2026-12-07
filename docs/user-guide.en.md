@@ -130,7 +130,7 @@ Choose the default location or a specific folder for a batch download. Close the
 
 For large logs, jump to the beginning, end, or neighboring blocks. Search scans the loaded block. The science summary and plots read the entire file. Warning navigation helps locate diagnostics, and related calculations opens outputs in the same group. Change wrapping or font size for long lines, and use Copy path to reuse the location in Terminal.
 
-Follow updates repaints the text when the chunk changes. Going to the beginning or a neighboring block pauses following and keeps your search term. Switching pages dismisses the pending preview.
+Follow mode refreshes the text when the block changes. UTF-8 text such as Chinese characters and emoji stays intact across block boundaries. Going to the beginning or a neighboring block pauses following and keeps your search term. Switching pages dismisses the pending preview.
 
 ![Search and highlights while following a log](images/86-follow-search.png)
 
@@ -383,9 +383,10 @@ Follow updates repaints the text when the chunk changes. Going to the beginning 
 
 ### 2.12 Split and overlay comparison
 
-1. Use the current structure as A and choose another frame or a file on the same server for B.
-2. Verify ID or order-based pairing, choose Split or Overlay, and configure alignment and linking.
+1. Use the current structure as A. For B, choose another frame, a local file, or a file on the same server.
+2. Verify ID or order-based pairing, configure alignment and linking, and select Load comparison. After loading, choose Split or Overlay.
 3. When linking by step or physical time, review the matched values and residual and verify time step and atom count.
+4. Changing a source, frame, pairing, or alignment clears the previous view and displacement table. Select Load comparison to refresh. Step and time linking update automatically when you change the A frame or time step.
 
 ![Split and overlay comparison, figure 1](images/23-comparison-split.png)
 

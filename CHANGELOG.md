@@ -1,5 +1,17 @@
 # 更新日志 · Changelog
 
+## 1.1.3 — 2026-12-07
+
+### 简体中文
+
+- 预览大日志时，分页边界保留完整的 UTF-8 字符。跟随等待末尾尚未写完的字符补齐。
+- 结构对比更换帧、来源或配对与对齐设置后，清空旧图和位移表。按步号或物理时间联动时，B 轨迹索引完成后可立即匹配刚就绪的帧。
+
+### English
+
+- Log preview keeps UTF-8 characters intact across page boundaries. Follow mode waits for incomplete characters at the end of a growing file.
+- Structure comparison clears the previous view and displacement table when the frame, source, pairing, or alignment changes. Step and time linking can use a newly indexed B frame as soon as indexing finishes.
+
 ## 1.1.2 — 2026-12-07
 
 ### 简体中文

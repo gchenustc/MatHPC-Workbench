@@ -90,13 +90,16 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
         field('对齐方式',alignment,'原始坐标按文件直接比较。晶胞原点或参考原子对齐只平移 B，保留各自的晶格方向。'),anchorField,
         field('按顺序配对',order,'两个结构都没有可共同使用的显式原子 ID 时，确认原子顺序相同才启用。'),
         field('用最小镜像计算位移',periodic,'两份结构的晶胞与周期边界相同时，可以把跨周期的位置对应到最近镜像。'),submit);
-    target.addEventListener('change',() => { closeSecondary(); frameB.value = '1'; syncFields(); });
-    for (const node of [local,remote]) node.addEventListener('change',() => { closeSecondary(); syncFields(); });
-    alignment.addEventListener('change',syncFields);
-    link.addEventListener('change',() => { syncFields(); if (currentResult && !submit.disabled) void load(); });
+    target.addEventListener('change',() => { closeSecondary(true); frameB.value = '1'; syncFields(); });
+    local.addEventListener('change',() => { closeSecondary(true); syncFields(); });
+    remote.addEventListener('input',() => { closeSecondary(true); syncFields(); });
+    alignment.addEventListener('change',() => { syncFields(); invalidateSettings(); });
+    link.addEventListener('change',() => { syncFields(); invalidateSettings(true); });
     for (const node of [frameA,dtA,dtB]) node.addEventListener('change',() => {
-        if (link.value !== 'manual' && currentResult) void load();
+        if (link.value !== 'manual') invalidateSettings(true);
     });
+    for (const node of [frameA,frameB,dtA,dtB,anchor]) node.addEventListener('input',() => invalidateSettings());
+    for (const node of [order,periodic,inherit]) node.addEventListener('change',() => invalidateSettings());
     form.append(controls);
     onSubmit(form,load);
     const tools = el('div','swb-toolbar');
@@ -143,8 +146,8 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
         for (const row of ordered()) rows.push([row.i+1,row.id,row.j+1,row.targetId,row.element,...row.delta,row.distance].join('\t'));
         try {
             const outcome = await save('displacement',rows.join('\n')+'\n');
-            selectionStatus.textContent = outcome?.cancelled ? '已取消导出。' : '已保存逐原子位移。';
-        } catch (error) { selectionStatus.textContent = error.message; }
+            if (currentResult === data) selectionStatus.textContent = outcome?.cancelled ? '已取消导出。' : '已保存逐原子位移。';
+        } catch (error) { if (currentResult === data) selectionStatus.textContent = error.message; }
     });
     dataTools.append(field('位移表排序',sort),previous,pageLabel,next,useAnchor,exportData);
     const table = el('table','swb-compare-table');
@@ -155,17 +158,33 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     const selectionStatus = el('p','swb-hint'); selectionStatus.setAttribute('role','status');
     movement.append(dataTools,selectionStatus,table);
     dialog.append(head,guide,form,indexingStatus,matchingStatus,tools,stage,status,movement); panel.append(dialog);
-    let currentResult, serial = 0, picked, page = 0;
+    const changedHint = '对比参数已更改，请重新载入对比。';
+    let currentResult, serial = 0, picked, page = 0, requested = false;
     let secondary, waiting, retry;
     const pageSize = 12;
     tools.hidden = stage.hidden = true;
-    dialog.addEventListener('close',() => { closeSecondary(); submit.disabled = false; });
-    function closeSecondary() {
+    dialog.addEventListener('close',() => { if (!dialog.open) closeSecondary(); });
+    function clearResult(note = '') {
         serial++; waiting = null; win.clearTimeout(retry); retry = undefined;
+        currentResult = picked = undefined;
+        tools.hidden = stage.hidden = movement.hidden = true;
+        exportData.disabled = true;
+        rows.replaceChildren();
+        selectionStatus.textContent = matchingStatus.textContent = '';
+        status.textContent = note;
+        submit.disabled = false;
+    }
+    function invalidateSettings(reload = false) {
+        if (!requested) return;
+        clearResult(changedHint);
+        if (reload) void load();
+    }
+    function closeSecondary(sourceChanged = false) {
+        clearResult(sourceChanged && dialog.open ? changedHint : '');
+        requested = false;
         secondary?.controller.abort();
         secondary = undefined;
-        indexingStatus.textContent = ''; matchingStatus.textContent = '';
-        submit.disabled = false;
+        indexingStatus.textContent = '';
     }
     function syncFields() {
         localField.hidden = target.value !== 'local';
@@ -181,6 +200,7 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     }
     function show() {
         if (dialog.open || !available()) return;
+        closeSecondary();
         frameA.value = String(current()+1);
         if (!frameB.value) frameB.value = String(Math.min(available(),current()+2));
         syncFields(); dialog.showModal();
@@ -215,40 +235,50 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
         catch (error) { if (secondary === record) secondary = undefined; throw error; }
     }
     async function load() {
-        const token = ++serial;
-        waiting = null;
+        clearResult();
+        const token = serial;
         if (!form.reportValidity()) return;
         const external = target.value === 'local' ? local.files[0] : remote.value.trim();
         if (target.value !== 'current' && !external) { status.textContent = '请选择对比文件或输入路径。'; return; }
         const from = frameA.valueAsNumber-1;
         let to = frameB.valueAsNumber-1;
         const same = target.value === 'current';
+        const linking = link.value, stepSizeA = dtA.valueAsNumber, stepSizeB = dtB.valueAsNumber;
+        requested = true;
         const settings = {alignment:alignment.value,anchor:anchor.valueAsNumber-1,order:order.checked || same,periodic:periodic.checked};
         submit.disabled = true; status.textContent = '正在读取对比结构…'; matchingStatus.textContent = '';
         try {
             const left = await read(from);
+            if (token !== serial) return;
             const other = same ? null : await getSecondary(external);
             if (token !== serial) return;
-            const ready = other ? other.info() : {count:available(),indexing:false};
-            if (link.value !== 'manual') {
+            const readiness = () => other ? other.info() : {count:available(),indexing:false};
+            let ready = readiness();
+            if (linking !== 'manual') {
                 const stepA = left.step;
                 if (!Number.isSafeInteger(stepA)) throw Error('A 的这一帧没有原始步号，可切换到「分别选帧」。');
                 let wanted = stepA, elapsed;
-                if (link.value === 'time') {
-                    const a = await stepAt(0), b = await (other ? other.stepAt(0) : stepAt(0));
-                    if (![a,b].every(Number.isSafeInteger) || dtA.valueAsNumber <= 0 || dtB.valueAsNumber <= 0)
+                if (linking === 'time') {
+                    const a = await stepAt(0);
+                    if (token !== serial) return;
+                    const b = other ? await other.stepAt(0) : a;
+                    if (token !== serial) return;
+                    if (![a,b].every(Number.isSafeInteger) || stepSizeA <= 0 || stepSizeB <= 0)
                         throw Error('按时间联动需要两个文件的首帧步号和正的步长。');
-                    elapsed = (stepA-a)*dtA.valueAsNumber;
-                    wanted = b+elapsed/dtB.valueAsNumber;
+                    elapsed = (stepA-a)*stepSizeA;
+                    wanted = b+elapsed/stepSizeB;
                 }
-                let match = await (other ? other.nearestStep(wanted) : nearestStep(wanted));
-                if (token !== serial) return;
-                if (other && other.info().count > ready.count) match = await other.nearestStep(wanted);
-                if (token !== serial) return;
+                let match, checkedCount;
+                do {
+                    checkedCount = readiness().count;
+                    match = await (other ? other.nearestStep(wanted) : nearestStep(wanted));
+                    if (token !== serial) return;
+                    ready = readiness();
+                } while (ready.count > checkedCount && match?.step !== wanted);
+                if (ready.indexing && (!match || wanted > match.max)) {
+                    waiting = {count:ready.count}; status.textContent = '等待 B 索引到目标时刻…'; return;
+                }
                 if (!match) throw Error('B 没有可匹配的原始步号，可切换到「分别选帧」。');
-                if (other?.info().indexing && wanted > match.max) {
-                    waiting = {count:other.info().count}; status.textContent = '等待 B 索引到目标时刻…'; return;
-                }
                 to = match.index; frameB.value = String(to+1);
                 matchingStatus.textContent = (elapsed === undefined ? 'A 步号 '+stepA : 'A 已经过 '+number(elapsed)+' fs')+
                     ' → B 第 '+(to+1)+' 帧 · 实际步号 '+match.step+
@@ -259,8 +289,8 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
             }
             if (to < 0 || to >= ready.count) throw Error('B 只有 '+ready.count+' 个可用帧，请调整帧序号。');
             const raw = other ? await other.frame(to) : await read(to);
-            const right = other && inherit.checked ? adjustExternal(raw) : raw;
             if (token !== serial) return;
+            const right = other && inherit.checked ? adjustExternal(raw) : raw;
             currentResult = compareStructures(left,right,settings);
             picked = null; page = 0; selectionStatus.textContent = '';
             tools.hidden = stage.hidden = false;

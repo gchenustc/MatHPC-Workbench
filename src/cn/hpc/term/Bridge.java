@@ -944,15 +944,9 @@ public final class Bridge {
         String literalPath = sftpLiteral(path);
         SftpATTRS attrs = sftp.stat(literalPath);
         long size = attrs.getSize();
-        String pos = Json.opt(p, "position", "end");
-        long offset;
-        if ("start".equals(pos)) offset = 0;
-        else if (Json.bool(p.get("follow"))) offset = Math.max(0, size - 65536);
-        else if (p.containsKey("offset")) {
-            long requested = Math.max(0, Json.num(p.get("offset")));
-            offset = requested < size ? requested : Math.max(0, size - 65536);
-        }
-        else offset = Math.max(0, size - 65536);
+        Long requested = p.containsKey("offset") ? Json.num(p.get("offset")) : null;
+        boolean follow = Json.bool(p.get("follow"));
+        long offset = TextPreview.offset(size, Json.opt(p, "position", "end"), requested, follow);
         LinkedHashMap<String,Object> r = Json.object();
         r.put("size", size); r.put("offset", offset); r.put("time", System.currentTimeMillis());
         r.put("modified", (long) attrs.getMTime() * 1000);
@@ -973,12 +967,13 @@ public final class Bridge {
             r.put("offset", 0); r.put("length", bytes.length);
             return r;
         }
-        long length = Math.min(65536, size - offset);
-        byte[] chunk = length > 0 ? readAt(sftp, literalPath, offset, (int) length) : new byte[0];
-        String text = new String(chunk, StandardCharsets.UTF_8);
-        if (text.indexOf('\0') >= 0) throw new Exception("此文件包含二进制内容，无法作为文本读取");
-        r.put("length", chunk.length); r.put("text", text);
-        if (!Json.bool(p.get("follow"))) recent(srv, path, false);
+        int length = TextPreview.readLength(size, offset);
+        byte[] bytes = length > 0 ? readAt(sftp, literalPath, offset, length) : new byte[0];
+        TextPreview.Slice slice = TextPreview.decode(bytes, size, offset);
+        if (slice.text.indexOf('\0') >= 0) throw new Exception("此文件包含二进制内容，无法作为文本读取");
+        r.put("offset", slice.offset); r.put("length", slice.length); r.put("text", slice.text);
+        r.put("pageOffset", slice.pageOffset); r.put("nextOffset", slice.nextOffset); r.put("hasNext", slice.hasNext);
+        if (!follow) recent(srv, path, false);
         return r;
     }
 

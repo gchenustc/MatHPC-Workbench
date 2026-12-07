@@ -17,8 +17,10 @@ const sid = 'structure-fixture';
 const root = '/fixture';
 const source = `${root}/XDATCAR`;
 const previewRace = root+'/reader-race.log', lockedPreview = root+'/password-reader.log';
-const logHead = 'Start of the synthetic log\n';
-const logTail = 'Tail of the synthetic log. Searchable status.\n';
+const logHead = 'Start of the synthetic log · 晶';
+const logTail = '\nTail of the synthetic log. Searchable status. 计算完成 🧪\n';
+const logHeadBytes = Buffer.byteLength(logHead);
+const logPageCut = logHeadBytes-2;
 const xdatcar = [
     'Synthetic three-frame XDATCAR', '1.0', '8 0 0', '0 8 0', '0 0 8', 'Si O', '1 1',
     'Direct configuration= 4',  '0.125 0.25 0.375', '0.625 0.5 0.375',
@@ -273,10 +275,12 @@ function fixture() {
                     case 'editorRead': value = {text:files.get(args.path) || ''}; break;
                     case 'read': {
                         if (args.path===previewRace) {
-                            const start=args.position==='start';
+                            const start=args.position==='start' || args.position==='offset' && args.offset===0;
                             const text=start ? logHead : logTail;
-                            value={text,size:logHead.length+logTail.length,offset:start?0:logHead.length,
-                                length:text.length,modified:1700000000000};
+                            const size=logHeadBytes+Buffer.byteLength(logTail);
+                            value={text,size,offset:start?0:logHeadBytes,length:Buffer.byteLength(text),
+                                pageOffset:start?0:logPageCut,nextOffset:start?logPageCut:size,hasNext:start,
+                                modified:1700000000000};
                             break;
                         }
                         const body=files.get(args.path) || '';
@@ -585,6 +589,14 @@ async function exercise(cdp, f) {
     await cdp.eval('window.fixture.slowFollow');
     assert.equal(await cdp.eval('document.querySelector("#content").textContent'),logHead,'the old tail cannot overwrite the beginning');
     assert.equal(await cdp.eval('document.querySelector("#searchText").value'),'Searchable','paging retains the search term');
+    const beforeNext=f.calls.length;
+    await click('#later');
+    await wait('next displays the complete UTF-8 tail',`document.querySelector("#content")?.textContent===${q(logTail)}`);
+    assert.equal(f.calls.slice(beforeNext).find(call=>call.action==='read')?.args.offset,logPageCut,
+        'next uses the logical page boundary, including when the prior page completed a split character');
+    assert.equal(await cdp.eval('document.querySelector("#later").disabled'),true);
+    await click('#earlier');
+    await wait('previous returns to the beginning',`document.querySelector("#content")?.textContent===${q(logHead)}`);
     await nav('文件');
     await listing();
     const beforePassword=f.calls.length;
@@ -1430,12 +1442,13 @@ async function exercise(cdp, f) {
     await button('导出帧范围'); await wait('remote batch review','!document.querySelector(".swb-batch-export .swb-review").hidden');
     await screenshot("22-batch-export", ".swb-batch-export .swb-review", true);
     await button('确认批量导出');
-    await wait('remote batch completed','document.querySelector(".swb-batch-export [role=status]").textContent.includes("已导出 2")');
+    const batchAvailable = '!document.querySelector(".swb-batch-export button[type=submit]").disabled';
+    await wait('remote batch completed',`document.querySelector(".swb-batch-export [role=status]").textContent.includes("已导出 2") && ${batchAvailable}`);
     assert.equal(f.files.get(root+'/stru-2.vasp'),batch[0].text);
     assert.equal(f.files.get(root+'/stru-3.vasp'),batch[1].text);
     await button('导出帧范围'); await wait('conflict batch review','!document.querySelector(".swb-batch-export .swb-review").hidden');
     await button('确认批量导出');
-    await wait('conflicts remain untouched','document.querySelector(".swb-batch-report textarea").value.includes("跳过同名\\tstru-3.vasp")');
+    await wait('conflicts remain untouched',`document.querySelector(".swb-batch-report textarea").value.includes("跳过同名\\tstru-3.vasp") && ${batchAvailable}`);
     await set('文件名前缀','resume'); await set('范围依据','frames');
     await set('起始帧序号',1); await set('结束帧序号',3);
     await button('导出帧范围'); await wait('interrupted batch review','!document.querySelector(".swb-batch-export .swb-review").hidden');
@@ -1462,13 +1475,21 @@ async function exercise(cdp, f) {
     await button('导出位移表 DAT');
     await wait('displacement table DAT','window.fixture.saves.at(-1)?.text.includes("A_ordinal")');
     await set('对齐方式','coordinates');
+    const comparisonCleared = 'document.querySelector(".swb-compare-stage").hidden && document.querySelector(".swb-compare-data").hidden && [...document.querySelectorAll(".swb-compare-data button")].find(button=>button.textContent==="导出位移表 DAT").disabled';
+    assert.equal(await cdp.eval(comparisonCleared),true,'changed alignment invalidates the canvas and any previous export');
+    await button('载入对比');
+    await wait('comparison reloads with the requested alignment','document.querySelector(".swb-compare .swb-measure").textContent.includes("原始坐标")');
     await screenshot("23-comparison-split", null, true);
     await set('布局','overlay');
     assert.equal(await cdp.eval('document.querySelectorAll(".swb-compare-pane:not([hidden]) canvas").length'),1);
     await screenshot("24-comparison-overlay", null, true);
-    await set('B 来源','remote'); await set('对比路径','SrTiO3.vasp'); await set('B 帧序号',1);
+    await set('B 来源','remote');
+    assert.equal(await cdp.eval(comparisonCleared),true,'switching the source invalidates the comparison immediately');
+    await set('对比路径','SrTiO3.vasp'); await set('B 帧序号',1);
     await button('载入对比');
     await wait('external structure side reads independently','document.querySelector(".swb-compare .swb-measure").textContent.includes("B 5")');
+    await cdp.eval(field('对比路径')+'.dispatchEvent(new Event("change",{bubbles:true}))');
+    assert.equal(await cdp.eval(comparisonCleared),false,'committing a previously entered path does not clear a fresh result');
     f.deferTail();
     try {
         await set('对比路径','XDATCAR.large');
@@ -1476,14 +1497,30 @@ async function exercise(cdp, f) {
         await set('B 帧序号',3); await button('载入对比');
         await wait('second trajectory exposes a partial index','document.querySelector(".swb-compare-index").textContent.includes("B 已就绪 2 帧")');
         await wait('requested B frame waits without blocking the comparison','document.querySelector(".swb-compare .swb-measure").textContent.includes("等待 B 索引第 3 帧")');
+        await set('A 帧序号',3);
+        await cdp.eval(`(() => {
+            const post = Worker.prototype.postMessage;
+            Worker.prototype.postMessage = function(data,...args) {
+                if (data.action !== 'nearestStep') return post.call(this,data,...args);
+                Worker.prototype.postMessage = post;
+                window.fixture.releaseCompareStep = () => post.call(this,data,...args);
+            };
+        })()`);
+        await set('帧联动','step');
+        await wait('linked comparison submits a match during indexing','typeof window.fixture.releaseCompareStep==="function"');
     } finally { f.releaseTail(); }
-    await wait('comparison automatically paints when B indexes the requested frame','document.querySelector(".swb-compare .swb-measure").textContent.includes("已匹配 2")');
-    await set('帧联动','step');
+    await wait('B finishes indexing while the match is pending','document.querySelector(".swb-compare-index").textContent.includes("B 已就绪 3 帧 · 索引完成")');
+    await cdp.eval('window.fixture.releaseCompareStep()');
+    await wait('comparison uses the last B frame as soon as the match returns','document.querySelector(".swb-compare .swb-measure").textContent.includes("已匹配 2") && document.querySelector(".swb-compare-match").textContent.includes("实际步号 29")');
+    await set('A 帧序号',1);
     await wait('step linking selects B by original step','document.querySelector(".swb-compare-match").textContent.includes("实际步号 4")');
     await set('帧联动','time');
     await wait('time link enabled','document.querySelector(".swb-compare-match").textContent.includes("0 fs")');
     await set('A 步长 (fs/step)',2); await set('A 帧序号',2);
     await wait('time linking uses physical elapsed time and the nearest B sample','document.querySelector(".swb-compare-match").textContent.includes("26 fs") && document.querySelector(".swb-compare-match").textContent.includes("29")');
+    await button('关闭结构对比');
+    await button('打开结构对比');
+    assert.equal(await cdp.eval(comparisonCleared),true,'a reopened dialog starts without the previous comparison');
     await button('关闭结构对比');
     console.log('PASS: trajectory split and overlay views and same-server comparison file');
 

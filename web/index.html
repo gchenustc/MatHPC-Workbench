@@ -602,7 +602,7 @@ function nav() {
     // Remove only generated nav buttons and any previous footer, keep the brand.
     bar.querySelectorAll('button, .foot').forEach(el => el.remove());
     const foot = document.createElement('div'); foot.className = 'foot';
-    foot.textContent = 'v1.1.2 · 本地运行 · 数据仅存本机';
+    foot.textContent = 'v1.1.3 · 本地运行 · 数据仅存本机';
     bar.appendChild(foot);  // footer must be a child before insertBefore can target it
     const themeBtn = document.createElement('button');
     themeBtn.className = 'theme-toggle';
@@ -2908,12 +2908,12 @@ function renderReader() {
     };
     $('#later').onclick = () => {
         stopFollow();
-        refreshRead('offset', Math.min(readState.size, readState.offset + readState.length));
+        refreshRead('offset', readState.nextOffset ?? Math.min(readState.size, readState.offset + readState.length));
     };
     $('#siblings').onclick = siblingFiles;
     $('#earlier').onclick = () => {
         stopFollow();
-        refreshRead('offset', Math.max(0, readState.offset - 65536));
+        refreshRead('offset', Math.max(0, (readState.pageOffset ?? readState.offset) - 65536));
     };
     $('#follow').onclick = () => {
         if (follow) stopFollow();
@@ -2935,7 +2935,7 @@ function renderReader() {
     reader.addEventListener('scroll', () => {
         if (!reader.isConnected || !readState) return;
         clearTimeout(window.positionTimer);
-        const pos = {server:serverId, path:readState.path, offset:readState.offset, scroll:reader.scrollTop};
+        const pos = {server:serverId, path:readState.path, offset:readState.pageOffset ?? readState.offset, scroll:reader.scrollTop};
         window.positionTimer = setTimeout(() => rpc('position', pos).catch(() => {}), 600);
     });
 }
@@ -2961,8 +2961,8 @@ function showRead(bottom) {
         $('#reader').classList.remove('has-media');
     }
     if (bottom) $('#reader').scrollTop = $('#reader').scrollHeight;
-    $('#earlier').disabled = r.offset === 0;
-    $('#later').disabled = r.offset + r.length >= r.size;
+    $('#earlier').disabled = (r.pageOffset ?? r.offset) === 0;
+    $('#later').disabled = !(r.hasNext ?? (r.offset + r.length < r.size));
     searchRead.q = '';
     searchRead.pos = 0;
 }
@@ -2979,7 +2979,8 @@ async function refreshRead(position, offset, automatic = false) {
                 server, path:previous.path, position, ...(position === 'offset' ? {offset} : {}), follow:automatic
             }, signal);
             if (!stillCurrent()) return;
-            if (automatic && ['size','offset','length','modified','text','pdf','image'].every(key => result[key] === previous[key])) return;
+            if (automatic && ['size','offset','length','pageOffset','nextOffset','hasNext','modified','text','pdf','image']
+                    .every(key => result[key] === previous[key])) return;
             readState = {path:previous.path, ...result};
             showRead(position === 'end');
             if (result.size < previous.size) toast('文件长度变小，已重新读取，计算可能重新开始写入');

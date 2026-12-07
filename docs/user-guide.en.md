@@ -901,11 +901,15 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 ### 6.5 Preflight, error navigation, and version checks
 
 1. Review the generated text, required fields and includes.
-2. Use Check current input with an available local CP2K checker and configure a WSL CP2K installation where applicable.
+2. For a local check, choose Local WSL, enter the Linux working directory and the CP2K program name or path, and select Check current input. Set the CP2K data directory if the input needs basis sets or potentials stored there.
 3. Select a diagnostic to locate its source line.
 4. Confirm the keywords, paths and data files available in CP2K 9.1 and verify settings even after a successful preflight.
 
 ![Preflight, error navigation, and version checks, figure 1](images/55-project-preflight.png)
+
+When the WSL check cannot enter the directory or find CP2K, correct that field and run the check again. Once CP2K starts, syntax errors and file coverage appear in its preflight result.
+
+![WSL preflight shows the working directory error](images/89-wsl-preflight.png)
 
 [Screenshot 54](images/54-project-source.png)
 

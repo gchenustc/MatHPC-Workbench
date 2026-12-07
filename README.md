@@ -4,7 +4,7 @@
 
 [English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases)
 
-[Windows 1.1.5](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v1.1.5) keeps the remote destination intact until an upload is ready and checks for intervening changes before replacing a file from the text editor.
+[Windows 1.1.6](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v1.1.6) improves local CP2K preflight in WSL with clearer setup diagnostics and reliable handling of long dependency lists.
 
 RemoteDrive-Term is a local Windows workbench for visualizing and working with remote simulation files and results. Use a desktop interface to browse files, inspect structures, edit working copies, run analyses, prepare calculation inputs, and export data and figures. Files, Terminal, and Jobs use the selected remote server through SSH/SFTP. Switch between English and Simplified Chinese in **Settings → Language**.
 

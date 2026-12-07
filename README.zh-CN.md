@@ -4,7 +4,7 @@
 
 [中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases)
 
-[Windows 1.1.5](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v1.1.5) 修复进行中的上传无法取消、取消后损坏目标文件的问题。编辑器在替换远端文件前再次检查内容变化。
+[Windows 1.1.6](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v1.1.6) 改善本机 WSL 下的 CP2K 预检，可定位工作目录或程序路径错误，并处理较长的依赖列表。
 
 RemoteDrive-Term 是一款在本地可视化和操作的 Windows 工作台，面向计算材料和分子模拟。你可以在桌面查看远程文件与结构、编辑结构副本、分析轨迹与计算结果、准备输入并导出图表。文件、终端和作业通过 SSH/SFTP 使用所选服务器。通过 **设置 → 语言** 切换简体中文和 English。
 

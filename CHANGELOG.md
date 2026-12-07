@@ -1,5 +1,17 @@
 # 更新日志 · Changelog
 
+## 1.1.6 — 2026-12-07
+
+### 简体中文
+
+- 本机 WSL 的 CP2K 预检分别报告工作目录、可执行程序、临时输入和超时问题。CP2K 自身的语法报错仍显示原始输出。
+- 输入和依赖路径通过标准输入传给 WSL。含空格或中文的依赖路径，以及较长的依赖列表，可按原值核对。
+
+### English
+
+- Local CP2K preflight in WSL reports problems with the working directory, executable, temporary input, or timeout. CP2K syntax errors keep the original diagnostic output.
+- The Windows launcher sends the input and dependency paths through standard input, preserving spaces and Unicode and supporting longer dependency lists.
+
 ## 1.1.5 — 2026-12-07
 
 ### 简体中文

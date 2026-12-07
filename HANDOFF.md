@@ -35,4 +35,5 @@
 - 版本 1.1.4 的 CP2K 分析刷新会丢弃初始晶胞的缓存，当前帧重新读取同路径输入及其包含文件。结构工作台打开未索引的联动步时先读取首帧，手动定位或播放会放弃尚未完成的自动跳转。浏览器回归使用同路径输入的晶胞修改和延迟索引覆盖这两条路径。
 - [1.1.4 格式兼容性与防呆报告](docs/format-compatibility.md) 记录 36 个拼接、合规手工编辑、续跑与异常文件案例。`tools/test_format_compatibility.js` 可复测，`RDT_STRICT_FORMAT_AUDIT=1` 会把已复现的问题计为测试失败。
 - 版本 1.1.5 的文件写入通过 SFTP 临时目录暂存。创建新文件使用 OpenSSH 硬链接或遵循 SFTP v3 的不覆盖重命名，覆盖已有普通文件则由服务端完成替换。浏览器的传输取消不受普通任务的 busy 状态阻塞。`tools/test_sftp_writes.js` 用隔离的 ssh2 1.17 回环服务器测试取消、失败、竞争重名和编辑冲突，设置 `RDT_TEST_SSH2` 为模块目录、`RDT_TEST_RUNTIME` 为包含 `build/` 和 `lib/` 的 Java 运行目录即可执行。
+- 版本 1.1.6 的本机 CP2K 预检使用固定 WSL 启动命令。工作目录、程序、依赖和输入正文通过 UTF-8 标准输入传入，仅在 WSL 内写临时 INP。结果继续使用 `RDT_DEP_*` 和 `RDT_CP2K_EXIT`。启动阶段失败通过 `RDT_WSL_STAGE` 转成对应说明。设置 `RDT_CP2K_BINARY`、`RDT_CP2K_DIRECTORY`、`RDT_CP2K_DATA_DIR` 可运行新增的原生 WSL 测试。
 - [维护约定](AGENTS.md) 记录桌面与 GitHub 同步发布规则。用同一提交构建桌面包并推送 GitHub。每次升级一起维护双语 README、手册和 [更新日志](CHANGELOG.md)，并核对 Release 标签、附件与桌面安装版本。

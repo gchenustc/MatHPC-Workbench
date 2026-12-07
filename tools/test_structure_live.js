@@ -2903,6 +2903,24 @@ async function exercise(cdp, f) {
     await clickText('.cp2k-builder button','检查当前输入');
     await wait('generated input renders the CP2K check result',
         'document.querySelector(".cp2k-check-result")?.textContent.includes("语法检查通过")');
+    const chooseCheckMode=mode=>cdp.eval(`(() => {
+        const field=${builderField('运行位置')};
+        field.value=${q(mode)};
+        field.dispatchEvent(new Event('change'));
+    })()`);
+    await chooseCheckMode('wsl');
+    await builderSet('Linux 工作目录','/fixture/missing folder');
+    await clickText('.cp2k-builder button','检查当前输入');
+    await wait('WSL preflight shows the setup error from the desktop bridge',
+        'document.querySelector(".cp2k-check-result")?.textContent.includes("WSL 无法进入指定的 Linux 工作目录。")');
+    await screenshot('89-wsl-preflight','.cp2k-check-result',true);
+    await builderSet('Linux 工作目录','/fixture/calculation with spaces');
+    await clickText('.cp2k-builder button','检查当前输入');
+    await wait('an updated WSL directory allows a fresh check',
+        'document.querySelector(".cp2k-check-result")?.textContent.includes("语法检查通过")');
+    assert.equal(await cdp.eval('window.fixture.wslChecks.at(-1).directory'),'/fixture/calculation with spaces');
+    assert.match(await cdp.eval('window.fixture.wslChecks.at(-1).text'),/RUN_TYPE MD/);
+    await chooseCheckMode('remote');
     await clickText('.cp2k-builder [role=tab]','体系');
     await builderSet('计算任务','ENERGY_FORCE');
     await clickText('.cp2k-builder [role=tab]','预检与扫描');
@@ -3310,7 +3328,12 @@ async function main() {
             const confirmOriginal = window.confirm;
             window.confirm = text => text.includes('跳过同名文件') ? true : confirmOriginal(text);
             fixture.archives=[];
-            window.rdtNative = { async saveCp2kArchive(name,bytes) {
+            fixture.wslChecks=[];
+            window.rdtNative = { async checkCp2kWsl(payload) {
+                fixture.wslChecks.push(payload);
+                if (payload.directory==='/fixture/missing folder') return {error:'WSL 无法进入指定的 Linux 工作目录。'};
+                return {text:'CP2K version 9.1\\nSUCCESS, the input could be parsed correctly.\\nRDT_CP2K_EXIT=0\\n'};
+            }, async saveCp2kArchive(name,bytes) {
                 fixture.archives.push({name,text:new TextDecoder().decode(bytes)}); return {path:'/fixture-local/'+name};
             }, async saveStructure(name, text) {
                 fixture.saves.push({ name, text }); return { path: '/fixture-local/' + name };

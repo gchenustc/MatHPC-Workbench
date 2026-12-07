@@ -127,6 +127,41 @@ test('CP2K 9.1 real output recognizes the completion marker and wall time', {
   assert.equal(readCp2kInput(restart).hasVelocities,true);
 });
 
+test('WSL preflight accepts long dependency lists and distinguishes setup errors from CP2K syntax errors', {
+  skip:process.env.RDT_CP2K_BINARY ? false : 'set RDT_CP2K_BINARY, RDT_CP2K_DIRECTORY and RDT_CP2K_DATA_DIR to WSL paths'
+},async()=>{
+  const [,{buildCp2kInput,defaultCp2kOptions}]=await api;
+  const {checkCp2kInWsl}=require('../electron/cp2k-check');
+  const {text}=buildCp2kInput(frame,defaultCp2kOptions(frame));
+  const config={text,directory:process.env.RDT_CP2K_DIRECTORY,executable:process.env.RDT_CP2K_BINARY,
+    dataDirectory:process.env.RDT_CP2K_DATA_DIR,dependencies:[]};
+  const missing='rdt-preflight-missing-'+process.pid;
+  await assert.rejects(checkCp2kInWsl({...config,directory:'/tmp/'+missing+' with space'}),/无法进入指定的 Linux 工作目录/);
+  await assert.rejects(checkCp2kInWsl({...config,executable:missing}),/找不到可执行的 CP2K 程序/);
+  const scratch=await fs.mkdtemp(path.join(os.tmpdir(),'rdt-wsl-preflight-'));
+  const folder=path.join(scratch,'预检 目录'), dependency='基组 备份.dat';
+  try {
+    await fs.mkdir(folder);
+    await fs.writeFile(path.join(folder,dependency),'preflight path fixture');
+    const {stdout}=await promisify(execFile)('wsl.exe',['--exec','wslpath','-a',folder],{windowsHide:true});
+    const dependencies=[{data:true,value:'BASIS_MOLOPT'},{value:dependency},...Array.from({length:98},(_,i)=>
+      ({value:missing+'/'+i+' 引用 /* '+ 'x'.repeat(420)}))];
+    const checked=await checkCp2kInWsl({...config,directory:stdout.trim(),dependencies});
+    assert.match(checked.text,/SUCCESS, the input could be parsed correctly/);
+    assert.match(checked.text,/^RDT_CP2K_EXIT=0$/m);
+    assert.match(checked.text,/^RDT_DEP_0=ok$/m);
+    assert.match(checked.text,/^RDT_DEP_1=ok$/m);
+    assert.match(checked.text,/^RDT_DEP_99=missing$/m);
+  } finally {
+    await fs.unlink(path.join(folder,dependency)).catch(()=>{});
+    await fs.rmdir(folder).catch(()=>{});
+    await fs.rmdir(scratch);
+  }
+  const bad=await checkCp2kInWsl({...config,text:text.replace('&GLOBAL','&GLOBAL\n  TYPO_TEST 1')});
+  assert.match(bad.text,/unknown keyword TYPO_TEST/i);
+  assert.match(bad.text,/^RDT_CP2K_EXIT=[1-9]\d*$/m);
+});
+
 test('a real NVT continuation reads the selected wavefunction and advances the saved counters', {
   skip:process.env.RDT_CP2K_RUN==='1' && process.env.RDT_CP2K_BINARY && process.env.RDT_CP2K_SAMPLES ?
     false : 'set RDT_CP2K_RUN=1 and real CP2K 9.1 sample settings'

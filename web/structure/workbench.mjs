@@ -79,7 +79,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       useDefaultView = win.localStorage.getItem(defaultViewKey) === '1';
     }
   } catch { /* Storage is optional. */ }
-  let pendingSession = savedSession;
+  let pendingSession = initialFocus ? null : savedSession;
   const namedKey = storageKey && storageKey.replace('.v1:','.named.v2:');
   const drafts = storageKey && openDraftStore(win);
   const batchJournal = storageKey && openBatchJournal(win);
@@ -2579,6 +2579,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   function queueScrub(flush) {
     const index = slider.valueAsNumber - 1;
     if (disposed || draftView || !Number.isInteger(index) || index < 0 || index >= count) return;
+    requestedLink = null;
     if (!scrubTarget && !loading && sourceFrame && ordinal === index) return;
     pendingSession = null;
     stopPlayback(); clearScrub();
@@ -2601,13 +2602,13 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   function jump(index) {
     if (draftView || !Number.isInteger(index) || index < 0 || index >= count) return;
-    pendingSession = null;
+    requestedLink = pendingSession = null;
     clearScrub(); stopPlayback(); void loadFrame(index);
   }
   function togglePlayback() {
     if (playing) { stopPlayback(); return; }
     if (count < 2 || draftView) return;
-    pendingSession = null;
+    requestedLink = pendingSession = null;
     clearScrub();
     playing = true; message(); renderNav();
     const advance = async () => {
@@ -2627,7 +2628,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   async function seekStep(step) {
     if (!step || draftView || !count) return;
-    pendingSession = null;
+    requestedLink = pendingSession = null;
     clearScrub(); stopPlayback(); clearReview();
     const request = ++frameRequest;
     loading = true; renderNav(); message(`正在查找原始步号 ${step}…`);
@@ -3067,7 +3068,10 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
 
   render();
   source.watchIndex?.(updateIndex);
-  if (initialFocus) { if (requestedLink) void applyLinkedFrame(); }
+  if (initialFocus) {
+    if (requestedLink && count && indexing && requestedLink.ordinal >= count) void loadFrame(0);
+    else if (requestedLink) void applyLinkedFrame();
+  }
   else if (count && (!pendingSession || (indexing && pendingSession.ordinal >= count))) void loadFrame(0);
   else if (count) void restoreSession();
   else message('没有可读取的结构帧。', true);

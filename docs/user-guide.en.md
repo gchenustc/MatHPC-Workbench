@@ -222,6 +222,7 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 3. Available frames display while indexing continues.
 4. Use the slider, stepping, playback, or jump by frame number or original step.
 5. Frame numbers start at 1 and original steps come from the file.
+6. If a step linked from analysis is still indexing, the workbench shows the first available frame. Choosing a frame, searching for a step, or starting playback cancels the pending jump.
 
 ![Open structures, detached windows, and frame navigation, figure 1](images/03-workbench.png)
 
@@ -714,7 +715,7 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 
 1. Select adjacent XYZ/PDB coordinates in Data sources.
 2. Choose the format manually for extensionless files.
-3. PDB reads the frame's CRYST1 cell; plain XYZ can inherit the initial cell from the linked run.
+3. PDB reads the frame's CRYST1 cell. Plain XYZ can inherit the initial cell from the linked run. After editing the linked CP2K input or its included files, choose Refresh to reload the cell. For variable-cell runs, the initial cell is displayed as a reference when the frame has no matched cell.
 4. Match records by observed step or time.
 5. If a complete matching frame is absent, switch to the independent coordinate sequence and use View this step in the workbench after checking it.
 

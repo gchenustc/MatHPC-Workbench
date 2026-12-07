@@ -1,5 +1,17 @@
 # 更新日志 · Changelog
 
+## 1.1.4 — 2026-12-07
+
+### 简体中文
+
+- CP2K 分析刷新时重新读取已关联输入中的初始晶胞。输入路径相同也可以读到补齐的晶胞或更新后的变胞设置。
+- 从计算分析跳到尚未索引的轨迹帧时先显示首个可用帧。手动选帧、查找步号或播放后，以当前操作为准。
+
+### English
+
+- Refreshing CP2K analysis rereads the initial cell from the linked input, including a newly added cell or a changed variable-cell setting at the same path.
+- The workbench shows the first available frame while a linked target is still being indexed. Manual navigation, step search, and playback take precedence over the pending jump.
+
 ## 1.1.3 — 2026-12-07
 
 ### 简体中文

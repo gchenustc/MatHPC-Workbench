@@ -225,6 +225,7 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
   async function begin() {
     if (busy) return;
     const ticket=++generation;
+    initialCellRequest=undefined;
     const previous=main;
     const saved=previous ? undefined : savedSession();
     const selected=previous ? viewSelection() : saved?.view;

@@ -120,6 +120,10 @@ const cp2kCv=root+'/demo-COLVAR-1.metadynLog',cp2kCv2=root+'/demo-COLVAR-2.metad
 const cp2kReplica=root+'/demo-Replica_nr_1.xyz',eventTrajectory=root+'/event-trace.extxyz';
 const cp2kPdbLog=root+'/pdb-simulation.log',cp2kPdb=root+'/pdb-test-pos-1.pdb';
 const cp2kXyzLog=root+'/xyz-simulation.log',cp2kXyz=root+'/xyz-test-pos-1.xyz';
+const cp2kXyzInputLog=root+'/xyz-input-cell.log',cp2kXyzInput=root+'/xyz-cell.inp';
+const cp2kCellInput=ensemble=>['&GLOBAL',' RUN_TYPE MD','&END GLOBAL','&FORCE_EVAL',' &SUBSYS','  &CELL',
+    '   ABC 7 8 9','  &END CELL',' &END SUBSYS','&END FORCE_EVAL','&MOTION',' &MD',
+    '  ENSEMBLE '+ensemble,' &END MD','&END MOTION',''].join('\n');
 const cp2kPdbFrame=(step,time,energy,x)=>[
     `REMARK    Step ${step}, time = ${time}, E = ${energy}`,
     'CRYST1    7.000    8.000    9.000  90.00  90.00  90.00',
@@ -207,6 +211,8 @@ const cp2kFiles={
     [cp2kEner]:'# Step Nr. Time[fs] Kin.[a.u.] Temp[K] Pot.[a.u.] Cons Qty[a.u.] UsedTime[s]\n1 .5 .25 303 -3 -2.71 1\n2 1 .24 305 -2.9 -2.63 1\n',
     [cp2kCoords]:'1\ni = 1, time = 0.500, E = -3.0\nH 0 0 0\n1\ni = 2, time = 1.000, E = -2.9\nH 1 0 0\n'
 };
+cp2kFiles[cp2kXyzInputLog]=cp2kFiles[cp2kXyzLog].replace(/^ CELL\|[^\n]*\n/gm,'');
+cp2kFiles[cp2kXyzInput]='&GLOBAL\n RUN_TYPE MD\n&END GLOBAL\n';
 const localName = 'XDATCAR-derived.vasp';
 const remoteName = 'middle-edited.vasp';
 
@@ -1161,7 +1167,8 @@ async function exercise(cdp, f) {
     await listing();
     f.deferTail();
     try {
-        await clickText('#fileList .open .fileName', 'XDATCAR.large');
+        await cdp.eval(`openStructure(${q(sid)},${q(largePath)},'xdatcar',undefined,
+            {kind:'frame',path:${q(outcarPath)},ordinal:2,step:29,ionic:3})`);
         await wait('two frames are available while the trailing chunk is blocked',
             'document.querySelector(".swb-frame-label")?.textContent.includes("第 1 / 2 帧 · 原始步号 4") && document.querySelector(".swb-index-status")?.textContent.includes("后台索引中")');
         assert.match(await cdp.eval('document.querySelector(".swb-index-status").textContent'),/可查看第 1–2 帧/);
@@ -1183,7 +1190,7 @@ async function exercise(cdp, f) {
         assert.equal(await cdp.eval('window.guardWhileScrubbing'),true,'image export is disabled while the requested frame is pending');
         await wait('indexed frame 2 can render with the rest of the remote file blocked',
             'document.querySelector(".swb-frame-label")?.textContent.includes("第 2 / 2 帧 · 原始步号 17")');
-        assert.deepEqual(await cdp.eval('restoreScrubWorker(); window.scrubReads'),[1]);
+        assert.deepEqual(await cdp.eval('window.scrubReads'),[1]);
         assert.equal(await cdp.eval('[...document.querySelectorAll(".swb button")].find(button=>button.textContent==="保存图片").disabled'),false);
         assert.equal(f.calls.filter(c => c.action === 'structureChunk' && c.args.path === largePath).length,2);
         await cdp.eval(`(() => {
@@ -1192,6 +1199,8 @@ async function exercise(cdp, f) {
         })()`);
     } finally { f.releaseTail(); }
     await frame(2, 17);
+    assert.deepEqual(await cdp.eval('restoreScrubWorker(); window.scrubReads'),[1],
+        'after manual navigation, finishing the index cannot queue the old link');
     assert.deepEqual(await cdp.eval(`[${field('帧序号（从 1 开始）')}.value,${field('原始步号')}.value]`),['1','4']);
     await button('下一帧');
     await frame(3, 29);
@@ -3155,6 +3164,25 @@ async function exercise(cdp, f) {
         'document.querySelector(".swb").textContent.includes("当前 XYZ 使用关联计算的初始晶胞")');
     await button('关闭工作台');
     console.log('PASS: CP2K XYZ initial cell is carried from analysis to the structure workbench');
+    await openCp2kMenu('xyz-input-cell.log');await click('#cp2kFile');
+    await wait('XYZ case without a cell header opens','document.querySelector(".cp2k-output .vout-reading")?.textContent.includes("步 1")');
+    await cp2kButton('读取日志列出的文件');
+    await wait('associated ordinary XYZ has been loaded','document.querySelector(".cp2k-output .vout-status")?.textContent.includes("已读取 xyz-test-pos-1.xyz")');
+    await cp2kSet('CP2K 输入文件','xyz-cell.inp');
+    await clickText('.cp2k-output summary','当前步 · 三维结构');
+    const cp2kCellStatus=label=>`document.querySelector(".cp2k-frame-inspector .vout-caption")?.textContent.includes(${q(label)})`;
+    await wait('an input without a CELL keeps its missing-cell notice',cp2kCellStatus('当前记录没有匹配的晶胞向量'));
+    f.files.set(cp2kXyzInput,cp2kCellInput('NVT'));
+    await cp2kButton('刷新');
+    await wait('refresh reads the initial cell newly added to the same input',cp2kCellStatus('使用初始晶胞'));
+    await scrubCp2k(1);
+    await wait('the second frame inherits the refreshed cell',cp2kCellStatus('步 2')+' && '+cp2kCellStatus('使用初始晶胞'));
+    f.files.set(cp2kXyzInput,cp2kCellInput('NPT_I'));
+    await cp2kButton('刷新');
+    await wait('refresh respects the updated variable-cell ensemble on the same selected frame',
+        cp2kCellStatus('步 2')+' && '+cp2kCellStatus('初始晶胞（仅供参考）'));
+    await cp2kButton('关闭分析');
+    console.log('PASS: CP2K refresh reloads a completed or changed initial cell from the same input path');
     console.log('PASS: CP2K analysis, linked geometry and atom groups, parameter-tree and source edits, previews and project ZIP');
 
     if (process.env.RDT_CP2K_ONLY !== '1') {

@@ -2,6 +2,8 @@ package cn.hpc.term;
 
 import com.jcraft.jsch.*;
 import java.io.*;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.MessageDigest;
@@ -325,7 +327,7 @@ public final class Bridge {
                         String name = Json.str(o);
                         if (name.isEmpty()) continue;
                         String dest = (dir.endsWith("/") ? dir : dir + "/") + name;
-                        if (exists(channel, dest)) existing.add(name);
+                        if (remoteAttrsIfPresent(channel, dest) != null) existing.add(name);
                     }
                     return Json.object().put("existing", existing).put("dir", dir);
                 });
@@ -1041,34 +1043,55 @@ public final class Bridge {
         return out.toByteArray();
     }
 
+    private static final int EDITOR_LIMIT = 512 * 1024;
+
+    private byte[] editorBytes(ChannelSftp channel, String path, SftpATTRS attrs) throws Exception {
+        if (!attrs.isReg()) throw new IOException("只能编辑普通文本文件");
+        if (attrs.getSize() > EDITOR_LIMIT) throw new IOException("文件超过 512 KB 编辑上限");
+        return readAllBytes(channel, sftpLiteral(path), EDITOR_LIMIT);
+    }
+
+    private static String editorText(byte[] bytes) throws IOException {
+        try {
+            String text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+            if (text.indexOf('\0') >= 0) throw new IOException("此文件包含二进制内容");
+            return text;
+        } catch (CharacterCodingException invalid) {
+            throw new IOException("编辑器只支持有效的 UTF-8 文本");
+        }
+    }
+
     private LinkedHashMap<String,Object> editorRead(LinkedHashMap<String,Object> p) throws Exception {
         String srv = Json.opt(p, "server"), path = Json.opt(p, "path");
         return ssh.withSftpRead(srv, channel -> {
-            SftpATTRS a = channel.lstat(path);
-            if (a.isDir() || a.isLink()) throw new Exception("不能编辑目录或符号链接");
-            if (a.getSize() > 524288) throw new Exception("文件超过 512 KB 编辑上限");
-            String text = new String(readAllBytes(channel, path, 524288), StandardCharsets.UTF_8);
-            if (text.indexOf('\0') >= 0) throw new Exception("此文件包含二进制内容");
-            return Json.object().put("text", text).put("hash", sha256Text(text));
+            byte[] bytes = editorBytes(channel, path, channel.lstat(sftpLiteral(path)));
+            return Json.object().put("text", editorText(bytes)).put("hash", sha256Bytes(bytes));
         });
     }
 
     private LinkedHashMap<String,Object> editorSave(LinkedHashMap<String,Object> p) throws Exception {
         String srv = Json.opt(p, "server"), path = Json.opt(p, "path");
+        String text = Json.opt(p, "text"), expected = Json.opt(p, "hash");
+        byte[] data = text.getBytes(StandardCharsets.UTF_8);
+        if (data.length > EDITOR_LIMIT) throw new IOException("文件超过 512 KB 编辑上限");
+        editorText(data);
         ssh.withSftp(srv, channel -> {
-            SftpATTRS orig = channel.lstat(path);
-            if (orig.isDir() || orig.isLink()) throw new Exception("不能编辑目录或符号链接");
-            String current = new String(readAllBytes(channel, path, 524288), StandardCharsets.UTF_8);
-            if (!sha256Text(current).equals(Json.opt(p, "hash"))) throw new Exception("文件已被其他人修改，请重新打开");
-            byte[] data = Json.opt(p, "text").getBytes(StandardCharsets.UTF_8);
-            String tmp = path + ".rdt-" + UUID.randomUUID().toString().substring(0, 8) + ".tmp";
-            try (OutputStream o = channel.put(tmp)) { o.write(data); }
-            channel.chmod(orig.getPermissions() & 07777, tmp);
-            channel.rename(tmp, path);
+            String literal = sftpLiteral(path);
+            byte[] current = editorBytes(channel, path, channel.lstat(literal));
+            editorText(current);
+            if (!sha256Bytes(current).equals(expected)) throw new IOException("文件已被其他人修改，请重新打开");
+            try (StagedRemoteFile staged = new StagedRemoteFile(channel, path)) {
+                try (OutputStream out = staged.open()) { out.write(data); }
+                SftpATTRS latest = channel.lstat(literal);
+                if (!sha256Bytes(editorBytes(channel, path, latest)).equals(expected))
+                    throw new IOException("文件已被其他人修改，请重新打开");
+                staged.copyPermissions(latest);
+                staged.replace(path);
+            }
             return null;
         });
         invalidateListCache(srv);
-        return Json.object().put("hash", sha256Text(Json.opt(p, "text")));
+        return Json.object().put("hash", sha256Bytes(data));
     }
 
     private Object fileOperation(LinkedHashMap<String,Object> p) throws Exception {
@@ -1297,6 +1320,7 @@ public final class Bridge {
 
     private boolean uploadFile(String srv, String dir, String name, String local, String policy,
                                InputStream in, long size) throws Exception {
+        if (!Set.of("skip", "rename", "overwrite").contains(policy)) throw new IOException("无效的上传同名处理策略");
         String dest = (dir.endsWith("/") ? dir : dir + "/") + name;
         RegularTransfer t = new RegularTransfer("upload", srv, dest, name, local);
         ChannelSftp sftp = null;
@@ -1304,19 +1328,20 @@ public final class Bridge {
         t.publish("running", null);
         try {
             sftp = transferChannel(srv);
-            if (exists(sftp, dest)) {
-                if ("skip".equals(policy)) { t.publish("cancelled", null); return false; }
-                if ("rename".equals(policy)) {
-                    int i = 1;
-                    do {
-                        if (i > 999) throw new IOException("无法分配不重复的上传文件名");
-                        t.remote = dest + " (" + i++ + ")";
-                    } while (exists(sftp, t.remote));
+            t.checkCancelled();
+            if ("skip".equals(policy) && remoteAttrsIfPresent(sftp, dest) != null) {
+                t.publish("cancelled", null);
+                return false;
+            }
+            try (StagedRemoteFile staged = new StagedRemoteFile(sftp, dest)) {
+                try (OutputStream out = staged.open()) { copyTransfer(in, out, t); }
+                t.checkCancelled();
+                if (t.done != size) throw new IOException("本机文件大小在上传期间发生变化，请重试");
+                if (!publishUpload(staged, t, dest, policy)) {
+                    t.publish("cancelled", null);
+                    return false;
                 }
             }
-            t.checkCancelled();
-            try (OutputStream out = sftp.put(sftpLiteral(t.remote))) { copyTransfer(in, out, t); }
-            t.checkCancelled();
             invalidateListCache(srv);
             t.complete(true);
             return true;
@@ -1327,6 +1352,34 @@ public final class Bridge {
             if (sftp != null) sftp.disconnect();
             regularTransfers.remove(t.id);
         }
+    }
+
+    private boolean publishUpload(StagedRemoteFile staged, RegularTransfer t, String dest, String policy) throws Exception {
+        if ("overwrite".equals(policy)) {
+            SftpATTRS existing = remoteAttrsIfPresent(staged.channel, dest);
+            if (existing != null && !existing.isReg()) throw new IOException("只能覆盖远程普通文件");
+            if (existing != null) staged.copyPermissions(existing);
+            t.checkCancelled();
+            if (existing != null) staged.replace(dest);
+            else staged.publishNew(dest);
+            return true;
+        }
+        for (int i = 0; i <= 999; i++) {
+            String candidate = i == 0 ? dest : dest + " (" + i + ")";
+            t.checkCancelled();
+            if (remoteAttrsIfPresent(staged.channel, candidate) == null) {
+                try {
+                    t.checkCancelled();
+                    staged.publishNew(candidate);
+                    t.remote = candidate;
+                    return true;
+                } catch (SftpException e) {
+                    if (remoteAttrsIfPresent(staged.channel, candidate) == null) throw e;
+                }
+            }
+            if ("skip".equals(policy)) return false;
+        }
+        throw new IOException("无法分配不重复的上传文件名");
     }
 
     private static String sftpLiteral(String path) {
@@ -1346,8 +1399,52 @@ public final class Bridge {
         t.publish("running", null);
     }
 
-    private static boolean exists(ChannelSftp sftp, String path) {
-        try { sftp.lstat(path); return true; } catch (SftpException e) { return e.id != ChannelSftp.SSH_FX_NO_SUCH_FILE; }
+    private static SftpATTRS remoteAttrsIfPresent(ChannelSftp sftp, String path) throws SftpException {
+        try { return sftp.lstat(sftpLiteral(path)); }
+        catch (SftpException e) {
+            if (e.id == ChannelSftp.SSH_FX_NO_SUCH_FILE) return null;
+            throw e;
+        }
+    }
+
+    private static final class StagedRemoteFile implements AutoCloseable {
+        final ChannelSftp channel;
+        private final String directory;
+        private final String content;
+
+        StagedRemoteFile(ChannelSftp channel, String target) throws SftpException {
+            this.channel = channel;
+            String parent = target.substring(0, target.lastIndexOf('/') + 1);
+            directory = sftpLiteral(parent + ".rdt-write-" + UUID.randomUUID());
+            content = directory + "/content";
+            channel.mkdir(directory);
+        }
+
+        OutputStream open() throws SftpException { return channel.put(content); }
+
+        void copyPermissions(SftpATTRS existing) throws SftpException {
+            channel.chmod(existing.getPermissions() & 0777, content);
+        }
+
+        void replace(String target) throws SftpException {
+            channel.rename(content, sftpLiteral(target));
+        }
+
+        void publishNew(String target) throws Exception {
+            if (channel.getExtension("hardlink@openssh.com") != null) {
+                channel.hardlink(content, sftpLiteral(target));
+            } else if (channel.getExtension("posix-rename@openssh.com") == null) {
+                // Standard SFTP rename fails if a competing writer creates the target.
+                channel.rename(content, sftpLiteral(target));
+            } else {
+                throw new IOException("服务器缺少可安全创建文件且避免覆盖同名文件的 SFTP 操作");
+            }
+        }
+
+        @Override public void close() {
+            try { channel.rm(content); } catch (SftpException ignored) {}
+            try { channel.rmdir(directory); } catch (SftpException ignored) {}
+        }
     }
 
     private Object download(LinkedHashMap<String,Object> p) throws Exception {
@@ -1588,7 +1685,10 @@ public final class Bridge {
 
     private static String basename(String path) { String[] a = path.split("/"); return a.length == 0 ? "" : a[a.length - 1]; }
     private static String sha256Text(String s) {
-        try { return Base64.getEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8))); }
+        return sha256Bytes(s.getBytes(StandardCharsets.UTF_8));
+    }
+    private static String sha256Bytes(byte[] bytes) {
+        try { return Base64.getEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes)); }
         catch (Exception e) { throw new RuntimeException(e); }
     }
 }

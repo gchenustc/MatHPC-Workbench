@@ -1,0 +1,276 @@
+// Optional loopback integration; set RDT_TEST_SSH2 to the ssh2 1.17 module directory
+// and RDT_TEST_RUNTIME to a built Java runtime (with build/ and lib/).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {generateKeyPairSync,randomUUID} from 'node:crypto';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import fs from 'node:fs/promises';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+
+const require=createRequire(import.meta.url);
+const ssh2Path=process.env.RDT_TEST_SSH2, runtime=process.env.RDT_TEST_RUNTIME;
+const wait=async predicate=>{
+    for (let i=0;i<160;i++) {
+        const value=await predicate();
+        if (value) return value;
+        await delay(50);
+    }
+    throw new Error('Timed out waiting for loopback fixture');
+};
+function putString(value) {
+    const text=Buffer.from(value);
+    const packet=Buffer.alloc(4+text.length);
+    packet.writeUInt32BE(text.length);
+    text.copy(packet,4);
+    return packet;
+}
+function getPaths(data) {
+    const paths=[];
+    for(let offset=0;offset<data.length;) {
+        const length=data.readUInt32BE(offset);
+        paths.push(data.toString('utf8',offset+4,offset+4+length));
+        offset+=4+length;
+    }
+    return paths;
+}
+async function listen(server) {
+    server.listen(0,'127.0.0.1');
+    await once(server,'listening');
+    return server.address().port;
+}
+async function reservePort() {
+    const listener=net.createServer();
+    const port=await listen(listener);
+    await new Promise(resolve=>listener.close(resolve));
+    return port;
+}
+
+test('SFTP writes keep existing files intact until a complete upload or text save is ready',
+    {skip:!ssh2Path || !runtime,timeout:35000},async t=>{
+    const {Server:SSHServer,utils:{sftp:{STATUS_CODE:S,OPEN_MODE:O}}}=require(ssh2Path);
+    const secret=randomUUID(), clients=new Set();
+    const directories=new Set(['/','/case']);
+    const leaf=(text,mode=0o100640)=>({bytes:Buffer.from(text),mode});
+    const files=new Map([
+        ['/case/cancel.dat',leaf('original')],
+        ['/case/blocked.dat',leaf('previous')],
+        ['/case/download.dat',leaf(Buffer.alloc(512*1024,0x62))],
+        ['/case/colon?.txt',leaf('edited before')],
+        ['/case/invalid.txt',leaf([0x61,0xff])],
+        ['/case/last.txt',leaf('editor original')]
+    ]);
+    let holdWrite, holdRead, rejectWrite=false, compete=false, editDuringStage=false, failReplace=false;
+    let extensionMode='all';
+    const ssh=new SSHServer({hostKeys:[generateKeyPairSync('rsa',{modulusLength:2048})
+        .privateKey.export({type:'pkcs1',format:'pem'})]},client=>{
+        clients.add(client);
+        client.on('close',()=>clients.delete(client));
+        client.on('error',()=>{});
+        client.on('authentication',ctx=>{
+            if(ctx.method==='password' && ctx.username==='fixture' && ctx.password===secret) ctx.accept();
+            else ctx.reject(['password']);
+        });
+        client.on('ready',()=>client.on('session',acceptSession=>acceptSession().on('sftp',acceptSftp=>{
+            const s=acceptSftp(), handles=new Map();
+            const protocol=s._protocol, original=protocol.channelData;
+            // ssh2 1.17 sends v3 without server extensions. Advertise the two tested
+            // operations, and handle their requests below with real SFTP status packets.
+            const names=extensionMode==='all' ? ['hardlink@openssh.com','1','posix-rename@openssh.com','1']
+                : extensionMode==='posix' ? ['posix-rename@openssh.com','1'] : [];
+            const ext=names.map(putString);
+            const version=Buffer.concat([Buffer.from([0,0,0,0,2,0,0,0,3]),...ext]);
+            version.writeUInt32BE(version.length-4);
+            protocol.channelData=function(channel,packet){
+                if(channel===s.outgoing.id && packet.length===9 && packet[4]===2) {
+                    protocol.channelData=original;
+                    return original.call(this,channel,version);
+                }
+                return original.call(this,channel,packet);
+            };
+            const stat=(request,name)=>{
+                const file=files.get(name);
+                if(file || directories.has(name)) s.attrs(request,{mode:file?.mode ?? 0o40700,size:file?.bytes.length ?? 0,atime:1,mtime:1});
+                else s.status(request,S.NO_SUCH_FILE);
+            };
+            s.on('REALPATH',(request,name)=>s.name(request,[{filename:name,longname:name,attrs:{}}]));
+            s.on('STAT',stat); s.on('LSTAT',stat);
+            s.on('FSTAT',(request,handle)=>stat(request,handles.get(handle.toString())));
+            s.on('MKDIR',(request,name)=>{
+                if(directories.has(name)) {s.status(request,S.FAILURE);return;}
+                directories.add(name);s.status(request,S.OK);
+            });
+            s.on('RMDIR',(request,name)=>{
+                if([...files.keys()].some(p=>p.startsWith(name+'/'))) {s.status(request,S.FAILURE);return;}
+                s.status(request,directories.delete(name)?S.OK:S.NO_SUCH_FILE);
+            });
+            s.on('OPEN',(request,name,flags)=>{
+                if((flags&O.CREAT) && !files.has(name)) files.set(name,leaf(''));
+                if(!files.has(name)) {s.status(request,S.NO_SUCH_FILE);return;}
+                if(flags&O.TRUNC) files.get(name).bytes=Buffer.alloc(0);
+                const handle=Buffer.from(String(request));
+                handles.set(handle.toString(),name); s.handle(request,handle);
+            });
+            s.on('READ',(request,handle,offset,length)=>{
+                const bytes=files.get(handles.get(handle.toString())).bytes;
+                const reply=()=>offset>=bytes.length ? s.status(request,S.EOF) : s.data(request,bytes.subarray(offset,offset+length));
+                if(holdRead && !holdRead.release) holdRead.release=reply;
+                else reply();
+            });
+            s.on('WRITE',(request,handle,offset,bytes)=>{
+                const name=handles.get(handle.toString()), row=files.get(name);
+                if(rejectWrite){s.status(request,S.FAILURE,'fixture write failed');return;}
+                const next=Buffer.alloc(Math.max(offset+bytes.length,row.bytes.length));
+                row.bytes.copy(next);bytes.copy(next,offset);row.bytes=next;
+                if(editDuringStage && name.includes('/.rdt-write-')) {
+                    editDuringStage=false; files.set('/case/last.txt',leaf('another writer'));
+                }
+                if(holdWrite && !holdWrite.entered) {
+                    holdWrite.entered=true;
+                    holdWrite.release=()=>s.status(request,S.OK);
+                } else s.status(request,S.OK);
+            });
+            s.on('CLOSE',(request,handle)=>{
+                handles.delete(handle.toString());s.status(request,S.OK);
+            });
+            s.on('SETSTAT',(request,name,attrs)=>{
+                if(!files.has(name)){s.status(request,S.NO_SUCH_FILE);return;}
+                if(attrs.mode!==undefined) files.get(name).mode=0o100000|(attrs.mode&0o777);
+                s.status(request,S.OK);
+            });
+            s.on('REMOVE',(request,name)=>s.status(request,files.delete(name)?S.OK:S.NO_SUCH_FILE));
+            s.on('RENAME',(request,source,destination)=>{
+                if(!files.has(source) || files.has(destination)){s.status(request,S.FAILURE);return;}
+                files.set(destination,files.get(source));files.delete(source);s.status(request,S.OK);
+            });
+            s.on('EXTENDED',(request,operation,data)=>{
+                const [source,destination]=getPaths(data);
+                if(!files.has(source)) {s.status(request,S.NO_SUCH_FILE);return;}
+                if(operation==='hardlink@openssh.com') {
+                    if(compete && destination==='/case/race.dat') {
+                        compete=false; files.set(destination,leaf('competitor'));
+                    }
+                    if(files.has(destination)){s.status(request,S.FAILURE);return;}
+                    files.set(destination,files.get(source));s.status(request,S.OK);
+                } else if(operation==='posix-rename@openssh.com' && !failReplace) {
+                    files.set(destination,files.get(source));files.delete(source);s.status(request,S.OK);
+                } else s.status(request,S.FAILURE);
+            });
+        })));
+    });
+    const tmpBase=await fs.realpath(os.tmpdir());
+    const temp=await fs.mkdtemp(path.join(tmpBase,'rdt-sftp-fixture-'));
+    let java;
+    t.after(async()=>{
+        if(java && java.exitCode===null && java.signalCode===null) {
+            const exited=once(java,'exit');
+            if(process.platform==='win32') {
+                // The Windows JDK shim launches a child JVM.
+                const kill=spawn('taskkill.exe',['/PID',String(java.pid),'/T','/F'],{stdio:'ignore',windowsHide:true});
+                await once(kill,'exit');
+            } else java.kill();
+            await exited;
+        }
+        for(const client of clients) client.end();
+        await new Promise(resolve=>ssh.close(resolve));
+        if(path.dirname(temp)===tmpBase && path.basename(temp).startsWith('rdt-sftp-fixture-'))
+            await fs.rm(temp,{recursive:true,force:true,maxRetries:3});
+    });
+    const sshPort=await listen(ssh), rpcPort=await reservePort();
+    const server={id:'sftp-fixture',name:'fixture',host:'127.0.0.1',port:sshPort,user:'fixture',mode:'password'};
+    await fs.mkdir(path.join(temp,'data'));
+    await fs.writeFile(path.join(temp,'data','hpc-db.json'),JSON.stringify({servers:[server]}));
+    java=spawn('java',['-Drdt.home='+temp,'-cp',['build','lib/jsch.jar','lib/bcprov.jar']
+        .map(name=>path.join(runtime,name)).join(path.delimiter),'cn.hpc.term.Main','--port',String(rpcPort)],
+    {stdio:'ignore',windowsHide:true});
+    const origin='http://127.0.0.1:'+rpcPort;
+    await wait(()=>fetch(origin+'/health').then(r=>r.ok).catch(()=>false));
+    let seq=0;
+    const rpc=async (action,args={})=>{
+        const response=await fetch(origin+'/rpc',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({id:String(++seq),action,json:JSON.stringify({server:server.id,...args})})});
+        return response.json();
+    };
+    assert.ok((await rpc('setPassword',{password:secret})).value);
+    const upload=(name,policy,text)=>rpc('uploadData',{path:'/case',policy,
+        files:[{name,data:Buffer.from(text).toString('base64')}]});
+    const get=name=>files.get('/case/'+name)?.bytes.toString();
+    const clean=()=>assert.ok(![...directories,...files.keys()].some(name=>name.includes('/.rdt-write-')));
+    holdWrite={};
+    const pending=upload('cancel.dat','overwrite',Buffer.alloc(640*1024,0x78));
+    let beforeCancel;
+    try {
+        await wait(()=>holdWrite.entered);
+        beforeCancel=get('cancel.dat');
+        const live=(await rpc('transferSnapshot')).value.live;
+        assert.equal(live.length,1);
+        assert.ok((await rpc('cancelUpload',{id:live[0].id})).value);
+    } finally {holdWrite.release?.();}
+    assert.match((await pending).error,/取消/);
+    holdWrite=undefined;
+    assert.ok(beforeCancel==='original','destination content must remain visible until commit');
+    assert.equal(get('cancel.dat'),'original');clean();
+    assert.equal((await rpc('transferHistorySnapshot')).value.uploadHistory.length,0);
+
+    rejectWrite=true;
+    assert.ok((await upload('blocked.dat','overwrite','rejected')).error);
+    assert.ok((await upload('absent.dat','rename','rejected')).error);
+    rejectWrite=false;
+    assert.equal(get('blocked.dat'),'previous');
+    assert.equal(get('absent.dat'),undefined);clean();
+
+    assert.equal((await upload('cancel.dat','overwrite','finished')).value.done,1);
+    assert.equal(get('cancel.dat'),'finished');clean();
+    compete=true;
+    assert.equal((await upload('race.dat','rename','wanted')).value.done,1);
+    assert.equal(get('race.dat'),'competitor');
+    assert.equal(get('race.dat (1)'),'wanted');clean();
+    assert.equal((await upload('race.dat','skip','skip')).value.done,0);
+    assert.equal(get('race.dat'),'competitor');
+
+    extensionMode='basic';
+    assert.equal((await upload('basic.dat','rename','standard rename')).value.done,1);
+    assert.equal(get('basic.dat'),'standard rename');
+    assert.ok((await upload('basic.dat','overwrite','rejected by standard rename')).error);
+    assert.equal(get('basic.dat'),'standard rename');clean();
+    extensionMode='posix';
+    assert.match((await upload('unsupported.dat','rename','do not overwrite')).error,/安全创建/);
+    assert.equal(get('unsupported.dat'),undefined);clean();
+    extensionMode='all';
+
+    const read=name=>rpc('editorRead',{path:'/case/'+name});
+    const save=(name,text,hash)=>rpc('editorSave',{path:'/case/'+name,text,hash});
+    assert.match((await read('invalid.txt')).error,/UTF-8/);
+    const literal=await read('colon?.txt');
+    assert.equal(literal.value?.text,'edited before',literal.error);
+    assert.match((await save('colon?.txt','a'.repeat(524289),literal.value.hash)).error,/512 KB/);
+    assert.ok((await save('colon?.txt','修改 🧪',literal.value.hash)).value);
+    assert.equal(get('colon?.txt'),'修改 🧪');
+    assert.equal(files.get('/case/colon?.txt').mode,0o100640);clean();
+
+    const original=await read('last.txt');
+    editDuringStage=true;
+    assert.match((await save('last.txt','late editor',original.value.hash)).error,/其他人修改/);
+    assert.equal(get('last.txt'),'another writer');clean();
+    failReplace=true;
+    assert.ok((await save('last.txt','replace rejected',(await read('last.txt')).value.hash)).error);
+    assert.equal(get('last.txt'),'another writer');clean();
+
+    const target=path.join(temp,'already-downloaded.dat');
+    await fs.writeFile(target,'old local download');
+    holdRead={};
+    const queued=(await rpc('download',{path:'/case/download.dat',target})).value;
+    try {
+        await wait(()=>holdRead.release);
+        assert.equal(await fs.readFile(target,'utf8'),'old local download');
+        assert.ok((await rpc('cancelDownload',{id:queued.id})).value);
+    } finally {holdRead.release?.();}
+    await wait(async()=>!(await rpc('transferSnapshot')).value.live.some(item=>item.id===queued.id) &&
+        !(await fs.readdir(temp)).some(name=>name.startsWith('.rdt-download-')));
+    assert.equal(await fs.readFile(target,'utf8'),'old local download');
+    assert.equal((await rpc('transferHistorySnapshot')).value.downloadHistory.length,0);
+});

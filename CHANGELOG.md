@@ -1,5 +1,17 @@
 # 更新日志 · Changelog
 
+## 1.1.5 — 2026-12-07
+
+### 简体中文
+
+- 上传期间可从传输页取消。上传写完后才发布到目标路径，取消或写入失败时保留已有目标文件。自动改名遇到其他进程抢先创建同名文件时会继续尝试新名称。
+- 编辑器读取有效 UTF-8，按文件原始字节检查变化。保存遵守 512 KB 上限，替换前再次核对原文件，冲突或替换失败时保留远端原件。
+
+### English
+
+- Cancel active uploads from Transfers. Files are put in place after the upload finishes, preserving existing targets when the write fails or is canceled. Auto-rename tries another name if a concurrent writer takes the target.
+- The editor requires valid UTF-8 and uses the original bytes for conflict checks. Saves enforce the 512 KB limit and recheck the remote file before replacement.
+
 ## 1.1.4 — 2026-12-07
 
 ### 简体中文

@@ -106,6 +106,8 @@ Drag local files into the remote list from Windows Explorer to upload them. Sele
 
 Upload uses the folder you were viewing when you opened the picker. Close the conflict dialog to cancel the upload. Select Overwrite to apply that policy to the listed duplicates.
 
+During the transfer, the new data is written to temporary storage on the server and published to the destination after the upload completes. Cancel from **Transfers → Active** to stop an unfinished upload. If the server rejects a safe creation or replacement, the operation reports an error and the existing target is preserved.
+
 Choose the default location or a specific folder for a batch download. Close the destination dialog to cancel it.
 
 ![Upload conflict choices](images/87-upload-conflict.png)
@@ -121,7 +123,7 @@ Choose the default location or a specific folder for a batch download. Close the
 
 1. Open a file or choose Open preview.
 2. Search text, follow append-only output, select columns in a numeric table to plot them, or open a PDF viewer.
-3. Use Edit text and check the path before saving back to the server.
+3. Use Edit text to edit a regular UTF-8 file up to 512 KB. Check the path before saving back to the server. If the file changed remotely after opening, reopen it before saving your edits.
 4. Select two regular text files to compare them and verify which file is on each side.
 
 ![File preview, editing, and text comparison, figure 1](images/72-text-preview.png)
@@ -171,7 +173,7 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 ### 1.9 Transfers, history, and structure tasks
 
 1. Set the download location in Transfers.
-2. Use the controls offered by an active transfer to pause, resume, or cancel it, and retry eligible failures from its record.
+2. Use **Cancel** next to an active upload or download. An upload canceled before it is put in place preserves any existing destination file.
 3. Use download history to locate local files and upload history to reopen remote folders.
 4. Structure tasks tracks analyses, exports, and resumable work. Closing the workbench records an unfinished trajectory analysis as canceled.
 5. Check active transfers before exiting.

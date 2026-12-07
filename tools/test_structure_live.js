@@ -295,7 +295,12 @@ function fixture() {
                         break;
                     }
                     case 'uploadPlan': value={existing:args.names.filter(name=>files.has(path.posix.join(args.dir,name)))}; break;
-                    case 'uploadData': value={done:args.files.length}; break;
+                    case 'uploadData':
+                        if(args.files[0]?.name==='upload-cancel.txt' && calls.some(call=>call.action==='cancelUpload')) {
+                            reply(res,'application/json',JSON.stringify({error:'上传已取消'}));return;
+                        }
+                        value={done:args.files.length}; break;
+                    case 'cancelUpload': value={}; break;
                     case 'list': {
                         assert.ok(['/',root,refFolder,scfFolder].includes(args.path));
                         const entries=[...files].filter(([p])=>path.posix.dirname(p)===args.path).map(([p,text])=>({
@@ -408,6 +413,7 @@ function fixture() {
 async function devtools(url) {
     const ws = new WebSocket(url);
     const waiting = new Map(), errors = [], dialogs = [];
+    const commandTimeout = Number(process.env.RDT_CDP_TIMEOUT_MS) || 5000;
     let next = 0;
     ws.addEventListener('message', e => {
         const message = JSON.parse(e.data);
@@ -434,7 +440,7 @@ async function devtools(url) {
     const send = (method, params = {}) => new Promise((resolve, reject) => {
         if (ws.readyState !== WebSocket.OPEN) throw Error('Chromium DevTools is not open');
         const id = ++next;
-        const timer = setTimeout(() => { waiting.delete(id); reject(Error('DevTools timed out: ' + method)); }, 5000);
+        const timer = setTimeout(() => { waiting.delete(id); reject(Error('DevTools timed out: ' + method)); }, commandTimeout);
         waiting.set(id, { resolve: result => { clearTimeout(timer); resolve(result); },
             reject: err => { clearTimeout(timer); reject(err); } });
         ws.send(JSON.stringify({ id, method, params }));
@@ -664,6 +670,25 @@ async function exercise(cdp, f) {
     assert.equal(upload.args.path,root);
     assert.equal(upload.args.policy,'rename','only confirmed duplicates may be overwritten');
     assert.equal(await cdp.eval('path'),refFolder,'finishing an upload does not redirect the file browser');
+    const beforeCancel=f.calls.length;
+    f.deferRpc('uploadData',refFolder);
+    try {
+        await cdp.eval('void task(()=>uploadFiles([new File(["in flight"],"upload-cancel.txt")]))');
+        await until('the upload RPC is held while the app is busy',
+            ()=>f.calls.slice(beforeCancel).some(call=>call.action==='uploadData'));
+        await nav('传输'); await click('[data-ttab="active"]');
+        await cdp.eval(`window.onNative('transferProgress',{id:'upload-cancel-fixture',method:'regular',
+            direction:'upload',status:'running',name:'upload-cancel.txt',server:${q(sid)},
+            remote:${q(refFolder+'/upload-cancel.txt')},done:3,total:9})`);
+        assert.equal(await cdp.eval('busyCount'),1);
+        await screenshot('65-transfers',null,true);
+        await click('[data-tid="upload-cancel-fixture"] button');
+        await until('cancellation reaches the backend while upload is still active',()=>f.calls.slice(beforeCancel)
+            .some(call=>call.action==='cancelUpload' && call.args.id==='upload-cancel-fixture'));
+        await cdp.eval(`window.onNative('transferProgress',{id:'upload-cancel-fixture',method:'regular',
+            direction:'upload',status:'cancelled',name:'upload-cancel.txt'})`);
+    } finally {f.releaseRpc();}
+    await wait('cancelled upload fixture releases the busy state','busyCount===0');
     await cdp.eval(`void openDir(${q(sid)},${q(root)})`);
     await listing();
     console.log('PASS: cancelled navigation and log polling cannot repaint stale content; modal close and upload destinations are safe');
@@ -2856,8 +2881,11 @@ async function exercise(cdp, f) {
     const builderSet=(label,value)=>cdp.eval(`(()=>{const node=${builderField(label)};node.value=${q(String(value))};node.dispatchEvent(new Event("input",{bubbles:true}));})()`);
     await clickText('.cp2k-builder [role=tab]','电子结构');
     await builderSet('自旋多重度',2);
-    await cdp.eval(`${builderField('CUTOFF（Ry）')}.dispatchEvent(new Event("pointerenter"))`);
-    assert.match(await cdp.eval('document.querySelector(".cp2k-builder-help").textContent'),/最细实空间网格/);
+    assert.match(await cdp.eval(`(() => {
+        const cutoff=${builderField('CUTOFF（Ry）')};
+        cutoff.dispatchEvent(new PointerEvent('pointerenter'));
+        return document.querySelector(".cp2k-builder-help").textContent;
+    })()`),/最细实空间网格/);
     await clickText('.cp2k-builder [role=tab]','计算参数');
     await builderSet('时间步长（fs）',.25);
     await wait('input preview updates for MD with a linked structure',
@@ -3192,7 +3220,6 @@ async function exercise(cdp, f) {
     if (screenshotDir && process.env.RDT_CP2K_ONLY !== '1') {
         await screenshot('64-structure-tasks');
         await click('[data-ttab="active"]');
-        await screenshot('65-transfers');
         await nav('文件');
         await listing();
         await openCp2kMenu('custom-run-note');

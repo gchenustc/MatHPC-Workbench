@@ -638,14 +638,14 @@ public final class Bridge {
         final String server, path;
         final long size;
         final int mtime;
-        final boolean cp2kLive;
+        final boolean allowLiveRead;
         final ChannelSftp channel;
         long lastAccess;
         int readers;
         volatile boolean retired;
-        StructureSource(String server, String path, SftpATTRS attrs, ChannelSftp channel, boolean cp2kLive) {
+        StructureSource(String server, String path, SftpATTRS attrs, ChannelSftp channel, boolean allowLiveRead) {
             this.server=server; this.path=path; this.size=attrs.getSize(); this.mtime=attrs.getMTime(); this.channel=channel; this.lastAccess=System.currentTimeMillis();
-            this.cp2kLive=cp2kLive;
+            this.allowLiveRead=allowLiveRead;
         }
         void close() { try { channel.disconnect(); } catch (Exception ignored) {} }
     }
@@ -691,7 +691,8 @@ public final class Bridge {
         try {
             SftpATTRS attrs = channel.stat(sftpLiteral(path));
             if (!attrs.isReg()) throw new IOException("只支持普通文件");
-            synchronized(this) { cleanupStructureSources(); structureSources.put(token, new StructureSource(server,path,attrs,channel,Json.bool(p.get("cp2kLive")))); installed=true; }
+            boolean allowLiveRead=Json.bool(p.get("cp2kLive")) || Json.bool(p.get("lammpsLive"));
+            synchronized(this) { cleanupStructureSources(); structureSources.put(token, new StructureSource(server,path,attrs,channel,allowLiveRead)); installed=true; }
             recent(server, path, false);
             return Json.object().put("source", token).put("size", attrs.getSize()).put("mtime", attrs.getMTime());
         } finally { if(!installed) channel.disconnect(); }
@@ -719,7 +720,7 @@ public final class Bridge {
         if (length < 1 || length > STRUCTURE_CHUNK_LIMIT || size < length || offset < 0 || offset > size - length)
             throw new IOException("无效的结构文件读取区间");
         StructureSource src = acquireStructureSource(token, server, path, size, mtime);
-        boolean appendable = Json.bool(p.get("allowGrowth")) && (src.cp2kLive || basename(path).matches("(?i)(?:OUTCAR|XDATCAR)(?:[._-].*)?|.*\\.xdatcar"));
+        boolean appendable = Json.bool(p.get("allowGrowth")) && (src.allowLiveRead || basename(path).matches("(?i)(?:OUTCAR|XDATCAR)(?:[._-].*)?|.*\\.xdatcar"));
         byte[] bytes;
         try {
             // A JSch SFTP channel has one protocol stream. Index reads and frame seeks must not interleave on it.

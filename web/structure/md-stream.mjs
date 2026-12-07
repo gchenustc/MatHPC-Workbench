@@ -87,17 +87,17 @@ async function readText(read, start, end) {
   return parts.join('');
 }
 
-function parseFrame(text, dump, line, inheritedUnits) {
+function parseFrame(text, dump, line, inheritedUnits,dumpMappings) {
   const hasPrefix = inheritedUnits !== undefined;
   try {
     return dump
-      ? parseLammps(hasPrefix ? `ITEM: UNITS\n${inheritedUnits}\n${text}` : text, 'lammps-dump')
+      ? parseLammps(hasPrefix ? `ITEM: UNITS\n${inheritedUnits}\n${text}` : text, 'lammps-dump',{dumpMappings})
       : parseXyz(text);
   } catch (err) {
     const message = err.message.replace(/^(Line |Incomplete trailing (?:XYZ|LAMMPS dump) frame at line )(\d+):/,
       (_, intro, n) => `${intro}${intro === 'Line ' ? Math.max(line, Number(n) + line - 1 - (hasPrefix ? 2 : 0)) : line}:`);
     if (message === err.message) throw err;
-    throw new (err instanceof RangeError ? RangeError : Error)(message, {cause: err});
+    throw Object.assign(new (err instanceof RangeError ? RangeError : Error)(message, {cause: err}),{dumpColumns:err.dumpColumns});
   }
 }
 
@@ -105,7 +105,7 @@ function parseFrame(text, dump, line, inheritedUnits) {
  * Accepts xyz, extxyz, or lammps-dump. getFrame(index) re-reads and validates one
  * frame, with at most 1 MiB per read (64 MiB cap on the entire frame).
  */
-export async function openMdStream({size, read, format, progress, indexed, requireTerminatedDump=false}) {
+export async function openMdStream({size, read, format, progress, indexed, requireTerminatedDump=false,recoverDumpPrefix=false,dumpMappings}) {
   if (!Number.isSafeInteger(size) || size < 0 || typeof read !== 'function') throw new TypeError('Invalid MD byte source.');
   if (!['xyz', 'extxyz', 'lammps-dump'].includes(format)) throw new Error(`Unsupported streaming MD format: ${format}.`);
   const dump = format === 'lammps-dump';
@@ -114,7 +114,7 @@ export async function openMdStream({size, read, format, progress, indexed, requi
   const frames = [], steps = new Map(), warnings = new Set();
   let current, unitRange, unitText, firstTitle, sourceUnits, allAngstrom = true, allLammps = true;
   let extended = false, allIds = true, trailing = false, moreWarnings = false;
-  let firstFrame, firstExplicitIds, published = 0;
+  let firstFrame, firstExplicitIds, firstColumns, stopped, published = 0;
   function publish() {
     if (!indexed || !frames.length || frames.length === published) return;
     published = frames.length;
@@ -136,7 +136,7 @@ export async function openMdStream({size, read, format, progress, indexed, requi
     const inherited = dump && ownUnits === undefined ? unitRange : undefined;
     let parsed;
     try {
-      parsed = parseFrame(text.join('\n') + (terminated ? '\n' : ''), dump, line, inherited && unitText);
+      parsed = parseFrame(text.join('\n') + (terminated ? '\n' : ''), dump, line, inherited && unitText,dumpMappings);
     } catch (err) {
       if (!terminated && /^Incomplete trailing /.test(err.message)) {
         incomplete(err.message);
@@ -152,6 +152,7 @@ export async function openMdStream({size, read, format, progress, indexed, requi
     }
     if (!frames.length) {
       firstTitle = parsed.frameTitle;
+      firstColumns = parsed.dumpColumns;
       sourceUnits = parsed.sourceUnits;
       if (indexed) { firstFrame = parsed.getFrame(0); firstExplicitIds = parsed.explicitIds; }
     } else if (sourceUnits !== parsed.sourceUnits) sourceUnits = undefined;
@@ -242,14 +243,25 @@ export async function openMdStream({size, read, format, progress, indexed, requi
         break;
     }
   }
-  await scanLines(size, read, accept, (loaded, size) => { progress?.(loaded, size); publish(); });
+  let formatError;
+  try {
+    await scanLines(size, read, (...row)=>{
+      try {accept(...row);}
+      catch (error) {formatError=error;throw error;}
+    }, (loaded, size) => { progress?.(loaded, size); publish(); });
+  } catch (error) {
+    if (!dump || !recoverDumpPrefix || !frames.length || error!==formatError) throw error;
+    stopped=error;
+    current=undefined;
+    warn(error.message+' Only the validated prefix is available.');
+  }
   if (current) incomplete(`Incomplete trailing ${label} frame at line ${current.line}: missing ${expect[current.state]}.`);
   if (!frames.length) throw new Error(`Empty ${label} input.`);
   progress?.(size, size);
   if (moreWarnings) warnings.add('Additional distinct MD frame warnings omitted from the trajectory summary.');
   return makeSource(false);
   function makeSource(pending) {
-  const trajectory = pending || frames.length > 1 || trailing;
+  const trajectory = pending || frames.length > 1 || trailing || Boolean(stopped);
   const summary = [...warnings];
   if (!dump && trajectory && !allIds && !summary.includes(ROW_IDS)) summary.push(ROW_IDS);
   const count = frames.length;
@@ -260,6 +272,7 @@ export async function openMdStream({size, read, format, progress, indexed, requi
     count, trajectory, units: allAngstrom ? 'angstrom' : 'native',
     ...(sourceUnits && {sourceUnits}), ...(allLammps && {lammps: true}), ...(!dump && {explicitIds: allIds}),
     ...(count === 1 && frames[0].step !== undefined && {step: frames[0].step}), warnings:summary,
+    ...(dump && {dumpColumns:firstColumns, unmappedDumpColumns:stopped?.dumpColumns,indexError:stopped?.message}),
     ...(timeline && timeline.snapshot()),
     stepAt(index) { return index < count ? frames[index].step : undefined; },
     findStep(step) {
@@ -275,7 +288,7 @@ export async function openMdStream({size, read, format, progress, indexed, requi
         ...(!dump && trajectory && !firstExplicitIds ? [ROW_IDS] : [])])]};
       const {start, end, line, inherited} = frames[index];
       const prefix = inherited && (await readText(read, inherited.start, inherited.end)).trim();
-      const parsed = parseFrame(await readText(read, start, end), dump, line, prefix);
+      const parsed = parseFrame(await readText(read, start, end), dump, line, prefix,dumpMappings);
       if (parsed.count !== 1 || parsed.trajectory) throw lineError(line, `Expected exactly one complete ${label} frame.`);
       const frame = parsed.getFrame(0);
       if (!dump && trajectory && !parsed.explicitIds) frame.warnings.push(ROW_IDS);

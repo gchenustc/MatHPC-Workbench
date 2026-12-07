@@ -1,3 +1,10 @@
+const femtoseconds = {real:1,metal:1e3,si:1e15,cgs:1e15,electron:1,micro:1e9,nano:1e6};
+
+export function lammpsClock(unitStyle) {
+    if (unitStyle==='lj') return {unit:'τ',factor:1};
+    return Object.hasOwn(femtoseconds,unitStyle) ? {unit:'fs',factor:femtoseconds[unitStyle]} : null;
+}
+
 // Only validated, complete dump frames enter this index. Equal steps in a
 // segment are ambiguous, even when one of them happens to have a closer time.
 export function createLammpsTimeline() {
@@ -20,7 +27,8 @@ export function createLammpsTimeline() {
         function getLammpsSegments() {
             return segments.slice(0, segmentCount).map(({start, end, units}, id) => {
                 end = Math.min(end, count - 1);
-                return {id, start, end, count:end - start + 1, firstStep:steps[start], lastStep:steps[end], units};
+                return {id, start, end, count:end - start + 1, firstStep:steps[start], lastStep:steps[end],
+                    firstTime:times[start], lastTime:times[end], units};
             });
         }
         function matchLammpsRecord(segmentId, record) {

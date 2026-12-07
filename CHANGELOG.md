@@ -1,5 +1,21 @@
 # 更新日志 · Changelog
 
+## 1.1.8 — 2026-12-07
+
+### 简体中文
+
+- LAMMPS 的 MSD 和扩散拟合采用 dump 的真实时间或唯一匹配的日志时间。变步长可按实际时间计算单参考帧 MSD，LJ 约化时间保留 τ。
+- 解析带空格的日志列名和已知浮点打印格式，按实际打印精度核对时间。无法安全拆分的表头可手动确认列角色。
+- 可映射重命名的 dump 坐标、原子 ID 和镜像标志。遇到格式错误的帧会提示位置并保留已验证的前段。
+- 增加可取消的日志刷新和轨迹重读，保存每个运行段的关联，支持从结构帧返回唯一匹配的日志记录。
+
+### English
+
+- LAMMPS MSD and diffusion use recorded dump times or uniquely verified log times. Single-origin MSD handles variable timesteps, and reduced LJ time stays in τ.
+- Read quoted thermo column names and known numeric formats. Frame matching accounts for printed precision, and ambiguous header roles can be assigned manually.
+- Map renamed dump coordinates, IDs, and image flags. Keep the validated prefix and report where indexing stopped.
+- Cancel a refresh, retain run associations, and navigate from a structure frame to its matching log record.
+
 ## 1.1.7 — 2026-12-07
 
 ### 简体中文

@@ -38,4 +38,5 @@
 - 版本 1.1.5 的文件写入通过 SFTP 临时目录暂存。创建新文件使用 OpenSSH 硬链接或遵循 SFTP v3 的不覆盖重命名，覆盖已有普通文件则由服务端完成替换。浏览器的传输取消不受普通任务的 busy 状态阻塞。`tools/test_sftp_writes.js` 用隔离的 ssh2 1.17 回环服务器测试取消、失败、竞争重名和编辑冲突，设置 `RDT_TEST_SSH2` 为模块目录、`RDT_TEST_RUNTIME` 为包含 `build/` 和 `lib/` 的 Java 运行目录即可执行。
 - 版本 1.1.6 的本机 CP2K 预检使用固定 WSL 启动命令。工作目录、程序、依赖和输入正文通过 UTF-8 标准输入传入，仅在 WSL 内写临时 INP。结果继续使用 `RDT_DEP_*` 和 `RDT_CP2K_EXIT`。启动阶段失败通过 `RDT_WSL_STAGE` 转成对应说明。设置 `RDT_CP2K_BINARY`、`RDT_CP2K_DIRECTORY`、`RDT_CP2K_DATA_DIR` 可运行新增的原生 WSL 测试。
 - 版本 1.1.7 的 LAMMPS 解析、导出及轨迹匹配可用 `node --test tools/test_lammps_thermo.js` 验收。设置 `RDT_LAMMPS_ONLY=1` 后运行 `tools/test_structure_live.js`，覆盖右键入口、导出、跨重启匹配、缺帧、记录截断及中英文。手册演示截图来自该合成算例。Windows 安装目录的 `RELEASE-COMMIT.txt` 记录构建提交。
+- 版本 1.1.8 将 LAMMPS 日志读取接入 `lammps-source.mjs` 的范围快照。追加时复用已结束的行，重读未完成的末行。段关联、原子列映射及视图数据都在本机保存。`msd.mjs` 使用 dump 时间或经 `lammps-session.mjs` 核对的日志时间。原生轨迹分析从完整且单一的运行段取帧。浏览器 LAMMPS 测试另覆盖刷新、取消、双向打开、映射和从两种来源读取 MSD 时间。
 - [维护约定](AGENTS.md) 记录桌面与 GitHub 同步发布规则。用同一提交构建桌面包并推送 GitHub。每次升级一起维护双语 README、手册和 [更新日志](CHANGELOG.md)，并核对 Release 标签、附件与桌面安装版本。

@@ -119,7 +119,7 @@ export function bindCurveReadout(plot,readout,data) {
     });
 }
 
-export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,run,cancel,save,saveChart}) {
+export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,run,cancel,save,saveChart,lammps=false}) {
     const panel = el('details','swb-bond-settings swb-msd');
     panel.append(el('summary','','均方位移 (MSD)'));
     const badge = cardStatus(panel.firstElementChild,el);
@@ -128,8 +128,10 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     const frames = el('div','swb-toolbar'), time = el('div','swb-toolbar'), filters = el('div','swb-toolbar');
     const start = input('number',{min:1,step:1,value:'1',required:true});
     const end = input('number',{min:2,step:1,value:'2',required:true});
-    const dt = input('number',{step:'any',placeholder:'默认 1'});
-    const timeBasis = choices([['auto','优先使用原始步号'],['frames','按帧间隔']]);
+    const dt = input('number',{step:'any',placeholder:lammps ? '确认后填写' : '默认 1'});
+    const timeBasis = choices(lammps ? [['auto','优先使用实际时间'],['log','用已核对的日志时间'],
+        ['steps','用步号和恒定步长'],['frames','按帧间隔']] : [['auto','优先使用原始步号'],['frames','按帧间隔']]);
+    const timeStyle=lammps ? choices([['','采用已确认的单位制'],...['real','metal','lj','si','cgs','electron','micro','nano'].map(unit=>[unit,unit])]) : null;
     const interval = input('number',{min:1,step:1,value:'1',required:true});
     const elements = input('text',{placeholder:'全部元素',maxLength:256});
     const ids = input('text',{placeholder:'全部原子',maxLength:1024});
@@ -139,9 +141,12 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     const averageOrigins = input('checkbox');
     frames.append(field('起始帧',start,'此帧是位移参考，图上的时间和 MSD 在这里从零开始。'),
         field('结束帧',end,'计算包含结束帧。可先选一小段已索引的轨迹。'));
-    time.append(field('步长 (fs/step)',dt,'填写一次模拟步的物理时间。留空按 1 fs/step 标注。'),
-        field('时间依据',timeBasis,'优先按文件的原始步号计算时间差。若步号代表帧编号，可切换为按固定帧间隔计时。'),
+    time.append(field('步长 (fs/step)',dt,lammps ? '用文件或已匹配日志的时间时可留空。确认步长恒定后可填写飞秒每步。'
+            : '填写一次模拟步的物理时间。留空按 1 fs/step 标注。'),
+        field('时间依据',timeBasis,lammps ? '自动优先用 dump 的 ITEM: TIME，其次用匹配日志的 Time。约化时间仍使用 τ。'
+            : '优先按文件的原始步号计算时间差。若步号代表帧编号，可切换为按固定帧间隔计时。'),
         field('无步号时每帧步数',interval,'例如每 100 个模拟步保存一帧，就填 100。'));
+    if (timeStyle) time.append(field('轨迹时间单位制',timeStyle,'仅在 dump 未提供单位制时使用。请选择该段实际采用的 LAMMPS 单位制。'));
     filters.append(field('元素筛选',elements,'只计算指定元素的曲线，多个元素用逗号分隔。'),
         field('原子 ID 筛选',ids,'只计算指定 ID 的曲线，可同时筛选元素。ID 使用文件中的原子编号。'),
         field('坐标',coordinates,'解缠用于还原跨周期的连续轨迹。自动模式优先使用文件中的解缠坐标或镜像标志；固定晶胞缺少这些数据时，按相邻帧的最小镜像还原。原始坐标适合已解缠或非周期轨迹。'),
@@ -182,7 +187,7 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     head.append(chartTitle,button('关闭图表',() => dialog.close()));
     chartTitle.id = 'swb-msd-chart-title'; dialog.setAttribute('aria-labelledby',chartTitle.id);
     const plot = el('canvas','swb-msd-chart');
-    plot.setAttribute('aria-label','以飞秒为横轴的均方位移曲线');
+    plot.setAttribute('aria-label','均方位移随时间的曲线');
     const summary = el('p','swb-hint'), readings = el('p','swb-hint swb-msd-readout');
     const selection = el('div','swb-msd-selection');
     const saveStatus = el('p','swb-hint'); saveStatus.setAttribute('role','status');
@@ -191,8 +196,9 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     const lower = input('number',{min:0,step:'any',required:true});
     const upper = input('number',{min:0,step:'any',required:true});
     const fitButton = el('button','swb-primary','拟合扩散系数'); fitButton.type = 'submit';
-    fitControls.append(field('拟合起点 (fs)',lower,'也可以在图上拖选时间区间。请选择近似线性的扩散阶段。'),
-        field('拟合终点 (fs)',upper),fitButton,button('推荐拟合区间',suggestFit),
+    const fitFrom=field('拟合起点 (fs)',lower,'也可以在图上拖选时间区间。请选择近似线性的扩散阶段。');
+    const fitTo=field('拟合终点 (fs)',upper);
+    fitControls.append(fitFrom,fitTo,fitButton,button('推荐拟合区间',suggestFit),
         button('清除拟合',() => { fit = null; fitHint.textContent = ''; fitStatus.textContent = ''; refreshPlot(); }));
     onSubmit(fitControls,applyFit);
     const fitStatus = el('div','swb-fit-result'); fitStatus.setAttribute('role','status');
@@ -205,7 +211,7 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
             curves.push({label:line.label+' 拟合',color,dash:true,x:[fit.start,fit.end],
                 y:[line.intercept+line.slope*fit.start,line.intercept+line.slope*fit.end]});
         }
-        return {kind:'msd',title:'均方位移 (MSD)',xLabel:'时间 (fs)',yLabel:'MSD ('+result.unit+')',note:summary.textContent,curves};
+        return {kind:'msd',title:'均方位移 (MSD)',xLabel:'时间 ('+result.timeUnit+')',yLabel:'MSD ('+result.unit+')',note:summary.textContent,curves};
     },saveChart);
     mountAnalysisLayout(dialog,{heading:head,chart:[summary,plot,readings,selection,chartContext],sidebar:[fitHint,fitStatus],
         footer:[dialogExport,figure,saveStatus],controls:[fitControls],controlsName:'扩散系数拟合',controlsOpen:true});
@@ -226,8 +232,8 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
         if (!result) return;
         try {
             fit = fitDiffusion(result,selected,lower.valueAsNumber,upper.valueAsNumber);
-            fitStatus.replaceChildren(el('p','swb-hint',`${readable(fit.start)}–${readable(fit.end)} fs · ${fit.points} 点 · 每点 ${fit.origins[0]}–${fit.origins[1]} 个时间起点`),
-                ...fit.fits.map(row => el('p','',`${row.label} · D = ${readable(row.diffusion)} ${result.unit}/fs${row.cmSquaredPerSecond === null ? '' : ` (${readable(row.cmSquaredPerSecond)} cm²/s)`} · R² ${row.rSquared === null ? '—' : readable(row.rSquared)}${row.sensitivity ? ` · 邻近区间的 D 为 ${row.sensitivity.map(readable).join('–')}` : ''}${row.diffusion < 0 ? ' · 斜率为负，请检查拟合区间' : ''}`)));
+            fitStatus.replaceChildren(el('p','swb-hint',`${readable(fit.start)}–${readable(fit.end)} ${result.timeUnit} · ${fit.points} 点 · 每点 ${fit.origins[0]}–${fit.origins[1]} 个时间起点`),
+                ...fit.fits.map(row => el('p','',`${row.label} · D = ${readable(row.diffusion)} ${result.unit}/${result.timeUnit}${row.cmSquaredPerSecond === null ? '' : ` (${readable(row.cmSquaredPerSecond)} cm²/s)`} · R² ${row.rSquared === null ? '—' : readable(row.rSquared)}${row.sensitivity ? ` · 邻近区间的 D 为 ${row.sensitivity.map(readable).join('–')}` : ''}${row.diffusion < 0 ? ' · 斜率为负，请检查拟合区间' : ''}`)));
         } catch (error) { fit = null; fitStatus.textContent = error.message; }
         refreshPlot();
     }
@@ -259,16 +265,15 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
         applyFit();
     });
     bindCurveReadout(plot,readings,()=>result && ({
-        geometry:plotGeometry,x:result.times,xUnit:'fs',yUnit:result.unit,series:result.channels,selected,
+        geometry:plotGeometry,x:result.times,xUnit:result.timeUnit,yUnit:result.unit,series:result.channels,selected,
         sampleInfo:i=> (result.averageOrigins ? result.times.length-i : 1)+' 个时间起点'
     }));
     async function calculate() {
         if (running || count<2 || !run) return;
-        const settings = {start:start.valueAsNumber-1,end:end.valueAsNumber-1,dt:dt.value === '' ? 1 : dt.valueAsNumber,
-            stepsPerFrame:interval.valueAsNumber,timeBasis:timeBasis.value,groups:groups.chosen(),directions:directions.chosen(),
+        const settings = {start:start.valueAsNumber-1,end:end.valueAsNumber-1,dt:dt.value === '' && !lammps ? 1 : dt.valueAsNumber,
+            stepsPerFrame:interval.valueAsNumber,timeBasis:timeBasis.value,lammpsTimeStyle:timeStyle?.value || undefined,groups:groups.chosen(),directions:directions.chosen(),
             elements:split(elements.value),ids:split(ids.value),coordinates:coordinates.value,drift:drift.value,assumeOrder:assumeOrder.checked,
             defaultDt:dt.value === '',averageOrigins:averageOrigins.checked};
-        const defaultTime = dt.value === '';
         running = true; submit.disabled = true; stop.disabled = false; stop.hidden = false;
         const snapshot = context.start();
         progress.hidden = false; progress.max = Math.max(1,settings.end-settings.start+1); progress.value = 0;
@@ -284,12 +289,17 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
             const chosen=result.channels.map(c=>c.key).filter(key=>template?.selected?.includes(key));
             selected=new Set(chosen.length ? chosen : result.channels.map(c=>c.key));
             context.complete(snapshot);
-            const time = result.withSteps ? '采用原始步号' : `按每帧 ${result.stepsPerFrame} 步计时`;
+            const time = result.timeSource==='dump' ? '采用 dump 的 ITEM: TIME' : result.timeSource==='log' ? '采用已核对的日志时间'
+                : result.withSteps ? '采用原始步号' : `按每帧 ${result.stepsPerFrame} 步计时`;
+            const clock=result.timeStyle ? result.timeUnit : `${result.defaultDt ? '默认 ' : ''}${result.dt} fs/step`;
             const reference = result.averageOrigins ? '多时间起点平均' : `参考第 ${result.start+1} 帧`;
-            summary.textContent = `第 ${result.start+1}–${result.end+1} 帧 · ${reference} · ${defaultTime ? '默认 ' : ''}${result.dt} fs/step · ${time} · ${MODES[result.positions]} · ${DRIFT[result.drift]}`;
+            result.xLabel=`时间 (${result.timeUnit})`;
+            summary.textContent = `第 ${result.start+1}–${result.end+1} 帧 · ${reference} · ${clock} · ${time} · ${MODES[result.positions]} · ${DRIFT[result.drift]}`;
+            fitFrom.firstElementChild.textContent=`拟合起点 (${result.timeUnit})`;
+            fitTo.firstElementChild.textContent=`拟合终点 (${result.timeUnit})`;
             lower.value = template?.lower || '0'; upper.value = template?.upper || String(result.times.at(-1));
             template=null;
-            status.textContent = `${result.channels.length} 条曲线 · ${result.times.length} 帧 · ${defaultTime ? '默认 ' : ''}${result.dt} fs/step`;
+            status.textContent = `${result.channels.length} 条曲线 · ${result.times.length} 帧 · ${clock}`;
             readings.textContent = ''; saveStatus.textContent = '';
             view.hidden = false; exportButton.hidden = !save;
             badge(result.channels.length+' 条曲线');
@@ -314,7 +324,7 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
             if (dialog.open) saveStatus.textContent = error.message; else status.textContent = error.message;
         }
     }
-    const settingsFields = {start,end,dt,timeBasis,interval,elements,ids,coordinates,drift,assumeOrder,averageOrigins};
+    const settingsFields = {start,end,dt,timeBasis,...(timeStyle && {timeStyle}),interval,elements,ids,coordinates,drift,assumeOrder,averageOrigins};
     for (const [id,control] of [...groups.controls,...directions.controls]) settingsFields['option-'+id] = control;
     panel.append(mountAnalysisPresets(doc,'msd',{capture:()=>({fields:captureFields(settingsFields),lower:lower.value,upper:upper.value,selected:[...selected]}),
         restore:value=>{applyFields(settingsFields,value.fields);template=value;customEnd=end.value!==String(Math.max(2,count));context.update();}}));

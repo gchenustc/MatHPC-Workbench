@@ -990,20 +990,35 @@ When the WSL check cannot enter the directory or find CP2K, correct that field a
 1. In Files, open `log.lammps` or right-click any file containing LAMMPS thermodynamic output and choose **LAMMPS analysis**. A scheduler transcript such as `production.stdout` works through the same menu. Analysis runs locally and uses the active connection to read the file.
 2. Use **Run segment** to switch between equilibration, production, minimization, and restart logs. The summary shows the output style, unit system, and extensive normalization. Single-line tables, multi-line records, and LAMMPS compact YAML are supported. Log files can be up to 64 MiB.
 3. Choose an X axis and a quantity to plot. Use simulation time when the MD output contains a verified `Time` column. Use step or record index with logs that omit time. Minimization uses iteration steps. Curves are available for the columns recorded by the calculation.
-4. Click a plotted point or enter a record number. Expand **View source** for the corresponding lines, or **Read diagnostics** for missing values, warnings, and unfinished records. Reopen a growing log to read a new snapshot.
-5. Use **Column roles and units** to confirm missing metadata or identify renamed step and time columns. Custom quantities can be plotted by their original names. Check units and normalization before comparing segments.
+4. Click a plotted point or enter a record number. Expand **View source** for the corresponding lines, or **Read diagnostics** for missing values, warnings, and unfinished records. Use **Refresh log** to read completed records while a job writes to the file. A growing log retains the active record and its binding. If the file was rewritten or shortened, review it and link the trajectory again. **Cancel read** stops a refresh in progress.
+5. Use **Column roles and units** to confirm missing metadata or identify renamed step and time columns. Column names with spaces can be restored from the echoed `thermo_modify colname` command. If the header remains ambiguous, compare the numbered columns with the raw header and assign their roles. Check units and normalization before comparing segments.
 
 ![LAMMPS run selector, plot, structure matching, and export](images/90-lammps-analysis-en.png)
 
 ### 8.2 Open a matching trajectory frame
 
 1. Choose **Link dump or data** and enter a filename from the remote directory or an absolute path. Select the actual format for custom filenames. Use a native text `dump atom/custom` trajectory or a `data` reference structure.
-2. Choose the trajectory segment belonging to the log segment. Check step ranges after restarts. If the dump contains `ITEM: TIME` and omits the unit style, confirm it with **Confirm trajectory unit style**. The workbench checks the step for uniqueness and compares time and units wherever both files provide them.
+2. Choose the trajectory segment belonging to the log segment. Check step and time ranges after restarts. If the dump contains `ITEM: TIME` and omits the unit style, confirm it with **Confirm trajectory unit style**. A match checks step uniqueness, available units, and time at the known printed precision. Bindings are saved per log segment. Use **Refresh trajectory** to index a new snapshot of the linked dump.
 3. Click **Open matched frame**. When thermo sampled a step with no complete frame, a notice appears. **Open nearby step**, where available, displays the actual step it will open. For a static `data` file, use **Open reference structure**.
-4. In the workbench, select an atom and expand **Edit → Atoms** to inspect the available velocity, charge, force, and molecule ID. These fields come from `vx/vy/vz`, `q`, `fx/fy/fz`, and `mol` when present in the dump.
+4. In the workbench, choose **View LAMMPS log for this frame** to find the frame's unique record in the linked run. Select an atom and expand **Edit → Atoms** to inspect the available velocity, charge, force, and molecule ID. These fields come from `vx/vy/vz`, `q`, `fx/fy/fz`, and `mol` when present in the dump.
 
 ![Matched dump frame with atom properties](images/91-lammps-frame.png)
 
 ### 8.3 Export for Origin
 
 Select **Plotted columns** or **All columns in segment**, then click **Export .dat** and choose a local file. DAT uses tabs and includes unit style, column units, and segment information in comments. The first two columns are the record index and source line. Missing values are represented as `NaN`. Import using tab delimiters in Origin and choose time, step, or record index as X.
+
+### 8.4 Map renamed dump columns
+
+1. If coordinate names were changed, opening the trajectory offers a column mapping. Available trajectories can also be mapped through **Map dump columns** in log analysis or **Edit → LAMMPS metadata** in the workbench.
+2. Select Cartesian or fractional coordinates and choose wrapped or unwrapped based on the dump command. Assign the three coordinate columns and the available atom ID, type, and element fields. Select all three image flag columns when they are available. Applying the map reindexes the file. A malformed frame leaves a diagnostic and preserves the previously validated frames.
+
+![Column mapping for a renamed dump](images/92-lammps-column-mapping.png)
+
+### 8.5 Use recorded time for MSD
+
+1. Open **Analysis → Mean squared displacement (MSD)** and select frames from one trajectory segment. The default uses `ITEM: TIME` first, followed by uniquely verified thermo time. To select the latter directly, choose **Use verified log time**. When the dump omits its unit style, confirm **Trajectory time unit style**.
+2. For files that omit time, enter the actual fs/step after confirming the timestep is constant. Use single-origin MSD with variable timesteps. Multi-origin averaging requires equally spaced frames.
+3. The plot, diffusion fit, and DAT include the time source and unit. Physical time is converted to fs. Reduced LJ time uses τ.
+
+![LAMMPS MSD calculated with recorded time](images/93-lammps-msd-time.png)

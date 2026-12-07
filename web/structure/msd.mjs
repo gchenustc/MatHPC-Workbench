@@ -1,6 +1,7 @@
 import {knownPeriodicAxes, nearestImageSolver, sub} from './visual/bonds.mjs';
 import {atomicWeight} from './atomic-weights.mjs';
 import {makeLagAccumulator} from './msd-fft.mjs';
+import {lammpsClock} from './lammps-timeline.mjs';
 
 export const MSD_DIRECTIONS = Object.freeze({total:'总 MSD', x:'X', y:'Y', z:'Z'});
 const PAUSE = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -67,10 +68,10 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
     if (![start,end].every(Number.isInteger) || start < 0 || length < 2 || end >= source.count) {
         throw new RangeError('请选择至少两个已索引的连续帧。');
     }
-    if (!Number.isFinite(dt) || !(dt > 0) || !Number.isSafeInteger(stepsPerFrame) || stepsPerFrame < 1) {
+    if (!Number.isSafeInteger(stepsPerFrame) || stepsPerFrame < 1) {
         throw new RangeError('时间步长须为正数，每帧间隔须为正整数。');
     }
-    if (!['auto','raw','mic'].includes(settings.coordinates) || !['auto','frames'].includes(settings.timeBasis) ||
+    if (!['auto','raw','mic'].includes(settings.coordinates) || !['auto','steps','frames','log'].includes(settings.timeBasis) ||
         !['none','mean','mass'].includes(drift) ||
         !settings.groups.length || !settings.groups.every(key => ['all','element','atom'].includes(key)) ||
         !settings.directions.length || !settings.directions.every(key => Object.hasOwn(MSD_DIRECTIONS,key))) {
@@ -79,6 +80,26 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
     signal?.throwIfAborted();
     const reference = await source.getFrame(start);
     signal?.throwIfAborted();
+    const lammps = reference.lammps === true || source.format === 'lammps-dump';
+    if (lammps && source.getLammpsSegments && !source.getLammpsSegments().some(run=>run.start<=start && end<=run.end)) {
+        throw new Error('请选择同一 LAMMPS 轨迹段内的帧。续算前后的位移分别计算。');
+    }
+    const auto = settings.timeBasis==='auto', logOnly=settings.timeBasis==='log';
+    const nativeTime=lammps && auto && Number.isFinite(reference.time);
+    const useLog=(logOnly || lammps && auto && !nativeTime) && Number.isFinite(reference.lammpsLogTime);
+    if (logOnly && !useLog) throw new Error('所选起始帧没有已核对的日志时间。');
+    const timeStyle=nativeTime ? reference.sourceUnits ?? reference.lammpsTimeUnits ?? settings.lammpsTimeStyle : useLog ? reference.lammpsLogUnits : undefined;
+    const clock=nativeTime || useLog ? lammpsClock(timeStyle) : null;
+    if ((nativeTime || useLog) && !clock) throw new Error('请先确认 LAMMPS 时间的单位制。');
+    if (!clock && (!Number.isFinite(dt) || dt <= 0 || lammps && settings.defaultDt)) {
+        throw new Error(lammps ? '轨迹缺少已核对的时间。若确认步长恒定，请填写实际步长。' : '时间步长须为正数。');
+    }
+    const withSteps=!clock && settings.timeBasis!=='frames' && Number.isSafeInteger(reference.step);
+    if (settings.timeBasis==='steps' && !withSteps) throw new Error('所选起始帧没有可靠步号。');
+    const timeOf=frame=>nativeTime ? frame.time : frame.lammpsLogTime;
+    const timeOrigin=clock ? timeOf(reference) : null;
+    const timeUnit=clock?.unit ?? 'fs';
+    const timeSource=nativeTime ? 'dump' : useLog ? 'log' : withSteps ? 'step' : 'frames';
     const hasIds = reference.explicitIds === true;
     if (!hasIds && source.format !== 'xdatcar' && !settings.assumeOrder) {
         throw new Error('轨迹缺少显式原子 ID。若确认各帧的原子顺序一致，请勾选后再计算。');
@@ -94,7 +115,6 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
     const axes = positions === 'mic' ? periodicAxes(reference) : [];
     const periodic = axes.some(Boolean);
     const nearest = periodic ? nearestImageSolver(reference.cell,axes) : null;
-    const withSteps = settings.timeBasis === 'auto' && Number.isSafeInteger(reference.step);
     const times = new Float64Array(length);
     const coord = (atom,frame) => {
         const point = positions === 'unwrapped' && frame.coordinateKind === 'image' ? atom.unwrappedPosition : atom.position;
@@ -132,14 +152,19 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
             periodic && !sameCell(reference.cell,frame.cell))) {
             throw new Error(`第 ${number} 帧的周期边界或晶胞发生变化。变胞轨迹请使用解缠坐标或同时输出 ix/iy/iz。`);
         }
-        if (withSteps) {
+        if (clock) {
+            const units=nativeTime ? frame.sourceUnits ?? frame.lammpsTimeUnits ?? settings.lammpsTimeStyle : frame.lammpsLogUnits;
+            const value=timeOf(frame);
+            if (units!==timeStyle || !Number.isFinite(value)) throw new Error(`第 ${number} 帧缺少同一单位制下已核对的时间。`);
+            times[row]=(value-timeOrigin)*clock.factor;
+        } else if (withSteps) {
             if (!Number.isSafeInteger(frame.step) || frame.step <= lastStep) {
                 throw new Error(`第 ${number} 帧缺少递增的步号。若各帧间隔相同，可改用“按帧间隔”。`);
             }
             times[row] = (frame.step - reference.step)*dt;
             lastStep = frame.step;
         } else times[row] = row*stepsPerFrame*dt;
-        if (!Number.isFinite(times[row]) || times[row] <= times[row-1]) throw new Error('时间轴超过可表示范围。');
+        if (!Number.isFinite(times[row]) || times[row] <= times[row-1]) throw new Error('时间未严格递增或超过可表示范围。');
         const byId = hasIds ? new Map(frame.atoms.map(atom => [String(atom.id),atom])) : null;
         if (byId && byId.size !== frame.atoms.length) throw new Error(`第 ${number} 帧含有重复原子 ID。`);
         for (const group of groups.values()) group.sum = [0,0,0];
@@ -181,7 +206,7 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
     if (averageOrigins) {
         const frameTime = times[1];
         if (times.some((time,i) => Math.abs(time/frameTime-i) > 1e-8*Math.max(1,i)))
-            throw new Error('多时间起点平均需要等间隔帧；请核对步号或选择固定帧间隔。');
+            throw new Error('多时间起点平均需要等间隔帧；变步长轨迹可使用单一参考帧。');
         for (const channel of channels) channel.values.fill(0);
         const accumulate = length >= 96 ? makeLagAccumulator(length) : undefined;
         const moved = new Float64Array(length);
@@ -207,14 +232,14 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
         if (channels.some(channel => channel.values.some(value => !Number.isFinite(value)))) throw new Error('计算均方位移时溢出。');
     }
     signal?.throwIfAborted();
-    const unit = reference.units === 'angstrom' ? 'Å²' : `${reference.sourceUnits || '原始长度单位'}²`;
-    return {times,channels,unit,start,end,dt,stepsPerFrame,withSteps,defaultDt:Boolean(settings.defaultDt),drift,averageOrigins,
+    const unit = reference.units === 'angstrom' ? 'Å²' : reference.sourceUnits==='lj' ? 'σ²' : `${reference.sourceUnits || '原始长度单位'}²`;
+    return {times,channels,unit,start,end,dt,stepsPerFrame,withSteps,timeSource,timeStyle,timeUnit,defaultDt:!clock && Boolean(settings.defaultDt),drift,averageOrigins,
         positions:periodic ? 'mic' : positions === 'mic' ? 'raw' : positions};
 }
 
 export function fitDiffusion(result, selected, start, end) {
     if (![start,end].every(Number.isFinite) || start < 0 || end <= start)
-        throw new Error('请填写有效的拟合时间范围（fs）。');
+        throw new Error('请填写有效的拟合时间范围。');
     const left = lowerBound(result.times,start), right = lowerBound(result.times,end,true)-1;
     const count = right-left+1;
     if (count < 3) throw new Error('拟合区间至少需要 3 个采样点。');
@@ -229,7 +254,7 @@ export function fitDiffusion(result, selected, start, end) {
         const estimates = nearby.map(([a,b]) => linearFit(result.times,channel.values,a,b).slope/(2*dimension));
         return {key:channel.key,label:channel.label,slope,intercept,diffusion,rSquared,
             sensitivity:estimates.length ? [Math.min(...estimates),Math.max(...estimates)] : null,
-            cmSquaredPerSecond:result.unit === 'Å²' ? diffusion*.1 : null};
+            cmSquaredPerSecond:result.unit === 'Å²' && (result.timeUnit ?? 'fs')==='fs' ? diffusion*.1 : null};
     });
     if (!fits.length) throw new Error('请勾选至少一条曲线。');
     return {start:result.times[left],end:result.times[right],points:count,fits,
@@ -280,16 +305,20 @@ export function suggestDiffusionRange(result,selected) {
 export function msdData(result, selected, fit) {
     const channels = result.channels.filter(c => selected.has(c.key));
     if (!channels.length) throw new Error('请勾选要导出的曲线。');
-    const time = result.withSteps ? 'file steps' : `frame interval ${result.stepsPerFrame} steps`;
+    const timeUnit=result.timeUnit ?? 'fs';
+    const time = result.timeSource==='dump' ? 'LAMMPS dump ITEM: TIME' : result.timeSource==='log' ? 'verified LAMMPS thermo Time'
+        : result.withSteps ? 'file steps' : `frame interval ${result.stepsPerFrame} steps`;
+    const clock=result.timeStyle ? `unit style: ${result.timeStyle}; displayed time: ${timeUnit}`
+        : `dt = ${result.dt} fs/step${result.defaultDt ? ' (default)' : ''}`;
     const rows = [`# MSD relative to frame ${result.start+1}; length squared: ${result.unit}`,
-        `# dt = ${result.dt} fs/step${result.defaultDt ? ' (default)' : ''}; time source: ${time}; coordinate mode: ${result.positions}; system drift: ${result.drift ?? 'none'}`,
-        ['time_fs', ...channels.map(c => c.key.replace(/:/g,'_')+(result.unit === 'Å²' ? '_A2' : '_native2'))].join('\t')];
+        `# ${clock}; time source: ${time}; coordinate mode: ${result.positions}; system drift: ${result.drift ?? 'none'}`,
+        [timeUnit==='τ' ? 'time_tau' : 'time_fs', ...channels.map(c => c.key.replace(/:/g,'_')+(result.unit === 'Å²' ? '_A2' : '_native2'))].join('\t')];
     if (result.averageOrigins) rows[0] = '# MSD averaged across all time origins in frames '+(result.start+1)+'–'+(result.end+1)+'; length squared: '+result.unit;
     if (result.averageOrigins) rows[2] += '\torigin_count';
     if (fit) {
-        const notes = ['# Diffusion fit: '+fit.start+'–'+fit.end+' fs; '+fit.points+' points'];
+        const notes = ['# Diffusion fit: '+fit.start+'–'+fit.end+' '+timeUnit+'; '+fit.points+' points'];
         for (const row of fit.fits.filter(row => selected.has(row.key))) notes.push('# '+row.key+' D='+row.diffusion+' '+result.unit+
-            '/fs; R2='+(row.rSquared ?? 'n/a')+(row.cmSquaredPerSecond === null ? '' : '; D='+row.cmSquaredPerSecond+' cm^2/s')+
+            '/'+timeUnit+'; R2='+(row.rSquared ?? 'n/a')+(row.cmSquaredPerSecond === null ? '' : '; D='+row.cmSquaredPerSecond+' cm^2/s')+
             (row.sensitivity ? '; neighbor-window D range='+row.sensitivity.join(' to ') : ''));
         rows.splice(2,0,...notes);
     }

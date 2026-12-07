@@ -289,11 +289,15 @@ function readScientificFocus(value) {
             trajectory:optionalPath(value.trajectory),focus:value.focus?.kind==='frame' ? readScientificFocus(value.focus) : undefined};
     }
     const bounded=(n,max)=>Number.isSafeInteger(n) && n>=0 && n<=max;
-    if (kind==='frame' && ['lammps-data','lammps-dump'].includes(format)) {
+    if (kind==='lammps-log' || kind==='frame' && ['lammps-data','lammps-dump'].includes(format)) {
         if (!optionalPath(related)?.startsWith('/') || !bounded(ordinal,100000) ||
             typeof value.fingerprint!=='string' || !/^\d+:\d+$/.test(value.fingerprint) ||
             (format==='lammps-data' ? ordinal!==0 || step!=null : !Number.isSafeInteger(step))) return null;
+        const runKey=typeof value.runKey==='string' && value.runKey.length<=8192 ? value.runKey : undefined;
+        const dumpRun=typeof value.dumpRun==='string' && value.dumpRun.length<=256 ? value.dumpRun : undefined;
+        if (kind==='lammps-log' && (!runKey || !dumpRun)) return null;
         return {kind,path:related,ordinal,step,format,fingerprint:value.fingerprint,
+            runKey,dumpRun,mappingKey:typeof value.mappingKey==='string' && value.mappingKey.length<=32768 ? value.mappingKey : undefined,
             time:Number.isFinite(value.time) ? value.time : undefined,
             sourceUnits:typeof value.sourceUnits==='string' && /^[a-z][\w-]{0,24}$/i.test(value.sourceUnits) ? value.sourceUnits : undefined};
     }
@@ -318,11 +322,14 @@ async function openStructureWindow(ev,payload) {
     if (mode==='cp2k-structure' && (focus?.kind!=='cp2k' || focus.path!==remotePath)) return false;
     if (!isAppFrame(ev) && (!caller || caller.server!==server || (!focus && mode!=='electronic'))) return false;
     if (!['structure','vasp-output','electronic','cp2k-output','cp2k-structure','lammps-output'].includes(mode)) return false;
+    if (focus?.kind==='lammps-log' && mode!=='lammps-output') return false;
     if (typeof server !== 'string' || !server || server.length > 180 || server.includes('\0') ||
         typeof remotePath !== 'string' || !remotePath.startsWith('/') || remotePath.length > 4096 || remotePath.includes('\0')) return false;
     for (const context of structureWindows.values()) {
         if (context.server !== server || context.path !== remotePath || context.mode !== mode || context.win.isDestroyed()) continue;
         if (mode==='cp2k-structure' && JSON.stringify(context.focus)!==JSON.stringify(focus)) continue;
+        if (mode==='structure' && focus?.format==='lammps-dump' &&
+            (context.focus?.fingerprint!==focus.fingerprint || context.focus?.mappingKey!==focus.mappingKey)) continue;
         if (context.win.isMinimized()) context.win.restore();
         context.win.show(); context.win.focus();
         if (focus) context.win.webContents.send('rdt-scientific-focus',focus);

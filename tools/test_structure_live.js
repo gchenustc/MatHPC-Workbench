@@ -80,7 +80,7 @@ const outside = [
     'Si 10.5 2.5 3.5 F F F','O 3.5 2.5 3.5 T T T',''
 ].join('\n');
 const lammpsPath = `${root}/sample.data`;
-const lammpsLog = root+'/production.stdout', lammpsDump = root+'/dump.production';
+const lammpsLog = root+'/production.stdout', lammpsDump = root+'/dump.production', renamedDump=root+'/dump.renamed', lammpsNoTime=root+'/dump.without-time';
 const lammpsTranscript = [
     'LAMMPS (22 Jul 2025)', 'units metal', 'dimension 3', 'thermo_style custom step time temp pe press', 'run 300',
     'Step Time Temp PotEng Press', '0 0 298.3 -13.1 2.1', '100 .12345679 303.1 -12.9 1.8',
@@ -337,7 +337,7 @@ function fixture() {
                         if (/^\/fixture\/(?:KPOINTS|INCAR|POSCAR|CONTCAR)\.broken$/.test(args.path)) {
                             reply(res,'application/json',JSON.stringify({error:'文件不存在'}));return;
                         }
-                        assert.ok([lammpsDump,source,slabPath,largePath,crowdedPath,outsidePath,outcarPath,oszicarPath,altOutcar,
+                        assert.ok([lammpsLog,lammpsDump,renamedDump,lammpsNoTime,source,slabPath,largePath,crowdedPath,outsidePath,outcarPath,oszicarPath,altOutcar,
                             linkPath,refOutcar,noCellPath,pdbRoundtrip,recoveryOrdinalPath,pickPath,overlapPath,flaggedPath,crossingPath,...Object.keys(electronicFiles),...Object.keys(cp2kFiles)].includes(args.path),'unexpected structureStat path '+args.path);
                         const gate = args.path===holdRead?.path ? holdRead : null;
                         if (gate) await gate.promise;
@@ -346,7 +346,7 @@ function fixture() {
                         break;
                     }
                     case 'structureChunk': {
-                        assert.ok([lammpsDump,source, slabPath, largePath,outcarPath,oszicarPath,altOutcar,linkPath,refOutcar,noCellPath,recoveryOrdinalPath,...Object.keys(electronicFiles),...Object.keys(cp2kFiles)].includes(args.path));
+                        assert.ok([lammpsLog,lammpsDump,renamedDump,lammpsNoTime,source, slabPath, largePath,outcarPath,oszicarPath,altOutcar,linkPath,refOutcar,noCellPath,recoveryOrdinalPath,...Object.keys(electronicFiles),...Object.keys(cp2kFiles)].includes(args.path));
                         assert.equal(args.source, (args.path === largePath && largeStats > 1 ? 'b' : 'a').repeat(64));
                         const bytes = Buffer.from(files.get(args.path));
                         assert.equal(args.size, bytes.length);
@@ -554,6 +554,8 @@ async function exercise(cdp, f) {
     if (process.env.RDT_LAMMPS_ONLY === '1') {
         f.files.set(lammpsLog,lammpsTranscript);
         f.files.set(lammpsDump,lammpsSnapshots);
+        f.files.set(renamedDump,lammpsSnapshots.replaceAll('ITEM: ATOMS id type element x y z ','ITEM: ATOMS tag type element Xpos Ypos Zpos '));
+        f.files.set(lammpsNoTime,lammpsSnapshots.replace(/ITEM: TIME\n[^\n]*\n/g,''));
         const control = name => '[data-la="'+name+'"]';
         const controlExpr = name => 'document.querySelector('+q(control(name))+')';
         const enter = (selector,value,event='change') => cdp.eval(`(() => {
@@ -561,6 +563,16 @@ async function exercise(cdp, f) {
             el.dispatchEvent(new Event(${q(event)},{bubbles:true}));
         })()`);
         const change = (name,value) => enter(control(name),value);
+        const calculateNativeMsd = async () => {
+            await cdp.eval(`(() => {
+                const el=[...document.querySelectorAll('.swb-msd label')].find(node=>node.firstElementChild?.textContent==='结束帧').control;
+                el.value='2';el.dispatchEvent(new Event('change',{bubbles:true}));
+            })()`);
+            await button('计算 MSD');
+            await wait('MSD completes with native timestamps','document.querySelector(".swb-msd-status")?.textContent.includes("1 条曲线")');
+            await clickText('.swb-msd button','导出 DAT');
+            return (await saves()).at(-1).text;
+        };
         const openLog = async () => {
             await listing();
             await cdp.eval(`[...document.querySelectorAll('#fileList .file')].find(row=>row.querySelector('.fileName').textContent==='production.stdout').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
@@ -613,10 +625,24 @@ async function exercise(cdp, f) {
         assert.equal(await cdp.eval(controlExpr('record')+'.max'),'2','unterminated thermo row remains outside the analysis');
         await change('structure-segment',0);
         await wait('contradicting times block a same-step match',controlExpr('match-status')+'?.textContent.includes("不一致")');
+        await change('structure-segment',1);
+        await change('record',2);
+        f.files.set(lammpsLog,lammpsTranscript+'1 -12.6 2.1\n');
+        await click(control('refresh-log'));
+        await wait('refresh completes the previous text row',controlExpr('record')+'?.max==="3"');
+        assert.equal(await cdp.eval(controlExpr('record')+'.value'),'2','refresh retains the selected record');
+        assert.equal(await cdp.eval(controlExpr('structure-segment')+'.value'),'1','refresh retains the selected dump segment');
         await change('segment',0);
-        await change('structure-segment',0);
+        assert.equal(await cdp.eval(controlExpr('structure-segment')+'.value'),'0','the first run remembers its own trajectory binding');
         await change('record',2);
         await wait('rounded thermo clock matches the exact dump step',controlExpr('open-frame')+'?.disabled===false');
+        f.deferRpc('structureStat',lammpsDump);
+        try {
+            await click(control('refresh-dump'));
+            await wait('reading exposes a cancel button','!!'+controlExpr('cancel-read'));
+            await click(control('cancel-read'));
+            await wait('cancel retained the prior trajectory',controlExpr('open-frame')+'?.disabled===false');
+        } finally {f.releaseRpc();}
         await screenshot('89-lammps-analysis',null,true);
         await cdp.eval('window.rdtLocale.setLanguage("en")');
         await wait('language switches without clearing the match',controlExpr('open-frame')+'?.textContent==="Open matched frame" && '+controlExpr('record')+'?.value==="2"');
@@ -627,8 +653,37 @@ async function exercise(cdp, f) {
         await chooseAtom();
         await wait('selected atom shows charge','document.querySelector(".swb")?.textContent.includes("-0.25")');
         await screenshot('91-lammps-frame',null,true);
-        await cdp.eval('leaveStructure()');
-        await openLog();
+        const native=await calculateNativeMsd();
+        assert.match(native,/LAMMPS dump ITEM: TIME/);
+        assert.ok(Math.abs(Number(native.trim().split('\n').at(-1).split('\t')[0])-123.456789023)<1e-8);
+        await cdp.eval('document.querySelector(".swb-msd").open=true');
+        await clickText('.swb-msd button','查看曲线');
+        await wait('MSD plot is visible','document.querySelector(".swb-msd-dialog").open && document.querySelector(".swb-msd-chart").clientWidth>0');
+        await screenshot('93-lammps-msd-time',null,true);
+        await cdp.eval('document.querySelector(".swb-msd dialog").close()');
+        await button('查看此帧 LAMMPS 日志');
+        await wait('structure returns to the exact log record',controlExpr('match-status')+'?.textContent.includes("步号 100") && '+controlExpr('record')+'?.value==="2"');
+        await associate('dump.renamed');
+        await wait('renamed coordinates offer a schema mapping','!!document.querySelector("#lamDumpMap")');
+        for (const [index,value] of [[1,'Xpos'],[2,'Ypos'],[3,'Zpos'],[4,'tag']]) {
+            await enter('#lamDumpMap label:nth-child('+(index+1)+') select',value);
+        }
+        await screenshot('92-lammps-column-mapping',null,true);
+        await click('#lamDumpApply');
+        await wait('mapped coordinates are indexed','document.querySelector(".la-structure .la-path")?.textContent==="dump.renamed"');
+        await change('structure-segment',0);
+        await wait('mapping retains exact frame matching',controlExpr('open-frame')+'?.disabled===false');
+        await associate('dump.without-time');
+        await wait('dump without TIME is available','document.querySelector(".la-structure .la-path")?.textContent==="dump.without-time"');
+        await change('structure-segment',0);
+        await wait('verified match for a dump without TIME',controlExpr('open-frame')+'?.disabled===false');
+        await click(control('open-frame'));
+        await wait('linked dump workbench is open','document.querySelector(".swb-frame-label")?.textContent.includes("第 2 / 4 帧 · 原始步号 100")');
+        const clock=await calculateNativeMsd();
+        assert.match(clock,/verified LAMMPS thermo Time/);
+        assert.ok(Math.abs(Number(clock.trim().split('\n').at(-1).split('\t')[0])-123.45679)<1e-8);
+        await button('查看此帧 LAMMPS 日志');
+        await wait('return preserves the linked run',controlExpr('match-status')+'?.textContent.includes("步号 100")');
         await associate('sample.data');
         await wait('static structure is shown as a reference',controlExpr('open-reference')+'?.disabled===false');
         await click(control('open-reference'));

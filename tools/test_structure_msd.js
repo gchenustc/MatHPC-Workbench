@@ -57,10 +57,35 @@ test('MSD uses LAMMPS image flags for large crossings and changing tilted cells'
     const parsed = parseLammps('ITEM: UNITS\nmetal\n'+row(0,10,1,2,0,0)+'\n'+row(10,12,2,3,2,1)+'\n','lammps-dump');
     const frames = [0,1].map(i => applyLammpsSettings(parsed.getFrame(i)));
     assert.deepEqual(frames[1].atoms[0].unwrappedPosition,[29,11,0]);
-    const result = await computeMsd(source(frames,'lammps-dump'),{...settings,end:1,groups:['all'],directions:['x','y','total']});
+    const configured = {...settings,end:1,defaultDt:false};
+    const result = await computeMsd(source(frames,'lammps-dump'),{...configured,groups:['all'],directions:['x','y','total']});
     assert.equal(result.positions,'unwrapped');
     assert.deepEqual(result.channels.map(channel => channel.values[1]),[729,100,829]);
-    await assert.rejects(computeMsd(source(frames,'lammps-dump'),{...settings,end:1,coordinates:'mic'}),/变胞轨迹/);
+    await assert.rejects(computeMsd(source(frames,'lammps-dump'),{...configured,coordinates:'mic'}),/变胞轨迹/);
+});
+
+test('LAMMPS MSD follows irregular dump time in ps and keeps reduced time out of physical diffusion conversion',async()=>{
+    const frames=[0,.5,2].map((time,i)=>frame(i*100,[atom(1,'Li',i,0)],{lammps:true,time,sourceUnits:'metal',coordinateKind:'unwrapped'}));
+    const actual=await computeMsd(source(frames,'lammps-dump'),settings);
+    assert.equal(actual.timeSource,'dump');
+    assert.deepEqual([...actual.times],[0,500,2000]);
+    assert.match(msdData(actual,new Set(['all:total'])),/LAMMPS dump ITEM: TIME/);
+    await assert.rejects(computeMsd(source(frames,'lammps-dump'),{...settings,averageOrigins:true}),/等间隔帧/);
+    const reduced=await computeMsd(source(frames.map(row=>({...row,sourceUnits:'lj',units:'native'})),'lammps-dump'),settings);
+    assert.equal(reduced.timeUnit,'τ');
+    assert.deepEqual([...reduced.times],[0,.5,2]);
+    assert.match(msdData(reduced,new Set(['all:total'])),/time_tau/);
+});
+
+test('LAMMPS MSD requires established timestamps or a confirmed constant step',async()=>{
+    const frames=[0,1,2].map(i=>frame(i*50,[atom(1,'Li',i,0)],{lammps:true,sourceUnits:'real',coordinateKind:'unwrapped'}));
+    await assert.rejects(computeMsd(source(frames,'lammps-dump'),settings),/确认步长恒定/);
+    assert.deepEqual([...(await computeMsd(source(frames,'lammps-dump'),{...settings,dt:2,defaultDt:false})).times],[0,100,200]);
+    const withLog=frames.map((row,i)=>({...row,lammpsLogTime:[10,11,15][i],lammpsLogUnits:'real'}));
+    const fromLog=await computeMsd(source(withLog,'lammps-dump'),settings);
+    assert.deepEqual([...fromLog.times],[0,1,5]);
+    assert.equal(fromLog.timeSource,'log');
+    await assert.rejects(computeMsd(source([withLog[0],frames[1],withLog[2]],'lammps-dump'),settings),/缺少同一单位制/);
 });
 
 test('MSD requires confirmed atom order and uses declared frame spacing for missing steps', async () => {

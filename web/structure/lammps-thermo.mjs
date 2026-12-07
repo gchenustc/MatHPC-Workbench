@@ -47,8 +47,14 @@ function number(token) {
     const value = Number(token.replace(/[dD]/,'e'));
     return Number.isFinite(value) ? value : null;
 }
-function timeTolerance(token,value,style) {
+function timeTolerance(token,value,style,format) {
     const match=/^[+-]?\d*(?:\.(\d*))?(?:[eEdD]([+-]?\d+))?$/.exec(token);
+    if (format) {
+        if (format.kind==='f') return .5 * 10 ** -format.digits;
+        if (value===0) return 0;
+        const exponent=format.kind==='e' && match?.[2]!==undefined ? Number(match[2]) : Math.floor(Math.log10(Math.abs(value)));
+        return .5 * 10 ** (exponent - format.digits + Number(format.kind==='g'));
+    }
     const quantum=style==='multi' ? 1e-4 : value===0 ? 0 :
         10 ** (Math.floor(Math.log10(Math.abs(value))) - (style==='yaml' ? 14 : 7));
     // %g can omit trailing zeros. Keep its documented precision unless the
@@ -62,21 +68,72 @@ function canonical(name) {
 }
 const customField = /^(?:[cfv]_.+|[id]2?_.+)$/;
 const fieldToken = /^[^\s="',#:]+$/;
+const escapePattern = text => text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+function printedFormats(template) {
+    return [...template.matchAll(/%%|%[-+ #0]*\d*(?:\.(\d+))?(?:hh|ll|[hljztL])?([diouxXeEfFgGaA])/g)]
+        .filter(match=>match[2]).map(match=>{
+            const kind=match[2].toLowerCase(), digits=Number(match[1] ?? 6);
+            return {index:match.index,text:match[0],spec:['e','f','g'].includes(kind) && digits<=308 ?
+                {kind,digits:kind==='g' ? Math.max(1,digits) : digits} : null};
+        });
+}
+function printedLayout(template) {
+    if (!template || template.length>4096) return null;
+    const fields=printedFormats(template);
+    if (!fields.length || fields.length>256) return null;
+    const literal=text=>escapePattern(text.replace(/%%/g,'%')).replace(/\s+/g,'\\s+');
+    const value='([+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eEdD][+-]?\\d+)?|[+-]?\\.?(?:nan|inf(?:inity)?)|\\*+)';
+    let pattern='', from=0;
+    for (const f of fields) {
+        if (from && f.index===from) return null;
+        pattern+=literal(template.slice(from,f.index))+'\\s*'+value;
+        from=f.index+f.text.length;
+    }
+    pattern+=literal(template.slice(from));
+    return new RegExp('^'+pattern.replace(/^\\s\+|\\s\+$/g,'')+'$','i');
+}
+function columnSelector(selector,index,count,key) {
+    if (selector===key) return true;
+    if (/^-?\d+$/.test(selector)) return index===(+selector>0 ? +selector-1 : count+ +selector);
+    const range=/^(\d*)\*(\d*)$/.exec(selector);
+    return !!range && index+1 >= Number(range[1] || 1) && index+1 <= Number(range[2] || count);
+}
+function commandTokens(line) {
+    return [...line.matchAll(/"([^"]*)"|'([^']*)'|([^\s#]+)|(#.*$)/g)]
+        .filter(match=>!match[4]).map(match=>match[1] ?? match[2] ?? match[3]);
+}
 function freshContext() {
-    return {kind:'unknown',units:null,norm:null,defaults:false,dimension:null,fields:null,aliases:new Map(),running:false};
+    return {kind:'unknown',units:null,norm:null,defaults:true,dimension:null,fields:null,aliases:[],formats:[],floatFormat:null,
+        lineFormat:null,running:false};
+}
+function namedHeader(line,ctx) {
+    const aliases=ctx.aliases.map(row=>row.alias).filter(alias=>/\s/.test(alias)).sort((a,b)=>b.length-a.length);
+    if (!aliases.length) return line.split(/\s+/);
+    const fields=[];
+    let rest=line;
+    while (rest) {
+        const match=aliases.find(alias=>rest.startsWith(alias) && (rest.length===alias.length || /\s/.test(rest[alias.length])));
+        const field=match || rest.split(/\s+/,1)[0];
+        fields.push(field);
+        rest=rest.slice(field.length).trimStart();
+    }
+    return fields;
 }
 function columnsFor(raw,ctx) {
+    const lineFormats=ctx.lineFormat ? printedFormats(ctx.lineFormat) : null;
     const columns = raw.map((name,i) => {
         let key = canonical(name);
         const declared = ctx.fields?.[i];
-        const renamed = ctx.aliases.get(i) ?? ctx.aliases.get(declared);
-        if (declared && renamed === name) key = declared;
+        const renamed = ctx.aliases.findLast(rule=>columnSelector(rule.selector,i,raw.length,declared));
+        if (declared && renamed?.alias === name) key = declared;
         // Named selectors work without seeing the thermo_style declaration.
         if (!declared) {
-            const matches = [...ctx.aliases].filter(([selector,alias]) => typeof selector === 'string' && alias === name);
-            if (matches.length === 1) key = matches[0][0];
+            const matches = ctx.aliases.filter(rule=>names.has(rule.selector) && rule.alias === name);
+            if (matches.length === 1) key = matches[0].selector;
         }
-        return {name,key,unit:thermoColumnUnit(key,ctx.units,normalization(ctx),ctx.dimension)};
+        const format=ctx.formats.findLast(rule=>columnSelector(rule.selector,i,raw.length,declared ?? key))?.spec
+            ?? ctx.floatFormat ?? (lineFormats?.length===raw.length ? lineFormats[i]?.spec : null);
+        return {name,key,unit:thermoColumnUnit(key,ctx.units,normalization(ctx),ctx.dimension),...(format && {format})};
     });
     for (const key of ['step','time']) {
         const matches=columns.filter(column=>column.key===key);
@@ -117,11 +174,13 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
     const tail = incompleteTail && !!lines.at(-1);
     if (tail) lines.pop();
     let ctx = freshContext(), segment = null, pending = null, yamlData = false;
-    let yamlStart = null, lastClosed = null, summary = null, waitingSummary = null, breakNext = false;
+    let yamlStart = null, lastClosed = null, summary = null, waitingSummary = null, breakNext = false, rowLayout=null;
 
     function start(style,raw,startLine,columns=columnsFor(raw,ctx)) {
         segment = {id:segments.length+1,style,kind:ctx.kind,units:ctx.units,dimension:ctx.dimension,
-            normalization:normalization(ctx),columns,rows:[],startLine,endLine:startLine,complete:false,summary:[]};
+            normalization:normalization(ctx),normalizationSource:ctx.norm ? 'explicit' : normalization(ctx) ? 'default' : null,
+            columns,rows:[],startLine,endLine:startLine,complete:false,summary:[]};
+        rowLayout=style==='one' ? printedLayout(ctx.lineFormat) : null;
         return segment;
     }
     function close(complete=false) {
@@ -133,6 +192,7 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
         segment = null;
         yamlData = false;
         breakNext = false;
+        rowLayout=null;
     }
     function skipRecord(line,message) {
         warn(line,message);
@@ -142,14 +202,14 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
         const values = tokens.map(number);
         let step=null, time=null, timeRounding=0;
         const bad=[];
-        segment.columns.forEach(({key,name},i) => {
+        segment.columns.forEach(({key,name,format},i) => {
             if (key === 'step') {
                 if (!Number.isSafeInteger(values[i])) values[i]=null;
                 step=values[i];
             }
             if (key === 'time') {
                 time=values[i];
-                if (time !== null) timeRounding=timeTolerance(tokens[i],time,segment.style);
+                if (time !== null) timeRounding=timeTolerance(tokens[i],time,segment.style,format);
             }
             if (values[i] === null) bad.push(name);
         });
@@ -193,8 +253,9 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
         yamlStart=null;
     }
     function tryHeader(fields) {
-        if (!fields.every(s=>fieldToken.test(s) && !numeric.test(s))) return false;
-        const known=fields.map(f=>names.has(f.toLowerCase()) || customField.test(f));
+        const aliasNames=new Set(ctx.aliases.map(rule=>rule.alias));
+        if (!fields.every(s=>aliasNames.has(s) || fieldToken.test(s) && !numeric.test(s))) return false;
+        const known=fields.map(f=>names.has(f.toLowerCase()) || customField.test(f) || aliasNames.has(f));
         const hasStep=fields.some(f=>canonical(f)==='step');
         if (known.every(Boolean) && (ctx.running || (hasStep && fields.length > 1))) return true;
         if (hasStep && known.some((v,i)=>v && canonical(fields[i])!=='step')) return true;
@@ -236,7 +297,7 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
             summary=null; waitingSummary=null;
         }
 
-        const tokens=s.replace(/\s+#.*$/,'').split(/\s+/);
+        const tokens=s.startsWith('thermo_modify ') || s.startsWith('thermo_modify\t') ? commandTokens(s) : s.replace(/\s+#.*$/,'').split(/\s+/);
         const [cmd,arg]=tokens;
         if (cmd==='units' || /^Unit style\s*:/i.test(s)) {
             finish();
@@ -249,7 +310,7 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
             finish();
             ctx.fields=arg==='custom' && tokens.slice(2).every(f=>!/[\x24*]/.test(f)) ? tokens.slice(2)
                 : ({one,multi,yaml})[arg] ?? null;
-            ctx.norm=null; ctx.defaults=true; ctx.aliases.clear();
+            ctx.norm=null; ctx.defaults=true; ctx.aliases=[];ctx.formats=[];ctx.floatFormat=null;ctx.lineFormat=null;
             continue;
         }
         if (cmd==='thermo_modify') {
@@ -261,11 +322,20 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
                     if (!ctx.norm) ctx.defaults=false;
                 } else if (tokens[n]==='colname') {
                     const selector=tokens[++n];
-                    if (selector==='default') { ctx.aliases.clear(); continue; }
+                    if (selector==='default') { ctx.aliases=[]; continue; }
+                    if (selector==='auto') continue;
                     const alias=tokens[++n];
                     if (!selector || !alias) break;
-                    const pos=Number(selector);
-                    ctx.aliases.set(Number.isInteger(pos) ? pos>0 ? pos-1 : ctx.fields?.length+pos : selector,alias);
+                    ctx.aliases.push({selector,alias});
+                } else if (tokens[n]==='format') {
+                    const selector=tokens[++n];
+                    if (selector==='none') { ctx.formats=[];ctx.floatFormat=null;ctx.lineFormat=null;continue; }
+                    const template=tokens[++n];
+                    if (!selector || !template) break;
+                    const spec=printedFormats(template)[0]?.spec;
+                    if (selector==='line') ctx.lineFormat=template;
+                    else if (selector==='float') ctx.floatFormat=spec;
+                    else if (selector!=='int') ctx.formats.push({selector,spec});
                 }
             }
             continue;
@@ -308,23 +378,38 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
             continue;
         }
         if (pending) {
-            const pairs=[...s.matchAll(/([^\s=]+)\s*=\s*([^\s=]+)/g)];
-            if (pairs.length && s.replace(/([^\s=]+)\s*=\s*([^\s=]+)/g,'').trim()==='') {
+            const pairs=[...s.matchAll(/([^=]+?)\s*=\s*([^\s=]+)(?:\s+|$)/g)];
+            if (pairs.length && pairs.map(pair=>pair[0]).join('')===s &&
+                pairs.every(pair=>numeric.test(pair[2]) || /^\*+$/.test(pair[2]))) {
                 pending.pairs.push(...pairs.map(p=>[p[1],p[2]])); pending.lastLine=line; continue;
             }
             flushMulti(true);
         }
-        if (segment?.style==='one' && (numeric.test(tokens[0]) || tokens.every(t=>numeric.test(t) || /^\*+$/.test(t)))) {
-            if (tokens.length===segment.columns.length) row(tokens,line);
+        const layoutValues=rowLayout?.exec(s)?.slice(1);
+        if (segment?.style==='one' && (layoutValues || numeric.test(tokens[0]) || tokens.every(t=>numeric.test(t) || /^\*+$/.test(t)))) {
+            const values=layoutValues || tokens;
+            if (values.length===segment.columns.length) row(values,line);
             else skipRecord(line,'Incomplete or mismatched thermo row omitted.');
             continue;
         }
-        if (tryHeader(tokens)) {
+        const fields=namedHeader(s,ctx);
+        if (tryHeader(fields)) {
             // A nearby numeric row distinguishes headers from ordinary log messages.
             let j=i+1;
             while (j<lines.length && (!lines[j].trim() || /^\s*(?:#|WARNING\s*:)/i.test(lines[j]))) j++;
-            if (j<lines.length && numeric.test(lines[j].trim().split(/\s+/,1)[0])) {
-                close(); start('one',tokens,line);
+            if (j>=lines.length) continue;
+            const formatter=printedLayout(ctx.lineFormat);
+            const first=formatter?.exec(lines[j].trim())?.slice(1) || lines[j].trim().split(/\s+/);
+            if (numeric.test(first[0])) {
+                close();
+                const second=lines[j+1]?.trim().split(/\s+/);
+                const ambiguous=fields.length>first.length && !ctx.fields && !formatter &&
+                    first.length===second?.length && first.every(value=>numeric.test(value)) && second.every(value=>numeric.test(value));
+                if (ambiguous) {
+                    start('one',Array.from({length:first.length},(_,n)=>'Column '+(n+1)),line);
+                    segment.rawHeader=s;
+                    warn(line,'Column names could not be separated safely. Confirm step and time columns from the original header.');
+                } else start('one',fields,line);
             }
         }
     }
@@ -333,13 +418,32 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
     return {sourceName,segments,diagnostics};
 }
 
+export function lammpsThermoRunKey(segment) {
+    return JSON.stringify([segment.startLine,segment.columns.map(column=>column.name),segment.rows[0]?.values]);
+}
+
+export function mapLammpsThermoSegment(segment,mapping) {
+    if (!mapping) return segment;
+    const units=segment.units || mapping.units || null;
+    const columns=segment.columns.map((column,i)=>{
+        const key=mapping.step===i ? 'step' : mapping.time===i ? 'time' : column.key;
+        return {...column,key,unit:column.unit || thermoColumnUnit(key,units,segment.normalization,segment.dimension)};
+    });
+    return {...segment,units,columns,rows:segment.rows.map(row=>{
+        const time=mapping.time>=0 ? row.values[mapping.time] : row.time;
+        return {...row,step:mapping.step>=0 ? row.values[mapping.step] : row.step,time,
+            timeTolerance:mapping.time>=0 && Number.isFinite(time)
+                ? timeTolerance(String(time),time,segment.style,columns[mapping.time]?.format) : row.timeTolerance};
+    })};
+}
+
 function flat(value) {return String(value).replace(/[\t\r\n]/g,' ');}
 export function exportLammpsDat(segment,columnIndices,{sourceName='',rowIndices}={}) {
     const indices=columnIndices ?? segment.columns.map((_,i)=>i);
     if (!indices.length || indices.some(i=>!Number.isInteger(i) || i<0 || i>=segment.columns.length)) throw new RangeError('Select valid thermo columns.');
     const out=['# LAMMPS thermo'+(sourceName?' from '+flat(sourceName):''),
         '# segment = '+segment.id+'; kind = '+segment.kind+'; unit style = '+(segment.units ?? 'unknown')+
-        '; extensive normalization = '+(segment.normalization ?? 'unknown'),
+        '; extensive normalization = '+(segment.normalization ?? 'unknown')+(segment.normalizationSource ? ' ('+segment.normalizationSource+')' : ''),
         '# columns: record_index\tsource_line\t'+indices.map(i=>flat(segment.columns[i].name)).join('\t'),
         '# units: index\tline\t'+indices.map(i=>flat(segment.columns[i].unit ?? 'unknown')).join('\t')];
     for (const i of rowIndices ?? segment.rows.keys()) {

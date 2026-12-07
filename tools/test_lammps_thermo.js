@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {parseLammpsThermo,exportLammpsDat} from '../web/structure/lammps-thermo.mjs';
+import {parseLammpsThermo,exportLammpsDat,mapLammpsThermoSegment} from '../web/structure/lammps-thermo.mjs';
 import {parseLammps} from '../web/structure/md.mjs';
 import {openMdStream} from '../web/structure/md-stream.mjs';
+import {dumpColumnKey} from '../web/structure/lammps-columns.mjs';
+import {readLammpsLog} from '../web/structure/lammps-source.mjs';
+import {lammpsDumpRunKey,verifiedLammpsClock} from '../web/structure/lammps-session.mjs';
 
 const parse = lines => parseLammpsThermo(lines.join('\n'),{incompleteTail:true});
 
@@ -109,4 +112,86 @@ test('LAMMPS linking separates complete appended files and ignores an open atom 
     assert.deepEqual(stream.getLammpsSegments().map(s=>[s.firstStep,s.lastStep]),[[0,10],[20,20]]);
     assert.deepEqual(stream.matchLammpsRecord(1,{step:30}),{status:'no-frame',nearestIndex:2,nearestStep:20});
     assert.deepEqual(parseLammps(dump,'lammps-dump').getLammpsSegments().map(s=>[s.firstStep,s.lastStep]),[[0,10],[20,30]]);
+});
+
+test('LAMMPS quoted column labels and printf precision are retained through frame matching',()=>{
+    const first=frame(100,.123456789,'metal');
+    const source=parseLammps(first,'lammps-dump');
+    const log=parse([
+        'units metal','thermo_style custom step time temp','thermo_modify colname time "Sim time" format float %12.4f',
+        'run 100','Step   Sim time  Temp','0 .0000 299.0000','100 .1235 300.0000',''
+    ]).segments[0];
+    assert.deepEqual(log.columns.map(col=>col.name),['Step','Sim time','Temp']);
+    assert.equal(log.rows[1].timeTolerance,.00005);
+    assert.deepEqual(source.matchLammpsRecord(0,{...log.rows[1],units:log.units}),{status:'matched',index:0});
+    assert.equal(source.matchLammpsRecord(0,{...log.rows[1],time:.1236,units:log.units}).status,'time-conflict');
+    const layout=parse(['units real','thermo_style custom step time temp','thermo_modify format line "%ld, %.2f, %.4g"',
+        'run 20','Step Time Temp','0, 0.00, 299','20, 20.01, 301','']).segments[0];
+    assert.deepEqual(layout.rows[1].values,[20,20.01,301]);
+    assert.equal(layout.rows[1].timeTolerance,.005);
+});
+
+test('LAMMPS can preserve numeric records when an unknown header needs a manual schema',()=>{
+    const {segments,diagnostics}=parse(['units lj','Step  Slow average  Temp','0 .111111 1','5 .2 1.01','']);
+    assert.equal(segments[0].rawHeader,'Step  Slow average  Temp');
+    assert.equal(segments[0].normalization,'per-atom');
+    assert.equal(segments[0].normalizationSource,'default');
+    assert.match(diagnostics[0].message,/Confirm step and time/);
+    const mapped=mapLammpsThermoSegment(segments[0],{step:0,time:1});
+    assert.deepEqual(mapped.rows.map(row=>[row.step,row.time]),[[0,.111111],[5,.2]]);
+});
+
+test('LAMMPS dump maps custom scaled coordinates by name even after reordering, and protects the valid prefix',async()=>{
+    const input=frame(0,0,'metal')
+        .replace('id type x y z q vz mol vx vy','tag type Xpos Ypos Zpos q vz mol vx vy')
+        .replace('5 2 1 3 5','5 2 .25 .5 .75');
+    const second=input.replace('ITEM: UNITS\nmetal\n','').replace('ITEM: TIMESTEP\n0','ITEM: TIMESTEP\n50')
+        .replace('tag type Xpos Ypos','tag type Ypos Xpos').replace('.25 .5 .75','.5 .25 .75');
+    const bad=second.replace('ITEM: TIMESTEP\n50','ITEM: TIMESTEP\n100').replace('.5 .25 .75','.5 fail .75');
+    const columns='tag type Xpos Ypos Zpos q vz mol vx vy'.split(' ');
+    const mapping={header:dumpColumnKey(columns),position:['Xpos','Ypos','Zpos'],mode:'scaled',id:'tag'};
+    assert.throws(()=>parseLammps(input,'lammps-dump'),error=>error.dumpColumns.includes('Xpos'));
+    const bytes=new TextEncoder().encode(input+second+bad);
+    const source=await openMdStream({format:'lammps-dump',size:bytes.length,requireTerminatedDump:true,recoverDumpPrefix:true,
+        dumpMappings:[mapping],read:(start,count)=>bytes.slice(start,start+count)});
+    assert.equal(source.count,2);
+    assert.match(source.indexError,/Invalid position/);
+    const atom=(await source.getFrame(1)).atoms[0];
+    assert.equal(atom.id,5);
+    assert.deepEqual(atom.position,[2,4,6]);
+    assert.equal(source.matchLammpsRecord(0,{step:100}).status,'no-frame');
+});
+
+test('LAMMPS clock joins sparse observations only in the chosen run',()=>{
+    const source=parseLammps(frame(0,0,'metal')+frame(10,1)+frame(0,2)+frame(10,3),'lammps-dump');
+    const run=source.getLammpsSegments()[1];
+    const clock=verifiedLammpsClock(source,{runKey:lammpsDumpRunKey(run),units:'metal',rows:[{step:0,time:2},{step:10,time:3}]},{start:2,end:3});
+    assert.deepEqual([...clock.times],[[2,2],[3,3]]);
+    assert.equal(verifiedLammpsClock(source,{runKey:lammpsDumpRunKey(run),units:'metal',rows:[]},{start:1,end:3}),null);
+});
+
+test('LAMMPS live refresh reuses complete bytes, re-reads the open line, and handles replacement',async()=>{
+    const calls=[];
+    const make=text=>new TextEncoder().encode(text);
+    let body=make('Step Temp\n0 250\nWARNING: 轨迹');
+    let mtime=1;
+    const rpc=async (action,args)=>{
+        calls.push([action,args.offset,args.length]);
+        if (action==='structureStat') return {size:body.length,mtime,source:String(mtime)};
+        if (action==='structureClose') return {};
+        if (action==='structureChunk') return {base64:Buffer.from(body.subarray(args.offset,args.offset+args.length)).toString('base64')};
+        throw new Error(action);
+    };
+    const settings={rpc,server:'test',path:'/log',signal:new AbortController().signal};
+    const first=await readLammpsLog(settings);
+    assert.equal(first.completeBytes,16);
+    body=make('Step Temp\n0 250\nWARNING: 轨迹\n5 251\n');mtime++;
+    const next=await readLammpsLog({...settings,previous:first});
+    assert.equal(next.mode,'append');
+    assert.ok(calls.some(([action,offset])=>action==='structureChunk' && offset===first.completeBytes));
+    assert.match(next.text,/WARNING: 轨迹\n5 251\n$/);
+    body=make('Step Temp\n0 100\n');mtime++;
+    const replacement=await readLammpsLog({...settings,previous:next});
+    assert.equal(replacement.mode,'replace');
+    assert.doesNotMatch(replacement.text,/251/);
 });

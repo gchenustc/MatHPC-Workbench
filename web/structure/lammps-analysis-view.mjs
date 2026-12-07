@@ -1,5 +1,6 @@
 import * as thermo from './lammps-thermo.mjs';
 import {paintOutcarPlot, plotColors} from './vasp-output-plot.mjs';
+import {lammpsDumpRunKey} from './lammps-session.mjs';
 
 const unitStyles = ['lj', 'real', 'metal', 'si', 'cgs', 'electron', 'micro', 'nano'];
 const matchLabels = {
@@ -12,23 +13,8 @@ const matchLabels = {
     'choose-segment': ['请选择对应的轨迹段。', 'Select the corresponding trajectory segment.']
 };
 
-function mappedSegment(original, mapping) {
-    if (!mapping) return original;
-    const units = original.units || mapping.units || null;
-    const columns = original.columns.map((col, i) => {
-        const key = mapping.step === i ? 'step' : mapping.time === i ? 'time' : col.key;
-        const unit = col.unit || thermo.thermoColumnUnit?.(key, units, original.normalization);
-        return {...col, key, unit};
-    });
-    return {...original, units, columns, rows: original.rows.map(row => ({
-        ...row,
-        step: mapping.step >= 0 ? row.values[mapping.step] : row.step,
-        time: mapping.time >= 0 ? row.values[mapping.time] : row.time
-    }))};
-}
-
 export function mountLammpsAnalysis(root, options) {
-    const {text, sourceName = '', incompleteTail = false, onChooseStructure, onOpenFrame, onSaveDat, onClose} = options;
+    const {text, sourceName = '', incompleteTail = false, onChooseStructure, onOpenFrame, onSaveDat, onClose,onRefreshLog,onStateChange} = options;
     const doc = root.ownerDocument;
     const win = doc.defaultView;
     const english = () => (win.rdtLocale?.language || options.language || doc.documentElement.lang || '').startsWith('en');
@@ -65,7 +51,7 @@ export function mountLammpsAnalysis(root, options) {
     const page = node('section', 'lammps-analysis');
     page.dataset.rdtVerbatim = '';
     root.replaceChildren(page);
-    const lines = text.split(/\r\n|\n|\r/);
+    let lines = text.split(/\r\n|\n|\r/);
     let report=options.report, failure;
     try {
         if (!report) report = thermo.parseLammpsThermo(text, {sourceName, incompleteTail});
@@ -74,13 +60,19 @@ export function mountLammpsAnalysis(root, options) {
     }
     let segmentIndex = 0, segment, selected = 0, x = 'index', y = 0, exportMode = 'curve';
     let source = null, segments = [], trajectoryId = null;
-    const trajectoryUnits = new Map();
-    let choosing = false, opening = false, saving = false, disposed = false;
+    let trajectoryUnits = '', reading, opening = false, saving = false, disposed = false;
     let generation = 0, match = null, matchError = '', pendingMatch = false;
     let controls = {}, plot = null, observer;
     let status = '';
-    const mappings = new Map();
+    const mappings = new Map(options.state?.mappings || []);
+    const associations = new Map(options.state?.associations || []);
+    const selections = new Map(options.state?.selections || []);
     const original = () => report?.segments[segmentIndex];
+    const key = () => original() && thermo.lammpsThermoRunKey(original());
+    function persist() {
+        if (segment) selections.set(key(),{line:segment.rows[selected]?.line,x,y});
+        onStateChange?.({run:key(),mappings:[...mappings].slice(-128),associations:[...associations].slice(-128),selections:[...selections].slice(-128)});
+    }
     const hasKey = (key) => segment.columns.some(col => col.key === key);
     const colLabel = col => col.unit ? col.name + ' (' + col.unit + ')' : col.name;
     const stepKind = () => segment.kind === 'minimize' ? tr('迭代步', 'Iteration') : tr('步号', 'Step');
@@ -89,17 +81,33 @@ export function mountLammpsAnalysis(root, options) {
         : tr('模拟时间', 'Simulation time') + ' (' + (timeUnit() || tr('单位未知','unknown unit')) + ')';
     const rowX = (row,i) => x === 'index' ? i + 1 : row[x];
 
-    function switchSegment(index) {
+    function switchSegment(index,restore=true) {
+        if (reading?.kind==='structure') reading.controller.abort();
         segmentIndex = index;
-        segment = mappedSegment(original(), mappings.get(original().id));
-        selected = 0;
-        x = hasKey('time') && segment.kind !== 'minimize' ? 'time' : hasKey('step') ? 'step' : 'index';
-        y = segment.columns.findIndex(col => col.key === 'temp');
+        const saved=selections.get(key());
+        segment = thermo.mapLammpsThermoSegment(original(), mappings.get(key()));
+        selected = Math.max(0,segment.rows.findIndex(row=>row.line===saved?.line));
+        x = saved?.x==='index' || hasKey(saved?.x) && !(saved.x==='time' && segment.kind==='minimize') ? saved.x
+            : hasKey('time') && segment.kind !== 'minimize' ? 'time' : hasKey('step') ? 'step' : 'index';
+        y = Number.isInteger(saved?.y) && segment.columns[saved.y] ? saved.y : segment.columns.findIndex(col => col.key === 'temp');
         if (y < 0) y = Math.max(0, segment.columns.findIndex(col => !['step', 'time'].includes(col.key)));
-        trajectoryId = null;
+        selectSavedRun();
         status = '';
         render();
-        refreshMatch();
+        persist();
+        return restore ? restoreAssociation() : refreshMatch();
+    }
+    function selectSavedRun() {
+        const association=associations.get(key());
+        trajectoryId=association?.path===source?.path && association?.format===source?.format ?
+            segments.find(run=>lammpsDumpRunKey(run)===association.dumpRun)?.id ?? null : null;
+        trajectoryUnits=trajectoryId===null ? '' : association.trajectoryUnits || '';
+    }
+    async function restoreAssociation() {
+        const association=associations.get(key());
+        if (association && (source?.path!==association.path || source.format!==association.format)) {
+            await choose(association);
+        } else await refreshMatch();
     }
     function render() {
         if (disposed) return;
@@ -110,10 +118,27 @@ export function mountLammpsAnalysis(root, options) {
         const name = node('div');
         name.append(node('h2', '', tr('LAMMPS 计算分析', 'LAMMPS analysis')), node('div', 'la-path', sourceName));
         header.append(name);
-        if (onClose) header.append(button(tr('关闭', 'Close'), 'close', onClose));
+        const actions=node('div','la-header-actions');
+        if (onRefreshLog) {
+            const refresh=button(tr('刷新日志','Refresh log'),'refresh-log',refreshLog);
+            refresh.disabled=Boolean(reading) || opening;
+            actions.append(refresh);
+        }
+        if (onClose) actions.append(button(tr('关闭', 'Close'), 'close', onClose));
+        header.append(actions);
         page.append(header);
+        if (reading) {
+            const activity=node('div','la-read-status');
+            controls.progressText=node('span','la-note');
+            controls.progress=node('progress');
+            activity.append(controls.progressText,controls.progress,button(tr('取消读取','Cancel read'),'cancel-read',()=>reading?.controller.abort()));
+            page.append(activity);
+            showProgress();
+        }
         if (!segment) {
             page.append(node('p', 'la-note', failure || tr('没有找到完整的 LAMMPS 热力学记录。请打开包含热力学输出的日志或屏幕输出文件。', 'No complete LAMMPS thermodynamic records were found. Open a log or screen output containing thermo records.')));
+            controls.status=role(node('p','la-note',status),'notice');
+            page.append(controls.status);
             appendDiagnostics();
             return;
         }
@@ -125,7 +150,11 @@ export function mountLammpsAnalysis(root, options) {
         summary.append(field(tr('运行段', 'Run segment'), select('segment', report.segments.map((item, i) => [i,label(item)]), segmentIndex, v => switchSegment(Number(v)))));
         const norm = segment.normalization === 'per-atom' ? tr('广延量按原子归一', 'Extensive values per atom')
             : segment.normalization === 'total' ? tr('广延量为总量', 'Extensive values as totals') : tr('归一方式未知', 'Normalization unknown');
-        summary.append(node('p', 'la-meta', [segment.style.toUpperCase(), segment.units || tr('单位制未知', 'Unit style unknown'), norm,
+        const first=segment.rows[0],last=segment.rows.at(-1);
+        const steps=Number.isSafeInteger(first.step) && Number.isSafeInteger(last.step) ? tr('步号 ', 'Steps ')+first.step+'–'+last.step : '';
+        const times=Number.isFinite(first.time) && Number.isFinite(last.time) ? tr('时间 ', 'Time ')+first.time+'–'+last.time+' '+(timeUnit() || '') : '';
+        summary.append(node('p', 'la-meta', [segment.style.toUpperCase(), segment.units || tr('单位制未知', 'Unit style unknown'),
+            norm+(segment.normalizationSource==='default' ? tr('（默认）',' (default)') : ''),steps,times,
             tr('原文行 ', 'Lines ') + segment.startLine + '–' + segment.endLine, segment.complete ? '' : tr('未见段结束', 'End marker absent')].filter(Boolean).join(' · ')));
         page.append(summary);
         const body = node('div', 'la-body');
@@ -139,8 +168,8 @@ export function mountLammpsAnalysis(root, options) {
         const xChoices = [['index', tr('记录序号', 'Record')]];
         if (hasKey('step')) xChoices.push(['step',stepKind()]);
         if (hasKey('time') && segment.kind !== 'minimize') xChoices.push(['time',tr('模拟时间', 'Simulation time')]);
-        axes.append(field(tr('横轴', 'X axis'), select('x-axis', xChoices, x, value => { x = value; draw(); })),
-            field(tr('曲线', 'Curve'), select('y-axis', segment.columns.map((c, i) => [i,colLabel(c)]), y, value => { y = Number(value); draw(); })));
+        axes.append(field(tr('横轴', 'X axis'), select('x-axis', xChoices, x, value => { x = value; persist();draw(); })),
+            field(tr('曲线', 'Curve'), select('y-axis', segment.columns.map((c, i) => [i,colLabel(c)]), y, value => { y = Number(value);persist();draw(); })));
         controls.canvas = role(node('canvas', 'la-plot'), 'plot');
         controls.canvas.setAttribute('aria-label', tr('所选热力学量的曲线', 'Selected thermodynamic series'));
         controls.canvas.onclick = event => {
@@ -244,6 +273,7 @@ export function mountLammpsAnalysis(root, options) {
     function selectRow(index) {
         if (index < 0 || index >= segment.rows.length) return;
         selected = index;
+        persist();
         updateRecord();
         draw();
         refreshMatch();
@@ -260,7 +290,7 @@ export function mountLammpsAnalysis(root, options) {
             try {
                 const xCol = segment.columns.findIndex(col => col.key === x);
                 const cols = exportMode === 'all' ? undefined : [...new Set([xCol,y].filter(i => i >= 0))];
-                const mapping = mappings.get(segment.id);
+                const mapping = mappings.get(key());
                 const notes = mapping ? Object.entries(mapping).filter(([key,val]) => key === 'units' ? Boolean(val) : val >= 0)
                     .map(([key,val]) => '# User mapping: ' + key + ' = ' + (key === 'units' ? val : segment.columns[val].name) + '\n').join('') : '';
                 const data = notes + thermo.exportLammpsDat(segment, cols, {sourceName});
@@ -279,7 +309,8 @@ export function mountLammpsAnalysis(root, options) {
         const card = role(node('details', 'la-card la-mapping'), 'metadata');
         card.append(node('summary', '', tr('列含义与单位', 'Column roles and units')));
         const src = original();
-        const prior = mappings.get(src.id);
+        const prior = mappings.get(key());
+        if (src.rawHeader) card.append(node('pre','la-source',src.rawHeader));
         const roleChoices = [[-1, tr('未指定', 'Unassigned')], ...src.columns.map((c,i) => [i,c.name])];
         const fields = {};
         for (const [key,title] of [['step',stepKind()], ['time',tr('模拟时间','Simulation time')]]) {
@@ -302,11 +333,12 @@ export function mountLammpsAnalysis(root, options) {
                 return notice(tr('所选时间列存在缺失值。', 'The selected time column has missing values.'));
             }
             const mapping = {step: fields.step.disabled ? -1 : step, time: fields.time.disabled ? -1 : time, units: units.disabled ? '' : units.value};
-            if (mapping.step >= 0 || mapping.time >= 0 || mapping.units) mappings.set(src.id,mapping);
-            else mappings.delete(src.id);
-            segment = mappedSegment(src, mappings.get(src.id));
+            if (mapping.step >= 0 || mapping.time >= 0 || mapping.units) mappings.set(key(),mapping);
+            else mappings.delete(key());
+            segment = thermo.mapLammpsThermoSegment(src, mappings.get(key()));
             if (x !== 'index' && !hasKey(x)) x = 'index';
             status = tr('此段的列设置已更新。', 'Column settings updated for this segment.');
+            persist();
             render();
             refreshMatch();
         });
@@ -336,8 +368,9 @@ export function mountLammpsAnalysis(root, options) {
         if (!pendingMatch) return;
         const row = segment.rows[selected];
         try {
-            const result = await source.matchLammpsRecord(trajectoryId,{step:row.step,time:row.time,units:segment.units,
-                timeTolerance:row.timeTolerance,trajectoryUnits:trajectoryUnits.get(trajectoryId)});
+            const repeated=Number.isSafeInteger(row.step) && segment.rows.some(item=>item!==row && item.step===row.step);
+            const result = repeated ? {status:'ambiguous-step'} : await source.matchLammpsRecord(trajectoryId,{step:row.step,time:row.time,units:segment.units,
+                timeTolerance:row.timeTolerance,trajectoryUnits});
             if (disposed || token !== generation) return;
             match = result;
         } catch (err) { if (token === generation) matchError = err.message; }
@@ -346,59 +379,159 @@ export function mountLammpsAnalysis(root, options) {
     async function closeSource(value) {
         try { await value?.close?.(); } catch (error) { if (!disposed) notice(error.message); }
     }
-    async function choose() {
-        if (!onChooseStructure || choosing) return;
-        choosing = true;
-        renderStructure();
+    function showProgress() {
+        if (!reading || !controls.progress) return;
+        const {kind,loaded,total}=reading;
+        controls.progressText.textContent=(kind==='log' ? tr('正在读取日志…','Reading log…') : tr('正在索引结构…','Indexing structure…'))+
+            (total>0 ? ' '+Math.round(100*loaded/total)+'%' : '');
+        if (total>0) {controls.progress.max=total;controls.progress.value=loaded;}
+        else controls.progress.removeAttribute('value');
+    }
+    function startRead(kind) {
+        reading?.controller.abort();
+        const job={kind,controller:new AbortController(),loaded:0,total:0};
+        reading=job;
+        render();
+        return {job,signal:job.controller.signal,progress:(loaded,total)=>{
+            job.loaded=loaded;job.total=total;
+            if (reading===job) showProgress();
+        }};
+    }
+    function endRead(job) {
+        if (reading===job) {reading=null;render();}
+    }
+    async function refreshLog() {
+        if (disposed || reading || opening || !onRefreshLog) return;
+        const {job,signal,progress}=startRead('log');
+        try {
+            const next=await onRefreshLog({signal,progress});
+            signal.throwIfAborted();
+            if (disposed || !next) return;
+            const prior=key();
+            const replaced=next.mode==='replace';
+            report=next.report;
+            lines=next.text.split(/\r\n|\n|\r/);
+            const index=report.segments.findIndex(item=>thermo.lammpsThermoRunKey(item)===prior);
+            if (replaced) {
+                associations.clear();
+                await closeSource(source);
+                source=null;segments=[];trajectoryId=null;
+            }
+            reading=null;
+            if (report.segments.length) await switchSegment(Math.max(0,index));
+            else {segment=undefined;render();}
+            notice(replaced ? tr('日志已重写或缩短，请核对并重新关联轨迹。','The log was rewritten or shortened. Review it and link the trajectory again.') :
+                index>=0 || !prior ? tr('日志已刷新。','Log refreshed.') :
+                tr('之前的运行段在新快照中不可用。','The previous run is unavailable in the new snapshot.'));
+            persist();
+        } catch (err) {
+            if (reading===job) notice(signal.aborted ? tr('已取消读取。','Read canceled.') : err.message);
+        } finally {endRead(job);}
+    }
+    function storeAssociation() {
+        if (!source) return;
+        const run=segments.find(item=>item.id===trajectoryId);
+        associations.set(key(),{path:source.path,format:source.format,dumpRun:run && lammpsDumpRunKey(run),trajectoryUnits});
+        persist();
+    }
+    async function choose(preferred,columns) {
+        if (!onChooseStructure || reading?.kind==='log' || disposed || opening) return;
+        const requestKey=key();
+        const {job,signal,progress}=startRead('structure');
         let next;
         try {
-            next = await onChooseStructure();
+            next = await onChooseStructure({preferred,columns,signal,progress});
             if (!next) return;
             const runs = next.format === 'lammps-data' ? [] : await next.getLammpsSegments();
-            if (disposed) return;
+            signal.throwIfAborted();
+            if (disposed || requestKey!==key()) return;
             const previous = source;
             source = next;
             next = null;
             segments = runs;
-            trajectoryUnits.clear();
-            trajectoryId = runs.length === 1 && report.segments.length === 1 ? runs[0].id : null;
+            selectSavedRun();
+            if (trajectoryId===null && runs.length===1 && report.segments.length===1 && !preferred) trajectoryId=runs[0].id;
+            if (!preferred || source.format==='lammps-data' || trajectoryId!==null) storeAssociation();
             if (previous !== source) await closeSource(previous);
             await refreshMatch();
-        } catch (err) { notice(err.message); }
-        finally { choosing = false; if (next && next !== source) await closeSource(next); if (!disposed) renderStructure(); }
+        } catch (err) {
+            if (reading===job) notice(signal.aborted ? tr('已取消读取。','Read canceled.') : err.message);
+        } finally { if (next && next !== source) await closeSource(next); endRead(job); }
     }
     async function open(index) {
-        if (!source || opening || choosing || !Number.isInteger(index)) return;
+        if (!source || opening || reading || !Number.isInteger(index)) return;
         opening = true;
         renderStructure();
-        try { await onOpenFrame(source, index); }
+        const run=segments.find(item=>item.id===trajectoryId);
+        try { await onOpenFrame(source,index,run && {runKey:key(),dumpRun:lammpsDumpRunKey(run)}); }
         catch (err) { notice(err.message); }
         finally { opening = false; if (!disposed) renderStructure(); }
+    }
+    async function focusFrame(target) {
+        if (disposed) return;
+        const index=report?.segments.findIndex(item=>thermo.lammpsThermoRunKey(item)===target.runKey) ?? -1;
+        if (index<0) return notice(tr('未找到此帧关联的日志段。','The log segment linked to this frame is unavailable.'));
+        await switchSegment(index);
+        if (disposed || key()!==target.runKey) return;
+        const priorSource=source, priorRun=trajectoryId, ticket=generation;
+        const candidates=segment.rows.map((row,i)=>row.step===target.step ? i : -1).filter(i=>i>=0);
+        if (candidates.length===1 && priorSource?.path===target.path && priorRun!==null &&
+            lammpsDumpRunKey(segments.find(run=>run.id===priorRun))===target.dumpRun) {
+            const row=segment.rows[candidates[0]];
+            const evidence=await priorSource.matchLammpsRecord(priorRun,{...row,units:segment.units,trajectoryUnits});
+            if (!disposed && generation===ticket && priorSource===source && key()===target.runKey && trajectoryId===priorRun &&
+                evidence.status==='matched' && evidence.index===target.ordinal) {
+                const frame=await priorSource.frame(evidence.index);
+                if (!disposed && generation===ticket && priorSource===source && key()===target.runKey && trajectoryId===priorRun &&
+                    frame.time===target.time && frame.sourceUnits===target.sourceUnits) {
+                    selectRow(candidates[0]);return;
+                }
+            }
+        }
+        notice(tr('此帧没有可唯一核对的日志记录。','No uniquely verified log record for this frame.'));
     }
     function renderStructure() {
         const box = controls.structure;
         if (!box || disposed) return;
         box.replaceChildren();
-        const pick = button(choosing ? tr('正在读取结构…','Reading structure…') : source ? tr('更换结构文件','Change structure file') : tr('关联 dump 或 data','Link dump or data'), 'choose-structure', choose);
-        pick.disabled = choosing || opening || !onChooseStructure;
-        box.append(pick);
+        const pick = button(source ? tr('更换结构文件','Change structure file') : tr('关联 dump 或 data','Link dump or data'), 'choose-structure', ()=>choose());
+        pick.disabled = Boolean(reading) || opening || !onChooseStructure;
+        const actions=node('div','la-header-actions');
+        actions.append(pick);
+        box.append(actions);
         if (!source) return;
+        const refresh=button(tr('刷新轨迹','Refresh trajectory'),'refresh-dump',()=>choose(source));
+        refresh.disabled=Boolean(reading) || opening;
+        if (source.format==='lammps-dump') actions.append(refresh);
         box.append(node('div', 'la-path', source.name || source.path));
         if (source.format === 'lammps-data') {
             box.append(node('p', 'la-note', tr('静态 data 仅用作参考结构。', 'Static data file used as a reference structure.')));
             const ref = button(tr('打开参考结构','Open reference structure'), 'open-reference', () => open(0));
-            ref.disabled = !onOpenFrame || choosing || opening;
+            ref.disabled = !onOpenFrame || Boolean(reading) || opening;
             box.append(ref);
             return;
         }
+        if (source.indexError) box.append(node('p','la-note',tr('索引已停止，保留此前通过校验的帧。','Indexing stopped. Frames validated so far are available.')+' '+source.indexError));
+        if (source.dumpColumns?.length) {
+            const map=button(tr('映射 dump 列','Map dump columns'),'dump-columns',()=>choose(source,source.unmappedDumpColumns || source.dumpColumns));
+            map.disabled=Boolean(reading) || opening;
+            box.append(map);
+        }
         const entries = [['',tr('选择对应段','Select a segment')], ...segments.map(s => [s.id, tr('段 ', 'Segment ') + (s.id + 1) + ' · ' + s.firstStep + '–' + s.lastStep + ' · ' + s.count + tr(' 帧', ' frames')])];
-        const pickRun = select('structure-segment', entries, trajectoryId ?? '', value => { trajectoryId = value === '' ? null : Number(value); refreshMatch(); });
+        const pickRun = select('structure-segment', entries, trajectoryId ?? '', value => {
+            trajectoryId = value === '' ? null : Number(value); trajectoryUnits='';storeAssociation();refreshMatch();
+        });
         box.append(field(tr('轨迹段','Trajectory segment'), pickRun));
         const selectedRun = segments.find(item=>item.id === trajectoryId);
+        if (selectedRun && Number.isFinite(selectedRun.firstTime) && Number.isFinite(selectedRun.lastTime)) {
+            box.append(node('p','la-note',tr('轨迹时间 ','Trajectory time ')+selectedRun.firstTime+'–'+selectedRun.lastTime+' '+
+                (thermo.thermoColumnUnit('time',selectedRun.units || trajectoryUnits) || tr('单位未知','unknown unit'))));
+        }
         if (selectedRun && !selectedRun.units) {
             const unit = select('trajectory-units', [['',tr('未知', 'Unknown')], ...unitStyles.map(item=>[item,item])],
-                trajectoryUnits.get(trajectoryId) || '', value => {
-                    trajectoryUnits.set(trajectoryId,value);
+                trajectoryUnits, value => {
+                    trajectoryUnits=value;
+                    storeAssociation();
                     refreshMatch();
                 });
             box.append(field(tr('确认轨迹单位制','Confirm trajectory unit style'),unit));
@@ -411,24 +544,29 @@ export function mountLammpsAnalysis(root, options) {
         else if (match?.status === 'matched') result.textContent = tr('已匹配帧 ', 'Matched frame ') + (match.index + 1) + ' · ' + stepKind() + ' ' + segment.rows[selected].step;
         else result.textContent = tr(...(matchLabels[match?.status] || matchLabels['choose-segment']));
         const go = button(tr('打开此步结构', 'Open matched frame'), 'open-frame', () => { if (match?.status === 'matched') open(match.index); });
-        go.disabled = !onOpenFrame || choosing || opening || match?.status !== 'matched';
+        go.disabled = !onOpenFrame || Boolean(reading) || opening || match?.status !== 'matched';
         box.append(go);
         if (match?.status === 'no-frame' && Number.isInteger(match.nearestIndex)) {
             const near = button(tr('打开邻近步 ', 'Open nearby step ') + match.nearestStep, 'open-nearest', () => open(match.nearestIndex));
-            near.disabled = !onOpenFrame || choosing || opening;
+            near.disabled = !onOpenFrame || Boolean(reading) || opening;
             box.append(near);
         }
     }
     function dispose() {
         disposed = true;
         ++generation;
+        reading?.controller.abort();
         observer?.disconnect();
         win.removeEventListener('rdt-language-change',render);
         void closeSource(source);
         source = null;
     }
-    if (report?.segments?.length) switchSegment(0);
+    if (report?.segments?.length) {
+        const initial=report.segments.findIndex(item=>thermo.lammpsThermoRunKey(item)===options.state?.run);
+        void switchSegment(Math.max(0,initial),!options.initialFocus);
+    }
     else render();
     win.addEventListener('rdt-language-change',render);
-    return {dispose};
+    if (options.initialFocus) void focusFrame(options.initialFocus).catch(error=>notice(error.message));
+    return {dispose,focusFrame};
 }

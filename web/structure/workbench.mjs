@@ -68,7 +68,7 @@ function measurement(points) {
   return Math.atan2(dot(cross(u, v), b) / length, dot(u, v)) * (180 / Math.PI);
 }
 
-export function mountWorkbench(container, {path, source, sessionKey, onClose, onExport, onExportImage, onExportMsd, onExportAnalysis, onExportBatch, onVaspLink, onChart, initialFocus, cp2k, multiwfn}) {
+export function mountWorkbench(container, {path, source, sessionKey, onClose, onExport, onExportImage, onExportMsd, onExportAnalysis, onExportBatch, onVaspLink, onLammpsFrameLinked, onLammpsLink, hasLammpsLink, onDumpMap, onChart, initialFocus, cp2k, multiwfn}) {
   const doc = container.ownerDocument, win = doc.defaultView;
   const storageKey = sessionKey && 'rdt.structure.session.v1:'+sessionKey;
   const defaultViewKey = storageKey && storageKey.replace('.v1:','.defaults.v1:');
@@ -331,7 +331,13 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     if (sourceFrame && !draftView) onVaspLink?.({ordinal,step:sourceFrame.step,atom:sourceFrame.atoms[selected]?.id});
   });
   vaspLink.hidden=!onVaspLink;
-  summaryBar.append(frameLabel,vaspLink);
+  const lammpsLink=button('查看此帧 LAMMPS 日志',()=>{
+    if (!sourceFrame || draftView) return;
+    const {step,time,sourceUnits}=sourceFrame;
+    void onLammpsLink?.({ordinal,step,time,sourceUnits}).catch(error=>message(errorText(error),true));
+  });
+  lammpsLink.hidden=true;
+  summaryBar.append(frameLabel,vaspLink,lammpsLink);
   if (source.refreshTrajectory) {
     const following=input('checkbox');
     const liveNote=el('span','swb-hint swb-follow-status');
@@ -1002,9 +1008,14 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   projectPath.addEventListener('input',()=>{updateProject.disabled=loading || !active() || Boolean(editReview) || !projectPath.value.trim();});
   const atomCard = toolCard('原子',[atomsPanel],true);
   const cellCard = toolCard('晶胞',[cellPanel]);
-  const lammpsCard = toolCard('LAMMPS 补充信息',[lammpsMount]);
+  const dumpMap=button('映射 LAMMPS dump 列',()=>{
+    const columns=source.unmappedDumpColumns || source.dumpColumns;
+    if (columns && !(draftView && draft?.edited)) void onDumpMap?.(columns).catch(error=>message(errorText(error),true));
+  });
+  dumpMap.hidden=!onDumpMap;
+  const lammpsCard = toolCard('LAMMPS 补充信息',[lammpsMount,dumpMap]);
   lammpsCard.hidden = lammpsMount.hidden;
-  const msd = mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,
+  const msd = mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,lammps:sourceIsLammps,
     run:typeof source.computeMsd === 'function' && ((settings,progress) => runAnalysis(source.computeMsd,settings,lammpsSettings,progress)),
     cancel:source.cancelMsd,save:onExportMsd,saveChart:onChart});
   const mountControls = {doc,el,button,field,input,choices,onSubmit,help};
@@ -2411,6 +2422,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       count = info.count;
       indexing = info.indexing;
       source.warnings = info.warnings;
+      if (info.dumpColumns) {
+        source.dumpColumns=info.dumpColumns;source.unmappedDumpColumns=info.unmappedDumpColumns;
+      }
       renderFrameLabel(); renderFrameWarnings();
       // Preserve ordinal/step fields a user may be typing into while indexing.
       ordinalInput.max = slider.max = count || 1;
@@ -2439,6 +2453,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     if (!draftView) { ordinalInput.value = slider.value = String(ordinal + 1); stepInput.value = stepLabel(frame); }
     renderFrameWarnings();
     vaspLink.disabled=draftView || !Number.isSafeInteger(sourceFrame?.step);
+    lammpsLink.hidden=!onLammpsLink || !hasLammpsLink?.();
+    lammpsLink.disabled=draftView || !Number.isSafeInteger(sourceFrame?.step);
+    dumpMap.disabled=Boolean(draftView && draft?.edited) || !source.dumpColumns;
     renderNav(); renderElements(); renderAtom(keepAtomFields === true); renderCell(); renderMeasure();
     if (frame && !hasFit) { hasFit = true; viewport.fit(); }
   }
@@ -2555,6 +2572,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     if (target.fingerprint && target.fingerprint!==source.fingerprint) {
       requestedLink=null;message('文件版本不一致，请重新关联 LAMMPS 结构。',true);return;
     }
+    if (target.mappingKey && target.format==='lammps-dump' && target.mappingKey!==source.dumpMappingKey) {
+      requestedLink=null;message('轨迹列映射已变化，请重新关联 LAMMPS 结构。',true);return;
+    }
     if (draftView && draft?.edited) {
       requestedLink=null;message('当前正在编辑结构副本。返回轨迹后可再次打开联动帧。',true);return;
     }
@@ -2575,6 +2595,10 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
         message('轨迹时间或单位已变化，请重新关联 LAMMPS 结构。',true);return;
       }
       if (!await loadFrame(target.ordinal,ticket,linked)) return;
+      if (target.format==='lammps-dump') {
+        onLammpsFrameLinked?.(target);
+        lammpsLink.hidden=!onLammpsLink || !hasLammpsLink?.();
+      }
       const atom=linked.atoms.findIndex(row=>row.id===target.atom);
       if (atom>=0) selectAtom(atom);
       const cp2k=['xyz','cp2k-pdb'].includes(target.format);

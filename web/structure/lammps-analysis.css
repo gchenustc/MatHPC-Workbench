@@ -20,6 +20,9 @@
 .lammps-analysis h3, .lammps-analysis summary { font-weight: 650; font-size: 15px; }
 .la-header, .la-run, .la-nav, .la-axes { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .la-header { justify-content: space-between; padding-bottom: 15px; }
+.la-header-actions, .la-read-status { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.la-read-status { padding:8px 0 12px; }
+.la-read-status progress { flex:1; min-width:80px; max-width:320px; accent-color:var(--la-accent); }
 .la-header .la-path { margin-top: 4px; }
 .la-path { word-break: break-all; color: var(--la-muted); font: 12px/1.5 ui-monospace, monospace; }
 .la-run { border-block: 1px solid var(--la-line); padding: 12px 0; margin-bottom: 16px; }

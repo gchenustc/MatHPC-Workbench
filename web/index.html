@@ -602,7 +602,7 @@ function nav() {
     // Remove only generated nav buttons and any previous footer, keep the brand.
     bar.querySelectorAll('button, .foot').forEach(el => el.remove());
     const foot = document.createElement('div'); foot.className = 'foot';
-    foot.textContent = 'v1.1.7 · 本地运行 · 数据仅存本机';
+    foot.textContent = 'v1.1.8 · 本地运行 · 数据仅存本机';
     bar.appendChild(foot);  // footer must be a child before insertBefore can target it
     const themeBtn = document.createElement('button');
     themeBtn.className = 'theme-toggle';
@@ -1379,7 +1379,7 @@ function structureWorker({read, progress, indexing, module = '/structure/worker.
         const pending = jobs.get(data.id);
         if (!pending) return;
         jobs.delete(data.id);
-        if (data.error) pending.reject(Object.assign(new Error(data.error), {cellLayout: data.cellLayout}));
+        if (data.error) pending.reject(Object.assign(new Error(data.error), {cellLayout: data.cellLayout,dumpColumns:data.dumpColumns}));
         else pending.resolve(data.value);
     };
     worker.onerror = () => stop(new Error('结构解析进程无法启动或已退出'));
@@ -1671,13 +1671,13 @@ async function openCase(server,folder) {
     }
 }
 
-async function openComparisonStructure(session,where,requestSignal,notify,explicitFormat) {
+async function openComparisonStructure(session,where,requestSignal,notify,explicitFormat,{dumpMappings,liveDump=false}={}) {
     const signal = AbortSignal.any([session.abort.signal,requestSignal]);
     const file = typeof where === 'string' ? null : where;
     const target = file?.name || (where.startsWith('/') ? where : parent(session.path).replace(/\/$/,'')+'/'+where);
     const format = explicitFormat || structureFormat(target);
     if (!format) throw Error('请选择支持的结构或轨迹文件。');
-    const payload = {server:session.server,path:target};
+    const payload = {server:session.server,path:target,...(liveDump && {lammpsLive:true})};
     const streaming = canStreamStructure(format);
     const owner = {};
     let info, progress, parser;
@@ -1695,12 +1695,12 @@ async function openComparisonStructure(session,where,requestSignal,notify,explic
         signal.throwIfAborted();
         if (file && !streaming && file.size > 64*1024*1024) throw Error('单结构文本对比上限为 64 MiB。');
         const reader = file ? (offset,length) => file.slice(offset,offset+length).arrayBuffer()
-            : streaming && (await import('/structure/input-reader.mjs')).makeRemoteRangeReader(rpc,payload,reply,owner,signal);
+            : streaming && (await import('/structure/input-reader.mjs')).makeRemoteRangeReader(rpc,payload,reply,owner,signal,{allowGrowth:liveDump});
         signal.throwIfAborted();
         parser = structureWorker({read:reader,progress:value => { progress=value; notify?.(info,progress); },
             indexing:value => { info=value; notify?.(info,progress); }});
         const result = streaming ? await parser.request('openStream',{format,size:reply.size,mtime:reply.mtime,
-            requireTerminatedDump:explicitFormat==='lammps-dump',cacheKey:!file ? JSON.stringify([format,session.server,target]) : undefined})
+            requireTerminatedDump:liveDump,recoverDumpPrefix:liveDump,dumpMappings,cacheKey:!file ? JSON.stringify([format,session.server,target]) : undefined})
             : await parser.request('open',{format,text:file ? await file.text() : reply.text});
         signal.throwIfAborted();
         info ||= result;
@@ -1719,7 +1719,7 @@ async function openComparisonStructure(session,where,requestSignal,notify,explic
     }
 }
 
-async function openStructure(id, p, format, reference, focus) {
+async function openStructure(id, p, format, reference, focus, preferredMappings) {
     const returnToCase=page==='case' && currentCase?.server===id ? currentCase.folder : undefined;
     disposeStructurePage();
     page = 'structure'; nav(); termStopPolling();
@@ -1731,7 +1731,10 @@ async function openStructure(id, p, format, reference, focus) {
     $('#structurePath').textContent = p;
     $('#structureBack').onclick = leaveStructure;
     try {
-        const payload = {server: id, path: p};
+        const dump=format==='lammps-dump';
+        const lammpsState=dump ? await import('/structure/lammps-session.mjs') : null;
+        const dumpMappings=dump ? preferredMappings ?? lammpsState.readLammpsPreference(localStorage,'columns',id,p) ?? [] : undefined;
+        const payload = {server: id, path: p,...(dump && {lammpsLive:true})};
         const supportsStream = canStreamStructure(format);
         structureTaskApi ||= import('/structure/task-ledger.mjs');
         const [{mountWorkbench}, reply] = await Promise.all([
@@ -1740,14 +1743,14 @@ async function openStructure(id, p, format, reference, focus) {
         if (!isActive()) {if (supportsStream) releaseScientificSource(reply.source);return;}
         if (supportsStream) session.sourceToken = reply.source;
         const linkedLammpsDump=focus?.format==='lammps-dump';
-        const streaming = supportsStream && (linkedLammpsDump || ['xdatcar','cp2k-pdb'].includes(format) || reply.size > 24 * 1024 * 1024);
+        const streaming = supportsStream && (dump || ['xdatcar','cp2k-pdb'].includes(format) || reply.size > 24 * 1024 * 1024);
         let latestIndex, latestProgress, updateIndex, staged, timer, generation=0;
         const followable=streaming && format==='xdatcar' && !reference;
         const cacheKey=JSON.stringify(['xdatcar',id,p]);
         const {makeRemoteRangeReader}=await import('/structure/input-reader.mjs');
         function snapshotOf(snapshot) {
             const owner={sourceToken:snapshot.source};
-            return {snapshot,owner,read:makeRemoteRangeReader(rpc,payload,snapshot,owner,signal,{allowGrowth:followable})};
+            return {snapshot,owner,read:makeRemoteRangeReader(rpc,payload,snapshot,owner,signal,{allowGrowth:followable || dump})};
         }
         let current=streaming ? snapshotOf(reply) : null;
         signal.throwIfAborted();
@@ -1773,12 +1776,17 @@ async function openStructure(id, p, format, reference, focus) {
         };
         const source = streaming
             ? await parser.request('openStream', {size:reply.size,mtime:reply.mtime,format,reference,cacheKey,followable,requireTerminatedDump:linkedLammpsDump,
+                recoverDumpPrefix:dump,dumpMappings,
                 coordinateUnit:focus?.coordinateUnit,cellFocus:focus?.format==='xyz' ? focus : undefined})
             : await parser.request('open', {text: reply.text ?? (await rpc('structureRead', payload, signal)).text, format, reference,
                 cellFocus:focus?.format==='xyz' ? focus : undefined});
         if (!isActive()) return;
         const fingerprint=({mtime,size})=>Number.isSafeInteger(mtime) && Number.isSafeInteger(size) ? [size,mtime].join(':') : null;
         source.fingerprint=fingerprint(reply);
+        if (dump) {
+            source.dumpMappingKey=JSON.stringify(dumpMappings);
+            if (preferredMappings) lammpsState.saveLammpsPreference(localStorage,'columns',id,p,dumpMappings);
+        }
         if (followable) {
             let updating=false,enabled=false,updateFeedback;
             async function refresh() {
@@ -1824,9 +1832,26 @@ async function openStructure(id, p, format, reference, focus) {
         source.getFrame = index => parser.request('frame', {index});
         source.stepAt = index => parser.request('stepAt',{index});
         source.nearestStep = step => parser.request('nearestStep',{step});
-        source.computeMsd = (settings,lammpsSettings,onProgress) => trackStructureTask(session,'MSD',report =>
-            parser.request('msd',{settings,lammpsSettings},progress => { report(progress.done,progress.total); onProgress?.(progress); }));
-        source.cancelMsd = () => parser.request('cancelMsd');
+        let msdAbort;
+        source.computeMsd = (settings,lammpsSettings,onProgress) => trackStructureTask(session,'MSD',async report=>{
+            const controller=msdAbort=new AbortController();
+            try {
+                const jobSignal=AbortSignal.any([signal,controller.signal]);
+                const link=session.lammpsLink;
+                let lammpsClock;
+                if (link && ['auto','log'].includes(settings.timeBasis)) {
+                    const first=await source.getFrame(settings.start);
+                    if (settings.timeBasis==='log' || !Number.isFinite(first.time) || !first.sourceUnits) {
+                        lammpsClock=await lammpsLogClock(session,link,jobSignal);
+                    }
+                }
+                jobSignal.throwIfAborted();
+                return await parser.request('msd',{settings,lammpsSettings,lammpsClock},progress=>{
+                    report(progress.done,progress.total);onProgress?.(progress);
+                });
+            } finally {if (msdAbort===controller) msdAbort=undefined;}
+        });
+        source.cancelMsd = () => {msdAbort?.abort();return parser.request('cancelMsd');};
         source.computeRdf = (settings,lammpsSettings,onProgress) => trackStructureTask(session,'RDF',report =>
             parser.request('rdf',{settings,lammpsSettings},progress => { report(progress.done,progress.total); onProgress?.(progress); }));
         source.cancelRdf = () => parser.request('cancelRdf');
@@ -1863,9 +1888,21 @@ async function openStructure(id, p, format, reference, focus) {
         };
         const initialFocus=waitingFocus || focus;waitingFocus=undefined;
         session.linkedOutcar=initialFocus?.path;
+        const openLammpsRecord=async ({ordinal,step,time,sourceUnits})=>{
+            const linked=session.lammpsLink;
+            if (!linked) return;
+            await openLammpsFromFiles(id,linked.path,{kind:'lammps-log',path:p,ordinal,step,time,sourceUnits,
+                fingerprint:source.fingerprint,runKey:linked.runKey,dumpRun:linked.dumpRun});
+        };
         if (reference?.cp2k?.model?.settings) source.cp2kSettings=reference.cp2k.model.settings;
         session.unmount = mountWorkbench(workbench, {path:p,source,sessionKey:JSON.stringify([id,p]),onClose:leaveStructure,
             onVaspLink:format==='xdatcar' ? link : undefined,initialFocus,
+            onLammpsFrameLinked:target=>{if (target.runKey && target.dumpRun) session.lammpsLink=target;},
+            onLammpsLink:dump ? openLammpsRecord : undefined,hasLammpsLink:()=>Boolean(session.lammpsLink),
+            onDumpMap:dump ? async columns=>{
+                const next=await chooseLammpsColumns(columns,dumpMappings,signal);
+                if (next && isActive()) await openStructure(id,p,format,reference,undefined,next);
+            } : undefined,
             onChart:data=>saveAnalysisGraphic(session,data),
             onExport: data => saveStructureFile(session, data), onExportImage: data => saveStructureView(session, data),
             multiwfn:{
@@ -1905,6 +1942,16 @@ async function openStructure(id, p, format, reference, focus) {
         const raw = document.createElement('button'); raw.textContent = '用原有文本阅读器打开';
         raw.onclick = () => task(() => loadFile(id, p));
         $('#structureStatus').after(raw);
+        if (format==='lammps-dump' && e.dumpColumns) {
+            const map=document.createElement('button');map.textContent='映射 LAMMPS dump 列';
+            map.onclick=()=>task(async ()=>{
+                const {readLammpsPreference}=await import('/structure/lammps-session.mjs');
+                const prior=preferredMappings ?? readLammpsPreference(localStorage,'columns',id,p) ?? [];
+                const next=await chooseLammpsColumns(e.dumpColumns,prior,signal);
+                if (next && isActive()) await openStructure(id,p,format,reference,focus,next);
+            });
+            raw.after(map);
+        }
         if (format === 'xdatcar' && e.cellLayout === 'missing-header') {
             const choose = document.createElement('input');
             choose.type = 'file'; choose.hidden = true;
@@ -2053,15 +2100,15 @@ async function openCp2kFromFiles(server,path) {
     await openCp2kOutput(server,path);
 }
 const isLammpsLog = path => /^log\.lammps$/i.test(basename(path));
-async function openLammpsFromFiles(server,file) {
-    if (!detachedStructure && window.rdtNative?.openStructureWindow) {
-        try {if (await window.rdtNative.openStructureWindow(server,file,'lammps-output')) return;}
+async function openLammpsFromFiles(server,file,focus) {
+    if ((!detachedStructure || focus) && window.rdtNative?.openStructureWindow) {
+        try {if (await window.rdtNative.openStructureWindow(server,file,'lammps-output',focus)) return;}
         catch (_) { /* Fall back to the current window. */ }
     }
-    await openLammpsAnalysis(server,file);
+    await openLammpsAnalysis(server,file,focus);
 }
-async function chooseLammpsFile(session) {
-    const folder=parent(session.path), signal=session.abort.signal;
+async function chooseLammpsFile(session,signal) {
+    const folder=parent(session.path);
     const listing=await rpc('list',{server:session.server,path:folder,noRecent:true},signal).catch(()=>({entries:[]}));
     signal.throwIfAborted();
     return new Promise(resolve=>{
@@ -2084,53 +2131,149 @@ async function chooseLammpsFile(session) {
         input.focus();
     });
 }
-async function openLammpsAnalysis(server,file) {
+async function chooseLammpsColumns(columns,mappings,signal) {
+    const {DUMP_COORDINATES,dumpColumnKey,resolveDumpColumns}=await import('/structure/lammps-columns.mjs');
+    signal.throwIfAborted();
+    const header=dumpColumnKey(columns);
+    const prior=mappings.find(item=>item.header===header);
+    const modes=[
+        ['wrapped','笛卡尔坐标 · 周期回卷'],['unwrapped','笛卡尔坐标 · 连续解缠'],
+        ['scaled','分数坐标 · 周期回卷'],['scaledUnwrapped','分数坐标 · 连续解缠']
+    ];
+    return new Promise(resolve=>{
+        let choice=null;
+        sheet('<p>根据 dump 输出命令确认三列的坐标含义。原子 ID 用于跨帧跟踪。</p><div id="lamDumpMap" class="form"></div><p id="lamDumpError" role="status"></p><button class="primary" id="lamDumpApply">应用列映射</button>',()=>{
+            signal.removeEventListener('abort',closeSheet);resolve(choice);
+        });
+        signal.addEventListener('abort',closeSheet,{once:true});
+        $('#sheetTitle').textContent='映射 LAMMPS dump 列';
+        const fields=$('#lamDumpMap');
+        function select(label,entries,value,verbatim) {
+            const field=document.createElement('label'), control=document.createElement('select');
+            field.append(document.createTextNode(label),control);fields.append(field);
+            for (const [key,text] of entries) {
+                const option=new Option(text,key);
+                if (verbatim && key) option.dataset.rdtVerbatim='';
+                control.add(option);
+            }
+            control.value=entries.some(([key])=>key===value) ? value : entries[0][0];
+            return control;
+        }
+        const options=[['','未指定'],...columns.map(name=>[name,name])];
+        const mode=select('坐标表示',modes,prior?.mode || Object.keys(DUMP_COORDINATES).find(mode=>DUMP_COORDINATES[mode].every(name=>columns.includes(name))) || 'wrapped');
+        const position=['X / a','Y / b','Z / c'].map((name,i)=>select(name,options,prior?.position[i] ?? DUMP_COORDINATES[mode.value][i],true));
+        const roles=Object.fromEntries([['id','原子 ID'],['type','原子类型'],['element','元素']].map(([role,label])=>
+            [role,select(label,options,prior?.[role] ?? role,true)]));
+        const images=['ix','iy','iz'].map((name,i)=>select(name,options,prior?.images?.[i] ?? name,true));
+        $('#lamDumpApply').onclick=()=>{
+            const values=images.map(field=>field.value);
+            const mapping={header,mode:mode.value,position:position.map(field=>field.value),
+                ...Object.fromEntries(Object.entries(roles).map(([role,field])=>[role,field.value])),
+                ...(values.some(Boolean) && {images:values})};
+            const next=[...mappings.filter(item=>item.header!==header),mapping].slice(-16);
+            try {resolveDumpColumns(columns,next);}
+            catch (error) {$('#lamDumpError').textContent=error.message;return;}
+            choice=next;closeSheet();
+        };
+        mode.focus();
+    });
+}
+async function readLammpsAnalysisSnapshot(server,path,signal,progress,previous) {
+    const {readLammpsLog}=await import('/structure/lammps-source.mjs');
+    const snapshot=await readLammpsLog({rpc,server,path,signal,previous,progress});
+    if (snapshot.report) return snapshot;
+    signal.throwIfAborted();
+    const parser=structureWorker();
+    const stop=()=>parser.stop();
+    signal.addEventListener('abort',stop,{once:true});
+    try {
+        const report=await parser.request('lammpsThermo',{text:snapshot.text,sourceName:basename(path),incompleteTail:true});
+        signal.throwIfAborted();
+        return {...snapshot,report};
+    } finally {signal.removeEventListener('abort',stop);stop();}
+}
+async function lammpsLogClock(session,link,signal) {
+    const [{readLammpsPreference},{lammpsThermoRunKey,mapLammpsThermoSegment}]=await Promise.all([
+        import('/structure/lammps-session.mjs'),import('/structure/lammps-thermo.mjs')]);
+    const state=readLammpsPreference(localStorage,'analysis',session.server,link.path);
+    const association=new Map(state?.associations || []).get(link.runKey);
+    if (association?.path!==session.path || association.dumpRun!==link.dumpRun) return null;
+    const prior=session.lammpsLogSnapshot?.path===link.path ? session.lammpsLogSnapshot.snapshot : undefined;
+    const snapshot=await readLammpsAnalysisSnapshot(session.server,link.path,signal,undefined,prior);
+    session.lammpsLogSnapshot={path:link.path,snapshot};
+    const original=snapshot.report.segments.find(item=>lammpsThermoRunKey(item)===link.runKey);
+    if (!original) return null;
+    const segment=mapLammpsThermoSegment(original,new Map(state.mappings || []).get(link.runKey));
+    return {runKey:link.dumpRun,units:segment.units,trajectoryUnits:association.trajectoryUnits,
+        rows:segment.rows.map(({step,time,timeTolerance})=>({step,time,timeTolerance}))};
+}
+async function readLammpsAssociation(session,{preferred,columns,signal:request,progress}) {
+    const signal=AbortSignal.any([session.abort.signal,request]);
+    const selected=preferred ? {path:preferred.path,format:preferred.format} : await chooseLammpsFile(session,signal);
+    if (!selected) return null;
+    const {readLammpsPreference,saveLammpsPreference}=await import('/structure/lammps-session.mjs');
+    const dump=selected.format==='lammps-dump';
+    let dumpMappings=dump ? readLammpsPreference(localStorage,'columns',session.server,selected.path) ?? [] : [];
+    if (columns) {
+        dumpMappings=await chooseLammpsColumns(columns,dumpMappings,signal);
+        if (!dumpMappings) return null;
+    }
+    for (;;) {
+        signal.throwIfAborted();
+        const controller=new AbortController(),ready=Promise.withResolvers();
+        const stop=()=>{controller.abort();ready.resolve(null);};
+        signal.addEventListener('abort',stop,{once:true});
+        try {
+            const src=await openComparisonStructure(session,selected.path,controller.signal,(info,bytes)=>{
+                if (bytes) progress?.(bytes.loaded,bytes.total);
+                if (info && !info.indexing) ready.resolve(info);
+            },selected.format,{dumpMappings,liveDump:dump});
+            const info=await ready.promise;
+            signal.throwIfAborted();
+            if (!info.count || info.indexError && !info.validatedPrefix) throw Error(info.indexError || '没有完整的结构帧。');
+            if (dump) saveLammpsPreference(localStorage,'columns',session.server,selected.path,dumpMappings);
+            return {...src,...selected,name:basename(selected.path),close:()=>controller.abort(),
+                mappingKey:JSON.stringify(dumpMappings),indexError:info.indexError,dumpColumns:info.dumpColumns,unmappedDumpColumns:info.unmappedDumpColumns};
+        } catch (error) {
+            controller.abort();
+            if (!error.dumpColumns || signal.aborted) throw error;
+            dumpMappings=await chooseLammpsColumns(error.dumpColumns,dumpMappings,signal);
+            if (!dumpMappings) return null;
+        } finally {signal.removeEventListener('abort',stop);}
+    }
+}
+async function openLammpsAnalysis(server,file,focus) {
     disposeStructurePage();page='structure';nav();termStopPolling();
     const session=structureSession={server,path:file,abort:new AbortController()};
     const app=$('#app'), signal=session.abort.signal;
-    const status=document.createElement('p'),back=document.createElement('button');
-    status.textContent='正在读取 LAMMPS 日志…';back.textContent='返回';back.onclick=leaveStructure;
-    app.replaceChildren(status,back);
+    const status=document.createElement('p'),progress=document.createElement('progress'),back=document.createElement('button');
+    status.textContent='正在读取 LAMMPS 日志…';back.textContent='取消读取';back.onclick=leaveStructure;
+    app.replaceChildren(status,progress,back);
     try {
-        const [{mountLammpsAnalysis},result]=await Promise.all([import('/structure/lammps-analysis-view.mjs'),
-            rpc('structureRead',{server,path:file},signal)]);
+        const [{mountLammpsAnalysis},stateApi,result]=await Promise.all([import('/structure/lammps-analysis-view.mjs'),
+            import('/structure/lammps-session.mjs'),readLammpsAnalysisSnapshot(server,file,signal,(loaded,total)=>{
+                if (total>0) {progress.max=total;progress.value=loaded;}
+            })]);
         signal.throwIfAborted();
-        const parser=structureWorker();
-        session.stop=parser.stop;
-        let report;
-        try {
-            report=await parser.request('lammpsThermo',{text:result.text,sourceName:basename(file),incompleteTail:true});
-        } finally {parser.stop();session.stop=null;}
-        signal.throwIfAborted();
-        async function choose() {
-            const selected=await chooseLammpsFile(session);
-            if (!selected) return null;
-            const controller=new AbortController(),ready=Promise.withResolvers();
-            const stop=()=>ready.resolve({indexError:'已取消'});
-            signal.addEventListener('abort',stop,{once:true});
-            try {
-                const src=await openComparisonStructure(session,selected.path,controller.signal,info=>{
-                    if (info && !info.indexing) ready.resolve(info);
-                },selected.format);
-                const info=await ready.promise;
-                signal.throwIfAborted();
-                if (info.indexError) throw Error(info.indexError);
-                return {...src,...selected,name:basename(selected.path),close:()=>controller.abort()};
-            } catch (error) {controller.abort();throw error;}
-            finally {signal.removeEventListener('abort',stop);}
-        }
-        const view=mountLammpsAnalysis(app,{text:result.text,report,sourceName:basename(file),
-            onChooseStructure:choose,onOpenFrame:async(source,ordinal)=>{
+        let snapshot=result;
+        const view=mountLammpsAnalysis(app,{text:result.text,report:result.report,sourceName:basename(file),
+            state:stateApi.readLammpsPreference(localStorage,'analysis',server,file),initialFocus:waitingFocus || focus,
+            onStateChange:state=>stateApi.saveLammpsPreference(localStorage,'analysis',server,file,state),
+            onRefreshLog:async ({signal:abort,progress})=>snapshot=await readLammpsAnalysisSnapshot(server,file,
+                AbortSignal.any([signal,abort]),progress,snapshot),
+            onChooseStructure:options=>readLammpsAssociation(session,options),onOpenFrame:async(source,ordinal,link)=>{
                 const frame=await source.frame(ordinal);
                 signal.throwIfAborted();
                 await openStructureFromFiles(server,source.path,source.format,{kind:'frame',path:file,ordinal,step:frame.step,
-                    time:frame.time,sourceUnits:frame.sourceUnits,format:source.format,fingerprint:source.fingerprint});
+                    time:frame.time,sourceUnits:frame.sourceUnits,format:source.format,fingerprint:source.fingerprint,mappingKey:source.mappingKey,...link});
             },
             onSaveDat:(name,text)=>saveAnalysisDat(session,name,text),onClose:leaveStructure});
+        waitingFocus=undefined;
+        session.lammpsFocus=target=>view.focusFrame(target).catch(error=>{if (!signal.aborted) toast(error.message);});
         session.unmount=()=>view.dispose();
     } catch (error) {
         if (signal.aborted) return;
-        status.textContent=error.message;app.replaceChildren(status,back);
+        status.textContent=error.message;back.textContent='返回';app.replaceChildren(status,back);
     }
 }
 async function openCp2kOutput(server,path) {
@@ -4391,7 +4534,8 @@ task(async () => {
             if (target.kind==='frame' && structureSession?.unmount?.focusFrame) {
                 structureSession.linkedOutcar=target.path;
                 structureSession.unmount.focusFrame(target);
-            } else if (target.kind==='outcar' && structureSession?.focus) structureSession.focus(target);
+            } else if (target.kind==='lammps-log' && structureSession?.lammpsFocus) structureSession.lammpsFocus(target);
+            else if (target.kind==='outcar' && structureSession?.focus) structureSession.focus(target);
             else waitingFocus=target;
         });
         const context = await window.rdtNative.structureWindowContext();
@@ -4418,7 +4562,7 @@ task(async () => {
         }
         if (context?.mode==='lammps-output') {
             document.title=basename(context.path)+' · LAMMPS';
-            await openLammpsAnalysis(context.server,context.path);
+            await openLammpsAnalysis(context.server,context.path,context.focus);
             return;
         }
         const format=context && (context.focus?.format || structureFormat(context.path));

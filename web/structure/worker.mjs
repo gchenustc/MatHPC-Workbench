@@ -1,6 +1,7 @@
 import {parseStructure} from './index.mjs';
 import {decorateCp2kFrame,prepareCp2kReference,useCp2kXyzCell} from './cp2k-input.mjs';
 import {readIndex,writeIndex,compareSnapshot,collectAnchorHashes} from './range-index-cache.mjs';
+import {verifiedLammpsClock} from './lammps-session.mjs';
 
 let source, nextChunk = 0, xdatcarIndex;
 let analysis;
@@ -8,7 +9,9 @@ const chunks = new Map();
 function describe(source, format) {
     const {title, count, trajectory, warnings, units, sourceUnits, cellLayout, lammps, pbcKnown, explicitIds,constraintBasis,cp2kSettings} = source;
     return {title, format: source.format || format, count, trajectory, warnings, units, sourceUnits, cellLayout,
-        lammps, pbcKnown, explicitIds,constraintBasis,cp2kSettings,indexMode:source.indexMode, indexedSteps: typeof source.findStep === 'function'};
+        lammps, pbcKnown, explicitIds,constraintBasis,cp2kSettings,indexMode:source.indexMode, indexedSteps: typeof source.findStep === 'function',
+        ...(source.dumpColumns && {dumpColumns:source.dumpColumns,unmappedDumpColumns:source.unmappedDumpColumns,
+            indexError:source.indexError,validatedPrefix:Boolean(source.indexError)})};
 }
 function readChunk(offset, length, generation) {
     return new Promise((resolve, reject) => {
@@ -57,9 +60,10 @@ self.onmessage = async ({data}) => {
                 }
                 return cp2k ? decorateCp2kFrame(frame,cp2k) : frame;
             }} : current;
-            if (action === 'open') source=decorate(parseStructure(text,format,{reference}));
+            if (action === 'open') source=decorate(parseStructure(text,format,{reference,dumpMappings:data.dumpMappings}));
             else {
                 const args = {size, read: readChunk, format, reference,coordinateUnit:data.coordinateUnit,requireTerminatedDump:data.requireTerminatedDump,
+                    recoverDumpPrefix:data.recoverDumpPrefix,dumpMappings:data.dumpMappings,
                     progress: (loaded, total) => self.postMessage({progress: {loaded, total}}),
                     indexed(partial) {
                         source=decorate(partial);
@@ -108,9 +112,13 @@ self.onmessage = async ({data}) => {
             analysis = {action,job};
             try {
                 const {applyLammpsSettings} = await import('./lammps-settings.mjs');
+                const clock=action==='msd' && data.lammpsClock ? verifiedLammpsClock(current,data.lammpsClock,data.settings) : null;
                 const read = async index => {
                     const frame = await current.getFrame(index);
-                    return frame.lammps ? applyLammpsSettings(frame,data.lammpsSettings) : frame;
+                    if (!frame.lammps) return frame;
+                    const geometry=applyLammpsSettings(frame,data.lammpsSettings);
+                    return clock ? {...geometry,lammpsLogTime:clock.times.get(index),lammpsLogUnits:clock.units,
+                        lammpsTimeUnits:clock.trajectoryUnits} : geometry;
                 };
                 let shown = -1;
                 const context = {
@@ -121,7 +129,7 @@ self.onmessage = async ({data}) => {
                     }
                 };
                 let buffers;
-                const trajectory = {count:current.count,format:current.format,getFrame:read};
+                const trajectory = {count:current.count,format:current.format,getFrame:read,getLammpsSegments:current.getLammpsSegments};
                 if (action === 'msd') {
                     value = await (await import('./msd.mjs')).computeMsd(trajectory,data.settings,context);
                     buffers = [value.times.buffer,...value.channels.map(c=>c.values.buffer)];
@@ -195,6 +203,6 @@ self.onmessage = async ({data}) => {
     } catch (e) {
         const error = String(e.message || e);
         if (opened) self.postMessage({indexing:{...describe(source, format), indexing:false, indexError:error}});
-        else self.postMessage({id, error, cellLayout: e.cellLayout});
+        else self.postMessage({id, error, cellLayout: e.cellLayout,dumpColumns:e.dumpColumns});
     }
 };

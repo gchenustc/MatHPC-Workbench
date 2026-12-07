@@ -2,6 +2,7 @@
 // coordinates. No force-field reconstruction or unit assumptions for LAMMPS files.
 import {decimalFormatter, vectorColumns} from './precision.mjs';
 import {createLammpsTimeline} from './lammps-timeline.mjs';
+import {resolveDumpColumns} from './lammps-columns.mjs';
 
 const SYMBOLS = ('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og').split(' ');
 const ELEMENTS = new Set(SYMBOLS);
@@ -359,7 +360,7 @@ function readDumpBox(tokens, rows, i, warnings) {
 function items(line) {
   return /^ITEM:\s*(.*)$/.exec(line.trim())?.[1] ?? null;
 }
-function dumpParser(lines) {
+function dumpParser(lines, mappings) {
   let last = lines.length - 1;
   while (last >= 0 && !lines[last].trim()) last--;
   let sourceUnits;
@@ -404,15 +405,15 @@ function dumpParser(lines) {
     const columnsLine = i - 1;
     if (new Set(columns).size !== columns.length) throw error(columnsLine, 'Duplicate LAMMPS atom columns.');
     ensureRows(i, n, last, 'atom');
-    // Prefer explicitly unwrapped coordinates over wrapped ones, and Cartesian over scaled within each pair.
-    const variants = [['xu', 'yu', 'zu'], ['xsu', 'ysu', 'zsu'], ['x', 'y', 'z'], ['xs', 'ys', 'zs']];
-    const keys = variants.find((row) => row.every((key) => columns.includes(key)));
-    if (!keys) throw error(columnsLine, 'LAMMPS dump requires a complete x/y/z, xs/ys/zs, xu/yu/zu, or xsu/ysu/zsu triplet.');
-    const scaled = keys[0].includes('s');
-    const unwrapped = keys[0].endsWith('u');
-    const imageIndices = ['ix','iy','iz'].map(name => columns.indexOf(name));
+    const mapping=resolveDumpColumns(columns,mappings);
+    if (!mapping) throw Object.assign(error(columnsLine, 'LAMMPS dump requires a complete x/y/z, xs/ys/zs, xu/yu/zu, or xsu/ysu/zsu triplet.'),{dumpColumns:columns});
+    const {mode,position:keys}=mapping;
+    const scaled = mode==='scaled' || mode==='scaledUnwrapped';
+    const unwrapped = mode==='unwrapped' || mode==='scaledUnwrapped';
+    const imageNames=mapping.images || ['ix','iy','iz'];
+    const imageIndices = imageNames.map(name => columns.indexOf(name));
     const imageFlags = !unwrapped && imageIndices.every(index => index >= 0);
-    const selected = [columns.indexOf('id'), columns.indexOf('type'), columns.indexOf('element'), columns.indexOf('typelabel')];
+    const selected = [columns.indexOf(mapping.id), columns.indexOf(mapping.type), columns.indexOf(mapping.element), columns.indexOf('typelabel')];
     const [id, type, element, label] = selected;
     const mass=columns.indexOf('mass'),forceIndices=['fx','fy','fz'].map(key=>columns.indexOf(key));
     const forceAvailable=forceIndices.every(index=>index>=0);
@@ -421,7 +422,7 @@ function dumpParser(lines) {
     const charge = columns.indexOf('q'), molecule = columns.indexOf('mol');
     if (id < 0) warnings.push('LAMMPS dump has no atom IDs; generated row IDs do not establish identity across frames.');
     if (element < 0) warnings.push('LAMMPS dump has no element column; atom types/labels are not inferred to be chemical elements.');
-    const retained = new Set([...keys, 'id', 'type', 'element', 'typelabel', ...(imageFlags ? ['ix','iy','iz'] : [])]);
+    const retained = new Set([...keys, mapping.id, mapping.type, mapping.element, 'typelabel', ...(imageFlags ? imageNames : [])]);
     if (mass>=0) retained.add('mass');
     if (charge >= 0) retained.add('q');
     if (molecule >= 0) retained.add('mol');
@@ -457,7 +458,7 @@ function dumpParser(lines) {
       else if (element >= 0 && atom.element === 'X' && f[element] !== 'X') atom.label = f[element];
       return atom;
     }, { sort: id >= 0 });
-    return { frame: { readAtoms, ownUnits, explicitIds:id >= 0, coordinateKind:unwrapped ? 'unwrapped' : imageFlags ? 'image' : 'wrapped',
+    return { frame: { readAtoms, ownUnits, columns, explicitIds:id >= 0, coordinateKind:unwrapped ? 'unwrapped' : imageFlags ? 'image' : 'wrapped',
       meta: geometry({ ...box, lammps: true, step, time, unit:unitInfo(sourceUnits,true),warnings,losses,forceUnit:sourceUnits?.toLowerCase()==='metal' ? 'eV/Å' :
           sourceUnits?.toLowerCase()==='real' ? 'kcal/(mol·Å)' : undefined})},end:i+n};
   }, 'LAMMPS dump');
@@ -473,7 +474,7 @@ function dumpParser(lines) {
     }
     return timeline;
   }
-  return {...source, getLammpsSegments:() => index().getLammpsSegments(),
+  return {...source, dumpColumns:scan.frames[0].columns, getLammpsSegments:() => index().getLammpsSegments(),
     matchLammpsRecord:(segmentId, record) => index().matchLammpsRecord(segmentId, record)};
 }
 
@@ -618,10 +619,10 @@ function dataParser(lines) {
     coordinateKind:atomRows[0]?.[0].length===width+3 ? 'image' : 'wrapped'}],[],1);
 }
 
-export function parseLammps(text, format) {
+export function parseLammps(text, format, {dumpMappings}={}) {
   const lines = linesOf(text);
   const resolved = format ?? (items(lines[skipBlank(lines, 0)] ?? '') !== null ? 'lammps-dump' : 'lammps-data');
-  if (resolved === 'lammps-dump') return dumpParser(lines);
+  if (resolved === 'lammps-dump') return dumpParser(lines,dumpMappings);
   if (resolved === 'lammps-data') return dataParser(lines);
   throw new Error(`Unsupported LAMMPS format: ${format}.`);
 }

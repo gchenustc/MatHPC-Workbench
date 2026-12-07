@@ -2,12 +2,13 @@
 // coordinates. No force-field reconstruction or unit assumptions for LAMMPS files.
 import {decimalFormatter, vectorColumns} from './precision.mjs';
 import {createLammpsTimeline} from './lammps-timeline.mjs';
-import {resolveDumpColumns} from './lammps-columns.mjs';
+import {DUMP_COORDINATES, resolveDumpColumns} from './lammps-columns.mjs';
 
 const SYMBOLS = ('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og').split(' ');
 const ELEMENTS = new Set(SYMBOLS);
 const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eEdD][+-]?\d+)?$/;
 const INTEGER = /^[+-]?\d+$/;
+const DUMP_GEOMETRY = Object.values(DUMP_COORDINATES).flat().concat('id','type','typelabel','element','ix','iy','iz','mol','proc','procp1');
 const MAX_ATOMS = 100_000;
 const MAX_FRAMES = 100_000;
 const MAX_TEXT = 64 * 1024 * 1024;
@@ -20,10 +21,17 @@ const linesOf = (text) => {
 const error = (line, message) => new Error(`Line ${line + 1}: ${message}`);
 class Incomplete extends Error {}
 
+const dumpScalar = token => DECIMAL.test(token ?? '') ? Number(token.replace(/[dD]/, 'e')) : NaN;
 function real(token, line, field) {
-  const value = DECIMAL.test(token ?? '') ? Number(token.replace(/[dD]/, 'e')) : NaN;
+  const value = dumpScalar(token);
   if (!Number.isFinite(value)) throw error(line, `Invalid ${field}: ${token ?? 'missing'}.`);
   return value;
+}
+function optionalDumpReal(token, line, field) {
+  const value=dumpScalar(token);
+  if (Number.isFinite(value)) return value;
+  if (!Number.isNaN(value) || /^[+-]?(?:nan|inf(?:inity)?)$/i.test(token)) return undefined;
+  throw error(line, `Invalid ${field}: ${token ?? 'missing'}.`);
 }
 function integer(token, line, field, min = 0) {
   const value = INTEGER.test(token ?? '') ? Number(token) : NaN;
@@ -35,8 +43,8 @@ function atomCount(token, line) {
   if (n > MAX_ATOMS) throw error(line, `Atom count exceeds the ${MAX_ATOMS} atom per-frame limit.`);
   return n;
 }
-function atomId(token, line) {
-  if (!/^\+?\d+$/.test(token ?? '')) throw error(line, `Invalid atom ID: ${token ?? 'missing'}.`);
+function atomId(token, line, field = 'atom ID') {
+  if (!/^\+?\d+$/.test(token ?? '')) throw error(line, `Invalid ${field}: ${token ?? 'missing'}.`);
   const exact = token.replace(/^\+?0+(?=\d)|^\+/, '');
   const n = Number(exact);
   return Number.isSafeInteger(n) ? n : exact;
@@ -101,10 +109,11 @@ function parser(format, title, frames, warnings, totalFrameCount) {
     ...(count === 1 && frames[0].meta.title !== undefined && { frameTitle: frames[0].meta.title }),
     warnings: [...new Set([...frames.flatMap((f) => f.meta.warnings), ...warnings])],
     stepAt(index) { return frames[index]?.meta.step; },
-    getFrame(index) {
+    getFrame(index, {dumpFields} = {}) {
       if (!Number.isInteger(index) || index < 0 || index >= count) throw new RangeError(`Frame index must be between 0 and ${count - 1}.`);
-      const { meta, readAtoms, explicitIds, coordinateKind } = frames[index];
-      return { ...meta, atoms: readAtoms(), cell: meta.cell?.map((v) => [...v]) ?? null, origin: [...meta.origin],
+      const { meta, readAtoms, explicitIds, coordinateKind, lammpsProperties } = frames[index];
+      return { ...meta, atoms: readAtoms(false, dumpFields), cell: meta.cell?.map((v) => [...v]) ?? null, origin: [...meta.origin],
+        ...(lammpsProperties && {lammpsProperties:[...lammpsProperties]}),
         ...(explicitIds !== undefined && {explicitIds}), ...(coordinateKind && {coordinateKind}),
         pbc: [...meta.pbc], ...(meta.pbcKnown && { pbcKnown: [...meta.pbcKnown] }),
         warnings: [...meta.warnings], ...(meta.losses && { losses: [...meta.losses] }) };
@@ -112,12 +121,12 @@ function parser(format, title, frames, warnings, totalFrameCount) {
   };
 }
 function readRows(lines, start, count, read, { sort = false } = {}) {
-  return (validateOnly = false) => {
+  return (validateOnly = false, options) => {
     const atoms = [];
     const ids = new Set();
     for (let row = 0; row < count; row++) {
       const i = start + row;
-      const atom = read(lines[i], i, row);
+      const atom = read(lines[i], i, row, options);
       if (ids.has(atom.id)) throw error(i, `Duplicate atom ID ${atom.id}.`);
       ids.add(atom.id);
       if (!validateOnly) atoms.push(atom);
@@ -429,9 +438,11 @@ function dumpParser(lines, mappings) {
     if (velocityAvailable) for (const key of ['vx','vy','vz']) retained.add(key);
     if (forceAvailable) for (const key of ['fx','fy','fz']) retained.add(key);
     const omitted = columns.filter((name) => !retained.has(name));
-    if (omitted.length) losses.push(`LAMMPS dump columns not modeled: ${omitted.join(', ')}.`);
+    if (omitted.length) losses.push(`LAMMPS dump columns outside the structure model: ${omitted.join(', ')}.`);
+    const structuralFields = new Set([...DUMP_GEOMETRY, ...keys, ...imageNames, mapping.id, mapping.element, mapping.type]);
+    const lammpsProperties = columns.filter(name => !structuralFields.has(name));
     const coord = keys.map((key) => columns.indexOf(key));
-    const readAtoms = readRows(lines, i, n, (line, j, row) => {
+    const readAtoms = readRows(lines, i, n, (line, j, row, fields) => {
       if (items(line) !== null) throw error(j, 'Unexpected ITEM before the declared number of atoms.');
       const f = words(line);
       rowWidth(f, columns.length, lines, j, 'LAMMPS atom');
@@ -449,16 +460,31 @@ function dumpParser(lines, mappings) {
         if (!atom.unwrappedPosition.every(Number.isFinite)) throw error(j,'Unwrapped position overflows Cartesian coordinates.');
       }
       if (type >= 0) atom.type = typeValue(f[type], j);
-      if (mass>=0) atom.mass=real(f[mass],j,'mass');
-      if (charge >= 0) atom.charge = real(f[charge], j, 'charge');
-      if (molecule >= 0) atom.moleculeId = integer(f[molecule], j, 'molecule ID');
-      if (velocityAvailable) atom.velocity = velocityIndices.map(index => real(f[index], j, 'velocity'));
-      if (forceAvailable) atom.force=finiteVector(forceIndices.map(index=>f[index]),3,j,'force');
-      if (label >= 0) atom.label = f[label];
+      if (mass>=0) {
+        const value=optionalDumpReal(f[mass],j,'mass');
+        if (value!==undefined) atom.mass=value;
+      }
+      if (charge >= 0) {
+        const value=optionalDumpReal(f[charge],j,'charge');
+        if (value!==undefined) atom.charge=value;
+      }
+      if (molecule >= 0) atom.moleculeId = atomId(f[molecule], j, 'molecule ID');
+      if (velocityAvailable) {
+        const vector=velocityIndices.map(index => optionalDumpReal(f[index],j,'velocity'));
+        if (vector.every(Number.isFinite)) atom.velocity=vector;
+      }
+      if (forceAvailable) {
+        const vector=forceIndices.map(index => optionalDumpReal(f[index],j,'force'));
+        if (vector.every(Number.isFinite)) atom.force=vector;
+      }
+      if (label >= 0) atom.typeLabel = atom.label = f[label];
       else if (element >= 0 && atom.element === 'X' && f[element] !== 'X') atom.label = f[element];
+      if (fields) atom.dumpValues=fields.map(index => dumpScalar(f[index]));
       return atom;
     }, { sort: id >= 0 });
-    return { frame: { readAtoms, ownUnits, columns, explicitIds:id >= 0, coordinateKind:unwrapped ? 'unwrapped' : imageFlags ? 'image' : 'wrapped',
+    return { frame: { readAtoms:(validateOnly, fields) => readAtoms(validateOnly,fields?.map(name =>
+      lammpsProperties.includes(name) ? columns.indexOf(name) : -1)), ownUnits, columns, lammpsProperties,
+      explicitIds:id >= 0, coordinateKind:unwrapped ? 'unwrapped' : imageFlags ? 'image' : 'wrapped',
       meta: geometry({ ...box, lammps: true, step, time, unit:unitInfo(sourceUnits,true),warnings,losses,forceUnit:sourceUnits?.toLowerCase()==='metal' ? 'eV/Å' :
           sourceUnits?.toLowerCase()==='real' ? 'kcal/(mol·Å)' : undefined})},end:i+n};
   }, 'LAMMPS dump');
@@ -602,7 +628,7 @@ function dataParser(lines) {
       if (masses.has(type)) atom.mass=masses.get(type);
       if (velocities.has(id)) atom.velocity=[...velocities.get(id)];
       if (['charge','full'].includes(style)) atom.charge=real(f[style==='full' ? 3 : 2],i,'charge');
-      if (typeIndex===2) atom.moleculeId=integer(f[1],i,'molecule ID',0);
+      if (typeIndex===2) atom.moleculeId=atomId(f[1],i,'molecule ID');
       if (imageFlags) {
         atom.imageFlags=imageFlags;
         atom.unwrappedPosition=position.map((n,k)=>n+box.cell.reduce((sum,row,j)=>sum+imageFlags[j]*row[k],0));
@@ -637,7 +663,7 @@ const field = (value) => /^[^\s"'\\]+$/.test(String(value)) ? String(value) : qu
 export function lammpsWritePlan(frame) {
   const atoms=frame.atoms, charge=atoms.some(atom=>atom.charge!==undefined), molecule=atoms.some(atom=>atom.moleculeId!==undefined);
   if (charge && !atoms.every(atom=>Number.isFinite(atom.charge))) throw Error('请补齐每个原子的电荷，或先用其他格式保存结构。');
-  if (molecule && !atoms.every(atom=>Number.isSafeInteger(atom.moleculeId)&&atom.moleculeId>=0)) throw Error('请补齐每个原子的分子 ID。');
+  if (molecule && !atoms.every(atom=>/^(?:0|[1-9]\d*)$/.test(String(atom.moleculeId)))) throw Error('请补齐每个原子的分子 ID。');
   const style=charge ? (molecule ? 'full' : 'charge') : molecule ? (['angle','bond','molecular'].includes(frame.atomStyle) ? frame.atomStyle : 'molecular') : 'atomic';
   const anyImage=atoms.some(atom=>atom.imageFlags),anyVelocity=atoms.some(atom=>atom.velocity);
   const images=atoms.every(atom=>Array.isArray(atom.imageFlags)&&atom.imageFlags.length===3&&atom.imageFlags.every(Number.isSafeInteger));

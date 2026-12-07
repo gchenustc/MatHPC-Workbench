@@ -261,6 +261,8 @@
 .swb :is(.swb-msd-dialog, .swb-result-dialog) > * + * { margin-top: 7px; }
 .swb .swb-msd-chart { display: block; width: 100%; height: clamp(250px,43dvh,420px); }
 .swb .swb-msd-chart { touch-action: none; }
+.swb .swb-lammps-properties .swb-form { display: grid; gap: 7px; }
+.swb .swb-property-line { display: block; }
 .swb .swb-fit-controls { padding-block: 6px; }
 .swb .swb-fit-result {
   display: grid; gap: 3px; max-height: 130px; overflow: auto; padding-inline: 8px;

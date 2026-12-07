@@ -280,17 +280,17 @@ export async function openMdStream({size, read, format, progress, indexed, requi
       const index = steps.get(n);
       return index < count ? index : -1;
     },
-    async getFrame(index) {
+    async getFrame(index, options) {
       if (!Number.isInteger(index) || index < 0 || index >= count) {
         throw new RangeError(`Frame index must be between 0 and ${count - 1}.`);
       }
-      if (index === 0 && firstFrame) return {...firstFrame, warnings:[...new Set([...firstFrame.warnings,
+      if (index === 0 && firstFrame && !options?.dumpFields) return {...firstFrame, warnings:[...new Set([...firstFrame.warnings,
         ...(!dump && trajectory && !firstExplicitIds ? [ROW_IDS] : [])])]};
       const {start, end, line, inherited} = frames[index];
       const prefix = inherited && (await readText(read, inherited.start, inherited.end)).trim();
       const parsed = parseFrame(await readText(read, start, end), dump, line, prefix,dumpMappings);
       if (parsed.count !== 1 || parsed.trajectory) throw lineError(line, `Expected exactly one complete ${label} frame.`);
-      const frame = parsed.getFrame(0);
+      const frame = parsed.getFrame(0, options);
       if (!dump && trajectory && !parsed.explicitIds) frame.warnings.push(ROW_IDS);
       return frame;
     },

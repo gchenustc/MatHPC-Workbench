@@ -1,5 +1,19 @@
 # 更新日志 · Changelog
 
+## 1.1.9 — 2026-12-07
+
+### 简体中文
+
+- 在 LAMMPS dump 的结构工作台绘制原子属性历史。支持速度、力、电荷、质量及自定义数值列，提供按原子 ID、选中组、类型或分子的曲线和 DAT。
+- 显示缺值和覆盖情况，导出逐帧有效原子数与组内原子数。横轴可采用 dump 时间、已核对的日志时间、步号或帧号。
+- LAMMPS MSD 支持按类型、分子分组和筛选，RDF 与配位统计可用类型对。更新双语界面及图文操作手册。
+
+### English
+
+- Plot per-atom property histories from native text dumps, including force, velocity, charge, mass, and custom scalar columns. Track atom IDs or group by the selected atoms, type, or molecule.
+- Export selected curves, missing values, and per-frame membership and sample counts in DAT. Use recorded dump time, verified log time, steps, or frame numbers on the X axis.
+- Filter or group LAMMPS MSD by type and molecule. Calculate RDF and coordination for type pairs. Updated both illustrated guides and translations.
+
 ## 1.1.8 — 2026-12-07
 
 ### 简体中文

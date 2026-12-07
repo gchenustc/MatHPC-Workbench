@@ -106,17 +106,17 @@ self.onmessage = async ({data}) => {
                     value={mode,info:{...describe(source,'xdatcar'),indexing:false}};
                 }
             } else if (mode==='append') value={mode:'replace'};
-        } else if (['msd','rdf','paths','particleProperties'].includes(action) && source) {
+        } else if (['msd','rdf','paths','particleProperties','lammpsProperties'].includes(action) && source) {
             if (analysis) throw Error('已有轨迹分析正在运行。');
             const current = source, job = new AbortController();
             analysis = {action,job};
             try {
                 const {applyLammpsSettings} = await import('./lammps-settings.mjs');
-                const clock=action==='msd' && data.lammpsClock ? verifiedLammpsClock(current,data.lammpsClock,data.settings) : null;
-                const read = async index => {
-                    const frame = await current.getFrame(index);
+                const clock=data.lammpsClock ? verifiedLammpsClock(current,data.lammpsClock,data.settings) : null;
+                const read = async (index,options) => {
+                    const frame = await current.getFrame(index,options);
                     if (!frame.lammps) return frame;
-                    const geometry=applyLammpsSettings(frame,data.lammpsSettings);
+                    const geometry=action==='lammpsProperties' ? frame : applyLammpsSettings(frame,data.lammpsSettings);
                     return clock ? {...geometry,lammpsLogTime:clock.times.get(index),lammpsLogUnits:clock.units,
                         lammpsTimeUnits:clock.trajectoryUnits} : geometry;
                 };
@@ -139,6 +139,9 @@ self.onmessage = async ({data}) => {
                 } else if (action === 'paths') {
                     value = await (await import('./particle-analysis.mjs')).computePaths(trajectory,data.settings,context);
                     buffers = value.tracks.map(track => track.points.buffer);
+                } else if (action === 'lammpsProperties') {
+                    value = await (await import('./lammps-properties.mjs')).computeLammpsProperties(trajectory,data.settings,context);
+                    buffers = [value.x.buffer,value.steps.buffer,...value.series.flatMap(c=>[c.values.buffer,c.valid.buffer,c.members.buffer])];
                 } else {
                     const {atomDisplacements,atomCoordination,measuredAtomProperty}=await import('./particle-analysis.mjs');
                     const settings = data.settings;
@@ -151,7 +154,7 @@ self.onmessage = async ({data}) => {
                 self.postMessage({id,value},buffers);
                 return;
             } finally { analysis = null; }
-        } else if (['cancelMsd','cancelRdf','cancelPaths','cancelParticleProperties'].includes(action)) {
+        } else if (['cancelMsd','cancelRdf','cancelPaths','cancelParticleProperties','cancelLammpsProperties'].includes(action)) {
             value = analysis?.action.toLowerCase() === action.slice(6).toLowerCase();
             if (value) analysis.job.abort(new Error('已取消轨迹分析。'));
         } else if (action === 'symmetry') {

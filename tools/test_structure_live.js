@@ -91,8 +91,8 @@ const lammpsTranscript = [
 ].join('\n');
 const lammpsSnapshots = [[0,0],[100,.123456789023],[0,.35],[100,.45]].map(([step,time],i)=>[
     ...(i===0 ? ['ITEM: UNITS','metal'] : []),'ITEM: TIME',time,'ITEM: TIMESTEP',step,'ITEM: NUMBER OF ATOMS',2,
-    'ITEM: BOX BOUNDS pp pp pp','0 8','0 8','0 8','ITEM: ATOMS id type element x y z vx vy vz q fx fy fz',
-    '1 1 Si '+(2+i)+' 2 2 1 0 0 -0.25 0.1 0 0','2 2 O 4 4 4 0 1 0 0.25 -0.1 0 0',''
+    'ITEM: BOX BOUNDS pp pp pp','0 8','0 8','0 8','ITEM: ATOMS id type element x y z vx vy vz q fx fy fz mol c_load[1]',
+    '1 1 Si '+(2+i)+' 2 2 1 0 0 -0.25 0.1 0 0 3 '+(-.8+.6*i),'2 2 O 4 4 4 0 1 0 0.25 -0.1 0 0 3 '+(.9-1.1*i),''
 ].join('\n')).join('')+'ITEM: TIME\n.5\nITEM: TIMESTEP\n200\nITEM: NU';
 const slabPath = `${root}/tilted.extxyz`;
 const cifPath = `${root}/inversion.cif`;
@@ -563,6 +563,13 @@ async function exercise(cdp, f) {
             el.dispatchEvent(new Event(${q(event)},{bubbles:true}));
         })()`);
         const change = (name,value) => enter(control(name),value);
+        const fieldIn=(panel,label)=>`[...document.querySelectorAll(${q(panel+' label')})].find(node=>node.firstElementChild?.textContent===${q(label)})?.control`;
+        const useField=(panel,label,value)=>cdp.eval(`(() => {
+            const node=${fieldIn(panel,label)}; if (!node) throw Error('Missing field '+${q(label)});
+            node.value=${q(String(value))};node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));
+        })()`);
+        const propertyPanel='.swb-lammps-properties';
+        const propertyField=(label,value)=>useField(propertyPanel,label,value);
         const calculateNativeMsd = async () => {
             await cdp.eval(`(() => {
                 const el=[...document.querySelectorAll('.swb-msd label')].find(node=>node.firstElementChild?.textContent==='结束帧').control;
@@ -658,9 +665,77 @@ async function exercise(cdp, f) {
         assert.ok(Math.abs(Number(native.trim().split('\n').at(-1).split('\t')[0])-123.456789023)<1e-8);
         await cdp.eval('document.querySelector(".swb-msd").open=true');
         await clickText('.swb-msd button','查看曲线');
-        await wait('MSD plot is visible','document.querySelector(".swb-msd-dialog").open && document.querySelector(".swb-msd-chart").clientWidth>0');
+        await wait('MSD plot is visible','document.querySelector(".swb-msd-dialog").open && document.querySelector(".swb-msd .swb-msd-chart").clientWidth>0');
         await screenshot('93-lammps-msd-time',null,true);
         await cdp.eval('document.querySelector(".swb-msd dialog").close()');
+        await click(propertyPanel+' > summary');
+        await wait('property panel chooses current restart segment',`${fieldIn(propertyPanel,'结束帧')}?.value==='2'`);
+        await propertyField('属性列','column:fx');
+        await clickText(propertyPanel+' button','使用当前选中原子');
+        assert.equal(await cdp.eval(fieldIn(propertyPanel,'编号或类型标签')+'.value'),'1');
+        await clickText(propertyPanel+' button','计算属性曲线');
+        await wait('ID curve completes',`document.querySelector(${q(propertyPanel+' dialog')})?.open`);
+        await clickText(propertyPanel+' button','导出属性 DAT');
+        const atomData=(await saves()).at(-1);
+        assert.equal(atomData.name,'dump-lammps-atom-properties.dat');
+        assert.match(atomData.text,/x_source=dump; x_unit=fs; value_unit=eV\/Å/);
+        assert.match(atomData.text,/^1\t0\t0\t0\.1\t1\t1$/m);
+        await clickText(propertyPanel+' button','关闭属性曲线');
+        await propertyField('属性列','column:c_load[1]');
+        await propertyField('分组依据','type');
+        await clickText(propertyPanel+' button','填入当前帧分组');
+        assert.equal(await cdp.eval(fieldIn(propertyPanel,'编号或类型标签')+'.value'),'1, 2');
+        await screenshot('94-lammps-atom-property-settings',propertyPanel,true);
+        await clickText(propertyPanel+' button','计算属性曲线');
+        await wait('curves display type and coverage',`document.querySelector(${q(propertyPanel+' dialog[open]')})?.textContent.includes('属性表头覆盖 2 / 2 帧')`);
+        await cdp.eval(`(() => {
+            const canvas=document.querySelector(${q(propertyPanel+' canvas')});
+            const bounds=canvas.getBoundingClientRect();
+            canvas.dispatchEvent(new MouseEvent('click',{clientX:bounds.left+bounds.width*.38,clientY:bounds.top+bounds.height*.4}));
+        })()`);
+        await wait('property chart reads out an individual sampled frame',
+            `document.querySelector(${q(propertyPanel+' .swb-fit-result')})?.textContent.includes('帧 1 · Step 0')`);
+        await screenshot('95-lammps-atom-property-chart',null,true);
+        await cdp.eval(`document.querySelectorAll(${q(propertyPanel+' .swb-msd-selection input')})[1].click()`);
+        await clickText(propertyPanel+' button','导出属性 DAT');
+        assert.match((await saves()).at(-1).text,/type:1\ttype:1:n_valid/);
+        assert.doesNotMatch((await saves()).at(-1).text,/type:2/);
+        await cdp.eval(`document.querySelectorAll(${q(propertyPanel+' .swb-msd-selection input')})[1].click()`);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('property chart translates in place','document.querySelector(".swb-lammps-properties dialog h3")?.textContent==="LAMMPS per-atom property curves"');
+        await screenshot('96-lammps-atom-property-chart-en',null,true);
+        await clickText(propertyPanel+' button','Close property curves');
+        await screenshot('98-lammps-atom-property-settings-en',propertyPanel,true);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await click(propertyPanel+' > summary');
+        await click('.swb-rdf > summary');
+        await useField('.swb-rdf','分组依据','type');
+        await useField('.swb-rdf','RDF 结束帧',2);
+        await clickText('.swb-rdf button','使用当前类型');
+        await clickText('.swb-rdf button','计算 RDF');
+        await wait('typed RDF curves are shown','document.querySelector(".swb-rdf dialog[open]")?.textContent.includes("1 / 2")');
+        await screenshot('97-lammps-type-rdf',null,true);
+        await clickText('.swb-rdf button','导出配位统计 DAT');
+        assert.match((await saves()).at(-1).text,/Pair basis: LAMMPS atom type/);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('typed RDF chart switches labels in place',
+            'document.querySelector(".swb-rdf dialog[open] .swb-hint")!==null && document.querySelector(".swb-rdf dialog[open]")?.textContent.includes("Mean coordination number")');
+        await screenshot('99-lammps-type-rdf-en',null,true);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await clickText('.swb-rdf button','关闭 RDF 图表');
+        await click('.swb-rdf > summary');
+        await cdp.eval(`(() => {
+            ${fieldIn('.swb-msd','整体')}.click();
+            ${fieldIn('.swb-msd','按类型')}.click();
+            ${fieldIn('.swb-msd','按分子')}.click();
+        })()`);
+        await useField('.swb-msd','类型筛选','1');
+        await useField('.swb-msd','分子 ID 筛选','3');
+        await button('计算 MSD');
+        await wait('MSD shows the selected type and a molecule',
+            'document.querySelector(".swb-msd-status")?.textContent.includes("2 条曲线")');
+        await clickText('.swb-msd button','导出 DAT');
+        assert.match((await saves()).at(-1).text,/type_1_total_A2\tmolecule_3_total_A2/);
         await button('查看此帧 LAMMPS 日志');
         await wait('structure returns to the exact log record',controlExpr('match-status')+'?.textContent.includes("步号 100") && '+controlExpr('record')+'?.value==="2"');
         await associate('dump.renamed');
@@ -682,6 +757,16 @@ async function exercise(cdp, f) {
         const clock=await calculateNativeMsd();
         assert.match(clock,/verified LAMMPS thermo Time/);
         assert.ok(Math.abs(Number(clock.trim().split('\n').at(-1).split('\t')[0])-123.45679)<1e-8);
+        await click(propertyPanel+' > summary');
+        await wait('linked property defaults to the matching segment',`${fieldIn(propertyPanel,'结束帧')}?.value==='2'`);
+        await propertyField('分组依据','molecule');
+        await propertyField('横轴','log');
+        await clickText(propertyPanel+' button','填入当前帧分组');
+        await clickText(propertyPanel+' button','计算属性曲线');
+        await wait('property chart uses the uniquely matched log clock',`document.querySelector(${q(propertyPanel+' dialog')})?.open`);
+        await clickText(propertyPanel+' button','导出属性 DAT');
+        assert.match((await saves()).at(-1).text,/x_source=log; x_unit=fs/);
+        await clickText(propertyPanel+' button','关闭属性曲线');
         await button('查看此帧 LAMMPS 日志');
         await wait('return preserves the linked run',controlExpr('match-status')+'?.textContent.includes("步号 100")');
         await associate('sample.data');
@@ -2105,8 +2190,8 @@ async function exercise(cdp, f) {
     await mouse('mousePressed',x+40,y(1),{button:'left',buttons:1,clickCount:1});
     await mouse('mouseMoved',x+40,y(-3.2),{buttons:1});
     await mouse('mouseReleased',x+40,y(-3.2),{button:'left',clickCount:1});
-    assert.ok(Math.abs(await cdp.eval(efield('起始能量 (eV)')+'.valueAsNumber')+3.2)<.08);
-    assert.ok(Math.abs(await cdp.eval(efield('结束能量 (eV)')+'.valueAsNumber')-1)<.08);
+    await wait('energy brush commits both bounds',`Math.abs(${efield('起始能量 (eV)')}.valueAsNumber+3.2)<.08 &&
+        Math.abs(${efield('结束能量 (eV)')}.valueAsNumber-1)<.08`);
     await cdp.eval('document.querySelector(".electronic .rdt-figure-export").open=true;document.querySelector(".electronic .rdt-figure-export select").value="svg"');
     await ebutton('保存图表');
     await wait('combined vector SVG saved','window.fixture.saves.at(-1)?.name.endsWith("-electronic-joint.svg")');

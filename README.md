@@ -4,7 +4,7 @@
 
 [English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases)
 
-[Windows 1.1.8](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v1.1.8) uses actual LAMMPS timestamps for MSD, adds custom dump column mapping, and keeps log and structure navigation linked as files grow.
+[Windows 1.1.9](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v1.1.9) plots LAMMPS per-atom properties from dump columns, adds type and molecule grouping to MSD, and supports type pairs in RDF and coordination statistics.
 
 RemoteDrive-Term is a local Windows workbench for visualizing and working with remote simulation files and results. Use a desktop interface to browse files, inspect structures, edit working copies, run analyses, prepare calculation inputs, and export data and figures. Files, Terminal, and Jobs use the selected remote server through SSH/SFTP. Switch between English and Simplified Chinese in **Settings → Language**.
 
@@ -20,6 +20,7 @@ RemoteDrive-Term is a local Windows workbench for visualizing and working with r
 | Inspect VASP output | Open OUTCAR or a case's electronic analysis | Energies, temperature, forces, moments, bands, DOS, work functions, and DAT |
 | Inspect CP2K output | Right-click the actual output → CP2K analysis | Time series, matching PDB/XYZ frames, restart comparisons, NEB, vibrations, and free energy |
 | Inspect LAMMPS output | Open log.lammps or right-click any transcript → LAMMPS analysis | Thermo plots by run, column mapping, DAT export, and linked dump frames or data reference structures |
+| Plot LAMMPS atom properties | Open a text dump → Structure workbench → Analysis → LAMMPS per-atom property history | Signed components and custom columns, force magnitude and speed, statistics by atom group, type or molecule, and selected curves in DAT |
 | Prepare CP2K input | Structure workbench → Export → Generate CP2K input | Visual setup, project editor, syntax preflight, INP and project ZIP |
 | View Multiwfn results | Structure workbench → Analysis → Electronic structure results (Multiwfn) | Charges, QTAIM, bond orders, weak-interaction isosurfaces, and scatter plots |
 

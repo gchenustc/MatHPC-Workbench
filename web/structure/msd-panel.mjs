@@ -38,9 +38,10 @@ export function paintChart(canvas, result, selected, win, fit) {
     }
     ctx.strokeStyle = ink; ctx.beginPath(); ctx.moveTo(left,top);
     ctx.lineTo(left,top+plotHeight); ctx.lineTo(left+plotWidth,top+plotHeight); ctx.stroke();
-    ctx.fillText(result.xLabel || '时间 (fs)',left+plotWidth/2,h-7);
+    const local=value=>win.rdtLocale?.text(value) ?? value;
+    ctx.fillText(local(result.xLabel || '时间 (fs)'),left+plotWidth/2,h-7);
     ctx.save(); ctx.translate(18,top+plotHeight/2); ctx.rotate(-Math.PI/2);
-    ctx.fillText(result.yLabel || `MSD (${result.unit})`,0,0); ctx.restore();
+    ctx.fillText(local(result.yLabel || `MSD (${result.unit})`),0,0); ctx.restore();
     const stride = Math.max(1,Math.floor(result.times.length/(plotWidth*2)));
     for (const channel of active) {
         const idx = result.channels.indexOf(channel);
@@ -135,6 +136,8 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     const interval = input('number',{min:1,step:1,value:'1',required:true});
     const elements = input('text',{placeholder:'全部元素',maxLength:256});
     const ids = input('text',{placeholder:'全部原子',maxLength:1024});
+    const types = lammps ? input('text',{placeholder:'全部类型',maxLength:256}) : null;
+    const molecules = lammps ? input('text',{placeholder:'全部分子',maxLength:256}) : null;
     const coordinates = choices([['auto','自动解缠'],['raw','使用原始坐标'],['mic','逐帧最小镜像']]);
     const drift = choices(Object.entries(DRIFT).map(([key,label]) => [key,label]));
     const assumeOrder = input('checkbox');
@@ -151,6 +154,8 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
         field('原子 ID 筛选',ids,'只计算指定 ID 的曲线，可同时筛选元素。ID 使用文件中的原子编号。'),
         field('坐标',coordinates,'解缠用于还原跨周期的连续轨迹。自动模式优先使用文件中的解缠坐标或镜像标志；固定晶胞缺少这些数据时，按相邻帧的最小镜像还原。原始坐标适合已解缠或非周期轨迹。'),
         field('整体漂移修正',drift,'去除整体平均位移时所有原子等权；去除质心位移时按质量加权，优先使用文件中的质量。两种方式都用整个体系估计漂移，再计算筛选后的曲线。'));
+    if (lammps) filters.append(field('类型筛选',types,'使用 dump 的 type 或 typelabel，多个值用逗号分隔，标签区分大小写。'),
+        field('分子 ID 筛选',molecules,'使用 dump 中非零的 mol 编号，可与其它筛选组合。按类型或分子计算 MSD 时，组成员须全程保持归属。'));
     const optionSet = (title, entries) => {
         const set = el('fieldset','swb-msd-options');
         set.append(el('legend','',title));
@@ -161,7 +166,8 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
         }));
         return {set,controls,chosen:() => [...controls].filter(([,node]) => node.checked).map(([key]) => key)};
     };
-    const groups = optionSet('分组',[['all','整体',true],['element','按元素',false],['atom','按原子',false]]);
+    const groups = optionSet('分组',[['all','整体',true],['element','按元素',false],['atom','按原子',false],
+        ...(lammps ? [['type','按类型',false],['molecule','按分子',false]] : [])]);
     const directions = optionSet('方向',Object.entries(MSD_DIRECTIONS).map(([key,label]) => [key,label,key==='total']));
     const submit = el('button','swb-primary','计算 MSD'); submit.type = 'submit';
     const stop = button('取消计算', () => { stop.disabled = true; status.textContent = '正在取消 MSD…'; void cancel?.().catch(() => {}); });
@@ -272,7 +278,8 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
         if (running || count<2 || !run) return;
         const settings = {start:start.valueAsNumber-1,end:end.valueAsNumber-1,dt:dt.value === '' && !lammps ? 1 : dt.valueAsNumber,
             stepsPerFrame:interval.valueAsNumber,timeBasis:timeBasis.value,lammpsTimeStyle:timeStyle?.value || undefined,groups:groups.chosen(),directions:directions.chosen(),
-            elements:split(elements.value),ids:split(ids.value),coordinates:coordinates.value,drift:drift.value,assumeOrder:assumeOrder.checked,
+            elements:split(elements.value),ids:split(ids.value),...(lammps && {types:split(types.value),molecules:split(molecules.value)}),
+            coordinates:coordinates.value,drift:drift.value,assumeOrder:assumeOrder.checked,
             defaultDt:dt.value === '',averageOrigins:averageOrigins.checked};
         running = true; submit.disabled = true; stop.disabled = false; stop.hidden = false;
         const snapshot = context.start();
@@ -324,7 +331,8 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
             if (dialog.open) saveStatus.textContent = error.message; else status.textContent = error.message;
         }
     }
-    const settingsFields = {start,end,dt,timeBasis,...(timeStyle && {timeStyle}),interval,elements,ids,coordinates,drift,assumeOrder,averageOrigins};
+    const settingsFields = {start,end,dt,timeBasis,...(timeStyle && {timeStyle}),interval,elements,ids,...(lammps && {types,molecules}),
+        coordinates,drift,assumeOrder,averageOrigins};
     for (const [id,control] of [...groups.controls,...directions.controls]) settingsFields['option-'+id] = control;
     panel.append(mountAnalysisPresets(doc,'msd',{capture:()=>({fields:captureFields(settingsFields),lower:lower.value,upper:upper.value,selected:[...selected]}),
         restore:value=>{applyFields(settingsFields,value.fields);template=value;customEnd=end.value!==String(Math.max(2,count));context.update();}}));

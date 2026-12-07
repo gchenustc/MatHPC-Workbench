@@ -1022,3 +1022,23 @@ Select **Plotted columns** or **All columns in segment**, then click **Export .d
 3. The plot, diffusion fit, and DAT include the time source and unit. Physical time is converted to fs. Reduced LJ time uses τ.
 
 ![LAMMPS MSD calculated with recorded time](images/93-lammps-msd-time.png)
+
+### 8.6 Plot and export per-atom property histories
+
+1. Open a native text `dump atom/custom` trajectory and choose **Structure workbench → Analysis → LAMMPS per-atom property history**. In **Property column**, select a recorded field such as `fx`, `vx`, `q`, `mass`, or `c_local[1]`. Choose **Force magnitude** or **Speed** when the file contains all three components. If the header changed after a restart, visit a frame with the new header to make its columns available.
+2. **By atom** plots one curve per file ID. Select atoms in the viewport or atom table and click **Use selected atoms**, or load a saved atom group. **Selected atom group** combines the same IDs into one statistic. **By type** and **By molecule** use the `type`, `typelabel`, or nonzero `mol` value in each frame. Click **Use groups from this frame** or enter the IDs or case-sensitive type labels. A calculation can have up to 24 curves.
+3. Use **Use current trajectory segment**, then set the range and stride. **Dump time or step** uses increasing `ITEM: TIME` with known units when available, followed by simulation steps or frame numbers if steps repeat. **Verified log time** requires a linked LAMMPS log segment and a unique record for each sampled frame. Both time axes show elapsed time from the first sampled frame.
+4. Choose mean, RMS, minimum, or maximum for group curves. A unit label for a custom column leaves its numeric values in the original dump scale. Missing values, absent atoms, or missing explicit IDs leave gaps. ID-based curves skip samples with a detected change in type or element. A reused ID with the same type and element can be indistinguishable in the dump.
+
+![Property history form with columns, groups, and frame range](images/98-lammps-atom-property-settings-en.png)
+
+5. Click **Calculate property curves**. Toggle curves in the legend and click the plot to inspect a frame's values and valid member counts. **Export property DAT** saves the active curves locally with original frame, step, and X columns. Each curve has a value, `n_valid`, and `n_members`. `NaN` denotes a missing value. Import with tab delimiters in Origin and assign elapsed time, step, or frame as X.
+
+![Per-atom property curves, coverage, and DAT export](images/96-lammps-atom-property-chart-en.png)
+
+### 8.7 Group by LAMMPS type or molecule
+
+- **MSD.** Choose **By type** or **By molecule** under grouping. Combine these with **Type filter** and **Molecule ID filter** as needed. Molecule curves average the squared displacements of the member atoms. Select a range with stable assignments when an atom changes type or molecule during the trajectory.
+- **RDF and coordination.** Set **Group by** to **By type** and enter pairs such as `1/2, 1/1` or click **Use current types**. The type on the left is the center and the type on the right is the neighbor. Labels are case-sensitive. The recorded `type` takes precedence over `typelabel` when both are present. Export RDF and coordination as separate DAT files. These statistics use geometry and the configured periodic boundaries, so types assigned to the same chemical element can be distinguished.
+
+![RDF calculated with LAMMPS type pairs](images/99-lammps-type-rdf-en.png)

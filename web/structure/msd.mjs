@@ -2,6 +2,7 @@ import {knownPeriodicAxes, nearestImageSolver, sub} from './visual/bonds.mjs';
 import {atomicWeight} from './atomic-weights.mjs';
 import {makeLagAccumulator} from './msd-fft.mjs';
 import {lammpsClock} from './lammps-timeline.mjs';
+import {lammpsAtomGroup} from './lammps-columns.mjs';
 
 export const MSD_DIRECTIONS = Object.freeze({total:'总 MSD', x:'X', y:'Y', z:'Z'});
 const PAUSE = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -24,6 +25,10 @@ function sameCell(a, b) {
 function channelsFor(frame, settings, length, drift) {
     const requestedElements = new Set(settings.elements.map(e => e.toLowerCase()));
     const requestedIds = new Set(settings.ids.map(String));
+    const requestedTypes = new Set(settings.types?.map(String));
+    const requestedMolecules = new Set(settings.molecules?.map(String));
+    const checkType=requestedTypes.size>0 || settings.groups.includes('type');
+    const checkMolecule=requestedMolecules.size>0 || settings.groups.includes('molecule');
     const groups = new Map(), tracked = [];
     const add = (key,label) => {
         if (!groups.has(key)) groups.set(key,{key,label,count:0,channels:[]});
@@ -33,19 +38,26 @@ function channelsFor(frame, settings, length, drift) {
     };
     for (const [index,atom] of frame.atoms.entries()) {
         const label = atom.element || 'X', id = String(atom.id);
+        const type=checkType ? lammpsAtomGroup(atom,'type') : undefined;
+        const molecule=checkMolecule ? lammpsAtomGroup(atom,'molecule') : undefined;
         const chosen = (!requestedElements.size || requestedElements.has(label.toLowerCase())) &&
-            (!requestedIds.size || requestedIds.has(id));
+            (!requestedIds.size || requestedIds.has(id)) && (!requestedTypes.size || requestedTypes.has(type)) &&
+            (!requestedMolecules.size || requestedMolecules.has(molecule));
         const memberOf = [];
         if (chosen) {
             if (settings.groups.includes('all')) memberOf.push(add('all','全部选中原子'));
             if (settings.groups.includes('element')) memberOf.push(add('element:'+label,label));
             if (settings.groups.includes('atom')) memberOf.push(add('atom:'+id,`${label} #${id}`));
+            if (type!==undefined && settings.groups.includes('type')) memberOf.push(add('type:'+type,'类型 '+type));
+            if (molecule!==undefined && settings.groups.includes('molecule')) memberOf.push(add('molecule:'+molecule,'分子 '+molecule));
         }
-        if (chosen || drift !== 'none') tracked.push({index,id,element:label,groups:memberOf});
+        if (memberOf.length || drift !== 'none') tracked.push({index,id,element:label,type,molecule,
+            checkType:checkType && memberOf.length>0,checkMolecule:checkMolecule && memberOf.length>0,groups:memberOf});
     }
-    if (!groups.size || requestedIds.size && new Set(tracked.filter(a => a.groups.length).map(a => a.id)).size < requestedIds.size) {
-        throw new Error('选定范围内没有匹配原子，或部分原子 ID 与元素筛选不匹配。');
-    }
+    const members=tracked.filter(atom=>atom.groups.length);
+    if (!groups.size || [[requestedIds,'id'],[requestedTypes,'type'],[requestedMolecules,'molecule']].some(([requested,field])=>
+        requested.size && new Set(members.map(atom=>atom[field])).size<requested.size))
+        throw new Error('选定范围内没有匹配原子，或部分原子 ID、类型、分子与筛选条件不匹配。');
     if (groups.size * settings.directions.length > 64 || groups.size * settings.directions.length * length > 1_000_000) {
         throw new RangeError('MSD 数据过多，请缩小帧范围、选择更少的原子或方向。');
     }
@@ -73,7 +85,7 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
     }
     if (!['auto','raw','mic'].includes(settings.coordinates) || !['auto','steps','frames','log'].includes(settings.timeBasis) ||
         !['none','mean','mass'].includes(drift) ||
-        !settings.groups.length || !settings.groups.every(key => ['all','element','atom'].includes(key)) ||
+        !settings.groups.length || !settings.groups.every(key => ['all','element','atom','type','molecule'].includes(key)) ||
         !settings.directions.length || !settings.directions.every(key => Object.hasOwn(MSD_DIRECTIONS,key))) {
         throw new Error('请至少选择一种 MSD 分组和方向。');
     }
@@ -81,6 +93,8 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
     const reference = await source.getFrame(start);
     signal?.throwIfAborted();
     const lammps = reference.lammps === true || source.format === 'lammps-dump';
+    if (!lammps && (settings.types?.length || settings.molecules?.length || settings.groups.some(key=>['type','molecule'].includes(key))))
+        throw new Error('类型和分子分组需要带对应原子属性的 LAMMPS 轨迹。');
     if (lammps && source.getLammpsSegments && !source.getLammpsSegments().some(run=>run.start<=start && end<=run.end)) {
         throw new Error('请选择同一 LAMMPS 轨迹段内的帧。续算前后的位移分别计算。');
     }
@@ -172,6 +186,9 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
         for (const atom of tracked) {
             const current = hasIds ? byId.get(atom.id) : frame.atoms[atom.index];
             if (!current || (current.element || 'X') !== atom.element) throw new Error(`第 ${number} 帧的原子 ${atom.id} 缺失或元素改变。`);
+            if (atom.checkType && lammpsAtomGroup(current,'type')!==atom.type ||
+                atom.checkMolecule && lammpsAtomGroup(current,'molecule')!==atom.molecule)
+                throw new Error(`第 ${number} 帧的原子 ${atom.id} 类型或分子归属变化。请选择归属稳定的帧范围。`);
             if (drift === 'mass' && current.mass != null && current.mass !== atom.weight)
                 throw new Error(`第 ${number} 帧的原子 ${atom.id} 质量发生变化。`);
             const point = coord(current,frame);

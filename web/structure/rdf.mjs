@@ -1,5 +1,6 @@
 import {coordinateTransform, knownPeriodicAxes} from './geometry-edit.mjs';
 import {cross, dot, norm, sub, nearestImageSolver, nearbyPairs, isAngstrom} from './visual/bonds.mjs';
+import {lammpsAtomGroup} from './lammps-columns.mjs';
 
 const pause = () => new Promise(resolve => setTimeout(resolve,0));
 
@@ -14,23 +15,27 @@ export async function computeRdf(source,settings,options) {
     return collectRdf(source,settings,[{start:settings.start,end:settings.end}],false,options);
 }
 
-async function collectRdf(source, {stride,range,bins,cutoff,mode,pairs}, windows, multi, {signal,progress} = {}) {
+async function collectRdf(source, {stride,range,bins,cutoff,mode,pairs,basis='element'}, windows, multi, {signal,progress} = {}) {
     if (![stride,bins].every(Number.isSafeInteger) ||
         stride < 1 || bins < 8 || bins > 1000 || !Number.isFinite(range) || range <= 0 ||
         !Number.isFinite(cutoff) || cutoff <= 0 || cutoff > range || !['bulk','plane','counts'].includes(mode))
         throw new Error('请检查帧范围、采样间隔、半径（须为正）、分箱数和配位截断。');
     if (!windows.every(({start,end}) => [start,end].every(Number.isSafeInteger) && start >= 0 && end >= start && end < source.count))
         throw new Error('请选择有效的已索引帧范围。');
-    if (!pairs.length || pairs.length > 12 || pairs.some(p => p.length !== 2 || p.some(el => !/^[A-Za-z]{1,3}$/.test(el))))
-        throw new Error('请输入 1–12 对元素，例如 Li-O, Li-Li。');
-    const keys = new Set(pairs.map(pair => pair.join('-')));
-    if (keys.size !== pairs.length) throw new Error('请移除重复的元素对。');
+    if (!['element','type'].includes(basis)) throw new Error('请选择 RDF 的分组依据。');
+    const typeBasis=basis==='type';
+    const validLabel=typeBasis ? /^\S+$/ : /^[A-Za-z]{1,3}$/;
+    if (!pairs.length || pairs.length > 12 || pairs.some(p => p.length !== 2 || p.some(label => !validLabel.test(label))))
+        throw new Error(typeBasis ? '请输入 1–12 对原子类型，例如 1/2, 1/1。' : '请输入 1–12 对元素，例如 Li-O, Li-Li。');
+    const keys = new Set(pairs.map(pair => JSON.stringify(pair)));
+    if (keys.size !== pairs.length) throw new Error(typeBasis ? '请移除重复的类型对。' : '请移除重复的元素对。');
+    const groupOf=typeBasis ? atom=>lammpsAtomGroup(atom,'type') : atom=>atom.element;
     const width = range/bins;
     const radii = Array.from({length:bins},(_,i) => (i+.5)*width);
     const dimension = mode === 'plane' ? 2 : 3;
     const shell = radii.map((_,i) => (dimension === 2 ? Math.PI : 4*Math.PI/3) *
         (((i+1)*width)**dimension-(i*width)**dimension));
-    const series = pairs.map(([a,b]) => ({a,b,label:a+'–'+b,values:new Float64Array(bins),
+    const series = pairs.map(([a,b]) => ({a,b,label:a+(typeBasis ? ' / ' : '–')+b,values:new Float64Array(bins),
         integral:new Float64Array(bins),distribution:new Map(),samples:0,centers:0,average:0}));
     const groups = windows.map((window,i) => ({...window,total:Math.floor((window.end-window.start)/stride)+1,axesKey:null,
         series:i === 0 ? series : series.map(row => ({...row,values:new Float64Array(bins),integral:new Float64Array(bins),distribution:new Map()}))}));
@@ -39,12 +44,14 @@ async function collectRdf(source, {stride,range,bins,cutoff,mode,pairs}, windows
         if (!schedule.has(i)) schedule.set(i,[]);
         schedule.get(i).push(group);
     }
-    const elements = new Set(pairs.flat());
-    const byElements = new Map();
+    const included = new Set(pairs.flat());
+    const byGroups = new Map();
     for (const [i,row] of series.entries()) {
-        const key = [row.a,row.b].sort().join('-');
-        if (!byElements.has(key)) byElements.set(key,[]);
-        byElements.get(key).push(i);
+        const [a,b]=[row.a,row.b].sort();
+        if (!byGroups.has(a)) byGroups.set(a,new Map());
+        const pairs=byGroups.get(a);
+        if (!pairs.has(b)) pairs.set(b,[]);
+        pairs.get(b).push(i);
     }
     const uniqueFrames = schedule.size;
     const frameIndexes = [...schedule.keys()].sort((a,b) => a-b);
@@ -82,16 +89,16 @@ async function collectRdf(source, {stride,range,bins,cutoff,mode,pairs}, windows
             if (range > maximum*(1+2e-12))
                 throw new Error(label+'的周期半径上限为 '+Number(maximum.toPrecision(5))+' '+units+'，请减小最大半径。');
         }
-        const atoms = frame.atoms.filter(atom => elements.has(atom.element)).map(atom => {
-            if (!normal) return atom;
-            const height = dot(normal,atom.position);
-            return {...atom,position:atom.position.map((x,i) => x-height*normal[i])};
-        });
+        const atoms = [], atomGroups=[];
         const indexes = new Map();
-        for (let i=0;i<atoms.length;i++) {
-            const el = atoms[i].element;
-            if (!indexes.has(el)) indexes.set(el,[]);
-            indexes.get(el).push(i);
+        for (const atom of frame.atoms) {
+            const group=groupOf(atom);
+            if (!included.has(group)) continue;
+            if (!indexes.has(group)) indexes.set(group,[]);
+            indexes.get(group).push(atoms.length);
+            atomGroups.push(group);
+            const height=normal ? dot(normal,atom.position) : 0;
+            atoms.push(normal ? {...atom,position:atom.position.map((x,i) => x-height*normal[i])} : atom);
         }
         const participating = new Map();
         for (const [i,row] of series.entries()) {
@@ -104,10 +111,10 @@ async function collectRdf(source, {stride,range,bins,cutoff,mode,pairs}, windows
         let checked = 0;
         if (participating.size) for (const [i,j] of nearbyPairs(atoms,axes,frame.cell,range*(1+1e-12))) {
             if (++checked % 32768 === 0) { await pause(); signal?.throwIfAborted(); yieldAt = performance.now()+25; }
-            const a = atoms[i], b = atoms[j];
-            const matching = byElements.get([a.element,b.element].sort().join('-'));
+            const a=atomGroups[i], b=atomGroups[j];
+            const matching=a<=b ? byGroups.get(a)?.get(b) : byGroups.get(b)?.get(a);
             if (!matching) continue;
-            const distance = nearest(sub(a.position,b.position))?.length;
+            const distance = nearest(sub(atoms[i].position,atoms[j].position))?.length;
             if (!Number.isFinite(distance)) throw new Error(label+'无法确定最小镜像。');
             if (distance > range) continue;
             const bin = Math.min(bins-1,Math.floor(distance/width));
@@ -117,7 +124,7 @@ async function collectRdf(source, {stride,range,bins,cutoff,mode,pairs}, windows
                 const identical = row.a === row.b;
                 data.histogram[bin] += identical ? 2 : 1;
                 if (distance <= cutoff) {
-                    data.nearest[a.element === row.a ? i : j]++;
+                    data.nearest[a === row.a ? i : j]++;
                     if (identical) data.nearest[j]++;
                 }
             }
@@ -157,25 +164,27 @@ async function collectRdf(source, {stride,range,bins,cutoff,mode,pairs}, windows
     }
     const total = groups.reduce((sum,group) => sum+group.total,0);
     const start = Math.min(...groups.map(group => group.start)), end = Math.max(...groups.map(group => group.end));
-    return {radii,units,mode,start,end,stride,range,bins,cutoff,total,uniqueFrames,
+    return {radii,units,mode,basis,start,end,stride,range,bins,cutoff,total,uniqueFrames,
         ...(multi ? {windows:groups.map(({name,start,end,total})=>({name,start,end,total})),
             series:groups.flatMap(group => group.series.map(row => ({...row,window:group.name,label:group.name+' · '+row.label})))} : {series})};
 }
 
 export function rdfData(result, coordination = false) {
-    const {radii,series,units,mode,start,end,stride,cutoff} = result;
+    const {radii,series,units,mode,basis,start,end,stride,cutoff} = result;
     const rows = ['# Frames '+(start+1)+'–'+(end+1)+'; stride='+stride+'; mode='+mode+'; radius in '+units+'; coordination cutoff='+cutoff];
+    if (basis==='type') rows.push('# Pair basis: LAMMPS atom type; center / neighbor');
+    const pairLabel=row=>row.a+(basis==='type' ? ' / ' : '-')+row.b;
     if (Number.isFinite(result.range)) rows.push('# Maximum radius='+result.range+' '+units+'; bins='+result.bins);
     for (const window of result.windows || []) rows.push('# '+window.name+': frames '+(window.start+1)+'–'+(window.end+1)+'; sampled='+window.total);
     if (coordination) {
         rows.push('# Coordination cutoff='+cutoff,
             result.windows ? 'window\tpair\tcoordination\tsamples\tfraction' : 'pair\tcoordination\tsamples\tfraction');
         for (const row of series) for (const [number,count] of row.distribution) {
-            rows.push([...(result.windows ? [row.window] : []),row.a+'-'+row.b,number,count,count/row.centers].join('\t'));
+            rows.push([...(result.windows ? [row.window] : []),pairLabel(row),number,count,count/row.centers].join('\t'));
         }
     } else {
         rows.push(['r', ...series.flatMap(row => {
-            const label = (row.window ? row.window.replace(/\s+/g,'_')+'_' : '')+row.a+'-'+row.b;
+            const label = (row.window ? row.window.replace(/\s+/g,'_')+'_' : '')+pairLabel(row);
             return [label+(mode === 'counts' ? '_count_per_center' : '_g_r'),label+'_cumulative_coordination'];
         })].join('\t'));
         radii.forEach((r,i) => rows.push([r,...series.flatMap(row => [row.values[i],row.integral[i]])].join('\t')));

@@ -8,6 +8,11 @@ const roles=['id','type','element'];
 
 export const dumpColumnKey=columns=>[...columns].sort().join(' ');
 
+export function lammpsAtomGroup(atom, basis) {
+    const value=basis==='type' ? atom.type ?? atom.typeLabel : atom.moleculeId;
+    return value==null || basis==='molecule' && String(value)==='0' ? undefined : String(value);
+}
+
 /** Resolve only explicitly assigned names, or the format's documented names. */
 export function resolveDumpColumns(columns, mappings=[]) {
     const set=new Set(columns);

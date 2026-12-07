@@ -7,6 +7,7 @@ import {findNeighbors, coordinationPolyhedron, POLYHEDRON_LIMIT} from './visual/
 import {elementStyle, constraintState, matchingAtoms, editConstraints, CONSTRAINTS, hasFixedAxis, FIXED_OUTLINE_COLOR} from './visual/elements.mjs';
 import {DEFAULT_DECIMALS, MAX_DECIMALS} from './precision.mjs';
 import {mountMsdPanel} from './msd-panel.mjs';
+import {mountLammpsPropertyPanel} from './lammps-property-panel.mjs';
 import {mountPaneTabs} from './analysis-layout.mjs';
 import {mountContextHelp} from './context-help.mjs';
 import {mountRdfPanel} from './rdf-panel.mjs';
@@ -1033,6 +1034,14 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       paths.panel.scrollIntoView({block:'nearest'});
     } : null});
   selectionTools.panel.firstElementChild.after(button('使用画布或原子表选中的原子',()=>selectionTools.fromPicked([...checkedAtoms])));
+  const lammpsProperties=source.computeLammpsProperties && mountLammpsPropertyPanel({...mountControls,
+    frame:()=>rawFrame,ordinal:()=>ordinal,segments:source.getLammpsSegments,
+    selectedAtoms:()=>draftView || !rawFrame?.explicitIds ? [] : [...selectedAtomIndices()]
+      .map(index=>rawFrame.atoms[index]?.id).filter(id=>id!==undefined),
+    savedGroups:()=>draftView || !rawFrame?.explicitIds ? [] : selectionTools.projectGroups().map(({name,indices,missing})=>
+      ({name,missing,ids:indices.map(index=>rawFrame.atoms[index]?.id).filter(id=>id!==undefined)})),
+    run:(settings,progress)=>runAnalysis(source.computeLammpsProperties,settings,progress),
+    cancel:source.cancelLammpsProperties,save:onExportAnalysis});
   const particleInfo = el('div','swb-view-particle');
   particleInfo.append(selectionTools.legend,selectionTools.pickedInfo);
   viewInfo.append(particleInfo,selectionBar,status);
@@ -1060,7 +1069,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   trajectoryEventPanel.panel.hidden=!isTrajectory;
   const rdf = mountRdfPanel({...mountControls,
     run:source.computeRdf && ((settings,progress) => runAnalysis(source.computeRdf,settings,lammpsSettings,progress)),
-    cancel:source.cancelRdf,save:onExportAnalysis,saveChart:onChart,frame:active,
+    cancel:source.cancelRdf,save:onExportAnalysis,saveChart:onChart,frame:active,lammps:sourceIsLammps,
     selection:() => [...new Set((active()?.atoms || []).map(atom => atom.element))].filter(Boolean)});
   const hydrogen=mountHydrogenBonds({...mountControls,frame:displayedFrame,available:()=>count,trajectory:isTrajectory,
     read:readAdjustedFrame,save:onExportAnalysis,focus:selectAtom,center:point=>viewport.centerOn(point),onDisplay:()=>renderVisual()});
@@ -1112,7 +1121,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const toolPages=[
     toolGroup('显示',true,legend,imagePanel,cellLines,appearancePanel,lightingPanel,bondSettings,toolCard('测量',[measurePanel])),
     editTools,
-    toolGroup('分析',false,selectionTools.panel,paths.panel,...(isTrajectory ? [trajectoryEventPanel.panel] : []),
+    toolGroup('分析',false,selectionTools.panel,...(lammpsProperties ? [lammpsProperties.panel] : []),paths.panel,...(isTrajectory ? [trajectoryEventPanel.panel] : []),
       planePanel,coordinationPanel,hydrogen.panel,electronic.panel,comparison.panel,symmetry.panel,msd.panel,rdf.panel),
     toolGroup('导出',false,imageExportPanel,toolCard('导出当前帧',[exportPanel],true),batchPanel)
   ];
@@ -1132,7 +1141,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const defaultPanels = readSessionPanels();
   const sessionFields = {
     ...viewFields,neighborElement,neighborMinimum,neighborMaximum,planeLevel,layerLower,layerUpper,
-    ...Object.fromEntries([['msd',msd],['rdf',rdf],['symmetry',symmetry],['paths',paths],['particles',selectionTools]].flatMap(([key,part]) =>
+    ...Object.fromEntries([['msd',msd],['rdf',rdf],['symmetry',symmetry],['paths',paths],['particles',selectionTools],
+        ...(lammpsProperties ? [['lammpsProperties',lammpsProperties]] : [])].flatMap(([key,part]) =>
         Object.entries(part.settingsFields).map(([name,node]) => [key+'-'+name,node])))
   };
   const sessionDialog = el('dialog','swb-result-dialog swb-session-dialog');
@@ -1195,11 +1205,14 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     selection:{label:'原子选择集与属性着色',short:'原子选择集',hint:'按元素、晶层、位移或配位数筛选和着色，保存选中的原子。',target:selectionTools.panel},
     paths:{label:'原子迁移轨迹线',hint:'沿原子 ID 追踪迁移路径和跨周期位移。',target:paths.panel,disabled:() => !isTrajectory},
     compare:{label:'并排或叠加对比',short:'结构对比',hint:'打开另一条轨迹，手动选帧或按步号和时间联动。',keywords:'位移 RMS 同步',target:comparison.panel},
-    rdf:{label:'RDF 与配位统计',short:'RDF 与配位',hint:'选择元素对和帧范围，比较局部配位或导出 DAT。',keywords:'径向 薄膜 近邻',target:rdf.panel},
+    rdf:{label:'RDF 与配位统计',short:'RDF 与配位',hint:sourceIsLammps ? '选择元素对或类型对，比较局部配位或导出 DAT。'
+      : '选择元素对和帧范围，比较局部配位或导出 DAT。',keywords:'径向 薄膜 近邻',target:rdf.panel},
     hydrogen:{label:'氢键分析',hint:'设置距离与角度阈值，在结构中用虚线显示氢键，或统计轨迹占据率。',keywords:'氢键 H-bond 供体 受体',target:hydrogen.panel},
     electronic:{label:'电子结构结果',hint:'导入 Multiwfn 电荷、临界点、键路径、键级和弱相互作用网格。',keywords:'Multiwfn 电荷 临界点 拓扑 RDG 键级 IGMH',target:electronic.panel},
     ...(isTrajectory && {events:{label:'轨迹事件与局部几何',short:'轨迹事件',hint:'跟踪距离、键角、配位，定位成键或质子转移候选。',keywords:'键长 反应 断键 质子',target:trajectoryEventPanel.panel}}),
     msd:{label:'MSD 与扩散系数',hint:'计算位移曲线并检查扩散系数的拟合区间。',target:msd.panel},
+    ...(lammpsProperties && {lammpsProperties:{label:'LAMMPS 原子属性历史',hint:'查看力、速度、电荷及 dump 自定义列的历史曲线，可按原子、类型和分子分组。',
+      keywords:'LAMMPS dump 动力学 力 电荷 速度',target:lammpsProperties.panel}}),
     symmetry:{label:'空间群与标准晶胞',hint:'识别空间群，预览和导出原胞或常规胞。',target:symmetry.panel},
     batch:{label:'导出多帧或续跑',short:'批量导出',hint:'按帧或步号选范围，继续上次失败或未处理的文件。',keywords:'命名 恢复 断点',action:() => {
       const target = batchPanel.hidden ? exportPanel : batchPanel;
@@ -1218,7 +1231,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const featureGuide = mountWorkbenchGuide({el,button,input,field,reveal:revealInspector,
     quick:[features.appearance,features.selection,features.compare,features.rdf,features.modeling,features.batch,features.sessions,features.tasks],
     groups:[['观察与测量',[features.appearance,features.mirrors,features.bonds,features.measurement]],
-      ['结构与轨迹分析',[features.selection,...(isTrajectory ? [features.paths] : []),features.hydrogen,features.electronic,features.compare,features.rdf,features.msd,features.symmetry]],
+      ['结构与轨迹分析',[features.selection,...(lammpsProperties ? [features.lammpsProperties] : []),...(isTrajectory ? [features.paths] : []),features.hydrogen,features.electronic,features.compare,features.rdf,features.msd,features.symmetry]],
       ['编辑、导出与恢复',[features.atoms,features.cell,features.modeling,features.batch,features.image,features.sessions,features.tasks]]]});
   const editBox = section('预览结构修改');
   editBox.classList.add('swb-edit-review'); editBox.hidden = true;
@@ -1552,7 +1565,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       if (typeof key === 'string') hiddenPrimaryBonds.add(key);
     mode = Number(measureMode.value);
     customBatchEnd = batchEnd.value !== String(count);
-    updateBatchRange(); msd.restore(); rdf.restore();paths.restore();outside.restore(snapshot.outsideOverrides);selectionTools.restore(snapshot.particleColors);
+    updateBatchRange(); msd.restore(); rdf.restore();paths.restore();lammpsProperties?.restore(snapshot.fields?.['lammpsProperties-property']);
+    outside.restore(snapshot.outsideOverrides);selectionTools.restore(snapshot.particleColors);
     selected=active().atoms.findIndex(atom=>String(atom.id)===snapshot.picked?.id && atom.element===snapshot.picked?.element);
     const savedAtoms=new Set(Array.isArray(snapshot.pickedAtoms) ? snapshot.pickedAtoms : []);
     for (const [i,atom] of active().atoms.entries()) {
@@ -1670,6 +1684,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     renderPlanePanel();
     msd.update(count);
     rdf.update(count);
+    lammpsProperties?.update(count);
     selectionTools.update(); paths.update(); modeling.update();
     updateBatchRange();
     saveSessionButton.disabled = loading || !active();
@@ -2432,6 +2447,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       play.disabled = draftView || count < 2;
       msd.update(count);
       rdf.update(count);
+      lammpsProperties?.update(count);
       paths.update(); selectionTools.update();
       updateBatchRange();
       if (requestedLink && (!indexing || count > requestedLink.ordinal)) void applyLinkedFrame();
@@ -2504,6 +2520,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   function invalidateAnalysisSource(reason) {
     paths.sourceChanged(reason); selectionTools.sourceChanged(); msd.sourceChanged(reason); rdf.sourceChanged(reason);
+    lammpsProperties?.sourceChanged(reason);
     trajectoryEventPanel.invalidate();
     hydrogen.invalidate();
   }
@@ -3113,7 +3130,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     batchJob?.abort();
     win.removeEventListener('storage',refreshTaskStorage); win.removeEventListener(jobEvent,showTaskProgress);
     selectionTools.dispose(); paths.dispose(); modeling.dispose();trajectoryEventPanel.dispose();hydrogen.dispose();electronic.dispose();
-    stopPlayback(); help.dispose(); msd.dispose(); rdf.dispose(); comparison.dispose(); symmetry.dispose(); lammpsPanel?.dispose(); viewport.dispose(); root.remove();
+    stopPlayback(); help.dispose(); msd.dispose(); rdf.dispose(); lammpsProperties?.dispose(); comparison.dispose(); symmetry.dispose(); lammpsPanel?.dispose(); viewport.dispose(); root.remove();
   }
 
   render();

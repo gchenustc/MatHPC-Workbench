@@ -4,27 +4,36 @@ import {mountAnalysisLayout} from './analysis-layout.mjs';
 import {mountAnalysisPresets,captureFields,applyFields} from './analysis-presets.mjs';
 import {advancedControls,cardStatus,resultContext} from './panel-controls.mjs';
 import {rdfData,rdfFirstShell,rdfRadiusLimit} from './rdf.mjs';
+import {lammpsAtomGroup} from './lammps-columns.mjs';
 
-export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,run,cancel,save,saveChart,selection,frame}) {
+const modes={bulk:'三维周期 RDF',plane:'二维平面投影 RDF',counts:'每个中心的距离计数'};
+
+export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,run,cancel,save,saveChart,selection,frame,lammps=false}) {
     const panel = el('details','swb-rdf');
     const title = el('summary','','径向分布与配位统计 (RDF)');
     const badge = cardStatus(title,el);
-    help.add(title,'按中心元素和邻居元素统计距离分布及配位数，可对所选帧取平均。');
+    help.add(title,lammps ? '按中心和邻居的元素或 LAMMPS 类型统计距离分布与配位数，可对所选帧取平均。'
+        : '按中心元素和邻居元素统计距离分布及配位数，可对所选帧取平均。');
     const form = el('form','swb-form');
     const start = input('number',{min:1,step:1,required:true,value:'1'});
     const end = input('number',{min:1,step:1,required:true,value:'1'});
     const stride = input('number',{min:1,step:1,required:true,value:'1'});
     const pairs = input('text',{placeholder:'Li-O, Li-Li',maxLength:120,required:true});
+    const basis=lammps ? choices([['element','按元素'],['type','按类型']]) : null;
+    const typePairs=lammps ? input('text',{placeholder:'1/2, 1/1',maxLength:512,required:true}) : null;
     const range = input('number',{min:0,step:'any',required:true,value:'4'});
     const bins = input('number',{min:8,max:1000,step:1,required:true,value:'100'});
     const cutoff = input('number',{min:0,step:'any',required:true,value:'3'});
-    const mode = choices([['bulk','三维周期 RDF'],['plane','二维平面投影 RDF'],['counts','每个中心的距离计数']]);
+    const mode = choices(Object.entries(modes));
     const windows = Object.assign(el('textarea'),{rows:2,maxLength:230,placeholder:'升温: 1-50\n平衡: 51-100'});
-    const settingsFields = {start,end,stride,pairs,range,bins,cutoff,mode,windows};
+    const settingsFields = {start,end,stride,pairs,...(lammps && {basis,typePairs}),range,bins,cutoff,mode,windows};
     const frameFields = el('div','swb-toolbar');
     frameFields.append(field('RDF 起始帧',start),field('RDF 结束帧',end),field('采样间隔 (帧)',stride,'每隔指定帧数取一帧。'));
     const controls = el('div','swb-toolbar');
-    controls.append(field('元素对（中心–邻居）',pairs,'例如 Li-O, O-Li。前者统计 Li 周围的 O，后者以 O 为中心。'),
+    const elementField=field('元素对（中心–邻居）',pairs,'例如 Li-O, O-Li。前者统计 Li 周围的 O，后者以 O 为中心。');
+    const typeField=lammps && field('类型对（中心/邻居）',typePairs,'例如 1/2, 1/1。使用 dump 中的 type 或 typelabel，标签区分大小写。');
+    if (lammps) controls.append(field('分组依据',basis),typeField);
+    controls.append(elementField,
         field('最大半径',range,'长度采用当前结构单位。周期体系中须小于最短周期晶面间距的一半。'),
         field('分箱数',bins,'将半径范围划分成等宽小段。'),
         field('配位截断',cutoff,'按此半径统计每个中心的配位数。'),
@@ -44,10 +53,16 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
         if (options.length) pairs.value = options.length === 1 ? options[0]+'-'+options[0] : options.slice(0,2).join('-');
         context.update();
     });
+    const suggestedTypes=button('使用当前类型',()=>{
+        const types=[...new Set((frame()?.atoms || []).map(atom=>lammpsAtomGroup(atom,'type')).filter(Boolean))];
+        if (types.length) typePairs.value=types.length===1 ? types[0]+' / '+types[0] : types.slice(0,2).join(' / ');
+        else {status.textContent='当前帧没有可用的类型或分子编号。';}
+        context.update();
+    });
     const stop = button('取消 RDF',() => { stop.disabled = true; status.textContent = '正在取消 RDF…'; void cancel?.().catch(() => {}); });
     const show = button('查看 RDF 图表',openChart);
     stop.hidden = show.hidden = true;
-    actions.append(calculate,suggested,useRadius,stop,show);
+    actions.append(calculate,suggested,suggestedTypes,useRadius,stop,show);
     const windowField = field('比较的帧区间（可选）',windows,
         '每行填“名称: 起始帧-结束帧”，最多六段。填写后将这些区间叠加绘图，并对每段分别统计配位。');
     form.append(frameFields,controls,radiusHint,actions,advancedControls(el,windowField));
@@ -100,17 +115,27 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
     const win = doc.defaultView;
     const observer = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(repaint) : null;
     observer?.observe(plot);
+    win.addEventListener('rdt-language-change',repaint);
     let count = 0, running = false, disposed = false, manualEnd = false, result, geometry;
     let selected = new Set(), chartSeries = [], template;
     panel.append(mountAnalysisPresets(doc,'rdf',{capture:()=>({fields:captureFields(settingsFields),graph:graph.value,selected:[...selected]}),
-        restore:value=>{applyFields(settingsFields,value.fields);template=value;manualEnd=end.value!==String(count);context.update();refreshRadius();}}));
+        restore:value=>{applyFields(settingsFields,value.fields);template=value;manualEnd=end.value!==String(count);syncBasis();refreshRadius();}}));
     const context = resultContext([contextStatus,chartContext],Object.values(settingsFields),()=>Boolean(result));
+    basis?.addEventListener('change',syncBasis);
+    syncBasis();
     form.addEventListener('input',context.update);
     form.addEventListener('change',context.update);
     bindCurveReadout(plot,readings,()=>result && ({geometry,x:result.radii,xUnit:result.units,
         yUnit:graph.value === 'integral' ? '个' : result.mode === 'counts' ? '个/箱' : '',series:chartSeries,selected}));
     end.addEventListener('input',() => { manualEnd = true; });
     const number = value => Number(value.toPrecision(5));
+    function syncBasis() {
+        const types=basis?.value==='type';
+        elementField.hidden=suggested.hidden=pairs.disabled=types;
+        suggestedTypes.hidden=!types;
+        if (typeField) typeField.hidden=typePairs.disabled=!types;
+        context.update();
+    }
     function currentLimit() {
         try { return rdfRadiusLimit(frame?.()); } catch { return null; }
     }
@@ -161,15 +186,20 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
         progress.hidden = false; progress.value = 0; progress.max = 1;
         status.textContent = '正在计算 RDF…';
         try {
-            const parsed = pairs.value.trim().split(/[,\uFF0C;\uFF1B\s]+/).map(pair => pair.split(/[-–:]/)
-                .map(element => element.charAt(0).toUpperCase()+element.slice(1).toLowerCase()));
+            const types=basis?.value==='type';
+            const parsed=types ? typePairs.value.trim().split(/[,，;；]+/).map(part=>{
+                const pair=part.trim();
+                return /\s\/\s/.test(pair) ? pair.split(/\s+\/\s+/) : pair.split('/').map(label=>label.trim());
+            }) : pairs.value.trim().split(/[,\uFF0C;\uFF1B\s]+/).map(pair=>pair.split(/[-–:]/)
+                .map(element=>element.charAt(0).toUpperCase()+element.slice(1).toLowerCase()));
             const segments = windows.value.trim().split('\n').filter(line => line.trim()).map(line => {
                 const match = /^\s*([^:：]+)\s*[:：]\s*(\d+)\s*[-–]\s*(\d+)\s*$/.exec(line);
                 if (!match) throw Error('比较区间格式应为“名称: 起始帧-结束帧”。');
                 return {name:match[1].trim(),start:Number(match[2])-1,end:Number(match[3])-1};
             });
             const computed = await run({start:start.valueAsNumber-1,end:end.valueAsNumber-1,stride:stride.valueAsNumber,
-                range:range.valueAsNumber,bins:bins.valueAsNumber,cutoff:cutoff.valueAsNumber,mode:mode.value,pairs:parsed,windows:segments},({done,total}) => {
+                range:range.valueAsNumber,bins:bins.valueAsNumber,cutoff:cutoff.valueAsNumber,mode:mode.value,pairs:parsed,
+                basis:types ? 'type' : 'element',windows:segments},({done,total}) => {
                 if (disposed || stop.disabled) return;
                 progress.max = total; progress.value = done; status.textContent = '已统计 '+done+' / '+total+' 帧';
             });
@@ -188,9 +218,9 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
             if (selected.has(previous)) shellCurve.value = previous;
             cutoffStatus.textContent = '配位截断 '+number(result.cutoff)+' '+result.units+'。可点图选择新的距离，或使用第一谷。';
             legend.replaceChildren(...curveLegend({el,input,field},result.series.map(row=>({key:row.label,label:row.label})),selected,repaint));
-            const modeLabel = [...mode.options].find(option=>option.value === result.mode)?.textContent || result.mode;
-            conditions.textContent = '第 '+(result.start+1)+'–'+(result.end+1)+' 帧 · 每 '+result.stride+' 帧采样 · '+modeLabel+
+            conditions.textContent = '第 '+(result.start+1)+'–'+(result.end+1)+' 帧 · 每 '+result.stride+' 帧采样 · '+modes[result.mode]+
                 ' · 最大半径 '+number(result.range)+' '+result.units+' · '+result.bins+' 箱 · 截断 '+number(result.cutoff)+' '+result.units;
+            if (types) conditions.textContent+=' · 按类型';
             badge(result.series.length+' 条曲线');
             readings.textContent = '';
             summary.replaceChildren(...result.series.map(row => el('p','',row.label+' · 平均配位数 '+row.average.toPrecision(4)+
@@ -207,13 +237,13 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
     async function write(coordination) {
         if (!result || !save) return;
         const series = result.series.filter(row => selected.has(row.label));
-        if (!series.length) { exportStatus.textContent = '请勾选要导出的元素对。'; return; }
+        if (!series.length) { exportStatus.textContent = result.basis==='type' ? '请勾选要导出的类型对。' : '请勾选要导出的元素对。'; return; }
         try {
             const outcome = await save(coordination ? 'coordination' : 'rdf',rdfData({...result,series},coordination));
             exportStatus.textContent = outcome?.cancelled ? '已取消导出。' : '已保存 DAT。';
         } catch (error) { exportStatus.textContent = error.message; }
     }
-    return {panel,settingsFields,restore(){manualEnd = end.value !== String(count); context.update();},
+    return {panel,settingsFields,restore(){manualEnd = end.value !== String(count); syncBasis();},
         sourceChanged(note){context.sourceChanged(note); if (running) stop.click();},update(available) {
         refreshRadius();
         if (count === available) return;
@@ -222,5 +252,5 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
         if (!manualEnd) end.value = String(Math.max(1,count));
         context.update();
         calculate.disabled = !count || !run || running;
-    },dispose(){disposed = true; observer?.disconnect(); if (dialog.open) dialog.close();}};
+    },dispose(){disposed = true; win.removeEventListener('rdt-language-change',repaint); observer?.disconnect(); if (dialog.open) dialog.close();}};
 }

@@ -4,7 +4,7 @@
 
 [中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases)
 
-[Windows 1.1.8](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v1.1.8) 支持用 LAMMPS 的真实时间计算 MSD、映射自定义 dump 列、刷新还在写入的日志，以及双向定位日志记录和结构帧。
+[Windows 1.1.9](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v1.1.9) 支持从 LAMMPS dump 绘制原子属性曲线，MSD 增加类型和分子分组，RDF 和配位统计可选原子类型对。
 
 RemoteDrive-Term 是一款在本地可视化和操作的 Windows 工作台，面向计算材料和分子模拟。你可以在桌面查看远程文件与结构、编辑结构副本、分析轨迹与计算结果、准备输入并导出图表。文件、终端和作业通过 SSH/SFTP 使用所选服务器。通过 **设置 → 语言** 切换简体中文和 English。
 
@@ -20,6 +20,7 @@ RemoteDrive-Term 是一款在本地可视化和操作的 Windows 工作台，面
 | 查看 VASP 输出 | 打开 OUTCAR 或算例的电子结构入口 | 能量、温度、力、磁矩、能带、态密度、功函数和 DAT |
 | 查看 CP2K 输出 | 右键文件 → CP2K 计算分析 | 日志与配套文件对齐、PDB/XYZ 当前步、NEB、振动和自由能 |
 | 查看 LAMMPS 输出 | 打开 log.lammps，或右键任意输出文件 → LAMMPS 计算分析 | 分段曲线、列含义确认、DAT 导出、关联 dump 帧或 data 参考结构 |
+| 绘制 LAMMPS 原子属性 | 打开文本 dump → 结构工作台 → 分析 → LAMMPS 原子属性历史 | 有符号分量和自定义列、力的大小和速率、按选中组或类型或分子统计、勾选曲线导出 DAT |
 | 制作 CP2K 输入 | 结构工作台 → 导出 → 生成 CP2K 输入 | 可视设置、项目编辑、语法预检、INP 和项目 ZIP |
 | 导入 Multiwfn 结果 | 结构工作台 → 分析 → 电子结构结果（Multiwfn） | 电荷、QTAIM、键级、弱相互作用等值面和散点图 |
 

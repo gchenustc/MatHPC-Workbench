@@ -602,7 +602,7 @@ function nav() {
     // Remove only generated nav buttons and any previous footer, keep the brand.
     bar.querySelectorAll('button, .foot').forEach(el => el.remove());
     const foot = document.createElement('div'); foot.className = 'foot';
-    foot.textContent = 'v1.1.8 · 本地运行 · 数据仅存本机';
+    foot.textContent = 'v1.1.9 · 本地运行 · 数据仅存本机';
     bar.appendChild(foot);  // footer must be a child before insertBefore can target it
     const themeBtn = document.createElement('button');
     themeBtn.className = 'theme-toggle';
@@ -1852,6 +1852,23 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
             } finally {if (msdAbort===controller) msdAbort=undefined;}
         });
         source.cancelMsd = () => {msdAbort?.abort();return parser.request('cancelMsd');};
+        if (dump) {
+            let propertyAbort;
+            source.getLammpsSegments=()=>parser.request('lammpsSegments',{});
+            source.computeLammpsProperties=(settings,onProgress)=>trackStructureTask(session,'LAMMPS 原子属性',async report=>{
+                const controller=propertyAbort=new AbortController();
+                const jobSignal=AbortSignal.any([signal,controller.signal]);
+                try {
+                    const lammpsClock=settings.timeBasis==='log' && session.lammpsLink ?
+                        await lammpsLogClock(session,session.lammpsLink,jobSignal) : null;
+                    jobSignal.throwIfAborted();
+                    return await parser.request('lammpsProperties',{settings,lammpsClock},progress=>{
+                        report(progress.done,progress.total);onProgress?.(progress);
+                    });
+                } finally {if (propertyAbort===controller) propertyAbort=undefined;}
+            });
+            source.cancelLammpsProperties=()=>{propertyAbort?.abort();return parser.request('cancelLammpsProperties');};
+        }
         source.computeRdf = (settings,lammpsSettings,onProgress) => trackStructureTask(session,'RDF',report =>
             parser.request('rdf',{settings,lammpsSettings},progress => { report(progress.done,progress.total); onProgress?.(progress); }));
         source.cancelRdf = () => parser.request('cancelRdf');

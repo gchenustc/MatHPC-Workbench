@@ -4,7 +4,7 @@
 
 [中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases)
 
-[Windows 1.1.6](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v1.1.6) 改善本机 WSL 下的 CP2K 预检，可定位工作目录或程序路径错误，并处理较长的依赖列表。
+[Windows 1.1.7](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v1.1.7) 新增本地 LAMMPS 分析，可按运行段绘图、导出供 Origin 使用的 DAT，并核对后打开对应的轨迹帧。
 
 RemoteDrive-Term 是一款在本地可视化和操作的 Windows 工作台，面向计算材料和分子模拟。你可以在桌面查看远程文件与结构、编辑结构副本、分析轨迹与计算结果、准备输入并导出图表。文件、终端和作业通过 SSH/SFTP 使用所选服务器。通过 **设置 → 语言** 切换简体中文和 English。
 
@@ -19,6 +19,7 @@ RemoteDrive-Term 是一款在本地可视化和操作的 Windows 工作台，面
 | 分析轨迹 | 结构工作台 → 分析 | MSD、扩散系数、RDF、配位、氢键、占据率、轨迹事件 |
 | 查看 VASP 输出 | 打开 OUTCAR 或算例的电子结构入口 | 能量、温度、力、磁矩、能带、态密度、功函数和 DAT |
 | 查看 CP2K 输出 | 右键文件 → CP2K 计算分析 | 日志与配套文件对齐、PDB/XYZ 当前步、NEB、振动和自由能 |
+| 查看 LAMMPS 输出 | 打开 log.lammps，或右键任意输出文件 → LAMMPS 计算分析 | 分段曲线、列含义确认、DAT 导出、关联 dump 帧或 data 参考结构 |
 | 制作 CP2K 输入 | 结构工作台 → 导出 → 生成 CP2K 输入 | 可视设置、项目编辑、语法预检、INP 和项目 ZIP |
 | 导入 Multiwfn 结果 | 结构工作台 → 分析 → 电子结构结果（Multiwfn） | 电荷、QTAIM、键级、弱相互作用等值面和散点图 |
 
@@ -76,6 +77,12 @@ Multiwfn 官方网站 [www.umsyar.com/multiwfn/](https://www.umsyar.com/multiwfn
 感谢 Kohei Shinohara 和 Moyo 贡献者。结构工作台使用 Moyo 进行晶体对称性识别与晶胞标准化。[Moyo 官方网站 spglib.github.io/moyo](https://spglib.github.io/moyo/) · [官方引用说明](https://github.com/spglib/moyo#how-to-cite-moyo-and-its-interfaces)
 
 1. Kohei Shinohara. *moyo: A fast and robust crystal symmetry finder, written in Rust*. Figshare 软件条目 (2026). [DOI: 10.6084/m9.figshare.31081162.v1](https://doi.org/10.6084/m9.figshare.31081162.v1)
+
+### LAMMPS
+
+感谢 LAMMPS 开发者和贡献者。RemoteDrive-Term 参照公开文档中的 thermo、dump 和 data 格式读取计算输出。 [LAMMPS 官方网站](https://www.lammps.org/) · [输出文档](https://docs.lammps.org/Howto_output.html) · [引用指南](https://www.lammps.org/about/citing/)
+
+A. P. Thompson 等，*Computer Physics Communications* **271**, 108171 (2022)。 [DOI 10.1016/j.cpc.2021.108171](https://doi.org/10.1016/j.cpc.2021.108171)
 
 ### 其他开源组件与工具
 

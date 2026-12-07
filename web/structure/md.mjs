@@ -1,6 +1,7 @@
 // Text geometry I/O only. Box vectors are rows; positions are absolute Cartesian
 // coordinates. No force-field reconstruction or unit assumptions for LAMMPS files.
 import {decimalFormatter, vectorColumns} from './precision.mjs';
+import {createLammpsTimeline} from './lammps-timeline.mjs';
 
 const SYMBOLS = ('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og').split(' ');
 const ELEMENTS = new Set(SYMBOLS);
@@ -77,12 +78,12 @@ function unitInfo(sourceUnits, lammps) {
     : 'LAMMPS length units are not specified; coordinates remain in native units and angstrom-based export is disabled.';
   return { units, ...(sourceUnits && { sourceUnits: value }), warning };
 }
-function geometry({ cell = null, origin = [0, 0, 0], pbc = [false, false, false], pbcKnown, lammps, step, title, unit, warnings, losses,
+function geometry({ cell = null, origin = [0, 0, 0], pbc = [false, false, false], pbcKnown, lammps, step, time, title, unit, warnings, losses,
     atomStyle,forceUnit,momentUnit }) {
   const { warning, ...units } = unit;
   return { cell, origin, pbc, ...(lammps && { lammps: true, pbcKnown: pbcKnown ?? [false, false, false] }),
     ...(step !== undefined && { step }), ...(title && { title }),...(atomStyle && {atomStyle}),...(forceUnit && {forceUnit}),
-    ...(momentUnit && {momentUnit}), ...units,
+    ...(time !== undefined && {time}), ...(momentUnit && {momentUnit}), ...units,
     warnings: [...new Set([...(warning ? [warning] : []), ...warnings])], ...(losses.length && { losses }) };
 }
 function parser(format, title, frames, warnings, totalFrameCount) {
@@ -95,6 +96,7 @@ function parser(format, title, frames, warnings, totalFrameCount) {
     ...(frames.every((f) => f.meta.lammps) && { lammps: true }),
     ...(frames[0].explicitIds !== undefined && { explicitIds: frames.every((f) => f.explicitIds) }),
     ...(count === 1 && frames[0].meta.step !== undefined && { step: frames[0].meta.step }),
+    ...(count === 1 && frames[0].meta.time !== undefined && { time: frames[0].meta.time }),
     ...(count === 1 && frames[0].meta.title !== undefined && { frameTitle: frames[0].meta.title }),
     warnings: [...new Set([...frames.flatMap((f) => f.meta.warnings), ...warnings])],
     stepAt(index) { return frames[index]?.meta.step; },
@@ -377,20 +379,20 @@ function dumpParser(lines) {
       throw error(i - 1, `Expected ITEM: ${key}.`);
     };
     const warnings = [], losses = [];
-    let hasTime = false;
+    let time, ownUnits=false;
     while (i <= last) {
       const key = items(lines[i]);
       if (key === 'UNITS') {
         i++;
         sourceUnits = next('unit style');
         if (!/^[A-Za-z][\w-]*$/.test(sourceUnits)) throw error(i - 1, 'Invalid LAMMPS unit style.');
+        ownUnits=true;
       } else if (key === 'TIME') {
         i++;
-        real(next('simulation time'), i - 1, 'simulation time');
-        hasTime = true;
+        if (time !== undefined) throw error(i - 1, 'Duplicate simulation time before timestep.');
+        time = real(next('simulation time'), i - 1, 'simulation time');
       } else break;
     }
-    if (hasTime) losses.push('LAMMPS simulation time is not modeled; timestep is retained.');
     requireItem('TIMESTEP');
     const step = integer(next('timestep'), i - 1, 'timestep', Number.MIN_SAFE_INTEGER);
     requireItem('NUMBER OF ATOMS');
@@ -414,10 +416,16 @@ function dumpParser(lines) {
     const [id, type, element, label] = selected;
     const mass=columns.indexOf('mass'),forceIndices=['fx','fy','fz'].map(key=>columns.indexOf(key));
     const forceAvailable=forceIndices.every(index=>index>=0);
+    const velocityIndices = ['vx','vy','vz'].map(name => columns.indexOf(name));
+    const velocityAvailable = velocityIndices.every(index => index >= 0);
+    const charge = columns.indexOf('q'), molecule = columns.indexOf('mol');
     if (id < 0) warnings.push('LAMMPS dump has no atom IDs; generated row IDs do not establish identity across frames.');
     if (element < 0) warnings.push('LAMMPS dump has no element column; atom types/labels are not inferred to be chemical elements.');
     const retained = new Set([...keys, 'id', 'type', 'element', 'typelabel', ...(imageFlags ? ['ix','iy','iz'] : [])]);
     if (mass>=0) retained.add('mass');
+    if (charge >= 0) retained.add('q');
+    if (molecule >= 0) retained.add('mol');
+    if (velocityAvailable) for (const key of ['vx','vy','vz']) retained.add(key);
     if (forceAvailable) for (const key of ['fx','fy','fz']) retained.add(key);
     const omitted = columns.filter((name) => !retained.has(name));
     if (omitted.length) losses.push(`LAMMPS dump columns not modeled: ${omitted.join(', ')}.`);
@@ -441,16 +449,32 @@ function dumpParser(lines) {
       }
       if (type >= 0) atom.type = typeValue(f[type], j);
       if (mass>=0) atom.mass=real(f[mass],j,'mass');
+      if (charge >= 0) atom.charge = real(f[charge], j, 'charge');
+      if (molecule >= 0) atom.moleculeId = integer(f[molecule], j, 'molecule ID');
+      if (velocityAvailable) atom.velocity = velocityIndices.map(index => real(f[index], j, 'velocity'));
       if (forceAvailable) atom.force=finiteVector(forceIndices.map(index=>f[index]),3,j,'force');
       if (label >= 0) atom.label = f[label];
       else if (element >= 0 && atom.element === 'X' && f[element] !== 'X') atom.label = f[element];
       return atom;
     }, { sort: id >= 0 });
-    return { frame: { readAtoms, explicitIds:id >= 0, coordinateKind:unwrapped ? 'unwrapped' : imageFlags ? 'image' : 'wrapped',
-      meta: geometry({ ...box, lammps: true, step, unit:unitInfo(sourceUnits,true),warnings,losses,forceUnit:sourceUnits?.toLowerCase()==='metal' ? 'eV/Å' :
+    return { frame: { readAtoms, ownUnits, explicitIds:id >= 0, coordinateKind:unwrapped ? 'unwrapped' : imageFlags ? 'image' : 'wrapped',
+      meta: geometry({ ...box, lammps: true, step, time, unit:unitInfo(sourceUnits,true),warnings,losses,forceUnit:sourceUnits?.toLowerCase()==='metal' ? 'eV/Å' :
           sourceUnits?.toLowerCase()==='real' ? 'kcal/(mol·Å)' : undefined})},end:i+n};
   }, 'LAMMPS dump');
-  return parser('lammps-dump', 'LAMMPS dump', scan.frames, scan.warnings, scan.total);
+  const source = parser('lammps-dump', 'LAMMPS dump', scan.frames, scan.warnings, scan.total);
+  // Streaming uses this parser to validate individual frames. Only build a text
+  // source's own search index when a caller actually requests a match.
+  let timeline;
+  function index() {
+    if (!timeline) {
+      const records = createLammpsTimeline();
+      for (const {meta,ownUnits} of scan.frames) records.append(meta.step, meta.time, meta.sourceUnits,ownUnits);
+      timeline = records.snapshot();
+    }
+    return timeline;
+  }
+  return {...source, getLammpsSegments:() => index().getLammpsSegments(),
+    matchLammpsRecord:(segmentId, record) => index().matchLammpsRecord(segmentId, record)};
 }
 
 const DATA_STYLES = {

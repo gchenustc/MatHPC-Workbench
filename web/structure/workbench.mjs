@@ -775,6 +775,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   atomPicker.append(field('原子序号（从 1 开始）', atomNumber), atomGo);
   onSubmit(atomPicker, () => selectAtom(atomNumber.valueAsNumber - 1));
   const atomInfo = el('div', 'swb-hint');
+  const atomDumpProperties = el('div', 'swb-hint');
   const atomForm = el('form', 'swb-form');
   const atomFields = el('fieldset');
   const atomElement = input('text', {maxLength:32});
@@ -869,7 +870,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const tableConstraints=el('div','swb-atom-table-constraints');
   tableConstraints.append(atomConstraintCard,batch);
   atomTable.append(tableConstraints);
-  atomsPanel.append(atomTable,atomPicker,atomInfo,positionCard,add);
+  atomsPanel.append(atomTable,atomPicker,atomInfo,atomDumpProperties,positionCard,add);
 
   const cellPanel = section('晶胞');
   const cellForm = el('form', 'swb-form');
@@ -1684,6 +1685,23 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const mask = state === 'unknown' ? '' : ` · ${maskAxes.map((axis, i) => `${axis}=${atom.movable[i] ? 'T' : 'F'}`).join(' ')}`;
     const cifOrigin = atom?.cifSite ? ` · CIF 导入位点 ${atom.cifSite} · 操作 ${atom.cifOperation}` : '';
     atomInfo.textContent = atom ? `#${selected + 1} · ${atom.element} · ID ${atom.id} · ${CONSTRAINTS[state]}${mask}${cifOrigin}` : '未选择原子';
+    atomDumpProperties.replaceChildren();
+    if (frame?.lammps && atom) {
+      const native = frame.sourceUnits || '?';
+      const velocityUnit = ({metal:'Å/ps', real:'Å/fs'})[native] || native;
+      const chargeUnit = ['metal','real'].includes(native) ? 'e' : native;
+      for (const [label, value, unit] of [
+        ['分子 ID', atom.moleculeId, ''], ['电荷', atom.charge, chargeUnit],
+        ['速度', atom.velocity, velocityUnit], ['逐原子力', atom.force, frame.forceUnit || native]
+      ]) {
+        if (value === undefined) continue;
+        const row = el('div'), key = el('span','',label);
+        const number = Array.isArray(value) ? '['+value.map(fmt).join(', ')+']' : String(value);
+        row.append(key, doc.createTextNode('  '+number+(unit ? '  ('+unit+')' : '')));
+        atomDumpProperties.append(row);
+      }
+    }
+    atomDumpProperties.hidden = !atomDumpProperties.childElementCount;
     if (!atom) return;
     fixAtom.disabled = state === 'fixed'; freeAtom.disabled = state === 'free'; clearAtomConstraints.disabled = state === 'unknown';
     movable.forEach((node, i) => { node.checked = state === 'unknown' || atom.movable[i]; });
@@ -2534,6 +2552,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   async function applyLinkedFrame() {
     const target=requestedLink;
     if (!target || disposed) return;
+    if (target.fingerprint && target.fingerprint!==source.fingerprint) {
+      requestedLink=null;message('文件版本不一致，请重新关联 LAMMPS 结构。',true);return;
+    }
     if (draftView && draft?.edited) {
       requestedLink=null;message('当前正在编辑结构副本。返回轨迹后可再次打开联动帧。',true);return;
     }
@@ -2550,11 +2571,16 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       const linked=await readFrame(target.ordinal);
       if (disposed || ticket!==frameRequest) return;
       if (target.step!==linked.step) {message('轨迹步号已变化，请在计算分析中重新匹配。',true);return;}
+      if (target.format==='lammps-dump' && (target.time!==linked.time || target.sourceUnits!==linked.sourceUnits)) {
+        message('轨迹时间或单位已变化，请重新关联 LAMMPS 结构。',true);return;
+      }
       if (!await loadFrame(target.ordinal,ticket,linked)) return;
       const atom=linked.atoms.findIndex(row=>row.id===target.atom);
       if (atom>=0) selectAtom(atom);
       const cp2k=['xyz','cp2k-pdb'].includes(target.format);
-      message(cp2k ? Number.isSafeInteger(target.step) ? '已匹配 CP2K 轨迹步 '+target.step : '已打开 PDB 第 '+(target.ordinal+1)+' 帧'
+      message(target.format==='lammps-data' ? '已打开 LAMMPS 参考结构' :
+        target.format==='lammps-dump' ? 'LAMMPS · '+target.step :
+        cp2k ? Number.isSafeInteger(target.step) ? '已匹配 CP2K 轨迹步 '+target.step : '已打开 PDB 第 '+(target.ordinal+1)+' 帧'
         : '已匹配 OUTCAR 第 '+target.ionic+' 步 · XDATCAR 配置 '+target.step);
       if (target.task==='vibration') void showCp2kBuilder('VIBRATIONAL_ANALYSIS');
     } catch (error) {if (!disposed && ticket===frameRequest) message(errorText(error),true);}

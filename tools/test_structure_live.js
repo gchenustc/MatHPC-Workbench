@@ -1,6 +1,7 @@
 // Renderer smoke: node tools/test_structure_live.js <local Chromium executable> (Node 22+).
 // Also accepts RDT_CHROMIUM. Uses only a loopback mock, synthetic files, and a temporary browser profile.
 // Set RDT_CP2K_ONLY=1 to exercise only the CP2K workflow.
+// Set RDT_LAMMPS_ONLY=1 to verify log import, data export and trajectory matching.
 // Set RDT_DOC_SCREENSHOTS to a writable directory to capture screenshots of the synthetic fixture.
 // RDT_CHROMIUM_PROFILE_PARENT sets a scratch directory. RDT_CHROMIUM_NO_SANDBOX=1 is an opt-in
 // for running these trusted assets without Chromium sandboxing when the sandbox is unavailable.
@@ -79,6 +80,20 @@ const outside = [
     'Si 10.5 2.5 3.5 F F F','O 3.5 2.5 3.5 T T T',''
 ].join('\n');
 const lammpsPath = `${root}/sample.data`;
+const lammpsLog = root+'/production.stdout', lammpsDump = root+'/dump.production';
+const lammpsTranscript = [
+    'LAMMPS (22 Jul 2025)', 'units metal', 'dimension 3', 'thermo_style custom step time temp pe press', 'run 300',
+    'Step Time Temp PotEng Press', '0 0 298.3 -13.1 2.1', '100 .12345679 303.1 -12.9 1.8',
+    'WARNING: synthetic diagnostic', '200 .22 301.6 -12.8 2.4', '300 .35 297.9 -12.7 2.2',
+    'Loop time of 0.1 on 1 procs for 300 steps with 2 atoms',
+    'reset_timestep 0 time 0.35', 'thermo_modify colname step Cycle', 'run 100',
+    'Cycle Time Temp PotEng Press', '0 .35 298.2 -12.7 2.2', '100 .45 300 -12.8 2.0', '200 .55 30'
+].join('\n');
+const lammpsSnapshots = [[0,0],[100,.123456789023],[0,.35],[100,.45]].map(([step,time],i)=>[
+    ...(i===0 ? ['ITEM: UNITS','metal'] : []),'ITEM: TIME',time,'ITEM: TIMESTEP',step,'ITEM: NUMBER OF ATOMS',2,
+    'ITEM: BOX BOUNDS pp pp pp','0 8','0 8','0 8','ITEM: ATOMS id type element x y z vx vy vz q fx fy fz',
+    '1 1 Si '+(2+i)+' 2 2 1 0 0 -0.25 0.1 0 0','2 2 O 4 4 4 0 1 0 0.25 -0.1 0 0',''
+].join('\n')).join('')+'ITEM: TIME\n.5\nITEM: TIMESTEP\n200\nITEM: NU';
 const slabPath = `${root}/tilted.extxyz`;
 const cifPath = `${root}/inversion.cif`;
 const perovskitePath = `${root}/SrTiO3.vasp`;
@@ -313,16 +328,16 @@ function fixture() {
                         break;
                     }
                     case 'structureRead': {
-                        assert.ok([lammpsPath,slabPath,cifPath,perovskitePath,crowdedPath,outsidePath,noCellPath,pdbRoundtrip,pickPath,overlapPath,flaggedPath,crossingPath,...Object.keys(cp2kFiles)].includes(args.path));
+                        assert.ok([lammpsLog,lammpsDump,lammpsPath,slabPath,cifPath,perovskitePath,crowdedPath,outsidePath,noCellPath,pdbRoundtrip,pickPath,overlapPath,flaggedPath,crossingPath,...Object.keys(cp2kFiles)].includes(args.path));
                         const text = files.get(args.path);
-                        value = { text, size: Buffer.byteLength(text) };
+                        value = { text, size: Buffer.byteLength(text), mtime:1700000000 };
                         break;
                     }
                     case 'structureStat': {
                         if (/^\/fixture\/(?:KPOINTS|INCAR|POSCAR|CONTCAR)\.broken$/.test(args.path)) {
                             reply(res,'application/json',JSON.stringify({error:'文件不存在'}));return;
                         }
-                        assert.ok([source,slabPath,largePath,crowdedPath,outsidePath,outcarPath,oszicarPath,altOutcar,
+                        assert.ok([lammpsDump,source,slabPath,largePath,crowdedPath,outsidePath,outcarPath,oszicarPath,altOutcar,
                             linkPath,refOutcar,noCellPath,pdbRoundtrip,recoveryOrdinalPath,pickPath,overlapPath,flaggedPath,crossingPath,...Object.keys(electronicFiles),...Object.keys(cp2kFiles)].includes(args.path),'unexpected structureStat path '+args.path);
                         const gate = args.path===holdRead?.path ? holdRead : null;
                         if (gate) await gate.promise;
@@ -331,7 +346,7 @@ function fixture() {
                         break;
                     }
                     case 'structureChunk': {
-                        assert.ok([source, slabPath, largePath,outcarPath,oszicarPath,altOutcar,linkPath,refOutcar,noCellPath,recoveryOrdinalPath,...Object.keys(electronicFiles),...Object.keys(cp2kFiles)].includes(args.path));
+                        assert.ok([lammpsDump,source, slabPath, largePath,outcarPath,oszicarPath,altOutcar,linkPath,refOutcar,noCellPath,recoveryOrdinalPath,...Object.keys(electronicFiles),...Object.keys(cp2kFiles)].includes(args.path));
                         assert.equal(args.source, (args.path === largePath && largeStats > 1 ? 'b' : 'a').repeat(64));
                         const bytes = Buffer.from(files.get(args.path));
                         assert.equal(args.size, bytes.length);
@@ -536,6 +551,95 @@ async function exercise(cdp, f) {
     const canvasImage = () => cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.querySelector(".swb-canvas").toDataURL()))))');
     const listing = () => wait('XDATCAR in the normal file list', '!!document.querySelector("#fileList .open")');
 
+    if (process.env.RDT_LAMMPS_ONLY === '1') {
+        f.files.set(lammpsLog,lammpsTranscript);
+        f.files.set(lammpsDump,lammpsSnapshots);
+        const control = name => '[data-la="'+name+'"]';
+        const controlExpr = name => 'document.querySelector('+q(control(name))+')';
+        const enter = (selector,value,event='change') => cdp.eval(`(() => {
+            const el=document.querySelector(${q(selector)}); el.value=${q(String(value))};
+            el.dispatchEvent(new Event(${q(event)},{bubbles:true}));
+        })()`);
+        const change = (name,value) => enter(control(name),value);
+        const openLog = async () => {
+            await listing();
+            await cdp.eval(`[...document.querySelectorAll('#fileList .file')].find(row=>row.querySelector('.fileName').textContent==='production.stdout').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
+            await click('#lammpsFile');
+            await wait('both thermo segments',controlExpr('segment')+'?.options.length===2');
+        };
+        const associate = async name => {
+            await click(control('choose-structure'));
+            await wait('LAMMPS file chooser','!!document.querySelector("#lamFileName")');
+            await enter('#lamFileName',name,'input');
+            await click('#lamFileOk');
+        };
+        await wait('fixture homepage','!!document.querySelector("#downloadsHome")');
+        await nav('文件');
+        await wait('fixture server choice','!!document.querySelector("#serverChoices button")');
+        await click('#serverChoices button');
+        await openLog();
+        assert.equal(await cdp.eval(controlExpr('x-axis')+'.value'),'time');
+        assert.equal(await cdp.eval(controlExpr('record')+'.max'),'4');
+        await change('y-axis',4);
+        await click(control('export'));
+        const file = (await saves()).at(-1);
+        assert.equal(file.name,'production.stdout-segment-1.dat');
+        assert.match(file.text,/\bTime\tPress\n/);
+        assert.match(file.text,/\bps\tbar\n/);
+        assert.doesNotMatch(file.text,/301\.6/,'the current curve export excludes other properties');
+        await associate('dump.production');
+        await wait('dump indexing finished',controlExpr('structure-segment')+'?.options.length===3');
+        assert.equal(await cdp.eval(controlExpr('open-frame')+'.disabled'),true,'restarts require a segment choice');
+        await change('structure-segment',0);
+        await cdp.eval(`(() => {
+            const post=Worker.prototype.postMessage;
+            Worker.prototype.postMessage=function(message,...args) {
+                if (message.action!=='lammpsMatch' || message.record.step!==100) return post.call(this,message,...args);
+                Worker.prototype.postMessage=post;
+                window.fixture.releaseLammpsMatch=()=>new Promise(resolve=>{
+                    const done=event=>{if (event.data.id===message.id) {this.removeEventListener('message',done);resolve();}};
+                    this.addEventListener('message',done);
+                    post.call(this,message,...args);
+                });
+            };
+        })()`);
+        await change('record',2);
+        assert.equal(await cdp.eval(controlExpr('open-frame')+'.disabled'),true,'changing records clears the previous match');
+        await change('record',3);
+        await wait('a log-only step has no exact frame',controlExpr('open-nearest')+'?.textContent.includes("100")');
+        await cdp.eval('window.fixture.releaseLammpsMatch()');
+        assert.equal(await cdp.eval(controlExpr('open-frame')+'.disabled'),true);
+        await change('segment',1);
+        assert.equal(await cdp.eval(controlExpr('record')+'.max'),'2','unterminated thermo row remains outside the analysis');
+        await change('structure-segment',0);
+        await wait('contradicting times block a same-step match',controlExpr('match-status')+'?.textContent.includes("不一致")');
+        await change('segment',0);
+        await change('structure-segment',0);
+        await change('record',2);
+        await wait('rounded thermo clock matches the exact dump step',controlExpr('open-frame')+'?.disabled===false');
+        await screenshot('89-lammps-analysis',null,true);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('language switches without clearing the match',controlExpr('open-frame')+'?.textContent==="Open matched frame" && '+controlExpr('record')+'?.value==="2"');
+        await screenshot('90-lammps-analysis-en',null,true);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await click(control('open-frame'));
+        await wait('matched LAMMPS workbench frame','document.querySelector(".swb-frame-label")?.textContent.includes("第 2 / 4 帧 · 原始步号 100")');
+        await chooseAtom();
+        await wait('selected atom shows charge','document.querySelector(".swb")?.textContent.includes("-0.25")');
+        await screenshot('91-lammps-frame',null,true);
+        await cdp.eval('leaveStructure()');
+        await openLog();
+        await associate('sample.data');
+        await wait('static structure is shown as a reference',controlExpr('open-reference')+'?.disabled===false');
+        await click(control('open-reference'));
+        await wait('reference opens in the workbench','document.querySelector(".swb-status")?.textContent.includes("已打开 LAMMPS 参考结构")');
+        await cdp.eval('leaveStructure()');
+        await wait('all structure workers released','window.fixture.activeWorkers===0');
+        assert.deepEqual(cdp.errors, []);
+        assert.deepEqual(f.unexpected, []);
+        console.log('LAMMPS log, DAT and trajectory workflow passed');
+        return;
+    }
     await wait('fixture homepage', '!!document.querySelector("#downloadsHome")');
     await screenshot('01-overview');
     await nav('设置');

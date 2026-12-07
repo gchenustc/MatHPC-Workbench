@@ -1,5 +1,19 @@
 # 更新日志 · Changelog
 
+## 1.1.7 — 2026-12-07
+
+### 简体中文
+
+- 新增 LAMMPS 计算分析。按段读取单行、多行及 YAML 热力学输出，按模拟时间、原始步号或记录序号绘图，可确认自定义列并导出供 Origin 使用的 DAT。
+- 支持选择文本 dump 轨迹段，核对步号、时间和单位后打开结构帧，也可打开 data 参考结构。选中的原子可查看文件中已有的速度、电荷、力和分子 ID。
+- 提示续算中重复的步号、日志缺帧、单位和时间冲突，以及末尾未写完的记录。更新双语界面、README 和图文手册。
+
+### English
+
+- Added LAMMPS analysis for single-line, multi-line, and YAML thermodynamic output. Plot by simulation time, step, or record index, assign custom column roles, and export DAT for Origin.
+- Link a native text dump segment, check its step, time, and units, and open the matched frame. View a data reference structure and inspect stored atom velocities, charges, forces, and molecule IDs.
+- Report repeated steps, missing frames, unit or time conflicts, and unfinished records. Updated the bilingual interface, README files, and illustrated guides.
+
 ## 1.1.6 — 2026-12-07
 
 ### 简体中文

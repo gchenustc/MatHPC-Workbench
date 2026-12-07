@@ -289,6 +289,14 @@ function readScientificFocus(value) {
             trajectory:optionalPath(value.trajectory),focus:value.focus?.kind==='frame' ? readScientificFocus(value.focus) : undefined};
     }
     const bounded=(n,max)=>Number.isSafeInteger(n) && n>=0 && n<=max;
+    if (kind==='frame' && ['lammps-data','lammps-dump'].includes(format)) {
+        if (!optionalPath(related)?.startsWith('/') || !bounded(ordinal,100000) ||
+            typeof value.fingerprint!=='string' || !/^\d+:\d+$/.test(value.fingerprint) ||
+            (format==='lammps-data' ? ordinal!==0 || step!=null : !Number.isSafeInteger(step))) return null;
+        return {kind,path:related,ordinal,step,format,fingerprint:value.fingerprint,
+            time:Number.isFinite(value.time) ? value.time : undefined,
+            sourceUnits:typeof value.sourceUnits==='string' && /^[a-z][\w-]{0,24}$/i.test(value.sourceUnits) ? value.sourceUnits : undefined};
+    }
     const cp2kFormat=kind==='frame' && ['xyz','cp2k-pdb'].includes(format);
     const hasStep=bounded(step,Number.MAX_SAFE_INTEGER);
     const vectors=cell=>Array.isArray(cell) && cell.length===3 && cell.every(row=>
@@ -309,7 +317,7 @@ async function openStructureWindow(ev,payload) {
     const focus=readScientificFocus(payload.focus),caller=structureContext(ev);
     if (mode==='cp2k-structure' && (focus?.kind!=='cp2k' || focus.path!==remotePath)) return false;
     if (!isAppFrame(ev) && (!caller || caller.server!==server || (!focus && mode!=='electronic'))) return false;
-    if (!['structure','vasp-output','electronic','cp2k-output','cp2k-structure'].includes(mode)) return false;
+    if (!['structure','vasp-output','electronic','cp2k-output','cp2k-structure','lammps-output'].includes(mode)) return false;
     if (typeof server !== 'string' || !server || server.length > 180 || server.includes('\0') ||
         typeof remotePath !== 'string' || !remotePath.startsWith('/') || remotePath.length > 4096 || remotePath.includes('\0')) return false;
     for (const context of structureWindows.values()) {
@@ -321,7 +329,7 @@ async function openStructureWindow(ev,payload) {
         return true;
     }
     const win = new BrowserWindow({width:1200,height:870,minWidth:720,minHeight:560,
-        show:false,title:mode==='vasp-output' ? 'VASP 计算分析' : mode==='electronic' ? 'VASP 电子结构' : mode==='cp2k-output' ? 'CP2K 计算分析' : '结构工作台',autoHideMenuBar:true,
+        show:false,title:mode==='vasp-output' ? 'VASP 计算分析' : mode==='electronic' ? 'VASP 电子结构' : mode==='cp2k-output' ? 'CP2K 计算分析' : mode==='lammps-output' ? 'LAMMPS 计算分析' : '结构工作台',autoHideMenuBar:true,
         webPreferences:{nodeIntegration:false,contextIsolation:true,preload:path.join(__dirname,'preload.js')}});
     const id = win.webContents.id;
     structureWindows.set(id,{win,server,path:remotePath,mode,focus});

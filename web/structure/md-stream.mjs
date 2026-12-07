@@ -1,4 +1,5 @@
 import {parseXyz, parseLammps} from './md.mjs';
+import {createLammpsTimeline} from './lammps-timeline.mjs';
 
 const CHUNK = 1024 * 1024;
 const MAX_LINE = CHUNK;
@@ -104,10 +105,11 @@ function parseFrame(text, dump, line, inheritedUnits) {
  * Accepts xyz, extxyz, or lammps-dump. getFrame(index) re-reads and validates one
  * frame, with at most 1 MiB per read (64 MiB cap on the entire frame).
  */
-export async function openMdStream({size, read, format, progress, indexed}) {
+export async function openMdStream({size, read, format, progress, indexed, requireTerminatedDump=false}) {
   if (!Number.isSafeInteger(size) || size < 0 || typeof read !== 'function') throw new TypeError('Invalid MD byte source.');
   if (!['xyz', 'extxyz', 'lammps-dump'].includes(format)) throw new Error(`Unsupported streaming MD format: ${format}.`);
   const dump = format === 'lammps-dump';
+  const timeline = dump ? createLammpsTimeline() : null;
   const label = dump ? 'LAMMPS dump' : 'XYZ';
   const frames = [], steps = new Map(), warnings = new Set();
   let current, unitRange, unitText, firstTitle, sourceUnits, allAngstrom = true, allLammps = true;
@@ -159,6 +161,7 @@ export async function openMdStream({size, read, format, progress, indexed}) {
     allIds &&= !!parsed.explicitIds;
     for (const warning of parsed.warnings) warn(warning);
     if (parsed.step !== undefined && !steps.has(parsed.step)) steps.set(parsed.step, frames.length);
+    timeline?.append(parsed.step, parsed.time, parsed.sourceUnits,ownUnits !== undefined);
     frames.push({start, end, line, inherited, step: parsed.step});
     current = undefined;
     if (frames.length === 1) publish();
@@ -181,6 +184,10 @@ export async function openMdStream({size, read, format, progress, indexed}) {
       current = {start, line, text: [], state: dump ? 'prefix' : 'xyzCount'};
     }
     const frame = current;
+    if (dump && requireTerminatedDump && !terminated) {
+      incomplete(`Incomplete trailing LAMMPS dump frame at line ${frame.line}: final line has not ended.`);
+      return;
+    }
     if (end - frame.start > MAX_FRAME) throw new RangeError(`MD frame at line ${frame.line} exceeds the 64 MiB frame limit.`);
     const state = frame.state;
     // Trailing blank lines may be whitespace after a truncated frame, but blank
@@ -253,6 +260,7 @@ export async function openMdStream({size, read, format, progress, indexed}) {
     count, trajectory, units: allAngstrom ? 'angstrom' : 'native',
     ...(sourceUnits && {sourceUnits}), ...(allLammps && {lammps: true}), ...(!dump && {explicitIds: allIds}),
     ...(count === 1 && frames[0].step !== undefined && {step: frames[0].step}), warnings:summary,
+    ...(timeline && timeline.snapshot()),
     stepAt(index) { return index < count ? frames[index].step : undefined; },
     findStep(step) {
       const n = integer(String(step));

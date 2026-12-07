@@ -17,6 +17,7 @@ Start the desktop app and use Settings → Language → English. Return to Setti
 5. [CP2K 9.1 logs and scientific analysis](#cp2k-analysis)
 6. [CP2K inputs, structures, and projects](#cp2k-input)
 7. [Exports, help, and maintenance](#export-help)
+8. [LAMMPS logs and linked structures](#lammps-analysis)
 
 <a name="workspace"></a>
 
@@ -979,3 +980,30 @@ When the WSL check cannot enter the directory or find CP2K, correct that field a
 [Screenshot 69](images/69-settings.png)
 
 [Screenshot 03](images/03-workbench.png)
+
+<a name="lammps-analysis"></a>
+
+## 8. LAMMPS logs and linked structures
+
+### 8.1 Open and plot a transcript
+
+1. In Files, open `log.lammps` or right-click any file containing LAMMPS thermodynamic output and choose **LAMMPS analysis**. A scheduler transcript such as `production.stdout` works through the same menu. Analysis runs locally and uses the active connection to read the file.
+2. Use **Run segment** to switch between equilibration, production, minimization, and restart logs. The summary shows the output style, unit system, and extensive normalization. Single-line tables, multi-line records, and LAMMPS compact YAML are supported. Log files can be up to 64 MiB.
+3. Choose an X axis and a quantity to plot. Use simulation time when the MD output contains a verified `Time` column. Use step or record index with logs that omit time. Minimization uses iteration steps. Curves are available for the columns recorded by the calculation.
+4. Click a plotted point or enter a record number. Expand **View source** for the corresponding lines, or **Read diagnostics** for missing values, warnings, and unfinished records. Reopen a growing log to read a new snapshot.
+5. Use **Column roles and units** to confirm missing metadata or identify renamed step and time columns. Custom quantities can be plotted by their original names. Check units and normalization before comparing segments.
+
+![LAMMPS run selector, plot, structure matching, and export](images/90-lammps-analysis-en.png)
+
+### 8.2 Open a matching trajectory frame
+
+1. Choose **Link dump or data** and enter a filename from the remote directory or an absolute path. Select the actual format for custom filenames. Use a native text `dump atom/custom` trajectory or a `data` reference structure.
+2. Choose the trajectory segment belonging to the log segment. Check step ranges after restarts. If the dump contains `ITEM: TIME` and omits the unit style, confirm it with **Confirm trajectory unit style**. The workbench checks the step for uniqueness and compares time and units wherever both files provide them.
+3. Click **Open matched frame**. When thermo sampled a step with no complete frame, a notice appears. **Open nearby step**, where available, displays the actual step it will open. For a static `data` file, use **Open reference structure**.
+4. In the workbench, select an atom and expand **Edit → Atoms** to inspect the available velocity, charge, force, and molecule ID. These fields come from `vx/vy/vz`, `q`, `fx/fy/fz`, and `mol` when present in the dump.
+
+![Matched dump frame with atom properties](images/91-lammps-frame.png)
+
+### 8.3 Export for Origin
+
+Select **Plotted columns** or **All columns in segment**, then click **Export .dat** and choose a local file. DAT uses tabs and includes unit style, column units, and segment information in comments. The first two columns are the record index and source line. Missing values are represented as `NaN`. Import using tab delimiters in Origin and choose time, step, or record index as X.

@@ -1,0 +1,74 @@
+.lammps-analysis {
+    --la-ink: var(--ink, #192b40);
+    --la-muted: var(--muted, #556b7e);
+    --la-line: var(--line, #cddbe3);
+    --la-accent: #337a94;
+    color: var(--la-ink);
+    background: var(--bg, #f3f6f8);
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 1500px;
+    margin: 0 auto;
+    padding: clamp(14px, 2.2vw, 32px);
+    font: 14px/1.45 system-ui, sans-serif;
+    overflow: auto;
+    max-height: 100%;
+}
+.lammps-analysis *, .lammps-analysis *::before, .lammps-analysis *::after { box-sizing: border-box; }
+.lammps-analysis h2, .lammps-analysis h3, .lammps-analysis p, .lammps-analysis dl { margin: 0; }
+.lammps-analysis h2 { font-size: clamp(21px,2.5vw,29px); letter-spacing: -.025em; }
+.lammps-analysis h3, .lammps-analysis summary { font-weight: 650; font-size: 15px; }
+.la-header, .la-run, .la-nav, .la-axes { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.la-header { justify-content: space-between; padding-bottom: 15px; }
+.la-header .la-path { margin-top: 4px; }
+.la-path { word-break: break-all; color: var(--la-muted); font: 12px/1.5 ui-monospace, monospace; }
+.la-run { border-block: 1px solid var(--la-line); padding: 12px 0; margin-bottom: 16px; }
+.la-meta, .la-note { color: var(--la-muted); font-size: 13px; }
+.la-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(235px, 28%); gap: 14px; align-items: start; }
+.la-column { min-width: 0; display: grid; gap: 14px; }
+.la-card {
+    min-width: 0; padding: 16px; border: 1px solid var(--la-line);
+    background: var(--card, #fff); border-radius: 10px;
+}
+.lammps-analysis :is(button, select, input) {
+    min-height: 32px; border-radius: 6px; border: 1px solid var(--la-line);
+    background: var(--card, #fff); color: inherit; font: inherit;
+    padding: 4px 10px; width: auto; max-width: 100%; margin: 0;
+}
+.lammps-analysis button { cursor: pointer; }
+.lammps-analysis :is(button, select, input):focus-visible, .lammps-analysis summary:focus-visible {
+    outline: 2px solid var(--la-accent); outline-offset: 2px;
+}
+.lammps-analysis button:hover:enabled { border-color: var(--la-accent); }
+.lammps-analysis button:disabled { opacity: .5; cursor: default; }
+.lammps-analysis button[data-la=export], .lammps-analysis button[data-la=open-frame]:enabled {
+    background: #276a83; border-color: #276a83; color: white;
+}
+.la-field { display: grid; gap: 4px; min-width: 0; }
+.la-field > span { font-size: 12px; font-weight: 550; color: var(--la-muted); }
+.la-run .la-field, .la-nav .la-field { display: flex; align-items: center; gap: 8px; }
+.la-meta { flex: 1 1 230px; }
+.la-axes > .la-field { min-width: min(105px, 100%); }
+.la-plot { width: 100%; height: clamp(210px, 32vh, 355px); display: block; margin-top: 8px; cursor: crosshair; }
+.la-nav { gap: 7px; }
+.la-nav h3 { margin-inline-end: auto; }
+.la-nav input { width: 6em; }
+.la-values { display: grid; grid-template-columns: repeat(auto-fit,minmax(104px,1fr)); margin-block: 13px !important; gap: 8px 15px; }
+.la-values div { min-width: 0; border-inline-start: 2px solid var(--la-line); padding-left: 8px; }
+.la-values dt { color: var(--la-muted); font-size: 12px; overflow-wrap: anywhere; }
+.la-values dd { font-size: 14px; font-variant-numeric: tabular-nums; margin: 2px 0; overflow-wrap: anywhere; }
+.lammps-analysis summary { cursor: pointer; }
+.la-raw-details summary { font-size: 13px; color: var(--la-muted); }
+.la-source { overflow: auto; font: 12px/1.5 ui-monospace, monospace; white-space: pre; padding: 10px; background: var(--bg,#f3f6f8); }
+.la-structure, .la-column aside { min-width: 0; }
+.la-structure, .la-column > .la-card > .la-field, .la-mapping[open] > * + *, .la-column > .la-card > .la-field + button { margin-top: 11px; }
+.la-structure { display: grid; gap: 9px; justify-items: start; }
+.la-structure > .la-field { width: 100%; }
+.la-diagnostics { margin-top: 13px; max-height: 250px; overflow: auto; }
+.la-diagnostics p { margin-top: 5px; font-size: 13px; overflow-wrap: anywhere; }
+.la-message { margin-top: 10px; color: var(--la-muted); }
+@media (max-width: 750px) {
+    .la-body { grid-template-columns: minmax(0,1fr); }
+    .la-nav h3 { flex-basis: 100%; }
+    .la-card { padding: 12px; }
+}

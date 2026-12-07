@@ -1,0 +1,434 @@
+import * as thermo from './lammps-thermo.mjs';
+import {paintOutcarPlot, plotColors} from './vasp-output-plot.mjs';
+
+const unitStyles = ['lj', 'real', 'metal', 'si', 'cgs', 'electron', 'micro', 'nano'];
+const matchLabels = {
+    'no-step': ['所选记录没有可靠步号。', 'This record has no verified step.'],
+    'no-frame': ['此步没有完整的结构帧。', 'No complete frame exists at this step.'],
+    'ambiguous-step': ['轨迹中存在重复步号，无法唯一匹配。', 'More than one frame has this step.'],
+    'time-conflict': ['步号相同，日志时间与轨迹时间不一致。', 'The step agrees but the simulation times differ.'],
+    'units-conflict': ['日志与轨迹的单位制冲突。', 'The log and trajectory use conflicting unit styles.'],
+    'unknown-time-units': ['时间单位未确定，无法核对时间。', 'The time units are unknown.'],
+    'choose-segment': ['请选择对应的轨迹段。', 'Select the corresponding trajectory segment.']
+};
+
+function mappedSegment(original, mapping) {
+    if (!mapping) return original;
+    const units = original.units || mapping.units || null;
+    const columns = original.columns.map((col, i) => {
+        const key = mapping.step === i ? 'step' : mapping.time === i ? 'time' : col.key;
+        const unit = col.unit || thermo.thermoColumnUnit?.(key, units, original.normalization);
+        return {...col, key, unit};
+    });
+    return {...original, units, columns, rows: original.rows.map(row => ({
+        ...row,
+        step: mapping.step >= 0 ? row.values[mapping.step] : row.step,
+        time: mapping.time >= 0 ? row.values[mapping.time] : row.time
+    }))};
+}
+
+export function mountLammpsAnalysis(root, options) {
+    const {text, sourceName = '', incompleteTail = false, onChooseStructure, onOpenFrame, onSaveDat, onClose} = options;
+    const doc = root.ownerDocument;
+    const win = doc.defaultView;
+    const english = () => (win.rdtLocale?.language || options.language || doc.documentElement.lang || '').startsWith('en');
+    const tr = (zh, en) => english() ? en : zh;
+    const node = (tag, className, label) => {
+        const element = doc.createElement(tag);
+        if (className) element.className = className;
+        if (label !== undefined) element.textContent = label;
+        return element;
+    };
+    const role = (element, name) => { element.dataset.la = name; return element; };
+    const button = (label, name, handler) => {
+        const element = role(node('button', '', label), name);
+        element.type = 'button';
+        element.onclick = handler;
+        return element;
+    };
+    function select(name, entries, value, handler) {
+        const element = role(node('select'), name);
+        for (const [key, label] of entries) {
+            const item = node('option', '', label);
+            item.value = String(key);
+            element.append(item);
+        }
+        element.value = String(value);
+        if (handler) element.onchange = () => handler(element.value);
+        return element;
+    }
+    function field(name, control) {
+        const label = node('label', 'la-field');
+        label.append(node('span', '', name), control);
+        return label;
+    }
+    const page = node('section', 'lammps-analysis');
+    page.dataset.rdtVerbatim = '';
+    root.replaceChildren(page);
+    const lines = text.split(/\r\n|\n|\r/);
+    let report=options.report, failure;
+    try {
+        if (!report) report = thermo.parseLammpsThermo(text, {sourceName, incompleteTail});
+    } catch (error) {
+        failure = error.message;
+    }
+    let segmentIndex = 0, segment, selected = 0, x = 'index', y = 0, exportMode = 'curve';
+    let source = null, segments = [], trajectoryId = null;
+    const trajectoryUnits = new Map();
+    let choosing = false, opening = false, saving = false, disposed = false;
+    let generation = 0, match = null, matchError = '', pendingMatch = false;
+    let controls = {}, plot = null, observer;
+    let status = '';
+    const mappings = new Map();
+    const original = () => report?.segments[segmentIndex];
+    const hasKey = (key) => segment.columns.some(col => col.key === key);
+    const colLabel = col => col.unit ? col.name + ' (' + col.unit + ')' : col.name;
+    const stepKind = () => segment.kind === 'minimize' ? tr('迭代步', 'Iteration') : tr('步号', 'Step');
+    const timeUnit = () => segment.columns.find(col => col.key === 'time')?.unit;
+    const axisLabel = () => x === 'index' ? tr('记录序号', 'Record') : x === 'step' ? stepKind()
+        : tr('模拟时间', 'Simulation time') + ' (' + (timeUnit() || tr('单位未知','unknown unit')) + ')';
+    const rowX = (row,i) => x === 'index' ? i + 1 : row[x];
+
+    function switchSegment(index) {
+        segmentIndex = index;
+        segment = mappedSegment(original(), mappings.get(original().id));
+        selected = 0;
+        x = hasKey('time') && segment.kind !== 'minimize' ? 'time' : hasKey('step') ? 'step' : 'index';
+        y = segment.columns.findIndex(col => col.key === 'temp');
+        if (y < 0) y = Math.max(0, segment.columns.findIndex(col => !['step', 'time'].includes(col.key)));
+        trajectoryId = null;
+        status = '';
+        render();
+        refreshMatch();
+    }
+    function render() {
+        if (disposed) return;
+        observer?.disconnect();
+        page.replaceChildren();
+        controls = {};
+        const header = node('header', 'la-header');
+        const name = node('div');
+        name.append(node('h2', '', tr('LAMMPS 计算分析', 'LAMMPS analysis')), node('div', 'la-path', sourceName));
+        header.append(name);
+        if (onClose) header.append(button(tr('关闭', 'Close'), 'close', onClose));
+        page.append(header);
+        if (!segment) {
+            page.append(node('p', 'la-note', failure || tr('没有找到完整的 LAMMPS 热力学记录。请打开包含热力学输出的日志或屏幕输出文件。', 'No complete LAMMPS thermodynamic records were found. Open a log or screen output containing thermo records.')));
+            appendDiagnostics();
+            return;
+        }
+        const summary = node('div', 'la-run');
+        const label = item => {
+            const kind = item.kind === 'md' ? 'MD' : item.kind === 'minimize' ? tr('最小化', 'Minimization') : tr('类型未知', 'Unclassified');
+            return tr('段 ', 'Segment ') + item.id + ' · ' + kind + ' · ' + item.rows.length + tr(' 条记录', ' records');
+        };
+        summary.append(field(tr('运行段', 'Run segment'), select('segment', report.segments.map((item, i) => [i,label(item)]), segmentIndex, v => switchSegment(Number(v)))));
+        const norm = segment.normalization === 'per-atom' ? tr('广延量按原子归一', 'Extensive values per atom')
+            : segment.normalization === 'total' ? tr('广延量为总量', 'Extensive values as totals') : tr('归一方式未知', 'Normalization unknown');
+        summary.append(node('p', 'la-meta', [segment.style.toUpperCase(), segment.units || tr('单位制未知', 'Unit style unknown'), norm,
+            tr('原文行 ', 'Lines ') + segment.startLine + '–' + segment.endLine, segment.complete ? '' : tr('未见段结束', 'End marker absent')].filter(Boolean).join(' · ')));
+        page.append(summary);
+        const body = node('div', 'la-body');
+        const left = node('div', 'la-column');
+        const right = node('aside', 'la-column');
+        body.append(left, right);
+        page.append(body);
+
+        const chart = node('section', 'la-card');
+        const axes = node('div', 'la-axes');
+        const xChoices = [['index', tr('记录序号', 'Record')]];
+        if (hasKey('step')) xChoices.push(['step',stepKind()]);
+        if (hasKey('time') && segment.kind !== 'minimize') xChoices.push(['time',tr('模拟时间', 'Simulation time')]);
+        axes.append(field(tr('横轴', 'X axis'), select('x-axis', xChoices, x, value => { x = value; draw(); })),
+            field(tr('曲线', 'Curve'), select('y-axis', segment.columns.map((c, i) => [i,colLabel(c)]), y, value => { y = Number(value); draw(); })));
+        controls.canvas = role(node('canvas', 'la-plot'), 'plot');
+        controls.canvas.setAttribute('aria-label', tr('所选热力学量的曲线', 'Selected thermodynamic series'));
+        controls.canvas.onclick = event => {
+            if (!plot) return;
+            const fraction = ((event.clientX - controls.canvas.getBoundingClientRect().left) - plot.left) / plot.w;
+            const target = plot.xmin + fraction * (plot.xmax - plot.xmin);
+            let best = -1, distance = Infinity;
+            for (const [i, row] of segment.rows.entries()) {
+                const px = rowX(row, i);
+                if (!Number.isFinite(px) || !Number.isFinite(row.values[y])) continue;
+                const d = Math.abs(px - target);
+                if (d < distance) { distance = d; best = i; }
+            }
+            if (best >= 0) selectRow(best);
+        };
+        chart.append(axes, controls.canvas);
+        left.append(chart, recordCard());
+        if (segment.summary?.length) {
+            const detail = node('details', 'la-card');
+            detail.append(node('summary', '', tr('最小化结果', 'Minimization summary')));
+            const list = node('dl','la-values');
+            for (const stat of segment.summary) {
+                const item = node('div');
+                item.append(node('dt','',stat.name),node('dd','',stat.value));
+                list.append(item);
+            }
+            detail.append(list);
+            left.append(detail);
+        }
+
+        const data = node('section', 'la-card');
+        data.append(node('h3', '', tr('结构工作台', 'Structure workbench')));
+        controls.structure = role(node('div', 'la-structure'), 'structure');
+        data.append(controls.structure);
+        right.append(data, exportCard(), metadataCard());
+        appendDiagnostics();
+        controls.status = role(node('div', 'la-message', status), 'notice');
+        controls.status.setAttribute('role', 'status');
+        page.append(controls.status);
+        updateRecord();
+        renderStructure();
+        if (win.ResizeObserver) {
+            observer = new win.ResizeObserver(draw);
+            observer.observe(controls.canvas);
+        }
+        draw();
+    }
+    function recordCard() {
+        const container = node('section', 'la-card');
+        const nav = node('div', 'la-nav');
+        controls.prev = button('‹', 'previous', () => selectRow(selected - 1));
+        controls.next = button('›', 'next', () => selectRow(selected + 1));
+        controls.prev.setAttribute('aria-label', tr('上一条记录', 'Previous record'));
+        controls.next.setAttribute('aria-label', tr('下一条记录', 'Next record'));
+        controls.record = role(node('input'), 'record');
+        controls.record.type = 'number';
+        controls.record.min = '1';
+        controls.record.max = String(segment.rows.length);
+        const applyRecord = () => {
+            const index = controls.record.valueAsNumber - 1;
+            if (Number.isInteger(index) && index >= 0 && index < segment.rows.length) selectRow(index);
+            else controls.record.value = String(selected + 1);
+        };
+        controls.record.onchange = applyRecord;
+        controls.record.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); applyRecord(); } };
+        nav.append(node('h3', '', tr('所选记录', 'Selected record')), controls.prev, field(tr('序号','Record'), controls.record), node('span', '', '/ ' + segment.rows.length), controls.next);
+        controls.values = node('dl', 'la-values');
+        controls.sourceLabel = node('summary');
+        controls.raw = role(node('pre', 'la-source'), 'source-lines');
+        const detail = node('details', 'la-raw-details');
+        detail.append(controls.sourceLabel, controls.raw);
+        container.append(nav, controls.values, detail);
+        return container;
+    }
+    function updateRecord() {
+        const row = segment.rows[selected];
+        if (!row) return;
+        controls.record.value = String(selected + 1);
+        controls.prev.disabled = selected === 0;
+        controls.next.disabled = selected === segment.rows.length - 1;
+        controls.values.replaceChildren();
+        for (const [i, col] of segment.columns.entries()) {
+            const item = node('div');
+            item.append(node('dt', '', colLabel(col)), node('dd', '', row.values[i] ?? '—'));
+            controls.values.append(item);
+        }
+        const firstLine = row.line;
+        const end = row.endLine ?? (segment.style === 'multi' ? Math.min(segment.rows[selected+1]?.line - 1 || segment.endLine, segment.endLine) : firstLine);
+        controls.sourceLabel.textContent = tr('查看原文 · 第 ', 'View source · Line ') + firstLine;
+        controls.raw.textContent = lines.slice(firstLine - 1, Math.min(end, firstLine + 24)).map((line,i) => (firstLine+i) + '  ' + line).join('\n');
+    }
+    function draw() {
+        if (!controls.canvas || disposed) return;
+        plot = paintOutcarPlot(controls.canvas, {
+            rows: segment.rows, axis: {label: axisLabel(), value: rowX},
+            curves: [{unit: segment.columns[y].unit || '', color: plotColors[0], value: row => row.values[y]}],
+            active: rowX(segment.rows[selected], selected),
+            breakBefore: (row, prev) => row.breakBefore || (x !== 'index' && row[x] < prev[x])
+        });
+    }
+    function selectRow(index) {
+        if (index < 0 || index >= segment.rows.length) return;
+        selected = index;
+        updateRecord();
+        draw();
+        refreshMatch();
+    }
+    function exportCard() {
+        const box = node('section', 'la-card');
+        box.append(node('h3', '', tr('导出数据', 'Export data')));
+        const mode = select('export-mode', [['curve', tr('当前曲线和横轴', 'Plotted columns')], ['all', tr('此段全部列', 'All columns in segment')]], exportMode,
+            value => { exportMode = value; });
+        const save = button(tr('导出 .dat', 'Export .dat'), 'export', async () => {
+            if (saving) return;
+            saving = true;
+            save.disabled = true;
+            try {
+                const xCol = segment.columns.findIndex(col => col.key === x);
+                const cols = exportMode === 'all' ? undefined : [...new Set([xCol,y].filter(i => i >= 0))];
+                const mapping = mappings.get(segment.id);
+                const notes = mapping ? Object.entries(mapping).filter(([key,val]) => key === 'units' ? Boolean(val) : val >= 0)
+                    .map(([key,val]) => '# User mapping: ' + key + ' = ' + (key === 'units' ? val : segment.columns[val].name) + '\n').join('') : '';
+                const data = notes + thermo.exportLammpsDat(segment, cols, {sourceName});
+                const file = sourceName.split(/[\\/]/).at(-1) || 'lammps';
+                const result = await onSaveDat(file + '-segment-' + segment.id + '.dat', data);
+                if (result !== false && !result?.cancelled) notice(tr('已导出所选运行段。','Selected segment exported.'));
+            } catch (err) { notice(err.message); }
+            finally { saving = false; if (controls.save) controls.save.disabled = !onSaveDat; }
+        });
+        controls.save = save;
+        save.disabled = saving || !onSaveDat;
+        box.append(field(tr('列范围','Columns'), mode), save);
+        return box;
+    }
+    function metadataCard() {
+        const card = role(node('details', 'la-card la-mapping'), 'metadata');
+        card.append(node('summary', '', tr('列含义与单位', 'Column roles and units')));
+        const src = original();
+        const prior = mappings.get(src.id);
+        const roleChoices = [[-1, tr('未指定', 'Unassigned')], ...src.columns.map((c,i) => [i,c.name])];
+        const fields = {};
+        for (const [key,title] of [['step',stepKind()], ['time',tr('模拟时间','Simulation time')]]) {
+            const found = src.columns.findIndex(col => col.key === key);
+            const chooser = select('map-' + key, roleChoices, found >= 0 ? found : prior?.[key] ?? -1);
+            chooser.disabled = found >= 0;
+            fields[key] = chooser;
+            card.append(field(title, chooser));
+        }
+        const units = select('map-units', [['',tr('未知', 'Unknown')], ...[...new Set([...unitStyles,...(src.units ? [src.units] : [])])].map(u => [u,u])], src.units || prior?.units || '');
+        units.disabled = Boolean(src.units);
+        card.append(field(tr('单位制', 'Unit style'), units));
+        const apply = button(tr('应用到此段', 'Apply to this segment'), 'apply-metadata', () => {
+            const step = Number(fields.step.value), time = Number(fields.time.value);
+            if (step >= 0 && step === time) return notice(tr('步号与时间需要不同的列。','Choose distinct step and time columns.'));
+            if (!fields.step.disabled && step >= 0 && !src.rows.every(row => Number.isSafeInteger(row.values[step]) && row.values[step] >= 0)) {
+                return notice(tr('步号列必须包含有效的非负整数。', 'The step column must contain valid nonnegative integers.'));
+            }
+            if (!fields.time.disabled && time >= 0 && !src.rows.every(row => Number.isFinite(row.values[time]))) {
+                return notice(tr('所选时间列存在缺失值。', 'The selected time column has missing values.'));
+            }
+            const mapping = {step: fields.step.disabled ? -1 : step, time: fields.time.disabled ? -1 : time, units: units.disabled ? '' : units.value};
+            if (mapping.step >= 0 || mapping.time >= 0 || mapping.units) mappings.set(src.id,mapping);
+            else mappings.delete(src.id);
+            segment = mappedSegment(src, mappings.get(src.id));
+            if (x !== 'index' && !hasKey(x)) x = 'index';
+            status = tr('此段的列设置已更新。', 'Column settings updated for this segment.');
+            render();
+            refreshMatch();
+        });
+        apply.disabled = fields.step.disabled && fields.time.disabled && units.disabled;
+        card.append(apply);
+        return card;
+    }
+    function appendDiagnostics() {
+        const list = report?.diagnostics || [];
+        if (!list.length) return;
+        const detail = node('details', 'la-card la-diagnostics');
+        detail.append(node('summary', '', tr('读取提示', 'Read diagnostics') + ' (' + list.length + ')'));
+        for (const item of list.slice(0, 120)) detail.append(node('p', '', item.line + ' · ' + item.message));
+        if (list.length > 120) detail.append(node('p', '', tr('已显示前 120 条。','Showing the first 120 entries.')));
+        page.append(detail);
+    }
+    function notice(message) {
+        status = message;
+        if (!disposed && controls.status) controls.status.textContent = message;
+    }
+    async function refreshMatch() {
+        const token = ++generation;
+        match = null;
+        matchError = '';
+        pendingMatch = Boolean(source && source.format !== 'lammps-data' && trajectoryId !== null);
+        renderStructure();
+        if (!pendingMatch) return;
+        const row = segment.rows[selected];
+        try {
+            const result = await source.matchLammpsRecord(trajectoryId,{step:row.step,time:row.time,units:segment.units,
+                timeTolerance:row.timeTolerance,trajectoryUnits:trajectoryUnits.get(trajectoryId)});
+            if (disposed || token !== generation) return;
+            match = result;
+        } catch (err) { if (token === generation) matchError = err.message; }
+        if (!disposed && token === generation) { pendingMatch = false; renderStructure(); }
+    }
+    async function closeSource(value) {
+        try { await value?.close?.(); } catch (error) { if (!disposed) notice(error.message); }
+    }
+    async function choose() {
+        if (!onChooseStructure || choosing) return;
+        choosing = true;
+        renderStructure();
+        let next;
+        try {
+            next = await onChooseStructure();
+            if (!next) return;
+            const runs = next.format === 'lammps-data' ? [] : await next.getLammpsSegments();
+            if (disposed) return;
+            const previous = source;
+            source = next;
+            next = null;
+            segments = runs;
+            trajectoryUnits.clear();
+            trajectoryId = runs.length === 1 && report.segments.length === 1 ? runs[0].id : null;
+            if (previous !== source) await closeSource(previous);
+            await refreshMatch();
+        } catch (err) { notice(err.message); }
+        finally { choosing = false; if (next && next !== source) await closeSource(next); if (!disposed) renderStructure(); }
+    }
+    async function open(index) {
+        if (!source || opening || choosing || !Number.isInteger(index)) return;
+        opening = true;
+        renderStructure();
+        try { await onOpenFrame(source, index); }
+        catch (err) { notice(err.message); }
+        finally { opening = false; if (!disposed) renderStructure(); }
+    }
+    function renderStructure() {
+        const box = controls.structure;
+        if (!box || disposed) return;
+        box.replaceChildren();
+        const pick = button(choosing ? tr('正在读取结构…','Reading structure…') : source ? tr('更换结构文件','Change structure file') : tr('关联 dump 或 data','Link dump or data'), 'choose-structure', choose);
+        pick.disabled = choosing || opening || !onChooseStructure;
+        box.append(pick);
+        if (!source) return;
+        box.append(node('div', 'la-path', source.name || source.path));
+        if (source.format === 'lammps-data') {
+            box.append(node('p', 'la-note', tr('静态 data 仅用作参考结构。', 'Static data file used as a reference structure.')));
+            const ref = button(tr('打开参考结构','Open reference structure'), 'open-reference', () => open(0));
+            ref.disabled = !onOpenFrame || choosing || opening;
+            box.append(ref);
+            return;
+        }
+        const entries = [['',tr('选择对应段','Select a segment')], ...segments.map(s => [s.id, tr('段 ', 'Segment ') + (s.id + 1) + ' · ' + s.firstStep + '–' + s.lastStep + ' · ' + s.count + tr(' 帧', ' frames')])];
+        const pickRun = select('structure-segment', entries, trajectoryId ?? '', value => { trajectoryId = value === '' ? null : Number(value); refreshMatch(); });
+        box.append(field(tr('轨迹段','Trajectory segment'), pickRun));
+        const selectedRun = segments.find(item=>item.id === trajectoryId);
+        if (selectedRun && !selectedRun.units) {
+            const unit = select('trajectory-units', [['',tr('未知', 'Unknown')], ...unitStyles.map(item=>[item,item])],
+                trajectoryUnits.get(trajectoryId) || '', value => {
+                    trajectoryUnits.set(trajectoryId,value);
+                    refreshMatch();
+                });
+            box.append(field(tr('确认轨迹单位制','Confirm trajectory unit style'),unit));
+        }
+        const result = role(node('p','la-note'), 'match-status');
+        result.setAttribute('aria-live','polite');
+        box.append(result);
+        if (matchError) result.textContent = matchError;
+        else if (pendingMatch) result.textContent = tr('正在核对步号和时间…','Checking step and time…');
+        else if (match?.status === 'matched') result.textContent = tr('已匹配帧 ', 'Matched frame ') + (match.index + 1) + ' · ' + stepKind() + ' ' + segment.rows[selected].step;
+        else result.textContent = tr(...(matchLabels[match?.status] || matchLabels['choose-segment']));
+        const go = button(tr('打开此步结构', 'Open matched frame'), 'open-frame', () => { if (match?.status === 'matched') open(match.index); });
+        go.disabled = !onOpenFrame || choosing || opening || match?.status !== 'matched';
+        box.append(go);
+        if (match?.status === 'no-frame' && Number.isInteger(match.nearestIndex)) {
+            const near = button(tr('打开邻近步 ', 'Open nearby step ') + match.nearestStep, 'open-nearest', () => open(match.nearestIndex));
+            near.disabled = !onOpenFrame || choosing || opening;
+            box.append(near);
+        }
+    }
+    function dispose() {
+        disposed = true;
+        ++generation;
+        observer?.disconnect();
+        win.removeEventListener('rdt-language-change',render);
+        void closeSource(source);
+        source = null;
+    }
+    if (report?.segments?.length) switchSegment(0);
+    else render();
+    win.addEventListener('rdt-language-change',render);
+    return {dispose};
+}

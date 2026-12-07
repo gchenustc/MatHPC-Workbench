@@ -59,7 +59,7 @@ self.onmessage = async ({data}) => {
             }} : current;
             if (action === 'open') source=decorate(parseStructure(text,format,{reference}));
             else {
-                const args = {size, read: readChunk, format, reference,coordinateUnit:data.coordinateUnit,
+                const args = {size, read: readChunk, format, reference,coordinateUnit:data.coordinateUnit,requireTerminatedDump:data.requireTerminatedDump,
                     progress: (loaded, total) => self.postMessage({progress: {loaded, total}}),
                     indexed(partial) {
                         source=decorate(partial);
@@ -149,6 +149,13 @@ self.onmessage = async ({data}) => {
         } else if (action === 'symmetry') {
             const {standardizeCrystal} = await import('./standardize.mjs');
             value = await standardizeCrystal(data.frame,data.tolerance);
+        } else if (action === 'lammpsThermo') {
+            const {parseLammpsThermo}=await import('./lammps-thermo.mjs');
+            value=parseLammpsThermo(text,{sourceName:data.sourceName,incompleteTail:data.incompleteTail});
+        } else if (action === 'lammpsSegments' && source?.getLammpsSegments) {
+            value = source.getLammpsSegments();
+        } else if (action === 'lammpsMatch' && source?.matchLammpsRecord) {
+            value = source.matchLammpsRecord(data.segmentId, data.record);
         } else if (action === 'stepAt' && source) {
             value = source.stepAt ? source.stepAt(index) : (await source.getFrame(index)).step;
         } else if (action === 'nearestStep' && source) {

@@ -4,7 +4,7 @@
 
 [English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases)
 
-[Windows 1.1.6](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v1.1.6) improves local CP2K preflight in WSL with clearer setup diagnostics and reliable handling of long dependency lists.
+[Windows 1.1.7](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v1.1.7) adds local LAMMPS analysis with run-by-run charts, Origin-compatible DAT export, and verified trajectory navigation.
 
 RemoteDrive-Term is a local Windows workbench for visualizing and working with remote simulation files and results. Use a desktop interface to browse files, inspect structures, edit working copies, run analyses, prepare calculation inputs, and export data and figures. Files, Terminal, and Jobs use the selected remote server through SSH/SFTP. Switch between English and Simplified Chinese in **Settings → Language**.
 
@@ -19,6 +19,7 @@ RemoteDrive-Term is a local Windows workbench for visualizing and working with r
 | Analyze trajectories | Structure workbench → Analysis | MSD and diffusion, RDF and coordination, hydrogen bonds, occupancy, and trajectory events |
 | Inspect VASP output | Open OUTCAR or a case's electronic analysis | Energies, temperature, forces, moments, bands, DOS, work functions, and DAT |
 | Inspect CP2K output | Right-click the actual output → CP2K analysis | Time series, matching PDB/XYZ frames, restart comparisons, NEB, vibrations, and free energy |
+| Inspect LAMMPS output | Open log.lammps or right-click any transcript → LAMMPS analysis | Thermo plots by run, column mapping, DAT export, and linked dump frames or data reference structures |
 | Prepare CP2K input | Structure workbench → Export → Generate CP2K input | Visual setup, project editor, syntax preflight, INP and project ZIP |
 | View Multiwfn results | Structure workbench → Analysis → Electronic structure results (Multiwfn) | Charges, QTAIM, bond orders, weak-interaction isosurfaces, and scatter plots |
 
@@ -74,6 +75,12 @@ We thank the CP2K developers. RemoteDrive-Term uses the CP2K input reference for
 We thank Kohei Shinohara and the Moyo contributors. The structure workbench uses Moyo to identify crystal symmetry and standardize cells. [Official Moyo website](https://spglib.github.io/moyo/) · [Official citation guidance](https://github.com/spglib/moyo#how-to-cite-moyo-and-its-interfaces)
 
 1. Kohei Shinohara. *moyo: A fast and robust crystal symmetry finder, written in Rust*. Figshare software record (2026). [DOI 10.6084/m9.figshare.31081162.v1](https://doi.org/10.6084/m9.figshare.31081162.v1)
+
+### LAMMPS
+
+We thank the LAMMPS developers and contributors. RemoteDrive-Term reads LAMMPS outputs using the published thermo, dump, and data conventions. [Official LAMMPS website](https://www.lammps.org/) · [Output documentation](https://docs.lammps.org/Howto_output.html) · [Citation guidance](https://www.lammps.org/about/citing/)
+
+A. P. Thompson et al. *Computer Physics Communications* **271**, 108171 (2022). [DOI 10.1016/j.cpc.2021.108171](https://doi.org/10.1016/j.cpc.2021.108171)
 
 ### Other open-source projects and tools
 

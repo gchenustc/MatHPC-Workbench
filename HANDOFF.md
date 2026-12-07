@@ -16,6 +16,7 @@
 - 文件入口按格式打开结构或计算分析。大文本由范围读取器交给 Worker，工作台只取需要的帧。正在写出的数据以完整记录为载入边界。源文件、编辑副本、视图会话和导出文件各自保存。
 - CP2K 主日志与配套文件按各自实际步号、时间和能量核对。PDB 用原始注释和 `END`／`ENDMDL` 索引完整帧。普通 XYZ 可读取同一计算的初始晶胞，变胞轨迹的初始线框只用作参考。
 - VASP 分析入口读 OUTCAR，并按证据关联 OSZICAR、XDATCAR 和电子结构文件。轨迹分析、周期镜像和原子属性由工作台管理，具有独立导出的数据列和单位。
+- LAMMPS 1.1.7 由 `lammps-thermo.mjs` 在 Worker 中解析输出，分析窗口按日志段保留自定义列并导出 DAT。`lammps-timeline.mjs` 保存完整 dump 帧的真实步号、时间和单位，靠用户选择的轨迹段与唯一匹配打开工作台。`data` 以静态参考打开。日志和关联操作均使用文件快照。
 - Multiwfn 输入是计算后的 CHG/PQR、拓扑、键级或 CUBE 文件。配对应核对的是文件角色、网格、原子坐标与关联帧。
 
 ## 验证与构建
@@ -36,4 +37,5 @@
 - [1.1.4 格式兼容性与防呆报告](docs/format-compatibility.md) 记录 36 个拼接、合规手工编辑、续跑与异常文件案例。`tools/test_format_compatibility.js` 可复测，`RDT_STRICT_FORMAT_AUDIT=1` 会把已复现的问题计为测试失败。
 - 版本 1.1.5 的文件写入通过 SFTP 临时目录暂存。创建新文件使用 OpenSSH 硬链接或遵循 SFTP v3 的不覆盖重命名，覆盖已有普通文件则由服务端完成替换。浏览器的传输取消不受普通任务的 busy 状态阻塞。`tools/test_sftp_writes.js` 用隔离的 ssh2 1.17 回环服务器测试取消、失败、竞争重名和编辑冲突，设置 `RDT_TEST_SSH2` 为模块目录、`RDT_TEST_RUNTIME` 为包含 `build/` 和 `lib/` 的 Java 运行目录即可执行。
 - 版本 1.1.6 的本机 CP2K 预检使用固定 WSL 启动命令。工作目录、程序、依赖和输入正文通过 UTF-8 标准输入传入，仅在 WSL 内写临时 INP。结果继续使用 `RDT_DEP_*` 和 `RDT_CP2K_EXIT`。启动阶段失败通过 `RDT_WSL_STAGE` 转成对应说明。设置 `RDT_CP2K_BINARY`、`RDT_CP2K_DIRECTORY`、`RDT_CP2K_DATA_DIR` 可运行新增的原生 WSL 测试。
+- 版本 1.1.7 的 LAMMPS 解析、导出及轨迹匹配可用 `node --test tools/test_lammps_thermo.js` 验收。设置 `RDT_LAMMPS_ONLY=1` 后运行 `tools/test_structure_live.js`，覆盖右键入口、导出、跨重启匹配、缺帧、记录截断及中英文。手册演示截图来自该合成算例。Windows 安装目录的 `RELEASE-COMMIT.txt` 记录构建提交。
 - [维护约定](AGENTS.md) 记录桌面与 GitHub 同步发布规则。用同一提交构建桌面包并推送 GitHub。每次升级一起维护双语 README、手册和 [更新日志](CHANGELOG.md)，并核对 Release 标签、附件与桌面安装版本。

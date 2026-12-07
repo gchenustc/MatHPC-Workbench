@@ -133,7 +133,7 @@ body.term-fs main{margin-left:0;padding:0}
 #termWrap.term-fs-wrap #termCard{flex:1 1 auto;min-height:0;margin:0;display:flex;flex-direction:column}
 #termWrap.term-fs-wrap #termHolder{flex:1 1 auto;height:auto;min-height:0}
 #termWrap.term-fs-wrap h1{display:none}
-</style><link rel="stylesheet" href="vendor/xterm.css"><link rel="stylesheet" href="desktop-refresh.css"><link rel="stylesheet" href="structure/workbench.css"><link rel="stylesheet" href="structure/vasp-output.css"><link rel="stylesheet" href="structure/analysis-layout.css"><link rel="stylesheet" href="structure/vasp-electronic.css"><link rel="stylesheet" href="structure/cp2k-builder.css"><main id="app"></main><nav class="nav" id="nav"></nav><div id="modal"></div><div id="messages"></div><script src="i18n/locale.js"></script><script src="vendor/xterm.js"></script><script src="vendor/addon-fit.js"></script><script>
+</style><link rel="stylesheet" href="vendor/xterm.css"><link rel="stylesheet" href="desktop-refresh.css"><link rel="stylesheet" href="structure/workbench.css"><link rel="stylesheet" href="structure/vasp-output.css"><link rel="stylesheet" href="structure/analysis-layout.css"><link rel="stylesheet" href="structure/vasp-electronic.css"><link rel="stylesheet" href="structure/cp2k-builder.css"><link rel="stylesheet" href="structure/lammps-analysis.css"><main id="app"></main><nav class="nav" id="nav"></nav><div id="modal"></div><div id="messages"></div><script src="i18n/locale.js"></script><script src="vendor/xterm.js"></script><script src="vendor/addon-fit.js"></script><script>
 'use strict';
 // Theme: follow the OS by default, but let the user pin light/dark in the sidebar.
 // NOTE: `term` is declared much later, so this must not touch it here (a `let` in its
@@ -602,7 +602,7 @@ function nav() {
     // Remove only generated nav buttons and any previous footer, keep the brand.
     bar.querySelectorAll('button, .foot').forEach(el => el.remove());
     const foot = document.createElement('div'); foot.className = 'foot';
-    foot.textContent = 'v1.1.6 · 本地运行 · 数据仅存本机';
+    foot.textContent = 'v1.1.7 · 本地运行 · 数据仅存本机';
     bar.appendChild(foot);  // footer must be a child before insertBefore can target it
     const themeBtn = document.createElement('button');
     themeBtn.className = 'theme-toggle';
@@ -1187,6 +1187,10 @@ function fileMenu(p) {
     sheet(`<p class="path">${esc(p)}</p><div class="stack"><button id="previewFile">打开预览</button><button id="cp2kFile">CP2K 计算分析</button><button id="cp2kGeometry">打开 CP2K 结构工作台</button><button id="downloadFile">下载到本机</button><button id="downloadAsFile">另存为…</button><button id="favFile">收藏此文件</button><button id="setLog">设为文件夹主日志</button><button id="editFile">编辑文本</button><button id="compareFile">对比文件</button><button id="renameFile">重命名</button><button id="deleteFile" class="danger">删除文件</button></div>`);
     $('#sheetTitle').textContent = basename(p);
     $('#sheetTitle').dataset.rdtVerbatim = '';
+    const lammpsButton=document.createElement('button');
+    lammpsButton.id='lammpsFile';lammpsButton.textContent='LAMMPS 计算分析';
+    lammpsButton.onclick=()=>{closeSheet();void openLammpsFromFiles(owner,p);};
+    $('#cp2kFile').after(lammpsButton);
     const cp2kKind=cp2kExtraKind(p);
     if (cp2kKind) $('#cp2kFile').textContent=({volume:'打开 CUBE 三维场',vibration:'CP2K 振动与红外谱',
         band:'CP2K 能带与 PDOS',pdos:'CP2K 投影态密度',meta:'CP2K 增强采样与自由能'})[cp2kKind];
@@ -1198,9 +1202,10 @@ function fileMenu(p) {
         edit.onclick=()=>{closeSheet();task(()=>openCp2kProjectFromFiles(owner,p));};
         $('#cp2kGeometry').after(edit);
     }
-    const fmt = structureFormat(p);
-    if (fmt || isVaspOutput(p)) {
-        $('#previewFile').textContent = fmt ? '打开结构工作台' : '打开 VASP 计算分析';
+    const fmt = structureFormat(p), lammpsLog=isLammpsLog(p);
+    if (lammpsLog || fmt || isVaspOutput(p)) {
+        $('#previewFile').textContent = lammpsLog ? 'LAMMPS 计算分析' : fmt ? '打开结构工作台' : '打开 VASP 计算分析';
+        if (lammpsLog) lammpsButton.remove();
         const raw = document.createElement('button');
         raw.textContent = '以文本预览';
         raw.onclick = () => { closeSheet(); const id = serverId; task(() => loadFile(id, p)); };
@@ -1474,9 +1479,11 @@ async function saveAnalysisGraphic(session,{kind,format,text,blob,width,height})
     }
     return downloadStructureBlob(name,blob || new Blob([text],{type:'image/svg+xml;charset=utf-8'}));
 }
-async function saveStructureAnalysis(session, kind, text) {
+function saveStructureAnalysis(session, kind, text) {
+    return saveAnalysisDat(session,structureFileStem(session.path) + '-' + kind + '.dat',text);
+}
+async function saveAnalysisDat(session, name, text) {
     if (structureSession !== session) return {cancelled:true};
-    const name = structureFileStem(session.path) + '-' + kind + '.dat';
     if (window.rdtNative?.saveStructure) {
         const result = await window.rdtNative.saveStructure(name,text);
         if (result?.error) throw Error(result.error);
@@ -1664,11 +1671,11 @@ async function openCase(server,folder) {
     }
 }
 
-async function openComparisonStructure(session,where,requestSignal,notify) {
+async function openComparisonStructure(session,where,requestSignal,notify,explicitFormat) {
     const signal = AbortSignal.any([session.abort.signal,requestSignal]);
     const file = typeof where === 'string' ? null : where;
     const target = file?.name || (where.startsWith('/') ? where : parent(session.path).replace(/\/$/,'')+'/'+where);
-    const format = structureFormat(target);
+    const format = explicitFormat || structureFormat(target);
     if (!format) throw Error('请选择支持的结构或轨迹文件。');
     const payload = {server:session.server,path:target};
     const streaming = canStreamStructure(format);
@@ -1692,12 +1699,16 @@ async function openComparisonStructure(session,where,requestSignal,notify) {
         signal.throwIfAborted();
         parser = structureWorker({read:reader,progress:value => { progress=value; notify?.(info,progress); },
             indexing:value => { info=value; notify?.(info,progress); }});
-        const result = streaming ? await parser.request('openStream',{format,size:reply.size,mtime:reply.mtime,cacheKey:!file ? JSON.stringify(['xdatcar',session.server,target]) : undefined})
+        const result = streaming ? await parser.request('openStream',{format,size:reply.size,mtime:reply.mtime,
+            requireTerminatedDump:explicitFormat==='lammps-dump',cacheKey:!file ? JSON.stringify([format,session.server,target]) : undefined})
             : await parser.request('open',{format,text:file ? await file.text() : reply.text});
         signal.throwIfAborted();
         info ||= result;
         notify?.(info,progress);
         return {info:() => info,frame:index => parser.request('frame',{index}),
+            fingerprint:[reply.size,reply.mtime].join(':'),
+            getLammpsSegments:()=>parser.request('lammpsSegments',{}),
+            matchLammpsRecord:(segmentId,record)=>parser.request('lammpsMatch',{segmentId,record}),
             stepAt:index => parser.request('stepAt',{index}),nearestStep:step => parser.request('nearestStep',{step}),
             findStep:step=>info?.indexedSteps ? parser.request('findStep',{step:String(step)}) : Promise.resolve(-1),
             candidates:steps=>parser.request('stepCandidates',{steps})};
@@ -1728,7 +1739,8 @@ async function openStructure(id, p, format, reference, focus) {
         ]);
         if (!isActive()) {if (supportsStream) releaseScientificSource(reply.source);return;}
         if (supportsStream) session.sourceToken = reply.source;
-        const streaming = supportsStream && (['xdatcar','cp2k-pdb'].includes(format) || reply.size > 24 * 1024 * 1024);
+        const linkedLammpsDump=focus?.format==='lammps-dump';
+        const streaming = supportsStream && (linkedLammpsDump || ['xdatcar','cp2k-pdb'].includes(format) || reply.size > 24 * 1024 * 1024);
         let latestIndex, latestProgress, updateIndex, staged, timer, generation=0;
         const followable=streaming && format==='xdatcar' && !reference;
         const cacheKey=JSON.stringify(['xdatcar',id,p]);
@@ -1760,7 +1772,7 @@ async function openStructure(id, p, format, reference, focus) {
             current=staged=null;
         };
         const source = streaming
-            ? await parser.request('openStream', {size:reply.size,mtime:reply.mtime,format,reference,cacheKey,followable,
+            ? await parser.request('openStream', {size:reply.size,mtime:reply.mtime,format,reference,cacheKey,followable,requireTerminatedDump:linkedLammpsDump,
                 coordinateUnit:focus?.coordinateUnit,cellFocus:focus?.format==='xyz' ? focus : undefined})
             : await parser.request('open', {text: reply.text ?? (await rpc('structureRead', payload, signal)).text, format, reference,
                 cellFocus:focus?.format==='xyz' ? focus : undefined});
@@ -2039,6 +2051,87 @@ async function openCp2kFromFiles(server,path) {
         catch (_) { /* The current window can still open the analysis. */ }
     }
     await openCp2kOutput(server,path);
+}
+const isLammpsLog = path => /^log\.lammps$/i.test(basename(path));
+async function openLammpsFromFiles(server,file) {
+    if (!detachedStructure && window.rdtNative?.openStructureWindow) {
+        try {if (await window.rdtNative.openStructureWindow(server,file,'lammps-output')) return;}
+        catch (_) { /* Fall back to the current window. */ }
+    }
+    await openLammpsAnalysis(server,file);
+}
+async function chooseLammpsFile(session) {
+    const folder=parent(session.path), signal=session.abort.signal;
+    const listing=await rpc('list',{server:session.server,path:folder,noRecent:true},signal).catch(()=>({entries:[]}));
+    signal.throwIfAborted();
+    return new Promise(resolve=>{
+        let choice=null;
+        sheet('<label for="lamFileName">轨迹或结构文件路径</label><input id="lamFileName" list="lamFileChoices"><datalist id="lamFileChoices"></datalist><label for="lamFileFormat">文件类型</label><select id="lamFileFormat"><option value="lammps-dump">LAMMPS dump</option><option value="lammps-data">LAMMPS data</option></select><button class="primary" id="lamFileOk">关联文件</button>',()=>{
+            signal.removeEventListener('abort',closeSheet);resolve(choice);
+        });
+        signal.addEventListener('abort',closeSheet,{once:true});
+        $('#sheetTitle').textContent='关联 LAMMPS 结构';
+        const input=$('#lamFileName'), format=$('#lamFileFormat');
+        for (const entry of listing.entries || []) {
+            if (entry.dir || entry.name===basename(session.path)) continue;
+            const option=document.createElement('option');option.value=entry.name;$('#lamFileChoices').append(option);
+        }
+        input.oninput=()=>{const detected=structureFormat(input.value);if (['lammps-data','lammps-dump'].includes(detected)) format.value=detected;};
+        $('#lamFileOk').onclick=()=>{
+            if (!input.value.trim()) {input.focus();return;}
+            choice={path:cp2kAbsolute(folder,input.value.trim()),format:format.value};closeSheet();
+        };
+        input.focus();
+    });
+}
+async function openLammpsAnalysis(server,file) {
+    disposeStructurePage();page='structure';nav();termStopPolling();
+    const session=structureSession={server,path:file,abort:new AbortController()};
+    const app=$('#app'), signal=session.abort.signal;
+    const status=document.createElement('p'),back=document.createElement('button');
+    status.textContent='正在读取 LAMMPS 日志…';back.textContent='返回';back.onclick=leaveStructure;
+    app.replaceChildren(status,back);
+    try {
+        const [{mountLammpsAnalysis},result]=await Promise.all([import('/structure/lammps-analysis-view.mjs'),
+            rpc('structureRead',{server,path:file},signal)]);
+        signal.throwIfAborted();
+        const parser=structureWorker();
+        session.stop=parser.stop;
+        let report;
+        try {
+            report=await parser.request('lammpsThermo',{text:result.text,sourceName:basename(file),incompleteTail:true});
+        } finally {parser.stop();session.stop=null;}
+        signal.throwIfAborted();
+        async function choose() {
+            const selected=await chooseLammpsFile(session);
+            if (!selected) return null;
+            const controller=new AbortController(),ready=Promise.withResolvers();
+            const stop=()=>ready.resolve({indexError:'已取消'});
+            signal.addEventListener('abort',stop,{once:true});
+            try {
+                const src=await openComparisonStructure(session,selected.path,controller.signal,info=>{
+                    if (info && !info.indexing) ready.resolve(info);
+                },selected.format);
+                const info=await ready.promise;
+                signal.throwIfAborted();
+                if (info.indexError) throw Error(info.indexError);
+                return {...src,...selected,name:basename(selected.path),close:()=>controller.abort()};
+            } catch (error) {controller.abort();throw error;}
+            finally {signal.removeEventListener('abort',stop);}
+        }
+        const view=mountLammpsAnalysis(app,{text:result.text,report,sourceName:basename(file),
+            onChooseStructure:choose,onOpenFrame:async(source,ordinal)=>{
+                const frame=await source.frame(ordinal);
+                signal.throwIfAborted();
+                await openStructureFromFiles(server,source.path,source.format,{kind:'frame',path:file,ordinal,step:frame.step,
+                    time:frame.time,sourceUnits:frame.sourceUnits,format:source.format,fingerprint:source.fingerprint});
+            },
+            onSaveDat:(name,text)=>saveAnalysisDat(session,name,text),onClose:leaveStructure});
+        session.unmount=()=>view.dispose();
+    } catch (error) {
+        if (signal.aborted) return;
+        status.textContent=error.message;app.replaceChildren(status,back);
+    }
 }
 async function openCp2kOutput(server,path) {
     stopFollow();disposeStructurePage();
@@ -2626,6 +2719,7 @@ async function openElectronic(server,path) {
 }
 function openFile(id, p) {
     stopFollow();
+    if (isLammpsLog(p)) {void openLammpsFromFiles(id,p);return;}
     const format = structureFormat(p);
     if (format) { void openStructureFromFiles(id,p,format); return; }
     if (isVaspOutput(p)) { void openVaspOutputFromFiles(id,p); return; }
@@ -2878,7 +2972,7 @@ function renderReader() {
     $('#readerFileHeading').oncontextmenu=event=>{event.preventDefault();fileMenu(r.path);};
     $('#editText').onclick=()=>{openEditor(serverId,r.path)};
     // Desktop: always analyse the WHOLE remote file, never just the visible chunk.
-    $('#analysisBtn').onclick = () => task(async () => {
+    $('#analysisBtn').onclick = () => isLammpsLog(r.path) ? openLammpsFromFiles(serverId,r.path) : task(async () => {
         const result = await readForPage(signal => rpc('analysisRead', {server: serverId, path: r.path}, signal));
         if (result) scienceView(result);
     });
@@ -3818,9 +3912,6 @@ function scienceView(extended){
   let re=new RegExp('^\\s*(\\d+)\\s+F=\\s*('+number+')\\s+E0=\\s*('+number+')(?:\\s+d\\s*E\\s*=\\s*('+number+'))?');
   for(const l of lines){let m=l.match(re);if(m)series.push([+m[1],Number(m[2].replace(/[dD]/,'e')),Number(m[3].replace(/[dD]/,'e')),m[4]?Number(m[4].replace(/[dD]/,'e')):null]);}
   headers=['离子步','F (eV)','E0 (eV)','d E (eV)']; if(series.length)info.push('最新离子步 '+series[series.length-1][0]+' · F '+series[series.length-1][1]+' · E0 '+series[series.length-1][2]);
- }else if(/^log\.lammps$/i.test(name)){
-  let h=null; for(const l of lines){let a=l.trim().split(/\s+/);if(a[0]==='Step' && a.length>1){h=a;headers=a;series=[];continue} if(h && a.length===h.length && a.every(x=>Number.isFinite(Number(x))))series.push(a.map(Number)); else if(h && /^Loop time|^ERROR|^WARNING/.test(l))h=null;}
-  if(series.length)info.push('最新记录：'+headers.map((h,i)=>h+' '+series[series.length-1][i]).join(' · '));
  }else if(/CP2K\|/.test(text) || /PROGRAM STARTED AT|GLOBAL\| Run type/i.test(text)){
   const patterns=[/GLOBAL\|\s*Run type/i,/ENERGY\|.*energy/i,/SCF run converged/i,/GEOMETRY OPTIMIZATION COMPLETED/i,/MD\|\s*(Step number|Time|Temperature|Pressure)/i,/PROGRAM ENDED AT/i];
   patterns.forEach(pattern=>{let a=lines.filter(l=>pattern.test(l));if(a.length)info.push(a[a.length-1].trim());});
@@ -4323,6 +4414,11 @@ task(async () => {
         if (context?.mode==='cp2k-output') {
             document.title=basename(context.path)+' · CP2K 计算分析';
             await openCp2kOutput(context.server,context.path);
+            return;
+        }
+        if (context?.mode==='lammps-output') {
+            document.title=basename(context.path)+' · LAMMPS';
+            await openLammpsAnalysis(context.server,context.path);
             return;
         }
         const format=context && (context.focus?.format || structureFormat(context.path));

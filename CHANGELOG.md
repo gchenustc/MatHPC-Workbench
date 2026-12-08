@@ -6,11 +6,13 @@
 
 - Enter custom positive, negative, or fractional rotation angles around the selected crystal axis.
 - System style presets save rotation, zoom and pan alongside display settings such as the outside-cell atom style. The framing adapts to the target structure's bounds and the current canvas size. Undo and redo restore the camera and display together.
+- Fixed-atom rings stay visible above overlapping atoms in the viewport and image exports.
 
 ### 简体中文
 
 - 可沿所选晶轴输入自定义正负角度和小数。
 - 体系样式同时保存旋转、缩放、平移和晶胞外原子样式等外观设置。应用时按目标结构和画布尺寸换算构图，撤销与重做会一起恢复视角和外观。
+- 固定原子的黄色标记显示在其他原子上方，画布和导出图片均保留标记。
 
 ## 2.0.6 — 2026-12-08
 

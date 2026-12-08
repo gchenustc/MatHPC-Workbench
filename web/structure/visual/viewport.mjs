@@ -257,7 +257,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     const labels = [];
     const displayed = [PRIMARY_IMAGE, ...images];
     const depthTiles = new Map(), tileSize = 64;
-    const previewMarkers=[];
+    const previewMarkers=[],fixedMarks=[];
     let nearZ=-Infinity,farZ=Infinity;
     const includeFocusDepth=z=>{nearZ=Math.max(nearZ,z);farZ=Math.min(farZ,z);};
     function visitTiles(left,top,right,bottom,visit) {
@@ -485,7 +485,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
         if (projectable(p)) {
           const r=radius(p,atom);
           surfaces.push({kind:'ring',p,r,color:atomColor(atom,neighbor.index),opacity:.85});
-          objects.push({z:p.z,draw:()=>paintAtom({...p,r,index:neighbor.index},atom,true)});
+          objects.push({z:p.z,draw:()=>paintAtom({...p,r,index:neighbor.index,surfaceRing:true,opacity:.85},atom,true)});
         }
       }
     }
@@ -711,8 +711,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
         ctx.strokeStyle=light ? '#f4fffb' : '#092e2c'; ctx.lineWidth=1; ctx.stroke();
       }
       if (overlays && hasFixedAxis(atom)) {
-        ctx.beginPath(); ctx.arc(p.x, p.y, p.r + (!ghost && p.index === selected ? 6 : 2), 0, 2 * Math.PI);
-        ctx.strokeStyle = FIXED_OUTLINE_COLOR; ctx.lineWidth = 1.5; ctx.stroke();
+        fixedMarks.push([p,p.r+(!ghost && p.index===selected ? 6 : 2)]);
       }
     }
 
@@ -753,6 +752,11 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
         ctx.fillStyle = '#0c1522'; ctx.fillRect(x - tw / 2 - 4, y - 13, tw + 8, 17);
         ctx.fillStyle = '#fff0a9'; ctx.fillText(text, x - tw / 2, y);
       }
+    }
+
+    for (const [p,radius] of fixedMarks) {
+      ctx.beginPath();ctx.arc(p.x,p.y,radius,0,2*Math.PI);
+      ctx.strokeStyle=FIXED_OUTLINE_COLOR;ctx.lineWidth=1.5;ctx.stroke();
     }
 
     ctx.font = '600 12px system-ui';

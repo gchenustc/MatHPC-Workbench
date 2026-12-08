@@ -568,6 +568,40 @@ async function exercise(cdp, f) {
 
     if (process.env.RDT_STYLE_ONLY==='1') {
         await wait('fixture homepage','!!document.querySelector("#downloadsHome")');
+        const markerPixels=await cdp.eval(`(async () => {
+            const {mountViewport}=await import('/structure/visual/viewport.mjs');
+            const canvas=document.createElement('canvas');
+            Object.assign(canvas.style,{position:'fixed',left:'-800px',top:'0',width:'600px',height:'400px'});
+            document.body.append(canvas);
+            const viewport=mountViewport(canvas,{}),ctx=canvas.getContext('2d');
+            const original=CanvasRenderingContext2D.prototype.putImageData;
+            const atoms=[{id:1,element:'H',position:[0,0,-5],movable:[false,true,true]},
+                {id:2,element:'Si',position:[0,0,5],movable:[true,true,true]}];
+            const scene={background:'#000000',projection:'orthographic',renderMode:'atoms',angstrom:true,size:4,lighting:{material:'flat'}};
+            const yellow=(context,ratio=1)=>{
+                const data=context.getImageData(255*ratio,155*ratio,90*ratio,90*ratio).data;
+                let pixels=0;
+                for (let i=0;i<data.length;i+=4) if(data[i]===251 && data[i+1]===191 && data[i+2]===36) pixels++;
+                return pixels;
+            };
+            const draw=async overlays=>{
+                viewport.update({atoms},-1,[],{...scene,overlays});
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                return yellow(ctx,canvas.width/600);
+            };
+            try {
+                viewport.setCamera({yaw:0,pitch:0,zoom:1,panX:0,panY:0,extent:10,center:[0,0,0]});
+                const depth=await draw(true);
+                CanvasRenderingContext2D.prototype.putImageData=function(){throw Error('Use the canvas fallback');};
+                const fallback=await draw(true);
+                const bitmap=await createImageBitmap(await viewport.capture({format:'png',transparent:true,scale:1}));
+                const exported=new OffscreenCanvas(600,400).getContext('2d');
+                exported.drawImage(bitmap,0,0);bitmap.close();
+                return {depth,fallback,exported:yellow(exported),hidden:await draw(false)};
+            } finally {CanvasRenderingContext2D.prototype.putImageData=original;viewport.dispose();canvas.remove();}
+        })()`);
+        assert.ok(markerPixels.depth>0 && markerPixels.fallback>0 && markerPixels.exported>0,'a completely overlapped fixed atom keeps its marker in both renderers and PNG');
+        assert.equal(markerPixels.hidden,0,'switching off fixed markers removes them');
         await nav('文件');await wait('fixture server choice','!!document.querySelector("#serverChoices button")');
         await click('#serverChoices button');await listing();
         const load=async (path,format)=>{

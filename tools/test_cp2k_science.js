@@ -124,3 +124,11 @@ test('vibrational generation writes finite differences, Molden and an explicit m
     assert.match(checked.text ?? '',/SUCCESS, the input could be parsed correctly/);
   }
 });
+test('trajectory event analysis uses CP2K PDB timestamps and skips unspecified elements in element-filtered coordination',async()=>{
+  const [{trajectoryEvents}]=await modules;
+  const settings={start:0,end:1,kind:'coordination',ids:['1'],clock:'cp2k',cutoff:2,element:'O',periodic:false};
+  const result=await trajectoryEvents(i=>({units:'angstrom',explicitIds:true,time:i*2.5,title:'CP2K PDB',atoms:[
+    {id:1,element:'Si',position:[0,0,0]},{id:2,element:null,position:[1,0,0]},{id:3,element:'O',position:[0,1,0]}
+  ]}),settings);
+  assert.deepEqual(result.rows.map(row=>[row.time,row.value]),[[0,1],[2.5,1]]);
+});

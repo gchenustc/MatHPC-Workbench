@@ -10,6 +10,20 @@ const asSource = frames => ({count:frames.length,format:'xyz',getFrame:async i =
 const atom = (id,element,position) => ({id,element,position});
 const frame = (atoms,pbc=[true,true,true]) => ({atoms,cell,pbc,pbcKnown:[true,true,true],units:'angstrom',explicitIds:true});
 
+test('RDF coordination includes sampled centers with no neighbor of the selected species',async()=>{
+    const {computeRdf}=await import('../web/structure/rdf.mjs');
+    const frames=[frame([atom(1,'Si',[0,0,0])]),frame([atom(1,'Si',[0,0,0]),atom(2,'O',[1,0,0])])];
+    for (const mode of ['counts','bulk']) {
+        const {series:[row]}=await computeRdf(asSource(frames),{
+            start:0,end:1,stride:1,range:3,bins:12,cutoff:2,mode,pairs:[['Si','O']]
+        });
+        assert.deepEqual(row.distribution,[[0,1],[1,1]]);
+        assert.equal(row.average,.5);
+        assert.equal(row.integral.at(-1),.5);
+        assert.equal(row.samples,mode==='counts' ? 2 : 1);
+    }
+});
+
 test('large periodic deletion keeps earlier hidden and manually retained atoms through a session round-trip',async () => {
     const {createPeriodicVisibility,visibilityAtomKey}=await import('../web/structure/periodic-visibility.mjs');
     const geometry=frame(Array.from({length:505},(_,i)=>atom(i+1,'Si',[5,5,5])));

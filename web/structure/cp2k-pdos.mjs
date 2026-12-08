@@ -22,12 +22,14 @@ export function parseCp2kPdos(text,name='') {
       continue;
     }
     const [mo,energy,occupation,...weights]=line.split(/\s+/).map(num);
-    if (Number.isSafeInteger(mo) && mo>0 && [energy,occupation,...weights].every(Number.isFinite) &&
+    if (Number.isSafeInteger(mo) && mo>(block.rows.at(-1)?.mo ?? 0) && [energy,occupation,...weights].every(Number.isFinite) &&
         weights.length===block.orbitals.length && weights.length)
       block.rows.push({mo,energy,occupation,weights});
+    else block.invalid=true;
   }
-  const valid=blocks.filter(block=>block.rows.length && Number.isFinite(block.fermi));
+  const valid=blocks.filter(block=>!block.invalid && block.rows.length && Number.isFinite(block.fermi));
   if (!valid.length) throw Error('没有读到带轨道列和费米能量的 CP2K 9.1 PDOS 数据。');
+  valid.dropped=blocks.length-valid.length;
   return valid;
 }
 
@@ -120,7 +122,8 @@ export function openCp2kPdos(parent,{entries,readText,saveDat,saveChart,initial,
       blocks=parseCp2kPdos(content,target);loadedPath=target;
       section.disabled=false;
       options(section,blocks.map((block,i)=>[String(i),'块 '+(i+1)+' · '+block.label+' · 迭代 '+block.iteration+(block.spin ? ' · '+block.spin : '')]));
-      selectBlock();status.textContent='已读取 '+blocks.length+' 个完整可绘制的投影区块。';
+      selectBlock();status.textContent='已读取 '+blocks.length+' 个可绘制的投影区块。'+
+        (blocks.dropped ? ' 已跳过 '+blocks.dropped+' 个损坏或不完整的投影区块。' : '');
     } catch(error) {if (!disposed && version===loadVersion) status.textContent=error.message;}
     finally {if (!disposed) {pending=false;loadBtn.disabled=false;addBtn.disabled=!blocks.length;}}
   }

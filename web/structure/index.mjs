@@ -49,7 +49,7 @@ function conversionReview(frame,format,constrained,plan) {
     if (format==='pdb') return [['晶胞',crystal+(frame.cell ? '，写入 CRYST1' : '')],['约束',held],
         ['原子属性','保留元素、序号或重编号、PDB 残基信息、占有率、B 因子及可匹配的 CONECT'+extra]];
     if (format==='lammps-data') {
-        const kept=['原子坐标和类型',...(plan.idsOk ? ['原子 ID'] : []),...(plan.masses ? ['质量'] : ['已有质量']),
+        const kept=['原子坐标和类型',...(plan.idsOk ? ['原子 ID'] : []),...(plan.masses ? ['质量'] : []),
             ...(plan.charge ? ['电荷'] : []),...(plan.molecule ? ['分子 ID'] : []),...(plan.images ? ['镜像标记'] : []),
             ...(plan.velocities ? ['速度'] : []),...(plan.labels ? ['类型标签'] : [])];
         return [['晶胞','保留模拟盒、原点和倾斜量。周期边界在 LAMMPS 输入脚本中设置'],

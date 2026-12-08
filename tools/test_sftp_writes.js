@@ -65,7 +65,7 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
         ['/case/last.txt',leaf('editor original')]
     ]);
     let holdWrite, holdRead, rejectWrite=false, compete=false, editDuringStage=false, failReplace=false;
-    let extensionMode='all';
+    let extensionMode='all', shell, terminalInput='';
     const ssh=new SSHServer({hostKeys:[generateKeyPairSync('rsa',{modulusLength:2048})
         .privateKey.export({type:'pkcs1',format:'pem'})]},client=>{
         clients.add(client);
@@ -75,7 +75,19 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
             if(ctx.method==='password' && ctx.username==='fixture' && ctx.password===secret) ctx.accept();
             else ctx.reject(['password']);
         });
-        client.on('ready',()=>client.on('session',acceptSession=>acceptSession().on('sftp',acceptSftp=>{
+        client.on('ready',()=>client.on('session',acceptSession=>{
+          const session=acceptSession();
+          session.on('pty',acceptPty=>acceptPty());
+          session.on('shell',acceptShell=>{
+            shell=acceptShell();
+            shell.on('data',chunk=>{terminalInput+=chunk.toString();});
+            shell.write('demo prompt\r\n');
+          });
+          session.on('exec',(acceptExec,_,{command})=>{
+            assert.equal(command,'pwd');
+            const stream=acceptExec();stream.write('/fixture-home\n');stream.exit(0);stream.end();
+          });
+          session.on('sftp',acceptSftp=>{
             const s=acceptSftp(), handles=new Map();
             const protocol=s._protocol, original=protocol.channelData;
             // ssh2 1.17 sends v3 without server extensions. Advertise the two tested
@@ -160,7 +172,8 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
                     files.set(destination,files.get(source));files.delete(source);s.status(request,S.OK);
                 } else s.status(request,S.FAILURE);
             });
-        })));
+          });
+        }));
     });
     const tmpBase=await fs.realpath(os.tmpdir());
     const temp=await fs.mkdtemp(path.join(tmpBase,'rdt-sftp-fixture-'));
@@ -284,4 +297,27 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
         !(await fs.readdir(temp)).some(name=>name.startsWith('.rdt-download-')));
     assert.equal(await fs.readFile(target,'utf8'),'old local download');
     assert.equal((await rpc('transferHistorySnapshot')).value.downloadHistory.length,0);
+
+    const custom=path.join(temp,'custom-downloads');
+    assert.ok((await rpc('setDownloadDir',{dir:custom})).value);
+    const conflict=await rpc('batchDownload',{paths:['/case/download.dat','/other/download.dat']});
+    assert.match(conflict.error,/同一文件名/);
+    assert.equal((await rpc('transferSnapshot')).value.live.length,0);
+    assert.equal((await rpc('batchDownload',{paths:['/case/download.dat']})).value.done,1);
+    await wait(async()=>fs.stat(path.join(custom,'download.dat')).then(()=>true,()=>false));
+    assert.equal((await fs.stat(path.join(custom,'download.dat'))).size,512*1024);
+
+    assert.match((await rpc('ptyOpen',{directory:'/'})).value.data,/demo prompt/);
+    await wait(()=>terminalInput.includes("cd -- '/'"));
+    const multibyte=Buffer.from('汉🧪');
+    shell.write(Buffer.concat([Buffer.from('start '),multibyte.subarray(0,1)]));
+    assert.equal(await wait(async()=> (await rpc('ptyRead')).value?.data),'start ');
+    shell.write(Buffer.concat([multibyte.subarray(1),Buffer.from('\u001b]')]));
+    assert.equal(await wait(async()=> (await rpc('ptyRead')).value?.data),'汉🧪\u001b]');
+    shell.write('7;file://localhost/case/a+b%20c\u001b');
+    await wait(async()=> (await rpc('ptyRead')).value?.data);
+    shell.write('\\');
+    await wait(async()=> (await rpc('ptyRead')).value?.data);
+    assert.equal((await rpc('ptyCwd')).value.cwd,'/case/a+b c');
+    await rpc('ptyClose');
 });

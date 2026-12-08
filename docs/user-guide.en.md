@@ -92,6 +92,9 @@ Enter an absolute remote file path in **Path** to open that file directly. It us
 
 Use the ellipsis on a favorite to rename, group, annotate, or pin it. Use Bookmark this file or Set as folder's main log to reopen an output directly from Overview.
 
+In **Manage favorite**, enter one relative path per line under **File shortcuts**. A comma inside a filename is part of that filename. Existing shortcuts open as separate lines in the editor.
+
+![Favorite file shortcuts, one filename per line](images/125-favorite-filenames-en.png)
 
 <a name="file-actions"></a>
 
@@ -116,6 +119,8 @@ Upload uses the folder you were viewing when you opened the picker. Close the co
 During the transfer, the new data is written to temporary storage on the server and published to the destination after the upload completes. Cancel from **Transfers → Active** to stop an unfinished upload. If the server rejects a safe creation or replacement, the operation reports an error and the existing target is preserved.
 
 Choose the default location or a specific folder for a batch download. Close the destination dialog to cancel it.
+
+The default uses the save location in Transfers. If two selected files resolve to the same local name, download them separately. Multi-select accepts up to 100 entries per batch.
 
 ![Upload conflict choices](images/87-upload-conflict.png)
 
@@ -143,6 +148,8 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 
 When a saved reading position is unavailable, the preview opens at the end. Use the navigation controls to return to the desired block.
 
+The text editor preserves a file's line endings when the file consistently uses CRLF, LF, or CR. Text comparison ignores differences in the newline sequence. Search treats the entered text literally and highlights the original characters.
+
 ![Search and highlights while following a log](images/86-follow-search.png)
 
 [Screenshot 66](images/66-file-menu.png)
@@ -157,6 +164,8 @@ When a saved reading position is unavailable, the preview opens at the end. Use 
 3. The toolbar clears the view, copies the selection, pastes, fits the terminal, changes font size, or enters fullscreen.
 4. Use Reconnect for a new connection or Disconnect to close it.
 5. Commands run on the selected server.
+
+**Open in Terminal** reuses the live shell when it is connected to the same server. The terminal toolbar uses the active session's server. Multi-line pastes follow the shell's paste mode. **Open in Files** requires a known directory from the current session.
 
 ![Terminal, working directory, and clipboard, figure 1](images/67-terminal.png)
 
@@ -173,6 +182,8 @@ When a saved reading position is unavailable, the preview opens at the end. Use 
 6. History depends on scheduler support and permissions.
 
 You can switch to the history query while the current-job query is still running. For a custom reporting range, choose an end date on or after the start date. A CPUTime value of zero is counted as zero. **Open work directory** and the output actions in Slurm job details accept paths containing spaces.
+
+Changing the server or scheduler clears the visible results. Run the query again for the new selection.
 
 ![Slurm/PBS queries, watched jobs, and core-hours, figure 1](images/68-jobs.png)
 
@@ -457,6 +468,8 @@ During a structural edit preview, the legend above the canvas shows the proposed
 
 ### 2.14 Single frame, batch ranges, precision, and names
 
+If cell dimensions or angles become invalid at PDB precision, choose CIF or Extended XYZ. PDB connectivity follows the selected atom when alternative conformations represent the same site. LAMMPS data keeps numeric type identifiers. `Masses` and `Atom Type Labels` require complete per-type sections, so check the export review and supply any required masses in the LAMMPS input. [LAMMPS data format](https://docs.lammps.org/read_data.html)
+
 1. Choose a format, coordinate decimal precision, and destination.
 2. Check whether the cell, periodicity, constraints, forces, charges, and other properties survive.
 3. VASP preserves supported selective-dynamics flags.
@@ -546,6 +559,8 @@ In either selection-based mode, changing the selected host sites clears the exis
 3. Read g(r), cumulative coordination, and shell statistics with legends and units.
 4. Export DAT or SVG and save or reload parameters as a preset.
 
+Coordination statistics include center atoms with zero selected neighbors. The normalized g(r) uses frames with a defined neighbor density. Cumulative coordination includes the zero-neighbor frames.
+
 ![RDF, coordination statistics, and presets, figure 1](images/26-rdf.png)
 
 
@@ -567,6 +582,8 @@ In either selection-based mode, changing the selected host sites clears the exis
 <a name="events"></a>
 
 ### 3.4 Trajectory events, intervals, and keyframes
+
+For a CP2K PDB trajectory, select the CP2K time axis to use the times recorded in its frame remarks. The element-filtered coordination mode counts atoms that match the requested element.
 
 1. Set the participating atoms or pairs, reference frame, threshold, and sampling window.
 2. Check coordinate provenance and periodic treatment, then read event entry/exit, duration, and peak.
@@ -831,6 +848,8 @@ In either selection-based mode, changing the selected host sites clears the exis
 <a name="cp2k-electronic"></a>
 
 ### 5.6 CP2K PDOS, bands, and joint aligned plots
+
+If an appended PDOS file contains a damaged block, the read status reports it. You can still select and plot the usable blocks.
 
 1. Select PDOS files, states and orbitals, broadening, and reference.
 2. Read and redraw before exporting.

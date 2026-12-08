@@ -36,7 +36,7 @@ async function collectRdf(source, {stride,range,bins,cutoff,mode,pairs,basis='el
     const shell = radii.map((_,i) => (dimension === 2 ? Math.PI : 4*Math.PI/3) *
         (((i+1)*width)**dimension-(i*width)**dimension));
     const series = pairs.map(([a,b]) => ({a,b,label:a+(typeBasis ? ' / ' : '–')+b,values:new Float64Array(bins),
-        integral:new Float64Array(bins),distribution:new Map(),samples:0,centers:0,average:0}));
+        integral:new Float64Array(bins),distribution:new Map(),samples:0,coordSamples:0,centers:0,average:0}));
     const groups = windows.map((window,i) => ({...window,total:Math.floor((window.end-window.start)/stride)+1,axesKey:null,
         series:i === 0 ? series : series.map(row => ({...row,values:new Float64Array(bins),integral:new Float64Array(bins),distribution:new Map()}))}));
     const schedule = new Map();
@@ -103,8 +103,8 @@ async function collectRdf(source, {stride,range,bins,cutoff,mode,pairs,basis='el
         const participating = new Map();
         for (const [i,row] of series.entries()) {
             const centers = indexes.get(row.a) || [];
-            const neighbors = (indexes.get(row.b)?.length || 0)-(row.a === row.b ? 1 : 0);
-            if (centers.length && neighbors > 0) participating.set(i,{centers,neighbors,
+            const neighbors = Math.max(0,(indexes.get(row.b)?.length || 0)-(row.a === row.b ? 1 : 0));
+            if (centers.length) participating.set(i,{centers,neighbors,
                 histogram:new Float64Array(bins),nearest:new Uint32Array(atoms.length)});
         }
         const nearest = nearestImageSolver(frame.cell,axes);
@@ -131,11 +131,12 @@ async function collectRdf(source, {stride,range,bins,cutoff,mode,pairs,basis='el
         }
         for (const [i,{centers,neighbors,histogram,nearest:coord}] of participating) {
             const target = assigned.map(group => group.series[i]);
+            const normalize=mode==='counts' || neighbors>0;
             let cumulative = 0;
             for (let k=0;k<bins;k++) {
                 const density = histogram[k]/centers.length;
-                const value = mode === 'counts' ? density : density*areaOrVolume/(neighbors*shell[k]);
                 cumulative += density;
+                const value=mode==='counts' ? density : normalize ? density*areaOrVolume/(neighbors*shell[k]) : 0;
                 for (const row of target) { row.values[k] += value; row.integral[k] += cumulative; }
             }
             const distribution = new Map();
@@ -149,7 +150,8 @@ async function collectRdf(source, {stride,range,bins,cutoff,mode,pairs,basis='el
                 for (const [n,count] of distribution) row.distribution.set(n,(row.distribution.get(n) || 0)+count);
                 row.average += sum;
                 row.centers += centers.length;
-                row.samples++;
+                if (normalize) row.samples++;
+                row.coordSamples++;
             }
         }
         done++;
@@ -158,7 +160,7 @@ async function collectRdf(source, {stride,range,bins,cutoff,mode,pairs,basis='el
     }
     for (const group of groups) for (const row of group.series) {
         if (!row.samples) throw new Error((group.name ? '「'+group.name+'」' : '帧范围内')+'没有可统计的 '+row.label+' 原子对。');
-        for (let k=0;k<bins;k++) { row.values[k] /= row.samples; row.integral[k] /= row.samples; }
+        for (let k=0;k<bins;k++) { row.values[k] /= row.samples; row.integral[k] /= row.coordSamples; }
         row.average /= row.centers;
         row.distribution = [...row.distribution].sort(([a],[b]) => a-b);
     }

@@ -688,14 +688,16 @@ export function lammpsWritePlan(frame) {
   }
   if (byType.size>100000) throw Error('LAMMPS 原子类型数量过多。');
   const groups=[...byType.values()].sort((a,b)=>a.id-b.id);
-  const masses=groups.every(group=>Number.isFinite(group.mass)&&group.mass>0);
-  const labels=groups.every(group=>typeof group.label==='string' && /^[A-Za-z_][\w.+-]*$/.test(group.label)) &&
+  const contiguous=groups.every((group,i)=>group.id===i+1);
+  const masses=contiguous && groups.every(group=>Number.isFinite(group.mass)&&group.mass>0);
+  const labels=contiguous && groups.every(group=>typeof group.label==='string' && /^[A-Za-z_][\w.+-]*$/.test(group.label)) &&
     new Set(groups.map(group=>group.label)).size===groups.length;
   const idsOk=atoms.every(atom=>/^[1-9]\d*$/.test(String(atom.id))) && new Set(atoms.map(atom=>String(atom.id))).size===atoms.length;
   return {style,charge,molecule,groups,rows,images,velocities,masses,labels,idsOk,
     warnings:[...(anyImage&&!images ? ['镜像标记只出现在部分原子上，本次未写入。'] : []),
       ...(anyVelocity&&!velocities ? ['速度只出现在部分原子上，本次未写入。'] : []),
-      ...(!masses ? ['质量信息未覆盖全部类型。请在 LAMMPS 输入中补齐缺少的质量。'] : []),
+      ...(!masses ? ['Masses 需要覆盖全部声明类型。本次省略该节，请在 LAMMPS 输入中为各类型设置质量。'] : []),
+      ...(!labels && groups.some(group=>group.label) ? ['类型标签未覆盖全部声明类型或标签不唯一。本次保留数字类型。'] : []),
       ...(!idsOk ? ['原子 ID 将重新按 1 开始编号。'] : [])]};
 }
 
@@ -729,9 +731,9 @@ export function writeLammps(frame,{precision}={}) {
     entries.push('','Atom Type Labels','');
     for (const group of plan.groups) entries.push(group.id+' '+group.label);
   }
-  if (plan.groups.some(group=>Number.isFinite(group.mass)&&group.mass>0)) {
+  if (plan.masses) {
     entries.push('','Masses','');
-    for (const group of plan.groups) if (Number.isFinite(group.mass)&&group.mass>0)
+    for (const group of plan.groups)
       entries.push(group.id+' '+group.mass+(ELEMENTS.has(group.symbol) ? ' # '+group.symbol : ''));
   }
   entries.push('','Atoms # '+plan.style,'');

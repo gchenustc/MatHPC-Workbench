@@ -414,13 +414,12 @@ public final class Bridge {
             }
             case "ptyInput": {
                 String srv = Json.opt(p, "server");
-                if (!ssh.ptyAlive()) throw new Exception("终端未连接，请先打开终端");
-                ssh.writePty(Json.opt(p, "data"));
+                ssh.writePty(srv, Json.opt(p, "data"));
                 return Json.object();
             }
             case "ptyRead": {
                 String data = ssh.readPty();
-                return Json.object().put("data", data).put("seq", ssh.ptySeq()).put("alive", ssh.ptyAlive());
+                return Json.object().put("data", data).put("seq", ssh.ptySeq()).put("alive", ssh.ptyReadable());
             }
             case "ptyTail": {
                 int chars = (int) Json.num(p.get("chars"));
@@ -1462,9 +1461,7 @@ public final class Bridge {
             target = folder.resolve(name).toString();
         } else if (target.isEmpty()) {
             // Use the user's saved download folder when they set one.
-            String dir = Json.opt(store.db(), "downloadDir");
-            if (dir.isEmpty()) dir = Paths.get(System.getProperty("user.home"), "Downloads").toString();
-            target = Paths.get(dir, basename(path)).toString();
+            target = defaultDownloadDirectory().resolve(basename(path)).toString();
         }
         Path dest = Paths.get(target).toAbsolutePath();
         boolean saveHistory = !Json.bool(p.get("nohist"));
@@ -1549,19 +1546,29 @@ public final class Bridge {
         }
     }
 
+    private Path defaultDownloadDirectory() {
+        String dir = Json.opt(store.db(), "downloadDir");
+        return dir.isEmpty() ? Paths.get(System.getProperty("user.home"), "Downloads") : Paths.get(dir);
+    }
+
     private Object batchDownload(LinkedHashMap<String,Object> p) throws Exception {
         String srv = Json.opt(p, "server"), dir = Json.opt(p, "directory");
-        if (dir.isEmpty()) dir = Paths.get(System.getProperty("user.home"), "Downloads").toString();
-        Files.createDirectories(Paths.get(dir));
+        Path folder = (dir.isEmpty() ? defaultDownloadDirectory() : Paths.get(dir)).toAbsolutePath().normalize();
         ArrayList<Object> paths = Json.asArr(p.get("paths"));
         if (paths.isEmpty() || paths.size() > 100) throw new Exception("批量下载需 1–100 个文件");
-        int done = 0;
+        Set<Path> destinations = new HashSet<>();
+        List<LinkedHashMap<String,Object>> requests = new ArrayList<>();
         for (Object o : paths) {
-            LinkedHashMap<String,Object> q = Json.object().put("server", srv).put("path", Json.str(o)).put("target", Paths.get(dir, basename(Json.str(o))).toString());
-            download(q); done++;
+            String remote = Json.str(o), name = basename(remote);
+            Path target = folder.resolve(name).normalize();
+            if (name.isEmpty() || !folder.equals(target.getParent())) throw new IOException("批量下载含无效的本机文件名");
+            if (!destinations.add(target)) throw new IOException("所选文件在本机使用同一文件名，请分开下载");
+            requests.add(Json.object().put("server", srv).put("path", remote).put("target", target.toString()));
         }
+        Files.createDirectories(folder);
+        for (LinkedHashMap<String,Object> request : requests) download(request);
         // Each download now runs in the background; the UI follows them in 传输 → 进行中.
-        return Json.object().put("done", done).put("background", true);
+        return Json.object().put("done", requests.size()).put("background", true);
     }
 
     private Object exportSshConfig(LinkedHashMap<String,Object> p) throws Exception {

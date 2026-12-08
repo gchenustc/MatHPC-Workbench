@@ -6,6 +6,7 @@ const symbol=raw=>raw.charAt(0).toUpperCase()+raw.slice(1).toLowerCase();
 const number=text=>text.trim() ? Number(text) : undefined;
 const integer=text=>/^-?\d+$/.test(text.trim()) ? Number(text) : undefined;
 const keyOf=(atom)=>[atom.pdb.chain,atom.pdb.sequence,atom.pdb.insertion,atom.pdb.residue,atom.pdb.name].join('|');
+const altRank=atom=>atom.pdb.alt==='' ? 0 : atom.pdb.alt==='A' ? 1 : 2;
 const cleaned=(value,size)=>String(value ?? '').replace(/[^\x20-\x7e]/g,' ').trim().slice(0,size);
 const dot=(a,b)=>a.reduce((sum,x,i)=>sum+x*b[i],0);
 const hypot=v=>Math.hypot(...v);
@@ -70,14 +71,15 @@ export function parsePdb(text) {
             if (atom.pdb.alt || previous?.pdb.alt) {
                 notes.add('已有替代构象的位点，按占有率选择，权重相同优先空标记或 A。');
                 if (previous && ((previous.occupancy ?? 1)>(atom.occupancy ?? 1) ||
-                    (previous.occupancy ?? 1)===(atom.occupancy ?? 1) && ['', 'A'].includes(previous.pdb.alt))) {
+                    (previous.occupancy ?? 1)===(atom.occupancy ?? 1) && altRank(previous)<=altRank(atom))) {
                     atom.omit=true;continue;
                 }
                 if (previous) previous.omit=true;
             }
             alternatives.set(key,atom);
         }
-        models.push({atoms:atoms.filter(atom=>!atom.omit),step:observation?.step ?? serial,cell,observation});
+        const replaced=new Map(atoms.filter(atom=>atom.omit).map(atom=>[atom.id,alternatives.get(keyOf(atom)).id]));
+        models.push({atoms:atoms.filter(atom=>!atom.omit),replaced,step:observation?.step ?? serial,cell,observation});
         atoms=[];serial=undefined;observation=undefined;
     }
     for (const [i,line] of lines.entries()) {
@@ -127,16 +129,22 @@ export function parsePdb(text) {
     if (!models.length) throw Error('PDB 文件中没有 ATOM 或 HETATM 坐标记录。');
     if (spaceGroup && !/^P\s*1$/i.test(spaceGroup)) notes.add('按 PDB 给出的坐标显示，未展开晶体对称等效位置。');
     if (models.some(model=>model.atoms.some(atom=>atom.element==='X'))) notes.add('部分 PDB 原子缺少可识别的元素。');
-    const bonds=[...new Map(links.map(pair=>[pair.join(','),pair])).values()];
     const warnings=[...notes];
     return {format:'pdb',title:title || 'PDB',trajectory:models.length>1,count:models.length,explicitIds:true,warnings,
         stepAt:i=>(explicitModel || isCp2k) ? models[i]?.step : undefined,
         getFrame(i) {
             if (!Number.isInteger(i) || i<0 || i>=models.length) throw RangeError('PDB 模型序号超出范围。');
             const model=models[i], ids=new Set(model.atoms.map(atom=>atom.id));
+            const bonds=new Map();
+            for (const [first,second] of links) {
+                const a=model.replaced.get(first) ?? first, b=model.replaced.get(second) ?? second;
+                if (a===b || !ids.has(a) || !ids.has(b)) continue;
+                const pair=a<b ? [a,b] : [b,a];
+                bonds.set(pair.join(','),pair);
+            }
             return {atoms:model.atoms.map(atom=>({...atom,position:[...atom.position],pdb:{...atom.pdb}})),
                 cell:model.cell?.map(row=>[...row]) || null,origin:[0,0,0],pbc:Array(3).fill(Boolean(model.cell)),units:'angstrom',explicitIds:true,
-                title:title || 'PDB',warnings,pdbBonds:bonds.filter(pair=>pair.every(id=>ids.has(id))),
+                title:title || 'PDB',warnings,pdbBonds:[...bonds.values()],
                 ...(model.step!==undefined ? {step:model.step} : {}),
                 ...(model.observation && {time:model.observation.time,energy:model.observation.energy})};
         }};
@@ -166,8 +174,11 @@ export function writePdb(frame,{precision}={}) {
         const transform=coordinateTransform(cell,frame.origin), target=coordinateTransform(canonical);
         position=atom=>target.toCartesian(transform.toFractional(atom.position));
         const [a,b,c,alpha,beta,gamma]=params;
-        lines.push('CRYST1'+[a,b,c].map(value=>fixed(value,9,3)).join('')+
-            [alpha,beta,gamma].map(value=>fixed(value,7,2)).join('')+' P 1           1');
+        const record='CRYST1'+[a,b,c].map(value=>fixed(value,9,3)).join('')+
+            [alpha,beta,gamma].map(value=>fixed(value,7,2)).join('')+' P 1           1';
+        try {if (!parsePdbCell(record)) throw Error('Placeholder cell');}
+        catch {throw Error('晶胞舍入到 PDB 固定精度后无法有效表示，请选择 CIF 或扩展 XYZ。');}
+        lines.push(record);
     }
     for (const [i,atom] of atoms.entries()) {
         if (!elements.has(atom.element)) throw Error('PDB 导出需要明确的元素。');

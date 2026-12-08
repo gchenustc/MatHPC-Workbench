@@ -17,6 +17,8 @@ main{margin-left:212px;max-width:none;padding:22px 30px 40px}
 h1{font-size:25px}
 button{min-height:36px;padding:8px 13px;border-radius:9px}
 input,select{min-height:38px;padding:8px 10px;border-radius:9px}
+#favLogs{display:block;width:100%;padding:8px 10px;resize:vertical;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:9px}
+#favLogs:focus-visible{outline:2px solid var(--green);outline-offset:1px}
 .card{border-radius:12px;padding:15px 17px}
 .nav{display:none}
 .toast{position:fixed;bottom:22px;left:auto;right:26px;max-width:460px;z-index:60}
@@ -589,6 +591,10 @@ function nav() {
     }
     if (page !== 'structure' && typeof disposeStructurePage === 'function') disposeStructurePage();
     if (page !== 'case') { caseRequest?.abort(); caseRequest=null; }
+    if (page!=='terminal') {
+        if (termFullscreen) termExitFull();
+        termStopPolling();
+    }
     $('#app').classList.toggle('readerPage', page === 'reader' || page === 'structure' || page === 'case');
     let names = [
         ['home', '⌂', '概览'],
@@ -608,7 +614,7 @@ function nav() {
     // Remove only generated nav buttons and any previous footer, keep the brand.
     bar.querySelectorAll('button, .foot').forEach(el => el.remove());
     const foot = document.createElement('div'); foot.className = 'foot';
-    foot.textContent = 'v2.0.13 · 本地运行 · 数据仅存本机';
+    foot.textContent = 'v2.0.14 · 本地运行 · 数据仅存本机';
     bar.appendChild(foot);  // footer must be a child before insertBefore can target it
     const themeBtn = document.createElement('button');
     themeBtn.className = 'theme-toggle';
@@ -636,11 +642,6 @@ function nav() {
 
 function render() {
     nav();
-    // Leaving the terminal must drop the fullscreen overlay, otherwise the lingering
-    // body class keeps the sidebar hidden and later pages render with no navigation.
-    if (page !== 'terminal' && typeof termFullscreen !== 'undefined' && termFullscreen) {
-        try { termExitFull(); } catch (e) {}
-    }
     if (page === 'home') home();
     else if (page === 'settings') settings();
     else if (page === 'jobs') jobsPage();
@@ -648,7 +649,6 @@ function render() {
     else if (page === 'files') renderFiles();
     else if (page === 'terminal') terminalPage();
     else if (page === 'settings') settings();
-    if (page !== 'terminal') termStopPolling();
 }
 
 function title(kicker, text, button = '') {
@@ -779,6 +779,16 @@ function homeOrderSheet(){
  let order=homeOrder(),labels={jobs:'关注的作业',favorites:'常用目录',recent:'最近访问',expiry:'密钥提醒',downloads:'最近下载',cases:'科研算例'};if(!order.includes('downloads'))order.push('downloads');sheet('<p class="muted">点击上下按钮调整首页显示顺序。</p><div id="orderList"></div><button class="primary" id="saveOrder">保存顺序</button>');$('#sheetTitle').textContent='自定义首页';
  function draw(){let target=$('#orderList');target.innerHTML='';order.forEach((id,i)=>{let row=document.createElement('div');row.className='row';let label=document.createElement('div');label.className='grow';label.textContent=labels[id];let up=document.createElement('button');up.textContent='↑';up.disabled=i===0;up.onclick=()=>{[order[i-1],order[i]]=[order[i],order[i-1]];draw()};let down=document.createElement('button');down.textContent='↓';down.disabled=i===order.length-1;down.onclick=()=>{[order[i+1],order[i]]=[order[i],order[i+1]];draw()};row.append(label,up,down);target.append(row)})}draw();$('#saveOrder').onclick=()=>task(async()=>{db=await rpc('setHomeOrder',{order});closeSheet();render()});
 }
+function favoriteFiles(value='') {
+    if (typeof value!=='string') return [];
+    let names;
+    if (value.startsWith('[')) {
+        try { const items=JSON.parse(value); if (Array.isArray(items)) names=items; } catch {}
+    }
+    names??=value.split(/[,，\n]/).map(name=>name.trim());
+    return [...new Set(names.filter(name=>typeof name==='string' && name && !name.startsWith('/') && !name.split('/').includes('..')))];
+}
+
 function favCard(container, f) {
     let el = document.createElement('div');
     el.className = 'card';
@@ -804,8 +814,7 @@ function favCard(container, f) {
     if (f.group || f.note) { let t=document.createElement('p'); t.className='muted'; t.textContent=[f.group,f.note].filter(Boolean).join(' · '); el.append(t); }
     // Favourite files are listed on the card itself, so several logs from one folder can be
     // opened straight from 概览 instead of going through the folder first.
-    const quick = (f.logs || '').split(/[,，\n]/).map(x => x.trim())
-        .filter(x => x && !x.startsWith('/') && !x.split('/').includes('..'));
+    const quick = favoriteFiles(f.logs);
     if (quick.length) {
         const bar = document.createElement('div');
         bar.className = 'toolbar';
@@ -851,7 +860,10 @@ function favoritesSheet() {
 }
 
 function editFav(f) {
-    sheet(`<div class="form"><label>手机上显示的别名</label><input id="alias" value="${esc(f.name||basename(f.path))}"><label>常看日志文件名（可留空）</label><input id="favLog" placeholder="例如 OSZICAR 或 log.lammps" value="${esc(f.log||'')}"><label>分组</label><input id="favGroup" value="${esc(f.group||'')}"><label>颜色</label><select id="favColor"><option value="">默认</option><option value="#c6544c">红色</option><option value="#3474a3">蓝色</option><option value="#965aa8">紫色</option><option value="#d29232">橙色</option><option value="#398362">绿色</option></select><label>备注</label><input id="favNote" value="${esc(f.note||'')}"><label>快捷文件（每行或逗号分隔）</label><input id="favLogs" value="${esc(f.logs||'')}"><label class="check"><input type="checkbox" id="pin" ${f.pinned?'checked':''}>在首页置顶</label><p class="path">${esc(f.path)}</p><div class="toolbar"><button id="removeFav" class="danger">取消收藏</button><button class="primary" id="saveFav">保存</button></div></div>`);
+    sheet(`<div class="form"><label for="alias">文件夹显示名称</label><input id="alias" value="${esc(f.name||basename(f.path))}"><label>常看日志文件名（可留空）</label><input id="favLog" placeholder="例如 OSZICAR 或 log.lammps" value="${esc(f.log||'')}"><label>分组</label><input id="favGroup" value="${esc(f.group||'')}"><label>颜色</label><select id="favColor"><option value="">默认</option><option value="#c6544c">红色</option><option value="#3474a3">蓝色</option><option value="#965aa8">紫色</option><option value="#d29232">橙色</option><option value="#398362">绿色</option></select><label>备注</label><input id="favNote" value="${esc(f.note||'')}"><label for="favLogs">快捷文件（每行一个）</label><textarea id="favLogs" rows="3" spellcheck="false"></textarea><label class="check"><input type="checkbox" id="pin" ${f.pinned?'checked':''}>在首页置顶</label><p class="path">${esc(f.path)}</p><div class="toolbar"><button id="removeFav" class="danger">取消收藏</button><button class="primary" id="saveFav">保存</button></div></div>`);
+    const shortcuts=$('#favLogs');
+    shortcuts.value=favoriteFiles(f.logs).join('\n');
+    const displayedShortcuts=shortcuts.value;
     $('#sheetTitle').textContent = '管理收藏';
     $('#favColor').value=f.color||'';
     $('#saveFav').onclick = () => task(async () => {
@@ -861,7 +873,8 @@ function editFav(f) {
             ...f,
             name: $('#alias').value.trim(),
             log,
-            group: $('#favGroup').value.trim(), color: $('#favColor').value, note: $('#favNote').value.trim(), logs: $('#favLogs').value.trim(),
+            group: $('#favGroup').value.trim(), color: $('#favColor').value, note: $('#favNote').value.trim(),
+            logs: shortcuts.value===displayedShortcuts ? f.logs ?? '' : JSON.stringify(shortcuts.value.split('\n').filter(Boolean)),
             pinned: $('#pin').checked
         });
         closeSheet();
@@ -997,17 +1010,27 @@ function renderFiles() {
     $('#jump').onclick = () => jump();
     // Jump to the terminal positioned in the directory being browsed.
     $('#openInTerm').onclick = () => task(async () => {
-        const target = path || '/';
-        await termGotoDir(serverId, target);
+        const target=path || '/', owner=serverId;
+        const connection=termReady && termServerId===owner ? null : termConnect(owner,target);
         page = 'terminal';
         render();
-        termConnect(serverId, false, target);
+        if (connection) await connection;
+        else await termGotoDir(owner,target);
     });
     $('#multi').onclick=()=>{multiMode=!multiMode;selectedPaths.clear();drawFiles();drawSelection();const b=$('#multi');if(b)b.classList.toggle('on',multiMode)};
     if ($('#multi')) $('#multi').classList.toggle('on', multiMode);
     drawSelection();
     $('#upload').onclick = () => pickAndUpload();
-    $('#makeDir').onclick = () => {let n=prompt('新文件夹名称'); if(!n)return; if(n.includes('/')||n==='.'||n==='..'){toast('名称不能包含 /');return;} task(async()=>{await rpc('fileOperation',{server:serverId,op:'mkdir',path:join(path,n)});setTimeout(()=>openDir(serverId,path,false),0)});};
+    $('#makeDir').onclick = () => {
+        const n=prompt('新文件夹名称');
+        if (!n) return;
+        if (n.includes('/') || n==='.' || n==='..') {toast('名称不能包含 /');return;}
+        const server=serverId, folder=path, view=$('#fileList');
+        task(async()=>{
+            await rpc('fileOperation',{server,op:'mkdir',path:join(folder,n)});
+            if (view.isConnected) await loadDir(server,folder,false,true);
+        });
+    };
     $('#favOpen').onclick = favoritesSheet;
     $('#switchServer').onclick = chooseServer;
     // Icon-size controls (小 / 中 / 大), remembered across sessions.
@@ -1089,6 +1112,11 @@ function drawFiles() {
         if (multiMode) {
             const check=document.createElement('input');
             const syncSelection=()=>{
+                if (check.checked && !selectedPaths.has(p) && selectedPaths.size>=100) {
+                    check.checked=false;
+                    toast('最多可选择 100 项。');
+                    return;
+                }
                 if (check.checked) selectedPaths.add(p);
                 else selectedPaths.delete(p);
                 drawSelection();
@@ -1128,7 +1156,7 @@ function drawSelection(){
  let picked=()=>entries.filter(e=>selectedPaths.has(join(path,e.name)));
  // Batch download: ask where to put them first, so it is not forced into the default folder.
  $('#batchDl').onclick=()=>task(async()=>{
-     let list=picked();
+     const list=picked(), server=serverId, folder=path;
      if(!list.length||list.some(e=>e.dir||e.link))throw Error('请选择普通文件，暂不支持目录和链接');
      let dir='';
      const choice=await new Promise(resolve=>{
@@ -1148,12 +1176,21 @@ function drawSelection(){
          if(!r||!r.path){ if(r&&r.unsupported)toast('当前环境不支持选择文件夹'); return; }
          dir=r.path;
      }
-     const res=await rpc('batchDownload',{server:serverId,paths:list.map(e=>join(path,e.name)),directory:dir});
-     toast('已开始下载 '+(res.done||list.length)+' 个文件'+(dir?'到 '+dir:'')+'，可在「传输」查看进度');
-     if(page==='transfers'){db=await rpc('state');transfersPage();}
+     const res=await rpc('batchDownload',{server,paths:list.map(e=>join(folder,e.name)),directory:dir});
+     toast('已开始下载 '+res.done+' 个文件'+(dir?'到 '+dir:'')+'，可在「传输」查看进度');
+     if (page==='transfers') refreshTransferSnapshot();
  });
  $('#batchFav').onclick=()=>task(async()=>{let list=picked();if(!list.length||list.some(e=>!e.dir||e.link))throw Error('请选择普通目录');let group=prompt('收藏分组（可以留空）','');if(group===null)return;db=await rpc('batchFavorite',{server:serverId,paths:list.map(e=>join(path,e.name)),group});multiMode=false;selectedPaths.clear();drawFiles();drawSelection();toast('已加入收藏');});
- $('#batchDelete').onclick=()=>{let list=picked();if(!list.length){toast('请选择项目');return}if(!confirm('确认删除以下 '+list.length+' 项？目录仅支持删除空目录。\n'+list.map(e=>join(path,e.name)).join('\n')))return;task(async()=>{let r=await rpc('batchDelete',{server:serverId,paths:list.map(e=>join(path,e.name))});toast('已删除 '+r.done+' 项'+(r.errors.length?'；失败：'+r.errors.join('；'):''));setTimeout(()=>openDir(serverId,path,false),100)})};
+ $('#batchDelete').onclick=()=>{
+     const paths=picked().map(e=>join(path,e.name)), server=serverId, folder=path, view=$('#fileList');
+     if (!paths.length) {toast('请选择项目');return;}
+     if (!confirm('确认删除以下 '+paths.length+' 项？目录仅支持删除空目录。\n'+paths.join('\n'))) return;
+     task(async()=>{
+         const r=await rpc('batchDelete',{server,paths});
+         toast('已删除 '+r.done+' 项'+(r.errors.length?'；失败：'+r.errors.join('；'):''));
+         if (view.isConnected) await loadDir(server,folder,false,true);
+     });
+ };
  $('#batchDiff').onclick=()=>{let list=picked();if(list.length!==2||list.some(e=>e.dir||e.link)){toast('请选择两个普通文本文件');return}compareFiles({server:serverId,path:join(path,list[0].name)},{server:serverId,path:join(path,list[1].name)})};
 }
 function compareFiles(a,b) {
@@ -1166,7 +1203,7 @@ function compareFiles(a,b) {
     });
 }
 function showDiff(a,b,left,right){
- let aa=left.split('\n'),bb=right.split('\n');if(aa.length>500||bb.length>500||aa.length*bb.length>200000){toast('文件行数过多；对比支持每个文件最多 500 行、总计算量 20 万');return}
+ let aa=left.split(/\r\n|[\r\n]/),bb=right.split(/\r\n|[\r\n]/);if(aa.length>500||bb.length>500||aa.length*bb.length>200000){toast('文件行数过多；对比支持每个文件最多 500 行、总计算量 20 万');return}
  let cols=bb.length+1,table=new Uint16Array((aa.length+1)*cols);for(let i=aa.length-1;i>=0;i--)for(let j=bb.length-1;j>=0;j--)table[i*cols+j]=aa[i]===bb[j]?1+table[(i+1)*cols+j+1]:Math.max(table[(i+1)*cols+j],table[i*cols+j+1]);
  sheet('<p class="muted" id="diffPaths"></p><p class="muted">绿色为新增，红色为删除；修改显示为删除和新增。</p><pre id="diffResult" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></pre>');$('#sheetTitle').textContent='文本对比';$('#diffPaths').textContent=a.path+' → '+b.path;let target=$('#diffResult'),i=0,j=0;function add(mark,line,color){let el=document.createElement('span');el.textContent=mark+' '+line+'\n';el.style.color=color;target.append(el)}
  while(i<aa.length||j<bb.length){if(i<aa.length&&j<bb.length&&aa[i]===bb[j]){add(' ',aa[i],'inherit');i++;j++}else if(j<bb.length&&(i===aa.length||table[i*cols+j+1]>=table[(i+1)*cols+j])){add('+',bb[j++],'#168346')}else{add('-',aa[i++],'#c44545')}}
@@ -1236,19 +1273,26 @@ function fileMenu(p) {
         if (!favorite(dir)) {
             db = await rpc('favorite', {server: serverId, path: dir, name: basename(dir)});
         }
-        const current = ((favorite(dir) || {}).logs) || '';
-        const list = current.split(/[,，\n]/).map(x => x.trim()).filter(Boolean);
+        const list = favoriteFiles(favorite(dir)?.logs);
         const name = basename(p);
         if (list.includes(name)) { toast('这个文件已在快捷列表中'); return; }
         list.push(name);
-        db = await rpc('editFavorite', {server: serverId, path: dir, logs: list.join(',')});
+        db = await rpc('editFavorite', {server: owner, path: dir, logs: JSON.stringify(list)});
         closeSheet();
         toast('已收藏 ' + name + '；在首页「常用目录」可直接打开');
         if (page === 'home') home();
     });
     $('#editFile').onclick = () => {closeSheet();openEditor(serverId,p);};
     $('#renameFile').onclick = () => renameEntry(owner,p);
-    $('#deleteFile').onclick = () => { if(!confirm('确认删除远程文件？\n'+p))return; task(async()=>{await rpc('fileOperation',{server:serverId,op:'delete',path:p});closeSheet();setTimeout(()=>openDir(serverId,parent(p),false),0)}); };
+    $('#deleteFile').onclick = () => {
+        if (!confirm('确认删除远程文件？\n'+p)) return;
+        const view=$('#app').firstElementChild;
+        closeSheet();
+        task(async()=>{
+            await rpc('fileOperation',{server:owner,op:'delete',path:p});
+            if (view?.isConnected) await loadDir(owner,parent(p),false,true);
+        });
+    };
     $('#previewFile').onclick = () => {
         closeSheet();
         openFile(serverId, p);
@@ -3349,20 +3393,25 @@ function searchRead() {
     let q = $('#searchText').value,
         content = readState.text || '';
     if (!q) return;
-    let pos = content.toLowerCase().indexOf(q.toLowerCase(), searchRead.q === q ? (searchRead.pos || 0) + q.length : 0);
-    if (pos < 0) pos = content.toLowerCase().indexOf(q.toLowerCase());
-    if (pos < 0) {
+    const pattern=new RegExp(q.replace(/[.*+?^\${}()|[\]\\]/g,'\\$&'),'giu');
+    if (searchRead.q===q) pattern.lastIndex=searchRead.pos+q.length;
+    let match=pattern.exec(content);
+    if (!match) match=pattern.exec(content);
+    if (!match) {
+        $('#content').textContent=content;
+        searchRead.q=''; searchRead.pos=0;
         toast('当前已加载片段没有找到该关键词');
         return;
     }
+    const pos=match.index;
     searchRead.q = q;
     searchRead.pos = pos;
     let c = $('#content');
     c.textContent = '';
     c.append(document.createTextNode(content.slice(0, pos)));
     let m = document.createElement('mark');
-    m.textContent = content.slice(pos, pos + q.length);
-    c.append(m, document.createTextNode(content.slice(pos + q.length)));
+    m.textContent = match[0];
+    c.append(m, document.createTextNode(content.slice(pos + match[0].length)));
     let container = $('#reader');
     container.scrollTop += m.getBoundingClientRect().top - container.getBoundingClientRect().top - container.clientHeight / 2;
 }
@@ -3751,6 +3800,11 @@ function jobsPage() {
         void jobUsage($('#jobServer').value, $('#scheduler').value, s, e ? e + 'T23:59:59' : '');
     };
     let jobsRequest=0;
+    const resetResults=()=>{
+        ++jobsRequest; ++usageRequest;
+        for (const selector of ['#jobsResult','#jobsSummary','#usageResult']) $(selector).replaceChildren();
+    };
+    $('#jobServer').onchange=$('#scheduler').onchange=resetResults;
     const queryJobs=async(action,id,kind)=>{
         const target=$('#jobsResult'), request=++jobsRequest;
         const current=()=>target.isConnected && page==='jobs' && request===jobsRequest &&
@@ -4002,7 +4056,16 @@ function editorSheet(id,p,r){
  sheet('<p class="path" id="editPath"></p><p class="muted">最多 512 KB。保存前检查远程文件内容；若服务器不允许替换，将保留原文件。</p><div style="display:flex;height:45vh;overflow:hidden"><pre id="lineNumbers" class="lineno" aria-hidden="true">1</pre><textarea id="editArea" class="codeedit" spellcheck="false" wrap="off"></textarea></div><div class="toolbar"><button id="editFind">查找</button><button id="editUndo">撤销</button><button id="editSave" class="primary">保存</button></div>');$('#sheetTitle').textContent='编辑文本';$('#editPath').textContent=p;let area=$('#editArea');area.value=r.text;let gutter=$('#lineNumbers');function updateLines(){let count=area.value.split('\n').length,visible=Math.min(count,10000);gutter.textContent=Array.from({length:visible},(_,i)=>i+1).join('\n')+(count>visible?'\n…':'');gutter.scrollTop=area.scrollTop}area.addEventListener('input',updateLines);area.addEventListener('scroll',()=>gutter.scrollTop=area.scrollTop);updateLines();
  $('#editFind').onclick=()=>{let q=prompt('查找文字');if(!q)return;let start=area.value.indexOf(q,area.selectionEnd);if(start<0)start=area.value.indexOf(q);if(start<0){toast('未找到');return}area.focus();area.setSelectionRange(start,start+q.length)};
  $('#editUndo').onclick=()=>{area.focus();document.execCommand('undo')};
- $('#editSave').onclick=()=>task(async()=>{let result=await rpc('editorSave',{server:id,path:p,text:area.value,hash:r.hash});r.hash=result.hash;toast('已保存');});
+ const lineEndings=new Set(r.text.match(/\r\n|[\r\n]/g));
+ const ending=lineEndings.size===1 ? [...lineEndings][0] : '\n';
+ let baseline=area.value;
+ $('#editSave').onclick=()=>task(async()=>{
+     const edited=area.value;
+     const text=edited===baseline ? r.text : edited.replace(/\n/g,ending);
+     const result=await rpc('editorSave',{server:id,path:p,text,hash:r.hash});
+     r.hash=result.hash; r.text=text; baseline=edited;
+     toast('已保存');
+ });
 }
 function settings() {
     $('#app').innerHTML = title('WORKSPACE', '我的连接', '<button id="addSettings" class="primary">＋ 添加</button>') + `<div id="settingsServers"></div><h2>密钥提醒</h2><div class="card"><p>默认在到期前 7 天、1 天和当天提醒，可在连接设置中修改。提醒使用本机时间，系统省电模式可能延后通知。</p><p class="muted">${db.notifications?'通知已开启':'通知未开启，首页仍显示到期状态'}</p><button id="notify">设置通知权限</button></div><h2>后台作业提醒</h2><div class="card"><p class="muted"><span>${db.backgroundJobs?'已开启':'已关闭'}</span> · 系统约每 15 分钟或更久检查已关注的 Slurm/PBS 作业，仅使用已保存密码或无需口令的私钥；需验证码、私钥口令、VPN 或系统限制可能导致无法检查。</p><button id="bgJobs">${db.backgroundJobs?'关闭后台检查':'开启后台检查'}</button></div><h2>语言</h2><div class="card"><label for="uiLanguage">界面语言</label><select id="uiLanguage" data-rdt-language><option value="zh-CN" lang="zh-CN" translate="no">简体中文</option><option value="en" lang="en" translate="no">English</option></select></div><h2>外观</h2><div class="card"><p class="muted">界面配色。选择会记住，下次打开沿用。</p><div class="toolbar"><button id="themeLight">浅色</button><button id="themeDark">深色</button><button id="themeAuto">跟随系统</button></div></div><h2>备份与导出</h2><div class="card"><h3>本软件备份</h3><p class="muted">导出连接与收藏。恢复时只新增条目，不覆盖已有配置。</p><div class="toolbar"><button id="backupExport">导出</button><button id="backupImport">恢复</button></div><h3 style="margin-top:16px">导出到 SSH config</h3><p class="muted">把某个连接写成 <code>~/.ssh/config</code> 里的一段，方便在系统终端直接 <code>ssh 别名</code>。只写公钥路径，不写密码或私钥内容；已存在的同名 Host 不会被覆盖。</p><div class="row"><input id="rdAlias" placeholder="Host 别名，如 island-hpc"><select id="rdCfgServer"></select></div><button id="rdExpCfg" style="margin-top:8px">写入 SSH config</button></div><div id="rdOut" class="card" style="display:none"></div><h2>连接历史</h2><div class="card"><p class="muted">记录每次连接的结果，最多保留 200 条。</p><div class="toolbar"><button id="rdHist">查看历史</button><button id="rdClr" class="danger">清空历史</button></div></div><h2>连接</h2><div class="card"><p class="muted">需要校园网络的超算，请先连接学校 VPN。断开后终端与文件浏览都会停止，配置保留。</p><button id="disconnect">断开当前连接</button></div><p class="muted" style="text-align:center">RemoteDrive-Term · 桌面版</p>`;
@@ -4241,8 +4304,17 @@ let term = null;
 let termFit = null;
 let termPollTimer = null;
 let termServerId = '';
-let termSeq = 0;
 let termReady = false;
+let termGeneration = 0;
+let termConnecting = false;
+let termRead, termCwdRead;
+let termQueue=Promise.resolve();
+
+function queueTerminal(run) {
+    const result=termQueue.then(run);
+    termQueue=result.catch(()=>{});
+    return result;
+}
 
 function termTheme() {
     return darkMode ? {
@@ -4282,9 +4354,12 @@ function termEnsure() {
     }
     term.onData(d => {
         if (!termReady) return;
-        rpc('ptyInput', {server: termServerId, data: d}).catch(() => {});
-        // Follow a `cd` typed by the user so the path field and the file jump stay honest.
-        termTrackTyped(d);
+        const generation=termGeneration, server=termServerId;
+        queueTerminal(async()=>{
+            if (generation!==termGeneration || !termReady) return;
+            await rpc('ptyInput',{server,data:d});
+            if (generation===termGeneration) await termTrackTyped(d);
+        }).catch(()=>{});
     });
     // Keep the PTY's idea of the window size in sync with the rendered grid.
     term.onResize(({cols, rows}) => {
@@ -4323,52 +4398,41 @@ async function termCopySelection(text = term?.getSelection()) {
     } catch (e) { toast('复制失败'); }
 }
 async function termPaste() {
+    const generation=termGeneration;
     try {
         const text = await navigator.clipboard.readText();
-        if (!text || !termReady) return;
-        rpc('ptyInput', {server: termServerId, data: text}).catch(() => {});
+        if (!text || !termReady || generation!==termGeneration) return;
+        term.paste(text);
     } catch (e) { toast('无法读取剪贴板'); }
 }
 
 function termStartPolling() {
     clearInterval(termPollTimer);
-    termPollTimer = setInterval(async () => {
-        if (!termReady || !term) return;
-        try {
-            const r = await rpc('ptyRead', {});
-            if (r.data) term.write(r.data);
-            termSeq = r.seq;
-            // Keep the "current directory" field in sync with the shell's own report.
-            termCwdTick();
-            if (!r.alive && termReady) {
-                termReady = false;
-                term.write('\r\n\x1b[33m[终端会话已结束，点击「重新连接」可重开]\x1b[0m\r\n');
-            }
-        } catch (e) { /* transient poll errors are ignored */ }
-    }, 60);
+    if (page!=='terminal' || !termReady) return;
+    termPollTimer=setInterval(termPull,60);
+    termPull();
 }
 
 function termStopPolling() { clearInterval(termPollTimer); termPollTimer = null; }
 
-// Coming back to the terminal: the PTY never stopped, so first pull everything that
-// accumulated while we were on another page, then restart the regular poll.
-async function termResumeTick() {
-    if (!term || !termReady) return;
-    try {
-        const r = await rpc('ptyRead', {});
+function termPull() {
+    if (!termReady || !term || termRead) return;
+    const generation=termGeneration;
+    termRead=rpc('ptyRead',{}).then(r=>{
+        if (generation!==termGeneration) return;
         if (r.data) term.write(r.data);
-        termSeq = r.seq;
-        if (!r.alive) {
-            termReady = false;
+        if (r.alive) termCwdTick();
+        else {
+            termReady=false;
+            termStopPolling();
             term.write('\r\n\x1b[33m[终端会话已结束，点击「重新连接」可重开]\x1b[0m\r\n');
-            return;
         }
-    } catch (e) { /* ignore a transient read error and keep polling */ }
-    termStartPolling();
+    }).catch(()=>{}).finally(()=>{termRead=null;});
 }
 
 async function terminalPage() {
-    const opts = (db.servers || []).map(s => `<option data-rdt-verbatim value="${esc(s.id)}" ${s.id===serverId?'selected':''}>${esc(s.name||s.host)}</option>`).join('');
+    const selected=termReady || termConnecting ? termServerId : serverId;
+    const opts = (db.servers || []).map(s => `<option data-rdt-verbatim value="${esc(s.id)}" ${s.id===selected?'selected':''}>${esc(s.name||s.host)}</option>`).join('');
     $('#app').innerHTML = `<h1>终端</h1>
       <div id="termWrap">
         <div class="card term-bar" id="termBar"><div class="row"><div class="grow"><select id="termServer">${opts||'<option value="">请先添加服务器</option>'}</select></div>
@@ -4397,8 +4461,8 @@ async function terminalPage() {
         <div id="termContext" hidden><button data-copy>复制选中文本</button><button data-paste>粘贴</button></div>
       </div>`;
     $('#termConnect').onclick = () => termConnect($('#termServer').value);
-    $('#termServer').onchange = () => { if (termReady) termConnect($('#termServer').value); };
-    $('#termReconnect').onclick = () => termConnect($('#termServer').value, true);
+    $('#termServer').onchange = () => { if (termReady || termConnecting) termConnect($('#termServer').value); };
+    $('#termReconnect').onclick = () => termConnect($('#termServer').value);
     $('#termFitBtn').onclick = termDoFit;
     $('#termFull').onclick = termToggleFull;
     $('#termToFiles').onclick = termOpenInFiles;
@@ -4408,11 +4472,19 @@ async function terminalPage() {
     $('#termClear').onclick = () => { if (term) term.clear(); };
     if ($('#termCopy')) $('#termCopy').onclick = () => termCopySelection();
     if ($('#termPasteBtn')) $('#termPasteBtn').onclick = () => termPaste();
-    $('#termClose').onclick = () => task(async () => {
-        await rpc('ptyClose', {});
+    $('#termClose').onclick = () => {
+        const generation=++termGeneration;
+        termStopPolling();
         termReady = false;
-        if (term) term.write('\r\n\x1b[33m[已断开]\x1b[0m\r\n');
-    });
+        termConnecting=false;
+        task(()=>queueTerminal(async()=>{
+            await termRead;
+            await rpc('ptyClose',{});
+            if (generation!==termGeneration) return;
+            if ($('#termCwd')) $('#termCwd').value='';
+            if (term) term.write('\r\n\x1b[33m[已断开]\x1b[0m\r\n');
+        }));
+    };
     // Re-apply the theme: xterm paints its own canvas, so CSS variables alone are not enough.
     if (term) { try { term.options.theme = termTheme(); } catch (e) {} }
     // Re-attach the ONE existing terminal. open() creates the DOM on first use; afterwards
@@ -4441,9 +4513,8 @@ async function terminalPage() {
     }
     // Resume streaming. The PTY (and its cwd) stayed alive while we were away, so we must
     // restart polling and drain whatever the remote produced in the meantime.
-    if (termReady) {
-        termResumeTick();
-    } else if ($('#termServer').value) {
+    if (termReady) termStartPolling();
+    else if (!termConnecting && $('#termServer').value) {
         termConnect($('#termServer').value);
     }
 }
@@ -4496,12 +4567,14 @@ function termZoom(dir) {
 
 /** Display the shell's working directory in the terminal toolbar. */
 async function termRefreshCwd() {
-    if (!termReady) return;
-    try {
-        const r = await rpc('ptyCwd', {});
-        const el = $('#termCwd');
-        if (el && r && r.cwd) el.value = r.cwd;
-    } catch (e) {}
+    if (!termReady || termCwdRead) return;
+    const generation=termGeneration;
+    termCwdRead=termCurrentDir().then(cwd=>{
+        if (generation!==termGeneration || !cwd) return;
+        termLastCwd=cwd;
+        if ($('#termCwd')) $('#termCwd').value=cwd;
+    }).finally(()=>{termCwdRead=null;});
+    return termCwdRead;
 }
 
 // The poll runs ~16x/s; only ask for the cwd about once a second.
@@ -4513,28 +4586,38 @@ function termCwdTick() {
     termRefreshCwd();
 }
 
-async function termConnect(srv, force, startDir) {
+async function termConnect(srv, startDir) {
     if (!srv) { toast('请先添加服务器'); return; }
     const t = termEnsure();
+    const generation=++termGeneration;
     termStopPolling();
     termReady = false;
-    if (force) { try { await rpc('ptyClose', {}); } catch (e) {} }
+    termConnecting=true;
+    termServerId=srv;
+    termTypeBuf=termLastCwd='';
+    if ($('#termCwd')) $('#termCwd').value='';
     t.reset();
     t.write('\x1b[2m正在连接…\x1b[0m\r\n');
-    try {
-        termServerId = srv;
-        const r = await rpc('ptyOpen', {server: srv, directory: startDir || ''});
-        termReady = true;
-        termSeq = r.seq || 0;
-        if (r.data) t.write(r.data);
-        termDoFit();
-        // Push the real size after the fit, so wrapping matches the visible grid.
-        try { await rpc('ptyResize', {server: srv, cols: t.cols, rows: t.rows}); } catch (e) {}
-        termStartPolling();
-        t.focus();
-    } catch (e) {
-        t.write('\r\n\x1b[31m连接失败: ' + String(e.message || e) + '\x1b[0m\r\n');
-    }
+    return queueTerminal(async()=>{
+        try {
+            await termRead;
+            if (generation!==termGeneration) return;
+            const r=await rpc('ptyOpen',{server:srv,directory:startDir || ''});
+            if (generation!==termGeneration) return;
+            if (r.data) t.write(r.data);
+            if (page==='terminal') termDoFit();
+            try {await rpc('ptyResize',{server:srv,cols:t.cols,rows:t.rows});} catch {}
+            if (generation!==termGeneration) return;
+            termReady=true;
+            termStartPolling();
+            termRefreshCwd();
+            if (page==='terminal') t.focus();
+        } catch (e) {
+            if (generation===termGeneration) t.write('\r\n\x1b[31m连接失败: '+String(e.message || e)+'\x1b[0m\r\n');
+        } finally {
+            if (generation===termGeneration) termConnecting=false;
+        }
+    });
 }
 
 /**
@@ -4544,10 +4627,17 @@ async function termConnect(srv, force, startDir) {
  */
 async function termGotoDir(srv, dir) {
     if (!termReady || !term || termServerId !== srv) return;   // a fresh connect will cd
+    const generation=termGeneration;
     try {
-        await rpc('ptyInput', {server: srv, data: 'cd -- ' + shellQuoteJs(dir) + '\n'});
-        await rpc('ptySetCwd', {cwd: dir});
-        const el = $('#termCwd'); if (el) el.value = dir;
+        await queueTerminal(async()=>{
+            if (generation!==termGeneration) return;
+            await rpc('ptyInput',{server:srv,data:'cd -- '+shellQuoteJs(dir)+'\n'});
+            if (generation!==termGeneration) return;
+            await rpc('ptySetCwd',{cwd:dir});
+            if (generation!==termGeneration) return;
+            termLastCwd=dir;
+            if ($('#termCwd')) $('#termCwd').value=dir;
+        });
     } catch (e) { /* ignore: the caller may still reconnect */ }
 }
 function shellQuoteJs(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
@@ -4557,12 +4647,12 @@ function shellQuoteJs(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; 
 // subshells, scripts) leave the field untouched rather than showing a wrong path.
 let termTypeBuf = '';
 let termLastCwd = '';
-function termTrackTyped(chunk) {
+async function termTrackTyped(chunk) {
     for (const ch of String(chunk || '')) {
         if (ch === '\r' || ch === '\n') {
             const line = termTypeBuf.trim();
             termTypeBuf = '';
-            if (line) termApplyCd(line);
+            if (line) await termApplyCd(line);
         } else if (ch === '\u007f' || ch === '\b') {
             termTypeBuf = termTypeBuf.slice(0, -1);
         } else if (ch >= ' ') {
@@ -4613,21 +4703,22 @@ async function termRefreshCwdNow() {
 
 /** Working directory as reported by the shell (OSC 7), falling back to the last known. */
 async function termCurrentDir() {
+    if (!termReady) return '';
+    const generation=termGeneration, server=termServerId;
     try {
         const r = await rpc('ptyCwd', {});
-        if (r && r.cwd) return r.cwd;
+        if (generation===termGeneration && termReady && r?.cwd && (!r.server || r.server===server) && r.alive!==false) return r.cwd;
     } catch (e) {}
     return '';
 }
 
 /** Terminal -> file browser: open the folder the terminal is currently sitting in. */
 async function termOpenInFiles() {
+    const generation=termGeneration, owner=termServerId, origin=$('#termCwd');
     const dir = await termCurrentDir();
+    if (generation!==termGeneration || !origin?.isConnected) return;
     if (!dir) { toast('终端还没有上报当前目录'); return; }
-    if (!serverId) serverId = termServerId;
-    page = 'files';
-    render();
-    await openDir(termServerId || serverId, dir, true);
+    await openDir(owner,dir,true);
 }
 
 // ===== Desktop upload override: use file picker + base64 =====

@@ -291,6 +291,7 @@ function fixture() {
                     case 'ptyRead': value = {alive:true,seq:1}; break;
                     case 'ptyResize': value = {}; break;
                     case 'ptyCwd': value = {cwd:root}; break;
+                    case 'ptyInput': case 'ptySetCwd': case 'ptyClose': value={};break;
                     case 'jobs': value = {text:'17012|silicon-relax|RUNNING|compute|1|node01|16|00:32:00|'}; break;
                     case 'jobHistory': value={text:'17300|finished-fixture|COMPLETED|0:0|00:30:00|compute|1|8|node01|00:00:00'};break;
                     case 'jobUsage': value={text:'17300|finished-fixture|COMPLETED|2026-12-01T00:00|2026-12-01T00:30|00:30:00|1|8|00:00:00'};break;
@@ -306,6 +307,7 @@ function fixture() {
                         value = {}; break;
                     case 'position': value = {}; break;
                     case 'editorRead': value = {text:files.get(args.path) || ''}; break;
+                    case 'editorSave': files.set(args.path,args.text);value={hash:'fixture-revision'};break;
                     case 'read': {
                         if (args.path===previewRace) {
                             const start=args.position==='start' || args.position==='offset' && args.offset===0;
@@ -328,7 +330,13 @@ function fixture() {
                         }
                         value={done:args.files.length}; break;
                     case 'cancelUpload': value={}; break;
+                    case 'favorite': state.favorites.push({server:args.server,path:args.path,name:args.name});value=state;break;
+                    case 'editFavorite': {
+                        Object.assign(state.favorites.find(row=>row.server===args.server && row.path===args.path),args);
+                        value=state;break;
+                    }
                     case 'fileOperation': {
+                        if (args.op==='mkdir') {value={};break;}
                         assert.equal(args.op,'rename');
                         if (files.has(args.target)) {
                             reply(res,'application/json',JSON.stringify({error:'当前目录已有同名文件或目录。'}));return;
@@ -577,6 +585,116 @@ async function exercise(cdp, f) {
     const saves = () => cdp.eval('window.fixture.saves');
     const canvasImage = () => cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.querySelector(".swb-canvas").toDataURL()))))');
     const listing = () => wait('XDATCAR in the normal file list', '!!document.querySelector("#fileList .open")');
+
+    if (process.env.RDT_DEBUG_ONLY==='1') {
+        await wait('fixture home','!!document.querySelector("#downloadsHome")');
+        const crlf=root+'/qa,windows.txt', lf=root+'/qa-unix.txt';
+        f.files.set(crlf,'İx [tag]\r\nsecond\r\n');
+        f.files.set(lf,'İx [tag]\nsecond\n');
+        for (let i=0;i<101;i++) f.files.set(root+'/QA-'+String(i).padStart(3,'0')+'.txt','fixture content');
+        await cdp.eval(`openDir(${q(sid)},${q(root)})`);await listing();
+        await cdp.eval(`openFile(${q(sid)},${q(crlf)})`);
+        await wait('plain text reader','!!document.querySelector("#searchText")');
+        await cdp.eval('document.querySelector("#searchText").value="[TAG]"');
+        await click('#searchNext');
+        assert.equal(await cdp.eval('document.querySelector("#content mark").textContent'),'[tag]');
+        await cdp.eval('document.querySelector("#searchText").value="unmatched"');await click('#searchNext');
+        assert.equal(await cdp.eval('!!document.querySelector("#content mark")'),false);
+        console.log('PASS reader highlights the original Unicode text and clears an old match');
+
+        await click('#editText');await wait('live editor','!!document.querySelector("#editArea")');
+        await cdp.eval(`document.querySelector('#editArea').value+=${q('third\n')}`);
+        await click('#editSave');
+        await until('editor sent the original newline convention',()=>f.files.get(crlf)?.endsWith('third\r\n'));
+        assert.equal(f.files.get(crlf),'İx [tag]\r\nsecond\r\nthird\r\n');
+        await click('#closeSheet');f.files.set(lf,'İx [tag]\nsecond\nthird\n');
+        await cdp.eval(`compareFiles({server:${q(sid)},path:${q(crlf)}},{server:${q(sid)},path:${q(lf)}})`);
+        await wait('comparison ready','!!document.querySelector("#diffResult")');
+        assert.ok((await cdp.eval('[...document.querySelectorAll("#diffResult span")].map(node=>node.textContent)')).every(text=>text.startsWith(' ')));
+        await click('#closeSheet');
+        console.log('PASS editor preserves CRLF and diff ignores newline spelling');
+
+        await nav('文件');await listing();await click('#multi');
+        await cdp.eval(`(() => {const field=document.querySelector('#filter');field.value='QA-';field.dispatchEvent(new Event('input'))})()`);
+        await click('#more');
+        await cdp.eval(`document.querySelectorAll('#fileList input[type=checkbox]').forEach(node=>node.click())`);
+        assert.equal(await cdp.eval('selectedPaths.size'),100);
+        assert.equal(await cdp.eval('document.querySelectorAll("#fileList input:checked").length'),100);
+        await click('#multi');
+        console.log('PASS multiple file selection enforces the stated limit');
+
+        await cdp.eval(`fileMenu(${q(crlf)})`);await click('#favFile');
+        await wait('favorite is stored','busyCount===0 && db.favorites.length===1');
+        await nav('概览');
+        await wait('comma filename is rendered once',`[...document.querySelectorAll('#app button')].some(node=>node.textContent.includes(${q(path.posix.basename(crlf))}))`);
+        await cdp.eval('editFav(db.favorites[0])');
+        assert.equal(await cdp.eval('document.querySelector("#favLogs").value'),path.posix.basename(crlf));
+        await screenshot('124-favorite-filenames','#favLogs');
+        if (screenshotDir) {
+            await cdp.eval('window.rdtLocale.setLanguage("en")');
+            await wait('English shortcuts label','document.querySelector("#favLogs").previousElementSibling.textContent==="File shortcuts (one per line)"');
+            await screenshot('125-favorite-filenames-en','#favLogs');
+            await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        }
+        await click('#saveFav');await wait('favorite updated','busyCount===0');
+        assert.equal(f.calls.filter(row=>row.action==='editFavorite').at(-1).args.logs,JSON.stringify([path.posix.basename(crlf)]));
+        console.log('PASS bookmarks keep filenames containing commas through the editor');
+
+        await nav('文件');await listing();
+        await cdp.eval('window.savedFixturePrompt=prompt;window.prompt=()=>"qa-folder"');
+        f.deferRpc('fileOperation',root+'/qa-folder');
+        try {
+            await click('#makeDir');
+            await until('folder request held',()=>f.calls.some(row=>row.action==='fileOperation' && row.args.op==='mkdir'));
+            await nav('概览');
+        } finally {f.releaseRpc();}
+        await wait('folder operation complete','busyCount===0');
+        assert.equal(await cdp.eval('page'), 'home');
+        await cdp.eval('window.prompt=savedFixturePrompt');
+        console.log('PASS remote file operation does not reopen a page the user left');
+
+        await nav('文件');await click('#openInTerm');
+        await wait('terminal ready','termReady && !termConnecting');
+        assert.deepEqual(f.calls.filter(row=>row.action==='ptyOpen').map(row=>row.args.directory),[root]);
+        await nav('文件');
+        assert.equal(await cdp.eval('termPollTimer===null'),true);
+        await click('#openInTerm');
+        await until('existing terminal changes directory',()=>f.calls.some(row=>row.action==='ptyInput' && row.args.data.includes('cd --')));
+        assert.equal(f.calls.filter(row=>row.action==='ptyOpen').length,1);
+        console.log('PASS opening the terminal from Files keeps a live session and opens one new PTY when needed');
+
+        await cdp.eval('new Promise(resolve=>term.write("\\x1b[?2004h",resolve))');
+        await cdp.eval(`Object.defineProperty(navigator.clipboard,'readText',{configurable:true,value:async()=>${q('one\ntwo')}})`);
+        await click('#termPasteBtn');
+        await until('bracketed paste reaches the shell',()=>f.calls.some(row=>row.action==='ptyInput' && row.args.data==='\x1b[200~one\rtwo\x1b[201~'));
+        console.log('PASS terminal paste honors the shell bracketed-paste mode');
+
+        const previousReads=f.calls.filter(row=>row.action==='ptyRead').length;
+        f.deferRpc('ptyRead',undefined);
+        try {
+            await until('terminal output read began',()=>f.calls.filter(row=>row.action==='ptyRead').length>previousReads);
+            const before=f.calls.filter(row=>row.action==='ptyRead').length;
+            await cdp.eval('new Promise(resolve=>setTimeout(resolve,180))');
+            assert.equal(f.calls.filter(row=>row.action==='ptyRead').length,before);
+            await click('#termReconnect');
+        } finally {f.releaseRpc();}
+        await wait('reconnected terminal','termReady && !termConnecting');
+        assert.equal(f.calls.filter(row=>row.action==='ptyOpen').length,2);
+        console.log('PASS terminal reads stay sequential while reconnecting');
+
+        await nav('作业');await click('#loadJobs');
+        await wait('jobs displayed','document.querySelector("#jobsResult").textContent.includes("silicon-relax")');
+        await cdp.eval(`(() => {
+            window.savedDebugRpc=rpc;
+            rpc=(act,...args)=>act==='jobs' ? new Promise(resolve=>window.releaseDebugJobs=()=>resolve({text:'123|stale-result|RUNNING|compute|1|node|1|00:01:00|'})) : savedDebugRpc(act,...args);
+        })()`);
+        await click('#loadJobs');await wait('job query held','!!window.releaseDebugJobs');
+        await cdp.eval(`(() => {const node=document.querySelector('#scheduler');for (const type of ['pbs','slurm']) {node.value=type;node.dispatchEvent(new Event('change'));}releaseDebugJobs();rpc=savedDebugRpc;})()`);
+        assert.equal(await cdp.eval('document.querySelector("#jobsResult").textContent'),'');
+        console.log('PASS changing scheduler invalidates both displayed results and in-flight results');
+        assert.deepEqual(cdp.errors,[]);assert.deepEqual(f.unexpected,[]);
+        return;
+    }
 
     if (process.env.RDT_RELIABILITY_ONLY==='1') {
         await wait('fixture home','!!document.querySelector("#downloadsHome")');
@@ -3942,7 +4060,7 @@ async function exercise(cdp, f) {
     await cp2kButton('投影态密度');
     await layerSet('PDOS 文件',cp2kPdos);
     await clickText('dialog[open] button','读取 PDOS');
-    await wait('CP2K PDOS recognized','document.querySelector("dialog[open] .vout-status")?.textContent.includes("1 个完整可绘制")');
+    await wait('CP2K PDOS recognized','document.querySelector("dialog[open] .vout-status")?.textContent.includes("1 个可绘制")');
     await clickText('dialog[open] button','加入比较');
     await clickText('dialog[open] button','导出 DAT');
     await wait('projected DOS saved','window.fixture.saves.at(-1)?.name.endsWith("-pdos.dat")');
@@ -4145,7 +4263,7 @@ async function exercise(cdp, f) {
     await layerSet('PDOS 文件',cp2kPdos);
     await clickText('dialog[open] button','读取 PDOS');
     await wait('PDOS ready to join the band plot',
-        'document.querySelector("dialog[open] .vout-status")?.textContent.includes("1 个完整可绘制")');
+        'document.querySelector("dialog[open] .vout-status")?.textContent.includes("1 个可绘制")');
     await clickText('dialog[open] button','加入比较');
     await cdp.eval(`(()=>{const node=${layerField('已核对是同一次计算，加入上方 PDOS')};node.checked=true;node.dispatchEvent(new Event("input"));})()`);
     await clickText('dialog[open] button','更新联合图');

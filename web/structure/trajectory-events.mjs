@@ -43,7 +43,8 @@ export async function trajectoryEvents(read,settings,{signal,onProgress}={}) {
     const closest=nearestImageSolver(frame.cell,axes);
     const delta=(a,b)=>closest(sub(a.position,b.position)).delta;
     const [a,b,c]=atoms;
-    const time=clock==='frame' ? index+1 : clock==='step' ? frame.step*dt : cp2kTime(frame.title);
+    const time=clock==='frame' ? index+1 : clock==='step' ? frame.step*dt :
+      !frame.lammps && finite(frame.time) ? frame.time : cp2kTime(frame.title);
     if (!finite(time)) throw Error('第 '+(index+1)+' 帧没有所选时间信息。');
     const row={index,step:frame.step,time};
     const reset=last && time<=last.time;
@@ -51,7 +52,7 @@ export async function trajectoryEvents(read,settings,{signal,onProgress}={}) {
     if (kind==='coordination') {
       const neighbors=imagesWithinSolver(frame.cell,axes);
       let total=0;
-      for (const atom of frame.atoms) if (!element || atom.element.toLowerCase()===element.toLowerCase()) {
+      for (const atom of frame.atoms) if (!element || atom.element?.toLowerCase()===element.toLowerCase()) {
         neighbors(sub(atom.position,a.position),cutoff,image=>{if (atom!==a || image.length>1e-8) total++;},()=>{
           if (++searches>20_000_000) throw Error('配位搜索量过大，请缩小帧范围或截断半径。');
         });

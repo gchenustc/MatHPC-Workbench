@@ -156,6 +156,36 @@ test('PDB import and export retain crystallographic geometry, atom labels and bo
   assert.match(crystal.text,/^O1\s+/m);
   assert.equal(parseStructure(crystal.text,'cif').getFrame(0).atoms[0].temperature,12.5);
 });
+test('PDB retains connectivity after choosing the preferred atom conformation',async()=>{
+  const {parsePdb,writePdb}=await import('../web/structure/pdb.mjs');
+  const atoms=[{id:1,element:'O',position:[0,0,0],occupancy:.5,pdb:{name:' O  ',alt:'B'}},
+    {id:2,element:'O',position:[.1,0,0],occupancy:.5,pdb:{name:' O  ',alt:'A'}},
+    {id:3,element:'H',position:[1,0,0]}];
+  const reread=parsePdb(writePdb({atoms,pdbBonds:[[1,3]]})).getFrame(0);
+  assert.deepEqual(reread.atoms.map(atom=>atom.id),[2,3]);
+  assert.deepEqual(reread.pdbBonds,[[2,3]]);
+});
+
+test('PDB export rejects a cell collapsed by the fixed CRYST1 precision',async()=>{
+  const {writePdb}=await import('../web/structure/pdb.mjs');
+  const atoms=[{id:1,element:'H',position:[0,0,0]}];
+  assert.throws(()=>writePdb({atoms,cell:[[5,0,0],[5,.0001,0],[0,0,5]]}),/固定精度/);
+});
+
+test('LAMMPS data never outputs short type sections for sparse or partially documented types',async()=>{
+  const {parseLammps,writeLammps,lammpsWritePlan}=await import('../web/structure/md.mjs');
+  const base={units:'angstrom',cell:[[5,0,0],[0,5,0],[0,0,5]],lammps:true};
+  const atom={id:1,type:4,element:'H',position:[1,1,1],mass:1,label:'hydrogen'};
+  const sparse={...base,atoms:[atom]};
+  assert.equal(lammpsWritePlan(sparse).masses,false);
+  assert.equal(lammpsWritePlan(sparse).labels,false);
+  const output=writeLammps(sparse);
+  assert.doesNotMatch(output,/Masses|Atom Type Labels/);
+  assert.equal(parseLammps(output,'lammps-data').getFrame(0).atoms[0].type,4);
+  const partial={...base,atoms:[{...atom,type:1},{id:2,type:2,element:'He',position:[2,1,1]}]};
+  assert.doesNotMatch(writeLammps(partial),/Masses/);
+});
+
 test('force and magnetic color values use source components and preserve the sign',async()=>{
   const {parseXyz,writeXyz}=await api;
   const {measuredAtomProperty}=await import('../web/structure/particle-analysis.mjs');

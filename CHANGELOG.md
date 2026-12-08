@@ -1,5 +1,27 @@
 # 更新日志 · Changelog
 
+## 2.0.14 — 2026-12-08
+
+### English
+
+- Files enforces its 100-item selection limit. Creating folders or deleting items refreshes the originating view if it is still open. Favorite file shortcuts preserve filenames containing commas.
+- The reader highlights the correct text after Unicode characters. The editor retains uniform line endings, and the text diff treats Windows and Unix line endings as equivalent.
+- Batch downloads honor the configured download folder. Destination names are checked for collisions before queuing the batch.
+- Opening Terminal from Files opens one shell at the selected directory, including `/`, or changes directory in the already-connected shell. Reconnection orders output reads and keeps the active server selected. Paste follows the terminal's bracketed-paste mode. Terminal output retains the initial prompt, preserves split UTF-8 characters, and reads split working-directory reports, including paths containing literal plus signs.
+- Switching server or scheduler clears the old job list and CPU-time summary and invalidates their outstanding queries.
+- RDF coordination includes observations with zero neighbors. Filtered trajectory coordination handles unidentified elements, and CP2K PDB reports supply recorded time to trajectory-event analysis.
+- PDB alternative conformations keep connectivity to the retained site. PDB export catches cells that become invalid at the format's fixed precision. LAMMPS data export omits incomplete type sections while preserving numeric type IDs. CP2K PDOS reports damaged or incomplete blocks and plots the remaining usable blocks.
+
+### 简体中文
+
+- 文件多选遵守 100 项上限。新建目录或删除项目完成时，仅刷新仍打开的来源视图。收藏快捷文件时保留文件名中的逗号。
+- 阅读器搜索正确高亮 Unicode 文本。编辑器保留原文件统一使用的换行格式，文本对比将 Windows 和 Unix 换行视为等价。
+- 批量下载使用设置中的保存位置，并在加入队列前检查目标文件名冲突。
+- 从文件页打开终端时，在所选目录建立一次连接，支持根目录 `/`，也可以在已有会话中切换目录。重连会按顺序读取输出并保持服务器选择。粘贴遵循终端的括号粘贴模式。初始提示符、跨数据块的 UTF-8 字符和工作目录上报可完整读取，目录中的 `+` 会保留。
+- 切换服务器或调度器后，清除旧作业和核时结果，并使未返回的旧查询失效。
+- RDF 配位统计计入零邻居观测。轨迹配位按元素筛选时可处理未知元素，轨迹事件分析可使用 CP2K PDB 帧记录的时间。
+- PDB 选定替代构象后保留有效的连接关系，导出会拦截固定精度下退化的晶胞。LAMMPS data 保留数字类型编号，省略不完整的类型节。CP2K PDOS 会提示损坏或不完整的区块，并保留可用数据。
+
 ## 2.0.13 — 2026-12-08
 
 ### English

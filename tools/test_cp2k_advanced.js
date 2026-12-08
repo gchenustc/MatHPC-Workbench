@@ -108,6 +108,14 @@ test('PDOS projection reads appended blocks, keeps spin tags and normalizes dens
 });
 
 const atoms=coords=>coords.map((position,i)=>({id:i+1,position,element:'H'}));
+test('a damaged appended PDOS block cannot silently lose orbitals from the plotted spectrum',async()=>{
+  const [,,{parseCp2kPdos}]=await api;
+  const header=i=>`# Projected DOS for atomic kind H at iteration step i = ${i}, E(Fermi) = -0.3 a.u.\n# MO Eigenvalue [a.u.] Occupation s\n`;
+  const row='1 -0.3 1 0.4\n';
+  const blocks=parseCp2kPdos(header(0)+row+header(1)+row+'2 -0.2 0 invalid\n');
+  assert.deepEqual(blocks.map(block=>block.iteration),[0]);
+  assert.equal(blocks.dropped,1);
+});
 const start={cell:[[10,0,0],[0,10,0],[0,0,10]],pbc:[true,true,true],units:'angstrom',
   atoms:atoms([[9.7,4,4],[6,4,4]])};
 test('NEB uses explicit periodic matching and writes all replica files',async()=>{

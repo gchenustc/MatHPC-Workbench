@@ -2,6 +2,10 @@ package cn.hpc.term;
 
 import com.jcraft.jsch.*;
 import java.io.*;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
@@ -218,38 +222,39 @@ public final class Ssh implements AutoCloseable {
     private String ptyServer = "";
     private final StringBuilder ptyBacklog = new StringBuilder();
     private long ptyBacklogSeq = 0;
+    private final CharsetDecoder ptyDecoder = StandardCharsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPLACE).onUnmappableCharacter(CodingErrorAction.REPLACE);
+    private final ByteBuffer ptyBytes = ByteBuffer.allocate(8192);
+    private boolean ptyEof;
 
-    public boolean ptyAlive() {
+    public synchronized boolean ptyAlive() {
         return pty != null && pty.isConnected() && ptyServer.equals(serverId)
                 && session != null && session.isConnected();
     }
 
     public String ptyServerId() { return ptyServer; }
 
+    public synchronized boolean ptyReadable() throws IOException {
+        return ptyAlive() || ptyIn != null && !ptyEof && ptyIn.available() > 0;
+    }
+
     public synchronized void openPty(String id, String startDir) throws Exception {
         closePty();
-        ChannelShell ch;
         try {
-            ch = openShellChannel(id);
+            connectPtyChannel(id);
         } catch (Exception first) {
             // A stale session makes openChannel fail with "channel is not opened".
             // Drop everything and rebuild the SSH session once before giving up.
             disconnect();
-            ch = openShellChannel(id);
+            connectPtyChannel(id);
         }
-        pty = ch;
-        ptyIn = ch.getInputStream();
-        ptyOut = ch.getOutputStream();
-        ptyServer = id;
-        ptyBacklog.setLength(0);
-        ptyCwd = "";
         // Work out where the shell starts, using a separate exec channel so nothing is
         // echoed into the terminal. `~` expands in the shell's own environment.
         try {
             String home = exec(id, "pwd", 15000).trim();
             if (home.startsWith("/")) ptyCwd = home;
         } catch (Exception ignored) {}
-        if (startDir != null && !startDir.isEmpty() && !"/".equals(startDir)) {
+        if (startDir != null && !startDir.isEmpty()) {
             writePty("cd -- " + shellQuote(startDir) + "\n");
             ptyCwd = startDir;
         }
@@ -258,26 +263,40 @@ public final class Ssh implements AutoCloseable {
     /** Record the cwd after an explicit directory change initiated by the UI. */
     public void setPtyCwd(String dir) { if (dir != null && dir.startsWith("/")) ptyCwd = dir; }
 
-    private ChannelShell openShellChannel(String id) throws Exception {
+    private void connectPtyChannel(String id) throws Exception {
         Session s = session(id);
         if (!s.isConnected()) throw new Exception("session 已断开");
         ChannelShell ch = (ChannelShell) s.openChannel("shell");
         ch.setPtyType("xterm-256color", 200, 50, 0, 0);
         ch.setPty(true);
-        ch.connect(15000);
-        return ch;
+        try {
+            InputStream in = ch.getInputStream();
+            OutputStream out = ch.getOutputStream();
+            ch.connect(15000);
+            pty = ch; ptyIn = in; ptyOut = out; ptyServer = id;
+        } catch (Exception error) {
+            ch.disconnect();
+            throw error;
+        }
     }
 
     public synchronized void closePty() {
         if (pty != null) { try { pty.disconnect(); } catch (Exception ignored) {} }
         pty = null; ptyIn = null; ptyOut = null; ptyServer = "";
-        ptyBacklog.setLength(0);
+        ptyBacklog.setLength(0); ptyBacklogSeq = 0;
+        ptyDecoder.reset(); ptyBytes.clear(); ptyEof = false;
+        ptyCwd = ""; pendingOsc = "";
     }
 
     public synchronized void writePty(String data) throws Exception {
         if (ptyOut == null) throw new Exception("终端未连接");
         ptyOut.write(data.getBytes(StandardCharsets.UTF_8));
         ptyOut.flush();
+    }
+
+    public synchronized void writePty(String server, String data) throws Exception {
+        if (!ptyAlive() || !ptyServer.equals(server)) throw new Exception("终端未连接，请先打开终端");
+        writePty(data);
     }
 
     public synchronized void resizePty(int cols, int rows) {
@@ -289,14 +308,27 @@ public final class Ssh implements AutoCloseable {
      * shell returns instantly instead of holding the HTTP request open.
      */
     public synchronized String readPty() throws Exception {
-        if (ptyIn == null) return "";
+        if (ptyIn == null || ptyEof) return "";
         StringBuilder sb = new StringBuilder();
-        byte[] buf = new byte[8192];
-        int av;
-        while ((av = ptyIn.available()) > 0) {
-            int n = ptyIn.read(buf, 0, Math.min(buf.length, av));
+        CharBuffer chars = CharBuffer.allocate(ptyBytes.capacity());
+        int available, budget = 256 * 1024;
+        while (budget > 0 && (available = ptyIn.available()) > 0) {
+            int n = ptyIn.read(ptyBytes.array(), ptyBytes.position(), Math.min(Math.min(ptyBytes.remaining(), available), budget));
             if (n <= 0) break;
-            sb.append(new String(buf, 0, n, StandardCharsets.UTF_8));
+            budget -= n;
+            ptyBytes.position(ptyBytes.position() + n);
+            ptyBytes.flip();
+            ptyDecoder.decode(ptyBytes, chars, false);
+            sb.append(chars.flip());
+            chars.clear();
+            ptyBytes.compact();
+        }
+        if (!ptyAlive() && ptyIn.available() == 0) {
+            ptyEof = true;
+            ptyBytes.flip();
+            ptyDecoder.decode(ptyBytes, chars, true);
+            ptyDecoder.flush(chars);
+            sb.append(chars.flip());
         }
         if (sb.length() == 0) return "";
         String chunk = sb.toString();
@@ -311,33 +343,46 @@ public final class Ssh implements AutoCloseable {
 
     /** Working directory last advertised by the remote shell via OSC 7. */
     private volatile String ptyCwd = "";
+    private String pendingOsc = "";
+    private static final String CWD_OSC = "\u001b]7;";
 
     public String ptyCwd() { return ptyCwd; }
 
-    /** Extract `ESC ] 7 ; file://host/path BEL` (or ST-terminated) from a chunk of output. */
+    /** Extract complete OSC 7 sequences, retaining a bounded unfinished tail between reads. */
     void scanForCwd(String chunk) {
         if (chunk == null || chunk.isEmpty()) return;
+        chunk = pendingOsc + chunk;
+        pendingOsc = "";
         int i = 0;
         while (true) {
-            int start = chunk.indexOf("\u001b]7;", i);
-            if (start < 0) break;
-            int bodyStart = start + 4;
+            int start = chunk.indexOf(CWD_OSC, i);
+            if (start < 0) {
+                for (int n = Math.min(CWD_OSC.length() - 1, chunk.length() - i); n > 0; n--) {
+                    if (chunk.regionMatches(chunk.length() - n, CWD_OSC, 0, n)) {
+                        pendingOsc = chunk.substring(chunk.length() - n);
+                        break;
+                    }
+                }
+                return;
+            }
+            int bodyStart = start + CWD_OSC.length();
             int bel = chunk.indexOf('\u0007', bodyStart);
             int st = chunk.indexOf("\u001b\\", bodyStart);
-            int end;
-            if (bel < 0 && st < 0) break;
-            if (bel < 0) end = st;
-            else if (st < 0) end = bel;
-            else end = Math.min(bel, st);
+            int end = bel < 0 ? st : st < 0 ? bel : Math.min(bel, st);
+            int restart = chunk.indexOf(CWD_OSC, bodyStart);
+            if (restart >= 0 && (end < 0 || restart < end)) { i = restart; continue; }
+            if (end < 0) {
+                if (chunk.length() - start <= 16384) pendingOsc = chunk.substring(start);
+                return;
+            }
             String uri = chunk.substring(bodyStart, end);
-            i = end + 1;
-            int slash = uri.indexOf("file://");
-            if (slash < 0) continue;
-            String rest = uri.substring(slash + "file://".length());
-            int p = rest.indexOf('/');
+            i = end + (end == st ? 2 : 1);
+            if (!uri.startsWith("file://")) continue;
+            int p = uri.indexOf('/', "file://".length());
             if (p < 0) continue;
-            String path = rest.substring(p);
-            try { path = java.net.URLDecoder.decode(path, "UTF-8"); } catch (Exception ignored) {}
+            String path = uri.substring(p);
+            try { path = java.net.URLDecoder.decode(path.replace("+", "%2B"), StandardCharsets.UTF_8); }
+            catch (IllegalArgumentException ignored) {}
             if (path.startsWith("/")) ptyCwd = path;
         }
     }

@@ -12,7 +12,6 @@ import {cp2kTimeline} from '../web/structure/cp2k-timeline.mjs';
 
 const lines=(...rows)=>rows.flat().join('\n')+'\n';
 const near=(actual,expected)=>assert.ok(Math.abs(actual-expected)<1e-8, String(actual)+' differs from '+expected);
-const auditedGap=reason=>process.env.RDT_STRICT_FORMAT_AUDIT==='1' ? {} : {todo:reason};
 function byteReader(text) {
     const bytes=Buffer.from(text,'utf8');
     return {size:bytes.length,read:async (offset,length)=>{
@@ -241,28 +240,21 @@ test('C18 PDB preserves model boundaries, CRYST1, edited positions and selects t
     assert.equal(source.getFrame(0).atoms[0].id,2);
     assert.deepEqual(source.getFrame(0).atoms[0].position,[3,2,3]);
     assert.equal(source.getFrame(1).cell[0][0],7);
+    const reverse=lines(cryst)+model(1,pdbAtom(2,3,{alt:'B',occ:.6}),pdbAtom(1,2,{alt:'A',occ:.4}))+lines('END');
+    assert.deepEqual(parseStructure(reverse,'pdb').getFrame(0).atoms.map(atom=>atom.id),[2]);
 });
 
-test('C19 a standard PDB MODEL without ENDMDL must not count as a completed model',
-    auditedGap('1.1.4 counts the unclosed last MODEL as a complete frame'),()=>{
+test('C19 a standard PDB MODEL without ENDMDL must not count as a completed model',()=>{
     const good=lines(cryst)+model(1,pdbAtom(1,2));
     const incomplete=good+lines('MODEL        2',pdbAtom(2,3));
-    let source;
-    try {source=parseStructure(incomplete,'pdb');}
-    catch(error) {assert.match(error.message,/ENDMDL|MODEL|未闭合|不完整/);return;}
+    const source=parseStructure(incomplete,'pdb');
     assert.equal(source.count,1);
     assert.match(source.warnings.join(' '),/ENDMDL|MODEL|未闭合|不完整/);
 });
 
-test('C20 concatenated standalone PDB entries must not silently merge unrelated atoms',
-    auditedGap('1.1.4 ignores ordinary PDB END and joins the atoms across entries'),()=>{
+test('C20 concatenated standalone PDB entries must not silently merge unrelated atoms',()=>{
     const joined=lines(cryst,pdbAtom(1,2),'END',cryst,pdbAtom(2,3),'END');
-    let source;
-    try {source=parseStructure(joined,'pdb');}
-    catch(error) {assert.match(error.message,/END|多份|拼接/);return;}
-    assert.equal(source.count,2);
-    assert.equal(source.getFrame(0).atoms.length,1);
-    assert.equal(source.getFrame(1).atoms.length,1);
+    assert.throws(()=>parseStructure(joined,'pdb'),/END.*拆分/);
 });
 
 test('C21 CP2K mixed-case sections, comments, units and repeated fixed-axis rules agree after manual edit',()=>{
@@ -291,8 +283,7 @@ test('C22 CP2K expands an include referenced by a quoted variable and refuses un
     await assert.rejects(expandCp2kInput('/case/main.inp',read),/未定义/);
 });
 
-test('C23 CP2K explicitly false fractional-coordinate option must keep Cartesian positions',
-    auditedGap('1.1.4 treats .FALSE. as scaled coordinates'),()=>{
+test('C23 CP2K explicitly false fractional-coordinate option must keep Cartesian positions',()=>{
     const explicit=readCp2kInput(cp2kCoord(['SCALED .FALSE.','UNIT bohr','H 2 0 0']));
     near(explicit.atoms[0].position[0],1.058354421806);
 });
@@ -339,17 +330,16 @@ test('C27 CP2K energies retain complete values despite a truncated final record'
     assert.deepEqual(data.runs[0].rows.map(row=>[row.step,row.temperature,row.potential]),[[0,300,-3],[2,310,-2.8]]);
 });
 
-test('C28 a complete CP2K structure using CELL_FILE_NAME must expose the unresolved external cell',
-    auditedGap('1.1.4 recognizes the filename but silently omits the external cell'),()=>{
+test('C28 a complete CP2K structure using CELL_FILE_NAME must expose the unresolved external cell',()=>{
     const input=cp2kCoord(['H 1 2 3'],{cell:['CELL_FILE_NAME "other.cif"','CELL_FILE_FORMAT CIF']});
     const model=readCp2kInput(input);
     assert.equal(model.cell.file,'other.cif');
     const frame=cp2kInitialSource(model).getFrame(0);
-    assert.ok(frame.cell || frame.warnings.some(note=>/CELL_FILE_NAME|晶胞文件|external cell/i.test(note)));
+    assert.equal(frame.cell,null);
+    assert.ok(frame.warnings.some(note=>/CELL_FILE_NAME other\.cif/.test(note)));
 });
 
-test('C29 CP2K ANGLES alias must preserve a manually changed non-orthogonal cell',
-    auditedGap('1.1.4 defaults the cell to right angles for this documented alias'),()=>{
+test('C29 CP2K ANGLES alias must preserve a manually changed non-orthogonal cell',()=>{
     const named=readCp2kInput(cp2kCoord(['H 1 2 3'],{cell:['ABC 8 10 12','ALPHA_BETA_GAMMA 80 90 90']}));
     const alias=readCp2kInput(cp2kCoord(['H 1 2 3'],{cell:['ABC 8 10 12','ANGLES 80 90 90']}));
     near(alias.cell.cell[2][1],12*Math.cos(80*Math.PI/180));
@@ -384,21 +374,13 @@ test('C32 CP2K energy histories retain independent segments after repeated heade
         [[[0,0,300],[4,2,310]],[[0,0,320],[1,.25,330]]]);
 });
 
-test('C33 CP2K energy history must report a malformed completed interior row instead of quietly dropping it',
-    auditedGap('1.1.4 silently drops an interior row containing an overflow field'),async()=>{
+test('C33 CP2K energy history retains finite quantities alongside an overflowed field',async()=>{
     const text=lines(enerHeader,'0 0 .1 300 -3 -2.9 1','1 .5 .2 **** -2.9 -2.7 1','2 1 .2 315 -2.8 -2.6 1');
-    let data;
-    try {data=await parseCp2k(byteReader(text));}
-    catch(error) {assert.match(error.message,/invalid|malformed|column|溢出|数值|格式|列/i);return;}
+    const data=await parseCp2k(byteReader(text));
     const missingField=data.runs[0].rows.find(row=>row.step===1);
-    if (missingField) {
-        assert.equal(missingField.temperature,undefined);
-        near(missingField.potential,-2.9);
-        return;
-    }
-    const notes=[...(data.warnings ?? []),...(data.runs[0].warnings ?? [])];
-    assert.ok(notes.some(note=>/step 1|line 3|invalid|malformed|第 ?3 行|溢出|数值/i.test(note)),
-        'step 1 disappeared without a diagnostic');
+    assert.ok(missingField);
+    assert.equal(missingField.temperature,undefined);
+    near(missingField.potential,-2.9);
 });
 
 test('C34 a LAMMPS dump missing IDs and boundary flags can be viewed but cannot silently feed MSD',async()=>{

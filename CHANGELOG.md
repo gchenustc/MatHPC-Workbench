@@ -1,5 +1,21 @@
 # 更新日志 · Changelog
 
+## 2.0.0 — 2026-12-08
+
+### 简体中文
+
+- 在结构工作台加入替位掺杂。可手动选点，也可指定元素、数量和种子生成候选方案。预览高亮替换位置，可应用、撤销和重做。
+- 支持母晶胞对称去重和本机已有结构排除。批量 ZIP 包含 POSCAR 或 ExtXYZ 与原子位点清单。未找到足够方案时区分已穷尽和达到搜索上限。
+- 优化编辑预览与面板生命周期，双语手册增加掺杂操作和截图。
+- 普通 PDB 验证模型闭合和条目边界。CP2K 识别 `SCALED .FALSE.` 与 `ANGLES`，提示未载入的 `CELL_FILE_NAME`，能量表保留局部溢出行中的有效值。
+
+### English
+
+- The structure workbench supports substitutional doping by manual selection or seeded variant generation. Preview highlighted sites, apply a variant, and use undo or redo.
+- Merge configurations by parent-cell symmetry and exclude selected local references. Export POSCAR or ExtXYZ variants in a ZIP with a site manifest.
+- Refined preview and panel lifecycle handling and added illustrated doping instructions in both languages.
+- Validate PDB model and entry boundaries. CP2K recognizes `SCALED .FALSE.` and `ANGLES`, reports unresolved external cells, and retains valid fields in energy rows with overflow.
+
 ## 1.1.9 — 2026-12-07
 
 ### 简体中文

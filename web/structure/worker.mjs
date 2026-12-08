@@ -106,7 +106,7 @@ self.onmessage = async ({data}) => {
                     value={mode,info:{...describe(source,'xdatcar'),indexing:false}};
                 }
             } else if (mode==='append') value={mode:'replace'};
-        } else if (['msd','rdf','paths','particleProperties','lammpsProperties'].includes(action) && source) {
+        } else if (['msd','rdf','paths','particleProperties','lammpsProperties','doping'].includes(action) && source) {
             if (analysis) throw Error('已有轨迹分析正在运行。');
             const current = source, job = new AbortController();
             analysis = {action,job};
@@ -142,6 +142,9 @@ self.onmessage = async ({data}) => {
                 } else if (action === 'lammpsProperties') {
                     value = await (await import('./lammps-properties.mjs')).computeLammpsProperties(trajectory,data.settings,context);
                     buffers = [value.x.buffer,value.steps.buffer,...value.series.flatMap(c=>[c.values.buffer,c.valid.buffer,c.members.buffer])];
+                } else if (action === 'doping') {
+                    value = await (await import('./doping.mjs')).generateDoping(data.frame,data.settings,context);
+                    buffers = [];
                 } else {
                     const {atomDisplacements,atomCoordination,measuredAtomProperty}=await import('./particle-analysis.mjs');
                     const settings = data.settings;
@@ -154,7 +157,7 @@ self.onmessage = async ({data}) => {
                 self.postMessage({id,value},buffers);
                 return;
             } finally { analysis = null; }
-        } else if (['cancelMsd','cancelRdf','cancelPaths','cancelParticleProperties','cancelLammpsProperties'].includes(action)) {
+        } else if (['cancelMsd','cancelRdf','cancelPaths','cancelParticleProperties','cancelLammpsProperties','cancelDoping'].includes(action)) {
             value = analysis?.action.toLowerCase() === action.slice(6).toLowerCase();
             if (value) analysis.job.abort(new Error('已取消轨迹分析。'));
         } else if (action === 'symmetry') {

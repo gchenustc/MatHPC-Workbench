@@ -53,6 +53,12 @@ export function parsePdb(text) {
     if (typeof text!=='string' || text.length>64*1024*1024) throw Error('PDB 文件超过当前读取上限。');
     const models=[],links=[],notes=new Set(),lines=text.split(/\r\n?|\n/);
     let atoms=[],title='',cell=null,serial,explicitModel=false,lastModel,spaceGroup='',observation,isCp2k=false;
+    let modelOpen=false,entryEnded=false;
+    const incomplete='PDB 的 MODEL 缺少 ENDMDL，已跳过未闭合的模型。';
+    function discardModel() {
+        notes.add(incomplete);
+        atoms=[];serial=undefined;modelOpen=false;
+    }
     function finish() {
         if (!atoms.length) return;
         if (atoms.length>99999 || models.length>=100000) throw Error('PDB 超过原子或模型数量上限。');
@@ -64,7 +70,9 @@ export function parsePdb(text) {
             if (atom.pdb.alt || previous?.pdb.alt) {
                 notes.add('已有替代构象的位点，按占有率选择，权重相同优先空标记或 A。');
                 if (previous && ((previous.occupancy ?? 1)>(atom.occupancy ?? 1) ||
-                    (previous.occupancy ?? 1)===(atom.occupancy ?? 1) && ['', 'A'].includes(previous.pdb.alt))) continue;
+                    (previous.occupancy ?? 1)===(atom.occupancy ?? 1) && ['', 'A'].includes(previous.pdb.alt))) {
+                    atom.omit=true;continue;
+                }
                 if (previous) previous.omit=true;
             }
             alternatives.set(key,atom);
@@ -74,6 +82,10 @@ export function parsePdb(text) {
     }
     for (const [i,line] of lines.entries()) {
         const record=line.slice(0,6).trim();
+        if (entryEnded) {
+            if (/^(?:HEADER|TITLE|CRYST1|MODEL|ATOM|HETATM)$/.test(record)) throw Error('PDB 的 END 之后出现另一份结构，请拆分拼接的条目。');
+            continue;
+        }
         if (record==='TITLE') title=[title,line.slice(10).trim()].filter(Boolean).join(' ');
         else if (record==='REMARK') {
             const next=cp2kPdbObservation(line);
@@ -88,13 +100,15 @@ export function parsePdb(text) {
             cell=parsePdbCell(line);
             if (!cell) notes.add('PDB 的单位占位晶胞按无晶胞处理。');
         } else if (record==='MODEL') {
-            finish();
-            serial=integer(line.slice(10,14)) ?? models.length+1;explicitModel=true;
+            if (modelOpen && !isCp2k) discardModel(); else finish();
+            serial=integer(line.slice(10,14)) ?? models.length+1;explicitModel=modelOpen=true;
             if (lastModel!==undefined && serial<=lastModel) notes.add('PDB MODEL 编号不递增，工作台仍按文件顺序显示。');
             lastModel=serial;
-        } else if (record==='ENDMDL' || record==='END' && isCp2k) {
-            finish();
+        } else if (record==='ENDMDL' || record==='END') {
+            if (record==='END' && modelOpen && !isCp2k) discardModel(); else finish();
+            modelOpen=false;
             if (isCp2k) cell=null;
+            else if (record==='END') entryEnded=true;
         }
         else if (record==='ATOM' || record==='HETATM') atoms.push(parsePdbAtom(line,i+1,{cp2k:isCp2k}));
         else if (record==='CONECT') {
@@ -106,7 +120,10 @@ export function parsePdb(text) {
         } else if (/^(?:SCALE|ORIGX|MTRIX)[123]$|^(?:ANISOU|HELIX|SHEET)$/.test(record))
             notes.add('坐标变换、各向异性热参数和二级结构记录作为未建模字段。');
     }
-    if (!isCp2k) finish();
+    if (!isCp2k) {
+        if (modelOpen) discardModel(); else finish();
+    }
+    if (!models.length && notes.has(incomplete)) throw Error(incomplete);
     if (!models.length) throw Error('PDB 文件中没有 ATOM 或 HETATM 坐标记录。');
     if (spaceGroup && !/^P\s*1$/i.test(spaceGroup)) notes.add('按 PDB 给出的坐标显示，未展开晶体对称等效位置。');
     if (models.some(model=>model.atoms.some(atom=>atom.element==='X'))) notes.add('部分 PDB 原子缺少可识别的元素。');

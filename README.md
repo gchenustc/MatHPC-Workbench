@@ -4,7 +4,7 @@
 
 [English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases)
 
-[Windows 1.1.9](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v1.1.9) plots LAMMPS per-atom properties from dump columns, adds type and molecule grouping to MSD, and supports type pairs in RDF and coordination statistics.
+[Windows 2.0.0](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.0.0) adds substitutional doping to the structure workbench, with interactive site selection, symmetry-aware variant generation, and batch ZIP export.
 
 RemoteDrive-Term is a local Windows workbench for visualizing and working with remote simulation files and results. Use a desktop interface to browse files, inspect structures, edit working copies, run analyses, prepare calculation inputs, and export data and figures. Files, Terminal, and Jobs use the selected remote server through SSH/SFTP. Switch between English and Simplified Chinese in **Settings → Language**.
 
@@ -16,6 +16,7 @@ RemoteDrive-Term is a local Windows workbench for visualizing and working with r
 | --- | --- | --- |
 | Manage remote calculations | Files, Terminal, Jobs, Transfers | Upload and download, preview and diff, job monitoring, and case navigation |
 | Inspect and edit structures | Open a recognized structure file | Trajectories, periodic images, atom selection and constraints, editing, and PNG/TIFF |
+| Build doped structures | Structure workbench → Edit → Substitutional doping | Manual substitutions, reproducible variants, symmetry and reference exclusions, highlighted previews, POSCAR and ExtXYZ ZIP |
 | Analyze trajectories | Structure workbench → Analysis | MSD and diffusion, RDF and coordination, hydrogen bonds, occupancy, and trajectory events |
 | Inspect VASP output | Open OUTCAR or a case's electronic analysis | Energies, temperature, forces, moments, bands, DOS, work functions, and DAT |
 | Inspect CP2K output | Right-click the actual output → CP2K analysis | Time series, matching PDB/XYZ frames, restart comparisons, NEB, vibrations, and free energy |
@@ -73,7 +74,7 @@ We thank the CP2K developers. RemoteDrive-Term uses the CP2K input reference for
 1. T. D. Kühne et al. “CP2K: An electronic structure and molecular dynamics software package – Quickstep: Efficient and accurate electronic structure calculations.” *The Journal of Chemical Physics*, **152**, 194103 (2020). [DOI 10.1063/5.0007045](https://doi.org/10.1063/5.0007045)
 2. M. Iannuzzi et al. “The CP2K Program Package Made Simple.” *The Journal of Physical Chemistry B*, **130**, 1237–1310 (2026). [DOI 10.1021/acs.jpcb.5c05851](https://doi.org/10.1021/acs.jpcb.5c05851)
 
-We thank Kohei Shinohara and the Moyo contributors. The structure workbench uses Moyo to identify crystal symmetry and standardize cells. [Official Moyo website](https://spglib.github.io/moyo/) · [Official citation guidance](https://github.com/spglib/moyo#how-to-cite-moyo-and-its-interfaces)
+We thank Kohei Shinohara and the Moyo contributors. The structure workbench uses Moyo to identify crystal symmetry, standardize cells, and find the parent-cell operations used in doping. The maintainer’s `dope` script and its use of pymatgen `StructureMatcher` informed the variant-generation workflow. [Official Moyo website](https://spglib.github.io/moyo/) · [Official Moyo citation guidance](https://github.com/spglib/moyo#how-to-cite-moyo-and-its-interfaces) · [Official pymatgen documentation](https://pymatgen.org/pymatgen.core.html)
 
 1. Kohei Shinohara. *moyo: A fast and robust crystal symmetry finder, written in Rust*. Figshare software record (2026). [DOI 10.6084/m9.figshare.31081162.v1](https://doi.org/10.6084/m9.figshare.31081162.v1)
 

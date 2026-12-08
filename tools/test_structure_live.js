@@ -2,6 +2,7 @@
 // Also accepts RDT_CHROMIUM. Uses only a loopback mock, synthetic files, and a temporary browser profile.
 // Set RDT_CP2K_ONLY=1 to exercise only the CP2K workflow.
 // Set RDT_LAMMPS_ONLY=1 to verify log import, data export and trajectory matching.
+// Set RDT_DOPING_ONLY=1 to verify the doping editor and capture its guide images.
 // Set RDT_DOC_SCREENSHOTS to a writable directory to capture screenshots of the synthetic fixture.
 // RDT_CHROMIUM_PROFILE_PARENT sets a scratch directory. RDT_CHROMIUM_NO_SANDBOX=1 is an opt-in
 // for running these trusted assets without Chromium sandboxing when the sandbox is unavailable.
@@ -80,6 +81,7 @@ const outside = [
     'Si 10.5 2.5 3.5 F F F','O 3.5 2.5 3.5 T T T',''
 ].join('\n');
 const lammpsPath = `${root}/sample.data`;
+const dopingPath = `${root}/doping.vasp`;
 const lammpsLog = root+'/production.stdout', lammpsDump = root+'/dump.production', renamedDump=root+'/dump.renamed', lammpsNoTime=root+'/dump.without-time';
 const lammpsTranscript = [
     'LAMMPS (22 Jul 2025)', 'units metal', 'dimension 3', 'thermo_style custom step time temp pe press', 'run 300',
@@ -328,7 +330,7 @@ function fixture() {
                         break;
                     }
                     case 'structureRead': {
-                        assert.ok([lammpsLog,lammpsDump,lammpsPath,slabPath,cifPath,perovskitePath,crowdedPath,outsidePath,noCellPath,pdbRoundtrip,pickPath,overlapPath,flaggedPath,crossingPath,...Object.keys(cp2kFiles)].includes(args.path));
+                        assert.ok([dopingPath,lammpsLog,lammpsDump,lammpsPath,slabPath,cifPath,perovskitePath,crowdedPath,outsidePath,noCellPath,pdbRoundtrip,pickPath,overlapPath,flaggedPath,crossingPath,...Object.keys(cp2kFiles)].includes(args.path));
                         const text = files.get(args.path);
                         value = { text, size: Buffer.byteLength(text), mtime:1700000000 };
                         break;
@@ -550,6 +552,88 @@ async function exercise(cdp, f) {
     const saves = () => cdp.eval('window.fixture.saves');
     const canvasImage = () => cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.querySelector(".swb-canvas").toDataURL()))))');
     const listing = () => wait('XDATCAR in the normal file list', '!!document.querySelector("#fileList .open")');
+
+    if (process.env.RDT_DOPING_ONLY === '1') {
+        const header=['Synthetic Si · FCC sites','1','4 0 0','0 4 0','0 0 4'];
+        const sites=['0 0 0 F T T','.5 .5 0 F T T','0 .5 .5 F T T','.5 0 .5 F T T'];
+        const poscar=(species,counts)=>[...header,species,counts,'Selective dynamics','Direct',...sites,''].join('\n');
+        const original=poscar('Si','4');
+        f.files.set(dopingPath,original);
+        const panel='.swb-doping';
+        const fieldIn=label=>`[...document.querySelectorAll('${panel} label')].find(node=>node.firstElementChild.textContent===${q(label)})?.control`;
+        const value=(label,value)=>cdp.eval(`(() => { const node=${fieldIn(label)}; node.value=${q(String(value))};
+            node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        const run=()=>clickText(panel+' button','生成掺杂预览');
+        const preview=()=>wait('doping preview is visible','document.querySelector(".swb-edit-review:not([hidden])")?.textContent.includes("Si → Ge")');
+        const closePreview=()=>clickText('.swb-edit-review button','取消预览');
+        const variants=n=>wait(`there are ${n} variants`,`${fieldIn('掺杂方案')}?.options.length===${n} && !document.querySelector('${panel} .swb-doping-results').hidden`);
+        await wait('fixture homepage','!!document.querySelector("#downloadsHome")');
+        await nav('文件');
+        await wait('fixture server choice','!!document.querySelector("#serverChoices button")');
+        await click('#serverChoices button'); await listing();
+        await clickText('#fileList .open .fileName','doping.vasp');
+        await wait('doping template opens','document.querySelector(".swb-frame-label")?.textContent.includes("4 个原子")');
+        await chooseAtom();
+        await click(panel+' > summary');
+        await wait('host selector populates on demand',`${fieldIn('待替换元素')}?.value==='Si'`);
+        await value('掺杂方式','manual');await value('掺杂元素','si');
+        await run();
+        await wait('equal species are rejected','document.querySelector(".swb-doping .swb-measure").textContent.includes("不同")');
+        await value('掺杂元素','Ge');
+        const before=await canvasImage();
+        await run();await preview();
+        assert.notEqual(await canvasImage(),before,'doping preview changes the scene');
+        await closePreview();
+        assert.equal(await canvasImage(),before,'cancelling the preview restores the scene and camera');
+        await clickText(panel+' button','在画布预览');await preview();
+        await clickText('.swb-edit-review button','应用修改');
+        const hasDopant='document.querySelector(".swb-legend")?.textContent.includes("Ge")';
+        await wait('applying doping changes the element legend',hasDopant);
+        await button('撤销');await wait('undo restores original composition','!('+hasDopant+')');
+        await button('重做');await wait('redo reapplies doping',hasDopant);
+        await button('撤销');
+        await value('掺杂方式','auto');
+        await value('生成方案数',6);
+        await cdp.eval('document.querySelector(".swb-doping .swb-advanced-controls").open=true');
+        await cdp.eval(`${fieldIn('晶体对称去重')}.click()`);
+        await value('替换位点数',2);
+        await screenshot('102-doping-controls',panel,true);
+        await run();await variants(6);await preview();
+        await value('掺杂方案',1);
+        await value('起始编号',7);await value('方案文件名前缀','variants');
+        await clickText(panel+' button','导出方案 ZIP');
+        await wait('doping ZIP is saved by the native bridge','window.fixture.archives.length===1');
+        const archive=await cdp.eval('window.fixture.archives.at(-1)');
+        assert.equal(archive.name,'variants-doping.zip');
+        assert.match(archive.text,/variants-7\.vasp/);
+        assert.match(archive.text,/variants-12\.vasp/);
+        assert.match(archive.text,/manifest\.tsv/);
+        assert.match(archive.text,/F T T/);
+        assert.match(archive.text,/parent_atom_ids_json/);
+        await screenshot('103-doping-preview',panel,true);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('doping controls switch to English','document.querySelector(".swb-doping > summary")?.textContent.includes("Substitutional doping")');
+        await wait('the concentration readout translates in place','document.querySelector(".swb-edit-review").textContent.includes("host sites")');
+        await screenshot('104-doping-preview-en',panel,true);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await closePreview();
+        await value('替换位点数',1);
+        await value('生成方案数',10);
+        const reference=poscar('Ge Si','1 3');
+        await cdp.eval(`(() => { const dt=new DataTransfer();dt.items.add(new File([${q(reference)}],'prior.vasp'));
+            const node=${fieldIn('排除已有结构（本机文件）')};node.files=dt.files;node.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        await run();await variants(3);await preview();await closePreview();
+        await cdp.eval(`${fieldIn('晶体对称去重')}.click()`);
+        await run();await wait('symmetry and prior structures exclude every duplicate',
+            'document.querySelector(".swb-doping .swb-measure").textContent.includes("生成 0 / 10 个方案")');
+        assert.equal(f.files.get(dopingPath),original);
+        await cdp.eval('leaveStructure()');
+        await wait('doping worker released','window.fixture.activeWorkers===0');
+        assert.deepEqual(cdp.errors,[]);
+        assert.deepEqual(f.unexpected,[]);
+        console.log('Doping preview, constraints, undo/redo, ZIP, and symmetry/reference exclusions passed');
+        return;
+    }
 
     if (process.env.RDT_LAMMPS_ONLY === '1') {
         f.files.set(lammpsLog,lammpsTranscript);

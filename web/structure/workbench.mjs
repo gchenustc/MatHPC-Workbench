@@ -26,6 +26,7 @@ import {readScenePicks,saveScenePicks} from './selection-session.mjs';
 import {mountTrajectoryPanel} from './trajectory-panel.mjs';
 import {mountTrajectoryEvents} from './trajectory-events-view.mjs';
 import {mountSurfacePanel} from './surface-panel.mjs';
+import {mountDopingPanel} from './doping-panel.mjs';
 import {createPeriodicVisibility,visibilityAtomKey} from './periodic-visibility.mjs';
 
 const AXES = ['X', 'Y', 'Z'];
@@ -69,7 +70,7 @@ function measurement(points) {
   return Math.atan2(dot(cross(u, v), b) / length, dot(u, v)) * (180 / Math.PI);
 }
 
-export function mountWorkbench(container, {path, source, sessionKey, onClose, onExport, onExportImage, onExportMsd, onExportAnalysis, onExportBatch, onVaspLink, onLammpsFrameLinked, onLammpsLink, hasLammpsLink, onDumpMap, onChart, initialFocus, cp2k, multiwfn}) {
+export function mountWorkbench(container, {path, source, sessionKey, onClose, onExport, onExportImage, onExportMsd, onExportAnalysis, onExportBatch, onExportDoping, onVaspLink, onLammpsFrameLinked, onLammpsLink, hasLammpsLink, onDumpMap, onChart, initialFocus, cp2k, multiwfn}) {
   const doc = container.ownerDocument, win = doc.defaultView;
   const storageKey = sessionKey && 'rdt.structure.session.v1:'+sessionKey;
   const defaultViewKey = storageKey && storageKey.replace('.v1:','.defaults.v1:');
@@ -1022,7 +1023,12 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const mountControls = {doc,el,button,field,input,choices,onSubmit,help};
   const modeling = mountSurfacePanel({...mountControls,frame:active,editable,basis:() => latticeConstraints ? 'lattice' : 'cartesian',
     preview:(model,report) => previewEdit(model,report,{index:-1,showFrame:true,anchor:modeling.panel}),invalidate:clearEdit});
-  const editTools = toolGroup('编辑',false,draftTools,lammpsCard,atomCard,cellCard,modeling.panel);
+  const doping=source.computeDoping && mountDopingPanel({...mountControls,frame:active,editable,picked:selectedAtomIndices,
+    basis:()=>latticeConstraints ? 'lattice' : 'cartesian',run:source.computeDoping,cancel:source.cancelDoping,save:onExportDoping,
+    serialize:(frame,format)=>produceExport(frame,format,exportPrecision.valueAsNumber),
+    preview:(frame,report,sites)=>previewEdit(frame,report,{index:sites[0],showFrame:true,showImages:true,highlighted:new Set(sites),anchor:doping.previewAnchor}),
+    invalidate:()=>{if (editReview?.anchor===doping.previewAnchor) clearEdit();}});
+  const editTools = toolGroup('编辑',false,draftTools,lammpsCard,atomCard,cellCard,...(doping ? [doping.panel] : []),modeling.panel);
   const isOriginalTrajectory = () => isTrajectory && !draftView && Boolean(sourceFrame);
   const selectionTools = mountSelectionPanel({...mountControls,frame:active,ordinal:() => draftView ? draft?.ordinal ?? ordinal : ordinal,
     available:() => count,layer:activePlane,picked:() => selected,original:isOriginalTrajectory,sessionKey,
@@ -1202,6 +1208,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     atoms:{label:'编辑原子与约束',hint:'选择单个原子或批量调整坐标、元素和约束。',target:atomCard},
     cell:{label:'修改晶胞或扩胞',hint:'修改晶格、周期边界或扩胞倍数。',target:cellCard},
     modeling:{label:'晶面建模与矩阵超胞',short:'晶面建模',hint:'按晶面切 slab、设置真空和终止层，或做非对角扩胞。',target:modeling.panel},
+    ...(doping && {doping:{label:'替位掺杂',hint:'替换画布选中的原子，或生成、预览和导出多种掺杂分布。',keywords:'掺杂 替换 dopant substitution',target:doping.panel}}),
     selection:{label:'原子选择集与属性着色',short:'原子选择集',hint:'按元素、晶层、位移或配位数筛选和着色，保存选中的原子。',target:selectionTools.panel},
     paths:{label:'原子迁移轨迹线',hint:'沿原子 ID 追踪迁移路径和跨周期位移。',target:paths.panel,disabled:() => !isTrajectory},
     compare:{label:'并排或叠加对比',short:'结构对比',hint:'打开另一条轨迹，手动选帧或按步号和时间联动。',keywords:'位移 RMS 同步',target:comparison.panel},
@@ -1232,7 +1239,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     quick:[features.appearance,features.selection,features.compare,features.rdf,features.modeling,features.batch,features.sessions,features.tasks],
     groups:[['观察与测量',[features.appearance,features.mirrors,features.bonds,features.measurement]],
       ['结构与轨迹分析',[features.selection,...(lammpsProperties ? [features.lammpsProperties] : []),...(isTrajectory ? [features.paths] : []),features.hydrogen,features.electronic,features.compare,features.rdf,features.msd,features.symmetry]],
-      ['编辑、导出与恢复',[features.atoms,features.cell,features.modeling,features.batch,features.image,features.sessions,features.tasks]]]});
+      ['编辑、导出与恢复',[features.atoms,features.cell,...(doping ? [features.doping] : []),features.modeling,features.batch,features.image,features.sessions,features.tasks]]]});
   const editBox = section('预览结构修改');
   editBox.classList.add('swb-edit-review'); editBox.hidden = true;
   const editSummary = el('div', 'swb-hint'); editSummary.setAttribute('role', 'status');
@@ -1607,18 +1614,18 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       else if (anchor!==atomForm) viewport.fit();
     }
   }
-  function previewEdit(frame,text,{index=selected,showFrame=false,showImages=false,anchor}={}) {
+  function previewEdit(frame,text,{index=selected,showFrame=false,showImages=false,highlighted,anchor}={}) {
     clearReview();
     const base=active();
     const camera=editReview?.showFrame && editReview.base===base ? editReview.camera : viewport.camera();
-    editReview={base,frame,index,showFrame,showImages,anchor,camera};
+    editReview={base,frame,index,showFrame,showImages,highlighted,anchor,camera};
     editSummary.textContent = text;
     editBox.classList.toggle('swb-inline-edit-review',Boolean(anchor));
     if (anchor) anchor.after(editBox);
     else columns.before(editBox);
     editBox.hidden = false;
     renderNav();
-    if (showFrame) { renderCoordination(); renderVisual([]); if (anchor!==atomForm) viewport.fit(); }
+    if (showFrame) { renderCoordination(); renderVisual([]); if (anchor!==atomForm && !highlighted) viewport.fit(); }
     acceptEdit.focus({preventScroll:true});
   }
   function commitEdit() {
@@ -1685,6 +1692,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     msd.update(count);
     rdf.update(count);
     lammpsProperties?.update(count);
+    doping?.update();
     selectionTools.update(); paths.update(); modeling.update();
     updateBatchRange();
     saveSessionButton.disabled = loading || !active();
@@ -2380,7 +2388,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       markKeptAtoms:!preview && filter && imagePanel.open && imagePanel.getClientRects().length>0,
       background:appearance.background === 'custom' ? appearance.custom : ({black:'#000000',white:'#ffffff'})[appearance.background],
       size:appearance.size, styles:appearance.styles, bondLabels:bondLabels.checked,
-      selectionHighlight:highlight,atomColor:electronicView.color || visualSelection.color,paths:!preview && paths.visual(ordinal),
+      selectionHighlight:editReview?.highlighted ?? highlight,atomColor:electronicView.color || visualSelection.color,paths:!preview && paths.visual(ordinal),
       analysisLines:[...hydrogenLines,...electronicLines],
       analysisPoints:[...(layerView?.isolate ? [] : electronicView.points.filter(point=>point.anchor===undefined || shownAtom(point.anchor))),
         ...hydrogenEndpoints],
@@ -2416,6 +2424,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     measureOverlay.hidden=!mode;
     measureOverlay.textContent=mode ? measureOut.textContent : '';
     renderBatch(); renderCoordination(); renderVisual(points);
+    doping?.update();
   }
   function renderFrameLabel() {
     const frame = active(), index = draftView ? draft.ordinal : ordinal;
@@ -3130,7 +3139,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     batchJob?.abort();
     win.removeEventListener('storage',refreshTaskStorage); win.removeEventListener(jobEvent,showTaskProgress);
     selectionTools.dispose(); paths.dispose(); modeling.dispose();trajectoryEventPanel.dispose();hydrogen.dispose();electronic.dispose();
-    stopPlayback(); help.dispose(); msd.dispose(); rdf.dispose(); lammpsProperties?.dispose(); comparison.dispose(); symmetry.dispose(); lammpsPanel?.dispose(); viewport.dispose(); root.remove();
+    stopPlayback(); help.dispose(); msd.dispose(); rdf.dispose(); lammpsProperties?.dispose(); doping?.dispose(); modeling.dispose();
+    comparison.dispose(); symmetry.dispose(); lammpsPanel?.dispose(); viewport.dispose(); root.remove();
   }
 
   render();

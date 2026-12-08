@@ -47,3 +47,9 @@ Remove-Item Env:RDT_STRICT_FORMAT_AUDIT
 默认把六个已知问题保留为 TODO 断言。严格模式将它们计为失败，可用于验证后续修复。设置 `RDT_VASP_PUBLIC_FIXTURES` 后运行 C35，设置 `RDT_CP2K_SAMPLES` 后运行 C36。外部样本保存在本机测试目录。案例使用与工作台相同的结构解析和计算模块，另通过 Edge 回环流程核对工作台、分析面板、导出和异常入口。
 
 兼容性问题定位入口为 `web/structure/pdb.mjs`、`web/structure/cp2k-input.mjs` 与 `web/structure/cp2k-output.mjs`。日志与轨迹的交叉比较覆盖 CP2K 9.1 和公开 VASP 样本。LAMMPS、CIF、普通 PDB 及 ExtXYZ 的新增边界案例使用合成输入。
+
+## 2.0.0 复测
+
+- C19 保留已闭合的 PDB 模型，并提示缺少 `ENDMDL` 的末帧。C20 遇到 `END` 后的第二个结构时提示拆分条目。
+- C23 验证 `.FALSE.` 时仍按 Cartesian 单位读取坐标。C29 验证 `ANGLES` 与 `ALPHA_BETA_GAMMA` 的晶胞一致。C28 会指出尚未读取的外部晶胞文件。
+- C33 保留 `.ener` 记录中的步号、时间及可用数值。溢出的列留空。六项都纳入常规回归，运行 `node --test tools/test_format_compatibility.js` 即可复测。

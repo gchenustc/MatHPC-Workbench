@@ -14,7 +14,7 @@ contextBridge.exposeInMainWorld('rdtNative', {
     endStructureBatch: () => ipcRenderer.invoke('rdt-structure-batch-end'),
     saveStructureImage: (name, format, bytes) => ipcRenderer.invoke('rdt-save-structure-image', {name, format, bytes}),
     saveAnalysisPdf: (name,svg,width,height) => ipcRenderer.invoke('rdt-save-analysis-pdf',{name,svg,width,height}),
-    saveCp2kArchive: (name,bytes) => ipcRenderer.invoke('rdt-save-cp2k-archive',{name,bytes}),
+    saveCp2kArchive: (name,bytes,kind) => ipcRenderer.invoke('rdt-save-cp2k-archive',{name,bytes,kind}),
     checkCp2kWsl: payload => ipcRenderer.invoke('rdt-cp2k-check-wsl',payload),
     openStructureWindow: (server,path,mode,focus) => ipcRenderer.invoke('rdt-open-structure-window',{server,path,mode,focus}),
     onScientificFocus: callback => { ipcRenderer.on('rdt-scientific-focus',(_event,value)=>callback(value)); },

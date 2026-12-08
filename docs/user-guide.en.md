@@ -455,6 +455,16 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 
 <a name="trajectory-analysis"></a>
 
+### 2.16 Substitutional doping
+
+1. Open an ordered structure, or choose **Copy current frame** for a trajectory. Expand **Edit → Substitutional doping**. Choose the host and dopant elements. For **Replace selected sites**, select atoms in the viewport or atom table. The panel shows how many selected atoms belong to the host element.
+2. In **Generate variants**, enter the number of sites to replace and the number of configurations to generate. Enable **Use selected sites only** to restrict the search to the selected subset. The number of substitutions is an integer. The review shows the percentages relative to the host sublattice and the whole structure. The same template, site order, parameters, and random seed reproduce the variant order.
+3. **Merge symmetry equivalents** is available for cells with three confirmed periodic axes and angstrom coordinates. It uses the symmetry operations of the input cell and checks atom types and fixed directions. For molecules, slabs with nonperiodic axes, and unusually large or ambiguous cells, use site-based generation. You can also choose local structures to exclude. Use single-frame, unrelaxed configurations with the same original cell vectors, periodicity, sites, elements, and substitution count. The panel distinguishes an exhausted search from the search limit. The replaceable sites must be fully occupied.
+4. Click **Generate doping preview** and switch between variants. The viewport highlights substituted sites and retains the camera orientation. **Apply edits** commits the current variant to the working copy, with undo and redo. Substitutions preserve the coordinates, atom IDs, and fixed axes. Calculated forces and moments are cleared, along with the old type, mass, charge, and velocity of replaced atoms. The applied copy is available to the usual structure export and input preparation tools.
+5. To keep several variants, use **Export variants ZIP** before applying one to the copy. Select POSCAR or ExtXYZ, a filename prefix, and the starting number. The local archive contains the structures plus `manifest.tsv`, with the parent-site IDs and applicable export warnings. Use the format that matches your fixed-axis basis. For VASP, check the species order when preparing `POTCAR`.
+
+![Doping preview, highlighted sites, and batch export](images/104-doping-preview-en.png)
+
 ## 3. Trajectory, local structure, and Multiwfn
 
 - [3.1 MSD, unwrapping, drift correction, and diffusion](#msd)

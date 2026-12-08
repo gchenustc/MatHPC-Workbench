@@ -324,17 +324,18 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
     if (/\bPROGRAM ENDED AT\b/.test(line)) {discardPendingSummary();run.ended=true;run.meta.completed=true;}
   }
 
-  function fileRow(type,line,at,end) {
+  function fileRow(type,line) {
     const detected=tableKind(line);
     if (detected===type) { segment=undefined;return; }
     if (!line || line.startsWith('#')) return;
     const fields=parts(line).map(number), [step,time,...values]=fields;
     const columns=type==='ener' ? 7 : type==='cell' ? 12 : 11;
-    if (fields.length!==columns || !Number.isSafeInteger(step) || !fields.every(finite)) return;
+    if (fields.length!==columns || !Number.isSafeInteger(step) || !finite(time) || type!=='ener' && !values.every(finite)) return;
     if (!segment || step<=segment.rows.at(-1)?.step || time<segment.rows.at(-1)?.time) {
       segment={rows:[]};runs.push(segment);
     }
-    const valuesByType=type==='ener' ? {kinetic:values[0],temperature:values[1],potential:values[2],conserved:values[3],cpu:values[4]} :
+    const valuesByType=type==='ener' ? Object.fromEntries(['kinetic','temperature','potential','conserved','cpu']
+      .flatMap((key,i)=>finite(values[i]) ? [[key,values[i]]] : [])) :
       type==='cell' ? latticeFields(values) : Object.fromEntries(values.map((n,i)=>[tensorKeys[i],n/1e4]));
     segment.rows.push(finishValues({step,time,...valuesByType}));
   }
@@ -387,7 +388,7 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
     if (kind==='log' || kind==='blocks') logLine(line,at,end);
     else if (pdb) pdbLine(raw,at,end,lineNumber);
     else if (kind==='force-xyz' || kind==='trajectory') xyzLine(line,at,end);
-    else if (kind) fileRow(kind,line,at,end);
+    else if (kind) fileRow(kind,line);
   }
   function result(strict) {
     let visible=runs.slice();

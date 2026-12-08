@@ -602,7 +602,7 @@ function nav() {
     // Remove only generated nav buttons and any previous footer, keep the brand.
     bar.querySelectorAll('button, .foot').forEach(el => el.remove());
     const foot = document.createElement('div'); foot.className = 'foot';
-    foot.textContent = 'v1.1.9 · 本地运行 · 数据仅存本机';
+    foot.textContent = 'v2.0.0 · 本地运行 · 数据仅存本机';
     bar.appendChild(foot);  // footer must be a child before insertBefore can target it
     const themeBtn = document.createElement('button');
     themeBtn.className = 'theme-toggle';
@@ -1491,15 +1491,16 @@ async function saveAnalysisDat(session, name, text) {
     }
     return downloadStructureBlob(name,new Blob([text],{type:'text/plain;charset=utf-8'}));
 }
-async function saveCp2kArchive(name,files) {
+async function saveStructureArchive(name,files,kind) {
     const {batchArchive}=await import('/structure/batch.mjs');
     const zip=batchArchive(files);
-    if (zip.size>64*1024*1024) throw Error('CP2K 项目 ZIP 超过 64 MiB。');
+    if (zip.size>64*1024*1024) throw Error(kind==='doping' ? '掺杂 ZIP 过大，请减少方案数量后重新生成。' : 'CP2K 项目 ZIP 超过 64 MiB。');
     if (!window.rdtNative?.saveCp2kArchive) return downloadStructureBlob(name,zip);
-    const result=await window.rdtNative.saveCp2kArchive(name,await zip.arrayBuffer());
+    const result=await window.rdtNative.saveCp2kArchive(name,await zip.arrayBuffer(),kind);
     if (result?.error) throw Error(result.error);
     return result;
 }
+const saveCp2kArchive=(name,files)=>saveStructureArchive(name,files,'cp2k');
 function cp2kPreflight(server,directory,signal) {
     return {remoteDirectory:directory,localAvailable:Boolean(window.rdtNative?.checkCp2kWsl),
         check:async ({mode,...payload})=>{
@@ -1832,6 +1833,9 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
         source.getFrame = index => parser.request('frame', {index});
         source.stepAt = index => parser.request('stepAt',{index});
         source.nearestStep = step => parser.request('nearestStep',{step});
+        source.computeDoping=(frame,settings,onProgress)=>trackStructureTask(session,'替位掺杂',report=>
+            parser.request('doping',{frame,settings},progress=>{report(progress.done,progress.total);onProgress?.(progress);}));
+        source.cancelDoping=()=>parser.request('cancelDoping');
         let msdAbort;
         source.computeMsd = (settings,lammpsSettings,onProgress) => trackStructureTask(session,'MSD',async report=>{
             const controller=msdAbort=new AbortController();
@@ -1947,6 +1951,7 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
                 }},
             onExportMsd: text => saveStructureAnalysis(session,'msd',text),
             onExportAnalysis: (kind,text) => saveStructureAnalysis(session,kind,text),
+            onExportDoping: (name,files)=>saveStructureArchive(name,files,'doping'),
             onExportBatch: data => trackStructureTask(session,'批量结构导出',report =>
                 saveStructureBatch(session,{...data,onProgress:(done,total,written) => {
                     report(done,total); data.onProgress?.(done,total,written);

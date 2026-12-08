@@ -262,6 +262,8 @@
 .swb .swb-msd-chart { display: block; width: 100%; height: clamp(250px,43dvh,420px); }
 .swb .swb-msd-chart { touch-action: none; }
 .swb .swb-lammps-properties .swb-form { display: grid; gap: 7px; }
+.swb .swb-doping .swb-form, .swb .swb-doping-results { display: grid; gap: 7px; }
+.swb .swb-doping-results { margin-block-start: 8px; border-block-start: 1px solid var(--swb-border); padding-block-start: 8px; }
 .swb .swb-property-line { display: block; }
 .swb .swb-fit-controls { padding-block: 6px; }
 .swb .swb-fit-result {

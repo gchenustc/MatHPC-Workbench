@@ -20,7 +20,7 @@ async function symmetryLibrary() {
     return library;
 }
 
-export async function standardizeCrystal(frame, tolerance) {
+export async function analyzeCrystalCell(frame, tolerance, siteKeys) {
     if (!Number.isFinite(tolerance) || tolerance < .00001 || tolerance > .2)
         throw new Error('识别容差范围为 0.00001–0.2 Å。');
     if (!isAngstrom(frame) || !knownPeriodicAxes(frame).every(Boolean) || !frame.cell)
@@ -32,12 +32,19 @@ export async function standardizeCrystal(frame, tolerance) {
         throw new Error('空间群识别需要已知的元素，请先确认元素映射。');
     const transform = coordinateTransform(frame.cell,frame.origin);
     const moyo = await symmetryLibrary();
+    const keys=siteKeys ?? frame.atoms.map(atom=>atom.element);
+    const numbers=new Map([...new Set(keys)].map((key,i)=>[key,i+1]));
     const input = {
         lattice:{basis:frame.cell.flat()},
         positions:frame.atoms.map(atom => transform.toFractional(atom.position).map(x => x-Math.floor(x))),
-        numbers:frame.atoms.map(atom => species.indexOf(atom.element)+1)
+        numbers:keys.map(key=>numbers.get(key))
     };
     const result = moyo.analyze_cell(JSON.stringify(input),tolerance,'Standard');
+    return {input,result,species};
+}
+
+export async function standardizeCrystal(frame, tolerance) {
+    const {input,result,species}=await analyzeCrystalCell(frame,tolerance);
     const primitive = result.prim_std_cell;
     const cell = matrix(primitive.lattice.basis), toPrimitive = coordinateTransform(matrix(result.prim_std_linear));
     const toCartesian = coordinateTransform(cell);

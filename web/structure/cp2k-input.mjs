@@ -36,7 +36,7 @@ function quantities(fields,count) {
 function cellGeometry(node) {
   if (!node) return null;
   const abc=keyword(node,'ABC'), vectors=['A','B','C'].map(key=>keyword(node,key));
-  const angles=keyword(node,'ALPHA_BETA_GAMMA');
+  const angles=node.rows.findLast(row=>/^(?:ALPHA_BETA_GAMMA|ANGLES)$/i.test(row[0]))?.slice(1) ?? [];
   let cell;
   if (vectors.some(v=>v.length)) {
     if (!vectors.every(v=>v.length) || abc.length) throw Error('CP2K 晶胞向量 A/B/C 不完整，或与 ABC 同时定义。');
@@ -44,6 +44,7 @@ function cellGeometry(node) {
   } else if (abc.length) {
     const values=angles[0]?.startsWith('[') ? angles.slice(1) : angles;
     if (angles[0]?.startsWith('[') && !/^\[(?:deg|degree)\]$/i.test(angles[0])) throw Error('未识别的 CP2K 晶胞角度单位。');
+    if (angles.length && (values.length!==3 || !values.map(num).every(Number.isFinite))) throw Error('CP2K 晶胞须提供三个有限的角度。');
     cell=cellFromParameters(...quantities(abc,3),...(values.length ? values.map(num) : [90,90,90]));
   }
   const periodic=(keyword(node,'PERIODIC')[0] || 'XYZ').toUpperCase();
@@ -76,8 +77,10 @@ function parseTree(text) {
 }
 function atomRows(node,kinds,geometry,bare=false) {
   if (!node) return [];
-  const scaled=node.rows.find(row=>row[0].toUpperCase()==='SCALED');
-  const fractional=Boolean(scaled && !/^(?:F|FALSE|NO|OFF|0)$/i.test(scaled[1] ?? ''));
+  const scaled=node.rows.findLast(row=>row[0].toUpperCase()==='SCALED');
+  const value=(scaled?.[1] ?? 'TRUE').replace(/^\.(.+)\.$/,'$1');
+  if (scaled && !/^(?:T|TRUE|YES|ON|1|F|FALSE|NO|OFF|0)$/i.test(value)) throw Error('CP2K SCALED 需要有效的逻辑值。');
+  const fractional=Boolean(scaled && /^(?:T|TRUE|YES|ON|1)$/i.test(value));
   const scale=fractional ? 1 : multiplier(keyword(node,'UNIT')[0]);
   const transform=fractional && geometry?.cell ? coordinateTransform(geometry.cell) : null;
   if (fractional && !transform) throw Error('分数坐标需要完整晶胞。');
@@ -265,6 +268,7 @@ export function decorateCp2kFrame(frame,reference) {
   if (matchedCell) cell=current.cellVectors;
   else if (!cell && (!model.dynamicCell || initial)) cell=model.cell?.cell ?? null;
   if (!cell && model.dynamicCell && !initial) warnings.push('当前步未匹配到变晶胞记录。');
+  if (!cell && model.cell?.file) warnings.push('输入引用外部晶胞文件 CELL_FILE_NAME '+model.cell.file+'，当前结构尚未载入该晶胞。');
   const pbc=cell && model.cell ? model.cell.pbc : frame.pbc;
   let atoms=frame.atoms;
   if (model.fixed.length) {

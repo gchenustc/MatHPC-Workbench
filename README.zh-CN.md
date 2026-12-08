@@ -4,7 +4,7 @@
 
 [中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases)
 
-[Windows 1.1.9](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v1.1.9) 支持从 LAMMPS dump 绘制原子属性曲线，MSD 增加类型和分子分组，RDF 和配位统计可选原子类型对。
+[Windows 2.0.0](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.0.0) 在结构工作台加入替位掺杂，支持交互选点、对称去重、方案预览及批量 ZIP 导出。
 
 RemoteDrive-Term 是一款在本地可视化和操作的 Windows 工作台，面向计算材料和分子模拟。你可以在桌面查看远程文件与结构、编辑结构副本、分析轨迹与计算结果、准备输入并导出图表。文件、终端和作业通过 SSH/SFTP 使用所选服务器。通过 **设置 → 语言** 切换简体中文和 English。
 
@@ -16,6 +16,7 @@ RemoteDrive-Term 是一款在本地可视化和操作的 Windows 工作台，面
 | --- | --- | --- |
 | 管理远程计算 | 文件、终端、作业、传输 | 文件上传和下载、文本查看、作业关注、算例整理 |
 | 查看和编辑结构 | 打开可识别的结构文件 | 晶胞、周期镜像、约束、结构副本、PNG/TIFF 和结构文件 |
+| 构建掺杂结构 | 结构工作台 → 编辑 → 替位掺杂 | 手动替换、可复现的候选生成、对称和对照排除、高亮预览及结构 ZIP |
 | 分析轨迹 | 结构工作台 → 分析 | MSD、扩散系数、RDF、配位、氢键、占据率、轨迹事件 |
 | 查看 VASP 输出 | 打开 OUTCAR 或算例的电子结构入口 | 能量、温度、力、磁矩、能带、态密度、功函数和 DAT |
 | 查看 CP2K 输出 | 右键文件 → CP2K 计算分析 | 日志与配套文件对齐、PDB/XYZ 当前步、NEB、振动和自由能 |
@@ -75,7 +76,7 @@ Multiwfn 官方网站 [www.umsyar.com/multiwfn/](https://www.umsyar.com/multiwfn
 1. T. D. Kühne et al. “CP2K: An electronic structure and molecular dynamics software package – Quickstep: Efficient and accurate electronic structure calculations.” *The Journal of Chemical Physics*, **152**, 194103 (2020). [DOI: 10.1063/5.0007045](https://doi.org/10.1063/5.0007045)
 2. M. Iannuzzi et al. “The CP2K Program Package Made Simple.” *The Journal of Physical Chemistry B*, **130**, 1237–1310 (2026). [DOI: 10.1021/acs.jpcb.5c05851](https://doi.org/10.1021/acs.jpcb.5c05851)
 
-感谢 Kohei Shinohara 和 Moyo 贡献者。结构工作台使用 Moyo 进行晶体对称性识别与晶胞标准化。[Moyo 官方网站 spglib.github.io/moyo](https://spglib.github.io/moyo/) · [官方引用说明](https://github.com/spglib/moyo#how-to-cite-moyo-and-its-interfaces)
+感谢 Kohei Shinohara 和 Moyo 贡献者。结构工作台使用 Moyo 识别晶体对称性、标准化晶胞，以及取得替位掺杂的母晶胞对称操作。候选生成流程参考维护者的 `dope` 脚本及其中使用的 pymatgen `StructureMatcher`。 [Moyo 官方网站](https://spglib.github.io/moyo/) · [Moyo 官方引用说明](https://github.com/spglib/moyo#how-to-cite-moyo-and-its-interfaces) · [pymatgen 官方文档](https://pymatgen.org/pymatgen.core.html)
 
 1. Kohei Shinohara. *moyo: A fast and robust crystal symmetry finder, written in Rust*. Figshare 软件条目 (2026). [DOI: 10.6084/m9.figshare.31081162.v1](https://doi.org/10.6084/m9.figshare.31081162.v1)
 

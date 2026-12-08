@@ -488,13 +488,14 @@ app.whenReady().then(async () => {
         try {return await checkCp2kInWsl(payload);}
         catch(error) {return {error:error.message};}
     });
-    ipcMain.handle('rdt-save-cp2k-archive',async (ev,{name,bytes}={})=>{
+    ipcMain.handle('rdt-save-cp2k-archive',async (ev,{name,bytes,kind}={})=>{
         const owner=isAppFrame(ev) ? mainWindow : structureContext(ev)?.win;
         if (!owner) return {cancelled:true};
         if (!validExportName(name) || !name.endsWith('.zip') || !(bytes instanceof ArrayBuffer) ||
             bytes.byteLength<22 || bytes.byteLength>64*1024*1024)
-            return {error:'CP2K 项目 ZIP 超过 64 MiB 或名称无效。'};
-        return saveGeneratedFile(owner,name,Buffer.from(bytes),label('保存 CP2K 项目 ZIP'),[{name:'ZIP',extensions:['zip']}]);
+            return {error:kind==='doping' ? '掺杂 ZIP 超过 64 MiB 或名称无效。' : 'CP2K 项目 ZIP 超过 64 MiB 或名称无效。'};
+        const title=label(kind==='doping' ? '保存掺杂方案 ZIP' : '保存 CP2K 项目 ZIP');
+        return saveGeneratedFile(owner,name,Buffer.from(bytes),title,[{name:'ZIP',extensions:['zip']}]);
     });
     ipcMain.handle('rdt-save-as', async (ev, name) => {
         if (!isAppFrame(ev) || typeof name !== 'string' || !mainWindow) return {cancelled: true};

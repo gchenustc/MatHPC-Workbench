@@ -246,7 +246,7 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 2. Choose an axis view and projection as needed.
 3. In Display, toggle the cell outline and set color, width, and opacity.
 4. Set the background from the viewport toolbar.
-5. Choose crystal axis **a**, **b** or **c**. In **Rotation angle**, pick a preset or choose **Custom angle** and enter a signed or fractional number, such as `-37.5`. Press Enter or select **Rotate about crystal axis**. The axis follows the current cell, including skew cells. Mouse dragging uses the screen axes with the same horizontal and vertical sensitivity.
+5. In **Screen rotation axis**, choose horizontal X, vertical Y, or screen-normal Z. **Rotation angle** starts at 5°. Choose 10°, another preset, or **Custom angle** and enter a signed or fractional number such as `-37.5`. Press Enter in the custom field or click **Rotate view**. The axes stay fixed to the screen as the structure turns. This also works for structures without a cell.
 
 [Screenshot 03](images/03-workbench.png)
 
@@ -272,7 +272,9 @@ Open **Display → Style presets**. Enter a name, choose the scope, and select *
 - **Basic style** works across structures. It includes cell lines, atom and bond appearance, element-specific colors and sizes, materials, and lighting.
 - **System style** also includes rotation, zoom, pan, outside-cell atom style, bond cutoffs, image ranges, projection, and filters. Apply it to structures with the same elements, periodic axes and length units. Framing scales with the target structure and canvas. Per-atom, per-bond and retained-object settings also require matching atom IDs, elements and order. Older presets still apply their saved appearance. Set a view and save under the same name to add camera framing. Presets are stored locally.
 
-![Custom crystal-axis rotation and a system style with camera view](images/120-system-style-view-en.png)
+After applying or saving a preset, click **Style name** to enter another name. To update an existing preset, enter its name, click **Save style**, then click **Replace style** in the panel.
+
+![Screen-axis rotation controls and a system style with a saved view](images/120-system-style-view-en.png)
 
 ![Combined appearance tools with HSL and selected-atom opacity](images/108-atom-bond-appearance-en.png)
 
@@ -422,8 +424,8 @@ Open **Display → Style presets**. Enter a name, choose the scope, and select *
 
 ### 2.13 Quick sessions, named sessions, and drafts
 
-1. Use Save session to record the workspace for the current file.
-2. In Session manager, name, load, or delete a session.
+1. The workbench opens with defaults. When opened directly from a file, a trajectory starts at its first frame.
+2. Use **Save session** to record the current frame, view, selection, and analysis settings. In **Session manager**, choose **Last Quick Save** or a named session and click **Restore Selected Session**. Saved styles are available separately under **Display → Style presets**.
 3. To return to the source, confirm that you are deleting the quick session or use the offered default-view and draft options.
 4. Structural editing operates on the frame copy.
 5. Export generates a structure file at the chosen destination.

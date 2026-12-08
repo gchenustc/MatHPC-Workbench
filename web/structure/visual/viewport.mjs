@@ -1004,10 +1004,10 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       orientation=fromAngles(radial ? Math.atan2(-x,z) : 0,Math.atan2(y,radial));
       fit();
     },
-    rotateAround(axis,angle) {
-      const length=norm(axis);
-      if (!(length>0) || !Number.isFinite(length) || !Number.isFinite(angle)) return;
-      orientation=compose(orientation,rotation(axis.map(value=>value/length),angle));schedule();
+    rotateAboutScreenAxis(axisIndex,angle) {
+      const axis=IDENTITY[axisIndex];
+      if (!axis || !Number.isFinite(angle)) return;
+      orientation=compose(rotation(axis,angle),orientation);schedule();
     },
     centerOn(point) { center = [...point]; panX = panY = 0; schedule(); },
     reset() { orientation=initialOrientation();fit(); },

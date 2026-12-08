@@ -540,6 +540,10 @@ async function exercise(cdp, f) {
         node.click();
     })()`);
     const button = label => clickText('.swb button:not([role=tab])', label);
+    const restoreQuick=async()=>{
+        await wait('workbench can open session manager','[...document.querySelectorAll(".swb button")].some(node=>node.textContent==="会话管理" && !node.disabled)');
+        await button('会话管理');await set('已保存会话','quick');await button('恢复所选会话');
+    };
     const nav = label => cdp.eval(`(() => {
         const node = [...document.querySelectorAll('#sidebar button')].find(n => n.textContent.endsWith(${q(label)}));
         if (!node) throw Error('Missing navigation: ' + ${q(label)}); node.click();
@@ -636,8 +640,10 @@ async function exercise(cdp, f) {
             await wait('structure is ready',`document.querySelector('.swb-path')?.textContent===${q(path)} && document.querySelector('.swb-frame-label')?.textContent.includes('个原子')`);
         };
         await load(perovskitePath,'poscar');
-        await set('旋转轴','2');await set('旋转角度',90);
-        const original=await canvasImage();await button('旋转晶轴');const turned=await canvasImage();
+        assert.equal(await cdp.eval(field('旋转角度')+'.value'),'5');
+        assert.ok(await cdp.eval(`[...(${field('旋转角度')}).options].some(option=>option.value==='10')`));
+        await set('屏幕旋转轴','2');await set('旋转角度',10);
+        const original=await canvasImage();await button('旋转视图');const turned=await canvasImage();
         assert.ok(turned!==original);
         await button('撤销');assert.equal((await canvasImage())===original,true);
         await button('重做');assert.equal((await canvasImage())===turned,true);
@@ -656,13 +662,26 @@ async function exercise(cdp, f) {
             return cdp.eval(`JSON.parse(localStorage.getItem(${q('rdt.structure.session.v1:'+JSON.stringify([sid,path]))})).camera`);
         };
         await click(actions+' > summary');
-        await set('样式名称','Crystal appearance');await button('保存样式');
+        const nameField=field('样式名称');
+        const typeStyleName=async text=>{
+            const {x,y}=await cdp.eval(`(() => {
+                const node=${nameField};node.scrollIntoView({block:'center'});
+                const rect=node.getBoundingClientRect();return {x:rect.left+8,y:rect.top+rect.height/2};
+            })()`);
+            await cdp.send('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',buttons:1,clickCount:1});
+            await cdp.send('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1});
+            assert.equal(await cdp.eval(`document.activeElement===${nameField}`),true);
+            await cdp.send('Input.insertText',{text});
+            assert.equal(await cdp.eval(nameField+'.value'),text);
+        };
+        await typeStyleName('Crystal appearance');await button('保存样式');
         await set('a 轴每侧',1);await set('晶胞外原子样式','solid');
         const solid=await canvasImage();await set('晶胞外原子样式','translucent');
         assert.ok((await canvasImage())!==solid,'solid and translucent mirrors paint differently');
         await button('＋');await button('＋');
         const savedCamera=await readCamera(perovskitePath);
         await set('保存内容','system');await set('样式名称','SrTiO3 system');await button('保存样式');
+        await set('旋转角度',5);
         await screenshot('119-system-style-view',actions,true);
         await cdp.eval('window.rdtLocale.setLanguage("en")');
         await wait('style controls switch to English',`document.querySelector('${actions} > summary')?.textContent==='Style presets'`);
@@ -674,10 +693,30 @@ async function exercise(cdp, f) {
         assert.equal(await cdp.eval(field('a 轴每侧')+'.value'),'1');
         assert.equal(await cdp.eval(field('晶胞外原子样式')+'.value'),'translucent');
         assert.deepEqual(await readCamera(perovskitePath),savedCamera,'on the original geometry, camera framing is reproduced exactly');
+        await typeStyleName('SrTiO3 system');await button('保存样式');
+        assert.deepEqual(cdp.dialogs,[],'same-name confirmation stays inside the panel');
+        await clickText(actions+' button','取消');
+        assert.equal(await cdp.eval(`document.activeElement===${nameField} && ${nameField}.value==='SrTiO3 system'`),true);
+        await button('保存样式');await button('替换样式');
+        assert.equal(await cdp.eval(nameField+'.value'),'');
+        assert.equal(await cdp.eval(field('已保存样式')+'.options.length'),2);
         await button('撤销');assert.equal(await cdp.eval(field('a 轴每侧')+'.value'),'0');
         assert.deepEqual(await readCamera(perovskitePath),beforeApply,'undo restores display and camera together');
         await button('重做');assert.deepEqual(await readCamera(perovskitePath),savedCamera);
         const choosePreset=name=>cdp.eval(`(() => {const list=${field('已保存样式')};list.value=[...list.options].find(option=>option.textContent===${q(name)}).value;list.dispatchEvent(new Event('change'));})()`);
+        await button('关闭工作台');
+        await load(perovskitePath,'poscar');
+        assert.equal(await canvasImage(),original,'reopening the same file starts with default appearance and view');
+        await restoreQuick();
+        await wait('explicit quick save restoration','document.querySelector(".swb-status").textContent.includes("已恢复")');
+        assert.equal(await cdp.eval(field('a 轴每侧')+'.value'),'1');
+        await button('关闭工作台');
+        f.files.set(noCellPath,'3\nSynthetic molecule\nO 0 0 0\nH 0.9 0 0\nH 0 0.9 0\n');
+        await load(noCellPath,'extxyz');
+        assert.equal(await cdp.eval(field('定向观察')+'.disabled'),true);
+        const moleculeView=await canvasImage();
+        await set('屏幕旋转轴','1');await button('旋转视图');
+        assert.notEqual(await canvasImage(),moleculeView,'numeric rotation works without a cell');
         await button('关闭工作台');
         f.files.set(slabPath,perovskite.replace('1.0\n','1.5\n').replace('1 1 3','1 1 2').replace('0 0.5 0.5\n',''));
         await load(slabPath,'poscar');await click(actions+' > summary');await choosePreset('SrTiO3 system');await button('应用样式');
@@ -2155,6 +2194,7 @@ async function exercise(cdp, f) {
     await button('保存会话');
     await button('关闭工作台');
     await cdp.eval('openStructure('+q(sid)+','+q(crowdedPath)+',"extxyz")');
+    await restoreQuick();
     await wait('atom table group state restored','document.querySelector(".swb-status")?.textContent.includes("已恢复")');
     assert.equal(await cdp.eval('document.querySelector('+q(carbonGroup)+').open'),false);
     await click(carbonGroup+' > summary > strong');
@@ -2225,7 +2265,9 @@ async function exercise(cdp, f) {
     await chooseAtom();
     await set('全部原子大小 (%)',220); await set('无步号时每帧步数',14);
     await button('保存会话');
-    await button('关闭工作台'); await listing(); await openSource(); await frame(2,17);
+    await button('关闭工作台'); await listing(); await openSource(); await frame(1,4);
+    assert.equal(await cdp.eval(`${field('全部原子大小 (%)')}.valueAsNumber`),100);
+    await restoreQuick();await frame(2,17);
     await wait('saved session restored','document.querySelector(".swb-status").textContent.includes("已恢复")');
     assert.equal(await cdp.eval(`${field('全部原子大小 (%)')}.valueAsNumber`),220);
     assert.equal(await cdp.eval(`${field('无步号时每帧步数')}.valueAsNumber`),14);
@@ -2238,7 +2280,7 @@ async function exercise(cdp, f) {
     await button('复制当前帧'); await chooseAtom();
     await set('X',4.25); await button('预览原子修改'); await button('应用修改');
     await set('X',4.5); await button('预览原子修改'); await button('应用修改');
-    await button('关闭工作台'); await listing(); await openSource(); await frame(2,17);
+    await button('关闭工作台'); await listing(); await openSource(); await frame(1,4);
     await button('会话管理'); await wait('automatic draft is present','[...document.querySelectorAll(".swb-session-dialog button")].some(b=>b.textContent==="恢复编辑副本" && !b.disabled)');
     assert.ok(await cdp.eval(field('恢复点')+'.options.length >= 2'));
     await cdp.eval(field('恢复点')+'.selectedIndex = 1');
@@ -2281,7 +2323,7 @@ async function exercise(cdp, f) {
     await wait('export pauses on simulated disconnect','document.querySelector(".swb-batch-export [role=status]").textContent.includes("连接中断，批次已暂停")');
     assert.ok(f.files.get(root+'/resume-1.vasp'));
     assert.equal(f.files.has(root+'/resume-3.vasp'),false);
-    await button('关闭工作台'); await listing(); await openSource(); await frame(2,17);
+    await button('关闭工作台'); await listing(); await openSource(); await frame(1,4);
     await cdp.eval('document.querySelector(".swb-batch-export").open = true');
     await wait('last batch remains resumable after reopening','document.querySelector(".swb-batch-checkpoint").textContent.includes("2 个文件")');
     await button('续跑上次批量导出');
@@ -2420,7 +2462,8 @@ async function exercise(cdp, f) {
     await button('关闭工作台');
     console.log('PASS: bundled crystal symmetry and standard primitive cell preview/export');
 
-    await listing(); await openSource(); await frame(2,17);
+    await listing(); await openSource(); await frame(1,4);
+    await button('下一帧'); await frame(2,17);
     await clickText('.swb summary','原子选择集与属性着色');
     await set('选择元素','Si');
     await set('原子属性','displacement');
@@ -2443,7 +2486,8 @@ async function exercise(cdp, f) {
     await chooseAtom();
     assert.match(await cdp.eval('document.querySelector(".swb-selection-pick").textContent'),/ID 1 · 位移 3 Å · 已入选/);
     await screenshot("28-attribute-colors", ".swb-selection-pick", true);
-    await button('关闭工作台'); await listing(); await openSource(); await frame(2,17);
+    await button('关闭工作台'); await listing(); await openSource(); await frame(1,4);
+    await button('下一帧'); await frame(2,17);
     await clickText('.swb summary','原子选择集与属性着色');
     await set('已保存选择集','迁移 Si'); await button('载入选择集');
     await button('将选择集用于轨迹线');
@@ -3195,6 +3239,7 @@ async function exercise(cdp, f) {
     assert.match(await cdp.eval('document.querySelector(".swb-selection-status").innerText'),/ID 1.*\[1, 0, 0\]/,'explicitly expanding the range still shows all atoms in that image');
     await button('保存会话'); await button('关闭工作台');
     await cdp.eval('openStructure('+q(sid)+','+q(pickPath)+',"extxyz")');
+    await restoreQuick();
     await wait('workbench restores its picked mirror','document.querySelector(".swb-status")?.textContent.includes("已恢复")');
     assert.match(await cdp.eval('document.querySelector(".swb-selection-status").innerText'),/ID 1.*\[1, 0, 0\]/);
     await click('.swb-selection-status button[aria-keyshortcuts=Delete]');
@@ -3373,6 +3418,7 @@ async function exercise(cdp, f) {
     assert.deepEqual(await atomChecks(),[]);
     await button('关闭工作台');
     await cdp.eval('openStructure('+q(sid)+','+q(overlapPath)+',"extxyz")');
+    await restoreQuick();
     await wait('saved mixed selection restored','document.querySelector(".swb-status")?.textContent.includes("已恢复")');
     assert.deepEqual(await atomChecks(),[1]);
     assert.match(await selectionStatus(),/1 个原子、1 条键/);
@@ -3466,6 +3512,7 @@ async function exercise(cdp, f) {
     await set('统一成键截断',2);await button('应用统一截断');
     await canvasImage();assert.equal(await endpointInk(),0,'reapplying a bond cutoff leaves an atom image deleted');
     await button('保存会话');await button('关闭工作台');await openCrossing();
+    await restoreQuick();
     await wait('crossing endpoint session restored','document.querySelector(".swb-status")?.textContent.includes("已恢复")');
     assert.match(await cdp.eval('document.querySelector(".swb-outside-list").textContent'),/隐藏.*ID 2.*\[-1, 0, 0\]/);
     await canvasImage();assert.equal(await endpointInk(),0,'restoring the session keeps the endpoint hidden');

@@ -1,5 +1,19 @@
 # 更新日志 · Changelog
 
+## 2.0.9 — 2026-12-08
+
+### English
+
+- New workbench windows start with default appearance, view, and controls. Use Style presets or Session manager to restore saved settings on demand.
+- Rotate about horizontal X, vertical Y, or screen-normal Z, including for structures without a cell. The default angle is 5°. The list includes ±5° and ±10° alongside custom angles.
+- The style name accepts input after saving or applying a preset. Replacing an existing name uses an in-panel confirmation.
+
+### 简体中文
+
+- 每次打开结构工作台都采用默认外观、视角和工具设置。需要时可从「样式预设」或「会话管理」手动恢复。
+- 可绕屏幕水平 X、竖直 Y 或垂直屏幕 Z 轴旋转，无晶胞结构也适用。默认 5°，可选 ±5°、±10° 或自定义角度。
+- 保存或应用样式后可继续输入样式名称。同名替换在面板内确认。
+
 ## 2.0.8 — 2026-12-08
 
 ### English

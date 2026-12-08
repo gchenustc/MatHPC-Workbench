@@ -30,12 +30,19 @@ export function mountStylePresets({doc,el,button,field,input,choices,onSubmit,ca
   const list=choices([]);
   const save=el('button','swb-primary','保存样式');save.type='submit';
   const form=el('form','swb-toolbar');form.append(field('样式名称',name),field('保存内容',kind),save);
+  const confirmation=el('div','swb-toolbar');
+  confirmation.hidden=true;
+  const replace=button('替换样式',()=>commit(true),'swb-primary');
+  confirmation.append(el('span','swb-hint','已有同名样式，替换此预设？'),replace,
+    button('取消',()=>{confirmation.hidden=true;name.focus({preventScroll:true});}));
   const actions=el('div','swb-toolbar');
   const activate=button('应用样式',()=>{
     const row=selected();
     if (row && ready()) {
       try {status.textContent=apply(row);}
       catch (error) {status.textContent=error.message;}
+      confirmation.hidden=true;
+      name.focus({preventScroll:true});
     }
   });
   const remove=button('删除样式',()=>{
@@ -44,7 +51,7 @@ export function mountStylePresets({doc,el,button,field,input,choices,onSubmit,ca
   actions.append(field('已保存样式',list),activate,remove);
   const status=el('p','swb-hint');status.setAttribute('role','status');
   const scope=el('p','swb-hint');
-  panel.append(el('summary','','样式预设'),el('p','swb-hint','基础样式可用于任意结构。体系样式还保存成键、晶胞外原子样式、镜像设置和当前视角（旋转、缩放、平移）。'),form,actions,scope,status);
+  panel.append(el('summary','','样式预设'),el('p','swb-hint','基础样式可用于任意结构。体系样式还保存成键、晶胞外原子样式、镜像设置和当前视角（旋转、缩放、平移）。'),form,confirmation,actions,scope,status);
   function rows() {
     try {
       const values=JSON.parse(storage().getItem(storageKey));
@@ -52,7 +59,7 @@ export function mountStylePresets({doc,el,button,field,input,choices,onSubmit,ca
     } catch {return [];}
   }
   const selected=()=>rows().find(row=>row.id===list.value);
-  function availability() {save.disabled=!ready();activate.disabled=!ready() || !list.value;remove.disabled=!list.value;}
+  function availability() {save.disabled=replace.disabled=!ready();activate.disabled=!ready() || !list.value;remove.disabled=!list.value;}
   function describe() {
     const row=selected();
     scope.textContent=!row ? '' : row.kind==='basic' ? '基础样式' : row.style.view ? '体系样式（含视角）' : '体系样式（旧预设，未保存视角）';
@@ -72,17 +79,27 @@ export function mountStylePresets({doc,el,button,field,input,choices,onSubmit,ca
     catch {status.textContent='无法保存样式，请检查本机存储空间。';return false;}
     refresh(id);status.textContent='已更新样式预设。';return true;
   }
-  onSubmit(form,()=>{
+  function commit(confirmReplace) {
     const title=name.value.trim();
     if (!title || !ready()) return;
     const data=rows(), existing=data.find(row=>row.name===title);
-    if (existing && !doc.defaultView.confirm('已有同名样式，替换此预设？')) return;
+    if (existing && !confirmReplace) {
+      confirmation.hidden=false;
+      replace.focus({preventScroll:true});
+      return;
+    }
     if (!existing && data.length===40) {status.textContent='最多保存 40 个样式预设。';return;}
     const id=existing?.id ?? doc.defaultView.crypto.randomUUID();
     const row={id,name:title,kind:kind.value,style:capture(kind.value)};
-    if (saveRows(existing ? data.map(item=>item.id===id ? row : item) : [...data,row],id)) name.value='';
-  });
-  panel.addEventListener('toggle',()=>{if (panel.open) refresh();});
+    if (saveRows(existing ? data.map(item=>item.id===id ? row : item) : [...data,row],id)) {
+      confirmation.hidden=true;
+      name.value='';
+      name.focus({preventScroll:true});
+    }
+  }
+  onSubmit(form,()=>commit(false));
+  name.addEventListener('input',()=>{confirmation.hidden=true;});
+  panel.addEventListener('toggle',()=>{if (panel.open) refresh();else confirmation.hidden=true;});
   list.addEventListener('change',()=>{availability();describe();});
   refresh();
   return {panel,update:availability};

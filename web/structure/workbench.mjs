@@ -36,7 +36,6 @@ const AXES = ['X', 'Y', 'Z'];
 const CELL_AXES = ['a', 'b', 'c'];
 const IDENTITY = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const ATOMS_PER_PAGE = 40;
-const APPEARANCE_KEY = 'rdt.structure.appearance';
 const validColor = value => typeof value === 'string' && /^#[a-f0-9]{6}$/i.test(value);
 const validSize = value => Number.isFinite(value) && value >= .1 && value <= 5;
 const materials = [['matte','哑光'],['gloss','光泽'],['ceramic','缎面陶瓷'],['metal','金属感'],['flat','平面']];
@@ -76,15 +75,11 @@ function measurement(points) {
 export function mountWorkbench(container, {path, source, sessionKey, onClose, onExport, onExportImage, onExportMsd, onExportAnalysis, onExportBatch, onExportDoping, onVaspLink, onLammpsFrameLinked, onLammpsLink, hasLammpsLink, onDumpMap, onChart, initialFocus, cp2k, multiwfn}) {
   const doc = container.ownerDocument, win = doc.defaultView;
   const storageKey = sessionKey && 'rdt.structure.session.v1:'+sessionKey;
-  const defaultViewKey = storageKey && storageKey.replace('.v1:','.defaults.v1:');
-  let savedSession, useDefaultView = false;
+  let savedSession;
   try {
-    if (storageKey) {
-      savedSession = JSON.parse(win.localStorage.getItem(storageKey));
-      useDefaultView = win.localStorage.getItem(defaultViewKey) === '1';
-    }
+    if (storageKey) savedSession = JSON.parse(win.localStorage.getItem(storageKey));
   } catch { /* Storage is optional. */ }
-  let pendingSession = initialFocus ? null : savedSession;
+  let pendingSession = null;
   const namedKey = storageKey && storageKey.replace('.v1:','.named.v2:');
   const drafts = storageKey && openDraftStore(win);
   const batchJournal = storageKey && openBatchJournal(win);
@@ -200,7 +195,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   let ordinal = 0, sourceFrame = null, draft = null, draftView = false;
   let selected = -1, marks = [], mode = 0, selectedBond = null;
   const sourceIsLammps = Boolean(source.lammps) || /^lammps-/.test(source.format);
-  let lammpsSettings = savedSession?.lammpsSettings || {lengthUnit:'file', pbc:[null, null, null], typeMap:{}}, rawFrame = null;
+  let lammpsSettings = {lengthUnit:'file', pbc:[null, null, null], typeMap:{}}, rawFrame = null;
   const isVasp = ['poscar', 'contcar', 'xdatcar'].includes(source.format);
   const latticeConstraints=isVasp || source.constraintBasis==='lattice';
   const maskAxes = latticeConstraints ? CELL_AXES : AXES;
@@ -253,15 +248,6 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       if ((typeof element === 'string' || element === null) && validColor(style?.color) && validSize(style?.size)) appearance.styles.set(element, style);
     }
   }
-  try {
-    const defaults=useDefaultView || savedSession?.appearance ? null : JSON.parse(win.localStorage.getItem(APPEARANCE_KEY));
-    if (defaults && defaults.opacityVersion!==1) {
-      defaults.atomOpacity=1;
-      if (defaults.bond) defaults.bond={...defaults.bond,opacity:1};
-    }
-    loadAppearance(savedSession?.appearance ?? defaults);
-  }
-  catch { /* Settings can remain session-local when storage is unavailable. */ }
   let atomBasis = 'cartesian', atomTransform = null, displayedPosition = null;
   const checkedAtoms=new Set(), checkedMirrors=new Map(), checkedBonds=new Map();
   let revealAtomGroup=false, atomPickScope=null, atomScopeCache={};
@@ -436,20 +422,17 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     }
     recordCamera(before);
   });
-  const rotationAxis=choices(CELL_AXES.map((axis,i)=>[String(i),axis]));
-  const angleOptions=[15,30,45,60,90,180,-15,-30,-45,-60,-90].map(angle=>[String(angle),`${angle}°`]);
+  const rotationAxis=choices([['0','X（水平）'],['1','Y（竖直）'],['2','Z（垂直屏幕）']]);
+  const angleOptions=[5,10,15,30,45,60,90,180,-5,-10,-15,-30,-45,-60,-90].map(angle=>[String(angle),`${angle}°`]);
   const rotationAngle=choices([...angleOptions,['custom','自定义角度']]);
-  rotationAngle.value='90';
   const customAngle=input('number',{step:'any',required:true});
   const customAngleField=field('自定义角度 (°)',customAngle);
   customAngleField.classList.add('swb-custom-angle');
   customAngleField.hidden=true;
-  const rotateFixed=button('旋转晶轴',()=>{
-    const cell=(editReview?.showFrame ? editReview.frame : active())?.cell;
+  const rotateFixed=button('旋转视图',()=>{
     const angle=rotationAngle.value==='custom' ? customAngle.valueAsNumber : Number(rotationAngle.value);
-    if (!cell) return;
     if (!Number.isFinite(angle)) {customAngle.reportValidity();return;}
-    if (angle%360) cameraAction(()=>viewport.rotateAround(cell[Number(rotationAxis.value)],(angle%360)*Math.PI/180));
+    if (angle%360) cameraAction(()=>viewport.rotateAboutScreenAxis(Number(rotationAxis.value),(angle%360)*Math.PI/180));
   });
   rotationAngle.addEventListener('change',()=>{
     customAngleField.hidden=rotationAngle.value!=='custom';
@@ -678,7 +661,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   historyTools.append(undo,redo);
   cameraControls.append(pickTools, rotatePan, zoomIn, zoomOut, button('适应窗口', () => cameraAction(()=>viewport.fit())), button('重置视图', () => cameraAction(()=>viewport.reset())),historyTools);
   displayControls.append(field('显示模式', renderMode), field('投影', projection), field('定向观察', direction),
-    field('旋转轴',rotationAxis),field('旋转角度',rotationAngle),customAngleField,rotateFixed);
+    field('屏幕旋转轴',rotationAxis,'X 沿屏幕向右，Y 沿屏幕向上，Z 指向观察者。可旋转有晶胞或无晶胞的结构。'),
+    field('旋转角度',rotationAngle),customAngleField,rotateFixed);
   controls.append(cameraControls, displayControls);
   const hint=el('p','swb-hint swb-view-hint');
   const legend = el('details', 'swb-legend'); legend.open = true;
@@ -1257,7 +1241,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   sessionControls.append(field('会话名称',sessionName,'命名会话保存当前帧、视角、外观、选择和分析设置。编辑副本单独保存。'),saveNamed);
   onSubmit(sessionControls,saveNamedSession);
   const sessionActions = el('div','swb-toolbar');
-  sessionActions.append(field('已保存会话',sessionList),restoreNamed,forgetNamed,resetView);
+  sessionActions.append(field('已保存会话',sessionList,'工作台每次从默认设置打开，可在这里手动恢复快速保存或命名会话。'),restoreNamed,forgetNamed,resetView);
   help.add(resetView,'恢复视图和导出设置，同时保留正在编辑的结构。命名会话和编辑恢复点仍可使用。');
   const recoveryActions = el('div','swb-toolbar');
   recoveryActions.append(recoveryField,recoverCopy);
@@ -1453,7 +1437,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       const snapshot = captureSession();
       win.localStorage.setItem(storageKey,JSON.stringify(snapshot));
       savedSession = snapshot;
-      message('已保存会话。再次打开同一文件会恢复视图、选择和分析设置。');
+      message('已保存会话。可在「会话管理」选择「上次快速保存」进行恢复。');
     } catch { message('当前存储空间不足，无法保存会话。',true); }
   }
   function namedSessions() {
@@ -1515,7 +1499,6 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       catch (error) { sessionStatus.textContent='无法恢复当前帧：'+errorText(error); return; }
     }
     try {
-      win.localStorage.setItem(defaultViewKey,'1');
       win.localStorage.removeItem(storageKey);
     } catch { sessionStatus.textContent = '当前无法清除快速保存的设置。'; return; }
     savedSession=undefined; pendingSession=null;
@@ -2059,7 +2042,6 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   function saveAppearance(updateLegend = false) {
     rememberDisplay(doc.activeElement?.matches('input:not([type=checkbox])') ? doc.activeElement : undefined);
-    storeAppearance();
     if (updateLegend) {
       const counts = new Map();
       for (const atom of active()?.atoms ?? []) counts.set(atom.element, (counts.get(atom.element) ?? 0) + 1);
@@ -2067,13 +2049,6 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       resetElementStyle.disabled = !appearance.styles.has(appearanceElement());
     }
     renderVisual();
-  }
-  function storeAppearance() {
-    try {
-      win.localStorage.setItem(APPEARANCE_KEY, JSON.stringify({...appearance,opacityVersion:1,styles:[...appearance.styles]}));
-      if (defaultViewKey) win.localStorage.removeItem(defaultViewKey);
-    }
-    catch { /* Appearance is already applied to this workbench. */ }
   }
   function renderLegend(counts) {
     const elements = [...counts.keys()].sort((a,b) => String(a).localeCompare(String(b)));
@@ -2411,7 +2386,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       ? new Set([...visualSelection.visible].filter(i => visible.has(i))) : visualSelection.visible;
     const periodic = knownPeriodicAxes(frame), allowImages = !geometryPreview || editReview.showImages;
     direction.disabled = !frame?.cell;
-    rotationAxis.disabled=rotationAngle.disabled=customAngle.disabled=rotateFixed.disabled=!frame?.cell;
+    rotationAxis.disabled=rotationAngle.disabled=customAngle.disabled=rotateFixed.disabled=!frame;
     viewWrap.disabled = !frame?.cell || !periodic.some(Boolean);
     wrapStatus.textContent = wrapped.error || (viewWrap.checked && !viewWrap.disabled ? `回卷 ${wrapped.moved} 个原子。` : '');
     wrapStatus.hidden = !wrapStatus.textContent;
@@ -2970,7 +2945,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     if (state.colors && JSON.stringify(state.colors)!==JSON.stringify(selectionTools.captureColors())) selectionTools.restore(state.colors);
     syncAppearanceControls();visibilityCache={};
     renderElements(true);renderPlanePanel();renderMeasure();
-    lastDisplay=displayState();storeAppearance();
+    lastDisplay=displayState();
   }
   function captureStyle(kind) {
     const state=displayState(), frame=active();
@@ -3433,8 +3408,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     if (requestedLink && count && indexing && requestedLink.ordinal >= count) void loadFrame(0);
     else if (requestedLink) void applyLinkedFrame();
   }
-  else if (count && (!pendingSession || (indexing && pendingSession.ordinal >= count))) void loadFrame(0);
-  else if (count) void restoreSession();
+  else if (count) void loadFrame(0);
   else message('没有可读取的结构帧。', true);
   void refreshBatchCheckpoint();
   close.focus({preventScroll:true});

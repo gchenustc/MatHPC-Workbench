@@ -84,7 +84,7 @@ test('wheel zoom keeps the projected point beneath an off-center cursor fixed', 
   viewport.dispose();
 });
 
-test('camera rotation uses fixed screen axes after inversion and accepts a skew crystal axis',()=>{
+test('drag and numeric rotation use fixed screen axes after inversion',()=>{
   const handlers={},history=[];
   const canvas={ownerDocument:{defaultView:{requestAnimationFrame:()=>1,addEventListener(){},removeEventListener(){},cancelAnimationFrame(){}}},
     getContext:()=>({}),focus(){},classList:{add(){},remove(){}},
@@ -105,9 +105,17 @@ test('camera rotation uses fixed screen axes after inversion and accepts a skew 
   view.setCamera(camera);
   drag(0,20);
   assert.ok(Math.abs(view.camera().orientation[1][2]+Math.sin(.2))<1e-10);
-  view.setCamera(camera);view.rotateAround([1,1,0],Math.PI/2);
-  const row=view.camera().orientation;
-  assert.ok(row.every(([x,y],index)=>Math.abs(x+y-[1,1,0][index])<1e-10),'rotation leaves the skew axis fixed');
+  const tilted={...camera,orientation:[[0,-1,0],[1,0,0],[0,0,1]]};
+  const expected=[
+    [[0,-1,0],[0,0,-1],[1,0,0]],
+    [[0,0,1],[1,0,0],[0,1,0]],
+    [[-1,0,0],[0,-1,0],[0,0,1]],
+  ];
+  for (const [axis,rows] of expected.entries()) {
+    view.setCamera(tilted);
+    view.rotateAboutScreenAxis(axis,Math.PI/2);
+    assert.ok(view.camera().orientation.every((row,i)=>row.every((value,j)=>Math.abs(value-rows[i][j])<1e-10)));
+  }
   assert.equal(history.length,3,'each drag captures a single pre-gesture camera');
   view.dispose();
 });
@@ -118,7 +126,7 @@ test('relative camera framing transfers pan and focus to a rescaled and translat
   const view=mountViewport(canvas,{});
   const frame=(left,right)=>({atoms:[left,right].map(x=>({position:[x,0,0],element:'C'}))});
   view.update(frame(-2,2),-1,[],{});view.fit();
-  view.rotateAround([0,1,0],-.3);
+  view.rotateAboutScreenAxis(1,-.3);
   view.setCamera({...view.camera(),zoom:1.5,panX:30,panY:-20,center:[1,0,0],extent:1});
   const preset=view.captureRelativeView();
   canvas.clientHeight=800;

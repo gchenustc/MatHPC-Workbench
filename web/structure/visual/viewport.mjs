@@ -11,7 +11,7 @@ const DARK_AXIS_COLORS = ['#b91c30', '#16653b', '#2457ac'];
 export const PRIMARY_IMAGE = {shift:[0, 0, 0], delta:[0, 0, 0]};
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const LIGHT = {left:[-.34,-.38],right:[.34,-.38],top:[0,-.42],front:[0,0]};
-const SURFACE = {matte:[.36,.40,.34],gloss:[.90,.46,.46],metal:[.98,.31,.70]};
+const SURFACE = {matte:[.36,.40,.34],gloss:[.90,.46,.46],ceramic:[.56,.50,.24],metal:[.98,.31,.70]};
 
 function shade(color, amount) {
   const target = amount < 0 ? 0 : 255, strength = Math.abs(amount);
@@ -203,7 +203,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       for (let i=1;i<points.length-1;i++) surfaces.push({kind:'face',points:[points[0],points[i],points[i+1]],color,opacity});
     };
     const {renderMode = 'ball-stick', overlays = true, visible, bonds = [], selectedBond, coordination, layer} = options;
-    const {material='gloss',direction='left',intensity=.72,ambient=.31,shadows=false,atomOpacity=1} = options.lighting ?? {};
+    const {material='gloss',direction='left',intensity=.72,ambient=.31,shadows=false,atomOpacity=1,depthFade=0} = options.lighting ?? {};
     const lamp = LIGHT[direction] ?? LIGHT.left;
     const lighting = {lamp,intensity,ambient};
     const {cssOf} = createSurfaceLighting(lighting);
@@ -211,7 +211,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     if (surfaceKey !== appearanceKey) {sprites.clear(); surfaceKey = appearanceKey;}
     const bondStyle = options.bondStyle ?? {};
     const bondOpacity = bondStyle.opacity ?? 1, bondMaterial = bondStyle.material ?? 'cylinder';
-    const showBonds = renderMode === 'ball-stick' && bondOpacity > 0 && bonds.length > 0;
+    const showBonds = renderMode === 'ball-stick' && (bondOpacity > 0 || options.bondOpacityFor) && bonds.length > 0;
     const physicalScale = options.angstrom ? scale / extent : 15 * Math.sqrt(zoom);
     const atomColor = (atom,index) => options.atomColor?.(atom,index) || styles?.get(atom.element)?.color || elementStyle(atom.element).color;
     const radius = (p, atom) => clamp(Math.max(2.6, displayRadius(atom.element, renderMode) * physicalScale * p.depth)
@@ -221,6 +221,8 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     const labels = [];
     const displayed = [PRIMARY_IMAGE, ...images];
     const depthTiles = new Map(), tileSize = 64;
+    const mainSurfaces=[],previewMarkers=[];
+    let nearZ=-Infinity,farZ=Infinity;
     function visitTiles(left,top,right,bottom,visit) {
       const lastY = Math.min(Math.floor(h/tileSize),Math.floor(bottom/tileSize));
       const lastX = Math.min(Math.floor(w/tileSize),Math.floor(right/tileSize));
@@ -243,6 +245,10 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       if (p.sampled) p.r = ghostRadius(p,atoms[i],true);
       if (p.x < -p.r - 12 || p.x > w + p.r + 12 || p.y < -p.r - 12 || p.y > h + p.r + 12) continue;
       const atom = atoms[i];
+      const override=options.atomOpacityFor?.(atom,i);
+      p.opacity=ghost ? (p.sampled ? .58 : .85)*(override ?? 1) : (override ?? atomOpacity);
+      if (!ghost && options.previewSites?.has(i)) previewMarkers.push(p);
+      if (p.opacity<=0) continue;
       p.depthRadius=p.r/(scale*p.depth);
       if (showBonds) visitTiles(p.x-p.r,p.y-p.r,p.x+p.r,p.y+p.r,key => {
         const tile=depthTiles.get(key);
@@ -250,17 +256,25 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       });
       const color=atomColor(atom,i);
       if (!ghost && shadows && p.r>=2.6) surfaces.push({kind:'atom',p:{x:p.x-lamp[0]*p.r*.85,y:p.y-lamp[1]*p.r*.85+p.r*.23,
-        z:p.z-p.depthRadius},r:p.r*1.09,dz:0,color:'#050b13',material:'flat',opacity:.17*atomOpacity});
-      surfaces.push({kind:ghost ? 'ring' : 'atom',p,r:p.r,dz:p.depthRadius,color,material,
-        opacity:ghost ? (p.sampled ? .58 : .85) : atomOpacity});
+        z:p.z-p.depthRadius},r:p.r*1.09,dz:0,color:'#050b13',material:'flat',opacity:.17*p.opacity});
+      const surface={kind:ghost ? 'ring' : 'atom',p,r:p.r,dz:p.depthRadius,color,material,opacity:p.opacity};
+      surfaces.push(surface);
+      if (depthFade>0 && !ghost) {mainSurfaces.push(surface);nearZ=Math.max(nearZ,p.z);farZ=Math.min(farZ,p.z);}
       objects.push({z:p.z, opaque:!ghost, draw:order => {
         paintAtom(p, atom, ghost);
         if (matched && !layer.isolate) {
           ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 8, 0, 2 * Math.PI);
           ctx.strokeStyle = '#c9bfff'; ctx.lineWidth = 1.5; ctx.stroke();
         }
-        if (live && (ghost || atomOpacity>0)) hits.push({...p,order});
+        if (live) hits.push({...p,order});
       }});
+    }
+    const span=Math.max(.15,nearZ-farZ);
+    for (const surface of mainSurfaces) {
+      const {p}=surface;
+      const fade=depthFade*clamp((nearZ-p.z)/span,0,1);
+      p.opacity=surface.opacity=p.opacity*(1-.68*fade);
+      p.softness=surface.softness=2*fade;
     }
     const imageKeys=new Map(displayed.map(image=>[image.shift.join(','),image]));
     const imageAt=shift=>imageKeys.get(shift.join(','));
@@ -271,6 +285,9 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       if (item.indices) orderStyles.set(orderKey(item.indices[0],item.indices[1],item.shift),item);
     }
     if (showBonds) for (const image of (repeatImageBonds ? displayed : [PRIMARY_IMAGE])) for (const bond of bonds) {
+      const override=options.bondOpacityFor?.(bond);
+      const baseOpacity=override ?? bondOpacity;
+      if (baseOpacity<=0) continue;
       const placement=bondImagePlacement(frame,bond,image,options,imageAt);
       if (!placement) continue;
       const {start,finish,targetShift,targetShown,implicitEndpoint}=placement;
@@ -350,7 +367,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
         const start = slices[i-1], end = slices[i], middle = (start+end)/2;
         const from=at(start),to=at(end),atom=middle<.5 ? a : b;
         const color=orderStyle?.color ?? (bondStyle.scheme==='uniform' ? bondStyle.color : atomColor(atom,middle<.5 ? bond.i : bond.j));
-        const opacity=orderStyle?.opacity ?? bondOpacity*(image===PRIMARY_IMAGE ? 1 : .66);
+        const opacity=orderStyle?.opacity!=null ? orderStyle.opacity*baseOpacity : baseOpacity*(image===PRIMARY_IMAGE ? 1 : .66);
         const surface={kind:'bond',a:from,b:to,r:width*.5+(active ? 1.5 : 0),dz:(width/2)/(scale*midpoint.depth),
           color:active ? '#fce282' : color,material,opacity,offset:(start-lo)*length,
           dash:!orderStyle && bondMaterial==='dash' ? [Math.max(3,width*2.4),Math.max(2,width*1.2)] : null};
@@ -507,6 +524,15 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     }
     if (live) depthHits=useDepth;
     objects.sort((a,b)=>a.z-b.z || Number(Boolean(a.opaque))-Number(Boolean(b.opaque))).forEach((object,order)=>object.draw(order));
+    if (previewMarkers.length) {
+      ctx.save();ctx.setLineDash([4,3]);
+      for (const p of previewMarkers) {
+        ctx.beginPath();ctx.arc(p.x,p.y,p.r+7,0,2*Math.PI);
+        ctx.lineWidth=4;ctx.strokeStyle=light ? '#fff' : '#102333';ctx.stroke();
+        ctx.lineWidth=2;ctx.strokeStyle=light ? '#00788b' : '#6cf4df';ctx.stroke();
+      }
+      ctx.restore();
+    }
     if (paths?.length) {
       const visibleTracks = paths.selected >= 0 ? [[paths.selected,paths.tracks[paths.selected]]] : paths.tracks.entries();
       ctx.save(); ctx.lineWidth = 1.5;
@@ -558,21 +584,26 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     function paintAtom(p, atom, ghost = false) {
       const color = atomColor(atom,p.index);
       if (!useDepth && !ghost && shadows && p.r>=2.6) {
+        ctx.globalAlpha=p.opacity;
         ctx.fillStyle = light ? '#202e4a30' : '#00000055';
         ctx.beginPath(); ctx.ellipse(p.x-lamp[0]*p.r*.85,p.y-lamp[1]*p.r*.85+p.r*.24,p.r*1.13,p.r*.83,0,0,2*Math.PI); ctx.fill();
+        ctx.globalAlpha=1;
       }
       if (!useDepth) {
       ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,2*Math.PI);
       if (ghost) {
         ctx.strokeStyle = color; ctx.lineWidth = p.sampled ? 0.85 : 1.5;
-        if (p.sampled) ctx.globalAlpha = .58;
+        ctx.globalAlpha = p.opacity;
         ctx.setLineDash([3, 2]); ctx.stroke(); ctx.setLineDash([]);
-        if (p.sampled) ctx.globalAlpha = 1;
+        ctx.globalAlpha = 1;
       } else {
-        ctx.globalAlpha=atomOpacity;
+        ctx.globalAlpha=p.opacity;
+        const blur=p.softness>0 && mainSurfaces.length<1000 && 'filter' in ctx;
+        if (blur) ctx.filter=`blur(${p.softness.toFixed(2)}px)`;
         const sprite = spriteFor(color);
         if (sprite) ctx.drawImage(sprite,p.x-p.r,p.y-p.r,2*p.r,2*p.r);
         else {ctx.fillStyle=sphereColor(ctx,p.x,p.y,p.r,color,material,lamp,intensity);ctx.fill();}
+        if (blur) ctx.filter='none';
         ctx.globalAlpha=1;
       }
       }

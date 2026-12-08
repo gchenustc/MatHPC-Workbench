@@ -27,6 +27,8 @@ import {mountTrajectoryPanel} from './trajectory-panel.mjs';
 import {mountTrajectoryEvents} from './trajectory-events-view.mjs';
 import {mountSurfacePanel} from './surface-panel.mjs';
 import {mountDopingPanel} from './doping-panel.mjs';
+import {mountOpacityEditor,readOpacityOverrides} from './opacity-controls.mjs';
+import {hexToHsl,hslToHex} from './visual/color-value.mjs';
 import {createPeriodicVisibility,visibilityAtomKey} from './periodic-visibility.mjs';
 
 const AXES = ['X', 'Y', 'Z'];
@@ -36,7 +38,7 @@ const ATOMS_PER_PAGE = 40;
 const APPEARANCE_KEY = 'rdt.structure.appearance';
 const validColor = value => typeof value === 'string' && /^#[a-f0-9]{6}$/i.test(value);
 const validSize = value => Number.isFinite(value) && value >= .1 && value <= 5;
-const materials = [['matte','哑光'],['gloss','光泽'],['metal','金属感'],['flat','平面']];
+const materials = [['matte','哑光'],['gloss','光泽'],['ceramic','缎面陶瓷'],['metal','金属感'],['flat','平面']];
 const lights = [['left','左上'],['right','右上'],['top','上方'],['front','正面']];
 const bondMaterials = [['cylinder','圆柱'],['solid','实线'],['dash','虚线']];
 const LAYOUT_NAMES = new Map([['orthogonal','正交'], ['restricted-triclinic','受限三斜'], ['general-triclinic','一般三斜'],
@@ -213,10 +215,11 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   let exportReview = null, exporting = false, editReview = null;
   let exportingImage = false, canvasUnavailable = false;
   const defaultCellStyle = {visible:true, color:'', width:1, opacity:1};
-  const defaultAppearance = () => ({size:1,atomOpacity:1,ambient:.31, background:'default', custom:'#243348', styles:new Map(), cell:{...defaultCellStyle},
+  const defaultAppearance = () => ({size:1,atomOpacity:1,depthFade:0,ambient:.31, background:'default', custom:'#243348', styles:new Map(), cell:{...defaultCellStyle},
     wrap:false, material:'gloss', light:'left', intensity:.72, shadows:false,
     bond:{material:'cylinder',width:1,opacity:1,scheme:'element',color:'#8ea5c0'}});
   const appearance = defaultAppearance();
+  let atomOpacities=new Map(),bondOpacities=new Map();
   const wrappedFrames = new WeakMap();
   function loadAppearance(saved) {
     if (validSize(saved?.size)) appearance.size = saved.size;
@@ -233,6 +236,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     if (Number.isFinite(saved?.intensity) && saved.intensity >= 0 && saved.intensity <= 1) appearance.intensity = saved.intensity;
     if (typeof saved?.shadows === 'boolean') appearance.shadows = saved.shadows;
     if (Number.isFinite(saved?.atomOpacity) && saved.atomOpacity>=0 && saved.atomOpacity<=1) appearance.atomOpacity=saved.atomOpacity;
+    if (Number.isFinite(saved?.depthFade) && saved.depthFade>=0 && saved.depthFade<=1) appearance.depthFade=saved.depthFade;
     if (Number.isFinite(saved?.ambient) && saved.ambient>=0 && saved.ambient<=1) appearance.ambient=saved.ambient;
     const bond = saved?.bond;
     if (bondMaterials.some(([key]) => key === bond?.material)) appearance.bond.material = bond.material;
@@ -249,7 +253,12 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     }
   }
   try {
-    loadAppearance(savedSession?.appearance ?? (useDefaultView ? null : JSON.parse(win.localStorage.getItem(APPEARANCE_KEY))));
+    const defaults=useDefaultView || savedSession?.appearance ? null : JSON.parse(win.localStorage.getItem(APPEARANCE_KEY));
+    if (defaults && defaults.opacityVersion!==1) {
+      defaults.atomOpacity=1;
+      if (defaults.bond) defaults.bond={...defaults.bond,opacity:1};
+    }
+    loadAppearance(savedSession?.appearance ?? defaults);
   }
   catch { /* Settings can remain session-local when storage is unavailable. */ }
   let atomBasis = 'cartesian', atomTransform = null, displayedPosition = null;
@@ -656,7 +665,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   bondColorField.hidden = appearance.bond.scheme !== 'uniform';
   const bondMaterial = choices(bondMaterials); bondMaterial.value = appearance.bond.material;
   bondAppearance.append(field('键宽度 (%)',bondWidth),field('键不透明度 (%)',bondOpacity),
-    field('键着色',bondColorMode),bondColorField,field('键材质',bondMaterial));
+    field('键着色',bondColorMode),bondColorField,field('键样式',bondMaterial,'圆柱、实线或虚线控制形状，表面材质与原子共享。'));
   bondColorMode.addEventListener('change',() => {
     appearance.bond.scheme = bondColorMode.value; bondColorField.hidden = bondColorMode.value !== 'uniform'; saveAppearance();
   });
@@ -667,8 +676,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   percentage(bondWidth,appearance.bond,'width'); percentage(bondOpacity,appearance.bond,'opacity');
   bondSettings.append(el('summary', '', '成键与键长'), bondOptions, uniformForm, cutoffForm, cutoffHint,
-    el('p', 'swb-hint', '自动成键需要已知元素和 Å 坐标。统一截断按当前长度单位使用，元素对截断可覆盖它；元素对填 0 可禁用。'),
-    toolCard('键外观',[bondAppearance]));
+    el('p', 'swb-hint', '自动成键需要已知元素和 Å 坐标。统一截断按当前长度单位使用，元素对截断可覆盖它；元素对填 0 可禁用。'));
   const appearancePanel = el('details', 'swb-bond-settings swb-appearance');
   const appearanceRow = el('div', 'swb-toolbar'), elementAppearance = el('div','swb-toolbar');
   const atomScale = input('number',{min:10,max:500,value:String(Number((appearance.size*100).toPrecision(12)))});
@@ -677,42 +685,76 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const backgroundColor = input('color',{value:appearance.custom});
   const backgroundField = field('自定义背景色',backgroundColor);
   const styleElement = choices([]), styleColor = input('color'), styleRadius = input('number',{min:10,max:500,value:'100'});
+  const colorMode=choices([['rgb','RGB'],['hsl','HSL']]);
+  const hsl=Array.from({length:3},(_,i)=>input('number',{min:0,max:i===0 ? 360 : 100,step:'any',value:'0'}));
+  const hslFields=el('div','swb-toolbar swb-hsl');hslFields.hidden=true;
+  hslFields.append(...hsl.map((node,i)=>field(['色相 (°)','饱和度 (%)','亮度 (%)'][i],node)));
+  const styleColorField=field('元素颜色',styleColor);
   const resetElementStyle = button('重置此元素', () => {
     appearance.styles.delete(appearanceElement()); renderAppearance(true); saveAppearance(true);
   });
   displayControls.append(field('结构背景',backgroundMode),backgroundField);
   appearanceRow.append(field('全部原子大小 (%)',atomScale),field('高亮固定原子',overlays));
-  elementAppearance.append(field('元素外观',styleElement),field('元素颜色',styleColor),field('元素大小 (%)',styleRadius),resetElementStyle);
-  appearancePanel.append(el('summary','','原子外观'),appearanceRow,elementAppearance);
+  elementAppearance.append(field('元素外观',styleElement),field('颜色模式',colorMode),styleColorField,field('元素大小 (%)',styleRadius),resetElementStyle,hslFields);
+  const atomOpacity=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.atomOpacity))});
+  const depthFade=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.depthFade))});
+  appearanceRow.append(field('原子不透明度 (%)',atomOpacity,'总体默认 100%。可在下方为选中或筛选出的原子设置独立数值。'),
+    field('远处原子虚化 (%)',depthFade,'按当前视角淡化较远的原子并柔化边缘。设为 0 可关闭。'));
+  const pairA=choices([]),pairB=choices([]);
+  const applyOpacity=map=>(keys,value)=>{
+    for (const key of keys) {if (value===undefined) map.delete(key);else map.set(key,value);}
+    saveAppearance();
+  };
+  const opacityControls={el,input,field,choices,button,onSubmit};
+  const atomOpacityEditor=mountOpacityEditor({...opacityControls,heading:'原子不透明度范围',
+    items:[['selected','选中原子'],['element','当前元素'],['filtered','原子表筛选结果']],targets:atomOpacityTargets,
+    apply:(keys,value)=>applyOpacity(atomOpacities)(keys,value),defaultOpacity:()=>appearance.atomOpacity});
+  const bondOpacityEditor=mountOpacityEditor({...opacityControls,heading:'键不透明度范围',
+    items:[['selected','选中键'],['pair','按元素对'],['connected','连接所选原子的键'],['filtered','两端均符合原子表筛选']],targets:bondOpacityTargets,
+    apply:(keys,value)=>applyOpacity(bondOpacities)(keys,value),defaultOpacity:()=>appearance.bond.opacity,
+    options:[{mode:'pair',node:field('键端元素 A',pairA)},{mode:'pair',node:field('键端元素 B',pairB)}]});
+  const atomAppearanceCard=toolCard('原子外观',[appearanceRow,elementAppearance,atomOpacityEditor.form],true);
+  const bondAppearanceCard=toolCard('键外观',[bondAppearance,bondOpacityEditor.form]);
+  appearancePanel.append(el('summary','','原子与键外观'),atomAppearanceCard,bondAppearanceCard);
+  for (const card of [appearancePanel,atomAppearanceCard,bondAppearanceCard]) card.addEventListener('toggle',refreshOpacityEditors);
+  colorMode.addEventListener('change',()=>{
+    styleColorField.hidden=colorMode.value==='hsl';hslFields.hidden=!styleColorField.hidden;
+    syncHsl();
+  });
+  const syncHslNumbers=hsl.map(node=>commitNumber(node,()=>{
+    if (!hsl.every(channel=>Number.isFinite(channel.valueAsNumber) && channel.validity.valid)) return;
+    styleColor.value=hslToHex(...hsl.map(channel=>channel.valueAsNumber));
+    applyElementColor();
+  }));
+  function syncHsl() {hexToHsl(styleColor.value).forEach((number,i)=>syncHslNumbers[i](Number(number.toFixed(3))));}
   const lightingPanel = el('details','swb-bond-settings swb-surface-controls');
   const lightingRow = el('div','swb-toolbar');
   const material = choices(materials), light = choices(lights);
   material.value = appearance.material; light.value = appearance.light;
   const intensity=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.intensity))});
   const ambient=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.ambient))});
-  const atomOpacity=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.atomOpacity))});
   const shadows = input('checkbox',{checked:appearance.shadows});
-  lightingRow.append(field('表面材质',material),field('光照方向',light),field('光照强度 (%)',intensity),field('环境补光 (%)',ambient,'补充暗面光线，降低阴影反差。'),
-    field('原子不透明度 (%)',atomOpacity,'减少不透明度可查看前层原子后面的键和原子。'),field('投影阴影',shadows));
+  lightingRow.append(field('表面材质',material,'同一表面材质和光照同时作用于原子和键。'),field('光照方向',light),field('光照强度 (%)',intensity),field('环境补光 (%)',ambient,'补充暗面光线，降低阴影反差。'),field('投影阴影',shadows));
   lightingPanel.append(el('summary','','材质与光照'),lightingRow);
   material.addEventListener('change',() => {appearance.material = material.value; saveAppearance();});
   light.addEventListener('change',() => {appearance.light = light.value; saveAppearance();});
   shadows.addEventListener('change',() => {appearance.shadows = shadows.checked; saveAppearance();});
-  percentage(intensity,appearance,'intensity');percentage(ambient,appearance,'ambient');percentage(atomOpacity,appearance,'atomOpacity');
+  percentage(intensity,appearance,'intensity');percentage(ambient,appearance,'ambient');percentage(atomOpacity,appearance,'atomOpacity');percentage(depthFade,appearance,'depthFade');
   percentage(atomScale,appearance,'size');
   backgroundMode.addEventListener('change', () => { appearance.background = backgroundMode.value; renderAppearance(); saveAppearance(); });
   backgroundColor.addEventListener('input', () => { appearance.custom = backgroundColor.value; saveAppearance(); });
-  styleElement.addEventListener('change',() => renderAppearance(true));
+  styleElement.addEventListener('change',() => {renderAppearance(true);refreshOpacityEditors();});
   const syncElementRadius = commitNumber(styleRadius,value => {
     const element = appearanceElement();
     appearance.styles.set(element,{color:appearance.styles.get(element)?.color ?? elementStyle(element).color,size:value/100});
     saveAppearance(true);
   });
-  styleColor.addEventListener('input',() => {
+  styleColor.addEventListener('input',()=>{syncHsl();applyElementColor();});
+  function applyElementColor() {
     const element = appearanceElement();
     appearance.styles.set(element,{color:styleColor.value,size:appearance.styles.get(element)?.size ?? 1});
     saveAppearance(true);
-  });
+  }
   const imageExportPanel = el('details', 'swb-bond-settings');
   const imageExportOptions = el('div', 'swb-toolbar');
   const imageFormat = choices([['png','PNG'],['tiff','TIFF']]);
@@ -1139,7 +1181,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     }});
   for (const card of inspector.querySelectorAll('details:not(.swb-tool-group)')) card.classList.add('swb-subpanel');
   const viewFields = {
-    renderMode,projection,overlays,bondMic,bondLabels,measureMode,measureMic,exportFormat,exportPrecision,destination,outsideMode,
+    renderMode,projection,overlays,bondMic,bondLabels,measureMode,measureMic,exportFormat,exportPrecision,destination,outsideMode,colorMode,
     imageFormat,imageScale,imageTransparent,imageA:imageRadius[0],imageB:imageRadius[1],imageC:imageRadius[2],
     showPlane,layerMode,filterElement,filterConstraint,filterId,solo,cp2kIncludeCell,batchMode,batchStart,batchEnd,batchStride,batchPrefix
   };
@@ -1350,7 +1392,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     return win.structuredClone({ordinal:draftView ? draft.ordinal : ordinal,camera:viewport.camera(),fields,panels,hidden,toolTab:inspectorTabs.current(),
       picked:picked && {id:String(picked.id),element:picked.element},pickedAtoms,scenePicks,boxPicking,dragPan,
       atomGroups:atomRows.captureState(),appearance:{...appearance,styles:[...appearance.styles]},
-      particleColors:selectionTools.captureColors(),outsideOverrides:outside.entries(),hiddenBonds:[...hiddenPrimaryBonds],lammpsSettings,cutoff:{uniform:uniformCutoff,angstrom:[...cutoffByUnits.angstrom],native:[...cutoffByUnits.native]}});
+      particleColors:selectionTools.captureColors(),atomOpacities:[...atomOpacities],bondOpacities:[...bondOpacities],
+      outsideOverrides:outside.entries(),hiddenBonds:[...hiddenPrimaryBonds],lammpsSettings,cutoff:{uniform:uniformCutoff,angstrom:[...cutoffByUnits.angstrom],native:[...cutoffByUnits.native]}});
   }
   function saveSession() {
     if (!storageKey || !active() || loading) return;
@@ -1437,6 +1480,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const defaults=defaultAppearance(), bondAppearance=appearance.bond;
     Object.assign(bondAppearance,defaults.bond);
     Object.assign(appearance,defaults,{bond:bondAppearance});
+    atomOpacities.clear();bondOpacities.clear();
     syncAppearanceControls();
     applySessionFields(viewFields,defaultViewFields);
     applySessionPanels(defaultPanels);
@@ -1524,7 +1568,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     viewWrap.checked = appearance.wrap;
     material.value = appearance.material; light.value = appearance.light;
     intensity.value=percent(appearance.intensity);ambient.value=percent(appearance.ambient);
-    atomOpacity.value=percent(appearance.atomOpacity);shadows.checked=appearance.shadows;
+    atomOpacity.value=percent(appearance.atomOpacity);depthFade.value=percent(appearance.depthFade);shadows.checked=appearance.shadows;
     bondMaterial.value = appearance.bond.material; bondWidth.value = percent(appearance.bond.width);
     bondOpacity.value = percent(appearance.bond.opacity);
     bondColorMode.value = appearance.bond.scheme; bondColor.value = appearance.bond.color;
@@ -1560,6 +1604,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
         if (typeof pair === 'string' && Number.isFinite(value) && value >= 0) cutoffByUnits[key].set(pair,value);
     }
     loadAppearance(snapshot.appearance); syncAppearanceControls();
+    atomOpacities=readOpacityOverrides(snapshot.atomOpacities);bondOpacities=readOpacityOverrides(snapshot.bondOpacities);
     bondCache = {}; visibilityCache = {};
     applySessionFields(sessionFields,snapshot.fields);
     const restoreSolo=solo.checked;
@@ -1637,6 +1682,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       viewport.showCell(true);
       if (exportFormat.value==='xyz') exportFormat.value='extxyz';
     }
+    if (doping && pending.anchor===doping.previewAnchor) doping.applied(pending.frame);
     change(pending.frame,pending.index,[],false,editSummary.textContent.slice(0,100));
     if (addedCell) viewport.fit();
     if (addedCell) message('晶胞已应用到编辑副本。导出 '+exportFormat.selectedOptions[0].textContent+' 时会使用新晶胞。');
@@ -1941,15 +1987,17 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   function renderAppearance(force = false) {
     const element = appearanceElement(), style = appearance.styles.get(element);
     backgroundField.hidden = appearance.background !== 'custom';
+    styleColorField.hidden=colorMode.value==='hsl';hslFields.hidden=!styleColorField.hidden;
     styleElement.disabled = styleColor.disabled = styleRadius.disabled = !styleElement.options.length;
     styleColor.value = style?.color ?? elementStyle(element).color;
+    hsl.forEach(node=>{node.disabled=styleColor.disabled;});syncHsl();
     if (force === true || renderAppearance.element !== element) syncElementRadius(Number(((style?.size ?? 1)*100).toPrecision(12)));
     renderAppearance.element = element;
     resetElementStyle.disabled = !style;
   }
   function saveAppearance(updateLegend = false) {
     try {
-      win.localStorage.setItem(APPEARANCE_KEY, JSON.stringify({...appearance, styles:[...appearance.styles]}));
+      win.localStorage.setItem(APPEARANCE_KEY, JSON.stringify({...appearance,opacityVersion:1,styles:[...appearance.styles]}));
       if (defaultViewKey) win.localStorage.removeItem(defaultViewKey);
     }
     catch { /* Appearance is already applied to this workbench. */ }
@@ -1981,6 +2029,47 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   function primaryBondKey(frame,bond) {
     return JSON.stringify([String(frame.atoms[bond.i].id),String(frame.atoms[bond.j].id),...bond.shift]);
+  }
+  function opacityTargets(keys,map,fallback) {
+    const unique=[...new Set(keys)];
+    const first=map.get(unique[0]) ?? fallback;
+    return {keys:unique,value:unique.every(key=>(map.get(key) ?? fallback)===first) ? first : undefined,
+      message:`${unique.length} 个匹配对象`};
+  }
+  function atomOpacityTargets(mode) {
+    const frame=active();
+    if (loading || editReview?.showFrame || !frame) return {keys:[]};
+    const indices=mode==='selected' ? selectedAtomIndices() : mode==='filtered' ? filterInfo().indices ?? frame.atoms.keys() : frame.atoms.keys();
+    const keys=[];
+    for (const index of indices) {
+      const atom=frame.atoms[index];
+      if (atom && (mode!=='element' || atom.element===appearanceElement())) keys.push(visibilityAtomKey(atom));
+    }
+    return opacityTargets(keys,atomOpacities,appearance.atomOpacity);
+  }
+  function bondOpacityTargets(mode) {
+    const frame=displayedFrame();
+    if (loading || editReview?.showFrame || !frame) return {keys:[]};
+    const selected=selectedAtomIndices(),filtered=filterInfo().visible;
+    const pair=pairKey(pairA.value,pairB.value);
+    const bonds=mode==='selected' ? [...checkedBonds.values()].map(({bond})=>bond) : renderedBonds(frame).bonds;
+    const keys=[];
+    for (const bond of bonds) {
+      const {i,j}=bond;
+      if (mode==='pair' && pairKey(frame.atoms[i].element,frame.atoms[j].element)!==pair ||
+          mode==='connected' && !selected.has(i) && !selected.has(j) ||
+          mode==='filtered' && filtered && (!filtered.has(i) || !filtered.has(j))) continue;
+      keys.push(primaryBondKey(frame,bond));
+    }
+    return opacityTargets(keys,bondOpacities,appearance.bond.opacity);
+  }
+  function refreshOpacityEditors() {
+    if (!appearancePanel.open) return;
+    if (atomAppearanceCard.open) atomOpacityEditor.update();
+    if (bondAppearanceCard.open) {
+      const entries=[...new Set((active()?.atoms ?? []).map(atom=>atom.element ?? 'X'))].sort().map(value=>[value,value]);
+      syncChoice(pairA,entries);syncChoice(pairB,entries);bondOpacityEditor.update();
+    }
   }
   function imagePickKey(index,shift) { return index+':'+shift.join(','); }
   function bondPickKey(bond,shift) { return imagePickKey(bond.i,[bond.j,...bond.shift,...shift]); }
@@ -2027,7 +2116,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     clearEdit(); selected=index; renderAtom();
   }
   function pickScope(frame,isolated,filter) {
-    const opaque=appearance.atomOpacity>0;
+    const opaque=appearance.atomOpacity>0 || atomOpacities.size>0;
     if (atomScopeCache.frame===frame && atomScopeCache.isolated===isolated &&
         atomScopeCache.filter===filter && atomScopeCache.opaque===opaque) return atomScopeCache.scope;
     let scope=isolated ?? null;
@@ -2296,7 +2385,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const scene={visible,hiddenBonds,outside:filter,mirrorSample:sampleMirrors(),requiredMirrorAtoms:filter?.required,repeatImageBonds,layer:layerView};
     let removedMirror=false, crossingBonds;
     function hasVisibleEndpoint(index,shift) {
-      if (appearance.bond.opacity<=0 || !bonds.length) return false;
+      if (appearance.bond.opacity<=0 && !bondOpacities.size || !bonds.length) return false;
       if (!crossingBonds) {
         crossingBonds=new Map();
         for (const bond of bonds) if (bond.shift.some(Boolean)) {
@@ -2306,7 +2395,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       }
       return crossingBonds.get(index)?.some(bond=>{
         const base=imageAt(sub(shift,bond.shift));
-        return base && bondImagePlacement(frame,bond,base,scene,imageAt)?.implicitEndpoint;
+        return base && (bondOpacities.get(primaryBondKey(frame,bond)) ?? appearance.bond.opacity)>0 &&
+          bondImagePlacement(frame,bond,base,scene,imageAt)?.implicitEndpoint;
       });
     }
     if (!preview) for (const [key,{index,shift}] of checkedMirrors) {
@@ -2333,7 +2423,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       const bonded=new Set(bonds);
       for (const [key,{bond,shift}] of checkedBonds) {
         const image=imageAt(shift);
-        if (appearance.bond.opacity===0 || !bonded.has(bond) || !image || !bondImagePlacement(frame,bond,image,scene,imageAt))
+        if (appearance.bond.opacity===0 && !bondOpacities.size || !bonded.has(bond) || !image || !bondImagePlacement(frame,bond,image,scene,imageAt))
           checkedBonds.delete(key);
       }
     }
@@ -2388,13 +2478,15 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       markKeptAtoms:!preview && filter && imagePanel.open && imagePanel.getClientRects().length>0,
       background:appearance.background === 'custom' ? appearance.custom : ({black:'#000000',white:'#ffffff'})[appearance.background],
       size:appearance.size, styles:appearance.styles, bondLabels:bondLabels.checked,
-      selectionHighlight:editReview?.highlighted ?? highlight,atomColor:electronicView.color || visualSelection.color,paths:!preview && paths.visual(ordinal),
+      selectionHighlight:highlight,previewSites:editReview?.highlighted,atomColor:electronicView.color || visualSelection.color,paths:!preview && paths.visual(ordinal),
+      atomOpacityFor:atomOpacities.size ? atom=>atomOpacities.get(visibilityAtomKey(atom)) : undefined,
+      bondOpacityFor:bondOpacities.size ? bond=>bondOpacities.get(primaryBondKey(frame,bond)) : undefined,
       analysisLines:[...hydrogenLines,...electronicLines],
       analysisPoints:[...(layerView?.isolate ? [] : electronicView.points.filter(point=>point.anchor===undefined || shownAtom(point.anchor))),
         ...hydrogenEndpoints],
       fieldFaces:layerView?.isolate ? undefined : electronicView.faces,
       lighting:{material:appearance.material,direction:appearance.light,intensity:appearance.intensity,shadows:appearance.shadows,
-        ambient:appearance.ambient,atomOpacity:appearance.atomOpacity},
+        ambient:appearance.ambient,atomOpacity:appearance.atomOpacity,depthFade:appearance.depthFade},
       bondStyle:appearance.bond,
       images,cellStyle:appearance.cell,interactive:!preview,projection:projection.value,
       primaryCellOnly:onlyOutside,selectedBondImage,
@@ -2403,6 +2495,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
         edges:style === 'both' || style === 'edges' ? result.hull.edges : [], picked:pickedNeighbor}
     });
     renderAtomTable();
+    refreshOpacityEditors();
   }
   function renderMeasure() {
     const frame = displayedFrame();

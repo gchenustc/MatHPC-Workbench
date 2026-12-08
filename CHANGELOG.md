@@ -1,5 +1,21 @@
 # 更新日志 · Changelog
 
+## 2.0.2 — 2026-12-08
+
+### English
+
+- Atom and bond opacity starts at 100%. The shared appearance menu supports individual and filtered overrides, with a reset to the overall setting.
+- Atoms and bonds share the new satin ceramic material. A separate depth effect softens distant atoms, and element colors can be edited using RGB or HSL.
+- Browse doping variants with a slider and cyan site outlines. Applying another variant in the same batch uses the original template.
+- The side inspector scrolls independently at standard workbench widths.
+
+### 简体中文
+
+- 原子与键默认不透明度为 100%。「原子与键外观」支持单独设置、筛选批量设置，以及恢复为总体设置。
+- 原子和键共用新增的缎面陶瓷材质。可以独立开启远处原子虚化，元素颜色支持 RGB 和 HSL。
+- 使用滑条和青色位点圈查看掺杂候选。应用同一批的另一候选时沿用原模板。
+- 常规窗口宽度下，侧边工具面板独立滚动。
+
 ## 2.0.1 — 2026-12-08
 
 ### 简体中文

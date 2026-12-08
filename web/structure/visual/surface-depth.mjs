@@ -1,7 +1,7 @@
 // View-space surfaces. Larger depth is nearer the camera.
 const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
 const rgb=color=>[1,3,5].map(i=>parseInt((/^#[0-9a-f]{6}$/i.test(color)?color:'#64839e').slice(i,i+2),16));
-const material={flat:[0,1,0],matte:[.13,12,.64],gloss:[.44,29,.44],metal:[.59,54,.36]};
+const material={flat:[0,1,0],matte:[.13,12,.64],gloss:[.44,29,.44],ceramic:[.34,24,.66],metal:[.59,54,.36]};
 const layers=4;
 
 export function bondCenterDepth(a,b,t) {
@@ -71,7 +71,8 @@ export function createSurfaceBuffer() {
     }
     function sphere(item) {
       const {p,r,dz,opacity,kind}=item,base=rgb(item.color),ring=kind==='ring';
-      const extent=r+(ring ? .8 : 0)+.5/edgeScale;
+      const softness=1+(item.softness ?? 0);
+      const extent=r+(ring ? .8 : 0)+.5*softness/edgeScale;
       raster([p.x-extent,p.y-extent,p.x+extent,p.y+extent],opacity,(x,y,i,alpha)=>{
         const dx=(x-p.x)/r,dy=(y-p.y)/r,rr=dx*dx+dy*dy;
         const distance=(1-Math.sqrt(rr))*r;
@@ -80,7 +81,7 @@ export function createSurfaceBuffer() {
           if (!mask || !item.solid && Math.floor((Math.atan2(dy,dx)+Math.PI)*r/3)%2) return;
           fragment(i,p.z,base[0]|base[1]<<8|base[2]<<16,alpha*mask);return;
         }
-        const mask=coverage(distance);
+        const mask=coverage(distance/softness);
         if (!mask) return;
         const nz=Math.sqrt(Math.max(0,1-rr));
         fragment(i,p.z+dz*nz,colorOf(base,dx,dy,nz,item.material),alpha*mask);

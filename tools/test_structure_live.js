@@ -513,7 +513,7 @@ async function exercise(cdp, f) {
         }
     }
     const wait = (label, expr, timeout) => until(label, () => cdp.eval(expr), timeout);
-    const openToolGroup = `for (const group of [node.closest('.swb-tool-group'),node.closest('.swb-tool-card')]) {
+    const openToolGroup = `for (const group of [node.closest('.swb-tool-group'),node.closest('.swb-appearance'),node.closest('.swb-tool-card')]) {
         if (group && group.firstElementChild !== node) {
             if (group.getAttribute('role') === 'tabpanel') document.getElementById(group.getAttribute('aria-labelledby'))?.click();
             group.open = true;
@@ -583,9 +583,44 @@ async function exercise(cdp, f) {
         await nav('文件');
         await wait('fixture server choice','!!document.querySelector("#serverChoices button")');
         await click('#serverChoices button'); await listing();
+        await cdp.eval('localStorage.setItem("rdt.structure.appearance",JSON.stringify({atomOpacity:.4,bond:{opacity:.5}}))');
         await clickText('#fileList .open .fileName','doping.vasp');
         await wait('doping template opens','document.querySelector(".swb-frame-label")?.textContent.includes("4 个原子")');
+        assert.equal(await cdp.eval(field('原子不透明度 (%)')+'.valueAsNumber'),100);
+        assert.equal(await cdp.eval(field('键不透明度 (%)')+'.valueAsNumber'),100);
+        await cdp.eval(`document.querySelector('.swb-appearance').open=true`);
+        await set('颜色模式','hsl'); await set('色相 (°)',120); await set('饱和度 (%)',100); await set('亮度 (%)',50);
+        assert.equal(await cdp.eval(field('元素颜色')+'.value'),'#00ff00');
+        await set('颜色模式','rgb');await set('元素颜色','#f0c8a0');
+        await set('表面材质','ceramic');
+        const opaque=await canvasImage();
+        await set('远处原子虚化 (%)',85);
+        assert.notEqual(await canvasImage(),opaque,'view-space depth fade changes the distant surfaces');
+        await set('远处原子虚化 (%)',0);
+        await cdp.send('Emulation.setDeviceMetricsOverride',{width:1260,height:590,deviceScaleFactor:1,mobile:false});
+        await canvasImage();
+        const sceneSize=()=>cdp.eval(`(() => {const r=document.querySelector('.swb-canvas').getBoundingClientRect(); return [r.width,r.height,r.top];})()`);
+        const initialSize=await sceneSize();
+        await cdp.eval(`[...document.querySelectorAll('.swb-tool-group[aria-labelledby]:not([hidden]) details')].forEach(node=>node.open=true)`);
+        await wait('short viewport scrolls inside the inspector','document.querySelector(".swb-inspector").scrollHeight>document.querySelector(".swb-inspector").clientHeight');
+        await cdp.eval('document.querySelector(".swb-inspector").scrollTop=300');
+        assert.deepEqual(await sceneSize(),initialSize,'inspector scrolling keeps the canvas stationary');
+        await cdp.send('Emulation.clearDeviceMetricsOverride');
         await chooseAtom();
+        const selectedOpacity=await canvasImage();
+        await cdp.eval(`document.getElementById(document.querySelector('.swb-appearance').closest('.swb-tool-group').getAttribute('aria-labelledby')).click()`);
+        const singleAtom='.swb-appearance .swb-tool-card:first-of-type .swb-opacity-editor';
+        await wait('selected atom can be styled',`!document.querySelector('${singleAtom} button[type=submit]').disabled`);
+        await cdp.eval(`document.querySelector('${singleAtom} input').value='35'`);
+        await clickText(singleAtom+' button','应用不透明度');
+        assert.notEqual(await canvasImage(),selectedOpacity,'individual opacity reaches the current canvas');
+        await set('颜色模式','hsl');
+        await screenshot('107-atom-bond-appearance','.swb-appearance',true);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('appearance translates in place','document.querySelector(".swb-appearance > summary").textContent.includes("Atom and bond appearance")');
+        await screenshot('108-atom-bond-appearance-en','.swb-appearance',true);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await clickText(singleAtom+' button','沿用总体设置');
         await click(panel+' > summary');
         await wait('host selector populates on demand',`${fieldIn('待替换元素')}?.value==='Si'`);
         await value('掺杂方式','manual');await value('掺杂元素','si');
@@ -619,6 +654,14 @@ async function exercise(cdp, f) {
         await value('替换位点数',2);
         await screenshot('102-doping-controls',panel,true);
         await run();await variants(6);await preview();
+        await clickText('.swb-edit-review button','应用修改');
+        await set('掺杂方案滑条',3);await preview();
+        assert.equal(await cdp.eval(fieldIn('掺杂方案')+'.value'),'2');
+        await clickText('.swb-edit-review button','应用修改');
+        assert.match(await cdp.eval('document.querySelector(".swb-legend-list").textContent'),/Ge\s*×\s*2/,
+            'applying a second variant uses the original template without retaining the first substitutions');
+        await button('撤销');await button('撤销');
+        await set('掺杂方案滑条',2);await preview();
         await value('掺杂方案',1);
         await value('起始编号',7);await value('方案文件名前缀','variants');
         await holdWorker('packDoping');
@@ -646,11 +689,12 @@ async function exercise(cdp, f) {
         assert.match(archive.text,/manifest\.tsv/);
         assert.match(archive.text,/F T T/);
         assert.match(archive.text,/parent_atom_ids_json/);
-        await screenshot('103-doping-preview',panel,true);
+        await cdp.eval(`document.querySelector('${panel}').open=true`);
+        await screenshot('103-doping-preview',panel+' .swb-doping-results',true);
         await cdp.eval('window.rdtLocale.setLanguage("en")');
         await wait('doping controls switch to English','document.querySelector(".swb-doping > summary")?.textContent.includes("Substitutional doping")');
         await wait('the concentration readout translates in place','document.querySelector(".swb-edit-review").textContent.includes("host sites")');
-        await screenshot('104-doping-preview-en',panel,true);
+        await screenshot('104-doping-preview-en',panel+' .swb-doping-results',true);
         await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
         await closePreview();
         await value('替换位点数',1);
@@ -1759,7 +1803,7 @@ async function exercise(cdp, f) {
     assert.equal((await xyz())[0],10.5,'display-only wrap preserves editable Cartesian coordinate');
     await clickText('.swb summary','键外观');
     const standardBond = await canvasImage();
-    await set('键着色','uniform'); await set('键颜色','#ed24a1'); await set('键宽度 (%)',270); await set('键材质','dash');
+    await set('键着色','uniform'); await set('键颜色','#ed24a1'); await set('键宽度 (%)',270); await set('键样式','dash');
     assert.notEqual(await canvasImage(),standardBond);
     const customBond = await canvasImage();
     await set('键不透明度 (%)',0);
@@ -1774,7 +1818,7 @@ async function exercise(cdp, f) {
     await set('原子不透明度 (%)',0);
     await set('键不透明度 (%)',72);
     for (const style of ['cylinder','solid','dash']) {
-        await set('键材质',style);
+        await set('键样式',style);
         await set('表面材质','flat');
         const flatBond=await canvasImage();
         await set('表面材质','metal');
@@ -2689,7 +2733,7 @@ async function exercise(cdp, f) {
     await cdp.eval('(()=>{const shadow='+field('投影阴影')+';if (shadow.checked) shadow.click();})()');
     await clickText('.swb summary','成键与键长'); await clickText('.swb summary','键外观');
     await set('键着色','uniform'); await set('键颜色','#ed24a1'); await set('键宽度 (%)',165);
-    await set('键不透明度 (%)',100); await set('键材质','dash');
+    await set('键不透明度 (%)',100); await set('键样式','dash');
     const readBondPositions=()=>cdp.eval(`(() => {
         const canvas=document.querySelector('.swb-view > canvas'),rect=canvas.getBoundingClientRect(),y=Math.floor(canvas.height/2);
         const row=canvas.getContext('2d').getImageData(0,y,canvas.width,1).data;
@@ -2818,7 +2862,7 @@ async function exercise(cdp, f) {
     await set('原子不透明度 (%)',100); await set('表面材质','flat');
     await set('显示模式','ball-stick');
     await clickText('.swb summary','成键与键长'); await clickText('.swb summary','键外观');
-    await set('键材质','solid'); await set('键着色','uniform'); await set('键颜色','#05ff31');
+    await set('键样式','solid'); await set('键着色','uniform'); await set('键颜色','#05ff31');
     await set('键不透明度 (%)',100); await set('键宽度 (%)',175);
     await set('统一成键截断',6.1); await button('应用统一截断');
     const centerPixel=()=>cdp.eval(`(() => {
@@ -2833,8 +2877,23 @@ async function exercise(cdp, f) {
     const selectionStatus=()=>cdp.eval('document.querySelector(".swb-selection-status").innerText');
     await canvasImage();
     assert.deepEqual(await centerPixel(),[5,255,49,255],'the visible foreground pixel belongs to the bond');
+    await set('表面材质','ceramic'); await canvasImage();
+    assert.notDeepEqual(await centerPixel(),[5,255,49,255],'shared ceramic material changes the foreground bond');
+    await set('表面材质','flat'); await canvasImage();
     await pickCenter();
     assert.match(await selectionStatus(),/#1 Si – #2 Si/,'a foreground bond beats the atom behind it');
+    const oneBond='.swb-appearance .swb-tool-card:last-of-type .swb-opacity-editor';
+    await cdp.eval(`document.querySelector('.swb-appearance').open=true;document.querySelector('${oneBond}').closest('details').open=true;`);
+    await wait('selected bond can be styled',`!document.querySelector('${oneBond} button[type=submit]').disabled`);
+    await cdp.eval(`document.querySelector('${oneBond} input').value='0'`);
+    await clickText(oneBond+' button','应用不透明度');
+    await canvasImage();assert.deepEqual(await centerPixel(),[219,0,41,255]);
+    assert.equal(await cdp.eval(field('键不透明度 (%)')+'.valueAsNumber'),100);
+    await set('表面材质','ceramic'); await canvasImage();
+    assert.notDeepEqual(await centerPixel(),[219,0,41,255],'the same ceramic material changes the atom surface');
+    await set('表面材质','flat'); await canvasImage();
+    await clickText(oneBond+' button','沿用总体设置');
+    await canvasImage();assert.deepEqual(await centerPixel(),[252,226,130,255],'removing the override restores the selected bond highlight');
     await click('.swb-selection-status button[aria-keyshortcuts=Delete]');
     await canvasImage(); assert.deepEqual(await centerPixel(),[219,0,41,255]);
     await pickCenter();

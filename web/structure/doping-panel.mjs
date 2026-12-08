@@ -43,8 +43,14 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
     const results=el('section','swb-doping-results');
     const row=el('div','swb-toolbar');
     const candidate=choices([]);
+    const cursor=input('range',{min:1,max:1,step:1,value:'1'});
+    const position=el('span','swb-doping-position');
+    const previous=button('上一方案',()=>go(cursor.valueAsNumber-1));
+    const next=button('下一方案',()=>go(cursor.valueAsNumber+1));
     const summary=el('p','swb-hint');
     row.append(field('掺杂方案',candidate),button('在画布预览',show));
+    const timeline=el('div','swb-frames swb-doping-timeline');
+    timeline.append(previous,field('掺杂方案滑条',cursor),next,position);
     const formats=choices([['poscar','VASP POSCAR'],['extxyz','ExtXYZ']]);
     const prefix=input('text',{value:'doped',maxLength:56});
     const first=input('number',{value:'1',min:0,max:999999,step:1});
@@ -54,12 +60,15 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
     const exportRow=el('div','swb-toolbar'); exportRow.hidden=!pack || !save;
     exportRow.append(field('方案文件名前缀',prefix),field('起始编号',first),field('结构格式',formats),archive,stopArchive);
     const exportStatus=el('p','swb-hint'); exportStatus.setAttribute('role','status');
-    results.append(row,summary,exportRow,archiveProgress,exportStatus);
+    results.append(timeline,row,summary,exportRow,archiveProgress,exportStatus);
     panel.append(title,guidance,form,results);
     stop.hidden=progress.hidden=results.hidden=stopArchive.hidden=archiveProgress.hidden=true;
     formats.value=basis()==='lattice' ? 'poscar' : 'extxyz';
 
     let base, result, operation, archiveJob, boundSites, canUseSymmetry, touchedSymmetry=false, disposed=false;
+    let lastActive,previewFrame,previewTick;
+    let appliedFrames=new WeakMap();
+    const win=form.ownerDocument.defaultView;
     const counts=new Map();
     panel.addEventListener('toggle',()=>{if (panel.open) update();});
     symmetry.addEventListener('change',()=>{touchedSymmetry=true;});
@@ -69,6 +78,10 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
     });
     references.addEventListener('change',invalidateSettings);
     candidate.addEventListener('change',show);
+    cursor.addEventListener('input',()=>{
+        candidate.value=String(cursor.valueAsNumber-1);syncTimeline();
+        previewTick ??=win.requestAnimationFrame(()=>{previewTick=undefined;show();});
+    });
     onSubmit(form,generate);
     function cancelGeneration() {
         if (!operation || operation.signal.aborted) return;
@@ -86,9 +99,21 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
     }
     function clear() {
         cancelArchive();
+        if (previewTick!==undefined) win.cancelAnimationFrame(previewTick);
+        previewTick=previewFrame=undefined;
         boundSites=result=undefined; results.hidden=true; badge(''); status.textContent=''; exportStatus.textContent='';
         invalidate?.();
     }
+    function syncTimeline() {
+        const count=result?.variants.length ?? 0, current=Number(candidate.value)+1;
+        cursor.max=String(Math.max(1,count));cursor.value=String(current);
+        cursor.disabled=count<2;
+        previous.disabled=current<=1;
+        next.disabled=current>=count;
+        position.textContent=`${current} / ${count}`;
+        cursor.setAttribute('aria-valuetext',position.textContent);
+    }
+    function go(number) {candidate.value=String(number-1);show();}
     function invalidateSettings() {
         cancelGeneration();
         clear();sync();
@@ -114,7 +139,7 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
     }
     async function generate() {
         if (submit.disabled || !form.reportValidity()) return;
-        const source=base, selected=selectedHostSites(), controller=operation=new AbortController();
+        const source=base, startedOn=frame(), selected=selectedHostSites(), controller=operation=new AbortController();
         clear();
         if (mode.value==='manual' || restrict.checked) boundSites=new Set(selected);
         sync(selected.length);stop.hidden=progress.hidden=stop.disabled=false;
@@ -133,7 +158,7 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
                 if (!controller.signal.aborted) {progress.max=total;progress.value=done;}
             },controller.signal);
             controller.signal.throwIfAborted();
-            if (disposed || source!==frame() || !editable()) return;
+            if (disposed || startedOn!==frame() || !editable()) return;
             result=data;
             const why=data.exhausted ? '已检查全部位点组合。' : '已达到本次搜索上限。';
             status.replaceChildren(el('span','',`生成 ${data.variants.length} / ${data.requested} 个方案。`));
@@ -143,22 +168,24 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
             if (!data.variants.length) return;
             candidate.replaceChildren(...choices(data.variants.map((_,index)=>[String(index),`方案 ${index+1}`])).options);
             results.hidden=false;show();
-        } catch (error) {if (!disposed && source===frame()) status.textContent=controller.signal.aborted ? '已取消掺杂计算。' : error.message;}
+        } catch (error) {if (!disposed && startedOn===frame()) status.textContent=controller.signal.aborted ? '已取消掺杂计算。' : error.message;}
         finally {operation=undefined;stop.hidden=progress.hidden=true;if (!disposed) sync();}
     }
     function show() {
         const sites=result?.variants[Number(candidate.value)];
-        if (!sites || frame()!==base || !editable()) return;
+        if (!sites || !editable()) return;
+        syncTimeline();
         const {from,to,replacements,hostCount,atomCount}=result;
         const ids=sites.slice(0,12).map(i=>base.atoms[i].id).join(', ')+(sites.length>12 ? ' …' : '');
         const report=`${from} → ${to} · ${replacements} / ${hostCount} 原元素位点 (${percent(replacements,hostCount)}%) · ${percent(replacements,atomCount)}% 占全结构`;
         summary.textContent=`原子 ID ${ids}`;
-        preview(substituteSites(base,from,to,sites),report,sites);
+        previewFrame=substituteSites(base,from,to,sites);
+        preview(previewFrame,report,sites);
     }
     async function write() {
         if (!result?.variants.length || !pack || !save || archive.disabled) return;
         if (!first.reportValidity()) return;
-        const data=result, source=base;
+        const data=result, source=base, startedOn=frame();
         const controller=archiveJob=new AbortController();
         sync();stopArchive.hidden=stopArchive.disabled=archiveProgress.hidden=false;
         archiveProgress.removeAttribute('value');
@@ -169,7 +196,7 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
                 if (!controller.signal.aborted) {archiveProgress.max=total;archiveProgress.value=done;}
             },controller.signal);
             controller.signal.throwIfAborted();
-            if (disposed || frame()!==source || result!==data || !editable()) return;
+            if (disposed || frame()!==startedOn || result!==data || !editable()) return;
             stopArchive.hidden=archiveProgress.hidden=true;
             exportStatus.textContent='请选择 ZIP 保存位置。';
             const saved=await save(name,bytes);
@@ -186,8 +213,11 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
         if (!panel.open && !result && !operation && !archiveJob) return;
         if (!editable()) {cancelGeneration();cancelArchive();}
         const current=frame();
-        if (base!==current) {
+        const applied=appliedFrames.get(current);
+        if (lastActive!==current) {lastActive=current;cancelArchive();}
+        if (base!==current && !applied) {
             cancelGeneration();
+            appliedFrames=new WeakMap();
             base=current;clear();
             const currentHost=host.value;
             counts.clear();
@@ -204,5 +234,9 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
         }
         sync(selected.length);
     }
-    return {panel,previewAnchor:summary,update,dispose(){disposed=true;cancelGeneration();cancelArchive();}};
+    return {panel,previewAnchor:summary,update,applied(model){
+        if (model!==previewFrame) return;
+        appliedFrames.set(model,true);
+        boundSites=undefined;
+    },dispose(){disposed=true;cancelGeneration();cancelArchive();if (previewTick!==undefined) win.cancelAnimationFrame(previewTick);}};
 }

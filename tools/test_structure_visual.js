@@ -173,6 +173,19 @@ test('surface depth clips a distant bond and blends a nearer translucent atom in
     assert.deepEqual(first,second);
     const nearBond=paint([{...bond,a:{...bond.a,z:1.7},b:{...bond.b,z:1.7}},atom]);
     assert.deepEqual(at(nearBond,10,10),[0,255,0,255]);
+    const softened=paint([{...atom,softness:2}]);
+    assert.ok(at(softened,16,10)[3]>0,'soft focus extends the antialiased edge without changing the center color');
+    assert.deepEqual(at(softened,10,10),[255,0,0,255]);
+});
+
+test('element RGB and HSL controls round-trip without changing the stored RGB color',async()=>{
+    const {hexToHsl,hslToHex}=await import('../web/structure/visual/color-value.mjs');
+    for (const hex of ['#ffffff','#000000','#808080','#ff0000','#123456','#3050f8','#f0c8a0']) {
+        const decimals=hexToHsl(hex).map(value=>+value.toFixed(3));
+        assert.equal(hslToHex(...decimals),hex);
+    }
+    assert.equal(hslToHex(360,100,50),'#ff0000');
+    assert.equal(hslToHex(120,100,50),'#00ff00');
 });
 test('outside visibility keeps one periodic bond and separately hides individual endpoint images',async()=>{
     const {createPeriodicVisibility}=await import('../web/structure/periodic-visibility.mjs');

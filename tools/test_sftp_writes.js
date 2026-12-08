@@ -252,6 +252,17 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
     assert.equal(get('colon?.txt'),'修改 🧪');
     assert.equal(files.get('/case/colon?.txt').mode,0o100640);clean();
 
+    const rename=(from,to)=>rpc('fileOperation',{op:'rename',path:'/case/'+from,target:'/case/'+to});
+    const existingTarget=get('cancel.dat');
+    assert.match((await rename('colon?.txt','cancel.dat')).error,/同名文件或目录/);
+    assert.equal(get('cancel.dat'),existingTarget);
+    assert.equal(get('colon?.txt'),'修改 🧪');
+    assert.match((await rename('colon?.txt','nested/new.txt')).error,/有效/);
+    const renamed='新名字 *?.txt';
+    assert.ok((await rename('colon?.txt',renamed)).value);
+    assert.equal(get(renamed),'修改 🧪');
+    assert.equal(get('colon?.txt'),undefined);
+
     const original=await read('last.txt');
     editDuringStage=true;
     assert.match((await save('last.txt','late editor',original.value.hash)).error,/其他人修改/);

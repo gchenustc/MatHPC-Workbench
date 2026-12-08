@@ -602,7 +602,7 @@ function nav() {
     // Remove only generated nav buttons and any previous footer, keep the brand.
     bar.querySelectorAll('button, .foot').forEach(el => el.remove());
     const foot = document.createElement('div'); foot.className = 'foot';
-    foot.textContent = 'v2.0.4 · 本地运行 · 数据仅存本机';
+    foot.textContent = 'v2.0.5 · 本地运行 · 数据仅存本机';
     bar.appendChild(foot);  // footer must be a child before insertBefore can target it
     const themeBtn = document.createElement('button');
     themeBtn.className = 'theme-toggle';
@@ -1244,7 +1244,7 @@ function fileMenu(p) {
         if (page === 'home') home();
     });
     $('#editFile').onclick = () => {closeSheet();openEditor(serverId,p);};
-    $('#renameFile').onclick = () => { let name=prompt('输入新的文件名',basename(p)); if(!name)return; if(name.includes('/') || name==='.' || name==='..'){toast('请输入文件名，不要包含 /');return;} task(async()=>{await rpc('fileOperation',{server:serverId,op:'rename',path:p,target:join(parent(p),name)});closeSheet();setTimeout(()=>openDir(serverId,parent(p),false),0)}); };
+    $('#renameFile').onclick = () => renameEntry(owner,p);
     $('#deleteFile').onclick = () => { if(!confirm('确认删除远程文件？\n'+p))return; task(async()=>{await rpc('fileOperation',{server:serverId,op:'delete',path:p});closeSheet();setTimeout(()=>openDir(serverId,parent(p),false),0)}); };
     $('#previewFile').onclick = () => {
         closeSheet();
@@ -1259,6 +1259,64 @@ function fileMenu(p) {
         download(p, true);
     };
     $('#setLog').onclick = () => setDirLog(p);
+}
+
+function renameEntry(owner,source,proposal=basename(source),problem='') {
+    const directory=parent(source), original=basename(source);
+    const sourceView=()=>serverId===owner && (page==='files' && path===directory || page==='reader' && readState?.path===source);
+    sheet(`<p class="path">${esc(source)}</p>
+        <form class="form" id="renameEntryForm">
+          <label for="renameEntryName">新名称</label>
+          <input id="renameEntryName" type="text" required autocomplete="off" spellcheck="false" aria-describedby="renameEntryNote renameEntryStatus">
+          <p class="muted" id="renameEntryNote">在当前远程目录中修改名称。</p>
+          <p id="renameEntryStatus" role="status" hidden></p>
+          <div class="toolbar"><button type="button" id="cancelRenameEntry">取消</button><button class="primary" type="submit">确认重命名</button></div>
+        </form>`);
+    $('#sheetTitle').textContent='重命名';
+    const form=$('#renameEntryForm'), input=$('#renameEntryName'), feedback=$('#renameEntryStatus');
+    const submit=form.querySelector('button[type=submit]'), cancel=$('#cancelRenameEntry');
+    const show=text=>{feedback.textContent=text;feedback.hidden=!text;};
+    input.value=proposal;
+    function update() {
+        submit.disabled=input.readOnly || !input.value.trim() || input.value===original;
+        input.removeAttribute('aria-invalid');
+        show('');
+    }
+    input.addEventListener('input',update);
+    cancel.onclick=closeSheet;
+    form.addEventListener('keydown',event=>{if (event.key==='Escape' && !input.readOnly) {event.preventDefault();closeSheet();}});
+    form.addEventListener('submit',event=>{
+        event.preventDefault();
+        if (submit.disabled) return;
+        const name=input.value;
+        if (name==='.' || name==='..' || /[/\x00-\x1f\x7f]/.test(name)) {
+            input.setAttribute('aria-invalid','true');
+            show('请输入有效的文件或目录名称，名称不能包含 / 或控制字符。');
+            input.focus();
+            return;
+        }
+        task(async()=>{
+            submit.disabled=cancel.disabled=input.readOnly=true;
+            show('正在重命名…');
+            try {
+                await rpc('fileOperation',{server:owner,op:'rename',path:source,target:join(directory,name)});
+            } catch (error) {
+                if (error.name==='AbortError') return;
+                if (form.isConnected) {
+                    cancel.disabled=input.readOnly=false;update();show(error.message);input.focus();
+                } else if (sourceView() && !$('#modal').children.length) {
+                    renameEntry(owner,source,name,error.message);
+                } else toast(error.message);
+                return;
+            }
+            if (form.isConnected) closeSheet();
+            toast('重命名成功。');
+            if (sourceView()) await loadDir(owner,directory,false,true);
+        });
+    });
+    update();show(problem);input.focus();
+    const extension=proposal.lastIndexOf('.');
+    input.setSelectionRange(0,extension>0 ? extension : proposal.length);
 }
 
 /**

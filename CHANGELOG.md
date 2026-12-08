@@ -1,5 +1,17 @@
 # 更新日志 · Changelog
 
+## 2.0.5 — 2026-12-08
+
+### English
+
+- **Rename** in the remote file list opens an app dialog with the original name. Submit with Enter or confirm, and correct rejected names in place. After a successful rename, the visible directory refreshes.
+- The remote rename resolves literal paths and checks for an existing target name before submitting the SFTP operation.
+
+### 简体中文
+
+- 远程文件列表中的「重命名」会打开软件内输入框，预填原名称。可按回车提交，失败时可在原弹窗修改，成功后刷新当前目录。
+- 远程重命名以字面路径处理名称，提交 SFTP 操作前检查目标是否已存在。
+
 ## 2.0.4 — 2026-12-08
 
 ### English

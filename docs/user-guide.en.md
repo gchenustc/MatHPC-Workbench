@@ -103,6 +103,10 @@ Use the ellipsis on a favorite to rename, group, annotate, or pin it. Use Bookma
 
 ![Upload, download, batch actions, and paths, figure 1](images/66-file-menu.png)
 
+To rename a remote file or folder, right-click its row and choose **Rename**. The current name is filled in. Enter the new name and press **Enter** or **Confirm rename**. The item stays in its current remote directory. If the name is invalid or a target with that name already exists, correct it in the dialog. The current listing refreshes after success.
+
+![Renaming a file from the remote listing](images/116-rename-en.png)
+
 Drag local files into the remote list from Windows Explorer to upload them. Select regular files for batch downloads or folders for batch bookmarking. A directory must be empty before deletion. Use Compare files on each file in turn to compare across directories.
 
 Upload uses the folder you were viewing when you opened the picker. Close the conflict dialog to cancel the upload. Select Overwrite to apply that policy to the listed duplicates.

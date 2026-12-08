@@ -5,6 +5,7 @@
 // Set RDT_DOPING_ONLY=1 to verify the doping editor and capture its guide images.
 // Set RDT_SURFACE_ONLY=1 to verify slab modeling and capture its guide images.
 // Set RDT_DEPTH_ONLY=1 to verify optical blur and capture its guide images.
+// Set RDT_RENAME_ONLY=1 to verify remote rename and capture its guide images.
 // Set RDT_DOC_SCREENSHOTS to a writable directory to capture screenshots of the synthetic fixture.
 // RDT_CHROMIUM_PROFILE_PARENT sets a scratch directory. RDT_CHROMIUM_NO_SANDBOX=1 is an opt-in
 // for running these trusted assets without Chromium sandboxing when the sandbox is unavailable.
@@ -320,6 +321,15 @@ function fixture() {
                         }
                         value={done:args.files.length}; break;
                     case 'cancelUpload': value={}; break;
+                    case 'fileOperation': {
+                        assert.equal(args.op,'rename');
+                        if (files.has(args.target)) {
+                            reply(res,'application/json',JSON.stringify({error:'当前目录已有同名文件或目录。'}));return;
+                        }
+                        assert.ok(files.has(args.path));
+                        files.set(args.target,files.get(args.path));files.delete(args.path);
+                        value={};break;
+                    }
                     case 'list': {
                         assert.ok(['/',root,refFolder,scfFolder].includes(args.path));
                         const entries=[...files].filter(([p])=>path.posix.dirname(p)===args.path).map(([p,text])=>({
@@ -555,6 +565,60 @@ async function exercise(cdp, f) {
     const saves = () => cdp.eval('window.fixture.saves');
     const canvasImage = () => cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.querySelector(".swb-canvas").toDataURL()))))');
     const listing = () => wait('XDATCAR in the normal file list', '!!document.querySelector("#fileList .open")');
+
+    if (process.env.RDT_RENAME_ONLY==='1') {
+        const original='sample.log', existing='existing.log', next='原子模型 [final]?.log';
+        const remote=name=>root+'/'+name;
+        f.files.set(remote(original),'rename example');f.files.set(remote(existing),'existing contents');
+        await wait('fixture homepage','!!document.querySelector("#downloadsHome")');
+        await nav('文件');
+        await wait('fixture server choice','!!document.querySelector("#serverChoices button")');
+        await click('#serverChoices button');await listing();
+        await cdp.eval('window.prompt=()=>{throw Error("Electron does not support window.prompt");}');
+        const menu=()=>cdp.eval(`(() => {
+            const row=[...document.querySelectorAll('#fileList .fileName')].find(node=>node.textContent===${q(original)});
+            if (!row) throw Error('Missing fixture file');
+            row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}));
+        })()`);
+        const setName=name=>cdp.eval(`(() => {const input=document.querySelector('#renameEntryName');input.value=${q(name)};input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+        const writes=()=>f.calls.filter(call=>call.action==='fileOperation');
+        await menu();await click('#renameFile');
+        assert.equal(await cdp.eval('document.activeElement.id'),'renameEntryName');
+        assert.equal(await cdp.eval('document.activeElement.value'),original);
+        assert.equal(await cdp.eval('document.activeElement.selectionEnd'),6,'the current extension stays outside the initial selection');
+        assert.equal(await cdp.eval('document.querySelector("#renameEntryForm button[type=submit]").disabled'),true);
+        await setName('subdir/sample.log');await click('#renameEntryForm button[type=submit]');
+        await wait('slash validation is visible inside the dialog','document.querySelector("#renameEntryStatus").textContent.includes("不能包含 /")');
+        await click('#cancelRenameEntry');assert.equal(writes().length,0);
+        await menu();await click('#renameFile');
+        await setName(existing);await click('#renameEntryForm button[type=submit]');
+        await wait('name conflict stays in the form','document.querySelector("#renameEntryStatus").textContent.includes("同名文件或目录")');
+        assert.equal(f.files.get(remote(existing)),'existing contents');
+        assert.equal(await cdp.eval('document.querySelector("#renameEntryName").value'),existing);
+        await setName(next);
+        await screenshot('115-rename');
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('rename dialog switches language','document.querySelector("#renameEntryForm button[type=submit]").textContent==="Confirm rename"');
+        await screenshot('116-rename-en');
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        f.deferRpc('fileOperation',remote(original));
+        try {
+            await cdp.eval('document.querySelector("#renameEntryName").focus()');
+            assert.ok(await cdp.eval('document.activeElement.id==="renameEntryName" && document.activeElement.form.checkValidity()'));
+            await cdp.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'});
+            await cdp.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+            await until('rename reaches the server',()=>writes().length===2);
+            await wait('while saving, rename cannot be submitted twice','document.querySelector("#renameEntryForm button[type=submit]").disabled');
+        } finally {f.releaseRpc();}
+        await wait('rename refreshes the original directory',`[...document.querySelectorAll('#fileList .fileName')].some(node=>node.textContent===${q(next)})`);
+        assert.deepEqual(writes().at(-1).args,{server:sid,op:'rename',path:remote(original),target:remote(next)});
+        assert.equal(f.calls.filter(call=>call.action==='list').at(-1).args.nocache,true);
+        assert.equal(f.files.get(remote(next)),'rename example');
+        assert.ok(!f.files.has(remote(original)));
+        assert.deepEqual(cdp.errors,[]);assert.deepEqual(f.unexpected,[]);
+        console.log('Context-menu rename, validation, cancellation, conflict retry, Enter, and refreshed listing passed');
+        return;
+    }
 
     async function verifyDepthOfField() {
         const result=await cdp.eval(`(async () => {

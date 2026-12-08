@@ -1100,7 +1100,7 @@ public final class Bridge {
         ssh.withSftp(srv, channel -> {
             switch (op) {
                 case "mkdir": channel.mkdir(path); break;
-                case "rename": channel.rename(path, Json.opt(p, "target")); break;
+                case "rename": renameEntry(channel, path, Json.opt(p, "target")); break;
                 case "delete": doDelete(channel, path); break;
                 default: throw new Exception("未知文件操作");
             }
@@ -1667,6 +1667,20 @@ public final class Bridge {
         store.save();
         event("backupImported", state());
         return Json.object();
+    }
+
+    private static void renameEntry(ChannelSftp channel, String path, String target) throws Exception {
+        int separator = target.lastIndexOf('/');
+        String name = target.substring(separator + 1);
+        if (!path.startsWith("/") || path.endsWith("/") || path.indexOf('\0') >= 0 || separator < 0
+                || separator != path.lastIndexOf('/') || !path.startsWith(target.substring(0, separator + 1))
+                || name.isBlank() || name.equals(".") || name.equals("..")
+                || name.chars().anyMatch(c -> c < 32 || c == 127)) {
+            throw new IOException("请输入有效的文件或目录名称，名称不能包含 / 或控制字符。");
+        }
+        if (path.equals(target)) return;
+        if (remoteAttrsIfPresent(channel, target) != null) throw new IOException("当前目录已有同名文件或目录。");
+        channel.rename(sftpLiteral(path), sftpLiteral(target));
     }
 
     private Object remoteDriveSettings() {

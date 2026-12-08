@@ -86,6 +86,8 @@ Start the desktop app and use Settings → Language → English. Return to Setti
 4. Click a filename to open it. In Multi-select mode, click the name or checkbox to select that row.
 5. Use the star to bookmark a directory, Favorites to reopen it, and Switch server to change hosts.
 
+Enter an absolute remote file path in **Path** to open that file directly. It uses the same format detection as opening from the list, including the structure workbench and recognized calculation viewers.
+
 ![Remote folders, sorting, filters, and favorites, figure 1](images/02-files.png)
 
 Use the ellipsis on a favorite to rename, group, annotate, or pin it. Use Bookmark this file or Set as folder's main log to reopen an output directly from Overview.
@@ -139,6 +141,8 @@ For large logs, jump to the beginning, end, or neighboring blocks. Search scans 
 
 Follow mode refreshes the text when the block changes. UTF-8 text such as Chinese characters and emoji stays intact across block boundaries. Going to the beginning or a neighboring block pauses following and keeps your search term. Switching pages dismisses the pending preview.
 
+When a saved reading position is unavailable, the preview opens at the end. Use the navigation controls to return to the desired block.
+
 ![Search and highlights while following a log](images/86-follow-search.png)
 
 [Screenshot 66](images/66-file-menu.png)
@@ -168,6 +172,8 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 5. Core-hour statistics support presets and date ranges and use job CPUTime without double-counting job steps.
 6. History depends on scheduler support and permissions.
 
+You can switch to the history query while the current-job query is still running. For a custom reporting range, choose an end date on or after the start date. A CPUTime value of zero is counted as zero. **Open work directory** and the output actions in Slurm job details accept paths containing spaces.
+
 ![Slurm/PBS queries, watched jobs, and core-hours, figure 1](images/68-jobs.png)
 
 ![Slurm/PBS queries, watched jobs, and core-hours, figure 2](images/74-job-details.png)
@@ -184,6 +190,10 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 5. Check active transfers before exiting.
 
 ![Transfers, history, and structure tasks, figure 1](images/65-transfers.png)
+
+While a cancellation request is pending, the active row shows **Canceling…**. **Clear history** removes records from the selected history tab. Files already transferred stay at their destinations.
+
+![An active upload with a pending cancellation](images/123-transfer-canceling-en.png)
 
 ![Transfers, history, and structure tasks, figure 2](images/64-structure-tasks.png)
 
@@ -231,6 +241,8 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 5. Frame numbers start at 1 and original steps come from the file.
 6. If a step linked from analysis is still indexing, the workbench shows the first available frame. Choosing a frame, searching for a step, or starting playback cancels the pending jump.
 7. Jumping back to the displayed frame preserves hidden objects, selection, and undo history. If a link from calculation analysis fails validation, the current working copy stays open.
+
+If a trajectory opens before any frame has been indexed, the first complete frame appears as soon as it is available. Dragging the slider back to the displayed frame cancels a pending jump. If a link is invalid in a newly opened workbench, the warning remains visible and the first readable frame opens.
 
 ![Open structures, detached windows, and frame navigation, figure 1](images/03-workbench.png)
 
@@ -431,6 +443,8 @@ When multiple workbench windows are open, saving or deleting a style updates the
 1. The workbench opens with defaults. When opened directly from a file, a trajectory starts at its first frame.
 2. Use **Save session** to record the current frame, view, selection, and analysis settings. In **Session manager**, choose **Last Quick Save** or a named session and click **Restore Selected Session**. Expanded panels, the selected screen axis, and the rotation angle come back with the session, even after switching the interface language. Saved styles are available separately under **Display → Style presets**.
 3. To return to the source, confirm that you are deleting the quick session or use the offered default-view and draft options.
+
+During a structural edit preview, the legend above the canvas shows the proposed atom counts. Apply or cancel the preview before saving a quick or named session. When some saved entries are unreadable, intact entries remain available for restoration.
 4. Structural editing operates on the frame copy.
 5. Export generates a structure file at the chosen destination.
 
@@ -476,6 +490,8 @@ When multiple workbench windows are open, saving or deleting a style updates the
 2. Close temporary selection or marking tools and open Export structure image.
 3. Choose PNG or TIFF, resolution multiplier, and background transparency.
 4. Save and inspect the file.
+
+The image uses the canvas at the time you click Save. If you navigate to another frame while the save finishes, the newer frame-navigation message stays visible.
 
 ![PNG, TIFF, and transparency, figure 1](images/17-image-export.png)
 
@@ -1033,6 +1049,8 @@ When the WSL check cannot enter the directory or find CP2K, correct that field a
 3. Choose an X axis and a quantity to plot. Use simulation time when the MD output contains a verified `Time` column. Use step or record index with logs that omit time. Minimization uses iteration steps. Curves are available for the columns recorded by the calculation.
 4. Click a plotted point or enter a record number. Expand **View source** for the corresponding lines, or **Read diagnostics** for missing values, warnings, and unfinished records. Use **Refresh log** to read completed records while a job writes to the file. A growing log retains the active record and its binding. If the file was rewritten or shortened, review it and link the trajectory again. **Cancel read** stops a refresh in progress.
 5. Use **Column roles and units** to confirm missing metadata or identify renamed step and time columns. Column names with spaces can be restored from the echoed `thermo_modify colname` command. If the header remains ambiguous, compare the numbered columns with the raw header and assign their roles. Check units and normalization before comparing segments.
+
+A column assigned the time role uses the selected run segment’s time unit in plots and DAT exports. For example, LAMMPS `real` uses fs and `metal` uses ps. The values stay in the units recorded by the simulation.
 
 ![LAMMPS run selector, plot, structure matching, and export](images/90-lammps-analysis-en.png)
 

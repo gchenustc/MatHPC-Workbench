@@ -141,6 +141,15 @@ test('LAMMPS can preserve numeric records when an unknown header needs a manual 
     assert.deepEqual(mapped.rows.map(row=>[row.step,row.time]),[[0,.111111],[5,.2]]);
 });
 
+test('LAMMPS manual time mapping uses the time unit of the run',()=>{
+    const {segments:[original]}=parse(['units real','run 1','Step Temp','0 300','1 301','Loop time of 1 on 1 procs','']);
+    const mapped=mapLammpsThermoSegment(original,{step:0,time:1});
+    assert.equal(original.columns[1].unit,'K');
+    assert.equal(mapped.columns[1].unit,'fs');
+    assert.deepEqual(mapped.rows.map(row=>row.time),[300,301]);
+    assert.match(exportLammpsDat(mapped,[1]),/^# units: index\tline\tfs$/m);
+});
+
 test('LAMMPS dump maps custom scaled coordinates by name even after reordering, and protects the valid prefix',async()=>{
     const input=frame(0,0,'metal')
         .replace('id type x y z q vz mol vx vy','tag type Xpos Ypos Zpos q vz mol vx vy')

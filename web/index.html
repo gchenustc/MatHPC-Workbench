@@ -208,7 +208,8 @@ let db = {
     multiMode = false, selectedPaths = new Set(), compareFirst = null;
 let transferTab = 'active';
 const liveTransfers = new Map();
-let transferRevision = 0, transferHistoryRequest = 0;
+const transferCancelRequests = new Set();
+let transferHistoryRequest = 0;
 // File-toolbar icon size: 's' symbols only, 'm' standard, 'l' large. Remembered.
 let fileToolSize = (() => {
     try { const v = localStorage.getItem('rdt-ftools'); if (v === 's' || v === 'm' || v === 'l') return v; } catch (e) {}
@@ -309,8 +310,9 @@ async function refreshTransferHistory() {
     try {
         while (historyRefreshPending) {
             historyRefreshPending = false;
+            const request = transferHistoryRequest;
             const state = await rpc('transferHistorySnapshot');
-            if (historyRefreshPending) continue;
+            if (historyRefreshPending || request !== transferHistoryRequest) continue;
             db.downloadHistory = state.downloadHistory || [];
             db.uploadHistory = state.uploadHistory || [];
             if (page === 'transfers' && $('#trBody')) transfersPage();
@@ -328,7 +330,10 @@ async function refreshTransferSnapshot() {
         const snapshot = await rpc('transferSnapshot');
         const active = new Map((snapshot.live || []).map(t => [t.id, t]));
         for (const [id, previous] of before) {
-            if (liveTransfers.get(id) === previous && previous.method === 'regular' && ['queued', 'running'].includes(previous.status) && !active.has(id)) liveTransfers.delete(id);
+            if (liveTransfers.get(id) === previous && previous.method === 'regular' && ['queued', 'running'].includes(previous.status) && !active.has(id)) {
+                liveTransfers.delete(id);
+                transferCancelRequests.delete(id);
+            }
         }
         for (const [id, t] of active) {
             if (liveTransfers.get(id) === before.get(id)) liveTransfers.set(id, t);
@@ -491,6 +496,7 @@ window.onNative = (name, data) => {
         if (!t.id) return;
         const prior = liveTransfers.get(t.id);
         liveTransfers.set(t.id, {...prior, ...t});
+        if (t.status && !['queued', 'running'].includes(t.status)) transferCancelRequests.delete(t.id);
         if (t.status === 'running') {
             // Prefetches (hover) and drags share this event; only chatter for a drag the
             // user actually started, otherwise moving the mouse would spam the screen.
@@ -602,7 +608,7 @@ function nav() {
     // Remove only generated nav buttons and any previous footer, keep the brand.
     bar.querySelectorAll('button, .foot').forEach(el => el.remove());
     const foot = document.createElement('div'); foot.className = 'foot';
-    foot.textContent = 'v2.0.12 · 本地运行 · 数据仅存本机';
+    foot.textContent = 'v2.0.13 · 本地运行 · 数据仅存本机';
     bar.appendChild(foot);  // footer must be a child before insertBefore can target it
     const themeBtn = document.createElement('button');
     themeBtn.className = 'theme-toggle';
@@ -913,11 +919,8 @@ async function loadDir(id, p, remember = true, nocache = false) {
     if (!result) return false;
     db.connectedId = id;
     if (result.file) {
-        const format = structureFormat(result.file);
-        if (format) await openStructureFromFiles(id,result.file,format);
-        else if (isVaspOutput(result.file)) await openVaspOutputFromFiles(id,result.file);
-        else if (electronicSource(result.file)) await openElectronicFromFiles(id,result.file);
-        else await loadFile(id, result.file);
+        stopFollow();
+        await loadRecognizedFile(id,result.file);
         return;
     }
     if (remember && old.path) history.push(old);
@@ -1379,7 +1382,10 @@ function openTransfers() {
 }
 async function loadFile(id, p) {
     const opened = await readForPage(async signal => {
-        const saved = await rpc('getPosition', {server:id, path:p}, signal);
+        let saved;
+        try { saved = await rpc('getPosition', {server:id, path:p}, signal); }
+        catch (error) { if (signal.aborted || error.name === 'AbortError') throw error; }
+        saved ||= {};
         const result = await rpc('read', {server:id, path:p, position:saved.offset!==undefined?'offset':'end',
             ...(saved.offset!==undefined?{offset:saved.offset}:{})}, signal);
         return {result, scroll:saved.scroll};
@@ -2951,15 +2957,18 @@ async function openElectronic(server,path) {
         if (!signal.aborted) placeholder.textContent=error.message;
     }
 }
-function openFile(id, p) {
-    stopFollow();
-    if (isLammpsLog(p)) {void openLammpsFromFiles(id,p);return;}
+function loadRecognizedFile(id,p,run=action=>action()) {
+    if (isLammpsLog(p)) return openLammpsFromFiles(id,p);
     const format = structureFormat(p);
-    if (format) { void openStructureFromFiles(id,p,format); return; }
-    if (isVaspOutput(p)) { void openVaspOutputFromFiles(id,p); return; }
-    if (electronicSource(p)) { void openElectronicFromFiles(id,p); return; }
-    if (isCp2kInput(p)) {task(()=>smartCp2kOpen(id,p));return;}
-    task(() => loadFile(id, p));
+    if (format) return openStructureFromFiles(id,p,format);
+    if (isVaspOutput(p)) return openVaspOutputFromFiles(id,p);
+    if (electronicSource(p)) return openElectronicFromFiles(id,p);
+    if (isCp2kInput(p)) return run(()=>smartCp2kOpen(id,p));
+    return run(()=>loadFile(id,p));
+}
+function openFile(id,p) {
+    stopFollow();
+    return loadRecognizedFile(id,p,task);
 }
 
 /**
@@ -3445,7 +3454,8 @@ function transferRow(record, direction) {
             again.textContent = '重新下载';
             again.onclick = () => task(async () => {
                 await rpc('download', {server: record.server, path: record.remote});
-                db = await rpc('state'); transfersPage();
+                refreshTransferHistory();
+                refreshTransferSnapshot();
             });
             bar.append(again);
         }
@@ -3488,7 +3498,12 @@ function transfersPage() {
     });
     if ($('#trPickDir')) $('#trPickDir').onclick = () => task(async () => {
         const r = await rpc('pickPath', {kind: 'dir'});
-        if (r && r.path) { db = await rpc('setDownloadDir', {dir: r.path}); transfersPage(); toast('保存位置已更新'); }
+        if (r && r.path) {
+            const state = await rpc('setDownloadDir', {dir:r.path});
+            db.downloadDir = state.downloadDir ?? r.path;
+            if (page === 'transfers' && $('#trBody')) transfersPage();
+            toast('保存位置已更新');
+        }
         else if (r && r.unsupported) toast('当前环境不支持系统对话框，请在设置里手动填写路径');
     });
 
@@ -3509,14 +3524,19 @@ function transfersPage() {
             if (!card) return;
             const cancel = document.createElement('button');
             cancel.className = 'danger small';
-            cancel.textContent = '取消';
+            cancel.disabled = transferCancelRequests.has(t.id);
+            cancel.textContent = cancel.disabled ? '正在取消…' : '取消';
             cancel.onclick = async () => {
+                if (transferCancelRequests.has(t.id)) return;
+                transferCancelRequests.add(t.id);
                 cancel.disabled = true;
+                cancel.textContent = '正在取消…';
                 try {
                     await rpc(t.direction === 'upload' ? 'cancelUpload' : 'cancelDownload', {id: t.id});
                     toast('已请求取消：' + (t.name || ''));
                 } catch (error) {
-                    cancel.disabled = false;
+                    transferCancelRequests.delete(t.id);
+                    if (page === 'transfers' && $('#trBody')) transfersPage();
                     toast(error.message);
                 }
             };
@@ -3542,13 +3562,18 @@ function transfersPage() {
     if ($('#trClear')) $('#trClear').onclick = () => task(async () => {
         const what = tab === 'download' ? '下载记录' : '上传记录';
         if (!confirm('清空' + what + '？已传输的文件不会被删除。')) return;
-        db = await rpc(tab === 'download' ? 'downloadHistoryClear' : 'uploadHistoryClear');
-        transfersPage();
+        const key = tab === 'download' ? 'downloadHistory' : 'uploadHistory';
+        ++transferHistoryRequest;
+        const state = await rpc(key + 'Clear');
+        ++transferHistoryRequest;
+        db[key] = state[key] || [];
+        if (page === 'transfers' && $('#trBody')) transfersPage();
+        else if (key === 'downloadHistory' && page === 'home' && $('#downloadsHome')) renderRecentDownloads();
     });
     const list = $('#trList');
     if (!rows.length) {
         list.innerHTML = '<p class="muted">' + (tab === 'download'
-            ? '还没有下载记录。在文件页把文件拖到桌面，或右键选择「下载到本机」。'
+            ? '还没有下载记录。在文件页右键选择「下载到本机」。'
             : '还没有上传记录。在文件页点「上传」，或把文件拖进文件列表。') + '</p>';
         return;
     }
@@ -3601,19 +3626,21 @@ window.addEventListener('rdt-structure-jobs-changed',refreshStructureTaskTab);
 
 // ---- scheduler output helpers -------------------------------------------
 function parseElapsedSeconds(v) {
-    if (v === undefined || v === null) return 0;
+    if (v === undefined || v === null) return null;
     const s = String(v).trim();
-    if (!s || /^(INVALID|N\/A|NONE|UNLIMITED|UNKNOWN|-+)$/i.test(s)) return 0;
     // Slurm prints [D-]HH:MM:SS, and MM:SS when under an hour.
     const full = s.match(/^(?:(\d+)-)?(\d+):([0-5]\d):([0-5]\d)$/);
-    if (full) {
-        return (+(full[1] || 0)) * 86400 + (+full[2]) * 3600 + (+full[3]) * 60 + (+full[4]);
-    }
     const short = s.match(/^(?:(\d+)-)?(\d+):([0-5]\d)$/);
-    if (short) return (+(short[1] || 0)) * 86400 + (+short[2]) * 60 + (+short[3]);
-    return 0;
+    const seconds = full ? (+full[1] || 0)*86400 + (+full[2])*3600 + (+full[3])*60 + (+full[4])
+        : short ? (+short[1] || 0)*86400 + (+short[2])*60 + (+short[3]) : null;
+    return Number.isSafeInteger(seconds) ? seconds : null;
 }
-function hoursFromElapsed(v) { return parseElapsedSeconds(v) / 3600; }
+function hoursFromElapsed(v) { return (parseElapsedSeconds(v) ?? 0) / 3600; }
+function jobCoreHours(cpuTime,cpus,elapsed) {
+    const seconds=parseElapsedSeconds(cpuTime), cores=Number(cpus);
+    if (seconds!==null) return seconds/3600;
+    return Number.isSafeInteger(cores) && cores>0 ? cores*hoursFromElapsed(elapsed) : 0;
+}
 function fmtNum(n, digits) {
     if (!isFinite(n) || n <= 0) return '0';
     const f = Math.pow(10, digits === undefined ? 1 : digits);
@@ -3631,13 +3658,22 @@ function elapsedLabel(v) {
  * CPUTime is the scheduler's own core-hour figure; when it is missing we fall back to
  * AllocCPUS x Elapsed so the number is still meaningful.
  */
+let usageRequest=0;
 async function jobUsage(srvId, kind, start, end) {
     if (!srvId) { toast('请先添加服务器'); return; }
-    const box = $('#usageResult');
-    if (box) box.innerHTML = '<div class="card"><p class="muted">正在统计…</p></div>';
-    const r = await rpc('jobUsage', {server: srvId, scheduler: kind, start: start || '', end: end || ''});
     const target = $('#usageResult');
     if (!target) return;
+    const request=++usageRequest;
+    const current=()=>target.isConnected && page==='jobs' && request===usageRequest &&
+        $('#jobServer').value===srvId && $('#scheduler').value===kind;
+    target.innerHTML = '<div class="card"><p class="muted">正在统计…</p></div>';
+    let r;
+    try {r=await rpc('jobUsage',{server:srvId,scheduler:kind,start:start || '',end:end || ''});}
+    catch (error) {
+        if (current()) target.textContent=error.message;
+        return;
+    }
+    if (!current()) return;
     if (kind === 'pbs') {
         target.innerHTML = '<div class="card"><p class="muted">PBS 没有稳定的核时汇总字段，请在下方原始输出中查看。</p>' +
             '<pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto">' + esc((r && r.text) || '') + '</pre></div>';
@@ -3653,15 +3689,18 @@ async function jobUsage(srvId, kind, start, end) {
     rows.forEach(line => {
         // JobID|JobName|State|Start|End|Elapsed|AllocNodes|AllocCPUS|CPUTime
         const a = line.split('|').map(s => s.trim());
-        if (!a[0]) return;
-        let h = hoursFromElapsed(a[8]);
-        if (!h) h = (Number(a[7]) || 0) * hoursFromElapsed(a[5]);
+        if (!a[0] || a[0]==='JobID' || a.length<9) return;
+        const h=jobCoreHours(a[8],a[7],a[5]);
         const day = /^\d{4}-\d{2}-\d{2}/.test(a[3] || '') ? a[3].slice(0, 10) : '未知';
         total += h; counted++;
         const cur = byDay.get(day) || {hours: 0, jobs: 0};
         cur.hours += h; cur.jobs += 1;
         byDay.set(day, cur);
     });
+    if (!counted) {
+        target.textContent='该时间段内没有作业记录。';
+        return;
+    }
     const days = Array.from(byDay.entries()).filter(e => e[0] !== '未知')
         .sort((x, y) => x[0] < y[0] ? 1 : x[0] > y[0] ? -1 : 0);
     const unknown = byDay.get('未知');
@@ -3692,27 +3731,42 @@ function jobsPage() {
         if (kind === '7d') return {start: 'now-7days', end: ''};
         if (kind === '30d') return {start: 'now-30days', end: ''};
         const d = new Date();
+        const day=d.getDate();
+        d.setDate(1);
         d.setMonth(d.getMonth() - 1);
+        d.setDate(Math.min(day,new Date(d.getFullYear(),d.getMonth()+1,0).getDate()));
         const iso = x => new Date(x.getTime() - x.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
         return {start: iso(d), end: ''};
     };
     document.querySelectorAll('[data-usage]').forEach(b => {
         b.onclick = () => {
             const w = usageWindow(b.dataset.usage);
-            task(() => jobUsage($('#jobServer').value, $('#scheduler').value, w.start, w.end));
+            void jobUsage($('#jobServer').value, $('#scheduler').value, w.start, w.end);
         };
     });
     if ($('#usageCustom')) $('#usageCustom').onclick = () => {
         const s = $('#usageStart').value, e = $('#usageEnd').value;
         if (!s) { toast('请先选择开始日期'); return; }
-        task(() => jobUsage($('#jobServer').value, $('#scheduler').value, s, e ? e + 'T23:59:59' : ''));
+        if (e && e<s) { toast('结束日期不能早于开始日期。'); return; }
+        void jobUsage($('#jobServer').value, $('#scheduler').value, s, e ? e + 'T23:59:59' : '');
+    };
+    let jobsRequest=0;
+    const queryJobs=async(action,id,kind)=>{
+        const target=$('#jobsResult'), request=++jobsRequest;
+        const current=()=>target.isConnected && page==='jobs' && request===jobsRequest &&
+            $('#jobServer').value===id && $('#scheduler').value===kind;
+        try {
+            const r=await rpc(action,{server:id,scheduler:kind});
+            if (current()) return {target,r};
+        } catch (error) {if (current()) toast(error.message);}
     };
 
-    $('#historyJobs').onclick = () => task(async () => {
+    $('#historyJobs').onclick = async () => {
         let id = $('#jobServer').value, kind = $('#scheduler').value;
-        if (!id) throw Error('请先添加服务器');
-        let r = await rpc('jobHistory', { server: id, scheduler: kind });
-        let target = $('#jobsResult'); target.innerHTML = ''; $('#jobsSummary').innerHTML = '';
+        if (!id) {toast('请先添加服务器');return;}
+        const result=await queryJobs('jobHistory',id,kind);
+        if (!result) return;
+        const {target,r}=result; target.innerHTML = ''; $('#jobsSummary').innerHTML = '';
         if (!r.text.trim()) { target.textContent = '没有查询到历史作业'; return; }
         if (kind === 'pbs') { let pre = document.createElement('pre'); pre.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere'; pre.textContent = r.text; target.appendChild(pre); return; }
         let totalCh = 0, rows = 0;
@@ -3721,8 +3775,7 @@ function jobsPage() {
             let a = line.split('|').map(s => s.trim());
             if (!a[0] || a[0] === 'JobID') return;
             let nodes = a[6], cpus = a[7], nodeList = a[8], cpuTime = a[9];
-            let ch = hoursFromElapsed(cpuTime);
-            if (!ch) ch = (Number(cpus) || 0) * hoursFromElapsed(a[4]);
+            const ch=jobCoreHours(cpuTime,cpus,a[4]);
             totalCh += ch; rows++;
             let per = (Number(nodes) || 0) > 0 ? Math.round((Number(cpus) || 0) / Number(nodes)) : (Number(cpus) || 0);
             let d = document.createElement('div'); d.className = 'card';
@@ -3741,13 +3794,15 @@ function jobsPage() {
             d.appendChild(b); target.appendChild(d);
         });
         if (rows) $('#jobsSummary').innerHTML = `<div class="card"><h3>本页合计</h3><p>${rows} 个作业 · 核时合计 <strong>${fmtNum(totalCh, 1)}</strong></p></div>`;
-    });
+    };
 
-    $('#loadJobs').onclick = () => task(async () => {
+    $('#loadJobs').onclick = async () => {
         let id = $('#jobServer').value;
-        if (!id) throw Error('请先添加服务器');
-        let kind = $('#scheduler').value, r = await rpc('jobs', { server: id, scheduler: kind });
-        let target = $('#jobsResult'); target.innerHTML = ''; $('#jobsSummary').innerHTML = '';
+        if (!id) {toast('请先添加服务器');return;}
+        const kind=$('#scheduler').value;
+        const result=await queryJobs('jobs',id,kind);
+        if (!result) return;
+        const {target,r}=result; target.innerHTML=''; $('#jobsSummary').innerHTML='';
         if (!r.text.trim()) { target.textContent = '没有查询到排队或运行中的作业'; return; }
         if (kind === 'pbs') {
             let matched = 0;
@@ -3791,7 +3846,7 @@ function jobsPage() {
             d.appendChild(b); target.appendChild(d);
         });
         if (count) $('#jobsSummary').innerHTML = `<div class="card"><h3>合计占用</h3><p>${count} 个作业 · ${totNodes} 节点 · ${totCpus} 核 · 核时合计 <strong>${fmtNum(totCh, 1)}</strong></p></div>`;
-    });
+    };
 }
 
 // scontrol show job -o prints one long "Key=Value Key=Value" line. Group the keys so
@@ -3803,22 +3858,21 @@ const JOB_GROUPS = [
     ['文件与命令', ['Command', 'WorkDir', 'StdIn', 'StdOut', 'StdErr']]
 ];
 function parseScontrolLine(text) {
-    const map = {}, order = [];
-    text.trim().split(/\s+/).forEach(tok => {
-        const i = tok.indexOf('=');
-        if (i <= 0) return;
-        const k = tok.slice(0, i), v = tok.slice(i + 1) || '(空)';
-        if (!(k in map)) order.push(k);
-        map[k] = v;
+    const map=Object.create(null),order=[];
+    const fields=[...text.matchAll(/(?:^|\s)([A-Za-z][\w/:-]*)=/g)];
+    fields.forEach((field,index)=>{
+        const name=field[1], value=text.slice(field.index+field[0].length,fields[index+1]?.index).trim();
+        if (!(name in map)) order.push(name);
+        map[name]=value.replace(/^(["'])(.*)\1$/, '$2') || '(空)';
     });
     return { map, order };
 }
 function jobDetail(id, kind, job, name) {
     task(async () => {
-        let res = await rpc('jobDetail', { server: id, scheduler: kind, id: job });
+        const res=await readForPage(signal=>rpc('jobDetail',{server:id,scheduler:kind,id:job},signal));
+        if (!res) return;
         let text = res.text || '';
-        let work = (text.match(/(?:^|\s)WorkDir=(\S+)/) || [])[1];
-        let out = (text.match(/(?:^|\s)StdOut=(\S+)/) || [])[1];
+        let work, out;
 
         sheet('<div id="jobGrouped"></div><p class="muted">调度器原始输出：</p><pre id="jobRaw" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto"></pre><div id="jobActions" class="toolbar"></div>');
         $('#sheetTitle').textContent = '作业 ' + job;
@@ -3836,6 +3890,7 @@ function jobDetail(id, kind, job, name) {
         } else {
             const parsed = parseScontrolLine(text);
             const map = parsed.map, order = parsed.order;
+            work=map.WorkDir;out=map.StdOut;
             // The numbers the user asked for, up front.
             const nNodes = Number(map.NumNodes) || 0;
             const nCpus = Number(map.NumCPUs) || Number((String(map.AllocTRES || '').match(/cpu=(\d+)/) || [])[1]) || 0;

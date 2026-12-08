@@ -54,4 +54,5 @@
 - 版本 2.0.10 在翻译前登记面板名，兼容以前以英文面板名保存的会话，并在会话中保存定角旋转的选项。快速保存按需从本机读取。样式预设监听同源窗口的存储事件，并在可见性相同的情况下保留选择。`RDT_STYLE_ONLY=1` 覆盖语言切换、旧英文会话、同源窗口同步与重复应用。发布提交见 `v2.0.10` 和安装目录的 `RELEASE-COMMIT.txt`。
 - 版本 2.0.11 将元素图例移到结构工具栏。沿用会话中的元素图例折叠项，`RDT_STYLE_ONLY=1` 核对默认展开、收起侧栏、图例折叠和会话恢复。发布提交见 `v2.0.11` 和安装目录的 `RELEASE-COMMIT.txt`。
 - 版本 2.0.12 在 `loadFrame` 中识别同帧定位，保留当前显示和撤销历史。跨帧时，只作废从上一帧开始的点选。计算分析联动通过核对且成功打开目标后才离开编辑副本。`RDT_STYLE_ONLY=1` 核对同帧定位、前后两次 PNG 和失效联动，`test_structure_visual.js` 覆盖跨帧点选。发布提交见 `v2.0.12` 和安装目录的 `RELEASE-COMMIT.txt`。
+- 版本 2.0.13 维护文件直达与文本回退、传输取消与历史、作业查询与详情及核时、工作台帧导航与会话、预览图例、图片导出状态和 LAMMPS 列映射。`RDT_RELIABILITY_ONLY=1` 跑 `tools/test_structure_live.js` 可复现慢响应、损坏会话和延迟首帧。LAMMPS 单位回归在 `tools/test_lammps_thermo.js`。发布提交见 `v2.0.13` 和 `E:\app\RemoteDrive\RemoteDrive-Term-App\RELEASE-COMMIT.txt`。
 - [维护约定](AGENTS.md) 记录桌面与 GitHub 同步发布规则。用同一提交构建桌面包并推送 GitHub。每次升级一起维护双语 README、手册和 [更新日志](CHANGELOG.md)，并核对 Release 标签、附件与桌面安装版本。

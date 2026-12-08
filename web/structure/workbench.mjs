@@ -203,7 +203,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const cutoffs = () => cutoffByUnits[isAngstrom(active()) ? 'angstrom' : 'native'];
   let bondCache = {}, visibilityCache = {};
   let frameRequest = 0, playRequest = null, loading = false, timer = null, playing = false, disposed = false, hasFit = false;
-  let scrubTimer = null, scrubTarget = null, scrubbing = false;
+  let scrubTimer = null, scrubTarget = null, scrubRead = null;
   let exportReview = null, exporting = false, editReview = null;
   let exportingImage = false, canvasUnavailable = false;
   const defaultCellStyle = {visible:true, color:'', width:1, opacity:1};
@@ -1218,7 +1218,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     node.addEventListener(node===filterId ? 'input' : 'change',()=>rememberDisplay(node===filterId ? node : undefined));
   }
   const defaultViewFields = readSessionFields(viewFields);
-  const sessionPanels = new Map([legend,...inspector.querySelectorAll('details')].map(node=>[node,panelKey(node)]));
+  const sessionPanels = new Map([legend,...inspector.querySelectorAll('details')]
+    .filter(node=>node.firstElementChild?.matches('summary')).map(node=>[node,panelKey(node)]));
   const defaultPanels = readSessionPanels();
   const sessionFields = {
     ...viewFields,neighborElement,neighborMinimum,neighborMaximum,planeLevel,layerLower,layerUpper,
@@ -1438,23 +1439,25 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       outsideOverrides:outside.entries(),hiddenBonds:[...hiddenPrimaryBonds],lammpsSettings,cutoff:{uniform:uniformCutoff,angstrom:[...cutoffByUnits.angstrom],native:[...cutoffByUnits.native]}});
   }
   function saveSession() {
-    if (!storageKey || !active() || loading) return;
+    if (!storageKey || !active() || loading || editReview) return;
     try {
       const snapshot = captureSession();
       win.localStorage.setItem(storageKey,JSON.stringify(snapshot));
       message('已保存会话。可在「会话管理」选择「上次快速保存」进行恢复。');
     } catch { message('当前存储空间不足，无法保存会话。',true); }
   }
+  const validSession=state=>Number.isSafeInteger(state?.ordinal) && state.ordinal>=0;
   function quickSession() {
     try {
       const state=storageKey && JSON.parse(win.localStorage.getItem(storageKey));
-      return Number.isSafeInteger(state?.ordinal) ? state : undefined;
+      return validSession(state) ? state : undefined;
     } catch { return undefined; }
   }
   function namedSessions() {
     try {
       const sessions = JSON.parse(win.localStorage.getItem(namedKey));
-      return Array.isArray(sessions) ? sessions : [];
+      return Array.isArray(sessions) ? sessions.filter(item=>typeof item?.id==='string' &&
+        typeof item.name==='string' && validSession(item.state)) : [];
     } catch { return []; }
   }
   function refreshSessionList(select) {
@@ -1470,7 +1473,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     resetView.disabled = loading;
   }
   function saveNamedSession() {
-    if (!active() || loading) return;
+    if (!active() || loading || editReview) return;
     const name = sessionName.value.trim();
     if (!name) { sessionStatus.textContent = '请输入会话名称。'; return; }
     const sessions = namedSessions();
@@ -1654,11 +1657,14 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     resetSelection();
     for (const key of ['angstrom','native']) {
       const uniform = snapshot.cutoff?.uniform?.[key];
-      if (Number.isFinite(uniform) && uniform >= 0) uniformCutoff[key] = uniform;
+      uniformCutoff[key]=Number.isFinite(uniform) && uniform>=0 ? uniform : 0;
       const entries = snapshot.cutoff?.[key];
       cutoffByUnits[key].clear();
-      if (Array.isArray(entries)) for (const [pair,value] of entries)
-        if (typeof pair === 'string' && Number.isFinite(value) && value >= 0) cutoffByUnits[key].set(pair,value);
+      if (Array.isArray(entries)) for (const entry of entries) {
+        if (!Array.isArray(entry)) continue;
+        const [pair,value]=entry;
+        if (typeof pair==='string' && Number.isFinite(value) && value>=0) cutoffByUnits[key].set(pair,value);
+      }
     }
     loadAppearance(snapshot.appearance); syncAppearanceControls();
     atomOpacities=readOpacityOverrides(snapshot.atomOpacities);bondOpacities=readOpacityOverrides(snapshot.bondOpacities);
@@ -1712,7 +1718,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     editReview=null; editBox.hidden=true;
     renderNav();
     if (showFrame) {
-      renderCoordination(); renderVisual();
+      renderLegend(active()); renderCoordination(); renderVisual();
       if (active()===base) viewport.setCamera(camera);
       else if (anchor!==atomForm) viewport.fit();
     }
@@ -1728,7 +1734,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     else columns.before(editBox);
     editBox.hidden = false;
     renderNav();
-    if (showFrame) { renderCoordination(); renderVisual([]); if (anchor!==atomForm && !highlighted) viewport.fit(); }
+    if (showFrame) { renderLegend(frame); renderCoordination(); renderVisual([]); if (anchor!==atomForm && !highlighted) viewport.fit(); }
     acceptEdit.focus({preventScroll:true});
   }
   function commitEdit() {
@@ -1799,7 +1805,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     doping?.update();
     selectionTools.update(); paths.update(); modeling.update();
     updateBatchRange();
-    saveSessionButton.disabled = loading || !active();
+    saveSessionButton.disabled = saveNamed.disabled = loading || !active() || Boolean(editReview);
     manageSessions.disabled = !active() || loading;
   }
   function renderAtom(keepFields = false) {
@@ -2031,12 +2037,16 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     outside.removeHidden('bond');
     bondCache={}; clearBondSelection(); renderCutoff(changed); renderVisual();
   }
+  function elementCounts(frame) {
+    const counts = new Map();
+    for (const atom of frame?.atoms ?? []) counts.set(atom.element,(counts.get(atom.element) ?? 0)+1);
+    return counts;
+  }
   function renderElements(force = false) {
     const frame = active();
     if (!force && renderElements.frame === frame) return;
     renderElements.frame = frame;
-    const counts = new Map();
-    for (const atom of frame?.atoms ?? []) counts.set(atom.element, (counts.get(atom.element) ?? 0) + 1);
+    const counts=elementCounts(frame);
     const elements = [...counts.keys()].sort((a, b) => String(a).localeCompare(String(b)));
     const entries = elements.map(e => [e, e]);
     syncChoice(cutoffA, entries); syncChoice(cutoffB, entries);
@@ -2046,9 +2056,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     syncChoice(filterElement, [['','全部元素'], ...entries]);
     syncChoice(neighborElement, [['','全部元素'], ...entries]);
     syncChoice(styleElement, elements.map(e => [String(e), e ?? '未识别']));
-    renderAppearance(); renderLegend(counts);
-    fixedLegend.dataset.hasFixed = String(Boolean(frame?.atoms.some(hasFixedAxis)));
-    legend.hidden = !frame;
+    renderAppearance(); renderLegend(frame,counts);
     renderCutoff();
   }
   function appearanceElement() { return styleElement.value === 'null' ? null : styleElement.value; }
@@ -2065,14 +2073,14 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   function saveAppearance(updateLegend = false) {
     rememberDisplay(doc.activeElement?.matches('input:not([type=checkbox])') ? doc.activeElement : undefined);
     if (updateLegend) {
-      const counts = new Map();
-      for (const atom of active()?.atoms ?? []) counts.set(atom.element, (counts.get(atom.element) ?? 0) + 1);
-      renderLegend(counts);
+      renderLegend(editReview?.showFrame ? editReview.frame : active());
       resetElementStyle.disabled = !appearance.styles.has(appearanceElement());
     }
     renderVisual();
   }
-  function renderLegend(counts) {
+  function renderLegend(frame,counts=elementCounts(frame)) {
+    fixedLegend.dataset.hasFixed=String(Boolean(frame?.atoms.some(hasFixedAxis)));
+    legend.hidden=!frame;
     const elements = [...counts.keys()].sort((a,b) => String(a).localeCompare(String(b)));
     const items = elements.map(element => {
       const {color, covalent, vdw} = elementStyle(element);
@@ -2611,6 +2619,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   function updateIndex(info, progress) {
     if (disposed) return;
     if (info) {
+      const wasEmpty=!count;
       count = info.count;
       indexing = info.indexing;
       source.warnings = info.warnings;
@@ -2629,6 +2638,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       updateBatchRange();
       if (requestedLink && (!indexing || count > requestedLink.ordinal)) void applyLinkedFrame();
       else if (pendingSession && (!indexing || count > pendingSession.ordinal) && !loading) void restoreSession();
+      else if (wasEmpty && count && !loading && !sourceFrame) void loadFrame(0);
     }
     const percent = progress?.total > 0 ? ` · ${Math.min(99, Math.floor(100 * progress.loaded / progress.total))}%` : '';
     if (info) { source.indexError = info.indexError; checkSourceVersion(info.indexError); }
@@ -2776,16 +2786,16 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const target=requestedLink;
     if (!target || disposed) return;
     if (target.fingerprint && target.fingerprint!==source.fingerprint) {
-      requestedLink=null;message('文件版本不一致，请重新关联 LAMMPS 结构。',true);return;
+      rejectLinkedFrame('文件版本不一致，请重新关联 LAMMPS 结构。');return;
     }
     if (target.mappingKey && target.format==='lammps-dump' && target.mappingKey!==source.dumpMappingKey) {
-      requestedLink=null;message('轨迹列映射已变化，请重新关联 LAMMPS 结构。',true);return;
+      rejectLinkedFrame('轨迹列映射已变化，请重新关联 LAMMPS 结构。');return;
     }
     if (draftView && draft?.edited) {
       requestedLink=null;message('当前正在编辑结构副本。返回轨迹后可再次打开联动帧。',true);return;
     }
-    if (target.ordinal>=count) {
-      if (!indexing) {requestedLink=null;message('轨迹中未找到联动帧。',true);}
+    if (!Number.isSafeInteger(target.ordinal) || target.ordinal<0 || target.ordinal>=count) {
+      if (!indexing || !Number.isSafeInteger(target.ordinal) || target.ordinal<0) rejectLinkedFrame('轨迹中未找到联动帧。');
       return;
     }
     requestedLink=null;pendingSession=null;
@@ -2796,9 +2806,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     try {
       const linked=await readFrame(target.ordinal);
       if (disposed || ticket!==frameRequest) return;
-      if (target.step!==linked.step) {message('轨迹步号已变化，请在计算分析中重新匹配。',true);return;}
+      if (target.step!==linked.step) {rejectLinkedFrame('轨迹步号已变化，请在计算分析中重新匹配。');return;}
       if (target.format==='lammps-dump' && (target.time!==linked.time || target.sourceUnits!==linked.sourceUnits)) {
-        message('轨迹时间或单位已变化，请重新关联 LAMMPS 结构。',true);return;
+        rejectLinkedFrame('轨迹时间或单位已变化，请重新关联 LAMMPS 结构。');return;
       }
       if (!await loadFrame(target.ordinal,ticket,linked,{showSource:true})) return;
       if (target.format==='lammps-dump') {
@@ -2813,10 +2823,16 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
         cp2k ? Number.isSafeInteger(target.step) ? '已匹配 CP2K 轨迹步 '+target.step : '已打开 PDB 第 '+(target.ordinal+1)+' 帧'
         : '已匹配 OUTCAR 第 '+target.ionic+' 步 · XDATCAR 配置 '+target.step);
       if (target.task==='vibration') void showCp2kBuilder('VIBRATIONAL_ANALYSIS');
-    } catch (error) {if (!disposed && ticket===frameRequest) message(errorText(error),true);}
+    } catch (error) {if (!disposed && ticket===frameRequest) rejectLinkedFrame(errorText(error),target.ordinal!==0);}
     finally {
       if (!disposed && ticket===frameRequest && loading) { loading=false; renderNav(); }
     }
+  }
+  function rejectLinkedFrame(issue,fallback=true) {
+    requestedLink=null;
+    if (!fallback || sourceFrame || !count) {message(issue,true);return;}
+    const load=loadFrame(0), request=frameRequest;
+    void load.then(ok=>{if (ok && !disposed && request===frameRequest) message(issue,true);});
   }
   function stopPlayback() {
     playing = false;
@@ -2836,23 +2852,33 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const index = slider.valueAsNumber - 1;
     if (disposed || draftView || !Number.isInteger(index) || index < 0 || index >= count) return;
     requestedLink = null;
-    if (!scrubTarget && !loading && sourceFrame && ordinal === index) return;
     pendingSession = null;
+    if (scrubRead?.index===index && scrubRead.request===frameRequest) return;
+    if (scrubTarget?.index===index && scrubTarget.request===frameRequest) {
+      if (flush) {
+        win.clearTimeout(scrubTimer);
+        scrubTimer=null;
+        void readScrubTarget();
+      }
+      return;
+    }
     stopPlayback(); clearScrub();
+    const request=++frameRequest;
+    if (sourceFrame && ordinal===index) {void loadFrame(index,request);return;}
     ordinalInput.value = String(index + 1);
-    scrubTarget = {index,request:++frameRequest};
+    scrubTarget = {index,request};
     loading = true; renderNav();
     message(`正在读取第 ${index + 1} 帧…`);
     if (flush) void readScrubTarget();
     else scrubTimer = win.setTimeout(() => { scrubTimer = null; void readScrubTarget(); },70);
   }
   async function readScrubTarget() {
-    if (scrubbing || disposed || !scrubTarget) return;
+    if (scrubRead || disposed || !scrubTarget) return;
     const {index,request} = scrubTarget;
-    scrubTarget = null; scrubbing = true;
+    scrubRead=scrubTarget; scrubTarget=null;
     try { await loadFrame(index,request); }
     finally {
-      scrubbing = false;
+      scrubRead=null;
       if (scrubTimer === null && scrubTarget) void readScrubTarget();
     }
   }
@@ -3257,15 +3283,16 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     }
   }
   async function exportViewImage() {
-    if (exportingImage || loading || !active() || typeof onExportImage !== 'function') return;
+    if (canvasUnavailable || exportingImage || loading || !active() || typeof onExportImage !== 'function') return;
     exportingImage = true; renderNav();
+    const request=frameRequest;
     try {
       const format = imageFormat.value;
       const blob = await viewport.capture({format, transparent:imageTransparent.checked, scale:Number(imageScale.value)});
       const result = disposed ? false : await onExportImage({format, blob});
-      if (!disposed) message(result === false || result?.cancelled ? '已取消图片导出。' : '已保存结构图片。');
+      if (!disposed && request===frameRequest) message(result === false || result?.cancelled ? '已取消图片导出。' : '已保存结构图片。');
     } catch (error) {
-      if (!disposed) message(`图片导出失败：${errorText(error)}`, true);
+      if (!disposed && request===frameRequest) message(`图片导出失败：${errorText(error)}`, true);
     } finally {
       exportingImage = false;
       if (!disposed) renderNav();
@@ -3442,8 +3469,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     if (requestedLink && count && indexing && requestedLink.ordinal >= count) void loadFrame(0);
     else if (requestedLink) void applyLinkedFrame();
   }
-  else if (count) void loadFrame(0);
-  else message('没有可读取的结构帧。', true);
+  else if (count && !loading) void loadFrame(0);
+  else if (!loading) message('没有可读取的结构帧。', true);
   void refreshBatchCheckpoint();
   close.focus({preventScroll:true});
   dispose.focusFrame=target=>{requestedLink=target;void applyLinkedFrame();};

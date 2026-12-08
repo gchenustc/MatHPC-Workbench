@@ -1,5 +1,25 @@
 # 更新日志 · Changelog
 
+## 2.0.13 — 2026-12-08
+
+### English
+
+- Opening a file through its remote path uses the same format detection as the file list. Text still opens at the end if a saved reading position cannot be retrieved.
+- Active transfers show that cancellation is pending even as progress updates arrive. Clearing history keeps the active page and discards older snapshots.
+- The Jobs page keeps the latest current/history query. Core-hour accounting honors explicit zero values and checks date order. Slurm job-detail actions support paths containing spaces.
+- Trajectories display their first complete frame as soon as it is indexed. A repeated slider release reuses the current read, and returning to the displayed frame cancels the pending jump. An invalid link in a new workbench falls back to the first available frame.
+- The session manager restores valid entries alongside damaged records. Structure previews update the element legend and defer session saves until you apply or cancel the preview. Late PNG/TIFF results preserve newer frame-navigation messages.
+- Manually mapped LAMMPS time columns use the time unit of their run in plots and DAT exports.
+
+### 简体中文
+
+- 输入远程文件路径时，使用与文件列表相同的格式识别。无法取回上次阅读位置时，文本仍可从末尾打开。
+- 传输进度刷新会保留「正在取消」状态。清空记录后停留在当前页面，旧查询不会恢复已清空的记录。
+- 当前和历史作业查询以最近一次操作为准。核时保留调度器返回的 0，并检查日期顺序。Slurm 作业详情支持含空格的工作目录和输出路径。
+- 首个完整轨迹帧就绪后自动显示。滑条重复提交时复用已有读取，拖回当前帧可取消待处理的跳转。新开工作台遇到失效联动时回到首个可用帧。
+- 会话记录部分损坏时仍可恢复有效条目。结构预览会更新元素图例，确认或取消后方可保存会话。PNG/TIFF 保存结果不会覆盖较新的定位提示。
+- LAMMPS 手动指定时间列后，曲线与 DAT 导出使用该运行段的时间单位。
+
 ## 2.0.12 — 2026-12-08
 
 ### English

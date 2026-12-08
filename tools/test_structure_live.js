@@ -85,7 +85,8 @@ const outside = [
 ].join('\n');
 const lammpsPath = `${root}/sample.data`;
 const dopingPath = `${root}/doping.vasp`;
-const lammpsLog = root+'/production.stdout', lammpsDump = root+'/dump.production', renamedDump=root+'/dump.renamed', lammpsNoTime=root+'/dump.without-time';
+const lammpsLog = root+(process.env.RDT_RELIABILITY_ONLY==='1' ? '/log.lammps' : '/production.stdout');
+const lammpsDump = root+'/dump.production', renamedDump=root+'/dump.renamed', lammpsNoTime=root+'/dump.without-time';
 const lammpsTranscript = [
     'LAMMPS (22 Jul 2025)', 'units metal', 'dimension 3', 'thermo_style custom step time temp pe press', 'run 300',
     'Step Time Temp PotEng Press', '0 0 298.3 -13.1 2.1', '100 .12345679 303.1 -12.9 1.8',
@@ -291,10 +292,16 @@ function fixture() {
                     case 'ptyResize': value = {}; break;
                     case 'ptyCwd': value = {cwd:root}; break;
                     case 'jobs': value = {text:'17012|silicon-relax|RUNNING|compute|1|node01|16|00:32:00|'}; break;
-                    case 'jobDetail': value = {text:'JobId=17012 JobName=silicon-relax JobState=RUNNING NumNodes=1 NumCPUs=16 RunTime=00:32:00 WorkDir=/fixture StdOut=/fixture/slurm-17012.out'}; break;
+                    case 'jobHistory': value={text:'17300|finished-fixture|COMPLETED|0:0|00:30:00|compute|1|8|node01|00:00:00'};break;
+                    case 'jobUsage': value={text:'17300|finished-fixture|COMPLETED|2026-12-01T00:00|2026-12-01T00:30|00:30:00|1|8|00:00:00'};break;
+                    case 'jobDetail': value = {text:'JobId=17012 JobName=silicon-relax JobState=RUNNING NumNodes=1 NumCPUs=16 RunTime=00:32:00 '+
+                        (process.env.RDT_RELIABILITY_ONLY==='1' ? 'WorkDir=/fixture/Si relaxation StdOut=/fixture/Si relaxation/job.out' : 'WorkDir=/fixture StdOut=/fixture/slurm-17012.out')}; break;
                     case 'getPosition':
                         if (args.path===lockedPreview) {
                             reply(res,'application/json',JSON.stringify({error:'NEED_PASSWORD'}));return;
+                        }
+                        if (args.path===root+'/reader-position.log') {
+                            reply(res,'application/json',JSON.stringify({error:'Saved position is unavailable'}));return;
                         }
                         value = {}; break;
                     case 'position': value = {}; break;
@@ -331,6 +338,7 @@ function fixture() {
                         value={};break;
                     }
                     case 'list': {
+                        if (process.env.RDT_RELIABILITY_ONLY==='1' && args.path===lammpsLog) {value={file:lammpsLog};break;}
                         assert.ok(['/',root,refFolder,scfFolder].includes(args.path));
                         const entries=[...files].filter(([p])=>path.posix.dirname(p)===args.path).map(([p,text])=>({
                             name:path.posix.basename(p),size:Buffer.byteLength(text),dir:false,modified:1700000000000
@@ -569,6 +577,162 @@ async function exercise(cdp, f) {
     const saves = () => cdp.eval('window.fixture.saves');
     const canvasImage = () => cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.querySelector(".swb-canvas").toDataURL()))))');
     const listing = () => wait('XDATCAR in the normal file list', '!!document.querySelector("#fileList .open")');
+
+    if (process.env.RDT_RELIABILITY_ONLY==='1') {
+        await wait('fixture home','!!document.querySelector("#downloadsHome")');
+        f.files.set(lammpsLog,'LAMMPS (29 Sep 2021)\nunits metal\nrun 10\nStep Temp\n0 300\n10 301\nLoop time of 0.1 on 1 procs\n');
+        await cdp.eval(`openDir(${q(sid)},${q(lammpsLog)})`);
+        await wait('direct path opens the LAMMPS analysis','!!document.querySelector(".lammps-analysis")');
+        console.log('PASS file routing: direct LAMMPS path opens its analyzer');
+
+        const readerPath=root+'/reader-position.log';
+        f.files.set(readerPath,'reader works without a saved position');
+        await cdp.eval(`openFile(${q(sid)},${q(readerPath)})`);
+        await wait('reader fallbacks to the file end','document.querySelector("#content")?.textContent.includes("reader works without a saved position")');
+        console.log('PASS text reader: failed position lookup leaves text accessible');
+
+        await cdp.eval('openTransfers()');
+        const activeTransfer={id:'rdt-cancel',name:'fixture upload',method:'regular',direction:'upload',status:'running',server:sid,done:1,total:3};
+        const transferEvent=state=>cdp.eval(`onNative("transferProgress",${q({...activeTransfer,...state})})`);
+        const cancelSelector='[data-tid="rdt-cancel"] button';
+        await transferEvent({});
+        f.deferRpc('cancelUpload',undefined);
+        try {
+            await click(cancelSelector);
+            await until('one cancellation request',()=>f.calls.filter(row=>row.action==='cancelUpload').length===1);
+            await transferEvent({done:2});
+            assert.equal(await cdp.eval(`document.querySelector(${q(cancelSelector)}).disabled`),true);
+            await screenshot('122-transfer-canceling','[data-tid="rdt-cancel"]');
+            if (screenshotDir) {
+                await cdp.eval('window.rdtLocale.setLanguage("en")');
+                await wait('English pending cancellation','document.querySelector(\'[data-tid="rdt-cancel"] button\').textContent==="Canceling…"');
+                await screenshot('123-transfer-canceling-en','[data-tid="rdt-cancel"]');
+                await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+            }
+        } finally {f.releaseRpc();}
+        await transferEvent({status:'cancelled'});
+        console.log('PASS active transfers: progress redraw preserves pending cancellation');
+
+        await click('[data-ttab="download"]');
+        await wait('initial transfer history settled','!historyRefreshRunning');
+        await cdp.eval(`(() => {
+            window.realReliabilityRpc=rpc;window.realReliabilityConfirm=confirm;
+            window.confirm=()=>true;
+            rpc=(action,...args)=>{
+                if(action==='transferHistorySnapshot') return window.releaseOldHistory ? Promise.resolve({downloadHistory:[]}) :
+                    new Promise(resolve=>window.releaseOldHistory=()=>resolve({downloadHistory:[{name:'old'}]}));
+                if(action==='downloadHistoryClear') return new Promise(resolve=>window.releaseClearHistory=()=>resolve({downloadHistory:[]}));
+                return realReliabilityRpc(action,...args);
+            };
+            void refreshTransferHistory();
+        })()`);
+        await wait('old history request held','!!window.releaseOldHistory');
+        await click('#trClear');
+        await wait('clear request held','!!window.releaseClearHistory');
+        await nav('概览');
+        await cdp.eval('releaseClearHistory()');
+        await wait('clear request completed','busyCount===0');
+        await cdp.eval('releaseOldHistory()');
+        await wait('older lookup discarded','!historyRefreshRunning');
+        assert.equal(await cdp.eval('!!document.querySelector("#downloadsHome") && db.downloadHistory.length===0'),true);
+        await cdp.eval('rpc=realReliabilityRpc;window.confirm=realReliabilityConfirm');
+        console.log('PASS transfer history: old results cannot restore records or reopen the transfer page');
+
+        await nav('作业');
+        await cdp.eval(`(() => {
+            window.realReliabilityRpc=rpc;
+            rpc=(action,...args)=>action==='jobs' ? new Promise(resolve=>window.releaseReliabilityJobs=()=>resolve({text:''})) :
+                realReliabilityRpc(action,...args);
+        })()`);
+        try {
+            await click('#loadJobs');await wait('current-job request started','!!window.releaseReliabilityJobs');
+            await click('#historyJobs');
+            await wait('history replaces current query','document.querySelector("#jobsResult")?.textContent.includes("finished-fixture")');
+        } finally {
+            await cdp.eval('releaseReliabilityJobs();rpc=realReliabilityRpc');
+        }
+        assert.match(await cdp.eval('document.querySelector("#jobsResult").textContent'),/finished-fixture/);
+        console.log('PASS job list: a slow queue query cannot replace newer history');
+        await click('[data-usage="today"]');
+        await wait('explicit zero CPU time stays zero','document.querySelector("#usageResult")?.textContent.includes("合计 0 核时")');
+        const usageCalls=f.calls.filter(row=>row.action==='jobUsage').length;
+        await cdp.eval('document.querySelector("#usageStart").value="2026-12-02";document.querySelector("#usageEnd").value="2026-12-01"');
+        await click('#usageCustom');
+        assert.equal(f.calls.filter(row=>row.action==='jobUsage').length,usageCalls);
+        console.log('PASS job accounting: zero core-hours are valid and reversed dates are rejected');
+        await clickText('#jobsResult button','详情 / 操作');
+        await wait('job detail preserves spaces','document.querySelector("#jobGrouped")?.textContent.includes("/fixture/Si relaxation/job.out")');
+        await cdp.eval('window.savedReliabilityOpenDir=openDir;openDir=(server,path)=>window.openedReliabilityDir=path');
+        await clickText('#jobActions button','打开工作目录');
+        assert.equal(await cdp.eval('window.openedReliabilityDir'),'/fixture/Si relaxation');
+        await cdp.eval('openDir=savedReliabilityOpenDir');
+        console.log('PASS job details: paths containing spaces remain usable');
+
+        await nav('概览');
+        await cdp.eval(`(async()=>{
+            const {mountWorkbench}=await import('/structure/workbench.mjs');
+            const host=document.createElement('div');document.querySelector('#app').replaceChildren(host);
+            const frames=[0,1,2].map((step)=>({step,units:'angstrom',cell:[[6,0,0],[0,6,0],[0,0,6]],origin:[0,0,0],pbc:[true,true,true],
+                atoms:[{id:1,element:'Si',position:[step,0,0]}]}));
+            window.reliabilityFrames=[];
+            window.openReliabilityWorkbench=(count,initialFocus)=>mountWorkbench(host,{path:'fixture.xyz',sessionKey:'reliability-fixture',initialFocus,
+                source:{format:'xyz',trajectory:true,count,indexing:!count,watchIndex(change){window.updateReliabilityIndex=change;},
+                    async getFrame(i){reliabilityFrames.push(i);if(i===window.heldReliabilityFrame) await new Promise(resolve=>window.releaseReliabilityFrame=resolve);return frames[i];}},
+                onClose(){},onExportImage:()=>new Promise(resolve=>window.releaseReliabilityImage=resolve)});
+            window.closeReliability=openReliabilityWorkbench(0);
+        })()`);
+        await cdp.eval('updateReliabilityIndex({count:3,indexing:false})');
+        await frame(1,0);
+        console.log('PASS streaming: arrival of the first indexed frame opens it automatically');
+        const scrub=(value,type)=>cdp.eval(`(() => {const slider=document.querySelector('.swb-frames input[type=range]');slider.value=${q(String(value))};slider.dispatchEvent(new Event(${q(type)}));})()`);
+        await cdp.eval('window.heldReliabilityFrame=1');
+        await scrub(2,'input');
+        await wait('held frame read started','!!window.releaseReliabilityFrame');
+        await scrub(2,'change');
+        await cdp.eval('window.heldReliabilityFrame=null;releaseReliabilityFrame();delete window.releaseReliabilityFrame');
+        await frame(2,1);
+        assert.deepEqual(await cdp.eval('reliabilityFrames'),[0,1]);
+        await cdp.eval('window.heldReliabilityFrame=2');
+        await scrub(3,'change');
+        await wait('next frame is held','!!window.releaseReliabilityFrame');
+        await scrub(2,'change');
+        assert.equal(await cdp.eval('[...document.querySelectorAll(".swb button")].find(node=>node.textContent==="保存会话").disabled'),false);
+        await cdp.eval('window.heldReliabilityFrame=null;releaseReliabilityFrame();delete window.releaseReliabilityFrame');
+        await frame(2,1);
+        console.log('PASS trajectory slider: duplicate releases coalesce and returning to the displayed frame cancels the pending view');
+
+        await cdp.eval(`localStorage.setItem('rdt.structure.session.named.v2:reliability-fixture',JSON.stringify([null,{id:'bad',name:'broken',state:{}},{id:'good',name:'usable',state:{ordinal:1,cutoff:{angstrom:[null,['Si|Si',2],6]}}}]))`);
+        await button('会话管理');
+        assert.equal(await cdp.eval(field('已保存会话')+'.options.length'),1);
+        await button('恢复所选会话');
+        await wait('valid session restores despite malformed rows','document.querySelector(".swb-status").textContent.includes("已恢复")');
+        console.log('PASS sessions: damaged entries and cutoff rows do not prevent restoring a valid session');
+
+        await button('复制当前帧');
+        await clickText('.swb [role=tab]','编辑');
+        await set('a 轴扩胞倍数',2);await button('预览超胞');
+        assert.match(await cdp.eval('document.querySelector(".swb-legend-list").textContent'),/Si × 2/);
+        assert.equal(await cdp.eval('[...document.querySelectorAll(".swb button")].find(node=>node.textContent==="保存会话").disabled'),true);
+        await button('取消预览');
+        assert.match(await cdp.eval('document.querySelector(".swb-legend-list").textContent'),/Si × 1/);
+        console.log('PASS edit preview: legend follows the preview and saving waits for confirmation');
+        await button('返回轨迹');await clickText('.swb [role=tab]','导出');
+        await clickText('.swb summary','导出结构图片');await button('保存图片');
+        await wait('image save is held','!!window.releaseReliabilityImage');
+        await set('原始步号','999');await button('查找');
+        await wait('newer lookup displays a warning','document.querySelector(".swb-status").textContent.includes("找不到原始步号")');
+        await cdp.eval('releaseReliabilityImage(true)');
+        await wait('save returns to ready','[...document.querySelectorAll(".swb button")].some(node=>node.textContent==="保存图片" && !node.disabled)');
+        assert.match(await cdp.eval('document.querySelector(".swb-status").textContent'),/找不到原始步号/);
+        console.log('PASS image export: late completion does not overwrite a newer navigation error');
+        await cdp.eval('closeReliability()');
+        await cdp.eval('window.closeReliability=openReliabilityWorkbench(3,{ordinal:8,step:999})');
+        await frame(1,0);
+        await wait('invalid linked frame reports the issue','document.querySelector(".swb-status").textContent.includes("轨迹中未找到联动帧")');
+        await cdp.eval('closeReliability()');
+        assert.deepEqual(cdp.errors,[]);assert.deepEqual(f.unexpected,[]);
+        return;
+    }
 
     if (process.env.RDT_STYLE_ONLY==='1') {
         await wait('fixture homepage','!!document.querySelector("#downloadsHome")');

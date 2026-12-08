@@ -427,7 +427,8 @@ export function mapLammpsThermoSegment(segment,mapping) {
     const units=segment.units || mapping.units || null;
     const columns=segment.columns.map((column,i)=>{
         const key=mapping.step===i ? 'step' : mapping.time===i ? 'time' : column.key;
-        return {...column,key,unit:column.unit || thermoColumnUnit(key,units,segment.normalization,segment.dimension)};
+        const inferred=thermoColumnUnit(key,units,segment.normalization,segment.dimension);
+        return {...column,key,unit:key===column.key ? column.unit || inferred : inferred};
     });
     return {...segment,units,columns,rows:segment.rows.map(row=>{
         const time=mapping.time>=0 ? row.values[mapping.time] : row.time;

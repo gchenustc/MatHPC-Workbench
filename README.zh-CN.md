@@ -4,7 +4,7 @@
 
 [中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases)
 
-[Windows 2.0.12](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.0.12) 修复重复定位当前帧时丢失画面状态的问题，并防止切帧时误选。
+[Windows 2.0.13](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.0.13) 改进远程文件直达、传输取消与历史、作业查询、轨迹定位和 LAMMPS 时间列映射。
 
 RemoteDrive-Term 是一款在本地可视化和操作的 Windows 工作台，面向计算材料和分子模拟。你可以在桌面查看远程文件与结构、编辑结构副本、分析轨迹与计算结果、准备输入并导出图表。文件、终端和作业通过 SSH/SFTP 使用所选服务器。通过 **设置 → 语言** 切换简体中文和 English。
 

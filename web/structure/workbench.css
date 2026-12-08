@@ -103,6 +103,7 @@
 .swb .swb-display-controls input[type="color"] { width: 3.3em; padding: 3px; }
 .swb .swb-display-controls :is(select,input) { width: auto; max-width: 100%; }
 .swb .swb-display-controls .swb-depth-blur input { width:6.2em; }
+.swb .swb-display-controls .swb-custom-angle input { width:6.2em; }
 .swb .swb-view-info { display: grid; gap: 3px; padding-inline: 4px; }
 .swb .swb-view-info > button { justify-self: start; }
 .swb .swb-canvas {

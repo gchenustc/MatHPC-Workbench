@@ -108,7 +108,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     }
     else for (let i = 0; i < (frame?.atoms.length ?? 0); i++) yield i;
   }
-  const fit = points => {
+  const fitBounds = points => {
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     let hasPoints = false;
     const include = point => {
@@ -140,11 +140,29 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
         for (const i of vertices) if (shell.neighbors[i]) include(shell.neighbors[i].position);
       }
     }
-    center = hasPoints ? lo.map((n, i) => n / 2 + hi[i] / 2) : [0, 0, 0];
-    extent = hasPoints ? Math.hypot(...sub(hi, center)) || 1 : 1;
-    if (!Number.isFinite(extent)) extent = Math.max(...hi.map(Math.abs), ...lo.map(Math.abs), 1);
+    const center = hasPoints ? lo.map((n, i) => n / 2 + hi[i] / 2) : [0, 0, 0];
+    const radius = hasPoints ? Math.hypot(...sub(hi, center)) || 1 : 1;
+    return {center,extent:Number.isFinite(radius) ? radius : Math.max(...hi.map(Math.abs), ...lo.map(Math.abs), 1)};
+  };
+  const fit = points => {
+    ({center,extent}=fitBounds(points));
     zoom = 1; panX = panY = 0; schedule();
   };
+  const viewportSize=()=>Math.max(1,Math.min(canvas.clientWidth,canvas.clientHeight));
+  function captureRelativeView() {
+    const bounds=fitBounds(), size=viewportSize();
+    return {orientation:orientation.map(row=>[...row]),zoom,extent:extent/bounds.extent,
+      center:center.map((value,i)=>(value-bounds.center[i])/bounds.extent),pan:[panX/size,panY/size]};
+  }
+  function applyRelativeView(view) {
+    if (!validOrientation(view?.orientation) || !Array.isArray(view.pan) || view.pan.length!==2 ||
+        !Array.isArray(view.center) || view.center.length!==3) return false;
+    const bounds=fitBounds(), size=viewportSize();
+    const previous=camera();
+    setCamera({orientation:view.orientation,zoom:view.zoom,extent:bounds.extent*view.extent,
+      center:view.center.map((value,i)=>bounds.center[i]+value*bounds.extent),panX:view.pan[0]*size,panY:view.pan[1]*size});
+    return JSON.stringify(previous)!==JSON.stringify(camera());
+  }
   function draw() {
     raf = null;
     const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -971,7 +989,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       }
       selected = index; marks = measured; options = settings; schedule();
     },
-    fit, camera, setCamera,
+    fit, camera, setCamera, captureRelativeView, applyRelativeView,
     lookAlong([x, y, z]) {
       const radial = Math.hypot(x, z);
       if (!Number.isFinite(Math.hypot(radial, y)) || (!radial && !y)) return;

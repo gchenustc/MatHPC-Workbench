@@ -44,7 +44,7 @@ export function mountStylePresets({doc,el,button,field,input,choices,onSubmit,ca
   actions.append(field('已保存样式',list),activate,remove);
   const status=el('p','swb-hint');status.setAttribute('role','status');
   const scope=el('p','swb-hint');
-  panel.append(el('summary','','样式预设'),el('p','swb-hint','基础样式可用于任意结构。体系样式还保存成键、镜像与显示设置，适合元素和周期方向相同的结构。'),form,actions,scope,status);
+  panel.append(el('summary','','样式预设'),el('p','swb-hint','基础样式可用于任意结构。体系样式还保存成键、晶胞外原子样式、镜像设置和当前视角（旋转、缩放、平移）。'),form,actions,scope,status);
   function rows() {
     try {
       const values=JSON.parse(storage().getItem(storageKey));
@@ -53,7 +53,10 @@ export function mountStylePresets({doc,el,button,field,input,choices,onSubmit,ca
   }
   const selected=()=>rows().find(row=>row.id===list.value);
   function availability() {save.disabled=!ready();activate.disabled=!ready() || !list.value;remove.disabled=!list.value;}
-  function describe() {scope.textContent=list.value ? selected()?.kind==='system' ? '体系样式' : '基础样式' : '';}
+  function describe() {
+    const row=selected();
+    scope.textContent=!row ? '' : row.kind==='basic' ? '基础样式' : row.style.view ? '体系样式（含视角）' : '体系样式（旧预设，未保存视角）';
+  }
   function refresh(id=list.value) {
     const data=rows();
     list.replaceChildren(...data.map(row=>{

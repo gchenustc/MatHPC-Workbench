@@ -112,6 +112,23 @@ test('camera rotation uses fixed screen axes after inversion and accepts a skew 
   view.dispose();
 });
 
+test('relative camera framing transfers pan and focus to a rescaled and translated geometry',()=>{
+  const win={requestAnimationFrame:()=>1,addEventListener(){},removeEventListener(){},cancelAnimationFrame(){}};
+  const canvas={ownerDocument:{defaultView:win},clientWidth:600,clientHeight:400,getContext:()=>({}),addEventListener(){},removeEventListener(){}};
+  const view=mountViewport(canvas,{});
+  const frame=(left,right)=>({atoms:[left,right].map(x=>({position:[x,0,0],element:'C'}))});
+  view.update(frame(-2,2),-1,[],{});view.fit();
+  view.rotateAround([0,1,0],-.3);
+  view.setCamera({...view.camera(),zoom:1.5,panX:30,panY:-20,center:[1,0,0],extent:1});
+  const preset=view.captureRelativeView();
+  canvas.clientHeight=800;
+  view.update(frame(10,18),-1,[],{});
+  assert.equal(view.applyRelativeView(preset),true);
+  assert.deepEqual(view.camera(),{orientation:preset.orientation,zoom:1.5,panX:45,panY:-30,center:[16,0,0],extent:2});
+  assert.equal(view.applyRelativeView({...preset,zoom:null}),false);
+  view.dispose();
+});
+
 test('partial periodic boundary uses nearest image and verifies skew cell bonds and length',()=>{
   const cell=[[2,0,0],[1.8,.4,0],[0,0,5]], solver=nearestImageSolver(cell,[true,true,false]);assert.ok(solver);
   const result=solver([1.9,.39,1]);assert.ok(Math.abs(result.length-Math.hypot(.1,-.01,1))<1e-10);assert.equal(result.shift.length,3);assert.equal(result.shift[2],0);

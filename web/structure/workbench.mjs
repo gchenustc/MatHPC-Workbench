@@ -437,11 +437,26 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     recordCamera(before);
   });
   const rotationAxis=choices(CELL_AXES.map((axis,i)=>[String(i),axis]));
-  const rotationAngle=choices([15,30,45,60,90,180,-15,-30,-45,-60,-90].map(angle=>[String(angle),`${angle}°`]));
+  const angleOptions=[15,30,45,60,90,180,-15,-30,-45,-60,-90].map(angle=>[String(angle),`${angle}°`]);
+  const rotationAngle=choices([...angleOptions,['custom','自定义角度']]);
   rotationAngle.value='90';
+  const customAngle=input('number',{step:'any',required:true});
+  const customAngleField=field('自定义角度 (°)',customAngle);
+  customAngleField.classList.add('swb-custom-angle');
+  customAngleField.hidden=true;
   const rotateFixed=button('旋转晶轴',()=>{
     const cell=(editReview?.showFrame ? editReview.frame : active())?.cell;
-    if (cell) cameraAction(()=>viewport.rotateAround(cell[Number(rotationAxis.value)],Number(rotationAngle.value)*Math.PI/180));
+    const angle=rotationAngle.value==='custom' ? customAngle.valueAsNumber : Number(rotationAngle.value);
+    if (!cell) return;
+    if (!Number.isFinite(angle)) {customAngle.reportValidity();return;}
+    if (angle%360) cameraAction(()=>viewport.rotateAround(cell[Number(rotationAxis.value)],(angle%360)*Math.PI/180));
+  });
+  rotationAngle.addEventListener('change',()=>{
+    customAngleField.hidden=rotationAngle.value!=='custom';
+    if (!customAngleField.hidden) customAngle.focus({preventScroll:true});
+  });
+  customAngle.addEventListener('keydown',event=>{
+    if (event.key==='Enter' && !event.isComposing) {event.preventDefault();rotateFixed.click();}
   });
   const planePanel = el('details', 'swb-bond-settings swb-plane');
   const planeForm = el('form', 'swb-form');
@@ -663,7 +678,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   historyTools.append(undo,redo);
   cameraControls.append(pickTools, rotatePan, zoomIn, zoomOut, button('适应窗口', () => cameraAction(()=>viewport.fit())), button('重置视图', () => cameraAction(()=>viewport.reset())),historyTools);
   displayControls.append(field('显示模式', renderMode), field('投影', projection), field('定向观察', direction),
-    field('旋转轴',rotationAxis),field('固定角度',rotationAngle),rotateFixed);
+    field('旋转轴',rotationAxis),field('旋转角度',rotationAngle),customAngleField,rotateFixed);
   controls.append(cameraControls, displayControls);
   const hint=el('p','swb-hint swb-view-hint');
   const legend = el('details', 'swb-legend'); legend.open = true;
@@ -2396,7 +2411,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       ? new Set([...visualSelection.visible].filter(i => visible.has(i))) : visualSelection.visible;
     const periodic = knownPeriodicAxes(frame), allowImages = !geometryPreview || editReview.showImages;
     direction.disabled = !frame?.cell;
-    rotationAxis.disabled=rotationAngle.disabled=rotateFixed.disabled=!frame?.cell;
+    rotationAxis.disabled=rotationAngle.disabled=customAngle.disabled=rotateFixed.disabled=!frame?.cell;
     viewWrap.disabled = !frame?.cell || !periodic.some(Boolean);
     wrapStatus.textContent = wrapped.error || (viewWrap.checked && !viewWrap.disabled ? `回卷 ${wrapped.moved} 个原子。` : '');
     wrapStatus.hidden = !wrapStatus.textContent;
@@ -2961,7 +2976,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const state=displayState(), frame=active();
     if (kind==='system') {
       delete state.fields.solo;
-      return {display:state,visibility:visibilityState(),family:styleFamily(frame),layout:atomLayoutKey(frame)};
+      return {display:state,visibility:visibilityState(),view:viewport.captureRelativeView(),family:styleFamily(frame),layout:atomLayoutKey(frame)};
     }
     delete state.appearance.wrap;
     return {display:{appearance:state.appearance,fields:readSessionFields(basicDisplayFields)}};
@@ -2970,6 +2985,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const frame=active(), system=kind==='system';
     if (system && style.family!==styleFamily(frame)) return '体系样式需要相同的元素集合、周期方向和长度单位。';
     const before={display:displayState(),visibility:system ? visibilityState() : undefined};
+    const camera=system && style.view ? viewport.camera() : undefined;
     const compatible=system && style.layout===atomLayoutKey(frame);
     const state={...style.display};
     if (system && !compatible) {delete state.colors;delete state.atomOpacities;delete state.bondOpacities;}
@@ -2984,8 +3000,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
         restoreVisibility({...visibilityState(),uniform:visibility.uniform,pairs:visibility.pairs});
       }
     }
+    if (camera && viewport.applyRelativeView(style.view)) before.camera=camera;
     lastDisplay=displayState();
-    if (JSON.stringify(before.display)!==JSON.stringify(lastDisplay) ||
+    if (before.camera || JSON.stringify(before.display)!==JSON.stringify(lastDisplay) ||
         system && JSON.stringify(before.visibility)!==JSON.stringify(visibilityState())) recordHistory(before);
     return system && !compatible ? '已应用体系样式。逐原子、逐键和保留对象需要相同的原子编号与顺序。' : '已应用所选样式。';
   }

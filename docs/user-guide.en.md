@@ -246,7 +246,7 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 2. Choose an axis view and projection as needed.
 3. In Display, toggle the cell outline and set color, width, and opacity.
 4. Set the background from the viewport toolbar.
-5. Choose crystal axis **a**, **b** or **c** and a signed fixed angle, then select **Rotate about crystal axis**. The axis follows the current cell, including skew cells. Mouse dragging rotates around screen axes with the same horizontal and vertical sensitivity.
+5. Choose crystal axis **a**, **b** or **c**. In **Rotation angle**, pick a preset or choose **Custom angle** and enter a signed or fractional number, such as `−37.5°`. Press Enter or select **Rotate about crystal axis**. The axis follows the current cell, including skew cells. Mouse dragging uses the screen axes with the same horizontal and vertical sensitivity.
 
 [Screenshot 03](images/03-workbench.png)
 
@@ -267,9 +267,9 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 Open **Display → Style presets**. Enter a name, choose the scope, and select **Save style**. Open another structure and apply it from **Saved styles**.
 
 - **Basic style** works across structures. It includes cell lines, atom and bond appearance, element-specific colors and sizes, materials, and lighting.
-- **System style** also includes bond cutoffs, image ranges, projection, and filters. Apply it to structures with the same elements, periodic axes and length units. Per-atom, per-bond and retained-object settings also require matching atom IDs, elements and order. Presets are stored locally.
+- **System style** also includes rotation, zoom, pan, outside-cell atom style, bond cutoffs, image ranges, projection, and filters. Apply it to structures with the same elements, periodic axes and length units. Framing scales with the target structure and canvas. Per-atom, per-bond and retained-object settings also require matching atom IDs, elements and order. Older presets still apply their saved appearance. Set a view and save under the same name to add camera framing. Presets are stored locally.
 
-![Fixed crystal-axis rotations and reusable style presets](images/118-style-presets-en.png)
+![Custom crystal-axis rotation and a system style with camera view](images/120-system-style-view-en.png)
 
 ![Combined appearance tools with HSL and selected-atom opacity](images/108-atom-bond-appearance-en.png)
 

@@ -4,7 +4,7 @@
 
 [中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases)
 
-[Windows 2.0.6](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.0.6) 支持晶轴定角旋转、跨结构复用样式、批量保留周期镜像，以及撤销视角和显示修改。
+[Windows 2.0.7](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.0.7) 支持自定义晶轴旋转角度。体系样式可一并保存当前的旋转、缩放、平移及晶胞外原子外观。
 
 RemoteDrive-Term 是一款在本地可视化和操作的 Windows 工作台，面向计算材料和分子模拟。你可以在桌面查看远程文件与结构、编辑结构副本、分析轨迹与计算结果、准备输入并导出图表。文件、终端和作业通过 SSH/SFTP 使用所选服务器。通过 **设置 → 语言** 切换简体中文和 English。
 

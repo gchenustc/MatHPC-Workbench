@@ -660,7 +660,6 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   displayControls.append(field('显示模式', renderMode), field('投影', projection), field('定向观察', direction),
     field('屏幕旋转轴',rotationAxis,'X 沿屏幕向右，Y 沿屏幕向上，Z 指向观察者。可旋转有晶胞或无晶胞的结构。'),
     field('旋转角度',rotationAngle),customAngleField,rotateFixed);
-  controls.append(cameraControls, displayControls);
   const hint=el('p','swb-hint swb-view-hint');
   const legend = el('details', 'swb-legend'); legend.open = true;
   const legendElements = el('ul', 'swb-legend-list');
@@ -669,7 +668,13 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   outline.style.borderColor = FIXED_OUTLINE_COLOR;
   outline.setAttribute('aria-hidden', 'true');
   fixedLegend.prepend(outline);
-  legend.append(el('summary', '', '元素图例'), legendElements, fixedLegend);
+  const legendBody=el('div','swb-legend-body');
+  legendBody.tabIndex=0;
+  legendBody.setAttribute('role','group');
+  legendBody.setAttribute('aria-label','元素图例');
+  legendBody.append(legendElements,fixedLegend);
+  legend.append(el('summary','','元素图例'),legendBody);
+  controls.append(cameraControls,legend,displayControls);
   const bondSettings = el('details', 'swb-bond-settings');
   const bondLabels = input('checkbox');
   bondLabels.addEventListener('change', () => renderVisual());
@@ -1187,7 +1192,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const stylePresets=mountStylePresets({...mountControls,capture:captureStyle,apply:applyStyle,
     ready:()=>Boolean(active() && !loading && !editReview)});
   const toolPages=[
-    toolGroup('显示',true,legend,imagePanel,cellLines,appearancePanel,lightingPanel,bondSettings,stylePresets.panel,toolCard('测量',[measurePanel])),
+    toolGroup('显示',true,imagePanel,cellLines,appearancePanel,lightingPanel,bondSettings,stylePresets.panel,toolCard('测量',[measurePanel])),
     editTools,
     toolGroup('分析',false,selectionTools.panel,...(lammpsProperties ? [lammpsProperties.panel] : []),paths.panel,...(isTrajectory ? [trajectoryEventPanel.panel] : []),
       planePanel,coordinationPanel,hydrogen.panel,electronic.panel,comparison.panel,symmetry.panel,msd.panel,rdf.panel),
@@ -1213,7 +1218,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     node.addEventListener(node===filterId ? 'input' : 'change',()=>rememberDisplay(node===filterId ? node : undefined));
   }
   const defaultViewFields = readSessionFields(viewFields);
-  const sessionPanels = new Map([...inspector.querySelectorAll('details')].map(node=>[node,panelKey(node)]));
+  const sessionPanels = new Map([legend,...inspector.querySelectorAll('details')].map(node=>[node,panelKey(node)]));
   const defaultPanels = readSessionPanels();
   const sessionFields = {
     ...viewFields,neighborElement,neighborMinimum,neighborMaximum,planeLevel,layerLower,layerUpper,

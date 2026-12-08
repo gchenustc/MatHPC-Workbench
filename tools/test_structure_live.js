@@ -640,6 +640,13 @@ async function exercise(cdp, f) {
             await wait('structure is ready',`document.querySelector('.swb-path')?.textContent===${q(path)} && document.querySelector('.swb-frame-label')?.textContent.includes('个原子')`);
         };
         await load(perovskitePath,'poscar');
+        const legendAboveCanvas=await cdp.eval(`(() => {
+            const legend=document.querySelector('.swb-view-controls .swb-legend');
+            const canvas=document.querySelector('.swb-canvas');
+            return legend?.open && legend.getBoundingClientRect().bottom<=canvas.getBoundingClientRect().top &&
+                !document.querySelector('.swb-inspector .swb-legend') && legend.querySelectorAll('li').length===3;
+        })()`);
+        assert.equal(legendAboveCanvas,true,'element legend is expanded above the canvas by default');
         assert.equal(await cdp.eval(field('旋转角度')+'.value'),'5');
         assert.ok(await cdp.eval(`[...(${field('旋转角度')}).options].some(option=>option.value==='10')`));
         await set('屏幕旋转轴','2');await set('旋转角度',10);
@@ -720,6 +727,7 @@ async function exercise(cdp, f) {
         await wait('another window updates the style list',`${presetList}.options.length===3`);
         assert.equal(await cdp.eval(presetList+'.selectedOptions[0].textContent'),'SrTiO3 system');
 
+        await click('.swb-legend > summary');
         await set('屏幕旋转轴','1');await set('旋转角度','custom');await set('自定义角度 (°)',-7.5);
         await cdp.eval('window.rdtLocale.setLanguage("en")');
         const quickKey='rdt.structure.session.v1:'+JSON.stringify([sid,perovskitePath]);
@@ -742,6 +750,7 @@ async function exercise(cdp, f) {
         await wait('explicit quick save restoration','document.querySelector(".swb-status").textContent.includes("已恢复")');
         assert.equal(await cdp.eval(field('a 轴每侧')+'.value'),'1');
         assert.equal(await cdp.eval(`document.querySelector('${actions}').open`),true,'older English panel keys reopen in Chinese');
+        assert.equal(await cdp.eval('document.querySelector(".swb-view-controls .swb-legend").open'),false,'session restores the legend collapse state at its new location');
         assert.equal(await cdp.eval(field('屏幕旋转轴')+'.value'),'1');
         assert.equal(await cdp.eval(field('旋转角度')+'.value'),'custom');
         assert.equal(await cdp.eval(field('自定义角度 (°)')+'.valueAsNumber'),-12.5,'restore reads the current quick save');
@@ -785,6 +794,13 @@ async function exercise(cdp, f) {
         await choosePreset('Crystal appearance');await button('应用样式');
         assert.equal(await cdp.eval(field('全部原子大小 (%)')+'.valueAsNumber'),135);
         assert.deepEqual(await readCamera(outsidePath),cameraBeforeBasic,'portable appearance has no camera side effects');
+        await button('收起工具');
+        assert.ok(await cdp.eval('document.querySelector(".swb-view-controls .swb-legend-list li").getClientRects().length'));
+        await click('.swb-legend > summary');
+        assert.equal(await cdp.eval('document.querySelector(".swb-legend-list li").getClientRects().length'),0);
+        await click('.swb-legend > summary');
+        assert.ok(await cdp.eval('document.querySelector(".swb-view-controls .swb-legend-list li").getClientRects().length'));
+        await button('展开工具');
         assert.deepEqual(cdp.errors,[]);assert.deepEqual(f.unexpected,[]);
         console.log('Fixed rotations, display undo and redo, mirror styles, and reusable presets passed');
         return;

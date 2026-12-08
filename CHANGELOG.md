@@ -1,5 +1,15 @@
 # 更新日志 · Changelog
 
+## 2.0.11 — 2026-12-08
+
+### English
+
+- Moved the collapsible element legend to the toolbar above the structure canvas. Color, counts, and fixed-atom information remain visible when the side tools are collapsed.
+
+### 简体中文
+
+- 将可折叠的元素图例移到结构画布上方的工具栏。收起侧栏后仍可查看元素颜色、数量及固定原子说明。
+
 ## 2.0.10 — 2026-12-08
 
 ### English

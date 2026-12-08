@@ -247,6 +247,7 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 3. In Display, toggle the cell outline and set color, width, and opacity.
 4. Set the background from the viewport toolbar.
 5. In **Screen rotation axis**, choose horizontal X, vertical Y, or screen-normal Z. **Rotation angle** starts at 5°. Choose 10°, another preset, or **Custom angle** and enter a signed or fractional number such as `-37.5`. Press Enter in the custom field or click **Rotate view**. The axes stay fixed to the screen as the structure turns. This also works for structures without a cell.
+6. The **Element legend** in the toolbar above the canvas shows element colors and counts. Click the heading to collapse or expand it, and scroll horizontally when the list exceeds the available space. It stays available when the side tools are collapsed.
 
 [Screenshot 03](images/03-workbench.png)
 

@@ -1,5 +1,19 @@
 # 更新日志 · Changelog
 
+## 2.0.1 — 2026-12-08
+
+### 简体中文
+
+- 改选掺杂位点后会清除旧候选，并取消使用旧选区的计算，避免迟到结果替换当前预览。
+- 掺杂方案 ZIP 在后台打包，显示进度，支持取消后保留候选并重试。关闭工作台会停止待完成的打包。
+- 对称去重只比较原元素的不同位点映射。替换原子时清除 PDB 的旧电荷字段，并保留残基和位点编号。
+
+### English
+
+- Changing the selected doping sites clears their old variants and cancels any calculation tied to that selection.
+- Doping archives are packed in the background with progress and cancellation. Cancelled packing preserves the variants for retry. Closing the workbench stops pending packing.
+- Symmetry deduplication compares distinct host-site mappings. PDB substitutions clear old charge fields while preserving residue and atom identifiers.
+
 ## 2.0.0 — 2026-12-08
 
 ### 简体中文

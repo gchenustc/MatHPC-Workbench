@@ -1,13 +1,12 @@
 import {advancedControls,cardStatus} from './panel-controls.mjs';
-import {batchStem} from './batch.mjs';
 import {canDeduplicateDoping,dopingElements,substituteSites} from './doping.mjs';
 import {normalizeElementSymbol} from './md.mjs';
 
 const readLimit=12*1024*1024;
-const archiveLimit=63*1024*1024;
 const percent=(n,d)=>d ? +(100*n/d).toPrecision(4) : 0;
 
-export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,frame,editable,picked,basis,run,cancel,preview,invalidate,serialize,save}) {
+export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,frame,editable,picked,basis,precision,run,cancel,
+    preview,invalidate,pack,cancelPack,save}) {
     const panel=el('details','swb-doping');
     const title=el('summary','','替位掺杂');
     const badge=cardStatus(title,el);
@@ -35,9 +34,7 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
         field('位点匹配容差 (Å)',tolerance),field('随机种子',seed,'使用相同模板和参数时，种子可复现候选生成顺序。'));
     const comparison=field('排除已有结构（本机文件）',references,'可以多选未弛豫的单帧结构。文件须使用同样的晶胞基矢、周期边界和位点。');
     const submit=el('button','swb-primary','生成掺杂预览'); submit.type='submit';
-    const stop=button('取消掺杂计算',()=>{
-        operation?.abort();void cancel().catch(()=>{});
-    });
+    const stop=button('取消掺杂计算',cancelGeneration);
     const actions=el('div','swb-toolbar'); actions.append(submit,stop);
     const status=el('p','swb-measure'); status.setAttribute('role','status');
     const progress=el('progress','swb-msd-progress'); progress.setAttribute('aria-label','掺杂生成进度');
@@ -52,15 +49,17 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
     const prefix=input('text',{value:'doped',maxLength:56});
     const first=input('number',{value:'1',min:0,max:999999,step:1});
     const archive=button('导出方案 ZIP',write);
-    const exportRow=el('div','swb-toolbar'); exportRow.hidden=!save;
-    exportRow.append(field('方案文件名前缀',prefix),field('起始编号',first),field('结构格式',formats),archive);
+    const stopArchive=button('取消打包',cancelArchive);
+    const archiveProgress=el('progress','swb-msd-progress'); archiveProgress.setAttribute('aria-label','掺杂方案打包进度');
+    const exportRow=el('div','swb-toolbar'); exportRow.hidden=!pack || !save;
+    exportRow.append(field('方案文件名前缀',prefix),field('起始编号',first),field('结构格式',formats),archive,stopArchive);
     const exportStatus=el('p','swb-hint'); exportStatus.setAttribute('role','status');
-    results.append(row,summary,exportRow,exportStatus);
+    results.append(row,summary,exportRow,archiveProgress,exportStatus);
     panel.append(title,guidance,form,results);
-    stop.hidden=progress.hidden=results.hidden=true;
+    stop.hidden=progress.hidden=results.hidden=stopArchive.hidden=archiveProgress.hidden=true;
     formats.value=basis()==='lattice' ? 'poscar' : 'extxyz';
 
-    let base, result, operation, canUseSymmetry, touchedSymmetry=false, writing=false, disposed=false;
+    let base, result, operation, archiveJob, boundSites, canUseSymmetry, touchedSymmetry=false, disposed=false;
     const counts=new Map();
     panel.addEventListener('toggle',()=>{if (panel.open) update();});
     symmetry.addEventListener('change',()=>{touchedSymmetry=true;});
@@ -71,37 +70,54 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
     references.addEventListener('change',invalidateSettings);
     candidate.addEventListener('change',show);
     onSubmit(form,generate);
+    function cancelGeneration() {
+        if (!operation || operation.signal.aborted) return;
+        operation.abort();stop.disabled=true;
+        status.textContent='正在取消掺杂计算…';
+        void cancel().catch(()=>{});
+    }
+    function cancelArchive() {
+        if (!archiveJob || archiveJob.signal.aborted) return;
+        archiveJob.abort();stopArchive.disabled=true;
+        if (!stopArchive.hidden) {
+            exportStatus.textContent='正在取消打包…';
+            void cancelPack().catch(()=>{});
+        }
+    }
     function clear() {
-        result=undefined; results.hidden=true; badge(''); status.textContent=''; exportStatus.textContent='';
+        cancelArchive();
+        boundSites=result=undefined; results.hidden=true; badge(''); status.textContent=''; exportStatus.textContent='';
         invalidate?.();
     }
     function invalidateSettings() {
-        if (operation && !operation.signal.aborted) {operation.abort();void cancel().catch(()=>{});}
+        cancelGeneration();
         clear();sync();
     }
-    function siteCounts() {
-        const atoms=base?.atoms ?? [];
-        const eligible=counts.get(host.value) ?? 0;
-        const chosen=[...picked()].reduce((n,i)=>n+Number(atoms[i]?.element===host.value),0);
-        return {eligible,chosen};
+    function selectedHostSites() {
+        const selected=[];
+        for (const i of picked()) if (base?.atoms[i]?.element===host.value) selected.push(i);
+        return selected;
     }
-    function sync() {
+    function sync(chosen=selectedHostSites().length) {
         const manual=mode.value==='manual';
         auto.hidden=manual;
         count.disabled=requested.disabled=restrict.disabled=manual;
-        const {eligible,chosen}=siteCounts();
+        const eligible=counts.get(host.value) ?? 0;
         const available=manual || restrict.checked ? chosen : eligible;
         guidance.hidden=!base || editable();
         count.max=Math.max(1,available);
-        submit.disabled=!editable() || !available || Boolean(operation);
+        submit.disabled=!editable() || !available || Boolean(operation || archiveJob);
+        archive.disabled=!editable() || Boolean(archiveJob);
         symmetry.disabled=!canUseSymmetry || manual;
         if (!host.value) hints.textContent='当前结构没有已识别的可替换元素。';
         else hints.textContent=`${host.value} 位点共 ${eligible} 个，已选 ${chosen} 个。`;
     }
     async function generate() {
         if (submit.disabled || !form.reportValidity()) return;
-        const source=base, selected=[...picked()], controller=operation=new AbortController();
-        clear();sync();stop.hidden=progress.hidden=false;
+        const source=base, selected=selectedHostSites(), controller=operation=new AbortController();
+        clear();
+        if (mode.value==='manual' || restrict.checked) boundSites=new Set(selected);
+        sync(selected.length);stop.hidden=progress.hidden=stop.disabled=false;
         progress.removeAttribute('value'); status.textContent='正在生成掺杂方案…';
         try {
             const {from,to}=dopingElements(host.value,dopant.value);
@@ -115,9 +131,9 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
             controller.signal.throwIfAborted();
             const data=await run(source,settings,({done,total})=>{
                 if (!controller.signal.aborted) {progress.max=total;progress.value=done;}
-            });
+            },controller.signal);
             controller.signal.throwIfAborted();
-            if (disposed || source!==frame()) return;
+            if (disposed || source!==frame() || !editable()) return;
             result=data;
             const why=data.exhausted ? '已检查全部位点组合。' : '已达到本次搜索上限。';
             status.replaceChildren(el('span','',`生成 ${data.variants.length} / ${data.requested} 个方案。`));
@@ -127,7 +143,7 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
             if (!data.variants.length) return;
             candidate.replaceChildren(...choices(data.variants.map((_,index)=>[String(index),`方案 ${index+1}`])).options);
             results.hidden=false;show();
-        } catch (error) {if (!disposed) status.textContent=controller.signal.aborted ? '已取消掺杂计算。' : error.message;}
+        } catch (error) {if (!disposed && source===frame()) status.textContent=controller.signal.aborted ? '已取消掺杂计算。' : error.message;}
         finally {operation=undefined;stop.hidden=progress.hidden=true;if (!disposed) sync();}
     }
     function show() {
@@ -140,39 +156,38 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
         preview(substituteSites(base,from,to,sites),report,sites);
     }
     async function write() {
-        if (!result?.variants.length || !save || writing) return;
+        if (!result?.variants.length || !pack || !save || archive.disabled) return;
+        if (!first.reportValidity()) return;
         const data=result, source=base;
-        writing=archive.disabled=true;
+        const controller=archiveJob=new AbortController();
+        sync();stopArchive.hidden=stopArchive.disabled=archiveProgress.hidden=false;
+        archiveProgress.removeAttribute('value');
+        exportStatus.textContent='正在打包掺杂方案…';
         try {
-            const stem=batchStem(prefix.value), start=first.valueAsNumber, format=formats.value;
-            if (!first.reportValidity() || !Number.isSafeInteger(start)) throw Error('请填写有效的起始编号。');
-            const warnings=new Set(), enc=new TextEncoder(), entries=[], records=[];
-            let bytes=0;
-            const append=file=>{
-                bytes+=enc.encode(file.text).length+enc.encode(file.name).length*2+80;
-                if (bytes>archiveLimit) throw Error('掺杂 ZIP 过大，请减少方案数量后重新生成。');
-                entries.push(file);
-            };
-            for (const [i,sites] of data.variants.entries()) {
-                const {text,extension,warnings:notes}=serialize(substituteSites(source,data.from,data.to,sites),format);
-                const name=stem+'-'+(start+i)+extension;
-                append({name,text});
-                for (const warning of notes ?? []) warnings.add(warning);
-                records.push(`${name}\t${JSON.stringify(sites.map(index=>source.atoms[index].id))}`);
-            }
-            append({name:'manifest.tsv',text:[`# ${data.from} -> ${data.to}; replacements=${data.replacements}; seed=${data.seed}; symmetry=${data.symmetry}`,
-                `# host_sites=${data.hostCount}; allowed_sites=${data.poolCount}; excluded_patterns=${data.excluded}; checked=${data.checked}`,
-                ...[...warnings].map(warning=>'# '+warning.replace(/\s+/g,' ')),'filename\tparent_atom_ids_json',...records,''].join('\n')});
-            const saved=await save(stem+'-doping.zip',entries);
-            exportStatus.textContent=saved?.cancelled ? '已取消导出。' : '已保存掺杂方案 ZIP。';
-        } catch (error) {exportStatus.textContent=error.message;}
-        finally {writing=archive.disabled=false;}
+            const options={prefix:prefix.value,start:first.valueAsNumber,format:formats.value,precision:precision(),constraintBasis:basis()};
+            const {name,bytes}=await pack(source,data,options,({done,total})=>{
+                if (!controller.signal.aborted) {archiveProgress.max=total;archiveProgress.value=done;}
+            },controller.signal);
+            controller.signal.throwIfAborted();
+            if (disposed || frame()!==source || result!==data || !editable()) return;
+            stopArchive.hidden=archiveProgress.hidden=true;
+            exportStatus.textContent='请选择 ZIP 保存位置。';
+            const saved=await save(name,bytes);
+            if (result===data && !disposed) exportStatus.textContent=saved?.cancelled ? '已取消导出。' : '已保存掺杂方案 ZIP。';
+        } catch (error) {
+            if (result===data && !disposed) exportStatus.textContent=controller.signal.aborted ? '已取消打包。' : error.message;
+        } finally {
+            archiveJob=undefined;
+            stopArchive.hidden=archiveProgress.hidden=true;
+            if (!disposed) sync();
+        }
     }
     function update() {
-        if (!panel.open && !result && !operation) return;
+        if (!panel.open && !result && !operation && !archiveJob) return;
+        if (!editable()) {cancelGeneration();cancelArchive();}
         const current=frame();
         if (base!==current) {
-            if (operation && !operation.signal.aborted) {operation.abort();void cancel().catch(()=>{});}
+            cancelGeneration();
             base=current;clear();
             const currentHost=host.value;
             counts.clear();
@@ -183,7 +198,11 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
             canUseSymmetry=canDeduplicateDoping(base);
             if (!touchedSymmetry) symmetry.checked=canUseSymmetry;
         }
-        sync();
+        const selected=selectedHostSites();
+        if (boundSites && (boundSites.size!==selected.length || selected.some(i=>!boundSites.has(i)))) {
+            invalidateSettings();return;
+        }
+        sync(selected.length);
     }
-    return {panel,previewAnchor:summary,update,dispose(){disposed=true;operation?.abort();}};
+    return {panel,previewAnchor:summary,update,dispose(){disposed=true;cancelGeneration();cancelArchive();}};
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {generateDoping,substituteSites} from '../web/structure/doping.mjs';
+import {generateDoping,packDopingVariants,substituteSites} from '../web/structure/doping.mjs';
 import {exportStructure,parseStructure} from '../web/structure/index.mjs';
 import {coordinateTransform} from '../web/structure/geometry-edit.mjs';
 
@@ -71,4 +71,43 @@ test('existing POSCAR variants match sites despite species reordering and exclud
     await assert.rejects(generateDoping(frame,{...settings,count:2,references}),/reference.vasp.*替换数量/);
     const invalid=fcc();invalid.atoms[0].occupancy=.5;
     await assert.rejects(generateDoping(invalid,settings),/部分占位/);
+});
+
+test('PDB substitution clears its old formal or embedded charge and keeps the residue site',()=>{
+    const source=fcc();
+    source.atoms[0].pdb={name:' SI ',record:'HETATM',charge:'2+',chargeOccupancy:-.12,residue:'ION',sequence:5};
+    source.atoms[1].pdb={name:' SI2',record:'HETATM',charge:'1-',residue:'ION',sequence:6};
+    const frame=substituteSites(source,'Si','Ge',[0]);
+    assert.equal(source.atoms[0].pdb.charge,'2+');
+    assert.deepEqual(frame.atoms[0].pdb,{record:'HETATM',residue:'ION',sequence:5});
+    const roundTrip=parseStructure(exportStructure(frame,'pdb').text,'pdb').getFrame(0);
+    assert.equal(roundTrip.atoms[0].pdb.charge,'');
+    assert.equal(roundTrip.atoms[1].pdb.charge,'1-');
+    assert.equal(roundTrip.atoms[0].pdb.sequence,5);
+});
+
+test('doping ZIP preserves precision, constraints and exact parent IDs, with cancellable packing',async()=>{
+    const source=fcc();
+    source.atoms[0].id='9007199254740993';
+    for (const atom of source.atoms) atom.movable=[false,true,true];
+    const result=await generateDoping(source,{...settings,mode:'manual',selected:[0,1],requested:1});
+    const options={prefix:'SiGe',start:12,format:'poscar',precision:6,constraintBasis:'lattice'};
+    const progress=[];
+    const {name,bytes}=await packDopingVariants(source,result,options,{progress:(done,total)=>progress.push([done,total])});
+    assert.equal(name,'SiGe-doping.zip');
+    assert.deepEqual(progress,[[1,2],[2,2]]);
+    const zip=Buffer.from(bytes), entries=new Map();
+    for (let offset=0;zip.readUInt32LE(offset)===0x04034b50;) {
+        const size=zip.readUInt32LE(offset+18), nameLength=zip.readUInt16LE(offset+26);
+        const start=offset+30, end=start+nameLength, data=end+zip.readUInt16LE(offset+28);
+        entries.set(zip.toString('utf8',start,end),zip.toString('utf8',data,data+size));
+        offset=data+size;
+    }
+    const poscar=entries.get('SiGe-12.vasp');
+    assert.match(poscar,/0\.500000\s+0\.500000\s+0\.000000\s+F T T/);
+    assert.equal(parseStructure(poscar,'poscar').getFrame(0).atoms.filter(atom=>atom.element==='Ge').length,2);
+    assert.match(entries.get('manifest.tsv'),/SiGe-12\.vasp\t\["9007199254740993",2\]/);
+    const controller=new AbortController();
+    await assert.rejects(packDopingVariants(source,result,options,{signal:controller.signal,progress:()=>controller.abort()}),{name:'AbortError'});
+    await assert.rejects(packDopingVariants(source,result,{...options,format:'extxyz'}),/不同的坐标基/);
 });

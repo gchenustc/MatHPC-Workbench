@@ -1,5 +1,5 @@
-import {exportStructure, canWriteLammps} from './index.mjs';
-import {mountLammpsSettings, applyLammpsSettings, lammpsConversionIssue, isLammpsMetadataWarning} from './lammps-settings.mjs';
+import {exportStructure, exportWorkbenchStructure, canWriteLammps} from './index.mjs';
+import {mountLammpsSettings, applyLammpsSettings, isLammpsMetadataWarning} from './lammps-settings.mjs';
 import {bondImagePlacement, imageAtomShown, mountViewport, PRIMARY_IMAGE} from './visual/viewport.mjs';
 import {buildSupercell, coordinateTransform, crystalLayer, knownPeriodicAxes, mirrorAtomSample, moveAtom, periodicDisplayImages, transformCell, wrapPeriodic} from './geometry-edit.mjs';
 import {sub, dot, cross, norm, isAngstrom, findBonds, pairKey, pairCutoff, measurementPoints, ATOM_BOND_LIMIT, MAX_BONDS} from './visual/bonds.mjs';
@@ -1025,7 +1025,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     preview:(model,report) => previewEdit(model,report,{index:-1,showFrame:true,anchor:modeling.panel}),invalidate:clearEdit});
   const doping=source.computeDoping && mountDopingPanel({...mountControls,frame:active,editable,picked:selectedAtomIndices,
     basis:()=>latticeConstraints ? 'lattice' : 'cartesian',run:source.computeDoping,cancel:source.cancelDoping,save:onExportDoping,
-    serialize:(frame,format)=>produceExport(frame,format,exportPrecision.valueAsNumber),
+    precision:()=>exportPrecision.valueAsNumber,pack:source.packDoping,cancelPack:source.cancelPackDoping,
     preview:(frame,report,sites)=>previewEdit(frame,report,{index:sites[0],showFrame:true,showImages:true,highlighted:new Set(sites),anchor:doping.previewAnchor}),
     invalidate:()=>{if (editReview?.anchor===doping.previewAnchor) clearEdit();}});
   const editTools = toolGroup('编辑',false,draftTools,lammpsCard,atomCard,cellCard,...(doping ? [doping.panel] : []),modeling.panel);
@@ -2882,11 +2882,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     } catch (error) { message(`无法生成超胞：${errorText(error)}`, true); }
   }
   function produceExport(frame,format,precision) {
-    if (frame.lammps) {
-      const issue = lammpsConversionIssue(frame,format);
-      if (issue) throw new Error(issue);
-    }
-    return exportStructure(frame,format,{constraintBasis:latticeConstraints ? 'lattice' : 'cartesian',precision,allowConstraintLoss:true,includeCell:cp2kIncludeCell.checked});
+    return exportWorkbenchStructure(frame,format,{constraintBasis:latticeConstraints ? 'lattice' : 'cartesian',precision,includeCell:cp2kIncludeCell.checked});
   }
   function renderExportFields(node,items) {
     node.replaceChildren(...(items || []).flatMap(([label,description])=>[el('dt','',label),el('dd','',description)]));

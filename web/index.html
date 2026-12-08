@@ -602,7 +602,7 @@ function nav() {
     // Remove only generated nav buttons and any previous footer, keep the brand.
     bar.querySelectorAll('button, .foot').forEach(el => el.remove());
     const foot = document.createElement('div'); foot.className = 'foot';
-    foot.textContent = 'v2.0.0 · 本地运行 · 数据仅存本机';
+    foot.textContent = 'v2.0.1 · 本地运行 · 数据仅存本机';
     bar.appendChild(foot);  // footer must be a child before insertBefore can target it
     const themeBtn = document.createElement('button');
     themeBtn.className = 'theme-toggle';
@@ -1491,16 +1491,18 @@ async function saveAnalysisDat(session, name, text) {
     }
     return downloadStructureBlob(name,new Blob([text],{type:'text/plain;charset=utf-8'}));
 }
-async function saveStructureArchive(name,files,kind) {
-    const {batchArchive}=await import('/structure/batch.mjs');
-    const zip=batchArchive(files);
-    if (zip.size>64*1024*1024) throw Error(kind==='doping' ? '掺杂 ZIP 过大，请减少方案数量后重新生成。' : 'CP2K 项目 ZIP 超过 64 MiB。');
-    if (!window.rdtNative?.saveCp2kArchive) return downloadStructureBlob(name,zip);
-    const result=await window.rdtNative.saveCp2kArchive(name,await zip.arrayBuffer(),kind);
+async function saveStructureZip(name,zip,kind) {
+    const isBlob=zip instanceof Blob;
+    if ((isBlob ? zip.size : zip.byteLength)>64*1024*1024) throw Error(kind==='doping' ? '掺杂 ZIP 过大，请减少方案数量后重新生成。' : 'CP2K 项目 ZIP 超过 64 MiB。');
+    if (!window.rdtNative?.saveCp2kArchive) return downloadStructureBlob(name,isBlob ? zip : new Blob([zip],{type:'application/zip'}));
+    const result=await window.rdtNative.saveCp2kArchive(name,isBlob ? await zip.arrayBuffer() : zip,kind);
     if (result?.error) throw Error(result.error);
     return result;
 }
-const saveCp2kArchive=(name,files)=>saveStructureArchive(name,files,'cp2k');
+async function saveCp2kArchive(name,files) {
+    const {batchArchive}=await import('/structure/batch.mjs');
+    return saveStructureZip(name,batchArchive(files),'cp2k');
+}
 function cp2kPreflight(server,directory,signal) {
     return {remoteDirectory:directory,localAvailable:Boolean(window.rdtNative?.checkCp2kWsl),
         check:async ({mode,...payload})=>{
@@ -1833,9 +1835,18 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
         source.getFrame = index => parser.request('frame', {index});
         source.stepAt = index => parser.request('stepAt',{index});
         source.nearestStep = step => parser.request('nearestStep',{step});
-        source.computeDoping=(frame,settings,onProgress)=>trackStructureTask(session,'替位掺杂',report=>
-            parser.request('doping',{frame,settings},progress=>{report(progress.done,progress.total);onProgress?.(progress);}));
+        const dopingTask=(kind,action,request,onProgress,jobSignal)=>trackStructureTask(session,kind,async report=>{
+            jobSignal.throwIfAborted();
+            const result=await parser.request(action,request,progress=>{
+                if (!jobSignal.aborted) {report(progress.done,progress.total);onProgress?.(progress);}
+            });
+            jobSignal.throwIfAborted();
+            return result;
+        });
+        source.computeDoping=(frame,settings,onProgress,jobSignal)=>dopingTask('替位掺杂','doping',{frame,settings},onProgress,jobSignal);
+        source.packDoping=(frame,result,options,onProgress,jobSignal)=>dopingTask('掺杂方案打包','packDoping',{frame,result,options},onProgress,jobSignal);
         source.cancelDoping=()=>parser.request('cancelDoping');
+        source.cancelPackDoping=()=>parser.request('cancelPackDoping');
         let msdAbort;
         source.computeMsd = (settings,lammpsSettings,onProgress) => trackStructureTask(session,'MSD',async report=>{
             const controller=msdAbort=new AbortController();
@@ -1951,7 +1962,7 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
                 }},
             onExportMsd: text => saveStructureAnalysis(session,'msd',text),
             onExportAnalysis: (kind,text) => saveStructureAnalysis(session,kind,text),
-            onExportDoping: (name,files)=>saveStructureArchive(name,files,'doping'),
+            onExportDoping: (name,bytes)=>structureSession===session ? saveStructureZip(name,bytes,'doping') : {cancelled:true},
             onExportBatch: data => trackStructureTask(session,'批量结构导出',report =>
                 saveStructureBatch(session,{...data,onProgress:(done,total,written) => {
                     report(done,total); data.onProgress?.(done,total,written);

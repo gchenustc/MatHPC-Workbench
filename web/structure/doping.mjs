@@ -1,13 +1,15 @@
 import {coordinateTransform,knownPeriodicAxes} from './geometry-edit.mjs';
 import {normalizeElementSymbol} from './md.mjs';
-import {detectStructure,parseStructure} from './index.mjs';
+import {detectStructure,exportWorkbenchStructure,parseStructure} from './index.mjs';
 import {isAngstrom,nearestImageSolver,sub} from './visual/bonds.mjs';
+import {batchArchive,batchStem} from './batch.mjs';
 
 const fullMask=[true,true,true];
 const unitAxes=[[1,0,0],[0,1,0],[0,0,1]];
 const neighbors=[-1,0,1];
 const cap=20000;
 const budget=4_000_000;
+const archiveLimit=63*1024*1024;
 const pause=()=>new Promise(resolve=>setTimeout(resolve,0));
 const sorted=indexes=>indexes.sort((a,b)=>a-b);
 const wrap=n=>n-Math.floor(n);
@@ -31,13 +33,20 @@ export function substituteSites(frame,from,to,indexes) {
         const {force,moment,...site}=atom;
         if (!chosen.has(i)) return site;
         const {type,typeLabel,label,mass,charge,velocity,temperature,...replacement}=site;
-        const pdb=replacement.pdb;
-        return {...replacement,element:to,...(pdb && {pdb:{...pdb,name:undefined}})};
+        if (replacement.pdb) {
+            const {name,charge,chargeOccupancy,...pdb}=replacement.pdb;
+            replacement.pdb=pdb;
+        }
+        return {...replacement,element:to};
     });
     const {forceUnit,momentUnit,symmetry,standardization,...structure}=frame;
     const losses=new Set(frame.losses ?? []);
     if (frame.atoms.some(atom=>atom.force || atom.moment!==undefined)) losses.add('结构成分变化后，原计算的力和磁矩已清除。');
-    if ([...chosen].some(i=>['type','typeLabel','mass','charge','velocity'].some(key=>frame.atoms[i][key]!==undefined)))
+    if ([...chosen].some(i=>{
+        const atom=frame.atoms[i];
+        return atom.pdb?.charge || atom.pdb?.chargeOccupancy!=null ||
+            ['type','typeLabel','mass','charge','velocity'].some(key=>atom[key]!==undefined);
+    }))
         losses.add('被替换位点的类型、质量、电荷和速度已清除。');
     return {...structure,atoms,speciesChanged:true,losses:[...losses]};
 }
@@ -77,9 +86,10 @@ function siteLookup(frame,tolerance) {
 
 // Moyo emits a column-major rotation in the parent cell's fractional basis.
 const rotate=(r,[x,y,z])=>[0,1,2].map(i=>r[i]*x+r[i+3]*y+r[i+6]*z);
-const siteKind=atom=>JSON.stringify([atom.element,atom.type,atom.typeLabel,atom.mass,atom.charge,atom.occupancy,atom.movable ?? fullMask]);
+const siteKind=atom=>JSON.stringify([atom.element,atom.type,atom.typeLabel,atom.mass,atom.charge,atom.pdb?.charge || null,
+    atom.pdb?.chargeOccupancy,atom.occupancy,atom.movable ?? fullMask]);
 
-async function symmetryPermutations(frame,tolerance,basis,lookup,signal) {
+async function symmetryPermutations(frame,host,tolerance,basis,lookup,signal) {
     if (!canDeduplicateDoping(frame)) throw Error('晶体对称去重需要已确认的 Å 坐标及三个周期轴。');
     const {analyzeCrystalCell}=await import('./standardize.mjs');
     signal?.throwIfAborted();
@@ -91,6 +101,7 @@ async function symmetryPermutations(frame,tolerance,basis,lookup,signal) {
         .filter(mask=>mask?.some(Boolean) && mask.some(value=>!value));
     const directions=unitAxes.map(vector=>basis==='lattice' ? vector : convert.toFractional(vector));
     const maps=[];
+    const known=new Set([host.join(',')]);
     let nextYield=performance.now()+20;
     for (const {rotation,translation} of result.operations) {
         signal?.throwIfAborted();
@@ -107,7 +118,11 @@ async function symmetryPermutations(frame,tolerance,basis,lookup,signal) {
             if (match<0 || covered[match] || keys[index]!==keys[match]) throw Error('当前容差无法唯一匹配对称位点。请调整容差，或改用位点编号去重。');
             permutation[index]=match; covered[match]=1;
         }
-        maps.push(permutation);
+        const signature=host.map(index=>permutation[index]).join(',');
+        if (!known.has(signature)) {
+            known.add(signature);
+            maps.push(permutation);
+        }
         if (performance.now()>=nextYield) {await pause();nextYield=performance.now()+20;}
     }
     return maps;
@@ -206,7 +221,7 @@ export async function generateDoping(frame,settings,{signal,progress}={}) {
         throw Error('替位掺杂需要有序结构。请先处理部分占位。');
     signal?.throwIfAborted();
     const match=symmetry || references.length ? siteLookup(frame,tolerance) : undefined;
-    const maps=symmetry ? await symmetryPermutations(frame,tolerance,basis,match,signal) : [];
+    const maps=symmetry ? await symmetryPermutations(frame,host,tolerance,basis,match,signal) : [];
     const seen=new Set();
     if (references.length && !isAngstrom(frame)) throw Error('对照结构匹配需要已确认的 Å 坐标。');
     for (const file of references) {
@@ -234,4 +249,39 @@ export async function generateDoping(frame,settings,{signal,progress}={}) {
     }
     return {from,to,variants,replacements,hostCount:host.length,poolCount:pool.length,requested,seed,checked,excluded,
         symmetry,exhausted:total!==null && checked>=total,atomCount:frame.atoms.length};
+}
+
+export async function packDopingVariants(frame,result,{prefix,start,format,precision,constraintBasis},{signal,progress}={}) {
+    const stem=batchStem(prefix);
+    if (!Number.isSafeInteger(start) || start<0 || start>999999) throw Error('请填写有效的起始编号。');
+    if (!['poscar','extxyz'].includes(format)) throw Error('请选择 POSCAR 或 ExtXYZ 作为掺杂方案格式。');
+    const {variants,from,to,replacements,seed,symmetry,hostCount,poolCount,excluded,checked}=result;
+    const warnings=new Set(), encoder=new TextEncoder(), entries=[], records=[];
+    let size=22,yieldAt=performance.now()+20;
+    const append=(name,text)=>{
+        size+=encoder.encode(text).length+encoder.encode(name).length*2+76;
+        if (size>archiveLimit) throw Error('掺杂 ZIP 过大，请减少方案数量后重新生成。');
+        entries.push({name,text});
+    };
+    const total=variants.length+1;
+    for (const [i,sites] of variants.entries()) {
+        signal?.throwIfAborted();
+        const model=substituteSites(frame,from,to,sites);
+        const {text,extension,warnings:notes}=exportWorkbenchStructure(model,format,{precision,constraintBasis});
+        const name=stem+'-'+(start+i)+extension;
+        append(name,text);
+        for (const note of notes ?? []) warnings.add(note);
+        records.push(`${name}\t${JSON.stringify(sites.map(index=>frame.atoms[index].id))}`);
+        progress?.(i+1,total);
+        if (performance.now()>=yieldAt) {await pause();yieldAt=performance.now()+20;}
+    }
+    append('manifest.tsv',[`# ${from} -> ${to}; replacements=${replacements}; seed=${seed}; symmetry=${symmetry}`,
+        `# host_sites=${hostCount}; allowed_sites=${poolCount}; excluded_patterns=${excluded}; checked=${checked}`,
+        ...[...warnings].map(warning=>'# '+warning.replace(/\s+/g,' ')),'filename\tparent_atom_ids_json',...records,''].join('\n'));
+    await pause();
+    signal?.throwIfAborted();
+    const bytes=await batchArchive(entries).arrayBuffer();
+    signal?.throwIfAborted();
+    progress?.(total,total);
+    return {name:stem+'-doping.zip',bytes};
 }

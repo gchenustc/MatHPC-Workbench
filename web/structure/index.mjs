@@ -2,6 +2,7 @@ import {parseVasp, parseCif, writePoscar, writeCif} from './vasp.mjs';
 import * as md from './md.mjs';
 import {parsePdb,writePdb,pdbSerials} from './pdb.mjs';
 import {cp2kInitialSource,exportCp2kPair,readCp2kInput} from './cp2k-input.mjs';
+import {lammpsConversionIssue} from './lammps-settings.mjs';
 
 export function detectStructure(path) {
     const name = String(path).split('/').pop().toLowerCase();
@@ -28,6 +29,13 @@ export function parseStructure(text, format, options) {
     }
 }
 export const canWriteLammps = typeof md.writeLammps === 'function';
+
+/** Validate the confirmed source metadata before using the normal structure writer. */
+export function exportWorkbenchStructure(frame,format,options) {
+    const issue=frame.lammps && lammpsConversionIssue(frame,format);
+    if (issue) throw Error(issue);
+    return exportStructure(frame,format,{allowConstraintLoss:true,...options});
+}
 function payload(format,text,warnings,review) {
     return {text,extension:({poscar:'.vasp',cif:'.cif',pdb:'.pdb',xyz:'.xyz',extxyz:'.extxyz','lammps-data':'.data'})[format],warnings,review};
 }

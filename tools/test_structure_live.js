@@ -567,6 +567,18 @@ async function exercise(cdp, f) {
         const preview=()=>wait('doping preview is visible','document.querySelector(".swb-edit-review:not([hidden])")?.textContent.includes("Si → Ge")');
         const closePreview=()=>clickText('.swb-edit-review button','取消预览');
         const variants=n=>wait(`there are ${n} variants`,`${fieldIn('掺杂方案')}?.options.length===${n} && !document.querySelector('${panel} .swb-doping-results').hidden`);
+        const holdWorker=action=>cdp.eval(`(() => {
+            const post=Worker.prototype.postMessage;
+            Worker.prototype.postMessage=function(message,...args) {
+                if (message.action!==${q(action)}) return post.call(this,message,...args);
+                Worker.prototype.postMessage=post;
+                window.fixture.releaseDoping=()=>{
+                    delete window.fixture.releaseDoping;
+                    post.call(this,message,...args);
+                };
+            };
+        })()`);
+        const releaseWorker=()=>cdp.eval('window.fixture.releaseDoping()');
         await wait('fixture homepage','!!document.querySelector("#downloadsHome")');
         await nav('文件');
         await wait('fixture server choice','!!document.querySelector("#serverChoices button")');
@@ -580,6 +592,14 @@ async function exercise(cdp, f) {
         await run();
         await wait('equal species are rejected','document.querySelector(".swb-doping .swb-measure").textContent.includes("不同")');
         await value('掺杂元素','Ge');
+        await holdWorker('doping');await run();
+        await wait('doping request is held','!!window.fixture.releaseDoping');
+        await set('原子序号（从 1 开始）',3);await button('选择');
+        await releaseWorker();
+        await wait('stale generation settles',`document.querySelector('${panel} .swb-msd-progress').hidden`);
+        assert.ok(await cdp.eval(`document.querySelector('${panel} .swb-doping-results').hidden`),
+            'changing the selected host sites discards an in-flight preview');
+        await chooseAtom();
         const before=await canvasImage();
         await run();await preview();
         assert.notEqual(await canvasImage(),before,'doping preview changes the scene');
@@ -601,6 +621,22 @@ async function exercise(cdp, f) {
         await run();await variants(6);await preview();
         await value('掺杂方案',1);
         await value('起始编号',7);await value('方案文件名前缀','variants');
+        await holdWorker('packDoping');
+        await clickText(panel+' button','导出方案 ZIP');
+        await wait('archive packing runs in the worker','!!window.fixture.releaseDoping');
+        await screenshot('105-doping-archive-progress',panel+' .swb-doping-results',true);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('packing status translates in place',`document.querySelector('${panel} .swb-doping-results').textContent.includes('Packing doping variants')`);
+        await screenshot('106-doping-archive-progress-en',panel+' .swb-doping-results',true);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await clickText(panel+' button','取消打包');
+        await releaseWorker();
+        await wait('late archive data is discarded',`document.querySelector('${panel} .swb-doping-results').textContent.includes('已取消打包。')`);
+        assert.equal(await cdp.eval('window.fixture.archives.length'),0,'cancelling packing leaves the native save dialog closed');
+        assert.ok(await cdp.eval(`Object.keys(localStorage).filter(key=>key.startsWith('rdt.structure.job.'))
+            .map(key=>JSON.parse(localStorage.getItem(key))).some(job=>job.kind==='掺杂方案打包' && job.status==='cancelled')`),
+            'the task ledger records cancelled packing even if the worker returns bytes');
+        await variants(6);
         await clickText(panel+' button','导出方案 ZIP');
         await wait('doping ZIP is saved by the native bridge','window.fixture.archives.length===1');
         const archive=await cdp.eval('window.fixture.archives.at(-1)');
@@ -627,11 +663,18 @@ async function exercise(cdp, f) {
         await run();await wait('symmetry and prior structures exclude every duplicate',
             'document.querySelector(".swb-doping .swb-measure").textContent.includes("生成 0 / 10 个方案")');
         assert.equal(f.files.get(dopingPath),original);
+        await cdp.eval(`(() => { const node=${fieldIn('排除已有结构（本机文件）')};node.value='';
+            node.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        await run();await variants(1);await preview();
+        await holdWorker('packDoping');
+        await clickText(panel+' button','导出方案 ZIP');
+        await wait('packing remains pending at workbench close','!!window.fixture.releaseDoping');
         await cdp.eval('leaveStructure()');
         await wait('doping worker released','window.fixture.activeWorkers===0');
+        assert.equal(await cdp.eval('window.fixture.archives.length'),1,'closing the workbench never starts an obsolete save dialog');
         assert.deepEqual(cdp.errors,[]);
         assert.deepEqual(f.unexpected,[]);
-        console.log('Doping preview, constraints, undo/redo, ZIP, and symmetry/reference exclusions passed');
+        console.log('Doping selection invalidation, undo/redo, cancellable ZIP, and symmetry/reference exclusions passed');
         return;
     }
 

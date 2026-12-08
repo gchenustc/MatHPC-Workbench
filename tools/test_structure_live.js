@@ -4,6 +4,7 @@
 // Set RDT_LAMMPS_ONLY=1 to verify log import, data export and trajectory matching.
 // Set RDT_DOPING_ONLY=1 to verify the doping editor and capture its guide images.
 // Set RDT_SURFACE_ONLY=1 to verify slab modeling and capture its guide images.
+// Set RDT_DEPTH_ONLY=1 to verify optical blur and capture its guide images.
 // Set RDT_DOC_SCREENSHOTS to a writable directory to capture screenshots of the synthetic fixture.
 // RDT_CHROMIUM_PROFILE_PARENT sets a scratch directory. RDT_CHROMIUM_NO_SANDBOX=1 is an opt-in
 // for running these trusted assets without Chromium sandboxing when the sandbox is unavailable.
@@ -555,6 +556,78 @@ async function exercise(cdp, f) {
     const canvasImage = () => cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.querySelector(".swb-canvas").toDataURL()))))');
     const listing = () => wait('XDATCAR in the normal file list', '!!document.querySelector("#fileList .open")');
 
+    async function verifyDepthOfField() {
+        const result=await cdp.eval(`(async () => {
+            const {mountViewport}=await import('/structure/visual/viewport.mjs');
+            const canvas=document.createElement('canvas');
+            Object.assign(canvas.style,{position:'fixed',left:'-800px',top:'0',width:'600px',height:'400px'});
+            document.body.append(canvas);
+            const viewport=mountViewport(canvas,{}), context=canvas.getContext('2d');
+            const atoms=[[-7,-4,5],[-1,-4,5],[1,4,-5],[7,4,-5]].map((position,i)=>({position,element:i<2?'O':'Si',id:i+1}));
+            const model={atoms};
+            const settings={background:'#000000',projection:'orthographic',angstrom:true,size:3.7,
+                styles:new Map([['O',{color:'#ff0000'}],['Si',{color:'#0077ff'}]]),
+                bonds:[{i:0,j:1,shift:[0,0,0]},{i:2,j:3,shift:[0,0,0]}],
+                bondStyle:{scheme:'uniform',color:'#00ff00',width:3},lighting:{material:'flat',depthBlur:0}};
+            const paint=async depthBlur=>{
+                viewport.update(model,-1,[],{...settings,lighting:{...settings.lighting,depthBlur}});
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            };
+            const pixel=(x,y)=>Array.from(context.getImageData(Math.round(x*canvas.width/600),Math.round(y*canvas.height/400),1,1).data);
+            const counts=(x,y,channel)=>Array.from({length:75},(_,i)=>pixel(x,y+i-37)[channel]).filter(n=>n>14).length;
+            const profile=()=>({front:counts(199,258,0),frontBond:counts(242,258,1),
+                rear:counts(401,142,2),rearBond:counts(358,142,1),rearCenter:pixel(401,142)[2]});
+            const put=context.constructor.prototype.putImageData;
+            try {
+                viewport.setCamera({yaw:0,pitch:0,zoom:1,panX:0,panY:0,extent:10,center:[0,0,0]});
+                await paint(0);const sharp=profile();
+                await paint(.7);const focused=profile();
+                const png=await viewport.capture({format:'png',transparent:true,scale:1});
+                const bitmap=await createImageBitmap(png);
+                const exported=new OffscreenCanvas(600,400).getContext('2d');
+                exported.drawImage(bitmap,0,0);bitmap.close();
+                const exportedEdge=exported.getImageData(358,150,1,1).data[3];
+                context.constructor.prototype.putImageData=function(){throw Error('Use viewport fallback');};
+                await paint(0);const fallbackSharp=profile();
+                await paint(.7);const fallbackFocus=profile();
+                return {sharp,focused,fallbackSharp,fallbackFocus,exportedEdge};
+            } finally {context.constructor.prototype.putImageData=put;viewport.dispose();canvas.remove();}
+        })()`);
+        for (const [sharp,focused] of [[result.sharp,result.focused],[result.fallbackSharp,result.fallbackFocus]]) {
+            assert.equal(focused.front,sharp.front,'the close atom retains a crisp edge');
+            assert.equal(focused.frontBond,sharp.frontBond,'the close bond retains a crisp edge');
+            assert.ok(focused.rear>sharp.rear && focused.rearCenter>160,'the distant atom spreads without an overall opacity factor: '+JSON.stringify({sharp,focused}));
+            assert.ok(focused.rearBond>sharp.rearBond,'the distant bond spreads beyond its original edge: '+JSON.stringify({sharp,focused}));
+        }
+        assert.ok(result.exportedEdge>0 && result.exportedEdge<255,'transparent PNG includes the defocused bond edge');
+    }
+
+    if (process.env.RDT_DEPTH_ONLY==='1') {
+        await wait('fixture homepage','!!document.querySelector("#downloadsHome")');
+        await verifyDepthOfField();
+        if (screenshotDir) {
+            f.files.set(overlapPath,'4\nLattice="26 0 0 0 26 0 0 0 26" pbc="F F F" Properties=species:S:1:pos:R:3\nO 3 4 16\nO 10 4 16\nSi 14 14 5\nSi 21 14 5\n');
+            await nav('文件');
+            await wait('fixture server choice','!!document.querySelector("#serverChoices button")');
+            await click('#serverChoices button');await listing();
+            await cdp.eval(`openStructure(${q(sid)},${q(overlapPath)},"extxyz")`);
+            await wait('four atoms open for the depth-of-field example','document.querySelector(".swb-frame-label")?.textContent.includes("4 个原子")');
+            await cdp.eval(`document.querySelector('.swb-appearance').open=true`);
+            await set('定向观察','2');await set('投影','orthographic');
+            await cdp.eval(`if (${field('显示晶胞')}.checked) ${field('显示晶胞')}.click()`);
+            await set('全部原子大小 (%)',280);await set('统一成键截断',7.1);await button('应用统一截断');
+            await button('撤销');await button('重做');
+            await set('键宽度 (%)',215);await set('景深模糊 (%)',56);await button('适应窗口');await button('＋');
+            await cdp.eval(`[...document.querySelectorAll('.swb-tool-group[aria-labelledby]:not([hidden]) details')].forEach(node=>node.open=true);`);
+            await screenshot('113-depth-of-field','.swb-appearance',true);
+            await cdp.eval('window.rdtLocale.setLanguage("en")');
+            await wait('depth control switches to English','document.querySelector(".swb-view-controls").innerText.includes("Depth of field blur")');
+            await screenshot('114-depth-of-field-en','.swb-appearance',true);
+        }
+        console.log('Depth-of-field coverage passed on both viewport renderers and in PNG export');
+        return;
+    }
+
     async function exerciseSurface() {
         await listing(); await clickText('#fileList .open .fileName','SrTiO3.vasp');
         await wait('fresh crystal opens for modeling','document.querySelector(".swb-frame-label")?.textContent.includes("5 个原子")');
@@ -680,16 +753,21 @@ async function exercise(cdp, f) {
         assert.deepEqual(await channels(['R','G','B']),[240,200,160]);
         await set('表面材质','ceramic');
         const opaque=await canvasImage();
-        await set('远处原子虚化 (%)',85);
-        assert.notEqual(await canvasImage(),opaque,'view-space depth fade changes the distant surfaces');
-        await set('远处原子虚化 (%)',0);
+        await set('景深模糊 (%)',85);
+        assert.ok((await canvasImage())!==opaque,'depth of field changes the distant surfaces');
+        await set('景深模糊 (%)',0);
         await cdp.send('Emulation.setDeviceMetricsOverride',{width:1260,height:590,deviceScaleFactor:1,mobile:false});
         await canvasImage();
         const sceneSize=()=>cdp.eval(`(() => {const r=document.querySelector('.swb-canvas').getBoundingClientRect(); return [r.width,r.height,r.top];})()`);
         const initialSize=await sceneSize();
-        assert.equal(await cdp.eval(`document.querySelector('.swb-view').getBoundingClientRect().width-document.querySelector('.swb-inspector-shell').getBoundingClientRect().width`),0);
         await cdp.eval(`[...document.querySelectorAll('.swb-tool-group[aria-labelledby]:not([hidden]) details')].forEach(node=>node.open=true)`);
         await wait('short viewport scrolls inside the inspector','document.querySelector(".swb-inspector").scrollHeight>document.querySelector(".swb-inspector").clientHeight');
+        const layout=await cdp.eval(`(() => {
+            const view=document.querySelector('.swb-view').getBoundingClientRect();
+            const tools=document.querySelector('.swb-inspector-shell').getBoundingClientRect();
+            return {difference:Math.abs(view.bottom-tools.bottom),viewWidth:view.width,toolWidth:tools.width};
+        })()`);
+        assert.ok(layout.difference<1 && layout.viewWidth>layout.toolWidth+120,'tools stay narrow and finish at the same height as the structure area');
         await cdp.eval('document.querySelector(".swb-inspector").scrollTop=300');
         assert.deepEqual(await sceneSize(),initialSize,'inspector scrolling keeps the canvas stationary');
         await cdp.send('Emulation.clearDeviceMetricsOverride');
@@ -2909,6 +2987,10 @@ async function exercise(cdp, f) {
     assert.match(await cdp.eval('document.querySelector(".swb-selection-status").innerText'),/ID 1.*\[1, 0, 0\]/);
     await click('.swb-selection-status button[aria-keyshortcuts=Delete]');
     assert.match(await cdp.eval('document.querySelector(".swb-outside-list").textContent'),/隐藏.*ID 1/);
+    await button('撤销');
+    assert.doesNotMatch(await cdp.eval('document.querySelector(".swb-outside-list").textContent'),/隐藏.*ID 1/);
+    await button('重做');
+    assert.match(await cdp.eval('document.querySelector(".swb-outside-list").textContent'),/隐藏.*ID 1/);
     await button('恢复隐藏对象');
     const remainingOutside=await cdp.eval('document.querySelector(".swb-outside-list").textContent');
     assert.match(remainingOutside,/保留.*ID 2/);
@@ -2962,6 +3044,11 @@ async function exercise(cdp, f) {
     await canvasImage();assert.deepEqual(await centerPixel(),[252,226,130,255],'removing the override restores the selected bond highlight');
     await click('.swb-selection-status button[aria-keyshortcuts=Delete]');
     await canvasImage(); assert.deepEqual(await centerPixel(),[219,0,41,255]);
+    const historyKey=(key,shift=false)=>cdp.eval(`document.querySelector('.swb-view > canvas').dispatchEvent(new KeyboardEvent('keydown',{key:${q(key)},ctrlKey:true,shiftKey:${shift},bubbles:true,cancelable:true}))`);
+    await historyKey('z');
+    await canvasImage();assert.deepEqual(await centerPixel(),[5,255,49,255],'Ctrl+Z restores the deleted foreground bond');
+    await historyKey('Z',true);
+    await canvasImage();assert.deepEqual(await centerPixel(),[219,0,41,255],'Ctrl+Shift+Z deletes the foreground bond again');
     await pickCenter();
     assert.match(await selectionStatus(),/原子 #3/,'the atom is selectable once the foreground bond is hidden');
     await tab('编辑'); await clickText('.swb summary','原子表');

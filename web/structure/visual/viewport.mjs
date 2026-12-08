@@ -10,6 +10,8 @@ const AXIS_COLORS = ['#fda4af', '#86efac', '#93c5fd'];
 const DARK_AXIS_COLORS = ['#b91c30', '#16653b', '#2457ac'];
 export const PRIMARY_IMAGE = {shift:[0, 0, 0], delta:[0, 0, 0]};
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+const FOCUS_BANDS = 5;
+const MAX_DEFOCUS = 16;
 const LIGHT = {left:[-.34,-.38],right:[.34,-.38],top:[0,-.42],front:[0,0]};
 const SURFACE = {matte:[.36,.40,.34],gloss:[.90,.46,.46],ceramic:[.56,.50,.24],metal:[.98,.31,.70]};
 
@@ -198,12 +200,12 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     if (!mirrorSample) drawCells();
 
     const atoms=frame?.atoms || [],objects=[],surfaces=[];
-    let useDepth=false;
+    let useDepth=false, compositedBase=false;
     const addFace=(points,color,opacity)=>{
       for (let i=1;i<points.length-1;i++) surfaces.push({kind:'face',points:[points[0],points[i],points[i+1]],color,opacity});
     };
     const {renderMode = 'ball-stick', overlays = true, visible, bonds = [], selectedBond, coordination, layer} = options;
-    const {material='gloss',direction='left',intensity=.72,ambient=.31,shadows=false,atomOpacity=1,depthFade=0} = options.lighting ?? {};
+    const {material='gloss',direction='left',intensity=.72,ambient=.31,shadows=false,atomOpacity=1,depthBlur=0} = options.lighting ?? {};
     const lamp = LIGHT[direction] ?? LIGHT.left;
     const lighting = {lamp,intensity,ambient};
     const {cssOf} = createSurfaceLighting(lighting);
@@ -221,8 +223,9 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     const labels = [];
     const displayed = [PRIMARY_IMAGE, ...images];
     const depthTiles = new Map(), tileSize = 64;
-    const mainSurfaces=[],previewMarkers=[];
+    const previewMarkers=[];
     let nearZ=-Infinity,farZ=Infinity;
+    const includeFocusDepth=z=>{nearZ=Math.max(nearZ,z);farZ=Math.min(farZ,z);};
     function visitTiles(left,top,right,bottom,visit) {
       const lastY = Math.min(Math.floor(h/tileSize),Math.floor(bottom/tileSize));
       const lastX = Math.min(Math.floor(w/tileSize),Math.floor(right/tileSize));
@@ -256,11 +259,11 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       });
       const color=atomColor(atom,i);
       if (!ghost && shadows && p.r>=2.6) surfaces.push({kind:'atom',p:{x:p.x-lamp[0]*p.r*.85,y:p.y-lamp[1]*p.r*.85+p.r*.23,
-        z:p.z-p.depthRadius},r:p.r*1.09,dz:0,color:'#050b13',material:'flat',opacity:.17*p.opacity});
+        z:p.z-p.depthRadius},r:p.r*1.09,dz:0,color:'#050b13',material:'flat',opacity:.17*p.opacity,focusZ:p.z});
       const surface={kind:ghost ? 'ring' : 'atom',p,r:p.r,dz:p.depthRadius,color,material,opacity:p.opacity};
       surfaces.push(surface);
-      if (depthFade>0 && !ghost) {mainSurfaces.push(surface);nearZ=Math.max(nearZ,p.z);farZ=Math.min(farZ,p.z);}
-      objects.push({z:p.z, opaque:!ghost, draw:order => {
+      if (depthBlur>0 && !ghost) includeFocusDepth(p.z);
+      objects.push({z:p.z, opaque:!ghost, paintBase:target=>paintAtomSurface(target,p,atom,ghost), draw:order => {
         paintAtom(p, atom, ghost);
         if (matched && !layer.isolate) {
           ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 8, 0, 2 * Math.PI);
@@ -268,13 +271,6 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
         }
         if (live) hits.push({...p,order});
       }});
-    }
-    const span=Math.max(.15,nearZ-farZ);
-    for (const surface of mainSurfaces) {
-      const {p}=surface;
-      const fade=depthFade*clamp((nearZ-p.z)/span,0,1);
-      p.opacity=surface.opacity=p.opacity*(1-.68*fade);
-      p.softness=surface.softness=2*fade;
     }
     const imageKeys=new Map(displayed.map(image=>[image.shift.join(','),image]));
     const imageAt=shift=>imageKeys.get(shift.join(','));
@@ -305,7 +301,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
           const point={...second,r:targetRadius,index:bond.j,shift:targetShift,
             outsidePicked:options.outside?.focusAtom(bond.j,targetShift)};
           surfaces.push({kind:'ring',p:point,r:targetRadius,color:atomColor(b,bond.j),opacity:.85});
-          objects.push({z:point.z,draw:order=>{
+          objects.push({z:point.z,paintBase:target=>paintAtomSurface(target,point,b,true),draw:order=>{
             paintAtom(point,b,true);
             if (live) hits.push({...point,order});
           }});
@@ -321,6 +317,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
         return {x:first.x+dx*t,y:first.y+dy*t,z:first.z+dz*u,depth:first.depth+(second.depth-first.depth)*u};
       };
       const midpoint = at((lo+hi)/2);
+      if (depthBlur>0 && image===PRIMARY_IMAGE) {includeFocusDepth(at(lo).z);includeFocusDepth(at(hi).z);}
       const orderStyle=image===PRIMARY_IMAGE && orderStyles.size ? orderStyles.get(orderKey(bond.i,bond.j,bond.shift)) : undefined;
       if (orderStyle) styledOrders.add(orderStyle);
       const width = orderStyle?.width ?? clamp(clamp(0.14 * physicalScale * (first.depth + second.depth) / 2, 2, 13) * (bondStyle.width ?? 1),.5,40);
@@ -329,6 +326,12 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       if (bondLabels && image === PRIMARY_IMAGE && !active && labels.length < 100) labels.push({bond, midpoint});
       const cuts = new Set([lo,hi]);
       if (lo<.5 && hi>.5) cuts.add(.5);
+      if (depthBlur>0 && Math.abs(dz)>.22 && bonds.length<900) {
+        for (let i=1;i<4;i++) {
+          const t=lo+(hi-lo)*i/4;
+          if (Math.abs(t-.5)>1e-8) cuts.add(t);
+        }
+      }
       if (depthTiles.size) {
         const from = at(lo), to = at(hi), pad = width*.5 + (active ? 2 : .6);
         visitTiles(Math.min(from.x,to.x)-pad,Math.min(from.y,to.y)-pad,
@@ -354,10 +357,10 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       const slices = [...cuts].sort((x,y) => x-y);
       const nx=-dy/length,ny=dx/length;
       let firstBrush,secondBrush;
-      function bondBrush(color) {
+      function bondBrush(target,color) {
         if (material==='flat' || !intensity) return color;
         const rx=nx*width/2,ry=ny*width/2;
-        const gradient=ctx.createLinearGradient(midpoint.x-rx,midpoint.y-ry,midpoint.x+rx,midpoint.y+ry);
+        const gradient=target.createLinearGradient(midpoint.x-rx,midpoint.y-ry,midpoint.x+rx,midpoint.y+ry);
         for (const normal of [-1,-.75,-.5,-.25,0,.25,.5,.75,1])
           gradient.addColorStop((normal+1)/2,cssOf(color,nx*normal,ny*normal,Math.sqrt(1-normal*normal),material));
         return gradient;
@@ -368,29 +371,33 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
         const from=at(start),to=at(end),atom=middle<.5 ? a : b;
         const color=orderStyle?.color ?? (bondStyle.scheme==='uniform' ? bondStyle.color : atomColor(atom,middle<.5 ? bond.i : bond.j));
         const opacity=orderStyle?.opacity!=null ? orderStyle.opacity*baseOpacity : baseOpacity*(image===PRIMARY_IMAGE ? 1 : .66);
-        const surface={kind:'bond',a:from,b:to,r:width*.5+(active ? 1.5 : 0),dz:(width/2)/(scale*midpoint.depth),
+        const focusZ=at(middle).z;
+        const surface={kind:'bond',a:from,b:to,r:width*.5+(active ? 1.5 : 0),dz:(width/2)/(scale*midpoint.depth),focusZ,
           color:active ? '#fce282' : color,material,opacity,offset:(start-lo)*length,
           dash:!orderStyle && bondMaterial==='dash' ? [Math.max(3,width*2.4),Math.max(2,width*1.2)] : null};
         const shadow=shadows && image===PRIMARY_IMAGE && width>=2 ? {...surface,a:shadowPoint(from),b:shadowPoint(to),
           r:width*.54,dz:0,color:'#050b13',material:'flat',opacity:opacity*.17} : null;
         if (shadow) surfaces.push(shadow);
         surfaces.push(surface);
-        objects.push({z:at(middle).z,draw:order=>{
+        function paintBase(target) {
+          const stroke=(start,end)=>{target.beginPath();target.moveTo(start.x,start.y);target.lineTo(end.x,end.y);target.stroke();};
+          target.lineCap='butt';
+          if (surface.dash) {target.setLineDash(surface.dash);target.lineDashOffset=surface.offset;}
+          if (shadow) {
+            target.globalAlpha=shadow.opacity;target.lineWidth=shadow.r*2;target.strokeStyle=shadow.color;
+            stroke(shadow.a,shadow.b);
+          }
+          target.globalAlpha=opacity;
+          if (active) {target.lineWidth=width+4;target.strokeStyle='#fce282';stroke(from,to);}
+          target.lineWidth=width;
+          target.strokeStyle=middle<.5 ? (firstBrush ??= bondBrush(target,color)) : (secondBrush ??= bondBrush(target,color));
+          stroke(from,to);
+          target.setLineDash([]);target.lineDashOffset=0;target.globalAlpha=1;
+        }
+        objects.push({z:focusZ,paintBase,draw:order=>{
           if (live) bondHits.push({from,to,bond,order,width,shift:image.shift,dash:surface.dash,offset:surface.offset,
             radius:useDepth ? surface.r : width/2+(active ? 2 : 0), depthRadius:surface.dz});
-          if (useDepth) return;
-          ctx.lineCap = 'butt';
-          if (surface.dash) { ctx.setLineDash(surface.dash); ctx.lineDashOffset=surface.offset; }
-          if (shadow) {
-            ctx.globalAlpha=shadow.opacity; ctx.lineWidth=shadow.r*2; ctx.strokeStyle=shadow.color;
-            line(shadow.a,shadow.b);
-          }
-          ctx.globalAlpha=opacity;
-          if (active) { ctx.lineWidth=width+4; ctx.strokeStyle='#fce282'; line(from,to); }
-          ctx.lineWidth=width;
-          ctx.strokeStyle=middle<.5 ? (firstBrush ??= bondBrush(color)) : (secondBrush ??= bondBrush(color));
-          line(from,to);
-          ctx.setLineDash([]); ctx.lineDashOffset = 0; ctx.lineCap = 'butt'; ctx.globalAlpha = 1;
+          if (!compositedBase) paintBase(ctx);
         }});
       }
     }
@@ -506,27 +513,69 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       }
       ctx.restore();
     }
-    if (surfaces.length && ctx.drawImage && mayRenderDepth(w,h,surfaces)) {
+    if (depthBlur>0 && !Number.isFinite(nearZ)) {
+      for (const object of objects) if (object.paintBase) includeFocusDepth(object.z);
+    }
+    const depthSpan=nearZ-farZ;
+    const defocus=depthBlur>0 && depthSpan>1e-6 && typeof ctx.filter==='string';
+    const bandFor=z=>Math.round((FOCUS_BANDS-1)*clamp((nearZ-z)/Math.max(.28,depthSpan)-.08,0,.92)/.92);
+    const drawBand=index=>{
+      ctx.save();
+      if (index) {
+        const deviceScale=ctx.getTransform().a;
+        ctx.filter=`blur(${MAX_DEFOCUS*depthBlur*index/(FOCUS_BANDS-1)*deviceScale}px)`;
+      }
+      ctx.drawImage(depthCanvas,0,0,w,h);
+      ctx.restore();
+    };
+    const groupBands=(items,zOf)=>{
+      const bands=Array.from({length:FOCUS_BANDS},()=>[]);
+      for (const item of items) bands[bandFor(zOf(item))].push(item);
+      return bands;
+    };
+    const surfaceDepth=item=>item.focusZ ?? item.p?.z ?? (item.a
+      ? (item.a.z+item.b.z)/2 : item.points.reduce((sum,point)=>sum+point.z,0)/3);
+    objects.sort((a,b)=>a.z-b.z || Number(Boolean(a.opaque))-Number(Boolean(b.opaque)));
+    const canLayer=surfaces.length && ctx.drawImage;
+    const canRenderDepth=canLayer && mayRenderDepth(w,h,surfaces);
+    if (canLayer && (defocus || canRenderDepth)) {
       try {
         if (!depthCanvas) {
           depthCanvas=canvas.ownerDocument.createElement('canvas');depthContext=depthCanvas.getContext('2d');
         }
-        if (depthContext?.createImageData && depthContext.putImageData) {
+        if (depthContext) {
           const ratio=Math.min(live ? 1.35 : 1.65,Math.sqrt(1050000/(w*h)),
             live ? Math.max(1.18,win.devicePixelRatio || 1) : 1.25);
           const width=Math.max(2,Math.round(w*ratio)),height=Math.max(2,Math.round(h*ratio));
           if (depthCanvas.width!==width) depthCanvas.width=width;
           if (depthCanvas.height!==height) depthCanvas.height=height;
-          buffer ||=createSurfaceBuffer();
-          const pixels=buffer.paint(width,height,w,h,surfaces,{lighting});
-          const image=depthContext.createImageData(width,height);
-          image.data.set(pixels);depthContext.putImageData(image,0,0);
-          ctx.drawImage(depthCanvas,0,0,w,h);useDepth=true;
+          if (canRenderDepth && depthContext.createImageData && depthContext.putImageData) {
+            buffer ||=createSurfaceBuffer();
+            const image=depthContext.createImageData(width,height);
+            const bands=defocus ? groupBands(surfaces,surfaceDepth) : [surfaces];
+            for (let index=bands.length-1;index>=0;index--) if (bands[index].length) {
+              image.data.set(buffer.paint(width,height,w,h,bands[index],{lighting}));
+              depthContext.putImageData(image,0,0);
+              drawBand(index);
+            }
+            compositedBase=useDepth=true;
+          }
         }
       } catch { /* Large or unsupported surfaces use the bounded canvas drawing path. */ }
     }
+    if (!compositedBase && defocus && depthContext) {
+      const bands=groupBands(objects.filter(object=>object.paintBase),object=>object.z);
+      const {width,height}=depthCanvas;
+      depthContext.setTransform(width/w,0,0,height/h,0,0);
+      for (let index=bands.length-1;index>=0;index--) if (bands[index].length) {
+        depthContext.clearRect(0,0,w,h);
+        for (const object of bands[index]) object.paintBase(depthContext);
+        drawBand(index);
+      }
+      compositedBase=true;
+    }
     if (live) depthHits=useDepth;
-    objects.sort((a,b)=>a.z-b.z || Number(Boolean(a.opaque))-Number(Boolean(b.opaque))).forEach((object,order)=>object.draw(order));
+    objects.forEach((object,order)=>object.draw(order));
     if (previewMarkers.length) {
       ctx.save();ctx.setLineDash([4,3]);
       for (const p of previewMarkers) {
@@ -584,32 +633,27 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       sprites.set(color,sprite);
       return sprite;
     }
-    function paintAtom(p, atom, ghost = false) {
+    function paintAtomSurface(target,p,atom,ghost) {
       const color = atomColor(atom,p.index);
-      if (!useDepth && !ghost && shadows && p.r>=2.6) {
-        ctx.globalAlpha=p.opacity;
-        ctx.fillStyle = light ? '#202e4a30' : '#00000055';
-        ctx.beginPath(); ctx.ellipse(p.x-lamp[0]*p.r*.85,p.y-lamp[1]*p.r*.85+p.r*.24,p.r*1.13,p.r*.83,0,0,2*Math.PI); ctx.fill();
-        ctx.globalAlpha=1;
+      if (!ghost && shadows && p.r>=2.6) {
+        target.globalAlpha=p.opacity;
+        target.fillStyle = light ? '#202e4a30' : '#00000055';
+        target.beginPath(); target.ellipse(p.x-lamp[0]*p.r*.85,p.y-lamp[1]*p.r*.85+p.r*.24,p.r*1.13,p.r*.83,0,0,2*Math.PI); target.fill();
       }
-      if (!useDepth) {
-      ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,2*Math.PI);
+      target.beginPath();target.arc(p.x,p.y,p.r,0,2*Math.PI);
+      target.globalAlpha=p.opacity ?? .85;
       if (ghost) {
-        ctx.strokeStyle = color; ctx.lineWidth = p.sampled ? 0.85 : 1.5;
-        ctx.globalAlpha = p.opacity;
-        ctx.setLineDash([3, 2]); ctx.stroke(); ctx.setLineDash([]);
-        ctx.globalAlpha = 1;
+        target.strokeStyle = color; target.lineWidth = p.sampled ? 0.85 : 1.5;
+        target.setLineDash([3, 2]); target.stroke(); target.setLineDash([]);
       } else {
-        ctx.globalAlpha=p.opacity;
-        const blur=p.softness>0 && mainSurfaces.length<1000 && 'filter' in ctx;
-        if (blur) ctx.filter=`blur(${p.softness.toFixed(2)}px)`;
         const sprite = spriteFor(color);
-        if (sprite) ctx.drawImage(sprite,p.x-p.r,p.y-p.r,2*p.r,2*p.r);
-        else {ctx.fillStyle=sphereColor(ctx,p.x,p.y,p.r,color,material,lamp,intensity);ctx.fill();}
-        if (blur) ctx.filter='none';
-        ctx.globalAlpha=1;
+        if (sprite) target.drawImage(sprite,p.x-p.r,p.y-p.r,2*p.r,2*p.r);
+        else {target.fillStyle=sphereColor(target,p.x,p.y,p.r,color,material,lamp,intensity);target.fill();}
       }
-      }
+      target.globalAlpha=1;
+    }
+    function paintAtom(p, atom, ghost = false) {
+      if (!compositedBase) paintAtomSurface(ctx,p,atom,ghost);
       if (p.outsidePicked) {
         ctx.beginPath();ctx.arc(p.x,p.y,p.r+4,0,2*Math.PI);
         ctx.strokeStyle=light ? '#007289' : '#a1ecff';ctx.lineWidth=2;ctx.stroke();

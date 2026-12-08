@@ -1,5 +1,19 @@
 # 更新日志 · Changelog
 
+## 2.0.4 — 2026-12-08
+
+### English
+
+- Depth of field blurs atoms and bonds progressively behind the near part of the structure. The same effect appears in image export.
+- The side tools return to their narrower width and scroll within the height of the whole structure panel, including its status area.
+- Undo and Redo on the viewport toolbar cover structure edits, object deletion and restoration in the view, and bond cutoff changes. Windows shortcuts are Ctrl+Z, Ctrl+Y, and Ctrl+Shift+Z.
+
+### 简体中文
+
+- 景深模糊根据相机深度同时模糊远处的原子和键，图片导出沿用同一效果。
+- 恢复较窄的侧边工具栏，工具栏底部与包含状态区的结构面板底部齐平，展开内容在工具栏内滚动。
+- 画布上方的撤销、重做支持结构编辑、画面删除与恢复，以及成键阈值调整。快捷键为 Ctrl+Z、Ctrl+Y 和 Ctrl+Shift+Z。
+
 ## 2.0.3 — 2026-12-08
 
 ### English

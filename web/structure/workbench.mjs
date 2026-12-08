@@ -215,7 +215,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   let exportReview = null, exporting = false, editReview = null;
   let exportingImage = false, canvasUnavailable = false;
   const defaultCellStyle = {visible:true, color:'', width:1, opacity:1};
-  const defaultAppearance = () => ({size:1,atomOpacity:1,depthFade:0,ambient:.31, background:'default', custom:'#243348', styles:new Map(), cell:{...defaultCellStyle},
+  const defaultAppearance = () => ({size:1,atomOpacity:1,depthBlur:0,ambient:.31, background:'default', custom:'#243348', styles:new Map(), cell:{...defaultCellStyle},
     wrap:false, material:'gloss', light:'left', intensity:.72, shadows:false,
     bond:{material:'cylinder',width:1,opacity:1,scheme:'element',color:'#8ea5c0'}});
   const appearance = defaultAppearance();
@@ -236,7 +236,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     if (Number.isFinite(saved?.intensity) && saved.intensity >= 0 && saved.intensity <= 1) appearance.intensity = saved.intensity;
     if (typeof saved?.shadows === 'boolean') appearance.shadows = saved.shadows;
     if (Number.isFinite(saved?.atomOpacity) && saved.atomOpacity>=0 && saved.atomOpacity<=1) appearance.atomOpacity=saved.atomOpacity;
-    if (Number.isFinite(saved?.depthFade) && saved.depthFade>=0 && saved.depthFade<=1) appearance.depthFade=saved.depthFade;
+    if (Number.isFinite(saved?.depthBlur) && saved.depthBlur>=0 && saved.depthBlur<=1) appearance.depthBlur=saved.depthBlur;
     if (Number.isFinite(saved?.ambient) && saved.ambient>=0 && saved.ambient<=1) appearance.ambient=saved.ambient;
     const bond = saved?.bond;
     if (bondMaterials.some(([key]) => key === bond?.material)) appearance.bond.material = bond.material;
@@ -267,6 +267,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   let coordination = null, coordinationUnits = null, neighborPage = 0, pickedNeighbor = -1;
   let planeState = null, planeUnits = null, layerFilterCache = {};
   const hiddenAtoms = new Set(), hiddenPrimaryBonds = new Set();
+  const sourceHistory={undo:[],redo:[]};
   const stepCache = new Map();
   const active = () => draftView ? draft?.frame : sourceFrame;
   const editable = () => draftView && Boolean(draft) && !loading;
@@ -338,6 +339,10 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const switchView = button('查看原始帧', switchFrameView);
   const undo = button('撤销', () => restore('undo', 'redo'));
   const redo = button('重做', () => restore('redo', 'undo'));
+  undo.setAttribute('aria-keyshortcuts','Control+Z Meta+Z');
+  redo.setAttribute('aria-keyshortcuts','Control+Y Control+Shift+Z Meta+Shift+Z');
+  help.add(undo,'撤销上一个结构编辑、画面删除或恢复操作。快捷键 Ctrl+Z。');
+  help.add(redo,'重做刚撤销的操作。快捷键 Ctrl+Y 或 Ctrl+Shift+Z。');
   const vaspLink=button('查看此帧 VASP 数据',()=>{
     if (sourceFrame && !draftView) onVaspLink?.({ordinal,step:sourceFrame.step,atom:sourceFrame.atoms[selected]?.id});
   });
@@ -378,7 +383,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     summaryBar.append(refreshFrames,liveLabel,liveNote);
   }
   const draftTools = el('div', 'swb-toolbar swb-draft-tools');
-  draftTools.append(copy, switchView, undo, redo);
+  draftTools.append(copy, switchView);
   const status = el('div', 'swb-status'); status.setAttribute('role', 'status'); status.hidden = true;
   let statusMessage = '';
   const notices = el('ul', 'swb-warnings'); notices.setAttribute('aria-label', '结构警告');
@@ -518,8 +523,11 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       : '当前没有已确认的周期轴。仍可选择坐标实际位于晶胞外的原子或键。');
   }
   function applyOutside(state) {
-    if (loading || editReview?.showFrame || !outside.apply(state)) return false;
     const target=outside.picked();
+    if (!target || loading || editReview?.showFrame) return false;
+    const before=visibilityState();
+    if (!outside.apply(state)) return false;
+    recordHistory({visibility:before});
     if (state==='hide') {
       const mirror=pickedMirrorAtom;
       if (mirror) checkedMirrors.delete(imagePickKey(mirror.index,mirror.shift));
@@ -555,7 +563,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     outsideList.replaceChildren(...entries.slice(first,first+outsidePageSize).map(entry=>{
       const row=el('div','swb-toolbar');
       row.append(el('span','',(entry.state==='keep' ? '保留 · ' : '隐藏 · ')+entry.label),
-        button('恢复自动显示',()=>{outside.remove(entry);renderMeasure();}));
+        button('恢复自动显示',()=>restoreOutsideRows([entry])));
       return row;
     }));
     outsideList.scrollTop=0;
@@ -624,7 +632,10 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   const zoomIn = button('＋', () => viewport.zoom(1.2)), zoomOut = button('－', () => viewport.zoom(1 / 1.2));
   zoomIn.setAttribute('aria-label','放大'); zoomOut.setAttribute('aria-label','缩小');
-  cameraControls.append(pickTools, rotatePan, zoomIn, zoomOut, button('适应窗口', () => viewport.fit()), button('重置视图', () => viewport.reset()));
+  const historyTools=el('div','swb-toolbar swb-edit-history');
+  historyTools.setAttribute('role','group');historyTools.setAttribute('aria-label','编辑历史');
+  historyTools.append(undo,redo);
+  cameraControls.append(pickTools, rotatePan, zoomIn, zoomOut, button('适应窗口', () => viewport.fit()), button('重置视图', () => viewport.reset()),historyTools);
   displayControls.append(field('显示模式', renderMode), field('投影', projection), field('定向观察', direction));
   controls.append(cameraControls, displayControls);
   const hint=el('p','swb-hint swb-view-hint');
@@ -693,9 +704,10 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   appearanceRow.append(field('全部原子大小 (%)',atomScale),field('高亮固定原子',overlays));
   elementAppearance.append(field('元素外观',styleElement),field('元素大小 (%)',styleRadius),resetElementStyle,elementColor.panel);
   const atomOpacity=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.atomOpacity))});
-  const depthFade=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.depthFade))});
-  appearanceRow.append(field('原子不透明度 (%)',atomOpacity,'总体默认 100%。可在下方为选中或筛选出的原子设置独立数值。'),
-    field('远处原子虚化 (%)',depthFade,'按当前视角淡化较远的原子并柔化边缘。设为 0 可关闭。'));
+  const depthBlur=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.depthBlur))});
+  appearanceRow.append(field('原子不透明度 (%)',atomOpacity,'总体默认 100%。可在下方为选中或筛选出的原子设置独立数值。'));
+  const depthControl=field('景深模糊 (%)',depthBlur,'根据相机距离同时模糊远处的原子和键，近处保持清晰。设为 0 可关闭。');
+  depthControl.classList.add('swb-depth-blur');displayControls.append(depthControl);
   const pairA=choices([]),pairB=choices([]);
   const applyOpacity=map=>(keys,value)=>{
     for (const key of keys) {if (value===undefined) map.delete(key);else map.set(key,value);}
@@ -725,7 +737,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   material.addEventListener('change',() => {appearance.material = material.value; saveAppearance();});
   light.addEventListener('change',() => {appearance.light = light.value; saveAppearance();});
   shadows.addEventListener('change',() => {appearance.shadows = shadows.checked; saveAppearance();});
-  percentage(intensity,appearance,'intensity');percentage(ambient,appearance,'ambient');percentage(atomOpacity,appearance,'atomOpacity');percentage(depthFade,appearance,'depthFade');
+  percentage(intensity,appearance,'intensity');percentage(ambient,appearance,'ambient');percentage(atomOpacity,appearance,'atomOpacity');percentage(depthBlur,appearance,'depthBlur');
   percentage(atomScale,appearance,'size');
   backgroundMode.addEventListener('change', () => { appearance.background = backgroundMode.value; renderAppearance(); saveAppearance(); });
   backgroundColor.addEventListener('input', () => { appearance.custom = backgroundColor.value; saveAppearance(); });
@@ -877,11 +889,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const atomRows=mountAtomRows({el,button,input,pageSize:ATOMS_PER_PAGE,onCheck:setAtomChecks,
     onLocate:index=>{if (selectAtom(index)) viewport.centerOn(displayedFrame().atoms[index].position);},
     onDelete:setAtomDeleted,
-    onRestoreImages:entries=>{
-      if (loading || editReview?.showFrame) return;
-      for (const entry of entries) outside.remove(entry);
-      renderMeasure();
-    }});
+    onRestoreImages:restoreOutsideRows});
   atomTable.append(el('summary','','原子表'),tableControls,tableSelection,atomRows.node,
     el('p','swb-hint','勾选后在画布高亮。已从画面删除的原子仍留在表中，可逐个还原。'));
   atomTable.addEventListener('toggle',()=>renderAtomTable());
@@ -1281,9 +1289,15 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   workspaceTop.append(heading,summaryBar,nav);
   root.append(workspaceTop,featureGuide,notices,editBox,columns,sessionDialog,taskDialog);
   root.addEventListener('keydown',event=>{
-    if (event.key!=='Delete' || event.repeat || event.ctrlKey || event.altKey || event.metaKey ||
+    if (event.defaultPrevented || event.repeat || event.altKey ||
         event.target.closest('input:not([type=checkbox]), textarea, select, [contenteditable], dialog')) return;
-    if (hideSelection()) { event.preventDefault(); canvas.focus({preventScroll:true}); }
+    const key=event.key.toLowerCase(), command=event.ctrlKey || event.metaKey;
+    if (command && (key==='z' || key==='y')) {
+      const control=key==='y' || event.shiftKey ? redo : undo;
+      if (!control.disabled) {event.preventDefault();control.click();}
+    } else if (!command && key==='delete' && hideSelection()) {
+      event.preventDefault();canvas.focus({preventScroll:true});
+    }
   });
   container.append(root);
   if (!lammpsMount.hidden) lammpsPanel = mountLammpsSettings(lammpsMount, {onChange:applyMetadata,settings:lammpsSettings});
@@ -1555,7 +1569,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     viewWrap.checked = appearance.wrap;
     material.value = appearance.material; light.value = appearance.light;
     intensity.value=percent(appearance.intensity);ambient.value=percent(appearance.ambient);
-    atomOpacity.value=percent(appearance.atomOpacity);depthFade.value=percent(appearance.depthFade);shadows.checked=appearance.shadows;
+    atomOpacity.value=percent(appearance.atomOpacity);depthBlur.value=percent(appearance.depthBlur);shadows.checked=appearance.shadows;
     bondMaterial.value = appearance.bond.material; bondWidth.value = percent(appearance.bond.width);
     bondOpacity.value = percent(appearance.bond.opacity);
     bondColorMode.value = appearance.bond.scheme; bondColor.value = appearance.bond.color;
@@ -1712,8 +1726,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     copy.disabled = loading || !sourceFrame;
     switchView.hidden = !isTrajectory || !draft;
     switchView.textContent = draftView ? '返回轨迹' : '查看编辑副本';
-    undo.disabled = !editable() || !draft.undo.length;
-    redo.disabled = !editable() || !draft.redo.length;
+    renderHistory();
     exportButton.disabled = loading || !active() || exporting || Boolean(editReview) || typeof onExport !== 'function';
     imageExportButton.disabled = canvasUnavailable || loading || !active() || exportingImage || typeof onExportImage !== 'function';
     exportFormat.disabled = destination.disabled = exportPrecision.disabled = exporting || Boolean(batchJob) || batchWriting;
@@ -1858,13 +1871,17 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   function restoreTableAtoms() {
     if (loading || editReview?.showFrame) return;
+    const before=visibilityState();
+    const removed=outside.removeHidden('atom');
+    if (hiddenAtoms.size || removed) recordHistory({visibility:before});
     hiddenAtoms.clear(); solo.checked=false;
-    outside.removeHidden('atom');
     renderMeasure();
   }
   function setAtomDeleted(index,deleted) {
     const atom=active()?.atoms[index];
     if (!atom || loading || editReview?.showFrame) return false;
+    if (atomDeleted(atom)===deleted) return false;
+    recordHistory({visibility:visibilityState()});
     if (deleted) {
       hiddenAtoms.add(atom.id);
       checkedAtoms.delete(index);
@@ -1936,14 +1953,20 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   function setUniformCutoff(value) {
     if (!Number.isFinite(value) || value < 0) return;
+    recordCutoff(uniformCutoff[unitKey()]!==value);
     uniformCutoff[unitKey()] = value;
     rebuildVisibleBonds('uniform');
   }
   function setPairCutoff(value) {
     if (!cutoffA.value || !cutoffB.value || value !== null && !(Number.isFinite(value) && value >= 0)) return;
     const key = pairKey(cutoffA.value, cutoffB.value), overrides = cutoffs();
+    recordCutoff(overrides.get(key)!==(value ?? undefined));
     if (value === null) overrides.delete(key); else overrides.set(key, value);
     rebuildVisibleBonds('pair');
+  }
+  function recordCutoff(changed) {
+    if (changed || hiddenPrimaryBonds.size || outside.entries().some(row=>row.kind==='bond' && row.state==='hide'))
+      recordHistory({visibility:visibilityState()});
   }
   function rebuildVisibleBonds(changed) {
     hiddenPrimaryBonds.clear();
@@ -2067,8 +2090,10 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   function restoreSceneHidden() {
     if (loading || editReview?.showFrame) return;
+    const before=visibilityState();
     const count=hiddenAtoms.size+hiddenPrimaryBonds.size+outside.removeHidden();
     if (!count) return;
+    recordHistory({visibility:before});
     hiddenAtoms.clear(); hiddenPrimaryBonds.clear();
     renderMeasure();
     message(`已恢复 ${count} 个隐藏对象。`);
@@ -2076,6 +2101,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   function hideSelection() {
     const frame=active(), atomCount=checkedAtoms.size+checkedMirrors.size, bondCount=checkedBonds.size;
     if (!frame || loading || editReview?.showFrame || !atomCount && !bondCount) return false;
+    recordHistory({visibility:visibilityState()});
     for (const index of checkedAtoms) hiddenAtoms.add(frame.atoms[index].id);
     for (const {record} of checkedMirrors.values()) outside.set(record,'hide');
     for (const {bond,record} of checkedBonds.values()) {
@@ -2087,6 +2113,12 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     renderMeasure();
     message('已从画面删除 '+[atomCount && `${atomCount} 个原子`,bondCount && `${bondCount} 条键`].filter(Boolean).join('、')+'。');
     return true;
+  }
+  function restoreOutsideRows(rows) {
+    if (loading || editReview?.showFrame || !rows.length) return;
+    recordHistory({visibility:visibilityState()});
+    for (const row of rows) outside.remove(row);
+    renderMeasure();
   }
   let selectedBondImage;
   function clearBondSelection() {
@@ -2473,7 +2505,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
         ...hydrogenEndpoints],
       fieldFaces:layerView?.isolate ? undefined : electronicView.faces,
       lighting:{material:appearance.material,direction:appearance.light,intensity:appearance.intensity,shadows:appearance.shadows,
-        ambient:appearance.ambient,atomOpacity:appearance.atomOpacity,depthFade:appearance.depthFade},
+        ambient:appearance.ambient,atomOpacity:appearance.atomOpacity,depthBlur:appearance.depthBlur},
       bondStyle:appearance.bond,
       images,cellStyle:appearance.cell,interactive:!preview,projection:projection.value,
       primaryCellOnly:onlyOutside,selectedBondImage,
@@ -2592,6 +2624,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   function resetSelection() {
     selected=-1; marks=[]; revealAtomGroup=false; clearSceneSelection();
     hiddenAtoms.clear(); hiddenPrimaryBonds.clear(); solo.checked=false; atomRows.resetPages();
+    sourceHistory.undo.length=sourceHistory.redo.length=0;
+    if (draft) for (const key of ['undo','redo']) draft[key]=draft[key].filter(entry=>!entry.visibility);
   }
   function cloneFrame(frame) { return win.structuredClone(frame); }
   function applyMetadata(settings) {
@@ -2822,19 +2856,59 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   function change(frame, index = selected, nextMarks = marks, keepAtomFields = false, note = '编辑结构') {
     const checked=[...checkedAtoms], ids=new Set(checked.map(i=>draft.frame.atoms[i].id));
-    draft.undo.push({frame:draft.frame,selected,checked});
-    if (draft.undo.length > 40) draft.undo.shift();
-    draft.frame=frame; draft.redo=[]; draft.edited=true; selected=index; marks=nextMarks;
+    recordHistory({frame:draft.frame,selected,checked});
+    draft.frame=frame; draft.edited=true; selected=index; marks=nextMarks;
     clearSceneSelection();
     for (const [i,atom] of frame.atoms.entries()) if ((i===index || ids.has(atom.id)) && !atomDeleted(atom)) checkedAtoms.add(i);
     if (!checkedAtoms.has(selected)) selected=-1;
     queueDraftSave(note);
     clearReview(); message('修改已应用到工作副本。'); render(keepAtomFields);
   }
+  function currentHistory() {return draftView ? draft : sourceHistory;}
+  function renderHistory() {
+    const history=currentHistory();
+    undo.disabled=loading || !active() || !(editReview || history?.undo.length);
+    redo.disabled=loading || !active() || Boolean(editReview) || !history?.redo.length;
+  }
+  function recordHistory(entry) {
+    const history=currentHistory();
+    history.undo.push(entry);
+    if (history.undo.length>40) history.undo.shift();
+    history.redo.length=0;
+    renderHistory();
+  }
+  function visibilityState() {
+    return {atoms:[...hiddenAtoms],bonds:[...hiddenPrimaryBonds],outside:outside.entries(),
+      uniform:{...uniformCutoff},pairs:Object.fromEntries(Object.entries(cutoffByUnits).map(([key,map])=>[key,[...map]]))};
+  }
+  function restoreVisibility(state) {
+    hiddenAtoms.clear();for (const id of state.atoms) hiddenAtoms.add(id);
+    hiddenPrimaryBonds.clear();for (const key of state.bonds) hiddenPrimaryBonds.add(key);
+    clearSceneSelection();outside.restore(state.outside);
+    for (const key of Object.keys(uniformCutoff)) {
+      uniformCutoff[key]=state.uniform[key];cutoffByUnits[key]=new Map(state.pairs[key]);
+    }
+    bondCache={};selected=-1;marks=[];solo.checked=false;
+    renderAtom();renderCutoff('uniform');renderMeasure();
+  }
   function restore(from, to) {
-    if (!editable() || !draft[from].length) return;
-    draft[to].push({frame:draft.frame,selected,checked:[...checkedAtoms]});
-    const entry=draft[from].pop(),sizeChanged=draft.frame.atoms.length!==entry.frame.atoms.length ||
+    if (loading || !active()) return;
+    if (editReview) {
+      if (from==='undo') {modeling.clearPreview();clearEdit();message('已取消预览，工作副本未改变。');}
+      return;
+    }
+    const history=currentHistory();
+    const entry=history?.[from].at(-1);
+    if (!entry) return;
+    if (entry.visibility) {
+      history[to].push({visibility:visibilityState()});history[from].pop();
+      restoreVisibility(entry.visibility);renderHistory();
+      message(from==='undo' ? '已撤销画面修改。' : '已重做画面修改。');
+      return;
+    }
+    if (!editable()) return;
+    history[to].push({frame:draft.frame,selected,checked:[...checkedAtoms]});history[from].pop();
+    const sizeChanged=draft.frame.atoms.length!==entry.frame.atoms.length ||
       Boolean(draft.frame.cell)!==Boolean(entry.frame.cell);
     draft.frame=entry.frame; selected=entry.selected; marks=[];
     clearSceneSelection();

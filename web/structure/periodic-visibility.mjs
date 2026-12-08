@@ -106,7 +106,9 @@ export function createPeriodicVisibility() {
   }
   function set(record,state) {
     if (!record || !['keep','hide'].includes(state)) return false;
-    overrides.set(recordKey(record),{...record,state});
+    const key=recordKey(record);
+    if (overrides.get(key)?.state===state) return false;
+    overrides.set(key,{...record,state});
     invalidate();
     return true;
   }

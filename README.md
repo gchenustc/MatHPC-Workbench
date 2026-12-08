@@ -4,7 +4,7 @@
 
 [English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases)
 
-[Windows 2.0.3](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.0.3) adds a shared RGB/HSL color panel, explicit doping shortfall messages, and clearer slab tools with an original-cell cut preview and one-sided vacuum.
+[Windows 2.0.4](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.0.4) adds camera-style depth of field for atoms and bonds, keeps the side tools aligned with the viewport, and provides Undo and Redo directly above the canvas.
 
 RemoteDrive-Term is a local Windows workbench for visualizing and working with remote simulation files and results. Use a desktop interface to browse files, inspect structures, edit working copies, run analyses, prepare calculation inputs, and export data and figures. Files, Terminal, and Jobs use the selected remote server through SSH/SFTP. Switch between English and Simplified Chinese in **Settings → Language**.
 

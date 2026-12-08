@@ -254,8 +254,10 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 
 1. In **Display → Atom and bond appearance → Atom appearance**, set the overall scale or choose an element and set its size. Expand **Element color** to see the palette and both RGB and HSL. Changing either set of values or picking a color updates the other controls and the structure.
 2. Under **Atom appearance**, set the overall opacity. It starts at 100%. Use **Selected atoms**, **Current element**, or **Atom table filter results** to apply a separate value to the matching atoms. **Use overall setting** clears those overrides. Apply or clear selected-atom color overrides in the same section.
-3. Use **Distant atom softening (%)** to fade and soften atoms by their depth in the current view. At 0% the effect is off. Atom opacity and this effect still apply when exporting an image.
-4. Open **Materials and lighting** to choose the shared surface material, light direction and intensity. **Satin ceramic** has broad highlights. The viewport column and the side tools have equal widths in the two-column layout, and the tools scroll independently.
+3. Set **Depth of field blur (%)** in the toolbar above the canvas. Nearby surfaces stay sharp while atoms and bonds farther from the camera become progressively blurrier. This effect applies to PNG and TIFF exports, including transparent images. Set 0% to turn it off.
+4. Open **Materials and lighting** to choose the shared surface material, light direction and intensity. **Satin ceramic** has broad highlights. In the two-column layout the narrower side tools end level with the bottom of the whole structure panel. Scroll inside the side tools to see expanded content.
+
+![Depth-of-field control, editing history, and independently scrolling side tools](images/114-depth-of-field-en.png)
 
 ![Combined appearance tools with HSL and selected-atom opacity](images/108-atom-bond-appearance-en.png)
 
@@ -321,7 +323,7 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 1. Choose Copy current frame, select an atom, enter Cartesian X/Y/Z or fractional a/b/c, then preview and apply.
 2. For an XYZ without a cell, add and confirm three lattice vectors before using fractional coordinates or periodic tools.
 3. When editing the cell, choose whether to preserve Cartesian or fractional positions.
-4. Preview, apply, and use Undo/Redo to review changes.
+4. Preview and apply the change. Use **Undo** and **Redo** above the canvas, or press **Ctrl+Z** and **Ctrl+Y** (also **Ctrl+Shift+Z**). The history includes working-copy structure edits, hiding or restoring atoms and bonds in the viewport, and bond cutoff changes. Ctrl+Z while an edit is pending closes its preview. Keep a working copy with the normal save or export commands.
 5. Exports use the confirmed cell and positions of the working copy.
 
 ![Coordinates, cell matrix, frame copies, and undo, figure 1](images/12-coordinate-edit.png)

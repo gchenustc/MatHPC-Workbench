@@ -86,7 +86,7 @@
 .swb .swb-frame-label { flex: 1 1 230px; color: var(--ink, #192d29); font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .swb .swb-columns {
   display: grid;
-  grid-template-columns: repeat(2,minmax(0,1fr));
+  grid-template-columns: minmax(0,1fr) clamp(292px,28cqi,360px);
   align-items: start;
   gap: 12px;
 }
@@ -102,6 +102,7 @@
 .swb .swb-camera-controls button { min-height: 30px; }
 .swb .swb-display-controls input[type="color"] { width: 3.3em; padding: 3px; }
 .swb .swb-display-controls :is(select,input) { width: auto; max-width: 100%; }
+.swb .swb-display-controls .swb-depth-blur input { width:6.2em; }
 .swb .swb-view-info { display: grid; gap: 3px; padding-inline: 4px; }
 .swb .swb-view-info > button { justify-self: start; }
 .swb .swb-canvas {
@@ -499,4 +500,5 @@ html[data-theme="dark"] .swb input, html[data-theme="dark"] .swb select { backgr
 }
 @container structure-workbench (width > 740px) {
   .swb :is(.swb-view,.swb-inspector-shell) { position:sticky; top:8px; }
+  .swb .swb-inspector-shell { contain:size; align-self:stretch; max-block-size:none; }
 }

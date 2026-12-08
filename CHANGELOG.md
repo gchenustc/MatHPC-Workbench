@@ -1,5 +1,15 @@
 # 更新日志 · Changelog
 
+## 2.0.8 — 2026-12-08
+
+### English
+
+- Fixed-atom rings share their atom's depth in the viewport and exported images. Opaque foreground atoms hide the overlapping portion, and translucent atoms allow rear marks to show through.
+
+### 简体中文
+
+- 固定原子的黄色标记随原子参与遮挡。前方不透明原子遮住重叠部分，半透明原子仍可透出后方标记。画布和图片导出遵循同样的规则。
+
 ## 2.0.7 — 2026-12-08
 
 ### English

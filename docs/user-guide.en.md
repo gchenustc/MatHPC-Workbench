@@ -259,11 +259,13 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 
 1. In **Display → Atom and bond appearance → Atom appearance**, set the overall scale or choose an element and set its size. Expand **Element color** to see the palette and both RGB and HSL. Changing either set of values or picking a color updates the other controls and the structure.
 2. Under **Atom appearance**, set the overall opacity. It starts at 100%. Use **Selected atoms**, **Current element**, or **Atom table filter results** to apply a separate value to the matching atoms. **Use overall setting** clears those overrides. Apply or clear selected-atom color overrides in the same section.
-   Enable **Highlight fixed atoms** to keep yellow rings visible above overlapping atoms. The rings also appear on periodic images and image exports.
+   Enable **Highlight fixed atoms** to show yellow rings at each fixed atom's depth. An opaque foreground atom hides the overlapping part of a ring. The same rule applies to periodic images and image exports.
 3. Set **Depth of field blur (%)** in the toolbar above the canvas. Nearby surfaces stay sharp while atoms and bonds farther from the camera become progressively blurrier. This effect applies to PNG and TIFF exports, including transparent images. Set 0% to turn it off.
 4. Open **Materials and lighting** to choose the shared surface material, light direction and intensity. **Satin ceramic** has broad highlights. In the two-column layout the narrower side tools end level with the bottom of the whole structure panel. Scroll inside the side tools to see expanded content.
 
 ![Depth-of-field control, editing history, and independently scrolling side tools](images/114-depth-of-field-en.png)
+
+![Fixed-atom markers ordered from fully visible to fully covered](images/121-fixed-atom-occlusion.png)
 
 Open **Display → Style presets**. Enter a name, choose the scope, and select **Save style**. Open another structure and apply it from **Saved styles**.
 

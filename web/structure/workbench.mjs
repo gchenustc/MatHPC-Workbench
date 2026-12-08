@@ -743,7 +743,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     appearance.styles.delete(appearanceElement()); renderAppearance(true); saveAppearance(true);
   });
   displayControls.append(field('结构背景',backgroundMode),backgroundField);
-  appearanceRow.append(field('全部原子大小 (%)',atomScale),field('高亮固定原子',overlays,'黄色固定标记绘制在结构前方，便于看清被挡住的固定原子。'));
+  appearanceRow.append(field('全部原子大小 (%)',atomScale),field('高亮固定原子',overlays,'黄色固定标记随原子参与遮挡。前方原子盖住标记时，只显示露出部分。'));
   elementAppearance.append(field('元素外观',styleElement),field('元素大小 (%)',styleRadius),resetElementStyle,elementColor.panel);
   const atomOpacity=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.atomOpacity))});
   const depthBlur=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.depthBlur))});

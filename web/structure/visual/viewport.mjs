@@ -257,7 +257,12 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     const labels = [];
     const displayed = [PRIMARY_IMAGE, ...images];
     const depthTiles = new Map(), tileSize = 64;
-    const previewMarkers=[],fixedMarks=[];
+    const previewMarkers=[];
+    function addFixedOutline(p,atom,ghost) {
+      if (!overlays || !hasFixedAxis(atom)) return;
+      p.fixedRadius=p.r+(!ghost && p.index===selected ? 6 : 2);
+      surfaces.push({kind:'ring',p,r:p.fixedRadius,color:FIXED_OUTLINE_COLOR,opacity:1,solid:true});
+    }
     let nearZ=-Infinity,farZ=Infinity;
     const includeFocusDepth=z=>{nearZ=Math.max(nearZ,z);farZ=Math.min(farZ,z);};
     function visitTiles(left,top,right,bottom,visit) {
@@ -296,6 +301,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
         z:p.z-p.depthRadius},r:p.r*1.09,dz:0,color:'#050b13',material:'flat',opacity:.17*p.opacity,focusZ:p.z});
       const surface={kind:p.surfaceRing ? 'ring' : 'atom',p,r:p.r,dz:p.depthRadius,color,material,opacity:p.opacity};
       surfaces.push(surface);
+      addFixedOutline(p,atom,ghost);
       if (depthBlur>0 && !ghost) includeFocusDepth(p.z);
       objects.push({z:p.z, opaque:!ghost, paintBase:target=>paintAtomSurface(target,p,atom,ghost), draw:order => {
         paintAtom(p, atom, ghost);
@@ -339,6 +345,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
           if (point.opacity>0) {
             surfaces.push({kind:point.surfaceRing ? 'ring' : 'atom',p:point,r:targetRadius,dz:point.depthRadius,
               color:atomColor(b,bond.j),material,opacity:point.opacity});
+            addFixedOutline(point,b,true);
             objects.push({z:point.z,paintBase:target=>paintAtomSurface(target,point,b,true),draw:order=>{
               paintAtom(point,b,true);
               if (live) hits.push({...point,order});
@@ -483,9 +490,10 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
         if (atomVisible(neighbor.index) && imageAtomShown(neighbor.index,imageAt(neighbor.shift),options)) continue;
         const p = shellPoint(i);
         if (projectable(p)) {
-          const r=radius(p,atom);
-          surfaces.push({kind:'ring',p,r,color:atomColor(atom,neighbor.index),opacity:.85});
-          objects.push({z:p.z,draw:()=>paintAtom({...p,r,index:neighbor.index,surfaceRing:true,opacity:.85},atom,true)});
+          Object.assign(p,{r:radius(p,atom),index:neighbor.index,surfaceRing:true,opacity:.85});
+          surfaces.push({kind:'ring',p,r:p.r,color:atomColor(atom,neighbor.index),opacity:.85});
+          addFixedOutline(p,atom,true);
+          objects.push({z:p.z,paintBase:target=>paintAtomSurface(target,p,atom,true),draw:()=>paintAtom(p,atom,true)});
         }
       }
     }
@@ -690,6 +698,10 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
         else {target.fillStyle=sphereColor(target,p.x,p.y,p.r,color,material,lamp,intensity);target.fill();}
       }
       target.globalAlpha=1;
+      if (p.fixedRadius) {
+        target.beginPath();target.arc(p.x,p.y,p.fixedRadius,0,2*Math.PI);
+        target.strokeStyle=FIXED_OUTLINE_COLOR;target.lineWidth=1.5;target.stroke();
+      }
     }
     function paintAtom(p, atom, ghost = false) {
       if (!compositedBase) paintAtomSurface(ctx,p,atom,ghost);
@@ -709,9 +721,6 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
         ctx.beginPath(); ctx.moveTo(x,y-4); ctx.lineTo(x+4,y); ctx.lineTo(x,y+4); ctx.lineTo(x-4,y); ctx.closePath();
         ctx.fillStyle=light ? '#008f83' : '#4de6cf'; ctx.fill();
         ctx.strokeStyle=light ? '#f4fffb' : '#092e2c'; ctx.lineWidth=1; ctx.stroke();
-      }
-      if (overlays && hasFixedAxis(atom)) {
-        fixedMarks.push([p,p.r+(!ghost && p.index===selected ? 6 : 2)]);
       }
     }
 
@@ -752,11 +761,6 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
         ctx.fillStyle = '#0c1522'; ctx.fillRect(x - tw / 2 - 4, y - 13, tw + 8, 17);
         ctx.fillStyle = '#fff0a9'; ctx.fillText(text, x - tw / 2, y);
       }
-    }
-
-    for (const [p,radius] of fixedMarks) {
-      ctx.beginPath();ctx.arc(p.x,p.y,radius,0,2*Math.PI);
-      ctx.strokeStyle=FIXED_OUTLINE_COLOR;ctx.lineWidth=1.5;ctx.stroke();
     }
 
     ctx.font = '600 12px system-ui';

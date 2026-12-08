@@ -56,4 +56,5 @@
 - 版本 2.0.12 在 `loadFrame` 中识别同帧定位，保留当前显示和撤销历史。跨帧时，只作废从上一帧开始的点选。计算分析联动通过核对且成功打开目标后才离开编辑副本。`RDT_STYLE_ONLY=1` 核对同帧定位、前后两次 PNG 和失效联动，`test_structure_visual.js` 覆盖跨帧点选。发布提交见 `v2.0.12` 和安装目录的 `RELEASE-COMMIT.txt`。
 - 版本 2.0.13 维护文件直达与文本回退、传输取消与历史、作业查询与详情及核时、工作台帧导航与会话、预览图例、图片导出状态和 LAMMPS 列映射。`RDT_RELIABILITY_ONLY=1` 跑 `tools/test_structure_live.js` 可复现慢响应、损坏会话和延迟首帧。LAMMPS 单位回归在 `tools/test_lammps_thermo.js`。发布提交见 `v2.0.13` 和 `E:\app\RemoteDrive\RemoteDrive-Term-App\RELEASE-COMMIT.txt`。
 - 版本 2.0.14 的跨模块排查由 `RDT_DEBUG_ONLY=1` 浏览器路径、`test_sftp_writes.js` 的回环 SSH/SFTP 与 PTY、结构格式和分析单测组成。回环测试在 Windows 上从实际 JDK 的 `bin` 目录启动 Java。`RDT_TEST_RUNTIME` 指向已编译的 `build` 和 `lib` 的共同父目录。`RDT_TEST_SSH2` 指向 `ssh2` 1.17 模块。桌面发布提交见 `v2.0.14` 和安装目录的 `RELEASE-COMMIT.txt`。
+- 版本 2.0.15 在 `workbench.mjs` 中将原子表升为独立页签，保留共同的选区、筛选和删除状态。原子约束放在编辑页。会话用稳定的页签标识保存，读取旧数值时按原四个页签映射。`RDT_ATOM_TABLE_ONLY=1` 验证快捷入口、批量作用范围、旧会话恢复和双语截图。桌面发布提交见 `v2.0.15` 与安装目录的 `RELEASE-COMMIT.txt`。
 - [维护约定](AGENTS.md) 记录桌面与 GitHub 同步发布规则。用同一提交构建桌面包并推送 GitHub。每次升级一起维护双语 README、手册和 [更新日志](CHANGELOG.md)，并核对 Release 标签、附件与桌面安装版本。

@@ -1,5 +1,17 @@
 # 更新日志 · Changelog
 
+## 2.0.15 — 2026-12-09
+
+### English
+
+- Open the Atom table from a dedicated tab beside the viewport or from the workbench header. The table and viewport share selection, and the table still shows each atom’s constraint status.
+- Edit → Atom constraints groups single-atom and batch editing. Batch edits default to selected atoms, with an explicit option to use the atom table filters. Saved workbench sessions restore their original tool tab.
+
+### 简体中文
+
+- 原子表移到画布旁的独立页签，工作台顶部也可一键打开。列表与画布共用选区，表内可查看每个原子的约束状态。
+- 「编辑 → 原子约束」集中设置单原子和批量约束。批量默认作用于选中原子，也可明确选择原子表筛选结果。恢复旧会话时仍会回到原先的工具页签。
+
 ## 2.0.14 — 2026-12-08
 
 ### English

@@ -4,7 +4,7 @@
 
 [English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases)
 
-[Windows 2.0.14](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.0.14) fixes file browsing, transfer destinations, terminal sessions, job filters, structure export, and scientific analysis edge cases.
+[Windows 2.0.15](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.0.15) puts the atom table next to the viewport in its own tab, with atom constraints under Edit.
 
 RemoteDrive-Term is a local Windows workbench for visualizing and working with remote simulation files and results. Use a desktop interface to browse files, inspect structures, edit working copies, run analyses, prepare calculation inputs, and export data and figures. Files, Terminal, and Jobs use the selected remote server through SSH/SFTP. Switch between English and Simplified Chinese in **Settings → Language**.
 

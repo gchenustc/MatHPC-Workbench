@@ -556,6 +556,7 @@ async function exercise(cdp, f) {
         node.click();
     })()`);
     const button = label => clickText('.swb button:not([role=tab])', label);
+    const atomTableTab=()=>clickText('.swb [role=tab]','原子表');
     const restoreQuick=async()=>{
         await wait('workbench can open session manager','[...document.querySelectorAll(".swb button")].some(node=>node.textContent==="会话管理" && !node.disabled)');
         await button('会话管理');await set('已保存会话','quick');await button('恢复所选会话');
@@ -585,6 +586,67 @@ async function exercise(cdp, f) {
     const saves = () => cdp.eval('window.fixture.saves');
     const canvasImage = () => cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.querySelector(".swb-canvas").toDataURL()))))');
     const listing = () => wait('XDATCAR in the normal file list', '!!document.querySelector("#fileList .open")');
+
+    if (process.env.RDT_ATOM_TABLE_ONLY==='1') {
+        await wait('fixture home','!!document.querySelector("#downloadsHome")');
+        await cdp.eval(`openStructure(${q(sid)},${q(perovskitePath)},'poscar')`);
+        await wait('five atoms render','document.querySelector(".swb-frame-label")?.textContent.includes("5 个原子")');
+        await button('收起工具');
+        await button('打开原子表');
+        await wait('one click reveals the atom table','!!document.querySelector(".rdt-pane.is-active .swb-atom-table tbody tr")');
+        assert.equal(await cdp.eval('document.querySelector(".swb-inspector-shell").hidden'),false);
+        assert.equal(await cdp.eval('document.querySelector(".swb-atom-table").contains(document.querySelector(".swb-constraints"))'),false);
+        await click('[data-atom-check="2"]');
+        await click('[data-atom-check="3"]');
+        const selected=()=>cdp.eval('[...document.querySelectorAll(".swb-atom-table [data-atom-check]:checked")].map(el=>+el.dataset.atomCheck)');
+        assert.deepEqual(await selected(),[2,3]);
+        assert.match(await cdp.eval('document.querySelector(".swb-selection-status").textContent'),/2 个原子/);
+        await screenshot('19-atom-groups','.swb-atom-table',true);
+        if (screenshotDir) {
+            await cdp.eval('window.rdtLocale.setLanguage("en")');
+            await wait('English atom table tab','document.querySelector(".swb [role=tab][aria-selected=true]")?.textContent==="Atom table"');
+            await screenshot('126-workbench-atom-table-en','.swb-atom-table',true);
+            await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        }
+
+        await clickText('.swb [role=tab]','编辑');
+        await clickText('.swb summary','原子约束');
+        await clickText('.swb summary','单原子约束');
+        await clickText('.swb summary','批量编辑约束');
+        assert.match(await cdp.eval('document.querySelector(".swb-constraints [role=status]").textContent'),/2 \/ 5/);
+        assert.equal(await cdp.eval(`${field('约束范围')}.value`),'selected');
+        await screenshot('16-constraints','.swb-constraints',true);
+        if (screenshotDir) {
+            await cdp.eval('window.rdtLocale.setLanguage("en")');
+            await wait('English constraint card','document.querySelector(".swb-constraints > summary")?.textContent==="Atom constraints"');
+            await screenshot('127-workbench-constraints-en','.swb-constraints',true);
+            await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        }
+        await button('应用约束');
+        await atomTableTab();
+        const atomStatuses=()=>cdp.eval('[...document.querySelectorAll(".swb-atom-table tbody tr")].map(tr=>tr.cells[3].textContent)');
+        assert.deepEqual(await atomStatuses(),['未记录','未记录','固定','固定','未记录']);
+        assert.deepEqual(await selected(),[2,3]);
+        await set('按元素筛选','O');
+        await clickText('.swb [role=tab]','编辑');
+        await set('约束范围','filtered');
+        await set('批量动作','free');
+        await button('应用约束');await atomTableTab();
+        assert.deepEqual(await atomStatuses(),['自由','自由','自由']);
+
+        await button('保存会话');
+        const key=q('rdt.structure.session.v1:'+JSON.stringify([sid,perovskitePath]));
+        assert.equal(await cdp.eval(`JSON.parse(localStorage.getItem(${key})).toolTab`),'atoms');
+        await clickText('.swb [role=tab]','显示');
+        await restoreQuick();
+        await wait('session restores the atom table','document.querySelector(".rdt-pane.is-active .swb-atom-table")');
+        await cdp.eval(`(() => {const key=${key}, snapshot=JSON.parse(localStorage.getItem(key));snapshot.toolTab=1;localStorage.setItem(key,JSON.stringify(snapshot));})()`);
+        await restoreQuick();
+        await wait('legacy session number still points to Edit','document.querySelector(".swb [role=tab][aria-selected=true]")?.textContent==="编辑"');
+        assert.deepEqual(cdp.errors,[]);assert.deepEqual(f.unexpected,[]);
+        console.log('PASS atom table has a direct tab, shared selections, independent constraints and compatible session restoration');
+        return;
+    }
 
     if (process.env.RDT_DEBUG_ONLY==='1') {
         await wait('fixture home','!!document.querySelector("#downloadsHome")');
@@ -1965,8 +2027,8 @@ async function exercise(cdp, f) {
     assert.notEqual(legend[0][1], legend[1][1]);
     await screenshot('03-workbench');
     await cdp.eval('window.rdtLocale.setLanguage("en")');
-    await wait('workbench offers English display, edit and analysis tabs',
-        '[...document.querySelectorAll(".swb [role=tab]")].slice(0,3).map(b=>b.textContent.trim()).join(",")==="Display,Edit,Analysis"');
+    await wait('workbench offers the English atom table tab beside Display',
+        '[...document.querySelectorAll(".swb [role=tab]")].map(b=>b.textContent.trim()).join(",")==="Display,Atom table,Edit,Analysis,Export"');
     await screenshot('82-workbench-english', null, true);
     await clickText('.swb summary','Atom appearance');
     await set('Global atom size (%)',0);
@@ -2220,7 +2282,7 @@ async function exercise(cdp, f) {
     await set('定向观察', 4);
     await wait('skew b axis and (010) normal produce different views', 'document.querySelector(".swb-canvas").toDataURL() !== window.fixture.axisView');
     await button('适应窗口');
-    await clickText('.swb summary', '原子表');
+    await atomTableTab();
     await wait('atom table has both rows', 'document.querySelectorAll(".swb-atom-table tbody tr").length === 2');
     await set('按约束筛选', 'fixed');
     assert.equal(await cdp.eval('document.querySelectorAll(".swb-atom-table tbody tr").length'), 1);
@@ -2259,8 +2321,9 @@ async function exercise(cdp, f) {
     assert.equal(await cdp.eval(`${field('投影')}.value`), 'orthographic');
     assert.notEqual(await canvasImage(), beforeAlign);
     await set('晶层显示', 'only');
-    assert.deepEqual(await cdp.eval('[...document.querySelectorAll(".swb-atom-table tbody [aria-current]")].map(button => button.textContent)'), ['#1']);
     await screenshot("14-planes", ".swb-plane-status", true);
+    await atomTableTab();
+    assert.deepEqual(await cdp.eval('[...document.querySelectorAll(".swb-atom-table tbody [aria-current]")].map(button => button.textContent)'), ['#1']);
     await set('按元素筛选', 'O');
     assert.equal(await cdp.eval('document.querySelectorAll(".swb-atom-table tbody tr").length'), 0);
     await set('按元素筛选', '');
@@ -2270,6 +2333,7 @@ async function exercise(cdp, f) {
     await wait('mirror display still exports the base slab', 'window.fixture.saves.length === 3');
     assert.match((await saves())[2].text, /^2\n/);
     await button('清除晶面与晶层');
+    await atomTableTab();
     assert.equal(await cdp.eval('document.querySelectorAll(".swb-atom-table tbody tr").length'), 2);
     console.log('PASS: skew (1 1 0) clipping, signed layer selection, normal view, filtered table and full-frame export');
     await set('a 轴扩胞倍数', 2);
@@ -2336,7 +2400,7 @@ async function exercise(cdp, f) {
     await clickText('#fileList .open .fileName', 'SrTiO3.vasp');
     await wait('SrTiO3 imports into the workbench', 'document.querySelector(".swb-frame-label")?.textContent.includes("5 个原子")');
     await clickText('.swb summary', '配位分析');
-    await clickText('.swb summary', '原子表');
+    await atomTableTab();
     await clickText('.swb-atom-table button', '#2');
     await set('邻居元素', 'O');
     await set('距离上限', 2.1);
@@ -2370,21 +2434,21 @@ async function exercise(cdp, f) {
     await set('距离下限', 2.01);
     await button('计算邻居');
     assert.match(await coordinationStatus(), /配位数 0/);
-    await clickText('.swb-atom-table button', '#1');
+    await atomTableTab();await clickText('.swb-atom-table button', '#1');
     assert.match(await coordinationStatus(), /#1 Sr · 设定范围后计算邻居/);
     await tab('编辑');
+    await clickText('.swb summary','原子约束');
     await clickText('.swb summary','单原子约束');
-    assert.ok(await cdp.eval('document.querySelector(".swb-atom-table").previousElementSibling.matches("h3") && document.querySelector(".swb-atom-table fieldset.swb-atom-constraints").closest("details").open && document.querySelector(".swb-atom-table .swb-constraint-settings")'));
-    await screenshot("16-constraints", ".swb-atom-table", true);
+    assert.ok(await cdp.eval('document.querySelector(".swb-constraints fieldset.swb-atom-constraints").closest("details").open && document.querySelector(".swb-constraints .swb-constraint-settings")'));
     await set('X',.125);
     await button('固定原子');
-    const atomRow = () => cdp.eval('document.querySelector(".swb-atom-table tbody tr:first-child").textContent');
-    assert.match(await atomRow(), /Sr固定/);
+    const atomConstraintState=()=>cdp.eval('document.querySelector(".swb-constraint-target").textContent');
+    assert.match(await atomConstraintState(), /Sr.*固定/);
     assert.equal((await xyz())[0],.125,'editing constraints keeps unsubmitted position fields');
     await cdp.eval(`${field('b 可移动')}.click()`);
-    assert.match(await atomRow(), /Sr部分固定/);
-    await button('撤销'); assert.match(await atomRow(),/Sr固定/);
-    await button('重做'); assert.match(await atomRow(),/Sr部分固定/);
+    assert.match(await atomConstraintState(), /Sr.*部分固定/);
+    await button('撤销'); assert.match(await atomConstraintState(),/Sr.*固定/);
+    await button('重做'); assert.match(await atomConstraintState(),/Sr.*部分固定/);
     await set('格式','poscar');
     await set('保存位置','local');
     await button('导出');
@@ -2393,7 +2457,7 @@ async function exercise(cdp, f) {
     await wait('single atom constraints are exported', 'window.fixture.saves.length === 6');
     assert.match((await saves())[5].text,/Selective dynamics/i);
     assert.match((await saves())[5].text,/0\.0+\s+0\.0+\s+0\.0+\s+F\s+T\s+F/i);
-    await button('清除约束'); assert.match(await atomRow(), /Sr未记录/);
+    await button('清除约束'); assert.match(await atomConstraintState(), /Sr.*未记录/);
     console.log('PASS: VASP single-atom constraints update directly, round-trip flags, undo and preserve pending coordinates');
     await button('关闭工作台');
     console.log('PASS: SrTiO3 coordination table, 6 periodic images, octahedron display, neighbor highlight and cutoff invalidation');
@@ -2442,7 +2506,7 @@ async function exercise(cdp, f) {
     console.log('PASS: rapid slider scrubbing coalesces requests while indexing; expired cursor recovers and indexes the final frame');
 
     assert.deepEqual(await cdp.eval('[...document.querySelectorAll(".swb-tool-group")].map(group => [group.firstElementChild.textContent,group.open])'),
-        [['显示',true],['编辑',false],['分析',false],['导出',false]]);
+        [['显示',true],['原子表',false],['编辑',false],['分析',false],['导出',false]]);
     assert.equal(await cdp.eval(`!!${field('结构背景')}.closest('.swb-view-controls')`),true);
     assert.deepEqual(await cdp.eval(`[...document.querySelectorAll('.swb-tool-group')][0].textContent.includes('成键与键长') &&
        [...document.querySelectorAll('.swb-tool-group')][0].textContent.includes('测量')`),true);
@@ -2555,7 +2619,7 @@ async function exercise(cdp, f) {
     assert.notEqual(customLines, defaultLines);
     await cdp.eval(`${field('显示晶胞')}.click()`);
     assert.notEqual(await canvasImage(),customLines);
-    await tab('编辑'); await clickText('.swb summary','原子表');
+    await atomTableTab();
     const carbonGroup='[data-element-group="C"]';
     await wait('large atom group uses its first page', 'document.querySelectorAll(".swb-atom-table tbody tr").length===40');
     await cdp.eval('window.fixture.rowBeforeSelect=document.querySelector(".swb-atom-table tbody tr");');
@@ -2571,7 +2635,6 @@ async function exercise(cdp, f) {
     await cdp.eval('delete window.fixture.rowBeforeSelect');
     await click('[data-atom-check="41"]');
     await click(carbonGroup+' > summary > strong');
-    await screenshot("19-atom-groups", ".swb-atom-table", true);
     await button('保存会话');
     await button('关闭工作台');
     await cdp.eval('openStructure('+q(sid)+','+q(crowdedPath)+',"extxyz")');
@@ -3405,7 +3468,7 @@ async function exercise(cdp, f) {
     assert.ok(await cdp.eval('document.querySelector(".swb-selection-status").innerText.includes("ID 2")'));
     await click('.swb-selection-status button[aria-keyshortcuts=Delete]');
     assert.notEqual(await canvasImage(),beforeHide);
-    await tab('编辑');await clickText('.swb summary','原子表');
+    await atomTableTab();
     assert.ok(await cdp.eval('document.querySelector(\'.swb-atom-table tr[data-deleted="true"] button[aria-label="还原原子 2"]\')'));
     await click('.swb-atom-table button[aria-label="还原原子 2"]');
     await tab('编辑');await set('原子序号（从 1 开始）',2);await button('选择');
@@ -3429,7 +3492,7 @@ async function exercise(cdp, f) {
     await cdp.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Delete',code:'Delete',windowsVirtualKeyCode:46});
     await wait('Delete hides the selected ordinary atom in the status bar','[...document.querySelectorAll(".swb-selection-status button")].some(b=>b.textContent==="恢复隐藏对象" && !b.hidden)');
     await button('恢复隐藏对象');
-    await chooseAtom(); await clickText('.swb summary','单原子约束'); await button('固定原子');
+    await chooseAtom(); await clickText('.swb summary','原子约束');await clickText('.swb summary','单原子约束');await button('固定原子');
     assert.ok(await cdp.eval('[...document.querySelectorAll(".swb-atom-constraints input")].every(x=>!x.checked)'));
     await button('保存会话');
     await button('会话管理'); await set('会话名称','绘图视角'); await button('保存命名会话');
@@ -3689,7 +3752,7 @@ async function exercise(cdp, f) {
     await canvasImage();assert.deepEqual(await centerPixel(),[219,0,41,255],'Ctrl+Shift+Z deletes the foreground bond again');
     await pickCenter();
     assert.match(await selectionStatus(),/原子 #3/,'the atom is selectable once the foreground bond is hidden');
-    await tab('编辑'); await clickText('.swb summary','原子表');
+    await atomTableTab();
     await click('.swb-selection-status button[aria-keyshortcuts=Delete]');
     assert.equal(await cdp.eval('document.querySelectorAll(".swb-atom-table tbody tr").length'),3);
     assert.ok(await cdp.eval('document.querySelector(\'.swb-atom-table tr[data-deleted="true"] button[aria-label="还原原子 3"]\')'));
@@ -3711,7 +3774,7 @@ async function exercise(cdp, f) {
     }
     console.log('PASS: pointer targets follow the visible front surface in both rendering paths');
 
-    await tab('编辑');
+    await atomTableTab();
     const atomChecks=()=>cdp.eval(`Array.from(document.querySelectorAll('.swb-atom-table [data-atom-check]:checked'),node=>Number(node.dataset.atomCheck)).sort()`);
     const elementCheck='[data-element-group="Si"] > summary > input';
     await click('.swb-atom-table button[title="勾选符合当前筛选条件的所有原子"]');
@@ -3767,11 +3830,11 @@ async function exercise(cdp, f) {
     await set('按元素筛选','');
     await press(rightPick);
     await tab('显示'); await set('原子不透明度 (%)',0);
-    await tab('编辑');
+    await atomTableTab();
     assert.deepEqual(await atomChecks(),[],'an atom that becomes transparent is removed from canvas selection');
     assert.ok(await cdp.eval('document.querySelector("[data-atom-check=\\"1\\"]").disabled'));
     await tab('显示'); await set('原子不透明度 (%)',100);
-    await tab('编辑');
+    await atomTableTab();
     await button('框选');
     await dragSelect(leftPick.x-12,edgePick.x-12,leftPick.y);
     assert.deepEqual(await atomChecks(),[0],'ordinary box selection replaces the previous selection');
@@ -3789,7 +3852,7 @@ async function exercise(cdp, f) {
     await canvasImage(); assert.deepEqual(await centerPixel(),[219,0,41,255],'restoring atoms does not restore a visually deleted bond');
     await tab('显示'); await set('统一成键截断',6.1); await button('应用统一截断');
     await canvasImage(); assert.deepEqual(await centerPixel(),[5,255,49,255]);
-    await tab('编辑'); await button('点选');
+    await atomTableTab(); await button('点选');
     await press(rightPick); await press(edgePick,8); await press(edgePick,8);
     assert.match(await selectionStatus(),/原子 #2/,'removing the active bond gives focus back to the remaining atom');
     await press(edgePick,8);
@@ -3900,7 +3963,7 @@ async function exercise(cdp, f) {
     const endpointImages=await cdp.eval('window.fixture.images.length');
     await clickText('.swb summary','导出结构图片');await button('保存图片');
     await wait('the view with the hidden crossing endpoint exports normally','window.fixture.images.length==='+(endpointImages+1));
-    await tab('编辑');await clickText('.swb summary','原子表');
+    await atomTableTab();
     await click('.swb-atom-table button[aria-label="还原原子 2 的 1 个镜像"]');
     await canvasImage();assert.ok((await endpointInk())>0,'the original atom row restores its deleted mirror');
     await button('关闭工作台');

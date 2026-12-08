@@ -225,6 +225,10 @@
 .swb .swb-lammps-settings textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--swb-border);
   border-radius: 6px; background: var(--swb-panel); color: var(--ink); font: inherit; resize: vertical; }
 .swb :is(.swb-atom-table, .swb-neighbor-table) > * + * { margin-top: 6px; }
+.swb .swb-atom-table { min-width: 0; background: var(--swb-panel); border: 1px solid var(--swb-border); border-radius: 8px; padding: 8px; }
+.swb .swb-atom-table .swb-toolbar { margin-block: 0 6px; }
+.swb .swb-constraint-target { font-size: .85rem; font-weight: 600; margin: 0; }
+.swb .swb-constraints > .swb-tool-card-body { gap: 6px; }
 .swb .swb-atom-groups { display: grid; gap: 5px; }
 .swb .swb-atom-element-group { border: 1px solid var(--swb-border); border-radius: 7px; min-width: 0; }
 .swb .swb-atom-element-heading {
@@ -245,7 +249,6 @@
 .swb .swb-atom-table-scroll { max-height: 240px; overflow: auto; }
 .swb .swb-atom-table-actions button + button { margin-inline-start: 5px; }
 .swb .swb-atom-table tr[data-deleted="true"] td:not(.swb-atom-table-actions) { color:var(--swb-muted); }
-.swb .swb-atom-table-constraints { display:grid; gap:6px; border-block-start:1px solid var(--swb-border); padding-block-start:6px; }
 .swb :is(.swb-atom-table, .swb-neighbor-table) table { width: 100%; border-collapse: collapse; font-size: .78rem; }
 .swb :is(.swb-atom-table, .swb-neighbor-table) th { position: sticky; top: 0; background: var(--swb-panel); }
 .swb :is(.swb-atom-table, .swb-neighbor-table) :is(th, td) { padding: 3px; text-align: start; border-bottom: 1px solid var(--swb-border); }

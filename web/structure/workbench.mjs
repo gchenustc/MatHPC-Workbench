@@ -287,9 +287,14 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const manageSessions = button('会话管理',openSessions);
   manageSessions.hidden = !storageKey;
   const headActions=el('div','swb-header-actions');
+  const openAtomTable=button('打开原子表',()=>{
+    revealInspector(atomTable);
+    inspectorTabs.tablist.querySelector('[aria-selected=true]')?.focus();
+  });
+  help.add(openAtomTable,'在画布旁打开原子表，查看、筛选和选择当前结构的原子。');
   const toggleTools=button('收起工具',()=>showInspector(inspectorShell.hidden));
   toggleTools.setAttribute('aria-expanded','true');
-  headActions.append(saveSessionButton,manageSessions,toggleTools,close);
+  headActions.append(saveSessionButton,manageSessions,openAtomTable,toggleTools,close);
   heading.append(intro,headActions);
 
   const nav = el('div', 'swb-toolbar swb-frames');
@@ -838,6 +843,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     toggleTools.textContent=show ? '收起工具' : '展开工具';
     toggleTools.setAttribute('aria-expanded',String(show));
     if (imagePanel.open && active()) renderVisual();
+    else if (show) renderAtomTable();
   }
   function revealInspector(target) {
     showInspector(true);
@@ -866,6 +872,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     if (editable()) pos.values[0].focus({preventScroll:true});
   });
   const atomConstraints = el('fieldset', 'swb-atom-constraints');
+  const constraintTarget = el('p','swb-constraint-target');
   const constraintsInfo = el('p','swb-hint');
   const constraintButtons = el('div','swb-toolbar');
   const fixAtom = button('固定原子', () => applyAtomConstraint([false,false,false]));
@@ -879,7 +886,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   });
   for (const node of movable) node.addEventListener('change', () => applyAtomConstraint(movable.map(axis => axis.checked)));
   atomConstraints.append(constraintButtons,movableRow);
-  const atomConstraintCard = toolCard('单原子约束',[constraintsInfo,atomConstraints]);
+  const atomConstraintCard = toolCard('单原子约束',[constraintTarget,constraintsInfo,atomConstraints]);
   const atomButtons = el('div', 'swb-toolbar');
   const apply = submitButton('预览原子修改','swb-primary');
   const remove = button('从编辑副本移除',deleteAtom,'swb-danger');
@@ -892,7 +899,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   onSubmit(atomForm, applyAtom);
   const positionCard = toolCard('位置与属性',[atomPositionStatus,editFrameHere,atomForm],true);
   const add = button('添加原子', addAtom);
-  const atomTable = el('details', 'swb-atom-table');
+  const atomTable = el('div', 'swb-atom-table');
   const batch = el('details', 'swb-constraint-settings');
   const filterElement = choices([]);
   const filterConstraint = choices([['','全部状态'], ...Object.entries(CONSTRAINTS)]);
@@ -918,9 +925,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     onLocate:index=>{if (selectAtom(index)) cameraAction(()=>viewport.centerOn(displayedFrame().atoms[index].position));},
     onDelete:setAtomDeleted,
     onRestoreImages:restoreOutsideRows});
-  atomTable.append(el('summary','','原子表'),tableControls,tableSelection,atomRows.node,
+  atomTable.append(tableControls,tableSelection,atomRows.node,
     el('p','swb-hint','勾选后在画布高亮。已从画面删除的原子仍留在表中，可逐个还原。'));
-  atomTable.addEventListener('toggle',()=>renderAtomTable());
   function onAtomFilter() {
     atomRows.resetPages();
     marks=[]; renderMeasure();
@@ -929,19 +935,21 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   filterId.addEventListener('input', onAtomFilter);
   const batchResult = el('p', 'swb-hint'); batchResult.setAttribute('role', 'status');
   const batchControls = el('fieldset');
+  const batchScope = choices([['selected','选中原子'],['filtered','原子表筛选结果']]);
   const batchPreset = choices([['fixed','全部固定'], ['free','全部可移动'], ['partial','自定义各轴'], ['unknown','移除约束标记']]);
   const batchAxes = el('div', 'swb-checks'); batchAxes.hidden = true;
   const batchMovable = maskAxes.map(axis => {
     const node = input('checkbox'); batchAxes.append(field(`批量 ${axis} 可移动`, node)); return node;
   });
-  const batchApply = button('应用到匹配原子', applyBatch, 'swb-primary');
+  const batchApply = button('应用约束', applyBatch, 'swb-primary');
+  batchScope.addEventListener('change',renderBatch);
   batchPreset.addEventListener('change', () => { batchAxes.hidden = batchPreset.value !== 'partial'; });
-  batchControls.append(field('批量动作', batchPreset), batchAxes, batchApply);
+  batchControls.append(field('约束范围',batchScope,'可使用画布和原子表的选区，或应用到原子表当前筛选的全部原子。'),
+    field('批量动作',batchPreset),batchAxes,batchApply);
   batch.append(el('summary', '', '批量编辑约束'), el('p', 'swb-hint', maskHint), batchResult, batchControls);
-  const tableConstraints=el('div','swb-atom-table-constraints');
-  tableConstraints.append(atomConstraintCard,batch);
-  atomTable.append(tableConstraints);
-  atomsPanel.append(atomTable,atomPicker,atomInfo,atomDumpProperties,positionCard,add);
+  const constraintsCard=toolCard('原子约束',[atomConstraintCard,batch]);
+  constraintsCard.classList.add('swb-constraints');
+  atomsPanel.append(atomPicker,atomInfo,atomDumpProperties,positionCard,add);
 
   const cellPanel = section('晶胞');
   const cellForm = el('form', 'swb-form');
@@ -1093,7 +1101,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     precision:()=>exportPrecision.valueAsNumber,pack:source.packDoping,cancelPack:source.cancelPackDoping,
     preview:(frame,report,sites)=>previewEdit(frame,report,{index:sites[0],showFrame:true,showImages:true,highlighted:new Set(sites),anchor:doping.previewAnchor}),
     invalidate:()=>{if (editReview?.anchor===doping.previewAnchor) clearEdit();}});
-  const editTools = toolGroup('编辑',false,draftTools,lammpsCard,atomCard,cellCard,...(doping ? [doping.panel] : []),modeling.panel);
+  const editTools = toolGroup('编辑',false,draftTools,lammpsCard,atomCard,constraintsCard,cellCard,...(doping ? [doping.panel] : []),modeling.panel);
   const isOriginalTrajectory = () => isTrajectory && !draftView && Boolean(sourceFrame);
   const selectionTools = mountSelectionPanel({...mountControls,frame:active,ordinal:() => draftView ? draft?.ordinal ?? ordinal : ordinal,
     available:() => count,layer:activePlane,picked:() => selected,original:isOriginalTrajectory,sessionKey,
@@ -1191,19 +1199,24 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   onSubmit(batchForm,prepareBatch);
   const stylePresets=mountStylePresets({...mountControls,capture:captureStyle,apply:applyStyle,
     ready:()=>Boolean(active() && !loading && !editReview)});
-  const toolPages=[
-    toolGroup('显示',true,imagePanel,cellLines,appearancePanel,lightingPanel,bondSettings,stylePresets.panel,toolCard('测量',[measurePanel])),
-    editTools,
-    toolGroup('分析',false,selectionTools.panel,...(lammpsProperties ? [lammpsProperties.panel] : []),paths.panel,...(isTrajectory ? [trajectoryEventPanel.panel] : []),
-      planePanel,coordinationPanel,hydrogen.panel,electronic.panel,comparison.panel,symmetry.panel,msd.panel,rdf.panel),
-    toolGroup('导出',false,imageExportPanel,toolCard('导出当前帧',[exportPanel],true),batchPanel)
+  const atomTablePage=toolGroup('原子表',false,atomTable);
+  const toolPageEntries=[
+    ['display',toolGroup('显示',true,imagePanel,cellLines,appearancePanel,lightingPanel,bondSettings,stylePresets.panel,toolCard('测量',[measurePanel]))],
+    ['atoms',atomTablePage],
+    ['edit',editTools],
+    ['analysis',toolGroup('分析',false,selectionTools.panel,...(lammpsProperties ? [lammpsProperties.panel] : []),paths.panel,...(isTrajectory ? [trajectoryEventPanel.panel] : []),
+      planePanel,coordinationPanel,hydrogen.panel,electronic.panel,comparison.panel,symmetry.panel,msd.panel,rdf.panel)],
+    ['export',toolGroup('导出',false,imageExportPanel,toolCard('导出当前帧',[exportPanel],true),batchPanel)]
   ];
+  const toolPages=toolPageEntries.map(([,pane])=>pane);
   inspector.append(...toolPages);
   const inspectorTabs=mountPaneTabs(inspectorShell,'结构工作台工具',toolPages.map(pane=>({name:pane.firstElementChild.textContent,pane})),
     {onSelect:index=>{
       toolPages[index].open=true; inspector.scrollTop=0;
       if (root.isConnected && imagePanel.open && active()) renderVisual();
+      else if (toolPages[index]===atomTablePage) renderAtomTable();
     }});
+  openAtomTable.setAttribute('aria-controls',atomTablePage.id);
   for (const card of inspector.querySelectorAll('details:not(.swb-tool-group)')) card.classList.add('swb-subpanel');
   const viewFields = {
     renderMode,projection,overlays,bondMic,bondLabels,measureMode,measureMic,exportFormat,exportPrecision,destination,outsideMode,mirrorStyle,
@@ -1281,7 +1294,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     mirrors:{label:'周期镜像、晶胞外原子和键',hint:'显示周围镜像、回卷原胞，或逐个保留和隐藏晶胞外原子与键。',target:imagePanel},
     bonds:{label:'成键与键长',hint:'调整截断距离、键长标注和键外观。',target:bondSettings},
     measurement:{label:'距离、夹角与二面角',hint:'按顺序选取原子进行测量。',target:measurePanel.parentElement.parentElement},
-    atoms:{label:'编辑原子与约束',hint:'选择单个原子或批量调整坐标、元素和约束。',target:atomCard},
+    table:{label:'原子表',hint:'按元素、约束状态或编号筛选原子，选择与画布联动。',action:()=>openAtomTable.click()},
+    atoms:{label:'编辑原子位置与属性',hint:'调整选中原子的坐标、元素、类型和标签。',target:atomCard},
+    constraints:{label:'原子约束',hint:'设置单个原子或一组原子的移动约束。',target:constraintsCard},
     cell:{label:'修改晶胞或扩胞',hint:'修改晶格、周期边界或扩胞倍数。',target:cellCard},
     modeling:{label:'晶面建模与矩阵超胞',short:'晶面建模',hint:'按晶面切 slab、设置真空和终止层，或做非对角扩胞。',target:modeling.panel},
     ...(doping && {doping:{label:'替位掺杂',hint:'替换画布选中的原子，或生成、预览和导出多种掺杂分布。',keywords:'掺杂 替换 dopant substitution',target:doping.panel}}),
@@ -1313,9 +1328,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   };
   const featureGuide = mountWorkbenchGuide({el,button,input,field,reveal:revealInspector,
     quick:[features.appearance,features.selection,features.compare,features.rdf,features.modeling,features.batch,features.sessions,features.tasks],
-    groups:[['观察与测量',[features.appearance,features.mirrors,features.bonds,features.measurement]],
+    groups:[['观察与测量',[features.table,features.appearance,features.mirrors,features.bonds,features.measurement]],
       ['结构与轨迹分析',[features.selection,...(lammpsProperties ? [features.lammpsProperties] : []),...(isTrajectory ? [features.paths] : []),features.hydrogen,features.electronic,features.compare,features.rdf,features.msd,features.symmetry]],
-      ['编辑、导出与恢复',[features.atoms,features.cell,...(doping ? [features.doping] : []),features.modeling,features.batch,features.image,features.sessions,features.tasks]]]});
+      ['编辑、导出与恢复',[features.atoms,features.constraints,features.cell,...(doping ? [features.doping] : []),features.modeling,features.batch,features.image,features.sessions,features.tasks]]]});
   const editBox = section('预览结构修改');
   editBox.classList.add('swb-edit-review'); editBox.hidden = true;
   const editSummary = el('div', 'swb-hint'); editSummary.setAttribute('role', 'status');
@@ -1385,7 +1400,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       材质与光照:'调整原子和键的表面、光线方向、亮度与阴影。',
       测量:'拾取原子测量距离、夹角或二面角。',
       晶胞:'编辑晶格、原点、周期边界和扩胞倍数。',
-      原子:'查看并编辑选中原子的元素、坐标和固定约束。',
+      原子:'查看并编辑选中原子的元素和坐标。',
+      原子约束:'设置单个原子或一组原子的移动约束。',
       单原子约束:'选定一个原子后，可设置各轴的移动约束。',
       'LAMMPS 补充信息':'在文件缺少元数据时，手动确认单位、周期方向以及原子类型对应的元素。',
       导出当前帧:'导出当前轨迹帧或正在编辑的工作副本。',
@@ -1432,7 +1448,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const pickedAtoms=[...checkedAtoms].map(i=>visibilityAtomKey(atoms[i]));
     const scenePicks=saveScenePicks(atoms,checkedMirrors.values(),checkedBonds.values(),{
       mirror:pickedMirrorAtom,bond:selectedBond,bondImage:selectedBondImage});
-    return win.structuredClone({ordinal:draftView ? draft.ordinal : ordinal,camera:viewport.camera(),fields,panels,hidden,toolTab:inspectorTabs.current(),
+    return win.structuredClone({ordinal:draftView ? draft.ordinal : ordinal,camera:viewport.camera(),fields,panels,hidden,
+      toolTab:toolPageEntries[inspectorTabs.current()][0],
       picked:picked && {id:String(picked.id),element:picked.element},pickedAtoms,scenePicks,boxPicking,dragPan,
       atomGroups:atomRows.captureState(),appearance:{...appearance,styles:[...appearance.styles]},
       particleColors:selectionTools.captureColors(),atomOpacities:[...atomOpacities],bondOpacities:[...bondOpacities],
@@ -1673,7 +1690,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     syncRotationAngle();
     const restoreSolo=solo.checked;
     applySessionPanels(snapshot.panels,legacyTitle);
-    if (Number.isInteger(snapshot.toolTab)) inspectorTabs.select(snapshot.toolTab);
+    const tabId=Number.isInteger(snapshot.toolTab) ? ['display','edit','analysis','export'][snapshot.toolTab] : snapshot.toolTab;
+    if (tabId) inspectorTabs.select(toolPageEntries.findIndex(([key])=>key===tabId));
     toolPages[inspectorTabs.current()].open=true;
     const hidden = new Set(Array.isArray(snapshot.hidden) ? snapshot.hidden : []);
     for (const atom of active().atoms) if (hidden.has(String(atom.id))) hiddenAtoms.add(atom.id);
@@ -1829,6 +1847,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const mask = state === 'unknown' ? '' : ` · ${maskAxes.map((axis, i) => `${axis}=${atom.movable[i] ? 'T' : 'F'}`).join(' ')}`;
     const cifOrigin = atom?.cifSite ? ` · CIF 导入位点 ${atom.cifSite} · 操作 ${atom.cifOperation}` : '';
     atomInfo.textContent = atom ? `#${selected + 1} · ${atom.element} · ID ${atom.id} · ${CONSTRAINTS[state]}${mask}${cifOrigin}` : '未选择原子';
+    constraintTarget.hidden=!atom;
+    constraintTarget.textContent=atom ? `#${selected+1} · ${atom.element ?? '未识别'} · ID ${atom.id} · ${CONSTRAINTS[state]}` : '';
     atomDumpProperties.replaceChildren();
     if (frame?.lammps && atom) {
       const native = frame.sourceUnits || '?';
@@ -1965,7 +1985,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const checked=selectedAtomIndices();
     solo.disabled=!checked.size;
     if (solo.disabled) solo.checked=false;
-    if (!atomTable.open) return;
+    if (inspectorShell.hidden || !atomTablePage.classList.contains('is-active')) return;
     const {frame,indices}=filterInfo(), atoms=frame?.atoms ?? [];
     const {primary,mirrors}=outside.records(), busy=loading || Boolean(editReview?.showFrame);
     const {count,available,checkedPrimaryCount}=atomRows.render(atoms,indices,{
@@ -1981,18 +2001,20 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     revealAtomGroup=false;
   }
   function renderBatch() {
-    const n = active()?.atoms.length ?? 0, {indices} = filterInfo();
-    const matched = indices?.length ?? n;
+    const n=active()?.atoms.length ?? 0;
+    const targets=batchConstraintTargets();
+    const matched=targets?.size ?? targets?.length ?? n;
     batchResult.textContent = `匹配 ${matched} / ${n} 个原子${!editable() && active() ? ' · 只读；复制当前帧后可编辑。' : ''}`;
     batchControls.disabled = !editable() || (latticeConstraints && !active()?.cell);
     batchApply.disabled = !matched;
   }
+  function batchConstraintTargets() {
+    return batchScope.value==='selected' ? selectedAtomIndices() : filterInfo().indices;
+  }
   function applyBatch() {
     if (!editable() || (latticeConstraints && !active()?.cell)) return;
     const frame = active();
-    const {indices} = filterInfo();
-    const matches = indices ?? frame.atoms.map((_, i) => i);
-    if (!matches.length) return;
+    const matches=batchConstraintTargets() ?? frame.atoms.keys();
     const flags = {fixed:[false,false,false], free:[true,true,true], partial:batchMovable.map(node => node.checked), unknown:null}[batchPreset.value];
     const {atoms, edited} = editConstraints(frame.atoms, matches, flags);
     if (!edited) { message('匹配原子的约束未改变。'); return; }

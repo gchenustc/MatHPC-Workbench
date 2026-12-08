@@ -345,19 +345,20 @@ When multiple workbench windows are open, saving or deleting a style updates the
 
 ### 2.6 Atom table, element groups, Shift selection, and constraints
 
-1. Open Edit → Atom table.
+1. Select **Atom table** beside **Display**, or click **Open atom table** in the workbench header. The header button also opens the table when the tools are collapsed.
 2. Expand element groups and use group or per-atom checks to sync with the viewport.
 3. Switch between picking and box selection in the viewport toolbar and hold Shift to add or toggle selection.
 4. Use Delete or the status bar button for selected atoms and bonds.
 5. Deleted atoms stay in the table for restoration.
 6. Reapply bond detection to regenerate display bonds.
-7. Open single-atom constraints to set X/Y/Z mobility and verify selected atoms before applying batch constraints.
+7. To change a constraint, select the atom or group, then open **Edit → Atom constraints**. Use **Single-atom constraints** to set axial mobility. For a trajectory, copy the current frame before editing.
+8. In **Batch constraints**, choose **Selected atoms** or **Atom table matches** and check the target count before applying. The table displays the resulting constraint status.
 
-![Atom table, element groups, Shift selection, and constraints, figure 1](images/19-atom-groups.png)
+![Atom table beside the viewport with two oxygen atoms selected](images/126-workbench-atom-table-en.png)
 
 ![Atom table, element groups, Shift selection, and constraints, figure 2](images/44-canvas-selection.png)
 
-![Atom table, element groups, Shift selection, and constraints, figure 3](images/16-constraints.png)
+![Single-atom and batch controls under Edit → Atom constraints](images/127-workbench-constraints-en.png)
 
 
 <a name="edit"></a>

@@ -84,6 +84,34 @@ test('wheel zoom keeps the projected point beneath an off-center cursor fixed', 
   viewport.dispose();
 });
 
+test('camera rotation uses fixed screen axes after inversion and accepts a skew crystal axis',()=>{
+  const handlers={},history=[];
+  const canvas={ownerDocument:{defaultView:{requestAnimationFrame:()=>1,addEventListener(){},removeEventListener(){},cancelAnimationFrame(){}}},
+    getContext:()=>({}),focus(){},classList:{add(){},remove(){}},
+    addEventListener(name,handler){handlers[name]=handler;},removeEventListener(){}};
+  const view=mountViewport(canvas,{onCameraChange:before=>history.push(before)});
+  const camera={yaw:0,pitch:0,zoom:1,panX:0,panY:0,extent:3,center:[0,0,0]};
+  const drag=(dx,dy)=>{
+    handlers.pointerdown({pointerId:1,button:0,clientX:0,clientY:0});
+    handlers.pointermove({pointerId:1,clientX:dx,clientY:dy});
+    handlers.pointerup({pointerId:1,type:'pointerup'});
+  };
+  view.setCamera(camera);
+  drag(20,0);
+  assert.ok(Math.abs(view.camera().orientation[0][2]-Math.sin(.2))<1e-10);
+  view.setCamera({...camera,pitch:Math.PI});
+  drag(20,0);
+  assert.ok(Math.abs(view.camera().orientation[0][2]+Math.sin(.2))<1e-10);
+  view.setCamera(camera);
+  drag(0,20);
+  assert.ok(Math.abs(view.camera().orientation[1][2]+Math.sin(.2))<1e-10);
+  view.setCamera(camera);view.rotateAround([1,1,0],Math.PI/2);
+  const row=view.camera().orientation;
+  assert.ok(row.every(([x,y],index)=>Math.abs(x+y-[1,1,0][index])<1e-10),'rotation leaves the skew axis fixed');
+  assert.equal(history.length,3,'each drag captures a single pre-gesture camera');
+  view.dispose();
+});
+
 test('partial periodic boundary uses nearest image and verifies skew cell bonds and length',()=>{
   const cell=[[2,0,0],[1.8,.4,0],[0,0,5]], solver=nearestImageSolver(cell,[true,true,false]);assert.ok(solver);
   const result=solver([1.9,.39,1]);assert.ok(Math.abs(result.length-Math.hypot(.1,-.01,1))<1e-10);assert.equal(result.shift.length,3);assert.equal(result.shift[2],0);

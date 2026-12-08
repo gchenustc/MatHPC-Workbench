@@ -566,6 +566,56 @@ async function exercise(cdp, f) {
     const canvasImage = () => cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.querySelector(".swb-canvas").toDataURL()))))');
     const listing = () => wait('XDATCAR in the normal file list', '!!document.querySelector("#fileList .open")');
 
+    if (process.env.RDT_STYLE_ONLY==='1') {
+        await wait('fixture homepage','!!document.querySelector("#downloadsHome")');
+        await nav('文件');await wait('fixture server choice','!!document.querySelector("#serverChoices button")');
+        await click('#serverChoices button');await listing();
+        const load=async (path,format)=>{
+            await cdp.eval(`openStructure(${q(sid)},${q(path)},${q(format)})`);
+            await wait('structure is ready',`document.querySelector('.swb-path')?.textContent===${q(path)} && document.querySelector('.swb-frame-label')?.textContent.includes('个原子')`);
+        };
+        await load(perovskitePath,'poscar');
+        await set('旋转轴','2');await set('固定角度',90);
+        const original=await canvasImage();await button('旋转晶轴');const turned=await canvasImage();
+        assert.ok(turned!==original);
+        await button('撤销');assert.equal((await canvasImage())===original,true);
+        await button('重做');assert.equal((await canvasImage())===turned,true);
+        await set('全部原子大小 (%)',135);
+        await button('撤销');assert.equal(await cdp.eval(field('全部原子大小 (%)')+'.valueAsNumber'),100);
+        await button('重做');assert.equal(await cdp.eval(field('全部原子大小 (%)')+'.valueAsNumber'),135);
+        const actions='.swb-style-presets';
+        await click(actions+' > summary');
+        await set('样式名称','Crystal appearance');await button('保存样式');
+        await set('a 轴每侧',1);await set('晶胞外原子样式','solid');
+        const solid=await canvasImage();await set('晶胞外原子样式','translucent');
+        assert.ok((await canvasImage())!==solid,'solid and translucent mirrors paint differently');
+        await set('保存内容','system');await set('样式名称','SrTiO3 system');await button('保存样式');
+        await screenshot('117-style-presets',actions,true);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('style controls switch to English',`document.querySelector('${actions} > summary')?.textContent==='Style presets'`);
+        await screenshot('118-style-presets-en',actions,true);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await set('a 轴每侧',0);await set('晶胞外原子样式','dash');await button('应用样式');
+        assert.equal(await cdp.eval(field('a 轴每侧')+'.value'),'1');
+        assert.equal(await cdp.eval(field('晶胞外原子样式')+'.value'),'translucent');
+        await button('撤销');assert.equal(await cdp.eval(field('a 轴每侧')+'.value'),'0');
+        const choosePreset=name=>cdp.eval(`(() => {const list=${field('已保存样式')};list.value=[...list.options].find(option=>option.textContent===${q(name)}).value;list.dispatchEvent(new Event('change'));})()`);
+        await button('关闭工作台');
+        f.files.set(slabPath,perovskite.replace('1 1 3','1 1 2').replace('0 0.5 0.5\n',''));
+        await load(slabPath,'poscar');await click(actions+' > summary');await choosePreset('SrTiO3 system');await button('应用样式');
+        assert.equal(await cdp.eval(field('a 轴每侧')+'.value'),'1');
+        assert.match(await cdp.eval(`document.querySelector('${actions} [role=status]').textContent`),/需要相同的原子编号与顺序/);
+        await button('关闭工作台');await load(outsidePath,'extxyz');
+        await click(actions+' > summary');await set('全部原子大小 (%)',90);
+        await choosePreset('SrTiO3 system');await button('应用样式');
+        assert.equal(await cdp.eval(field('全部原子大小 (%)')+'.valueAsNumber'),90);
+        await choosePreset('Crystal appearance');await button('应用样式');
+        assert.equal(await cdp.eval(field('全部原子大小 (%)')+'.valueAsNumber'),135);
+        assert.deepEqual(cdp.errors,[]);assert.deepEqual(f.unexpected,[]);
+        console.log('Fixed rotations, display undo and redo, mirror styles, and reusable presets passed');
+        return;
+    }
+
     if (process.env.RDT_RENAME_ONLY==='1') {
         const original='sample.log', existing='existing.log', next='原子模型 [final]?.log';
         const remote=name=>root+'/'+name;
@@ -2995,7 +3045,7 @@ async function exercise(cdp, f) {
         await cdp.eval('CanvasRenderingContext2D.prototype.putImageData=window.fixture.originalPutImageData; delete window.fixture.originalPutImageData');
     }
     await set('显示模式','atoms'); await set('原子不透明度 (%)',100);
-    const pickMirrorAt=async position=>{
+    const pickMirrorAt=async (position,additive=false)=>{
         await button('保存会话');
         const point=await cdp.eval(`(() => {
             const key='rdt.structure.session.v1:'+JSON.stringify([${q(sid)},${q(pickPath)}]);
@@ -3004,8 +3054,9 @@ async function exercise(cdp, f) {
             const scale=Math.min(rect.width,rect.height)*.36*camera.zoom;
             return {x:rect.left+rect.width/2+scale*(${position}-camera.center[0])/camera.extent,y:rect.top+rect.height/2};
         })()`);
-        await mouse('mousePressed',point.x,point.y,{button:'left',buttons:1,clickCount:1});
-        await mouse('mouseReleased',point.x,point.y,{button:'left',clickCount:1});
+        const modifiers=additive ? 8 : 0;
+        await mouse('mousePressed',point.x,point.y,{button:'left',buttons:1,clickCount:1,modifiers});
+        await mouse('mouseReleased',point.x,point.y,{button:'left',clickCount:1,modifiers});
     };
     const pickMirror=async()=>{
         await set('a 轴每侧',1);
@@ -3020,6 +3071,11 @@ async function exercise(cdp, f) {
     await cdp.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Delete',code:'Delete',windowsVirtualKeyCode:46});
     await cdp.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Delete',code:'Delete',windowsVirtualKeyCode:46});
     assert.equal(await cdp.eval('document.querySelector(".swb-outside-list").children.length'),0);
+    await pickMirror();await pickMirrorAt(15.1,true);
+    await button('保留选中的晶胞外对象');
+    assert.equal(await cdp.eval('document.querySelector(".swb-outside-list").children.length'),2,'retaining a Shift selection stores both mirrors');
+    await button('撤销');
+    assert.equal(await cdp.eval('document.querySelector(".swb-outside-list").children.length'),0,'undo restores the entire mirror batch');
     await pickMirror();
     await set('晶胞外对象','kept');
     assert.equal(await cdp.eval(mirrorPickShown),false,'selection clears when only retained images are visible');

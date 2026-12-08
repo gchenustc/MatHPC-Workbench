@@ -246,6 +246,7 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 2. Choose an axis view and projection as needed.
 3. In Display, toggle the cell outline and set color, width, and opacity.
 4. Set the background from the viewport toolbar.
+5. Choose crystal axis **a**, **b** or **c** and a signed fixed angle, then select **Rotate about crystal axis**. The axis follows the current cell, including skew cells. Mouse dragging rotates around screen axes with the same horizontal and vertical sensitivity.
 
 [Screenshot 03](images/03-workbench.png)
 
@@ -262,6 +263,13 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 4. Open **Materials and lighting** to choose the shared surface material, light direction and intensity. **Satin ceramic** has broad highlights. In the two-column layout the narrower side tools end level with the bottom of the whole structure panel. Scroll inside the side tools to see expanded content.
 
 ![Depth-of-field control, editing history, and independently scrolling side tools](images/114-depth-of-field-en.png)
+
+Open **Display → Style presets**. Enter a name, choose the scope, and select **Save style**. Open another structure and apply it from **Saved styles**.
+
+- **Basic style** works across structures. It includes cell lines, atom and bond appearance, element-specific colors and sizes, materials, and lighting.
+- **System style** also includes bond cutoffs, image ranges, projection, and filters. Apply it to structures with the same elements, periodic axes and length units. Per-atom, per-bond and retained-object settings also require matching atom IDs, elements and order. Presets are stored locally.
+
+![Fixed crystal-axis rotations and reusable style presets](images/118-style-presets-en.png)
 
 ![Combined appearance tools with HSL and selected-atom opacity](images/108-atom-bond-appearance-en.png)
 
@@ -291,10 +299,10 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 ### 2.5 Periodic images, individual outside objects, and wrapping
 
 1. Set a, b, and c expansions in Periodic images.
-2. Pick outside atoms, outside bonds, or boundary endpoints in the viewer or controls to retain, hide, or reset them individually.
-3. Use the preview markers to identify retained objects.
-4. Enable wrapping to display atoms in the primary cell and update bond geometry and constraint markers.
-5. Confirm whether your analysis or structure export requires an actual coordinate transformation.
+2. Shift-click or box-select outside atoms, bonds, and boundary endpoints. Keep or hide the entire selection in one action and use Undo to reverse that action.
+3. Choose dashed outlines, full spheres, or translucent spheres for **Outside-cell atom style**.
+4. Use the preview markers to identify retained objects.
+5. Enable wrapping to display atoms in the primary cell and update bond geometry and constraint markers. Confirm whether your analysis or structure export requires an actual coordinate transformation.
 
 ![Periodic images, individual outside objects, and wrapping, figure 1](images/42-periodic-objects.png)
 
@@ -327,7 +335,7 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 1. Choose Copy current frame, select an atom, enter Cartesian X/Y/Z or fractional a/b/c, then preview and apply.
 2. For an XYZ without a cell, add and confirm three lattice vectors before using fractional coordinates or periodic tools.
 3. When editing the cell, choose whether to preserve Cartesian or fractional positions.
-4. Preview and apply the change. Use **Undo** and **Redo** above the canvas, or press **Ctrl+Z** and **Ctrl+Y** (also **Ctrl+Shift+Z**). The history includes working-copy structure edits, hiding or restoring atoms and bonds in the viewport, and bond cutoff changes. Ctrl+Z while an edit is pending closes its preview. Keep a working copy with the normal save or export commands.
+4. Preview and apply the change. Use **Undo** and **Redo** above the canvas, or press **Ctrl+Z** and **Ctrl+Y** (also **Ctrl+Shift+Z**). Camera gestures, appearance, periodic images, bond cutoffs, object visibility and structure edits share one history. A drag counts as one step and consecutive wheel events are grouped. Ctrl+Z while an edit is pending closes its preview.
 5. Exports use the confirmed cell and positions of the working copy.
 
 ![Coordinates, cell matrix, frame copies, and undo, figure 1](images/12-coordinate-edit.png)

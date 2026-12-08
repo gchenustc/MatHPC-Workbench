@@ -1,0 +1,86 @@
+import {knownPeriodicAxes} from './geometry-edit.mjs';
+
+const storageKey='rdt.structure.style-presets.v1';
+
+export function styleFamily(frame) {
+  return JSON.stringify([frame.units ?? '',knownPeriodicAxes(frame),
+    [...new Set(frame.atoms.map(atom=>atom.element ?? ''))].sort()]);
+}
+
+export function atomLayoutKey(frame) {
+  let hash=2166136261;
+  for (const atom of frame.atoms) {
+    const key=JSON.stringify([String(atom.id),atom.element]);
+    for (let i=0;i<key.length;i++) hash=Math.imul(hash^key.charCodeAt(i),16777619);
+  }
+  return `${frame.atoms.length}:${hash>>>0}`;
+}
+
+function isPreset(row) {
+  return typeof row?.id==='string' && typeof row.name==='string' && Boolean(row.style?.display?.appearance) &&
+    (row.kind==='basic' || row.kind==='system' && Array.isArray(row.style.visibility?.atoms) &&
+      Array.isArray(row.style.visibility?.bonds) && row.style.visibility.uniform && row.style.visibility.pairs);
+}
+
+export function mountStylePresets({doc,el,button,field,input,choices,onSubmit,capture,apply,ready}) {
+  const panel=el('details','swb-bond-settings swb-style-presets');
+  const storage=()=>doc.defaultView.localStorage;
+  const name=input('text',{required:true,maxLength:40});
+  const kind=choices([['basic','基础样式'],['system','体系样式']]);
+  const list=choices([]);
+  const save=el('button','swb-primary','保存样式');save.type='submit';
+  const form=el('form','swb-toolbar');form.append(field('样式名称',name),field('保存内容',kind),save);
+  const actions=el('div','swb-toolbar');
+  const activate=button('应用样式',()=>{
+    const row=selected();
+    if (row && ready()) {
+      try {status.textContent=apply(row);}
+      catch (error) {status.textContent=error.message;}
+    }
+  });
+  const remove=button('删除样式',()=>{
+    saveRows(rows().filter(row=>row.id!==list.value));
+  });
+  actions.append(field('已保存样式',list),activate,remove);
+  const status=el('p','swb-hint');status.setAttribute('role','status');
+  const scope=el('p','swb-hint');
+  panel.append(el('summary','','样式预设'),el('p','swb-hint','基础样式可用于任意结构。体系样式还保存成键、镜像与显示设置，适合元素和周期方向相同的结构。'),form,actions,scope,status);
+  function rows() {
+    try {
+      const values=JSON.parse(storage().getItem(storageKey));
+      return Array.isArray(values) ? values.filter(isPreset).slice(0,40) : [];
+    } catch {return [];}
+  }
+  const selected=()=>rows().find(row=>row.id===list.value);
+  function availability() {save.disabled=!ready();activate.disabled=!ready() || !list.value;remove.disabled=!list.value;}
+  function describe() {scope.textContent=list.value ? selected()?.kind==='system' ? '体系样式' : '基础样式' : '';}
+  function refresh(id=list.value) {
+    const data=rows();
+    list.replaceChildren(...data.map(row=>{
+      const option=el('option');option.value=row.id;
+      option.textContent=row.name;option.setAttribute('translate','no');
+      return option;
+    }));
+    if (data.some(row=>row.id===id)) list.value=id;
+    availability();describe();
+  }
+  function saveRows(data,id) {
+    try {storage().setItem(storageKey,JSON.stringify(data));}
+    catch {status.textContent='无法保存样式，请检查本机存储空间。';return false;}
+    refresh(id);status.textContent='已更新样式预设。';return true;
+  }
+  onSubmit(form,()=>{
+    const title=name.value.trim();
+    if (!title || !ready()) return;
+    const data=rows(), existing=data.find(row=>row.name===title);
+    if (existing && !doc.defaultView.confirm('已有同名样式，替换此预设？')) return;
+    if (!existing && data.length===40) {status.textContent='最多保存 40 个样式预设。';return;}
+    const id=existing?.id ?? doc.defaultView.crypto.randomUUID();
+    const row={id,name:title,kind:kind.value,style:capture(kind.value)};
+    if (saveRows(existing ? data.map(item=>item.id===id ? row : item) : [...data,row],id)) name.value='';
+  });
+  panel.addEventListener('toggle',()=>{if (panel.open) refresh();});
+  list.addEventListener('change',()=>{availability();describe();});
+  refresh();
+  return {panel,update:availability};
+}

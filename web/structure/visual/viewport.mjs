@@ -1,4 +1,4 @@
-import {add, sub, norm} from './bonds.mjs';
+import {add, sub, norm, dot} from './bonds.mjs';
 import {elementStyle, displayRadius, hasFixedAxis, FIXED_OUTLINE_COLOR} from './elements.mjs';
 import {encodeTiff} from './image-export.mjs';
 import {bondCenterDepth,bondDashVisible,createSurfaceBuffer,createSurfaceLighting,mayRenderDepth} from './surface-depth.mjs';
@@ -6,6 +6,17 @@ import {bondCenterDepth,bondDashVisible,createSurfaceBuffer,createSurfaceLightin
 const AXES = ['X', 'Y', 'Z'];
 const CELL_AXES = ['a', 'b', 'c'];
 const IDENTITY = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+const compose = (a,b) => a.map(row=>IDENTITY.map((_,i)=>row[0]*b[0][i]+row[1]*b[1][i]+row[2]*b[2][i]));
+function rotation([x,y,z],angle) {
+  const c=Math.cos(angle),s=Math.sin(angle),t=1-c;
+  return [[c+x*x*t,x*y*t-z*s,x*z*t+y*s],[y*x*t+z*s,c+y*y*t,y*z*t-x*s],[z*x*t-y*s,z*y*t+x*s,c+z*z*t]];
+}
+const fromAngles=(yaw,pitch)=>compose(rotation(IDENTITY[0],pitch),rotation(IDENTITY[1],yaw));
+const initialOrientation=()=>fromAngles(-.47,.31);
+function validOrientation(rows) {
+  return Array.isArray(rows) && rows.length===3 && rows.every(row=>Array.isArray(row) && row.length===3 && row.every(Number.isFinite)) &&
+    rows.every((row,i)=>rows.every((other,j)=>Math.abs(dot(row,other)-Number(i===j))<1e-5));
+}
 const AXIS_COLORS = ['#fda4af', '#86efac', '#93c5fd'];
 const DARK_AXIS_COLORS = ['#b91c30', '#16653b', '#2457ac'];
 export const PRIMARY_IMAGE = {shift:[0, 0, 0], delta:[0, 0, 0]};
@@ -66,22 +77,25 @@ export function bondImagePlacement(frame,bond,image,scene,imageAt) {
   return {start,finish,targetShift,targetShown,implicitEndpoint};
 }
 
-export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,onBoxPick,onBoxRect,onUnavailable,onCamera}) {
+export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,onBoxPick,onBoxRect,onUnavailable,onCamera,onCameraChange}) {
   const win = canvas.ownerDocument.defaultView;
   let ctx;
   try { ctx = canvas.getContext('2d'); } catch { /* Keep the form controls usable without a canvas context. */ }
   let frame, corners = [], selected = -1, marks = [], showCell = true, panMode = false, boxMode = false, options = {};
   let stopped = false, raf = null, center = [0, 0, 0], extent = 1, hits = [], bondHits = [], pathHits = [], drag = null;
-  let yaw = -0.47, pitch = 0.31, zoom = 1, panX = 0, panY = 0;
+  let orientation=initialOrientation(),zoom=1,panX=0,panY=0;
   const sprites = new Map();
   let surfaceKey,depthCanvas,depthContext,buffer,depthHits=false;
   const schedule = () => { if (!stopped && ctx && raf === null) raf = win.requestAnimationFrame(draw); };
-  const camera = () => ({yaw,pitch,zoom,panX,panY,extent,center:[...center]});
+  const camera = () => ({orientation:orientation.map(row=>[...row]),zoom,panX,panY,extent,center:[...center]});
   const setCamera = view => {
-    if (!view || ![view.yaw,view.pitch,view.zoom,view.panX,view.panY,view.extent].every(Number.isFinite) ||
+    if (!view || ![view.zoom,view.panX,view.panY,view.extent].every(Number.isFinite) ||
         !Array.isArray(view.center) || view.center.length !== 3 || !view.center.every(Number.isFinite) ||
         view.extent <= 0 || view.zoom < .05 || view.zoom > 100) return;
-    ({yaw,pitch,zoom,panX,panY,extent,center} = {...view,center:[...view.center]});
+    if (validOrientation(view.orientation)) orientation=view.orientation.map(row=>[...row]);
+    else if ([view.yaw,view.pitch].every(Number.isFinite)) orientation=fromAngles(view.yaw,view.pitch);
+    else return;
+    ({zoom,panX,panY,extent,center} = {...view,center:[...view.center]});
     schedule();
   };
   const inLayer = (index, position, ghost) => ghost ? options.layer.contains(position) : options.layer.matching.has(index);
@@ -158,11 +172,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       ctx.fillRect(0, 0, w, h);
     }
 
-    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
-    const rotate = ([x, y, z]) => {
-      const u = cy*x + sy*z, v = cy*z - sy*x;
-      return [u, cp*y - sp*v, sp*y + cp*v];
-    };
+    const rotate = ([x,y,z]) => orientation.map(([a,b,c])=>a*x+b*y+c*z);
     const scale = Math.min(w, h) * 0.36 * zoom;
     const project = point => {
       const [x, y, z] = rotate(point.map((n, i) => (n - center[i]) / extent));
@@ -219,6 +229,12 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     const radius = (p, atom) => clamp(Math.max(2.6, displayRadius(atom.element, renderMode) * physicalScale * p.depth)
       * size * (styles?.get(atom.element)?.size ?? 1) * (options.atomScale?.(atom) ?? 1), 1, 150);
     const atomVisible = i => !visible || visible.has(i);
+    const mirrorStyle=options.mirrorStyle ?? 'dash';
+    function styleOutside(p,external,override) {
+      p.surfaceRing=external && mirrorStyle==='dash';
+      p.opacity=(override ?? (p.surfaceRing ? 1 : atomOpacity)) *
+        (p.surfaceRing ? (p.sampled ? .58 : .85) : external && mirrorStyle==='translucent' ? .42 : 1);
+    }
     if (live) { hits = []; bondHits = []; pathHits = []; }
     const labels = [];
     const displayed = [PRIMARY_IMAGE, ...images];
@@ -249,7 +265,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       if (p.x < -p.r - 12 || p.x > w + p.r + 12 || p.y < -p.r - 12 || p.y > h + p.r + 12) continue;
       const atom = atoms[i];
       const override=options.atomOpacityFor?.(atom,i);
-      p.opacity=ghost ? (p.sampled ? .58 : .85)*(override ?? 1) : (override ?? atomOpacity);
+      styleOutside(p,ghost || options.isOutsideAtom?.(i,image.shift),override);
       if (!ghost && options.previewSites?.has(i)) previewMarkers.push(p);
       if (p.opacity<=0) continue;
       p.depthRadius=p.r/(scale*p.depth);
@@ -260,7 +276,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       const color=atomColor(atom,i);
       if (!ghost && shadows && p.r>=2.6) surfaces.push({kind:'atom',p:{x:p.x-lamp[0]*p.r*.85,y:p.y-lamp[1]*p.r*.85+p.r*.23,
         z:p.z-p.depthRadius},r:p.r*1.09,dz:0,color:'#050b13',material:'flat',opacity:.17*p.opacity,focusZ:p.z});
-      const surface={kind:ghost ? 'ring' : 'atom',p,r:p.r,dz:p.depthRadius,color,material,opacity:p.opacity};
+      const surface={kind:p.surfaceRing ? 'ring' : 'atom',p,r:p.r,dz:p.depthRadius,color,material,opacity:p.opacity};
       surfaces.push(surface);
       if (depthBlur>0 && !ghost) includeFocusDepth(p.z);
       objects.push({z:p.z, opaque:!ghost, paintBase:target=>paintAtomSurface(target,p,atom,ghost), draw:order => {
@@ -300,11 +316,16 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
           drawnEndpoints.add(key);
           const point={...second,r:targetRadius,index:bond.j,shift:targetShift,
             outsidePicked:options.outside?.focusAtom(bond.j,targetShift)};
-          surfaces.push({kind:'ring',p:point,r:targetRadius,color:atomColor(b,bond.j),opacity:.85});
-          objects.push({z:point.z,paintBase:target=>paintAtomSurface(target,point,b,true),draw:order=>{
-            paintAtom(point,b,true);
-            if (live) hits.push({...point,order});
-          }});
+          styleOutside(point,true,options.atomOpacityFor?.(b,bond.j));
+          point.depthRadius=point.r/(scale*point.depth);
+          if (point.opacity>0) {
+            surfaces.push({kind:point.surfaceRing ? 'ring' : 'atom',p:point,r:targetRadius,dz:point.depthRadius,
+              color:atomColor(b,bond.j),material,opacity:point.opacity});
+            objects.push({z:point.z,paintBase:target=>paintAtomSurface(target,point,b,true),draw:order=>{
+              paintAtom(point,b,true);
+              if (live) hits.push({...point,order});
+            }});
+          }
         }
       }
       if (!(length > 0 && Number.isFinite(length))) continue;
@@ -642,7 +663,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       }
       target.beginPath();target.arc(p.x,p.y,p.r,0,2*Math.PI);
       target.globalAlpha=p.opacity ?? .85;
-      if (ghost) {
+      if (p.surfaceRing) {
         target.strokeStyle = color; target.lineWidth = p.sampled ? 0.85 : 1.5;
         target.setLineDash([3, 2]); target.stroke(); target.setLineDash([]);
       } else {
@@ -753,21 +774,27 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
   }
   const updateZoom = (factor, anchor) => {
     const next = clamp(zoom * factor, 0.12, 32);
+    if (next===zoom) return;
+    const before=onCameraChange && camera();
     if (anchor) {
       const ratio = next / zoom;
       const x = anchor.x - canvas.clientWidth / 2, y = anchor.y - canvas.clientHeight / 2;
       panX = x + (panX - x) * ratio;
       panY = y + (panY - y) * ratio;
     }
-    zoom = next; schedule(); onCamera?.(camera());
+    zoom = next; schedule(); onCamera?.(camera());onCameraChange?.(before,anchor ? 'wheel' : undefined);
   };
+  function rotateOnScreen(dx,dy) {
+    const distance=Math.hypot(dx,dy);
+    if (distance) orientation=compose(rotation([dy/distance,dx/distance,0],distance),orientation);
+  }
   const onDown = event => {
     if (!ctx || drag || ![0, 1, 2].includes(event.button)) return;
     canvas.setPointerCapture?.(event.pointerId);
     canvas.focus({preventScroll:true});
     const box=boxMode && event.button===0 && options.interactive!==false;
     drag={id:event.pointerId,x:event.clientX,y:event.clientY,startX:event.clientX,startY:event.clientY,
-      moved:false,box,additive:event.shiftKey,pan:panMode || event.button!==0 || event.shiftKey,pick:event.button===0};
+      moved:false,box,before:!box && onCameraChange && camera(),additive:event.shiftKey,pan:panMode || event.button!==0 || event.shiftKey,pick:event.button===0};
     canvas.classList.add('is-dragging');
   };
   const onMove = event => {
@@ -777,7 +804,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     drag.x = event.clientX; drag.y = event.clientY; drag.moved = true;
     if (drag.box) { onBoxRect?.(selectionRect(drag)); return; }
     if (drag.pan) { panX += dx; panY += dy; }
-    else { yaw = (yaw + dx * 0.009) % (2 * Math.PI); pitch = (pitch + dy * 0.009) % (2 * Math.PI); }
+    else rotateOnScreen(dx*.01,dy*.01);
     schedule();
     onCamera?.(camera());
   };
@@ -822,6 +849,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     drag=null;
     canvas.classList.remove('is-dragging');
     if (gesture.box) onBoxRect?.(null);
+    if (!gesture.box && gesture.moved) onCameraChange?.(gesture.before);
     if (event.type!=='pointerup' || options.interactive===false) return;
     if (gesture.box && gesture.moved) {
       if (raf!==null) { win.cancelAnimationFrame(raf); draw(); }
@@ -846,8 +874,8 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     for (const p of hits) {
       const distance=Math.hypot(x-p.x,y-p.y);
       if (distance>p.r+3) continue;
-      const onSurface=p.shift ? Math.abs(distance-p.r)<=1 : distance<=p.r;
-      const depth=p.z+(p.shift ? 0 : p.depthRadius*Math.sqrt(Math.max(0,1-(distance/p.r)**2)));
+      const onSurface=p.surfaceRing ? Math.abs(distance-p.r)<=1 : distance<=p.r;
+      const depth=p.z+(p.surfaceRing ? 0 : p.depthRadius*Math.sqrt(Math.max(0,1-(distance/p.r)**2)));
       consider(p,depth,onSurface);
     }
     for (const hit of bondHits) {
@@ -897,13 +925,14 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     const dx = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
     const dy = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
     if (dx || dy) {
+      const before=onCameraChange && camera();
       if (panMode || event.shiftKey) { panX += dx * 16; panY += dy * 16; }
-      else { yaw += dx * 0.13; pitch += dy * 0.13; }
+      else rotateOnScreen(dx*.13,dy*.13);
       schedule();
-      onCamera?.(camera());
+      onCamera?.(camera());onCameraChange?.(before,'arrows');
     } else if (event.key === '+' || event.key === '=') updateZoom(1.2);
     else if (event.key === '-') updateZoom(1 / 1.2);
-    else if (event.key === 'Home') { yaw = -.47; pitch = .31; fit(); onCamera?.(camera()); }
+    else if (event.key === 'Home') { const before=onCameraChange && camera();orientation=initialOrientation();fit();onCamera?.(camera());onCameraChange?.(before); }
     else return;
     event.preventDefault();
   };
@@ -946,12 +975,16 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     lookAlong([x, y, z]) {
       const radial = Math.hypot(x, z);
       if (!Number.isFinite(Math.hypot(radial, y)) || (!radial && !y)) return;
-      yaw = radial ? Math.atan2(-x, z) : 0;
-      pitch = Math.atan2(y, radial);
+      orientation=fromAngles(radial ? Math.atan2(-x,z) : 0,Math.atan2(y,radial));
       fit();
     },
+    rotateAround(axis,angle) {
+      const length=norm(axis);
+      if (!(length>0) || !Number.isFinite(length) || !Number.isFinite(angle)) return;
+      orientation=compose(orientation,rotation(axis.map(value=>value/length),angle));schedule();
+    },
     centerOn(point) { center = [...point]; panX = panY = 0; schedule(); },
-    reset() { yaw = -.47; pitch = .31; fit(); },
+    reset() { orientation=initialOrientation();fit(); },
     zoom: updateZoom,
     showCell(value) { showCell = value; schedule(); },
     setPanMode(value) { panMode = value; },

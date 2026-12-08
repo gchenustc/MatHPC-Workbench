@@ -1,5 +1,19 @@
 # 更新日志 · Changelog
 
+## 2.0.6 — 2026-12-08
+
+### English
+
+- Drag rotation uses consistent horizontal and vertical screen axes. Select a crystal axis and signed angle for exact rotations.
+- Keep or hide selected outside-cell atoms and bonds in one action. Choose dashed outlines, full spheres or translucent spheres for outside atoms.
+- Undo and redo camera movements, display changes and structure edits in the same order. Save reusable basic styles and system styles in the local workbench.
+
+### 简体中文
+
+- 鼠标拖动绕屏幕轴旋转，水平和垂直灵敏度一致。可选 a、b、c 晶轴和正负固定角度。
+- 可批量保留或隐藏选中的晶胞外原子与键。晶胞外原子支持虚线、实体和半透明样式。
+- 视角、显示和结构修改按操作顺序撤销和重做。可保存本机基础样式和体系样式，供其他结构复用。
+
 ## 2.0.5 — 2026-12-08
 
 ### English

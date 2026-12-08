@@ -112,7 +112,7 @@ export function createPeriodicVisibility() {
     invalidate();
     return true;
   }
-  return {setFrame,atom,bond,view,
+  return {setFrame,atom,bond,view,isOutside:outside,
     select(record) {picked=record;},
     picked:()=>picked,
     entries:()=>records().entries,

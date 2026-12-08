@@ -32,7 +32,7 @@ export function mountSymmetryPanel({el,button,field,input,choices,onSubmit,help,
         const caption = el('p','swb-hint');
         const view = mountViewport(canvas,{onCamera(camera) {
             for (const [other,view] of views) if (other !== key) {
-                view.viewport.setCamera({...view.viewport.camera(),yaw:camera.yaw,pitch:camera.pitch,zoom:camera.zoom});
+                view.viewport.setCamera({...view.viewport.camera(),orientation:camera.orientation,zoom:camera.zoom});
             }
         }});
         tile.append(heading,canvas,caption); stage.append(tile);

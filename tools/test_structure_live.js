@@ -703,13 +703,56 @@ async function exercise(cdp, f) {
         await button('撤销');assert.equal(await cdp.eval(field('a 轴每侧')+'.value'),'0');
         assert.deepEqual(await readCamera(perovskitePath),beforeApply,'undo restores display and camera together');
         await button('重做');assert.deepEqual(await readCamera(perovskitePath),savedCamera);
+        await clickText('.swb [role=tab]','编辑');
+        await chooseAtom();await clickText('.swb [role=tab]','显示');
+        await button('应用样式');
+        assert.match(await cdp.eval('document.querySelector(".swb-selection-status").innerText'),/原子 #1/,
+            'reapplying the same system style preserves the current pick');
+
+        const presetList=field('已保存样式');
+        await cdp.eval(`(() => {
+            const frame=document.createElement('iframe');frame.hidden=true;document.body.append(frame);
+            const storage=frame.contentWindow.localStorage;
+            const key='rdt.structure.style-presets.v1', rows=JSON.parse(storage.getItem(key));
+            storage.setItem(key,JSON.stringify([...rows,{...rows[0],id:'other-window',name:'Other window'}]));
+            frame.remove();
+        })()`);
+        await wait('another window updates the style list',`${presetList}.options.length===3`);
+        assert.equal(await cdp.eval(presetList+'.selectedOptions[0].textContent'),'SrTiO3 system');
+
+        await set('屏幕旋转轴','1');await set('旋转角度','custom');await set('自定义角度 (°)',-7.5);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        const quickKey='rdt.structure.session.v1:'+JSON.stringify([sid,perovskitePath]);
+        await button('Save session');
+        assert.ok(await cdp.eval(`JSON.parse(localStorage.getItem(${q(quickKey)})).panels.some(([key,open])=>key==='样式预设' && open)`),
+            'the English interface records language-independent panel keys');
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
         const choosePreset=name=>cdp.eval(`(() => {const list=${field('已保存样式')};list.value=[...list.options].find(option=>option.textContent===${q(name)}).value;list.dispatchEvent(new Event('change'));})()`);
         await button('关闭工作台');
         await load(perovskitePath,'poscar');
         assert.equal(await canvasImage(),original,'reopening the same file starts with default appearance and view');
+        assert.equal(await cdp.eval(field('旋转角度')+'.value'),'5');
+        await cdp.eval(`(() => {
+            const key=${q(quickKey)}, saved=JSON.parse(localStorage.getItem(key));
+            saved.panels=saved.panels.map(([label,open])=>[label==='样式预设' ? 'Style presets' : label,open]);
+            saved.fields.customAngle='-12.5';
+            localStorage.setItem(key,JSON.stringify(saved));
+        })()`);
         await restoreQuick();
         await wait('explicit quick save restoration','document.querySelector(".swb-status").textContent.includes("已恢复")');
         assert.equal(await cdp.eval(field('a 轴每侧')+'.value'),'1');
+        assert.equal(await cdp.eval(`document.querySelector('${actions}').open`),true,'older English panel keys reopen in Chinese');
+        assert.equal(await cdp.eval(field('屏幕旋转轴')+'.value'),'1');
+        assert.equal(await cdp.eval(field('旋转角度')+'.value'),'custom');
+        assert.equal(await cdp.eval(field('自定义角度 (°)')+'.valueAsNumber'),-12.5,'restore reads the current quick save');
+        assert.equal(await cdp.eval(field('自定义角度 (°)')+'.closest("[hidden]")===null'),true);
+        await button('会话管理');await set('会话名称','显示');await button('保存命名会话');
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        assert.equal(await cdp.eval(field('Saved sessions')+'?.selectedOptions[0].textContent'),'显示');
+        await button('Restore Selected Session');
+        await wait('English restore has a success message','document.querySelector(".swb-status").textContent==="Saved session restored."');
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        assert.equal(await cdp.eval('document.querySelector(".swb-session-dialog").open'),false);
         await button('关闭工作台');
         f.files.set(noCellPath,'3\nSynthetic molecule\nO 0 0 0\nH 0.9 0 0\nH 0 0.9 0\n');
         await load(noCellPath,'extxyz');

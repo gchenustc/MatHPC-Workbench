@@ -75,10 +75,6 @@ function measurement(points) {
 export function mountWorkbench(container, {path, source, sessionKey, onClose, onExport, onExportImage, onExportMsd, onExportAnalysis, onExportBatch, onExportDoping, onVaspLink, onLammpsFrameLinked, onLammpsLink, hasLammpsLink, onDumpMap, onChart, initialFocus, cp2k, multiwfn}) {
   const doc = container.ownerDocument, win = doc.defaultView;
   const storageKey = sessionKey && 'rdt.structure.session.v1:'+sessionKey;
-  let savedSession;
-  try {
-    if (storageKey) savedSession = JSON.parse(win.localStorage.getItem(storageKey));
-  } catch { /* Storage is optional. */ }
   let pendingSession = null;
   const namedKey = storageKey && storageKey.replace('.v1:','.named.v2:');
   const drafts = storageKey && openDraftStore(win);
@@ -428,14 +424,15 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const customAngle=input('number',{step:'any',required:true});
   const customAngleField=field('自定义角度 (°)',customAngle);
   customAngleField.classList.add('swb-custom-angle');
-  customAngleField.hidden=true;
+  const syncRotationAngle=()=>{customAngleField.hidden=rotationAngle.value!=='custom';};
+  syncRotationAngle();
   const rotateFixed=button('旋转视图',()=>{
     const angle=rotationAngle.value==='custom' ? customAngle.valueAsNumber : Number(rotationAngle.value);
     if (!Number.isFinite(angle)) {customAngle.reportValidity();return;}
     if (angle%360) cameraAction(()=>viewport.rotateAboutScreenAxis(Number(rotationAxis.value),(angle%360)*Math.PI/180));
   });
   rotationAngle.addEventListener('change',()=>{
-    customAngleField.hidden=rotationAngle.value!=='custom';
+    syncRotationAngle();
     if (!customAngleField.hidden) customAngle.focus({preventScroll:true});
   });
   customAngle.addEventListener('keydown',event=>{
@@ -1205,7 +1202,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   for (const card of inspector.querySelectorAll('details:not(.swb-tool-group)')) card.classList.add('swb-subpanel');
   const viewFields = {
     renderMode,projection,overlays,bondMic,bondLabels,measureMode,measureMic,exportFormat,exportPrecision,destination,outsideMode,mirrorStyle,
-    imageFormat,imageScale,imageTransparent,imageA:imageRadius[0],imageB:imageRadius[1],imageC:imageRadius[2],
+    imageFormat,imageScale,imageTransparent,imageA:imageRadius[0],imageB:imageRadius[1],imageC:imageRadius[2],rotationAxis,rotationAngle,customAngle,
     showPlane,layerMode,filterElement,filterConstraint,filterId,solo,cp2kIncludeCell,batchMode,batchStart,batchEnd,batchStride,batchPrefix
   };
   const basicDisplayFields={renderMode,overlays,bondLabels,mirrorStyle};
@@ -1216,6 +1213,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     node.addEventListener(node===filterId ? 'input' : 'change',()=>rememberDisplay(node===filterId ? node : undefined));
   }
   const defaultViewFields = readSessionFields(viewFields);
+  const sessionPanels = new Map([...inspector.querySelectorAll('details')].map(node=>[node,panelKey(node)]));
   const defaultPanels = readSessionPanels();
   const sessionFields = {
     ...viewFields,neighborElement,neighborMinimum,neighborMaximum,planeLevel,layerLower,layerUpper,
@@ -1411,12 +1409,15 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     }
   }
   function readSessionPanels() {
-    return [...inspector.querySelectorAll('details:not(.swb-atom-element-group)')].map(node => [panelKey(node),node.open]);
+    return [...sessionPanels].map(([node,key]) => [key,node.open]);
   }
-  function applySessionPanels(rows) {
-    const panels = Array.isArray(rows) ? new Map(rows) : new Map();
-    for (const node of inspector.querySelectorAll('details:not(.swb-atom-element-group)'))
-      if (panels.has(panelKey(node))) node.open = Boolean(panels.get(panelKey(node)));
+  function applySessionPanels(rows, english) {
+    const panels = new Map(Array.isArray(rows) ? rows.filter(row=>Array.isArray(row) && typeof row[0]==='string') : []);
+    for (const [node,key] of sessionPanels) {
+      const legacy = english && key.split(' / ').map(english).join(' / ');
+      const open = panels.get(key) ?? panels.get(legacy);
+      if (typeof open==='boolean') node.open=open;
+    }
   }
   function captureSession() {
     const fields = readSessionFields(sessionFields), panels = readSessionPanels();
@@ -1436,9 +1437,14 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     try {
       const snapshot = captureSession();
       win.localStorage.setItem(storageKey,JSON.stringify(snapshot));
-      savedSession = snapshot;
       message('已保存会话。可在「会话管理」选择「上次快速保存」进行恢复。');
     } catch { message('当前存储空间不足，无法保存会话。',true); }
+  }
+  function quickSession() {
+    try {
+      const state=storageKey && JSON.parse(win.localStorage.getItem(storageKey));
+      return Number.isSafeInteger(state?.ordinal) ? state : undefined;
+    } catch { return undefined; }
   }
   function namedSessions() {
     try {
@@ -1448,9 +1454,11 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   function refreshSessionList(select) {
     const entries = namedSessions().map(item => [item.id,item.name]);
-    if (savedSession) entries.unshift(['quick','上次快速保存']);
+    if (quickSession()) entries.unshift(['quick','上次快速保存']);
     sessionList.replaceChildren(...entries.map(([id,name]) => {
-      const option = el('option','',name); option.value = id; return option;
+      const option = el('option','',name); option.value = id;
+      if (id!=='quick') option.setAttribute('translate','no');
+      return option;
     }));
     sessionList.value = entries.some(([id]) => id === select) ? select : entries[0]?.[0] || '';
     restoreNamed.disabled = forgetNamed.disabled = !sessionList.value;
@@ -1473,7 +1481,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   function restoreNamedSession() {
     const id = sessionList.value;
-    const state = id === 'quick' ? savedSession : namedSessions().find(item => item.id === id)?.state;
+    const state = id === 'quick' ? quickSession() : namedSessions().find(item => item.id === id)?.state;
     if (!state) return;
     sessionDialog.close(); clearScrub(); stopPlayback(); pendingSession = state;
     if (!indexing || count > state.ordinal) void restoreSession();
@@ -1489,7 +1497,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   function resetSavedView(deletingQuick) {
     if (loading || !active()) { sessionStatus.textContent = '请等当前帧读取完成。'; return; }
-    if (savedSession && !win.confirm(deletingQuick
+    if (quickSession() && !win.confirm(deletingQuick
       ? '删除上次快速保存，并恢复当前帧的原始结构和默认设置？已有的编辑恢复点仍可使用。'
       : '恢复视图和导出默认设置，并清除上次快速保存？')) return;
     const restoreOrdinal=deletingQuick && draftView && draft ? draft.ordinal : ordinal;
@@ -1501,7 +1509,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     try {
       win.localStorage.removeItem(storageKey);
     } catch { sessionStatus.textContent = '当前无法清除快速保存的设置。'; return; }
-    savedSession=undefined; pendingSession=null;
+    pendingSession=null;
     clearScrub(); stopPlayback();
     if (deletingQuick) {
       clearEdit();
@@ -1518,6 +1526,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     atomOpacities.clear();bondOpacities.clear();
     syncAppearanceControls();
     applySessionFields(viewFields,defaultViewFields);
+    syncRotationAngle();
     applySessionPanels(defaultPanels);
     inspectorTabs.select(0);
     showInspector(true);
@@ -1615,6 +1624,13 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const snapshot = pendingSession;
     if (!snapshot || !count || (indexing && snapshot.ordinal >= count)) return false;
     pendingSession = null;
+    const knownPanels=new Set(sessionPanels.values());
+    let legacyTitle;
+    if (Array.isArray(snapshot.panels) && snapshot.panels.some(row=>Array.isArray(row) && !knownPanels.has(row[0]))) {
+      const request=frameRequest;
+      try { legacyTitle=await win.rdtLocale?.englishLookup(); } catch { /* The canonical panel keys still work. */ }
+      if (disposed || request!==frameRequest || pendingSession) return false;
+    }
     const previousDraft=draft;
     const requested=Number.isSafeInteger(snapshot.ordinal) ? Math.max(0,snapshot.ordinal) : 0;
     const target=Math.min(requested,count-1);
@@ -1643,8 +1659,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     atomOpacities=readOpacityOverrides(snapshot.atomOpacities);bondOpacities=readOpacityOverrides(snapshot.bondOpacities);
     bondCache = {}; visibilityCache = {};
     applySessionFields(sessionFields,snapshot.fields);
+    syncRotationAngle();
     const restoreSolo=solo.checked;
-    applySessionPanels(snapshot.panels);
+    applySessionPanels(snapshot.panels,legacyTitle);
     if (Number.isInteger(snapshot.toolTab)) inspectorTabs.select(snapshot.toolTab);
     toolPages[inspectorTabs.current()].open=true;
     const hidden = new Set(Array.isArray(snapshot.hidden) ? snapshot.hidden : []);
@@ -2959,7 +2976,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   function applyStyle({kind,style}) {
     const frame=active(), system=kind==='system';
     if (system && style.family!==styleFamily(frame)) return '体系样式需要相同的元素集合、周期方向和长度单位。';
-    const before={display:displayState(),visibility:system ? visibilityState() : undefined};
+    const before={display:displayState()};
     const camera=system && style.view ? viewport.camera() : undefined;
     const compatible=system && style.layout===atomLayoutKey(frame);
     const state={...style.display};
@@ -2968,17 +2985,18 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     applyDisplay(state);
     if (system) {
       const visibility=style.visibility;
-      if (compatible) {
-        const ids=new Set(visibility.atoms.map(String));
-        restoreVisibility({...visibility,atoms:frame.atoms.filter(atom=>ids.has(String(atom.id))).map(atom=>atom.id)});
-      } else {
-        restoreVisibility({...visibilityState(),uniform:visibility.uniform,pairs:visibility.pairs});
+      const current=visibilityState();
+      const savedIds=new Set(compatible ? visibility.atoms.map(String) : []);
+      const next=compatible ? {...visibility,atoms:frame.atoms.filter(atom=>savedIds.has(String(atom.id))).map(atom=>atom.id)}
+        : {...current,uniform:visibility.uniform,pairs:visibility.pairs};
+      if (JSON.stringify(current)!==JSON.stringify(next)) {
+        before.visibility=current;
+        restoreVisibility(next);
       }
     }
     if (camera && viewport.applyRelativeView(style.view)) before.camera=camera;
     lastDisplay=displayState();
-    if (before.camera || JSON.stringify(before.display)!==JSON.stringify(lastDisplay) ||
-        system && JSON.stringify(before.visibility)!==JSON.stringify(visibilityState())) recordHistory(before);
+    if (before.camera || before.visibility || JSON.stringify(before.display)!==JSON.stringify(lastDisplay)) recordHistory(before);
     return system && !compatible ? '已应用体系样式。逐原子、逐键和保留对象需要相同的原子编号与顺序。' : '已应用所选样式。';
   }
   function visibilityState() {
@@ -3399,7 +3417,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     win.removeEventListener('storage',refreshTaskStorage); win.removeEventListener(jobEvent,showTaskProgress);
     selectionTools.dispose(); paths.dispose(); modeling.dispose();trajectoryEventPanel.dispose();hydrogen.dispose();electronic.dispose();
     stopPlayback(); help.dispose(); msd.dispose(); rdf.dispose(); lammpsProperties?.dispose(); doping?.dispose(); modeling.dispose();
-    comparison.dispose(); symmetry.dispose(); lammpsPanel?.dispose(); viewport.dispose(); root.remove();
+    comparison.dispose(); symmetry.dispose(); stylePresets.dispose(); lammpsPanel?.dispose(); viewport.dispose(); root.remove();
   }
 
   render();

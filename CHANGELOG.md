@@ -1,5 +1,19 @@
 # 更新日志 · Changelog
 
+## 2.0.10 — 2026-12-08
+
+### English
+
+- Quick and named workbench sessions restore panel expansion across languages, including sessions previously saved in English. They also restore the numerical rotation controls and keep user-entered session names verbatim.
+- The style list updates across open workbench windows. Reapplying an unchanged system style preserves the current selection. Quick-session restoration reads the latest save from local storage.
+- Corrected English status text for session restoration, export, and read errors.
+
+### 简体中文
+
+- 结构工作台的快速保存和命名会话可跨语言恢复面板折叠状态，包括以前在英文界面保存的会话。会话也会恢复定角旋转控件，用户输入的会话名称保持原样。
+- 多个工作台窗口实时更新样式列表。重复应用同一体系样式时，未变化的可见性不会清除当前选择。恢复快速保存时读取本机最新记录。
+- 修正会话恢复、导出和读取错误等英文提示。
+
 ## 2.0.9 — 2026-12-08
 
 ### English

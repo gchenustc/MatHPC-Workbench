@@ -274,6 +274,8 @@ Open **Display → Style presets**. Enter a name, choose the scope, and select *
 
 After applying or saving a preset, click **Style name** to enter another name. To update an existing preset, enter its name, click **Save style**, then click **Replace style** in the panel.
 
+When multiple workbench windows are open, saving or deleting a style updates the list in each window. Apply the style in the window whose view you want to change.
+
 ![Screen-axis rotation controls and a system style with a saved view](images/120-system-style-view-en.png)
 
 ![Combined appearance tools with HSL and selected-atom opacity](images/108-atom-bond-appearance-en.png)
@@ -425,7 +427,7 @@ After applying or saving a preset, click **Style name** to enter another name. T
 ### 2.13 Quick sessions, named sessions, and drafts
 
 1. The workbench opens with defaults. When opened directly from a file, a trajectory starts at its first frame.
-2. Use **Save session** to record the current frame, view, selection, and analysis settings. In **Session manager**, choose **Last Quick Save** or a named session and click **Restore Selected Session**. Saved styles are available separately under **Display → Style presets**.
+2. Use **Save session** to record the current frame, view, selection, and analysis settings. In **Session manager**, choose **Last Quick Save** or a named session and click **Restore Selected Session**. Expanded panels, the selected screen axis, and the rotation angle come back with the session, even after switching the interface language. Saved styles are available separately under **Display → Style presets**.
 3. To return to the source, confirm that you are deleting the quick session or use the offered default-view and draft options.
 4. Structural editing operates on the frame copy.
 5. Export generates a structure file at the chosen destination.

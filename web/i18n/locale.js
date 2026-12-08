@@ -146,19 +146,20 @@
             subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: attributes
         });
     }
+    function loadEnglish() {
+        dictionaryRequest ??= fetch('/i18n/en.json').then(response => {
+            if (!response.ok) throw Error('English translation catalog is unavailable.');
+            return response.json();
+        }).then(prepare).catch(error => {
+            dictionaryRequest = null;
+            throw error;
+        });
+        return dictionaryRequest;
+    }
     async function apply(locale, persist) {
         const id = ++requestId;
         const choice = locale === english ? english : chinese;
-        if (choice === english && !dictionary) {
-            dictionaryRequest ??= fetch('/i18n/en.json').then(response => {
-                if (!response.ok) throw Error('English translation catalog is unavailable.');
-                return response.json();
-            }).then(prepare).catch(error => {
-                dictionaryRequest = null;
-                throw error;
-            });
-            await dictionaryRequest;
-        }
+        if (choice === english && !dictionary) await loadEnglish();
         if (id !== requestId) return;
         language = choice;
         document.documentElement.lang = language;
@@ -179,6 +180,10 @@
     window.rdtLocale = Object.freeze({
         get language() { return language; },
         text: translated,
+        async englishLookup() {
+            if (!dictionary) await loadEnglish();
+            return text => cachedTranslation(compact(text));
+        },
         setLanguage: locale => apply(locale, true)
     });
     window.addEventListener('storage', event => {

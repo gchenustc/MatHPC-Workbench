@@ -24,7 +24,8 @@ function isPreset(row) {
 
 export function mountStylePresets({doc,el,button,field,input,choices,onSubmit,capture,apply,ready}) {
   const panel=el('details','swb-bond-settings swb-style-presets');
-  const storage=()=>doc.defaultView.localStorage;
+  const win=doc.defaultView;
+  const storage=()=>win.localStorage;
   const name=input('text',{required:true,maxLength:40});
   const kind=choices([['basic','基础样式'],['system','体系样式']]);
   const list=choices([]);
@@ -89,7 +90,7 @@ export function mountStylePresets({doc,el,button,field,input,choices,onSubmit,ca
       return;
     }
     if (!existing && data.length===40) {status.textContent='最多保存 40 个样式预设。';return;}
-    const id=existing?.id ?? doc.defaultView.crypto.randomUUID();
+    const id=existing?.id ?? win.crypto.randomUUID();
     const row={id,name:title,kind:kind.value,style:capture(kind.value)};
     if (saveRows(existing ? data.map(item=>item.id===id ? row : item) : [...data,row],id)) {
       confirmation.hidden=true;
@@ -101,6 +102,17 @@ export function mountStylePresets({doc,el,button,field,input,choices,onSubmit,ca
   name.addEventListener('input',()=>{confirmation.hidden=true;});
   panel.addEventListener('toggle',()=>{if (panel.open) refresh();else confirmation.hidden=true;});
   list.addEventListener('change',()=>{availability();describe();});
+  function onStorage(event) {
+    if (event.key!==storageKey && event.key!==null) return;
+    if (confirmation.contains(doc.activeElement)) name.focus({preventScroll:true});
+    confirmation.hidden=true;
+    const id=list.value;
+    refresh(id);
+    if (id && list.value!==id) {
+      list.value='';availability();describe();
+    }
+  }
+  win.addEventListener('storage',onStorage);
   refresh();
-  return {panel,update:availability};
+  return {panel,update:availability,dispose:()=>win.removeEventListener('storage',onStorage)};
 }

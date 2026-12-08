@@ -398,16 +398,19 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     const projectable = p => [p.x, p.y, p.z].every(Number.isFinite);
     const plane = options.plane?.map(project);
     if (plane?.length && plane.every(projectable)) {
-      if (plane.length>2) addFace(plane,'#a78bfa',.22);
+      const faceColor=options.cutPlane ? '#2dd4bf' : '#a78bfa';
+      const lineColor=options.cutPlane ? (light ? '#087b75' : '#5eead4') : '#b8a8fa';
+      if (plane.length>2) addFace(plane,faceColor,.22);
       objects.push({z:plane.reduce((sum, p) => sum + p.z, 0) / plane.length, draw:() => {
-        ctx.beginPath(); ctx.strokeStyle = '#b8a8fa'; ctx.lineWidth = 1.6;
+        ctx.save();ctx.beginPath(); ctx.strokeStyle = lineColor; ctx.lineWidth = 1.6;
+        if (options.cutPlane) ctx.setLineDash([6,3]);
         if (plane.length === 1) ctx.arc(plane[0].x, plane[0].y, 4, 0, 2 * Math.PI);
         else {
           ctx.moveTo(plane[0].x, plane[0].y);
           for (const p of plane.slice(1)) ctx.lineTo(p.x, p.y);
-          if (plane.length > 2) {ctx.closePath();if (!useDepth) {ctx.fillStyle='#a78bfa39';ctx.fill();}}
+          if (plane.length > 2) {ctx.closePath();if (!useDepth) {ctx.fillStyle=faceColor+'39';ctx.fill();}}
         }
-        ctx.stroke();
+        ctx.stroke();ctx.restore();
       }});
     }
     if (coordination) {

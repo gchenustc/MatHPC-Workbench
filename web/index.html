@@ -602,7 +602,7 @@ function nav() {
     // Remove only generated nav buttons and any previous footer, keep the brand.
     bar.querySelectorAll('button, .foot').forEach(el => el.remove());
     const foot = document.createElement('div'); foot.className = 'foot';
-    foot.textContent = 'v2.0.2 · 本地运行 · 数据仅存本机';
+    foot.textContent = 'v2.0.3 · 本地运行 · 数据仅存本机';
     bar.appendChild(foot);  // footer must be a child before insertBefore can target it
     const themeBtn = document.createElement('button');
     themeBtn.className = 'theme-toggle';

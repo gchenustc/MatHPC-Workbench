@@ -28,7 +28,7 @@ import {mountTrajectoryEvents} from './trajectory-events-view.mjs';
 import {mountSurfacePanel} from './surface-panel.mjs';
 import {mountDopingPanel} from './doping-panel.mjs';
 import {mountOpacityEditor,readOpacityOverrides} from './opacity-controls.mjs';
-import {hexToHsl,hslToHex} from './visual/color-value.mjs';
+import {mountElementColor} from './element-color.mjs';
 import {createPeriodicVisibility,visibilityAtomKey} from './periodic-visibility.mjs';
 
 const AXES = ['X', 'Y', 'Z'];
@@ -684,18 +684,14 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   backgroundMode.value = appearance.background;
   const backgroundColor = input('color',{value:appearance.custom});
   const backgroundField = field('自定义背景色',backgroundColor);
-  const styleElement = choices([]), styleColor = input('color'), styleRadius = input('number',{min:10,max:500,value:'100'});
-  const colorMode=choices([['rgb','RGB'],['hsl','HSL']]);
-  const hsl=Array.from({length:3},(_,i)=>input('number',{min:0,max:i===0 ? 360 : 100,step:'any',value:'0'}));
-  const hslFields=el('div','swb-toolbar swb-hsl');hslFields.hidden=true;
-  hslFields.append(...hsl.map((node,i)=>field(['色相 (°)','饱和度 (%)','亮度 (%)'][i],node)));
-  const styleColorField=field('元素颜色',styleColor);
+  const styleElement = choices([]), styleRadius = input('number',{min:10,max:500,value:'100'});
+  const elementColor=mountElementColor({el,input,field,button,commitNumber,onColor:applyElementColor});
   const resetElementStyle = button('重置此元素', () => {
     appearance.styles.delete(appearanceElement()); renderAppearance(true); saveAppearance(true);
   });
   displayControls.append(field('结构背景',backgroundMode),backgroundField);
   appearanceRow.append(field('全部原子大小 (%)',atomScale),field('高亮固定原子',overlays));
-  elementAppearance.append(field('元素外观',styleElement),field('颜色模式',colorMode),styleColorField,field('元素大小 (%)',styleRadius),resetElementStyle,hslFields);
+  elementAppearance.append(field('元素外观',styleElement),field('元素大小 (%)',styleRadius),resetElementStyle,elementColor.panel);
   const atomOpacity=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.atomOpacity))});
   const depthFade=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.depthFade))});
   appearanceRow.append(field('原子不透明度 (%)',atomOpacity,'总体默认 100%。可在下方为选中或筛选出的原子设置独立数值。'),
@@ -717,16 +713,6 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const bondAppearanceCard=toolCard('键外观',[bondAppearance,bondOpacityEditor.form]);
   appearancePanel.append(el('summary','','原子与键外观'),atomAppearanceCard,bondAppearanceCard);
   for (const card of [appearancePanel,atomAppearanceCard,bondAppearanceCard]) card.addEventListener('toggle',refreshOpacityEditors);
-  colorMode.addEventListener('change',()=>{
-    styleColorField.hidden=colorMode.value==='hsl';hslFields.hidden=!styleColorField.hidden;
-    syncHsl();
-  });
-  const syncHslNumbers=hsl.map(node=>commitNumber(node,()=>{
-    if (!hsl.every(channel=>Number.isFinite(channel.valueAsNumber) && channel.validity.valid)) return;
-    styleColor.value=hslToHex(...hsl.map(channel=>channel.valueAsNumber));
-    applyElementColor();
-  }));
-  function syncHsl() {hexToHsl(styleColor.value).forEach((number,i)=>syncHslNumbers[i](Number(number.toFixed(3))));}
   const lightingPanel = el('details','swb-bond-settings swb-surface-controls');
   const lightingRow = el('div','swb-toolbar');
   const material = choices(materials), light = choices(lights);
@@ -749,10 +735,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     appearance.styles.set(element,{color:appearance.styles.get(element)?.color ?? elementStyle(element).color,size:value/100});
     saveAppearance(true);
   });
-  styleColor.addEventListener('input',()=>{syncHsl();applyElementColor();});
-  function applyElementColor() {
+  function applyElementColor(color) {
     const element = appearanceElement();
-    appearance.styles.set(element,{color:styleColor.value,size:appearance.styles.get(element)?.size ?? 1});
+    appearance.styles.set(element,{color,size:appearance.styles.get(element)?.size ?? 1});
     saveAppearance(true);
   }
   const imageExportPanel = el('details', 'swb-bond-settings');
@@ -1064,7 +1049,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     cancel:source.cancelMsd,save:onExportMsd,saveChart:onChart});
   const mountControls = {doc,el,button,field,input,choices,onSubmit,help};
   const modeling = mountSurfacePanel({...mountControls,frame:active,editable,basis:() => latticeConstraints ? 'lattice' : 'cartesian',
-    preview:(model,report) => previewEdit(model,report,{index:-1,showFrame:true,anchor:modeling.panel}),invalidate:clearEdit});
+    preview:(model,report) => previewEdit(model,report,{index:-1,showFrame:true,anchor:modeling.panel}),
+    invalidate:()=>{if (editReview?.anchor===modeling.panel) clearEdit();},
+    redrawCut:opening=>{if (opening) clearEdit();renderVisual();}});
   const doping=source.computeDoping && mountDopingPanel({...mountControls,frame:active,editable,picked:selectedAtomIndices,
     basis:()=>latticeConstraints ? 'lattice' : 'cartesian',run:source.computeDoping,cancel:source.cancelDoping,save:onExportDoping,
     precision:()=>exportPrecision.valueAsNumber,pack:source.packDoping,cancelPack:source.cancelPackDoping,
@@ -1181,7 +1168,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     }});
   for (const card of inspector.querySelectorAll('details:not(.swb-tool-group)')) card.classList.add('swb-subpanel');
   const viewFields = {
-    renderMode,projection,overlays,bondMic,bondLabels,measureMode,measureMic,exportFormat,exportPrecision,destination,outsideMode,colorMode,
+    renderMode,projection,overlays,bondMic,bondLabels,measureMode,measureMic,exportFormat,exportPrecision,destination,outsideMode,
     imageFormat,imageScale,imageTransparent,imageA:imageRadius[0],imageB:imageRadius[1],imageC:imageRadius[2],
     showPlane,layerMode,filterElement,filterConstraint,filterId,solo,cp2kIncludeCell,batchMode,batchStart,batchEnd,batchStride,batchPrefix
   };
@@ -1987,10 +1974,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   function renderAppearance(force = false) {
     const element = appearanceElement(), style = appearance.styles.get(element);
     backgroundField.hidden = appearance.background !== 'custom';
-    styleColorField.hidden=colorMode.value==='hsl';hslFields.hidden=!styleColorField.hidden;
-    styleElement.disabled = styleColor.disabled = styleRadius.disabled = !styleElement.options.length;
-    styleColor.value = style?.color ?? elementStyle(element).color;
-    hsl.forEach(node=>{node.disabled=styleColor.disabled;});syncHsl();
+    styleElement.disabled = styleRadius.disabled = !styleElement.options.length;
+    elementColor.disable(styleElement.disabled);
+    elementColor.set(style?.color ?? elementStyle(element).color);
     if (force === true || renderAppearance.element !== element) syncElementRadius(Number(((style?.size ?? 1)*100).toPrecision(12)));
     renderAppearance.element = element;
     resetElementStyle.disabled = !style;
@@ -2321,6 +2307,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   function renderVisual(points) {
     if (points === undefined) points = displayedFrame() ? measurementPoints(displayedFrame(), marks, measureMic.value === 'mic') : [];
     const preview = editReview?.showFrame;
+    const cutPlane = !preview && modeling.cutFor(active());
     const geometryPreview = preview && editReview.anchor!==atomForm;
     const wrapped = wrapForDisplay(preview ? editReview.frame : active());
     const frame = wrapped.frame;
@@ -2490,7 +2477,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       bondStyle:appearance.bond,
       images,cellStyle:appearance.cell,interactive:!preview,projection:projection.value,
       primaryCellOnly:onlyOutside,selectedBondImage,
-      plane:layer && showPlane.checked ? layer.polygon : null,
+      plane:cutPlane || (layer && showPlane.checked ? layer.polygon : null),cutPlane:Boolean(cutPlane),
       coordination:result && !layerView?.isolate && {neighbors:result.neighbors, faces:style === 'both' || style === 'faces' ? result.hull.faces : [],
         edges:style === 'both' || style === 'edges' ? result.hull.edges : [], picked:pickedNeighbor}
     });

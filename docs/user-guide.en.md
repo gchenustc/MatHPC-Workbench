@@ -252,10 +252,10 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 
 ### 2.3 Atom and element appearance, material, and lighting
 
-1. In **Display → Atom and bond appearance → Atom appearance**, set the overall scale, or choose an element and set its size and color. Choose **RGB** for the color picker or **HSL** for numeric hue, saturation, and lightness. Commit numeric changes with Enter or by leaving the field.
+1. In **Display → Atom and bond appearance → Atom appearance**, set the overall scale or choose an element and set its size. Expand **Element color** to see the palette and both RGB and HSL. Changing either set of values or picking a color updates the other controls and the structure.
 2. Under **Atom appearance**, set the overall opacity. It starts at 100%. Use **Selected atoms**, **Current element**, or **Atom table filter results** to apply a separate value to the matching atoms. **Use overall setting** clears those overrides. Apply or clear selected-atom color overrides in the same section.
 3. Use **Distant atom softening (%)** to fade and soften atoms by their depth in the current view. At 0% the effect is off. Atom opacity and this effect still apply when exporting an image.
-4. Open **Materials and lighting** to choose the surface material, light direction and intensity. The surface material is shared by atoms and bonds. **Satin ceramic** has broad highlights. At standard window widths, the side tools scroll independently of the viewport.
+4. Open **Materials and lighting** to choose the shared surface material, light direction and intensity. **Satin ceramic** has broad highlights. The viewport column and the side tools have equal widths in the two-column layout, and the tools scroll independently.
 
 ![Combined appearance tools with HSL and selected-atom opacity](images/108-atom-bond-appearance-en.png)
 
@@ -363,12 +363,14 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 
 ### 2.10 Slabs, terminations, vacuum, and matrix supercells
 
-1. Open Slab and matrix supercell on a working copy.
-2. Set (h k l), repeat count, and vacuum thickness, then list terminations.
-3. Check the profile, compositions of both surfaces, and periodic directions before applying.
-4. For a matrix supercell, set three integer rows and check determinant, volume, atom count, and constraint mapping.
+1. Open **Edit → Slab and matrix supercell** on a working copy. In **Cut position**, enter the Miller indices `(h k l)`. The offset moves a plane along the normal over one repeat of the reduced Miller indices.
+2. **Suggest a cut between layers** fills the midpoint of the widest gap between projected atom layers. Expand **Candidate terminations** to compare offsets, gap widths, and the elements exposed on each surface. Selecting a candidate marks its plane on the original cell. Edit the offset directly while **Preview cut on original cell** is active to watch it move. The suggestion is geometric. Use the surface compositions to choose the termination you need.
+3. In **Slab and vacuum**, set the repeat count and total vacuum. Choose **Split equally**, **Above only (+c)**, or **Below only (−c)**. **Preview slab** shows the resulting cell in 3D and reports the two vacuum gaps in the side profile. **Apply edits** updates the working copy for structure export.
+4. For a matrix supercell, switch the construction mode, enter three integer rows, and check determinant, volume, atom count, and constraint mapping in the preview.
 
-![Slabs, terminations, vacuum, and matrix supercells, figure 1](images/30-slab.png)
+![Atom-layer candidates and the cut plane on the original cell](images/110-cut-plane-en.png)
+
+![Resulting slab with vacuum on the upper side](images/112-slab-vacuum-en.png)
 
 ![Slabs, terminations, vacuum, and matrix supercells, figure 2](images/31-matrix-supercell.png)
 
@@ -461,7 +463,7 @@ Follow mode refreshes the text when the block changes. UTF-8 text such as Chines
 
 1. Open an ordered structure, or choose **Copy current frame** for a trajectory. Expand **Edit → Substitutional doping**. Choose the host and dopant elements. For **Replace selected sites**, select atoms in the viewport or atom table. The panel shows how many selected atoms belong to the host element.
 2. In **Generate variants**, enter the number of sites to replace and the number of configurations to generate. Enable **Use selected sites only** to restrict the search to the selected subset. The number of substitutions is an integer. The review shows the percentages relative to the host sublattice and the whole structure. The same template, site order, parameters, and random seed reproduce the variant order.
-3. **Merge symmetry equivalents** is available for cells with three confirmed periodic axes and angstrom coordinates. It uses the symmetry operations of the input cell and checks atom types and fixed directions. For molecules, slabs with nonperiodic axes, and unusually large or ambiguous cells, use site-based generation. You can also choose local structures to exclude. Use single-frame, unrelaxed configurations with the same original cell vectors, periodicity, sites, elements, and substitution count. The panel distinguishes an exhausted search from the search limit. The replaceable sites must be fully occupied.
+3. **Merge symmetry equivalents** is available for cells with three confirmed periodic axes and angstrom coordinates. It uses the symmetry operations of the input cell and checks atom types and fixed directions. For molecules, slabs with nonperiodic axes, and unusually large or ambiguous cells, use site-based generation. You can also choose local structures to exclude. Use single-frame, unrelaxed configurations with the same original cell vectors, periodicity, sites, elements, and substitution count. If fewer variants are available than requested, the highlighted result gives the count and distinguishes an exhaustive check from a limited search that may have missed variants. The replaceable sites must be fully occupied.
 4. Click **Generate doping preview**. Drag the variant slider or use the arrow buttons to browse the candidates. Cyan outlines mark only the substitution sites in the visible candidate while preserving the camera orientation. **Apply edits** commits the current variant to the working copy, with undo and redo. Applying another candidate from the same batch continues from the original template. Substitutions preserve coordinates, atom IDs, and fixed axes. Calculated forces and moments are cleared, along with the old type, mass, charge, and velocity of replaced atoms.
 5. To keep several variants, use **Export variants ZIP**. Select POSCAR or ExtXYZ, a filename prefix, and the starting number. Watch the packing progress and choose a save location once the ZIP is ready. **Cancel packing** keeps the variants available to retry. The local archive contains the structures and `manifest.tsv`, with the parent-site IDs and applicable export warnings. Use the format that matches your fixed-axis basis. For VASP, check the species order when preparing `POTCAR`.
 

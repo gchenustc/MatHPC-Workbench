@@ -3,6 +3,7 @@
 // Set RDT_CP2K_ONLY=1 to exercise only the CP2K workflow.
 // Set RDT_LAMMPS_ONLY=1 to verify log import, data export and trajectory matching.
 // Set RDT_DOPING_ONLY=1 to verify the doping editor and capture its guide images.
+// Set RDT_SURFACE_ONLY=1 to verify slab modeling and capture its guide images.
 // Set RDT_DOC_SCREENSHOTS to a writable directory to capture screenshots of the synthetic fixture.
 // RDT_CHROMIUM_PROFILE_PARENT sets a scratch directory. RDT_CHROMIUM_NO_SANDBOX=1 is an opt-in
 // for running these trusted assets without Chromium sandboxing when the sandbox is unavailable.
@@ -488,8 +489,9 @@ function checkExport({ name, text }, expectedName) {
 async function exercise(cdp, f) {
     const q = JSON.stringify;
     const screenshotDir=process.env.RDT_DOC_SCREENSHOTS;
+    const screenshotFilter=process.env.RDT_DOC_FILTER?.split(',');
     async function screenshot(name,selector,wide=false) {
-        if (!screenshotDir) return;
+        if (!screenshotDir || screenshotFilter && !screenshotFilter.includes(name)) return;
         if (wide) await cdp.send('Emulation.setDeviceMetricsOverride',{width:1560,height:1000,deviceScaleFactor:1,mobile:false});
         if (selector) await cdp.eval(`(() => {
             const positions = [];
@@ -553,6 +555,80 @@ async function exercise(cdp, f) {
     const canvasImage = () => cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.querySelector(".swb-canvas").toDataURL()))))');
     const listing = () => wait('XDATCAR in the normal file list', '!!document.querySelector("#fileList .open")');
 
+    async function exerciseSurface() {
+        await listing(); await clickText('#fileList .open .fileName','SrTiO3.vasp');
+        await wait('fresh crystal opens for modeling','document.querySelector(".swb-frame-label")?.textContent.includes("5 个原子")');
+        await clickText('.swb summary','晶面建模与矩阵超胞');
+        await set('切面 h',1); await set('切面 k',1); await set('切面 l',1);
+        await set('重复层数（晶面周期）',2); await set('总真空厚度 (Å)',10);
+        const originalSlabView=await canvasImage();
+        await button('推荐层间位置');
+        await click('.swb-slab-candidates summary');
+        await wait('the suggested cut is selected in the candidate list','!!document.querySelector(".swb-slab-option-list button[aria-pressed=true] .swb-slab-recommended")');
+        const selectedCut=await cdp.eval(field('切面偏移（0–1）')+'.valueAsNumber');
+        assert.ok(selectedCut>=0 && selectedCut<1);
+        const recommendedSlabView=await canvasImage();
+        assert.notEqual(recommendedSlabView,originalSlabView,'the cut is drawn on the original cell');
+        assert.equal(await cdp.eval('document.querySelector(".swb-edit-review").hidden'),true,'the cut overlay has no structural edit to apply');
+        await set('切面偏移（0–1）',(selectedCut+.12)%1);
+        assert.notEqual(await canvasImage(),recommendedSlabView,'moving the cut offset moves the plane on the canvas');
+        await button('推荐层间位置');
+        await screenshot('109-cut-plane','.swb-slab-candidates',true);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('the crystal cutting controls switch language','(() => {const text=document.querySelector(".swb-slab-option-list button[aria-pressed=true]")?.innerText;return text?.includes("Widest layer gap") && text.includes("Lower surface") && text.includes("layer gap");})()');
+        await screenshot('110-cut-plane-en','.swb-slab-candidates',true);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await button('预览 slab');
+        await wait('surface profile shows centered vacuum and selected termination','document.querySelector(".swb-slab-profile").textContent.includes("下方真空 5 Å") && document.querySelector(".swb-slab-profile").textContent.includes("上方真空 5 Å") && !!document.querySelector(".swb-slab-candidates button[aria-pressed=true]")');
+        await set('真空层位置','lower');await button('预览 slab');
+        await wait('lower-only vacuum appears in side profile','document.querySelector(".swb-slab-profile").textContent.includes("下方真空 10 Å") && document.querySelector(".swb-slab-profile").textContent.includes("上方真空 0 Å")');
+        await set('真空层位置','upper');await button('预览 slab');
+        await wait('upper-only vacuum appears in side profile','document.querySelector(".swb-slab-profile").textContent.includes("下方真空 0 Å") && document.querySelector(".swb-slab-profile").textContent.includes("上方真空 10 Å")');
+        await screenshot('111-slab-vacuum','.swb-slab-profile',true);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('vacuum placement switches language','document.querySelector(".swb-surface-builder").innerText.includes("Above only (+c)") && document.querySelector(".swb-slab-profile").innerText.includes("Upper vacuum 10 Å")');
+        await screenshot('112-slab-vacuum-en','.swb-slab-profile',true);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await wait('slab preview contains surface composition and vacuum','document.querySelector(".swb-edit-review").textContent.includes("真空间隔 10 Å") && document.querySelector(".swb-edit-review").textContent.includes("下表面")');
+        await button('应用修改');
+        await wait('slab has doubled atom count','document.querySelector(".swb-frame-label").textContent.includes("10 个原子")');
+        await set('格式','extxyz'); await button('导出');
+        await wait('slab exported with a nonperiodic surface normal','window.fixture.saves.at(-1)?.text.includes(\'pbc="T T F"\')');
+        const modeledSlab = (await saves()).at(-1).text;
+        assert.equal(modeledSlab.split('\n')[0],'10');
+        const gaps=await cdp.eval(`(async ()=>{
+            const {parseStructure}=await import('/structure/index.mjs');
+            const {coordinateTransform}=await import('/structure/geometry-edit.mjs');
+            const frame=parseStructure(${q(modeledSlab)},'extxyz').getFrame(0);
+            const transform=coordinateTransform(frame.cell,frame.origin);
+            const height=Math.hypot(...frame.cell[2]);
+            const z=frame.atoms.map(atom=>transform.toFractional(atom.position)[2]*height);
+            return [Math.min(...z),height-Math.max(...z)].map(n=>Number(n.toFixed(5)));
+        })()`);
+        assert.deepEqual(gaps,[0,10],'one-sided vacuum is encoded in the exported cell and positions');
+        await button('撤销');
+        await set('构建方式','matrix');
+        await set('a′ 中的 b',1); await set('b′ 中的 a',-1);
+        await button('预览矩阵超胞');
+        await screenshot("31-matrix-supercell", ".swb-edit-review", true);
+        await wait('non-diagonal matrix preview doubles cell volume','document.querySelector(".swb-edit-review").textContent.includes("行列式 2") && document.querySelector(".swb-edit-review").textContent.includes("×2") && document.querySelector(".swb-edit-review").textContent.includes("保留固定约束")');
+        await button('应用修改');
+        await wait('matrix supercell has doubled atom count','document.querySelector(".swb-frame-label").textContent.includes("10 个原子")');
+        await button('关闭工作台');
+        console.log('PASS: selectable Miller terminations, side profile and real surface PBC, undo and non-diagonal matrix preview');
+    }
+
+    if (process.env.RDT_SURFACE_ONLY === '1') {
+        await wait('fixture homepage','!!document.querySelector("#downloadsHome")');
+        await nav('文件');
+        await wait('fixture server choice','!!document.querySelector("#serverChoices button")');
+        await click('#serverChoices button');
+        await exerciseSurface();
+        assert.deepEqual(cdp.errors,[]);
+        assert.deepEqual(f.unexpected,[]);
+        return;
+    }
+
     if (process.env.RDT_DOPING_ONLY === '1') {
         const header=['Synthetic Si · FCC sites','1','4 0 0','0 4 0','0 0 4'];
         const sites=['0 0 0 F T T','.5 .5 0 F T T','0 .5 .5 F T T','.5 0 .5 F T T'];
@@ -589,9 +665,19 @@ async function exercise(cdp, f) {
         assert.equal(await cdp.eval(field('原子不透明度 (%)')+'.valueAsNumber'),100);
         assert.equal(await cdp.eval(field('键不透明度 (%)')+'.valueAsNumber'),100);
         await cdp.eval(`document.querySelector('.swb-appearance').open=true`);
-        await set('颜色模式','hsl'); await set('色相 (°)',120); await set('饱和度 (%)',100); await set('亮度 (%)',50);
-        assert.equal(await cdp.eval(field('元素颜色')+'.value'),'#00ff00');
-        await set('颜色模式','rgb');await set('元素颜色','#f0c8a0');
+        await click('.swb-element-colors summary');
+        const channels=labels=>cdp.eval(`[${labels.map(label=>field(label)+'.valueAsNumber').join(',')}]`);
+        await set('色相 (°)',120); await set('饱和度 (%)',100); await set('亮度 (%)',50);
+        assert.equal(await cdp.eval(field('颜色选择器')+'.value'),'#00ff00');
+        assert.deepEqual(await channels(['R','G','B']),[0,255,0]);
+        await set('R',255);await set('G',0);
+        assert.deepEqual(await channels(['色相 (°)','饱和度 (%)','亮度 (%)']),[0,100,50]);
+        assert.ok(await cdp.eval('document.querySelector(".swb-color-palette button").getBoundingClientRect().width')>=16);
+        await click('.swb-color-palette button[aria-label="#345fe4"]');
+        assert.deepEqual(await channels(['R','G','B']),[52,95,228]);
+        assert.deepEqual(await channels(['色相 (°)','饱和度 (%)','亮度 (%)']),[225.341,76.522,54.902]);
+        await set('颜色选择器','#f0c8a0');
+        assert.deepEqual(await channels(['R','G','B']),[240,200,160]);
         await set('表面材质','ceramic');
         const opaque=await canvasImage();
         await set('远处原子虚化 (%)',85);
@@ -601,6 +687,7 @@ async function exercise(cdp, f) {
         await canvasImage();
         const sceneSize=()=>cdp.eval(`(() => {const r=document.querySelector('.swb-canvas').getBoundingClientRect(); return [r.width,r.height,r.top];})()`);
         const initialSize=await sceneSize();
+        assert.equal(await cdp.eval(`document.querySelector('.swb-view').getBoundingClientRect().width-document.querySelector('.swb-inspector-shell').getBoundingClientRect().width`),0);
         await cdp.eval(`[...document.querySelectorAll('.swb-tool-group[aria-labelledby]:not([hidden]) details')].forEach(node=>node.open=true)`);
         await wait('short viewport scrolls inside the inspector','document.querySelector(".swb-inspector").scrollHeight>document.querySelector(".swb-inspector").clientHeight');
         await cdp.eval('document.querySelector(".swb-inspector").scrollTop=300');
@@ -614,7 +701,7 @@ async function exercise(cdp, f) {
         await cdp.eval(`document.querySelector('${singleAtom} input').value='35'`);
         await clickText(singleAtom+' button','应用不透明度');
         assert.notEqual(await canvasImage(),selectedOpacity,'individual opacity reaches the current canvas');
-        await set('颜色模式','hsl');
+        await cdp.eval('document.querySelector(".swb-element-colors").open=true');
         await screenshot('107-atom-bond-appearance','.swb-appearance',true);
         await cdp.eval('window.rdtLocale.setLanguage("en")');
         await wait('appearance translates in place','document.querySelector(".swb-appearance > summary").textContent.includes("Atom and bond appearance")');
@@ -706,6 +793,8 @@ async function exercise(cdp, f) {
         await cdp.eval(`${fieldIn('晶体对称去重')}.click()`);
         await run();await wait('symmetry and prior structures exclude every duplicate',
             'document.querySelector(".swb-doping .swb-measure").textContent.includes("生成 0 / 10 个方案")');
+        await wait('symmetry shortfall explains why fewer variants exist',
+            'document.querySelector(".swb-doping-shortfall strong")?.textContent.includes("按晶体对称性合并等价分布")');
         assert.equal(f.files.get(dopingPath),original);
         await cdp.eval(`(() => { const node=${fieldIn('排除已有结构（本机文件）')};node.value='';
             node.dispatchEvent(new Event('change',{bubbles:true}));})()`);
@@ -1701,7 +1790,7 @@ async function exercise(cdp, f) {
     await set('元素外观','O');
     await set('元素外观','Si');
     assert.equal(await cdp.eval(`${field('元素大小 (%)')}.valueAsNumber`),172.5);
-    await set('元素颜色','#19eeab');
+    await set('颜色选择器','#19eeab');
     assert.ok(await cdp.eval('[...document.querySelectorAll(".swb-legend-list li")].find(li => li.textContent.startsWith("Si")).firstElementChild.style.backgroundColor.includes("25, 238, 171")'));
     await clickText('.swb summary','晶胞线框');
     await button('恢复线框默认'); await set('线宽 (px)',4);
@@ -1792,6 +1881,8 @@ async function exercise(cdp, f) {
     await listing();
     await clickText('#fileList .open .fileName','outside.extxyz');
     await wait('outside fixture loaded','document.querySelector(".swb-frame-label")?.textContent.includes("2 个原子")');
+    await cdp.send('Emulation.setDeviceMetricsOverride',{width:1760,height:900,deviceScaleFactor:1,mobile:false});
+    await button('适应窗口');
     await clickText('.swb summary','成键与键长');
     await set('成键方式','direct');
     assert.match(await cdp.eval('document.querySelector(".swb-view-info").textContent'),/0 个推断键/);
@@ -1804,17 +1895,17 @@ async function exercise(cdp, f) {
     await clickText('.swb summary','键外观');
     const standardBond = await canvasImage();
     await set('键着色','uniform'); await set('键颜色','#ed24a1'); await set('键宽度 (%)',270); await set('键样式','dash');
-    assert.notEqual(await canvasImage(),standardBond);
+    assert.ok((await canvasImage())!==standardBond,'dash, width and uniform color change the wrapped bond');
     const customBond = await canvasImage();
     await set('键不透明度 (%)',0);
-    assert.notEqual(await canvasImage(),customBond);
+    assert.ok((await canvasImage())!==customBond,'zero overall bond opacity hides the wrapped bond');
     await clickText('.swb summary','材质与光照');
     await set('表面材质','flat');
     await screenshot('75-bonds-and-measurement', null, true);
     const flat = await canvasImage();
     await screenshot("20-materials", null, true);
     await set('表面材质','metal'); await set('光照方向','right'); await set('光照强度 (%)',94);
-    assert.notEqual(await canvasImage(),flat);
+    assert.ok((await canvasImage())!==flat,'metal and directional light change the atom shading');
     await set('原子不透明度 (%)',0);
     await set('键不透明度 (%)',72);
     for (const style of ['cylinder','solid','dash']) {
@@ -1839,6 +1930,7 @@ async function exercise(cdp, f) {
     const savedOutside = (await saves())[7].text;
     assert.match(savedOutside,/Si\s+10\.500\s+2\.500\s+3\.500\s+1 F F F/);
     await button('关闭工作台');
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
     console.log('PASS: display wrapping preserves original export and fixed flags; material and bond appearance controls paint');
 
     await listing(); await openSource(); await frame(1,4);
@@ -2106,33 +2198,7 @@ async function exercise(cdp, f) {
     await button('关闭工作台');
     console.log('PASS: fixed color scale and dynamic rule across frames, persistent named selection, and retained trajectory DAT after cancellation');
 
-    await listing(); await clickText('#fileList .open .fileName','SrTiO3.vasp');
-    await wait('fresh crystal opens for modeling','document.querySelector(".swb-frame-label")?.textContent.includes("5 个原子")');
-    await clickText('.swb summary','晶面建模与矩阵超胞');
-    await set('切面 h',1); await set('切面 k',1); await set('切面 l',1);
-    await set('重复层数（晶面周期）',2); await set('总真空厚度 (Å)',10);
-    await button('列出候选终止层');
-    await click('.swb-slab-candidates .swb-toolbar:last-child button');
-    assert.match(await cdp.eval(`${field('切面偏移（0–1）')}.value`),/^0(?:\.\d{1,11})?$/);
-    await wait('surface profile shows centered vacuum and selected termination','document.querySelector(".swb-slab-profile").textContent.includes("下方真空 5 Å") && document.querySelector(".swb-slab-profile").textContent.includes("上方真空 5 Å") && !!document.querySelector(".swb-slab-candidates button[aria-pressed=true]")');
-    await screenshot("30-slab", ".swb-slab-profile", true);
-    await wait('slab preview contains surface composition and vacuum','document.querySelector(".swb-edit-review").textContent.includes("真空间隔 10 Å") && document.querySelector(".swb-edit-review").textContent.includes("下表面")');
-    await button('应用修改');
-    await wait('slab has doubled atom count','document.querySelector(".swb-frame-label").textContent.includes("10 个原子")');
-    await set('格式','extxyz'); await button('导出');
-    await wait('slab exported with a nonperiodic surface normal','window.fixture.saves.at(-1)?.text.includes(\'pbc="T T F"\')');
-    const modeledSlab = (await saves()).at(-1).text;
-    assert.equal(modeledSlab.split('\n')[0],'10');
-    await button('撤销');
-    await set('构建方式','matrix');
-    await set('a′ 中的 b',1); await set('b′ 中的 a',-1);
-    await button('预览矩阵超胞');
-    await screenshot("31-matrix-supercell", ".swb-edit-review", true);
-    await wait('non-diagonal matrix preview doubles cell volume','document.querySelector(".swb-edit-review").textContent.includes("行列式 2") && document.querySelector(".swb-edit-review").textContent.includes("×2") && document.querySelector(".swb-edit-review").textContent.includes("保留固定约束")');
-    await button('应用修改');
-    await wait('matrix supercell has doubled atom count','document.querySelector(".swb-frame-label").textContent.includes("10 个原子")');
-    await button('关闭工作台');
-    console.log('PASS: selectable Miller terminations, side profile and real surface PBC, undo and non-diagonal matrix preview');
+    await exerciseSurface();
 
     f.files.set(outcarPath,testOutcar);f.files.set(oszicarPath,testOszicar);
     f.files.set(altOutcar,testOutcar.replace('temperature 280 K','temperature 380 K'));
@@ -2857,7 +2923,7 @@ async function exercise(cdp, f) {
     await cdp.eval('(()=>{const cell='+field('显示晶胞')+';if(cell.checked)cell.click();})()');
     await set('定向观察','2'); await set('投影','orthographic'); await button('适应窗口');
     await clickText('.swb summary','原子外观');
-    await set('全部原子大小 (%)',100); await set('元素外观','O'); await set('元素颜色','#db0029');
+    await set('全部原子大小 (%)',100); await set('元素外观','O'); await set('颜色选择器','#db0029');
     await clickText('.swb summary','材质与光照');
     await set('原子不透明度 (%)',100); await set('表面材质','flat');
     await set('显示模式','ball-stick');
@@ -3067,7 +3133,7 @@ async function exercise(cdp, f) {
     assert.equal(await cdp.eval(field('a 轴每侧')+'.value'),'0');
     await clickText('.swb summary','晶胞线框'); await button('恢复线框默认');
     await set('结构背景','black');await set('显示模式','ball-stick'); await set('投影','orthographic'); await set('定向观察','2');
-    await clickText('.swb summary','原子外观'); await set('全部原子大小 (%)',100); await set('元素外观','O'); await set('元素颜色','#ff25d7');
+    await clickText('.swb summary','原子外观'); await set('全部原子大小 (%)',100); await set('元素外观','O'); await set('颜色选择器','#ff25d7');
     await clickText('.swb summary','成键与键长');await clickText('.swb summary','键外观');
     await set('成键方式','mic');await set('键着色','uniform'); await set('键颜色','#157aaf');
     await set('统一成键截断',2);await button('应用统一截断');

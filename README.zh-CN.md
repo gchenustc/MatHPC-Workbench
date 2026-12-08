@@ -4,7 +4,7 @@
 
 [中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases)
 
-[Windows 2.0.2](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.0.2) 增加原子与键的不透明度设置、共用的缎面陶瓷材质，以及逐个查看独立掺杂候选的滑条。
+[Windows 2.0.3](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.0.3) 将 RGB 和 HSL 集成到元素颜色面板，明确提示掺杂候选不足，并改进晶面建模，支持在原晶胞预览切面和单侧真空。
 
 RemoteDrive-Term 是一款在本地可视化和操作的 Windows 工作台，面向计算材料和分子模拟。你可以在桌面查看远程文件与结构、编辑结构副本、分析轨迹与计算结果、准备输入并导出图表。文件、终端和作业通过 SSH/SFTP 使用所选服务器。通过 **设置 → 语言** 切换简体中文和 English。
 

@@ -102,6 +102,7 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
         if (previewTick!==undefined) win.cancelAnimationFrame(previewTick);
         previewTick=previewFrame=undefined;
         boundSites=result=undefined; results.hidden=true; badge(''); status.textContent=''; exportStatus.textContent='';
+        status.classList.remove('swb-doping-shortfall');
         invalidate?.();
     }
     function syncTimeline() {
@@ -160,10 +161,16 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
             controller.signal.throwIfAborted();
             if (disposed || startedOn!==frame() || !editable()) return;
             result=data;
-            const why=data.exhausted ? '已检查全部位点组合。' : '已达到本次搜索上限。';
             status.replaceChildren(el('span','',`生成 ${data.variants.length} / ${data.requested} 个方案。`));
             if (data.excluded) status.append(' ',el('span','',`已排除 ${data.excluded} 种已有分布。`));
-            if (data.variants.length<data.requested) status.append(' ',el('span','',why));
+            if (data.variants.length<data.requested) {
+                const why=data.exhausted
+                    ? data.symmetry ? '已检查全部位点组合。按晶体对称性合并等价分布后，可用方案少于请求数量。'
+                        : '已检查全部位点组合。可用方案少于请求数量。'
+                    : '已达到本次搜索上限，可能仍有未找到的方案。';
+                status.classList.add('swb-doping-shortfall');
+                status.append(el('strong','',why));
+            }
             badge(`${data.variants.length} 个方案`);
             if (!data.variants.length) return;
             candidate.replaceChildren(...choices(data.variants.map((_,index)=>[String(index),`方案 ${index+1}`])).options);

@@ -1,4 +1,4 @@
-import {coordinateTransform,knownPeriodicAxes,wrapPeriodic} from './geometry-edit.mjs';
+import {coordinateTransform,crystalLayer,knownPeriodicAxes,wrapPeriodic} from './geometry-edit.mjs';
 import {add,cross,dot,norm,sub} from './visual/bonds.mjs';
 
 const identity = [[1,0,0],[0,1,0],[0,0,1]];
@@ -147,20 +147,37 @@ export function slabTerminations(frame,indices) {
     }
     if (planes.length > 1 && planes[0].phase+1-planes.at(-1).phase <= 1e-5)
         planes[0].atoms = planes[0].atoms.concat(planes.pop().atoms);
+    const {spacing} = crystalLayer({...frame,atoms:[]},{indices:reduced,level:0,lower:0,upper:0});
     const compositions = planes.map(plane=>composition(plane.atoms));
     return planes.map(({phase},i)=>{
         const next = (i+1)%planes.length;
-        const offset = fractional((phase+planes[next].phase+Number(next === 0))/2);
-        return {offset,bottom:compositions[next],top:compositions[i]};
+        const nextPhase = planes[next].phase+Number(next === 0);
+        const offset = fractional((phase+nextPhase)/2);
+        return {offset,gap:(nextPhase-phase)*spacing,bottom:compositions[next],top:compositions[i]};
     }).sort((a,b)=>a.offset-b.offset);
 }
 
-/** Build a slab, with total vacuum split between the two surfaces. */
-export function buildSlab(frame,{indices,layers,vacuum,termination = 0,constraintBasis,dropAmbiguous = false}) {
+/** Show the member of the cut-plane family nearest the center of the original cell. */
+export function slabCutPlane(frame,indices,termination) {
+    const transform = slabInputs(frame,indices);
+    checkTermination(termination);
+    const {indices:reduced} = orientedBasis(indices,transform.toCartesian);
+    const center = reduced.reduce((sum,index)=>sum+index/2,0);
+    const level = termination+Math.round(center-termination);
+    return crystalLayer({...frame,atoms:[]},{indices:reduced,level,lower:0,upper:0});
+}
+
+function checkTermination(termination) {
+    if (!Number.isFinite(termination) || termination < 0 || termination >= 1) throw Error('切面偏移须在 [0,1) 内。');
+}
+
+export function buildSlab(frame,{indices,layers,vacuum,vacuumSide = 'split',termination = 0,constraintBasis,dropAmbiguous = false}) {
     const transform = slabInputs(frame,indices), origin = frame.origin || zero;
     if (!Number.isSafeInteger(layers) || layers < 1 || layers > 500) throw Error('重复层数须为 1–500。');
     if (!Number.isFinite(vacuum) || vacuum < 0 || vacuum > 10000) throw Error('总真空厚度须为 0–10000 Å。');
-    if (!Number.isFinite(termination) || termination < 0 || termination >= 1) throw Error('切面偏移须在 [0,1) 内。');
+    checkTermination(termination);
+    const lowerShare = {split:.5,lower:1,upper:0}[vacuumSide];
+    if (typeof lowerShare !== 'number') throw Error('请选择有效的真空层位置。');
     const {basis,indices:reduced} = orientedBasis(indices,transform.toCartesian);
     const step = transform.toCartesian(basis[2]);
     const cutOrigin = add(origin,scale(step,termination));
@@ -174,7 +191,7 @@ export function buildSlab(frame,{indices,layers,vacuum,termination = 0,constrain
     for (const height of heights) { lo = Math.min(lo,height); hi = Math.max(hi,height); }
     const thickness = hi-lo, bulkHeight = dot(c,normal);
     const height = vacuum > 0 ? thickness+vacuum : bulkHeight;
-    const offset = vacuum > 0 ? lo-vacuum/2 : 0;
+    const offset = vacuum > 0 ? lo-vacuum*lowerShare : 0;
     c = scale(normal,height);
     const cell = [a,b,c];
     const masks = remapMasks(oriented.atoms,transform,cell,constraintBasis,dropAmbiguous);

@@ -1,12 +1,12 @@
-import {buildSlab,matrixSupercell,slabTerminations} from './surface-builder.mjs';
+import {buildSlab,matrixSupercell,slabCutPlane,slabTerminations} from './surface-builder.mjs';
 import {advancedControls,cardStatus} from './panel-controls.mjs';
 import {dot,cross,norm} from './visual/bonds.mjs';
 
 const display = number => Number(number.toPrecision(6));
-const formula = parts => parts.map(([element,count])=>element+' '+count).join(' · ');
+const formula = parts => parts.map(([element,count])=>element+' '+count).join(', ');
 const volume = cell => Math.abs(dot(cell[0],cross(cell[1],cell[2])));
 
-export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,help,frame,editable,basis,preview,invalidate}) {
+export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,help,frame,editable,basis,preview,invalidate,redrawCut}) {
     const win = doc.defaultView;
     const panel = el('details','swb-surface-builder');
     const title = el('summary','','晶面建模与矩阵超胞');
@@ -22,23 +22,40 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
     const miller = ['h','k','l'].map((_,i) => input('number',{min:-100,max:100,step:1,required:true,value:String(Number(i===2))}));
     const layers = input('number',{min:1,max:500,step:1,required:true,value:'4'});
     const vacuum = input('number',{min:0,max:10000,step:'any',required:true,value:'12'});
-    const termination = input('number',{min:0,max:.999999999,step:'any',required:true,value:'0'});
+    const vacuumSide = choices([['split','两侧平分'],['upper','仅上方（+c）'],['lower','仅下方（−c）']]);
+    const termination = input('number',{min:0,max:.999999999999,step:'any',required:true,value:'0'});
+    const cut = el('section','swb-slab-stage');
+    const cutValues = el('div','swb-toolbar');
+    cutValues.append(...miller.map((node,i)=>field('切面 '+'hkl'[i],node)),
+        field('切面偏移（0–1）',termination,'沿晶面法向移动切面。偏移 0.25 表示移动四分之一个晶面周期。'));
+    const cutActions = el('div','swb-toolbar');
+    const recommend = button('推荐层间位置',recommendCut);
+    const showCut = button('在原晶胞上预览切面',()=>{
+        if (cutEnabled) {setCutEnabled(false);return;}
+        setCutEnabled(true);
+    });
+    showCut.setAttribute('aria-pressed','false');
+    const cutStatus=el('p','swb-hint');cutStatus.setAttribute('role','status');
+    cutActions.append(recommend,showCut);
+    const slabSettings = el('section','swb-slab-stage');
     const slabValues = el('div','swb-toolbar');
-    slabValues.append(...miller.map((node,i)=>field('切面 '+'hkl'[i],node)),
+    slabValues.append(
         field('重复层数（晶面周期）',layers,'按最简米勒指数的晶面周期复制。实际原子层数会在预览中单独显示。'),
-        field('总真空厚度 (Å)',vacuum,'数值大于零时，真空平均放在两侧表面外。填零时沿用切出晶胞的法向厚度。'),
-        field('切面偏移（0–1）',termination,'在一个晶面周期内移动切面，改变上下表面终止层。'));
+        field('总真空厚度 (Å)',vacuum,'指两侧相加后的厚度。填零时沿用切出晶胞的法向厚度。'),
+        field('真空层位置',vacuumSide,'上方和下方分别对应生成晶胞法向的 +c 和 −c 方向。'));
     const slabButton = el('button','swb-primary','预览 slab'); slabButton.type = 'submit';
-    slabValues.append(slabButton); slab.append(slabValues);
-    const candidates = el('section','swb-slab-candidates');
-    const candidateList = el('div','swb-toolbar');
+    slabSettings.append(el('h4','','薄片与真空层'),slabValues,slabButton);
+    const candidates = el('details','swb-slab-candidates');
+    const candidateList = el('div','swb-slab-option-list');
     const candidateHint = el('p','swb-hint');
-    const listCandidates = button('列出候选终止层',findCandidates);
     const previous = button('上一组终止层',()=>showCandidates(page-1));
     const next = button('下一组终止层',()=>showCandidates(page+1));
     const pager = el('div','swb-toolbar'); pager.append(previous,next,candidateHint);
     pager.hidden = true;
-    candidates.append(listCandidates,pager,candidateList);
+    candidates.append(el('summary','','候选终止层'),el('p','swb-hint','每个候选位于相邻原子层之间。点击一项，把偏移填入上方，并在原晶胞标出切面。'),pager,candidateList);
+    candidates.addEventListener('toggle',()=>{if (candidates.open) findCandidates();});
+    cut.append(el('h4','','切割位置'),cutValues,cutActions,cutStatus,candidates);
+    slab.append(cut,slabSettings);
     const profile = el('section','swb-slab-profile'); profile.hidden = true;
     const stage = el('canvas'); stage.setAttribute('aria-label','沿表面法向的原子层与真空区');
     const profileText = el('p','swb-hint');
@@ -54,33 +71,82 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
     const message = el('p','swb-measure'); message.setAttribute('role','status');
     const guidance = el('p','swb-hint','请先在编辑区复制当前轨迹帧，再预览晶面或矩阵变换。');
     guidance.hidden = true;
-    panel.append(title,guidance,cases,slab,candidates,profile,matrix,advancedControls(el,constraintOption),message);
-    let previewSource, candidateSource, model, options = [], page = 0;
+    panel.append(title,guidance,cases,slab,profile,matrix,advancedControls(el,constraintOption),message);
+    let previewSource, candidateSource, cutSource, cutPolygon, cutEnabled=false, recommended, model, options = [], page = 0;
     const observer = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(paintProfile) : null;
     observer?.observe(stage);
     panel.addEventListener('toggle',paintProfile);
     mode.addEventListener('change',sync);
-    for (const control of [mode,drop,layers,vacuum,termination,...miller,...entry.flat()]) control.addEventListener('input',() => {
+    for (const control of [mode,drop,layers,vacuum,vacuumSide,termination,...miller,...entry.flat()]) control.addEventListener('input',() => {
         invalidate?.(); clearProfile();
-        if (control === mode || miller.includes(control)) clearCandidates();
+        if (control === mode || miller.includes(control)) {
+            clearCandidates(); candidates.open=false;
+        }
+        if (control===mode && cutEnabled) setCutEnabled(false);
+        if (miller.includes(control) || control===termination) {
+            if (options.length) markCandidate();
+            if (cutEnabled) updateCut();
+        }
+        sync();
     });
     function sync() {
-        slab.hidden = candidates.hidden = mode.value !== 'slab'; matrix.hidden = !slab.hidden;
+        slab.hidden = mode.value !== 'slab'; matrix.hidden = !slab.hidden;
+        vacuumSide.disabled = !(vacuum.valueAsNumber>0);
     }
     function clearProfile() {
         model = previewSource = undefined; profile.hidden = true; message.textContent = ''; badge('');
     }
     function clearCandidates() {
-        options = []; candidateSource = undefined; candidateList.replaceChildren();
+        options = []; candidateSource = recommended = undefined; candidateList.replaceChildren();
         pager.hidden = true;
     }
+    function indices() {return miller.map(node=>node.valueAsNumber);}
     function findCandidates() {
         if (!editable()) return;
         try {
-            candidateSource = frame();
-            options = slabTerminations(candidateSource,miller.map(node=>node.valueAsNumber));
-            showCandidates(0);
+            if (candidateSource!==frame()) {
+                options = slabTerminations(frame(),indices());
+                if (!options.length) throw Error('当前结构没有可用于定位切面的原子层。');
+                candidateSource = frame();
+                recommended = options.reduce((best,option)=>option.gap>best.gap+1e-10 ? option : best);
+                showCandidates(0);
+            }
+            return recommended;
         } catch (error) { clearCandidates(); message.textContent = error.message; }
+    }
+    function recommendCut() {
+        const option=findCandidates();
+        if (option) chooseCut(option);
+    }
+    function setCutEnabled(enabled) {
+        cutEnabled=enabled;
+        showCut.setAttribute('aria-pressed',String(enabled));
+        showCut.textContent=enabled ? '隐藏切面标记' : '在原晶胞上预览切面';
+        updateCut(enabled);
+    }
+    function updateCut(open=false) {
+        cutSource=cutPolygon=undefined;
+        cutStatus.textContent='';
+        if (cutEnabled) {
+            cutSource=frame();
+            try {
+                const section=slabCutPlane(frame(),indices(),termination.valueAsNumber);
+                cutPolygon=section.polygon;
+                const option=options.find(item=>Math.abs(termination.valueAsNumber-item.offset)<1e-10);
+                cutStatus.textContent=option
+                    ? '切面偏移 '+display(option.offset)+' · 层间距 '+display(option.gap)+' Å · 下表面 '+formula(option.bottom)+' · 上表面 '+formula(option.top)
+                    : '已在原晶胞标出当前切面。';
+            } catch (error) {cutStatus.textContent=error.message;}
+        }
+        redrawCut(open);
+    }
+    function chooseCut(option) {
+        invalidate?.();clearProfile();
+        termination.value=String(Math.min(+termination.max,Number(option.offset.toPrecision(12))));
+        markCandidate();setCutEnabled(true);
+    }
+    function markCandidate() {
+        for (const row of candidateList.children) row.setAttribute('aria-pressed',String(Math.abs(termination.valueAsNumber-Number(row.dataset.offset))<1e-10));
     }
     function showCandidates(index) {
         page = index;
@@ -90,17 +156,14 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
         previous.disabled = first === 0; next.disabled = last >= options.length;
         candidateHint.textContent = (first+1)+'–'+last+' / '+options.length+' 个候选';
         candidateList.replaceChildren(...options.slice(first,last).map(option=>{
-            const choose = button('下 '+formula(option.bottom)+' / 上 '+formula(option.top),()=>{
-                termination.value = String(Number(option.offset.toPrecision(10)));
-                slab.requestSubmit();
-                for (const candidate of candidateList.querySelectorAll('button'))
-                    candidate.setAttribute('aria-pressed',String(candidate === choose));
-                choose.focus({preventScroll:true});
-            });
-            choose.title = '切面偏移 '+display(option.offset);
-            choose.setAttribute('aria-pressed',String(Math.abs(termination.valueAsNumber-option.offset)<1e-9));
+            const choose = button('',()=>chooseCut(option));
+            choose.dataset.offset=String(option.offset);
+            choose.append(el('strong','','偏移 '+display(option.offset)+' · 层间距 '+display(option.gap)+' Å'),
+                el('span','','下表面 '+formula(option.bottom)+' · 上表面 '+formula(option.top)));
+            if (option===recommended) choose.append(el('span','swb-slab-recommended','层间距最宽'));
             return choose;
         }));
+        markCandidate();
     }
     function paintProfile() {
         if (!model || !stage.clientWidth) return;
@@ -147,19 +210,26 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
             message.textContent = report; preview(result.frame,report);
         } catch (error) { message.textContent = error.message; }
     }
-    onSubmit(slab,() => run((frame,options) => buildSlab(frame,{...options,indices:miller.map(node=>node.valueAsNumber),
-        layers:layers.valueAsNumber,vacuum:vacuum.valueAsNumber,termination:termination.valueAsNumber}),(_,result) =>
+    onSubmit(slab,() => {
+        if (cutEnabled) setCutEnabled(false);
+        run((frame,options) => buildSlab(frame,{...options,indices:indices(),
+        layers:layers.valueAsNumber,vacuum:vacuum.valueAsNumber,vacuumSide:vacuumSide.value,termination:termination.valueAsNumber}),(_,result) =>
         '('+result.indices.join(' ')+') · '+result.frame.atoms.length+' 个原子 · '+result.planes+' 个原子平面 · 原子厚度 '+
         display(result.thickness)+' Å · 真空间隔 '+display(result.gap)+' Å · 组成 '+formula(result.composition)+
-        ' · 下表面 '+formula(result.bottom)+' · 上表面 '+formula(result.top)));
+        ' · 下表面 '+formula(result.bottom)+' · 上表面 '+formula(result.top));
+    });
     onSubmit(matrix,() => run((frame,options) => matrixSupercell(frame,entry.map(row=>row.map(node=>node.valueAsNumber)),options),
         (source,result) => '行列式 '+result.determinant+' · '+source.atoms.length+' → '+result.frame.atoms.length+' 个原子 · 体积 '+
         display(volume(source.cell))+' → '+display(volume(result.frame.cell))+'（×'+display(volume(result.frame.cell)/volume(source.cell))+'，当前长度单位³）'));
     sync();
-    return {panel,update() {
+    return {panel,cutFor(source) {return cutSource===source ? cutPolygon : undefined;},update() {
         if (previewSource && previewSource !== frame()) clearProfile();
-        if (candidateSource && candidateSource !== frame()) clearCandidates();
-        listCandidates.disabled = slabButton.disabled = matrixButton.disabled = !frame()?.cell || !editable();
+        if (candidateSource && candidateSource !== frame()) {clearCandidates();candidates.open=false;}
+        if (cutSource && cutSource!==frame()) {
+            cutSource=cutPolygon=undefined;cutEnabled=false;
+            showCut.setAttribute('aria-pressed','false');showCut.textContent='在原晶胞上预览切面';cutStatus.textContent='';
+        }
+        recommend.disabled=showCut.disabled=slabButton.disabled=matrixButton.disabled=!frame()?.cell || !editable();
         guidance.hidden = !frame()?.cell || editable();
     },clearPreview:clearProfile,dispose(){observer?.disconnect();}};
 }

@@ -1,5 +1,21 @@
 # 更新日志 · Changelog
 
+## 2.0.3 — 2026-12-08
+
+### English
+
+- The element color panel keeps RGB, HSL, the palette and the color picker in sync.
+- The viewport and side tools use equal-width columns. The tools scroll independently.
+- Doping results distinguish a shortage of distinct variants after an exhaustive search from a limited search that may have missed variants.
+- Slab modeling separates the cut on the original cell from the resulting slab preview. Suggest a cut at the widest gap between atom layers or choose a termination manually. Place the vacuum above, below, or equally on both sides.
+
+### 简体中文
+
+- 元素颜色面板同步 RGB、HSL、颜色表和颜色选择器。
+- 结构画布一栏与侧边工具栏等宽，工具栏内部独立滚动。
+- 掺杂方案不足时明确区分位点组合已检查完毕和达到搜索上限两种情况。
+- 晶面建模分开预览原晶胞上的切面和生成的薄片。可按最宽原子层间距推荐偏移、手动选终止层，并将真空放在一侧或均分在两侧。
+
 ## 2.0.2 — 2026-12-08
 
 ### English

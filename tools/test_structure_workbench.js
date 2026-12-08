@@ -253,7 +253,7 @@ test('integer supercells enumerate true lattice cosets and remap lattice-based c
 });
 
 test('oriented slabs produce finite physical surfaces with requested vacuum and surface composition',async () => {
-    const {buildSlab,slabTerminations} = await import('../web/structure/surface-builder.mjs');
+    const {buildSlab,slabCutPlane,slabTerminations} = await import('../web/structure/surface-builder.mjs');
     const {coordinateTransform} = await import('../web/structure/geometry-edit.mjs');
     const src = frame([atom(1,'Na',[0,0,0]),atom(2,'Cl',[5,5,5])]);
     const slab = buildSlab(src,{indices:[2,2,2],layers:2,vacuum:13,termination:.15});
@@ -279,6 +279,21 @@ test('oriented slabs produce finite physical surfaces with requested vacuum and 
         const modeled = buildSlab(shifted,{indices:[-1,1,1],layers:2,vacuum:7,termination:candidate.offset});
         assert.deepEqual(modeled.bottom,candidate.bottom);
         assert.deepEqual(modeled.top,candidate.top);
+        assert.ok(candidate.gap>0);
+    }
+    const uneven = {...shifted,atoms:[atom(1,'Na',origin),atom(2,'Cl',[3,-2,7])]};
+    const recommendation = slabTerminations(uneven,[0,0,2]).sort((a,b)=>b.gap-a.gap)[0];
+    assert.ok(Math.abs(recommendation.offset-.6)<1e-10);
+    assert.equal(recommendation.gap,8);
+    const cut = slabCutPlane(uneven,[0,0,2],recommendation.offset);
+    assert.equal(cut.polygon.length,4);
+    assert.ok(cut.polygon.every(point=>Math.abs(point[2]-11)<1e-10),'the recommended preview follows the shifted cell origin and reduced Miller indices');
+    for (const [vacuumSide,lower,upper] of [['lower',13,0],['upper',0,13]]) {
+        const oneSide=buildSlab(shifted,{indices:[-1,1,1],layers:2,vacuum:13,vacuumSide,termination:.15});
+        const transform=coordinateTransform(oneSide.frame.cell,oneSide.frame.origin);
+        const heights=oneSide.frame.atoms.map(site=>transform.toFractional(site.position)[2]*oneSide.height);
+        assert.ok(Math.abs(Math.min(...heights)-lower)<1e-9);
+        assert.ok(Math.abs(oneSide.height-Math.max(...heights)-upper)<1e-9);
     }
 });
 

@@ -992,7 +992,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
           drag=null;
           canvas.classList.remove('is-dragging');
           onBoxRect?.(null);
-        }
+        } else if (drag) drag.pick=false;
         frame=value; corners=cellCorners(frame);
       }
       selected = index; marks = measured; options = settings; schedule();

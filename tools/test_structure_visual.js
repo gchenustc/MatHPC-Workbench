@@ -84,6 +84,30 @@ test('wheel zoom keeps the projected point beneath an off-center cursor fixed', 
   viewport.dispose();
 });
 
+test('a point press cannot select atoms after the frame changes before release',()=>{
+  const handlers={};
+  const ctx=new Proxy({createRadialGradient:()=>({addColorStop(){}})},{
+    get(target,key){return Reflect.has(target,key) ? Reflect.get(target,key) : ()=>{};}
+  });
+  const win={requestAnimationFrame:()=>1,cancelAnimationFrame(){},addEventListener(){},removeEventListener(){}};
+  const canvas={ownerDocument:{defaultView:win},getContext:()=>ctx,clientWidth:480,clientHeight:360,
+    addEventListener(name,handler){handlers[name]=handler;},removeEventListener(){},focus(){},classList:{add(){},remove(){}},
+    getBoundingClientRect:()=>({left:0,top:0,width:480,height:360})};
+  const picks=[];
+  const viewport=mountViewport(canvas,{onPick:index=>picks.push(index)});
+  const event={pointerId:1,button:0,clientX:240,clientY:180};
+  const frame=id=>({atoms:[{id,element:'C',position:[0,0,0]}]});
+  viewport.update(frame(1),-1,[],{renderMode:'atoms'});
+  handlers.pointerdown(event);
+  viewport.update(frame(2),-1,[],{renderMode:'atoms'});
+  handlers.pointerup({...event,type:'pointerup'});
+  assert.deepEqual(picks,[]);
+  handlers.pointerdown(event);
+  handlers.pointerup({...event,type:'pointerup'});
+  assert.deepEqual(picks,[0]);
+  viewport.dispose();
+});
+
 test('drag and numeric rotation use fixed screen axes after inversion',()=>{
   const handlers={},history=[];
   const canvas={ownerDocument:{defaultView:{requestAnimationFrame:()=>1,addEventListener(){},removeEventListener(){},cancelAnimationFrame(){}}},

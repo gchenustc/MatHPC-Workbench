@@ -2741,6 +2741,14 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     return sourceIsLammps ? applyLammpsSettings(frame,lammpsSettings) : frame;
   }
   async function loadFrame(index,request=++frameRequest,supplied,{settings=lammpsSettings,showSource=false}={}) {
+    if (disposed || request!==frameRequest) return false;
+    if (!supplied && !showSource && !draftView && sourceFrame && index===ordinal && settings===lammpsSettings) {
+      loading=false;
+      ordinalInput.value=slider.value=String(ordinal+1);
+      stepInput.value=stepLabel(sourceFrame);
+      renderNav(); message();
+      return true;
+    }
     loading = true; clearReview(); renderNav();
     if (!playing) message(`正在读取第 ${index + 1} 帧…`);
     try {
@@ -2780,7 +2788,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       if (!indexing) {requestedLink=null;message('轨迹中未找到联动帧。',true);}
       return;
     }
-    requestedLink=null;pendingSession=null;draftView=false;
+    requestedLink=null;pendingSession=null;
     clearScrub();stopPlayback();
     const ticket=++frameRequest;
     loading=true; renderNav();
@@ -2792,7 +2800,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       if (target.format==='lammps-dump' && (target.time!==linked.time || target.sourceUnits!==linked.sourceUnits)) {
         message('轨迹时间或单位已变化，请重新关联 LAMMPS 结构。',true);return;
       }
-      if (!await loadFrame(target.ordinal,ticket,linked)) return;
+      if (!await loadFrame(target.ordinal,ticket,linked,{showSource:true})) return;
       if (target.format==='lammps-dump') {
         onLammpsFrameLinked?.(target);
         lammpsLink.hidden=!onLammpsLink || !hasLammpsLink?.();
@@ -2842,7 +2850,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     if (scrubbing || disposed || !scrubTarget) return;
     const {index,request} = scrubTarget;
     scrubTarget = null; scrubbing = true;
-    try { await loadFrame(index,request,index === ordinal && sourceFrame ? rawFrame || sourceFrame : undefined); }
+    try { await loadFrame(index,request); }
     finally {
       scrubbing = false;
       if (scrubTimer === null && scrubTarget) void readScrubTarget();
@@ -2897,7 +2905,10 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
         if (disposed || request !== frameRequest) return;
         const label = stepLabel(frame);
         if (label && stepCache.size < 4096 && !stepCache.has(label)) stepCache.set(label, index);
-        if (label === step) { await loadFrame(index, request, frame); return; }
+        if (label === step) {
+          await loadFrame(index,request,index===ordinal && sourceFrame ? undefined : frame);
+          return;
+        }
         index++;
         if (index % 8 === 0) {
           message(`正在查找原始步号 ${step}（${index} / ${count}）…`);

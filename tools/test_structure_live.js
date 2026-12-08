@@ -801,6 +801,46 @@ async function exercise(cdp, f) {
         await click('.swb-legend > summary');
         assert.ok(await cdp.eval('document.querySelector(".swb-view-controls .swb-legend-list li").getClientRects().length'));
         await button('展开工具');
+
+        await button('关闭工作台');await listing();await openSource();await frame(1,4);
+        await set('表面材质','flat');
+        await cdp.eval(`window.fixture.sampleImageColor=[...document.querySelectorAll('.swb-legend-list li')]
+            .find(node=>node.textContent.startsWith('Si')).firstElementChild.style.backgroundColor.match(/[0-9]+/g).map(Number)`);
+        await clickText('.swb [role=tab]','编辑');await chooseAtom();
+        await click('.swb-selection-status button[aria-keyshortcuts=Delete]');
+        await clickText('.swb [role=tab]','显示');
+        const hiddenView=await canvasImage();
+        const ready=()=>wait('frame controls are ready','[...document.querySelectorAll(".swb button")].some(node=>node.textContent==="保存会话" && !node.disabled)');
+        await set('帧序号（从 1 开始）',1);await button('跳转');await ready();
+        assert.ok((await canvasImage())===hiddenView,'jumping to the current frame preserves hidden atoms');
+        await set('原始步号','4');await button('查找');await ready();
+        assert.ok((await canvasImage())===hiddenView,'looking up its step preserves hidden atoms');
+        await cdp.eval(`(() => {
+            const slider=document.querySelector('.swb-frames input[type=range]');
+            slider.value='2';slider.dispatchEvent(new Event('input'));
+            slider.value='1';slider.dispatchEvent(new Event('change'));
+        })()`);
+        await ready();
+        assert.ok((await canvasImage())===hiddenView,'returning the slider to the displayed frame keeps the current scene');
+        await clickText('.swb [role=tab]','导出');await clickText('.swb summary','导出结构图片');
+        await button('保存图片');
+        await wait('PNG exported from the current frame','window.fixture.images.length===1');
+        const hiddenImage=await cdp.eval('window.fixture.images.at(-1).foregroundPixels');
+        assert.equal(hiddenImage,0);
+        await button('撤销');
+        assert.ok((await canvasImage())!==hiddenView);
+        await button('保存图片');
+        await wait('restored atom is included in the PNG','window.fixture.images.length===2');
+        assert.ok(await cdp.eval('window.fixture.images.at(-1).foregroundPixels')>hiddenImage);
+
+        await button('复制当前帧');
+        await cdp.eval('structureSession.unmount.focusFrame({ordinal:1,step:999})');
+        await wait('stale incoming step is rejected','document.querySelector(".swb-status").textContent.includes("轨迹步号已变化")');
+        await ready();
+        assert.ok(await cdp.eval('[...document.querySelectorAll(".swb button")].some(node=>node.textContent==="返回轨迹" && !node.hidden)'),
+            'a failed link leaves the editing copy active');
+        await cdp.eval('structureSession.unmount.focusFrame({ordinal:1,step:17,ionic:2})');
+        await frame(2,17);
         assert.deepEqual(cdp.errors,[]);assert.deepEqual(f.unexpected,[]);
         console.log('Fixed rotations, display undo and redo, mirror styles, and reusable presets passed');
         return;

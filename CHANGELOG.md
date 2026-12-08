@@ -1,5 +1,19 @@
 # 更新日志 · Changelog
 
+## 2.0.12 — 2026-12-08
+
+### English
+
+- Jumping or scrubbing back to the displayed frame keeps hidden objects, selection, and undo history. Image export uses the retained view.
+- A pointer press on one trajectory frame cannot select an object on the next frame.
+- If a link from calculation analysis fails validation, the current working copy stays open.
+
+### 简体中文
+
+- 用帧序号、原始步号或滑条重新定位到当前帧时，保留隐藏对象、选区和撤销记录。图片导出采用保留后的画面。
+- 鼠标按下与松开之间如果切了帧，会忽略这次点选，避免误选新帧上的对象。
+- 计算分析联动帧校验失败时，保留当前打开的编辑副本。
+
 ## 2.0.11 — 2026-12-08
 
 ### English

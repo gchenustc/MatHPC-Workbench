@@ -605,6 +605,101 @@ async function exercise(cdp, f) {
     const canvasImage = () => cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.querySelector(".swb-canvas").toDataURL()))))');
     const listing = () => wait('XDATCAR in the normal file list', '!!document.querySelector("#fileList .open")');
 
+    if (process.env.RDT_FIXED_LAYER_ONLY==='1') {
+        await wait('fixture home','!!document.querySelector("#downloadsHome")');
+        await cdp.eval(`(async()=>{
+            const {mountWorkbench}=await import('/structure/workbench.mjs');
+            const {computePaths}=await import('/structure/particle-analysis.mjs');
+            const host=document.createElement('div');document.querySelector('#app').replaceChildren(host);
+            const frame={cell:[[9,0,0],[0,9,0],[0,0,9]],origin:[0,0,0],pbc:[true,false,true],units:'angstrom',explicitIds:true,
+                atoms:[
+                    {id:1,element:'O',position:[1.6,1.8,4.2],movable:[false,false,false]},
+                    {id:2,element:'O',position:[4.5,1.8,4.2],movable:[true,true,true]},
+                    {id:3,element:'O',position:[7.4,1.8,4.2],movable:[false,true,false]},
+                    {id:4,element:'Si',position:[1.6,4.5,2.8],movable:[true,true,true]},
+                    {id:5,element:'Si',position:[4.5,4.5,2.8],movable:[true,true,true]},
+                    {id:6,element:'Si',position:[7.4,4.5,2.8],movable:[true,true,true]}]};
+            window.fixedDemo={frame,images:[],exports:[]};
+            const makeSource=count=>{
+                const source={format:'extxyz',count,trajectory:count>1,getFrame:async i=>({...frame,step:i})};
+                source.computePaths=(settings,progress)=>computePaths(source,settings,{progress});
+                return source;
+            };
+            window.openFixedFixture=count=>window.stopFixedFixture=mountWorkbench(host,{path:'fixed-layer-demo.vasp',
+                sessionKey:'fixed-layer-test',source:makeSource(count),onClose(){},
+                onExport:result=>fixedDemo.exports.push(result.text),onExportImage:result=>fixedDemo.images.push(result.blob)});
+            openFixedFixture(2);
+        })()`);
+        await wait('fixed demo opens','document.querySelector(".swb-frame-label").textContent.includes("6 个原子")');
+        await clickText('.swb summary','原子与键外观');
+        await clickText('.swb summary','固定原子浸没');
+        const dry=await canvasImage();
+        await cdp.eval(`${field('启用固定层浸没')}.click()`);
+        assert.equal((await canvasImage())===dry,false);
+        assert.match(await cdp.eval('document.querySelector(".swb-fixed-layer-status").textContent'),/b = 20%/);
+        await button('撤销');assert.equal(await cdp.eval(field('启用固定层浸没')+'.checked'),false);
+        await button('重做');assert.equal(await cdp.eval(field('启用固定层浸没')+'.checked'),true);
+        await set('液面位置 (%)',22);
+        await screenshot('156-fixed-layer','.swb-appearance',true);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('fixed-layer status is English','document.querySelector(".swb-appearance").innerText.includes("Plane height · b = 22%")');
+        await screenshot('157-fixed-layer-en','.swb-appearance',true);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+
+        await clickText('.swb [role=tab]','分析');
+        const categoryNames=()=>cdp.eval('[...document.querySelectorAll(".swb-analysis-category > h3")].map(x=>x.textContent)');
+        assert.equal((await categoryNames()).length,4);
+        await clickText('.swb summary','原子迁移轨迹线');
+        assert.match(await cdp.eval('document.querySelector(".swb-trajectory-paths").innerText'),/先在画布或原子表选中/);
+        await screenshot('158-analysis-navigation','.swb-analysis-overview',true);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('analysis categories are English','document.querySelector(".swb-analysis-overview").innerText.includes("Choose analysis by purpose")');
+        await screenshot('159-analysis-navigation-en','.swb-analysis-overview',true);
+        await cdp.eval('document.querySelector(".swb-feature-guide").open=true');
+        await set('Search function','diffusion');
+        await wait('English guide finds diffusion','[...document.querySelectorAll(".swb-feature-entry:not([hidden])")].some(x=>x.textContent.includes("MSD"))');
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await clickText('.swb [role=tab]','导出');
+        await clickText('.swb summary','导出结构图片');
+        await set('图片分辨率',1);
+        await cdp.eval(`${field('透明背景')}.click()`);
+        await button('保存图片');
+        await wait('transparent wet image written','window.fixedDemo.images.length===1');
+        await button('撤销');
+        await button('保存图片');
+        await wait('undo changes the image export','window.fixedDemo.images.length===2');
+        const capture=await cdp.eval(`(async()=>{
+            const summaries=[];
+            for (const file of window.fixedDemo.images) {
+                const bitmap=await createImageBitmap(file);
+                const ctx=new OffscreenCanvas(bitmap.width,bitmap.height).getContext('2d');
+                ctx.drawImage(bitmap,0,0);
+                const pixels=ctx.getImageData(0,0,bitmap.width,bitmap.height).data;
+                let hash=0;
+                for (let i=0;i<pixels.length;i+=4) hash=(Math.imul(hash,31)+pixels[i]+17*pixels[i+3])|0;
+                summaries.push({corner:pixels[3],hash});
+                bitmap.close();
+            }
+            return summaries;
+        })()`);
+        assert.deepEqual(capture.map(item=>item.corner),[0,0]);
+        assert.notEqual(capture[0].hash,capture[1].hash);
+        await set('格式','extxyz');
+        await button('导出');
+        const out=await cdp.eval('window.fixedDemo.exports.at(-1)');
+        assert.match(out,/^6\n/);
+        assert.doesNotMatch(out,/immersion|液面/);
+        await cdp.eval('stopFixedFixture();openFixedFixture(1)');
+        await wait('fixed demo static opens','document.querySelector(".swb-frame-label")?.textContent.includes("6 个原子")');
+        await clickText('.swb [role=tab]','分析');
+        assert.match(await cdp.eval('document.querySelector(".swb-analysis-overview").innerText'),/显示单帧结构/);
+        assert.match(await cdp.eval('document.querySelector(".swb-analysis-note").innerText'),/打开多帧轨迹/);
+        await cdp.eval('stopFixedFixture()');
+        assert.deepEqual(cdp.errors,[]);assert.deepEqual(f.unexpected,[]);
+        console.log('PASS fixed-layer rendering, undo, original structure export, bilingual analysis categories and guide search');
+        return;
+    }
+
     if (process.env.RDT_PERIODIC_ONLY==='1') {
         await wait('fixture home','!!document.querySelector("#downloadsHome")');
         await cdp.eval(`(async()=>{
@@ -843,7 +938,8 @@ async function exercise(cdp, f) {
         assert.match((await exported(9))[1],/Lattice="35(?:\.0+)? /);
         await clickText('.swb [role=tab]','分析');
         assert.match(await cdp.eval('document.querySelector(".swb-msd .swb-analysis-source").textContent'),/原始轨迹/);
-        assert.match(await cdp.eval('document.querySelector(".swb-msd").parentElement.textContent'),/当前工作副本/);
+        assert.match(await cdp.eval('document.querySelector(".swb-analysis-overview").textContent'),/编辑后的单帧结构.*RDF 读取原始结构/);
+        assert.match(await cdp.eval('document.querySelector(".swb-analysis-category .swb-analysis-source").textContent'),/当前工作副本/);
         assert.equal(await cdp.eval('JSON.stringify(window.periodicFixture.frame)'),source);
         await cdp.eval('stopPeriodicFixture()');
         assert.deepEqual(cdp.errors,[]);assert.deepEqual(f.unexpected,[]);

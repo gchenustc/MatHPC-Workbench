@@ -150,6 +150,17 @@
 .swb .swb-fixed-dot { background: var(--swb-viewport); border-width: 2px; }
 .swb .swb-fixed-key[data-has-fixed="false"] { display: none; }
 .swb .swb-inspector { display: grid; min-width: 0; gap: 8px; }
+.swb :is(.swb-analysis-overview,.swb-analysis-category) {
+  display: grid; gap: 7px; padding: 9px; border: 1px solid var(--swb-border); border-radius: 8px; min-width: 0;
+}
+.swb .swb-analysis-overview { background: var(--swb-panel); }
+.swb .swb-analysis-category { scroll-margin-block-start: 4px; }
+.swb :is(.swb-analysis-overview,.swb-analysis-category) h3 { margin: 0; font-size: .9rem; }
+.swb :is(.swb-analysis-overview,.swb-analysis-category) p.swb-hint { margin: 0; overflow-wrap: anywhere; }
+.swb .swb-analysis-original { justify-self: start; }
+.swb .swb-analysis-navigation { display: flex; flex-wrap: wrap; gap: 5px; }
+.swb .swb-analysis-navigation button { font-size: .78rem; text-align: start; white-space: normal; max-width: 100%; }
+.swb .swb-analysis-note { margin: 0; padding: 7px; border-inline-start: 2px solid var(--swb-focus); font-size: .82rem; color: var(--swb-muted); }
 .swb .swb-tool-group {
   min-width: 0;
   border: 1px solid var(--swb-border);

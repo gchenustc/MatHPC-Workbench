@@ -29,6 +29,7 @@ export function mountWorkbenchGuide({el,button,input,field,groups,quick,reveal})
         shortcuts.append(control);
     }
     const items = [];
+    const shortcutsByEntry=new Map();
     for (const [name,entries] of groups) {
         const column = el('section','swb-feature-section');
         column.append(el('h3','',name));
@@ -36,7 +37,7 @@ export function mountWorkbenchGuide({el,button,input,field,groups,quick,reveal})
             const row = el('div','swb-feature-entry');
             const control = button(entry.label,() => open(entry));
             row.append(control,el('p','swb-hint',entry.hint));
-            column.append(row); items.push({entry,row,column});
+            column.append(row); items.push({entry,row,column,control});
         }
         sections.append(column);
     }
@@ -44,7 +45,12 @@ export function mountWorkbenchGuide({el,button,input,field,groups,quick,reveal})
         const query = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
         const visible = [];
         for (const item of items) {
-            const haystack = [item.entry.label,item.entry.hint,item.entry.keywords].join(' ').toLowerCase();
+            const translate=area.ownerDocument.defaultView.rdtLocale?.text ?? (value=>value);
+            const {label,hint,keywords}=item.entry;
+            const haystack = [label,hint,keywords,translate(label),translate(hint)].join(' ').toLowerCase();
+            item.control.disabled=Boolean(item.entry.disabled?.() || item.entry.target?.hidden);
+            const shortcut=shortcutsByEntry.get(item.entry);
+            if (shortcut) shortcut.disabled=item.control.disabled;
             item.row.hidden = !query.every(token => haystack.includes(token));
             if (!item.row.hidden) visible.push(item);
         }
@@ -55,8 +61,11 @@ export function mountWorkbenchGuide({el,button,input,field,groups,quick,reveal})
     search.addEventListener('input',filter);
     search.addEventListener('keydown',event => {
         if (event.key !== 'Enter') return;
-        const first = filter()[0];
+        const first = filter().find(item=>!item.control.disabled);
         if (first) { event.preventDefault(); open(first.entry); }
     });
+    guide.addEventListener('toggle',()=>{if (guide.open) filter();});
+    for (const [i,entry] of quick.entries()) shortcutsByEntry.set(entry,shortcuts.children[i]);
+    filter();
     return area;
 }

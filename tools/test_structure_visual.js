@@ -292,6 +292,42 @@ test('surface depth clips a distant bond and blends a nearer translucent atom in
     assert.equal(depth[0],-Infinity);
 });
 
+test('fixed-layer geometry respects the slab normal, cell origin and full constraints',async()=>{
+    const {fixedLayer,fullyFixed}=await import('../web/structure/visual/fixed-layer.mjs');
+    const fully={position:[2,4,6],movable:[false,false,false]};
+    const partial={position:[2,4,11],movable:[false,true,false]};
+    const frame={cell:[[4,0,0],[1,4,0],[2,1,10]],origin:[1,3,4],pbc:[true,true,false],atoms:[fully,partial]};
+    const model=fixedLayer(frame);
+    assert.equal(model.axis,'c');
+    assert.ok(Math.abs(model.level-.2)<1e-12);
+    assert.equal(model.polygon.length,4);
+    assert.ok(model.polygon.every(point=>Math.abs(model.distance(point))<1e-12));
+    assert.ok(model.distance([2,4,5])<0);
+    assert.ok(model.distance([2,4,7])>0);
+    assert.ok(fullyFixed(fully));
+    assert.equal(fullyFixed(partial),false);
+    assert.equal(fixedLayer({...frame,atoms:[partial]}).reason,'fixed');
+    assert.equal(fixedLayer({...frame,pbc:[false,false,false]}).reason,'cell');
+    assert.equal(fixedLayer(frame,{axis:'b',height:0}).level,0);
+});
+
+test('immersion changes only the fixed surface below the plane and preserves alpha',async()=>{
+    const {createSurfaceBuffer}=await import('../web/structure/visual/surface-depth.mjs');
+    const {immersionCoverage}=await import('../web/structure/visual/fixed-layer.mjs');
+    const raster=createSurfaceBuffer();
+    const fixed={kind:'atom',p:{x:8.5,y:8.5,z:1},r:5,dz:.2,color:'#ff0000',material:'flat',opacity:.6};
+    const mobile={...fixed,p:{x:25.5,y:8.5,z:1}};
+    const immersion={normal:[0,1,0],offset:0};
+    const dry=new Uint8ClampedArray(raster.paint(34,18,34,18,[fixed,mobile]));
+    const wet=raster.paint(34,18,34,18,[{...fixed,immersion},mobile]);
+    const at=(pixels,x,y)=>[...pixels.slice((y*34+x)*4,(y*34+x)*4+4)];
+    assert.deepEqual(at(wet,8,5),at(dry,8,5));
+    assert.notDeepEqual(at(wet,8,11).slice(0,3),at(dry,8,11).slice(0,3));
+    assert.equal(at(wet,8,11)[3],at(dry,8,11)[3]);
+    assert.deepEqual(at(wet,25,11),at(dry,25,11));
+    assert.ok(immersionCoverage({normal:[0,0,-1],offset:0},0,0,1,.1)>0);
+});
+
 test('element RGB and HSL controls round-trip without changing the stored RGB color',async()=>{
     const {hexToHsl,hslToHex}=await import('../web/structure/visual/color-value.mjs');
     for (const hex of ['#ffffff','#000000','#808080','#ff0000','#123456','#3050f8','#f0c8a0']) {

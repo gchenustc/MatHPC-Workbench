@@ -13,6 +13,7 @@ import {mountPaneTabs} from './analysis-layout.mjs';
 import {mountContextHelp} from './context-help.mjs';
 import {mountRdfPanel} from './rdf-panel.mjs';
 import {mountHydrogenBonds} from './hydrogen-bond-view.mjs';
+import {fixedLayer} from './visual/fixed-layer.mjs';
 import {mountMultiwfnResults} from './multiwfn-view.mjs';
 import {mountComparison} from './comparison.mjs';
 import {mountSymmetryPanel} from './symmetry-panel.mjs';
@@ -214,6 +215,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const cellLineStyles=[['solid','实线'],['dash','虚线'],['dot','点线']];
   const defaultAppearance = () => ({size:1,atomOpacity:1,depthBlur:0,depthSlope:1,ambient:.31, background:'default', custom:'#243348', styles:new Map(), cell:{...defaultCellStyle},
     wrap:false, material:'gloss', light:'left', intensity:.72, shadows:false,
+    fixedLayer:{enabled:false,axis:'auto',height:null},
     bond:{material:'cylinder',width:1,opacity:1,scheme:'element',color:'#8ea5c0'}});
   const appearance = defaultAppearance();
   let atomOpacities=new Map(),bondOpacities=new Map();
@@ -240,6 +242,11 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     if (Number.isFinite(saved?.depthBlur) && saved.depthBlur>=0 && saved.depthBlur<=1) appearance.depthBlur=saved.depthBlur;
     if (saved) appearance.depthSlope=Number.isFinite(saved.depthSlope) && saved.depthSlope>=0 && saved.depthSlope<=4 ? saved.depthSlope : 1;
     if (Number.isFinite(saved?.ambient) && saved.ambient>=0 && saved.ambient<=1) appearance.ambient=saved.ambient;
+    if (saved?.fixedLayer) {
+      const {enabled,axis,height}=saved.fixedLayer;
+      appearance.fixedLayer={enabled:enabled===true,axis:['a','b','c'].includes(axis) ? axis : 'auto',
+        height:Number.isFinite(height) && height>=0 && height<=1 ? height : null};
+    }
     const bond = saved?.bond;
     if (bondMaterials.some(([key]) => key === bond?.material)) appearance.bond.material = bond.material;
     if (Number.isFinite(bond?.width) && bond.width >= .2 && bond.width <= 4) appearance.bond.width = bond.width;
@@ -897,7 +904,28 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     items:[['selected','选中键'],['pair','按元素对'],['connected','连接所选原子的键'],['filtered','两端均符合原子表筛选']],targets:bondOpacityTargets,
     apply:(keys,value)=>applyOpacity(bondOpacities)(keys,value),defaultOpacity:()=>appearance.bond.opacity,
     options:[{mode:'pair',node:field('键端元素 A',pairA)},{mode:'pair',node:field('键端元素 B',pairB)}]});
-  const atomAppearanceCard=toolCard('原子外观',[appearanceRow,elementAppearance,atomOpacityEditor.form],true);
+  const fixedLayerToggle=input('checkbox');
+  const fixedLayerAxis=choices([['auto','自动（薄膜法向优先）'],...CELL_AXES.map(axis=>[axis,axis])]);
+  const fixedLayerHeight=input('number',{min:0,max:100,step:'any',placeholder:'自动 · 最高全固定层'});
+  const fixedLayerStatus=el('p','swb-hint swb-fixed-layer-status');
+  fixedLayerStatus.setAttribute('role','status');
+  const fixedLayerRow=el('div','swb-toolbar');
+  const fixedLayerSettings=el('div','swb-toolbar');
+  fixedLayerRow.append(field('启用固定层浸没',fixedLayerToggle,'仅给液面以下的全固定原子表面着色。部分固定仍用黄色圈标记。'));
+  fixedLayerSettings.append(field('液面晶轴',fixedLayerAxis,'液面平行于其余两根晶格向量。自动优先选二维周期薄膜的非周期轴，其他情况使用 c。'),
+    field('液面位置 (%)',fixedLayerHeight,'按所选轴的分数坐标设置。留空时位于最高全固定原子的中心高度。'));
+  const fixedLayerCard=toolCard('固定原子浸没',[fixedLayerRow,fixedLayerSettings,fixedLayerStatus]);
+  let fixedLayerCache;
+  fixedLayerToggle.addEventListener('change',()=>{appearance.fixedLayer.enabled=fixedLayerToggle.checked;saveAppearance();});
+  fixedLayerAxis.addEventListener('change',()=>{appearance.fixedLayer.axis=fixedLayerAxis.value;saveAppearance();});
+  const commitFixedHeight=()=>{
+    if (!fixedLayerHeight.validity.valid) {fixedLayerHeight.reportValidity();return;}
+    appearance.fixedLayer.height=fixedLayerHeight.value==='' ? null : fixedLayerHeight.valueAsNumber/100;
+    saveAppearance();
+  };
+  fixedLayerHeight.addEventListener('change',commitFixedHeight);
+  fixedLayerHeight.addEventListener('keydown',event=>{if (event.key==='Enter') {event.preventDefault();commitFixedHeight();}});
+  const atomAppearanceCard=toolCard('原子外观',[appearanceRow,elementAppearance,atomOpacityEditor.form,fixedLayerCard],true);
   const bondAppearanceCard=toolCard('键外观',[bondAppearance,bondOpacityEditor.form]);
   appearancePanel.append(el('summary','','原子与键外观'),atomAppearanceCard,bondAppearanceCard);
   for (const card of [appearancePanel,atomAppearanceCard,bondAppearanceCard]) card.addEventListener('toggle',refreshOpacityEditors);
@@ -1338,6 +1366,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     cancel:source.cancelPaths,exportData:onExportAnalysis,onChange:()=>renderVisual(),fit:()=>cameraAction(()=>viewport.fit()),
     returnOriginal:()=>{if (draftView && isTrajectory) switchFrameView();}});
   paths.panel.hidden = !isTrajectory;
+  msd.panel.hidden = !isTrajectory;
   const trajectoryEventPanel=mountTrajectoryEvents({...mountControls,frame:()=>sourceFrame,available:()=>count,read:readAdjustedFrame,
     selected:()=>draftView ? [] : [...checkedAtoms].map(index=>sourceFrame?.atoms[index]).filter(Boolean),
     seek:index=>{
@@ -1421,13 +1450,38 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   onSubmit(batchForm,prepareBatch);
   const stylePresets=mountStylePresets({...mountControls,capture:captureStyle,apply:applyStyle,
     ready:()=>Boolean(active() && !loading && !editReview)});
+  const analysisOverview=el('section','swb-analysis-overview');
+  analysisOverview.setAttribute('aria-label','分析入门');
+  const analysisContext=el('p','swb-hint');analysisContext.setAttribute('role','status');
+  const analysisOriginal=button('查看原始轨迹',()=>{if (draftView && isTrajectory) switchFrameView();},'swb-analysis-original');
+  const analysisNavigation=el('div','swb-analysis-navigation');
+  analysisOverview.append(el('h3','','按问题选分析'),analysisContext,analysisOriginal,analysisNavigation);
+  const analysisGroups=[
+    ['观察当前结构','看晶面、近邻或原子属性时，从这里开始。空间群识别需要完整晶胞和已知元素。',
+      selectionTools.panel,planePanel,coordinationPanel,symmetry.panel],
+    ['运动、扩散与事件','用轨迹追踪路径、检测局部变化，或从 MSD 的线性区间拟合扩散系数。',
+      paths.panel,msd.panel,trajectoryEventPanel.panel,lammpsProperties?.panel],
+    ['配位、氢键与电子结构','RDF 统计一组原子的邻近距离，氢键可画在当前结构上。电子结构结果从配套文件导入。',
+      rdf.panel,hydrogen.panel,electronic.panel],
+    ['结构与轨迹对照','用同一帧编号、步号或时间对齐另一结构或轨迹，也可核对工作副本的编辑。',
+      comparison.panel]
+  ].map(([title,description,...panels])=>{
+    const region=el('section','swb-analysis-category');
+    const heading=el('h3','',title);heading.tabIndex=-1;
+    region.append(heading,el('p','swb-hint',description),...panels.filter(Boolean));
+    analysisNavigation.append(button(title,()=>{
+      heading.focus({preventScroll:true});
+      region.scrollIntoView({block:'start'});
+    }));
+    return region;
+  });
+  if (!isTrajectory) analysisGroups[1].append(el('p','swb-analysis-note','此文件是单帧结构。打开多帧轨迹后可使用迁移轨迹、MSD 和事件分析。'));
   const atomTablePage=toolGroup('原子表',false,atomTable);
   const toolPageEntries=[
     ['display',toolGroup('显示',true,imagePanel,cellLines,appearancePanel,lightingPanel,bondSettings,stylePresets.panel,toolCard('测量',[measurePanel]))],
     ['atoms',atomTablePage],
     ['edit',editTools],
-    ['analysis',toolGroup('分析',false,selectionTools.panel,...(lammpsProperties ? [lammpsProperties.panel] : []),paths.panel,...(isTrajectory ? [trajectoryEventPanel.panel] : []),
-      planePanel,coordinationPanel,hydrogen.panel,electronic.panel,comparison.panel,symmetry.panel,msd.panel,rdf.panel)],
+    ['analysis',toolGroup('分析',false,analysisOverview,...analysisGroups)],
     ['export',toolGroup('导出',false,imageExportPanel,toolCard('导出当前帧',[exportPanel],true),batchPanel)]
   ];
   const toolPages=toolPageEntries.map(([,pane])=>pane);
@@ -1932,6 +1986,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     material.value = appearance.material; light.value = appearance.light;
     intensity.value=percent(appearance.intensity);ambient.value=percent(appearance.ambient);
     atomOpacity.value=percent(appearance.atomOpacity);depthBlur.value=percent(appearance.depthBlur);shadows.checked=appearance.shadows;
+    fixedLayerToggle.checked=appearance.fixedLayer.enabled;
+    fixedLayerAxis.value=appearance.fixedLayer.axis;
+    fixedLayerHeight.value=appearance.fixedLayer.height===null ? '' : percent(appearance.fixedLayer.height);
     depthSlope.value=percent(appearance.depthSlope);
     bondMaterial.value = appearance.bond.material; bondWidth.value = percent(appearance.bond.width);
     bondOpacity.value = percent(appearance.bond.opacity);
@@ -2152,10 +2209,21 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     doping?.update();
     selectionTools.update(); paths.update(); modeling.update();
     updateBatchRange();
+    const showingCopy=draftView && (isTrajectory || draft?.edited);
+    const analysisCaption=!active() ? '正在准备结构数据。' : showingCopy && isTrajectory
+      ? '当前显示工作副本。本帧工具读取副本，轨迹统计仍读取源文件。'
+      : showingCopy ? '当前显示编辑后的单帧结构。本帧工具读取副本，RDF 读取原始结构。'
+        : isTrajectory ? '当前显示原始轨迹。运动与扩散分析需要至少两帧，先确认帧范围与坐标来源。'
+        : '当前显示单帧结构。可分析晶胞、近邻、氢键和关联电子结构数据。';
+    if (analysisContext.dataset.caption!==analysisCaption) {
+      analysisContext.dataset.caption=analysisCaption;
+      analysisContext.textContent=analysisCaption;
+    }
+    analysisOriginal.hidden=!isTrajectory || !draftView;
     for (const {node,kind} of analysisSources) {
-      const label=kind==='comparison' ? '原始轨迹或结构与对比文件'
+      const label=kind==='comparison' ? isTrajectory ? '原始轨迹与对比文件' : '原始结构与对比文件'
         : kind==='source' ? '原始轨迹'
-        : draftView ? '当前工作副本' : '原始轨迹 · 当前帧';
+        : showingCopy ? '当前工作副本' : isTrajectory ? '原始轨迹 · 当前帧' : '原始结构';
       const frame=kind==='source' || kind==='comparison' ? sourceFrame : active();
       const note=kind==='hydrogen' && isTrajectory ? '占据率读取原始轨迹' : '';
       const caption=frame ? [label,note,unitsLabel(frame)].filter(Boolean).join(' · ') : '';
@@ -2917,6 +2985,18 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const geometryPreview = preview && editReview.anchor!==atomForm;
     const wrapped = wrapForDisplay(preview ? editReview.frame : active());
     const frame = wrapped.frame;
+    const {enabled,axis,height}=appearance.fixedLayer;
+    if (enabled && (fixedLayerCache?.frame!==frame || fixedLayerCache?.axis!==axis || fixedLayerCache.height!==height))
+      fixedLayerCache={frame,axis,height,model:fixedLayer(frame,{axis,height})};
+    const water=enabled ? fixedLayerCache.model : null;
+    fixedLayerSettings.hidden=!enabled;
+    const waterCaption=!water ? '' : water.reason==='cell' ? '需要有效晶胞和至少一个已确认的周期方向。'
+      : water.reason==='fixed' ? '当前结构没有三个方向均固定的原子。' : `液面位置 · ${water.axis} = ${fmt(100*water.level)}%`;
+    if (fixedLayerStatus.dataset.caption!==waterCaption) {
+      fixedLayerStatus.dataset.caption=waterCaption;
+      fixedLayerStatus.textContent=waterCaption;
+    }
+    fixedLayerStatus.hidden=!waterCaption;
     const {bonds, issue} = renderedBonds(frame);
     const hiddenBonds = !geometryPreview && hiddenPrimaryBonds.size ? new Set(bonds.filter(bond=>hiddenPrimaryBonds.has(primaryBondKey(frame,bond)))) : null;
     let visible = geometryPreview ? null : displayedAtoms();
@@ -3091,6 +3171,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       .map(line=>({position:line.to,color:line.color,size:1.5,opacity:.82}));
     viewport.update(frame, geometryPreview ? -1 : selected, preview ? [] : points ?? [], {
       ...scene, renderMode:render, overlays:overlays.checked, bonds, selectedBond:preview ? null : selectedBond, angstrom:isAngstrom(frame), units,
+      fixedLayer:water && !water.reason ? water : null,
       mirrorStyle:mirrorStyle.value,isOutsideAtom:outside.isOutside,
       isAtomSelected:!preview && (checkedAtoms.size || checkedMirrors.size) ? (i,shift)=>shift ?
         (!showPrimary && checkedAtoms.has(i) || checkedMirrors.has(imagePickKey(i,shift))) : checkedAtoms.has(i) : null,
@@ -3140,7 +3221,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     }
     measureOverlay.hidden=!mode;
     measureOverlay.textContent=mode ? measureOut.textContent : '';
-    renderBatch(); renderCoordination(); renderVisual(points);
+    paths.update();renderBatch(); renderCoordination(); renderVisual(points);
     doping?.update();
   }
   function renderFrameLabel() {
@@ -3615,7 +3696,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       return {display:state,visibility:visibilityState(),view:viewport.captureRelativeView(),family:styleFamily(frame),layout:atomLayoutKey(frame)};
     }
     delete state.appearance.wrap;
-    return {display:{appearance:state.appearance,fields:readSessionFields(basicDisplayFields)}};
+    const {fixedLayer,...appearance}=state.appearance;
+    return {display:{appearance,fields:readSessionFields(basicDisplayFields)}};
   }
   function applyStyle({kind,style}) {
     const frame=active(), system=kind==='system';

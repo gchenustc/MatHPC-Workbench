@@ -1,5 +1,15 @@
 # 更新日志 · Changelog
 
+## 2.1.1 · Local build / 本机版本
+
+- **Fixed-layer immersion.** Display a translucent guide plane in a periodic cell and tint the part of each fully fixed atom below it. Choose a lattice axis and an automatic or manual height. Partially fixed atoms retain their constraint rings. The guide and tint follow image export.
+- **Analysis navigation.** Group tools by the question they answer. Show the input source, frame and selection requirements, and a shortcut from a working copy to the original trajectory. The tool finder searches English terms in the English interface.
+- **English terminology.** Corrected 190 interface entries across structure editing, VASP, CP2K, LAMMPS and Multiwfn. [Audit](docs/analysis-english-audit.md)
+
+- **固定层浸没。** 在周期晶胞内绘制半透明参考面，只着色液面以下的全固定原子表面。可选晶轴与自动或手动高度。部分固定原子继续用约束圈标记，参考面和着色随图片导出。
+- **分析导航。** 按用途归类工具，提示数据来源、帧数和选区要求，并可从副本切回原始轨迹。英文界面的功能查找支持英文词。
+- **英文术语。** 修正结构编辑、VASP、CP2K、LAMMPS 和 Multiwfn 的 190 处界面文案。[排错记录](docs/analysis-english-audit.md)
+
 ## 2.1.0
 
 ### English

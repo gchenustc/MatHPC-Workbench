@@ -286,6 +286,10 @@ If a trajectory opens before any frame has been indexed, the first complete fram
 1. In **Display → Atom and bond appearance → Atom appearance**, set the overall scale or choose an element and set its size. Expand **Element color** to see the palette and both RGB and HSL. Changing either set of values or picking a color updates the other controls and the structure.
 2. Under **Atom appearance**, set the overall opacity. It starts at 100%. Use **Selected atoms**, **Current element**, or **Atom table filter results** to apply a separate value to the matching atoms. **Use overall setting** clears those overrides. Apply or clear selected-atom color overrides in the same section.
    Enable **Highlight fixed atoms** to show yellow rings at each fixed atom's depth. An opaque foreground atom hides the overlapping part of a ring. The same rule applies to periodic images and image exports.
+   Open **Display → Atom and bond appearance → Atom appearance → Fixed-layer immersion** and enable **Show immersed fixed atoms**. The view requires a valid cell with a confirmed periodic axis. The plane is parallel to the other two lattice vectors. Auto uses the nonperiodic axis of a two-dimensional periodic slab, or c for other cells. Leave **Plane height (%)** empty to place the plane at the highest fully fixed atom's center, or enter a fractional height from 0 to 100 percent.
+   The tint applies to the surface below the plane on fully fixed atoms. Mobile atoms at the same height keep their appearance, and partially fixed atoms can still be marked by yellow rings. PNG and TIFF show the effect. Structure files retain their normal coordinate and constraint data.
+
+![Fixed-layer immersion with fully fixed, free and partly fixed atoms at the same height](images/157-fixed-layer-en.png)
 3. Set **Depth of field blur (%)** and **Depth blur slope (%)** under **Display → Material and lighting**. The first sets the maximum blur and the second controls how quickly it increases with camera depth. A sphere or an inclined bond can show varying blur across its surface. A slope of 100% uses the default rate, lower values give a gentler transition, and 0% keeps the scene sharp. PNG and TIFF use the same settings, including transparent images.
 4. Open **Materials and lighting** to choose the shared surface material, light direction and intensity. **Satin ceramic** has broad highlights. In the two-column layout the narrower side tools end level with the bottom of the whole structure panel. Scroll inside the side tools to see expanded content.
 
@@ -557,6 +561,17 @@ In either selection-based mode, changing the selected host sites clears the exis
 ![Background doping ZIP packing and cancellation](images/106-doping-archive-progress-en.png)
 
 ## 3. Trajectory, local structure, and Multiwfn
+
+Open **Analysis** and use **Choose analysis by purpose** to jump to a group. Check the data source in each panel. Tools for the current frame use the working copy while editing. MSD, RDF and trajectory events read the original file. Select **View original trajectory** before tracing paths from an edited copy.
+
+| Question | Group | Tools |
+| --- | --- | --- |
+| What is the geometry, local coordination or symmetry of this frame? | Inspect the current structure | Atom sets and colors, planes and layers, coordination analysis, space group and standard cell |
+| Where did atoms move, how fast did they diffuse, or when did a change occur? | Motion, diffusion and events | Migration paths, MSD and diffusion, trajectory events, LAMMPS per-atom history |
+| How are neighbors and hydrogen bonds distributed? What do the electronic results show? | Coordination, hydrogen bonds and electronic structure | RDF, hydrogen bonds, imported electronic results |
+| What differs between two frames, structures or cases? | Compare structures and trajectories | Side-by-side, overlay and working-copy comparison |
+
+![Analysis navigator with four groups and source guidance](images/159-analysis-navigation-en.png)
 
 - [3.1 MSD, unwrapping, drift correction, and diffusion](#msd)
 - [3.2 RDF, coordination statistics, and presets](#rdf)

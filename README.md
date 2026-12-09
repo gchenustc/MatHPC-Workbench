@@ -17,7 +17,7 @@ RemoteDrive-Term is a local Windows workbench for materials modeling and atomist
 | Manage remote calculations | Files, Terminal, Jobs, Transfers | Upload and download, preview and diff, job monitoring, and case navigation |
 | Inspect and edit structures | Open a recognized structure file | Trajectories, supercells, bulk atom operations, working-copy sessions, before-and-after comparison, and PNG/TIFF at exact dimensions |
 | Build doped structures | Structure workbench → Edit → Substitutional doping | Manual substitutions, reproducible variants, symmetry and reference exclusions, highlighted previews, POSCAR and ExtXYZ ZIP |
-| Analyze trajectories | Structure workbench → Analysis | MSD and diffusion, RDF and coordination, hydrogen bonds, occupancy, and trajectory events |
+| Analyze structures and trajectories | Structure workbench → Analysis | Choose a tool by purpose and check the data source. Analyze current geometry, motion and diffusion, local interactions, or compare structures and trajectories. |
 | Inspect VASP output | Open OUTCAR or a case's electronic analysis | Energies, temperature, forces, moments, bands, DOS, work functions, and DAT |
 | Inspect CP2K output | Right-click the actual output → CP2K analysis | Time series, matching PDB/XYZ frames, restart comparisons, NEB, vibrations, and free energy |
 | Inspect LAMMPS output | Open log.lammps or right-click any transcript → LAMMPS analysis | Thermo plots by run, column mapping, DAT export, and linked dump frames or data reference structures |

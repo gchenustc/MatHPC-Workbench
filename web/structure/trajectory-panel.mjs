@@ -42,6 +42,7 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
         field('高亮轨迹原子',inspect,'可在这里选择原子，也可以点击图中的轨迹线。'));
     display.hidden = true;
     const status = el('p','swb-measure'); status.setAttribute('role','status');
+    const prerequisites=el('p','swb-hint');
     const progress = el('progress','swb-msd-progress'); progress.hidden = true; progress.setAttribute('aria-label','轨迹线读取进度');
     const caption = el('div','swb-particle-key'); caption.hidden = true;
     const coordinateGuide=el('details','swb-path-coordinate-guide');
@@ -59,7 +60,7 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
     const times = el('span','');
     caption.append(el('span','','轨迹颜色'),gradient,times);
     form.append(el('p','swb-hint','选择追踪对象和帧范围。绘制后可在主视图查看，并导出每个原子的三维路径和采样帧号。'),
-        range,actions,advancedControls(el,settings),display,caption,markers,status,coordinateGuide,progress,details,stale);
+        range,prerequisites,actions,advancedControls(el,settings),display,caption,markers,status,coordinateGuide,progress,details,stale);
     panel.append(title,form);
     onSubmit(form,calculate);
     for (const control of [colors,follow]) control.addEventListener('change',()=>{syncLegend();onChange?.();});
@@ -69,6 +70,7 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
     inspect.addEventListener('change',()=>onChange?.());
     form.addEventListener('input',context.update);
     form.addEventListener('change',context.update);
+    for (const control of [source,assume]) control.addEventListener('change',update);
     end.addEventListener('input',()=>{customEnd = true;});
     const settingsFields = {source,start,end,stride,coordinate,assume,colors,follow};
     function update() {
@@ -78,6 +80,16 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
         const workingCopy=Boolean(count>1 && frame() && !original());
         originalButton.hidden=!workingCopy || !returnOriginal;
         run.disabled=count<2 || running || !compute || workingCopy;
+        const current=frame();
+        const requirement=workingCopy ? '迁移路径需要读取原始轨迹。可先返回原始轨迹。' : count<2 ? '需要至少两帧来绘制迁移路径。'
+            : source.value==='atom' && !current?.atoms[selected()] ? '先在画布或原子表选中一个原子，再选择帧范围。'
+            : source.value==='set' && !selection()?.items.length ? '请先从原始轨迹帧建立一个选择集。'
+            : current && !current.explicitIds && !assume.checked ? '这个文件没有显式原子 ID。确认各帧的原子顺序一致后，再勾选顺序对应。' : '';
+        if (prerequisites.dataset.caption!==requirement) {
+            prerequisites.dataset.caption=requirement;
+            prerequisites.textContent=requirement;
+        }
+        prerequisites.hidden=!requirement;
         context.update();
     }
     function reset() {
@@ -93,7 +105,7 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
         times.textContent = result.useSteps ? '原始步号 '+first.step+'–'+last.step : '帧 '+(first.ordinal+1)+'–'+(last.ordinal+1);
     }
     async function calculate() {
-        if (!compute || running || available()<2) return;
+        if (!compute || running || available()<2 || !original()) return;
         let group = selection();
         if (source.value === 'atom') {
             const current = frame(), index = selected();

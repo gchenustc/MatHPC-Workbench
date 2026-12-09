@@ -339,11 +339,12 @@ When multiple workbench windows are open, saving or deleting a style updates the
 
 1. Enter the start and end for a, b, and c under **Display → Periodic images and supercell**. Press Enter or leave the field to update the supercell in the working copy. The start is inclusive and the end marks the outer face of the last cell. For example, `−1 to 3` along a and `0 to 1` along b and c give `4 × 1 × 1` cells with the original cell second. The canvas and atom table show the generated atoms, and **Export** writes the same structure. A trajectory frame is copied into the editor when needed. Only confirmed periodic axes expand. The limit is 125 cells and 100,000 atoms.
 2. Shift-click or box-select outside atoms, bonds, and boundary endpoints. Keep or hide the entire selection in one action and use Undo to reverse that action.
+   A kept atom immediately shows its inferred bonds to visible endpoints. Restore manually hidden bonds separately.
    Resizing a supercell retains outside settings for unique matches with the same source site and spatial position. The status reports how many settings were carried over, moved inside the actual cell, or could not be matched.
 3. Choose dashed outlines, full spheres, or translucent spheres for **Outside-cell atom style**.
 4. Use the preview markers to identify retained objects.
-5. Enable wrapping to display atoms in the primary cell and update bond geometry and constraint markers. Confirm whether your analysis or structure export requires an actual coordinate transformation.
-6. Turn on **Complete boundary atoms and bonds** in the outside-object controls. It fills the outer faces, edges, and corners of the displayed range. Added bonds connect visible endpoints. Switch it off to remove the automatic copies. Individual keep and hide choices still apply. Automatic completion pauses while showing only manually kept objects.
+5. **Wrap to primary cell (display only)** moves the displayed positions of source atoms that crossed a periodic boundary. Bonds and constraint markers follow the display. The periodic image and boundary controls manage virtual images. Confirm whether your analysis or structure export requires an actual coordinate transformation.
+6. Turn on **Complete boundary atoms and bonds** in the outside-object controls. It fills the outer faces, edges, and corners of the displayed range. The thresholds also apply to outside atoms drawn by periodic bonds and the bonds that lead to them. Manually kept objects can still be shown. Automatic completion pauses while showing only manually kept objects.
 7. Choose **Fractional coordinates** or **Cartesian distance**, enter an optional threshold for each axis, and click **Apply boundary thresholds**. With a single displayed cell, fractional thresholds of `0.1, 0, 0` copy an atom from `(0.1, 0, 0)` to `(1.1, 0, 0)` at the positive a face. A blank or zero threshold matches atoms exactly on the face. Cartesian thresholds use the structure’s length units and the perpendicular distance to the face, including for tilted cells. Enable display wrapping first if source positions have crossed out of the original cell.
 8. Toggle **Show surrounding cells** to show or hide neighboring cells in the viewport and image exports. Changing the range preserves relative framing. Toggling neighbors or boundary completion preserves the camera and display mode. The panel reports structure atoms separately from boundary candidates. **Cell outline** sets the original and replica colors and line styles. Clear **Show internal subcell divisions** to draw only the outer outline.
 
@@ -365,9 +366,11 @@ When multiple workbench windows are open, saving or deleting a style updates the
 6. Reapply bond detection to regenerate display bonds.
 7. To change a constraint, select the atom or group, then open **Edit → Atom constraints**. Use **Single-atom constraints** to set axial mobility. For a trajectory, copy the current frame before editing.
 8. In **Batch constraints**, choose **Selected atoms** or **Atom table matches** and check the target count before applying. The table displays the resulting constraint status.
-9. Select one atom with a visible copy and use **Select copies of this site**. This includes visible supercell copies and virtual images, including endpoints drawn by periodic bonds. Virtual images are selectable without a supercell. For symmetry, first set a tolerance and identify the space group under **Analysis → Space group and standard cell**, then use **Select symmetry equivalents** in the atom table.
+9. Select one atom with a visible copy and use **Select copies of this site**. This includes visible supercell copies and virtual images, including endpoints drawn by periodic bonds. Virtual images are selectable without a supercell. For symmetry, set a tolerance and identify the space group under **Analysis → Space group and standard cell**. Pick an atom or image in the viewport or select one atom row, then use **Select symmetry equivalents** in the atom table. The viewport selects the visible atoms and images in that orbit. The table keeps one row per actual atom.
 
 ![Atom-table actions for copies of a site and symmetry equivalents](images/155-atom-site-selection-en.png)
+
+![Symmetry selection highlighting retained periodic images](images/165-boundary-kept-bonds-en.png)
 
 ![Atom table beside the viewport with two oxygen atoms selected](images/126-workbench-atom-table-en.png)
 

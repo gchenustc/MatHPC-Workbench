@@ -1,5 +1,13 @@
 # 更新日志 · Changelog
 
+## 2.1.3 · Local build / 本机版本
+
+- Boundary thresholds also govern atoms and bonds drawn by automatic periodic bond completion. Manually kept atoms reconnect to visible endpoints, honoring hidden atoms and bonds.
+- Symmetry selection includes visible periodic images. The status bar reports coordinates for source atoms whose positions are already outside the cell.
+
+- 边缘阈值同时控制跨周期键自动带出的胞外原子及其键。手动保留原子后与可见端点重新成键，已有隐藏设置仍生效。
+- 对称等价选择包含可见周期镜像。状态栏可显示源坐标已在晶胞外的原子坐标。
+
 ## 2.1.2 · Local build / 本机版本
 
 - **Atom constraint appearance.** Constraint rings have their own controls for visibility, color, and width. An optional translucent liquid rises above the top of the fixed atoms. Four presets and independent colors for the liquid and immersed atoms are available. Partly fixed atoms can be included. The appearance follows PNG and TIFF export.

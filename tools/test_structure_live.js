@@ -605,6 +605,108 @@ async function exercise(cdp, f) {
     const canvasImage = () => cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.querySelector(".swb-canvas").toDataURL()))))');
     const listing = () => wait('XDATCAR in the normal file list', '!!document.querySelector("#fileList .open")');
 
+    if (process.env.RDT_BOUNDARY_REPAIR_ONLY==='1') {
+        await wait('fixture home','!!document.querySelector("#downloadsHome")');
+        const synthetic=['Boundary test','1','8 0 0','0 8 0','0 0 8','N','2','Cartesian','.5 4 4','7.1 4 4'].join('\n');
+        const open=async text=>{
+            await cdp.eval(`(async()=>{
+                const {mountWorkbench}=await import('/structure/workbench.mjs');
+                const {parseVasp}=await import('/structure/vasp.mjs');
+                window.stopBoundaryFixture?.();
+                const host=document.createElement('div');document.querySelector('#app').replaceChildren(host);
+                const frame=parseVasp(${q(text)}).getFrame(0);
+                window.boundaryTestFrame=frame;
+                const worker=structureWorker();
+                const stop=mountWorkbench(host,{path:'boundary-test.vasp',sessionKey:'boundary-repair',
+                    source:{format:'poscar',count:1,getFrame:()=>frame,
+                        identifySymmetry:(frame,tolerance)=>worker.request('symmetry',{frame,tolerance})},onClose(){}});
+                window.stopBoundaryFixture=()=>{stop();worker.stop();};
+            })()`);
+            await wait('structure frame rendered','!!document.querySelector(".swb-frame-label")?.textContent.includes("个原子")');
+            await set('投影','orthographic');await set('定向观察','2');
+            await clickText('.swb summary','周期镜像与超胞');
+        };
+        const pick=async(index,shift,other=-1)=>{
+            await button('保存会话'); await canvasImage();
+            const point=await cdp.eval(`(()=>{
+                const canvas=document.querySelector('.swb-canvas');
+                canvas.scrollIntoView({block:'center'});
+                const camera=JSON.parse(localStorage.getItem('rdt.structure.session.v1:boundary-repair')).camera;
+                const {atoms,cell}=boundaryTestFrame;
+                const position=atoms[${index}].position.map((n,i)=> {
+                    const shifted=n+${q(shift)}.reduce((sum,s,j)=>sum+s*cell[j][i],0);
+                    return ${other}>=0 ? (shifted+atoms[${other}].position[i])/2 : shifted;
+                });
+                const rel=position.map((n,i)=>(n-camera.center[i])/camera.extent);
+                const [x,y]=camera.orientation.map(row=>row.reduce((sum,n,i)=>sum+n*rel[i],0));
+                const rect=canvas.getBoundingClientRect(),scale=Math.min(rect.width,rect.height)*.36*camera.zoom;
+                return {x:rect.left+rect.width/2+camera.panX+scale*x,y:rect.top+rect.height/2+camera.panY-scale*y};
+            })()`);
+            await cdp.send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',buttons:1,clickCount:1,...point});
+            await cdp.send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',buttons:0,clickCount:1,...point});
+            return cdp.eval('document.querySelector(".swb-selection-status").innerText');
+        };
+        const edge=()=>cdp.eval(field('补全边缘原子和键')+'.click()');
+        const thresholds=async(a,b,c)=>{
+            for(const [axis,value] of [['a',a],['b',b],['c',c]]) await set(`${axis} 轴阈值`,value);
+            await button('应用边缘阈值');
+        };
+        const selectEquivalents=async()=>{
+            await clickText('.swb [role=tab]','分析');
+            await clickText('.swb summary','空间群与标准晶胞');await button('识别空间群');
+            await wait('symmetry results open','Boolean(document.querySelector(".swb-standard-dialog[open]"))');
+            await cdp.eval('document.querySelector(".swb-standard-dialog[open]").close()');
+            await atomTableTab();await button('选中对称等价原子');
+            return cdp.eval('document.querySelector(".swb-status").textContent');
+        };
+        const left=[-1,0,0],right=[1,0,0];
+        await open(synthetic);
+        assert.match(await pick(1,left),/ID 2.*\[-1, 0, 0\]/);
+        await edge();await thresholds(0,0,0);
+        assert.doesNotMatch(await pick(1,left),/晶胞外原子/);
+        assert.doesNotMatch(await pick(1,left,0),/1\.4 Å/,'the corresponding bond is gone too');
+        await set('阈值坐标','cartesian');
+        await thresholds(.92,0,0);
+        assert.match(await pick(0,right),/ID 1.*\[1, 0, 0\]/);
+        await button('保留选中的晶胞外对象');
+        assert.match(await pick(1,left),/ID 2.*\[-1, 0, 0\]/);
+        await button('保留选中的晶胞外对象');
+        await thresholds(0,0,0);
+        await set('晶胞外对象','kept');
+        assert.match(await pick(0,right,1),/1\.4 Å/,'the translated bond reconnects to the retained source endpoint');
+        assert.match(await pick(1,left,0),/1\.4 Å/,'the primary bond reconnects to the retained target endpoint');
+        await button('隐藏选中的晶胞外对象');
+        assert.doesNotMatch(await pick(1,left,0),/1\.4 Å/,'explicit bond hiding takes precedence');
+        assert.match(await pick(0,right),/ID 1/);
+        assert.match(await selectEquivalents(),/已选 4 个原子/);
+        await screenshot('164-boundary-kept-bonds','.swb-atom-table',true);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('English symmetry button and count',
+            'document.querySelector(".swb-atom-table").innerText.includes("Select symmetry equivalents") && document.querySelector(".swb-status").textContent==="Selected atoms: 4"');
+        await screenshot('165-boundary-kept-bonds-en','.swb-atom-table',true);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        if (process.env.RDT_LOCAL_PERIODIC_FILE) {
+            await open(await fs.readFile(process.env.RDT_LOCAL_PERIODIC_FILE,'utf8'));
+            const alongB=[0,1,0];
+            assert.match(await pick(6,alongB),/ID 7.*\[0, 1, 0\]/);
+            await edge();await thresholds(0,0,0);
+            assert.doesNotMatch(await pick(6,alongB),/晶胞外原子/);
+            assert.doesNotMatch(await pick(6,alongB,1),/· 镜像/);
+            await thresholds(0,.1,0);
+            assert.match(await pick(6,alongB),/ID 7.*\[0, 1, 0\]/);
+            assert.match(await selectEquivalents(),/已选 (1[0-9]|[2-9][0-9]) 个原子/);
+            console.log('PASS local cg-N structure: zero threshold, restored b image and symmetry selection');
+        }
+        await open(synthetic.replace('.5 4 4','8.5 4 4'));
+        await edge();await thresholds(0,0,0);
+        assert.match(await pick(0,[0,0,0]),/分数坐标 \(1\.0625, 0\.5, 0\.5\)/,
+            'an input atom beyond the cell face stays present and reports its actual coordinates');
+        await cdp.eval('stopBoundaryFixture()');
+        assert.deepEqual(cdp.errors,[]);
+        console.log('PASS boundary thresholds, kept bonds in both directions, explicit hide and symmetry images');
+        return;
+    }
+
     if (process.env.RDT_FIXED_LAYER_ONLY==='1') {
         await wait('fixture home','!!document.querySelector("#downloadsHome")');
         await cdp.eval(`(async()=>{

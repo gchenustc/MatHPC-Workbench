@@ -617,7 +617,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const edgeInputs=CELL_AXES.map(axis=>input('number',{min:0,step:'any',placeholder:'默认'}));
   edgeControls.append(field('阈值坐标',edgeMode,'笛卡尔距离按到对应晶胞面的垂直距离计算，单位与当前结构一致。'),
     ...edgeInputs.map((node,i)=>field(`${CELL_AXES[i]} 轴阈值`,node)),edgeApply);
-  edgeForm.append(field('补全边缘原子和键',edgeToggle,'补全最外层的面、棱和角。留空或填 0 只补全恰好位于晶胞面上的原子。'),
+  edgeForm.append(field('补全边缘原子和键',edgeToggle,'开启时，跨周期键自动带出的原子也要符合边缘阈值。留空或填 0 只补全晶胞面上的原子，手动保留的对象仍可显示。'),
     edgeControls,edgeError,edgeStatus);
   edgeToggle.addEventListener('change',()=>{
     boundary={...boundary,enabled:edgeToggle.checked};
@@ -667,6 +667,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   let outsidePage=0, shownOutsidePage=-1, shownOutsideEntries;
   const pinOutside=button('保留选中的晶胞外对象',()=>applyOutside('keep'));
   const hideOutside=button('隐藏选中的晶胞外对象',()=>applyOutside('hide'));
+  help.add(pinOutside,'保留的原子会自动与仍可见的端点成键。手动隐藏的键仍然隐藏。');
   const keptMarkNote=el('p','swb-hint swb-kept-mark-note','◆ 青色菱形标记手动保留的原子。');
   keptMarkNote.hidden=true;
   outsideActions.append(imagePicked,pinOutside,hideOutside);
@@ -1688,7 +1689,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       ['键不透明度 (%)','100% 为完全不透明。降低数值后可看到键后方的原子。'],
       ['成键方式','最小镜像可跨越已确认的周期方向。直接笛卡尔使用当前坐标的直线距离。'],
       ['显示键长','在视口标注已画出的键。还可以点击单个键查看精确距离。'],
-      ['回卷到原胞（仅显示）','把越过周期边界的原子映射回原胞，同时更新键和约束标记。'],
+      ['回卷到原胞（仅显示）','把源结构中越过周期边界的原子映射回原胞。周期镜像由显示设置控制。'],
       ['测量坐标','最小镜像适合跨周期的测量，直接笛卡尔适合沿当前画面测量。'],
       ['测量方式','按顺序选择两个、三个或四个原子，可测距离、夹角或二面角。'],
       ['线宽 (px)','决定晶胞边框在视口里的绘制粗细。'],
@@ -2861,15 +2862,13 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   function extendAtomSelection(kind) {
     const frame=active(),index=singleAtomAnchor(),view=pickableCopies;
     if (index<0 || !view || view.source!==frame || loading || editReview) return;
-    const anchor=frame.atoms[index],ids=new Set([anchor.id]);
     let picks;
     if (kind==='family') picks=sameSourcePicks(index);
     else {
       const orbits=symmetry.orbitsFor(frame);
-      if (!orbits) return;
-      for (const [i,atom] of frame.atoms.entries())
-        if (orbits[i]===orbits[index] && atom.element===anchor.element) ids.add(atom.id);
-      picks=frame.atoms.flatMap((atom,i)=>ids.has(atom.id) && view.shown(i,PRIMARY_IMAGE) ? [{index:i}] : []);
+      const orbit=orbits?.[index],element=frame.atoms[index].element;
+      if (orbit==null) return;
+      picks=frame.atoms.flatMap((atom,i)=>orbits[i]===orbit && atom.element===element ? view.occurrences(i) : []);
     }
     selectBox(picks,[],true);
     message(`已选 ${checkedAtoms.size+checkedMirrors.size} 个原子`);
@@ -2994,23 +2993,27 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     } catch (error) {issue=errorText(error);}
     return imageGeometry={frame,range,edges,region,additions,issue};
   }
-  function boundEdgeBonds(images,bonds,imageAt,filter) {
-    if (!bonds.length || !images.some(image=>image.boundaryAtoms)) return false;
+  function collectSparseBonds(images,bonds,imageAt,filter) {
+    const sparse=images.filter(image=>image.bondCandidates);
+    if (!bonds.length || !sparse.length) return false;
     const byStart=new Map();
     for (const bond of bonds) {
       if (!byStart.has(bond.i)) byStart.set(bond.i,[]);
       byStart.get(bond.i).push(bond);
     }
     let count=0,limited=false;
-    for (const image of images) if (image.boundaryAtoms) {
-      for (const index of filter?.required ?? []) for (const bond of byStart.get(index) ?? [])
-        if (filter?.keptBond(bond,image.shift)) image.boundaryBonds.add(bond);
-      for (const index of image.boundaryAtoms) for (const bond of byStart.get(index) ?? []) {
-        if (image.boundaryBonds.has(bond)) continue;
-        const targetShift=image.shift.map((n,i)=>n+bond.shift[i]);
-        if (!imageAtomShown(bond.j,imageAt(targetShift),{outside:filter})) continue;
-        if (count>=12_000) {limited=true;break;}
-        image.boundaryBonds.add(bond);count++;
+    const scene={outside:filter};
+    for (const image of sparse) {
+      const starts=new Set([...(image.boundaryAtoms ?? []),...(filter?.required ?? [])]);
+      for (const index of starts) {
+        if (!imageAtomShown(index,image,scene)) continue;
+        for (const bond of byStart.get(index) ?? []) {
+          if (filter?.keptBond(bond,image.shift)) {image.bondCandidates.add(bond);continue;}
+          const targetShift=image.shift.map((n,i)=>n+bond.shift[i]);
+          if (!imageAtomShown(bond.j,imageAt(targetShift),scene) || filter?.bond(bond,image.shift,image.retainedOnly,true)===false) continue;
+          if (count>=12_000) {limited=true;continue;}
+          image.bondCandidates.add(bond);count++;
+        }
       }
     }
     return limited;
@@ -3072,10 +3075,10 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const showPrimary=region.includePrimary;
     tableImageDelta=showPrimary ? PRIMARY_IMAGE.delta : region.images[0]?.delta ?? PRIMARY_IMAGE.delta;
     const all=new Map(region.images.map(image=>[image.shift.join(','),image]));
-    for (const image of additions.images) all.set(image.shift.join(','),{...image,boundaryBonds:new Set()});
+    for (const image of additions.images) all.set(image.shift.join(','),{...image,bondCandidates:new Set()});
     for (const image of filter?.images ?? []) {
       const key=image.shift.join(',');
-      if (!all.has(key)) all.set(key,{...image,retainedOnly:true});
+      if (!all.has(key)) all.set(key,{...image,retainedOnly:true,bondCandidates:new Set()});
     }
     const images=[...all.values()];
     const baseVisible=visible;
@@ -3083,7 +3086,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const layerView=layer && layerMode.value!=='all' && {matching:layer.matching,contains:layer.contains,isolate:layerMode.value==='only'};
     const imageByShift=new Map(images.map(image=>[image.shift.join(','),image]));
     const imageAt=shift=>showPrimary && !shift.some(Boolean) ? PRIMARY_IMAGE : imageByShift.get(shift.join(','));
-    const edgeBondsLimited=boundEdgeBonds(images,bonds,imageAt,filter);
+    const edgeBondsLimited=collectSparseBonds(images,bonds,imageAt,filter);
     let lostFocus=false;
     if (!preview) {
       atomPickScope=pickScope(frame,visualSelection.visible,onlyOutside ? filter : undefined);
@@ -3107,7 +3110,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       return mirrorAtomSample(frame?.atoms.length ?? 0,sampledImages,visible,preview ? -1 : (pickedMirrorAtom?.index ?? selected));
     }
     visible=selectionVisibility();
-    const scene={visible,hiddenBonds,outside:filter,mirrorSample:sampleMirrors(),requiredMirrorAtoms:filter?.required,repeatImageBonds,layer:layerView};
+    const scene={visible,hiddenBonds,outside:filter,mirrorSample:sampleMirrors(),requiredMirrorAtoms:filter?.required,repeatImageBonds,layer:layerView,
+      allowImplicitEndpoints:!edges};
     let removedMirror=false, crossingBonds;
     function crossingAt(index) {
       if (renderMode.value!=='ball-stick' || appearance.bond.opacity<=0 && !bondOpacities.size) return [];
@@ -3203,7 +3207,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     pickedAtom.textContent = activePick && target?.kind==='atom' ? '晶胞外原子 · '+target.label
       : activePick && atom ? `原子 #${selected+1} · ${atom.element ?? '未识别'} · ID ${atom.id}` : '';
     pickedAtom.hidden=!pickedAtom.textContent;
-    const positionIndex=target?.kind==='atom' ? pickedMirrorAtom?.index : selected;
+    const positionIndex=pickedMirrorAtom?.index ?? selected;
     const shownPosition=activePick && frame?.atoms[positionIndex]?.position;
     if (shownPosition) {
       let point=shownPosition;
@@ -3233,7 +3237,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const style = polyhedronStyle.value;
     const electronicView=preview ? {lines:[],points:[]} : electronic.visual(active(),frame,wrapped.moved>0);
     const shownAtom=(i,shift=PRIMARY_IMAGE.shift)=>(!visible || visible.has(i)) &&
-      filter?.atom(i,shift)!==false && (!layerView?.isolate || layerView.matching.has(i));
+      filter?.atom(i,shift)!==false && (!layerView?.isolate || layerView.matching.has(i)) &&
+      (!edges || !shift.some(Boolean) || imageAtomShown(i,imageAt(shift),scene));
     const hydrogenLines=(preview ? [] : hydrogen.visual(frame) ?? []).filter(line=>
       shownAtom(line.h) && shownAtom(line.d,line.donorShift) && shownAtom(line.a,line.shift));
     const electronicLines=electronicView.lines.filter(line=>line.indices ?
@@ -3266,7 +3271,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       coordination:result && !layerView?.isolate && {neighbors:result.neighbors, faces:style === 'both' || style === 'faces' ? result.hull.faces : [],
         edges:style === 'both' || style === 'edges' ? result.hull.edges : [], picked:pickedNeighbor}
     });
-    pickableCopies=preview || !frame ? null : {source:active(),shown,occurrences};
+    pickableCopies=preview || !frame ? null : {source:active(),occurrences};
     renderAtomTable();
     refreshOpacityEditors();
   }

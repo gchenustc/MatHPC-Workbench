@@ -28,7 +28,7 @@ test('depth slope changes blur growth while preserving the near plane and upper 
 test('boundary images only draw copies and bonds with visible endpoints; explicit hides still apply',()=>{
   const frame={atoms:[{position:[0,0,0]},{position:[1,0,0]}]};
   const bond={i:0,j:1,shift:[0,0,0]};
-  const image={shift:[1,0,0],delta:[10,0,0],boundaryAtoms:new Set([0,1]),boundaryBonds:new Set([bond])};
+  const image={shift:[1,0,0],delta:[10,0,0],boundaryAtoms:new Set([0,1]),bondCandidates:new Set([bond])};
   const at=shift=>shift[0]===0 ? PRIMARY_IMAGE : image;
   const scene={repeatImageBonds:false,mirrorSample:new Set()};
   assert.ok(imageAtomShown(0,image,scene));
@@ -37,6 +37,33 @@ test('boundary images only draw copies and bonds with visible endpoints; explici
   assert.equal(bondImagePlacement(frame,bond,image,{...scene,outside},at),null);
   image.boundaryAtoms.delete(1);
   assert.equal(bondImagePlacement(frame,bond,image,scene,at),null);
+});
+
+test('implicit crossing endpoints respect boundary completion and rejoin kept atoms in either bond direction', async()=>{
+  const {createPeriodicVisibility}=await import('../web/structure/periodic-visibility.mjs');
+  const frame={cell:[[8,0,0],[0,8,0],[0,0,8]],pbc:[true,true,true],atoms:[
+    {id:1,element:'N',position:[.5,4,4]},{id:2,element:'N',position:[7.1,4,4]}
+  ]};
+  const bond=findBonds({...frame,units:'angstrom'}).bonds[0];
+  const controller=createPeriodicVisibility();
+  controller.setFrame(frame);
+  const primary=shift=>shift.every(n=>n===0) ? PRIMARY_IMAGE : undefined;
+  assert.ok(bondImagePlacement(frame,bond,PRIMARY_IMAGE,{outside:controller.view(false)},primary).implicitEndpoint);
+  assert.equal(bondImagePlacement(frame,bond,PRIMARY_IMAGE,{allowImplicitEndpoints:false},primary),null);
+
+  const right=[1,0,0],left=[-1,0,0];
+  controller.set(controller.atom(0,right),'keep');
+  controller.set(controller.atom(1,left),'keep');
+  const outside=controller.view(true);
+  const images=outside.images.map(image=>({...image,retainedOnly:true,bondCandidates:new Set([bond])}));
+  const at=shift=>primary(shift) ?? images.find(image=>image.shift[0]===shift[0]);
+  const scene={outside,allowImplicitEndpoints:false,repeatImageBonds:false};
+  assert.ok(bondImagePlacement(frame,bond,PRIMARY_IMAGE,scene,at)?.targetShown);
+  assert.ok(bondImagePlacement(frame,bond,at(right),scene,at)?.targetShown);
+  controller.set(controller.bond(bond,right),'hide');
+  assert.equal(bondImagePlacement(frame,bond,at(right),{...scene,outside:controller.view(true)},at),null);
+  controller.set(controller.atom(1,left),'hide');
+  assert.equal(bondImagePlacement(frame,bond,PRIMARY_IMAGE,{...scene,outside:controller.view(true)},at),null);
 });
 
 test('element style, radius and fixed/partial/free/unknown states',()=>{

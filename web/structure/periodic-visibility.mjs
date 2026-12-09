@@ -142,11 +142,12 @@ export function createPeriodicVisibility() {
         const record=bond(item,shift);
         return Boolean(record && overrides.get(recordKey(record))?.state==='keep');
       },
-      bond(item,shift,retainedOnly=false) {
+      bond(item,shift,retainedOnly=false,targetShown=false) {
         const record=bond(item,shift);
         if (!record) return true;
         const state=overrides.get(recordKey(record))?.state;
-        return state!=='hide' && (!only && !retainedOnly || state==='keep');
+        const connectsKeptAtom=targetShown && record.atoms.some(key=>keptAtoms.has(key));
+        return state!=='hide' && (!only && !retainedOnly || state==='keep' || connectsKeptAtom);
       }
     };
     viewCache={only,view:result};

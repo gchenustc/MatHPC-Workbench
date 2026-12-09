@@ -16,6 +16,7 @@ RemoteDrive-Term is a local Windows workbench for materials modeling and atomist
 | --- | --- | --- |
 | Manage remote calculations | Files, Terminal, Jobs, Transfers | Upload and download, preview and diff, job monitoring, and case navigation |
 | Inspect and edit structures | Open a recognized structure file | Trajectories, supercells, bulk atom operations, working-copy sessions, before-and-after comparison, and PNG/TIFF at exact dimensions |
+| Control periodic images | Structure workbench → Display → Periodic images and supercell | Boundary thresholds, selective retention with automatic bonds, and symmetry selection including visible images |
 | Visualize constraints | Structure workbench → Display → Atom and bond appearance → Atom constraint appearance | Adjustable constraint rings, automatic liquid level, separate liquid and atom colors, and optional tint for partly fixed atoms |
 | Build doped structures | Structure workbench → Edit → Substitutional doping | Manual substitutions, reproducible variants, symmetry and reference exclusions, highlighted previews, POSCAR and ExtXYZ ZIP |
 | Analyze structures and trajectories | Structure workbench → Analysis | Choose a tool by purpose and check the data source. Analyze current geometry, motion and diffusion, local interactions, or compare structures and trajectories. |

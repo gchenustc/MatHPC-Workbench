@@ -76,17 +76,18 @@ export function imageAtomShown(index,image,{outside,mirrorSample,requiredMirrorA
 }
 
 export function bondImagePlacement(frame,bond,image,scene,imageAt) {
-  const {visible,hiddenBonds,outside,mirrorSample,requiredMirrorAtoms,layer,repeatImageBonds}=scene;
+  const {visible,hiddenBonds,outside,layer,repeatImageBonds,allowImplicitEndpoints=true}=scene;
   const primary=image===PRIMARY_IMAGE;
-  const boundary=Boolean(image.boundaryAtoms);
+  const sparse=Boolean(image.bondCandidates);
   if (visible && (!visible.has(bond.i) || !visible.has(bond.j))) return null;
   if (primary && hiddenBonds?.has(bond)) return null;
-  if (boundary && (!image.boundaryBonds?.has(bond) || !imageAtomShown(bond.i,image,scene))) return null;
-  if (!primary && !boundary && (repeatImageBonds===false || mirrorSample && !mirrorSample.has(bond.i) && !requiredMirrorAtoms?.has(bond.i))) return null;
-  if (outside?.bond(bond,image.shift,image.retainedOnly)===false) return null;
+  if (sparse && !image.bondCandidates.has(bond) || !primary && !sparse && repeatImageBonds===false) return null;
+  if (!imageAtomShown(bond.i,image,scene)) return null;
   const targetShift=add(image.shift,bond.shift), wrapped=bond.shift.some(Boolean);
   const targetShown=imageAtomShown(bond.j,imageAt(targetShift),scene);
-  if (!primary && !targetShown && !outside?.keptBond(bond,image.shift)) return null;
+  if (!targetShown && (!allowImplicitEndpoints || outside?.atom(bond.j,targetShift)===false ||
+      !primary && !outside?.keptBond(bond,image.shift))) return null;
+  if (outside?.bond(bond,image.shift,image.retainedOnly,targetShown)===false) return null;
   const start=add(frame.atoms[bond.i].position,image.delta);
   const finish=wrapped ? add(start,bond.delta) : add(frame.atoms[bond.j].position,image.delta);
   if (layer?.isolate) {
@@ -94,7 +95,7 @@ export function bondImagePlacement(frame,bond,image,scene,imageAt) {
     const toLayer=primary && !wrapped ? layer.matching.has(bond.j) : layer.contains(finish);
     if (!fromLayer || !toLayer) return null;
   }
-  const implicitEndpoint=wrapped && !targetShown && outside?.atom(bond.j,targetShift)!==false;
+  const implicitEndpoint=wrapped && !targetShown;
   return {start,finish,targetShift,targetShown,implicitEndpoint};
 }
 
@@ -405,7 +406,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       if (item.indices) orderStyles.set(orderKey(item.indices[0],item.indices[1],item.shift),item);
     }
     if (showBonds) for (const image of displayed) for (const bond of
-      image.boundaryBonds ?? (image===PRIMARY_IMAGE || repeatImageBonds ? bonds : [])) {
+      image.bondCandidates ?? (image===PRIMARY_IMAGE || repeatImageBonds ? bonds : [])) {
       const override=options.bondOpacityFor?.(bond);
       const baseOpacity=override ?? bondOpacity;
       if (baseOpacity<=0) continue;

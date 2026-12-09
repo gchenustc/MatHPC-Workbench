@@ -1,4 +1,4 @@
-import {FIXED_LAYER_STRENGTH,immersionCoverage} from './fixed-layer.mjs';
+import {FIXED_LAYER_COLOR,FIXED_LAYER_STRENGTH,immersionCoverage} from './fixed-layer.mjs';
 
 // View-space surfaces. Larger depth is nearer the camera.
 const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
@@ -74,12 +74,14 @@ export function createSurfaceBuffer() {
     function sphere(item) {
       const {p,r,dz,opacity,kind}=item,base=rgb(item.color),ring=kind==='ring';
       const wet=item.immersion;
-      const extent=r+(ring ? .8 : 0)+.5/edgeScale;
+      const tint=wet && rgb(wet.color ?? FIXED_LAYER_COLOR);
+      const edge=ring ? (item.width ?? 1.6)/2 : 0;
+      const extent=r+edge+.5/edgeScale;
       raster([p.x-extent,p.y-extent,p.x+extent,p.y+extent],opacity,(x,y,i,alpha)=>{
         const dx=(x-p.x)/r,dy=(y-p.y)/r,rr=dx*dx+dy*dy;
         const distance=(1-Math.sqrt(rr))*r;
         if (ring) {
-          const mask=coverage(.8-Math.abs(distance));
+          const mask=coverage(edge-Math.abs(distance));
           if (!mask || !item.solid && Math.floor((Math.atan2(dy,dx)+Math.PI)*r/3)%2) return;
           fragment(i,p.z,base[0]|base[1]<<8|base[2]<<16,alpha*mask);return;
         }
@@ -90,7 +92,7 @@ export function createSurfaceBuffer() {
         if (wet) {
           const amount=FIXED_LAYER_STRENGTH*immersionCoverage(wet,dx,dy,nz,1/(r*edgeScale));
           const mix=(shift,tint)=>Math.round((color>>>shift&255)*(1-amount)+tint*amount);
-          color=mix(0,89)|mix(8,191)<<8|mix(16,212)<<16;
+          color=mix(0,tint[0])|mix(8,tint[1])<<8|mix(16,tint[2])<<16;
         }
         fragment(i,p.z+dz*nz,color,alpha*mask);
       });

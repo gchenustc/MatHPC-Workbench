@@ -5,7 +5,7 @@ import {coordinateTransform, crystalLayer, knownPeriodicAxes, MAX_DISPLAY_OFFSET
   periodicDisplayRegion, SINGLE_CELL_RANGE, transformCell, validatePeriodicRange, wrapPeriodic} from './geometry-edit.mjs';
 import {sub, dot, cross, norm, isAngstrom, findBonds, pairKey, pairCutoff, measurementPoints, ATOM_BOND_LIMIT, MAX_BONDS} from './visual/bonds.mjs';
 import {findNeighbors, coordinationPolyhedron, POLYHEDRON_LIMIT} from './visual/coordination.mjs';
-import {elementStyle, constraintState, matchingAtoms, editConstraints, CONSTRAINTS, hasFixedAxis, FIXED_OUTLINE_COLOR} from './visual/elements.mjs';
+import {displayRadius, elementStyle, constraintState, matchingAtoms, editConstraints, CONSTRAINTS, hasFixedAxis, FIXED_OUTLINE_COLOR} from './visual/elements.mjs';
 import {DEFAULT_DECIMALS, MAX_DECIMALS} from './precision.mjs';
 import {mountMsdPanel} from './msd-panel.mjs';
 import {mountLammpsPropertyPanel} from './lammps-property-panel.mjs';
@@ -13,7 +13,7 @@ import {mountPaneTabs} from './analysis-layout.mjs';
 import {mountContextHelp} from './context-help.mjs';
 import {mountRdfPanel} from './rdf-panel.mjs';
 import {mountHydrogenBonds} from './hydrogen-bond-view.mjs';
-import {fixedLayer} from './visual/fixed-layer.mjs';
+import {fixedLayer,FIXED_LAYER_COLOR,FIXED_LIQUID_COLOR} from './visual/fixed-layer.mjs';
 import {mountMultiwfnResults} from './multiwfn-view.mjs';
 import {mountComparison} from './comparison.mjs';
 import {mountSymmetryPanel} from './symmetry-panel.mjs';
@@ -43,6 +43,12 @@ const validSize = value => Number.isFinite(value) && value >= .1 && value <= 5;
 const materials = [['matte','哑光'],['gloss','光泽'],['ceramic','缎面陶瓷'],['metal','金属感'],['flat','平面']];
 const lights = [['left','左上'],['right','右上'],['top','上方'],['front','正面']];
 const bondMaterials = [['cylinder','圆柱'],['solid','实线'],['dash','虚线']];
+const liquidStyles=[
+  ['water','蓝绿水体',FIXED_LIQUID_COLOR,FIXED_LAYER_COLOR],
+  ['ice','冰蓝凝胶','#70aee9','#93d5ff'],
+  ['amber','琥珀树脂','#c58635','#ffce70'],
+  ['violet','淡紫凝胶','#9a70cf','#d1a6ff']
+];
 const LAYOUT_NAMES = new Map([['orthogonal','正交'], ['restricted-triclinic','受限三斜'], ['general-triclinic','一般三斜'],
   ['shared','共享晶胞'], ['per-frame','逐帧晶胞'], ['missing-header','缺失头部，使用参考晶胞']]);
 const fmt = n => Number.isFinite(n) ? Number(n.toPrecision(6)).toString() : '未定义';
@@ -215,7 +221,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const cellLineStyles=[['solid','实线'],['dash','虚线'],['dot','点线']];
   const defaultAppearance = () => ({size:1,atomOpacity:1,depthBlur:0,depthSlope:1,ambient:.31, background:'default', custom:'#243348', styles:new Map(), cell:{...defaultCellStyle},
     wrap:false, material:'gloss', light:'left', intensity:.72, shadows:false,
-    fixedLayer:{enabled:false,axis:'auto',height:null},
+    fixedRing:{color:FIXED_OUTLINE_COLOR,width:1.5},
+    fixedLayer:{enabled:false,axis:'auto',includePartial:false,liquidColor:FIXED_LIQUID_COLOR,atomTint:FIXED_LAYER_COLOR},
     bond:{material:'cylinder',width:1,opacity:1,scheme:'element',color:'#8ea5c0'}});
   const appearance = defaultAppearance();
   let atomOpacities=new Map(),bondOpacities=new Map();
@@ -242,10 +249,15 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     if (Number.isFinite(saved?.depthBlur) && saved.depthBlur>=0 && saved.depthBlur<=1) appearance.depthBlur=saved.depthBlur;
     if (saved) appearance.depthSlope=Number.isFinite(saved.depthSlope) && saved.depthSlope>=0 && saved.depthSlope<=4 ? saved.depthSlope : 1;
     if (Number.isFinite(saved?.ambient) && saved.ambient>=0 && saved.ambient<=1) appearance.ambient=saved.ambient;
+    if (validColor(saved?.fixedRing?.color)) appearance.fixedRing.color=saved.fixedRing.color;
+    if (Number.isFinite(saved?.fixedRing?.width) && saved.fixedRing.width>=.5 && saved.fixedRing.width<=8)
+      appearance.fixedRing.width=saved.fixedRing.width;
     if (saved?.fixedLayer) {
-      const {enabled,axis,height}=saved.fixedLayer;
+      const {enabled,axis,includePartial,liquidColor,atomTint}=saved.fixedLayer;
       appearance.fixedLayer={enabled:enabled===true,axis:['a','b','c'].includes(axis) ? axis : 'auto',
-        height:Number.isFinite(height) && height>=0 && height<=1 ? height : null};
+        includePartial:includePartial===true,
+        liquidColor:validColor(liquidColor) ? liquidColor.toLowerCase() : FIXED_LIQUID_COLOR,
+        atomTint:validColor(atomTint) ? atomTint.toLowerCase() : FIXED_LAYER_COLOR};
     }
     const bond = saved?.bond;
     if (bondMaterials.some(([key]) => key === bond?.material)) appearance.bond.material = bond.material;
@@ -885,7 +897,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     appearance.styles.delete(appearanceElement()); renderAppearance(true); saveAppearance(true);
   });
   displayControls.append(field('结构背景',backgroundMode),backgroundField);
-  appearanceRow.append(field('全部原子大小 (%)',atomScale),field('高亮固定原子',overlays,'黄色固定标记随原子参与遮挡。前方原子盖住标记时，只显示露出部分。'));
+  appearanceRow.append(field('全部原子大小 (%)',atomScale));
   elementAppearance.append(field('元素外观',styleElement),field('元素大小 (%)',styleRadius),resetElementStyle,elementColor.panel);
   const atomOpacity=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.atomOpacity))});
   const depthBlur=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.depthBlur))});
@@ -905,29 +917,48 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     apply:(keys,value)=>applyOpacity(bondOpacities)(keys,value),defaultOpacity:()=>appearance.bond.opacity,
     options:[{mode:'pair',node:field('键端元素 A',pairA)},{mode:'pair',node:field('键端元素 B',pairB)}]});
   const fixedLayerToggle=input('checkbox');
+  const ringColor=input('color',{value:appearance.fixedRing.color});
+  const ringWidth=input('number',{min:.5,max:8,step:'any',value:String(appearance.fixedRing.width)});
+  const ringSettings=el('div','swb-toolbar');
+  ringSettings.append(field('显示约束圈',overlays,'标记全固定或部分固定的原子。约束圈会被前方不透明物体遮挡。'),
+    field('约束圈颜色',ringColor),field('约束圈线宽 (px)',ringWidth));
+  ringColor.addEventListener('input',()=>{appearance.fixedRing.color=ringColor.value;saveAppearance();});
+  const syncRingWidth=commitNumber(ringWidth,value=>{appearance.fixedRing.width=value;saveAppearance();});
   const fixedLayerAxis=choices([['auto','自动（薄膜法向优先）'],...CELL_AXES.map(axis=>[axis,axis])]);
-  const fixedLayerHeight=input('number',{min:0,max:100,step:'any',placeholder:'自动 · 最高全固定层'});
+  const includePartial=input('checkbox');
+  const liquidPreset=choices([...liquidStyles.map(([key,label])=>[key,label]),['custom','自定义配色']]);
+  const liquidColor=input('color',{value:FIXED_LIQUID_COLOR}),atomTint=input('color',{value:FIXED_LAYER_COLOR});
   const fixedLayerStatus=el('p','swb-hint swb-fixed-layer-status');
   fixedLayerStatus.setAttribute('role','status');
   const fixedLayerRow=el('div','swb-toolbar');
   const fixedLayerSettings=el('div','swb-toolbar');
-  fixedLayerRow.append(field('启用固定层浸没',fixedLayerToggle,'仅给液面以下的全固定原子表面着色。部分固定仍用黄色圈标记。'));
+  fixedLayerRow.append(field('启用固定层浸没',fixedLayerToggle,'自动把半透明液面抬到参与浸没的约束原子上缘。未固定原子保留原色。'));
   fixedLayerSettings.append(field('液面晶轴',fixedLayerAxis,'液面平行于其余两根晶格向量。自动优先选二维周期薄膜的非周期轴，其他情况使用 c。'),
-    field('液面位置 (%)',fixedLayerHeight,'按所选轴的分数坐标设置。留空时位于最高全固定原子的中心高度。'));
+    field('浸没配色',liquidPreset),field('液体颜色',liquidColor),field('浸没原子颜色',atomTint),
+    field('为部分固定原子着色',includePartial,'默认只浸没三个方向都固定的原子。勾选后，部分固定原子也参与自动定液面和浸没着色。'));
   const fixedLayerCard=toolCard('固定原子浸没',[fixedLayerRow,fixedLayerSettings,fixedLayerStatus]);
   let fixedLayerCache;
   fixedLayerToggle.addEventListener('change',()=>{appearance.fixedLayer.enabled=fixedLayerToggle.checked;saveAppearance();});
   fixedLayerAxis.addEventListener('change',()=>{appearance.fixedLayer.axis=fixedLayerAxis.value;saveAppearance();});
-  const commitFixedHeight=()=>{
-    if (!fixedLayerHeight.validity.valid) {fixedLayerHeight.reportValidity();return;}
-    appearance.fixedLayer.height=fixedLayerHeight.value==='' ? null : fixedLayerHeight.valueAsNumber/100;
-    saveAppearance();
-  };
-  fixedLayerHeight.addEventListener('change',commitFixedHeight);
-  fixedLayerHeight.addEventListener('keydown',event=>{if (event.key==='Enter') {event.preventDefault();commitFixedHeight();}});
-  const atomAppearanceCard=toolCard('原子外观',[appearanceRow,elementAppearance,atomOpacityEditor.form,fixedLayerCard],true);
+  includePartial.addEventListener('change',()=>{appearance.fixedLayer.includePartial=includePartial.checked;saveAppearance();});
+  function syncLiquidColors() {
+    const state=appearance.fixedLayer;
+    liquidColor.value=state.liquidColor;atomTint.value=state.atomTint;
+    liquidPreset.value=liquidStyles.find(([, ,water,atom])=>state.liquidColor===water && state.atomTint===atom)?.[0] ?? 'custom';
+  }
+  liquidPreset.addEventListener('change',()=>{
+    const preset=liquidStyles.find(([key])=>liquidPreset.value===key);
+    if (!preset) return;
+    [, ,appearance.fixedLayer.liquidColor,appearance.fixedLayer.atomTint]=preset;
+    syncLiquidColors();saveAppearance();
+  });
+  for (const [control,key] of [[liquidColor,'liquidColor'],[atomTint,'atomTint']]) control.addEventListener('input',()=>{
+    appearance.fixedLayer[key]=control.value;syncLiquidColors();saveAppearance();
+  });
+  const atomAppearanceCard=toolCard('原子外观',[appearanceRow,elementAppearance,atomOpacityEditor.form],true);
   const bondAppearanceCard=toolCard('键外观',[bondAppearance,bondOpacityEditor.form]);
-  appearancePanel.append(el('summary','','原子与键外观'),atomAppearanceCard,bondAppearanceCard);
+  const constraintAppearance=toolCard('原子约束外观',[ringSettings,fixedLayerCard]);
+  appearancePanel.append(el('summary','','原子与键外观'),atomAppearanceCard,bondAppearanceCard,constraintAppearance);
   for (const card of [appearancePanel,atomAppearanceCard,bondAppearanceCard]) card.addEventListener('toggle',refreshOpacityEditors);
   const lightingPanel = el('details','swb-bond-settings swb-surface-controls');
   const lightingRow = el('div','swb-toolbar');
@@ -1144,7 +1175,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const restoreChecked=button('还原选中原子',()=>restoreAtoms(selectedTableAtoms().restore));
   const selectFamily=button('选中同源原子',()=>extendAtomSelection('family'));
   const selectEquivalent=button('选中对称等价原子',()=>extendAtomSelection('symmetry'));
-  help.add(selectFamily,'从一个原子出发，选择当前可见的同源超胞副本和周期镜像。');
+  help.add(selectFamily,'选中一个原子后，可选它在画面中的超胞副本或胞外镜像。跨周期键补出的胞外原子也可选。');
   help.add(selectEquivalent,'在「分析 → 空间群与标准晶胞」设置容差并识别。选中一个原子后，可选择当前结构中同元素、同对称轨道的原子。');
   tableSelectAll.title='勾选符合当前筛选条件的所有原子';
   tableDeselectAll.title='取消勾选所有原子';
@@ -1340,7 +1371,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const editTools = toolGroup('编辑',false,draftTools,lammpsCard,atomCard,constraintsCard,cellCard,...(doping ? [doping.panel] : []),modeling.panel);
   const isOriginalTrajectory = () => isTrajectory && !draftView && Boolean(sourceFrame);
   const selectionTools = mountSelectionPanel({...mountControls,frame:active,ordinal:() => draftView ? draft?.ordinal ?? ordinal : ordinal,
-    available:() => count,layer:activePlane,picked:() => selected,original:isOriginalTrajectory,sessionKey,
+    available:() => count,layer:activePlane,picked:() => selected>=0 ? selected : pickedMirrorAtom?.index ?? -1,
+    sourceFamily:sourceFamilyIndices,original:isOriginalTrajectory,sessionKey,
     fingerprint:source.fingerprint,sourceFormat:source.format,
     compute:source.computeParticleProperties && ((frame,settings) => runAnalysis(source.computeParticleProperties,frame,settings,lammpsSettings)),
     cancel:source.cancelParticleProperties,
@@ -1348,7 +1380,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       revealInspector(paths.panel); paths.panel.closest('.swb-tool-group').open = true; paths.openWithSelection();
       paths.panel.scrollIntoView({block:'nearest'});
     } : null});
-  selectionTools.panel.firstElementChild.after(button('使用画布或原子表选中的原子',()=>selectionTools.fromPicked([...checkedAtoms])));
+  selectionTools.panel.firstElementChild.after(button('使用画布或原子表选中的原子',()=>selectionTools.fromPicked([...selectedAtomIndices()])));
   const lammpsProperties=source.computeLammpsProperties && mountLammpsPropertyPanel({...mountControls,
     frame:()=>rawFrame,ordinal:()=>ordinal,segments:source.getLammpsSegments,
     selectedAtoms:()=>draftView || !rawFrame?.explicitIds ? [] : [...selectedAtomIndices()]
@@ -1988,7 +2020,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     atomOpacity.value=percent(appearance.atomOpacity);depthBlur.value=percent(appearance.depthBlur);shadows.checked=appearance.shadows;
     fixedLayerToggle.checked=appearance.fixedLayer.enabled;
     fixedLayerAxis.value=appearance.fixedLayer.axis;
-    fixedLayerHeight.value=appearance.fixedLayer.height===null ? '' : percent(appearance.fixedLayer.height);
+    includePartial.checked=appearance.fixedLayer.includePartial;
+    syncLiquidColors();
+    ringColor.value=appearance.fixedRing.color;syncRingWidth(appearance.fixedRing.width);
     depthSlope.value=percent(appearance.depthSlope);
     bondMaterial.value = appearance.bond.material; bondWidth.value = percent(appearance.bond.width);
     bondOpacity.value = percent(appearance.bond.opacity);
@@ -2475,7 +2509,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     tableSelectAll.disabled=busy || checkedPrimaryCount===available;
     tableDeselectAll.disabled=busy || !tableChecked.size;
     const single=singleAtomAnchor();
-    selectFamily.disabled=busy || single<0 || !expansion() && !pickableCopies?.hasImages;
+    selectFamily.disabled=busy || single<0 || sameSourcePicks(single).length<2;
     selectEquivalent.disabled=busy || single<0 || !symmetry?.orbitsFor(frame);
     const targets=selectedTableAtoms(restore);
     for (const [control,label,total,disabled] of [
@@ -2809,30 +2843,33 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     if (checkedBonds.size || checkedAtoms.size+checkedMirrors.size!==1) return -1;
     return checkedAtoms.size ? checkedAtoms.values().next().value : checkedMirrors.values().next().value.index;
   }
+  function sourceFamilyIndices(index) {
+    const frame=active(),anchor=frame?.atoms[index];
+    if (!anchor) return [];
+    const copies=expansion()?.copyIds;
+    if (copies) for (const copy of copies.values()) {
+      const site=copy.indexOf(anchor.id);
+      if (site<0) continue;
+      const ids=new Set([...copies.values()].map(siblings=>siblings[site]));
+      return frame.atoms.flatMap((atom,i)=>ids.has(atom.id) ? [i] : []);
+    }
+    return [index];
+  }
+  function sameSourcePicks(index) {
+    return pickableCopies && pickableCopies.source===active() ? sourceFamilyIndices(index).flatMap(pickableCopies.occurrences) : [];
+  }
   function extendAtomSelection(kind) {
     const frame=active(),index=singleAtomAnchor(),view=pickableCopies;
     if (index<0 || !view || view.source!==frame || loading || editReview) return;
     const anchor=frame.atoms[index],ids=new Set([anchor.id]);
-    if (kind==='family') {
-      const groups=expansion()?.copyIds;
-      if (groups) for (const copy of groups.values()) {
-        const site=copy.indexOf(anchor.id);
-        if (site<0) continue;
-        for (const siblings of groups.values()) if (siblings[site]!==undefined) ids.add(siblings[site]);
-        break;
-      }
-    } else {
+    let picks;
+    if (kind==='family') picks=sameSourcePicks(index);
+    else {
       const orbits=symmetry.orbitsFor(frame);
       if (!orbits) return;
       for (const [i,atom] of frame.atoms.entries())
         if (orbits[i]===orbits[index] && atom.element===anchor.element) ids.add(atom.id);
-    }
-    const picks=[];
-    for (const [i,atom] of frame.atoms.entries()) {
-      if (!ids.has(atom.id)) continue;
-      if (view.shown(i,PRIMARY_IMAGE)) picks.push({index:i});
-      if (kind==='family') for (const image of view.images)
-        if (view.shown(i,image)) picks.push({index:i,shift:image.shift});
+      picks=frame.atoms.flatMap((atom,i)=>ids.has(atom.id) && view.shown(i,PRIMARY_IMAGE) ? [{index:i}] : []);
     }
     selectBox(picks,[],true);
     message(`已选 ${checkedAtoms.size+checkedMirrors.size} 个原子`);
@@ -2985,13 +3022,20 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const geometryPreview = preview && editReview.anchor!==atomForm;
     const wrapped = wrapForDisplay(preview ? editReview.frame : active());
     const frame = wrapped.frame;
-    const {enabled,axis,height}=appearance.fixedLayer;
-    if (enabled && (fixedLayerCache?.frame!==frame || fixedLayerCache?.axis!==axis || fixedLayerCache.height!==height))
-      fixedLayerCache={frame,axis,height,model:fixedLayer(frame,{axis,height})};
+    const {enabled,axis,includePartial:partial,liquidColor:liquid,atomTint:tint}=appearance.fixedLayer;
+    if (enabled) {
+      const mode=renderMode.value;
+      const scaleKey=JSON.stringify([mode,partial,appearance.size,[...appearance.styles].map(([element,style])=>[element,style.size])]);
+      if (fixedLayerCache?.frame!==frame || fixedLayerCache?.axis!==axis || fixedLayerCache.scaleKey!==scaleKey) {
+        const angstrom=isAngstrom(frame);
+        fixedLayerCache={frame,axis,scaleKey,model:fixedLayer(frame,{axis,includePartial:partial,radiusFor:(atom,spacing)=>
+          (angstrom ? displayRadius(atom.element,mode) : .035*spacing)*appearance.size*(appearance.styles.get(atom.element)?.size ?? 1)})};
+      }
+    }
     const water=enabled ? fixedLayerCache.model : null;
     fixedLayerSettings.hidden=!enabled;
     const waterCaption=!water ? '' : water.reason==='cell' ? '需要有效晶胞和至少一个已确认的周期方向。'
-      : water.reason==='fixed' ? '当前结构没有三个方向均固定的原子。' : `液面位置 · ${water.axis} = ${fmt(100*water.level)}%`;
+      : water.reason==='fixed' ? '当前结构没有可参与浸没的约束原子。' : `自动液面 · ${water.axis} = ${fmt(100*water.level)}% · 高于参与浸没的原子上缘`;
     if (fixedLayerStatus.dataset.caption!==waterCaption) {
       fixedLayerStatus.dataset.caption=waterCaption;
       fixedLayerStatus.textContent=waterCaption;
@@ -3065,8 +3109,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     visible=selectionVisibility();
     const scene={visible,hiddenBonds,outside:filter,mirrorSample:sampleMirrors(),requiredMirrorAtoms:filter?.required,repeatImageBonds,layer:layerView};
     let removedMirror=false, crossingBonds;
-    function hasVisibleEndpoint(index,shift) {
-      if (appearance.bond.opacity<=0 && !bondOpacities.size || !bonds.length) return false;
+    function crossingAt(index) {
+      if (renderMode.value!=='ball-stick' || appearance.bond.opacity<=0 && !bondOpacities.size) return [];
       if (!crossingBonds) {
         crossingBonds=new Map();
         for (const bond of bonds) if (bond.shift.some(Boolean)) {
@@ -3074,17 +3118,42 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
           crossingBonds.get(bond.j).push(bond);
         }
       }
-      return crossingBonds.get(index)?.some(bond=>{
-        const base=imageAt(sub(shift,bond.shift));
-        return base && (bondOpacities.get(primaryBondKey(frame,bond)) ?? appearance.bond.opacity)>0 &&
-          bondImagePlacement(frame,bond,base,scene,imageAt)?.implicitEndpoint;
-      });
+      return crossingBonds.get(index) ?? [];
+    }
+    function implicitEndpoint(bond,image) {
+      if (!image || (bondOpacities.get(primaryBondKey(frame,bond)) ?? appearance.bond.opacity)<=0) return false;
+      return bondImagePlacement(frame,bond,image,scene,imageAt)?.implicitEndpoint;
+    }
+    function atomPaintable(index,shift) {
+      const atom=frame?.atoms[index];
+      if (!atom) return false;
+      const override=atomOpacities.get(visibilityAtomKey(atom));
+      const outline=mirrorStyle.value==='dash' && (shift.some(Boolean) || outside.isOutside(index,shift));
+      return (override ?? (outline ? 1 : appearance.atomOpacity))>0;
+    }
+    function shown(i,image) {
+      return (image!==PRIMARY_IMAGE || showPrimary) && (!scene.visible || scene.visible.has(i)) &&
+        imageAtomShown(i,image,scene) && atomPaintable(i,image.shift) &&
+        (!layerView?.isolate || layerView.contains(frame.atoms[i].position.map((n,j)=>n+image.delta[j])));
+    }
+    function occurrences(index) {
+      const matches=new Map();
+      if (shown(index,PRIMARY_IMAGE)) matches.set('0,0,0',{index});
+      for (const image of images) if (shown(index,image)) matches.set(image.shift.join(','),{index,shift:image.shift});
+      const crossing=crossingAt(index);
+      if (crossing.length) for (const image of showPrimary ? [PRIMARY_IMAGE,...images] : images) for (const bond of crossing) {
+        if (!implicitEndpoint(bond,image)) continue;
+        const shift=image.shift.map((value,axis)=>value+bond.shift[axis]);
+        if (atomPaintable(index,shift)) matches.set(shift.join(','),{index,shift});
+      }
+      return [...matches.values()];
     }
     if (!preview) for (const [key,{index,shift}] of checkedMirrors) {
       const image=imageAt(shift),atom=frame?.atoms[index];
-      const displayed=atom && (!visible || visible.has(index)) && imageAtomShown(index,image,scene) &&
-        (!layerView?.isolate || layerView.contains(atom.position.map((n,i)=>n+image.delta[i])));
-      if (!displayed && !hasVisibleEndpoint(index,shift)) {
+      const displayed=atom && image && shown(index,image);
+      const endpoint=atom && atomPaintable(index,shift) &&
+        crossingAt(index).some(bond=>implicitEndpoint(bond,imageAt(sub(shift,bond.shift))));
+      if (!displayed && !endpoint) {
         checkedMirrors.delete(key); removedMirror=true;
         if (pickedMirrorAtom && imagePickKey(index,shift)===imagePickKey(pickedMirrorAtom.index,pickedMirrorAtom.shift)) {
           selectOutside(undefined); lostFocus=true;
@@ -3157,6 +3226,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     selectionBar.hidden=hidePicked.hidden && restoreHidden.hidden;
     bondStatus.hidden = !bondStatus.textContent;
     fixedLegend.hidden = !overlays.checked;
+    outline.style.borderColor=appearance.fixedRing.color;
+    outline.style.borderWidth=Math.min(4,appearance.fixedRing.width)+'px';
     const result = !preview && coordinationPanel.open && coordination && coordination.frame === frame &&
       coordination.center === selected && coordination.neighbors?.length ? coordination : null;
     const style = polyhedronStyle.value;
@@ -3171,7 +3242,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       .map(line=>({position:line.to,color:line.color,size:1.5,opacity:.82}));
     viewport.update(frame, geometryPreview ? -1 : selected, preview ? [] : points ?? [], {
       ...scene, renderMode:render, overlays:overlays.checked, bonds, selectedBond:preview ? null : selectedBond, angstrom:isAngstrom(frame), units,
-      fixedLayer:water && !water.reason ? water : null,
+      fixedLayer:water && !water.reason ? {...water,liquidColor:liquid,atomTint:tint} : null,fixedRing:appearance.fixedRing,
       mirrorStyle:mirrorStyle.value,isOutsideAtom:outside.isOutside,
       isAtomSelected:!preview && (checkedAtoms.size || checkedMirrors.size) ? (i,shift)=>shift ?
         (!showPrimary && checkedAtoms.has(i) || checkedMirrors.has(imagePickKey(i,shift))) : checkedAtoms.has(i) : null,
@@ -3195,10 +3266,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       coordination:result && !layerView?.isolate && {neighbors:result.neighbors, faces:style === 'both' || style === 'faces' ? result.hull.faces : [],
         edges:style === 'both' || style === 'edges' ? result.hull.edges : [], picked:pickedNeighbor}
     });
-    pickableCopies=preview || !frame ? null : {source:active(),images,hasImages:images.length>0,shown(i,image) {
-      return (image!==PRIMARY_IMAGE || showPrimary) && (!visible || visible.has(i)) &&
-        imageAtomShown(i,image,scene) && (!layerView?.isolate || layerView.contains(frame.atoms[i].position.map((n,j)=>n+image.delta[j])));
-    }};
+    pickableCopies=preview || !frame ? null : {source:active(),shown,occurrences};
     renderAtomTable();
     refreshOpacityEditors();
   }

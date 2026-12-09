@@ -63,4 +63,5 @@
 - 2.0.16 本地构建增加胞外设置继承、历史跳转提速、原始结构对照、自定义像素取景、切面侧视和景深斜率。用户明确要求验收后更新桌面安装，GitHub 上传、标签和 Release 单独等其确认。桌面快捷方式目标为 `E:\app\RemoteDrive\RemoteDrive-Term-App\RemoteDrive-Term.exe`。安装保留现有运行数据和个人配置，`LOCAL-BUILD.txt` 区分本机更新与最近一次正式发布。
 - 2.1.0 的变更和回归边界见[发布核对记录](docs/release-audit-2.1.0.md)。CP2K 片段入口在 `structure/cp2k-input.mjs`，输入生成器与参数树共用 `structure/cp2k-parameter-guide.mjs` 的试算说明。目录、桌面快捷方式和运行数据沿用上一版。
 - 2.1.1 本地构建用 `structure/visual/fixed-layer.mjs` 定义液面，视口和图片导出按每个表面点判断浸没。仅三个方向全固定的原子参与着色，参考面在可移动原子的投影内被遮掉。分析按问题分组，并提示原结构、原始轨迹和工作副本。用 `RDT_FIXED_LAYER_ONLY=1` 验证画布、图片、双语导航和导出。英文界面缺陷单列于[排错记录](docs/analysis-english-audit.md)。最新公开版本仍为 2.1.0。
+- 2.1.2 本地构建的约束外观入口与原子、键外观同级。液体几何在 `structure/visual/fixed-layer.mjs` 计算，视口用实际显示半径定自动液面，部分固定默认不参与，可通过独立复选框启用。`workbench.mjs` 提供当前可见的同源项给原子表及 `selection-panel.mjs`，包括隐式的跨周期键端点。`RDT_FIXED_LAYER_ONLY=1` 测浸没、实际点击镜像、分析与导出，`RDT_PERIODIC_ONLY=1` 测实体扩胞。桌面位于 `E:\app\RemoteDrive\RemoteDrive-Term-App`，源码版本以安装目录的 `LOCAL-SOURCE-COMMIT.txt` 为准。最新公开版本仍为 2.1.0。
 - [维护约定](AGENTS.md) 记录桌面与 GitHub 同步发布规则。用同一提交构建桌面包并推送 GitHub。每次升级一起维护双语 README、手册和 [更新日志](CHANGELOG.md)，并核对 Release 标签、附件与桌面安装版本。

@@ -52,8 +52,8 @@ test('element style, radius and fixed/partial/free/unknown states',()=>{
 });
 
 test('viewport draws one uniform outline per fixed or partially fixed atom, and none on toggle off',()=>{
-  const strokes = [];
-  const ctx = new Proxy({stroke() { strokes.push(this.strokeStyle); }, createRadialGradient:()=>({addColorStop(){}})}, {
+  const strokes = [], widths=[];
+  const ctx = new Proxy({stroke() { strokes.push(this.strokeStyle);widths.push(this.lineWidth); }, createRadialGradient:()=>({addColorStop(){}})}, {
     get(target,key) { return Reflect.has(target,key) ? Reflect.get(target,key) : () => {}; }
   });
   let draw;
@@ -72,6 +72,18 @@ test('viewport draws one uniform outline per fixed or partially fixed atom, and 
   viewport.update(frame,-1,[],{overlays:true,renderMode:'atoms',angstrom:true,images:[{shift:[1,0,0],delta:[4,0,0]}]});
   viewport.fit(); draw();
   assert.equal(strokes.filter(color=>color===FIXED_OUTLINE_COLOR).length,4, 'fixed and partially fixed images get the same outline');
+  strokes.length=widths.length=0;
+  viewport.update(frame,0,[],{overlays:true,renderMode:'atoms',angstrom:true,fixedRing:{color:'#9649ef',width:4},
+    selectionHighlight:new Set([0]),images:[{shift:[1,0,0],delta:[4,0,0]}]});
+  draw();
+  assert.deepEqual(widths.filter((_,i)=>strokes[i]==='#9649ef'),[4,4,4,4]);
+  assert.equal(strokes.filter(color=>color==='#7de3f9').length,2,'the selected atom and its mirror share the blue set ring');
+  strokes.length=widths.length=0;
+  const crossing={atoms:[{...atoms[0],position:[.3,0,0]},{...atoms[1],position:[3.6,0,0]}],cell:[[4,0,0],[0,4,0],[0,0,4]]};
+  viewport.update(crossing,1,[],{overlays:false,angstrom:true,selectionHighlight:new Set([1]),
+    bonds:[{i:0,j:1,shift:[-1,0,0],delta:[-.7,0,0],length:.7}]});
+  viewport.fit();draw();
+  assert.equal(strokes.filter(color=>color==='#7de3f9').length,2,'the implicit bond endpoint also receives the membership ring');
   viewport.dispose();
 });
 
@@ -297,10 +309,11 @@ test('fixed-layer geometry respects the slab normal, cell origin and full constr
     const fully={position:[2,4,6],movable:[false,false,false]};
     const partial={position:[2,4,11],movable:[false,true,false]};
     const frame={cell:[[4,0,0],[1,4,0],[2,1,10]],origin:[1,3,4],pbc:[true,true,false],atoms:[fully,partial]};
-    const model=fixedLayer(frame);
+    const model=fixedLayer(frame,{radiusFor:()=>.5});
     assert.equal(model.axis,'c');
-    assert.ok(Math.abs(model.level-.2)<1e-12);
+    assert.ok(Math.abs(model.level-.255)<1e-12,'the plane is above the top of the displayed fixed sphere');
     assert.equal(model.polygon.length,4);
+    assert.ok(model.base.every(point=>point[2]===frame.origin[2]));
     assert.ok(model.polygon.every(point=>Math.abs(model.distance(point))<1e-12));
     assert.ok(model.distance([2,4,5])<0);
     assert.ok(model.distance([2,4,7])>0);
@@ -308,7 +321,10 @@ test('fixed-layer geometry respects the slab normal, cell origin and full constr
     assert.equal(fullyFixed(partial),false);
     assert.equal(fixedLayer({...frame,atoms:[partial]}).reason,'fixed');
     assert.equal(fixedLayer({...frame,pbc:[false,false,false]}).reason,'cell');
-    assert.equal(fixedLayer(frame,{axis:'b',height:0}).level,0);
+    assert.ok(fixedLayer(frame,{includePartial:true,radiusFor:()=>.5}).level>.75);
+    assert.ok(fixedLayer({...frame,atoms:[{...fully,position:[2,4,13.9]}]},{radiusFor:()=>.5}).level>1);
+    const floor={...fully,position:[2,4,4]};
+    assert.equal(fixedLayer({...frame,atoms:[floor]}).level,.04,'auto gives floor atoms a visible liquid layer');
 });
 
 test('immersion changes only the fixed surface below the plane and preserves alpha',async()=>{

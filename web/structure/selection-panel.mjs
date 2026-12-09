@@ -10,7 +10,7 @@ export function valueColor(fraction) {
     return '#'+palette[i].map((n,j)=>Math.round(n+(palette[i+1][j]-n)*blend).toString(16).padStart(2,'0')).join('');
 }
 
-export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,help,frame,ordinal,available,layer,picked,original,
+export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,help,frame,ordinal,available,layer,picked,sourceFamily,original,
     sessionKey,fingerprint,sourceFormat,compute,cancel,onChange,onTrace}) {
     const win = doc.defaultView;
     const panel = el('details','swb-particle-selection');
@@ -44,6 +44,8 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
     const apply = button('应用原子选择条件',select);
     const add = button('加入当前原子',()=>changePicked(true));
     const remove = button('移出当前原子',()=>changePicked(false));
+    help.add(add,'可点原胞原子或胞外镜像。周期镜像共享一个选择位点，超胞中的同源原子也一并加入。');
+    help.add(remove,'移出当前位点及同源超胞原子，也会清除其显示镜像的蓝圈。');
     const clear = button('清空当前选择',() => { rule = working = undefined; activeRevision++; changed(); });
     const action = el('div','swb-toolbar');
     const stop = button('取消属性计算',() => {
@@ -89,10 +91,12 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         save,field('已保存选择集',saved),button('载入选择集',loadNamed),button('删除选择集',deleteNamed));
     onSubmit(form,saveNamed);
     const status = el('p','swb-measure'); status.setAttribute('role','status');
+    const membership=el('p','swb-hint','蓝圈标记选择集。一个位点的周期镜像共享蓝圈，统计只计一次。');
+    membership.hidden=true;
     const progress = el('p','swb-hint');
     const edits = el('div','swb-toolbar'); edits.append(add,remove,clear);
     const next = el('div','swb-toolbar'); next.append(status,trace);
-    panel.append(title,guide,filters,disp,coord,measured,action,appearance,limits,hist,range,next,progress,form,custom,advancedControls(el,edits));
+    panel.append(title,guide,filters,disp,coord,measured,action,appearance,limits,hist,range,next,membership,progress,form,custom,advancedControls(el,edits));
     const legend = el('div','swb-particle-key'); legend.hidden = true;
     legend.setAttribute('aria-label','逐原子属性色标');
     const colorCaption = el('span','');
@@ -217,7 +221,9 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         if (!current?.atoms[i]) { status.textContent = '请在结构图中先点击一个原子。'; return; }
         rule = undefined;
         const indexes = currentMatches(current);
-        if (include) indexes.add(i); else indexes.delete(i);
+        for (const index of sourceFamily?.(i) ?? [i]) {
+            if (include) indexes.add(index); else indexes.delete(index);
+        }
         fromIndices([...indexes],current);
     }
     function match(current,record) {
@@ -246,6 +252,7 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         status.textContent = rule && !working ? '正在获取此帧的筛选结果。'
             : total ? '当前帧匹配 '+matched+' 个原子 · '+(rule ? '随帧筛选' : '选择集共 '+total+' 个') : '当前选择集为空。';
         badge(total ? '已选 '+matched+' 个原子' : '');
+        membership.hidden=!matched;
         trace.disabled = !matched || !tracked()?.items.length;
     }
     function changed() {

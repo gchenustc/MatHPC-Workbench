@@ -2,7 +2,7 @@ import {add, sub, norm, dot} from './bonds.mjs';
 import {elementStyle, displayRadius, hasFixedAxis, FIXED_OUTLINE_COLOR} from './elements.mjs';
 import {encodeTiff} from './image-export.mjs';
 import {bondCenterDepth,bondDashVisible,createSurfaceBuffer,createSurfaceLighting,mayRenderDepth} from './surface-depth.mjs';
-import {FIXED_LAYER_COLOR,FIXED_LAYER_STRENGTH,fullyFixed,immersionCoverage} from './fixed-layer.mjs';
+import {FIXED_LAYER_COLOR,FIXED_LAYER_STRENGTH,FIXED_LIQUID_COLOR,immersesAtom,immersionCoverage} from './fixed-layer.mjs';
 
 const AXES = ['X', 'Y', 'Z'];
 const CELL_AXES = ['a', 'b', 'c'];
@@ -290,6 +290,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       for (let i=1;i<points.length-1;i++) surfaces.push({kind:'face',points:[points[0],points[i],points[i+1]],color,opacity});
     };
     const {renderMode = 'ball-stick', overlays = true, visible, bonds = [], selectedBond, coordination, layer} = options;
+    const {color:fixedColor=FIXED_OUTLINE_COLOR,width:fixedWidth=1.5}=options.fixedRing ?? {};
     const fixedLayer=options.fixedLayer, untouchedDisks=[];
     const waterNormal=fixedLayer && rotate(fixedLayer.normal);
     const {material='gloss',direction='left',intensity=.72,ambient=.31,shadows=false,atomOpacity=1,
@@ -321,8 +322,30 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     const previewMarkers=[];
     function addFixedOutline(p,atom,ghost) {
       if (!overlays || !hasFixedAxis(atom)) return;
-      p.fixedRadius=p.r+(!ghost && p.index===selected ? 6 : 2);
-      surfaces.push({kind:'ring',p,r:p.fixedRadius,color:FIXED_OUTLINE_COLOR,opacity:1,solid:true});
+      const picked=p.outsidePicked || options.isAtomSelected?.(p.index,p.shift) || !ghost && p.index===selected;
+      p.fixedRadius=p.r+(picked ? 5 : 1)+Math.max(1,fixedWidth/2);
+      surfaces.push({kind:'ring',p,r:p.fixedRadius,color:fixedColor,width:fixedWidth,opacity:1,solid:true});
+    }
+    function applyImmersion(p,atom) {
+      if (!fixedLayer) return;
+      if (!immersesAtom(atom,fixedLayer.includePartial)) {
+        if (!p.surfaceRing) untouchedDisks.push(p);
+        return;
+      }
+      // Virtual occurrences use the height within their own translated cell.
+      const offset=fixedLayer.distance(atom.position)/(p.depthRadius*extent);
+      if (offset>=1.01) return;
+      p.immersion={normal:waterNormal,offset,color:fixedLayer.atomTint ?? FIXED_LAYER_COLOR};
+      if (p.surfaceRing) {
+        p.ghostOutline=p.opacity;
+        p.surfaceRing=false;
+        p.opacity*=.55;
+      }
+    }
+    function addAtomBody(p,color) {
+      surfaces.push({kind:p.surfaceRing ? 'ring' : 'atom',p,r:p.r,dz:p.depthRadius,color,material,opacity:p.opacity,immersion:p.immersion});
+      if (p.ghostOutline)
+        surfaces.push({kind:'ring',p,r:p.r+.45,color,opacity:p.ghostOutline});
     }
     let nearZ=-Infinity,farZ=Infinity;
     const includeFocusDepth=z=>{nearZ=Math.max(nearZ,z);farZ=Math.min(farZ,z);};
@@ -353,12 +376,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       if (!ghost && options.previewSites?.has(i)) previewMarkers.push(p);
       if (p.opacity<=0) continue;
       p.depthRadius=p.r/(scale*p.depth);
-      if (fixedLayer && !p.surfaceRing) {
-        if (fullyFixed(atom)) {
-          const offset=fixedLayer.distance(point)/(p.depthRadius*extent);
-          if (offset<1.01) p.immersion={normal:waterNormal,offset};
-        } else untouchedDisks.push(p);
-      }
+      applyImmersion(p,atom);
       if (showBonds) visitTiles(p.x-p.r,p.y-p.r,p.x+p.r,p.y+p.r,key => {
         const tile=depthTiles.get(key);
         if (tile) tile.push(p);else depthTiles.set(key,[p]);
@@ -366,8 +384,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       const color=atomColor(atom,i);
       if (!ghost && shadows && p.r>=2.6) surfaces.push({kind:'atom',p:{x:p.x-lamp[0]*p.r*.85,y:p.y-lamp[1]*p.r*.85+p.r*.23,
         z:p.z-p.depthRadius},r:p.r*1.09,dz:0,color:'#050b13',material:'flat',opacity:.17*p.opacity,focusZ:p.z});
-      const surface={kind:p.surfaceRing ? 'ring' : 'atom',p,r:p.r,dz:p.depthRadius,color,material,opacity:p.opacity,immersion:p.immersion};
-      surfaces.push(surface);
+      addAtomBody(p,color);
       addFixedOutline(p,atom,ghost);
       if (depthBlur>0 && !ghost) includeFocusDepth(p.z);
       objects.push({z:p.z,sphere:p.surfaceRing ? undefined : p,opaque:!ghost,paintBase:target=>paintAtomSurface(target,p,atom,ghost),draw:order=>{
@@ -411,10 +428,10 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
           styleOutside(point,true,options.atomOpacityFor?.(b,bond.j));
           point.depthRadius=point.r/(scale*point.depth);
           if (point.opacity>0) {
-            surfaces.push({kind:point.surfaceRing ? 'ring' : 'atom',p:point,r:targetRadius,dz:point.depthRadius,
-              color:atomColor(b,bond.j),material,opacity:point.opacity});
+            applyImmersion(point,b);
+            addAtomBody(point,atomColor(b,bond.j));
             addFixedOutline(point,b,true);
-            objects.push({z:point.z,paintBase:target=>paintAtomSurface(target,point,b,true),draw:order=>{
+            objects.push({z:point.z,sphere:point.surfaceRing ? undefined : point,paintBase:target=>paintAtomSurface(target,point,b,true),draw:order=>{
               paintAtom(point,b,true);
               if (live) hits.push({...point,order});
             }});
@@ -517,8 +534,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     }
     const shellPoint = i => project(coordination.neighbors[i].position);
     const projectable = p => [p.x, p.y, p.z].every(Number.isFinite);
-    const waterGuide=fixedLayer?.polygon.map(project);
-    if (waterGuide?.length>2 && waterGuide.every(projectable)) drawWaterGuide(waterGuide);
+    if (fixedLayer?.polygon.length===4) drawWaterVolume();
     const plane = options.plane?.map(project);
     if (plane?.length && plane.every(projectable)) {
       const faceColor=options.cutPlane ? '#2dd4bf' : '#a78bfa';
@@ -660,7 +676,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
           const band=bandAt(a);
           let b=a+1;
           while (b<last && bandAt(b)===band) b++;
-          const inner=p.r*a/last,outer=b===last ? Math.max(p.r*1.7,(p.fixedRadius ?? 0)+2) : p.r*b/last;
+          const inner=p.r*a/last,outer=b===last ? Math.max(p.r*1.7,(p.fixedRadius ?? 0)+fixedWidth/2+1) : p.r*b/last;
           bands[band].push(target=>{
             target.save();target.beginPath();target.arc(p.x,p.y,outer,0,2*Math.PI);
             if (inner) {target.moveTo(p.x+inner,p.y);target.arc(p.x,p.y,inner,0,2*Math.PI);}
@@ -784,7 +800,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       sprites.set(color,sprite);
       return sprite;
     }
-    function drawWaterGuide(points) {
+    function drawWaterVolume() {
       guideCanvas ??= canvas.ownerDocument.createElement('canvas');
       const pixelRatio=Math.min(1.5,Math.sqrt(900000/(w*h)));
       const width=Math.max(2,Math.round(w*pixelRatio)),height=Math.max(2,Math.round(h*pixelRatio));
@@ -794,13 +810,42 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       if (!guide || !ctx.drawImage) return;
       guide.setTransform(width/w,0,0,height/h,0,0);
       guide.clearRect(0,0,w,h);
-      guide.beginPath();guide.moveTo(points[0].x,points[0].y);
-      for (const vertex of points.slice(1)) guide.lineTo(vertex.x,vertex.y);
-      guide.closePath();
-      guide.fillStyle=FIXED_LAYER_COLOR+'28';guide.fill();
-      guide.strokeStyle=light ? '#147789b5' : '#7ce0e8bd';guide.lineWidth=1.15;guide.stroke();
+      const liquid=fixedLayer.liquidColor ?? FIXED_LIQUID_COLOR;
+      const faces=[];
+      const addVolumeFace=(kind,points,world)=>{
+        faces.push({kind,points,world,depth:points.reduce((sum,p)=>sum+p.z,0)/points.length});
+      };
+      for (const image of displayed) {
+        if (image.retainedOnly || image.boundaryAtoms) continue;
+        const world=fixedLayer.polygon.map(point=>add(point,image.delta));
+        const top=world.map(project), bottom=fixedLayer.base.map(point=>project(add(point,image.delta)));
+        if (!top.every(projectable) || !bottom.every(projectable)) continue;
+        addVolumeFace('top',top,world);
+        addVolumeFace('bottom',bottom);
+        for (let i=0;i<4;i++) {
+          const next=(i+1)%4;
+          addVolumeFace('side',[top[i],top[next],bottom[next],bottom[i]]);
+        }
+      }
+      faces.sort((a,b)=>a.depth-b.depth);
+      for (const {kind,points,world} of faces) {
+        guide.beginPath();guide.moveTo(points[0].x,points[0].y);
+        for (const vertex of points.slice(1)) guide.lineTo(vertex.x,vertex.y);
+        guide.closePath();
+        const y=points.map(point=>point.y),top=Math.min(...y),bottom=Math.max(...y);
+        const gradient=guide.createLinearGradient(0,top,0,Math.max(top+1,bottom));
+        gradient.addColorStop(0,liquid);
+        gradient.addColorStop(1,shade(liquid,kind==='top' ? .28 : -.36));
+        guide.globalAlpha=kind==='top' ? .4 : kind==='bottom' ? .17 : .43;
+        guide.fillStyle=gradient;guide.fill();
+        guide.globalAlpha=kind==='top' ? .81 : .44;
+        guide.strokeStyle=shade(liquid,kind==='top' && light ? -.34 : .48);
+        guide.lineWidth=kind==='top' ? 1.25 : .8;guide.stroke();
+        if (world) drawRipples(world);
+      }
       if (untouchedDisks.length) {
         guide.globalCompositeOperation='destination-out';
+        guide.globalAlpha=1;
         guide.fillStyle='#000';
         guide.beginPath();
         for (const {x,y,r} of untouchedDisks) {
@@ -809,7 +854,25 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
         guide.fill();
         guide.globalCompositeOperation='source-over';
       }
+      guide.globalAlpha=1;
       ctx.drawImage(guideCanvas,0,0,w,h);
+
+      function drawRipples([a,b,c,d]) {
+        const mix=(from,to,t)=>from.map((value,i)=>value+(to[i]-value)*t);
+        guide.globalAlpha=.68;
+        guide.strokeStyle=shade(liquid,light ? -.35 : .8);
+        guide.lineWidth=.9;
+        for (const [i,position] of [.23,.45,.69].entries()) {
+          guide.beginPath();
+          for (let j=0;j<=24;j++) {
+            const u=.08+.84*j/24;
+            const v=position+Math.sin(j/4+i*1.45)*.028*Math.sin(Math.PI*j/24);
+            const p=project(mix(mix(a,b,u),mix(d,c,u),v));
+            if (!j) guide.moveTo(p.x,p.y);else guide.lineTo(p.x,p.y);
+          }
+          guide.stroke();
+        }
+      }
     }
     function immersedSprite(color,immersion) {
       const base=spriteFor(color);
@@ -829,16 +892,17 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       }
       result.globalCompositeOperation='source-atop';
       if (immersion.offset<=-1.02) {
-        result.fillStyle=FIXED_LAYER_COLOR;
+        result.fillStyle=immersion.color;
         result.globalAlpha=FIXED_LAYER_STRENGTH;
         result.fillRect(0,0,size,size);
         result.globalAlpha=1;
       } else {
         const mask=maskContext.createImageData(size,size);
+        const color=[1,3,5].map(index=>parseInt(immersion.color.slice(index,index+2),16));
         for (let y=0,i=0;y<size;y++) for (let x=0;x<size;x++,i+=4) {
           const dx=(2*x+1)/size-1,dy=(2*y+1)/size-1;
           const z=Math.sqrt(Math.max(0,1-dx*dx-dy*dy));
-          mask.data[i]=89;mask.data[i+1]=191;mask.data[i+2]=212;
+          mask.data[i]=color[0];mask.data[i+1]=color[1];mask.data[i+2]=color[2];
           mask.data[i+3]=255*FIXED_LAYER_STRENGTH*immersionCoverage(immersion,dx,dy,z,2/size);
         }
         maskContext.putImageData(mask,0,0);
@@ -864,10 +928,14 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
         if (sprite) target.drawImage(sprite,p.x-p.r,p.y-p.r,2*p.r,2*p.r);
         else {target.fillStyle=sphereColor(target,p.x,p.y,p.r,color,material,lamp,intensity);target.fill();}
       }
+      if (p.ghostOutline) {
+        target.globalAlpha=p.ghostOutline;target.strokeStyle=color;target.lineWidth=p.sampled ? .85 : 1.5;
+        target.beginPath();target.arc(p.x,p.y,p.r+.45,0,2*Math.PI);target.setLineDash([3,2]);target.stroke();target.setLineDash([]);
+      }
       target.globalAlpha=1;
       if (p.fixedRadius) {
         target.beginPath();target.arc(p.x,p.y,p.fixedRadius,0,2*Math.PI);
-        target.strokeStyle=FIXED_OUTLINE_COLOR;target.lineWidth=1.5;target.stroke();
+        target.strokeStyle=fixedColor;target.lineWidth=fixedWidth;target.stroke();
       }
     }
     function paintAtom(p, atom, ghost = false) {
@@ -879,8 +947,9 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
         ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 3, 0, 2 * Math.PI);
         ctx.strokeStyle = '#fce282'; ctx.lineWidth = 2; ctx.stroke();
       }
-      if (!ghost && p.index !== selected && options.selectionHighlight?.has(p.index)) {
-        ctx.beginPath(); ctx.arc(p.x, p.y, p.r+3, 0, 2*Math.PI);
+      if (options.selectionHighlight?.has(p.index)) {
+        const offset=p.outsidePicked || options.isAtomSelected?.(p.index,p.shift) || !ghost && p.index===selected ? 6 : 4;
+        ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(p.r+offset,(p.fixedRadius ?? 0)+fixedWidth/2+2), 0, 2*Math.PI);
         ctx.strokeStyle = light ? '#007289' : '#7de3f9'; ctx.lineWidth = 1.5; ctx.stroke();
       }
       if (options.markKeptAtoms && options.outside.keptAtom(p.index,p.shift ?? PRIMARY_IMAGE.shift)) {

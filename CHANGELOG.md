@@ -1,5 +1,13 @@
 # 更新日志 · Changelog
 
+## 2.1.2 · Local build / 本机版本
+
+- **Atom constraint appearance.** Constraint rings have their own controls for visibility, color, and width. An optional translucent liquid rises above the top of the fixed atoms. Four presets and independent colors for the liquid and immersed atoms are available. Partly fixed atoms can be included. The appearance follows PNG and TIFF export.
+- **Periodic selection.** Find visible copies of a site without building a supercell, including atoms added at the ends of periodic bonds. Adding a site to a selection set marks all visible images and counts each virtual site once.
+
+- **原子约束外观。** 约束圈可独立开关并调整颜色和线宽。半透明液面自动抬过固定原子的上缘，提供四套配色，并可分别调整液体和浸没原子的颜色。部分固定原子可选是否着色。外观随 PNG 和 TIFF 导出。
+- **同源原子选择。** 未扩胞时也可选中可见的同源镜像，包括跨周期键补出的端点。加入选择集后会标记所有可见镜像，虚拟镜像按同一位点统计。
+
 ## 2.1.1 · Local build / 本机版本
 
 - **Fixed-layer immersion.** Display a translucent guide plane in a periodic cell and tint the part of each fully fixed atom below it. Choose a lattice axis and an automatic or manual height. Partially fixed atoms retain their constraint rings. The guide and tint follow image export.

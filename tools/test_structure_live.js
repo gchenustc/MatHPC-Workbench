@@ -613,9 +613,9 @@ async function exercise(cdp, f) {
             const host=document.createElement('div');document.querySelector('#app').replaceChildren(host);
             const frame={cell:[[9,0,0],[0,9,0],[0,0,9]],origin:[0,0,0],pbc:[true,false,true],units:'angstrom',explicitIds:true,
                 atoms:[
-                    {id:1,element:'O',position:[1.6,1.8,4.2],movable:[false,false,false]},
-                    {id:2,element:'O',position:[4.5,1.8,4.2],movable:[true,true,true]},
-                    {id:3,element:'O',position:[7.4,1.8,4.2],movable:[false,true,false]},
+                    {id:1,element:'O',position:[.4,1.8,4.2],movable:[true,true,true]},
+                    {id:2,element:'O',position:[8.65,1.8,4.2],movable:[false,false,false]},
+                    {id:3,element:'O',position:[5.1,1.8,4.2],movable:[false,true,false]},
                     {id:4,element:'Si',position:[1.6,4.5,2.8],movable:[true,true,true]},
                     {id:5,element:'Si',position:[4.5,4.5,2.8],movable:[true,true,true]},
                     {id:6,element:'Si',position:[7.4,4.5,2.8],movable:[true,true,true]}]};
@@ -632,19 +632,76 @@ async function exercise(cdp, f) {
         })()`);
         await wait('fixed demo opens','document.querySelector(".swb-frame-label").textContent.includes("6 个原子")');
         await clickText('.swb summary','原子与键外观');
+        await clickText('.swb summary','原子约束外观');
+        assert.ok(await cdp.eval(field('显示约束圈')+'.checked'));
+        await set('约束圈颜色','#9749ef');
+        await set('约束圈线宽 (px)',3.5);
+        assert.equal(await cdp.eval('document.querySelector(".swb-fixed-dot").style.borderColor'),'rgb(151, 73, 239)');
+        await cdp.eval(`${field('显示约束圈')}.click()`);
+        assert.ok(await cdp.eval('document.querySelector(".swb-fixed-key").hidden'));
+        await cdp.eval(`${field('显示约束圈')}.click()`);
         await clickText('.swb summary','固定原子浸没');
         const dry=await canvasImage();
         await cdp.eval(`${field('启用固定层浸没')}.click()`);
         assert.equal((await canvasImage())===dry,false);
-        assert.match(await cdp.eval('document.querySelector(".swb-fixed-layer-status").textContent'),/b = 20%/);
+        const height=async()=>Number((await cdp.eval('document.querySelector(".swb-fixed-layer-status").textContent')).match(/b = ([\d.]+)%/)[1]);
+        assert.ok(await height()>20);
+        assert.equal(await cdp.eval(field('液面位置 (%)')+'===undefined'),true);
         await button('撤销');assert.equal(await cdp.eval(field('启用固定层浸没')+'.checked'),false);
         await button('重做');assert.equal(await cdp.eval(field('启用固定层浸没')+'.checked'),true);
-        await set('液面位置 (%)',22);
-        await screenshot('156-fixed-layer','.swb-appearance',true);
+        const turquoise=await canvasImage();
+        await set('浸没配色','amber');
+        assert.equal(await cdp.eval(field('液体颜色')+'.value'),'#c58635');
+        assert.equal(await cdp.eval(field('浸没原子颜色')+'.value'),'#ffce70');
+        assert.equal((await canvasImage())===turquoise,false);
+        await set('液体颜色','#30b2a8');
+        assert.equal(await cdp.eval(field('浸没配色')+'.value'),'custom');
+        assert.equal(await cdp.eval(field('浸没原子颜色')+'.value'),'#ffce70');
+        await set('浸没配色','water');
+        assert.equal(await cdp.eval(field('为部分固定原子着色')+'.checked'),false);
+        const fullOnly=await canvasImage();
+        await cdp.eval(`${field('为部分固定原子着色')}.click()`);
+        assert.equal((await canvasImage())===fullOnly,false);
+        await cdp.eval(`${field('为部分固定原子着色')}.click()`);
+        await screenshot('160-constraint-appearance','.swb-fixed-layer-status',true);
         await cdp.eval('window.rdtLocale.setLanguage("en")');
-        await wait('fixed-layer status is English','document.querySelector(".swb-appearance").innerText.includes("Plane height · b = 22%")');
-        await screenshot('157-fixed-layer-en','.swb-appearance',true);
+        await wait('fixed-layer status is English','document.querySelector(".swb-appearance").innerText.includes("Automatic liquid surface · b =")');
+        await screenshot('161-constraint-appearance-en','.swb-fixed-layer-status',true);
         await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await atomTableTab();
+        await click('[data-atom-check="1"]');
+        await button('选中同源原子');
+        assert.match(await cdp.eval('document.querySelector(".swb-status").textContent'),/已选 2 个原子/);
+        assert.match(await cdp.eval('document.querySelector(".swb-frame-label").textContent'),/6 个原子/);
+        await button('全不选');
+        await set('投影','orthographic');
+        await button('保存会话');
+        const mirror=await cdp.eval(`(() => {
+            const canvas=document.querySelector('.swb-canvas');
+            canvas.scrollIntoView({block:'center'});
+            const {center,extent,zoom,panX,panY,orientation}=JSON.parse(localStorage.getItem('rdt.structure.session.v1:fixed-layer-test')).camera;
+            const relative=fixedDemo.frame.atoms[1].position.map((v,i)=>(v-(i===0 ? 9 : 0)-center[i])/extent);
+            const [x,y]=orientation.map(row=>row.reduce((sum,v,i)=>sum+v*relative[i],0));
+            const scale=Math.min(canvas.clientWidth,canvas.clientHeight)*.36*zoom, rect=canvas.getBoundingClientRect();
+            return {x:rect.left+canvas.clientWidth/2+panX+x*scale,y:rect.top+canvas.clientHeight/2+panY-y*scale};
+        })()`);
+        await cdp.send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',buttons:1,clickCount:1,...mirror});
+        await cdp.send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',buttons:0,clickCount:1,...mirror});
+        await wait('implicit periodic occurrence can be picked','document.querySelector(".swb-selection-status").textContent.includes("晶胞外原子")');
+        await clickText('.swb summary','原子选择集与属性着色');
+        await clickText('.swb-particle-selection details.swb-advanced-controls > summary','高级设置');
+        await button('加入当前原子');
+        assert.match(await cdp.eval('document.querySelector(".swb-particle-selection").innerText'),/当前帧匹配 1 个原子/);
+        await button('移出当前原子');
+        assert.match(await cdp.eval('document.querySelector(".swb-particle-selection").innerText'),/当前选择集为空/);
+        await button('加入当前原子');
+        await screenshot('162-selection-periodic-copies','.swb-particle-selection .swb-advanced-controls',true);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('English selection status and mirror label',
+            'document.querySelector(".swb-particle-selection").innerText.includes("Matches on this frame: 1 · Sites in set: 1") && document.querySelector(".swb-selection-status").textContent.includes("Outside-cell atom")');
+        await screenshot('163-selection-periodic-copies-en','.swb-particle-selection .swb-advanced-controls',true);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await atomTableTab();await button('全不选');
 
         await clickText('.swb [role=tab]','分析');
         const categoryNames=()=>cdp.eval('[...document.querySelectorAll(".swb-analysis-category > h3")].map(x=>x.textContent)');

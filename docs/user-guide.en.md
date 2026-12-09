@@ -285,11 +285,11 @@ If a trajectory opens before any frame has been indexed, the first complete fram
 
 1. In **Display → Atom and bond appearance → Atom appearance**, set the overall scale or choose an element and set its size. Expand **Element color** to see the palette and both RGB and HSL. Changing either set of values or picking a color updates the other controls and the structure.
 2. Under **Atom appearance**, set the overall opacity. It starts at 100%. Use **Selected atoms**, **Current element**, or **Atom table filter results** to apply a separate value to the matching atoms. **Use overall setting** clears those overrides. Apply or clear selected-atom color overrides in the same section.
-   Enable **Highlight fixed atoms** to show yellow rings at each fixed atom's depth. An opaque foreground atom hides the overlapping part of a ring. The same rule applies to periodic images and image exports.
-   Open **Display → Atom and bond appearance → Atom appearance → Fixed-layer immersion** and enable **Show immersed fixed atoms**. The view requires a valid cell with a confirmed periodic axis. The plane is parallel to the other two lattice vectors. Auto uses the nonperiodic axis of a two-dimensional periodic slab, or c for other cells. Leave **Plane height (%)** empty to place the plane at the highest fully fixed atom's center, or enter a fractional height from 0 to 100 percent.
-   The tint applies to the surface below the plane on fully fixed atoms. Mobile atoms at the same height keep their appearance, and partially fixed atoms can still be marked by yellow rings. PNG and TIFF show the effect. Structure files retain their normal coordinate and constraint data.
+   Open **Atom constraint appearance** alongside **Atom appearance** to toggle the constraint rings and set their color and width. Fully and partly fixed atoms have yellow rings by default. Opaque foreground atoms hide the parts of rings they cover. Periodic images and image exports use the same rule.
+   Under **Atom constraint appearance → Fixed-layer immersion**, enable **Show immersed fixed atoms**. A valid cell and at least one confirmed periodic axis are required. The surface runs parallel to the other two lattice vectors. Auto uses the nonperiodic axis of a two-dimensional periodic slab, or c for other cells. The liquid surface rises above the highest upper edge of the atoms included in immersion. Translucent liquid fills the space below.
+   Choose **Turquoise water**, **Ice-blue gel**, **Amber resin**, or **Lavender gel**, then adjust **Liquid color** and **Immersed atom color** independently. By default the tint applies to fully fixed atoms. Enable **Tint partly fixed atoms** to include them in the tint and the automatic liquid level. Mobile atoms at the same height keep their colors. Visible periodic images inherit the tint, including outside-cell endpoints drawn by periodic bonds. PNG and TIFF use the current appearance. Structure exports write coordinates and constraints according to the chosen format.
 
-![Fixed-layer immersion with fully fixed, free and partly fixed atoms at the same height](images/157-fixed-layer-en.png)
+![Atom constraint appearance with an automatic liquid level and optional tint for partly fixed atoms](images/161-constraint-appearance-en.png)
 3. Set **Depth of field blur (%)** and **Depth blur slope (%)** under **Display → Material and lighting**. The first sets the maximum blur and the second controls how quickly it increases with camera depth. A sphere or an inclined bond can show varying blur across its surface. A slope of 100% uses the default rate, lower values give a gentler transition, and 0% keeps the scene sharp. PNG and TIFF use the same settings, including transparent images.
 4. Open **Materials and lighting** to choose the shared surface material, light direction and intensity. **Satin ceramic** has broad highlights. In the two-column layout the narrower side tools end level with the bottom of the whole structure panel. Scroll inside the side tools to see expanded content.
 
@@ -365,7 +365,7 @@ When multiple workbench windows are open, saving or deleting a style updates the
 6. Reapply bond detection to regenerate display bonds.
 7. To change a constraint, select the atom or group, then open **Edit → Atom constraints**. Use **Single-atom constraints** to set axial mobility. For a trajectory, copy the current frame before editing.
 8. In **Batch constraints**, choose **Selected atoms** or **Atom table matches** and check the target count before applying. The table displays the resulting constraint status.
-9. Select one atom and use **Select copies of this site** for its visible supercell copies and virtual images. For symmetry, first set a tolerance and identify the space group under **Analysis → Space group and standard cell**, then use **Select symmetry equivalents** in the atom table.
+9. Select one atom with a visible copy and use **Select copies of this site**. This includes visible supercell copies and virtual images, including endpoints drawn by periodic bonds. Virtual images are selectable without a supercell. For symmetry, first set a tolerance and identify the space group under **Analysis → Space group and standard cell**, then use **Select symmetry equivalents** in the atom table.
 
 ![Atom-table actions for copies of a site and symmetry equivalents](images/155-atom-site-selection-en.png)
 
@@ -619,12 +619,15 @@ Coordination statistics include center atoms with zero selected neighbors. The n
 ### 3.3 Atom sets, property colors, and migration paths
 
 1. Build a set from elements, atoms, or rules in Analysis and save it for other frames.
+   Pick a primary atom or a periodic image on the canvas, then choose **Advanced settings → Add Current Atom** or **Remove Current Atom**. Blue rings mark all visible images of each site in the active set. Virtual images count once per site. Copies in a physical supercell are added or removed together.
 2. Choose displacement, coordination, force, or moment and check property availability and color scale.
 3. Apply the set to migration paths, set range and stride, and highlight an atom.
 4. A canceled read can preserve the previous result.
 5. Export path DAT with original step IDs.
 
 [Screenshot 28](images/28-attribute-colors.png)
+
+![Blue selection-set rings on a primary atom and its visible periodic image](images/163-selection-periodic-copies-en.png)
 
 ![Atom sets, property colors, and migration paths, figure 2](images/29-paths.png)
 

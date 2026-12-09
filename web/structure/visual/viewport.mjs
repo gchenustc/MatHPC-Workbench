@@ -5,6 +5,17 @@ import {bondCenterDepth,bondDashVisible,createSurfaceBuffer,createSurfaceLightin
 
 const AXES = ['X', 'Y', 'Z'];
 const CELL_AXES = ['a', 'b', 'c'];
+export function imageCaptureGeometry(w,h,scale,dimensions) {
+  const width=dimensions?.width ?? Math.round(w*scale);
+  const height=dimensions?.height ?? Math.round(h*scale);
+  const valid=Boolean(w && h && (dimensions || [1,2,3].includes(scale)) && [width,height].every(n=>
+    Number.isSafeInteger(n) && n>0 && n<=8192) && width*height<=16e6);
+  const ratio=valid && dimensions ? width/height : w/h;
+  const cropWidth=valid ? Math.min(w,h*ratio) : w;
+  const cropHeight=valid ? Math.min(h,w/ratio) : h;
+  const crop={x:(w-cropWidth)/2,y:(h-cropHeight)/2,width:cropWidth,height:cropHeight};
+  return {w,h,width,height,crop,valid};
+}
 const IDENTITY = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const compose = (a,b) => a.map(row=>IDENTITY.map((_,i)=>row[0]*b[0][i]+row[1]*b[1][i]+row[2]*b[2][i]));
 function rotation([x,y,z],angle) {
@@ -21,8 +32,12 @@ const AXIS_COLORS = ['#fda4af', '#86efac', '#93c5fd'];
 const DARK_AXIS_COLORS = ['#b91c30', '#16653b', '#2457ac'];
 export const PRIMARY_IMAGE = {shift:[0, 0, 0], delta:[0, 0, 0]};
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
-const FOCUS_BANDS = 5;
+const FOCUS_BANDS = 8;
 const MAX_DEFOCUS = 16;
+export function depthBlurFraction(z,nearZ,depthSpan,slope=1) {
+  const depth=(nearZ-z)/Math.max(.28,depthSpan);
+  return clamp((depth-.08)*slope/.92,0,1);
+}
 const LIGHT = {left:[-.34,-.38],right:[.34,-.38],top:[0,-.42],front:[0,0]};
 const SURFACE = {matte:[.36,.40,.34],gloss:[.90,.46,.46],ceramic:[.56,.50,.24],metal:[.98,.31,.70]};
 
@@ -52,16 +67,21 @@ function cellCorners(frame) {
 }
 
 export function imageAtomShown(index,image,{outside,mirrorSample,requiredMirrorAtoms}) {
-  return Boolean(image && outside?.atom(index,image.shift,image.retainedOnly)!==false &&
-    (image===PRIMARY_IMAGE || !mirrorSample || mirrorSample.has(index) || requiredMirrorAtoms?.has(index)));
+  if (!image) return false;
+  const boundary=image.boundaryAtoms;
+  const retainedOnly=image.retainedOnly || Boolean(boundary && !boundary.has(index));
+  if (retainedOnly && !outside || outside?.atom(index,image.shift,retainedOnly)===false) return false;
+  return image===PRIMARY_IMAGE || Boolean(boundary) || !mirrorSample || mirrorSample.has(index) || Boolean(requiredMirrorAtoms?.has(index));
 }
 
 export function bondImagePlacement(frame,bond,image,scene,imageAt) {
   const {visible,hiddenBonds,outside,mirrorSample,requiredMirrorAtoms,layer,repeatImageBonds}=scene;
   const primary=image===PRIMARY_IMAGE;
+  const boundary=Boolean(image.boundaryAtoms);
   if (visible && (!visible.has(bond.i) || !visible.has(bond.j))) return null;
   if (primary && hiddenBonds?.has(bond)) return null;
-  if (!primary && (repeatImageBonds===false || mirrorSample && !mirrorSample.has(bond.i) && !requiredMirrorAtoms?.has(bond.i))) return null;
+  if (boundary && (!image.boundaryBonds?.has(bond) || !imageAtomShown(bond.i,image,scene))) return null;
+  if (!primary && !boundary && (repeatImageBonds===false || mirrorSample && !mirrorSample.has(bond.i) && !requiredMirrorAtoms?.has(bond.i))) return null;
   if (outside?.bond(bond,image.shift,image.retainedOnly)===false) return null;
   const targetShift=add(image.shift,bond.shift), wrapped=bond.shift.some(Boolean);
   const targetShown=imageAtomShown(bond.j,imageAt(targetShift),scene);
@@ -77,7 +97,7 @@ export function bondImagePlacement(frame,bond,image,scene,imageAt) {
   return {start,finish,targetShift,targetShown,implicitEndpoint};
 }
 
-export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,onBoxPick,onBoxRect,onUnavailable,onCamera,onCameraChange}) {
+export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,onBoxPick,onBoxRect,onBlockedPick,onUnavailable,onCamera,onCameraChange}) {
   const win = canvas.ownerDocument.defaultView;
   let ctx;
   try { ctx = canvas.getContext('2d'); } catch { /* Keep the form controls usable without a canvas context. */ }
@@ -85,7 +105,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
   let stopped = false, raf = null, center = [0, 0, 0], extent = 1, hits = [], bondHits = [], pathHits = [], drag = null;
   let orientation=initialOrientation(),zoom=1,panX=0,panY=0;
   const sprites = new Map();
-  let surfaceKey,depthCanvas,depthContext,buffer,depthHits=false;
+  let surfaceKey,depthCanvas,depthContext,buffer,focusPixels,focusBands,depthHits=false;
   const schedule = () => { if (!stopped && ctx && raf === null) raf = win.requestAnimationFrame(draw); };
   const camera = () => ({orientation:orientation.map(row=>[...row]),zoom,panX,panY,extent,center:[...center]});
   const setCamera = view => {
@@ -99,7 +119,13 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     schedule();
   };
   const inLayer = (index, position, ghost) => ghost ? options.layer.contains(position) : options.layer.matching.has(index);
-  function* atomIndices(ghost) {
+  function* atomIndices(image) {
+    const ghost=image!==PRIMARY_IMAGE, boundary=image.boundaryAtoms;
+    if (boundary) {
+      for (const i of boundary) if (!options.visible || options.visible.has(i)) yield i;
+      for (const i of options.requiredMirrorAtoms || []) if (!boundary.has(i) && (!options.visible || options.visible.has(i))) yield i;
+      return;
+    }
     const indices = (ghost && options.mirrorSample) || options.visible;
     if (indices) {
       yield* indices;
@@ -118,17 +144,17 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     };
     if (points) points.forEach(include);
     else {
-      for (const i of atomIndices(false)) {
+      if (options.showPrimary!==false) for (const i of atomIndices(PRIMARY_IMAGE)) {
         const point = frame.atoms[i].position;
         if ((!options.layer?.isolate || inLayer(i,point,false)) && options.outside?.atom(i,PRIMARY_IMAGE.shift)!==false) include(point);
       }
-      if (showCell) corners.forEach(include);
-      for (const {delta,shift,retainedOnly} of options.images ?? []) {
-        for (const i of atomIndices(true)) {
-          const point = add(frame.atoms[i].position, delta);
-          if ((!options.layer?.isolate || inLayer(i,point,true)) && options.outside?.atom(i,shift,retainedOnly)!==false) include(point);
+      if (showCell && options.showPrimary!==false) corners.forEach(include);
+      for (const image of options.images ?? []) {
+        for (const i of atomIndices(image)) {
+          const point = add(frame.atoms[i].position, image.delta);
+          if ((!options.layer?.isolate || inLayer(i,point,true)) && imageAtomShown(i,image,options)) include(point);
         }
-        if (showCell && !options.primaryCellOnly && !retainedOnly) corners.forEach(point=>include(add(point,delta)));
+        if (showCell && !options.primaryCellOnly && !image.retainedOnly && !image.boundaryAtoms) corners.forEach(point=>include(add(point,image.delta)));
       }
       options.plane?.forEach(include);
       for (const track of options.paths?.tracks ?? []) {
@@ -201,21 +227,50 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     const {images = [], repeatImageBonds = true, mirrorSample, cellStyle = {}} = options;
     function drawCells() {
       if (!showCell || !corners.length) return;
-      const projected = corners.map(project);
       ctx.lineWidth = cellStyle.width ?? 1;
       ctx.globalAlpha = cellStyle.opacity ?? 1;
-      for (let i = 0; i < 8; i++) for (let axis = 0; axis < 3; axis++) {
-        const bit = 1 << axis;
-        if (i & bit) continue;
+      const dashes={solid:[],dash:[4,4],dot:[1,5]};
+      function primaryStroke(axis) {
         const known = Boolean(frame.cell) && frame.pbcKnown?.[axis] !== false, periodic = known && frame.pbc?.[axis] === true;
         ctx.strokeStyle = cellStyle.color || (light ? (periodic ? '#426181' : '#657084') : periodic ? '#79a8c7' : '#7e8c9e');
-        ctx.setLineDash(periodic ? [] : known ? [4, 4] : [1, 5]);
-        line(projected[i], projected[i | bit]);
+        ctx.setLineDash(dashes[cellStyle.line] ?? (periodic ? [] : known ? [4,4] : [1,5]));
       }
-      ctx.strokeStyle = cellStyle.color || '#657990'; ctx.fillStyle = light ? '#43536a' : '#b6c4d2'; ctx.font = '11px system-ui';
-      ctx.setLineDash([2, 4]);
-      for (const {delta,shift,retainedOnly} of options.primaryCellOnly ? [] : images) {
-        if (retainedOnly) continue;
+      function mirrorStroke() {
+        ctx.strokeStyle=cellStyle.mirrorColor || '#657990';
+        ctx.setLineDash(dashes[cellStyle.mirrorLine] ?? [2,4]);
+      }
+      const grid=options.cellGrid;
+      if (grid) {
+        const {cell,origin=[0,0,0],bounds}=grid;
+        const position=point=>project(cell.reduce((value,axis,i)=>add(value,axis.map(n=>n*point[i])),origin));
+        const divisions=cellStyle.divisions!==false;
+        const latticeValues=bounds.map(([lo,hi])=>divisions ? Array.from({length:hi-lo+1},(_,i)=>lo+i) : [lo,hi]);
+        const containsPrimary=bounds.every(([lo,hi])=>lo<=0 && hi>=1);
+        for (const axis of [0,1,2]) {
+          const u=(axis+1)%3,v=(axis+2)%3;
+          const [lo,hi]=bounds[axis];
+          const intervals=divisions ? latticeValues[axis].slice(0,-1).map(n=>[n,n+1]) : [[lo,hi]];
+          for (const i of latticeValues[u]) for (const j of latticeValues[v]) for (const [start,end] of intervals) {
+            const from=[],to=[];
+            from[axis]=start;to[axis]=end;from[u]=to[u]=i;from[v]=to[v]=j;
+            if (!divisions || containsPrimary && start===0 && (i===0 || i===1) && (j===0 || j===1)) primaryStroke(axis);
+            else mirrorStroke();
+            line(position(from),position(to));
+          }
+        }
+      } else if (options.showPrimary!==false) {
+        const projected=corners.map(project);
+        for (let i=0;i<8;i++) for (let axis=0;axis<3;axis++) {
+          const bit=1<<axis;
+          if (i&bit) continue;
+          primaryStroke(axis);
+          line(projected[i],projected[i|bit]);
+        }
+      }
+      ctx.fillStyle=light ? '#43536a' : '#b6c4d2';ctx.font='11px system-ui';
+      mirrorStroke();
+      for (const {delta,shift,retainedOnly,boundaryAtoms} of options.primaryCellOnly || grid && !options.physicalGrid ? [] : images) {
+        if (retainedOnly || boundaryAtoms) continue;
         const shifted = corners.map(point => project(add(point, delta)));
         for (let i = 0; i < 8; i++) for (const bit of [1, 2, 4]) {
           if (!(i & bit)) line(shifted[i], shifted[i | bit]);
@@ -233,7 +288,9 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       for (let i=1;i<points.length-1;i++) surfaces.push({kind:'face',points:[points[0],points[i],points[i+1]],color,opacity});
     };
     const {renderMode = 'ball-stick', overlays = true, visible, bonds = [], selectedBond, coordination, layer} = options;
-    const {material='gloss',direction='left',intensity=.72,ambient=.31,shadows=false,atomOpacity=1,depthBlur=0} = options.lighting ?? {};
+    const {material='gloss',direction='left',intensity=.72,ambient=.31,shadows=false,atomOpacity=1,
+      depthBlur:blurAmount=0,depthSlope=1}=options.lighting ?? {};
+    const depthBlur=depthSlope>0 ? blurAmount : 0;
     const lamp = LIGHT[direction] ?? LIGHT.left;
     const lighting = {lamp,intensity,ambient};
     const {cssOf} = createSurfaceLighting(lighting);
@@ -255,7 +312,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     }
     if (live) { hits = []; bondHits = []; pathHits = []; }
     const labels = [];
-    const displayed = [PRIMARY_IMAGE, ...images];
+    const displayed = options.showPrimary===false ? images : [PRIMARY_IMAGE,...images];
     const depthTiles = new Map(), tileSize = 64;
     const previewMarkers=[];
     function addFixedOutline(p,atom,ghost) {
@@ -273,17 +330,17 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       }
     }
     const ghostRadius = (p,atom,sampled) => sampled ? Math.min(radius(p,atom),clamp(.7*Math.sqrt(zoom),.7,2)) : radius(p,atom);
-    for (const image of displayed) for (const i of atomIndices(image !== PRIMARY_IMAGE)) {
+    for (const image of displayed) for (const i of atomIndices(image)) {
       const ghost=image!==PRIMARY_IMAGE;
-      if (options.outside?.atom(i,image.shift,image.retainedOnly)===false) continue;
+      if (!imageAtomShown(i,image,options)) continue;
       const point=ghost ? add(atoms[i].position, image.delta) : atoms[i].position;
       const matched = layer && inLayer(i, point, ghost);
       if (layer?.isolate && !matched) continue;
       const p = project(point);
       if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
-      p.r=radius(p,atoms[i]);p.index=i;p.shift=ghost ? image.shift : undefined;
+      p.r=radius(p,atoms[i]);p.index=i;p.shift=ghost && image.shift.some(Boolean) ? image.shift : undefined;
       p.outsidePicked=options.outside?.focusAtom(i,image.shift);
-      p.sampled = Boolean(ghost && mirrorSample);
+      p.sampled = Boolean(ghost && mirrorSample && !image.boundaryAtoms);
       if (p.sampled) p.r = ghostRadius(p,atoms[i],true);
       if (p.x < -p.r - 12 || p.x > w + p.r + 12 || p.y < -p.r - 12 || p.y > h + p.r + 12) continue;
       const atom = atoms[i];
@@ -303,7 +360,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       surfaces.push(surface);
       addFixedOutline(p,atom,ghost);
       if (depthBlur>0 && !ghost) includeFocusDepth(p.z);
-      objects.push({z:p.z, opaque:!ghost, paintBase:target=>paintAtomSurface(target,p,atom,ghost), draw:order => {
+      objects.push({z:p.z,sphere:p.surfaceRing ? undefined : p,opaque:!ghost,paintBase:target=>paintAtomSurface(target,p,atom,ghost),draw:order=>{
         paintAtom(p, atom, ghost);
         if (matched && !layer.isolate) {
           ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 8, 0, 2 * Math.PI);
@@ -320,7 +377,8 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     for (const item of options.analysisLines ?? []) {
       if (item.indices) orderStyles.set(orderKey(item.indices[0],item.indices[1],item.shift),item);
     }
-    if (showBonds) for (const image of (repeatImageBonds ? displayed : [PRIMARY_IMAGE])) for (const bond of bonds) {
+    if (showBonds) for (const image of displayed) for (const bond of
+      image.boundaryBonds ?? (image===PRIMARY_IMAGE || repeatImageBonds ? bonds : [])) {
       const override=options.bondOpacityFor?.(bond);
       const baseOpacity=override ?? bondOpacity;
       if (baseOpacity<=0) continue;
@@ -333,7 +391,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       if ((first.x < -20 && second.x < -20) || (first.x > w + 20 && second.x > w + 20) ||
         (first.y < -20 && second.y < -20) || (first.y > h + 20 && second.y > h + 20)) continue;
       const dx = second.x-first.x, dy = second.y-first.y, length = Math.hypot(dx,dy), dz = second.z-first.z;
-      const targetRadius=ghostRadius(second,b,Boolean(targetShown && mirrorSample && targetShift.some(Boolean)));
+      const targetRadius=ghostRadius(second,b,Boolean(targetShown && mirrorSample && targetShift.some(Boolean) && !imageAt(targetShift)?.boundaryAtoms));
       if (implicitEndpoint) {
         const key=bond.j+':'+targetShift.join(',');
         if (!drawnEndpoints.has(key)) {
@@ -354,7 +412,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
         }
       }
       if (!(length > 0 && Number.isFinite(length))) continue;
-      const lo = ghostRadius(first,a,Boolean(mirrorSample && image !== PRIMARY_IMAGE))/length;
+      const lo = ghostRadius(first,a,Boolean(mirrorSample && image!==PRIMARY_IMAGE && !image.boundaryAtoms))/length;
       const hi = 1-targetRadius/length;
       if (lo >= hi) continue;
       // Interpolate along the perspective projection, including bond depth.
@@ -372,9 +430,9 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       if (bondLabels && image === PRIMARY_IMAGE && !active && labels.length < 100) labels.push({bond, midpoint});
       const cuts = new Set([lo,hi]);
       if (lo<.5 && hi>.5) cuts.add(.5);
-      if (depthBlur>0 && Math.abs(dz)>.22 && bonds.length<900) {
-        for (let i=1;i<4;i++) {
-          const t=lo+(hi-lo)*i/4;
+      if (depthBlur>0 && Math.abs(dz)>.08 && bonds.length<1400) {
+        for (let i=1;i<8;i++) {
+          const t=lo+(hi-lo)*i/8;
           if (Math.abs(t-.5)>1e-8) cuts.add(t);
         }
       }
@@ -565,7 +623,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     }
     const depthSpan=nearZ-farZ;
     const defocus=depthBlur>0 && depthSpan>1e-6 && typeof ctx.filter==='string';
-    const bandFor=z=>Math.round((FOCUS_BANDS-1)*clamp((nearZ-z)/Math.max(.28,depthSpan)-.08,0,.92)/.92);
+    const bandFor=z=>Math.round((FOCUS_BANDS-1)*depthBlurFraction(z,nearZ,depthSpan,depthSlope));
     const drawBand=index=>{
       ctx.save();
       if (index) {
@@ -575,13 +633,32 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       ctx.drawImage(depthCanvas,0,0,w,h);
       ctx.restore();
     };
-    const groupBands=(items,zOf)=>{
+    const fallbackBands=()=>{
       const bands=Array.from({length:FOCUS_BANDS},()=>[]);
-      for (const item of items) bands[bandFor(zOf(item))].push(item);
+      for (const item of objects) if (item.paintBase) {
+        const p=item.sphere;
+        if (!p || bandFor(p.z)===bandFor(p.z+p.depthRadius) || typeof depthContext.clip!=='function') {
+          bands[bandFor(item.z)].push(item.paintBase);continue;
+        }
+        const last=12,bandAt=i=>{
+          const radius=(i+.5)/last;
+          return bandFor(p.z+p.depthRadius*Math.sqrt(1-radius*radius));
+        };
+        for (let a=0;a<last;) {
+          const band=bandAt(a);
+          let b=a+1;
+          while (b<last && bandAt(b)===band) b++;
+          const inner=p.r*a/last,outer=b===last ? Math.max(p.r*1.7,(p.fixedRadius ?? 0)+2) : p.r*b/last;
+          bands[band].push(target=>{
+            target.save();target.beginPath();target.arc(p.x,p.y,outer,0,2*Math.PI);
+            if (inner) {target.moveTo(p.x+inner,p.y);target.arc(p.x,p.y,inner,0,2*Math.PI);}
+            target.clip('evenodd');item.paintBase(target);target.restore();
+          });
+          a=b;
+        }
+      }
       return bands;
     };
-    const surfaceDepth=item=>item.focusZ ?? item.p?.z ?? (item.a
-      ? (item.a.z+item.b.z)/2 : item.points.reduce((sum,point)=>sum+point.z,0)/3);
     objects.sort((a,b)=>a.z-b.z || Number(Boolean(a.opaque))-Number(Boolean(b.opaque)));
     const canLayer=surfaces.length && ctx.drawImage;
     const canRenderDepth=canLayer && mayRenderDepth(w,h,surfaces);
@@ -599,11 +676,26 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
           if (canRenderDepth && depthContext.createImageData && depthContext.putImageData) {
             buffer ||=createSurfaceBuffer();
             const image=depthContext.createImageData(width,height);
-            const bands=defocus ? groupBands(surfaces,surfaceDepth) : [surfaces];
-            for (let index=bands.length-1;index>=0;index--) if (bands[index].length) {
-              image.data.set(buffer.paint(width,height,w,h,bands[index],{lighting}));
+            if (defocus) {
+              const size=width*height;
+              if (focusPixels?.length!==size) {focusPixels=new Float32Array(size);focusBands=new Uint8Array(size);}
+              const data=buffer.paint(width,height,w,h,surfaces,{lighting,depthOutput:focusPixels});
+              const painted=new Uint32Array(data.buffer),layerPixels=new Uint32Array(image.data.buffer);
+              const activeBands=new Set();
+              for (let i=0;i<size;i++) {
+                const band=painted[i] ? bandFor(focusPixels[i]) : 255;
+                focusBands[i]=band;
+                if (band!==255) activeBands.add(band);
+              }
+              for (let index=FOCUS_BANDS-1;index>=0;index--) if (activeBands.has(index)) {
+                for (let i=0;i<size;i++) layerPixels[i]=focusBands[i]===index ? painted[i] : 0;
+                depthContext.putImageData(image,0,0);
+                drawBand(index);
+              }
+            } else {
+              image.data.set(buffer.paint(width,height,w,h,surfaces,{lighting}));
               depthContext.putImageData(image,0,0);
-              drawBand(index);
+              drawBand(0);
             }
             compositedBase=useDepth=true;
           }
@@ -611,12 +703,12 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       } catch { /* Large or unsupported surfaces use the bounded canvas drawing path. */ }
     }
     if (!compositedBase && defocus && depthContext) {
-      const bands=groupBands(objects.filter(object=>object.paintBase),object=>object.z);
+      const bands=fallbackBands();
       const {width,height}=depthCanvas;
       depthContext.setTransform(width/w,0,0,height/h,0,0);
       for (let index=bands.length-1;index>=0;index--) if (bands[index].length) {
         depthContext.clearRect(0,0,w,h);
-        for (const object of bands[index]) object.paintBase(depthContext);
+        for (const paintBase of bands[index]) paintBase(depthContext);
         drawBand(index);
       }
       compositedBase=true;
@@ -816,6 +908,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
   }
   const onDown = event => {
     if (!ctx || drag || ![0, 1, 2].includes(event.button)) return;
+    if (boxMode && event.button===0 && options.interactive===false) {onBlockedPick?.();return;}
     canvas.setPointerCapture?.(event.pointerId);
     canvas.focus({preventScroll:true});
     const box=boxMode && event.button===0 && options.interactive!==false;
@@ -876,7 +969,8 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     canvas.classList.remove('is-dragging');
     if (gesture.box) onBoxRect?.(null);
     if (!gesture.box && gesture.moved) onCameraChange?.(gesture.before);
-    if (event.type!=='pointerup' || options.interactive===false) return;
+    if (event.type!=='pointerup') return;
+    if (options.interactive===false) {if (gesture.pick && !gesture.moved) onBlockedPick?.();return;}
     if (gesture.box && gesture.moved) {
       if (raf!==null) { win.cancelAnimationFrame(raf); draw(); }
       pickBox(selectionRect({...gesture,x:event.clientX,y:event.clientY}),additive);
@@ -969,19 +1063,21 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
   if (observer) observer.observe(canvas);
   if (ctx) win.addEventListener('resize', schedule);
   else onUnavailable?.();
+  const captureSize=(scale,dimensions)=>imageCaptureGeometry(canvas.clientWidth,canvas.clientHeight,scale,dimensions);
   return {
-    async capture({format, transparent, scale}) {
+    captureSize,
+    async capture({format, transparent, scale, dimensions}) {
       if (!ctx || !frame) throw new Error('当前没有可导出的结构画面。');
-      const w = canvas.clientWidth, h = canvas.clientHeight;
-      const width = Math.round(w * scale), height = Math.round(h * scale);
-      if (!w || !h || ![1,2,3].includes(scale) || width * height > 16e6 || width > 8192 || height > 8192) {
+      const {w,h,width,height,crop,valid}=captureSize(scale,dimensions);
+      if (!valid) {
         throw new Error('画面过大，请降低导出分辨率。');
       }
       const output = canvas.ownerDocument.createElement('canvas');
       output.width = width; output.height = height;
       const target = output.getContext('2d', {willReadFrequently:format === 'tiff'});
       if (!target) throw new Error('无法创建图片画布。');
-      target.setTransform(width / w, 0, 0, height / h, 0, 0);
+      const sx=width/crop.width,sy=height/crop.height;
+      target.setTransform(sx,0,0,sy,-crop.x*sx,-crop.y*sy);
       paint(target, w, h, transparent, false);
       if (format === 'tiff') return new Blob([encodeTiff(target.getImageData(0,0,width,height), transparent)], {type:'image/tiff'});
       return new Promise((resolve, reject) => output.toBlob(blob => blob ? resolve(blob) : reject(new Error('无法编码 PNG。')), 'image/png'));
@@ -1014,7 +1110,14 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     zoom: updateZoom,
     showCell(value) { showCell = value; schedule(); },
     setPanMode(value) { panMode = value; },
-    setBoxSelection(value) { boxMode=Boolean(value && onBoxPick); canvas.classList.toggle('is-box-selecting',boxMode); },
+    setBoxSelection(value) {
+      const next=Boolean(value && onBoxPick);
+      if (drag && boxMode!==next) {
+        if (drag.box) onBoxRect?.(null);
+        drag=null;canvas.classList.remove('is-dragging');
+      }
+      boxMode=next;canvas.classList.toggle('is-box-selecting',boxMode);
+    },
     dispose() {
       stopped = true;
       if (raf !== null) win.cancelAnimationFrame(raf);

@@ -12,6 +12,75 @@ const validRecord=record=>['atom','bond'].includes(record?.kind) && ['keep','hid
     catch {return false;}
   });
 
+/** Keep an override only when the same source site still occupies the same Cartesian image. */
+export function remapPeriodicOverrides(rows,previous,next,oldLayout,newLayout,bonds=[]) {
+  if (!rows.length) return {rows:[],inside:0,unmatched:0};
+  const oldAtoms=new Map(previous.atoms.map(atom=>[String(atom.id),atom]));
+  const nextAtoms=new Map(next.atoms.map((atom,index)=>[String(atom.id),{atom,index}]));
+  const originals=new Map();
+  for (const ids of oldLayout?.copyIds.values() ?? [newLayout.base.atoms.map(atom=>atom.id)])
+    ids.forEach((id,i)=>originals.set(String(id),i));
+  const copies=new Map();
+  for (const ids of newLayout.copyIds.values()) ids.forEach((id,i)=>{
+    const site=nextAtoms.get(String(id));
+    if (site) {
+      if (!copies.has(i)) copies.set(i,[]);
+      copies.get(i).push(site);
+    }
+  });
+  const oldTransform=coordinateTransform(previous.cell);
+  const transform=coordinateTransform(next.cell);
+  const axes=knownPeriodicAxes(next),mapping=new Map();
+  function occurrence(key) {
+    if (mapping.has(key)) return mapping.get(key);
+    const [id,element,...shift]=JSON.parse(key);
+    const old=oldAtoms.get(id);
+    const matches=[];
+    if (old?.element===element) {
+      const point=plus(old.position,oldTransform.toCartesian(shift));
+      const candidates=originals.has(id) ? copies.get(originals.get(id)) ?? [] : [nextAtoms.get(id)].filter(Boolean);
+      for (const site of candidates) {
+        if (site.atom.element!==element) continue;
+        const fractional=transform.toFractional(point.map((value,i)=>value-site.atom.position[i]));
+        const image=fractional.map((value,i)=>axes[i] ? Math.round(value) || 0 : 0);
+        if (image.every((value,i)=>Number.isSafeInteger(value) && Math.abs(value-fractional[i])<=1e-7))
+          matches.push({...site,shift:image});
+      }
+    }
+    const result=matches.length===1 ? matches[0] : undefined;
+    mapping.set(key,result);return result;
+  }
+  const scene=createPeriodicVisibility();
+  scene.setFrame(next);
+  const byEnds=new Map();
+  for (const bond of bonds) {
+    const key=bond.i+','+bond.j;
+    if (!byEnds.has(key)) byEnds.set(key,[]);
+    byEnds.get(key).push(bond);
+  }
+  const retained=new Map();
+  let inside=0,unmatched=0;
+  for (const row of rows) {
+    if (!validRecord(row)) {unmatched++;continue;}
+    const sites=row.atoms.map(occurrence);
+    if (sites.some(site=>!site)) {unmatched++;continue;}
+    if (sites.every(({index,shift})=>!scene.isOutside(index,shift))) {inside++;continue;}
+    let record;
+    if (row.kind==='atom') record=scene.atom(sites[0].index,sites[0].shift);
+    else {
+      for (const [a,b] of [sites,[...sites].reverse()]) {
+        const bond=byEnds.get(a.index+','+b.index)?.find(item=>item.shift.every((value,i)=>value+a.shift[i]===b.shift[i]));
+        if (bond) {record=scene.bond(bond,a.shift);break;}
+      }
+    }
+    if (record) {
+      const key=recordKey(record);
+      if (retained.get(key)?.state!== 'hide') retained.set(key,{...record,state:row.state});
+    } else unmatched++;
+  }
+  return {rows:[...retained.values()],inside,unmatched};
+}
+
 export function createPeriodicVisibility() {
   let frame,sourceOutside,picked,recordsCache,viewCache;
   const invalidate=()=>{recordsCache=viewCache=undefined;};

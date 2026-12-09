@@ -7,6 +7,15 @@ const modules=Promise.all(['trajectory-events','cube-field','cp2k-vibration','cp
 const byteInput=text=>{const bytes=Buffer.from(text);return {size:bytes.length,read:(offset,n)=>bytes.subarray(offset,offset+n)};};
 const atoms=positions=>positions.map((x,i)=>({id:i+1,element:['O','H','O'][i],position:[x,0,0]}));
 
+test('CP2K projected DOS rejects non-finite and unresolvable sampling settings',async()=>{
+  const {cp2kPdosCurves}=await import('../web/structure/cp2k-pdos.mjs');
+  const traces=[{block:{rows:[{energy:0,weights:[1]}],fermi:0},indices:[0]}];
+  assert.throws(()=>cp2kPdosCurves(traces,{min:-1,max:1,sigma:5e-324}),/展宽/);
+  assert.throws(()=>cp2kPdosCurves(traces,{min:-1,max:1,step:Infinity}),/步长/);
+  assert.throws(()=>cp2kPdosCurves(traces,{min:1e15,max:1e15+1,step:.001}),/步长/);
+  assert.ok(cp2kPdosCurves(traces,{min:-1,max:1,step:.5})[2].dos0>2);
+});
+
 test('trajectory events use minimum images, hysteresis and sustained observations without crossing clock resets',async()=>{
   const [{trajectoryEvents,trajectoryEventDat}]=await modules;
   const cell=[[10,0,0],[0,10,0],[0,0,10]];

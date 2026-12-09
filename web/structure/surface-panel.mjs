@@ -1,4 +1,4 @@
-import {buildSlab,matrixSupercell,slabCutPlane,slabTerminations} from './surface-builder.mjs';
+import {buildSlab,matrixSupercell,slabCandidateProfile,slabCutPlane,slabPlaneFamily} from './surface-builder.mjs';
 import {advancedControls,cardStatus} from './panel-controls.mjs';
 import {dot,cross,norm} from './visual/bonds.mjs';
 
@@ -57,9 +57,15 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
     cut.append(el('h4','','切割位置'),cutValues,cutActions,cutStatus,candidates);
     slab.append(cut,slabSettings);
     const profile = el('section','swb-slab-profile'); profile.hidden = true;
-    const stage = el('canvas'); stage.setAttribute('aria-label','沿表面法向的原子层与真空区');
+    const stage = el('canvas'); stage.setAttribute('aria-label','切面两侧的原子层、层间距和真空分布');
     const profileText = el('p','swb-hint');
-    profile.append(el('strong','','沿表面法向的侧视'),stage,profileText);
+    const profileGap=el('p','swb-hint'),profileFaces=el('p','swb-hint');
+    const profileLock=input('checkbox',{checked:true});
+    const profileHead=el('div','swb-toolbar');
+    profileHead.append(el('strong','','沿表面法向的侧视'),field('锁定侧视比例',profileLock));
+    profile.append(profileHead,stage,
+        el('p','swb-hint','上排虚线标出切面，下排浅蓝区域是真空。'),profileGap,profileText,profileFaces);
+    cut.after(profile);
     const matrix = el('form','swb-form');
     const entry = ['a','b','c'].map((_,i) => [0,1,2].map(j => input('number',{
         min:-10000,max:10000,step:1,required:true,value:String(Number(i===j))
@@ -71,11 +77,12 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
     const message = el('p','swb-measure'); message.setAttribute('role','status');
     const guidance = el('p','swb-hint','请先在编辑区复制当前轨迹帧，再预览晶面或矩阵变换。');
     guidance.hidden = true;
-    panel.append(title,guidance,cases,slab,profile,matrix,advancedControls(el,constraintOption),message);
-    let previewSource, candidateSource, cutSource, cutPolygon, cutEnabled=false, recommended, model, options = [], page = 0;
+    panel.append(title,guidance,cases,slab,matrix,advancedControls(el,constraintOption),message);
+    let previewSource,candidateSource,cutSource,cutPolygon,cutEnabled=false,recommended,model,family,planned,options=[],page=0;
     const observer = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(paintProfile) : null;
     observer?.observe(stage);
     panel.addEventListener('toggle',paintProfile);
+    profileLock.addEventListener('change',paintProfile);
     mode.addEventListener('change',sync);
     for (const control of [mode,drop,layers,vacuum,vacuumSide,termination,...miller,...entry.flat()]) control.addEventListener('input',() => {
         invalidate?.(); clearProfile();
@@ -88,6 +95,7 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
             if (cutEnabled) updateCut();
         }
         sync();
+        refreshProfile();
     });
     function sync() {
         slab.hidden = mode.value !== 'slab'; matrix.hidden = !slab.hidden;
@@ -97,17 +105,22 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
         model = previewSource = undefined; profile.hidden = true; message.textContent = ''; badge('');
     }
     function clearCandidates() {
-        options = []; candidateSource = recommended = undefined; candidateList.replaceChildren();
+        options=[];candidateSource=recommended=family=undefined;candidateList.replaceChildren();
         pager.hidden = true;
     }
     function indices() {return miller.map(node=>node.valueAsNumber);}
+    function planeFamily() {
+        if (candidateSource!==frame() || !family) {
+            family=slabPlaneFamily(frame(),indices());candidateSource=frame();
+        }
+        return family;
+    }
     function findCandidates() {
         if (!editable()) return;
         try {
-            if (candidateSource!==frame()) {
-                options = slabTerminations(frame(),indices());
+            if (candidateSource!==frame() || !options.length) {
+                options=planeFamily().options;
                 if (!options.length) throw Error('当前结构没有可用于定位切面的原子层。');
-                candidateSource = frame();
                 recommended = options.reduce((best,option)=>option.gap>best.gap+1e-10 ? option : best);
                 showCandidates(0);
             }
@@ -123,6 +136,7 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
         showCut.setAttribute('aria-pressed',String(enabled));
         showCut.textContent=enabled ? '隐藏切面标记' : '在原晶胞上预览切面';
         updateCut(enabled);
+        refreshProfile();
     }
     function updateCut(open=false) {
         cutSource=cutPolygon=undefined;
@@ -166,7 +180,8 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
         markCandidate();
     }
     function paintProfile() {
-        if (!model || !stage.clientWidth) return;
+        if (!planned || !stage.clientWidth) return;
+        const result=model ?? planned;
         const w = stage.clientWidth, h = stage.clientHeight, ratio = Math.min(2,win.devicePixelRatio || 1);
         stage.width = Math.round(w*ratio); stage.height = Math.round(h*ratio);
         const ctx = stage.getContext('2d');
@@ -174,19 +189,42 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
         ctx.scale(ratio,ratio);
         const style = win.getComputedStyle(stage), color = style.getPropertyValue('--ink').trim() || '#243147';
         const focus = style.getPropertyValue('--swb-focus').trim() || '#3471c4';
-        const x = distance => 7+(w-14)*distance/model.height;
-        const lower = x(model.lowerGap), upper = x(model.height-model.upperGap);
-        ctx.strokeStyle = color; ctx.globalAlpha = .4; ctx.strokeRect(7,8,w-14,h-19);
-        ctx.fillStyle = focus; ctx.fillRect(lower,8,Math.max(1,upper-lower),h-19);
-        ctx.globalAlpha = .85; ctx.strokeStyle = focus;
-        ctx.beginPath();
-        for (const height of model.layerHeights) {
-            const at = x(height); ctx.moveTo(at,5); ctx.lineTo(at,h-8);
+        const lowColor='#bd7146',highColor='#418abe',width=Math.max(1,w-16);
+        const reference=distance=>8+width*(.5+distance/(2*planned.spacing));
+        const top=8,middle=Math.round(h*.44),bottom=h-7;
+        const line=(x,y,end,stroke)=>{ctx.strokeStyle=stroke;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,end);ctx.stroke();};
+        const left=reference(planned.before),right=reference(planned.after);
+        ctx.fillStyle='#f4ab4840';ctx.fillRect(left,top,Math.max(1,right-left),middle-top);
+        ctx.globalAlpha=.34;
+        const columns=new Set();
+        for (const height of planned.reference) for (const offset of [0,-planned.spacing]) columns.add(Math.round(reference(height+offset)));
+        for (const at of columns) line(at,top,middle,color);
+        ctx.globalAlpha=1;
+        for (const [at,stroke] of [[left,highColor],[right,lowColor]]) {ctx.lineWidth=2;line(at,top,middle,stroke);}
+        ctx.setLineDash([3,3]);line(reference(0),top-2,middle+3,focus);ctx.setLineDash([]);
+        const span=profileLock.checked ? Math.max(result.height,planned.span) : result.height;
+        const x=distance=>8+width*distance/span;
+        const lower=x(result.lowerGap),upper=x(result.height-result.upperGap),base=middle+12;
+        ctx.fillStyle='#78bdf440';ctx.fillRect(x(0),base,x(result.height)-x(0),Math.max(3,bottom-base));
+        ctx.fillStyle='#938b7b45';ctx.fillRect(lower,base,Math.max(1,upper-lower),Math.max(3,bottom-base));
+        for (const at of new Set(result.layerHeights.map(height=>Math.round(x(height))))) {
+            ctx.globalAlpha=.52;ctx.lineWidth=1;line(at,base,bottom,focus);
         }
-        ctx.stroke();
-        ctx.lineWidth = 2; ctx.strokeStyle = color; ctx.beginPath();
-        for (const at of [lower,upper]) { ctx.moveTo(at,3); ctx.lineTo(at,h-6); }
-        ctx.stroke();
+        ctx.globalAlpha=1;ctx.lineWidth=2;line(lower,base-4,bottom,lowColor);line(upper,base-4,bottom,highColor);
+    }
+    function refreshProfile() {
+        planned=undefined;
+        if (mode.value!=='slab' || !cutEnabled && !model) {profile.hidden=true;return;}
+        try {
+            planned=slabCandidateProfile(planeFamily(),{layers:layers.valueAsNumber,
+                vacuum:vacuum.valueAsNumber,vacuumSide:vacuumSide.value,termination:termination.valueAsNumber});
+            const result=model ?? planned;
+            profileGap.textContent='切面两侧层间距 '+display(planned.gap)+' Å';
+            profileText.textContent='下方真空 '+display(result.lowerGap)+' Å · '+result.planes+
+                ' 层，原子厚度 '+display(result.thickness)+' Å · 上方真空 '+display(result.upperGap)+' Å';
+            profileFaces.textContent='下表面 '+formula(result.bottom)+' · 上表面 '+formula(result.top);
+            profile.hidden=false;paintProfile();
+        } catch {profile.hidden=true;}
     }
     function run(build,describe) {
         if (!editable()) { message.textContent = '请先在编辑栏复制当前轨迹帧。'; return; }
@@ -201,10 +239,7 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
                 (source.atoms.some(atom=>atom.imageFlags || atom.unwrappedPosition) ? ' · 生成的晶胞采用新坐标，清除旧镜像标记' : '');
             previewSource = source;
             if (result.layerHeights) {
-                model = result; profile.hidden = false;
-                profileText.textContent = '下方真空 '+display(result.lowerGap)+' Å · '+result.planes+
-                    ' 层，原子厚度 '+display(result.thickness)+' Å · 上方真空 '+display(result.upperGap)+' Å';
-                paintProfile();
+                model=result;refreshProfile();
             }
             badge(result.frame.atoms.length+' 个原子 · '+(result.planes ? result.planes+' 层' : '×'+Math.abs(result.determinant)));
             message.textContent = report; preview(result.frame,report);
@@ -228,6 +263,7 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
         if (cutSource && cutSource!==frame()) {
             cutSource=cutPolygon=undefined;cutEnabled=false;
             showCut.setAttribute('aria-pressed','false');showCut.textContent='在原晶胞上预览切面';cutStatus.textContent='';
+            refreshProfile();
         }
         recommend.disabled=showCut.disabled=slabButton.disabled=matrixButton.disabled=!frame()?.cell || !editable();
         guidance.hidden = !frame()?.cell || editable();

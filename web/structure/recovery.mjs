@@ -39,6 +39,12 @@ export function openDraftStore(win) {
             const item = id === 'legacy' ? drafts.get(key) : versions.get([key,'snapshot',id]);
             item.onsuccess = () => set(item.result);
         }),
+        loadSession:(key,id)=>access('readonly',(versions,_drafts,set)=>{
+            const item=versions.get([key,'session',id]);
+            item.onsuccess=()=>set(item.result);
+        }),
+        saveSession:(key,id,draft)=>access('readwrite',versions=>versions.put(draft,[key,'session',id])),
+        deleteSession:(key,id)=>access('readwrite',versions=>versions.delete([key,'session',id])),
         save:(key,draft) => access('readwrite',(versions,drafts) => {
             const index = versions.get([key,'index']);
             const item = {id:draft.id,ordinal:draft.ordinal,saved:draft.saved,note:draft.note};

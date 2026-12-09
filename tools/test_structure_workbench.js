@@ -10,6 +10,55 @@ const asSource = frames => ({count:frames.length,format:'xyz',getFrame:async i =
 const atom = (id,element,position) => ({id,element,position});
 const frame = (atoms,pbc=[true,true,true]) => ({atoms,cell,pbc,pbcKnown:[true,true,true],units:'angstrom',explicitIds:true});
 
+test('supercell resize preserves only corresponding outside atoms and bonds',async()=>{
+    const {createPeriodicVisibility,remapPeriodicOverrides}=await import('../web/structure/periodic-visibility.mjs');
+    const {resizeSupercell}=await import('../web/structure/geometry-edit.mjs');
+    const base=frame([atom(1,'Si',[.5,2,2]),atom(2,'O',[1.5,2,2])],[true,false,false]);
+    const initial=resizeSupercell(base,[[0,2],[0,1],[0,1]],null,base);
+    const scene=createPeriodicVisibility();scene.setFrame(initial.frame);
+    const bond={i:0,j:1,shift:[0,0,0]};
+    scene.set(scene.atom(0,[1,0,0]),'keep');
+    scene.set(scene.atom(1,[1,0,0]),'hide');
+    scene.set(scene.bond(bond,[1,0,0]),'keep');
+    const reduced=resizeSupercell(base,[[0,1],[0,1],[0,1]],initial.expansion,initial.frame);
+    const mapped=remapPeriodicOverrides(scene.entries(),initial.frame,reduced.frame,initial.expansion,reduced.expansion,[bond]);
+    assert.equal(mapped.rows.length,3);
+    assert.deepEqual(mapped.rows.map(row=>row.state),['keep','hide','keep']);
+    assert.ok(mapped.rows.every(row=>row.atoms.every(key=>JSON.parse(key).slice(2).join(',')==='2,0,0')));
+    const expanded=resizeSupercell(base,[[0,3],[0,1],[0,1]],initial.expansion,initial.frame);
+    assert.deepEqual(remapPeriodicOverrides(scene.entries(),initial.frame,expanded.frame,initial.expansion,expanded.expansion),{rows:[],inside:3,unmatched:0});
+    const moved={...reduced.frame,atoms:[{...reduced.frame.atoms[0],position:[.7,2,2]},reduced.frame.atoms[1]]};
+    const mismatched=remapPeriodicOverrides(scene.entries(),initial.frame,moved,initial.expansion,reduced.expansion,[bond]);
+    assert.equal(mismatched.rows.length,1);assert.equal(mismatched.unmatched,2);
+});
+
+test('working-copy comparison pairs internal IDs and distinguishes preserved, deleted and replicated sites',async()=>{
+    const {compareWorkingCopy}=await import('../web/structure/comparison.mjs');
+    const original={...frame([atom(1,'Si',[0,0,0]),atom(2,'O',[1,0,0]),atom(3,'C',[2,0,0])]),explicitIds:false};
+    const edited={...original,atoms:[
+        {...atom(1,'N',[.1,0,0]),movable:[false,false,false]},atom(6,'N',[9,0,0]),atom(7,'H',[3,0,0])
+    ]};
+    const {draftChanges,vectors}=compareWorkingCopy({original,frame:edited,replicaIds:new Set(['6']),removedIds:new Set(['2'])});
+    assert.equal(vectors.length,1);
+    assert.deepEqual([...draftChanges.before.values()],[['deleted'],['absent']]);
+    assert.deepEqual([...draftChanges.after.values()],[['element','constraint','moved'],['replica'],['added']]);
+});
+
+test('candidate-side projection matches the terminal planes and vacuum of a built slab',async()=>{
+    const {buildSlab,slabPlaneFamily,slabCandidateProfile}=await import('../web/structure/surface-builder.mjs');
+    const base=frame([atom(1,'Si',[0,0,0]),atom(2,'O',[1,1,3]),atom(3,'O',[4,2,6])]);
+    const family=slabPlaneFamily(base,[0,0,2]);
+    for (const option of family.options) for (const vacuumSide of ['split','upper','lower']) {
+        const settings={indices:[0,0,2],layers:3,vacuum:8,vacuumSide,termination:option.offset};
+        const planned=slabCandidateProfile(family,settings),actual=buildSlab(base,settings);
+        assert.deepEqual(planned.bottom,actual.bottom);
+        assert.deepEqual(planned.top,actual.top);
+        assert.equal(planned.planes,actual.planes);
+        assert.ok(Math.abs(planned.gap-option.gap)<1e-9);
+        assert.ok(Math.abs(planned.lowerGap-actual.lowerGap)<1e-9 && Math.abs(planned.upperGap-actual.upperGap)<1e-9);
+    }
+});
+
 test('RDF coordination includes sampled centers with no neighbor of the selected species',async()=>{
     const {computeRdf}=await import('../web/structure/rdf.mjs');
     const frames=[frame([atom(1,'Si',[0,0,0])]),frame([atom(1,'Si',[0,0,0]),atom(2,'O',[1,0,0])])];
@@ -332,4 +381,18 @@ test('trajectory sampling preserves intermediate periodic crossings and exports 
     assert.deepEqual([...result.tracks[0].points],[1,0,0,10,0,0]);
     assert.match(pathData(result),/4\t30\t1\tLi\t10\t0\t0/);
     assert.match(pathData(result),/stride=3; frames read=4; sampled frames=2/);
+});
+
+test('variable-cell paths use recorded unwrapped coordinates and reject a later periodic boundary in auto mode',async()=>{
+    const {computePaths}=await import('../web/structure/particle-analysis.mjs');
+    const frames=[{...frame([atom(1,'Li',[9.5,0,0])]),pbc:[false,false,false]},
+        {...frame([atom(1,'Li',[.5,0,0])]),cell:[[12,0,0],[0,10,0],[0,0,10]]}];
+    const source={count:2,getFrame:async i=>frames[i]};
+    const recipe={start:0,end:1,stride:1,items:[{id:'1',element:'Li',index:0}],explicit:true};
+    await assert.rejects(computePaths(source,{...recipe,coordinates:'auto'}),/第 2 帧.*变胞轨迹/);
+    await assert.rejects(computePaths(source,{...recipe,coordinates:'file'}),/起始帧缺少/);
+    frames[0]={...frames[0],coordinateKind:'unwrapped'};
+    frames[1]={...frames[1],coordinateKind:'image',atoms:[{...frames[1].atoms[0],unwrappedPosition:[12.5,0,0]}]};
+    const result=await computePaths(source,{...recipe,coordinates:'file'});
+    assert.deepEqual([...result.tracks[0].points],[9.5,0,0,12.5,0,0]);
 });

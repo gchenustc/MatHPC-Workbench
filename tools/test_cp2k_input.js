@@ -44,6 +44,34 @@ test('CP2K input fragments distinguish valid bare coordinates from parameter and
   await assert.rejects(expandCp2kInput('/case/job.inp',()=> '@INCLUDE job.inp'),/循环/);
 });
 
+test('optional CP2K fragments round-trip fractional coordinates and KIND labels from a shifted skew cell',async()=>{
+  const [{readCp2kInput},{exportStructure}]=await modules;
+  const frame={units:'angstrom',origin:[1,-2,3],cell:[[5,0,0],[1,4,0],[0,0,6]],pbc:[true,true,false],pbcKnown:[true,true,true],
+    atoms:[{element:'O',label:'O_surface',position:[4,-.8,5.4],movable:[false,true,false]},
+      {element:'H',position:[1,-2,3]}]};
+  const pack=exportStructure(frame,'cp2k',{precision:9,scaled:true,includeKinds:true,includeFixed:false});
+  assert.deepEqual(pack.files.map(f=>f.suffix),['.inc','-kind.inc']);
+  assert.match(pack.files[0].text,/SCALED TRUE/);
+  assert.match(pack.files[0].text,/PERIODIC XY/);
+  assert.match(pack.warnings.join(' '),/省略 1 个原子/);
+  const reopened=readCp2kInput(pack.files.map(file=>file.text).join('\n'));
+  assert.equal(reopened.atoms[0].element,'O');
+  assert.equal(reopened.atoms[0].label,'O_surface');
+  assert.ok(reopened.atoms[0].position.every((value,index)=>Math.abs(value-[3,1.2,2.4][index])<1e-8));
+  assert.match(pack.files[1].text,/&KIND O_surface\n  ELEMENT O\n&END KIND/);
+  assert.throws(()=>exportStructure({...frame,cell:null},'cp2k',{precision:9,scaled:true}),/分数坐标导出需要有效的晶胞/);
+  assert.throws(()=>exportStructure({...frame,atoms:[...frame.atoms,{element:'H',label:'O_surface',position:[0,0,0]}]},'cp2k',
+    {precision:9,includeKinds:true,includeFixed:false}),/KIND 标签存在冲突/);
+});
+
+test('CP2K numeric guidance matches the exact section for overloaded keywords',async()=>{
+  const {cp2kProjectParameterGuide:guide}=await import('../web/structure/cp2k-parameter-guide.mjs');
+  assert.match(guide('FORCE_EVAL/DFT/MGRID','CUTOFF'),/300、400、500 Ry/);
+  assert.equal(guide('FORCE_EVAL/DFT/QS','CUTOFF'),undefined);
+  assert.match(guide('MOTION/MD/THERMOSTAT/CSVR','TIMECON'),/50、100、200 fs/);
+  assert.match(guide('MOTION/MD/BAROSTAT','TIMECON'),/1,000 fs/);
+});
+
 test('CP2K input generation validates physical switches and preserves fractional fixed axes',async()=>{
   const {buildCp2kInput,defaultCp2kOptions}=await import('../web/structure/cp2k-builder.mjs');
   const [{readCp2kInput,cp2kInitialSource}]=await modules;

@@ -139,3 +139,7 @@ dialog.cp2k-builder {
   .cp2k-project-sync-layout { grid-template-columns:1fr; }
   .cp2k-project-sync-preview { position:static; }
 }
+.cp2k-builder-guide { display:grid;grid-template-columns:minmax(6rem, max-content) minmax(0,1fr);
+  gap:8px 12px;margin:8px 0;color:var(--builder-quiet);overflow-wrap:anywhere; }
+.cp2k-builder-guide dt { color:var(--ink, #182a3c);font-weight:600; }
+.cp2k-builder-guide dd { margin:0; }

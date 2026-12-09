@@ -57,4 +57,9 @@
 - 版本 2.0.13 维护文件直达与文本回退、传输取消与历史、作业查询与详情及核时、工作台帧导航与会话、预览图例、图片导出状态和 LAMMPS 列映射。`RDT_RELIABILITY_ONLY=1` 跑 `tools/test_structure_live.js` 可复现慢响应、损坏会话和延迟首帧。LAMMPS 单位回归在 `tools/test_lammps_thermo.js`。发布提交见 `v2.0.13` 和 `E:\app\RemoteDrive\RemoteDrive-Term-App\RELEASE-COMMIT.txt`。
 - 版本 2.0.14 的跨模块排查由 `RDT_DEBUG_ONLY=1` 浏览器路径、`test_sftp_writes.js` 的回环 SSH/SFTP 与 PTY、结构格式和分析单测组成。回环测试在 Windows 上从实际 JDK 的 `bin` 目录启动 Java。`RDT_TEST_RUNTIME` 指向已编译的 `build` 和 `lib` 的共同父目录。`RDT_TEST_SSH2` 指向 `ssh2` 1.17 模块。桌面发布提交见 `v2.0.14` 和安装目录的 `RELEASE-COMMIT.txt`。
 - 版本 2.0.15 在 `workbench.mjs` 中将原子表升为独立页签，保留共同的选区、筛选和删除状态。原子约束放在编辑页。会话用稳定的页签标识保存，读取旧数值时按原四个页签映射。`RDT_ATOM_TABLE_ONLY=1` 验证快捷入口、批量作用范围、旧会话恢复和双语截图。桌面发布提交见 `v2.0.15` 与安装目录的 `RELEASE-COMMIT.txt`。
+- 待发布的工作台预览使用半开范围 `[start,end)` 直接更新扩胞工作副本。原子表、分析与结构导出读取该副本。周围镜像与按阈值补全的边缘对象是显示辅助。旧会话和体系样式的 `imageA/B/C` 每侧数值 `n` 恢复为 `[-n,n+1)` 的显示辅助范围。原子表删除保留可恢复记录，画布 Delete 只隐藏。操作历史保留最近 40 步和独立的初始状态。晶胞修改和回卷使用画布实时预览。`RDT_PERIODIC_ONLY=1` 用合成结构核对原子数、导出、线框、删除恢复、历史和源结构保护。用户要求等后续明确指示后再发布 GitHub。
+- 本地验收包位于 `build-desktop-workbench-preview/`，以空配置构建。预览与正式桌面程序共用回环端口，启动预览前从托盘完全退出正在运行的桌面程序。
+- 待发布的工作台交互优化包括原子表按状态与子胞筛选、批量操作、保留取景、侧栏历史、导出数值摘要和分析来源提示。会话中的可选工作副本通过 `recovery.mjs` 保存到 IndexedDB 的独立键，视图会话只保留引用，自动恢复点轮换独立进行。删除或替换会话时释放对应快照。
+- 2.0.16 本地构建增加胞外设置继承、历史跳转提速、原始结构对照、自定义像素取景、切面侧视和景深斜率。用户明确要求验收后更新桌面安装，GitHub 上传、标签和 Release 单独等其确认。桌面快捷方式目标为 `E:\app\RemoteDrive\RemoteDrive-Term-App\RemoteDrive-Term.exe`。安装保留现有运行数据和个人配置，`LOCAL-BUILD.txt` 区分本机更新与最近一次正式发布。
+- 2.1.0 的变更和回归边界见[发布核对记录](docs/release-audit-2.1.0.md)。CP2K 片段入口在 `structure/cp2k-input.mjs`，输入生成器与参数树共用 `structure/cp2k-parameter-guide.mjs` 的试算说明。目录、桌面快捷方式和运行数据沿用上一版。
 - [维护约定](AGENTS.md) 记录桌面与 GitHub 同步发布规则。用同一提交构建桌面包并推送 GitHub。每次升级一起维护双语 README、手册和 [更新日志](CHANGELOG.md)，并核对 Release 标签、附件与桌面安装版本。

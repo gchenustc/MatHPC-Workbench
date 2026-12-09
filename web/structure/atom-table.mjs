@@ -1,3 +1,28 @@
+export function atomOrderWithRemoved(live,records) {
+  const available=new Set([...live.map(atom=>atom.id),...records.map(record=>record.atom.id)]);
+  const before=new Map();
+  for (const {atom,index,nextId} of records) {
+    const anchor=available.has(nextId) ? nextId : live[index]?.id;
+    if (!before.has(anchor)) before.set(anchor,[]);
+    before.get(anchor).push(atom);
+  }
+  const result=[];
+  function addBefore(id) {
+    const stack=(before.get(id) ?? []).slice().reverse().map(atom=>[atom,false]);
+    before.delete(id);
+    while (stack.length) {
+      const [atom,visited]=stack.pop();
+      if (visited) {result.push(atom);continue;}
+      stack.push([atom,true]);
+      for (const prior of (before.get(atom.id) ?? []).slice().reverse()) stack.push([prior,false]);
+      before.delete(atom.id);
+    }
+  }
+  for (const atom of live) {addBefore(atom.id);result.push(atom);}
+  addBefore(undefined);
+  return result;
+}
+
 function groupAtoms(atoms,indices) {
   const groups=new Map(), byIndex=new Map(), byId=new Map();
   const count=indices?.length ?? atoms.length;
@@ -16,7 +41,7 @@ function groupAtoms(atoms,indices) {
   return {atoms,indices,groups,byIndex,byId,count};
 }
 
-export function mountAtomRows({el,button,input,pageSize,onCheck,onLocate,onDelete,onRestoreImages}) {
+export function mountAtomRows({el,button,input,pageSize,onCheck,onLocate,onHide,onDelete,onRestore,onRestoreImages}) {
   const node=el('div','swb-atom-groups');
   const states=new Map(), controls=new Map();
   let catalog, scope, scopeBlocked=new Set();
@@ -26,38 +51,53 @@ export function mountAtomRows({el,button,input,pageSize,onCheck,onLocate,onDelet
     const firstControls=el('div','swb-atom-row-controls');
     const checkbox=input('checkbox');
     checkbox.dataset.atomCheck=String(index);
-    checkbox.dataset.tableFocus='check:'+index;
+    checkbox.dataset.tableFocus='check:'+atom.id;
     checkbox.setAttribute('aria-label',`选择原子 ${index+1} · ID ${atom.id}`);
     checkbox.addEventListener('change',()=>onCheck([index],checkbox.checked,index));
-    const locate=button('#'+(index+1),()=>onLocate(index));
-    locate.dataset.tableFocus='locate:'+index;
+    const locate=button(index>=view.liveCount ? '—' : '#'+(index+1),()=>onLocate(index));
+    locate.dataset.tableFocus='locate:'+atom.id;
     locate.setAttribute('aria-label',`定位原子 ${index+1} · ID ${atom.id}`);
     firstControls.append(checkbox,locate);
     first.append(firstControls);
-    let deleted=false, images=[];
-    const toggle=button('删除',()=>onDelete(index,!deleted),'swb-danger');
-    toggle.dataset.tableFocus='delete:'+index;
+    let images=[];
+    const hide=button('隐藏',()=>onHide(index));
+    const remove=button('删除',()=>onDelete(index),'swb-danger');
+    const restoreAtom=button('还原',()=>onRestore(index));
+    const state=el('span','swb-atom-row-state');
+    for (const [control,action] of [[hide,'隐藏'],[remove,'删除'],[restoreAtom,'还原']]) {
+      control.dataset.tableFocus=action+':'+atom.id;
+      control.setAttribute('aria-label',`${action}原子 ID ${atom.id}`);
+    }
     const restore=button('还原镜像',()=>onRestoreImages(images));
-    restore.dataset.tableFocus='restore-images:'+index;
-    actions.append(toggle,restore);
-    row.append(first,el('td','',String(atom.id)),el('td','',atom.element ?? '未识别'),el('td','',view.constraint(atom)),actions);
+    restore.dataset.tableFocus='restore-images:'+atom.id;
+    actions.append(state,hide,remove,restoreAtom,restore);
+    row.append(first,el('td','',String(atom.id)),el('td','',atom.element ?? '未识别'),el('td','',view.constraint(atom)));
+    if (view.subcells) {
+      const cell=view.subcells(atom);
+      row.append(el('td','',cell==='unassigned' ? '手动添加' : '['+cell.replaceAll(',',', ')+']'));
+    }
+    row.append(actions);
     return {row,index,update(next) {
-      deleted=next.deleted.has(index);
+      const deleted=index>=next.liveCount, hidden=next.hidden.has(index);
       const checked=next.checked.has(index);
       row.dataset.deleted=String(deleted);
+      row.dataset.hidden=String(hidden);
       row.dataset.checked=String(checked);
       checkbox.checked=checked;
-      locate.disabled=next.busy || next.blocked.has(index);
-      checkbox.disabled=next.busy || deleted || !checked && next.blocked.has(index);
+      locate.disabled=next.busy || deleted || hidden || next.blocked.has(index);
+      checkbox.disabled=next.busy || !checked && next.blocked.has(index);
       locate.setAttribute('aria-current',String(index===next.selected));
-      const action=deleted ? '还原' : '删除';
-      if (toggle.textContent!==action) toggle.textContent=action;
-      toggle.classList.toggle('swb-danger',!deleted);
-      toggle.disabled=next.busy || !deleted && next.blocked.has(index);
-      toggle.setAttribute('aria-label',`${action}原子 ${index+1}`);
+      state.hidden=!deleted && !hidden;
+      state.textContent=deleted ? '已删除' : hidden ? '已隐藏' : '';
+      hide.hidden=deleted || hidden;
+      hide.disabled=next.busy;
+      remove.hidden=deleted;
+      remove.disabled=next.busy || !next.editable;
+      restoreAtom.hidden=!deleted && !hidden;
+      restoreAtom.disabled=next.busy || deleted && !next.editable;
       images=next.mirrors.size ? next.mirrors.get(next.identity(atom)) ?? [] : [];
       restore.disabled=next.busy;
-      restore.hidden=!images.length;
+      restore.hidden=deleted || !images.length;
       restore.setAttribute('aria-label',`还原原子 ${index+1} 的 ${images.length} 个镜像`);
     }};
   }
@@ -86,7 +126,7 @@ export function mountAtomRows({el,button,input,pageSize,onCheck,onLocate,onDelet
     const body=el('div','swb-atom-element-body');
     const scroller=el('div','swb-atom-table-scroll');
     const table=el('table'),head=el('thead'),heading=el('tr'),rows=el('tbody');
-    for (const name of ['序号','ID','元素','约束','画面操作']) {
+    for (const name of ['序号','ID','元素','约束',...(scopeHasSubcells ? ['子胞'] : []),'原子操作']) {
       const column=el('th','',name);
       column.scope='col';
       heading.append(column);
@@ -171,6 +211,7 @@ export function mountAtomRows({el,button,input,pageSize,onCheck,onLocate,onDelet
     }
     return counts;
   }
+  let scopeHasSubcells=false;
 
   return {
     node,
@@ -192,9 +233,10 @@ export function mountAtomRows({el,button,input,pageSize,onCheck,onLocate,onDelet
       for (const state of states.values()) { state.page=0; state.scroll=0; }
     },
     render(atoms,indices,view) {
-      const change=catalog?.atoms!==atoms || catalog?.indices!==indices;
+      const change=catalog?.atoms!==atoms || catalog?.indices!==indices || scopeHasSubcells!==Boolean(view.subcells);
       const focused=change && node.contains(node.ownerDocument.activeElement) ? node.ownerDocument.activeElement.dataset.tableFocus : '';
       if (change) {
+        scopeHasSubcells=Boolean(view.subcells);
         catalog=groupAtoms(atoms,indices);
         controls.clear();
         let first=true;
@@ -208,30 +250,36 @@ export function mountAtomRows({el,button,input,pageSize,onCheck,onLocate,onDelet
       if (change || scope!==view.scope) {
         scope=view.scope;
         scopeBlocked=new Set();
-        if (scope) for (const index of catalog.byIndex.keys()) if (!scope.has(index)) scopeBlocked.add(index);
+        if (scope) for (const index of catalog.byIndex.keys()) if (index<view.liveCount && !scope.has(index)) scopeBlocked.add(index);
       }
-      const deleted=new Set();
+      const hidden=new Set();
       for (const id of view.hiddenIds) for (const item of catalog.byId.get(String(id)) ?? [])
-        if (item.atom.id===id) deleted.add(item.index);
+        if (item.atom.id===id && item.index<view.liveCount) hidden.add(item.index);
       for (const [id,elements] of view.primaryHidden) for (const item of catalog.byId.get(id) ?? [])
-        if (elements.has(item.element)) deleted.add(item.index);
-      const blocked=deleted.size ? new Set([...scopeBlocked,...deleted]) : scopeBlocked;
+        if (elements.has(item.element) && item.index<view.liveCount) hidden.add(item.index);
+      const blocked=hidden.size && scopeBlocked.size ? new Set([...scopeBlocked].filter(index=>!hidden.has(index))) : scopeBlocked;
       const selectedIndices=[];
       let checkedPrimaryCount=0;
       for (const index of view.checked) if (catalog.byIndex.has(index) && !blocked.has(index)) {
         selectedIndices.push(index);
-        if (view.checkedPrimary.has(index)) checkedPrimaryCount++;
+        if (view.checkedPrimary.has(index) || index>=view.liveCount || hidden.has(index)) checkedPrimaryCount++;
       }
       const selectedEligibleCounts=tally(selectedIndices);
       const selectedCounts=blocked.size ? tally(view.checked) : selectedEligibleCounts;
       const blockedCounts=tally(blocked);
       const reveal=view.reveal ? catalog.byIndex.get(view.selected) : undefined;
-      const rowView={...view,blocked,deleted};
+      const rowView={...view,blocked,hidden};
       for (const [element,control] of controls)
         control.update(rowView,selectedCounts.get(element) ?? 0,selectedEligibleCounts.get(element) ?? 0,
           blockedCounts.get(element) ?? 0,reveal?.element===element ? reveal : null);
-      if (focused) [...node.querySelectorAll('[data-table-focus]')].find(control=>control.dataset.tableFocus===focused)?.focus({preventScroll:true});
-      return {count:catalog.count,available:catalog.count-blocked.size,checkedPrimaryCount};
+      if (focused) {
+        const candidates=[...node.querySelectorAll('[data-table-focus]:not([hidden]):not(:disabled)')];
+        const target=candidates.find(control=>control.dataset.tableFocus===focused) ??
+          candidates.find(control=>control.dataset.tableFocus==='还原:'+focused.split(':').slice(1).join(':'));
+        target?.focus({preventScroll:true});
+      }
+      return {count:catalog.count,available:catalog.count-blocked.size,checkedPrimaryCount,
+        selectable:()=>[...catalog.byIndex.keys()].filter(index=>!blocked.has(index))};
     }
   };
 }

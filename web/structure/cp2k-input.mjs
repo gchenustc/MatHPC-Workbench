@@ -298,12 +298,20 @@ export function useCp2kXyzCell(frame,{matchedCell,initialCell}={}) {
     [...(frame.warnings ?? []),'当前 XYZ 使用关联计算的初始晶胞。']};
 }
 
-export function exportCp2kPair(frame,{precision,constraintBasis,includeCell=true}={}) {
+export function exportCp2kPair(frame,{precision,constraintBasis,includeCell=true,includeFixed=true,includeKinds=false,scaled=false}={}) {
   if (!frame?.atoms?.length || frame.units && frame.units!=='angstrom') throw Error('CP2K 导出需要长度单位明确的结构。');
   const n=decimalFormatter(precision);
+  let transform;
+  if (scaled) {
+    try {transform=coordinateTransform(frame.cell,frame.origin);}
+    catch {throw Error('分数坐标导出需要有效的晶胞。');}
+  }
   const masks=new Map();
+  let constrained=0;
   const aligned=frame.cell?.every((v,i)=>v.every((value,j)=>i===j || Math.abs(value)<1e-9));
   for (const [i,atom] of frame.atoms.entries()) if (atom.movable?.some(value=>value===false)) {
+    constrained++;
+    if (!includeFixed) continue;
     const axes=['X','Y','Z'].filter((_,k)=>atom.movable[k]===false).join('');
     if (axes.length<3 && constraintBasis!=='lattice' && !aligned)
       throw Error('部分笛卡尔固定轴与 CP2K 分数坐标不等价。请使用晶格轴约束，或导出原约束格式。');
@@ -319,11 +327,21 @@ export function exportCp2kPair(frame,{precision,constraintBasis,includeCell=true
     structure.push('&CELL',...frame.cell.map((v,i)=>'  '+'ABC'[i]+' [angstrom] '+v.map(n).join(' ')),
       '  PERIODIC '+periodic,'&END CELL');
   }
-  structure.push('&COORD','  UNIT ANGSTROM');
+  structure.push('&COORD',scaled ? '  SCALED TRUE' : '  UNIT ANGSTROM');
+  const kinds=new Map();
   for (const atom of frame.atoms) {
-    if (!element(atom.element)) throw Error('请先补齐未识别的原子元素。');
-    const label=atom.label && /^[A-Za-z][\w+-]*$/.test(atom.label) ? atom.label : atom.element;
-    structure.push('  '+label+' '+atom.position.map(n).join(' '));
+    const symbol=element(atom.element);
+    if (!symbol) throw Error('请先补齐未识别的原子元素。');
+    const label=atom.label && /^[A-Za-z][\w+-]*$/.test(atom.label) ? atom.label : symbol;
+    if (includeKinds) {
+      const key=label.toUpperCase();
+      const current=kinds.get(key);
+      if (current && (current.symbol!==symbol || current.label!==label))
+        throw Error('CP2K KIND 标签存在冲突，请先统一标签与元素。');
+      if (!current) kinds.set(key,{label,symbol});
+    }
+    const position=transform ? transform.toFractional(atom.position) : atom.position;
+    structure.push('  '+label+' '+position.map(n).join(' '));
   }
   structure.push('&END COORD','');
   const fixed=['! Include inside &MOTION / &CONSTRAINT'];
@@ -335,8 +353,22 @@ export function exportCp2kPair(frame,{precision,constraintBasis,includeCell=true
   fixed.push('');
   const warnings=[];
   if (!frame.cell) warnings.push('当前结构没有晶胞，导出的片段需要与算例的 &CELL 一同使用。');
-  if (frame.atoms.some(atom=>atom.force || atom.moment!==undefined)) warnings.push('输出保留结构和固定约束；力和自旋数据可从计算分析单独导出。');
-  return {files:[{suffix:'.inc',text:structure.join('\n')},{suffix:'-fixed.inp',text:fixed.join('\n')}],
-    review:[['.inc',includeCell && frame.cell ? '坐标和晶胞，放入 &SUBSYS' : '仅坐标，放入 &SUBSYS'],
-      ['-fixed.inp',masks.size ? '分数坐标固定轴，放入 &MOTION / &CONSTRAINT' : '当前结构无固定原子']],warnings};
+  if (scaled && !includeCell) warnings.push('使用分数坐标时，主输入中的 &CELL 必须与工作台晶胞一致。');
+  if (scaled && frame.origin?.some(value=>value!==0)) warnings.push('分数坐标使用工作台晶胞原点；CP2K 读入后以零为晶胞原点。');
+  if (!includeFixed && constrained) warnings.push('已关闭固定原子片段，导出文件省略 '+constrained+' 个原子的固定约束。');
+  if (frame.atoms.some(atom=>atom.force || atom.moment!==undefined)) warnings.push('逐原子力和磁矩可从计算分析单独导出。');
+  const files=[{suffix:'.inc',text:structure.join('\n')}];
+  const review=[['.inc',includeCell && frame.cell ? '坐标和晶胞，放入 &SUBSYS' : '仅坐标，放入 &SUBSYS'],
+    ['坐标表示',scaled ? '分数坐标 (SCALED TRUE)' : '笛卡尔坐标 (Å)']];
+  if (includeFixed) {
+    files.push({suffix:'-fixed.inp',text:fixed.join('\n')});
+    review.push(['-fixed.inp',constrained ? '放入 &MOTION / &CONSTRAINT；固定原子数：'+constrained : '当前结构无固定原子']);
+  }
+  if (includeKinds) {
+    const lines=['! Merge into &SUBSYS; supply method-specific parameters.'];
+    for (const {label,symbol} of kinds.values()) lines.push('&KIND '+label,'  ELEMENT '+symbol,'&END KIND');
+    files.push({suffix:'-kind.inc',text:lines.join('\n')+'\n'});
+    review.push(['-kind.inc','原子种类与元素映射，合并到 &SUBSYS 的 KIND；基组和赝势按算例补齐。']);
+  }
+  return {files,review,warnings};
 }

@@ -44,7 +44,7 @@ export function createSurfaceBuffer() {
     }
     opaque.fill(0);depth.fill(-Infinity);nearDepth.fill(-Infinity);nearColor.fill(0);pixels.fill(0);
   }
-  return {paint(w,h,logicalWidth,logicalHeight,items,{lighting={}}={}) {
+  return {paint(w,h,logicalWidth,logicalHeight,items,{lighting={},depthOutput}={}) {
     prepare(w,h);
     const sx=w/logicalWidth,sy=h/logicalHeight;
     const edgeScale=Math.min(sx,sy),coverage=distance=>clamp(.5+distance*edgeScale,0,1);
@@ -122,16 +122,19 @@ export function createSurfaceBuffer() {
     }
     for (let i=0;i<depth.length;i++) {
       const offset=i*4,base=opaque[i],first=i*layers;
-      if (!base && !nearColor[first]) continue;
+      if (!base && !nearColor[first]) {if (depthOutput) depthOutput[i]=-Infinity;continue;}
       let a=base ? 1 : 0,r=base&255,g=base>>>8&255,b=base>>>16&255;
+      let z=base ? depth[i] : 0;
       for (let layer=first+layers-1;layer>=first;layer--) {
         const color=nearColor[layer];
         if (!color || nearDepth[layer]<=depth[i]) continue;
         const alpha=(color>>>24)/255,back=1-alpha;
         r=(color&255)*alpha+back*r;g=(color>>>8&255)*alpha+back*g;
         b=(color>>>16&255)*alpha+back*b;a=alpha+back*a;
+        if (depthOutput) z=nearDepth[layer]*alpha+back*z;
       }
       if (a) {pixels[offset]=r/a;pixels[offset+1]=g/a;pixels[offset+2]=b/a;pixels[offset+3]=a*255;}
+      if (depthOutput) depthOutput[i]=a ? z/a : -Infinity;
     }
     return pixels;
   }};

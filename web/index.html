@@ -614,7 +614,7 @@ function nav() {
     // Remove only generated nav buttons and any previous footer, keep the brand.
     bar.querySelectorAll('button, .foot').forEach(el => el.remove());
     const foot = document.createElement('div'); foot.className = 'foot';
-    foot.textContent = 'v2.0.15 · 本地运行 · 数据仅存本机';
+    foot.textContent = 'v2.1.0 · 本地运行 · 数据仅存本机';
     bar.appendChild(foot);  // footer must be a child before insertBefore can target it
     const themeBtn = document.createElement('button');
     themeBtn.className = 'theme-toggle';
@@ -1180,7 +1180,20 @@ function drawSelection(){
      toast('已开始下载 '+res.done+' 个文件'+(dir?'到 '+dir:'')+'，可在「传输」查看进度');
      if (page==='transfers') refreshTransferSnapshot();
  });
- $('#batchFav').onclick=()=>task(async()=>{let list=picked();if(!list.length||list.some(e=>!e.dir||e.link))throw Error('请选择普通目录');let group=prompt('收藏分组（可以留空）','');if(group===null)return;db=await rpc('batchFavorite',{server:serverId,paths:list.map(e=>join(path,e.name)),group});multiMode=false;selectedPaths.clear();drawFiles();drawSelection();toast('已加入收藏');});
+ $('#batchFav').onclick=()=>task(async()=>{
+     const list=picked(), server=serverId, folder=path;
+     if(!list.length || list.some(e=>!e.dir || e.link)) throw Error('请选择普通目录');
+     const group=prompt('收藏分组（可以留空）','');
+     if (group===null) return;
+     const result=await rpc('batchFavorite',{server,paths:list.map(e=>join(folder,e.name)),group});
+     db.favorites=result.favorites;
+     if (box.isConnected && server===serverId && folder===path) {
+         for (const entry of list) selectedPaths.delete(join(folder,entry.name));
+         if (!selectedPaths.size) multiMode=false;
+         drawFiles();drawSelection();
+     }
+     toast('已加入收藏');
+ });
  $('#batchDelete').onclick=()=>{
      const paths=picked().map(e=>join(path,e.name)), server=serverId, folder=path, view=$('#fileList');
      if (!paths.length) {toast('请选择项目');return;}
@@ -1196,7 +1209,7 @@ function drawSelection(){
 function compareFiles(a,b) {
     return task(async () => {
         const result=await readForPage(async signal=>{
-            const left=await rpc('editorRead',a,signal), right=await rpc('editorRead',b,signal);
+            const [left,right]=await Promise.all([rpc('editorRead',a,signal),rpc('editorRead',b,signal)]);
             return {left,right};
         });
         if (result) showDiff(a,b,result.left.text,result.right.text);
@@ -1211,15 +1224,21 @@ function showDiff(a,b,left,right){
 function jump() {
     sheet('<p class="muted">粘贴远程目录或文件的绝对路径</p><input id="jumpPath" placeholder="/home/username/project"><button id="jumpGo" class="primary" style="width:100%;margin-top:14px">打开路径</button>');
     $('#sheetTitle').textContent = '路径直达';
-    $('#jumpGo').onclick = () => {
+    const owner=serverId;
+    const open = () => {
         let p = $('#jumpPath').value.trim();
         if (!p.startsWith('/')) {
             toast('请输入以 / 开头的绝对路径');
             return;
         }
         closeSheet();
-        openDir(serverId, p);
+        openDir(owner, p);
     };
+    $('#jumpGo').onclick=open;
+    $('#jumpPath').addEventListener('keydown',event=>{
+        if (event.key==='Enter' && !event.isComposing) {event.preventDefault();open();}
+    });
+    $('#jumpPath').focus();
 }
 
 function fileMenu(p) {
@@ -1248,7 +1267,7 @@ function fileMenu(p) {
         if (lammpsLog) lammpsButton.remove();
         const raw = document.createElement('button');
         raw.textContent = '以文本预览';
-        raw.onclick = () => { closeSheet(); const id = serverId; task(() => loadFile(id, p)); };
+        raw.onclick = () => { closeSheet(); task(() => loadFile(owner, p)); };
         $('#previewFile').after(raw);
     }
     if (window.rdtNative?.desktopDirectory) {
@@ -1265,24 +1284,24 @@ function fileMenu(p) {
         };
         $('#downloadAsFile').after(save);
     }
-    $('#compareFile').onclick=()=>{let chosen={server:serverId,path:p};closeSheet();if(!compareFirst){compareFirst=chosen;toast('已选择第一个文件，请在任意目录选择第二个文件并点击对比');}else{let first=compareFirst;compareFirst=null;compareFiles(first,chosen)}};
+    $('#compareFile').onclick=()=>{let chosen={server:owner,path:p};closeSheet();if(!compareFirst){compareFirst=chosen;toast('已选择第一个文件，请在任意目录选择第二个文件并点击对比');}else{let first=compareFirst;compareFirst=null;compareFiles(first,chosen)}};
     $('#favFile').onclick = () => task(async () => {
         const dir = parent(p);
         // Favouriting a file always brings its folder along, so the saved entry stays
         // openable from 常用目录 even after the file is renamed.
-        if (!favorite(dir)) {
-            db = await rpc('favorite', {server: serverId, path: dir, name: basename(dir)});
+        if (!favorite(dir,owner)) {
+            db.favorites = (await rpc('favorite', {server: owner, path: dir, name: basename(dir)})).favorites;
         }
-        const list = favoriteFiles(favorite(dir)?.logs);
+        const list = favoriteFiles(favorite(dir,owner)?.logs);
         const name = basename(p);
-        if (list.includes(name)) { toast('这个文件已在快捷列表中'); return; }
+        if (list.includes(name)) { closeSheet();toast('这个文件已在快捷列表中'); return; }
         list.push(name);
-        db = await rpc('editFavorite', {server: owner, path: dir, logs: JSON.stringify(list)});
+        db.favorites = (await rpc('editFavorite', {server: owner, path: dir, logs: JSON.stringify(list)})).favorites;
         closeSheet();
         toast('已收藏 ' + name + '；在首页「常用目录」可直接打开');
         if (page === 'home') home();
     });
-    $('#editFile').onclick = () => {closeSheet();openEditor(serverId,p);};
+    $('#editFile').onclick = () => {closeSheet();openEditor(owner,p);};
     $('#renameFile').onclick = () => renameEntry(owner,p);
     $('#deleteFile').onclick = () => {
         if (!confirm('确认删除远程文件？\n'+p)) return;
@@ -1295,17 +1314,17 @@ function fileMenu(p) {
     };
     $('#previewFile').onclick = () => {
         closeSheet();
-        openFile(serverId, p);
+        openFile(owner, p);
     };
     $('#downloadFile').onclick = () => {
         closeSheet();
-        download(p);
+        download(p,false,owner);
     };
     if ($('#downloadAsFile')) $('#downloadAsFile').onclick = () => {
         closeSheet();
-        download(p, true);
+        download(p,true,owner);
     };
-    $('#setLog').onclick = () => setDirLog(p);
+    $('#setLog').onclick = () => setDirLog(p,owner);
 }
 
 function renameEntry(owner,source,proposal=basename(source),problem='') {
@@ -1371,9 +1390,9 @@ function renameEntry(owner,source,proposal=basename(source),problem='') {
  * straight to it. The folder has to be a favourite for that card to exist, so say what is
  * about to happen instead of silently adding it.
  */
-function setDirLog(filePath) {
+function setDirLog(filePath, owner=serverId) {
     const dir = parent(filePath), name = basename(filePath);
-    const current = favorite(dir);
+    const current = favorite(dir,owner);
     sheet(`<div class="form">
         <p>把 <strong>${esc(name)}</strong> 设为此文件夹的主日志，以后从首页的「常用目录」卡片直接打开它。</p>
         <p class="path">${esc(dir)}</p>
@@ -1385,10 +1404,10 @@ function setDirLog(filePath) {
     $('#sheetTitle').textContent = '设为文件夹主日志';
     $('#logCancel').onclick = closeSheet;
     $('#logConfirm').onclick = () => task(async () => {
-        if (!favorite(dir)) {
-            db = await rpc('favorite', {server: serverId, path: dir, name: basename(dir)});
+        if (!favorite(dir,owner)) {
+            db.favorites = (await rpc('favorite', {server: owner, path: dir, name: basename(dir)})).favorites;
         }
-        db = await rpc('editFavorite', {server: serverId, path: dir, log: name});
+        db.favorites = (await rpc('editFavorite', {server: owner, path: dir, log: name})).favorites;
         closeSheet();
         toast('已设为该文件夹的主日志：' + name);
         if (page === 'home') home();
@@ -1621,6 +1640,7 @@ function cp2kPreflight(server,directory,signal) {
 }
 async function saveStructureBatch(session,{entries,read,destination,stem,signal,onProgress,onConflicts,onDestination,onOutcome}) {
     if (structureSession !== session) return {cancelled:true};
+    if (destination !== 'local' && destination !== 'remote') throw Error('无效的导出目标');
     const native = window.rdtNative;
     if (destination === 'local' && !native?.beginStructureBatch) {
         const encoder = new TextEncoder(), files = [];
@@ -1629,6 +1649,7 @@ async function saveStructureBatch(session,{entries,read,destination,stem,signal,
         for (const entry of entries) {
             signal.throwIfAborted();
             const text = await read(entry);
+            signal.throwIfAborted();
             bytes += encoder.encode(text).length;
             if (bytes > 64*1024*1024) throw Error('浏览器批次超过 64 MiB。请使用桌面版或远程导出。');
             files.push({name:entry.name,text});
@@ -1678,14 +1699,14 @@ async function saveStructureFile(session, data) {
     const {server: srv, path: source} = session;
     if (structureSession !== session) return {cancelled: true};
     if (data.files) {
-        const suggested=structureFileStem(source)+'-'+(data.suffix || 'derived');
+        const suggested=data.stem || structureFileStem(source)+'-'+(data.suffix || 'derived');
         const stem=data.destination==='remote' ? await askStructureExportName(session,suggested) : suggested;
         if (!stem || structureSession!==session) return {cancelled:true};
         const entries=data.files.map(file=>({name:stem+file.suffix,text:file.text}));
         const result=await saveStructureBatch(session,{entries,stem,destination:data.destination,signal:session.abort.signal,
             read:async entry=>entry.text,onConflicts:conflicts=>{if (conflicts.length) throw Error('存在同名文件 · '+conflicts.join('、'));}});
         if (!result.cancelled && result.written?.length!==entries.length)
-            throw Error('仅写出 '+(result.written?.join('、') || '零个文件')+'；'+(result.failed?.[0]?.message || result.reason || '请核对保存目录。'));
+            throw Error('仅写出 '+(result.written?.join('、') || '零个文件')+'；'+(result.failed?.[0]?.error || result.reason || '请核对保存目录。'));
         return result;
     }
     const {text, extension, destination, suffix = 'derived'} = data;
@@ -3310,6 +3331,12 @@ function renderReader() {
         }
     });
     $('#searchNext').onclick = searchRead;
+    $('#searchText').addEventListener('keydown',event=>{
+        if (event.key==='Enter' && !event.isComposing) {event.preventDefault();searchRead();}
+    });
+    $('#searchText').addEventListener('input',event=>{
+        if (!event.target.value) searchRead();
+    });
     showRead(r.restoreScroll===undefined);
     if(r.restoreScroll!==undefined)$('#reader').scrollTop=r.restoreScroll;
     const reader = $('#reader');
@@ -3321,13 +3348,23 @@ function renderReader() {
     });
 }
 
+function colorReaderWarnings() {
+    const target=$('#content'), content=readState.text || '';
+    const fragments=document.createDocumentFragment();
+    let last=0;
+    for (const match of content.matchAll(/\b(ERROR|WARNING|ZBRENT|FATAL)\b/gi)) {
+        const mark=document.createElement('mark');
+        mark.textContent=match[0];
+        fragments.append(document.createTextNode(content.slice(last,match.index)),mark);
+        last=match.index+match[0].length;
+    }
+    fragments.append(document.createTextNode(content.slice(last)));
+    target.replaceChildren(fragments);
+}
 function showRead(bottom) {
     let r = readState;
     $('#readMeta').textContent = `${size(r.size)} · 已读取 ${size(r.offset)}—${size(r.offset+r.length)} · ${date(r.modified ?? r.time)} 更新`;
-    let c = $('#content');
-    c.textContent = '';
-    let content=r.text||'', re=/\b(ERROR|WARNING|ZBRENT|FATAL)\b/gi, match, last=0;
-    while((match=re.exec(content))){c.append(document.createTextNode(content.slice(last,match.index)));let mark=document.createElement('mark');mark.textContent=match[0];c.append(mark);last=re.lastIndex;}c.append(document.createTextNode(content.slice(last)));
+    colorReaderWarnings();
 
     $('#reader').querySelectorAll('.media-view').forEach(i => i.remove());
     const looksPdf = r.pdf;
@@ -3392,13 +3429,17 @@ function scheduleFollow(delay = 5000) {
 function searchRead() {
     let q = $('#searchText').value,
         content = readState.text || '';
-    if (!q) return;
+    if (!q) {
+        if (searchRead.q) colorReaderWarnings();
+        searchRead.q='';searchRead.pos=0;
+        return;
+    }
     const pattern=new RegExp(q.replace(/[.*+?^\${}()|[\]\\]/g,'\\$&'),'giu');
     if (searchRead.q===q) pattern.lastIndex=searchRead.pos+q.length;
     let match=pattern.exec(content);
     if (!match) match=pattern.exec(content);
     if (!match) {
-        $('#content').textContent=content;
+        colorReaderWarnings();
         searchRead.q=''; searchRead.pos=0;
         toast('当前已加载片段没有找到该关键词');
         return;
@@ -3697,9 +3738,9 @@ function fmtNum(n, digits) {
 }
 function elapsedLabel(v) {
     const t = parseElapsedSeconds(v);
-    if (!t) return String(v || '—');
-    const d = Math.floor(t / 86400), h = Math.floor(t % 86400 / 3600), m = Math.floor(t % 3600 / 60);
-    return (d ? d + ' 天 ' : '') + h + ' 时 ' + m + ' 分';
+    if (t===null) return String(v || '—');
+    const d = Math.floor(t / 86400), h = Math.floor(t % 86400 / 3600), m = Math.floor(t % 3600 / 60), s=t%60;
+    return (d ? d + ' 天 ' : '') + (d || h ? h + ' 时 ' : '') + (d || h || m ? m + ' 分 ' : '') + s + ' 秒';
 }
 
 /**
@@ -3739,8 +3780,9 @@ async function jobUsage(srvId, kind, start, end) {
         // JobID|JobName|State|Start|End|Elapsed|AllocNodes|AllocCPUS|CPUTime
         const a = line.split('|').map(s => s.trim());
         if (!a[0] || a[0]==='JobID' || a.length<9) return;
-        const h=jobCoreHours(a[8],a[7],a[5]);
-        const day = /^\d{4}-\d{2}-\d{2}/.test(a[3] || '') ? a[3].slice(0, 10) : '未知';
+        const [,start,,elapsed,,cpus,cpuTime]=a.slice(-7);
+        const h=jobCoreHours(cpuTime,cpus,elapsed);
+        const day = /^\d{4}-\d{2}-\d{2}/.test(start) ? start.slice(0, 10) : '未知';
         total += h; counted++;
         const cur = byDay.get(day) || {hours: 0, jobs: 0};
         cur.hours += h; cur.jobs += 1;
@@ -3934,7 +3976,7 @@ function jobDetail(id, kind, job, name) {
 
         if (kind === 'pbs') {
             let clean = text.replace(/\n[ \t]+/g, '');
-            work = (clean.match(/PBS_O_WORKDIR=([^,\s]+)/) || [])[1];
+            work = (clean.match(/(?:^|[,\s])PBS_O_WORKDIR=([^,\r\n]+)/m) || [])[1]?.trim();
             let raw = (text.match(/^\s*Output_Path\s*=\s*(.+)$/m) || [])[1];
             if (raw) { let at = raw.indexOf(':'); out = (at >= 0 ? raw.slice(at + 1) : raw).trim(); }
             let pre = document.createElement('pre');
@@ -3948,12 +3990,12 @@ function jobDetail(id, kind, job, name) {
             // The numbers the user asked for, up front.
             const nNodes = Number(map.NumNodes) || 0;
             const nCpus = Number(map.NumCPUs) || Number((String(map.AllocTRES || '').match(/cpu=(\d+)/) || [])[1]) || 0;
-            const per = nNodes > 0 ? Math.round(nCpus / nNodes) : nCpus;
+            const per = nNodes > 0 ? fmtNum(nCpus / nNodes,2) : '—';
             const ch = nCpus * hoursFromElapsed(map.RunTime);
             const head = document.createElement('div');
             head.className = 'card';
             head.innerHTML = '<h3>资源占用</h3>'
-                + '<p><strong>' + nNodes + '</strong> 节点 · 每节点 <strong>' + per + '</strong> 核 · 共 <strong>' + nCpus + '</strong> 核</p>'
+                + '<p><strong>' + nNodes + '</strong> 节点 · 平均每节点 <strong>' + per + '</strong> 核 · 共 <strong>' + nCpus + '</strong> 核</p>'
                 + '<p>已运行 ' + esc(elapsedLabel(map.RunTime)) + ' · 消耗 <strong>' + fmtNum(ch, 2) + '</strong> 核时</p>'
                 + (map.NodeList && map.NodeList !== '(null)' ? '<p class="muted">节点名：' + esc(map.NodeList) + '</p>' : '')
                 + (map.TimeLimit ? '<p class="muted">时限：' + esc(map.TimeLimit) + '</p>' : '');

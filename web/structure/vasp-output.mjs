@@ -335,7 +335,7 @@ function tagged(line,key) {
 export function parseOszicar(text) {
     const segments = [];
     let rows = new Map(), scf = [], previousStep = 0;
-    for (const [index,line] of text.split(/\r?\n/).entries()) {
+    for (const [index,line] of text.split(/\r\n|[\r\n]/).entries()) {
         const iteration = /^\s*[A-Z][A-Z0-9-]*:\s*(\d+)\s+(\S+)\s+(\S+)\s+(\S+)/.exec(line);
         if (iteration) {
             scf.push({iteration:Number(iteration[1]),energy:number(iteration[2]),delta:number(iteration[3]),eigenDelta:number(iteration[4])});
@@ -359,8 +359,15 @@ export function matchOszicar(output,text) {
     const sections = parseOszicar(text), patches = [];
     const runs = output.runs.filter(run=>run.count);
     let verified=0, conflicts=0, unconfirmed=0;
-    if (sections.length !== runs.length) return {patches,verified,conflicts,unconfirmed:output.records.length,
-        message:'OSZICAR 与 OUTCAR 的运行段数不同，补充信息未合并。'};
+    if (sections.length !== runs.length) {
+        for (const row of output.records) {
+            if (!row.supplement && !row.supplementScf && !row.companion) continue;
+            delete row.supplement;delete row.supplementScf;delete row.companion;
+            patches.push({id:row.id});
+        }
+        return {patches,verified,conflicts,unconfirmed:output.records.length,
+            message:'OSZICAR 与 OUTCAR 的运行段数不同，补充信息未合并。'};
+    }
     const sectionsForRun = new Map(runs.map((run,i)=>[run.id,{section:sections[i],md:run.kind==='md'}]));
     for (const row of output.records) {
         const matched = sectionsForRun.get(row.run);

@@ -36,15 +36,21 @@ function sameCell(a,b) {
 }
 function positionMode(reference,mode) {
     if (mode === 'raw') return 'raw';
+    if (mode === 'file') {
+        if (!isImages(reference)) throw Error('起始帧缺少解缠坐标或镜像标志。');
+        return 'file';
+    }
     if (mode !== 'auto' && mode !== 'mic') throw Error('未知的坐标模式。');
     if (mode === 'auto' && isImages(reference)) return 'file';
     return periodicAxes(reference).some(Boolean) ? 'mic' : 'raw';
 }
-function validateCoordinates(reference,frame,mode) {
+function validateCoordinates(reference,frame,mode,requested) {
     if (!sameUnits(reference,frame)) throw Error('参与比较的帧使用不同长度单位。');
     if (mode === 'file' && !isImages(frame)) throw Error('所选范围内有帧缺少解缠坐标或镜像标志。');
     if (mode === 'mic' && (periodicAxes(reference).some((value,i) => value !== periodicAxes(frame)[i]) ||
         !sameCell(reference.cell,frame.cell))) throw Error('变胞轨迹需使用文件的解缠坐标或镜像标志。');
+    if (mode==='raw' && requested!=='raw' && periodicAxes(frame).some(Boolean))
+        throw Error('变胞轨迹需使用文件的解缠坐标或镜像标志。');
 }
 function point(atom,frame,mode) {
     const position = mode === 'file' && frame.coordinateKind === 'image' ? atom.unwrappedPosition : atom.position;
@@ -65,7 +71,7 @@ function matchById(reference,frame,order) {
 
 export function atomDisplacements(frame,reference,{coordinates = 'auto',assumeOrder = false} = {}) {
     const mode = positionMode(reference,coordinates);
-    validateCoordinates(reference,frame,mode);
+    validateCoordinates(reference,frame,mode,coordinates);
     const getReference = matchById(frame,reference,assumeOrder);
     const mic = mode === 'mic' && nearestImageSolver(reference.cell,periodicAxes(reference));
     const values = new Float64Array(frame.atoms.length);
@@ -154,7 +160,7 @@ export async function computePaths(source,settings,{signal,progress} = {}) {
     for (let index=start;index<=end;index=mic ? index+1 : Math.min(end,index+stride)) {
         signal?.throwIfAborted();
         const frame = index === start ? reference : await source.getFrame(index);
-        try { validateCoordinates(reference,frame,mode); }
+        try { validateCoordinates(reference,frame,mode,settings.coordinates); }
         catch (error) { throw Error('第 '+(index+1)+' 帧 · '+error.message); }
         if (explicit && !frame.explicitIds || !explicit && frame.atoms.length !== reference.atoms.length)
             throw Error('第 '+(index+1)+' 帧的原子 ID 或数量发生变化。');

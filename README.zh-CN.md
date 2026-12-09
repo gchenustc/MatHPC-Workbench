@@ -4,9 +4,9 @@
 
 [中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases)
 
-[Windows 2.0.15](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.0.15) 将原子表移到画布旁的独立页签，原子约束集中在「编辑」中。
+[Windows 2.1.0](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.1.0) 更新了结构编辑、轨迹分析和 CP2K 输入准备。
 
-RemoteDrive-Term 是一款在本地可视化和操作的 Windows 工作台，面向计算材料和分子模拟。你可以在桌面查看远程文件与结构、编辑结构副本、分析轨迹与计算结果、准备输入并导出图表。文件、终端和作业通过 SSH/SFTP 使用所选服务器。通过 **设置 → 语言** 切换简体中文和 English。
+RemoteDrive-Term 是一款面向计算材料和原子模拟的本地 Windows 工作台。主要用途包括第一性原理计算的结构构建与编辑、VASP 和 CP2K 输出分析，以及 LAMMPS 等分子动力学轨迹的可视化与统计。你可以在本地桌面构建超胞与晶面、设置原子约束、准备 CP2K 输入、绘制能量、力、应力和温度曲线，并导出结构、图片和 DAT 数据。文件、终端和作业通过 SSH/SFTP 使用所选远程服务器。通过 **设置 → 语言** 切换简体中文和 English。
 
 ![RemoteDrive-Term 结构工作台演示](docs/images/03-workbench.png)
 
@@ -15,14 +15,14 @@ RemoteDrive-Term 是一款在本地可视化和操作的 Windows 工作台，面
 | 任务 | 入口 | 常见结果 |
 | --- | --- | --- |
 | 管理远程计算 | 文件、终端、作业、传输 | 文件上传和下载、文本查看、作业关注、算例整理 |
-| 查看和编辑结构 | 打开可识别的结构文件 | 晶胞、周期镜像、约束、结构副本、PNG/TIFF 和结构文件 |
+| 查看和编辑结构 | 打开可识别的结构文件 | 轨迹、超胞、原子批量操作、工作副本会话、修改前后对照和固定像素尺寸的 PNG/TIFF |
 | 构建掺杂结构 | 结构工作台 → 编辑 → 替位掺杂 | 手动替换、可复现的候选生成、对称和对照排除、高亮预览及结构 ZIP |
 | 分析轨迹 | 结构工作台 → 分析 | MSD、扩散系数、RDF、配位、氢键、占据率、轨迹事件 |
 | 查看 VASP 输出 | 打开 OUTCAR 或算例的电子结构入口 | 能量、温度、力、磁矩、能带、态密度、功函数和 DAT |
 | 查看 CP2K 输出 | 右键文件 → CP2K 计算分析 | 日志与配套文件对齐、PDB/XYZ 当前步、NEB、振动和自由能 |
 | 查看 LAMMPS 输出 | 打开 log.lammps，或右键任意输出文件 → LAMMPS 计算分析 | 分段曲线、列含义确认、DAT 导出、关联 dump 帧或 data 参考结构 |
 | 绘制 LAMMPS 原子属性 | 打开文本 dump → 结构工作台 → 分析 → LAMMPS 原子属性历史 | 有符号分量和自定义列、力的大小和速率、按选中组或类型或分子统计、勾选曲线导出 DAT |
-| 制作 CP2K 输入 | 结构工作台 → 导出 → 生成 CP2K 输入 | 可视设置、项目编辑、语法预检、INP 和项目 ZIP |
+| 制作 CP2K 输入 | 结构工作台 → 导出 | 笛卡尔或分数坐标片段、固定原子、KIND 映射、可视化 INP 生成、参数指引、语法预检和项目 ZIP |
 | 导入 Multiwfn 结果 | 结构工作台 → 分析 → 电子结构结果（Multiwfn） | 电荷、QTAIM、键级、弱相互作用等值面和散点图 |
 
 完整步骤、界面截图和常见提示见 [图文操作手册](docs/使用手册.md)。
@@ -68,6 +68,14 @@ Multiwfn 官方网站 [www.umsyar.com/multiwfn/](https://www.umsyar.com/multiwfn
 
 1. Tian Lu and Feiwu Chen. “Multiwfn: A multifunctional wavefunction analyzer.” *Journal of Computational Chemistry*, **33**, 580–592 (2012). [DOI: 10.1002/jcc.22885](https://doi.org/10.1002/jcc.22885)
 2. Tian Lu. “A comprehensive electron wavefunction analysis toolbox for chemists, Multiwfn.” *The Journal of Chemical Physics*, **161**, 082503 (2024). [DOI: 10.1063/5.0216272](https://doi.org/10.1063/5.0216272)
+
+### VASP
+
+感谢 VASP 开发团队提供 Vienna Ab initio Simulation Package 及其文档。RemoteDrive-Term 读取 VASP 结构及计算输出，包括 VASP 5.4.4 的 OUTCAR。VASP 程序另行授权。[VASP 官网](https://vasp.at/) · [官方文档](https://vasp.at/documentation/) · [官方引用指南](https://vasp.at/learn/papers/)
+
+- G. Kresse 和 J. Furthmüller，*Phys. Rev. B* **54**，11169–11186（1996）。[DOI](https://doi.org/10.1103/PhysRevB.54.11169)
+- G. Kresse 和 J. Furthmüller，*Comput. Mater. Sci.* **6**，15–50（1996）。[DOI](https://doi.org/10.1016/0927-0256(96)00008-0)
+- 使用 PAW 时，G. Kresse 和 D. Joubert，*Phys. Rev. B* **59**，1758–1775（1999）。[DOI](https://doi.org/10.1103/PhysRevB.59.1758)
 
 ### CP2K 与 Moyo
 

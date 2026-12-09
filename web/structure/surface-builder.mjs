@@ -133,7 +133,7 @@ function slabInputs(frame,indices) {
     return coordinateTransform(frame.cell);
 }
 
-export function slabTerminations(frame,indices) {
+export function slabPlaneFamily(frame,indices) {
     const transform = slabInputs(frame,indices);
     const {indices:reduced} = orientedBasis(indices,transform.toCartesian);
     const origin = frame.origin || zero;
@@ -149,12 +149,41 @@ export function slabTerminations(frame,indices) {
         planes[0].atoms = planes[0].atoms.concat(planes.pop().atoms);
     const {spacing} = crystalLayer({...frame,atoms:[]},{indices:reduced,level:0,lower:0,upper:0});
     const compositions = planes.map(plane=>composition(plane.atoms));
-    return planes.map(({phase},i)=>{
+    const options=planes.map(({phase},i)=>{
         const next = (i+1)%planes.length;
         const nextPhase = planes[next].phase+Number(next === 0);
         const offset = fractional((phase+nextPhase)/2);
         return {offset,gap:(nextPhase-phase)*spacing,bottom:compositions[next],top:compositions[i]};
     }).sort((a,b)=>a.offset-b.offset);
+    return {options,spacing,planes:planes.map(({phase},i)=>({phase,composition:compositions[i]}))};
+}
+
+export function slabTerminations(frame,indices) {return slabPlaneFamily(frame,indices).options;}
+
+/** Project the selected cut and the proposed slab independently of 3D construction. */
+export function slabCandidateProfile(family,{layers,vacuum,vacuumSide,termination}) {
+    checkTermination(termination);
+    if (!Number.isSafeInteger(layers) || layers<1 || layers>500 || !Number.isFinite(vacuum) || vacuum<0 || vacuum>10000)
+        throw Error('请填写有效的重复层数和真空厚度。');
+    const {spacing,planes}=family;
+    if (!planes.length) throw Error('当前结构没有可用于定位切面的原子层。');
+    const share={split:.5,lower:1,upper:0}[vacuumSide];
+    if (share===undefined) throw Error('请选择有效的真空层位置。');
+    const repeat=planes.map(plane=>({position:fractional(plane.phase-termination)*spacing,composition:plane.composition}))
+        .sort((a,b)=>a.position-b.position);
+    const first=repeat[0],last=repeat.at(-1),bulk=layers*spacing;
+    const lo=first.position,hi=last.position+(layers-1)*spacing,thickness=hi-lo;
+    const offset=vacuum>0 ? lo-vacuum*share : 0;
+    const height=vacuum>0 ? thickness+vacuum : bulk;
+    const count=repeat.length*layers,step=Math.ceil(count/720);
+    const layerHeights=[];
+    for (let i=0;i<count;i+=step) {
+        layerHeights.push(repeat[i%repeat.length].position+Math.floor(i/repeat.length)*spacing-offset);
+    }
+    if ((count-1)%step) layerHeights.push(hi-offset);
+    return {spacing,height,span:bulk+vacuum,thickness,planes:count,layerHeights,
+        reference:repeat.map(plane=>plane.position),before:last.position-spacing,after:lo,gap:lo+spacing-last.position,
+        lowerGap:lo-offset,upperGap:height-hi+offset,bottom:first.composition,top:last.composition};
 }
 
 /** Show the member of the cut-plane family nearest the center of the original cell. */

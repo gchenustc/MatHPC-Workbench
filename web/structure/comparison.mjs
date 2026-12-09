@@ -3,10 +3,15 @@ import {add, sub, norm, nearestImageSolver, isAngstrom} from './visual/bonds.mjs
 import {knownPeriodicAxes} from './geometry-edit.mjs';
 
 const A = '#65a8ff', B = '#fc9a63';
+const draftMarks={
+    moved:['坐标变化','#ffb868'],constraint:['约束变化','#c2a1f5'],element:['元素变化','#f4df76'],
+    replica:['扩胞副本','#54d6b6'],added:['仅工作副本有','#7bd5fa'],
+    deleted:['已删除','#fb6577'],absent:['仅原始结构有','#b0a0a1']
+};
 const number = value => Number(value.toPrecision(4)).toString();
 const origin = frame => frame.origin || [0,0,0];
 const alignments = {coordinates:'原始坐标',origin:'晶胞原点对齐',anchor:'参考原子对齐'};
-export function compareStructures(left,right,{align,alignment = align ? 'origin' : 'coordinates',anchor,order,periodic} = {}) {
+export function compareStructures(left,right,{align,alignment = align ? 'origin' : 'coordinates',anchor,order,periodic,editedCopy=false} = {}) {
     const unitA = isAngstrom(left) ? 'Å' : left.sourceUnits || left.units || '原始长度单位';
     const unitB = isAngstrom(right) ? 'Å' : right.sourceUnits || right.units || '原始长度单位';
     if (unitA !== unitB) throw new Error('两个结构的长度单位不同，请先统一单位。');
@@ -16,7 +21,7 @@ export function compareStructures(left,right,{align,alignment = align ? 'origin'
     if (periodic && !matchingCell) throw new Error('最小镜像位移需要相同的晶胞与周期边界。');
     const nearest = periodic ? nearestImageSolver(left.cell,axes) : null;
     let byId;
-    if (left.explicitIds && right.explicitIds) {
+    if (editedCopy || left.explicitIds && right.explicitIds) {
         byId = new Map(right.atoms.map((atom,i) => [String(atom.id),i]));
         if (byId.size !== right.atoms.length || new Set(left.atoms.map(atom => String(atom.id))).size !== left.atoms.length)
             throw new Error('存在重复原子 ID，无法配对。');
@@ -38,7 +43,7 @@ export function compareStructures(left,right,{align,alignment = align ? 'origin'
     for (const [i,atom] of left.atoms.entries()) {
         const j = counterpart(atom,i);
         const other = shifted.atoms[j];
-        if (!other || atom.element !== other.element) continue;
+        if (!other || !editedCopy && atom.element !== other.element) continue;
         const delta = sub(other.position,atom.position);
         const image = nearest ? nearest(delta) : {delta,length:norm(delta)};
         if (!image || !Number.isFinite(image.length)) throw new Error('无法确定配对原子的位移。');
@@ -54,12 +59,40 @@ export function compareStructures(left,right,{align,alignment = align ? 'origin'
     return {left,right:shifted,vectors,units:unitA,rms:rmsDistance,alignment,reference,periodic,translation};
 }
 
-export function mountComparison({el,button,field,input,choices,onSubmit,help,available,current,read,openExternal,stepAt,nearestStep,adjustExternal,save}) {
+export function compareWorkingCopy({original,frame,replicaIds,removedIds}) {
+    const result=compareStructures(original,frame,{editedCopy:true});
+    const before=new Map(),after=new Map(),counts=new Map();
+    const present=new Set(result.vectors.map(row=>String(row.id)));
+    function mark(target,index,kind) {
+        if (!target.has(index)) target.set(index,[]);
+        target.get(index).push(kind);
+        counts.set(kind,(counts.get(kind) ?? 0)+1);
+    }
+    for (const row of result.vectors) {
+        const a=original.atoms[row.i],b=frame.atoms[row.j];
+        if (a.element!==b.element) mark(after,row.j,'element');
+        if (JSON.stringify(a.movable ?? null)!==JSON.stringify(b.movable ?? null)) mark(after,row.j,'constraint');
+        if (row.distance>1e-7) mark(after,row.j,'moved');
+    }
+    original.atoms.forEach((atom,i)=>{
+        const id=String(atom.id);
+        if (!present.has(id)) mark(before,i,removedIds?.has(id) ? 'deleted' : 'absent');
+    });
+    frame.atoms.forEach((atom,i)=>{
+        const id=String(atom.id);
+        if (!present.has(id)) mark(after,i,replicaIds?.has(id) ? 'replica' : 'added');
+    });
+    return {...result,draftChanges:{before,after,counts}};
+}
+
+export function mountComparison({el,button,field,input,choices,onSubmit,help,available,current,read,openExternal,stepAt,nearestStep,adjustExternal,save,workingCopy}) {
     const panel = el('details','swb-compare');
     const name = el('summary','','结构与轨迹对比');
     help.add(name,'对比此文件的两帧，也可与本机文件或同一服务器上的结构对比。');
     const open = button('打开结构对比',show);
     panel.append(name,open);
+    const openDraft=button('对照原始结构',()=>showDraft());
+    panel.append(openDraft);
     const dialog = el('dialog','swb-result-dialog swb-compare-dialog');
     const win = dialog.ownerDocument.defaultView;
     const head = el('header','swb-toolbar');
@@ -106,8 +139,9 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     const layout = choices([['split','并排'],['overlay','叠加']]);
     const arrows = input('checkbox',{checked:true});
     const heat = input('checkbox');
+    const heatField=field('B 按位移着色',heat,'蓝色到红色表示位移从小到大；灰色表示未匹配。');
     tools.append(field('布局',layout),field('显示位移箭头',arrows,'最多显示 300 条最大的非零位移。'),
-        field('B 按位移着色',heat,'蓝色到红色表示位移从小到大；灰色表示未匹配。'),
+        heatField,
         button('重置视图',() => currentResult && paint(true)));
     for (const input of [layout,arrows,heat]) input.addEventListener('change',() => currentResult && paint(false));
     const stage = el('div','swb-compare-stage');
@@ -121,6 +155,7 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     const first = makeView('A · 蓝色',camera => { if (layout.value === 'split') second.view.setCamera(camera); });
     const second = makeView('B · 橙色',camera => first.view.setCamera(camera));
     const status = el('p','swb-measure'); status.setAttribute('role','status');
+    const draftLegend=el('ul','swb-compare-changes');draftLegend.hidden=true;
     const indexingStatus = el('p','swb-hint swb-compare-index'); indexingStatus.setAttribute('role','status');
     const matchingStatus = el('p','swb-hint swb-compare-match');
     const guide = el('p','swb-hint','先选 A 的帧和 B 的来源，再选择分别选帧或联动。载入后可切换并排、叠加，并查看位移表。');
@@ -157,7 +192,7 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     const rows = el('tbody'); table.append(header,rows);
     const selectionStatus = el('p','swb-hint'); selectionStatus.setAttribute('role','status');
     movement.append(dataTools,selectionStatus,table);
-    dialog.append(head,guide,form,indexingStatus,matchingStatus,tools,stage,status,movement); panel.append(dialog);
+    dialog.append(head,guide,form,indexingStatus,matchingStatus,tools,draftLegend,stage,status,movement); panel.append(dialog);
     const changedHint = '对比参数已更改，请重新载入对比。';
     let currentResult, serial = 0, picked, page = 0, requested = false;
     let secondary, waiting, retry;
@@ -168,6 +203,7 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
         serial++; waiting = null; win.clearTimeout(retry); retry = undefined;
         currentResult = picked = undefined;
         tools.hidden = stage.hidden = movement.hidden = true;
+        draftLegend.hidden=true;
         exportData.disabled = true;
         rows.replaceChildren();
         selectionStatus.textContent = matchingStatus.textContent = '';
@@ -201,9 +237,34 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     function show() {
         if (dialog.open || !available()) return;
         closeSecondary();
+        form.hidden=guide.hidden=heatField.hidden=false;
         frameA.value = String(current()+1);
         if (!frameB.value) frameB.value = String(Math.min(available(),current()+2));
         syncFields(); dialog.showModal();
+    }
+    function showDraft() {
+        const copy=workingCopy?.();
+        if (!copy || dialog.open) return;
+        closeSecondary();
+        form.hidden=guide.hidden=heatField.hidden=true;
+        dialog.showModal();
+        try {
+            currentResult=compareWorkingCopy(copy);
+            const {left,right,vectors,draftChanges}=currentResult;
+            page=0;
+            status.textContent='原始结构 '+left.atoms.length+' 个原子 · 当前工作副本 '+right.atoms.length+' 个原子';
+            draftLegend.replaceChildren(...Object.entries(draftMarks).flatMap(([key,[label,color]])=>{
+                if (!draftChanges.counts.has(key)) return [];
+                const item=el('li','',label+' · '+draftChanges.counts.get(key)+' 个原子');
+                const dot=el('span','swb-legend-dot');dot.style.backgroundColor=color;
+                item.prepend(dot);return [item];
+            }));
+            draftLegend.hidden=!draftLegend.children.length;
+            if (draftLegend.hidden) status.textContent+=' · 对应原子的坐标、元素和约束相同';
+            tools.hidden=stage.hidden=false;
+            movement.hidden=!vectors.length;
+            renderRows();paint(true);
+        } catch (error) {status.textContent=error.message;}
     }
     async function getSecondary(where) {
         if (secondary?.where === where) return secondary.promise;
@@ -317,6 +378,7 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
         page = Math.max(0,Math.min(pages-1,page));
         pageLabel.textContent = (page+1)+' / '+pages+' · '+(currentResult?.units || '');
         previous.disabled = page === 0; next.disabled = page+1 >= pages;
+        useAnchor.hidden=Boolean(currentResult?.draftChanges);
         useAnchor.disabled = !picked;
         exportData.disabled = !vectors.length || !save;
         rows.replaceChildren(...vectors.slice(page*pageSize,(page+1)*pageSize).map(row => {
@@ -330,19 +392,24 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
                 selectionStatus.textContent = 'A #'+row.id+' ↔ B #'+row.targetId+' · 位移 '+number(row.distance)+' '+currentResult.units;
                 renderRows(); paint(false);
             }));
-            tr.append(td,el('td','',row.element),...[...row.delta,row.distance].map(value => el('td','',number(value))));
+            const changes=currentResult.draftChanges?.after.get(row.j);
+            const label=[row.element,...(changes ?? []).map(kind=>draftMarks[kind][0])].join(' · ');
+            tr.append(td,el('td','',label),...[...row.delta,row.distance].map(value => el('td','',number(value))));
             return tr;
         }));
     }
     function paint(refit) {
-        const {left,right,vectors} = currentResult;
+        const {left,right,vectors,draftChanges} = currentResult;
         const split = layout.value === 'split';
         stage.classList.toggle('swb-compare-overlay',!split);
         second.section.hidden = !split;
-        first.section.firstElementChild.textContent = split ? 'A · 蓝色' : 'A · 蓝色外圈　B · 橙色内点';
+        first.section.firstElementChild.textContent=draftChanges ? (split ? 'A · 原始结构' : 'A · 原始结构　B · 当前工作副本')
+            : split ? 'A · 蓝色' : 'A · 蓝色外圈　B · 橙色内点';
+        second.section.firstElementChild.textContent=draftChanges ? 'B · 当前工作副本' : 'B · 橙色';
         const vectorByIndex = new Map(vectors.map(v => [v.j,v.distance]));
         const peak = vectors[0]?.distance || 1;
         const colorB = i => {
+            if (draftChanges) return draftMarks[draftChanges.after.get(i)?.[0]]?.[1] ?? B;
             if (!heat.checked) return B;
             const value = vectorByIndex.get(i);
             if (value === undefined) return '#9ca3af';
@@ -353,7 +420,7 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
         const settings = {renderMode:'atoms',projection:'orthographic',interactive:false,angstrom:currentResult.units === 'Å',
             material:'flat',size:.64};
         first.view.update(split ? left : {...left,atoms:[...left.atoms,...colored]},picked?.i ?? -1,[],{...settings,
-            atomColor:atom => atom.compareColor || A,atomScale:atom => atom.compareSide ? .58 : 1,
+            atomColor:(atom,i) => atom.compareColor || draftMarks[draftChanges?.before.get(i)?.[0]]?.[1] || A,atomScale:atom => atom.compareSide ? .58 : 1,
             highlight:!split && picked ? new Set([left.atoms.length+picked.j]) : null,
             vectors:!split && arrows.checked ? vectors.filter(v=>v.distance>0).slice(0,300) : []});
         second.view.update({...right,atoms:colored},picked?.j ?? -1,[],{...settings,atomColor:atom => atom.compareColor});
@@ -366,5 +433,6 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
         }
         second.view.setCamera(first.view.camera());
     }
-    return {panel,dispose(){ closeSecondary(); if (dialog.open) dialog.close(); first.view.dispose(); second.view.dispose(); }};
+    return {panel,showDraft,updateDraft(ready){openDraft.disabled=!ready;},
+        dispose(){ closeSecondary(); if (dialog.open) dialog.close(); first.view.dispose(); second.view.dispose(); }};
 }

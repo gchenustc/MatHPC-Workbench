@@ -2,7 +2,7 @@ import {mountViewport} from './visual/viewport.mjs';
 import {dot, norm} from './visual/bonds.mjs';
 
 const readable = value => Number(value.toPrecision(6));
-export function mountSymmetryPanel({el,button,field,input,choices,onSubmit,help,frame,run,save}) {
+export function mountSymmetryPanel({el,button,field,input,choices,onSubmit,help,frame,run,save,onChange}) {
     const panel = el('details','swb-symmetry');
     const title = el('summary','','空间群与标准晶胞');
     help.add(title,'识别当前三维周期结构的空间群，并生成标准常规胞和原胞。调整容差可检查轻微畸变的影响。');
@@ -53,9 +53,14 @@ export function mountSymmetryPanel({el,button,field,input,choices,onSubmit,help,
     },'swb-primary');
     dialog.append(head,symmetry,field('预览晶胞',mode),metrics,stage,transformation,checks,warning,write);
     panel.append(title,form,status,dialog);
-    let result, original, disposed = false;
+    let result,original,resolvedTolerance,disposed=false;
+    const isCurrent=()=>Boolean(result && original===frame() && tolerance.valueAsNumber===resolvedTolerance);
+    tolerance.addEventListener('input',()=>{
+        show.hidden=!isCurrent();
+        onChange?.();
+    });
     function open() {
-        if (!result || dialog.open) return;
+        if (!isCurrent() || dialog.open) return;
         group.textContent = '空间群 '+spaceGroupName();
         groupDetails.textContent = symmetryDetails();
         dialog.showModal();
@@ -94,17 +99,25 @@ export function mountSymmetryPanel({el,button,field,input,choices,onSubmit,help,
     async function calculate() {
         const source = frame();
         if (!source || !run) { status.textContent = '请先读取结构。'; return; }
-        submit.disabled = true; show.hidden = true; result = null; status.textContent = '正在识别空间群…';
+        const requested=tolerance.valueAsNumber;
+        submit.disabled=true;show.hidden=true;result=null;status.textContent='正在识别空间群…';
+        onChange?.();
         try {
-            result = await run(source,tolerance.valueAsNumber);
+            const analyzed=await run(source,requested);
             if (disposed) return;
+            if (source!==frame() || requested!==tolerance.valueAsNumber) {
+                status.textContent='结构或容差已改变，请重新识别空间群。';return;
+            }
+            result=analyzed;resolvedTolerance=requested;
             original = source;
             status.textContent = spaceGroupName()+' · '+symmetryDetails();
             show.hidden = false; open();
         } catch (error) { if (!disposed) status.textContent = error.message || String(error); }
-        finally { submit.disabled = false; }
+        finally {submit.disabled=false;if (!disposed) onChange?.();}
     }
-    return {panel,settingsFields:{tolerance},dispose(){
+    return {panel,settingsFields:{tolerance},orbitsFor(current){
+        return current===original && isCurrent() && result.siteOrbits?.length===current.atoms.length ? result.siteOrbits : undefined;
+    },dispose(){
         disposed = true;
         if (dialog.open) dialog.close();
         for (const entry of views.values()) entry.viewport.dispose();

@@ -4,6 +4,7 @@ import {colvarTypes,cp2kMeasure,readCp2kEditableProject} from './cp2k-workflows.
 import {cp2kChangeHunks,cp2kParameterTargets,cp2kProjectChanges,cp2kSectionCaption,indexCp2kProject,stageCp2kGeometry,stageCp2kParameter,stageCp2kSnippet} from './cp2k-project.mjs';
 import {decimalFormatter} from './precision.mjs';
 import {mountViewport} from './visual/viewport.mjs';
+import {cp2kProjectParameterGuide} from './cp2k-parameter-guide.mjs';
 
 const parameterTips={
   PROJECT_NAME:'用于命名计算日志、轨迹、重启文件和波函数。',
@@ -37,6 +38,7 @@ const parameterTips={
 };
 const manual='https://manual.cp2k.org/cp2k-9_1-branch/CP2K_INPUT';
 const guideUrl=path=>manual+(path ? '/'+path : '')+'.html';
+const parameterTip=spec=>cp2kProjectParameterGuide(spec.path,spec.name) || parameterTips[spec.name];
 let pendingSchema;
 let nextEditor=0;
 function loadSchema() {
@@ -322,7 +324,7 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
     catalog.replaceChildren(...options.map(spec=>{
       const id=spec.path+'|'+spec.name;
       const row=button(spec.name,()=>{keywordName=id;renderParameters();},'cp2k-project-key');
-      row.title=parameterTips[spec.name] || spec.path+' / '+spec.name;
+      row.title=parameterTip(spec) || spec.path+' / '+spec.name;
       if (section?.path===spec.path && section.rows.some(source=>[spec.name,...spec.aliases].includes(source.key)))
         row.classList.add('is-defined');
       if (terms.length) row.append(el('small',spec.path));
@@ -335,7 +337,7 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
       const spec=currentSpec;
       keyTitle.textContent=spec.name;
       manualLink.href=guideUrl(spec.path);
-      example.textContent=parameterTips[spec.name] || '在此区块中配置 '+spec.name+'。';
+      example.textContent=parameterTip(spec) || '在此区块中配置 '+spec.name+'。';
       example.title=[spec.kind,spec.unit,spec.defaultValue].filter(Boolean).join(' · ');
       placeholder.textContent=[spec.kind && '类型 '+spec.kind,spec.unit && '单位 '+spec.unit,
         spec.defaultValue && '默认 '+spec.defaultValue,spec.repeat ? '可重复' : '单次定义'].filter(Boolean).join(' · ');

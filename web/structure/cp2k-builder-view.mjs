@@ -3,6 +3,7 @@ import {mountPaneTabs} from './analysis-layout.mjs';
 import {mountViewport} from './visual/viewport.mjs';
 import {colvarTypes,cp2kCollectiveText,cp2kMeasure,cp2kScanCases,parseCp2kScan} from './cp2k-workflows.mjs';
 import {mountCp2kCheck} from './cp2k-workflows-view.mjs';
+import {cp2kParameterGuide} from './cp2k-parameter-guide.mjs';
 
 const help={
   project:'PROJECT 用于命名输出和续跑文件。建议为不同算例使用不同项目名。',
@@ -10,30 +11,15 @@ const help={
   periodic:'同时设置 CELL 几何边界与 POISSON 静电边界。体相通常用 XYZ，孤立体系用 NONE，薄膜可选 XY。',
   box:'无晶胞的坐标会居中到新盒子。根据体系尺寸、边界条件和真空收敛选择边长。',
   functional:'交换关联泛函与 GTH 赝势应配套。更换泛函后，请查看各原子种类的设置。',
-  cutoff:'CUTOFF 设置最细实空间网格的平面波截断，单位 Ry。可用能量与力做收敛测试。',
-  relativeCutoff:'REL_CUTOFF 控制高斯函数映射到多重网格的精度。建议和 CUTOFF 分别检查收敛。',
-  epsScf:'EPS_SCF 是电子自洽收敛阈值。减小阈值会提高收敛要求，并可能增加耗时。',
-  maxScf:'MAX_SCF 是每次 SCF 迭代上限。达到上限时应在输出中核对收敛状态。',
   solver:'OT 适用于 Γ 点下有带隙的体系。k 点网格使用对角化；金属是否展宽需根据算例另外设置。',
   charge:'体系总电荷。默认 0。与赝势的价电子数和自旋多重度一起校验。',
   multiplicity:'自旋多重度等于 2S+1。高于 1 时启用 UKS，比如双重态填 2。',
-  kpoints:'Monkhorst–Pack 网格。每个非周期方向用 1，1×1×1 使用 Γ 点。',
   basisFile:'CP2K 在运行目录或 data 目录查找此文件。自定义文件需在目标机器可读。',
   potentialFile:'CP2K 在运行目录或 data 目录查找 GTH 赝势。各 KIND 的赝势名必须存在于该文件。',
   kinds:'KIND 可区分同元素的不同标签。基组和赝势的 q 后数字表示价电子数，应当一致。',
   optimizer:'BFGS 适合常规优化。LBFGS 的内存开销较小；CG 可用于备选优化策略。',
   iterations:'优化离子步上限。收敛还需要梯度、位移和适用的压力判据满足。',
-  maxForce:'最大优化梯度阈值，CP2K 原子单位。越小表示对最差方向要求越严格。',
-  rmsForce:'均方根优化梯度阈值，CP2K 原子单位。',
-  maxDr:'最大位移收敛阈值，CP2K 原子单位。',
-  rmsDr:'均方根位移收敛阈值，CP2K 原子单位。',
-  steps:'MD 积分步数。总时长等于步数乘以时间步长。',
-  timestep:'MD 时间步长，单位 fs。初值需要用能量漂移和体系振动频率检验。',
   ensemble:'NVE 保持能量；NVT 用 CSVR 调控温度；NPT_I 还允许晶胞作各向同性体积变化。',
-  temperature:'初始速度对应的温度。NVT 和 NPT 也使用该数值作为目标温度。',
-  thermostatTime:'CSVR 温度耦合时间常数（fs）。偏小会让控温更强。',
-  pressure:'外部压力，单位 bar。用于晶胞优化或 NPT 初始化与控压。',
-  barostatTime:'NPT 压力耦合时间常数（fs）。可结合体积和压力随时间变化检查。',
   print:'PRINT_LEVEL 控制主日志详细程度，独立打印项还由各自开关和输出间隔决定。',
   stride:'每 N 步写一条适用的轨迹或热力学文件记录。更密的输出需要更大的磁盘空间。',
   printTraj:'写出位置轨迹，可与 CP2K 分析中的步号和时间对应。',
@@ -47,11 +33,9 @@ const help={
   cube:'输出电子密度 CUBE。本预设按 2×2×2 网格间隔写出，文件仍可能较大。',
   precision:'设定输入中坐标和晶胞向量的十进制小数位数。',
   smearing:'对角化时使用费米–狄拉克展宽处理部分占据。请根据体系和收敛情况决定是否开启。',
-  electronicTemperature:'控制电子占据展宽，单位 K。MD 粒子的温度在「计算参数」中设置。',
   addedMos:'参与电子占据的额外未占据轨道数。若输出提示最高轨道仍被占据，应增加。',
   unrestricted:'启用 UKS。可为多重度为 1 的体系设置相反的初始局部磁化。',
   magnetization:'按 KIND 设置原子初始猜测的自旋极化。设置非零值时自动启用 UKS。',
-  u:'有效 Hubbard U−J（eV）。空白表示这个 KIND 不启用 DFT+U，请使用适合该元素及所选方法的数值。',
   orbital:'Hubbard 修正的角动量，0、1、2、3 分别为 s、p、d、f。',
   mixingAlpha:'对角化迭代密度的 Broyden 混合系数。',
   broydenHistory:'保留用于构建 Broyden 混合的迭代数。',
@@ -139,7 +123,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
 
   const controls={};
   function explain(node,key) {
-    const description=help[key];
+    const description=cp2kParameterGuide[key] || help[key];
     if (!description) return;
     node.title=description;
     const show=()=>{helpPanel.textContent=description;};
@@ -188,6 +172,15 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     const section=create('details','cp2k-builder-block');
     section.append(create('summary','',title),...nodes);return section;
   }
+  function parameterGuide(keys) {
+    const rows=create('dl','cp2k-builder-guide');
+    for (const key of keys) {
+      rows.append(create('dt','',controls[key]?.wrapper.firstElementChild.textContent || 'k 点网格'),
+        create('dd','',cp2kParameterGuide[key]));
+    }
+    return block('参数取值指南',
+      create('p','cp2k-builder-subtle','建议值用于试算。请按体系、任务和精度要求校验，当前输入值由你填写。'),rows);
+  }
   const box=tuple('box','新晶胞边长（Å）',['a','b','c'],1,100000);
   box.hidden=Boolean(frame.cell);
   system.append(grid(param('project','项目名称',{type:'text',maxLength:64}),choice('run','计算任务',[
@@ -223,7 +216,8 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     block('电子展宽与密度混合',grid(toggle('smearing','费米–狄拉克展宽'),numeric('electronicTemperature','电子温度（K）'),
       numeric('addedMos','额外轨道数','1',1),numeric('mixingAlpha','混合系数'),numeric('broydenHistory','Broyden 历史长度','1',1))),
     block('自旋与色散',grid(toggle('unrestricted','启用 UKS'),toggle('dispersion','D3(BJ) 色散修正'),
-      param('dispersionFile','D3 参数文件',{type:'text',maxLength:1024}))),kindSection);
+      param('dispersionFile','D3 参数文件',{type:'text',maxLength:1024}))),
+    parameterGuide(['cutoff','relativeCutoff','epsScf','maxScf','kpoints','electronicTemperature']),kindSection);
   const optFields=grid(choice('optimizer','优化器',[['BFGS','BFGS'],['LBFGS','LBFGS'],['CG','CG']]),
     numeric('iterations','最多优化步','1',1),numeric('maxForce','最大梯度阈值'),numeric('rmsForce','RMS 梯度阈值'),
     numeric('maxDr','最大位移阈值'),numeric('rmsDr','RMS 位移阈值'));
@@ -231,6 +225,8 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     numeric('steps','MD 步数','1',1),numeric('timestep','时间步长（fs）'),numeric('temperature','温度（K）'),
     numeric('thermostatTime','恒温时间（fs）'),numeric('barostatTime','恒压时间（fs）'));
   const pressure=grid(numeric('pressure','外压（bar）','any',-100000000));
+  const optGuide=parameterGuide(['maxForce','rmsForce','maxDr','rmsDr']);
+  const mdGuide=parameterGuide(['timestep','steps','temperature','thermostatTime','pressure','barostatTime']);
   const staticHint=create('p','cp2k-builder-subtle','单点任务的参数在「体系」和「电子结构」中设置。');
   const vibration=grid(numeric('vibrationDx','有限差分步长（bohr）'),toggle('vibrationIr','无周期分子 IR 强度'));
   const constraintType=select([['DISTANCE','距离'],['ANGLE','键角'],['TORSION','二面角']]);
@@ -261,7 +257,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     grid(toggle('restartPositions','继承坐标'),toggle('restartCell','继承晶胞'),toggle('restartVelocities','继承速度'),
       toggle('restartCounters','继承计步'),toggle('restartThermostat','继承恒温器状态'),toggle('restartBarostat','继承恒压器状态')));
   restartBlock.open=Boolean(next?.restart);
-  motion.append(staticHint,optFields,mdFields,vibration,pressure,constraintsBlock,restartBlock);
+  motion.append(staticHint,optFields,optGuide,mdFields,mdGuide,vibration,pressure,constraintsBlock,restartBlock);
   const outputs=grid(toggle('printTraj','位置轨迹'),toggle('printEnergy','MD 热力学 .ener'),toggle('printCell','逐帧晶胞'),
     toggle('printForce','原子力'),toggle('printStress','应力张量'),toggle('mulliken','Mulliken 布居'),
     toggle('hirshfeld','Hirshfeld 布居'),toggle('pdos','投影态密度 PDOS'),toggle('cube','电子密度 CUBE'));
@@ -335,7 +331,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   function syncFields() {
     const md=opts.run==='MD', opt=['GEO_OPT','CELL_OPT'].includes(opts.run), moving=md || opt;
     vibration.hidden=opts.run!=='VIBRATIONAL_ANALYSIS';
-    staticHint.hidden=moving || !vibration.hidden;optFields.hidden=!opt;mdFields.hidden=!md;
+    staticHint.hidden=moving || !vibration.hidden;optFields.hidden=optGuide.hidden=!opt;mdFields.hidden=mdGuide.hidden=!md;
     pressure.hidden=opts.run!=='CELL_OPT' && !(md && opts.ensemble==='NPT_I');
     constraintsBlock.hidden=!moving && !opts.collective.length;
     controls.restartVelocities.wrapper.hidden=controls.restartCounters.wrapper.hidden=!md && !opts.restartVelocities && !opts.restartCounters;

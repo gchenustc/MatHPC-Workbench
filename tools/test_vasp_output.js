@@ -127,7 +127,13 @@ test('ISIF=1 ignores tensor columns, and matching OSZICAR fills only verified mi
     assert.equal(outcome.patches[0].data.temperature,284);
     assert.equal(outcome.patches[1].data,undefined);
     assert.equal(output.records[1].companion.conflict,true);
-    assert.equal(matchOszicar(output,'1 T= 5 F= -101 E0= -100.8\n1 T= 3 F= -101 E0= -100.8\n').patches.length,0);
+    const mismatch=matchOszicar(output,'1 T= 5 F= -101 E0= -100.8\r1 T= 3 F= -101 E0= -100.8\r');
+    assert.equal(mismatch.patches.length,2);
+    assert.equal(output.records[0].supplement,undefined);
+    assert.equal(output.records[1].companion,undefined);
+    const reparsed=matchOszicar(output,'1 T= 285 F= -101 E0= -100.8\r2 T= 286 F= -102 E0= -101.8\r');
+    assert.equal(reparsed.patches[0].data.temperature,285);
+    assert.equal(reparsed.verified,2);
 });
 
 test('MD diagnostics fits actual timestamps, retains sparse statistics and exports bounded fits',async()=>{

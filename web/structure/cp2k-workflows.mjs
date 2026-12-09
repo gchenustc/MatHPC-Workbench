@@ -158,7 +158,9 @@ export function parseCp2kScan(cutoffs,relative,kpoints,eps) {
   }))];
   const mesh=[...new Set(kpoints.trim().split(/[\s,，]+/).filter(Boolean).map(word=>{
     if (!/^[1-9]\d*[x×][1-9]\d*[x×][1-9]\d*$/i.test(word)) throw Error('k 点扫描请填写 2x2x2 这样的网格。');
-    return word.toLowerCase().replaceAll('×','x');
+    const normalized=word.toLowerCase().replaceAll('×','x');
+    if (normalized.split('x').some(n=>!Number.isSafeInteger(+n) || +n>64)) throw Error('k 点网格的每个方向须为 1–64。');
+    return normalized;
   }))].map(word=>word.split('x').map(Number));
   return {cutoff:numeric(cutoffs),relativeCutoff:numeric(relative),kpoints:mesh,epsScf:numeric(eps)};
 }

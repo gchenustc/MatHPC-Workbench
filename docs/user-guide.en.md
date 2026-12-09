@@ -270,10 +270,11 @@ If a trajectory opens before any frame has been indexed, the first complete fram
 2. Choose an axis view and projection as needed.
 3. In Display, toggle the cell outline and set color, width, and opacity.
 4. Set the background from the viewport toolbar.
-5. In **Screen rotation axis**, choose horizontal X, vertical Y, or screen-normal Z. **Rotation angle** starts at 5°. Choose 10°, another preset, or **Custom angle** and enter a signed or fractional number such as `-37.5`. Press Enter in the custom field or click **Rotate view**. The axes stay fixed to the screen as the structure turns. This also works for structures without a cell.
+5. In **Screen rotation axis**, choose horizontal X, vertical Y, or screen-normal Z. Type an angle in **Custom angle**, such as `5` or `-37.5`, and press Enter or select **Rotate view**. The axes are fixed to the screen, including for structures without a cell.
+   Select **Collapse canvas tools** to free space over the canvas and **Expand canvas tools** to restore the controls.
 6. The **Element legend** in the toolbar above the canvas shows element colors and counts. Click the heading to collapse or expand it, and scroll horizontally when the list exceeds the available space. It stays available when the side tools are collapsed.
 
-[Screenshot 03](images/03-workbench.png)
+![Structure workbench with English controls](images/153-workbench-en.png)
 
 ![Rotation, panning, projection, and cell lines, figure 2](images/18-cell-appearance.png)
 
@@ -285,10 +286,12 @@ If a trajectory opens before any frame has been indexed, the first complete fram
 1. In **Display → Atom and bond appearance → Atom appearance**, set the overall scale or choose an element and set its size. Expand **Element color** to see the palette and both RGB and HSL. Changing either set of values or picking a color updates the other controls and the structure.
 2. Under **Atom appearance**, set the overall opacity. It starts at 100%. Use **Selected atoms**, **Current element**, or **Atom table filter results** to apply a separate value to the matching atoms. **Use overall setting** clears those overrides. Apply or clear selected-atom color overrides in the same section.
    Enable **Highlight fixed atoms** to show yellow rings at each fixed atom's depth. An opaque foreground atom hides the overlapping part of a ring. The same rule applies to periodic images and image exports.
-3. Set **Depth of field blur (%)** in the toolbar above the canvas. Nearby surfaces stay sharp while atoms and bonds farther from the camera become progressively blurrier. This effect applies to PNG and TIFF exports, including transparent images. Set 0% to turn it off.
+3. Set **Depth of field blur (%)** and **Depth blur slope (%)** under **Display → Material and lighting**. The first sets the maximum blur and the second controls how quickly it increases with camera depth. A sphere or an inclined bond can show varying blur across its surface. A slope of 100% uses the default rate, lower values give a gentler transition, and 0% keeps the scene sharp. PNG and TIFF use the same settings, including transparent images.
 4. Open **Materials and lighting** to choose the shared surface material, light direction and intensity. **Satin ceramic** has broad highlights. In the two-column layout the narrower side tools end level with the bottom of the whole structure panel. Scroll inside the side tools to see expanded content.
 
 ![Depth-of-field control, editing history, and independently scrolling side tools](images/114-depth-of-field-en.png)
+
+![Depth blur slope control](images/146-depth-slope-en.png)
 
 ![Fixed-atom markers ordered from fully visible to fully covered](images/121-fixed-atom-occlusion.png)
 
@@ -330,31 +333,41 @@ When multiple workbench windows are open, saving or deleting a style updates the
 
 ### 2.5 Periodic images, individual outside objects, and wrapping
 
-1. Set a, b, and c expansions in Periodic images.
+1. Enter the start and end for a, b, and c under **Display → Periodic images and supercell**. Press Enter or leave the field to update the supercell in the working copy. The start is inclusive and the end marks the outer face of the last cell. For example, `−1 to 3` along a and `0 to 1` along b and c give `4 × 1 × 1` cells with the original cell second. The canvas and atom table show the generated atoms, and **Export** writes the same structure. A trajectory frame is copied into the editor when needed. Only confirmed periodic axes expand. The limit is 125 cells and 100,000 atoms.
 2. Shift-click or box-select outside atoms, bonds, and boundary endpoints. Keep or hide the entire selection in one action and use Undo to reverse that action.
+   Resizing a supercell retains outside settings for unique matches with the same source site and spatial position. The status reports how many settings were carried over, moved inside the actual cell, or could not be matched.
 3. Choose dashed outlines, full spheres, or translucent spheres for **Outside-cell atom style**.
 4. Use the preview markers to identify retained objects.
 5. Enable wrapping to display atoms in the primary cell and update bond geometry and constraint markers. Confirm whether your analysis or structure export requires an actual coordinate transformation.
+6. Turn on **Complete boundary atoms and bonds** in the outside-object controls. It fills the outer faces, edges, and corners of the displayed range. Added bonds connect visible endpoints. Switch it off to remove the automatic copies. Individual keep and hide choices still apply. Automatic completion pauses while showing only manually kept objects.
+7. Choose **Fractional coordinates** or **Cartesian distance**, enter an optional threshold for each axis, and click **Apply boundary thresholds**. With a single displayed cell, fractional thresholds of `0.1, 0, 0` copy an atom from `(0.1, 0, 0)` to `(1.1, 0, 0)` at the positive a face. A blank or zero threshold matches atoms exactly on the face. Cartesian thresholds use the structure’s length units and the perpendicular distance to the face, including for tilted cells. Enable display wrapping first if source positions have crossed out of the original cell.
+8. Toggle **Show surrounding cells** to show or hide neighboring cells in the viewport and image exports. Changing the range preserves relative framing. Toggling neighbors or boundary completion preserves the camera and display mode. The panel reports structure atoms separately from boundary candidates. **Cell outline** sets the original and replica colors and line styles. Clear **Show internal subcell divisions** to draw only the outer outline.
 
-![Periodic images, individual outside objects, and wrapping, figure 1](images/42-periodic-objects.png)
+![An asymmetric four-cell supercell and its boundary thresholds](images/129-periodic-range-en.png)
 
-[Screenshot 18](images/18-cell-appearance.png)
+![Independent cell outlines and the internal division toggle](images/133-cell-frame-en.png)
 
 
 <a name="selection"></a>
 
 ### 2.6 Atom table, element groups, Shift selection, and constraints
 
-1. Select **Atom table** beside **Display**, or click **Open atom table** in the workbench header. The header button also opens the table when the tools are collapsed.
+1. Select **Atom table** beside **Display**. If the sidebar is collapsed, choose **Expand tools** first.
 2. Expand element groups and use group or per-atom checks to sync with the viewport.
-3. Switch between picking and box selection in the viewport toolbar and hold Shift to add or toggle selection.
-4. Use Delete or the status bar button for selected atoms and bonds.
-5. Deleted atoms stay in the table for restoration.
+3. Switch between picking and box selection in the viewport toolbar. Hold Shift to add or toggle selection. A picked atom shows Cartesian coordinates and, with a valid cell, fractional coordinates below the canvas. Select **Pick** or **Box select** to exit a geometry preview and resume picking.
+4. Use **Hide** in the status bar or press Delete on the canvas to hide selected atoms and bonds. They disappear from the canvas and image exports. The atoms remain in structure files.
+5. In the **Atom actions** column, use **Delete** to remove an atom from the working copy and subsequent structure exports. The deleted row stays in its original group position. Use **Restore** on a deleted or hidden row to reverse its action.
+   Select several rows to use the bulk actions above the table. The buttons show how many checked atoms in the current filter will be affected. Use the **Hidden**, **Deleted**, or **Selected only** filters to find specific rows. In a supercell, filter by lattice index, such as `[1, 0, 0]`.
 6. Reapply bond detection to regenerate display bonds.
 7. To change a constraint, select the atom or group, then open **Edit → Atom constraints**. Use **Single-atom constraints** to set axial mobility. For a trajectory, copy the current frame before editing.
 8. In **Batch constraints**, choose **Selected atoms** or **Atom table matches** and check the target count before applying. The table displays the resulting constraint status.
+9. Select one atom and use **Select copies of this site** for its visible supercell copies and virtual images. For symmetry, first set a tolerance and identify the space group under **Analysis → Space group and standard cell**, then use **Select symmetry equivalents** in the atom table.
+
+![Atom-table actions for copies of a site and symmetry equivalents](images/155-atom-site-selection-en.png)
 
 ![Atom table beside the viewport with two oxygen atoms selected](images/126-workbench-atom-table-en.png)
+
+![Atom table showing hidden and deleted rows with individual restoration controls](images/131-atom-operations-en.png)
 
 ![Atom table, element groups, Shift selection, and constraints, figure 2](images/44-canvas-selection.png)
 
@@ -367,9 +380,13 @@ When multiple workbench windows are open, saving or deleting a style updates the
 
 1. Choose Copy current frame, select an atom, enter Cartesian X/Y/Z or fractional a/b/c, then preview and apply.
 2. For an XYZ without a cell, add and confirm three lattice vectors before using fractional coordinates or periodic tools.
-3. When editing the cell, choose whether to preserve Cartesian or fractional positions.
-4. Preview and apply the change. Use **Undo** and **Redo** above the canvas, or press **Ctrl+Z** and **Ctrl+Y** (also **Ctrl+Shift+Z**). Camera gestures, appearance, periodic images, bond cutoffs, object visibility and structure edits share one history. A drag counts as one step and consecutive wheel events are grouped. Ctrl+Z while an edit is pending closes its preview.
-5. Exports use the confirmed cell and positions of the working copy.
+3. When editing the cell, choose whether to preserve Cartesian or fractional positions. Preview the cell edit or periodic wrapping in the canvas. Apply the change to the copy or cancel to restore the previous view.
+   **Preview periodic wrapping** translates atoms by whole lattice vectors along confirmed periodic axes. On a periodic a axis, fractional 1.12 becomes 0.12. Applying updates the working copy and structure exports. The display wrap option affects the viewport.
+4. Use **Undo** and **Redo** above the canvas, or press **Ctrl+Z** and **Ctrl+Y** (also **Ctrl+Shift+Z**). Camera gestures, appearance, bond cutoffs, visibility and structure edits share one history. Open **Operation history** to scroll through steps and select one while keeping the canvas in view. Camera drags count as one step and consecutive wheel events are grouped. Ctrl+Z closes a pending preview.
+   A multi-step jump refreshes the canvas, atom table, and bonds together at the selected state. Redo remains available for the steps you jumped over.
+5. **Restore initial structure** returns the copy and view to their initial state. The reset itself can be undone. The open workbench retains the latest 40 history steps and a separate initial state. The source file stays intact. **Export** writes the resulting cell and positions to a new file.
+
+![Operation history with a selected step and the restore-initial control](images/135-structure-history-en.png)
 
 ![Coordinates, cell matrix, frame copies, and undo, figure 1](images/12-coordinate-edit.png)
 
@@ -412,10 +429,13 @@ When multiple workbench windows are open, saving or deleting a style updates the
 
 1. Open **Edit → Slab and matrix supercell** on a working copy. In **Cut position**, enter the Miller indices `(h k l)`. The offset moves a plane along the normal over one repeat of the reduced Miller indices.
 2. **Suggest a cut between layers** fills the midpoint of the widest gap between projected atom layers. Expand **Candidate terminations** to compare offsets, gap widths, and the elements exposed on each surface. Selecting a candidate marks its plane on the original cell. Edit the offset directly while **Preview cut on original cell** is active to watch it move. The suggestion is geometric. Use the surface compositions to choose the termination you need.
+   The side view shows the cut and its neighboring layers on the upper row, and the proposed slab, its two terminations, and vacuum on the lower row. **Lock side-view scale** is on by default for comparing candidates. After **Preview slab**, the lower row uses the generated structure.
 3. In **Slab and vacuum**, set the repeat count and total vacuum. Choose **Split equally**, **Above only (+c)**, or **Below only (−c)**. **Preview slab** shows the resulting cell in 3D and reports the two vacuum gaps in the side profile. **Apply edits** updates the working copy for structure export.
 4. For a matrix supercell, switch the construction mode, enter three integer rows, and check determinant, volume, atom count, and constraint mapping in the preview.
 
 ![Atom-layer candidates and the cut plane on the original cell](images/110-cut-plane-en.png)
+
+![Candidate cut and both surfaces in one side view](images/144-slab-candidate-profile-en.png)
 
 ![Resulting slab with vacuum on the upper side](images/112-slab-vacuum-en.png)
 
@@ -438,6 +458,10 @@ When multiple workbench windows are open, saving or deleting a style updates the
 
 ### 2.12 Split and overlay comparison
 
+Choose **Compare with original** in **Analysis → Structure and trajectory comparison** or in the **Export** tab. Switch between split and overlay views to review the original structure alongside the working copy. The comparison checks coordinates, elements, and constraints by atom ID and highlights deleted sites and supercell replicas. A matched atom's table row lists all changes affecting it.
+
+![Overlay of the original structure and working copy](images/140-working-copy-compare-en.png)
+
 1. Use the current structure as A. For B, choose another frame, a local file, or a file on the same server.
 2. Verify ID or order-based pairing, configure alignment and linking, and select Load comparison. After loading, choose Split or Overlay.
 3. When linking by step or physical time, review the matched values and residual and verify time step and atom count.
@@ -453,14 +477,16 @@ When multiple workbench windows are open, saving or deleting a style updates the
 ### 2.13 Quick sessions, named sessions, and drafts
 
 1. The workbench opens with defaults. When opened directly from a file, a trajectory starts at its first frame.
-2. Use **Save session** to record the current frame, view, selection, and analysis settings. In **Session manager**, choose **Last Quick Save** or a named session and click **Restore Selected Session**. Expanded panels, the selected screen axis, and the rotation angle come back with the session, even after switching the interface language. Saved styles are available separately under **Display → Style presets**.
-3. To return to the source, confirm that you are deleting the quick session or use the offered default-view and draft options.
+2. The header's **Save session** records the current frame, view, selection, and analysis settings. To save your structural edits at the same time, open **Session manager**, select **Include current edited copy**, and save a named or quick session. When you select a saved session, the manager describes its contents. Click **Restore Selected Session** to restore them from local storage.
+3. Use **Restore initial structure** in the operation history to revisit the original structure. You can undo that restoration. Saved sessions remain available until you replace or delete them.
 
 During a structural edit preview, the legend above the canvas shows the proposed atom counts. Apply or cancel the preview before saving a quick or named session. When some saved entries are unreadable, intact entries remain available for restoration.
 4. Structural editing operates on the frame copy.
 5. Export generates a structure file at the chosen destination.
 
 ![Quick sessions, named sessions, and drafts, figure 1](images/43-session-manager.png)
+
+![Saving the camera view and edited copy together](images/137-session-with-draft-en.png)
 
 ![Quick sessions, named sessions, and drafts, figure 2](images/21-saved-view.png)
 
@@ -471,11 +497,11 @@ During a structural edit preview, the legend above the canvas shows the proposed
 
 If cell dimensions or angles become invalid at PDB precision, choose CIF or Extended XYZ. PDB connectivity follows the selected atom when alternative conformations represent the same site. LAMMPS data keeps numeric type identifiers. `Masses` and `Atom Type Labels` require complete per-type sections, so check the export review and supply any required masses in the LAMMPS input. [LAMMPS data format](https://docs.lammps.org/read_data.html)
 
-1. Choose a format, coordinate decimal precision, and destination.
+1. Check the current-frame export source, atom count, and supercell dimensions. Choose a format, coordinate decimal precision, and destination.
 2. Check whether the cell, periodicity, constraints, forces, charges, and other properties survive.
 3. VASP preserves supported selective-dynamics flags.
 4. Plain XYZ mainly stores elements and positions.
-5. For a batch, supply start, end, and stride by frame or original step.
+5. Batch export reads original trajectory frames. Supply start, end, and stride by frame or original step. Use **Export the current frame** for the edited copy.
 6. The prefix stru yields names such as stru-1.vasp.
 7. Review the names, conflict behavior, and destination before starting.
 8. Check the checkpoint to resume an interrupted batch.
@@ -502,12 +528,16 @@ If cell dimensions or angles become invalid at PDB precision, choose CIF or Exte
 
 1. Set the crop, background, cell, and visible objects.
 2. Close temporary selection or marking tools and open Export structure image.
-3. Choose PNG or TIFF, resolution multiplier, and background transparency.
+3. Choose PNG or TIFF, resolution multiplier, and background transparency. Check the final pixel dimensions beside the controls.
 4. Save and inspect the file.
+
+Choose **Custom pixel dimensions** to enter an exact size, such as `2400 × 1800`. Lock the aspect ratio to link both values. The dashed frame shows the centered area that will be exported. Pan, rotate, or zoom the structure to compose the image.
 
 The image uses the canvas at the time you click Save. If you navigate to another frame while the save finishes, the newer frame-navigation message stays visible.
 
 ![PNG, TIFF, and transparency, figure 1](images/17-image-export.png)
+
+![Custom image dimensions and the crop guide](images/142-custom-image-size-en.png)
 
 
 <a name="trajectory-analysis"></a>
@@ -539,6 +569,8 @@ In either selection-based mode, changing the selected host sites clears the exis
 
 ### 3.1 MSD, unwrapping, drift correction, and diffusion
 
+The calculation controls show the source, frame range, filters, and length unit. MSD reads the original trajectory. Its chart shows the unwrapping method, drift correction, time basis, and units used for the calculation. Single-frame tools identify the active frame or working copy.
+
 1. Set frame range, stride, time step, atom or element groups, and XYZ combinations in Analysis.
 2. If omitted, the UI indicates 1 fs/step.
 3. Choose automatic unwrapping for ordinary wrapped coordinates to track motion across boundaries, and choose the appropriate mode for pre-unwrapped data.
@@ -554,6 +586,8 @@ In either selection-based mode, changing the selected host sites clears the exis
 <a name="rdf"></a>
 
 ### 3.2 RDF, coordination statistics, and presets
+
+Check the frame range, atom pairs, and length unit beside the calculation button. RDF reads the source structure or trajectory, which also supplies atom-pair suggestions and the radius hint. Use local coordination to inspect neighbors in the current working copy.
 
 1. Choose central and neighbor species, frame range, radial bin width, cutoff, and periodic treatment.
 2. Set separate intervals to compare heating and equilibrium.
@@ -578,6 +612,8 @@ Coordination statistics include center atoms with zero selected neighbors. The n
 [Screenshot 28](images/28-attribute-colors.png)
 
 ![Atom sets, property colors, and migration paths, figure 2](images/29-paths.png)
+
+For variable-cell trajectories with boundary crossings, save each cell, stable atom IDs and unwrapped positions or image flags. A LAMMPS example is `dump traj all custom 100 traj.lammpstrj id type xu yu zu`. Use `x y z ix iy iz` to write wrapped positions with image flags. Open the dump, use **Return to original trajectory** if editing a copy, and select **Auto unwrap** or **Use unwrapped data from file**. Use **Raw coordinates** when you have confirmed that the positions in the file are continuous. [LAMMPS dump documentation](https://docs.lammps.org/dump.html)
 
 
 <a name="events"></a>
@@ -931,12 +967,13 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 
 ### 6.2 Export CP2K cell, coordinates, and fixed-atom fragments
 
-1. Confirm the edited structure and choose the CP2K paired export.
-2. Review format and atom ordering, then write the .inc with CELL/COORD and the -fixed.inp with FIXED_ATOMS.
-3. Include both fragments at the correct levels of the main input.
-4. Use the builder to generate a complete input from the same geometry.
+1. Confirm the editing changes and select **CP2K structure fragments** under **Export → Export current frame**.
+2. Choose Cartesian (Å) or fractional coordinates (`SCALED TRUE`). Fractional export requires a valid cell. If you omit the cell from the fragment, use the same cell in the main input. You can name all files with a shared prefix.
+3. Include `.inc` under `&SUBSYS`. If selected, include `-fixed.inp` under `&MOTION / &CONSTRAINT`. The fixed-atom indices follow the exported atom order.
+4. The optional `-kind.inc` maps coordinate labels to elements. Merge these KIND definitions into `&SUBSYS` and supply basis sets, potentials and other method parameters.
+5. Select **Export** and review the files before writing them to a local or remote folder. Use **Generate CP2K input** for a complete input.
 
-[Screenshot 51](images/51-cp2k-structure-export.png)
+![CP2K structure fragment options and file review](images/150-cp2k-export-options-en.png)
 
 [Screenshot 41](images/41-format-review.png)
 
@@ -950,7 +987,10 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 3. Set the project, cell, basis/potentials, functional, charge/spin, grids, SCF, boundaries and dispersion in their cards.
 4. Check ensemble, temperature, time step, and length for MD.
 5. Choose PRINT_LEVEL and trajectory, energy, force or restart print intervals suited to downstream analysis.
-6. Read parameter help and check units and defaults.
+6. Expand **Parameter value guide** in Electronic structure or Calculation parameters. Hover or focus a control to see what it changes, its units, and trial values. For an existing input, open the project editor's parameter tree to see the same help and the CP2K 9.1 defaults.
+7. For grid convergence, first test different CUTOFF values at REL_CUTOFF 60 Ry, then test REL_CUTOFF with CUTOFF fixed. Check forces and stress as well as energy when optimizing. Validate final settings on your own system. [CP2K grid convergence tutorial](https://manual.cp2k.org/trunk/methods/dft/cutoff.html)
+
+![CP2K parameter value guide](images/152-cp2k-numeric-guide-en.png)
 
 ![Build CP2K inputs and configure printing, figure 1](images/08-cp2k-input.png)
 

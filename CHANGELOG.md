@@ -1,5 +1,31 @@
 # 更新日志 · Changelog
 
+## 2.1.0
+
+### English
+
+- Periodic images and supercells share a panel. A valid cell range directly updates the working copy, atom table, and export. Boundary aids use fractional or Cartesian thresholds. The original cell and replicas have independent outline styles, with an option to draw only the outer outline.
+- The atom table distinguishes hiding from deletion and keeps deleted rows for restoration. Canvas selection and Delete hide atoms and bonds.
+- Cell editing and periodic wrapping preview the changed geometry in the canvas. Operation history supports jumping between steps and restoring the initial structure and view.
+- The atom table filters by state and subcell and supports bulk Hide, Delete, and Restore. Periodic display retains framing. History stays beside the canvas, export shows the source and image dimensions, and sessions can save the edited copy. Analysis panels identify the source they read.
+- Supercell resizing carries over matched outside-cell settings. History jumps update just the final state. Compare an edited copy directly with its original. Image export supports exact pixel dimensions and a crop guide. Slab candidates show the cut, terminations, and vacuum in the side view. Depth blur has an adjustable slope.
+- Atom-table deletions keep a recoverable row in place. Select a single site to include its visible copies or sites in the same symmetry orbit. Picked atoms show Cartesian and fractional coordinates. Canvas controls collapse independently and rotation accepts a typed angle.
+- Geometry previews explain how to resume picking. Depth blur follows the visible surface of atoms and bonds. The migration path panel explains variable-cell inputs and can switch back to the original trajectory.
+- CP2K structure export supports fractional coordinates, a shared filename prefix, optional fixed-atom and KIND fragments, and a file review. The input builder and project editor explain parameter units and trial settings.
+- Reader searches preserve warnings, file actions retain their source server, and job details retain sub-minute runtimes and paths containing spaces. VASP removes stale OSZICAR supplements when run counts disagree. CP2K validates PDOS sampling and convergence-scan grids before calculation.
+
+### 简体中文
+
+- 周期镜像和超胞共用一个面板。有效范围直接更新工作副本、原子表和结构导出。边缘辅助显示可用分数坐标或笛卡尔距离阈值。原胞与子胞可独立设置线框，支持只画超胞外框。
+- 原子表区分隐藏和删除，保留删除行供还原。画布选择后的按钮与 Delete 快捷键用于隐藏原子和键。
+- 晶胞修改和周期回卷可在画布预览。操作历史支持跨步骤跳转，以及恢复初始结构和视图。
+- 原子表支持按状态与子胞筛选以及批量隐藏、删除、还原。周期显示保留取景，操作历史放在画布旁。导出显示来源与图片像素尺寸，会话可保存编辑副本。分析面板标明读取的数据来源。
+- 调整超胞范围时继承能对应的胞外设置。历史跳转只刷新目标状态。可一键对照工作副本和原始结构，按固定像素尺寸配合取景框出图。晶面候选侧视图显示切面、终止层和真空。景深支持调节模糊斜率。
+- 删除原子后原位保留可还原的表格行。选中一个原子可联选可见的同源副本或同一对称轨道的原子。点选状态显示笛卡尔和分数坐标。画布工具可独立收起，旋转角度直接输入。
+- 结构预览提示如何恢复点选和框选。景深沿原子和键的可见表面变化。迁移轨迹面板说明变胞输入的准备方法，并可切回原始轨迹。
+- CP2K 结构片段支持分数坐标、统一文件名前缀、可选固定原子和 KIND 文件以及导出核对。输入生成器和项目编辑器提供单位、作用和试算取值说明。
+- 阅读器查找保留警告高亮，文件操作绑定来源服务器，作业详情保留秒数和含空格的路径。VASP 在运行段不匹配时清理旧 OSZICAR 补充数据。CP2K 在计算前检查 PDOS 采样参数和收敛扫描网格。
+
 ## 2.0.15 — 2026-12-09
 
 ### English

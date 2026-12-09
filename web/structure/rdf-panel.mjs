@@ -8,7 +8,7 @@ import {lammpsAtomGroup} from './lammps-columns.mjs';
 
 const modes={bulk:'三维周期 RDF',plane:'二维平面投影 RDF',counts:'每个中心的距离计数'};
 
-export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,run,cancel,save,saveChart,selection,frame,lammps=false}) {
+export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,run,cancel,save,saveChart,selection,frame,originalLabel,lammps=false}) {
     const panel = el('details','swb-rdf');
     const title = el('summary','','径向分布与配位统计 (RDF)');
     const badge = cardStatus(title,el);
@@ -65,7 +65,19 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
     actions.append(calculate,suggested,suggestedTypes,useRadius,stop,show);
     const windowField = field('比较的帧区间（可选）',windows,
         '每行填“名称: 起始帧-结束帧”，最多六段。填写后将这些区间叠加绘图，并对每段分别统计配位。');
-    form.append(frameFields,controls,radiusHint,actions,advancedControls(el,windowField));
+    const requestInfo=el('p','swb-hint swb-analysis-source');
+    function requestCaption() {
+        const source=originalLabel?.() ?? '原始轨迹';
+        const frameRange=windows.value.trim() ? '采用指定的帧区间' : `第 ${start.value || '—'}–${end.value || '—'} 帧`;
+        const basisField=basis?.value==='type' ? typePairs : pairs;
+        const chosenPairs=basisField.value.trim() || '请填写原子对';
+        const unit=frame?.()?.units==='angstrom' ? 'Å' : '原始长度单位';
+        const caption=[source,frameRange,chosenPairs,unit].join(' · ');
+        if (requestInfo.dataset.caption!==caption) {requestInfo.textContent=caption;requestInfo.dataset.caption=caption;}
+    }
+    form.append(frameFields,controls,radiusHint,requestInfo,actions,advancedControls(el,windowField));
+    form.addEventListener('input',requestCaption);
+    form.addEventListener('change',requestCaption);
     range.addEventListener('input',refreshRadius);
     onSubmit(form,compute);
     const status = el('p','swb-measure'); status.setAttribute('role','status');
@@ -119,7 +131,7 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
     let count = 0, running = false, disposed = false, manualEnd = false, result, geometry;
     let selected = new Set(), chartSeries = [], template;
     panel.append(mountAnalysisPresets(doc,'rdf',{capture:()=>({fields:captureFields(settingsFields),graph:graph.value,selected:[...selected]}),
-        restore:value=>{applyFields(settingsFields,value.fields);template=value;manualEnd=end.value!==String(count);syncBasis();refreshRadius();}}));
+        restore:value=>{applyFields(settingsFields,value.fields);template=value;restoreInputs();refreshRadius();}}));
     const context = resultContext([contextStatus,chartContext],Object.values(settingsFields),()=>Boolean(result));
     basis?.addEventListener('change',syncBasis);
     syncBasis();
@@ -218,7 +230,7 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
             if (selected.has(previous)) shellCurve.value = previous;
             cutoffStatus.textContent = '配位截断 '+number(result.cutoff)+' '+result.units+'。可点图选择新的距离，或使用第一谷。';
             legend.replaceChildren(...curveLegend({el,input,field},result.series.map(row=>({key:row.label,label:row.label})),selected,repaint));
-            conditions.textContent = '第 '+(result.start+1)+'–'+(result.end+1)+' 帧 · 每 '+result.stride+' 帧采样 · '+modes[result.mode]+
+            conditions.textContent = (originalLabel?.() ?? '原始轨迹')+' · 第 '+(result.start+1)+'–'+(result.end+1)+' 帧 · 每 '+result.stride+' 帧采样 · '+modes[result.mode]+
                 ' · 最大半径 '+number(result.range)+' '+result.units+' · '+result.bins+' 箱 · 截断 '+number(result.cutoff)+' '+result.units;
             if (types) conditions.textContent+=' · 按类型';
             badge(result.series.length+' 条曲线');
@@ -243,14 +255,16 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
             exportStatus.textContent = outcome?.cancelled ? '已取消导出。' : '已保存 DAT。';
         } catch (error) { exportStatus.textContent = error.message; }
     }
-    return {panel,settingsFields,restore(){manualEnd = end.value !== String(count); syncBasis();},
+    function restoreInputs() {manualEnd=end.value!==String(count);syncBasis();requestCaption();}
+    return {panel,settingsFields,restore:restoreInputs,
         sourceChanged(note){context.sourceChanged(note); if (running) stop.click();},update(available) {
         refreshRadius();
-        if (count === available) return;
+        if (count === available) {requestCaption();return;}
         count = available;
         start.max = end.max = Math.max(1,count);
         if (!manualEnd) end.value = String(Math.max(1,count));
         context.update();
         calculate.disabled = !count || !run || running;
+        requestCaption();
     },dispose(){disposed = true; win.removeEventListener('rdt-language-change',repaint); observer?.disconnect(); if (dialog.open) dialog.close();}};
 }

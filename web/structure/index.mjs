@@ -57,8 +57,8 @@ function conversionReview(frame,format,constrained,plan) {
     }
     return undefined;
 }
-export function exportStructure(frame,format,{constraintBasis,precision,allowConstraintLoss=false,includeCell}={}) {
-    if (format==='cp2k') return exportCp2kPair(frame,{precision,constraintBasis,includeCell});
+export function exportStructure(frame,format,{constraintBasis,precision,allowConstraintLoss=false,includeCell,includeFixed,includeKinds,scaled}={}) {
+    if (format==='cp2k') return exportCp2kPair(frame,{precision,constraintBasis,includeCell,includeFixed,includeKinds,scaled});
     if (!frame?.atoms?.length) throw Error('结构至少需要一个原子');
     if (frame.units && frame.units!=='angstrom' && !(format==='lammps-data' && frame.lammps)) throw Error('长度单位未确定，不能当作 Å 导出');
     if (!['xyz','lammps-data'].includes(format) && (frame.pbcKnown || frame.lammps) && [0, 1, 2].some(i => frame.pbcKnown?.[i] !== true)) {

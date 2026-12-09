@@ -120,7 +120,7 @@ export function bindCurveReadout(plot,readout,data) {
     });
 }
 
-export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,run,cancel,save,saveChart,lammps=false}) {
+export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,run,cancel,save,saveChart,lengthUnit,lammps=false}) {
     const panel = el('details','swb-bond-settings swb-msd');
     panel.append(el('summary','','均方位移 (MSD)'));
     const badge = cardStatus(panel.firstElementChild,el);
@@ -178,14 +178,25 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     view.hidden = exportButton.hidden = true;
     actions.append(submit,stop,view,exportButton);
     const info = el('p','swb-hint','用逗号分隔多个元素或 ID。MSD 以起始帧为参考，方向按笛卡尔坐标。逐帧最小镜像要求相邻帧位移落在最近镜像内。');
+    const requestInfo=el('p','swb-hint swb-analysis-source');
+    function requestCaption() {
+        const frameRange=`第 ${start.value || '—'}–${end.value || '—'} 帧`;
+        const filters=[['元素筛选',elements],['原子 ID 筛选',ids],['类型筛选',types],['分子 ID 筛选',molecules]]
+            .filter(([,input])=>input?.value.trim()).map(([label,input])=>[label,input.value.trim()].join(' '));
+        const unit=lengthUnit?.();
+        const caption=['原始轨迹',frameRange,...(filters.length ? filters : ['全部原子']),...(unit ? [unit] : [])].join(' · ');
+        if (requestInfo.dataset.caption!==caption) {requestInfo.textContent=caption;requestInfo.dataset.caption=caption;}
+    }
     const status = el('p','swb-measure swb-msd-status'); status.setAttribute('role','status');
     const progress = el('progress','swb-msd-progress');
     progress.setAttribute('aria-label','MSD 计算进度'); progress.hidden = true;
-    form.append(frames,time,filters,groups.set,directions.set,actions,
+    form.append(frames,time,filters,groups.set,directions.set,requestInfo,actions,
         advancedControls(el,field('确认各帧原子顺序一致（无显式 ID 时）',assumeOrder,
             '缺少显式 ID 时，只能按行顺序追踪原子。确认保存时没有重新排序再启用。'),
         field('多时间起点平均',averageOrigins,'在相同的时间间隔下，把多个起始帧得到的位移平方一起平均。需要等间隔轨迹。'),info));
     onSubmit(form,calculate);
+    form.addEventListener('input',requestCaption);
+    form.addEventListener('change',requestCaption);
     panel.append(form,progress,status,contextStatus);
 
     const dialog = el('dialog','swb-msd-dialog'), head = el('header','swb-toolbar');
@@ -301,7 +312,7 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
             const clock=result.timeStyle ? result.timeUnit : `${result.defaultDt ? '默认 ' : ''}${result.dt} fs/step`;
             const reference = result.averageOrigins ? '多时间起点平均' : `参考第 ${result.start+1} 帧`;
             result.xLabel=`时间 (${result.timeUnit})`;
-            summary.textContent = `第 ${result.start+1}–${result.end+1} 帧 · ${reference} · ${clock} · ${time} · ${MODES[result.positions]} · ${DRIFT[result.drift]}`;
+            summary.textContent = `原始轨迹 · 第 ${result.start+1}–${result.end+1} 帧 · ${reference} · ${clock} · ${time} · ${MODES[result.positions]} · ${DRIFT[result.drift]} · ${result.unit}`;
             fitFrom.firstElementChild.textContent=`拟合起点 (${result.timeUnit})`;
             fitTo.firstElementChild.textContent=`拟合终点 (${result.timeUnit})`;
             lower.value = template?.lower || '0'; upper.value = template?.upper || String(result.times.at(-1));
@@ -335,15 +346,17 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
         coordinates,drift,assumeOrder,averageOrigins};
     for (const [id,control] of [...groups.controls,...directions.controls]) settingsFields['option-'+id] = control;
     panel.append(mountAnalysisPresets(doc,'msd',{capture:()=>({fields:captureFields(settingsFields),lower:lower.value,upper:upper.value,selected:[...selected]}),
-        restore:value=>{applyFields(settingsFields,value.fields);template=value;customEnd=end.value!==String(Math.max(2,count));context.update();}}));
-    return {panel,settingsFields,restore() { customEnd = end.value !== String(Math.max(2,count)); context.update(); },
+        restore:value=>{applyFields(settingsFields,value.fields);template=value;restoreInputs();}}));
+    function restoreInputs() {customEnd=end.value!==String(Math.max(2,count));context.update();requestCaption();}
+    return {panel,settingsFields,restore:restoreInputs,
         sourceChanged(note){context.sourceChanged(note); if (running) stop.click();},update(available) {
-        if (count === available) return;
+        if (count === available) {requestCaption();return;}
         count = available;
         start.max = Math.max(1,count-1); end.max = Math.max(2,count);
         if (!customEnd) end.value = String(Math.max(2,count));
         context.update();
         submit.disabled = running || count<2 || !run;
+        requestCaption();
         if (count<2 && !running) status.textContent = '至少需要两帧轨迹。';
         else if (!running && !result) status.textContent = '';
     },dispose() {

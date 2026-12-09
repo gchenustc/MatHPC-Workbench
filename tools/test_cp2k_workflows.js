@@ -67,6 +67,7 @@ test('collective atoms and internal units match the generated structure; restart
 test('scan output reads only one complete, converged project and computes vector force differences',async()=>{
   const [{parseCp2kScan,cp2kScanCases,validateScanManifest},{defaultCp2kOptions},,{cp2kScanRun,compareCp2kScan,cp2kScanDat}]=await api;
   const cases=cp2kScanCases(defaultCp2kOptions(frame),parseCp2kScan('350 450','40,50','1x1x1','1e-6'));
+  assert.throws(()=>parseCp2kScan('350','','65x1x1',''),/1–64/);
   assert.equal(cases.length,4);
   assert.deepEqual(validateScanManifest({format:'RemoteDrive-Term CP2K scan v1',cases}),cases);
   assert.throws(()=>validateScanManifest({format:'RemoteDrive-Term CP2K scan v1',cases:[{...cases[0],output:'../../other'}]}),/无效/);

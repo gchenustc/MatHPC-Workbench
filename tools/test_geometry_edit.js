@@ -1,11 +1,46 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildSupercell, coordinateTransform, crystalLayer, mirrorAtomSample, moveAtom, periodicDisplayImages, transformCell, wrapPeriodic} from '../web/structure/geometry-edit.mjs';
+import {buildSupercell, coordinateTransform, crystalLayer, mirrorAtomSample, moveAtom, periodicBoundaryImages, periodicDisplayRegion, resizeSupercell, transformCell, wrapPeriodic} from '../web/structure/geometry-edit.mjs';
 import {parseLammps,writeLammps} from '../web/structure/md.mjs';
 
 const cell = [[4, 0, 0], [2, 6, 0], [-1, 3, 8]];
 const origin = [5, -7, 11];
 const box = [[2, 0, 0], [0, 2, 0], [0, 0, 2]];
+
+test('asymmetric supercell shifts its origin, repeats PDB connectivity, and keeps overlapping edits',()=>{
+  const base={cell:box,origin,pbc:[true,false,false],atoms:[
+    {id:1,element:'Si',position:[5.4,-7,11],movable:[false,false,false]},
+    {id:2,element:'O',position:[6,-7,11]}],pdbBonds:[[1,2]]};
+  const first=resizeSupercell(base,[[-1,3],[0,1],[0,1]],null,base);
+  assert.equal(first.frame.atoms.length,8);
+  assert.equal(first.frame.cell[0][0],8);
+  assert.deepEqual(first.frame.origin,[3,-7,11]);
+  assert.equal(first.frame.pdbBonds.length,4);
+  assert.deepEqual(first.frame.atoms.slice(2,4).map(atom=>atom.id),[1,2]);
+  const current={...first.frame,atoms:first.frame.atoms.filter(atom=>atom.id!==2).map(atom=>
+    atom.id===1 ? {...atom,position:[5.7,-7,11]} : atom)};
+  const resized=resizeSupercell(base,[[0,2],[0,1],[0,1]],first.expansion,current);
+  assert.equal(resized.frame.atoms.length,3);
+  assert.equal(resized.frame.atoms[0].id,1);
+  approx(resized.frame.atoms[0].position,[5.7,-7,11]);
+  assert.deepEqual(resized.frame.atoms[0].movable,[false,false,false]);
+  assert.equal(base.atoms.length,2);
+});
+
+test('negative start keeps flagged LAMMPS coordinates equivalent for retained atomic IDs',()=>{
+  const base={cell:box,origin:[0,0,0],pbc:[true,false,false],pbcKnown:[true,true,true],coordinateKind:'image',
+    atoms:[{id:1,element:'Si',position:[0.5,0,0],imageFlags:[4,0,0],unwrappedPosition:[8.5,0,0]}]};
+  const first=resizeSupercell(base,[[-1,3],[0,1],[0,1]],null,base);
+  assert.deepEqual(first.frame.origin,[-2,0,0]);
+  const atom=first.frame.atoms.find(atom=>atom.id===1);
+  assert.deepEqual(atom.unwrappedPosition,[8.5,0,0]);
+  const current={...first.frame,atoms:first.frame.atoms.map(item=>item.id===1 ? {...item,charge:.2} : item)};
+  const resized=resizeSupercell(base,[[-1,1],[0,1],[0,1]],first.expansion,current);
+  const retained=resized.frame.atoms.find(item=>item.id===1);
+  assert.deepEqual(retained.unwrappedPosition,[8.5,0,0]);
+  assert.equal(retained.charge,.2);
+  assert.equal(retained.position[0]+retained.imageFlags[0]*resized.frame.cell[0][0],8.5);
+});
 function approx(actual, expected, tolerance = 2e-12) {
   assert.equal(actual.length, expected.length);
   actual.forEach((value, i) => assert.ok(Math.abs(value - expected[i]) <= tolerance * Math.max(1, Math.abs(expected[i])),
@@ -163,12 +198,17 @@ test('LAMMPS dump flags survive conversion to data, and explicit unwrapped posit
 
 test('display periodic images are bounded translations and exclude the unknown and vacuum axes', () => {
   const source = fixture([origin], {pbc:[true,true,false], pbcKnown:[true,false,true]});
-  assert.deepEqual(periodicDisplayImages(source, [1,2,1]), [
-    {shift:[-1,0,0], delta:[-4,0,0]}, {shift:[1,0,0], delta:[4,0,0]}
+  const region=periodicDisplayRegion(source,[[-1,3],[-2,3],[-1,2]]);
+  assert.deepEqual(region.counts,[4,1,1]);
+  assert.equal(region.includePrimary,true);
+  assert.deepEqual(region.images, [
+    {shift:[-1,0,0], delta:[-4,0,0]}, {shift:[1,0,0], delta:[4,0,0]}, {shift:[2,0,0], delta:[8,0,0]}
   ]);
-  assert.throws(() => periodicDisplayImages(source, [3,0,0]), /0 至 2/);
+  assert.equal(periodicDisplayRegion(source,[[1,3],[0,1],[0,1]]).includePrimary,false);
+  assert.throws(() => periodicDisplayRegion(source,[[2,1],[0,1],[0,1]]), /终点须大于起点/);
+  assert.throws(() => periodicDisplayRegion(source,[[0,6],[0,6],[0,6]]), /125 个晶胞/);
   const dense = {...source, atoms:Array(6500), pbcKnown:[true,true,true]};
-  const images = periodicDisplayImages(dense,[1,1,0]);
+  const {images}=periodicDisplayRegion(dense,[[-1,2],[-1,2],[0,1]]);
   assert.equal(images.length,8);
   assert.ok(images.some(image => image.shift.join(',') === '1,1,0'));
   const sample = mirrorAtomSample(6500,images.length,null,0);
@@ -178,6 +218,34 @@ test('display periodic images are bounded translations and exclude the unknown a
   const visible = new Set([21,45]);
   assert.equal(mirrorAtomSample(6500,images.length,visible,21),null);
   assert.equal(source.atoms.length, 1);
+});
+
+test('edge completion includes corners and threshold equality only at the outside of the displayed region',()=>{
+  const box=[[10,0,0],[0,10,0],[0,0,10]];
+  const frame={cell:box,origin:[0,0,0],pbc:[true,true,true],atoms:[{position:[0,0,0]},{position:[1,0,0]},{position:[1.01,5,5]}]};
+  const region=periodicDisplayRegion(frame);
+  const exact=periodicBoundaryImages(frame,region,'fractional',[null,null,null]);
+  assert.equal(exact.count,10,'the corner has seven copies and the edge has three');
+  assert.ok(exact.images.find(image=>String(image.shift)==='1,1,1').boundaryAtoms.has(0));
+  const fractional=periodicBoundaryImages(frame,region,'fractional',[.1,0,0]);
+  assert.deepEqual([...fractional.images.find(image=>String(image.shift)==='1,0,0').boundaryAtoms],[0,1]);
+  const expanded=periodicDisplayRegion(frame,[[-1,3],[0,1],[0,1]]);
+  const additions=periodicBoundaryImages(frame,expanded,'fractional',[.1,0,0]);
+  assert.ok(additions.images.find(image=>String(image.shift)==='3,0,0').boundaryAtoms.has(1));
+  assert.equal(additions.images.some(image=>String(image.shift)==='1,0,0'),false);
+  const limited=periodicBoundaryImages(frame,region,'fractional',[.1,0,0],2);
+  assert.equal(limited.count,2);
+  assert.equal(limited.limited,true);
+});
+
+test('Cartesian thresholds use perpendicular face distance in tilted cells and ignore unconfirmed axes',()=>{
+  const cell=[[4,0,0],[2,5,0],[0,0,7]],origin=[6,1,-3];
+  const {toCartesian}=coordinateTransform(cell,origin);
+  const frame={cell,origin,pbc:[true,true,true],pbcKnown:[true,false,true],atoms:[{position:toCartesian([.1,0,.5])}]};
+  const region=periodicDisplayRegion(frame);
+  assert.equal(periodicBoundaryImages(frame,region,'cartesian',[.37,10,0]).count,0);
+  const result=periodicBoundaryImages(frame,region,'cartesian',[.38,10,0]);
+  assert.deepEqual(result.images.map(({shift,delta})=>({shift,delta})),[{shift:[1,0,0],delta:[4,0,0]}]);
 });
 
 test('coordinateTransform uses row vectors and a copied nonzero origin for tilted cells', () => {

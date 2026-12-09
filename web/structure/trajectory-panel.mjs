@@ -6,32 +6,34 @@ const modes = {file:'文件中的解缠坐标或镜像标志',raw:'原始坐标'
 const trackColors = ['#6daaf7','#fda362','#3ec6a0','#df86c9','#f3d360','#a89cf7','#70d0e2'];
 
 export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,help,frame,selected,original,selection,available,
-    compute,cancel,exportData,onChange,fit}) {
+    compute,cancel,exportData,onChange,fit,returnOriginal}) {
     const panel = el('details','swb-trajectory-paths');
     const title = el('summary','','原子迁移轨迹线');
     const badge = cardStatus(title,el);
     help.add(title,'逐帧画出选中原子的连续路径，可按时间着色或随播放逐段显示。');
     const form = el('form','swb-form');
     const range = el('div','swb-toolbar');
-    const source = choices([['set','当前选择集'],['atom','当前选中原子']]);
+    const source = choices([['atom','当前选中原子'],['set','当前选择集']]);
     const start = input('number',{min:1,step:1,value:'1',required:true});
     const end = input('number',{min:2,step:1,value:'2',required:true});
     const stride = input('number',{min:1,step:1,value:'1',required:true});
     const settings = el('div','swb-toolbar');
-    const coordinate = choices([['auto','自动解缠'],['mic','逐帧最小镜像'],['raw','原始坐标']]);
+    const coordinate = choices([['auto','自动解缠'],['file','使用文件解缠信息'],['mic','逐帧最小镜像'],['raw','原始坐标']]);
     const assume = input('checkbox');
     range.append(field('跟踪原子来源',source,'选择集可在「原子选择集与属性着色」中创建，也可只跟踪当前选中的一个原子。'),
         field('轨迹起始帧',start),field('轨迹结束帧',end),field('轨迹采样间隔',stride,'隔几帧画一个采样点；始末帧都包含。逐帧解缠仍会检查中间帧。'));
     settings.append(field('轨迹坐标',coordinate,'自动模式优先读取文件提供的解缠坐标。若只能用最小镜像，相邻帧位移应落在最近周期镜像内。'),
         field('确认轨迹原子按顺序对应',assume,'缺少显式原子 ID 的轨迹需要确认原子行顺序一致。'));
     const actions = el('div','swb-toolbar');
+    const originalButton=button('返回原始轨迹',()=>returnOriginal?.());
+    originalButton.hidden=true;
     const run = el('button','swb-primary','绘制迁移轨迹'); run.type = 'submit';
     const stop = button('取消轨迹读取',()=>{stop.disabled=true; status.textContent='正在取消轨迹读取…'; void cancel?.().catch(()=>{});});
     const view = button('适配轨迹范围',()=>fit?.());
     const save = button('导出轨迹 DAT',write);
     const clear = button('清除轨迹线',()=>{reset(); status.textContent='已清除轨迹线。';});
     stop.hidden = view.hidden = save.hidden = clear.hidden = true;
-    actions.append(run,stop,view,save,clear);
+    actions.append(run,originalButton,stop,view,save,clear);
     const display = el('div','swb-toolbar');
     const colors = choices([['time','按时间着色'],['atom','区分原子']]);
     const follow = input('checkbox');
@@ -42,6 +44,14 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
     const status = el('p','swb-measure'); status.setAttribute('role','status');
     const progress = el('progress','swb-msd-progress'); progress.hidden = true; progress.setAttribute('aria-label','轨迹线读取进度');
     const caption = el('div','swb-particle-key'); caption.hidden = true;
+    const coordinateGuide=el('details','swb-path-coordinate-guide');
+    const docs=el('a','','LAMMPS dump 官方说明');
+    docs.href='https://docs.lammps.org/dump.html';docs.target='_blank';docs.rel='noopener noreferrer';
+    const example=el('code','','dump traj all custom 100 traj.lammpstrj id type xu yu zu');
+    coordinateGuide.append(el('summary','','变胞轨迹如何准备'),
+        el('p','swb-hint','变胞且跨周期时，建议保存每帧晶胞、固定的原子 ID 和连续解缠坐标。LAMMPS 可用以下示例，每 100 步输出一次。'),
+        example,el('p','swb-hint','也可用 x y z ix iy iz 替换 xu yu zu，保留包裹坐标和镜像标志。打开 dump 后，在「轨迹坐标」选择「自动解缠」或「使用文件解缠信息」。'),
+        el('p','swb-hint','只有包裹坐标的变胞文件通常无法可靠还原过界路径。已确认文件本身是连续坐标时，可选择「原始坐标」。'),docs);
     const markers = el('p','swb-hint','□ 起点 · ◇ 终点 · ○ 当前或最近已采样的播放位置');
     markers.hidden = true;
     const details = el('p','swb-hint'), stale = el('p','swb-result-context');
@@ -49,7 +59,7 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
     const times = el('span','');
     caption.append(el('span','','轨迹颜色'),gradient,times);
     form.append(el('p','swb-hint','选择追踪对象和帧范围。绘制后可在主视图查看，并导出每个原子的三维路径和采样帧号。'),
-        range,actions,advancedControls(el,settings),display,caption,markers,status,progress,details,stale);
+        range,actions,advancedControls(el,settings),display,caption,markers,status,coordinateGuide,progress,details,stale);
     panel.append(title,form);
     onSubmit(form,calculate);
     for (const control of [colors,follow]) control.addEventListener('change',()=>{syncLegend();onChange?.();});
@@ -65,7 +75,9 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
         const count = available();
         start.max = Math.max(1,count-1); end.max = Math.max(2,count);
         if (!customEnd) end.value = String(Math.max(2,count));
-        run.disabled = count<2 || running || !compute;
+        const workingCopy=Boolean(count>1 && frame() && !original());
+        originalButton.hidden=!workingCopy || !returnOriginal;
+        run.disabled=count<2 || running || !compute || workingCopy;
         context.update();
     }
     function reset() {
@@ -120,8 +132,10 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
             status.textContent = result.tracks.length+' 个原子 · '+result.frames.length+' 个采样帧 · '+modes[result.mode]+
                 (result.frames.length*result.tracks.length>16000 ? ' · 视图抽样，DAT 保留全部采样点' : '');
             syncLegend(); onChange?.(); fit?.();
-        } catch (error) { if (!disposed && id === generation)
-            status.textContent = (stop.disabled ? '已取消读取。' : error.message)+(result ? ' 保留上一次轨迹结果。' : ''); }
+        } catch (error) { if (!disposed && id === generation) {
+            status.textContent=(stop.disabled ? '已取消读取。' : error.message)+(result ? ' 保留上一次轨迹结果。' : '');
+            if (!stop.disabled && /变胞|解缠坐标|镜像标志/.test(error.message)) coordinateGuide.open=true;
+        }}
         finally { running = false; stop.hidden = progress.hidden = true; if (!disposed) update(); }
     }
     async function write() {

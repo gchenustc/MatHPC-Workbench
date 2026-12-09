@@ -575,6 +575,24 @@ async function exercise(cdp, f) {
         node.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
     const chooseAtom = async () => { await set('原子序号（从 1 开始）', 1); await button('选择'); };
+    const setRanges=(bounds)=>cdp.eval(`(() => {
+        const rows=[...document.querySelectorAll('.swb-periodic-axis')];
+        ${q(bounds)}.forEach((pair,i)=>[...rows[i].querySelectorAll('input')].forEach((node,j)=>node.value=pair[j]));
+        rows[0].querySelector('input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+    })()`);
+    const setImageRadius=async(axis,radius)=>{
+        // Exercise the visual-only mirror ranges saved by earlier versions.
+        await button('保存会话');
+        await cdp.eval(`(() => {
+            const key='rdt.structure.session.v1:'+JSON.stringify([structureSession.server,structureSession.path]);
+            const snapshot=JSON.parse(localStorage.getItem(key));
+            snapshot.periodicView.ranges[${'abc'.indexOf(axis)}]=[${-radius},${radius+1}];
+            localStorage.setItem(key,JSON.stringify(snapshot));
+        })()`);
+        await restoreQuick();
+        await wait('visual-only range restored','document.querySelector(".swb-status")?.textContent.includes("已恢复")');
+        await button('适应窗口');
+    };
     const xyz = () => cdp.eval(`[${['X', 'Y', 'Z'].map(label => `${field(label)}.valueAsNumber`).join(',')}]`);
     const readOnly = () => cdp.eval(`${field('X')}.matches(':disabled')`);
     const frame = (ordinal, id) => wait(`frame ${ordinal}, original ID ${id}`, `(() => {
@@ -587,13 +605,271 @@ async function exercise(cdp, f) {
     const canvasImage = () => cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.querySelector(".swb-canvas").toDataURL()))))');
     const listing = () => wait('XDATCAR in the normal file list', '!!document.querySelector("#fileList .open")');
 
+    if (process.env.RDT_PERIODIC_ONLY==='1') {
+        await wait('fixture home','!!document.querySelector("#downloadsHome")');
+        await cdp.eval(`(async()=>{
+            const {mountWorkbench}=await import('/structure/workbench.mjs');
+            const host=document.createElement('div');document.querySelector('#app').replaceChildren(host);
+            const frame={cell:[[10,0,0],[0,10,0],[0,0,10]],origin:[0,0,0],pbc:[true,true,true],units:'angstrom',
+                atoms:[{id:1,element:'Si',position:[0,0,0]},{id:2,element:'Si',position:[1,0,0]},{id:3,element:'O',position:[5,5,5]}]};
+            window.periodicFixture={frame,exports:[],images:[]};
+            window.openPeriodicFixture=()=>window.stopPeriodicFixture=mountWorkbench(host,{path:'boundary.vasp',sessionKey:'periodic-boundary-fixture',
+                source:{format:'poscar',count:1,getFrame:async()=>frame},
+                onExport:result=>window.periodicFixture.exports.push(result.text),
+                onExportImage:result=>window.periodicFixture.images.push(result.blob),onClose(){}});
+            openPeriodicFixture();
+        })()`);
+        await wait('fixture structure visible','document.querySelector(".swb-frame-label")?.textContent.includes("3 个原子")');
+        await clickText('.swb summary','周期镜像与超胞');
+        const shownRange=()=>cdp.eval('document.querySelector(".swb-periodic .swb-hint[role=status]:not([hidden])")?.textContent');
+        const counts=()=>cdp.eval('document.querySelector(".swb-boundary-form [role=status]:not([hidden])")?.textContent');
+        const changeRange=(start,end)=>setRanges([[start,end],[0,1],[0,1]]);
+        const atomCount=()=>cdp.eval('document.querySelector(".swb-frame-label").textContent');
+        const lines=()=>cdp.eval('window.periodicFixture.exports.at(-1)?.trim().split("\\n")');
+        const source=await cdp.eval('JSON.stringify(window.periodicFixture.frame)');
+        const exported=async(count)=>{
+            await clickText('.swb [role=tab]','导出');
+            await set('格式','extxyz');
+            await button('导出');
+            const result=await lines();
+            assert.equal(Number(result[0]),count);
+            return result;
+        };
+        await changeRange(-1,3);
+        assert.match(await shownRange(),/4 × 1 × 1.*12 个结构原子/);
+        await set('显示模式','atoms');await button('＋');
+        await button('保存会话');
+        const readCamera=()=>cdp.eval('JSON.parse(localStorage.getItem("rdt.structure.session.v1:periodic-boundary-fixture")).camera');
+        const beforeSurrounding=await readCamera();
+        await button('显示周围一圈');
+        assert.equal(await cdp.eval(field('显示模式')+'.value'),'atoms');
+        assert.equal(await cdp.eval('document.querySelector(".swb-periodic-range button").getAttribute("aria-pressed")'),'true');
+        await button('保存会话');assert.deepEqual(await readCamera(),beforeSurrounding);
+        await button('显示周围一圈');
+        assert.equal(await cdp.eval('document.querySelector(".swb-periodic-range button").getAttribute("aria-pressed")'),'false');
+        await set('显示模式','ball-stick');
+        const before=await canvasImage();
+        await cdp.eval(`${field('补全边缘原子和键')}.click()`);
+        assert.notEqual(await canvasImage(),before);
+        assert.match(await counts(),/28 个原子/);
+        await set('a 轴阈值',.1);await button('应用边缘阈值');
+        assert.match(await counts(),/32 个原子/);
+        await set('阈值坐标','cartesian');await set('a 轴阈值',1);await button('应用边缘阈值');
+        assert.match(await counts(),/32 个原子/);
+        await set('a 轴阈值',.99);await button('应用边缘阈值');
+        assert.match(await counts(),/28 个原子/);
+        await button('撤销');
+        assert.equal(await cdp.eval(`${field('a 轴阈值')}.value`),'1');
+        await set('晶胞外对象','kept');assert.match(await counts(),/补全暂停/);
+        await set('晶胞外对象','normal');assert.match(await counts(),/32 个原子/);
+        await set('晶胞外原子样式','translucent');
+        await screenshot('128-periodic-range','.swb-periodic',true);
+        if (screenshotDir) {
+            await cdp.eval('window.rdtLocale.setLanguage("en")');
+            await wait('boundary controls translate',`${field('Threshold units')}.value==="cartesian"`);
+            await screenshot('129-periodic-range-en','.swb-periodic',true);
+            await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        }
+        await clickText('.swb summary','晶胞线框');
+        await set('原胞线条颜色','#e7bc60');await set('子胞线条颜色','#49b9a8');
+        await set('原胞线型','dot');await set('子胞线型','solid');
+        const subcells=await canvasImage();
+        await cdp.eval(`${field('显示内部子胞分界')}.click()`);
+        assert.notEqual(await canvasImage(),subcells,'outer frame changes the render');
+        assert.match(await atomCount(),/12 个原子/);
+        await screenshot('132-cell-frame','.swb-cell-style',true);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('cell controls translate',`!!${field('Show internal subcell divisions')}`);
+        await screenshot('133-cell-frame-en','.swb-cell-style',true);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        assert.match((await exported(12))[1],/Lattice="40(?:\.0+)? /);
+        await atomTableTab();
+        assert.equal(await cdp.eval('document.querySelectorAll(".swb-atom-table tbody tr").length'),12);
+        await click('.swb-atom-table [data-atom-check="0"]');await button('选中同源原子');
+        assert.equal(await cdp.eval('document.querySelectorAll(".swb-atom-table input[data-atom-check]:checked").length'),4);
+        await button('全不选');
+        await click('.swb-atom-table [data-atom-check="0"]');
+        await set('按子胞筛选','1,0,0');
+        await button('全选');
+        await button('隐藏选中原子 (3)');
+        assert.equal(await cdp.eval('document.querySelectorAll(".swb-atom-table tr[data-hidden=true]").length'),3);
+        await set('按原子状态筛选','hidden');await button('全选');await button('还原选中原子 (3)');
+        await set('按原子状态筛选','');await button('全选');await button('删除选中原子 (3)');
+        assert.match(await atomCount(),/9 个原子/);
+        await set('按原子状态筛选','deleted');await button('全选');await button('还原选中原子 (3)');
+        assert.match(await atomCount(),/12 个原子/);
+        await set('按原子状态筛选','');await set('按子胞筛选','');
+        assert.equal(await cdp.eval(`document.querySelector('.swb-atom-table [data-atom-check="0"]').checked`),true);
+        await button('全不选');
+        await click('.swb-atom-table button[aria-label="隐藏原子 ID 2"]');
+        assert.match(await cdp.eval('document.querySelector(".swb-atom-table tr[data-hidden=true]").innerText'),/已隐藏/);
+        await exported(12);
+        await atomTableTab();
+        const beforeDeleteIndex=await cdp.eval(`[...document.querySelectorAll(".swb-atom-table tbody tr")].findIndex(row=>row.querySelector('[aria-label="删除原子 ID 1"]'))`);
+        await click('.swb-atom-table button[aria-label="删除原子 ID 1"]');
+        assert.equal(await cdp.eval('[...document.querySelectorAll(".swb-atom-table tbody tr")].findIndex(row=>row.dataset.deleted==="true")'),beforeDeleteIndex);
+        assert.match(await cdp.eval('document.querySelector(".swb-atom-table tr[data-deleted=true]").innerText'),/已删除/);
+        assert.match(await atomCount(),/11 个原子/);
+        await screenshot('130-atom-operations','.swb-atom-table',true);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');await wait('atom actions translate','document.querySelector(".swb-atom-table tr[data-deleted=true] .swb-atom-row-state")?.textContent==="Deleted"');
+        await screenshot('131-atom-operations-en','.swb-atom-table',true);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await exported(11);
+        await clickText('.swb-export button','对照原始结构');
+        await wait('working-copy comparison opened','document.querySelector(".swb-compare-dialog").open');
+        assert.match(await cdp.eval('document.querySelector(".swb-compare-changes").textContent'),/扩胞副本 · 9 个原子.*已删除 · 1 个原子/);
+        await set('布局','overlay');
+        assert.ok(await cdp.eval('document.querySelector(".swb-compare-overlay")'));
+        await screenshot('139-working-copy-compare','.swb-compare-dialog',true);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('working-copy legend translated','document.querySelector(".swb-compare-changes").textContent.includes("Supercell replicas")');
+        await screenshot('140-working-copy-compare-en','.swb-compare-dialog',true);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await button('关闭结构对比');
+        await button('保存会话');
+        await cdp.eval(`(() => {
+            const key='rdt.structure.session.v1:periodic-boundary-fixture';
+            const snapshot=JSON.parse(localStorage.getItem(key));
+            snapshot.outsideOverrides=[
+                {kind:'atom',state:'keep',atoms:[JSON.stringify(['3','O',1,0,0])],label:'Synthetic keep'},
+                {kind:'atom',state:'hide',atoms:[JSON.stringify(['2','Si',1,0,0])],label:'Synthetic hide'}
+            ];
+            localStorage.setItem(key,JSON.stringify(snapshot));
+        })()`);
+        await restoreQuick();
+        await wait('outside settings from fixture restored','document.querySelector(".swb-outside-list").children.length===2');
+        await clickText('.swb [role=tab]','显示');
+        await set('a 轴终点',2);
+        assert.match(await atomCount(),/8 个原子/,'overlapping cells keep the deletion when the range changes');
+        assert.match(await cdp.eval('document.querySelector(".swb-status").textContent'),/继承 2 项.*0 项无法对应/);
+        assert.equal(await cdp.eval('document.querySelector(".swb-outside-list").children.length'),2);
+        await atomTableTab();
+        await click('.swb-atom-table tr[data-deleted=true] button[aria-label="还原原子 ID 1"]');
+        await exported(9);
+        await changeRange(2,1);assert.match(await shownRange(),/终点须大于起点/);
+        assert.match(await atomCount(),/9 个原子/);
+        await button('操作历史');
+        assert.equal(await cdp.eval('document.querySelector(".swb-history-pane").hidden'),false);
+        await screenshot('134-structure-history','.swb-history-pane',true);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');await wait('history translates','document.querySelector(".swb-history-pane h3")?.textContent==="Operation history"');
+        await screenshot('135-structure-history-en','.swb-history-pane',true);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await cdp.eval(`(() => {
+            const label=document.querySelector('.swb-frame-label');
+            window.periodicFixture.frameRenders=0;
+            window.periodicFixture.historyObserver=new MutationObserver(changes=>window.periodicFixture.frameRenders+=changes.length);
+            window.periodicFixture.historyObserver.observe(label,{childList:true});
+        })()`);
+        await clickText('.swb-history-list button','0 · 初始状态');
+        assert.match(await atomCount(),/3 个原子/);
+        assert.equal(await cdp.eval('window.periodicFixture.frameRenders'),1,'a history jump renders just the final structure');
+        const future=await cdp.eval('document.querySelector(".swb-history-list li:last-child button").textContent');
+        await clickText('.swb-history-list button',future);
+        assert.match(await atomCount(),/9 个原子/);
+        assert.equal(await cdp.eval('window.periodicFixture.frameRenders'),2,'the reverse jump also renders once');
+        await cdp.eval('window.periodicFixture.historyObserver.disconnect()');
+        await button('恢复初始结构');
+        await button('返回工具');
+        await exported(3);
+        await button('撤销');
+        await exported(9);
+        await clickText('.swb [role=tab]','编辑');
+        await set('晶胞变化时','cartesian');await set('a X',35);
+        await button('框选');
+        const beforeCell=await canvasImage();
+        await button('预览晶胞修改');
+        const previewCell=await canvasImage();
+        assert.notEqual(previewCell,beforeCell);
+        const rect=await cdp.eval('document.querySelector(".swb-canvas").getBoundingClientRect().toJSON()');
+        const box=async()=>{
+            await cdp.send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',buttons:1,clickCount:1,x:rect.left+5,y:rect.top+5});
+            await cdp.send('Input.dispatchMouseEvent',{type:'mouseMoved',button:'left',buttons:1,x:rect.right-5,y:rect.bottom-5});
+            await cdp.send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',buttons:0,x:rect.right-5,y:rect.bottom-5});
+        };
+        await box();assert.equal((await canvasImage())===previewCell,true,'preview box drag preserves camera');
+        assert.match(await cdp.eval('document.querySelector(".swb-status").textContent'),/当前是结构预览/);
+        await button('框选');
+        assert.equal(await canvasImage(),beforeCell);
+        await box();
+        assert.match(await cdp.eval('document.querySelector(".swb-selection-status").textContent'),/已选/);
+        await button('点选');
+        await set('晶胞变化时','cartesian');await set('a X',35);
+        await button('预览晶胞修改');await button('应用修改');
+        assert.match((await exported(9))[1],/Lattice="35(?:\.0+)? /);
+        assert.match(await cdp.eval('document.querySelector(".swb-export-source").textContent'),/当前工作副本.*9 个原子/);
+        await clickText('.swb summary','导出结构图片');
+        await set('图片分辨率','3');
+        const pixels=await cdp.eval('(() => {const canvas=document.querySelector(".swb-canvas");return (canvas.clientWidth*3)+" × "+(canvas.clientHeight*3)+" px";})()');
+        assert.equal(await cdp.eval('document.querySelector(".swb-image-size").textContent'),pixels);
+        await button('保存图片');await wait('image produced','window.periodicFixture.images.length===1');
+        assert.equal(await cdp.eval('(async()=>{const img=await createImageBitmap(window.periodicFixture.images[0]);return img.width+" × "+img.height+" px";})()'),pixels);
+        await set('图片分辨率','custom');
+        await set('宽度 (px)',800);
+        assert.equal(await cdp.eval(field('高度 (px)')+'.valueAsNumber'),600,'locked aspect updates the paired dimension');
+        await cdp.eval(field('锁定宽高比')+'.click()');
+        await set('高度 (px)',1000);
+        await wait('portrait crop guide on the canvas','!document.querySelector(".swb-image-guide").hidden');
+        assert.equal(await cdp.eval('document.querySelector(".swb-image-size").textContent'),'800 × 1000 px');
+        const ratio=await cdp.eval('(()=>{const r=document.querySelector(".swb-image-crop").getBoundingClientRect();return r.width/r.height;})()');
+        assert.ok(Math.abs(ratio-.8)<.001);
+        await screenshot('141-custom-image-size','.swb-view',true);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('custom image settings translate','!!'+field('Lock aspect ratio'));
+        await screenshot('142-custom-image-size-en','.swb-view',true);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await button('保存图片');await wait('custom image produced','window.periodicFixture.images.length===2');
+        assert.equal(await cdp.eval('(async()=>{const img=await createImageBitmap(window.periodicFixture.images[1]);return img.width+" × "+img.height+" px";})()'),'800 × 1000 px');
+        await atomTableTab();
+        await click('.swb-atom-table button[aria-label="删除原子 ID 1"]');
+        await button('会话管理');
+        await set('会话名称','Persistent geometry fixture');
+        await cdp.eval(field('包含当前编辑副本')+'.click()');
+        await button('保存命名会话');
+        await wait('pinned edited draft saved','document.querySelector(".swb-session-dialog .swb-measure")?.textContent.includes("已保存视图和编辑副本")');
+        await screenshot('136-session-with-draft','.swb-session-dialog',true);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('edited copy option translates','!!'+field('Include current edited copy'));
+        await screenshot('137-session-with-draft-en','.swb-session-dialog',true);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await cdp.eval('stopPeriodicFixture();openPeriodicFixture()');
+        await wait('workbench reopens on the original geometry','document.querySelector(".swb-frame-label")?.textContent.includes("3 个原子")');
+        await button('会话管理');
+        await set('已保存会话',await cdp.eval('JSON.parse(localStorage.getItem("rdt.structure.session.named.v2:periodic-boundary-fixture"))[0].id'));
+        await button('恢复所选会话');
+        await wait('named session restores its edited copy','document.querySelector(".swb-status").textContent.includes("已恢复会话的视图和编辑副本")');
+        assert.match((await exported(8))[1],/Lattice="35(?:\.0+)? /);
+        await atomTableTab();
+        await click('.swb-atom-table tr[data-deleted=true] button[aria-label="还原原子 ID 1"]');
+        assert.match((await exported(9))[1],/Lattice="35(?:\.0+)? /);
+        await clickText('.swb [role=tab]','分析');
+        assert.match(await cdp.eval('document.querySelector(".swb-msd .swb-analysis-source").textContent'),/原始轨迹/);
+        assert.match(await cdp.eval('document.querySelector(".swb-msd").parentElement.textContent'),/当前工作副本/);
+        assert.equal(await cdp.eval('JSON.stringify(window.periodicFixture.frame)'),source);
+        await cdp.eval('stopPeriodicFixture()');
+        assert.deepEqual(cdp.errors,[]);assert.deepEqual(f.unexpected,[]);
+        console.log('PASS periodic framing, filtered bulk atom actions, inline history, exact exported pixels, saved edited copy, analysis sources and unmodified input');
+        return;
+    }
+
     if (process.env.RDT_ATOM_TABLE_ONLY==='1') {
         await wait('fixture home','!!document.querySelector("#downloadsHome")');
         await cdp.eval(`openStructure(${q(sid)},${q(perovskitePath)},'poscar')`);
         await wait('five atoms render','document.querySelector(".swb-frame-label")?.textContent.includes("5 个原子")');
+        if (screenshotDir) {
+            await cdp.eval('window.rdtLocale.setLanguage("en")');
+            await wait('English workbench controls','document.querySelector(".swb [role=tab]")?.textContent==="Display"');
+            await screenshot('153-workbench-en','.swb',true);
+            await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        }
+        await button('收起画布工具');
+        assert.equal(await cdp.eval('document.querySelector(".swb-view-controls").hidden'),true);
+        await button('展开画布工具');
+        assert.equal(await cdp.eval('document.querySelector(".swb-view-controls").hidden'),false);
         await button('收起工具');
-        await button('打开原子表');
-        await wait('one click reveals the atom table','!!document.querySelector(".rdt-pane.is-active .swb-atom-table tbody tr")');
+        assert.equal(await cdp.eval('[...document.querySelectorAll(".swb button")].some(node=>node.textContent==="打开原子表")'),false);
+        await button('展开工具');
+        await atomTableTab();
+        await wait('the atom table tab reveals the rows','!!document.querySelector(".rdt-pane.is-active .swb-atom-table tbody tr")');
         assert.equal(await cdp.eval('document.querySelector(".swb-inspector-shell").hidden'),false);
         assert.equal(await cdp.eval('document.querySelector(".swb-atom-table").contains(document.querySelector(".swb-constraints"))'),false);
         await click('[data-atom-check="2"]');
@@ -633,6 +909,21 @@ async function exercise(cdp, f) {
         await set('批量动作','free');
         await button('应用约束');await atomTableTab();
         assert.deepEqual(await atomStatuses(),['自由','自由','自由']);
+        await button('全不选');await click('[data-atom-check="2"]');
+        assert.match(await cdp.eval('document.querySelector(".swb-pick-coordinates").textContent'),/笛卡尔坐标.*分数坐标/);
+        await clickText('.swb [role=tab]','分析');
+        await clickText('.swb summary','空间群与标准晶胞');await button('识别空间群');
+        await wait('perovskite symmetry is resolved','document.querySelector(".swb-standard-dialog[open]")!==null');
+        await cdp.eval('document.querySelector(".swb-standard-dialog[open]").close()');
+        await atomTableTab();await button('选中对称等价原子');
+        assert.deepEqual(await selected(),[2,3,4]);
+        await screenshot('154-atom-site-selection','.swb-atom-table',true);
+        if (screenshotDir) {
+            await cdp.eval('window.rdtLocale.setLanguage("en")');
+            await wait('English site actions','document.querySelector(".swb-atom-table").innerText.includes("Select symmetry equivalents")');
+            await screenshot('155-atom-site-selection-en','.swb-atom-table',true);
+            await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        }
 
         await button('保存会话');
         const key=q('rdt.structure.session.v1:'+JSON.stringify([sid,perovskitePath]));
@@ -835,6 +1126,16 @@ async function exercise(cdp, f) {
         console.log('PASS job list: a slow queue query cannot replace newer history');
         await click('[data-usage="today"]');
         await wait('explicit zero CPU time stays zero','document.querySelector("#usageResult")?.textContent.includes("合计 0 核时")');
+        await cdp.eval(`(() => {
+            window.oldUsageRpc=rpc;
+            rpc=(action,...args)=>action==='jobUsage' ? Promise.resolve({
+                text:'42|alpha|beta|COMPLETED|2026-12-03T00:00:00|2026-12-03T00:30:00|00:30:00|1|8|04:00:00'
+            }) : oldUsageRpc(action,...args);
+        })()`);
+        await click('[data-usage="today"]');
+        await wait('pipe in a job name preserves core-hours','document.querySelector("#usageResult")?.textContent.includes("合计 4 核时")');
+        assert.equal(await cdp.eval('elapsedLabel("00:00:42")'),'42 秒');
+        await cdp.eval('rpc=oldUsageRpc');
         const usageCalls=f.calls.filter(row=>row.action==='jobUsage').length;
         await cdp.eval('document.querySelector("#usageStart").value="2026-12-02";document.querySelector("#usageEnd").value="2026-12-01"');
         await click('#usageCustom');
@@ -890,12 +1191,13 @@ async function exercise(cdp, f) {
 
         await button('复制当前帧');
         await clickText('.swb [role=tab]','编辑');
-        await set('a 轴扩胞倍数',2);await button('预览超胞');
-        assert.match(await cdp.eval('document.querySelector(".swb-legend-list").textContent'),/Si × 2/);
+        await clickText('.swb summary','晶胞');
+        await set('晶胞变化时','cartesian');await set('a X',12);
+        await button('预览晶胞修改');
+        assert.match(await cdp.eval('document.querySelector(".swb-legend-list").textContent'),/Si × 1/);
         assert.equal(await cdp.eval('[...document.querySelectorAll(".swb button")].find(node=>node.textContent==="保存会话").disabled'),true);
         await button('取消预览');
-        assert.match(await cdp.eval('document.querySelector(".swb-legend-list").textContent'),/Si × 1/);
-        console.log('PASS edit preview: legend follows the preview and saving waits for confirmation');
+        console.log('PASS edit preview: saving waits for confirmation');
         await button('返回轨迹');await clickText('.swb [role=tab]','导出');
         await clickText('.swb summary','导出结构图片');await button('保存图片');
         await wait('image save is held','!!window.releaseReliabilityImage');
@@ -991,14 +1293,13 @@ async function exercise(cdp, f) {
                 !document.querySelector('.swb-inspector .swb-legend') && legend.querySelectorAll('li').length===3;
         })()`);
         assert.equal(legendAboveCanvas,true,'element legend is expanded above the canvas by default');
-        assert.equal(await cdp.eval(field('旋转角度')+'.value'),'5');
-        assert.ok(await cdp.eval(`[...(${field('旋转角度')}).options].some(option=>option.value==='10')`));
-        await set('屏幕旋转轴','2');await set('旋转角度',10);
+        assert.equal(await cdp.eval(field('自定义角度 (°)')+'.value'),'');
+        await set('屏幕旋转轴','2');await set('自定义角度 (°)',10);
         const original=await canvasImage();await button('旋转视图');const turned=await canvasImage();
         assert.ok(turned!==original);
         await button('撤销');assert.equal((await canvasImage())===original,true);
         await button('重做');assert.equal((await canvasImage())===turned,true);
-        await set('旋转角度','custom');await set('自定义角度 (°)',-37.5);
+        await set('自定义角度 (°)',-37.5);
         await cdp.eval(`${field('自定义角度 (°)')}.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))`);
         const customView=await canvasImage();
         assert.ok(customView!==turned,'negative fractional rotation moves the structure');
@@ -1026,22 +1327,22 @@ async function exercise(cdp, f) {
             assert.equal(await cdp.eval(nameField+'.value'),text);
         };
         await typeStyleName('Crystal appearance');await button('保存样式');
-        await set('a 轴每侧',1);await set('晶胞外原子样式','solid');
+        await setImageRadius('a',1);await set('晶胞外原子样式','solid');
         const solid=await canvasImage();await set('晶胞外原子样式','translucent');
         assert.ok((await canvasImage())!==solid,'solid and translucent mirrors paint differently');
         await button('＋');await button('＋');
         const savedCamera=await readCamera(perovskitePath);
         await set('保存内容','system');await set('样式名称','SrTiO3 system');await button('保存样式');
-        await set('旋转角度',5);
+        await set('自定义角度 (°)',5);
         await screenshot('119-system-style-view',actions,true);
         await cdp.eval('window.rdtLocale.setLanguage("en")');
         await wait('style controls switch to English',`document.querySelector('${actions} > summary')?.textContent==='Style presets'`);
         await screenshot('120-system-style-view-en',actions,true);
         await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
-        await set('a 轴每侧',0);await set('晶胞外原子样式','dash');await button('重置视图');
+        await setImageRadius('a',0);await set('晶胞外原子样式','dash');await button('重置视图');
         const beforeApply=await readCamera(perovskitePath);
         await button('应用样式');
-        assert.equal(await cdp.eval(field('a 轴每侧')+'.value'),'1');
+        assert.match(await cdp.eval('document.querySelector(".swb-periodic").textContent'),/额外显示 2 个晶胞/);
         assert.equal(await cdp.eval(field('晶胞外原子样式')+'.value'),'translucent');
         assert.deepEqual(await readCamera(perovskitePath),savedCamera,'on the original geometry, camera framing is reproduced exactly');
         await typeStyleName('SrTiO3 system');await button('保存样式');
@@ -1051,7 +1352,7 @@ async function exercise(cdp, f) {
         await button('保存样式');await button('替换样式');
         assert.equal(await cdp.eval(nameField+'.value'),'');
         assert.equal(await cdp.eval(field('已保存样式')+'.options.length'),2);
-        await button('撤销');assert.equal(await cdp.eval(field('a 轴每侧')+'.value'),'0');
+        await button('撤销');assert.equal(await cdp.eval(field('a 轴终点')+'.value'),'1');
         assert.deepEqual(await readCamera(perovskitePath),beforeApply,'undo restores display and camera together');
         await button('重做');assert.deepEqual(await readCamera(perovskitePath),savedCamera);
         await clickText('.swb [role=tab]','编辑');
@@ -1072,7 +1373,7 @@ async function exercise(cdp, f) {
         assert.equal(await cdp.eval(presetList+'.selectedOptions[0].textContent'),'SrTiO3 system');
 
         await click('.swb-legend > summary');
-        await set('屏幕旋转轴','1');await set('旋转角度','custom');await set('自定义角度 (°)',-7.5);
+        await set('屏幕旋转轴','1');await set('自定义角度 (°)',-7.5);
         await cdp.eval('window.rdtLocale.setLanguage("en")');
         const quickKey='rdt.structure.session.v1:'+JSON.stringify([sid,perovskitePath]);
         await button('Save session');
@@ -1083,21 +1384,21 @@ async function exercise(cdp, f) {
         await button('关闭工作台');
         await load(perovskitePath,'poscar');
         assert.equal(await canvasImage(),original,'reopening the same file starts with default appearance and view');
-        assert.equal(await cdp.eval(field('旋转角度')+'.value'),'5');
+        assert.equal(await cdp.eval(field('自定义角度 (°)')+'.value'),'');
         await cdp.eval(`(() => {
             const key=${q(quickKey)}, saved=JSON.parse(localStorage.getItem(key));
             saved.panels=saved.panels.map(([label,open])=>[label==='样式预设' ? 'Style presets' : label,open]);
-            saved.fields.customAngle='-12.5';
+            saved.fields.rotationAngle='10';
+            delete saved.fields.customAngle;
             localStorage.setItem(key,JSON.stringify(saved));
         })()`);
         await restoreQuick();
         await wait('explicit quick save restoration','document.querySelector(".swb-status").textContent.includes("已恢复")');
-        assert.equal(await cdp.eval(field('a 轴每侧')+'.value'),'1');
+        assert.match(await cdp.eval('document.querySelector(".swb-periodic").textContent'),/额外显示 2 个晶胞/);
         assert.equal(await cdp.eval(`document.querySelector('${actions}').open`),true,'older English panel keys reopen in Chinese');
         assert.equal(await cdp.eval('document.querySelector(".swb-view-controls .swb-legend").open'),false,'session restores the legend collapse state at its new location');
         assert.equal(await cdp.eval(field('屏幕旋转轴')+'.value'),'1');
-        assert.equal(await cdp.eval(field('旋转角度')+'.value'),'custom');
-        assert.equal(await cdp.eval(field('自定义角度 (°)')+'.valueAsNumber'),-12.5,'restore reads the current quick save');
+        assert.equal(await cdp.eval(field('自定义角度 (°)')+'.valueAsNumber'),10,'a saved angle preset migrates to the field');
         assert.equal(await cdp.eval(field('自定义角度 (°)')+'.closest("[hidden]")===null'),true);
         await button('会话管理');await set('会话名称','显示');await button('保存命名会话');
         await cdp.eval('window.rdtLocale.setLanguage("en")');
@@ -1111,12 +1412,12 @@ async function exercise(cdp, f) {
         await load(noCellPath,'extxyz');
         assert.equal(await cdp.eval(field('定向观察')+'.disabled'),true);
         const moleculeView=await canvasImage();
-        await set('屏幕旋转轴','1');await button('旋转视图');
+        await set('屏幕旋转轴','1');await set('自定义角度 (°)',5);await button('旋转视图');
         assert.notEqual(await canvasImage(),moleculeView,'numeric rotation works without a cell');
         await button('关闭工作台');
         f.files.set(slabPath,perovskite.replace('1.0\n','1.5\n').replace('1 1 3','1 1 2').replace('0 0.5 0.5\n',''));
         await load(slabPath,'poscar');await click(actions+' > summary');await choosePreset('SrTiO3 system');await button('应用样式');
-        assert.equal(await cdp.eval(field('a 轴每侧')+'.value'),'1');
+        assert.match(await cdp.eval('document.querySelector(".swb-periodic").textContent'),/额外显示 2 个晶胞/);
         assert.equal(await cdp.eval(field('晶胞外原子样式')+'.value'),'translucent');
         const scaledCamera=await readCamera(slabPath);
         assert.deepEqual(scaledCamera.orientation,savedCamera.orientation);
@@ -1141,8 +1442,10 @@ async function exercise(cdp, f) {
         await button('收起工具');
         assert.ok(await cdp.eval('document.querySelector(".swb-view-controls .swb-legend-list li").getClientRects().length'));
         await click('.swb-legend > summary');
+        await wait('element legend closes','!document.querySelector(".swb-view-controls .swb-legend").open');
         assert.equal(await cdp.eval('document.querySelector(".swb-legend-list li").getClientRects().length'),0);
         await click('.swb-legend > summary');
+        await wait('element legend reopens','document.querySelector(".swb-view-controls .swb-legend").open');
         assert.ok(await cdp.eval('document.querySelector(".swb-view-controls .swb-legend-list li").getClientRects().length'));
         await button('展开工具');
 
@@ -1257,8 +1560,8 @@ async function exercise(cdp, f) {
                 styles:new Map([['O',{color:'#ff0000'}],['Si',{color:'#0077ff'}]]),
                 bonds:[{i:0,j:1,shift:[0,0,0]},{i:2,j:3,shift:[0,0,0]}],
                 bondStyle:{scheme:'uniform',color:'#00ff00',width:3},lighting:{material:'flat',depthBlur:0}};
-            const paint=async depthBlur=>{
-                viewport.update(model,-1,[],{...settings,lighting:{...settings.lighting,depthBlur}});
+            const paint=async (depthBlur,depthSlope=1)=>{
+                viewport.update(model,-1,[],{...settings,lighting:{...settings.lighting,depthBlur,depthSlope}});
                 await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
             };
             const pixel=(x,y)=>Array.from(context.getImageData(Math.round(x*canvas.width/600),Math.round(y*canvas.height/400),1,1).data);
@@ -1269,6 +1572,7 @@ async function exercise(cdp, f) {
             try {
                 viewport.setCamera({yaw:0,pitch:0,zoom:1,panX:0,panY:0,extent:10,center:[0,0,0]});
                 await paint(0);const sharp=profile();
+                await paint(.7,.25);const gradual=profile();
                 await paint(.7);const focused=profile();
                 const png=await viewport.capture({format:'png',transparent:true,scale:1});
                 const bitmap=await createImageBitmap(png);
@@ -1277,8 +1581,9 @@ async function exercise(cdp, f) {
                 const exportedEdge=exported.getImageData(358,150,1,1).data[3];
                 context.constructor.prototype.putImageData=function(){throw Error('Use viewport fallback');};
                 await paint(0);const fallbackSharp=profile();
+                await paint(.7,.25);const fallbackGradual=profile();
                 await paint(.7);const fallbackFocus=profile();
-                return {sharp,focused,fallbackSharp,fallbackFocus,exportedEdge};
+                return {sharp,gradual,focused,fallbackSharp,fallbackGradual,fallbackFocus,exportedEdge};
             } finally {context.constructor.prototype.putImageData=put;viewport.dispose();canvas.remove();}
         })()`);
         for (const [sharp,focused] of [[result.sharp,result.focused],[result.fallbackSharp,result.fallbackFocus]]) {
@@ -1286,6 +1591,11 @@ async function exercise(cdp, f) {
             assert.equal(focused.frontBond,sharp.frontBond,'the close bond retains a crisp edge');
             assert.ok(focused.rear>sharp.rear && focused.rearCenter>160,'the distant atom spreads without an overall opacity factor: '+JSON.stringify({sharp,focused}));
             assert.ok(focused.rearBond>sharp.rearBond,'the distant bond spreads beyond its original edge: '+JSON.stringify({sharp,focused}));
+        }
+        for (const [gradual,focused] of [[result.gradual,result.focused],[result.fallbackGradual,result.fallbackFocus]]) {
+            assert.equal(gradual.front,focused.front);
+            assert.equal(gradual.frontBond,focused.frontBond);
+            assert.ok(gradual.rear<focused.rear && gradual.rearBond<focused.rearBond,JSON.stringify({gradual,focused}));
         }
         assert.ok(result.exportedEdge>0 && result.exportedEdge<255,'transparent PNG includes the defocused bond edge');
     }
@@ -1306,10 +1616,18 @@ async function exercise(cdp, f) {
             await set('全部原子大小 (%)',280);await set('统一成键截断',7.1);await button('应用统一截断');
             await button('撤销');await button('重做');
             await set('键宽度 (%)',215);await set('景深模糊 (%)',56);await button('适应窗口');await button('＋');
+            await clickText('.swb summary','材质与光照');
+            await set('景深模糊斜率 (%)',175);
+            const slopeImage=await canvasImage();
+            await button('撤销');assert.equal(await cdp.eval(field('景深模糊斜率 (%)')+'.valueAsNumber'),100);
+            await button('重做');assert.equal(await cdp.eval(field('景深模糊斜率 (%)')+'.valueAsNumber'),175);
+            assert.equal(await canvasImage(),slopeImage);
+            await screenshot('145-depth-slope','.swb-surface-controls',true);
             await cdp.eval(`[...document.querySelectorAll('.swb-tool-group[aria-labelledby]:not([hidden]) details')].forEach(node=>node.open=true);`);
             await screenshot('113-depth-of-field','.swb-appearance',true);
             await cdp.eval('window.rdtLocale.setLanguage("en")');
-            await wait('depth control switches to English','document.querySelector(".swb-view-controls").innerText.includes("Depth of field blur")');
+            await wait('depth control switches to English','document.querySelector(".swb-appearance").innerText.includes("Depth of field blur") || document.querySelector(".swb-surface-controls[open]")?.innerText.includes("Depth of field blur")');
+            await screenshot('146-depth-slope-en','.swb-surface-controls',true);
             await screenshot('114-depth-of-field-en','.swb-appearance',true);
         }
         console.log('Depth-of-field coverage passed on both viewport renderers and in PNG export');
@@ -1326,6 +1644,10 @@ async function exercise(cdp, f) {
         await button('推荐层间位置');
         await click('.swb-slab-candidates summary');
         await wait('the suggested cut is selected in the candidate list','!!document.querySelector(".swb-slab-option-list button[aria-pressed=true] .swb-slab-recommended")');
+        await wait('candidate has a combined side view before 3D preview','!document.querySelector(".swb-slab-profile").hidden && document.querySelector(".swb-slab-profile").textContent.includes("切面两侧层间距")');
+        assert.match(await cdp.eval('document.querySelector(".swb-slab-profile").textContent'),/下方真空 5 Å.*上方真空 5 Å.*下表面.*上表面/);
+        assert.equal(await cdp.eval(field('锁定侧视比例')+'.checked'),true);
+        await screenshot('143-slab-candidate-profile','.swb-surface-builder',true);
         const selectedCut=await cdp.eval(field('切面偏移（0–1）')+'.valueAsNumber');
         assert.ok(selectedCut>=0 && selectedCut<1);
         const recommendedSlabView=await canvasImage();
@@ -1338,6 +1660,7 @@ async function exercise(cdp, f) {
         await cdp.eval('window.rdtLocale.setLanguage("en")');
         await wait('the crystal cutting controls switch language','(() => {const text=document.querySelector(".swb-slab-option-list button[aria-pressed=true]")?.innerText;return text?.includes("Widest layer gap") && text.includes("Lower surface") && text.includes("layer gap");})()');
         await screenshot('110-cut-plane-en','.swb-slab-candidates',true);
+        await screenshot('144-slab-candidate-profile-en','.swb-surface-builder',true);
         await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
         await button('预览 slab');
         await wait('surface profile shows centered vacuum and selected termination','document.querySelector(".swb-slab-profile").textContent.includes("下方真空 5 Å") && document.querySelector(".swb-slab-profile").textContent.includes("上方真空 5 Å") && !!document.querySelector(".swb-slab-candidates button[aria-pressed=true]")');
@@ -1994,7 +2317,11 @@ async function exercise(cdp, f) {
     await frame(1, 4);
     await cdp.send('Emulation.setDeviceMetricsOverride',{width:960,height:700,deviceScaleFactor:1,mobile:false});
     await wait('narrow workbench fits the canvas above the fold',
-        '(() => {const r=document.querySelector(".swb-view > .swb-canvas").getBoundingClientRect();return r.top<380 && innerHeight-r.top>260 && r.width>470;})()');
+        '(() => {const r=document.querySelector(".swb-view > .swb-canvas").getBoundingClientRect();return r.top<380 && innerHeight-r.top>260 && r.width>470;})()')
+        .catch(async error=>{
+            error.message+=' '+JSON.stringify(await cdp.eval(`Object.fromEntries(['.swb','.swb-view-controls','.swb-camera-controls','.swb-display-controls','.swb-canvas'].map(selector=>[selector,document.querySelector(selector).getBoundingClientRect().toJSON()]))`));
+            throw error;
+        });
     await button('收起工具');
     assert.equal(await cdp.eval('document.querySelector(".swb-inspector-shell").hidden'),true);
     await button('展开工具');
@@ -2100,7 +2427,7 @@ async function exercise(cdp, f) {
     assert.deepEqual(await xyz(), [4.75, 4, 2]);
     await set('a X', 4);
     await button('预览晶胞修改');
-    assert.match(await cdp.eval('document.querySelector(".swb-status").textContent'), /保留哪种坐标/);
+    assert.match(await cdp.eval('document.querySelector(".swb-cell-feedback").textContent'), /保留哪种坐标/);
     await set('晶胞变化时', 'cartesian');
     await button('预览晶胞修改');
     await screenshot("13-cell-edit", ".swb-edit-review", true);
@@ -2274,8 +2601,8 @@ async function exercise(cdp, f) {
     await listing();
     await clickText('#fileList .open .fileName', 'tilted.extxyz');
     await wait('tilted slab loaded', 'document.querySelector(".swb-frame-label")?.textContent.includes("2 个原子")');
-    assert.equal(await cdp.eval(`${field('c 轴扩胞倍数')}.matches(':disabled')`), true);
-    assert.equal(await cdp.eval(`${field('c 轴每侧')}.matches(':disabled')`), true);
+    assert.equal(await cdp.eval(`${field('c 轴终点')}.matches(':disabled')`), true);
+    assert.equal(await cdp.eval(`${field('c 轴终点')}.matches(':disabled')`), true);
     await set('投影', 'orthographic');
     await set('定向观察', 1);
     await cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => { window.fixture.axisView = document.querySelector(".swb-canvas").toDataURL(); resolve(true); })))');
@@ -2294,14 +2621,14 @@ async function exercise(cdp, f) {
     assert.equal(await cdp.eval('document.querySelectorAll(".swb-atom-table tbody tr").length'), 1);
     await click('.swb-atom-table button[aria-label="定位原子 1 · ID 5"]');
     assert.match(await cdp.eval('document.querySelector(".swb-atom-table button[aria-current=true]").textContent'), /#1/);
-    await click('.swb-atom-table button[aria-label="删除原子 1"]');
-    assert.ok(await cdp.eval('document.querySelector(\'.swb-atom-table tr[data-deleted="true"] button[aria-label="还原原子 1"]\')?.textContent==="还原"'));
+    await click('.swb-atom-table button[aria-label="删除原子 ID 5"]');
+    assert.ok(await cdp.eval('document.querySelector(\'.swb-atom-table tr[data-deleted="true"] button[aria-label="还原原子 ID 5"]\')?.textContent==="还原"'));
     assert.equal(await cdp.eval('document.querySelectorAll(".swb-atom-table tbody td").length'),5);
-    await click('.swb-atom-table button[aria-label="还原原子 1"]');
+    await click('.swb-atom-table button[aria-label="还原原子 ID 5"]');
     assert.equal(await cdp.eval('document.querySelector(".swb-atom-table tbody tr").dataset.deleted'),'false');
     await set('按原子 ID 筛选', '');
-    await clickText('.swb summary', '显示周期镜像');
-    await set('a 轴每侧', 1);
+    await clickText('.swb summary', '周期镜像与超胞');
+    await setImageRadius('a',1);
     assert.ok(await cdp.eval('document.querySelector(".swb-tool-group").textContent.includes("额外显示 2 个晶胞")'));
     await clickText('.swb summary', '晶面与晶层');
     await set('晶面位置 t', 0.2);
@@ -2336,21 +2663,7 @@ async function exercise(cdp, f) {
     await atomTableTab();
     assert.equal(await cdp.eval('document.querySelectorAll(".swb-atom-table tbody tr").length'), 2);
     console.log('PASS: skew (1 1 0) clipping, signed layer selection, normal view, filtered table and full-frame export');
-    await set('a 轴扩胞倍数', 2);
-    await set('b 轴扩胞倍数', 2);
-    await button('＋');
-    const zoomedBeforePreview=await canvasImage();
-    await button('预览超胞');
-    const preview = await cdp.eval('document.querySelector(".swb-edit-review").textContent');
-    assert.match(preview, /2 × 2 × 1 超胞 · 原子 2 → 8 · 含固定轴 1 → 4/);
-    assert.match(preview, /c = \(0, 0, 20\)/);
-    assert.match(await cdp.eval('document.querySelector(".swb-tool-group").textContent'), /额外显示 2 个预览超胞镜像/);
-    assert.equal(await cdp.eval('document.querySelector(".swb-export .swb-primary").disabled'), true);
-    await button('取消预览');
-    assert.ok(await cdp.eval('document.querySelector(".swb-frame-label").textContent.includes("2 个原子")'));
-    assert.ok((await canvasImage())===zoomedBeforePreview,'cancelling a supercell preview restores the exact previous viewport');
-    await button('预览超胞');
-    await button('应用修改');
+    await setRanges([[0,2],[0,2],[0,1]]);
     assert.ok(await cdp.eval('document.querySelector(".swb-frame-label").textContent.includes("8 个原子")'));
     await set('小数位数',4);
     await button('导出');
@@ -2426,8 +2739,8 @@ async function exercise(cdp, f) {
     await click('.swb-neighbor-table tbody tr:nth-child(6) button');
     assert.notEqual(await canvasImage(), basicImage, 'a periodic neighbor is highlighted even with mirrors and hull off');
     assert.equal(await cdp.eval('document.querySelector(".swb-neighbor-table [aria-pressed=true]")?.textContent'), '#5 O');
-    await clickText('.swb summary', '显示周期镜像');
-    await set('a 轴每侧', 1);
+    await clickText('.swb summary', '周期镜像与超胞');
+    await setImageRadius('a',1);
     await button('计算邻居');
     assert.match(await coordinationStatus(), /配位数 6/);
     assert.deepEqual(await neighborRows(), expectedOxygen);
@@ -2605,15 +2918,15 @@ async function exercise(cdp, f) {
     await clickText('#fileList .open .fileName', 'crowded.extxyz');
     await wait('dense cell loaded', 'document.querySelector(".swb-frame-label")?.textContent.includes("3200 个原子")');
     await set('显示模式','atoms');
-    await clickText('.swb summary','显示周期镜像');
-    await set('a 轴每侧',1);
+    await clickText('.swb summary','周期镜像与超胞');
+    await setImageRadius('a',1);
     const singleAxis = await canvasImage();
-    await set('b 轴每侧',1);
+    await setImageRadius('b',1);
     assert.match(await cdp.eval('document.querySelector(".swb-tool-group").textContent'), /额外显示 8 个晶胞.*3000 \/ 3200/);
     assert.notEqual(await canvasImage(),singleAxis);
     await clickText('.swb summary','晶胞线框');
     const defaultLines = await canvasImage();
-    await set('线条颜色','#ff32a2'); await set('线宽 (px)',4); await set('不透明度 (%)',42);
+    await set('原胞线条颜色','#ff32a2'); await set('线宽 (px)',4); await set('不透明度 (%)',42);
     const customLines = await canvasImage();
     await screenshot("18-cell-appearance", null, true);
     assert.notEqual(customLines, defaultLines);
@@ -2654,7 +2967,7 @@ async function exercise(cdp, f) {
     await clickText('.swb summary','成键与键长');
     await set('成键方式','direct');
     assert.match(await cdp.eval('document.querySelector(".swb-view-info").textContent'),/0 个推断键/);
-    await clickText('.swb summary','显示周期镜像');
+    await clickText('.swb summary','周期镜像与超胞');
     await cdp.eval(`${field('回卷到原胞（仅显示）')}.click()`);
     assert.match(await cdp.eval('document.querySelector(".swb-view-info").textContent'),/1 个推断键/);
     assert.match(await cdp.eval('document.querySelector(".swb-tool-group").textContent'),/回卷 1 个原子/);
@@ -3409,8 +3722,9 @@ async function exercise(cdp, f) {
     await button('添加晶胞');
     for (const [label,value] of [['a X',4],['b X',1],['b Y',4],['c Z',5]]) await set(label,value);
     for (const label of ['a 边界','b 边界','c 边界']) await set(label,'yes');
-    await button('预览晶胞修改');
     const initialImage=await canvasImage();
+    await button('预览晶胞修改');
+    assert.notEqual(await canvasImage(),initialImage);
     await button('应用修改');
     await wait('validated lattice is immediately used by the workbench','document.querySelector(".swb-view-info button[hidden]") && document.querySelector(".swb-status").textContent.includes("晶胞已应用")');
     const withCell=await canvasImage();
@@ -3455,10 +3769,10 @@ async function exercise(cdp, f) {
     await wait('picked atom reports its independent color','document.querySelector(".swb-selection-pick").textContent.includes("#ff6432")');
     await tab('显示');
     assert.ok(await cdp.eval(`![...document.querySelectorAll('.swb-display-controls button')].some(b=>b.textContent==='晶胞外原子和键')`));
-    await clickText('.swb summary','显示周期镜像');
+    await clickText('.swb summary','周期镜像与超胞');
     assert.ok(await cdp.eval(`(() => {const row=document.querySelector('.swb-periodic .swb-outside-actions');return row.getBoundingClientRect().width>0 && [...row.querySelectorAll('button')].every(b=>b.disabled);})()`));
     await button('显示周围一圈');
-    for (const axis of ['a','b','c']) assert.equal(await cdp.eval(field(axis+' 轴每侧')+'.value'),'1');
+    assert.match(await cdp.eval('document.querySelector(".swb-periodic").innerText'),/额外显示 26 个晶胞/);
     assert.equal(await cdp.eval(field('回卷到原胞（仅显示）')+'.checked'),false);
     await tab('编辑');await set('原子序号（从 1 开始）',2);await button('选择');
     await wait('outside atoms have direct retain and hide controls',
@@ -3469,8 +3783,8 @@ async function exercise(cdp, f) {
     await click('.swb-selection-status button[aria-keyshortcuts=Delete]');
     assert.notEqual(await canvasImage(),beforeHide);
     await atomTableTab();
-    assert.ok(await cdp.eval('document.querySelector(\'.swb-atom-table tr[data-deleted="true"] button[aria-label="还原原子 2"]\')'));
-    await click('.swb-atom-table button[aria-label="还原原子 2"]');
+    assert.ok(await cdp.eval('document.querySelector(\'.swb-atom-table tr[data-hidden="true"] button[aria-label="还原原子 ID 2"]\')'));
+    await click('.swb-atom-table button[aria-label="还原原子 ID 2"]');
     await tab('编辑');await set('原子序号（从 1 开始）',2);await button('选择');
     await tab('显示');await button('保留选中的晶胞外对象');
     await set('晶胞外对象','kept');
@@ -3513,7 +3827,7 @@ async function exercise(cdp, f) {
     await wait('draft recovery point is still available','[...document.querySelectorAll(".swb-session-dialog button")].some(b=>b.textContent==="恢复编辑副本" && !b.disabled)');
     await button('关闭会话管理');
     assert.equal(await cdp.eval(field('全部原子大小 (%)')+'.valueAsNumber'),100);
-    for (const [label,value] of [['格式','extxyz'],['保存位置','local'],['小数位数','10'],['图片格式','png'],['图片分辨率','2'],['晶胞外对象','normal'],['a 轴每侧','0']])
+    for (const [label,value] of [['格式','extxyz'],['保存位置','local'],['小数位数','10'],['图片格式','png'],['图片分辨率','2'],['晶胞外对象','normal'],['a 轴终点','1']])
         assert.equal(await cdp.eval(field(label)+'.value'),value);
     assert.equal(await cdp.eval(field('透明背景')+'.checked'),false);
     await wait('quick deletion restores the original source with no cell','!document.querySelector(".swb-view-info button").hidden');
@@ -3531,7 +3845,7 @@ async function exercise(cdp, f) {
     await button('会话管理');
     assert.equal(await cdp.eval(field('已保存会话')+'.options.length'),1);
     await button('恢复默认视图和导出设置');
-    await wait('reset works with no quick session','document.querySelector(".swb-session-dialog [role=status]").textContent.includes("已恢复视图和导出默认设置")');
+    await wait('reset works with no quick session','document.querySelector(".swb-session-dialog .swb-measure").textContent.includes("已恢复视图和导出默认设置")');
     await button('关闭会话管理'); await button('关闭工作台');
     console.log('PASS: quick session deletion, default viewing and export settings, named session and draft recovery retained');
     await cdp.eval('openStructure('+q(sid)+','+q(pdbRoundtrip)+',"pdb")');
@@ -3561,7 +3875,7 @@ async function exercise(cdp, f) {
     f.files.set(pickPath,pickInput);
     await cdp.eval('openStructure('+q(sid)+','+q(pickPath)+',"extxyz")');
     await wait('dedicated bond fixture rendered','document.querySelector(".swb-path")?.textContent.endsWith("/pick-regression.extxyz") && document.querySelector(".swb-frame-label").textContent.includes("2 个原子")');
-    await clickText('.swb summary','显示周期镜像');
+    await clickText('.swb summary','周期镜像与超胞');
     await cdp.eval('(()=>{const wrap='+field('回卷到原胞（仅显示）')+';if (wrap.checked) wrap.click();})()');
     await clickText('.swb summary','晶胞线框');
     await cdp.eval('(()=>{const cell='+field('显示晶胞')+';if (cell.checked) cell.click();})()');
@@ -3639,13 +3953,13 @@ async function exercise(cdp, f) {
         await mouse('mouseReleased',point.x,point.y,{button:'left',clickCount:1,modifiers});
     };
     const pickMirror=async()=>{
-        await set('a 轴每侧',1);
+        await setImageRadius('a',1);
         await pickMirrorAt(16.7);
         assert.match(await cdp.eval('document.querySelector(".swb-selection-status").innerText'),/ID 2.*\[1, 0, 0\]/);
     };
     const mirrorPickShown='!document.querySelector(".swb-selection-status button[aria-keyshortcuts=Delete]").hidden';
     await pickMirror();
-    await set('a 轴每侧',0);
+    await setImageRadius('a',0);
     assert.equal(await cdp.eval(mirrorPickShown),false,'selection clears when the picked atom image disappears');
     await cdp.eval('document.querySelector(".swb-view > canvas").focus()');
     await cdp.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Delete',code:'Delete',windowsVirtualKeyCode:46});
@@ -3669,16 +3983,16 @@ async function exercise(cdp, f) {
     })()`);
     await canvasImage();
     assert.ok(await keptPixels()>0,'retained outside atom is marked while the controls are open');
-    await clickText('.swb summary','显示周期镜像');
+    await clickText('.swb summary','周期镜像与超胞');
     await canvasImage();
     assert.equal(await keptPixels(),0,'the retention marker is removed when the controls close');
-    await clickText('.swb summary','显示周期镜像');
-    await set('a 轴每侧',0);
+    await clickText('.swb summary','周期镜像与超胞');
+    await setImageRadius('a',0);
     await pickMirrorAt(16.7);
     assert.match(await cdp.eval('document.querySelector(".swb-selection-status").innerText'),/ID 2.*\[1, 0, 0\]/);
     await pickMirrorAt(15.1);
     assert.equal(await cdp.eval(mirrorPickShown),false,'a retained out-of-range atom does not bring the rest of its image along');
-    await set('a 轴每侧',1);
+    await setImageRadius('a',1);
     await pickMirrorAt(15.1);
     assert.match(await cdp.eval('document.querySelector(".swb-selection-status").innerText'),/ID 1.*\[1, 0, 0\]/,'explicitly expanding the range still shows all atoms in that image');
     await button('保存会话'); await button('关闭工作台');
@@ -3755,8 +4069,8 @@ async function exercise(cdp, f) {
     await atomTableTab();
     await click('.swb-selection-status button[aria-keyshortcuts=Delete]');
     assert.equal(await cdp.eval('document.querySelectorAll(".swb-atom-table tbody tr").length'),3);
-    assert.ok(await cdp.eval('document.querySelector(\'.swb-atom-table tr[data-deleted="true"] button[aria-label="还原原子 3"]\')'));
-    await click('.swb-atom-table button[aria-label="还原原子 3"]');
+    assert.ok(await cdp.eval('document.querySelector(\'.swb-atom-table tr[data-hidden="true"] button[aria-label="还原原子 ID 3"]\')'));
+    await click('.swb-atom-table button[aria-label="还原原子 ID 3"]');
     await canvasImage(); assert.deepEqual(await centerPixel(),[219,0,41,255],'the table restores only the atom');
     await tab('显示'); await set('统一成键截断',6.1); await button('应用统一截断');
     await canvasImage(); assert.deepEqual(await centerPixel(),[5,255,49,255],'reapplying the cutoff restores a visually deleted bond');
@@ -3846,9 +4160,9 @@ async function exercise(cdp, f) {
     await cdp.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Delete',code:'Delete',windowsVirtualKeyCode:46});
     await cdp.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Delete',code:'Delete',windowsVirtualKeyCode:46});
     assert.deepEqual(await atomChecks(),[]);
-    assert.equal(await cdp.eval('document.querySelectorAll(".swb-atom-table tr[data-deleted=true]").length'),2);
-    await click('.swb-atom-table button[aria-label="还原原子 1"]');
-    await click('.swb-atom-table button[aria-label="还原原子 2"]');
+    assert.equal(await cdp.eval('document.querySelectorAll(".swb-atom-table tr[data-hidden=true]").length'),2);
+    await click('.swb-atom-table button[aria-label="还原原子 ID 1"]');
+    await click('.swb-atom-table button[aria-label="还原原子 ID 2"]');
     await canvasImage(); assert.deepEqual(await centerPixel(),[219,0,41,255],'restoring atoms does not restore a visually deleted bond');
     await tab('显示'); await set('统一成键截断',6.1); await button('应用统一截断');
     await canvasImage(); assert.deepEqual(await centerPixel(),[5,255,49,255]);
@@ -3858,7 +4172,7 @@ async function exercise(cdp, f) {
     await press(edgePick,8);
     await button('框选'); await button('保存会话');
     await click('.swb-selection-status button[aria-keyshortcuts=Delete]');
-    assert.equal(await cdp.eval('document.querySelectorAll(".swb-atom-table tr[data-deleted=true]").length'),1);
+    assert.equal(await cdp.eval('document.querySelectorAll(".swb-atom-table tr[data-hidden=true]").length'),1);
     assert.deepEqual(await atomChecks(),[]);
     await button('关闭工作台');
     await cdp.eval('openStructure('+q(sid)+','+q(overlapPath)+',"extxyz")');
@@ -3880,7 +4194,7 @@ async function exercise(cdp, f) {
     await set('X 方向 PBC','yes'); await set('Y 方向 PBC','no'); await set('Z 方向 PBC','no');
     await set('类型 → 元素（每行一条；覆盖同类型的文件元素）','1=Si\n2=O'); await button('应用补充信息');
     await chooseAtom(); assert.equal((await xyz())[0],10.5);
-    await clickText('.swb summary','显示周期镜像');
+    await clickText('.swb summary','周期镜像与超胞');
     await cdp.eval('(()=>{const wrap='+field('回卷到原胞（仅显示）')+';if(!wrap.checked)wrap.click();})()');
     await chooseAtom(); assert.equal((await xyz())[0],10.5,'display wrapping keeps the editable source coordinate');
     await button('预览周期回卷'); await button('应用修改');
@@ -3896,7 +4210,7 @@ async function exercise(cdp, f) {
     assert.deepEqual(atomRowAfterWrap,[.5,2.5,3.5,3,0,0]);
     assert.equal(atomRowAfterWrap[0]+10*atomRowAfterWrap[3],30.5,'wrap and export retain the absolute unwrapped LAMMPS position');
     await button('撤销'); await chooseAtom(); assert.equal((await xyz())[0],10.5);
-    await set('a 轴扩胞倍数',2); await button('预览超胞'); await button('应用修改');
+    await setRanges([[0,2],[0,1],[0,1]]);
     await wait('flagged supercell applied','document.querySelector(".swb-frame-label").textContent.includes("4 个原子")');
     const priorSupercellExport=(await saves()).length;
     await button('导出');
@@ -3918,8 +4232,8 @@ async function exercise(cdp, f) {
         await wait('crossing bond fixture rendered','document.querySelector(".swb-path")?.textContent.endsWith("/crossing-endpoint.extxyz") && document.querySelector(".swb-frame-label").textContent.includes("2 个原子")');
     };
     await openCrossing();
-    await clickText('.swb summary','显示周期镜像');
-    assert.equal(await cdp.eval(field('a 轴每侧')+'.value'),'0');
+    await clickText('.swb summary','周期镜像与超胞');
+    assert.equal(await cdp.eval(field('a 轴终点')+'.value'),'1');
     await clickText('.swb summary','晶胞线框'); await button('恢复线框默认');
     await set('结构背景','black');await set('显示模式','ball-stick'); await set('投影','orthographic'); await set('定向观察','2');
     await clickText('.swb summary','原子外观'); await set('全部原子大小 (%)',100); await set('元素外观','O'); await set('颜色选择器','#ff25d7');
@@ -4160,6 +4474,21 @@ async function exercise(cdp, f) {
     assert.equal(pair.length,2);
     assert.match(pair[0].name,/\.inc$/);assert.match(pair[0].text,/&CELL[\s\S]+&COORD/);
     assert.match(pair[1].name,/-fixed\.inp$/);assert.match(pair[1].text,/COMPONENTS_TO_FIX XZ/);
+    await set('CP2K 坐标表示','fractional');await set('文件名前缀','aimd-snapshot');
+    await cdp.eval(`[${field('固定原子片段')},${field('KIND 元素映射')}].forEach(node=>node.click())`);
+    await button('导出');
+    await wait('CP2K review includes the names and the omitted constraints',
+        'document.querySelector(".swb-review").innerText.includes("aimd-snapshot-kind.inc") && document.querySelector(".swb-review").innerText.includes("省略")');
+    await screenshot('149-cp2k-export-options','.swb-export',true);
+    await cdp.eval('window.rdtLocale.setLanguage("en")');
+    await wait('English CP2K export options','document.querySelector(".swb-export").innerText.includes("KIND element mapping")');
+    await screenshot('150-cp2k-export-options-en','.swb-export',true);
+    await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+    await button('接受警告并导出');
+    await wait('custom CP2K files saved','window.fixture.batches.length==='+String(pairBefore+2));
+    const scaledPair=await cdp.eval('window.fixture.batches.at(-1)');
+    assert.deepEqual(scaledPair.map(file=>file.name),['aimd-snapshot.inc','aimd-snapshot-kind.inc']);
+    assert.match(scaledPair[0].text,/SCALED TRUE/);assert.match(scaledPair[1].text,/ELEMENT /);
     await button('生成 CP2K 输入');
     await wait('CP2K visual generator opens from current frame','document.querySelector("dialog.cp2k-builder")?.open===true');
     assert.match(await cdp.eval('document.querySelector(".cp2k-builder-status").textContent'),/价电子数/);
@@ -4171,7 +4500,14 @@ async function exercise(cdp, f) {
         const cutoff=${builderField('CUTOFF（Ry）')};
         cutoff.dispatchEvent(new PointerEvent('pointerenter'));
         return document.querySelector(".cp2k-builder-help").textContent;
-    })()`),/最细实空间网格/);
+    })()`),/最细实空间网格.*300、400、500/);
+    await clickText('.cp2k-builder .rdt-pane.is-active summary','参数取值指南');
+    assert.match(await cdp.eval('document.querySelector(".cp2k-builder .rdt-pane.is-active .cp2k-builder-guide").innerText'),/1e-8/);
+    await screenshot('151-cp2k-numeric-guide','.cp2k-builder .rdt-pane.is-active .cp2k-builder-guide',true);
+    await cdp.eval('window.rdtLocale.setLanguage("en")');
+    await wait('English CP2K guidance','document.querySelector(".cp2k-builder .rdt-pane.is-active").innerText.includes("Parameter value guide")');
+    await screenshot('152-cp2k-numeric-guide-en','.cp2k-builder .rdt-pane.is-active .cp2k-builder-guide',true);
+    await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
     await clickText('.cp2k-builder [role=tab]','计算参数');
     await builderSet('时间步长（fs）',.25);
     await wait('input preview updates for MD with a linked structure',

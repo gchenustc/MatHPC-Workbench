@@ -1,7 +1,8 @@
 import {exportStructure, exportWorkbenchStructure, canWriteLammps} from './index.mjs';
 import {mountLammpsSettings, applyLammpsSettings, isLammpsMetadataWarning} from './lammps-settings.mjs';
 import {bondImagePlacement, imageAtomShown, mountViewport, PRIMARY_IMAGE} from './visual/viewport.mjs';
-import {buildSupercell, coordinateTransform, crystalLayer, knownPeriodicAxes, mirrorAtomSample, moveAtom, periodicDisplayImages, transformCell, wrapPeriodic} from './geometry-edit.mjs';
+import {coordinateTransform, crystalLayer, knownPeriodicAxes, MAX_DISPLAY_OFFSET, mirrorAtomSample, moveAtom, periodicBoundaryImages, resizeSupercell,
+  periodicDisplayRegion, SINGLE_CELL_RANGE, transformCell, validatePeriodicRange, wrapPeriodic} from './geometry-edit.mjs';
 import {sub, dot, cross, norm, isAngstrom, findBonds, pairKey, pairCutoff, measurementPoints, ATOM_BOND_LIMIT, MAX_BONDS} from './visual/bonds.mjs';
 import {findNeighbors, coordinationPolyhedron, POLYHEDRON_LIMIT} from './visual/coordination.mjs';
 import {elementStyle, constraintState, matchingAtoms, editConstraints, CONSTRAINTS, hasFixedAxis, FIXED_OUTLINE_COLOR} from './visual/elements.mjs';
@@ -21,7 +22,7 @@ import {openBatchJournal,remainingBatchEntries} from './batch-journal.mjs';
 import {mountWorkbenchGuide} from './workbench-guide.mjs';
 import {listStructureJobs,jobEvent,jobPrefix} from './task-ledger.mjs';
 import {mountSelectionPanel} from './selection-panel.mjs';
-import {mountAtomRows} from './atom-table.mjs';
+import {atomOrderWithRemoved,mountAtomRows} from './atom-table.mjs';
 import {readScenePicks,saveScenePicks} from './selection-session.mjs';
 import {mountTrajectoryPanel} from './trajectory-panel.mjs';
 import {mountTrajectoryEvents} from './trajectory-events-view.mjs';
@@ -30,7 +31,7 @@ import {mountDopingPanel} from './doping-panel.mjs';
 import {mountOpacityEditor,readOpacityOverrides} from './opacity-controls.mjs';
 import {mountElementColor} from './element-color.mjs';
 import {mountStylePresets,styleFamily,atomLayoutKey} from './style-presets.mjs';
-import {createPeriodicVisibility,visibilityAtomKey} from './periodic-visibility.mjs';
+import {createPeriodicVisibility,remapPeriodicOverrides,visibilityAtomKey} from './periodic-visibility.mjs';
 
 const AXES = ['X', 'Y', 'Z'];
 const CELL_AXES = ['a', 'b', 'c'];
@@ -80,7 +81,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const drafts = storageKey && openDraftStore(win);
   const batchJournal = storageKey && openBatchJournal(win);
   let draftSave = Promise.resolve();
+  let sessionWriting=false;
   const recoveryHashes = new WeakMap();
+  const fieldLabels=new WeakMap();
   function el(tag, cls = '', text = '') {
     const node = doc.createElement(tag);
     if (cls) node.className = cls;
@@ -94,6 +97,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     return node;
   }
   function field(label, input, description) {
+    fieldLabels.set(input,label);
     const wrapper = el('label', 'swb-field');
     const caption = el('span','',label);
     wrapper.append(caption,input);
@@ -206,8 +210,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   let scrubTimer = null, scrubTarget = null, scrubRead = null;
   let exportReview = null, exporting = false, editReview = null;
   let exportingImage = false, canvasUnavailable = false;
-  const defaultCellStyle = {visible:true, color:'', width:1, opacity:1};
-  const defaultAppearance = () => ({size:1,atomOpacity:1,depthBlur:0,ambient:.31, background:'default', custom:'#243348', styles:new Map(), cell:{...defaultCellStyle},
+  const defaultCellStyle = {visible:true,color:'',line:'auto',mirrorColor:'',mirrorLine:'dash',divisions:true,width:1,opacity:1};
+  const cellLineStyles=[['solid','实线'],['dash','虚线'],['dot','点线']];
+  const defaultAppearance = () => ({size:1,atomOpacity:1,depthBlur:0,depthSlope:1,ambient:.31, background:'default', custom:'#243348', styles:new Map(), cell:{...defaultCellStyle},
     wrap:false, material:'gloss', light:'left', intensity:.72, shadows:false,
     bond:{material:'cylinder',width:1,opacity:1,scheme:'element',color:'#8ea5c0'}});
   const appearance = defaultAppearance();
@@ -220,6 +225,10 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const cell = saved?.cell;
     if (typeof cell?.visible === 'boolean') appearance.cell.visible = cell.visible;
     if (validColor(cell?.color) || cell?.color === '') appearance.cell.color = cell.color;
+    if (validColor(cell?.mirrorColor) || cell?.mirrorColor === '') appearance.cell.mirrorColor = cell.mirrorColor;
+    if (cell?.line==='auto' || cellLineStyles.some(([key])=>key===cell?.line)) appearance.cell.line=cell.line;
+    if (cellLineStyles.some(([key])=>key===cell?.mirrorLine)) appearance.cell.mirrorLine=cell.mirrorLine;
+    if (typeof cell?.divisions==='boolean') appearance.cell.divisions=cell.divisions;
     if (cell?.width >= .5 && cell.width <= 6 && Number.isFinite(cell.width)) appearance.cell.width = cell.width;
     if (cell?.opacity >= 0 && cell.opacity <= 1 && Number.isFinite(cell.opacity)) appearance.cell.opacity = cell.opacity;
     if (typeof saved?.wrap === 'boolean') appearance.wrap = saved.wrap;
@@ -229,6 +238,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     if (typeof saved?.shadows === 'boolean') appearance.shadows = saved.shadows;
     if (Number.isFinite(saved?.atomOpacity) && saved.atomOpacity>=0 && saved.atomOpacity<=1) appearance.atomOpacity=saved.atomOpacity;
     if (Number.isFinite(saved?.depthBlur) && saved.depthBlur>=0 && saved.depthBlur<=1) appearance.depthBlur=saved.depthBlur;
+    if (saved) appearance.depthSlope=Number.isFinite(saved.depthSlope) && saved.depthSlope>=0 && saved.depthSlope<=4 ? saved.depthSlope : 1;
     if (Number.isFinite(saved?.ambient) && saved.ambient>=0 && saved.ambient<=1) appearance.ambient=saved.ambient;
     const bond = saved?.bond;
     if (bondMaterials.some(([key]) => key === bond?.material)) appearance.bond.material = bond.material;
@@ -246,11 +256,12 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   let atomBasis = 'cartesian', atomTransform = null, displayedPosition = null;
   const checkedAtoms=new Set(), checkedMirrors=new Map(), checkedBonds=new Map();
+  const restorationAtoms=new Set();
   let revealAtomGroup=false, atomPickScope=null, atomScopeCache={};
   let coordination = null, coordinationUnits = null, neighborPage = 0, pickedNeighbor = -1;
   let planeState = null, planeUnits = null, layerFilterCache = {};
   const hiddenAtoms = new Set(), hiddenPrimaryBonds = new Set();
-  const sourceHistory={undo:[],redo:[]};
+  const sourceHistory={undo:[],redo:[],start:0};
   let lastDisplay;
   const stepCache = new Map();
   const active = () => draftView ? draft?.frame : sourceFrame;
@@ -282,19 +293,21 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     await draftSave;
     if (!disposed) { dispose(); onClose?.(); }
   });
-  const saveSessionButton = button('保存会话',saveSession);
+  const saveSessionButton = button('保存会话',()=>void saveSession(false));
   saveSessionButton.hidden = !storageKey;
   const manageSessions = button('会话管理',openSessions);
   manageSessions.hidden = !storageKey;
   const headActions=el('div','swb-header-actions');
-  const openAtomTable=button('打开原子表',()=>{
+  function revealAtomTable() {
     revealInspector(atomTable);
     inspectorTabs.tablist.querySelector('[aria-selected=true]')?.focus();
-  });
-  help.add(openAtomTable,'在画布旁打开原子表，查看、筛选和选择当前结构的原子。');
+  }
+  let canvasToolsCollapsed=false;
+  const toggleCanvasTools=button('收起画布工具',()=>setCanvasToolsCollapsed(!canvasToolsCollapsed));
+  toggleCanvasTools.setAttribute('aria-expanded','true');
   const toggleTools=button('收起工具',()=>showInspector(inspectorShell.hidden));
   toggleTools.setAttribute('aria-expanded','true');
-  headActions.append(saveSessionButton,manageSessions,openAtomTable,toggleTools,close);
+  headActions.append(saveSessionButton,manageSessions,toggleCanvasTools,toggleTools,close);
   heading.append(intro,headActions);
 
   const nav = el('div', 'swb-toolbar swb-frames');
@@ -328,6 +341,21 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const switchView = button('查看原始帧', switchFrameView);
   const undo = button('撤销', () => restore('undo', 'redo'));
   const redo = button('重做', () => restore('redo', 'undo'));
+  const historyPane=el('section','swb-history-pane');historyPane.hidden=true;
+  historyPane.setAttribute('aria-label','操作历史');
+  const historyList=el('ol','swb-history-list');
+  const showHistory=button('操作历史',()=>{
+    setHistoryOpen(historyPane.hidden || inspectorShell.hidden);
+  });
+  showHistory.setAttribute('aria-expanded','false');
+  const restoreInitial=button('恢复初始结构',resetInitial);
+  const historyHeader=el('header','swb-toolbar');
+  historyHeader.append(el('h3','','操作历史'),button('返回工具',()=>setHistoryOpen(false)));
+  const historyActions=el('div','swb-toolbar');
+  historyActions.append(restoreInitial);
+  historyPane.append(historyHeader,
+    el('p','swb-hint','点击任意步骤可定位。若从较早的步骤开始新的操作，之后的步骤会被替换。恢复初始结构后也可撤销。'),
+    historyList,historyActions);
   undo.setAttribute('aria-keyshortcuts','Control+Z Meta+Z');
   redo.setAttribute('aria-keyshortcuts','Control+Y Control+Shift+Z Meta+Shift+Z');
   help.add(undo,'撤销上一个结构编辑、显示或视角操作。快捷键 Ctrl+Z。');
@@ -424,21 +452,13 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     recordCamera(before);
   });
   const rotationAxis=choices([['0','X（水平）'],['1','Y（竖直）'],['2','Z（垂直屏幕）']]);
-  const angleOptions=[5,10,15,30,45,60,90,180,-5,-10,-15,-30,-45,-60,-90].map(angle=>[String(angle),`${angle}°`]);
-  const rotationAngle=choices([...angleOptions,['custom','自定义角度']]);
-  const customAngle=input('number',{step:'any',required:true});
+  const customAngle=input('number',{step:'any',required:true,placeholder:'例如 5'});
   const customAngleField=field('自定义角度 (°)',customAngle);
   customAngleField.classList.add('swb-custom-angle');
-  const syncRotationAngle=()=>{customAngleField.hidden=rotationAngle.value!=='custom';};
-  syncRotationAngle();
   const rotateFixed=button('旋转视图',()=>{
-    const angle=rotationAngle.value==='custom' ? customAngle.valueAsNumber : Number(rotationAngle.value);
+    const angle=customAngle.valueAsNumber;
     if (!Number.isFinite(angle)) {customAngle.reportValidity();return;}
     if (angle%360) cameraAction(()=>viewport.rotateAboutScreenAxis(Number(rotationAxis.value),(angle%360)*Math.PI/180));
-  });
-  rotationAngle.addEventListener('change',()=>{
-    syncRotationAngle();
-    if (!customAngleField.hidden) customAngle.focus({preventScroll:true});
   });
   customAngle.addEventListener('keydown',event=>{
     if (event.key==='Enter' && !event.isComposing) {event.preventDefault();rotateFixed.click();}
@@ -489,13 +509,71 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     planeState = null; renderPlanePanel(); refreshLayerSelection();
   });
   const imagePanel = el('details', 'swb-bond-settings swb-periodic');
-  const imageRow = el('div', 'swb-toolbar');
-  const imageRadius = CELL_AXES.map(axis => {
-    const radius = choices([['0','0'], ['1','1'], ['2','2']]);
-    imageRow.append(field(`${axis} 轴每侧`, radius));
-    radius.addEventListener('change', () => { const before=viewport.camera();renderVisual();viewport.fit();rememberDisplay(undefined,before); });
-    return radius;
+  let periodicRange=SINGLE_CELL_RANGE, boundary={enabled:false,unit:'fractional',thresholds:[null,null,null]};
+  const expansion=()=>draftView ? draft?.expansion : undefined;
+  let imageGeometry,tableImageDelta=PRIMARY_IMAGE.delta;
+  const imageForm=el('form','swb-periodic-range');
+  const imageAxes=el('div','swb-periodic-axes');
+  const imageBounds = CELL_AXES.map(axis => {
+    const row=el('div','swb-periodic-axis');
+    const values=['起点','终点'].map((label,i)=>{
+      const control=input('number',{min:-MAX_DISPLAY_OFFSET,max:MAX_DISPLAY_OFFSET,step:1,required:true,value:String(i)});
+      row.append(field(`${axis} 轴${label}`,control));
+      return control;
+    });
+    imageAxes.append(row);
+    return values;
   });
+  const imageError=el('p','swb-hint');imageError.setAttribute('role','status');imageError.hidden=true;
+  const imageActions=el('div','swb-toolbar');
+  imageForm.append(imageAxes,imageActions,imageError);
+  function periodicError(node,text='') {node.textContent=text;node.hidden=!text;}
+  function updatePeriodicView(label) {
+    renderVisual();rememberDisplay(undefined,undefined,label);
+  }
+  function updateExpansion() {
+    if (!active()?.cell || loading || editReview) return;
+    try {
+      const axes=knownPeriodicAxes(expansion()?.base ?? active());
+      const ranges=imageBounds.map((row,i)=>axes[i] ? row.map(node=>node.valueAsNumber) : SINGLE_CELL_RANGE[i]);
+      validatePeriodicRange(ranges);
+      periodicError(imageError);
+      if (!editable()) {
+        if (JSON.stringify(ranges)===JSON.stringify(SINGLE_CELL_RANGE)) return;
+        copyFrame();
+        if (!editable()) return;
+      }
+      const current=active(), prior=expansion();
+      if (JSON.stringify(ranges)===JSON.stringify(prior?.bounds ?? SINGLE_CELL_RANGE)) return;
+      const result=resizeSupercell(prior?.base ?? current,ranges,prior,current,draft.removed.keys());
+      const records=outside.entries();
+      const priorDisplay=displayedFrame(),nextDisplay=wrapForDisplay(result.frame).frame;
+      const migrated=records.length ? remapPeriodicOverrides(records,priorDisplay,nextDisplay,prior,result.expansion,
+        records.some(record=>record.kind==='bond') ? inferBonds(nextDisplay).bonds : []) : null;
+      const nextRemoved=new Map();
+      const generatedIds=new Map(result.expansion.generated.atoms.filter(atom=>draft.removed.has(atom.id)).map(atom=>[atom.id,atom]));
+      const oldGenerated=draft.removed.size && new Map(prior?.generated.atoms.map(atom=>[atom.id,atom]));
+      for (const [id,record] of draft.removed) {
+        const old=oldGenerated && oldGenerated.get(id), next=generatedIds.get(id);
+        if (next || !old)
+          nextRemoved.set(id,next && result.keptAtom ? {...record,atom:result.keptAtom(record.atom,old,next)} : record);
+      }
+      const label='设定超胞范围 · '+ranges.map(([lo,hi])=>hi-lo).join(' × ');
+      change(result.frame,result.frame.atoms.findIndex(atom=>atom.id===current.atoms[selected]?.id),[],false,label,
+        {expansion:ranges.every(([lo,hi])=>lo===0 && hi===1) ? null : result.expansion,removed:nextRemoved,resetMirrors:true,
+          outsideRecords:migrated?.rows,
+          framing:viewport.captureRelativeView()});
+      if (migrated) message(`继承 ${migrated.rows.length} 项晶胞外设置 · ${migrated.inside} 项已进入晶胞内 · ${migrated.unmatched} 项无法对应`);
+    } catch (error) {periodicError(imageError,errorText(error));}
+  }
+  onSubmit(imageForm,updateExpansion);
+  for (const row of imageBounds) for (const node of row) {
+    node.addEventListener('change',updateExpansion);
+    node.addEventListener('keydown',event=>{
+      if (event.key==='Enter' && !event.isComposing) {event.preventDefault();updateExpansion();}
+    });
+  }
+  imageForm.addEventListener('input',()=>periodicError(imageError));
   const imageStatus = el('div', 'swb-hint');
   imageStatus.setAttribute('role', 'status');
   const imagePicked=el('div','swb-hint');imagePicked.setAttribute('role','status');
@@ -508,6 +586,57 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const outsideMode=choices([['normal','按周期镜像范围显示'],['kept','晶胞外只显示已保留对象']]);
   const mirrorStyle=choices([['dash','虚线轮廓'],['solid','与原胞相同'],['translucent','半透明球']]);
   const showOutside=button('显示周围一圈',showOutsideObjects);
+  showOutside.setAttribute('aria-pressed','false');
+  imageActions.append(showOutside);
+  const edgeForm=el('form','swb-boundary-form');
+  const edgeToggle=input('checkbox');
+  const edgeMode=choices([['fractional','分数坐标'],['cartesian','笛卡尔距离']]);
+  const edgeApply=submitButton('应用边缘阈值');
+  const edgeStatus=el('p','swb-hint');edgeStatus.setAttribute('role','status');
+  const edgeError=el('p','swb-hint');edgeError.setAttribute('role','status');edgeError.hidden=true;
+  const edgeControls=el('div','swb-toolbar');
+  const edgeInputs=CELL_AXES.map(axis=>input('number',{min:0,step:'any',placeholder:'默认'}));
+  edgeControls.append(field('阈值坐标',edgeMode,'笛卡尔距离按到对应晶胞面的垂直距离计算，单位与当前结构一致。'),
+    ...edgeInputs.map((node,i)=>field(`${CELL_AXES[i]} 轴阈值`,node)),edgeApply);
+  edgeForm.append(field('补全边缘原子和键',edgeToggle,'补全最外层的面、棱和角。留空或填 0 只补全恰好位于晶胞面上的原子。'),
+    edgeControls,edgeError,edgeStatus);
+  edgeToggle.addEventListener('change',()=>{
+    boundary={...boundary,enabled:edgeToggle.checked};
+    updatePeriodicView('补全边缘原子和键');
+  });
+  onSubmit(edgeForm,()=>{
+    const unit=edgeMode.value, axes=knownPeriodicAxes(displayedFrame());
+    const thresholds=edgeInputs.map((node,i)=>axes[i] && node.value ? node.valueAsNumber : null);
+    if (thresholds.some(value=>value!==null && (!Number.isFinite(value) || value<0 || unit==='fractional' && value>.5))) {
+      periodicError(edgeError,'分数阈值须在 0 到 0.5 之间，笛卡尔距离须为非负数。');return;
+    }
+    boundary={...boundary,unit,thresholds};
+    periodicError(edgeError);
+    if (boundary.enabled) updatePeriodicView('应用边缘阈值');
+    else {renderVisual();rememberDisplay(undefined,undefined,'应用边缘阈值');}
+  });
+  edgeForm.addEventListener('input',()=>periodicError(edgeError));
+  function capturePeriodicView() {return {ranges:periodicRange,boundary};}
+  function syncPeriodicControls() {
+    const ranges=expansion()?.bounds ?? SINGLE_CELL_RANGE;
+    imageBounds.forEach((row,i)=>row.forEach((node,j)=>{node.value=String(ranges[i][j]);}));
+    edgeToggle.checked=boundary.enabled;
+    edgeMode.value=boundary.unit;
+    edgeInputs.forEach((node,i)=>{node.value=boundary.thresholds[i] ?? '';});
+    periodicError(imageError);periodicError(edgeError);
+  }
+  function restorePeriodicView(view,legacy,deferred=false) {
+    const oldRadii=['imageA','imageB','imageC'].map(key=>Number(legacy?.[key]));
+    const legacyRanges=oldRadii.map(n=>Number.isInteger(n) && n>=0 && n<=2 ? [-n,n+1] : [0,1]);
+    try {periodicRange=validatePeriodicRange(view?.ranges ?? legacyRanges);}
+    catch {periodicRange=SINGLE_CELL_RANGE;}
+    const unit=view?.boundary?.unit==='cartesian' ? 'cartesian' : 'fractional';
+    boundary={enabled:view?.boundary?.enabled===true,unit,thresholds:CELL_AXES.map((_,i)=>{
+      const value=view?.boundary?.thresholds?.[i];
+      return Number.isFinite(value) && value>=0 && (unit==='cartesian' || value<=.5) ? value : null;
+    })};
+    if (!deferred) syncPeriodicControls();
+  }
   const outsideList=el('div','swb-outside-list'),outsideActions=el('div','swb-toolbar swb-outside-actions');
   const outsidePager=el('div','swb-toolbar'), outsidePageLabel=el('span','swb-hint');
   const outsidePrevious=button('上一页',()=>{outsidePage--; renderOutsideRecords();});
@@ -527,17 +656,10 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   function showOutsideObjects() {
     const frame=active();
     if (!frame?.cell || loading || editReview?.showFrame) return;
-    const before=viewport.camera();
     const periodic=knownPeriodicAxes(frame);
-    outsideMode.value='normal';
-    viewWrap.checked=appearance.wrap=false;
-    renderMode.value='ball-stick';
-    for (const [i,radius] of imageRadius.entries()) if (periodic[i] && radius.value==='0') radius.value='1';
-    selectOutside(undefined); clearBondSelection();
-    renderPlanePanel(); renderMeasure(); viewport.fit();
-    rememberDisplay(undefined,before);
-    message(periodic.some(Boolean) ? '在画布点选晶胞外的原子或键，选择保留或隐藏。'
-      : '当前没有已确认的周期轴。仍可选择坐标实际位于晶胞外的原子或键。');
+    const enabled=!periodicRange.some(([start,end])=>start!==0 || end!==1);
+    periodicRange=enabled ? periodic.map(axis=>axis ? [-1,2] : [0,1]) : SINGLE_CELL_RANGE;
+    updatePeriodicView(enabled ? '显示周围一圈' : '隐藏周围一圈');
   }
   function applyOutside(state) {
     if (loading || editReview?.showFrame) return false;
@@ -545,7 +667,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const before=visibilityState();
     const changed=[...atoms,...mirrors,...bonds].map(([,record])=>record).filter(record=>outside.set(record,state));
     if (!changed.length) return false;
-    recordHistory({visibility:before});
+    recordHistory({visibility:before,label:state==='keep' ? '保留晶胞外对象' : '隐藏晶胞外对象'});
     if (state==='hide') {
       const indices=new Set(atoms.map(([index])=>index));
       for (const index of indices) checkedAtoms.delete(index);
@@ -565,7 +687,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   function renderOutside(frame) {
     const available=Boolean(frame?.cell) && !loading && !editReview?.showFrame;
-    showOutside.disabled=outsideMode.disabled=!available;
+    showOutside.disabled=!available || !knownPeriodicAxes(frame).some(Boolean) || outsideMode.value==='kept';
+    outsideMode.disabled=!available;
+    showOutside.setAttribute('aria-pressed',String(periodicRange.some(([start,end])=>start!==0 || end!==1)));
     const targets=available ? Object.values(outsideSelection()).flat() : [];
     const count=targets.length,picked=targets[0]?.[1];
     pinOutside.disabled=hideOutside.disabled=!count;
@@ -604,31 +728,40 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const imageRange = el('div','swb-periodic-section');
   const wrapControls = el('div','swb-toolbar');
   wrapControls.append(field('回卷到原胞（仅显示）',viewWrap),wrapStatus);
-  imageRow.append(showOutside);
-  imageRange.append(el('h4','','镜像范围'),imageRow,imageStatus,wrapControls,
+  imageRange.append(el('h4','','晶胞范围'),el('p','swb-hint','范围包含起点，终点是外边界。按 Enter 或离开输入框后更新；0 到 1 仅取一个晶胞。'),imageForm,imageStatus,wrapControls,
     field('晶胞外原子样式',mirrorStyle));
   const outsideEdit = el('div','swb-periodic-section');
   outsideEdit.append(el('h4','','保留或隐藏所选'),outsideActions,
-    field('晶胞外对象',outsideMode,'选择只显示已保留对象后，晶胞外只留下标记过的原子和键。'),keptMarkNote,outsideList,outsidePager);
+    field('晶胞外对象',outsideMode,'选择只显示已保留对象后，晶胞外只留下标记过的原子和键。'),edgeForm,keptMarkNote,outsideList,outsidePager);
   imagePanel.addEventListener('toggle',()=>{if (root.isConnected && active()) renderVisual();});
-  imagePanel.append(el('summary', '', '显示周期镜像'),imageRange,outsideEdit);
-  help.add(imagePanel.firstElementChild,'控制周期镜像范围，也可在画布上逐个保留或隐藏晶胞外的原子与键。');
+  imagePanel.append(el('summary', '', '周期镜像与超胞'),imageRange,outsideEdit);
+  help.add(imagePanel.firstElementChild,'有效范围直接生成工作副本中的超胞。可撤销范围修改，也可逐个保留或隐藏晶胞外的原子与键。');
   const cellLines = el('details', 'swb-bond-settings swb-cell-style');
   const cellStyleRow = el('div','swb-toolbar');
   const cellColor = input('color',{value:appearance.cell.color || '#79a8c7'});
+  const cellLine=choices([['auto','随周期边界'],...cellLineStyles]);
+  const mirrorCellColor=input('color',{value:'#657990'});
+  const mirrorCellLine=choices(cellLineStyles);
+  mirrorCellLine.value=defaultCellStyle.mirrorLine;
+  const cellDivisions=input('checkbox',{checked:true});
   const cellWidth = input('number',{min:.5,max:6,step:.1,value:String(appearance.cell.width)});
   const cellOpacity = input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.cell.opacity))});
   const resetCellStyle = button('恢复线框默认', () => {
     appearance.cell = {...defaultCellStyle};
-    cellToggle.checked = true;
-    cellColor.value = '#79a8c7'; syncCellWidth(1); syncCellOpacity(100);
-    viewport.showCell(true); saveAppearance();
+    syncAppearanceControls(); saveAppearance();
   });
-  cellStyleRow.append(field('显示晶胞', cellToggle),field('线条颜色',cellColor),field('线宽 (px)',cellWidth),
+  cellStyleRow.append(field('显示晶胞', cellToggle),field('显示内部子胞分界',cellDivisions),field('线宽 (px)',cellWidth),
     field('不透明度 (%)',cellOpacity),resetCellStyle);
-  cellLines.append(el('summary','','晶胞线框'),cellStyleRow,
-    el('p','swb-hint','实线表示周期边界，虚线表示非周期边界，点线表示边界未知。镜像晶胞使用短虚线。'));
+  const cellPrimaryRow=el('div','swb-toolbar'),cellMirrorRow=el('div','swb-toolbar');
+  cellPrimaryRow.append(field('原胞线条颜色',cellColor),field('原胞线型',cellLine));
+  cellMirrorRow.append(field('子胞线条颜色',mirrorCellColor),field('子胞线型',mirrorCellLine));
+  cellLines.append(el('summary','','晶胞线框'),cellStyleRow,cellPrimaryRow,cellMirrorRow,
+    el('p','swb-hint','关闭内部子胞分界后，仅绘制超胞的外框。'));
   cellColor.addEventListener('input', () => { appearance.cell.color = cellColor.value; saveAppearance(); });
+  mirrorCellColor.addEventListener('input',()=>{appearance.cell.mirrorColor=mirrorCellColor.value;saveAppearance();});
+  cellLine.addEventListener('change',()=>{appearance.cell.line=cellLine.value;saveAppearance();});
+  mirrorCellLine.addEventListener('change',()=>{appearance.cell.mirrorLine=mirrorCellLine.value;saveAppearance();});
+  cellDivisions.addEventListener('change',()=>{appearance.cell.divisions=cellDivisions.checked;saveAppearance();});
   const syncCellWidth = commitNumber(cellWidth,value => {appearance.cell.width = value; saveAppearance();});
   const syncCellOpacity = commitNumber(cellOpacity,value => {appearance.cell.opacity = value/100; saveAppearance();});
   const canvas = el('canvas', 'swb-canvas');
@@ -653,18 +786,28 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     rotatePan.title=box ? '切回点选可切换左键旋转与平移。' : '';
     pickPoint.setAttribute('aria-pressed',String(!box));
     pickBox.setAttribute('aria-pressed',String(box));
-    hint.textContent=box ? '拖动框选 · Shift 拖动追加 · 右键拖动平移 · Delete 删除所选'
+    hint.textContent=box ? '拖动框选 · Shift 拖动追加 · 右键拖动平移 · Delete 隐藏所选'
       : '拖动旋转 · Shift / 右键拖动平移 · Shift 点选多个原子或键 · 滚轮缩放';
+  }
+  for (const control of [pickPoint,pickBox]) control.addEventListener('click',()=>{
+    if (editReview) cancelEditPreview();
+  });
+  function setCanvasToolsCollapsed(collapsed) {
+    canvasToolsCollapsed=collapsed;
+    controls.hidden=collapsed || canvasUnavailable;
+    toggleCanvasTools.setAttribute('aria-expanded',String(!controls.hidden));
+    toggleCanvasTools.textContent=collapsed ? '展开画布工具' : '收起画布工具';
+    renderImageSize();
   }
   const zoomIn = button('＋', () => viewport.zoom(1.2)), zoomOut = button('－', () => viewport.zoom(1 / 1.2));
   zoomIn.setAttribute('aria-label','放大'); zoomOut.setAttribute('aria-label','缩小');
   const historyTools=el('div','swb-toolbar swb-edit-history');
   historyTools.setAttribute('role','group');historyTools.setAttribute('aria-label','编辑历史');
-  historyTools.append(undo,redo);
+  historyTools.append(undo,redo,showHistory);
   cameraControls.append(pickTools, rotatePan, zoomIn, zoomOut, button('适应窗口', () => cameraAction(()=>viewport.fit())), button('重置视图', () => cameraAction(()=>viewport.reset())),historyTools);
   displayControls.append(field('显示模式', renderMode), field('投影', projection), field('定向观察', direction),
     field('屏幕旋转轴',rotationAxis,'X 沿屏幕向右，Y 沿屏幕向上，Z 指向观察者。可旋转有晶胞或无晶胞的结构。'),
-    field('旋转角度',rotationAngle),customAngleField,rotateFixed);
+    customAngleField,rotateFixed);
   const hint=el('p','swb-hint swb-view-hint');
   const legend = el('details', 'swb-legend'); legend.open = true;
   const legendElements = el('ul', 'swb-legend-list');
@@ -679,6 +822,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   legendBody.setAttribute('aria-label','元素图例');
   legendBody.append(legendElements,fixedLegend);
   legend.append(el('summary','','元素图例'),legendBody);
+  legend.addEventListener('toggle',()=>{legendBody.hidden=!legend.open;});
   controls.append(cameraControls,legend,displayControls);
   const bondSettings = el('details', 'swb-bond-settings');
   const bondLabels = input('checkbox');
@@ -739,8 +883,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const atomOpacity=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.atomOpacity))});
   const depthBlur=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.depthBlur))});
   appearanceRow.append(field('原子不透明度 (%)',atomOpacity,'总体默认 100%。可在下方为选中或筛选出的原子设置独立数值。'));
-  const depthControl=field('景深模糊 (%)',depthBlur,'根据相机距离同时模糊远处的原子和键，近处保持清晰。设为 0 可关闭。');
-  depthControl.classList.add('swb-depth-blur');displayControls.append(depthControl);
+  const depthControl=field('景深模糊 (%)',depthBlur,'设置远处原子和键的最大模糊强度。');
   const pairA=choices([]),pairB=choices([]);
   const applyOpacity=map=>(keys,value)=>{
     for (const key of keys) {if (value===undefined) map.delete(key);else map.set(key,value);}
@@ -765,12 +908,16 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const intensity=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.intensity))});
   const ambient=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.ambient))});
   const shadows = input('checkbox',{checked:appearance.shadows});
+  const depthSlope=input('number',{min:0,max:400,step:1,value:String(100*appearance.depthSlope)});
   lightingRow.append(field('表面材质',material,'同一表面材质和光照同时作用于原子和键。'),field('光照方向',light),field('光照强度 (%)',intensity),field('环境补光 (%)',ambient,'补充暗面光线，降低阴影反差。'),field('投影阴影',shadows));
-  lightingPanel.append(el('summary','','材质与光照'),lightingRow);
+  const depthControls=el('div','swb-toolbar');
+  depthControls.append(depthControl,field('景深模糊斜率 (%)',depthSlope,'100% 是默认增长速度。降低数值会让模糊随深度变化得更缓，增大数值会更快达到最大强度。'));
+  lightingPanel.append(el('summary','','材质与光照'),lightingRow,depthControls);
   material.addEventListener('change',() => {appearance.material = material.value; saveAppearance();});
   light.addEventListener('change',() => {appearance.light = light.value; saveAppearance();});
   shadows.addEventListener('change',() => {appearance.shadows = shadows.checked; saveAppearance();});
   percentage(intensity,appearance,'intensity');percentage(ambient,appearance,'ambient');percentage(atomOpacity,appearance,'atomOpacity');percentage(depthBlur,appearance,'depthBlur');
+  percentage(depthSlope,appearance,'depthSlope');
   percentage(atomScale,appearance,'size');
   backgroundMode.addEventListener('change', () => { appearance.background = backgroundMode.value; renderAppearance(); saveAppearance(); });
   backgroundColor.addEventListener('input', () => { appearance.custom = backgroundColor.value; saveAppearance(); });
@@ -788,22 +935,35 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const imageExportPanel = el('details', 'swb-bond-settings');
   const imageExportOptions = el('div', 'swb-toolbar');
   const imageFormat = choices([['png','PNG'],['tiff','TIFF']]);
-  const imageScale = choices([['1','1×'],['2','2×'],['3','3×']]); imageScale.value = '2';
+  const imageScale = choices([['1','1×'],['2','2×'],['3','3×'],['custom','自定义像素尺寸']]);imageScale.value='2';
+  const imageWidth=input('number',{min:1,max:8192,step:1,value:'2400'});
+  const imageHeight=input('number',{min:1,max:8192,step:1,value:'1800'});
+  const imageAspect=input('checkbox',{checked:true});
+  let lockedImageRatio=4/3;
+  const imageDimensions=el('div','swb-toolbar');
+  imageDimensions.hidden=true;
+  imageDimensions.append(field('宽度 (px)',imageWidth),field('高度 (px)',imageHeight),field('锁定宽高比',imageAspect,
+    '根据当前宽高比联动另一项。取消锁定后可单独设置宽度和高度。'));
+  const imageGuide=el('div','swb-image-guide');imageGuide.hidden=true;imageGuide.setAttribute('aria-hidden','true');
+  const imageCrop=el('span','swb-image-crop');imageGuide.append(imageCrop);
   const imageTransparent = input('checkbox');
   const imageExportButton = button('保存图片', exportViewImage, 'swb-primary');
+  const imageSize=el('p','swb-hint swb-image-size');imageSize.setAttribute('role','status');
   imageExportOptions.append(field('图片格式',imageFormat),field('图片分辨率',imageScale),
     field('透明背景',imageTransparent), imageExportButton);
-  imageExportPanel.append(el('summary','','导出结构图片'),imageExportOptions);
+  imageExportPanel.append(el('summary','','导出结构图片'),imageExportOptions,imageDimensions,imageSize);
   const viewInfo = el('div','swb-view-info');
   const selectionBar = el('div','swb-toolbar swb-selection-status');
   const pickedAtom = el('span','swb-measure'); pickedAtom.setAttribute('role','status');
+  const pickedCoordinates=el('span','swb-hint swb-pick-coordinates');
+  pickedCoordinates.hidden=true;
   const pickedCount=el('span','swb-measure');
-  const deletePicked = button('删除',() => { if (hideSelection()) canvas.focus({preventScroll:true}); },'swb-danger');
-  deletePicked.setAttribute('aria-label','从画面删除所有选中的原子和键');
-  deletePicked.setAttribute('aria-keyshortcuts','Delete');
-  deletePicked.title='从当前画面删除（Delete）';
+  const hidePicked = button('隐藏',() => { if (hideSelection()) canvas.focus({preventScroll:true}); });
+  hidePicked.setAttribute('aria-label','隐藏选中的原子和键');
+  hidePicked.setAttribute('aria-keyshortcuts','Delete');
+  hidePicked.title='隐藏选中对象（Delete）';
   const restoreHidden=button('恢复隐藏对象',restoreSceneHidden);
-  selectionBar.append(pickedAtom,bondPicked,pickedCount,deletePicked,restoreHidden);
+  selectionBar.append(pickedAtom,pickedCoordinates,bondPicked,pickedCount,hidePicked,restoreHidden);
   selectionBar.hidden=true;
   const measureOverlay=el('div','swb-measure-overlay');
   measureOverlay.hidden=true;
@@ -819,35 +979,65 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   });
   addCellShortcut.hidden=true;
   viewInfo.append(measureOverlay,hint,bondStatus,addCellShortcut);
-  view.append(controls,canvas,boxOutline,viewInfo);
+  view.append(controls,canvas,boxOutline,imageGuide,viewInfo);
   const viewport=mountViewport(canvas,{onPick:selectAtom,onBondPick:selectBond,onPathPick:i=>paths.pick(i),
     onImagePick:selectMirrorAtom,onBoxPick:selectBox,onCameraChange:recordCamera,
+    onBlockedPick:()=>message('当前是结构预览。点击画布上方的「点选」或「框选」退出预览，或先应用修改。'),
     onBoxRect:rect=>{
       boxOutline.hidden=!rect;
       if (rect) Object.assign(boxOutline.style,{left:(canvas.offsetLeft+rect.left)+'px',top:(canvas.offsetTop+rect.top)+'px',
         width:(rect.right-rect.left)+'px',height:(rect.bottom-rect.top)+'px'});
     },onUnavailable:()=>{
     canvasUnavailable = true;
+    toggleCanvasTools.disabled=true;
     hint.textContent = '三维画布不可用。可用原子序号选择原子，继续查看、编辑和导出。';
     controls.hidden = true;
   }});
   viewport.showCell(appearance.cell.visible);
   setPickMode(false);
+  const imageSizeObserver=typeof win.ResizeObserver==='function' ? new win.ResizeObserver(renderImageSize) : null;
+  imageSizeObserver?.observe(canvas);
+  imageScale.addEventListener('change',renderImageSize);
+  imageExportPanel.addEventListener('toggle',renderImageSize);
+  imageAspect.addEventListener('change',syncImageAspect);
+  for (const [control,other,factor] of [[imageWidth,imageHeight,()=>1/lockedImageRatio],[imageHeight,imageWidth,()=>lockedImageRatio]]) {
+    control.addEventListener('input',()=>{
+      if (imageAspect.checked && Number.isSafeInteger(control.valueAsNumber) && control.valueAsNumber>0)
+        other.value=String(Math.max(1,Math.round(control.valueAsNumber*factor())));
+      renderImageSize();
+    });
+  }
 
   const inspectorShell=el('aside','swb-inspector-shell');
   const inspector = el('div', 'swb-inspector');
-  inspectorShell.append(inspector);
+  inspectorShell.append(inspector,historyPane);
   function showInspector(show) {
     inspectorShell.hidden=!show;
     columns.classList.toggle('swb-view-only',!show);
     toggleTools.textContent=show ? '收起工具' : '展开工具';
     toggleTools.setAttribute('aria-expanded',String(show));
+    showHistory.setAttribute('aria-expanded',String(show && !historyPane.hidden));
     if (imagePanel.open && active()) renderVisual();
     else if (show) renderAtomTable();
+    renderImageSize();
   }
   function revealInspector(target) {
+    if (!historyPane.hidden) setHistoryOpen(false,false);
     showInspector(true);
     inspectorTabs.reveal(target);
+  }
+  function setHistoryOpen(open,focus=true) {
+    historyPane.hidden=!open;inspector.hidden=open;inspectorTabs.tablist.hidden=open;
+    inspectorShell.classList.toggle('swb-showing-history',open);
+    if (open) {
+      showInspector(true);renderHistory();
+      if (focus) historyList.querySelector('[aria-current="true"]')?.focus();
+    } else {
+      showHistory.setAttribute('aria-expanded','false');
+      renderAtomTable();
+      renderImageSize();
+      if (focus) showHistory.focus({preventScroll:true});
+    }
   }
   const atomsPanel = section('原子');
   const atomPicker = el('form', 'swb-inline');
@@ -889,8 +1079,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const atomConstraintCard = toolCard('单原子约束',[constraintTarget,constraintsInfo,atomConstraints]);
   const atomButtons = el('div', 'swb-toolbar');
   const apply = submitButton('预览原子修改','swb-primary');
-  const remove = button('从编辑副本移除',deleteAtom,'swb-danger');
-  atomButtons.append(apply, remove);
+  atomButtons.append(apply);
   const atomMetadata = toolCard('元素、类型与标签',[
     field('元素',atomElement,'元素未识别时可以留空。'),field('类型（可选）',atomType),field('标签（可选）',atomLabel)
   ]);
@@ -904,34 +1093,51 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const filterElement = choices([]);
   const filterConstraint = choices([['','全部状态'], ...Object.entries(CONSTRAINTS)]);
   const filterId = input('search', {maxLength:32});
+  const filterAtomStatus=choices([['','全部原子'],['selected','仅选中'],['hidden','已隐藏'],['deleted','已删除']]);
+  const filterSubcell=choices([['','全部子胞']]);
+  const subcellField=field('按子胞筛选',filterSubcell);
   const solo = input('checkbox');
-  const showAll = button('还原全部原子',restoreTableAtoms);
+  const showAll = button('显示所有隐藏原子',restoreTableAtoms);
   solo.addEventListener('change', renderMeasure);
   const tableControls = el('div', 'swb-toolbar');
   tableControls.append(field('按元素筛选', filterElement), field('按约束筛选', filterConstraint),
-    field('按原子 ID 筛选', filterId), field('只看选中原子', solo), showAll);
+    field('按原子 ID 筛选', filterId),field('按原子状态筛选',filterAtomStatus,'筛选原子表中的行。批量按钮只作用于当前筛选中的勾选对象。'),
+    subcellField,field('只看选中原子', solo),showAll);
   const tableStatus=el('span','swb-hint');
   tableStatus.setAttribute('role','status');
-  const tableSelectAll=button('全选',()=>{
-    const {frame,indices}=filterInfo();
-    if (frame) setAtomChecks(indices ?? frame.atoms.keys(),true);
-  });
-  const tableDeselectAll=button('全不选',()=>setAtomChecks(selectedAtomIndices(),false));
+  let tableSelectable=()=>[];
+  let tableMatches=null,lastTableCandidates;
+  const tableSelectAll=button('全选',()=>setTableChecks(tableSelectable(),true));
+  const tableDeselectAll=button('全不选',()=>{restorationAtoms.clear();setAtomChecks(selectedAtomIndices(),false);});
+  const hideChecked=button('隐藏选中原子',()=>setAtomsHidden(selectedTableAtoms().visible,true));
+  const deleteChecked=button('删除选中原子',()=>{
+    const {visible,hidden}=selectedTableAtoms();deleteAtoms([...visible,...hidden]);
+  },'swb-danger');
+  const restoreChecked=button('还原选中原子',()=>restoreAtoms(selectedTableAtoms().restore));
+  const selectFamily=button('选中同源原子',()=>extendAtomSelection('family'));
+  const selectEquivalent=button('选中对称等价原子',()=>extendAtomSelection('symmetry'));
+  help.add(selectFamily,'从一个原子出发，选择当前可见的同源超胞副本和周期镜像。');
+  help.add(selectEquivalent,'在「分析 → 空间群与标准晶胞」设置容差并识别。选中一个原子后，可选择当前结构中同元素、同对称轨道的原子。');
   tableSelectAll.title='勾选符合当前筛选条件的所有原子';
   tableDeselectAll.title='取消勾选所有原子';
   const tableSelection=el('div','swb-toolbar');
-  tableSelection.append(tableSelectAll,tableDeselectAll,tableStatus);
-  const atomRows=mountAtomRows({el,button,input,pageSize:ATOMS_PER_PAGE,onCheck:setAtomChecks,
-    onLocate:index=>{if (selectAtom(index)) cameraAction(()=>viewport.centerOn(displayedFrame().atoms[index].position));},
-    onDelete:setAtomDeleted,
+  tableSelection.append(tableSelectAll,tableDeselectAll,hideChecked,deleteChecked,restoreChecked,selectFamily,selectEquivalent,tableStatus);
+  const atomRows=mountAtomRows({el,button,input,pageSize:ATOMS_PER_PAGE,onCheck:setTableChecks,
+    onLocate:index=>{if (selectAtom(index)) cameraAction(()=>viewport.centerOn(displayedFrame().atoms[index].position.map((n,i)=>n+tableImageDelta[i])));},
+    onHide:index=>setAtomsHidden([index],true),
+    onDelete:index=>deleteAtoms([index]),
+    onRestore:index=>restoreAtoms([index]),
     onRestoreImages:restoreOutsideRows});
   atomTable.append(tableControls,tableSelection,atomRows.node,
-    el('p','swb-hint','勾选后在画布高亮。已从画面删除的原子仍留在表中，可逐个还原。'));
+    el('p','swb-hint','隐藏影响画布和图片。删除会从工作副本和结构导出移除原子，表中保留该行供还原。画布上的 Delete 键只隐藏。'));
   function onAtomFilter() {
     atomRows.resetPages();
     marks=[]; renderMeasure();
   }
   for (const control of [filterElement, filterConstraint]) control.addEventListener('change', onAtomFilter);
+  for (const control of [filterAtomStatus,filterSubcell]) control.addEventListener('change',()=>{
+    atomRows.resetPages();renderAtomTable();
+  });
   filterId.addEventListener('input', onAtomFilter);
   const batchResult = el('p', 'swb-hint'); batchResult.setAttribute('role', 'status');
   const batchControls = el('fieldset');
@@ -955,6 +1161,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const cellForm = el('form', 'swb-form');
   const cellFields = el('fieldset');
   const cellInfo = el('div', 'swb-hint');
+  const cellFeedback=el('p','swb-hint swb-cell-feedback');cellFeedback.setAttribute('role','status');cellFeedback.hidden=true;
   const matrix = CELL_AXES.map(axis => numberVector(AXES.map(component => `${axis} ${component}`)));
   const origin = numberVector(AXES.map(axis => `原点 ${axis}`));
   const periodic = el('div', 'swb-checks');
@@ -967,21 +1174,13 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const saveCell = submitButton('预览晶胞修改','swb-primary');
   const removeCell = button('删除晶胞', previewRemoveCell, 'swb-danger');
   const wrapCell = button('预览周期回卷', previewWrap);
+  help.add(wrapCell,'只沿已确认的周期轴平移整数倍晶格向量，把越界原子放回当前晶胞。应用后更新工作副本和结构导出。');
   cellButtons.append(saveCell, wrapCell, removeCell);
   cellFields.append(...matrix.map(vector => vector.row), origin.row, periodic,
-    field('晶胞变化时', preservePosition), cellButtons,
-    el('p','swb-hint','回卷使用当前已应用的晶胞，只折回已确认的周期方向；不改变原子数量或固定约束。'));
+    field('晶胞变化时', preservePosition), cellButtons,cellFeedback,
+    el('p','swb-hint','周期回卷把分数坐标超出 [0, 1) 的原子沿周期轴折回当前晶胞。应用后才更新工作副本和结构导出。'));
   cellForm.append(cellFields); onSubmit(cellForm, applyCell);
-  const supercellForm = el('form', 'swb-form');
-  const supercellFields = el('fieldset');
-  const repeats = numberVector(CELL_AXES.map(axis => `${axis} 轴扩胞倍数`));
-  for (const node of repeats.values) { node.min = '1'; node.step = '1'; node.value = '1'; }
-  const supercellHint = el('p', 'swb-hint');
-  const supercellButton = submitButton('预览超胞','swb-primary');
-  supercellFields.append(repeats.row, supercellButton, supercellHint);
-  supercellForm.append(supercellFields);
-  onSubmit(supercellForm, previewSupercell);
-  cellPanel.append(cellInfo, cellForm, supercellForm);
+  cellPanel.append(cellInfo,cellForm);
 
   const measurePanel = section('测量');
   const measureRow = el('div', 'swb-toolbar');
@@ -1046,7 +1245,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
 
   const exportPanel = section('导出当前帧'); exportPanel.classList.add('swb-export');
   const exportRow = el('div', 'swb-toolbar');
-  const formats=[['extxyz','扩展 XYZ'],['xyz','XYZ'],['poscar','VASP POSCAR'],['cif','CIF (P1)'],['pdb','PDB'],['cp2k','CP2K 坐标 + 固定原子']];
+  const formats=[['extxyz','扩展 XYZ'],['xyz','XYZ'],['poscar','VASP POSCAR'],['cif','CIF (P1)'],['pdb','PDB'],['cp2k','CP2K 结构片段']];
   if (canWriteLammps) formats.push(['lammps-data','LAMMPS .data']);
   const exportFormat = choices(formats);
   if (source.format==='cp2k-input') exportFormat.value='cp2k';
@@ -1054,6 +1253,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const destination = choices([['local','本地文件'], ['remote','远程目录']]);
   const exportPrecision = input('number',{min:0,max:MAX_DECIMALS,step:1,value:String(DEFAULT_DECIMALS),required:true});
   const exportButton = button('导出', () => prepareExport(), 'swb-primary');
+  const compareDraftButton=button('对照原始结构',()=>comparison.showDraft());
+  const exportSource=el('p','swb-hint swb-export-source');exportSource.setAttribute('role','status');
   const cp2kBuilderButton=button('生成 CP2K 输入',()=>void showCp2kBuilder());
   let closeCp2kBuilder;
   let closeCp2kProject;
@@ -1062,13 +1263,20 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const cp2kProjectRow=el('div','swb-toolbar');
   if (cp2k?.openProject) cp2kProjectRow.append(field('关联现有 .inp',projectPath,'选择要保留原参数的 CP2K 输入。编辑后的结构可按区块暂存到项目副本。'),updateProject);
   const cp2kIncludeCell=input('checkbox',{checked:true});
-  const cp2kCellField=field('CP2K 片段包含晶胞',cp2kIncludeCell);
-  const syncExportFormat=()=>{cp2kCellField.hidden=exportFormat.value!=='cp2k';clearReview();};
-  cp2kIncludeCell.addEventListener('change',clearReview);
-  cp2kCellField.hidden=exportFormat.value!=='cp2k';
+  const cp2kFixed=input('checkbox',{checked:true}), cp2kKinds=input('checkbox');
+  const cp2kCoordinates=choices([['cartesian','笛卡尔坐标 (Å)'],['fractional','分数坐标 (SCALED TRUE)']]);
+  const cp2kPrefix=input('text',{placeholder:'沿用源文件名',maxlength:60});
+  const cp2kExportFields=el('div','swb-toolbar');
+  cp2kExportFields.append(field('CP2K 坐标表示',cp2kCoordinates),field('CP2K 片段包含晶胞',cp2kIncludeCell),
+    field('固定原子片段',cp2kFixed,'写入 -fixed.inp，编号按本次导出的原子顺序。'),
+    field('KIND 元素映射',cp2kKinds,'按坐标标签写入 -kind.inc。基组、赝势和其他方法参数按算例填写。'),
+    field('文件名前缀',cp2kPrefix,'坐标、固定原子和 KIND 文件共用这个前缀。'));
+  const syncExportFormat=()=>{cp2kExportFields.hidden=exportFormat.value!=='cp2k';clearReview();};
+  for (const control of [cp2kCoordinates,cp2kIncludeCell,cp2kFixed,cp2kKinds,cp2kPrefix]) control.addEventListener('input',clearReview);
+  cp2kExportFields.hidden=exportFormat.value!=='cp2k';
   exportFormat.addEventListener('change',syncExportFormat); destination.addEventListener('change', clearReview);
   exportPrecision.addEventListener('input',clearReview);
-  exportRow.append(field('格式', exportFormat),field('小数位数',exportPrecision),field('保存位置', destination),cp2kCellField,exportButton,cp2kBuilderButton);
+  exportRow.append(field('格式', exportFormat),field('小数位数',exportPrecision),field('保存位置', destination),exportButton,compareDraftButton,cp2kBuilderButton);
   const review = el('div', 'swb-review'); review.hidden = true;
   const reviewWarnings=el('ul','swb-warnings'),reviewFields=el('dl','swb-export-fields');
   const reviewButtons = el('div', 'swb-toolbar');
@@ -1076,7 +1284,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     if (exportReview) void sendExport(exportReview);
   }, 'swb-primary'), button('取消导出', clearReview));
   review.append(el('p','','核对本次导出能保存的内容。确认后才会写出文件。'),reviewFields,reviewWarnings,reviewButtons);
-  exportPanel.append(exportRow, ...(cp2k?.openProject ? [cp2kProjectRow] : []), review,
+  exportPanel.append(exportSource,exportRow,cp2kExportFields, ...(cp2k?.openProject ? [cp2kProjectRow] : []), review,
     el('p', 'swb-hint', '只导出当前显示的帧或副本，不会直接修改源文件。'));
   projectPath.addEventListener('input',()=>{updateProject.disabled=loading || !active() || Boolean(editReview) || !projectPath.value.trim();});
   const atomCard = toolCard('原子',[atomsPanel],true);
@@ -1090,7 +1298,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   lammpsCard.hidden = lammpsMount.hidden;
   const msd = mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,lammps:sourceIsLammps,
     run:typeof source.computeMsd === 'function' && ((settings,progress) => runAnalysis(source.computeMsd,settings,lammpsSettings,progress)),
-    cancel:source.cancelMsd,save:onExportMsd,saveChart:onChart});
+    cancel:source.cancelMsd,save:onExportMsd,saveChart:onChart,lengthUnit:()=>sourceFrame && unitsLabel(sourceFrame)});
   const mountControls = {doc,el,button,field,input,choices,onSubmit,help};
   const modeling = mountSurfacePanel({...mountControls,frame:active,editable,basis:() => latticeConstraints ? 'lattice' : 'cartesian',
     preview:(model,report) => previewEdit(model,report,{index:-1,showFrame:true,anchor:modeling.panel}),
@@ -1127,10 +1335,11 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const paths = mountTrajectoryPanel({...mountControls,frame:active,selected:() => selected,original:isOriginalTrajectory,
     selection:selectionTools.tracked,available:() => count,
     compute:source.computePaths && ((settings,progress) => runAnalysis(source.computePaths,settings,lammpsSettings,progress)),
-    cancel:source.cancelPaths,exportData:onExportAnalysis,onChange:()=>renderVisual(),fit:()=>cameraAction(()=>viewport.fit())});
+    cancel:source.cancelPaths,exportData:onExportAnalysis,onChange:()=>renderVisual(),fit:()=>cameraAction(()=>viewport.fit()),
+    returnOriginal:()=>{if (draftView && isTrajectory) switchFrameView();}});
   paths.panel.hidden = !isTrajectory;
-  const trajectoryEventPanel=mountTrajectoryEvents({...mountControls,frame:active,available:()=>count,read:readAdjustedFrame,
-    selected:()=>[...checkedAtoms].map(index=>active()?.atoms[index]).filter(Boolean),
+  const trajectoryEventPanel=mountTrajectoryEvents({...mountControls,frame:()=>sourceFrame,available:()=>count,read:readAdjustedFrame,
+    selected:()=>draftView ? [] : [...checkedAtoms].map(index=>sourceFrame?.atoms[index]).filter(Boolean),
     seek:index=>{
       if (draftView && draft?.edited) throw Error('请先返回原始轨迹，再定位事件帧。');
       stopPlayback();return loadFrame(index,++frameRequest,undefined,{showSource:true});
@@ -1148,17 +1357,29 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   trajectoryEventPanel.panel.hidden=!isTrajectory;
   const rdf = mountRdfPanel({...mountControls,
     run:source.computeRdf && ((settings,progress) => runAnalysis(source.computeRdf,settings,lammpsSettings,progress)),
-    cancel:source.cancelRdf,save:onExportAnalysis,saveChart:onChart,frame:active,lammps:sourceIsLammps,
-    selection:() => [...new Set((active()?.atoms || []).map(atom => atom.element))].filter(Boolean)});
+    cancel:source.cancelRdf,save:onExportAnalysis,saveChart:onChart,frame:()=>sourceFrame,lammps:sourceIsLammps,
+    originalLabel:()=>isTrajectory ? '原始轨迹' : '原始结构',
+    selection:() => [...new Set((sourceFrame?.atoms || []).map(atom => atom.element))].filter(Boolean)});
   const hydrogen=mountHydrogenBonds({...mountControls,frame:displayedFrame,available:()=>count,trajectory:isTrajectory,
     read:readAdjustedFrame,save:onExportAnalysis,focus:selectAtom,center:point=>cameraAction(()=>viewport.centerOn(point)),onDisplay:()=>renderVisual()});
   const electronic=mountMultiwfnResults({...mountControls,...multiwfn,frame:active,save:onExportAnalysis,
     saveChart:onChart,focus:selectAtom,center:point=>cameraAction(()=>viewport.centerOn(point)),onDisplay:()=>renderVisual()});
   const comparison = mountComparison({...mountControls,available:() => count,current:() => ordinal,
     read:readAdjustedFrame,openExternal:source.openComparison,stepAt:source.stepAt,nearestStep:source.nearestStep,
-    adjustExternal:frame => frame.lammps ? applyLammpsSettings(frame,lammpsSettings) : frame,save:onExportAnalysis});
-  const symmetry = mountSymmetryPanel({...mountControls,frame:active,run:source.identifySymmetry,
+    adjustExternal:frame => frame.lammps ? applyLammpsSettings(frame,lammpsSettings) : frame,save:onExportAnalysis,
+    workingCopy:()=>editable() && !editReview && {original:draft.original,frame:draft.frame,
+      replicaIds:expansion() && new Set([...expansion().copyIds.values()].flat().map(String)),
+      removedIds:new Set([...draft.removed.keys()].map(String))}});
+  const symmetry = mountSymmetryPanel({...mountControls,frame:active,run:source.identifySymmetry,onChange:renderAtomTable,
     save:(standard,suffix) => prepareExport(standard,suffix)});
+  const analysisSources=[
+    ...[selectionTools.panel,planePanel,coordinationPanel,electronic.panel,symmetry.panel].map(panel=>[panel,'current']),
+    ...[lammpsProperties?.panel,paths.panel,trajectoryEventPanel.panel].filter(Boolean).map(panel=>[panel,'source']),
+    [comparison.panel,'comparison'],[hydrogen.panel,'hydrogen']
+  ].map(([panel,kind])=>{
+    const node=el('p','swb-hint swb-analysis-source');
+    panel.firstElementChild.after(node);return {node,kind};
+  });
   const batchPanel = el('details','swb-batch-export');
   const batchTitle = el('summary','','批量导出帧范围');
   const batchForm = el('form','swb-form');
@@ -1188,7 +1409,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const reportLines = el('textarea'); reportLines.readOnly = true; reportLines.rows = 6;
   reportLines.setAttribute('aria-label','批量导出文件清单');
   batchReport.append(el('summary','','查看成功、跳过与失败的文件'), reportLines);
-  batchForm.append(batchSettings,checkpointStatus,batchOutput,batchReview,batchReport); batchPanel.append(batchTitle,batchForm);
+  batchForm.append(el('p','swb-hint swb-export-source','批量导出读取原始轨迹帧。当前编辑副本请使用「导出当前帧」。'),
+    batchSettings,checkpointStatus,batchOutput,batchReview,batchReport);batchPanel.append(batchTitle,batchForm);
   batchPanel.hidden = !isTrajectory || !onExportBatch;
   help.add(batchTitle,'按现有的格式、小数位数和保存位置，每帧写成一个结构文件。远程导出保存在源目录。');
   let batchJob, batchPending, batchWriting = false, customBatchEnd = false;
@@ -1213,22 +1435,21 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const inspectorTabs=mountPaneTabs(inspectorShell,'结构工作台工具',toolPages.map(pane=>({name:pane.firstElementChild.textContent,pane})),
     {onSelect:index=>{
       toolPages[index].open=true; inspector.scrollTop=0;
+      renderImageSize();
       if (root.isConnected && imagePanel.open && active()) renderVisual();
       else if (toolPages[index]===atomTablePage) renderAtomTable();
     }});
-  openAtomTable.setAttribute('aria-controls',atomTablePage.id);
   for (const card of inspector.querySelectorAll('details:not(.swb-tool-group)')) card.classList.add('swb-subpanel');
   const viewFields = {
     renderMode,projection,overlays,bondMic,bondLabels,measureMode,measureMic,exportFormat,exportPrecision,destination,outsideMode,mirrorStyle,
-    imageFormat,imageScale,imageTransparent,imageA:imageRadius[0],imageB:imageRadius[1],imageC:imageRadius[2],rotationAxis,rotationAngle,customAngle,
-    showPlane,layerMode,filterElement,filterConstraint,filterId,solo,cp2kIncludeCell,batchMode,batchStart,batchEnd,batchStride,batchPrefix
+    imageFormat,imageScale,imageWidth,imageHeight,imageAspect,imageTransparent,rotationAxis,customAngle,
+    showPlane,layerMode,filterElement,filterConstraint,filterId,filterAtomStatus,filterSubcell,solo,cp2kIncludeCell,cp2kFixed,cp2kKinds,cp2kCoordinates,cp2kPrefix,batchMode,batchStart,batchEnd,batchStride,batchPrefix
   };
   const basicDisplayFields={renderMode,overlays,bondLabels,mirrorStyle};
-  const displayFields={...basicDisplayFields,projection,bondMic,outsideMode,imageA:imageRadius[0],imageB:imageRadius[1],imageC:imageRadius[2],
+  const displayFields={...basicDisplayFields,projection,bondMic,outsideMode,
     filterElement,filterConstraint,filterId,solo,showPlane,layerMode,polyhedronStyle};
   for (const node of Object.values(displayFields)) {
-    if (imageRadius.includes(node)) continue;
-    node.addEventListener(node===filterId ? 'input' : 'change',()=>rememberDisplay(node===filterId ? node : undefined));
+    node.addEventListener(node===filterId ? 'input' : 'change',()=>rememberDisplay(node===filterId ? node : undefined,undefined,fieldLabels.get(node)));
   }
   const defaultViewFields = readSessionFields(viewFields);
   const sessionPanels = new Map([legend,...inspector.querySelectorAll('details')]
@@ -1247,6 +1468,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const sessionList = choices([]);
   const sessionControls = el('form','swb-toolbar');
   const saveNamed = el('button','swb-primary','保存命名会话'); saveNamed.type = 'submit';
+  const includeSessionDraft=input('checkbox');
+  const saveQuick=button('保存为快捷会话',()=>void saveSession(includeSessionDraft.checked));
+  const sessionContents=el('p','swb-hint');sessionContents.setAttribute('role','status');
   const restoreNamed = button('恢复所选会话',restoreNamedSession);
   const forgetNamed = button('删除会话',deleteNamedSession);
   const resetView = button('恢复默认视图和导出设置',()=>resetSavedView(false));
@@ -1255,14 +1479,16 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const recoveryField = field('恢复点',recoveryChoices,'自动保留最近 8 次已应用的修改或撤销、重做。选择时间和帧号后，可恢复独立编辑副本。');
   const recoverCopy = button('恢复编辑副本',recoverDraft);
   const sessionStatus = el('p','swb-measure'); sessionStatus.setAttribute('role','status');
-  sessionControls.append(field('会话名称',sessionName,'命名会话保存当前帧、视角、外观、选择和分析设置。编辑副本单独保存。'),saveNamed);
+  sessionControls.append(field('会话名称',sessionName),field('包含当前编辑副本',includeSessionDraft,
+    '勾选后，恢复会话会同时打开当时的结构副本、外观和视角。'),saveNamed,saveQuick);
   onSubmit(sessionControls,saveNamedSession);
   const sessionActions = el('div','swb-toolbar');
   sessionActions.append(field('已保存会话',sessionList,'工作台每次从默认设置打开，可在这里手动恢复快速保存或命名会话。'),restoreNamed,forgetNamed,resetView);
   help.add(resetView,'恢复视图和导出设置，同时保留正在编辑的结构。命名会话和编辑恢复点仍可使用。');
   const recoveryActions = el('div','swb-toolbar');
   recoveryActions.append(recoveryField,recoverCopy);
-  sessionDialog.append(sessionHeader,sessionControls,sessionActions,recoveryInfo,recoveryActions,sessionStatus);
+  sessionList.addEventListener('change',describeSession);
+  sessionDialog.append(sessionHeader,sessionControls,sessionActions,sessionContents,recoveryInfo,recoveryActions,sessionStatus);
   sessionList.addEventListener('change',() => { restoreNamed.disabled = forgetNamed.disabled = !sessionList.value; });
   const taskDialog = el('dialog','swb-result-dialog swb-task-dialog');
   const taskHeading = el('header','swb-toolbar');
@@ -1291,13 +1517,13 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   win.addEventListener('storage',refreshTaskStorage); win.addEventListener(jobEvent,showTaskProgress);
   const features = {
     appearance:{label:'结构外观',hint:'调整原子大小、元素颜色和固定原子标记。',keywords:'背景 材质 光照 显示',target:appearancePanel},
-    mirrors:{label:'周期镜像、晶胞外原子和键',hint:'显示周围镜像、回卷原胞，或逐个保留和隐藏晶胞外原子与键。',target:imagePanel},
+    mirrors:{label:'周期镜像与超胞',hint:'设定超胞范围和边缘补全，或逐个保留和隐藏晶胞外原子与键。',target:imagePanel},
     bonds:{label:'成键与键长',hint:'调整截断距离、键长标注和键外观。',target:bondSettings},
     measurement:{label:'距离、夹角与二面角',hint:'按顺序选取原子进行测量。',target:measurePanel.parentElement.parentElement},
-    table:{label:'原子表',hint:'按元素、约束状态或编号筛选原子，选择与画布联动。',action:()=>openAtomTable.click()},
+    table:{label:'原子表',hint:'按元素、约束状态或编号筛选原子，选择与画布联动。',action:revealAtomTable},
     atoms:{label:'编辑原子位置与属性',hint:'调整选中原子的坐标、元素、类型和标签。',target:atomCard},
     constraints:{label:'原子约束',hint:'设置单个原子或一组原子的移动约束。',target:constraintsCard},
-    cell:{label:'修改晶胞或扩胞',hint:'修改晶格、周期边界或扩胞倍数。',target:cellCard},
+    cell:{label:'修改晶胞',hint:'预览晶格、原点和周期边界的修改。',target:cellCard},
     modeling:{label:'晶面建模与矩阵超胞',short:'晶面建模',hint:'按晶面切 slab、设置真空和终止层，或做非对角扩胞。',target:modeling.panel},
     ...(doping && {doping:{label:'替位掺杂',hint:'替换画布选中的原子，或生成、预览和导出多种掺杂分布。',keywords:'掺杂 替换 dopant substitution',target:doping.panel}}),
     selection:{label:'原子选择集与属性着色',short:'原子选择集',hint:'按元素、晶层、位移或配位数筛选和着色，保存选中的原子。',target:selectionTools.panel},
@@ -1336,9 +1562,12 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const editSummary = el('div', 'swb-hint'); editSummary.setAttribute('role', 'status');
   const editActions = el('div', 'swb-toolbar');
   const acceptEdit = button('应用修改', commitEdit, 'swb-primary');
-  editActions.append(acceptEdit, button('取消预览', () => { modeling.clearPreview(); render(); message('已取消预览，工作副本未改变。'); }));
+  editActions.append(acceptEdit,button('取消预览',cancelEditPreview));
   editBox.append(editSummary, editActions);
-  for (const form of [atomForm, cellForm, supercellForm]) for (const event of ['input', 'change']) form.addEventListener(event, clearEdit);
+  for (const form of [atomForm,cellForm]) for (const event of ['input','change']) form.addEventListener(event,()=>{
+    if (form===cellForm) periodicError(cellFeedback);
+    clearEdit();
+  });
   const workspaceTop=el('div','swb-workspace-top');
   workspaceTop.append(heading,summaryBar,nav);
   root.append(workspaceTop,featureGuide,notices,editBox,columns,sessionDialog,taskDialog);
@@ -1414,6 +1643,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   function panelKey(panel) {
     const summary = panel.firstElementChild;
+    if (panel===imagePanel) return '显示周期镜像';
     if (panel.classList.contains('swb-advanced-controls'))
       return panelKey(panel.parentElement.closest('.swb-subpanel'))+' / '+summary.textContent;
     return summary.dataset.panelTitle || summary.textContent;
@@ -1449,19 +1679,54 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const scenePicks=saveScenePicks(atoms,checkedMirrors.values(),checkedBonds.values(),{
       mirror:pickedMirrorAtom,bond:selectedBond,bondImage:selectedBondImage});
     return win.structuredClone({ordinal:draftView ? draft.ordinal : ordinal,camera:viewport.camera(),fields,panels,hidden,
-      toolTab:toolPageEntries[inspectorTabs.current()][0],
-      picked:picked && {id:String(picked.id),element:picked.element},pickedAtoms,scenePicks,boxPicking,dragPan,
+      toolTab:toolPageEntries[inspectorTabs.current()][0],periodicView:capturePeriodicView(),
+      picked:picked && {id:String(picked.id),element:picked.element},pickedAtoms,scenePicks,boxPicking,dragPan,canvasToolsCollapsed,
       atomGroups:atomRows.captureState(),appearance:{...appearance,styles:[...appearance.styles]},
       particleColors:selectionTools.captureColors(),atomOpacities:[...atomOpacities],bondOpacities:[...bondOpacities],
       outsideOverrides:outside.entries(),hiddenBonds:[...hiddenPrimaryBonds],lammpsSettings,cutoff:{uniform:uniformCutoff,angstrom:[...cutoffByUnits.angstrom],native:[...cutoffByUnits.native]}});
   }
-  function saveSession() {
-    if (!storageKey || !active() || loading || editReview) return;
+  function sessionDraft(include) {
+    if (!include || !draftView || !draft?.edited) return null;
+    const {frame,base,original,initial,ordinal,removed,expansion}=draft;
+    return {frame,base,original,initial,ordinal,removed,expansion,source:source.fingerprint};
+  }
+  async function writeSession(snapshot,copy,commit) {
+    let id,oldId;
     try {
-      const snapshot = captureSession();
-      win.localStorage.setItem(storageKey,JSON.stringify(snapshot));
+      if (copy) {
+        id=win.crypto.randomUUID();
+        await drafts.saveSession(storageKey,id,copy);
+        snapshot.draftId=id;
+      }
+      oldId=commit(snapshot);
+    } catch (error) {
+      if (id) void drafts.deleteSession(storageKey,id).catch(()=>{});
+      throw error;
+    }
+    if (oldId) void drafts.deleteSession(storageKey,oldId).catch(()=>{});
+  }
+  async function saveSession(include) {
+    if (!storageKey || !active() || loading || editReview || sessionWriting) return;
+    const snapshot=captureSession(),copy=sessionDraft(include);
+    sessionWriting=true;
+    if (copy) renderNav();
+    try {
+      await writeSession(snapshot,copy,state=>{
+        const old=quickSession()?.draftId;
+        win.localStorage.setItem(storageKey,JSON.stringify(state));
+        return old;
+      });
+      if (disposed) return;
+      if (sessionDialog.open) {refreshSessionList('quick');sessionStatus.textContent=copy ? '已保存视图和编辑副本。' : '已保存视图。';}
       message('已保存会话。可在「会话管理」选择「上次快速保存」进行恢复。');
-    } catch { message('当前存储空间不足，无法保存会话。',true); }
+    } catch {
+      if (!disposed) {
+        const error='当前存储空间不足，无法保存会话。';
+        if (sessionDialog.open) sessionStatus.textContent=error;
+        message(error,true);
+      }
+    }
+    finally {sessionWriting=false;if (!disposed && copy) renderNav();}
   }
   const validSession=state=>Number.isSafeInteger(state?.ordinal) && state.ordinal>=0;
   function quickSession() {
@@ -1488,39 +1753,58 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     sessionList.value = entries.some(([id]) => id === select) ? select : entries[0]?.[0] || '';
     restoreNamed.disabled = forgetNamed.disabled = !sessionList.value;
     resetView.disabled = loading;
+    describeSession();
   }
-  function saveNamedSession() {
-    if (!active() || loading || editReview) return;
+  function selectedSession() {
+    return sessionList.value==='quick' ? quickSession() : namedSessions().find(item=>item.id===sessionList.value)?.state;
+  }
+  function describeSession() {
+    const state=selectedSession();
+    sessionContents.textContent=state ? (state.draftId ? '此会话包含视图和编辑副本。' : '此会话保存视图和工具设置。') : '';
+  }
+  async function saveNamedSession() {
+    if (!active() || loading || editReview || sessionWriting) return;
     const name = sessionName.value.trim();
     if (!name) { sessionStatus.textContent = '请输入会话名称。'; return; }
     const sessions = namedSessions();
     const existing = sessions.find(item => item.name === name);
-    if (existing && !win.confirm('更新「'+name+'」的已保存视图？')) return;
+    if (existing && !win.confirm('更新「'+name+'」的已保存会话？')) return;
     if (!existing && sessions.length >= 20) { sessionStatus.textContent = '当前文件最多可保存 20 个命名会话。'; return; }
     const id = existing?.id || win.crypto.randomUUID();
+    const snapshot=captureSession(),copy=sessionDraft(includeSessionDraft.checked);
+    sessionWriting=true;
+    if (copy) renderNav();
     try {
-      const next=[{id,name,state:captureSession()},...sessions.filter(item=>item.id!==id)];
-      win.localStorage.setItem(namedKey,JSON.stringify(next));
-      refreshSessionList(id); sessionStatus.textContent = '已保存「'+name+'」。';
+      await writeSession(snapshot,copy,state=>{
+        const current=namedSessions(),prior=current.find(item=>item.id===id);
+        if (!prior && current.length>=20) throw Error('Session limit');
+        win.localStorage.setItem(namedKey,JSON.stringify([{id,name,state},...current.filter(item=>item.id!==id)]));
+        return prior?.state.draftId;
+      });
+      if (!disposed) {refreshSessionList(id);sessionStatus.textContent=copy ? '已保存视图和编辑副本。' : '已保存「'+name+'」。';}
     } catch { sessionStatus.textContent = '存储空间不足，无法保存命名会话。'; }
+    finally {sessionWriting=false;if (!disposed && copy) renderNav();}
   }
   function restoreNamedSession() {
-    const id = sessionList.value;
-    const state = id === 'quick' ? quickSession() : namedSessions().find(item => item.id === id)?.state;
+    if (sessionWriting) return;
+    const state=selectedSession();
     if (!state) return;
     sessionDialog.close(); clearScrub(); stopPlayback(); pendingSession = state;
     if (!indexing || count > state.ordinal) void restoreSession();
     else message('正在索引，已保存的位置就绪后会自动恢复。');
   }
   function deleteNamedSession() {
+    if (sessionWriting) return;
     if (sessionList.value === 'quick') { resetSavedView(true); return; }
     const sessions = namedSessions(), row = sessions.find(item => item.id === sessionList.value);
     if (!row || !win.confirm('删除视图会话「'+row.name+'」？')) return;
     try { win.localStorage.setItem(namedKey,JSON.stringify(sessions.filter(item => item !== row))); }
     catch { sessionStatus.textContent = '当前无法删除会话。'; return; }
+    if (row.state.draftId) void drafts.deleteSession(storageKey,row.state.draftId).catch(()=>{});
     refreshSessionList(); sessionStatus.textContent = '已删除「'+row.name+'」。';
   }
   function resetSavedView(deletingQuick) {
+    if (sessionWriting) return;
     if (loading || !active()) { sessionStatus.textContent = '请等当前帧读取完成。'; return; }
     if (quickSession() && !win.confirm(deletingQuick
       ? '删除上次快速保存，并恢复当前帧的原始结构和默认设置？已有的编辑恢复点仍可使用。'
@@ -1531,9 +1815,11 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       try { restoredSource=sourceIsLammps ? applyLammpsSettings(draft.base,lammpsSettings) : draft.base; }
       catch (error) { sessionStatus.textContent='无法恢复当前帧：'+errorText(error); return; }
     }
+    const savedCopy=quickSession()?.draftId;
     try {
       win.localStorage.removeItem(storageKey);
     } catch { sessionStatus.textContent = '当前无法清除快速保存的设置。'; return; }
+    if (savedCopy) void drafts.deleteSession(storageKey,savedCopy).catch(()=>{});
     pendingSession=null;
     clearScrub(); stopPlayback();
     if (deletingQuick) {
@@ -1551,9 +1837,12 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     atomOpacities.clear();bondOpacities.clear();
     syncAppearanceControls();
     applySessionFields(viewFields,defaultViewFields);
-    syncRotationAngle();
+    syncImageAspect();
+    restorePeriodicView();
+    setCanvasToolsCollapsed(false);
     applySessionPanels(defaultPanels);
     inspectorTabs.select(0);
+    if (!historyPane.hidden) setHistoryOpen(false,false);
     showInspector(true);
     mode=Number(measureMode.value);
     setDragPan(false); setPickMode(false);
@@ -1595,9 +1884,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   function queueDraftSave(note) {
     if (!storageKey || !draft?.base) return;
-    const {frame,base,ordinal} = draft;
+    const {frame,base,ordinal,removed,expansion} = draft;
     const record = {id:win.crypto.randomUUID(),frame,ordinal,source:source.fingerprint,saved:Date.now(),
-      note,settings:lammpsSettings};
+      removed,expansion,note,settings:lammpsSettings};
     draftSave = draftSave.catch(() => {}).then(async () => {
       if (!recoveryHashes.has(base)) recoveryHashes.set(base,sourceFrameHash(base,win.crypto));
       record.hash = await recoveryHashes.get(base);
@@ -1610,7 +1899,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     recoverCopy.disabled = true;
     try {
       const record = await drafts.load(storageKey,recoveryChoices.value);
-      if (!record?.frame?.atoms?.length || !Number.isSafeInteger(record.ordinal) || record.ordinal < 0)
+      if (!Array.isArray(record?.frame?.atoms) || !Number.isSafeInteger(record.ordinal) || record.ordinal < 0)
         throw Error('该恢复点已不可用。');
       if (record.ordinal >= count)
         throw Error(indexing ? '请等这帧索引完成后再恢复。' : '当前轨迹已没有该帧。');
@@ -1623,8 +1912,10 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       if (draft?.edited && !win.confirm('用自动保存的工作副本替换当前编辑？')) return;
       sessionDialog.close(); clearScrub(); stopPlayback(); pendingSession = null;
       if (!await loadFrame(record.ordinal,undefined,raw,{settings:record.settings,showSource:true})) return;
-      draft = newDraft(record.frame,record.ordinal,raw); draft.edited = true; draftView = true;
-      resetSelection(); render(); viewport.fit();
+      draft=newDraft(sourceFrame,record.ordinal,raw);draftView=true;
+      resetSelection();render();
+      change(record.frame,-1,[],false,'恢复编辑副本',{removed:record.removed instanceof Map ? record.removed : new Map(),
+        expansion:record.expansion?.copyIds instanceof Map ? record.expansion : null,fit:true,save:false});
       message(changed ? '已恢复旧几何为独立编辑副本。' : '已恢复自动保存的编辑副本：'+(record.note || '已保存版本'));
     } catch (error) { sessionStatus.textContent = errorText(error); }
     finally { recoverCopy.disabled = false; }
@@ -1635,10 +1926,13 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     backgroundMode.value = appearance.background; backgroundColor.value = appearance.custom;
     cellToggle.checked = appearance.cell.visible; viewport.showCell(appearance.cell.visible);
     cellColor.value = appearance.cell.color || '#79a8c7'; syncCellWidth(appearance.cell.width); syncCellOpacity(percent(appearance.cell.opacity));
+    cellLine.value=appearance.cell.line;mirrorCellColor.value=appearance.cell.mirrorColor || '#657990';
+    mirrorCellLine.value=appearance.cell.mirrorLine;cellDivisions.checked=appearance.cell.divisions;
     viewWrap.checked = appearance.wrap;
     material.value = appearance.material; light.value = appearance.light;
     intensity.value=percent(appearance.intensity);ambient.value=percent(appearance.ambient);
     atomOpacity.value=percent(appearance.atomOpacity);depthBlur.value=percent(appearance.depthBlur);shadows.checked=appearance.shadows;
+    depthSlope.value=percent(appearance.depthSlope);
     bondMaterial.value = appearance.bond.material; bondWidth.value = percent(appearance.bond.width);
     bondOpacity.value = percent(appearance.bond.opacity);
     bondColorMode.value = appearance.bond.scheme; bondColor.value = appearance.bond.color;
@@ -1649,6 +1943,16 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const snapshot = pendingSession;
     if (!snapshot || !count || (indexing && snapshot.ordinal >= count)) return false;
     pendingSession = null;
+    let savedDraft;
+    if (typeof snapshot.draftId==='string') {
+      const request=frameRequest;
+      try {savedDraft=await drafts.loadSession(storageKey,snapshot.draftId);}
+      catch {if (!disposed && request===frameRequest && !pendingSession) message('无法读取会话的编辑副本。',true);return false;}
+      if (disposed || request!==frameRequest || pendingSession) return false;
+      if (savedDraft?.ordinal!==snapshot.ordinal || !Array.isArray(savedDraft.frame?.atoms) || !Array.isArray(savedDraft.original?.atoms)) {
+        message('此会话的编辑副本不可用。',true);return false;
+      }
+    }
     const knownPanels=new Set(sessionPanels.values());
     let legacyTitle;
     if (Array.isArray(snapshot.panels) && snapshot.panels.some(row=>Array.isArray(row) && !knownPanels.has(row[0]))) {
@@ -1660,13 +1964,22 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const requested=Number.isSafeInteger(snapshot.ordinal) ? Math.max(0,snapshot.ordinal) : 0;
     const target=Math.min(requested,count-1);
     const restoreDraftView=draftView && previousDraft?.ordinal===target;
-    const settings=sourceIsLammps && !previousDraft?.edited && snapshot.lammpsSettings || lammpsSettings;
+    if (savedDraft && requested!==target) {message('保存副本对应的帧超出当前轨迹范围。',true);return false;}
+    const settings=sourceIsLammps && (savedDraft || !previousDraft?.edited) && snapshot.lammpsSettings || lammpsSettings;
     const settingsChanged=settings!==lammpsSettings;
     if (!(restoreDraftView && ordinal===target && !settingsChanged)) {
       const raw=sourceIsLammps && ordinal===target ? rawFrame : undefined;
       if (!await loadFrame(target,undefined,raw,{settings,showSource:true})) return true;
     }
-    if (restoreDraftView) {
+    if (savedDraft) {
+      draft=newDraft(savedDraft.original,target,savedDraft.base ?? rawFrame ?? sourceFrame);
+      draftView=true;
+      draft.initial={...savedDraft.initial,frame:draft.original,removed:new Map(),expansion:null,selected:-1,checked:[]};
+      draft.undo.push({...draft.initial,label:'恢复会话的编辑副本'});
+      draft.frame=savedDraft.frame;draft.edited=true;
+      draft.removed=savedDraft.removed instanceof Map ? savedDraft.removed : new Map();
+      draft.expansion=savedDraft.expansion?.copyIds instanceof Map ? savedDraft.expansion : null;
+    } else if (restoreDraftView) {
       if (!settingsChanged) draft=previousDraft;
       else if (isTrajectory) draft=newDraft(sourceFrame,ordinal);
       draftView=true;
@@ -1686,12 +1999,17 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     loadAppearance(snapshot.appearance); syncAppearanceControls();
     atomOpacities=readOpacityOverrides(snapshot.atomOpacities);bondOpacities=readOpacityOverrides(snapshot.bondOpacities);
     bondCache = {}; visibilityCache = {};
-    applySessionFields(sessionFields,snapshot.fields);
-    syncRotationAngle();
+    syncSubcellFilter();applySessionFields(sessionFields,snapshot.fields);syncImageAspect();
+    restorePeriodicView(snapshot.periodicView,snapshot.fields);
+    const legacyAngle=Number(snapshot.fields?.rotationAngle);
+    if (snapshot.fields?.rotationAngle && snapshot.fields.rotationAngle!=='custom' && Number.isFinite(legacyAngle))
+      customAngle.value=String(legacyAngle);
+    setCanvasToolsCollapsed(snapshot.canvasToolsCollapsed===true);
     const restoreSolo=solo.checked;
     applySessionPanels(snapshot.panels,legacyTitle);
     const tabId=Number.isInteger(snapshot.toolTab) ? ['display','edit','analysis','export'][snapshot.toolTab] : snapshot.toolTab;
     if (tabId) inspectorTabs.select(toolPageEntries.findIndex(([key])=>key===tabId));
+    if (!historyPane.hidden) setHistoryOpen(false,false);
     toolPages[inspectorTabs.current()].open=true;
     const hidden = new Set(Array.isArray(snapshot.hidden) ? snapshot.hidden : []);
     for (const atom of active().atoms) if (hidden.has(String(atom.id))) hiddenAtoms.add(atom.id);
@@ -1704,7 +2022,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     selected=active().atoms.findIndex(atom=>String(atom.id)===snapshot.picked?.id && atom.element===snapshot.picked?.element);
     const savedAtoms=new Set(Array.isArray(snapshot.pickedAtoms) ? snapshot.pickedAtoms : []);
     for (const [i,atom] of active().atoms.entries()) {
-      if ((i===selected || savedAtoms.has(visibilityAtomKey(atom))) && !atomDeleted(atom)) checkedAtoms.add(i);
+      if ((i===selected || savedAtoms.has(visibilityAtomKey(atom))) && !atomHidden(atom)) checkedAtoms.add(i);
     }
     if (!checkedAtoms.has(selected)) selected=-1;
     const displayed=displayedFrame();
@@ -1727,7 +2045,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     atomRows.restoreState(snapshot.atomGroups);
     renderElements(true); renderCutoff('uniform'); render();
     if (snapshot.camera && requested === ordinal) viewport.setCamera(snapshot.camera);
-    message(requested !== ordinal ? '已恢复会话。原位置超出当前轨迹范围，已定位到最后一帧。' : '已恢复上次保存的会话。');
+    message(savedDraft ? (savedDraft.source && source.fingerprint && savedDraft.source!==source.fingerprint
+      ? '源文件版本已变化。已恢复会话中保存的独立编辑副本。' : '已恢复会话的视图和编辑副本。')
+      : requested!==ordinal ? '已恢复会话。原位置超出当前轨迹范围，已定位到最后一帧。' : '已恢复上次保存的会话。');
     return true;
   }
   function clearEdit() {
@@ -1740,6 +2060,10 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       if (active()===base) viewport.setCamera(camera);
       else if (anchor!==atomForm) viewport.fit();
     }
+  }
+  function cancelEditPreview() {
+    clearEdit();modeling.clearPreview();render();
+    message('已取消预览，工作副本未改变。');
   }
   function previewEdit(frame,text,{index=selected,showFrame=false,showImages=false,highlighted,anchor}={}) {
     clearReview();
@@ -1759,15 +2083,16 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const pending = editReview;
     if (!pending || !editable() || active() !== pending.base) { clearEdit(); return; }
     const addedCell=!pending.base.cell && Boolean(pending.frame.cell);
+    if (doping && pending.anchor===doping.previewAnchor) doping.applied(pending.frame);
+    change(pending.frame,pending.index,[],false,pending.anchor===cellForm ? '修改晶胞或周期坐标' : editSummary.textContent.slice(0,100),
+      {removed:pending.removed,fit:pending.anchor===cellForm,beforeCamera:pending.camera});
     if (addedCell) {
       appearance.cell.visible=cellToggle.checked=true;
       viewport.showCell(true);
-      if (exportFormat.value==='xyz') exportFormat.value='extxyz';
+      if (exportFormat.value==='xyz') {exportFormat.value='extxyz';syncExportFormat();}
+      lastDisplay=displayState();
+      message('晶胞已应用到编辑副本。导出 '+exportFormat.selectedOptions[0].textContent+' 时会使用新晶胞。');
     }
-    if (doping && pending.anchor===doping.previewAnchor) doping.applied(pending.frame);
-    change(pending.frame,pending.index,[],false,editSummary.textContent.slice(0,100));
-    if (addedCell) viewport.fit();
-    if (addedCell) message('晶胞已应用到编辑副本。导出 '+exportFormat.selectedOptions[0].textContent+' 时会使用新晶胞。');
   }
   function renderPosition(position, values = atomBasis === 'fractional' ? atomTransform.toFractional(position) : position) {
     positionBasis.value = atomBasis;
@@ -1810,10 +2135,14 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     switchView.textContent = draftView ? '返回轨迹' : '查看编辑副本';
     renderHistory();
     exportButton.disabled = loading || !active() || exporting || Boolean(editReview) || typeof onExport !== 'function';
-    imageExportButton.disabled = canvasUnavailable || loading || !active() || exportingImage || typeof onExportImage !== 'function';
+    renderImageSize();
+    exportSource.textContent=active() ? [draftView ? '当前工作副本' : '原始轨迹 · 当前帧',
+      `${active().atoms.length} 个原子`,expansion()?.bounds.map(([lo,hi])=>hi-lo).join(' × ')].filter(Boolean).join(' · ') : '';
     exportFormat.disabled = destination.disabled = exportPrecision.disabled = exporting || Boolean(batchJob) || batchWriting;
-    cp2kCellField.hidden=exportFormat.value!=='cp2k';
+    cp2kExportFields.hidden=exportFormat.value!=='cp2k';
     cp2kBuilderButton.disabled=loading || !active() || Boolean(editReview) || typeof onExport!=='function';
+    compareDraftButton.disabled=!editable() || Boolean(editReview);
+    comparison.updateDraft(!compareDraftButton.disabled);
     updateProject.disabled=loading || !active() || Boolean(editReview) || !projectPath.value.trim();
     computeNeighbors.disabled = loading || Boolean(editReview?.showFrame) || !active()?.atoms[selected];
     renderPlanePanel();
@@ -1823,7 +2152,17 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     doping?.update();
     selectionTools.update(); paths.update(); modeling.update();
     updateBatchRange();
-    saveSessionButton.disabled = saveNamed.disabled = loading || !active() || Boolean(editReview);
+    for (const {node,kind} of analysisSources) {
+      const label=kind==='comparison' ? '原始轨迹或结构与对比文件'
+        : kind==='source' ? '原始轨迹'
+        : draftView ? '当前工作副本' : '原始轨迹 · 当前帧';
+      const frame=kind==='source' || kind==='comparison' ? sourceFrame : active();
+      const note=kind==='hydrogen' && isTrajectory ? '占据率读取原始轨迹' : '';
+      const caption=frame ? [label,note,unitsLabel(frame)].filter(Boolean).join(' · ') : '';
+      if (node.dataset.caption!==caption) {node.textContent=caption;node.dataset.caption=caption;}
+    }
+    saveQuick.disabled=saveSessionButton.disabled=saveNamed.disabled=sessionWriting || loading || !active() || Boolean(editReview);
+    includeSessionDraft.disabled=sessionWriting || !draftView || !draft?.edited || Boolean(editReview);
     manageSessions.disabled = !active() || loading;
   }
   function renderAtom(keepFields = false) {
@@ -1891,17 +2230,6 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     cellButtons.hidden = !editable();
     removeCell.disabled = !frame?.cell;
     wrapCell.disabled = !frame?.cell || !knownPeriodicAxes(frame).some(Boolean);
-    const availableAxes = knownPeriodicAxes(frame);
-    supercellForm.hidden = !frame?.cell;
-    supercellFields.disabled = !editable();
-    supercellButton.disabled = !frame?.atoms.length || !availableAxes.some(Boolean);
-    repeats.values.forEach((node, i) => {
-      node.disabled = !availableAxes[i];
-      if (node.disabled) node.value = '1';
-    });
-    supercellHint.textContent = editable()
-      ? '沿已确认的周期轴生成原子和晶胞。非周期或未确认的轴保持 1。'
-      : '创建当前帧的编辑副本后可生成超胞。';
     preservePosition.value=frame?.cell ? '' : 'cartesian';
     preservePosition.options[2].disabled = !frame?.cell;
     const layout = frame?.source?.cellLayout ?? frame?.cellLayout ?? source.cellLayout;
@@ -1950,53 +2278,149 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const candidates = indices ?? atoms.map((_, i) => i);
     return new Set(candidates.filter(i => !hiddenAtoms.has(atoms[i].id)));
   }
-  function atomDeleted(atom) {
+  function atomHidden(atom) {
     return hiddenAtoms.has(atom.id) || Boolean(outside.hiddenPrimaryAtom(atom));
   }
   function restoreTableAtoms() {
     if (loading || editReview?.showFrame) return;
     const before=visibilityState();
     const removed=outside.removeHidden('atom');
-    if (hiddenAtoms.size || removed) recordHistory({visibility:before});
-    hiddenAtoms.clear(); solo.checked=false;
+    if (hiddenAtoms.size || removed) recordHistory({visibility:before,label:'显示所有隐藏原子'});
+    hiddenAtoms.clear();restorationAtoms.clear();solo.checked=false;
     renderMeasure();
   }
-  function setAtomDeleted(index,deleted) {
-    const atom=active()?.atoms[index];
-    if (!atom || loading || editReview?.showFrame) return false;
-    if (atomDeleted(atom)===deleted) return false;
-    recordHistory({visibility:visibilityState()});
-    if (deleted) {
-      hiddenAtoms.add(atom.id);
-      checkedAtoms.delete(index);
-      for (const [key,pick] of checkedMirrors) if (pick.index===index) checkedMirrors.delete(key);
-      marks=marks.filter(i=>i!==index);
-      for (const [key,{bond}] of checkedBonds) if (bond.i===index || bond.j===index) checkedBonds.delete(key);
-      if (selected===index || pickedMirrorAtom?.index===index) focusRemainingPick();
-    } else {
+  function unhideAtoms(atoms) {
+    for (const atom of atoms) {
+      restorationAtoms.delete(atom.id);
       hiddenAtoms.delete(atom.id);
       const prior=outside.hiddenPrimaryAtom(atom);
       if (prior) outside.remove(prior);
     }
-    renderMeasure();
-    return true;
+  }
+  function setAtomsHidden(indices,hidden) {
+    const frame=active();
+    if (!frame || loading || editReview) return;
+    const targets=new Set([...indices].filter(index=>frame.atoms[index] && atomHidden(frame.atoms[index])!==hidden));
+    if (!targets.size) return;
+    const atoms=[...targets].map(index=>frame.atoms[index]);
+    const label=atomActionLabel(hidden ? '隐藏原子' : '显示原子',atoms);
+    recordHistory({visibility:visibilityState(),label});
+    if (hidden) {
+      for (const index of targets) {hiddenAtoms.add(frame.atoms[index].id);checkedAtoms.delete(index);}
+      for (const [key,pick] of checkedMirrors) if (targets.has(pick.index)) checkedMirrors.delete(key);
+      marks=marks.filter(i=>!targets.has(i));
+      for (const [key,{bond}] of checkedBonds) if (targets.has(bond.i) || targets.has(bond.j)) checkedBonds.delete(key);
+      if (targets.has(selected) || targets.has(pickedMirrorAtom?.index)) focusRemainingPick();
+    } else unhideAtoms(atoms);
+    renderMeasure();message(label);
+  }
+  function atomActionLabel(action,atoms) {
+    const elements=new Set(atoms.map(atom=>atom.element).filter(Boolean));
+    return `${action} · ${atoms.length} 个原子`+(elements.size===1 ? ' · '+[...elements][0] : '');
+  }
+  let tableCatalog;
+  function atomTableSource(frame,indices) {
+    const removed=draftView && draft?.removed;
+    if (!removed?.size) return tableCatalog={frame,atoms:frame?.atoms ?? [],indices};
+    if (tableCatalog?.frame===frame && tableCatalog.removed===removed && tableCatalog.match===indices)
+      return tableCatalog;
+    const records=[...removed.values()],deleted=records.map(record=>record.atom);
+    const count=frame.atoms.length;
+    const atoms=[...frame.atoms,...deleted];
+    const indexByAtom=new Map(atoms.map((atom,index)=>[atom,index]));
+    let allowed;
+    if (indices) {
+      const matches=matchingAtoms(deleted,{element:filterElement.value,constraint:filterConstraint.value});
+      const id=filterId.value.trim();
+      allowed=new Set([...indices,...matches.filter(i=>!id || String(deleted[i].id).includes(id)).map(i=>i+count)]);
+    }
+    const filtered=atomOrderWithRemoved(frame.atoms,records).map(atom=>indexByAtom.get(atom)).filter(i=>!allowed || allowed.has(i));
+    return tableCatalog={frame,removed,match:indices,atoms,indices:filtered};
+  }
+  let mappedSubcells,subcellById;
+  function syncSubcellFilter() {
+    const layout=expansion();
+    if (mappedSubcells!==layout || !subcellById) {
+      mappedSubcells=layout;
+      subcellById=new Map();
+      for (const [cell,ids] of layout?.copyIds ?? []) for (const id of ids) subcellById.set(id,cell);
+    }
+    syncChoice(filterSubcell,[['','全部子胞'],...[...(layout?.copyIds.keys() ?? [])].map(key=>[key,'['+key.replaceAll(',',', ')+']']),
+      ...(layout && active().atoms.some(atom=>!subcellById.has(atom.id)) ? [['unassigned','手动添加']] : [])]);
+    subcellField.hidden=!layout;
+    return layout ? atom=>subcellById.get(atom.id) ?? 'unassigned' : null;
+  }
+  function selectedRestoration() {
+    const frame=active(), atoms=tableCatalog?.frame===frame ? tableCatalog.atoms : frame?.atoms;
+    if (!atoms || !restorationAtoms.size) return [];
+    const indices=[];
+    for (let i=0;i<atoms.length;i++) if (restorationAtoms.has(atoms[i].id)) indices.push(i);
+    return indices;
+  }
+  function selectedTableAtoms(restoration=selectedRestoration()) {
+    const included=i=>!tableMatches || tableMatches.has(i);
+    const restore=restoration.filter(included);
+    return {visible:[...checkedAtoms].filter(included),restore,hidden:restore.filter(i=>i<active().atoms.length)};
+  }
+  function setTableChecks(indices,checked,focusIndex) {
+    const frame=active(), atoms=tableCatalog?.atoms;
+    if (!frame || !atoms || loading || editReview) return;
+    const visible=[];
+    for (const i of indices) {
+      const atom=atoms[i];
+      if (!atom) continue;
+      if (i>=frame.atoms.length || atomHidden(atom)) {
+        if (checked) restorationAtoms.add(atom.id);
+        else restorationAtoms.delete(atom.id);
+      } else visible.push(i);
+    }
+    if (visible.length) setAtomChecks(visible,checked,focusIndex);
+    else renderAtomTable();
   }
   function renderAtomTable() {
     const checked=selectedAtomIndices();
     solo.disabled=!checked.size;
     if (solo.disabled) solo.checked=false;
-    if (inspectorShell.hidden || !atomTablePage.classList.contains('is-active')) return;
-    const {frame,indices}=filterInfo(), atoms=frame?.atoms ?? [];
-    const {primary,mirrors}=outside.records(), busy=loading || Boolean(editReview?.showFrame);
-    const {count,available,checkedPrimaryCount}=atomRows.render(atoms,indices,{
-      checked,checkedPrimary:checkedAtoms,selected:selected>=0 ? selected : pickedMirrorAtom?.index,
+    if (inspectorShell.hidden || inspector.hidden || !atomTablePage.classList.contains('is-active')) return;
+    const {frame,indices}=filterInfo(), table=atomTableSource(frame,indices);
+    const {primary,mirrors}=outside.records(), busy=loading || Boolean(editReview);
+    const subcells=syncSubcellFilter(), restore=selectedRestoration();
+    const tableChecked=restore.length ? new Set([...checked,...restore]) : checked;
+    const status=filterAtomStatus.value,cell=filterSubcell.value;
+    const candidates=status || cell ? (table.indices ?? [...table.atoms.keys()]).filter(i=>{
+      if (cell && subcells?.(table.atoms[i])!==cell) return false;
+      if (status==='selected') return tableChecked.has(i);
+      if (status==='deleted') return i>=frame.atoms.length;
+      if (status==='hidden') return i<frame.atoms.length && atomHidden(table.atoms[i]);
+      return true;
+    }) : table.indices;
+    if (lastTableCandidates!==candidates) {
+      lastTableCandidates=candidates;
+      tableMatches=candidates ? new Set(candidates) : null;
+    }
+    const {count,available,checkedPrimaryCount,selectable}=atomRows.render(table.atoms,candidates,{
+      checked:tableChecked,checkedPrimary:checkedAtoms,selected:selected>=0 ? selected : pickedMirrorAtom?.index,subcells,
       scope:atomPickScope,hiddenIds:hiddenAtoms,primaryHidden:primary,mirrors,identity:visibilityAtomKey,
       constraint:atom=>CONSTRAINTS[constraintState(atom)],color:element=>appearance.styles.get(element)?.color ?? elementStyle(element).color,
-      busy,reveal:revealAtomGroup});
+      liveCount:frame?.atoms.length ?? 0,editable:editable(),busy,reveal:revealAtomGroup});
+    tableSelectable=selectable;
     tableSelectAll.disabled=busy || checkedPrimaryCount===available;
-    tableDeselectAll.disabled=busy || !checked.size;
+    tableDeselectAll.disabled=busy || !tableChecked.size;
+    const single=singleAtomAnchor();
+    selectFamily.disabled=busy || single<0 || !expansion() && !pickableCopies?.hasImages;
+    selectEquivalent.disabled=busy || single<0 || !symmetry?.orbitsFor(frame);
+    const targets=selectedTableAtoms(restore);
+    for (const [control,label,total,disabled] of [
+      [hideChecked,'隐藏选中原子',targets.visible.length,busy],
+      [deleteChecked,'删除选中原子',targets.visible.length+targets.hidden.length,busy || !editable()],
+      [restoreChecked,'还原选中原子',targets.restore.length,busy]
+    ]) {
+      control.disabled=disabled || !total;
+      const text=total ? `${label} (${total})` : label;
+      if (control.dataset.count!==text) {control.textContent=text;control.dataset.count=text;}
+    }
     showAll.disabled=busy || !hiddenAtoms.size && !solo.checked && !primary.size && !mirrors.size;
-    const statusText=count ? `${count} 个匹配 · 已选 ${checked.size}` : '没有匹配原子';
+    const statusText=count ? `${count} 个匹配 · 已选 ${tableChecked.size}` : '没有匹配原子';
     if (tableStatus.textContent!==statusText) tableStatus.textContent=statusText;
     revealAtomGroup=false;
   }
@@ -2052,7 +2476,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   function recordCutoff(changed) {
     if (changed || hiddenPrimaryBonds.size || outside.entries().some(row=>row.kind==='bond' && row.state==='hide'))
-      recordHistory({visibility:visibilityState()});
+      recordHistory({visibility:visibilityState(),label:'调整成键截断'});
   }
   function rebuildVisibleBonds(changed) {
     hiddenPrimaryBonds.clear();
@@ -2117,8 +2541,11 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   function renderedBonds(frame) {
     if (renderMode.value !== 'ball-stick' || !frame) return {bonds:[], issue:null};
     const mic = bondMic.value === 'mic';
-    if (bondCache.frame !== frame || bondCache.mic !== mic) bondCache = {frame, mic, ...findBonds(frame, cutoffs(), mic, uniformCutoff[unitKey()])};
+    if (bondCache.frame !== frame || bondCache.mic !== mic) bondCache = {frame, mic, ...inferBonds(frame)};
     return bondCache;
+  }
+  function inferBonds(frame) {
+    return findBonds(frame,cutoffs(),bondMic.value==='mic',uniformCutoff[unitKey()]);
   }
   function primaryBondKey(frame,bond) {
     return JSON.stringify([String(frame.atoms[bond.i].id),String(frame.atoms[bond.j].id),...bond.shift]);
@@ -2177,7 +2604,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const before=visibilityState();
     const count=hiddenAtoms.size+hiddenPrimaryBonds.size+outside.removeHidden();
     if (!count) return;
-    recordHistory({visibility:before});
+    recordHistory({visibility:before,label:'还原隐藏对象'});
     hiddenAtoms.clear(); hiddenPrimaryBonds.clear();
     renderMeasure();
     message(`已恢复 ${count} 个隐藏对象。`);
@@ -2185,7 +2612,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   function hideSelection() {
     const frame=active(), atomCount=checkedAtoms.size+checkedMirrors.size, bondCount=checkedBonds.size;
     if (!frame || loading || editReview?.showFrame || !atomCount && !bondCount) return false;
-    recordHistory({visibility:visibilityState()});
+    recordHistory({visibility:visibilityState(),label:'隐藏所选对象'});
     for (const index of checkedAtoms) hiddenAtoms.add(frame.atoms[index].id);
     for (const {record} of checkedMirrors.values()) outside.set(record,'hide');
     for (const {bond,record} of checkedBonds.values()) {
@@ -2195,12 +2622,12 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     marks=marks.filter(i=>!checkedAtoms.has(i));
     clearSceneSelection(); setActiveAtom(-1);
     renderMeasure();
-    message('已从画面删除 '+[atomCount && `${atomCount} 个原子`,bondCount && `${bondCount} 条键`].filter(Boolean).join('、')+'。');
+    message('已隐藏 '+[atomCount && `${atomCount} 个原子`,bondCount && `${bondCount} 条键`].filter(Boolean).join('、')+'。');
     return true;
   }
   function restoreOutsideRows(rows) {
     if (loading || editReview?.showFrame || !rows.length) return;
-    recordHistory({visibility:visibilityState()});
+    recordHistory({visibility:visibilityState(),label:'还原镜像'});
     for (const row of rows) outside.remove(row);
     renderMeasure();
   }
@@ -2259,7 +2686,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const targets=new Set();
     for (const index of indices) {
       if (checked) {
-        if (frame.atoms[index] && (!atomPickScope || atomPickScope.has(index)) && !atomDeleted(frame.atoms[index])) checkedAtoms.add(index);
+        if (frame.atoms[index] && (!atomPickScope || atomPickScope.has(index)) && !atomHidden(frame.atoms[index])) checkedAtoms.add(index);
       } else {
         checkedAtoms.delete(index); targets.add(index);
       }
@@ -2308,6 +2735,39 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     else focusRemainingPick();
     revealAtomGroup=true;
     renderMeasure();
+  }
+  let pickableCopies;
+  function singleAtomAnchor() {
+    if (checkedBonds.size || checkedAtoms.size+checkedMirrors.size!==1) return -1;
+    return checkedAtoms.size ? checkedAtoms.values().next().value : checkedMirrors.values().next().value.index;
+  }
+  function extendAtomSelection(kind) {
+    const frame=active(),index=singleAtomAnchor(),view=pickableCopies;
+    if (index<0 || !view || view.source!==frame || loading || editReview) return;
+    const anchor=frame.atoms[index],ids=new Set([anchor.id]);
+    if (kind==='family') {
+      const groups=expansion()?.copyIds;
+      if (groups) for (const copy of groups.values()) {
+        const site=copy.indexOf(anchor.id);
+        if (site<0) continue;
+        for (const siblings of groups.values()) if (siblings[site]!==undefined) ids.add(siblings[site]);
+        break;
+      }
+    } else {
+      const orbits=symmetry.orbitsFor(frame);
+      if (!orbits) return;
+      for (const [i,atom] of frame.atoms.entries())
+        if (orbits[i]===orbits[index] && atom.element===anchor.element) ids.add(atom.id);
+    }
+    const picks=[];
+    for (const [i,atom] of frame.atoms.entries()) {
+      if (!ids.has(atom.id)) continue;
+      if (view.shown(i,PRIMARY_IMAGE)) picks.push({index:i});
+      if (kind==='family') for (const image of view.images)
+        if (view.shown(i,image)) picks.push({index:i,shift:image.shift});
+    }
+    selectBox(picks,[],true);
+    message(`已选 ${checkedAtoms.size+checkedMirrors.size} 个原子`);
   }
   function calculateCoordination() {
     const frame = displayedFrame(), center = selected;
@@ -2420,6 +2880,36 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     }
     planeStatus.hidden = !planeStatus.textContent;
   }
+  function periodicGeometry(frame,range,edges) {
+    if (imageGeometry && imageGeometry.frame===frame && imageGeometry.range===range && imageGeometry.edges===edges) return imageGeometry;
+    let region=periodicDisplayRegion(undefined), additions={images:[],count:0,limited:false}, issue='';
+    try {
+      region=periodicDisplayRegion(frame,range);
+      if (edges) additions=periodicBoundaryImages(frame,region,edges.unit,edges.thresholds);
+    } catch (error) {issue=errorText(error);}
+    return imageGeometry={frame,range,edges,region,additions,issue};
+  }
+  function boundEdgeBonds(images,bonds,imageAt,filter) {
+    if (!bonds.length || !images.some(image=>image.boundaryAtoms)) return false;
+    const byStart=new Map();
+    for (const bond of bonds) {
+      if (!byStart.has(bond.i)) byStart.set(bond.i,[]);
+      byStart.get(bond.i).push(bond);
+    }
+    let count=0,limited=false;
+    for (const image of images) if (image.boundaryAtoms) {
+      for (const index of filter?.required ?? []) for (const bond of byStart.get(index) ?? [])
+        if (filter?.keptBond(bond,image.shift)) image.boundaryBonds.add(bond);
+      for (const index of image.boundaryAtoms) for (const bond of byStart.get(index) ?? []) {
+        if (image.boundaryBonds.has(bond)) continue;
+        const targetShift=image.shift.map((n,i)=>n+bond.shift[i]);
+        if (!imageAtomShown(bond.j,imageAt(targetShift),{outside:filter})) continue;
+        if (count>=12_000) {limited=true;break;}
+        image.boundaryBonds.add(bond);count++;
+      }
+    }
+    return limited;
+  }
   function renderVisual(points) {
     if (points === undefined) points = displayedFrame() ? measurementPoints(displayedFrame(), marks, measureMic.value === 'mic') : [];
     const preview = editReview?.showFrame;
@@ -2438,32 +2928,38 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       ? new Set([...visualSelection.visible].filter(i => visible.has(i))) : visualSelection.visible;
     const periodic = knownPeriodicAxes(frame), allowImages = !geometryPreview || editReview.showImages;
     direction.disabled = !frame?.cell;
-    rotationAxis.disabled=rotationAngle.disabled=customAngle.disabled=rotateFixed.disabled=!frame;
+    rotationAxis.disabled=customAngle.disabled=rotateFixed.disabled=!frame;
     viewWrap.disabled = !frame?.cell || !periodic.some(Boolean);
     wrapStatus.textContent = wrapped.error || (viewWrap.checked && !viewWrap.disabled ? `回卷 ${wrapped.moved} 个原子。` : '');
     wrapStatus.hidden = !wrapStatus.textContent;
-    imageRadius.forEach((radius, i) => { radius.disabled = !frame?.cell || !periodic[i] || !allowImages; });
-    let images = [], imageIssue = '';
-    if (frame?.cell && allowImages) {
-      try { images = periodicDisplayImages(frame, imageRadius.map(radius => Number(radius.value))); }
-      catch (error) { imageIssue = errorText(error); }
-    }
+    const canSetRange=Boolean(frame?.cell && allowImages && periodic.some(Boolean));
+    edgeToggle.disabled=edgeMode.disabled=edgeApply.disabled=!canSetRange;
+    imageBounds.forEach((row,i)=>row.forEach(node=>{node.disabled=!canSetRange || !periodic[i] || Boolean(editReview);}));
+    edgeInputs.forEach((node,i)=>{node.disabled=!canSetRange || !periodic[i];});
     outside.setFrame(frame);
     const onlyOutside=!geometryPreview && outsideMode.value==='kept';
     const filter=!geometryPreview && frame?.cell ? outside.view(onlyOutside) : undefined;
-    if (filter) {
-      const all=new Map((onlyOutside ? [] : images).map(image=>[image.shift.join(','),image]));
-      for (const image of filter.images) {
-        const key=image.shift.join(',');
-        if (!all.has(key)) all.set(key,{...image,retainedOnly:true});
-      }
-      images=[...all.values()];
+    const range=allowImages && !onlyOutside ? periodicRange : SINGLE_CELL_RANGE;
+    const edges=canSetRange && !onlyOutside && boundary.enabled ? boundary : undefined;
+    const {region,additions,issue:imageIssue}=periodicGeometry(frame,range,edges);
+    const expanded=!preview && expansion();
+    const cellGrid=expanded ? {cell:expanded.base.cell,origin:expanded.base.origin,bounds:expanded.bounds}
+      : frame?.cell && region.images.length ? {cell:frame.cell,origin:frame.origin,bounds:region.bounds} : undefined;
+    const showPrimary=region.includePrimary;
+    tableImageDelta=showPrimary ? PRIMARY_IMAGE.delta : region.images[0]?.delta ?? PRIMARY_IMAGE.delta;
+    const all=new Map(region.images.map(image=>[image.shift.join(','),image]));
+    for (const image of additions.images) all.set(image.shift.join(','),{...image,boundaryBonds:new Set()});
+    for (const image of filter?.images ?? []) {
+      const key=image.shift.join(',');
+      if (!all.has(key)) all.set(key,{...image,retainedOnly:true});
     }
+    const images=[...all.values()];
     const baseVisible=visible;
     const layer=!preview && activePlane();
     const layerView=layer && layerMode.value!=='all' && {matching:layer.matching,contains:layer.contains,isolate:layerMode.value==='only'};
     const imageByShift=new Map(images.map(image=>[image.shift.join(','),image]));
-    const imageAt=shift=>shift.some(Boolean) ? imageByShift.get(shift.join(',')) : PRIMARY_IMAGE;
+    const imageAt=shift=>showPrimary && !shift.some(Boolean) ? PRIMARY_IMAGE : imageByShift.get(shift.join(','));
+    const edgeBondsLimited=boundEdgeBonds(images,bonds,imageAt,filter);
     let lostFocus=false;
     if (!preview) {
       atomPickScope=pickScope(frame,visualSelection.visible,onlyOutside ? filter : undefined);
@@ -2477,13 +2973,14 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
         activateAtom(-1); lostFocus=true;
       }
     }
-    const repeatImageBonds=onlyOutside || images.length*bonds.length<=12_000;
+    const sampledImages=images.filter(image=>!image.boundaryAtoms).length;
+    const repeatImageBonds=onlyOutside || sampledImages*bonds.length<=12_000;
     function selectionVisibility() {
       const checked=!preview && solo.checked && selectedAtomIndices();
       return checked?.size ? (baseVisible ? new Set([...checked].filter(i=>baseVisible.has(i))) : checked) : baseVisible;
     }
     function sampleMirrors() {
-      return mirrorAtomSample(frame?.atoms.length ?? 0,images.length,visible,preview ? -1 : (pickedMirrorAtom?.index ?? selected));
+      return mirrorAtomSample(frame?.atoms.length ?? 0,sampledImages,visible,preview ? -1 : (pickedMirrorAtom?.index ?? selected));
     }
     visible=selectionVisibility();
     const scene={visible,hiddenBonds,outside:filter,mirrorSample:sampleMirrors(),requiredMirrorAtoms:filter?.required,repeatImageBonds,layer:layerView};
@@ -2518,11 +3015,17 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       visible=scene.visible=selectionVisibility();
       scene.mirrorSample=sampleMirrors();
     }
-    const sampleNote=scene.mirrorSample ? ` 每个镜像显示 ${scene.mirrorSample.size} / ${visible?.size ?? frame.atoms.length} 个原子。` : '';
-    const fullImages=images.filter(image=>!image.retainedOnly).length, retainedImages=images.length-fullImages;
-    const rangeStatus=fullImages ? `额外显示 ${fullImages} 个${preview ? '预览超胞镜像' : '晶胞'}。${sampleNote}${repeatImageBonds ? '' : ' 镜像键数量过多，只绘制主晶胞的键。'}` : '';
+    const sampleNote=scene.mirrorSample ? `每个镜像显示 ${scene.mirrorSample.size} / ${visible?.size ?? frame.atoms.length} 个原子。` : '';
+    const fullImages=region.images.length, retainedImages=images.filter(image=>image.retainedOnly).length;
+    const sizes=expanded ? `${expanded.bounds.map(([lo,hi])=>hi-lo).join(' × ')} · ${frame.atoms.length} 个结构原子 · 与原子表和结构导出同步。`
+      : canSetRange ? `${region.counts.join(' × ')} · ${showPrimary ? '包含原胞' : '不含原胞'}。` : '';
+    const rangeStatus=fullImages && showPrimary ? `额外显示 ${fullImages} 个${preview ? '预览超胞镜像' : '晶胞'}。` : '';
+    const bondLimitNote=repeatImageBonds ? '' : '镜像键数量过多，已限制整胞的镜像键。';
     const retainedStatus=retainedImages ? `${retainedImages} 个镜像位置只显示保留对象。` : '';
-    imageStatus.textContent=imageIssue || [rangeStatus,retainedStatus].filter(Boolean).join(' ') || '范围只沿已确认的周期轴生效。';
+    imageStatus.textContent=[imageIssue || sizes,rangeStatus,sampleNote,bondLimitNote,retainedStatus].filter(Boolean).join(' · ') || '范围只沿已确认的周期轴生效。';
+    edgeStatus.textContent=boundary.enabled && onlyOutside ? '仅显示已保留对象时，自动边缘补全暂停。' : edges ?
+      `边缘补全候选 ${additions.count} 个原子。${additions.limited || edgeBondsLimited ? ' · 已达到显示上限，可缩小范围或阈值。' : ''}` : '';
+    edgeStatus.hidden=!edgeStatus.textContent;
     if (!preview && checkedBonds.size) {
       const bonded=new Set(bonds);
       for (const [key,{bond,shift}] of checkedBonds) {
@@ -2551,15 +3054,27 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     pickedAtom.textContent = activePick && target?.kind==='atom' ? '晶胞外原子 · '+target.label
       : activePick && atom ? `原子 #${selected+1} · ${atom.element ?? '未识别'} · ID ${atom.id}` : '';
     pickedAtom.hidden=!pickedAtom.textContent;
+    const positionIndex=target?.kind==='atom' ? pickedMirrorAtom?.index : selected;
+    const shownPosition=activePick && frame?.atoms[positionIndex]?.position;
+    if (shownPosition) {
+      let point=shownPosition;
+      const shift=target?.kind==='atom' && pickedMirrorAtom?.shift;
+      if (shift && frame.cell) point=shownPosition.map((value,i)=>value+shift.reduce((sum,n,axis)=>sum+n*frame.cell[axis][i],0));
+      let fractional;
+      if (frame.cell) try {fractional=coordinateTransform(frame.cell,frame.origin).toFractional(point);} catch { /* Cartesian coordinates remain available. */ }
+      const tuple=value=>'('+value.map(fmt).join(', ')+')';
+      pickedCoordinates.textContent=`笛卡尔坐标 ${tuple(point)} ${units}`+(fractional ? ' · 分数坐标 '+tuple(fractional) : '');
+    } else pickedCoordinates.textContent='';
+    pickedCoordinates.hidden=!shownPosition;
     bondPicked.hidden=!activePick || !bondPicked.textContent;
     const atomPickCount=checkedAtoms.size+checkedMirrors.size, bondPickCount=checkedBonds.size;
     const pickTotal=atomPickCount+bondPickCount;
     pickedCount.textContent=activePick && (pickTotal>1 || pickTotal===1 && pickedAtom.hidden && bondPicked.hidden)
       ? '已选 '+[atomPickCount && `${atomPickCount} 个原子`,bondPickCount && `${bondPickCount} 条键`].filter(Boolean).join('、') : '';
     pickedCount.hidden=!pickedCount.textContent;
-    deletePicked.hidden=!activePick || !pickTotal;
+    hidePicked.hidden=!activePick || !pickTotal;
     restoreHidden.hidden=!activePick || (!hiddenAtoms.size && !hiddenPrimaryBonds.size && !outside.records().hiddenCount);
-    selectionBar.hidden=deletePicked.hidden && restoreHidden.hidden;
+    selectionBar.hidden=hidePicked.hidden && restoreHidden.hidden;
     bondStatus.hidden = !bondStatus.textContent;
     fixedLegend.hidden = !overlays.checked;
     const result = !preview && coordinationPanel.open && coordination && coordination.frame === frame &&
@@ -2578,7 +3093,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       ...scene, renderMode:render, overlays:overlays.checked, bonds, selectedBond:preview ? null : selectedBond, angstrom:isAngstrom(frame), units,
       mirrorStyle:mirrorStyle.value,isOutsideAtom:outside.isOutside,
       isAtomSelected:!preview && (checkedAtoms.size || checkedMirrors.size) ? (i,shift)=>shift ?
-        checkedMirrors.size>0 && checkedMirrors.has(imagePickKey(i,shift)) : checkedAtoms.has(i) : null,
+        (!showPrimary && checkedAtoms.has(i) || checkedMirrors.has(imagePickKey(i,shift))) : checkedAtoms.has(i) : null,
       isBondSelected:!preview && checkedBonds.size ? (bond,shift)=>checkedBonds.has(bondPickKey(bond,shift)) : null,
       markKeptAtoms:!preview && filter && imagePanel.open && imagePanel.getClientRects().length>0,
       background:appearance.background === 'custom' ? appearance.custom : ({black:'#000000',white:'#ffffff'})[appearance.background],
@@ -2591,14 +3106,18 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
         ...hydrogenEndpoints],
       fieldFaces:layerView?.isolate ? undefined : electronicView.faces,
       lighting:{material:appearance.material,direction:appearance.light,intensity:appearance.intensity,shadows:appearance.shadows,
-        ambient:appearance.ambient,atomOpacity:appearance.atomOpacity,depthBlur:appearance.depthBlur},
+        ambient:appearance.ambient,atomOpacity:appearance.atomOpacity,depthBlur:appearance.depthBlur,depthSlope:appearance.depthSlope},
       bondStyle:appearance.bond,
-      images,cellStyle:appearance.cell,interactive:!preview,projection:projection.value,
+      images,showPrimary,cellStyle:appearance.cell,cellGrid,physicalGrid:Boolean(expanded),interactive:!preview,projection:projection.value,
       primaryCellOnly:onlyOutside,selectedBondImage,
       plane:cutPlane || (layer && showPlane.checked ? layer.polygon : null),cutPlane:Boolean(cutPlane),
       coordination:result && !layerView?.isolate && {neighbors:result.neighbors, faces:style === 'both' || style === 'faces' ? result.hull.faces : [],
         edges:style === 'both' || style === 'edges' ? result.hull.edges : [], picked:pickedNeighbor}
     });
+    pickableCopies=preview || !frame ? null : {source:active(),images,hasImages:images.length>0,shown(i,image) {
+      return (image!==PRIMARY_IMAGE || showPrimary) && (!visible || visible.has(i)) &&
+        imageAtomShown(i,image,scene) && (!layerView?.isolate || layerView.contains(frame.atoms[i].position.map((n,j)=>n+image.delta[j])));
+    }};
     renderAtomTable();
     refreshOpacityEditors();
   }
@@ -2684,6 +3203,10 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     renderNav(); renderElements(); renderAtom(keepAtomFields === true); renderCell(); renderMeasure();
     if (frame && !hasFit) { hasFit = true; viewport.fit(); }
     lastDisplay=frame && displayState();
+    if (frame && draftView && !draft.initial) {
+      draft.initial={...structureHistoryState(),display:lastDisplay,visibility:visibilityState(),camera:viewport.camera()};
+      renderHistory();
+    }
   }
   function selectAtom(index,additive=false) {
     if (!Number.isInteger(index) || index < -1 || index >= (active()?.atoms.length ?? 0) ||
@@ -2691,8 +3214,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     if (index >= 0 && filterInfo().visible && !filterInfo().visible.has(index)) {
       message('该原子已被筛选隐藏。请先调整筛选。', true); return;
     }
-    if (index>=0 && atomDeleted(active().atoms[index])) {
-      message('该原子已从画面删除。请先在原子表还原。',true); return false;
+    if (index>=0 && atomHidden(active().atoms[index])) {
+      message('该原子已隐藏。请先在原子表还原。',true); return false;
     }
     if (index>=0 && atomPickScope && !atomPickScope.has(index)) {
       message('该原子在当前显示范围外。请先调整显示。',true); return false;
@@ -2712,10 +3235,11 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   function resetSelection() {
     selected=-1; marks=[]; revealAtomGroup=false; clearSceneSelection();
+    restorationAtoms.clear();
     hiddenAtoms.clear(); hiddenPrimaryBonds.clear(); solo.checked=false; atomRows.resetPages();
     sourceHistory.undo.length=sourceHistory.redo.length=0;
+    sourceHistory.start=0;
     historyGroup=undefined;
-    if (draft) for (const key of ['undo','redo']) draft[key]=draft[key].filter(entry=>entry.frame);
   }
   function cloneFrame(frame) { return win.structuredClone(frame); }
   function applyMetadata(settings) {
@@ -2748,18 +3272,22 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     }
   }
   function newDraft(frame, index, base = rawFrame || frame) {
-    return {frame:cloneFrame(frame),base,ordinal:index,undo:[],redo:[],edited:false};
+    const original=cloneFrame(frame);
+    return {frame:original,original,base,ordinal:index,undo:[],redo:[],start:0,edited:false,removed:new Map(),expansion:null};
   }
   function copyFrame() {
     if (!sourceFrame || loading) return;
     stopPlayback();
     if (draft && draft.ordinal !== ordinal && !win.confirm('替换已有的编辑副本？未导出的编辑将丢失。')) return;
     if (!draft || draft.ordinal !== ordinal) draft = newDraft(sourceFrame, ordinal);
-    draftView = true; clearReview(); message('正在编辑独立副本；原始轨迹保持不变。'); render();
+    draftView = true;clearReview();syncPeriodicControls();message('正在编辑独立副本；原始轨迹保持不变。');render();
   }
   function switchFrameView() {
-    clearScrub(); stopPlayback(); frameRequest++; loading = false; draftView = !draftView;
-    resetSelection(); clearReview(); message(); render();
+    clearScrub(); stopPlayback(); frameRequest++; loading = false;clearEdit();clearReview();
+    if (draftView) draft.suspended={...structureHistoryState(),display:displayState(),visibility:visibilityState(),camera:viewport.camera()};
+    draftView=!draftView;
+    resetSelection();periodicRange=SINGLE_CELL_RANGE;outside.restore([]);syncPeriodicControls();message();render();
+    if (draftView && draft.suspended) applyHistoryState(draft.suspended);
   }
   async function readFrame(index) {
     let frame;
@@ -2971,32 +3499,70 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       loading = false; renderNav(); message(`无法查找原始步号：${errorText(error)}`, true);
     }
   }
-  function change(frame, index = selected, nextMarks = marks, keepAtomFields = false, note = '编辑结构') {
+  function change(frame, index = selected, nextMarks = marks, keepAtomFields = false, note = '编辑结构',opts={}) {
     const checked=[...checkedAtoms], ids=new Set(checked.map(i=>draft.frame.atoms[i].id));
-    recordHistory({frame:draft.frame,selected,checked});
-    draft.frame=frame; draft.edited=true; selected=index; marks=nextMarks;
+    const previous=draft.frame;
+    const layoutChanged=JSON.stringify([frame.cell,frame.origin,frame.pbc,frame.pbcKnown])!==
+      JSON.stringify([previous.cell,previous.origin,previous.pbc,previous.pbcKnown]);
+    const viewChanged=opts.resetMirrors || opts.fit || layoutChanged;
+    recordHistory({...structureHistoryState(),label:note,
+      ...(viewChanged && {camera:opts.beforeCamera ?? viewport.camera(),display:displayState()}),
+      ...((viewChanged || opts.unhide) && {visibility:visibilityState()})});
+    draft.frame=frame; draft.edited=frame!==draft.original; selected=index; marks=nextMarks;
+    draft.removed=opts.removed ?? draft.removed;
+    if (Object.hasOwn(opts,'expansion')) draft.expansion=opts.expansion;
+    else if (layoutChanged) draft.expansion=null;
+    if (opts.resetMirrors || layoutChanged) {
+      periodicRange=SINGLE_CELL_RANGE;
+      outside.restore(opts.outsideRecords);
+      if (opts.resetMirrors && !opts.outsideRecords?.length) outsideMode.value='normal';
+    }
+    if (opts.unhide) unhideAtoms(opts.unhide);
+    if (viewChanged) syncPeriodicControls();
     clearSceneSelection();
-    for (const [i,atom] of frame.atoms.entries()) if ((i===index || ids.has(atom.id)) && !atomDeleted(atom)) checkedAtoms.add(i);
+    for (const [i,atom] of frame.atoms.entries()) if ((i===index || ids.has(atom.id)) && !atomHidden(atom)) checkedAtoms.add(i);
     if (!checkedAtoms.has(selected)) selected=-1;
-    queueDraftSave(note);
+    if (opts.save!==false) queueDraftSave(note);
     clearReview(); message('修改已应用到工作副本。'); render(keepAtomFields);
+    if (opts.fit) viewport.fit();
+    if (opts.framing) viewport.applyRelativeView(opts.framing);
+  }
+  function structureHistoryState() {
+    return {frame:draft.frame,removed:draft.removed,expansion:draft.expansion,selected,checked:[...checkedAtoms]};
   }
   function currentHistory() {return draftView ? draft : sourceHistory;}
   function renderHistory() {
     const history=currentHistory();
     undo.disabled=loading || !active() || !(editReview || history?.undo.length);
     redo.disabled=loading || !active() || Boolean(editReview) || !history?.redo.length;
+    showHistory.disabled=loading || !active();
+    restoreInitial.disabled=loading || !draftView || !draft?.initial ||
+      draft.frame===draft.original && !draft.undo.length && !draft.start && !editReview;
+    if (historyPane.hidden) return;
+    const scroll=historyList.scrollTop;
+    const steps=[...history.undo,...history.redo.slice().reverse()];
+    const current=history.undo.length;
+    const rows=[null,...steps].map((entry,index)=>{
+      const item=el('li');
+      const label=entry?.label ?? (index ? '编辑结构' : history.start ? '保留历史的起点' : '初始状态');
+      const step=button(`${history.start+index} · ${label}`,()=>jumpHistory(index),'swb-history-step');
+      step.setAttribute('aria-current',String(index===current));
+      item.append(step);
+      return item;
+    });
+    historyList.replaceChildren(...rows);
+    historyList.scrollTop=scroll;
   }
   let historyGroup;
   function recordHistory(entry,group) {
     const history=currentHistory();
     if (!history) return;
     const now=win.performance.now();
-    if (!group || historyGroup?.key!==group || historyGroup.history!==history || now-historyGroup.time>400) {
+    if (!group || historyGroup?.key!==group || historyGroup.history!==history || now-historyGroup.time>400 || !history.undo.length) {
       history.undo.push(entry);
     }
     historyGroup=group ? {key:group,history,time:now} : undefined;
-    if (history.undo.length>40) history.undo.shift();
+    if (history.undo.length>40) {history.undo.shift();history.start++;}
     history.redo.length=0;
     renderHistory();
   }
@@ -3005,28 +3571,42 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   function recordCamera(camera,group) {
     if (camera && active() && !loading && !editReview && JSON.stringify(camera)!==JSON.stringify(viewport.camera()))
-      recordHistory({camera},group);
+      recordHistory({camera,label:'调整视角'},group);
   }
   function displayState() {
     return win.structuredClone({appearance:{...appearance,styles:[...appearance.styles]},fields:readSessionFields(displayFields),
+      periodicView:capturePeriodicView(),
       colors:selectionTools.captureColors(),atomOpacities:[...atomOpacities],bondOpacities:[...bondOpacities]});
   }
-  function rememberDisplay(group,camera) {
+  function rememberDisplay(group,camera,label) {
     if (!active() || loading || editReview) return;
     const next=displayState();
-    if (lastDisplay && JSON.stringify(next)!==JSON.stringify(lastDisplay)) recordHistory({display:lastDisplay,camera},group);
+    if (lastDisplay && JSON.stringify(next)!==JSON.stringify(lastDisplay)) {
+      if (!label) label=JSON.stringify(next.appearance.cell)!==JSON.stringify(lastDisplay.appearance.cell) ? '调整晶胞线框'
+        : JSON.stringify(next.appearance.bond)!==JSON.stringify(lastDisplay.appearance.bond) ? '调整键外观'
+        : next.appearance.depthBlur!==lastDisplay.appearance.depthBlur || next.appearance.depthSlope!==lastDisplay.appearance.depthSlope
+          ? '调整景深模糊' : '调整显示';
+      recordHistory({display:lastDisplay,camera,label},group);
+    }
     else if (camera) recordCamera(camera,group);
     lastDisplay=next;
   }
-  function applyDisplay(state) {
+  function applyDisplay(state,deferred=false) {
     loadAppearance(state.appearance);
+    const element=state.fields?.filterElement;
+    if (deferred && typeof element==='string' && element && ![...filterElement.options].some(option=>option.value===element))
+      filterElement.append(Object.assign(el('option','',element),{value:element}));
     applySessionFields(displayFields,state.fields);
+    if (state.periodicView || ['imageA','imageB','imageC'].some(key=>state.fields?.[key]!==undefined))
+      restorePeriodicView(state.periodicView,state.fields,deferred);
     if (state.atomOpacities) atomOpacities=readOpacityOverrides(state.atomOpacities);
     if (state.bondOpacities) bondOpacities=readOpacityOverrides(state.bondOpacities);
     if (state.colors && JSON.stringify(state.colors)!==JSON.stringify(selectionTools.captureColors())) selectionTools.restore(state.colors);
-    syncAppearanceControls();visibilityCache={};
-    renderElements(true);renderPlanePanel();renderMeasure();
-    lastDisplay=displayState();
+    visibilityCache={};
+    if (!deferred) {
+      syncAppearanceControls();renderElements(true);renderPlanePanel();renderMeasure();
+      lastDisplay=displayState();
+    }
   }
   function captureStyle(kind) {
     const state=displayState(), frame=active();
@@ -3060,14 +3640,16 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     }
     if (camera && viewport.applyRelativeView(style.view)) before.camera=camera;
     lastDisplay=displayState();
-    if (before.camera || before.visibility || JSON.stringify(before.display)!==JSON.stringify(lastDisplay)) recordHistory(before);
+    if (before.camera || before.visibility || JSON.stringify(before.display)!==JSON.stringify(lastDisplay))
+      recordHistory({...before,label:'应用样式'});
     return system && !compatible ? '已应用体系样式。逐原子、逐键和保留对象需要相同的原子编号与顺序。' : '已应用所选样式。';
   }
   function visibilityState() {
     return {atoms:[...hiddenAtoms],bonds:[...hiddenPrimaryBonds],outside:outside.entries(),
       uniform:{...uniformCutoff},pairs:Object.fromEntries(Object.entries(cutoffByUnits).map(([key,map])=>[key,[...map]]))};
   }
-  function restoreVisibility(state) {
+  function restoreVisibility(state,deferred=false) {
+    restorationAtoms.clear();
     hiddenAtoms.clear();for (const id of state.atoms) hiddenAtoms.add(id);
     hiddenPrimaryBonds.clear();for (const key of state.bonds) hiddenPrimaryBonds.add(key);
     clearSceneSelection();outside.restore(state.outside);
@@ -3075,44 +3657,89 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       uniformCutoff[key]=state.uniform[key];cutoffByUnits[key]=new Map(state.pairs[key]);
     }
     bondCache={};selected=-1;marks=[];solo.checked=false;
-    renderAtom();renderCutoff('uniform');renderMeasure();
+    if (!deferred) {renderAtom();renderCutoff('uniform');renderMeasure();}
   }
-  function restore(from, to) {
+  function restore(from, to, deferred) {
     if (loading || !active()) return;
     if (editReview) {
-      if (from==='undo') {modeling.clearPreview();clearEdit();message('已取消预览，工作副本未改变。');}
+      if (from==='undo') cancelEditPreview();
       return;
     }
     const history=currentHistory();
     const entry=history?.[from].at(-1);
-    if (!entry) return;
+    if (!entry || entry.frame && !editable()) return;
     historyGroup=undefined;
-    if (!entry.frame) {
-      history[to].push({visibility:entry.visibility && visibilityState(),display:entry.display && displayState(),camera:entry.camera && viewport.camera()});
-      history[from].pop();
-      if (entry.display) applyDisplay(entry.display);
-      if (entry.visibility) restoreVisibility(entry.visibility);
-      if (entry.camera) viewport.setCamera(entry.camera);
-      lastDisplay=displayState();renderHistory();
-      message(from==='undo' ? '已撤销画面修改。' : '已重做画面修改。');
-      return;
+    history[to].push({label:entry.label,...(entry.frame && structureHistoryState()),
+      visibility:entry.visibility && visibilityState(),display:entry.display && displayState(),
+      camera:entry.camera && (deferred?.camera ?? viewport.camera())});
+    history[from].pop();
+    applyHistoryState(entry,deferred);
+    if (!deferred) {
+      if (entry.frame) queueDraftSave(from==='undo' ? '撤销结构修改' : '重做结构修改');
+      message(from==='undo' ? '已撤销修改。' : '已重做修改。');
     }
-    if (!editable()) return;
-    history[to].push({frame:draft.frame,selected,checked:[...checkedAtoms]});history[from].pop();
-    const sizeChanged=draft.frame.atoms.length!==entry.frame.atoms.length ||
-      Boolean(draft.frame.cell)!==Boolean(entry.frame.cell);
-    draft.frame=entry.frame; selected=entry.selected; marks=[];
-    clearSceneSelection();
-    for (const i of entry.checked) if (!atomDeleted(entry.frame.atoms[i])) checkedAtoms.add(i);
-    if (!checkedAtoms.has(selected)) selected=-1;
-    queueDraftSave(from === 'undo' ? '撤销结构修改' : '重做结构修改');
-    clearReview(); message(from === 'undo' ? '已撤销修改。' : '已重做修改。'); render();
-    if (sizeChanged) viewport.fit();
+  }
+  function applyHistoryState(entry,deferred) {
+    const refresh=deferred ?? {};
+    if (entry.frame) {
+      draft.frame=entry.frame;draft.edited=draft.frame!==draft.original;
+      draft.removed=entry.removed;draft.expansion=entry.expansion;
+      refresh.frame=true;
+    }
+    if (entry.display) {applyDisplay(entry.display,true);refresh.display=true;}
+    if (entry.visibility) {restoreVisibility(entry.visibility,true);refresh.visibility=true;}
+    if (entry.frame) {
+      selected=entry.selected;marks=[];
+      clearSceneSelection();
+      for (const i of entry.checked) if (entry.frame.atoms[i] && !atomHidden(entry.frame.atoms[i])) checkedAtoms.add(i);
+      if (!checkedAtoms.has(selected)) selected=-1;
+    }
+    if (entry.camera) refresh.camera=entry.camera;
+    if (!deferred) finishHistoryRestore(refresh);
+  }
+  function finishHistoryRestore(refresh) {
+    clearReview();
+    if (refresh.display) syncAppearanceControls();
+    if (refresh.frame || refresh.display) syncPeriodicControls();
+    if (refresh.frame || refresh.display || refresh.visibility) {
+      renderElements(true);
+      renderCutoff('uniform');
+      render();
+    } else renderHistory();
+    if (refresh.camera) viewport.setCamera(refresh.camera);
+    lastDisplay=displayState();
+  }
+  function jumpHistory(index) {
+    if (loading || !active()) return;
+    clearEdit();
+    const history=currentHistory(), frame=active();
+    const from=index<history.undo.length ? 'undo' : 'redo';
+    const to=from==='undo' ? 'redo' : 'undo';
+    const count=Math.abs(index-history.undo.length);
+    if (!count) return;
+    // Move the reversible state between stacks without drawing any intermediate frame.
+    const refresh={};
+    for (let i=0;i<count;i++) restore(from,to,refresh);
+    finishHistoryRestore(refresh);
+    if (active()!==frame) queueDraftSave('定位操作历史');
+    message('已定位到所选步骤。');
+    historyList.querySelector('[aria-current="true"]')?.focus({preventScroll:true});
+  }
+  function resetInitial() {
+    if (!editable() || !draft.initial) return;
+    clearEdit();
+    const entry={...structureHistoryState(),display:displayState(),visibility:visibilityState(),camera:viewport.camera(),label:'恢复初始结构'};
+    recordHistory(entry);
+    applyHistoryState(draft.initial);
+    queueDraftSave('恢复初始结构');
+    message('已恢复打开时的结构及视图。');
+    historyList.querySelector('[aria-current="true"]')?.focus({preventScroll:true});
   }
   function addAtom() {
     if (!editable()) return;
     const frame = active();
-    const ids = new Set(frame.atoms.map(atom => String(atom.id)));
+    const ids = new Set([...frame.atoms.map(atom=>atom.id),...draft.removed.keys(),
+      ...(expansion()?.base.atoms.map(atom=>atom.id) ?? [])].map(String));
     let id = frame.atoms.length + 1;
     while (ids.has(String(id))) id++;
     const position = (frame.atoms[selected]?.position || frame.origin || [0, 0, 0]).slice();
@@ -3121,11 +3748,34 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     atomMetadata.open=true;
     atomElement.focus({preventScroll:true}); atomElement.select();
   }
-  function deleteAtom() {
-    if (!editable() || selected < 0) return;
+  function deleteAtoms(indices) {
+    if (!editable() || editReview) return;
     const frame = active();
-    const atoms = frame.atoms.filter((_, index) => index !== selected);
-    change({...frame, atoms, speciesChanged:true}, Math.min(selected, atoms.length - 1), [], false, '删除原子 #'+frame.atoms[selected].id);
+    const targets=new Set(indices.filter(i=>frame.atoms[i]));
+    if (!targets.size) return;
+    const removed=new Map(draft.removed);
+    const deleted=[];
+    const atoms=frame.atoms.filter((atom,index)=>{
+      if (!targets.has(index)) return true;
+      removed.set(atom.id,{atom,index,nextId:frame.atoms[index+1]?.id});
+      deleted.push(atom);return false;
+    });
+    const hidden=deleted.filter(atomHidden);
+    change({...frame,atoms,speciesChanged:true},atoms.indexOf(frame.atoms[selected]),[],false,
+      atomActionLabel('删除原子',deleted),{removed,unhide:hidden.length ? hidden : undefined});
+  }
+  function restoreAtoms(indices) {
+    if (loading || editReview) return;
+    const frame=active();
+    const records=editable() ? indices.map(i=>draft.removed.get(tableCatalog?.atoms[i]?.id)).filter(Boolean) : [];
+    if (!records.length) {setAtomsHidden(indices,false);return;}
+    const removed=new Map(draft.removed);
+    const hidden=indices.map(i=>frame.atoms[i]).filter(atom=>atom && atomHidden(atom));
+    for (const {atom} of records) removed.delete(atom.id);
+    const atoms=atomOrderWithRemoved(frame.atoms,records);
+    for (const {atom} of records) restorationAtoms.delete(atom.id);
+    change({...frame,atoms},atoms.indexOf(frame.atoms[selected]),[],false,
+      atomActionLabel('还原原子',[...records.map(record=>record.atom),...hidden]),{removed,unhide:hidden.length ? hidden : undefined});
   }
   function applyAtomConstraint(flags) {
     if (!editable() || selected < 0 || (latticeConstraints && !active()?.cell)) return;
@@ -3171,7 +3821,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   function applyCell() {
     if (!editable()) return;
     const preserve = preservePosition.value;
-    if (!preserve) { message('请先选择晶胞变化时要保留哪种坐标。', true); preservePosition.focus({preventScroll:true}); return; }
+    if (!preserve) {periodicError(cellFeedback,'请先选择晶胞变化时要保留哪种坐标。');preservePosition.focus({preventScroll:true});return;}
     try {
       const cell = matrix.map(vector => readVector(vector.values));
       const originValue = readVector(origin.values);
@@ -3183,14 +3833,22 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       if (current.cell && cell.every((v, i) => v.every((n, j) => n === current.cell[i][j])) &&
           originValue.every((n, i) => n === previousOrigin[i]) && nextPbc.every((v, i) => v === Boolean(current.pbc?.[i])) &&
           nextKnown.every((v, i) => v === (current.pbcKnown?.[i] ?? !current.lammps))) {
-        message('晶胞、原点和周期边界没有变化。'); return;
+        periodicError(cellFeedback,'晶胞、原点和周期边界没有变化。');return;
       }
       const boundary = pbc.map((node, i) => `${CELL_AXES[i]}=${node.selectedOptions[0].textContent}`).join('，');
       const constraint = latticeConstraints && current.atoms.some(hasFixedAxis) ? ' 固定轴仍按新晶胞的 a/b/c 定义。' : '';
+      let removed;
+      if (draft.removed.size) {
+        const removedAtoms=[...draft.removed.values()].map(record=>record.atom);
+        const converted=transformCell({...current,atoms:removedAtoms},{cell,origin:originValue,preserve}).frame.atoms;
+        removed=new Map([...draft.removed].map(([id,record],i)=>[id,{...record,atom:converted[i]}]));
+      }
+      periodicError(cellFeedback);
       previewEdit({...frame, pbc:nextPbc, pbcKnown:nextKnown},
         `${preserve === 'cartesian' ? '保持笛卡尔坐标' : '保持分数坐标'}：${moved} / ${frame.atoms.length} 个原子的笛卡尔位置变化。周期边界：${boundary}。${constraint}`,
-        {anchor:cellForm});
-    } catch (error) { message(errorText(error), true); }
+        {anchor:cellForm,showFrame:true});
+      editReview.removed=removed;
+    } catch (error) {periodicError(cellFeedback,errorText(error));}
   }
   function previewRemoveCell() {
     if (!editable() || !active().cell) return;
@@ -3200,41 +3858,35 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     delete next.coordinateKind;
     const hasImages=frame.atoms.some(atom=>atom.imageFlags || atom.unwrappedPosition);
     if (hasImages) next.atoms=frame.atoms.map(({imageFlags,unwrappedPosition,...atom})=>atom);
-    previewEdit(next,'删除晶胞并停用周期边界。保留原子的笛卡尔位置。'+(hasImages ? ' 已清除原晶胞的镜像标记。' : ''),{anchor:cellForm});
+    previewEdit(next,'删除晶胞并停用周期边界。保留原子的笛卡尔位置。'+(hasImages ? ' 已清除原晶胞的镜像标记。' : ''),{anchor:cellForm,showFrame:true});
+    editReview.removed=new Map([...draft.removed].map(([id,{atom:{imageFlags,unwrappedPosition,...atom},...record}])=>[id,{...record,atom}]));
   }
   function previewWrap() {
     if (!editable()) return;
     try {
       const {frame, moved} = wrapPeriodic(active());
-      if (!moved) { message('已确认的周期方向上没有需要回卷的原子。'); return; }
+      if (!moved) {periodicError(cellFeedback,'已确认的周期方向上没有需要回卷的原子。');return;}
       const axes = CELL_AXES.filter((_, i) => knownPeriodicAxes(frame)[i]).join('、');
-      previewEdit(frame, `沿 ${axes} 回卷 ${moved} / ${frame.atoms.length} 个原子；只改变周期镜像位置，不改变原子数量或固定标志。`,{anchor:cellForm});
-    } catch (error) { message(errorText(error), true); }
-  }
-  function previewSupercell() {
-    const current = active();
-    if (!editable() || !current?.cell) return;
-    try {
-      const factors = readVector(repeats.values);
-      const {frame, wrapped} = buildSupercell(current, factors);
-      if (frame === current) { message('请把至少一个周期轴的扩胞倍数设为 2 或更大。'); return; }
-      const fixedBefore = current.atoms.filter(hasFixedAxis).length;
-      const fixedAfter = frame.atoms.filter(hasFixedAxis).length;
-      const cell = frame.cell.map((vector, i) => `${CELL_AXES[i]} = (${vector.map(fmt).join(', ')})`).join('；');
-      const wrapNotice=wrapped ? ` 已沿扩展轴归位 ${wrapped} 个源原子。` : '';
-      const imageNotice=frame.coordinateKind==='image' ? ' 已按新晶胞重算镜像标记，保留原子 ID 对应的展开坐标。' : '';
-      previewEdit(frame, `${factors.join(' × ')} 超胞 · 原子 ${current.atoms.length} → ${frame.atoms.length} · 含固定轴 ${fixedBefore} → ${fixedAfter}。 ${cell} ${unitsLabel(frame)}。${wrapNotice}${imageNotice}`,{showFrame:true,showImages:true,anchor:supercellForm});
-    } catch (error) { message(`无法生成超胞：${errorText(error)}`, true); }
+      const removed=new Map();
+      if (draft.removed.size) {
+        const wrapped=wrapPeriodic({...active(),atoms:[...draft.removed.values()].map(record=>record.atom)}).frame.atoms;
+        [...draft.removed].forEach(([id,record],i)=>removed.set(id,{...record,atom:wrapped[i]}));
+      }
+      periodicError(cellFeedback);
+      previewEdit(frame, `沿 ${axes} 回卷 ${moved} / ${frame.atoms.length} 个原子；只改变周期镜像位置，不改变原子数量或固定标志。`,{anchor:cellForm,showFrame:true});
+      editReview.removed=removed;
+    } catch (error) {periodicError(cellFeedback,errorText(error));}
   }
   function produceExport(frame,format,precision) {
-    return exportWorkbenchStructure(frame,format,{constraintBasis:latticeConstraints ? 'lattice' : 'cartesian',precision,includeCell:cp2kIncludeCell.checked});
+    return exportWorkbenchStructure(frame,format,{constraintBasis:latticeConstraints ? 'lattice' : 'cartesian',precision,
+      includeCell:cp2kIncludeCell.checked,includeFixed:cp2kFixed.checked,includeKinds:cp2kKinds.checked,scaled:cp2kCoordinates.value==='fractional'});
   }
   function renderExportFields(node,items) {
     node.replaceChildren(...(items || []).flatMap(([label,description])=>[el('dt','',label),el('dd','',description)]));
     node.hidden=!items?.length;
   }
   function cp2kStructureContext(frame) {
-    const current=[...checkedAtoms].filter(i=>frame.atoms[i] && !atomDeleted(frame.atoms[i]));
+    const current=[...checkedAtoms].filter(i=>frame.atoms[i] && !atomHidden(frame.atoms[i]));
     return {frame,baseline:draftView ? draft?.base : sourceFrame,precision:exportPrecision.valueAsNumber,
       constraintBasis:latticeConstraints ? 'lattice' : 'cartesian',
       label:path.split('/').at(-1)+' · '+(draftView ? '编辑副本' : '第 '+(ordinal+1)+' 帧'),
@@ -3275,7 +3927,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const format = exportFormat.value;
     try {
       const result = produceExport(frame,format,exportPrecision.valueAsNumber);
-      const payload = {...result, format, suffix, destination:destination.value};
+      const stem=format==='cp2k' && cp2kPrefix.value.trim() ? batchStem(cp2kPrefix.value) : undefined;
+      const payload = {...result, format, suffix, stem, destination:destination.value};
       const warnings = warningText(result.warnings);
       if (!warnings.length && !result.review?.length) {void sendExport(payload);return;}
       exportReview = payload;
@@ -3284,7 +3937,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
         exportPanel.closest('.swb-tool-card').open = true;
         exportPanel.closest('.swb-tool-group').open = true;
       }
-      renderExportFields(reviewFields,result.review);showWarnings(reviewWarnings,warnings);review.hidden=false;
+      const fields=stem ? result.review.map(([label,description])=>[label.startsWith('.') || label.startsWith('-') ? stem+label : label,description]) : result.review;
+      renderExportFields(reviewFields,fields);showWarnings(reviewWarnings,warnings);review.hidden=false;
       message('请在导出区确认本次格式转换。');
       reviewButtons.firstElementChild.focus({preventScroll:true});
     } catch (error) {
@@ -3310,7 +3964,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const request=frameRequest;
     try {
       const format = imageFormat.value;
-      const blob = await viewport.capture({format, transparent:imageTransparent.checked, scale:Number(imageScale.value)});
+      const blob = await viewport.capture({format,transparent:imageTransparent.checked,scale:Number(imageScale.value),
+        dimensions:customImageDimensions()});
       const result = disposed ? false : await onExportImage({format, blob});
       if (!disposed && request===frameRequest) message(result === false || result?.cancelled ? '已取消图片导出。' : '已保存结构图片。');
     } catch (error) {
@@ -3318,6 +3973,30 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     } finally {
       exportingImage = false;
       if (!disposed) renderNav();
+    }
+  }
+  function syncImageAspect() {
+    const ratio=imageWidth.valueAsNumber/imageHeight.valueAsNumber;
+    if (Number.isFinite(ratio) && ratio>0) lockedImageRatio=ratio;
+    renderImageSize();
+  }
+  function customImageDimensions() {
+    return imageScale.value==='custom' ? {width:imageWidth.valueAsNumber,height:imageHeight.valueAsNumber} : undefined;
+  }
+  function renderImageSize() {
+    const dimensions=customImageDimensions();
+    imageDimensions.hidden=!dimensions;
+    const {w,h,width,height,crop,valid}=viewport.captureSize(Number(imageScale.value),dimensions);
+    const label=valid ? `${width} × ${height} px` : dimensions ? '尺寸须为正整数，每边最多 8192 px，总计最多 1600 万像素。'
+      : w && h ? '画面过大，请降低导出分辨率。' : '';
+    if (imageSize.dataset.label!==label) {imageSize.textContent=label;imageSize.dataset.label=label;}
+    imageSize.hidden=!label;
+    imageExportButton.disabled=!valid || canvasUnavailable || loading || !active() || exportingImage || typeof onExportImage!=='function';
+    const showGuide=dimensions && valid && active() && imageExportPanel.open && imageExportPanel.getClientRects().length;
+    imageGuide.hidden=!showGuide;
+    if (showGuide) {
+      Object.assign(imageGuide.style,{left:canvas.offsetLeft+'px',top:canvas.offsetTop+'px',width:w+'px',height:h+'px'});
+      Object.assign(imageCrop.style,{left:crop.x+'px',top:crop.y+'px',width:crop.width+'px',height:crop.height+'px'});
     }
   }
   function clearBatchReview() {
@@ -3474,6 +4153,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     }
   }
   function dispose() {
+    imageSizeObserver?.disconnect();
     closeCp2kBuilder?.();
     closeCp2kProject?.();
     if (disposed) return;

@@ -4,25 +4,25 @@
 
 [English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases)
 
-[Windows 2.0.15](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.0.15) puts the atom table next to the viewport in its own tab, with atom constraints under Edit.
+[Windows 2.1.0](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.1.0) expands structure editing, trajectory analysis, and CP2K input preparation.
 
-RemoteDrive-Term is a local Windows workbench for visualizing and working with remote simulation files and results. Use a desktop interface to browse files, inspect structures, edit working copies, run analyses, prepare calculation inputs, and export data and figures. Files, Terminal, and Jobs use the selected remote server through SSH/SFTP. Switch between English and Simplified Chinese in **Settings → Language**.
+RemoteDrive-Term is a local Windows workbench for materials modeling and atomistic simulation. Its main uses are preparing and editing structures for first-principles calculations, analyzing VASP and CP2K outputs, and examining molecular dynamics trajectories from LAMMPS and other supported formats. Use the desktop interface to build supercells and slabs, set atom constraints, prepare CP2K inputs, plot energies, forces, stress and temperature, and export structures, figures and DAT tables. Files, Terminal, and Jobs connect to the selected remote server through SSH/SFTP. Switch between English and Simplified Chinese in **Settings → Language**.
 
-![Structure workbench in the demo workspace](docs/images/03-workbench.png)
+![Structure workbench with English controls](docs/images/153-workbench-en.png)
 
 ## What you can do
 
 | Task | Entry point | Results |
 | --- | --- | --- |
 | Manage remote calculations | Files, Terminal, Jobs, Transfers | Upload and download, preview and diff, job monitoring, and case navigation |
-| Inspect and edit structures | Open a recognized structure file | Trajectories, periodic images, atom selection and constraints, editing, and PNG/TIFF |
+| Inspect and edit structures | Open a recognized structure file | Trajectories, supercells, bulk atom operations, working-copy sessions, before-and-after comparison, and PNG/TIFF at exact dimensions |
 | Build doped structures | Structure workbench → Edit → Substitutional doping | Manual substitutions, reproducible variants, symmetry and reference exclusions, highlighted previews, POSCAR and ExtXYZ ZIP |
 | Analyze trajectories | Structure workbench → Analysis | MSD and diffusion, RDF and coordination, hydrogen bonds, occupancy, and trajectory events |
 | Inspect VASP output | Open OUTCAR or a case's electronic analysis | Energies, temperature, forces, moments, bands, DOS, work functions, and DAT |
 | Inspect CP2K output | Right-click the actual output → CP2K analysis | Time series, matching PDB/XYZ frames, restart comparisons, NEB, vibrations, and free energy |
 | Inspect LAMMPS output | Open log.lammps or right-click any transcript → LAMMPS analysis | Thermo plots by run, column mapping, DAT export, and linked dump frames or data reference structures |
 | Plot LAMMPS atom properties | Open a text dump → Structure workbench → Analysis → LAMMPS per-atom property history | Signed components and custom columns, force magnitude and speed, statistics by atom group, type or molecule, and selected curves in DAT |
-| Prepare CP2K input | Structure workbench → Export → Generate CP2K input | Visual setup, project editor, syntax preflight, INP and project ZIP |
+| Prepare CP2K input | Structure workbench → Export | Fractional or Cartesian fragments, fixed atoms, KIND mapping, visual INP builder, parameter guidance, syntax preflight, and project ZIP |
 | View Multiwfn results | Structure workbench → Analysis → Electronic structure results (Multiwfn) | Charges, QTAIM, bond orders, weak-interaction isosurfaces, and scatter plots |
 
 The guide gives menu paths, steps, screenshots, and expected outputs. [Read the English illustrated guide](docs/user-guide.en.md)
@@ -66,6 +66,14 @@ When using Multiwfn for research results, cite both software papers. See *How to
 
 1. Tian Lu and Feiwu Chen. “Multiwfn: A multifunctional wavefunction analyzer.” *Journal of Computational Chemistry*, **33**, 580–592 (2012). [DOI 10.1002/jcc.22885](https://doi.org/10.1002/jcc.22885)
 2. Tian Lu. “A comprehensive electron wavefunction analysis toolbox for chemists, Multiwfn.” *The Journal of Chemical Physics*, **161**, 082503 (2024). [DOI 10.1063/5.0216272](https://doi.org/10.1063/5.0216272)
+
+### VASP
+
+We thank the VASP developers for the Vienna Ab initio Simulation Package and its documentation. RemoteDrive-Term reads VASP structure and output files, including VASP 5.4.4 OUTCAR files. VASP itself is licensed separately. [VASP website](https://vasp.at/) · [VASP documentation](https://vasp.at/documentation/) · [Official citation guidance](https://vasp.at/learn/papers/)
+
+- G. Kresse and J. Furthmüller, *Phys. Rev. B* **54**, 11169–11186 (1996). [DOI](https://doi.org/10.1103/PhysRevB.54.11169)
+- G. Kresse and J. Furthmüller, *Comput. Mater. Sci.* **6**, 15–50 (1996). [DOI](https://doi.org/10.1016/0927-0256(96)00008-0)
+- For PAW calculations, G. Kresse and D. Joubert, *Phys. Rev. B* **59**, 1758–1775 (1999). [DOI](https://doi.org/10.1103/PhysRevB.59.1758)
 
 ### CP2K and Moyo
 

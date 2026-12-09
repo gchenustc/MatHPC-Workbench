@@ -101,7 +101,7 @@ export async function standardizeCrystal(frame, tolerance) {
             warnings:[],symmetry:{number:result.number,symbol:result.hm_symbol},standardization:details};
     };
     return {number:result.number,symbol:result.hm_symbol,operations:result.operations.length,pearson:result.pearson_symbol,
-        tolerance:result.symprec,orbits:new Set(result.orbits).size,
+        tolerance:result.symprec,orbits:new Set(result.orbits).size,siteOrbits:Array.from(result.orbits),
         original,rotation:matrix(result.std_rotation_matrix),
         reindexed:frame.explicitIds === true,withStep:frame.step != null,
         primitive:asFrame(primitive,'Primitive cell '+result.hm_symbol,result.prim_std_linear,result.prim_std_origin_shift,

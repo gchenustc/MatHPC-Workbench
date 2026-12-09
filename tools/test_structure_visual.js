@@ -2,9 +2,42 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {elementStyle,displayRadius,constraintState,hasFixedAxis,matchingAtoms,editConstraints,FIXED_OUTLINE_COLOR} from '../web/structure/visual/elements.mjs';
-import {mountViewport} from '../web/structure/visual/viewport.mjs';
+import {bondImagePlacement,depthBlurFraction,imageAtomShown,imageCaptureGeometry,mountViewport,PRIMARY_IMAGE} from '../web/structure/visual/viewport.mjs';
 import {nearestImageSolver,findBonds,measurementPoints} from '../web/structure/visual/bonds.mjs';
 import {findNeighbors,coordinationPolyhedron} from '../web/structure/visual/coordination.mjs';
+
+test('custom images use the largest centered crop at the requested aspect ratio',()=>{
+  assert.deepEqual(imageCaptureGeometry(1000,600,2).crop,{x:0,y:0,width:1000,height:600});
+  assert.deepEqual(imageCaptureGeometry(1000,600,NaN,{width:2400,height:1800}).crop,{x:100,y:0,width:800,height:600});
+  const tall=imageCaptureGeometry(1000,600,NaN,{width:1200,height:2400});
+  assert.deepEqual(tall.crop,{x:350,y:0,width:300,height:600});
+  assert.equal(tall.width/tall.crop.width,tall.height/tall.crop.height);
+  for (const dimensions of [{width:0,height:1},{width:2400.5,height:1800},{width:8000,height:3000},{width:9000,height:1}])
+    assert.equal(imageCaptureGeometry(1000,600,NaN,dimensions).valid,false);
+});
+
+test('depth slope changes blur growth while preserving the near plane and upper limit',()=>{
+  for (const slope of [0,.25,1,4]) assert.equal(depthBlurFraction(1,1,2,slope),0);
+  const gentle=depthBlurFraction(0,1,2,.25),normal=depthBlurFraction(0,1,2),steep=depthBlurFraction(0,1,2,4);
+  assert.ok(gentle>0 && gentle<normal && normal<steep);
+  assert.equal(steep,1);
+  assert.equal(depthBlurFraction(-10,1,2,4),1);
+  assert.equal(depthBlurFraction(-10,1,2,0),0);
+});
+
+test('boundary images only draw copies and bonds with visible endpoints; explicit hides still apply',()=>{
+  const frame={atoms:[{position:[0,0,0]},{position:[1,0,0]}]};
+  const bond={i:0,j:1,shift:[0,0,0]};
+  const image={shift:[1,0,0],delta:[10,0,0],boundaryAtoms:new Set([0,1]),boundaryBonds:new Set([bond])};
+  const at=shift=>shift[0]===0 ? PRIMARY_IMAGE : image;
+  const scene={repeatImageBonds:false,mirrorSample:new Set()};
+  assert.ok(imageAtomShown(0,image,scene));
+  assert.deepEqual(bondImagePlacement(frame,bond,image,scene,at).finish,[11,0,0]);
+  const outside={atom:(i,_,retained)=>!retained && i!==1,bond:()=>true,keptBond:()=>false};
+  assert.equal(bondImagePlacement(frame,bond,image,{...scene,outside},at),null);
+  image.boundaryAtoms.delete(1);
+  assert.equal(bondImagePlacement(frame,bond,image,scene,at),null);
+});
 
 test('element style, radius and fixed/partial/free/unknown states',()=>{
   assert.notEqual(elementStyle('C').color,elementStyle('O').color);
@@ -250,6 +283,13 @@ test('surface depth clips a distant bond and blends a nearer translucent atom in
     assert.deepEqual(first,second);
     const nearBond=paint([{...bond,a:{...bond.a,z:1.7},b:{...bond.b,z:1.7}},atom]);
     assert.deepEqual(at(nearBond,10,10),[0,255,0,255]);
+    const depth=new Float32Array(21*21);
+    raster.paint(21,21,21,21,[atom,bond],{...camera,depthOutput:depth});
+    assert.ok(depth[10*21+10]>depth[10*21+13],'surface depth changes across a single sphere');
+    const tilted={...bond,a:{...bond.a,z:1},b:{...bond.b,z:2}};
+    raster.paint(21,21,21,21,[tilted],{...camera,depthOutput:depth});
+    assert.ok(depth[10*21+16]>depth[10*21+3],'surface depth changes along a single bond');
+    assert.equal(depth[0],-Infinity);
 });
 
 test('element RGB and HSL controls round-trip without changing the stored RGB color',async()=>{

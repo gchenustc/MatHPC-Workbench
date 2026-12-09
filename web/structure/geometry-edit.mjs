@@ -279,12 +279,14 @@ function latticeImages(minimum, maximum) {
 }
 
 /** Build an independent, diagonal supercell from the current frame. */
-export function buildSupercell(frame, repeats) {
+export function buildSupercell(frame, repeats, {start=ZERO, previousIds, reservedIds, trackCopies=false}={}) {
   const atoms = requireAtoms(frame);
   requireVector(repeats, '扩胞倍数');
+  requireVector(start, '超胞起点');
   if (repeats.some(n => !Number.isSafeInteger(n) || n < 1)) throw new RangeError('扩胞倍数须为正整数。');
-  const axes = AXES.filter(i => repeats[i] > 1);
-  if (!axes.length) return {frame, wrapped:0};
+  if (start.some(n=>!Number.isSafeInteger(n))) throw new RangeError('超胞起点须为整数。');
+  const axes = AXES.filter(i => repeats[i] > 1 || start[i] !== 0);
+  if (!axes.length && !trackCopies) return {frame, wrapped:0};
   const periodic = knownPeriodicAxes(frame);
   if (axes.some(i => !periodic[i])) throw new RangeError('只可沿已确认的周期轴扩胞。');
   const copies = repeats.reduce((total, n) => total * n, 1);
@@ -292,51 +294,148 @@ export function buildSupercell(frame, repeats) {
   const origin = frame.origin ?? ZERO;
   const transform = prepareTransform(frame.cell, origin);
   const cell = frame.cell.map((row, i) => row.map(value => value * repeats[i]));
-  const expanded=prepareTransform(cell,origin);
+  const expandedOrigin=transform.translate(origin,start);
+  const expanded=prepareTransform(cell,expandedOrigin);
   const {frame:wrapped,moved}=wrapAxes(frame,atoms,axes,transform);
   const trackImages=wrapped.coordinateKind==='unwrapped' || hasImageHistory(wrapped);
-  const histories=trackImages ? wrapped.atoms.map(atom=>imageFlagsFor(atom,transform).map((flag,axis)=>{
-    const size=repeats[axis],remainder=flag%size;
-    const quotient=(flag-remainder)/size;
-    return remainder<0 ? {offset:remainder+size,cell:quotient-1} : {offset:remainder,cell:quotient};
-  })) : null;
-  const ids = new Set(atoms.map(atom => String(atom.id)));
+  const histories=trackImages ? wrapped.atoms.map(atom=>imageFlagsFor(atom,transform)) : null;
+  const ids = new Set([...atoms.map(atom => String(atom.id)),...(reservedIds ?? [])]);
+  const copyIds=new Map();
+  const pdbBonds=Array.isArray(frame.pdbBonds) ? [] : undefined;
+  const atomIndices=pdbBonds && new Map(atoms.map((atom,i)=>[atom.id,i]));
   let nextId = atoms.length + 1;
   const generated = [];
-  for (const shift of latticeImages(ZERO, repeats.map(n => n - 1))) {
+  for (const shift of latticeImages(start, repeats.map((n,i) => start[i]+n-1))) {
     const base = shift.every(n => n === 0);
+    const key=shift.join(',');
+    const prior=previousIds?.get(key);
+    const assigned=[];
     for (const [index,atom] of wrapped.atoms.entries()) {
-      let id = atom.id;
-      if (!base) {
+      let id = prior?.[index] ?? (base ? atom.id : undefined);
+      if (id===undefined) {
         while (ids.has(String(nextId))) nextId++;
         id = nextId++;
       }
+      ids.add(String(id));
+      assigned.push(id);
       let copy={...atom,id};
-      if (histories) {
+      if (histories && axes.length) {
         // Move the original ID and each replica to its representative in the new cell.
-        const offset=histories[index].map((image,i)=>image.offset+shift[i]);
-        const flags=histories[index].map((image,i)=>image.cell+Math.floor(offset[i]/repeats[i]));
-        const position=transform.translate(atom.position,offset.map((value,i)=>value%repeats[i]));
+        const offset=histories[index].map((image,i)=>image+shift[i]-start[i]);
+        const flags=offset.map((value,i)=>Math.floor(value/repeats[i]));
+        const position=transform.translate(atom.position,offset.map((value,i)=>start[i]+value-flags[i]*repeats[i]));
         copy=setImagePosition(copy,position,flags,expanded);
       } else copy.position=base ? [...atom.position] : transform.translate(atom.position,shift);
       if (Array.isArray(atom.movable)) copy.movable=[...atom.movable];
       generated.push(copy);
     }
+    if (trackCopies) copyIds.set(key,assigned);
+    if (pdbBonds) for (const [a,b] of frame.pdbBonds) {
+      const i=atomIndices.get(a), j=atomIndices.get(b);
+      if (i!==undefined && j!==undefined) pdbBonds.push([assigned[i],assigned[j]]);
+    }
   }
-  return {frame:{...frame,cell,origin:[...origin],atoms:generated,...(trackImages && {coordinateKind:'image'})},wrapped:moved};
+  const result=axes.length ? {...frame,cell,origin:expandedOrigin,atoms:generated,
+    ...(pdbBonds && {pdbBonds}),...(trackImages && {coordinateKind:'image'})} : frame;
+  return {frame:result,wrapped:moved,...(trackCopies && {copyIds})};
 }
 
-/** Return only translations for the viewport; the structure stays intact. */
-export function periodicDisplayImages(frame, radius) {
-  requireVector(radius, '镜像范围');
-  if (radius.some(n => !Number.isInteger(n) || n < 0 || n > 2)) throw new RangeError('每侧可显示 0 至 2 个镜像晶胞。');
-  const periodic = knownPeriodicAxes(frame);
-  const bounds = radius.map((value, i) => periodic[i] ? value : 0);
-  const extra = bounds.reduce((total, n) => total * (2*n + 1), 1) - 1;
-  if (!extra) return [];
-  const {translate} = prepareTransform(frame.cell, frame.origin ?? ZERO);
-  return latticeImages(bounds.map(n => n === 0 ? 0 : -n), bounds).filter(shift => shift.some(Boolean))
-    .map(shift => ({shift, delta:translate(ZERO, shift)}));
+export const MAX_DISPLAY_OFFSET = 24;
+export const SINGLE_CELL_RANGE = [[0,1],[0,1],[0,1]];
+
+export function validatePeriodicRange(ranges) {
+  if (!Array.isArray(ranges) || ranges.length!==3 || ranges.some(pair=>!Array.isArray(pair) || pair.length!==2 ||
+      pair.some(n=>!Number.isInteger(n) || Math.abs(n)>MAX_DISPLAY_OFFSET) || pair[1]<=pair[0]))
+    throw new RangeError('每轴请输入从 −24 到 24 的整数，终点须大于起点。');
+  if (ranges.reduce((total,[start,end])=>total*(end-start),1)>125)
+    throw new RangeError('镜像范围最多包含 125 个晶胞。');
+  return ranges;
+}
+
+/** Resize the current range, keeping edits to atoms in cells which still overlap. */
+export function resizeSupercell(base,ranges,previous,current,removedIds=[]) {
+  const bounds=validatePeriodicRange(ranges);
+  const start=bounds.map(([lo])=>lo);
+  const reservedIds=[...removedIds,...(previous ? [...previous.copyIds.values()].flat().concat(current.atoms.map(atom=>atom.id)) : [])].map(String);
+  const {frame:generated,copyIds}=buildSupercell(base,bounds.map(([lo,hi])=>hi-lo),{
+    start,trackCopies:true,previousIds:previous?.copyIds,reservedIds});
+  const expansion={base,bounds,generated,copyIds};
+  if (!previous || current===previous.generated) return {frame:generated,expansion};
+  const byId=new Map(current.atoms.map(atom=>[atom.id,atom]));
+  const oldCopies=new Map(previous.generated.atoms.map(atom=>[atom.id,atom]));
+  const resultTransform=hasImageHistory(generated) && prepareTransform(generated.cell,generated.origin ?? ZERO);
+  const periodic=knownPeriodicAxes(generated);
+  function movedAtom(atom,old,next) {
+    const similar=next ?? atom;
+    if (resultTransform || generated.coordinateKind==='unwrapped') {
+      const point=atom.unwrappedPosition ?? atom.position;
+      const absolute=old ? AXES.map(i=>(similar.unwrappedPosition ?? similar.position)[i]+point[i]-(old.unwrappedPosition ?? old.position)[i]) : point;
+      const {imageFlags,unwrappedPosition,...attributes}=atom;
+      const entry={...attributes,id:similar.id,position:absolute};
+      if (!resultTransform) return entry;
+      const wrapped=wrapAxes({coordinateKind:'unwrapped',atoms:[entry]},[entry],AXES.filter(i=>periodic[i]),resultTransform);
+      return wrapped.moved ? wrapped.frame.atoms[0] : setImagePosition(entry,absolute,ZERO,resultTransform);
+    }
+    const position=old ? AXES.map(i=>similar.position[i]+(atom.position[i]-old.position[i])) : atom.position;
+    return {...atom,id:similar.id,position};
+  }
+  const atoms=generated.atoms.flatMap(atom=>{
+    const old=oldCopies.get(atom.id), existing=byId.get(atom.id);
+    if (!old || existing===old) return [atom];
+    return existing ? [movedAtom(existing,old,atom)] : [];
+  });
+  for (const atom of current.atoms) if (!oldCopies.has(atom.id)) atoms.push(movedAtom(atom));
+  if (atoms.length>MAX_ATOMS) throw new RangeError('超胞须包含 1 至 100,000 个原子。');
+  return {frame:{...generated,atoms,speciesChanged:current.speciesChanged || generated.speciesChanged},expansion,keptAtom:movedAtom};
+}
+
+/** Bounds are lattice grid lines. The last displayed cell starts one step before the upper bound. */
+export function periodicDisplayRegion(frame, ranges = SINGLE_CELL_RANGE) {
+  const periodic=knownPeriodicAxes(frame);
+  const bounds=validatePeriodicRange(ranges).map((pair,i)=>periodic[i] ? pair : SINGLE_CELL_RANGE[i]);
+  const minimum=bounds.map(([start])=>start), maximum=bounds.map(([,end])=>end-1);
+  const includePrimary=bounds.every(([start,end])=>start<=0 && end>0);
+  const counts=bounds.map(([start,end])=>end-start);
+  if (!frame?.cell || includePrimary && counts.every(n=>n===1)) return {bounds,counts,includePrimary,images:[]};
+  const {translate}=prepareTransform(frame.cell,frame.origin ?? ZERO);
+  const images=latticeImages(minimum,maximum).filter(shift=>shift.some(Boolean)).map(shift=>({shift,delta:translate(ZERO,shift)}));
+  return {bounds,counts,includePrimary,images};
+}
+
+/** Sparse copies at the exposed faces, edges and corners of a displayed region. */
+export function periodicBoundaryImages(frame, region, unit, thresholds, limit=24_000) {
+  const periodic=knownPeriodicAxes(frame), images=new Map();
+  let count=0, limited=false;
+  if (!frame?.cell || !periodic.some(Boolean)) return {images:[],count,limited};
+  const transform=prepareTransform(frame.cell,frame.origin ?? ZERO);
+  const widths=AXES.map(i=>{
+    const value=thresholds[i] ?? 0;
+    return unit==='cartesian' ? Math.hypot(...transform.inverse[i])*(value/transform.scale) : value;
+  });
+  const {bounds}=region, regular=bounds.map(([start,end])=>Array.from({length:end-start},(_,i)=>start+i));
+  const nonperiodic=AXES.filter(i=>!periodic[i]);
+  atoms: for (const [index,atom] of frame.atoms.entries()) {
+    const fraction=transform.toFractional(atom.position);
+    const tolerance=AXES.map(i=>transform.faceTolerance(fraction,i,nonperiodic));
+    // When display wrapping is off, leave genuinely unwrapped source positions as supplied.
+    if (AXES.some(i=>periodic[i] && (fraction[i]<-tolerance[i] || fraction[i]>1+tolerance[i]))) continue;
+    const extra=AXES.map(i=>!periodic[i] ? [] : [
+      ...(fraction[i]<=widths[i]+tolerance[i] ? [bounds[i][1]] : []),
+      ...(1-fraction[i]<=widths[i]+tolerance[i] ? [bounds[i][0]-1] : [])
+    ]);
+    if (!extra.some(list=>list.length)) continue;
+    const [a,b,c]=regular.map((axis,i)=>axis.concat(extra[i]));
+    for (const x of a) for (const y of b) for (const z of c) {
+      const shift=[x,y,z];
+      if (shift.every((n,i)=>n>=bounds[i][0] && n<bounds[i][1])) continue;
+      if (count===limit) {limited=true;break atoms;}
+      const key=shift.join(',');
+      if (!images.has(key)) images.set(key,{shift,delta:transform.translate(ZERO,shift),boundaryAtoms:new Set()});
+      images.get(key).boundaryAtoms.add(index);
+      count++;
+    }
+  }
+  return {images:[...images.values()],count,limited};
 }
 
 /** Use the same representative positions in every image while bounding the drawing work. */

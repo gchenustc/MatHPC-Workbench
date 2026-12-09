@@ -34,7 +34,9 @@ export function parseCp2kPdos(text,name='') {
 }
 
 export function cp2kPdosCurves(traces,{sigma=.15,reference='fermi',min,max,step=.025}={}) {
-  if (!(sigma>0) || !(step>0) || !(max>min) || (max-min)/step>4000)
+  const normalization=1/(sigma*Math.sqrt(2*Math.PI));
+  if (![sigma,step,min,max,normalization].every(Number.isFinite) || sigma<=0 || step<=0 ||
+      max<=min || min+step===min || (max-min)/step>4000)
     throw Error('请检查展宽、能量区间与步长。每条曲线最多 4001 个采样点。');
   if (traces.reduce((n,trace)=>n+trace.block.rows.length,0)>2_000_000) throw Error('选定本征态过多，请缩小投影选择。');
   const grid=Array.from({length:Math.floor((max-min)/step)+1},(_,i)=>({ev:min+i*step}));
@@ -44,7 +46,7 @@ export function cp2kPdosCurves(traces,{sigma=.15,reference='fermi',min,max,step=
     for (const row of grid) row[key]=0;
     for (const {energy,weights} of block.rows) {
       const center=(energy-(reference==='fermi' ? block.fermi : 0))*hartreeEv;
-      const weight=indices.reduce((total,i)=>total+weights[i],0)/(sigma*Math.sqrt(2*Math.PI));
+      const weight=indices.reduce((total,i)=>total+weights[i],0)*normalization;
       const start=Math.max(0,Math.ceil((center-6*sigma-min)/step));
       const end=Math.min(grid.length-1,Math.floor((center+6*sigma-min)/step));
       operations+=Math.max(0,end-start+1);

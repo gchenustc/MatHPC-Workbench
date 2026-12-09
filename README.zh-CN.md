@@ -1,19 +1,20 @@
-# RemoteDrive-Term
+# MatHPC Workbench
 
 **简体中文** · [English](README.md)
 
 [中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases)
 
-[Windows 2.1.0](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.1.0) 更新了结构编辑、轨迹分析和 CP2K 输入准备。
+[Windows 2.1.5](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.1.5) 支持逐条移除概览条目，并包含结构工作台的周期测量和约束外观更新。
 
-RemoteDrive-Term 是一款面向计算材料和原子模拟的本地 Windows 工作台。主要用途包括第一性原理计算的结构构建与编辑、VASP 和 CP2K 输出分析，以及 LAMMPS 等分子动力学轨迹的可视化与统计。你可以在本地桌面构建超胞与晶面、设置原子约束、准备 CP2K 输入、绘制能量、力、应力和温度曲线，并导出结构、图片和 DAT 数据。文件、终端和作业通过 SSH/SFTP 使用所选远程服务器。通过 **设置 → 语言** 切换简体中文和 English。
+MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）集成 SSH 连接、结构编辑、作业管理和结果分析。主要用途包括第一性原理计算的结构构建与编辑、VASP 和 CP2K 输出分析，以及 LAMMPS 等分子动力学轨迹的可视化与统计。你可以在本地桌面构建超胞与晶面、设置原子约束、准备 CP2K 输入、绘制能量、力、应力和温度曲线，并导出结构、图片和 DAT 数据。文件、终端和作业通过 SSH/SFTP 使用所选远程服务器。通过 **设置 → 语言** 切换简体中文和 English。
 
-![RemoteDrive-Term 结构工作台演示](docs/images/03-workbench.png)
+![MatHPC Workbench 结构工作台演示](docs/images/170-mathpc-workbench-zh.png)
 
 ## 功能入口
 
 | 任务 | 入口 | 常见结果 |
 | --- | --- | --- |
+| 管理概览条目 | 概览 → 科研算例、最近访问或最近下载 | 逐条从概览移除，保留文件、算例设置和传输记录 |
 | 管理远程计算 | 文件、终端、作业、传输 | 文件上传和下载、文本查看、作业关注、算例整理 |
 | 查看和编辑结构 | 打开可识别的结构文件 | 轨迹、超胞、原子批量操作、工作副本会话、修改前后对照和固定像素尺寸的 PNG/TIFF |
 | 控制周期镜像 | 结构工作台 → 显示 → 周期镜像与超胞 | 边缘阈值、保留原子后自动成键，以及包含可见镜像的等价选择 |
@@ -31,7 +32,7 @@ RemoteDrive-Term 是一款面向计算材料和原子模拟的本地 Windows 工
 
 ## 运行与构建
 
-从 [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases) 下载、解压桌面包，双击 `RemoteDrive-Term.exe` 或同目录的启动脚本。运行需要 Java 11 或更高版本。主程序与配套文件需要放在同一目录。
+从 [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases) 下载、解压桌面包，双击 `MatHPC-Workbench.exe` 或同目录的启动脚本。运行需要 Java 11 或更高版本。主程序与配套文件需要放在同一目录。
 
 从本仓库打包时，需要 Windows、JDK 11 或更高版本、Node.js 22 或更高版本，以及已解压的 Electron Windows 运行时。将示例路径改为本机路径后，在 PowerShell 中执行。
 
@@ -43,7 +44,7 @@ node tools/build_desktop.js
 node tools/test_package.js
 ```
 
-若以另一个完整的 RemoteDrive-Term 桌面目录作为 Electron 运行时来源，再设置 `$env:RDT_ELECTRON_EXE = 'RemoteDrive-Term.exe'`。构建结果位于 `build-desktop-release`，在该目录启动 `RemoteDrive-Term.exe`。
+若从完整桌面包中取得 Electron 运行时，将 `RDT_ELECTRON_EXE` 设为包内的可执行文件名。新版为 `MatHPC-Workbench.exe`，旧版为 `RemoteDrive-Term.exe`。构建完成后，在 `build-desktop-release` 运行 `MatHPC-Workbench.exe`。
 
 日常语法与科学功能回归可直接运行。最后一条使用本机 Edge，所有文件与连接均由回环演示提供。
 
@@ -62,7 +63,7 @@ VASP、CP2K 和 Multiwfn 的安装及许可由使用者分别管理。本项目�
 
 ### Multiwfn
 
-感谢 Tian Lu、Feiwu Chen 及 Multiwfn 开发团队提供的波函数分析工具、文档和示例。RemoteDrive-Term 读取 Multiwfn 导出的原子电荷、QTAIM 拓扑、键级和弱相互作用网格，并将结果与结构关联显示。导入功能使用 Multiwfn 的示例及实际输出进行验证。
+感谢 Tian Lu、Feiwu Chen 及 Multiwfn 开发团队提供的波函数分析工具、文档和示例。MatHPC Workbench 读取 Multiwfn 导出的原子电荷、QTAIM 拓扑、键级和弱相互作用网格，并将结果与结构关联显示。导入功能使用 Multiwfn 的示例及实际输出进行验证。
 
 Multiwfn 官方网站 [www.umsyar.com/multiwfn/](https://www.umsyar.com/multiwfn/)
 
@@ -73,7 +74,7 @@ Multiwfn 官方网站 [www.umsyar.com/multiwfn/](https://www.umsyar.com/multiwfn
 
 ### VASP
 
-感谢 VASP 开发团队提供 Vienna Ab initio Simulation Package 及其文档。RemoteDrive-Term 读取 VASP 结构及计算输出，包括 VASP 5.4.4 的 OUTCAR。VASP 程序另行授权。[VASP 官网](https://vasp.at/) · [官方文档](https://vasp.at/documentation/) · [官方引用指南](https://vasp.at/learn/papers/)
+感谢 VASP 开发团队提供 Vienna Ab initio Simulation Package 及其文档。MatHPC Workbench 读取 VASP 结构及计算输出，包括 VASP 5.4.4 的 OUTCAR。VASP 程序另行授权。[VASP 官网](https://vasp.at/) · [官方文档](https://vasp.at/documentation/) · [官方引用指南](https://vasp.at/learn/papers/)
 
 - G. Kresse 和 J. Furthmüller，*Phys. Rev. B* **54**，11169–11186（1996）。[DOI](https://doi.org/10.1103/PhysRevB.54.11169)
 - G. Kresse 和 J. Furthmüller，*Comput. Mater. Sci.* **6**，15–50（1996）。[DOI](https://doi.org/10.1016/0927-0256(96)00008-0)
@@ -81,7 +82,7 @@ Multiwfn 官方网站 [www.umsyar.com/multiwfn/](https://www.umsyar.com/multiwfn
 
 ### CP2K 与 Moyo
 
-感谢 CP2K 开发团队。RemoteDrive-Term 使用 CP2K 的输入参考构建参数目录，并按 CP2K 9.1 的实际输出验证分析流程。使用 CP2K 开展研究时，请同时查看输出中的 `REFERENCES`，引用实际所用方法的论文。[CP2K 官方网站 www.cp2k.org](https://www.cp2k.org/) · [官方引用指南](https://manual.cp2k.org/trunk/getting-started/foreword-and-faq.html)
+感谢 CP2K 开发团队。MatHPC Workbench 使用 CP2K 的输入参考构建参数目录，并按 CP2K 9.1 的实际输出验证分析流程。使用 CP2K 开展研究时，请同时查看输出中的 `REFERENCES`，引用实际所用方法的论文。[CP2K 官方网站 www.cp2k.org](https://www.cp2k.org/) · [官方引用指南](https://manual.cp2k.org/trunk/getting-started/foreword-and-faq.html)
 
 1. T. D. Kühne et al. “CP2K: An electronic structure and molecular dynamics software package – Quickstep: Efficient and accurate electronic structure calculations.” *The Journal of Chemical Physics*, **152**, 194103 (2020). [DOI: 10.1063/5.0007045](https://doi.org/10.1063/5.0007045)
 2. M. Iannuzzi et al. “The CP2K Program Package Made Simple.” *The Journal of Physical Chemistry B*, **130**, 1237–1310 (2026). [DOI: 10.1021/acs.jpcb.5c05851](https://doi.org/10.1021/acs.jpcb.5c05851)
@@ -92,7 +93,7 @@ Multiwfn 官方网站 [www.umsyar.com/multiwfn/](https://www.umsyar.com/multiwfn
 
 ### LAMMPS
 
-感谢 LAMMPS 开发者和贡献者。RemoteDrive-Term 参照公开文档中的 thermo、dump 和 data 格式读取计算输出。 [LAMMPS 官方网站](https://www.lammps.org/) · [输出文档](https://docs.lammps.org/Howto_output.html) · [引用指南](https://www.lammps.org/about/citing/)
+感谢 LAMMPS 开发者和贡献者。MatHPC Workbench 参照公开文档中的 thermo、dump 和 data 格式读取计算输出。 [LAMMPS 官方网站](https://www.lammps.org/) · [输出文档](https://docs.lammps.org/Howto_output.html) · [引用指南](https://www.lammps.org/about/citing/)
 
 A. P. Thompson 等，*Computer Physics Communications* **271**, 108171 (2022)。 [DOI 10.1016/j.cpc.2021.108171](https://doi.org/10.1016/j.cpc.2021.108171)
 

@@ -2,7 +2,7 @@ package cn.hpc.term;
 
 import java.nio.file.*;
 
-/** RemoteDrive-Term main entry point. Browser launching is handled by the .bat launcher. */
+/** MatHPC Workbench backend entry point. */
 public final class Main {
     public static void main(String[] args) throws Exception {
         Path root = Paths.get(System.getProperty("rdt.home", System.getProperty("user.dir"))).toAbsolutePath().normalize();
@@ -29,7 +29,7 @@ public final class Main {
 
         String url = "http://127.0.0.1:" + port + "/";
         System.out.println("============================================================");
-        System.out.println("  RemoteDrive-Term 1.0 服务已启动");
+        System.out.println("  MatHPC Workbench 服务已启动");
         System.out.println("  浏览器地址: " + url);
         System.out.println("  此窗口保持打开即表示服务运行中；关闭它即停止服务。");
         System.out.println("============================================================");

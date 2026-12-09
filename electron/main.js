@@ -1,4 +1,4 @@
-// Electron main process for RemoteDrive-Term desktop.
+// Electron main process for MatHPC Workbench.
 // It boots the existing Java backend (cn.hpc.term.Main) as a child process, waits for
 // the HTTP port to answer, then loads the UI served by the same Java backend.
 const { app, BrowserWindow, Menu, shell, dialog, ipcMain, clipboard, nativeImage, Tray } = require('electron');
@@ -233,7 +233,7 @@ function createWindow() {
         minWidth: 980,
         minHeight: 620,
         backgroundColor: '#0e1512',
-        title: 'RemoteDrive-Term',
+        title: 'MatHPC Workbench',
         autoHideMenuBar: true,
         webPreferences: {
             // The page talks to the local Java server over HTTP only; no Node integration.
@@ -443,7 +443,7 @@ function createTray() {
         return;
     }
     updateTrayMenu();
-    tray.setToolTip('RemoteDrive-Term');
+    tray.setToolTip('MatHPC Workbench');
     // Left click restores the window. Windows opens the menu on right click.
     tray.on('click', showWindow);
     tray.on('double-click', showWindow);
@@ -452,7 +452,7 @@ function createTray() {
 function updateTrayMenu() {
     if (!tray) return;
     const menu = Menu.buildFromTemplate([
-        { label: label('打开 RemoteDrive-Term'), click: showWindow },
+        { label: label('打开 MatHPC Workbench'), click: showWindow },
         { type: 'separator' },
         {
             label: label('关闭窗口时最小化到托盘'),

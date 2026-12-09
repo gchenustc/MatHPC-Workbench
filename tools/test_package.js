@@ -7,12 +7,13 @@ const PKG = path.resolve(process.env.RDT_PACKAGE_OUT || path.join(ROOT, 'build-d
 let pass = 0, fail = 0;
 const check = (n, c, x) => { if (c) { pass++; console.log('  PASS  ' + n); } else { fail++; console.log('  FAIL  ' + n + (x ? '  <- ' + x : '')); } };
 
-check('electron exe renamed', fs.existsSync(path.join(PKG, 'RemoteDrive-Term.exe')));
-check('launcher bat present', fs.existsSync(path.join(PKG, '启动RemoteDrive-Term.bat')));
+check('published executable uses the MatHPC Workbench name', fs.existsSync(path.join(PKG, 'MatHPC-Workbench.exe')));
+check('launcher opens the published executable', fs.readFileSync(path.join(PKG, 'Launch MatHPC Workbench.bat'), 'utf8').includes('start "" "MatHPC-Workbench.exe"'));
 
 const APP_DIR = path.join(PKG, 'resources', 'app');
 check('app package.json present', fs.existsSync(path.join(APP_DIR, 'package.json')));
 const pkg = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'package.json'), 'utf8'));
+check('desktop profile identity remains compatible', pkg.name === 'remotedrive-term' && !pkg.productName);
 check('main entry points at electron/main.js', pkg.main === 'electron/main.js', pkg.main);
 check('desktop release version matches source', pkg.version === fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim());
 check('main.js present', fs.existsSync(path.join(APP_DIR, 'electron', 'main.js')));

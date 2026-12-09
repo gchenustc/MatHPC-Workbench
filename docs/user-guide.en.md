@@ -1,8 +1,8 @@
-# RemoteDrive-Term illustrated user guide
+# MatHPC Workbench illustrated user guide
 
 [简体中文](使用手册.md) · **English** · [README](../README.md)
 
-RemoteDrive-Term is a local Windows workbench for visualizing and working with remote calculation files and results. Use the desktop interface to examine structures, analyze trajectories and outputs, edit working copies, prepare inputs, and export figures or data. The Files, Terminal, and Jobs pages connect directly to the selected server over SSH/SFTP. Actions such as upload, remote save, and job cancellation act on the server.
+MatHPC Workbench is a local Windows workbench for visualizing and working with remote calculation files and results. Use the desktop interface to examine structures, analyze trajectories and outputs, edit working copies, prepare inputs, and export figures or data. The Files, Terminal, and Jobs pages connect directly to the selected server over SSH/SFTP. Actions such as upload, remote save, and job cancellation act on the server.
 
 Start the desktop app and use Settings → Language → English. Return to Settings to switch back. Screenshots come from an isolated demo with synthetic structures, logs, files, and jobs. Most show the Chinese interface. Follow the matching layout and workflow in the language you choose.
 
@@ -42,8 +42,9 @@ Start the desktop app and use Settings → Language → English. Return to Setti
 2. Expand the cards for favorites, recent connections, downloads, watched jobs, and pinned cases.
 3. Collapse cards you seldom use.
 4. Select an entry to reopen it.
+5. Select **Remove** beside an entry in **Research cases**, **Recent activity**, or **Recent downloads**. This removes the entry from the local Overview. File contents, case pins and analysis state, access history, and download records under **Transfers** are preserved. Reopen a case or revisit a folder or file to show it again. A new download to the same path appears as a separate entry.
 
-![Overview and shortcuts, figure 1](images/01-overview.png)
+![Overview with Remove buttons for research cases, recent activity, and recent downloads](images/169-overview-entry-removal-en.png)
 
 
 <a name="connection"></a>

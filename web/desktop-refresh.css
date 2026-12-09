@@ -1,4 +1,4 @@
-/* RemoteDrive-Term desktop skin. Load after the legacy page and vendor styles.
+/* MatHPC Workbench desktop styles. Load after the legacy page and vendor styles.
    Reuse the app's data-theme attribute and leave its existing controls and DOM intact. */
 :root,
 :root[data-theme="light"] {
@@ -316,6 +316,10 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .rdt-home-group-items { display: grid; gap: 6px; align-content: start; min-width: 0; }
 .rdt-home-group:has(.rdt-home-toggle[aria-expanded="false"]) .rdt-home-group-items > :nth-child(n+3) { display: none; }
 #homeSections .card { padding: 9px 11px; margin: 0; background: var(--rdt-secondary); box-shadow: none; }
+#homeSections .rdt-overview-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px; overflow-wrap:anywhere; }
+.rdt-overview-remove { justify-self:end; white-space:nowrap; }
+.rdt-overview-row .rdt-overview-open { color:var(--ink); text-align:left; background:none; border:0; min-width:0; padding:1px 0; }
+.rdt-overview-open h3 { margin:0; }
 #homeSections .empty { padding: 12px; }
 #section-favorites > button { justify-self: start; align-self: end; }
 #watchedHome .toolbar { margin: 5px 0 0; }
@@ -324,7 +328,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
   padding:4px 8px; border:1px solid var(--line); border-radius:8px; background:var(--rdt-secondary);
 }
 .rdt-home-case button.rdt-home-case-title {
-  grid-column:1/-1; background:none; border:0; padding:3px 0; min-width:0;
+  background:none; border:0; padding:3px 0; min-width:0;
   color:var(--ink); text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
 .rdt-home-case > .muted { font-size:.76rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }

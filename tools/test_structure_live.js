@@ -434,7 +434,7 @@ function fixture() {
             reply(res, 'application/json', JSON.stringify({ error: err.message }), 500);
         }
     });
-    return { server, files, calls, sse, assets, unexpected,
+    return { server, files, calls, sse, assets, unexpected, state, transfer,
         deferRpc(action,path) {
             assert.equal(holdRpc,undefined);
             let release;
@@ -604,6 +604,68 @@ async function exercise(cdp, f) {
     const saves = () => cdp.eval('window.fixture.saves');
     const canvasImage = () => cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.querySelector(".swb-canvas").toDataURL()))))');
     const listing = () => wait('XDATCAR in the normal file list', '!!document.querySelector("#fileList .open")');
+
+    if (process.env.RDT_OVERVIEW_REMOVE_ONLY==='1') {
+        const recent=[{server:sid,path:root,dir:true},{server:sid,path:source,dir:false}];
+        const downloads=[{id:'download-1',server:sid,path:'C:/Demo downloads/structure.xyz',remote:root+'/structure.xyz',time:1700000000000},
+            {id:'download-2',server:sid,path:'C:/Demo downloads/energy.dat',remote:root+'/energy.dat',time:1699999900000}];
+        f.state.recent=recent;
+        f.transfer.downloadHistory=downloads;
+        const initialize=async()=>{
+            await wait('overview is visible','Boolean(document.querySelector("#downloadsHome"))');
+            await cdp.eval(`db.recent=${q(recent)};renderRecentHome();`);
+            await cdp.eval('refreshTransferHistory()');
+            await wait('download history is refreshed','!historyRefreshRunning');
+        };
+        await initialize();
+        await cdp.eval(`(async()=>{
+            const {rememberCase}=await import('/structure/case-overview.mjs');
+            rememberCase(localStorage,${q(sid)},${q(root)},{pinned:true,lastPath:${q(source)},summary:'Demo analysis'});
+            rememberCase(localStorage,${q(sid)},${q(refFolder)});
+            await renderCasePins();
+        })()`);
+        const groups=['casePins','recent','downloadsHome'];
+        const counts=()=>cdp.eval(`${q(groups)}.map(group=>document.querySelectorAll('#'+group+' .rdt-overview-remove').length)`);
+        assert.deepEqual(await counts(),[2,2,2]);
+        assert.match(await cdp.eval('document.title'),/^MatHPC Workbench/);
+        assert.match(await cdp.eval('document.querySelector("#sidebar .brand").textContent'),/MatHPC Workbench.*SSH · 结构 · 作业 · 分析/);
+        await screenshot('168-overview-entry-removal','#homeSections',true);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('overview removal is translated',
+            'document.querySelector(".rdt-overview-remove").getAttribute("aria-label")==="Remove this entry from Overview" && document.querySelector("#sidebar .brand").textContent.includes("SSH · Structures · Jobs · Analysis")');
+        await screenshot('169-overview-entry-removal-en','#homeSections',true);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        const before=await cdp.eval('JSON.stringify([db.recent,db.downloadHistory,localStorage.getItem("rdt.cases.v1")])');
+        const requestCount=f.calls.length;
+        for (const group of groups) await click('#'+group+' .rdt-overview-remove');
+        await wait('overview entries are dismissed',`${q(groups)}.every(group=>document.querySelectorAll('#'+group+' .rdt-overview-remove').length===1)`);
+        assert.equal(await cdp.eval('JSON.stringify([db.recent,db.downloadHistory,localStorage.getItem("rdt.cases.v1")])'),before);
+        assert.deepEqual(f.calls.slice(requestCount),[],'removing overview records uses no backend operations');
+
+        await nav('传输');await click('[data-ttab="download"]');
+        await wait('transfer history keeps the dismissed download','document.querySelector("#trList").textContent.includes("structure.xyz")');
+        await nav('概览');await wait('case cards restored','Boolean(document.querySelector("#casePins article"))');
+        assert.deepEqual(await counts(),[1,1,1]);
+        await cdp.send('Page.reload');
+        await wait('renderer restarted','document.querySelector("#downloadsHome") && db.recent.length===2');
+        await initialize();
+        assert.deepEqual(await counts(),[1,1,1],'dismissals survive a page reload');
+
+        f.transfer.downloadHistory=[{...downloads[0],id:'download-3'},...downloads];
+        await cdp.eval('refreshTransferHistory()');
+        assert.deepEqual(await counts(),[1,1,2],'a new download to the same path is shown');
+        await cdp.eval(`loadDir(${q(sid)},${q(root)})`);
+        await nav('概览');
+        await wait('opening the directory brings back its overview entry','document.querySelectorAll("#recent .rdt-overview-remove").length===2');
+        await cdp.eval(`openCase(${q(sid)},${q(root)})`);
+        await nav('概览');
+        await wait('reopening a case brings back its pin and state',
+            'document.querySelector("#casePins article")?.innerText.includes("Demo analysis") && document.querySelector("#casePins button")?.textContent.startsWith("★")');
+        assert.deepEqual(await counts(),[2,2,2]);
+        assert.deepEqual(cdp.errors,[]);assert.deepEqual(f.unexpected,[]);
+        console.log('PASS overview row removal, reload, source and history preservation, new access, and English UI');
+        return;
+    }
 
     if (process.env.RDT_BOUNDARY_REPAIR_ONLY==='1') {
         await wait('fixture home','!!document.querySelector("#downloadsHome")');
@@ -1160,9 +1222,11 @@ async function exercise(cdp, f) {
         await cdp.eval(`openStructure(${q(sid)},${q(perovskitePath)},'poscar')`);
         await wait('five atoms render','document.querySelector(".swb-frame-label")?.textContent.includes("5 个原子")');
         if (screenshotDir) {
+            await screenshot('170-mathpc-workbench-zh','.swb',true);
             await cdp.eval('window.rdtLocale.setLanguage("en")');
             await wait('English workbench controls','document.querySelector(".swb [role=tab]")?.textContent==="Display"');
             await screenshot('153-workbench-en','.swb',true);
+            await screenshot('171-mathpc-workbench-en','.swb',true);
             await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
         }
         await button('收起画布工具');

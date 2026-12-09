@@ -1,19 +1,20 @@
-# RemoteDrive-Term
+# MatHPC Workbench
 
 **English** · [中文 README](README.zh-CN.md)
 
 [English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases)
 
-[Windows 2.1.0](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.1.0) expands structure editing, trajectory analysis, and CP2K input preparation.
+[Windows 2.1.5](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.1.5) adds per-entry removal in Overview and includes the recent workbench fixes for periodic measurements and constraint appearance.
 
-RemoteDrive-Term is a local Windows workbench for materials modeling and atomistic simulation. Its main uses are preparing and editing structures for first-principles calculations, analyzing VASP and CP2K outputs, and examining molecular dynamics trajectories from LAMMPS and other supported formats. Use the desktop interface to build supercells and slabs, set atom constraints, prepare CP2K inputs, plot energies, forces, stress and temperature, and export structures, figures and DAT tables. Files, Terminal, and Jobs connect to the selected remote server through SSH/SFTP. Switch between English and Simplified Chinese in **Settings → Language**.
+MatHPC Workbench, formerly RemoteDrive-Term, is a local Windows workbench for remote SSH access, structure editing, job management, and results analysis. Its main uses are preparing and editing structures for first-principles calculations, analyzing VASP and CP2K outputs, and examining molecular dynamics trajectories from LAMMPS and other supported formats. Use the desktop interface to build supercells and slabs, set atom constraints, prepare CP2K inputs, plot energies, forces, stress and temperature, and export structures, figures and DAT tables. Files, Terminal, and Jobs connect to the selected remote server through SSH/SFTP. Switch between English and Simplified Chinese in **Settings → Language**.
 
-![Structure workbench with English controls](docs/images/153-workbench-en.png)
+![MatHPC Workbench structure view with English controls](docs/images/171-mathpc-workbench-en.png)
 
 ## What you can do
 
 | Task | Entry point | Results |
 | --- | --- | --- |
+| Manage Overview entries | Overview → Research cases, Recent activity, or Recent downloads | Remove individual entries from the display while preserving files, case settings, and transfer history |
 | Manage remote calculations | Files, Terminal, Jobs, Transfers | Upload and download, preview and diff, job monitoring, and case navigation |
 | Inspect and edit structures | Open a recognized structure file | Trajectories, supercells, bulk atom operations, working-copy sessions, before-and-after comparison, and PNG/TIFF at exact dimensions |
 | Control periodic images | Structure workbench → Display → Periodic images and supercell | Boundary thresholds, selective retention with automatic bonds, and symmetry selection including visible images |
@@ -31,7 +32,7 @@ The guide gives menu paths, steps, screenshots, and expected outputs. [Read the 
 
 ## Run or build
 
-Install Java 11 or newer, extract the desktop package, and launch `RemoteDrive-Term.exe` or its companion launcher from the extracted directory. Keep the executable and runtime files together. [Download a release](https://github.com/gchenustc/RemoteDrive-Term/releases)
+Install Java 11 or newer, extract the desktop package, and launch `MatHPC-Workbench.exe` or its companion launcher from the extracted directory. Keep the executable and runtime files together. [Download a release](https://github.com/gchenustc/RemoteDrive-Term/releases)
 
 To build, install JDK 11 or newer and Node.js 22 or newer on Windows. Extract an Electron Windows runtime, then adapt and run these PowerShell commands.
 
@@ -43,7 +44,7 @@ node tools/build_desktop.js
 node tools/test_package.js
 ```
 
-If using a complete RemoteDrive-Term desktop directory as the Electron runtime source, also set `$env:RDT_ELECTRON_EXE = 'RemoteDrive-Term.exe'`. Start the executable in the result directory.
+When sourcing Electron from a previous desktop package, set `RDT_ELECTRON_EXE` to the executable it contains. Use `MatHPC-Workbench.exe` for current packages or `RemoteDrive-Term.exe` for older packages. The build output launches with `MatHPC-Workbench.exe`.
 
 Run the parser tests and the isolated renderer regression. The renderer uses local Edge and a loopback fixture with synthetic files and connections.
 
@@ -62,7 +63,7 @@ Users manage VASP, CP2K, and Multiwfn installations and their licensing separate
 
 ### Multiwfn
 
-We thank Tian Lu, Feiwu Chen, and the Multiwfn developers for the wavefunction analysis software, documentation, and examples. RemoteDrive-Term reads Multiwfn charges, QTAIM topology, bond orders, and weak-interaction grids and associates them with a structure. [Official Multiwfn website](https://www.umsyar.com/multiwfn/)
+We thank Tian Lu, Feiwu Chen, and the Multiwfn developers for the wavefunction analysis software, documentation, and examples. MatHPC Workbench reads Multiwfn charges, QTAIM topology, bond orders, and weak-interaction grids and associates them with a structure. [Official Multiwfn website](https://www.umsyar.com/multiwfn/)
 
 When using Multiwfn for research results, cite both software papers. See *How to cite Multiwfn.pdf* in the distribution for method-specific papers. [Official citation instructions](https://www.umsyar.com/multiwfn/download.html)
 
@@ -71,7 +72,7 @@ When using Multiwfn for research results, cite both software papers. See *How to
 
 ### VASP
 
-We thank the VASP developers for the Vienna Ab initio Simulation Package and its documentation. RemoteDrive-Term reads VASP structure and output files, including VASP 5.4.4 OUTCAR files. VASP itself is licensed separately. [VASP website](https://vasp.at/) · [VASP documentation](https://vasp.at/documentation/) · [Official citation guidance](https://vasp.at/learn/papers/)
+We thank the VASP developers for the Vienna Ab initio Simulation Package and its documentation. MatHPC Workbench reads VASP structure and output files, including VASP 5.4.4 OUTCAR files. VASP itself is licensed separately. [VASP website](https://vasp.at/) · [VASP documentation](https://vasp.at/documentation/) · [Official citation guidance](https://vasp.at/learn/papers/)
 
 - G. Kresse and J. Furthmüller, *Phys. Rev. B* **54**, 11169–11186 (1996). [DOI](https://doi.org/10.1103/PhysRevB.54.11169)
 - G. Kresse and J. Furthmüller, *Comput. Mater. Sci.* **6**, 15–50 (1996). [DOI](https://doi.org/10.1016/0927-0256(96)00008-0)
@@ -79,7 +80,7 @@ We thank the VASP developers for the Vienna Ab initio Simulation Package and its
 
 ### CP2K and Moyo
 
-We thank the CP2K developers. RemoteDrive-Term uses the CP2K input reference for its parameter catalog and CP2K 9.1 output to validate analysis workflows. See your calculation's `REFERENCES` for the methods you used. [Official CP2K website](https://www.cp2k.org/) · [Official citation guidance](https://manual.cp2k.org/trunk/getting-started/foreword-and-faq.html)
+We thank the CP2K developers. MatHPC Workbench uses the CP2K input reference for its parameter catalog and CP2K 9.1 output to validate analysis workflows. See your calculation's `REFERENCES` for the methods you used. [Official CP2K website](https://www.cp2k.org/) · [Official citation guidance](https://manual.cp2k.org/trunk/getting-started/foreword-and-faq.html)
 
 1. T. D. Kühne et al. “CP2K: An electronic structure and molecular dynamics software package – Quickstep: Efficient and accurate electronic structure calculations.” *The Journal of Chemical Physics*, **152**, 194103 (2020). [DOI 10.1063/5.0007045](https://doi.org/10.1063/5.0007045)
 2. M. Iannuzzi et al. “The CP2K Program Package Made Simple.” *The Journal of Physical Chemistry B*, **130**, 1237–1310 (2026). [DOI 10.1021/acs.jpcb.5c05851](https://doi.org/10.1021/acs.jpcb.5c05851)
@@ -90,7 +91,7 @@ We thank Kohei Shinohara and the Moyo contributors. The structure workbench uses
 
 ### LAMMPS
 
-We thank the LAMMPS developers and contributors. RemoteDrive-Term reads LAMMPS outputs using the published thermo, dump, and data conventions. [Official LAMMPS website](https://www.lammps.org/) · [Output documentation](https://docs.lammps.org/Howto_output.html) · [Citation guidance](https://www.lammps.org/about/citing/)
+We thank the LAMMPS developers and contributors. MatHPC Workbench reads LAMMPS outputs using the published thermo, dump, and data conventions. [Official LAMMPS website](https://www.lammps.org/) · [Output documentation](https://docs.lammps.org/Howto_output.html) · [Citation guidance](https://www.lammps.org/about/citing/)
 
 A. P. Thompson et al. *Computer Physics Communications* **271**, 108171 (2022). [DOI 10.1016/j.cpc.2021.108171](https://doi.org/10.1016/j.cpc.2021.108171)
 

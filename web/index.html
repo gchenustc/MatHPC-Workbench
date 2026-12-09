@@ -1,7 +1,7 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src data: blob:; font-src 'self' data:; connect-src 'self' http://127.0.0.1:*; worker-src 'self' blob:"><title>RemoteDrive-Term · 超算文件与科研日志</title><style>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src data: blob:; font-src 'self' data:; connect-src 'self' http://127.0.0.1:*; worker-src 'self' blob:"><title>MatHPC Workbench · 材料计算工作台</title><style>
 :root{--bg:#f6f7f2;--card:#fff;--ink:#192d29;--muted:#73807a;--line:#e3e8df;--green:#165c50;--soft:#e6eedf;--warn:#9b592b}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,sans-serif;font-size:15px}button,input,select{font:inherit}button{border:0;cursor:pointer;min-height:48px;border-radius:14px;background:var(--soft);color:var(--green);padding:11px 16px}button:disabled{opacity:.5}button.primary{background:var(--green);color:#fff}button.plain{background:transparent}button.danger{color:#ad3939}button.small{font-size:13px;padding:9px 12px}input,select{width:100%;min-height:50px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:12px;outline:none}input:focus{border-color:var(--green)}input[type=checkbox]{width:22px;min-height:22px;accent-color:var(--green)}h1{font-size:28px;letter-spacing:-1px;margin:5px 0 18px}h2{font-size:18px;margin:24px 0 12px}h3{font-size:16px;margin:0 0 6px}p{line-height:1.6}small,.muted{color:var(--muted);font-size:12px;line-height:1.6}.row{display:flex;align-items:center;gap:10px}.between{justify-content:space-between}.grow{flex:1;min-width:0}.stack{display:flex;flex-direction:column;gap:10px}.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px;margin-bottom:10px}.hero{background:var(--green);color:#fff;border:0;padding:23px}.hero small{color:#d3e5d4}.hero button{background:#d9edc6;color:#183d31;margin-top:12px}.path{font-size:12px;overflow-wrap:anywhere;color:var(--muted)}.fileName{overflow-wrap:anywhere;font-weight:600}.eyebrow{font-size:12px;letter-spacing:2px;color:var(--muted);padding-top:12px}.empty{text-align:center;padding:35px 20px;color:var(--muted)}.symbol{font-size:25px;width:44px;height:44px;background:var(--soft);border-radius:13px;display:grid;place-items:center;color:var(--green);flex-shrink:0}.star{font-size:24px;background:transparent;min-width:48px;padding:6px}.file{padding:10px 4px;border-bottom:1px solid var(--line);min-height:74px}.file .open{background:transparent;text-align:left;border-radius:8px;padding:4px;flex:1;min-width:0;color:var(--ink)}.file .meta{font-weight:400;font-size:12px;color:var(--muted);margin-top:5px}.nav{position:fixed;bottom:0;left:0;right:0;height:72px;background:var(--card);display:flex;border-top:1px solid var(--line);z-index:10;padding:6px 15px}.nav button{flex:1;background:transparent;color:var(--muted);font-size:13px}.nav button.active{background:var(--soft);color:var(--green);font-weight:700}.nav b{display:block;font-size:20px;margin-bottom:2px}main{padding:12px 20px 94px;max-width:760px;margin:auto}.toolbar{display:flex;gap:7px;flex-wrap:wrap;margin:12px 0}.toolbar button{flex:1}.crumb{display:flex;overflow-x:auto;align-items:center;gap:4px}.crumb button{white-space:nowrap;background:transparent;padding:8px}.badge{border-radius:100px;background:var(--soft);color:var(--green);padding:5px 10px;font-size:11px}.warning{color:var(--warn);background:#fff1df;border-radius:13px;padding:12px;font-size:13px;line-height:1.6}.form label{display:block;margin:15px 0 7px;font-size:13px;color:var(--muted)}.check{display:flex!important;align-items:center;gap:10px;color:var(--ink)!important}.sheetback{position:fixed;inset:0;background:#122c2855;z-index:20;display:flex;align-items:flex-end;justify-content:center}.sheet{width:100%;max-width:760px;max-height:93vh;overflow:auto;background:var(--bg);border-radius:26px 26px 0 0;padding:20px 22px 32px;animation:rise .18s ease-out}.sheet h2{margin:0}.handle{height:4px;width:36px;background:var(--line);border-radius:4px;margin:0 auto 14px}.toast{position:fixed;bottom:85px;left:18px;right:18px;background:#173f36;color:#fff;border-radius:15px;padding:14px;z-index:40;white-space:pre-wrap;box-shadow:0 4px 20px #0002}.busy{position:fixed;top:0;left:0;width:100%;height:3px;background:var(--soft);z-index:50}.busy:after{content:'';display:block;width:30%;height:100%;background:var(--green);animation:load 1s infinite}.reader{height:calc(100dvh - 285px);min-height:160px;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin:10px 0}.reader pre{margin:0;font:13px/1.75 monospace;white-space:pre;tab-size:4}.reader.wrap pre{white-space:pre-wrap;overflow-wrap:anywhere}.reader img{max-width:100%;height:auto}.reader mark{background:#fae29a;color:#222}.stickytools{position:sticky;bottom:72px;background:var(--bg);padding:6px 0}.notice{margin-top:12px}.hidden{display:none!important}@keyframes load{from{transform:translateX(-100%)}to{transform:translateX(430%)}}@keyframes rise{from{transform:translateY(30px);opacity:.2}to{transform:translateY(0);opacity:1}}@media(prefers-color-scheme:dark){:root{--bg:#15221f;--card:#20312b;--ink:#ecf2e8;--muted:#a0b3a7;--line:#34483c;--green:#9bd3ae;--soft:#304a3c;--warn:#e4b784}.hero{background:#284e40}.hero button{background:#c1e2ac}button.primary{background:#a3d7b7;color:#18372c}.warning{background:#493b2b}.toast{background:#d5e9d5;color:#18372c}}
 main.readerPage{height:calc(100dvh - 72px);display:flex;flex-direction:column;padding-bottom:6px}main.readerPage .reader{height:auto;min-height:100px;flex:1}main.readerPage .toolbar{margin:5px 0;gap:5px}main.readerPage .toolbar button{font-size:12px;padding:8px 7px}main.readerPage .stickytools{position:static}main.readerPage h2{flex-shrink:0}main.readerPage .path{max-height:38px;overflow:auto}
-/* ===== RemoteDrive-Term desktop layout ===== */
+/* ===== MatHPC Workbench desktop layout ===== */
 :root{--side:#12241f;--side-ink:#dce9df;--accent:#7fc7a8}
 body{font-size:14px}
 #sidebar{position:fixed;top:0;left:0;bottom:0;width:212px;background:var(--side);color:var(--side-ink);display:flex;flex-direction:column;z-index:30;box-shadow:2px 0 14px rgba(0,0,0,.16)}
@@ -607,14 +607,14 @@ function nav() {
     if (!$('#sidebar')) {
         const bar = document.createElement('div');
         bar.id = 'sidebar';
-        bar.innerHTML = '<div class="brand">RemoteDrive-Term<small>超算文件 · 科研日志 · 命令行</small></div>';
+        bar.innerHTML = '<div class="brand">MatHPC Workbench<small>SSH · 结构 · 作业 · 分析</small></div>';
         document.body.appendChild(bar);
     }
     const bar = $('#sidebar');
     // Remove only generated nav buttons and any previous footer, keep the brand.
     bar.querySelectorAll('button, .foot').forEach(el => el.remove());
     const foot = document.createElement('div'); foot.className = 'foot';
-    foot.textContent = 'v2.1.4 · 本地运行 · 数据仅存本机';
+    foot.textContent = 'v2.1.5 · 本地运行 · 数据仅存本机';
     bar.appendChild(foot);  // footer must be a child before insertBefore can target it
     const themeBtn = document.createElement('button');
     themeBtn.className = 'theme-toggle';
@@ -655,10 +655,101 @@ function title(kicker, text, button = '') {
     return `<div class="eyebrow" data-rdt-verbatim>${kicker}</div><div class="row between"><h1>${text}</h1>${button}</div>`;
 }
 
-function renderRecentDownloads() {
-    $('#downloadsHome').replaceChildren();
-    (db.downloadHistory||[]).slice(0,5).forEach(x=>{let d=document.createElement('div');d.className='card';d.textContent=basename(x.path)+' · '+sname(x.server)+' · '+date(x.time);$('#downloadsHome').append(d)});if(!(db.downloadHistory||[]).length)$('#downloadsHome').innerHTML='<p class="muted">下载完成后显示在这里。</p>';
+const overviewHiddenPrefix = 'rdt.overview.hidden.v1:';
+const overviewHiddenFallback = new Map();
+const overviewLocationKey = ({server, path}) => JSON.stringify([server, path]);
+const overviewDownloadKey = record => record.id ? JSON.stringify(['id', record.id]) :
+    JSON.stringify(['legacy', record.server, record.path, record.remote, record.time]);
+
+function overviewHidden(group) {
+    if (overviewHiddenFallback.has(group)) return overviewHiddenFallback.get(group);
+    try {
+        const rows = JSON.parse(localStorage.getItem(overviewHiddenPrefix + group) || '[]');
+        return new Set(Array.isArray(rows) ? rows : []);
+    } catch { return new Set(); }
 }
+function setOverviewHidden(group, key, hide) {
+    const hidden = overviewHidden(group);
+    if (hide === hidden.has(key)) return;
+    if (hide) hidden.add(key); else hidden.delete(key);
+    try {
+        localStorage.setItem(overviewHiddenPrefix + group, JSON.stringify([...hidden].slice(-512)));
+        overviewHiddenFallback.delete(group);
+    } catch { overviewHiddenFallback.set(group, hidden); }
+}
+function rememberRecent(server, path, dir) {
+    const entry = {server, path, dir};
+    setOverviewHidden('recent', overviewLocationKey(entry), false);
+    db.recent = [entry, ...(db.recent || []).filter(r => r.server !== server || r.path !== path)].slice(0, 15);
+}
+function overviewRemoveButton(group, key, renderList) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'plain small rdt-overview-remove';
+    button.textContent = '移除';
+    button.title = '从概览移除此条目';
+    button.setAttribute('aria-label', button.title);
+    button.onclick = async () => {
+        const list = button.closest('.rdt-home-group-items');
+        const index = [...list.querySelectorAll('.rdt-overview-remove')].indexOf(button);
+        const restoreFocus = document.activeElement === button;
+        setOverviewHidden(group, key, true);
+        await renderList();
+        if (restoreFocus && list.isConnected && document.activeElement === document.body) {
+            const buttons = [...list.querySelectorAll('.rdt-overview-remove')].filter(node=>node.getClientRects().length);
+            if (buttons.length) buttons[Math.min(index, buttons.length-1)].focus();
+            else {
+                list.tabIndex = -1;
+                list.focus();
+            }
+        }
+        toast('已从概览移除');
+    };
+    return button;
+}
+function renderRecentDownloads() {
+    const list = $('#downloadsHome');
+    if (!list) return;
+    const hidden = overviewHidden('downloads');
+    const rows = (db.downloadHistory || []).filter(row=>!hidden.has(overviewDownloadKey(row))).slice(0, 5);
+    list.replaceChildren();
+    for (const row of rows) {
+        const card = document.createElement('article');
+        card.className = 'card rdt-overview-row';
+        const text = document.createElement('div');
+        text.textContent = [row.name || basename(row.path || row.remote || ''), sname(row.server), row.time ? date(row.time) : ''].filter(Boolean).join(' · ');
+        card.append(text, overviewRemoveButton('downloads', overviewDownloadKey(row), renderRecentDownloads));
+        list.append(card);
+    }
+    if (!rows.length) list.innerHTML = '<p class="muted">概览暂无下载条目。</p>';
+}
+function renderRecentHome() {
+    const list = $('#recent');
+    if (!list) return;
+    const hidden = overviewHidden('recent');
+    const rows = (db.recent || []).filter(row=>!hidden.has(overviewLocationKey(row))).slice(0, 6);
+    list.replaceChildren();
+    for (const row of rows) {
+        const card = document.createElement('article');
+        card.className = 'card rdt-overview-row';
+        const open = document.createElement('button');
+        open.type = 'button';
+        open.className = 'plain rdt-overview-open';
+        open.innerHTML = `<h3>${row.dir ? '▱' : '≡'} ${esc(basename(row.path) || row.path)}</h3><div class="path">${esc(sname(row.server))} · ${esc(row.path)}</div>`;
+        open.onclick = () => row.dir ? openDir(row.server, row.path) : openFile(row.server, row.path);
+        card.append(open, overviewRemoveButton('recent', overviewLocationKey(row), renderRecentHome));
+        list.append(card);
+    }
+    if (!rows.length) list.innerHTML = '<p class="muted">最近打开的目录和文件会显示在这里</p>';
+}
+window.addEventListener('storage', event => {
+    if (page !== 'home' || !event.key?.startsWith(overviewHiddenPrefix)) return;
+    const group = event.key.slice(overviewHiddenPrefix.length);
+    overviewHiddenFallback.delete(group);
+    if (group === 'cases') void renderCasePins();
+    if (group === 'recent') renderRecentHome();
+    if (group === 'downloads') renderRecentDownloads();
+});
 
 function renderWatchedHome() {
     const list = $('#watchedHome');
@@ -760,15 +851,7 @@ function home() {
     });
     renderFavoritesHome();
     renderCasePins();
-    if (!db.recent.length) $('#recent').innerHTML = '<div class="empty">最近打开的目录和文件会显示在这里</div>';
-    db.recent.slice(0, 6).forEach(r => {
-        let b = document.createElement('button');
-        b.className = 'card';
-        b.style.cssText = 'width:100%;text-align:left;color:var(--ink)';
-        b.innerHTML = `<h3>${r.dir?'▱':'≡'} ${esc(basename(r.path))}</h3><div class="path">${esc(sname(r.server))} · ${esc(r.path)}</div>`;
-        b.onclick = () => r.dir ? openDir(r.server, r.path) : openFile(r.server, r.path);
-        $('#recent').append(b);
-    });
+    renderRecentHome();
 }
 
 function homeOrder() {
@@ -943,8 +1026,7 @@ async function loadDir(id, p, remember = true, nocache = false) {
     selectedPaths.clear(); multiMode=false;
     // list no longer ships the whole db (that was the slow part of opening a folder).
     // Update only the recent-list slice locally; other views refetch when shown.
-    db.recent = [{server: id, path: result.path, dir: true}].concat(
-        (db.recent || []).filter(r => !(r.server === id && r.path === result.path))).slice(0, 15);
+    rememberRecent(id, result.path, true);
     page = 'files';
     readState = null;
     filter = '';
@@ -1456,8 +1538,7 @@ async function loadFile(id, p) {
     if (!opened) return;
     const {result, scroll} = opened;
     stopFollow();
-    db.recent = [{server: id, path: result.path || p, dir: false}].concat(
-        (db.recent || []).filter(r => !(r.server === id && r.path === (result.path || p)))).slice(0, 15);
+    rememberRecent(id, result.path || p, false);
     result.restoreScroll=scroll;
     serverId = id;
     readState = {
@@ -1744,36 +1825,38 @@ async function caseStore(server,folder,patch) {
     const {rememberCase}=await import('/structure/case-overview.mjs');
     return rememberCase(window.localStorage,server,folder,patch);
 }
-function renderCasePins() {
+async function renderCasePins() {
     const target=$('#casePins');
     if (!target) return;
-    void import('/structure/case-overview.mjs').then(({loadCases,caseLastAnalysis})=>{
-        if (!target.isConnected) return;
-        const rows=loadCases(window.localStorage).filter(row=>db.servers.some(server=>server.id===row.server)).slice(0,8);
-        if (!rows.length) {
-            target.textContent='从远程文件目录打开算例主页，即可在这里继续。';
-            return;
+    const {loadCases,caseLastAnalysis}=await import('/structure/case-overview.mjs');
+    if (!target.isConnected) return;
+    const hidden=overviewHidden('cases');
+    const rows=loadCases(window.localStorage).filter(row=>!hidden.has(overviewLocationKey(row)) &&
+        db.servers.some(server=>server.id===row.server)).slice(0,8);
+    target.replaceChildren();
+    if (!rows.length) {
+        target.innerHTML='<p class="muted">从远程文件目录打开算例主页，即可在这里继续。</p>';
+        return;
+    }
+    for (const row of rows) {
+        const card=document.createElement('article');
+        card.className='rdt-home-case';
+        const caption=document.createElement('button');
+        caption.type='button';caption.className='rdt-home-case-title';
+        caption.textContent=(row.pinned ? '★ ' : '')+(basename(row.path) || '/')+' · '+sname(row.server);
+        caption.title=row.path;
+        caption.onclick=()=>void openCase(row.server,row.path);
+        card.append(caption,overviewRemoveButton('cases',overviewLocationKey(row),renderCasePins));
+        const detail=caseLastAnalysis(window.localStorage,row);
+        if (detail) {
+            const note=document.createElement('span');note.className='muted';note.textContent=detail;note.title=detail;
+            const resume=document.createElement('button');
+            resume.type='button';resume.className='plain small';resume.textContent='继续分析';
+            resume.onclick=()=>openFile(row.server,row.lastPath);
+            card.append(note,resume);
         }
-        for (const row of rows) {
-            const card=document.createElement('article');
-            card.className='rdt-home-case';
-            const caption=document.createElement('button');
-            caption.type='button';caption.className='rdt-home-case-title';
-            caption.textContent=(row.pinned ? '★ ' : '')+(basename(row.path) || '/')+' · '+sname(row.server);
-            caption.title=row.path;
-            caption.onclick=()=>void openCase(row.server,row.path);
-            card.append(caption);
-            const detail=caseLastAnalysis(window.localStorage,row);
-            if (detail) {
-                const note=document.createElement('span');note.className='muted';note.textContent=detail;note.title=detail;
-                const resume=document.createElement('button');
-                resume.type='button';resume.className='plain small';resume.textContent='继续分析';
-                resume.onclick=()=>openFile(row.server,row.lastPath);
-                card.append(note,resume);
-            }
-            target.append(card);
-        }
-    });
+        target.append(card);
+    }
 }
 async function openCase(server,folder) {
     if (!server || !folder) return;
@@ -1789,6 +1872,7 @@ async function openCase(server,folder) {
         if (request.signal.aborted || page!=='case') return;
         const path=listing.path || folder;
         currentCase={server,folder:path};
+        setOverviewHidden('cases',overviewLocationKey({server,path}),false);
         const current=module.rememberCase(window.localStorage,server,path);
         module.mountCaseOverview(app,{title:basename(path) || path,path:sname(server)+' · '+path,
             buckets:module.classifyCaseFiles(listing.entries || []),current,formatDate:date,formatSize:size,
@@ -1960,7 +2044,7 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
             source.followTrajectory=(value,feedback)=>{enabled=value;updateFeedback=feedback;schedule();};
         }
         db.connectedId = id;
-        db.recent = [{server:id,path:p,dir:false}, ...(db.recent || []).filter(x => x.server !== id || x.path !== p)].slice(0, 15);
+        rememberRecent(id,p,false);
         source.getFrame = index => parser.request('frame', {index});
         source.stepAt = index => parser.request('stepAt',{index});
         source.nearestStep = step => parser.request('nearestStep',{step});
@@ -3023,6 +3107,7 @@ async function openElectronic(server,path) {
     }
 }
 function loadRecognizedFile(id,p,run=action=>action()) {
+    setOverviewHidden('recent',overviewLocationKey({server:id,path:p}),false);
     if (isLammpsLog(p)) return openLammpsFromFiles(id,p);
     const format = structureFormat(p);
     if (format) return openStructureFromFiles(id,p,format);
@@ -4110,7 +4195,7 @@ function editorSheet(id,p,r){
  });
 }
 function settings() {
-    $('#app').innerHTML = title('WORKSPACE', '我的连接', '<button id="addSettings" class="primary">＋ 添加</button>') + `<div id="settingsServers"></div><h2>密钥提醒</h2><div class="card"><p>默认在到期前 7 天、1 天和当天提醒，可在连接设置中修改。提醒使用本机时间，系统省电模式可能延后通知。</p><p class="muted">${db.notifications?'通知已开启':'通知未开启，首页仍显示到期状态'}</p><button id="notify">设置通知权限</button></div><h2>后台作业提醒</h2><div class="card"><p class="muted"><span>${db.backgroundJobs?'已开启':'已关闭'}</span> · 系统约每 15 分钟或更久检查已关注的 Slurm/PBS 作业，仅使用已保存密码或无需口令的私钥；需验证码、私钥口令、VPN 或系统限制可能导致无法检查。</p><button id="bgJobs">${db.backgroundJobs?'关闭后台检查':'开启后台检查'}</button></div><h2>语言</h2><div class="card"><label for="uiLanguage">界面语言</label><select id="uiLanguage" data-rdt-language><option value="zh-CN" lang="zh-CN" translate="no">简体中文</option><option value="en" lang="en" translate="no">English</option></select></div><h2>外观</h2><div class="card"><p class="muted">界面配色。选择会记住，下次打开沿用。</p><div class="toolbar"><button id="themeLight">浅色</button><button id="themeDark">深色</button><button id="themeAuto">跟随系统</button></div></div><h2>备份与导出</h2><div class="card"><h3>本软件备份</h3><p class="muted">导出连接与收藏。恢复时只新增条目，不覆盖已有配置。</p><div class="toolbar"><button id="backupExport">导出</button><button id="backupImport">恢复</button></div><h3 style="margin-top:16px">导出到 SSH config</h3><p class="muted">把某个连接写成 <code>~/.ssh/config</code> 里的一段，方便在系统终端直接 <code>ssh 别名</code>。只写公钥路径，不写密码或私钥内容；已存在的同名 Host 不会被覆盖。</p><div class="row"><input id="rdAlias" placeholder="Host 别名，如 island-hpc"><select id="rdCfgServer"></select></div><button id="rdExpCfg" style="margin-top:8px">写入 SSH config</button></div><div id="rdOut" class="card" style="display:none"></div><h2>连接历史</h2><div class="card"><p class="muted">记录每次连接的结果，最多保留 200 条。</p><div class="toolbar"><button id="rdHist">查看历史</button><button id="rdClr" class="danger">清空历史</button></div></div><h2>连接</h2><div class="card"><p class="muted">需要校园网络的超算，请先连接学校 VPN。断开后终端与文件浏览都会停止，配置保留。</p><button id="disconnect">断开当前连接</button></div><p class="muted" style="text-align:center">RemoteDrive-Term · 桌面版</p>`;
+    $('#app').innerHTML = title('WORKSPACE', '我的连接', '<button id="addSettings" class="primary">＋ 添加</button>') + `<div id="settingsServers"></div><h2>密钥提醒</h2><div class="card"><p>默认在到期前 7 天、1 天和当天提醒，可在连接设置中修改。提醒使用本机时间，系统省电模式可能延后通知。</p><p class="muted">${db.notifications?'通知已开启':'通知未开启，首页仍显示到期状态'}</p><button id="notify">设置通知权限</button></div><h2>后台作业提醒</h2><div class="card"><p class="muted"><span>${db.backgroundJobs?'已开启':'已关闭'}</span> · 系统约每 15 分钟或更久检查已关注的 Slurm/PBS 作业，仅使用已保存密码或无需口令的私钥；需验证码、私钥口令、VPN 或系统限制可能导致无法检查。</p><button id="bgJobs">${db.backgroundJobs?'关闭后台检查':'开启后台检查'}</button></div><h2>语言</h2><div class="card"><label for="uiLanguage">界面语言</label><select id="uiLanguage" data-rdt-language><option value="zh-CN" lang="zh-CN" translate="no">简体中文</option><option value="en" lang="en" translate="no">English</option></select></div><h2>外观</h2><div class="card"><p class="muted">界面配色。选择会记住，下次打开沿用。</p><div class="toolbar"><button id="themeLight">浅色</button><button id="themeDark">深色</button><button id="themeAuto">跟随系统</button></div></div><h2>备份与导出</h2><div class="card"><h3>本软件备份</h3><p class="muted">导出连接与收藏。恢复时只新增条目，不覆盖已有配置。</p><div class="toolbar"><button id="backupExport">导出</button><button id="backupImport">恢复</button></div><h3 style="margin-top:16px">导出到 SSH config</h3><p class="muted">把某个连接写成 <code>~/.ssh/config</code> 里的一段，方便在系统终端直接 <code>ssh 别名</code>。只写公钥路径，不写密码或私钥内容；已存在的同名 Host 不会被覆盖。</p><div class="row"><input id="rdAlias" placeholder="Host 别名，如 island-hpc"><select id="rdCfgServer"></select></div><button id="rdExpCfg" style="margin-top:8px">写入 SSH config</button></div><div id="rdOut" class="card" style="display:none"></div><h2>连接历史</h2><div class="card"><p class="muted">记录每次连接的结果，最多保留 200 条。</p><div class="toolbar"><button id="rdHist">查看历史</button><button id="rdClr" class="danger">清空历史</button></div></div><h2>连接</h2><div class="card"><p class="muted">需要校园网络的超算，请先连接学校 VPN。断开后终端与文件浏览都会停止，配置保留。</p><button id="disconnect">断开当前连接</button></div><p class="muted" style="text-align:center">MatHPC Workbench · 桌面版</p>`;
     const language = $('#uiLanguage');
     language.value = window.rdtLocale.language;
     language.onchange = async () => {
@@ -4339,7 +4424,7 @@ function scienceView(extended){
 }
 
 
-// ===== RemoteDrive-Term: real terminal (xterm.js + remote PTY) =====
+// ===== MatHPC Workbench: real terminal (xterm.js + remote PTY) =====
 // One xterm instance is kept alive across page switches; only its DOM element is
 // re-attached, so scrollback and the running shell survive navigation.
 let term = null;

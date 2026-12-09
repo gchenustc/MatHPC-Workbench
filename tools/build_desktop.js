@@ -1,6 +1,6 @@
 // Builds the portable Electron desktop app layout under build-desktop/.
 // Layout:
-//   RemoteDrive-Term.exe      (electron.exe renamed)
+//   MatHPC-Workbench.exe      (electron.exe renamed)
 //   resources/app/            (electron main + package.json)
 //   resources/app/runtime/    (build/, lib/, web/, data/)
 const fs = require('fs');
@@ -29,7 +29,8 @@ function copyDir(src, dst, exclude) {
 }
 
 const electronExe = process.env.RDT_ELECTRON_EXE || 'electron.exe';
-if (!['electron.exe', 'RemoteDrive-Term.exe'].includes(electronExe)) throw Error('Invalid runtime executable name');
+const desktopExe = 'MatHPC-Workbench.exe';
+if (!['electron.exe', 'RemoteDrive-Term.exe', desktopExe].includes(electronExe)) throw Error('Invalid runtime executable name');
 if (!fs.existsSync(path.join(ELRUN, electronExe))) {
     console.error('Electron runtime not found at ' + ELRUN);
     process.exit(1);
@@ -65,7 +66,7 @@ for (const e of fs.readdirSync(ELRUN, { withFileTypes: true })) {
 }
 
 console.log('selecting launcher…');
-if (electronExe !== 'RemoteDrive-Term.exe') fs.renameSync(path.join(OUT, electronExe), path.join(OUT, 'RemoteDrive-Term.exe'));
+if (electronExe !== desktopExe) fs.renameSync(path.join(OUT, electronExe), path.join(OUT, desktopExe));
 
 console.log('writing app entry…');
 fs.copyFileSync(path.join(ROOT, 'HANDOFF.md'), path.join(OUT, '开发交接.md'));
@@ -80,14 +81,14 @@ for (const name of ['main.js', 'preload.js', 'structure-batch.js', 'cp2k-check.j
 fs.writeFileSync(path.join(APP, 'package.json'), JSON.stringify({
     name: 'remotedrive-term',
     version,
-    description: 'RemoteDrive-Term desktop',
+    description: 'MatHPC Workbench for materials simulation',
     main: 'electron/main.js'
 }, null, 2));
 
 // Launcher that clears the ELECTRON_RUN_AS_NODE variable some shells export; without
 // that, Electron starts as plain Node and no window ever appears.
-const launcher = path.join(ROOT, 'electron', '启动RemoteDrive-Term.bat');
-if (fs.existsSync(launcher)) fs.copyFileSync(launcher, path.join(OUT, '启动RemoteDrive-Term.bat'));
+const launcherName = 'Launch MatHPC Workbench.bat';
+fs.copyFileSync(path.join(ROOT, 'electron', launcherName), path.join(OUT, launcherName));
 
 console.log('copying runtime (build/lib/web)…');
 const RT = path.join(APP, 'runtime');
@@ -117,13 +118,14 @@ else console.log('no existing data found; starting with an empty configuration')
 
 console.log('writing README…');
 fs.writeFileSync(path.join(OUT, 'README.txt'), [
-    'RemoteDrive-Term ' + version + ' — Windows desktop',
-    'Launch RemoteDrive-Term.exe. Java 11 or newer is required.',
+    'MatHPC Workbench ' + version + ' — Windows desktop',
+    'Launch MatHPC-Workbench.exe. Java 11 or newer is required.',
+    'SSH access, structure editing, job management and results analysis.',
     'Choose English or Simplified Chinese in Settings → Language.',
     'English README: README.md',
     'English illustrated guide: docs/user-guide.en.md',
     '',
-    '双击 RemoteDrive-Term.exe 启动。',
+    '双击 MatHPC-Workbench.exe 启动。材料计算工作台集成 SSH 连接、结构编辑、作业管理和结果分析。',
     '程序启动本机 Java 服务并打开窗口。可在「设置 → 语言」切换中英文。',
     '中文 README：README.zh-CN.md',
     '中文图文手册：docs/使用手册.md',

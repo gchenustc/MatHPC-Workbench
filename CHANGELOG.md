@@ -4,6 +4,20 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 公开版本日期以 GitHub Releases 的北京时间为准，本机版本另行标注。
 
+## 2.1.6 · 2026-12-09 · Local build / 本机版本
+
+### English
+
+#### Overview
+
+1. Restore the two-entry collapsed previews and compact the watched jobs, favorite folders, and recent activity cards. Long labels stay on one line, cards in the same row align, and expanded lists scroll inside the card.
+
+### 简体中文
+
+#### 概览
+
+1. 恢复折叠时最多预览两条，收紧关注的作业、常用目录和最近访问的卡片高度。长名称和路径保持单行，同排卡片对齐，展开后可在卡片内滚动。
+
 ## 2.1.5 · 2026-12-09
 
 ### English

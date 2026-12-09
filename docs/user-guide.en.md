@@ -39,12 +39,12 @@ Start the desktop app and use Settings → Language → English. Return to Setti
 ### 1.1 Overview and shortcuts
 
 1. Open Overview at startup.
-2. Expand the cards for favorites, recent connections, downloads, watched jobs, and pinned cases.
-3. Collapse cards you seldom use.
+2. Each collapsed group previews up to two entries. Cards on the same row line up, and long names and paths fit on one line. Hover to read the full text.
+3. Select **Expand** to show more entries and see favorite-folder notes, status, and log shortcuts. Scroll inside the card when the list is long.
 4. Select an entry to reopen it.
 5. Select **Remove** beside an entry in **Research cases**, **Recent activity**, or **Recent downloads**. This removes the entry from the local Overview. File contents, case pins and analysis state, access history, and download records under **Transfers** are preserved. Reopen a case or revisit a folder or file to show it again. A new download to the same path appears as a separate entry.
 
-![Overview with Remove buttons for research cases, recent activity, and recent downloads](images/169-overview-entry-removal-en.png)
+![Compact Overview with single-line paths and aligned cards](images/173-overview-compact-en.png)
 
 
 <a name="connection"></a>

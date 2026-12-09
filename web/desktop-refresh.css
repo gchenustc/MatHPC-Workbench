@@ -298,31 +298,37 @@ input::placeholder { color: var(--muted); opacity: 1; }
   box-shadow: var(--rdt-shadow);
 }
 #homeSections .rdt-home-group {
-  min-height:clamp(122px,19dvh,164px);
   display: grid;
   grid-template-rows: auto 1fr;
   align-content: start;
-  gap: 8px;
+  gap: 5px;
+  padding: 8px 11px;
 }
 .rdt-home-group-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; }
 .rdt-home-group-head h2 { margin: 0; font-size: 16px; }
 .rdt-home-group-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#homeSections .rdt-overview-refresh { padding-inline:5px; font-size:16px; min-width:28px; }
 .rdt-home-group-actions button.rdt-home-toggle::after {
   content: ''; display: inline-block; width: 6px; height: 6px; margin-inline-start: 8px;
   border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-1px) rotate(45deg);
 }
 .rdt-home-group-actions button.rdt-home-toggle[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg); }
-.rdt-home-group:not(:has(.rdt-home-group-items > :nth-child(3))) .rdt-home-toggle { visibility: hidden; }
-.rdt-home-group-items { display: grid; gap: 6px; align-content: start; min-width: 0; }
+.rdt-home-group:not(:has(.rdt-home-group-items > :nth-child(3), #favorites > .card > .row ~ *)) .rdt-home-toggle { display: none; }
+.rdt-home-group-items { display: grid; gap: 5px; align-content: start; min-width: 0; }
 .rdt-home-group:has(.rdt-home-toggle[aria-expanded="false"]) .rdt-home-group-items > :nth-child(n+3) { display: none; }
-#homeSections .card { padding: 9px 11px; margin: 0; background: var(--rdt-secondary); box-shadow: none; }
-#homeSections .rdt-overview-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px; overflow-wrap:anywhere; }
+.rdt-home-group:has(.rdt-home-toggle[aria-expanded="true"]) .rdt-home-group-items { max-block-size: min(32dvh, 240px); overflow: auto; padding: 2px; }
+#homeSections .card { padding: 4px 8px; margin: 0; background: var(--rdt-secondary); box-shadow: none; }
+.rdt-overview-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px; overflow-wrap:anywhere; }
+.rdt-overview-line, #favorites .card .grow :is(h3, .path) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .rdt-overview-remove { justify-self:end; white-space:nowrap; }
 .rdt-overview-row .rdt-overview-open { color:var(--ink); text-align:left; background:none; border:0; min-width:0; padding:1px 0; }
-.rdt-overview-open h3 { margin:0; }
+.rdt-overview-open h3, .rdt-overview-job-text h3, #favorites .card h3 { margin:0; font-size:14px; }
+.rdt-overview-job-actions { display:flex; align-items:center; gap:2px; }
+.rdt-overview-job-actions button { white-space:nowrap; }
+.rdt-home-group-items > p.muted { margin:3px 0; }
 #homeSections .empty { padding: 12px; }
-#section-favorites > button { justify-self: start; align-self: end; }
-#watchedHome .toolbar { margin: 5px 0 0; }
+#section-favorites:has(.rdt-home-toggle[aria-expanded="false"]) #favorites > .card > .row ~ * { display:none; }
+#favorites .card > p { margin:4px 0 0; }
 .rdt-home-case {
   display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:3px 7px;
   padding:4px 8px; border:1px solid var(--line); border-radius:8px; background:var(--rdt-secondary);
@@ -333,6 +339,9 @@ input::placeholder { color: var(--muted); opacity: 1; }
 }
 .rdt-home-case > .muted { font-size:.76rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .rdt-home-case button.small { white-space:nowrap; }
+@container home-dashboard (max-width:760px) {
+  #watchedHome .rdt-overview-row { grid-template-columns:minmax(0,1fr); gap:2px; }
+}
 @container home-dashboard (min-width:960px) { #homeSections { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 @container home-dashboard (max-width:560px) { #homeSections { grid-template-columns:minmax(0,1fr); } }
 #homeSections > #section-expiry { grid-column: 1 / -1; padding: 0; border: 0; background: transparent; box-shadow: none; }

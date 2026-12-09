@@ -662,6 +662,35 @@ async function exercise(cdp, f) {
         await wait('reopening a case brings back its pin and state',
             'document.querySelector("#casePins article")?.innerText.includes("Demo analysis") && document.querySelector("#casePins button")?.textContent.startsWith("★")');
         assert.deepEqual(await counts(),[2,2,2]);
+        const longName='vasp-slab-vacuum-and-k-point-convergence-series-'.repeat(6);
+        await cdp.eval(`(() => {
+            const rows=Array.from({length:5},(_,i)=>({server:${q(sid)},path:'/fixture/'+i+'/'+${q(longName)},
+                name:${q(longName)}+i,id:String(17012+i),note:${q(longName)}.repeat(2),logs:JSON.stringify(['OUTCAR','OSZICAR','vasp.log'])}));
+            db.watched=rows;db.favorites=rows;db.recent=rows;
+            renderWatchedHome();renderFavoritesHome();renderRecentHome();
+        })()`);
+        await cdp.send('Emulation.setDeviceMetricsOverride',{width:1450,height:760,deviceScaleFactor:1,mobile:false});
+        const bounds=()=>cdp.eval(`[...document.querySelectorAll('#homeSections .rdt-home-group')].map(node=>{
+            const rect=node.getBoundingClientRect();
+            const list=node.querySelector('.rdt-home-group-items');
+            return {height:rect.height,y:rect.y,visible:[...list.children].filter(item=>item.getClientRects().length).length};
+        })`);
+        const compact=await bounds();
+        assert.ok(compact.every(card=>card.height<=170),JSON.stringify(compact));
+        assert.ok(compact.slice(0,3).every(card=>card.y===compact[0].y && card.height===compact[0].height));
+        assert.ok(compact.slice(3).every(card=>card.y===compact[3].y && card.height===compact[3].height));
+        assert.equal(compact[1].visible,2);assert.equal(compact[2].visible,2);assert.equal(compact[3].visible,2);
+        const favoritesToggle='[data-home-group=favorites]';
+        await click(favoritesToggle);
+        assert.equal((await bounds())[2].visible,5);
+        assert.ok(await cdp.eval('document.querySelector("#favorites").scrollHeight>document.querySelector("#favorites").clientHeight && document.querySelector("#favorites button.small").getClientRects().length>0'));
+        await click(favoritesToggle);
+        assert.deepEqual(await bounds(),compact);
+        await cdp.send('Emulation.clearDeviceMetricsOverride');
+        await screenshot('172-overview-compact','#homeSections',true);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('English recent entries','document.querySelector("#home-title-recent").textContent==="Recent activity"');
+        await screenshot('173-overview-compact-en','#homeSections',true);
         assert.deepEqual(cdp.errors,[]);assert.deepEqual(f.unexpected,[]);
         console.log('PASS overview row removal, reload, source and history preservation, new access, and English UI');
         return;

@@ -14,7 +14,7 @@ MatHPC Workbench, formerly RemoteDrive-Term, is a local Windows workbench for re
 
 | Task | Entry point | Results |
 | --- | --- | --- |
-| Manage Overview entries | Overview → Research cases, Recent activity, or Recent downloads | Remove individual entries from the display while preserving files, case settings, and transfer history |
+| Manage Overview entries | Overview → Research cases, Recent activity, or Recent downloads | Preview two entries per group. Remove entries from the display while preserving files, case settings, and transfer history. |
 | Manage remote calculations | Files, Terminal, Jobs, Transfers | Upload and download, preview and diff, job monitoring, and case navigation |
 | Inspect and edit structures | Open a recognized structure file | Trajectories, supercells, bulk atom operations, working-copy sessions, before-and-after comparison, and PNG/TIFF at exact dimensions |
 | Control periodic images | Structure workbench → Display → Periodic images and supercell | Boundary thresholds, selective retention with automatic bonds, and symmetry selection including visible images |

@@ -614,7 +614,7 @@ function nav() {
     // Remove only generated nav buttons and any previous footer, keep the brand.
     bar.querySelectorAll('button, .foot').forEach(el => el.remove());
     const foot = document.createElement('div'); foot.className = 'foot';
-    foot.textContent = 'v2.1.5 · 本地运行 · 数据仅存本机';
+    foot.textContent = 'v2.1.6 · 本地运行 · 数据仅存本机';
     bar.appendChild(foot);  // footer must be a child before insertBefore can target it
     const themeBtn = document.createElement('button');
     themeBtn.className = 'theme-toggle';
@@ -718,6 +718,8 @@ function renderRecentDownloads() {
         card.className = 'card rdt-overview-row';
         const text = document.createElement('div');
         text.textContent = [row.name || basename(row.path || row.remote || ''), sname(row.server), row.time ? date(row.time) : ''].filter(Boolean).join(' · ');
+        text.className = 'rdt-overview-line';
+        text.title = text.textContent;
         card.append(text, overviewRemoveButton('downloads', overviewDownloadKey(row), renderRecentDownloads));
         list.append(card);
     }
@@ -735,7 +737,8 @@ function renderRecentHome() {
         const open = document.createElement('button');
         open.type = 'button';
         open.className = 'plain rdt-overview-open';
-        open.innerHTML = `<h3>${row.dir ? '▱' : '≡'} ${esc(basename(row.path) || row.path)}</h3><div class="path">${esc(sname(row.server))} · ${esc(row.path)}</div>`;
+        open.title = `${sname(row.server)} · ${row.path}`;
+        open.innerHTML = `<h3 class="rdt-overview-line">${row.dir ? '▱' : '≡'} ${esc(basename(row.path) || row.path)}</h3><div class="path rdt-overview-line">${esc(open.title)}</div>`;
         open.onclick = () => row.dir ? openDir(row.server, row.path) : openFile(row.server, row.path);
         card.append(open, overviewRemoveButton('recent', overviewLocationKey(row), renderRecentHome));
         list.append(card);
@@ -757,14 +760,19 @@ function renderWatchedHome() {
     list.replaceChildren();
     const watched = db.watched || [];
     for (const w of watched.slice(0, 5)) {
-        const card = document.createElement('div'); card.className = 'card';
-        const title = document.createElement('h3'); title.textContent = (w.name || w.id) + ' · ' + w.id;
-        const meta = document.createElement('div'); meta.className = 'muted';
+        const card = document.createElement('article'); card.className = 'card rdt-overview-row';
+        const text = document.createElement('div'); text.className = 'rdt-overview-job-text';
+        const title = document.createElement('h3'); title.className = 'rdt-overview-line';
+        title.textContent = (w.name || w.id) + ' · ' + w.id;
+        const meta = document.createElement('div'); meta.className = 'muted rdt-overview-line';
         meta.textContent = sname(w.server) + ' · ' + (w.state || '等待首次检查');
-        const actions = document.createElement('div'); actions.className = 'toolbar';
-        const detail = document.createElement('button'); detail.textContent = '作业详情';
+        title.title = title.textContent;
+        meta.title = meta.textContent;
+        text.append(title, meta);
+        const actions = document.createElement('div'); actions.className = 'rdt-overview-job-actions';
+        const detail = document.createElement('button'); detail.className = 'small'; detail.textContent = '作业详情';
         detail.onclick = () => jobDetail(w.server, w.scheduler || 'slurm', w.id, w.name || '');
-        const unwatch = document.createElement('button'); unwatch.textContent = '取消关注';
+        const unwatch = document.createElement('button'); unwatch.className = 'plain small'; unwatch.textContent = '取消关注';
         unwatch.setAttribute('aria-label', `取消关注 ${sname(w.server)} 的作业 ${w.id}`);
         unwatch.onclick = () => task(async () => {
             const target = {server: w.server, id: w.id, scheduler: w.scheduler ?? 'slurm'};
@@ -781,7 +789,7 @@ function renderWatchedHome() {
             toast('已取消关注');
         });
         actions.append(detail, unwatch);
-        card.append(title, meta, actions);
+        card.append(text, actions);
         list.append(card);
     }
     if (!watched.length) list.innerHTML = '<p class="muted">在作业详情中开启关注。</p>';
@@ -803,7 +811,7 @@ function homeGroup(key, label, listId, action = '') {
                 data-home-group="${key}" aria-expanded="${expanded}" aria-controls="${listId}"
                 aria-label="${expanded ? '收起' : '展开'}${label}">${expanded ? '收起' : '展开'}</button></div>
         </header>
-        <div id="${listId}" class="rdt-home-group-items"></div>
+        <div id="${listId}" class="rdt-home-group-items"${expanded ? ' tabindex="0"' : ''}></div>
     </section>`;
 }
 function home() {
@@ -823,6 +831,9 @@ function home() {
         else expandedHomeGroups.delete(toggle.dataset.homeGroup);
         const title = toggle.closest('section').querySelector('h2').textContent;
         toggle.setAttribute('aria-expanded', String(expanded));
+        const list = document.getElementById(toggle.getAttribute('aria-controls'));
+        if (expanded) list.tabIndex = 0;
+        else list.removeAttribute('tabindex');
         toggle.textContent = expanded ? '收起' : '展开';
         toggle.setAttribute('aria-label', toggle.textContent + title);
     };
@@ -834,12 +845,16 @@ function home() {
     if ($('#first')) $('#first').onclick = () => editServer();
     $('#allFav').onclick = () => favoritesSheet();
     const refresh = document.createElement('button');
-    refresh.className = 'small'; refresh.textContent = '刷新当前服务器目录状态';
+    refresh.type = 'button';
+    refresh.className = 'plain small rdt-overview-refresh';
+    refresh.textContent = '⟳';
+    refresh.title = '刷新当前服务器目录状态';
+    refresh.setAttribute('aria-label', refresh.title);
     refresh.onclick = () => task(async () => {
         if (!connectionForOverview()) throw Error('请先连接一台服务器');
         await refreshFavoriteStatus(true);
     });
-    $('#section-favorites').append(refresh);
+    $('#allFav').after(refresh);
     let due = db.servers.filter(s => s.mode === 'key' && s.expires && s.expires - Date.now() < 7 * 86400000);
     due.forEach(s => {
         let b = document.createElement('button');
@@ -877,6 +892,7 @@ function favCard(container, f) {
     el.className = 'card';
     if(['#c6544c','#3474a3','#965aa8','#d29232','#398362'].includes(f.color))el.style.borderLeft='5px solid '+f.color;
     el.innerHTML = `<div class="row"><button class="plain grow" style="text-align:left;padding:0;color:var(--ink)"><h3>${f.pinned?'◆ ':''}${esc(f.name||basename(f.path))}</h3><div class="path">${esc(sname(f.server))} · ${esc(f.path)}</div></button><button class="plain" aria-label="管理收藏">⋯</button></div>`;
+    el.querySelector('.grow').title = `${f.name || basename(f.path)} · ${sname(f.server)} · ${f.path}`;
     el.querySelectorAll('button')[0].onclick = () => {
         closeSheet();
         openDir(f.server, f.path);

@@ -68,4 +68,5 @@
 - 2.1.4 用 `appearance.fixedLayer.includeBonds` 持久化「键同步浸没」。按键的两端分别检查约束和所在晶胞的液面。深度缓冲与 Canvas 回退使用相同颜色。测量点由原子索引和晶格平移组成，并与当前可见位置同步。`RDT_FIXED_LAYER_ONLY=1` 核对两种渲染器、撤销和 PNG，`RDT_BOUNDARY_REPAIR_ONLY=1` 继续验收胞外镜像、成键和测量。桌面安装与 GitHub 发布规则沿用上版。
 - 2.1.5 起产品名称为 MatHPC Workbench，发布包入口为 `MatHPC-Workbench.exe`。保留 Electron 包名 `remotedrive-term`、原位安装目录及后端应用标识，以延续配置和数据。GitHub 仓库仍使用 `gchenustc/RemoteDrive-Term` 路径，发布提交用 `v2.1.5` 和安装目录的 `RELEASE-COMMIT.txt` 核对。
 - 2.1.5 在 `web/index.html` 用 `rdt.overview.hidden.v1:` 保存仅用于概览的移除状态。算例和访问条目按服务器与路径区分，下载按传输 ID 区分并兼容旧记录。用 `RDT_OVERVIEW_REMOVE_ONLY=1` 验证刷新、传输记录、再次访问和双语按钮。CHANGELOG 以北京时间记录发布日期，在每个版本内按语言和模块编号。
+- 2.1.6 本机版本压缩概览卡片高度。折叠列表最多两条，长路径和作业名使用单行省略与悬浮全文，收藏附加信息在展开时显示。`RDT_OVERVIEW_REMOVE_ONLY=1` 验证紧凑行高、对齐、展开滚动和原有移除操作。公开版本为 v2.1.5。
 - [维护约定](AGENTS.md) 记录桌面与 GitHub 同步发布规则。用同一提交构建桌面包并推送 GitHub。每次升级一起维护双语 README、手册和 [更新日志](CHANGELOG.md)，并核对 Release 标签、附件与桌面安装版本。

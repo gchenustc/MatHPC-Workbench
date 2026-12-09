@@ -1,4 +1,4 @@
-import {FIXED_LAYER_COLOR,FIXED_LAYER_STRENGTH,immersionCoverage} from './fixed-layer.mjs';
+import {FIXED_LAYER_COLOR,immersionCoverage,mixImmersion} from './fixed-layer.mjs';
 
 // View-space surfaces. Larger depth is nearer the camera.
 const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
@@ -71,6 +71,10 @@ export function createSurfaceBuffer() {
       for (let y=y0;y<y1;y++) for (let x=x0;x<x1;x++)
         point((x+.5)/sx,(y+.5)/sy,y*w+x,alpha);
     }
+    function tintColor(color,tint,amount) {
+      return mixImmersion(color&255,tint[0],amount) | mixImmersion(color>>>8&255,tint[1],amount)<<8 |
+        mixImmersion(color>>>16&255,tint[2],amount)<<16;
+    }
     function sphere(item) {
       const {p,r,dz,opacity,kind}=item,base=rgb(item.color),ring=kind==='ring';
       const wet=item.immersion;
@@ -89,17 +93,15 @@ export function createSurfaceBuffer() {
         if (!mask) return;
         const nz=Math.sqrt(Math.max(0,1-rr));
         let color=colorOf(base,dx,dy,nz,item.material);
-        if (wet) {
-          const amount=FIXED_LAYER_STRENGTH*immersionCoverage(wet,dx,dy,nz,1/(r*edgeScale));
-          const mix=(shift,tint)=>Math.round((color>>>shift&255)*(1-amount)+tint*amount);
-          color=mix(0,tint[0])|mix(8,tint[1])<<8|mix(16,tint[2])<<16;
-        }
+        if (wet) color=tintColor(color,tint,immersionCoverage(wet,dx,dy,nz,1/(r*edgeScale)));
         fragment(i,p.z+dz*nz,color,alpha*mask);
       });
     }
     function cylinder(item) {
-      const {a,b,r,dz,opacity}=item,dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy),base=rgb(item.color);
+      const {a,b,r,dz,opacity,immersion:wet}=item,dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy),base=rgb(item.color);
       if (len<1e-9) return;
+      const tint=wet && rgb(wet.color);
+      const sample=wet && {normal:wet.normal,offset:0};
       const extent=r+.5/edgeScale;
       raster([Math.min(a.x,b.x)-extent,Math.min(a.y,b.y)-extent,Math.max(a.x,b.x)+extent,Math.max(a.y,b.y)+extent],
         opacity,(x,y,i,alpha)=>{
@@ -110,7 +112,14 @@ export function createSurfaceBuffer() {
           const mask=coverage((1-Math.abs(n))*r);
           if (!mask) return;
           const nz=Math.sqrt(Math.max(0,1-n*n));
-          fragment(i,bondCenterDepth(a,b,t)+dz*nz,colorOf(base,-dy/len*n,dx/len*n,nz,item.material),alpha*mask);
+          const nx=-dy/len*n,ny=dx/len*n;
+          let color=colorOf(base,nx,ny,nz,item.material);
+          if (wet) {
+            const fraction=t*a.depth/((1-t)*b.depth+t*a.depth);
+            sample.offset=wet.from+(wet.to-wet.from)*fraction;
+            color=tintColor(color,tint,immersionCoverage(sample,nx,ny,nz,1/(r*edgeScale)));
+          }
+          fragment(i,bondCenterDepth(a,b,t)+dz*nz,color,alpha*mask);
         });
     }
     function face(item) {

@@ -2,7 +2,7 @@ import {add, sub, norm, dot} from './bonds.mjs';
 import {elementStyle, displayRadius, hasFixedAxis, FIXED_OUTLINE_COLOR} from './elements.mjs';
 import {encodeTiff} from './image-export.mjs';
 import {bondCenterDepth,bondDashVisible,createSurfaceBuffer,createSurfaceLighting,mayRenderDepth} from './surface-depth.mjs';
-import {FIXED_LAYER_COLOR,FIXED_LAYER_STRENGTH,FIXED_LIQUID_COLOR,immersesAtom,immersionCoverage} from './fixed-layer.mjs';
+import {FIXED_LAYER_COLOR,FIXED_LAYER_STRENGTH,FIXED_LIQUID_COLOR,immersesAtom,immersionCoverage,mixImmersion} from './fixed-layer.mjs';
 
 const AXES = ['X', 'Y', 'Z'];
 const CELL_AXES = ['a', 'b', 'c'];
@@ -444,8 +444,9 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       const hi = 1-targetRadius/length;
       if (lo >= hi) continue;
       // Interpolate along the perspective projection, including bond depth.
+      const fractionAt=t=>t*first.depth/((1-t)*second.depth+t*first.depth);
       const at = t => {
-        const u = t*first.depth/((1-t)*second.depth+t*first.depth);
+        const u = fractionAt(t);
         return {x:first.x+dx*t,y:first.y+dy*t,z:first.z+dz*u,depth:first.depth+(second.depth-first.depth)*u};
       };
       const midpoint = at((lo+hi)/2);
@@ -458,6 +459,22 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       if (bondLabels && image === PRIMARY_IMAGE && !active && labels.length < 100) labels.push({bond, midpoint});
       const cuts = new Set([lo,hi]);
       if (lo<.5 && hi>.5) cuts.add(.5);
+      const bondRadius=(width/2)/(scale*midpoint.depth), worldRadius=bondRadius*extent;
+      const tint=fixedLayer?.atomTint ?? FIXED_LAYER_COLOR;
+      const wetStarts=fixedLayer?.includeBonds && !active && [a,b].map(atom=>
+        immersesAtom(atom,fixedLayer.includePartial) ? fixedLayer.distance(atom.position) : undefined);
+      // Each half follows the liquid level of its endpoint's translated cell.
+      const wetStep=wetStarts && dot(fixedLayer.normal,sub(finish,start));
+      const wetOffset=(t,side)=>(wetStarts[side]+(fractionAt(t)-side)*wetStep)/worldRadius;
+      if (wetStep) for (const [side,distance] of wetStarts.entries()) {
+        if (distance===undefined) continue;
+        for (const level of [-1,-.5,0,.5,1]) {
+          const u=side+(level*worldRadius-distance)/wetStep;
+          if (u<=0 || u>=1) continue;
+          const t=u*second.depth/((1-u)*first.depth+u*second.depth);
+          if (t>lo && t<hi && (t<.5 ? 0 : 1)===side) cuts.add(t);
+        }
+      }
       if (depthBlur>0 && Math.abs(dz)>.08 && bonds.length<1400) {
         for (let i=1;i<8;i++) {
           const t=lo+(hi-lo)*i/8;
@@ -488,7 +505,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       }
       const slices = [...cuts].sort((x,y) => x-y);
       const nx=-dy/length,ny=dx/length;
-      let firstBrush,secondBrush;
+      let brushes;
       function bondBrush(target,color) {
         if (material==='flat' || !intensity) return color;
         const rx=nx*width/2,ry=ny*width/2;
@@ -504,11 +521,13 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
         const color=orderStyle?.color ?? (bondStyle.scheme==='uniform' ? bondStyle.color : atomColor(atom,middle<.5 ? bond.i : bond.j));
         const opacity=orderStyle?.opacity!=null ? orderStyle.opacity*baseOpacity : baseOpacity*(image===PRIMARY_IMAGE ? 1 : .66);
         const focusZ=at(middle).z;
-        const surface={kind:'bond',a:from,b:to,r:width*.5+(active ? 1.5 : 0),dz:(width/2)/(scale*midpoint.depth),focusZ,
+        const side=middle<.5 ? 0 : 1;
+        const wet=wetStarts && wetStarts[side]!==undefined ? {normal:waterNormal,color:tint,from:wetOffset(start,side),to:wetOffset(end,side)} : undefined;
+        const surface={kind:'bond',a:from,b:to,r:width*.5+(active ? 1.5 : 0),dz:bondRadius,focusZ,immersion:wet,
           color:active ? '#fce282' : color,material,opacity,offset:(start-lo)*length,
           dash:!orderStyle && bondMaterial==='dash' ? [Math.max(3,width*2.4),Math.max(2,width*1.2)] : null};
         const shadow=shadows && image===PRIMARY_IMAGE && width>=2 ? {...surface,a:shadowPoint(from),b:shadowPoint(to),
-          r:width*.54,dz:0,color:'#050b13',material:'flat',opacity:opacity*.17} : null;
+          r:width*.54,dz:0,color:'#050b13',material:'flat',opacity:opacity*.17,immersion:undefined} : null;
         if (shadow) surfaces.push(shadow);
         surfaces.push(surface);
         function paintBase(target) {
@@ -522,7 +541,12 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
           target.globalAlpha=opacity;
           if (active) {target.lineWidth=width+4;target.strokeStyle='#fce282';stroke(from,to);}
           target.lineWidth=width;
-          target.strokeStyle=middle<.5 ? (firstBrush ??= bondBrush(target,color)) : (secondBrush ??= bondBrush(target,color));
+          const amount=wet && immersionCoverage({normal:waterNormal,offset:wetOffset(middle,side)},0,0,.5,1.2);
+          const brushedColor=amount ? '#'+[1,3,5].map(i=>mixImmersion(
+            parseInt(color.slice(i,i+2),16),parseInt(tint.slice(i,i+2),16),amount).toString(16).padStart(2,'0')).join('') : color;
+          brushes ??= new Map();
+          if (!brushes.has(brushedColor)) brushes.set(brushedColor,bondBrush(target,brushedColor));
+          target.strokeStyle=brushes.get(brushedColor);
           stroke(from,to);
           target.setLineDash([]);target.lineDashOffset=0;target.globalAlpha=1;
         }

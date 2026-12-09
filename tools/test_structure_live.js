@@ -662,7 +662,15 @@ async function exercise(cdp, f) {
         const left=[-1,0,0],right=[1,0,0];
         await open(synthetic);
         assert.match(await pick(1,left),/ID 2.*\[-1, 0, 0\]/);
+        await clickText('.swb summary','测量');
+        await set('测量方式',2);
+        await pick(0,[0,0,0]);
+        await pick(1,left);
+        const measured=()=>cdp.eval('document.querySelector(".swb-measure-overlay").textContent');
+        assert.match(await measured(),/#1 → #2 \[-1, 0, 0\].*1\.4 Å/);
         await edge();await thresholds(0,0,0);
+        assert.match(await measured(),/已选择 1 \/ 2/,'threshold changes drop vanished measurement points');
+        await set('测量方式',0);
         assert.doesNotMatch(await pick(1,left),/晶胞外原子/);
         assert.doesNotMatch(await pick(1,left,0),/1\.4 Å/,'the corresponding bond is gone too');
         await set('阈值坐标','cartesian');
@@ -701,6 +709,19 @@ async function exercise(cdp, f) {
         await edge();await thresholds(0,0,0);
         assert.match(await pick(0,[0,0,0]),/分数坐标 \(1\.0625, 0\.5, 0\.5\)/,
             'an input atom beyond the cell face stays present and reports its actual coordinates');
+        await open(['Layer test','1','8 0 0','0 8 0','0 0 8','O H','2 1','Cartesian','5.2 4 4','.3 4 4','6.2 4 4'].join('\n'));
+        await clickText('.swb [role=tab]','分析');
+        await clickText('.swb summary','晶面与晶层');
+        await set('k',0);await set('晶面位置 t',.85);
+        await set('法向距离下限',-1.7);await set('法向距离上限',1.7);
+        await button('计算晶面与晶层');await set('晶层显示','only');
+        await clickText('.swb summary','氢键分析');
+        const noHydrogenLine=await canvasImage();
+        await cdp.eval(field('显示氢键虚线')+'.click()');
+        assert.notEqual(await canvasImage(),noHydrogenLine,'a translated acceptor within the actual visible layer is shown');
+        await clickText('.swb [role=tab]','显示');
+        await edge();await thresholds(0,0,0);
+        assert.equal(await canvasImage(),noHydrogenLine,'edge thresholds also suppress the automatic hydrogen-bond endpoint');
         await cdp.eval('stopBoundaryFixture()');
         assert.deepEqual(cdp.errors,[]);
         console.log('PASS boundary thresholds, kept bonds in both directions, explicit hide and symmetry images');
@@ -715,7 +736,7 @@ async function exercise(cdp, f) {
             const host=document.createElement('div');document.querySelector('#app').replaceChildren(host);
             const frame={cell:[[9,0,0],[0,9,0],[0,0,9]],origin:[0,0,0],pbc:[true,false,true],units:'angstrom',explicitIds:true,
                 atoms:[
-                    {id:1,element:'O',position:[.4,1.8,4.2],movable:[true,true,true]},
+                    {id:1,element:'O',position:[1.2,1.8,4.2],movable:[true,true,true]},
                     {id:2,element:'O',position:[8.65,1.8,4.2],movable:[false,false,false]},
                     {id:3,element:'O',position:[5.1,1.8,4.2],movable:[false,true,false]},
                     {id:4,element:'Si',position:[1.6,4.5,2.8],movable:[true,true,true]},
@@ -765,10 +786,36 @@ async function exercise(cdp, f) {
         await cdp.eval(`${field('为部分固定原子着色')}.click()`);
         assert.equal((await canvasImage())===fullOnly,false);
         await cdp.eval(`${field('为部分固定原子着色')}.click()`);
+        assert.equal(await cdp.eval(field('键同步浸没')+'.checked'),false);
+        const untintedBond=await canvasImage();
+        await cdp.eval(field('键同步浸没')+'.click()');
+        assert.notEqual(await canvasImage(),untintedBond);
+        await button('撤销');
+        assert.equal(await canvasImage(),untintedBond);
+        await button('重做');
+        assert.ok(await cdp.eval(field('键同步浸没')+'.checked'));
+        await cdp.eval(`window.fixture.originalPutImageData=CanvasRenderingContext2D.prototype.putImageData;
+            CanvasRenderingContext2D.prototype.putImageData=function(image,...rest){
+                if(image.width>300 && image.height>200) throw Error('Use the canvas fallback for this test');
+                return window.fixture.originalPutImageData.call(this,image,...rest);
+            };true`);
+        try {
+            await cdp.eval(field('键同步浸没')+'.click()');
+            const fallbackDry=await canvasImage();
+            await cdp.eval(field('键同步浸没')+'.click()');
+            assert.notEqual(await canvasImage(),fallbackDry);
+        } finally {
+            await cdp.eval('CanvasRenderingContext2D.prototype.putImageData=window.fixture.originalPutImageData; delete window.fixture.originalPutImageData');
+        }
+        await button('保存会话');
+        assert.ok(await cdp.eval('JSON.parse(localStorage.getItem("rdt.structure.session.v1:fixed-layer-test")).appearance.fixedLayer.includeBonds'));
         await screenshot('160-constraint-appearance','.swb-fixed-layer-status',true);
+        await screenshot('166-immersed-bonds','.swb-fixed-layer-status',true);
         await cdp.eval('window.rdtLocale.setLanguage("en")');
         await wait('fixed-layer status is English','document.querySelector(".swb-appearance").innerText.includes("Automatic liquid surface · b =")');
+        assert.ok(await cdp.eval(field('Tint immersed bonds')+'.checked'));
         await screenshot('161-constraint-appearance-en','.swb-fixed-layer-status',true);
+        await screenshot('167-immersed-bonds-en','.swb-fixed-layer-status',true);
         await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
         await atomTableTab();
         await click('[data-atom-check="1"]');
@@ -824,9 +871,11 @@ async function exercise(cdp, f) {
         await cdp.eval(`${field('透明背景')}.click()`);
         await button('保存图片');
         await wait('transparent wet image written','window.fixedDemo.images.length===1');
-        await button('撤销');
+        await clickText('.swb [role=tab]','显示');
+        await cdp.eval(field('键同步浸没')+'.click()');
+        await clickText('.swb [role=tab]','导出');
         await button('保存图片');
-        await wait('undo changes the image export','window.fixedDemo.images.length===2');
+        await wait('the second image uses the bond toggle','window.fixedDemo.images.length===2');
         const capture=await cdp.eval(`(async()=>{
             const summaries=[];
             for (const file of window.fixedDemo.images) {

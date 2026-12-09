@@ -3,7 +3,7 @@ import {mountLammpsSettings, applyLammpsSettings, isLammpsMetadataWarning} from 
 import {bondImagePlacement, imageAtomShown, mountViewport, PRIMARY_IMAGE} from './visual/viewport.mjs';
 import {coordinateTransform, crystalLayer, knownPeriodicAxes, MAX_DISPLAY_OFFSET, mirrorAtomSample, moveAtom, periodicBoundaryImages, resizeSupercell,
   periodicDisplayRegion, SINGLE_CELL_RANGE, transformCell, validatePeriodicRange, wrapPeriodic} from './geometry-edit.mjs';
-import {sub, dot, cross, norm, isAngstrom, findBonds, pairKey, pairCutoff, measurementPoints, ATOM_BOND_LIMIT, MAX_BONDS} from './visual/bonds.mjs';
+import {sub, dot, cross, norm, isAngstrom, findBonds, pairKey, pairCutoff, imagePosition, measurementPoints, ATOM_BOND_LIMIT, MAX_BONDS} from './visual/bonds.mjs';
 import {findNeighbors, coordinationPolyhedron, POLYHEDRON_LIMIT} from './visual/coordination.mjs';
 import {displayRadius, elementStyle, constraintState, matchingAtoms, editConstraints, CONSTRAINTS, hasFixedAxis, FIXED_OUTLINE_COLOR} from './visual/elements.mjs';
 import {DEFAULT_DECIMALS, MAX_DECIMALS} from './precision.mjs';
@@ -222,7 +222,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const defaultAppearance = () => ({size:1,atomOpacity:1,depthBlur:0,depthSlope:1,ambient:.31, background:'default', custom:'#243348', styles:new Map(), cell:{...defaultCellStyle},
     wrap:false, material:'gloss', light:'left', intensity:.72, shadows:false,
     fixedRing:{color:FIXED_OUTLINE_COLOR,width:1.5},
-    fixedLayer:{enabled:false,axis:'auto',includePartial:false,liquidColor:FIXED_LIQUID_COLOR,atomTint:FIXED_LAYER_COLOR},
+    fixedLayer:{enabled:false,axis:'auto',includePartial:false,includeBonds:false,liquidColor:FIXED_LIQUID_COLOR,atomTint:FIXED_LAYER_COLOR},
     bond:{material:'cylinder',width:1,opacity:1,scheme:'element',color:'#8ea5c0'}});
   const appearance = defaultAppearance();
   let atomOpacities=new Map(),bondOpacities=new Map();
@@ -253,11 +253,11 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     if (Number.isFinite(saved?.fixedRing?.width) && saved.fixedRing.width>=.5 && saved.fixedRing.width<=8)
       appearance.fixedRing.width=saved.fixedRing.width;
     if (saved?.fixedLayer) {
-      const {enabled,axis,includePartial,liquidColor,atomTint}=saved.fixedLayer;
+      const {enabled,axis,includePartial,includeBonds,liquidColor,atomTint}=saved.fixedLayer;
       appearance.fixedLayer={enabled:enabled===true,axis:['a','b','c'].includes(axis) ? axis : 'auto',
         includePartial:includePartial===true,
         liquidColor:validColor(liquidColor) ? liquidColor.toLowerCase() : FIXED_LIQUID_COLOR,
-        atomTint:validColor(atomTint) ? atomTint.toLowerCase() : FIXED_LAYER_COLOR};
+        atomTint:validColor(atomTint) ? atomTint.toLowerCase() : FIXED_LAYER_COLOR,includeBonds:includeBonds===true};
     }
     const bond = saved?.bond;
     if (bondMaterials.some(([key]) => key === bond?.material)) appearance.bond.material = bond.material;
@@ -693,7 +693,6 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       for (const index of indices) checkedAtoms.delete(index);
       for (const [key] of mirrors) checkedMirrors.delete(key);
       for (const [key] of bonds) checkedBonds.delete(key);
-      marks=marks.filter(index=>!indices.has(index));
       focusRemainingPick();
       renderMeasure();
     } else renderVisual();
@@ -926,7 +925,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   ringColor.addEventListener('input',()=>{appearance.fixedRing.color=ringColor.value;saveAppearance();});
   const syncRingWidth=commitNumber(ringWidth,value=>{appearance.fixedRing.width=value;saveAppearance();});
   const fixedLayerAxis=choices([['auto','自动（薄膜法向优先）'],...CELL_AXES.map(axis=>[axis,axis])]);
-  const includePartial=input('checkbox');
+  const includePartial=input('checkbox'),includeImmersedBonds=input('checkbox');
   const liquidPreset=choices([...liquidStyles.map(([key,label])=>[key,label]),['custom','自定义配色']]);
   const liquidColor=input('color',{value:FIXED_LIQUID_COLOR}),atomTint=input('color',{value:FIXED_LAYER_COLOR});
   const fixedLayerStatus=el('p','swb-hint swb-fixed-layer-status');
@@ -936,12 +935,14 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   fixedLayerRow.append(field('启用固定层浸没',fixedLayerToggle,'自动把半透明液面抬到参与浸没的约束原子上缘。未固定原子保留原色。'));
   fixedLayerSettings.append(field('液面晶轴',fixedLayerAxis,'液面平行于其余两根晶格向量。自动优先选二维周期薄膜的非周期轴，其他情况使用 c。'),
     field('浸没配色',liquidPreset),field('液体颜色',liquidColor),field('浸没原子颜色',atomTint),
-    field('为部分固定原子着色',includePartial,'默认只浸没三个方向都固定的原子。勾选后，部分固定原子也参与自动定液面和浸没着色。'));
+    field('为部分固定原子着色',includePartial,'默认只浸没三个方向都固定的原子。勾选后，部分固定原子也参与自动定液面和浸没着色。'),
+    field('键同步浸没',includeImmersedBonds,'为连接浸没原子的键着色。键靠近浸没原子的半段使用同一液面和浸没颜色。'));
   const fixedLayerCard=toolCard('固定原子浸没',[fixedLayerRow,fixedLayerSettings,fixedLayerStatus]);
   let fixedLayerCache;
   fixedLayerToggle.addEventListener('change',()=>{appearance.fixedLayer.enabled=fixedLayerToggle.checked;saveAppearance();});
   fixedLayerAxis.addEventListener('change',()=>{appearance.fixedLayer.axis=fixedLayerAxis.value;saveAppearance();});
   includePartial.addEventListener('change',()=>{appearance.fixedLayer.includePartial=includePartial.checked;saveAppearance();});
+  includeImmersedBonds.addEventListener('change',()=>{appearance.fixedLayer.includeBonds=includeImmersedBonds.checked;saveAppearance();});
   function syncLiquidColors() {
     const state=appearance.fixedLayer;
     liquidColor.value=state.liquidColor;atomTint.value=state.atomTint;
@@ -2022,6 +2023,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     fixedLayerToggle.checked=appearance.fixedLayer.enabled;
     fixedLayerAxis.value=appearance.fixedLayer.axis;
     includePartial.checked=appearance.fixedLayer.includePartial;
+    includeImmersedBonds.checked=appearance.fixedLayer.includeBonds;
     syncLiquidColors();
     ringColor.value=appearance.fixedRing.color;syncRingWidth(appearance.fixedRing.width);
     depthSlope.value=percent(appearance.depthSlope);
@@ -2168,7 +2170,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     else columns.before(editBox);
     editBox.hidden = false;
     renderNav();
-    if (showFrame) { renderLegend(frame); renderCoordination(); renderVisual([]); if (anchor!==atomForm && !highlighted) viewport.fit(); }
+    if (showFrame) { renderLegend(frame); renderCoordination(); renderVisual(); if (anchor!==atomForm && !highlighted) viewport.fit(); }
     acceptEdit.focus({preventScroll:true});
   }
   function commitEdit() {
@@ -2411,7 +2413,6 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     if (hidden) {
       for (const index of targets) {hiddenAtoms.add(frame.atoms[index].id);checkedAtoms.delete(index);}
       for (const [key,pick] of checkedMirrors) if (targets.has(pick.index)) checkedMirrors.delete(key);
-      marks=marks.filter(i=>!targets.has(i));
       for (const [key,{bond}] of checkedBonds) if (targets.has(bond.i) || targets.has(bond.j)) checkedBonds.delete(key);
       if (targets.has(selected) || targets.has(pickedMirrorAtom?.index)) focusRemainingPick();
     } else unhideAtoms(atoms);
@@ -2722,7 +2723,6 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       if (record) outside.set(record,'hide');
       else hiddenPrimaryBonds.add(primaryBondKey(frame,bond));
     }
-    marks=marks.filter(i=>!checkedAtoms.has(i));
     clearSceneSelection(); setActiveAtom(-1);
     renderMeasure();
     message('已隐藏 '+[atomCount && `${atomCount} 个原子`,bondCount && `${bondCount} 条键`].filter(Boolean).join('、')+'。');
@@ -2810,6 +2810,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       const pick={index,shift,record};
       checkedMirrors.set(key,pick);
       activateMirror(pick);
+      addMeasurementPoint(index,shift);
     } else focusRemainingPick();
     revealAtomGroup=true;
     renderMeasure();
@@ -2943,10 +2944,6 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   function refreshLayerSelection() {
     atomRows.resetPages();
-    if (layerMode.value==='only' && activePlane()) {
-      const {visible}=filterInfo();
-      marks=marks.filter(i=>visible.has(i));
-    }
     renderMeasure();
   }
   function calculatePlane() {
@@ -3018,14 +3015,13 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     }
     return limited;
   }
-  function renderVisual(points) {
-    if (points === undefined) points = displayedFrame() ? measurementPoints(displayedFrame(), marks, measureMic.value === 'mic') : [];
+  function renderVisual() {
     const preview = editReview?.showFrame;
     const cutPlane = !preview && modeling.cutFor(active());
     const geometryPreview = preview && editReview.anchor!==atomForm;
     const wrapped = wrapForDisplay(preview ? editReview.frame : active());
     const frame = wrapped.frame;
-    const {enabled,axis,includePartial:partial,liquidColor:liquid,atomTint:tint}=appearance.fixedLayer;
+    const {enabled,axis,includePartial:partial,includeBonds,liquidColor:liquid,atomTint:tint}=appearance.fixedLayer;
     if (enabled) {
       const mode=renderMode.value;
       const scaleKey=JSON.stringify([mode,partial,appearance.size,[...appearance.styles].map(([element,style])=>[element,style.size])]);
@@ -3112,6 +3108,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     visible=selectionVisibility();
     const scene={visible,hiddenBonds,outside:filter,mirrorSample:sampleMirrors(),requiredMirrorAtoms:filter?.required,repeatImageBonds,layer:layerView,
       allowImplicitEndpoints:!edges};
+    const bondOpacity=bond=>bondOpacities.get(primaryBondKey(frame,bond)) ?? appearance.bond.opacity;
     let removedMirror=false, crossingBonds;
     function crossingAt(index) {
       if (renderMode.value!=='ball-stick' || appearance.bond.opacity<=0 && !bondOpacities.size) return [];
@@ -3125,7 +3122,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       return crossingBonds.get(index) ?? [];
     }
     function implicitEndpoint(bond,image) {
-      if (!image || (bondOpacities.get(primaryBondKey(frame,bond)) ?? appearance.bond.opacity)<=0) return false;
+      if (!image || bondOpacity(bond)<=0) return false;
       return bondImagePlacement(frame,bond,image,scene,imageAt)?.implicitEndpoint;
     }
     function atomPaintable(index,shift) {
@@ -3152,12 +3149,14 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       }
       return [...matches.values()];
     }
-    if (!preview) for (const [key,{index,shift}] of checkedMirrors) {
-      const image=imageAt(shift),atom=frame?.atoms[index];
-      const displayed=atom && image && shown(index,image);
-      const endpoint=atom && atomPaintable(index,shift) &&
+    function occurrenceShown(index,shift) {
+      if (!atomPaintable(index,shift)) return false;
+      const image=imageAt(shift);
+      return Boolean(image && shown(index,image)) || shift.some(Boolean) &&
         crossingAt(index).some(bond=>implicitEndpoint(bond,imageAt(sub(shift,bond.shift))));
-      if (!displayed && !endpoint) {
+    }
+    if (!preview) for (const [key,{index,shift}] of checkedMirrors) {
+      if (!occurrenceShown(index,shift)) {
         checkedMirrors.delete(key); removedMirror=true;
         if (pickedMirrorAtom && imagePickKey(index,shift)===imagePickKey(pickedMirrorAtom.index,pickedMirrorAtom.shift)) {
           selectOutside(undefined); lostFocus=true;
@@ -3210,9 +3209,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const positionIndex=pickedMirrorAtom?.index ?? selected;
     const shownPosition=activePick && frame?.atoms[positionIndex]?.position;
     if (shownPosition) {
-      let point=shownPosition;
-      const shift=target?.kind==='atom' && pickedMirrorAtom?.shift;
-      if (shift && frame.cell) point=shownPosition.map((value,i)=>value+shift.reduce((sum,n,axis)=>sum+n*frame.cell[axis][i],0));
+      const point=imagePosition(frame,positionIndex,pickedMirrorAtom?.shift);
       let fractional;
       if (frame.cell) try {fractional=coordinateTransform(frame.cell,frame.origin).toFractional(point);} catch { /* Cartesian coordinates remain available. */ }
       const tuple=value=>'('+value.map(fmt).join(', ')+')';
@@ -3237,7 +3234,8 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const style = polyhedronStyle.value;
     const electronicView=preview ? {lines:[],points:[]} : electronic.visual(active(),frame,wrapped.moved>0);
     const shownAtom=(i,shift=PRIMARY_IMAGE.shift)=>(!visible || visible.has(i)) &&
-      filter?.atom(i,shift)!==false && (!layerView?.isolate || layerView.matching.has(i)) &&
+      filter?.atom(i,shift)!==false && (!layerView?.isolate ||
+        (shift.some(Boolean) ? layerView.contains(imagePosition(frame,i,shift)) : layerView.matching.has(i))) &&
       (!edges || !shift.some(Boolean) || imageAtomShown(i,imageAt(shift),scene));
     const hydrogenLines=(preview ? [] : hydrogen.visual(frame) ?? []).filter(line=>
       shownAtom(line.h) && shownAtom(line.d,line.donorShift) && shownAtom(line.a,line.shift));
@@ -3245,9 +3243,11 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       shownAtom(line.indices[0]) && shownAtom(line.indices[1],line.shift) : !layerView?.isolate);
     const hydrogenEndpoints=hydrogenLines.filter(line=>line.shift.some(Boolean) && !imageAtomShown(line.a,imageAt(line.shift),scene))
       .map(line=>({position:line.to,color:line.color,size:1.5,opacity:.82}));
-    viewport.update(frame, geometryPreview ? -1 : selected, preview ? [] : points ?? [], {
+    if (!preview) marks=marks.filter(({index,shift})=>occurrenceShown(index,shift));
+    const points=updateMeasurement(frame,preview);
+    viewport.update(frame, geometryPreview ? -1 : selected, points ?? [], {
       ...scene, renderMode:render, overlays:overlays.checked, bonds, selectedBond:preview ? null : selectedBond, angstrom:isAngstrom(frame), units,
-      fixedLayer:water && !water.reason ? {...water,liquidColor:liquid,atomTint:tint} : null,fixedRing:appearance.fixedRing,
+      fixedLayer:water && !water.reason ? {...water,includeBonds,liquidColor:liquid,atomTint:tint} : null,fixedRing:appearance.fixedRing,
       mirrorStyle:mirrorStyle.value,isOutsideAtom:outside.isOutside,
       isAtomSelected:!preview && (checkedAtoms.size || checkedMirrors.size) ? (i,shift)=>shift ?
         (!showPrimary && checkedAtoms.has(i) || checkedMirrors.has(imagePickKey(i,shift))) : checkedAtoms.has(i) : null,
@@ -3275,17 +3275,22 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     renderAtomTable();
     refreshOpacityEditors();
   }
-  function renderMeasure() {
-    const frame = displayedFrame();
+  function addMeasurementPoint(index,shift=PRIMARY_IMAGE.shift) {
+    if (!mode) return;
+    if (marks.length===mode) marks=[];
+    if (!marks.some(mark=>mark.index===index && mark.shift.every((n,i)=>n===shift[i]))) marks.push({index,shift});
+  }
+  function updateMeasurement(frame,preview) {
     const useMic = measureMic.value === 'mic';
-    const points = frame ? measurementPoints(frame, marks, useMic) : [];
+    const chosen=preview ? [] : marks;
+    const points = frame ? measurementPoints(frame,chosen,useMic) : [];
     clearMeasure.disabled = !marks.length;
     measureMic.disabled = !frame?.cell || !knownPeriodicAxes(frame).some(Boolean);
     measureMode.disabled = !frame?.atoms.length || loading;
     if (!mode) measureOut.textContent = '选择一种测量方式。';
     else {
-      const ids = marks.map(i => `#${i + 1}`).join(' → ');
-      if (marks.length < mode) measureOut.textContent = `${ids ? ids + ' · ' : ''}已选择 ${marks.length} / ${mode} 个点`;
+      const ids = chosen.map(({index,shift})=>`#${index+1}`+(shift.some(Boolean) ? ` [${shift.join(', ')}]` : '')).join(' → ');
+      if (chosen.length < mode) measureOut.textContent = `${ids ? ids + ' · ' : ''}已选择 ${chosen.length} / ${mode} 个点`;
       else if (!points) measureOut.textContent = `${ids}：无法可靠求得最小镜像。`;
       else {
         const value = measurement(points);
@@ -3294,7 +3299,10 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     }
     measureOverlay.hidden=!mode;
     measureOverlay.textContent=mode ? measureOut.textContent : '';
-    paths.update();renderBatch(); renderCoordination(); renderVisual(points);
+    return points;
+  }
+  function renderMeasure() {
+    paths.update();renderBatch(); renderCoordination(); renderVisual();
     doping?.update();
   }
   function renderFrameLabel() {
@@ -3380,10 +3388,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       checkedAtoms.add(index); activateAtom(index);
     } else focusRemainingPick();
     revealAtomGroup=true;
-    if (mode && added) {
-      if (marks.length===mode) marks=[];
-      if (!marks.includes(index)) marks=[...marks,index];
-    }
+    if (added) addMeasurementPoint(index,pickableCopies?.occurrences(index)[0]?.shift);
     renderMeasure();
     return true;
   }

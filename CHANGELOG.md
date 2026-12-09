@@ -1,5 +1,13 @@
 # 更新日志 · Changelog
 
+## 2.1.4 · Local build / 本机版本
+
+- Added **Tint immersed bonds** to fixed-layer appearance. The submerged half next to an eligible atom follows its cell-relative liquid level and tint in the viewport and image exports.
+- Measurements use the picked periodic occurrence and drop points hidden by display changes. Layer filtering checks the actual positions of shifted hydrogen-bond and bond-order endpoints.
+
+- 固定原子浸没新增「键同步浸没」。键靠近参与浸没原子的半段按该端所在晶胞的液面与颜色着色，画布和图片导出同步。
+- 测量使用点选的周期镜像位置，显示条件变化后移除被隐藏的测量点。晶层筛选按周期平移后的实际位置判断氢键与键级图层端点。
+
 ## 2.1.3 · Local build / 本机版本
 
 - Boundary thresholds also govern atoms and bonds drawn by automatic periodic bond completion. Manually kept atoms reconnect to visible endpoints, honoring hidden atoms and bonds.

@@ -39,6 +39,25 @@ test('boundary images only draw copies and bonds with visible endpoints; explici
   assert.equal(bondImagePlacement(frame,bond,image,scene,at),null);
 });
 
+test('direct measurements use chosen copies and MIC keeps the measured chain anchored',()=>{
+  const frame={cell:[[8,0,0],[0,8,0],[0,0,8]],pbc:[true,true,true],
+    atoms:[{position:[.5,4,4]},{position:[7,4,4]}]};
+  const copy={index:1,shift:[-1,0,0]};
+  assert.deepEqual(measurementPoints(frame,[0,copy],false),[[.5,4,4],[-1,4,4]]);
+  assert.deepEqual(measurementPoints(frame,[copy,0],true),[[-1,4,4],[.5,4,4]]);
+});
+
+test('cylinder immersion tints the wet end without changing dry pixels or alpha',async()=>{
+  const {createSurfaceBuffer}=await import('../web/structure/visual/surface-depth.mjs');
+  const sample={kind:'bond',a:{x:3,y:10,z:0,depth:1},b:{x:30,y:10,z:0,depth:1},r:3,dz:.2,color:'#aa3030',opacity:.7,material:'flat'};
+  const image=item=>createSurfaceBuffer().paint(34,20,34,20,[item]);
+  const dry=image(sample),wet=image({...sample,immersion:{normal:[1,0,0],from:-2,to:2,color:'#60ddbe'}});
+  const pixel=(rgba,x)=>[...rgba.slice((10*34+x)*4,(10*34+x)*4+4)];
+  assert.deepEqual(pixel(wet,29),pixel(dry,29));
+  assert.notDeepEqual(pixel(wet,5).slice(0,3),pixel(dry,5).slice(0,3));
+  assert.equal(pixel(wet,5)[3],pixel(dry,5)[3]);
+});
+
 test('implicit crossing endpoints respect boundary completion and rejoin kept atoms in either bond direction', async()=>{
   const {createPeriodicVisibility}=await import('../web/structure/periodic-visibility.mjs');
   const frame={cell:[[8,0,0],[0,8,0],[0,0,8]],pbc:[true,true,true],atoms:[

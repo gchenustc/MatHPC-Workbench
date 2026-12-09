@@ -7,6 +7,10 @@ export const FIXED_LIQUID_COLOR='#28b9a7';
 export const FIXED_LAYER_STRENGTH=.52;
 const axes=['a','b','c'];
 
+export function mixImmersion(channel,tint,coverage) {
+  return Math.round(channel+(tint-channel)*FIXED_LAYER_STRENGTH*coverage);
+}
+
 export function fullyFixed(atom) {
   const mask=atom?.movable;
   return mask?.length===3 && mask[0]===false && mask[1]===false && mask[2]===false;

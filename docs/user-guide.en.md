@@ -289,7 +289,9 @@ If a trajectory opens before any frame has been indexed, the first complete fram
    Under **Atom constraint appearance → Fixed-layer immersion**, enable **Show immersed fixed atoms**. A valid cell and at least one confirmed periodic axis are required. The surface runs parallel to the other two lattice vectors. Auto uses the nonperiodic axis of a two-dimensional periodic slab, or c for other cells. The liquid surface rises above the highest upper edge of the atoms included in immersion. Translucent liquid fills the space below.
    Choose **Turquoise water**, **Ice-blue gel**, **Amber resin**, or **Lavender gel**, then adjust **Liquid color** and **Immersed atom color** independently. By default the tint applies to fully fixed atoms. Enable **Tint partly fixed atoms** to include them in the tint and the automatic liquid level. Mobile atoms at the same height keep their colors. Visible periodic images inherit the tint, including outside-cell endpoints drawn by periodic bonds. PNG and TIFF use the current appearance. Structure exports write coordinates and constraints according to the chosen format.
 
-![Atom constraint appearance with an automatic liquid level and optional tint for partly fixed atoms](images/161-constraint-appearance-en.png)
+   Enable **Tint immersed bonds** to tint bonds as well. The half nearest an immersed atom follows that endpoint's cell-relative liquid level and atom tint. When both endpoints are included, each half follows its own liquid level. The option is off by default, can be saved in a workbench session, and applies to image exports.
+
+![Atom constraint appearance with an automatic liquid level and optional bond tint](images/167-immersed-bonds-en.png)
 3. Set **Depth of field blur (%)** and **Depth blur slope (%)** under **Display → Material and lighting**. The first sets the maximum blur and the second controls how quickly it increases with camera depth. A sphere or an inclined bond can show varying blur across its surface. A slope of 100% uses the default rate, lower values give a gentler transition, and 0% keeps the scene sharp. PNG and TIFF use the same settings, including transparent images.
 4. Open **Materials and lighting** to choose the shared surface material, light direction and intensity. **Satin ceramic** has broad highlights. In the two-column layout the narrower side tools end level with the bottom of the whole structure panel. Scroll inside the side tools to see expanded content.
 
@@ -326,7 +328,7 @@ When multiple workbench windows are open, saving or deleting a style updates the
 3. A LAMMPS dump may contain coordinates only, so infer its bonds by distance.
 4. In **Display → Atom and bond appearance → Bond appearance**, set bond width, color, style, and overall opacity. Set a separate opacity for the selected bond or for bonds matching an element pair, touching selected atoms, or with both ends matching the atom-table filters.
 5. Follow Measure to pick two, three, or four atoms for a distance, angle, or dihedral.
-6. Use the minimum image for distances across boundaries where appropriate.
+6. Pick visible periodic images directly. **Direct Cartesian** uses the displayed positions and shows each image's lattice offset. **Minimum image (MIC)** uses the shortest periodic displacement. If hiding an object or changing a boundary threshold removes a point from view, the measurement drops that point.
 
 ![Bonds, bond lengths, bond styles, and measurement, figure 1](images/75-bonds-and-measurement.png)
 

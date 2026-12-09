@@ -294,8 +294,13 @@ export function findBonds(frame, overrides = new Map(), mic = true, uniform = 0)
 
 // Angles use both rays about the middle point; torsion uses consecutive bonds.
 // Rebuild a continuous chain for display; the source coordinates aren't edited.
+export function imagePosition(frame,index,shift) {
+  const point=frame.atoms[index].position;
+  return shift?.some(Boolean) && frame.cell ? point.map((n,i)=>n+shift.reduce((sum,s,j)=>sum+s*frame.cell[j][i],0)) : point;
+}
+
 export function measurementPoints(frame, marks, mic) {
-  const points = marks.map(i => frame.atoms[i].position);
+  const points = marks.map(mark=>typeof mark==='number' ? frame.atoms[mark].position : imagePosition(frame,mark.index,mark.shift));
   if (!mic || points.length < 2) return points;
   const solve = nearestImageSolver(frame.cell, knownPeriodicAxes(frame));
   const pivot = points.length === 3 ? 1 : 0, result = points.slice();

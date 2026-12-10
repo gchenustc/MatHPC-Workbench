@@ -6,6 +6,8 @@
 
 [Windows 2.1.5](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.1.5) 支持逐条移除概览条目，并包含结构工作台的周期测量和约束外观更新。
 
+本机版 2.1.7 修复 CP2K 良调自由能估算、LAMMPS 核时与结构导出、概览下载记录和作业关注。详见[更新日志](CHANGELOG.md#217--2026-12-10--local-build--本机版本)。
+
 MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）集成 SSH 连接、结构编辑、作业管理和结果分析。主要用途包括第一性原理计算的结构构建与编辑、VASP 和 CP2K 输出分析，以及 LAMMPS 等分子动力学轨迹的可视化与统计。你可以在本地桌面构建超胞与晶面、设置原子约束、准备 CP2K 输入、绘制能量、力、应力和温度曲线，并导出结构、图片和 DAT 数据。文件、终端和作业通过 SSH/SFTP 使用所选远程服务器。通过 **设置 → 语言** 切换简体中文和 English。
 
 ![MatHPC Workbench 结构工作台演示](docs/images/170-mathpc-workbench-zh.png)

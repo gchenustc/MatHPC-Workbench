@@ -177,7 +177,7 @@ The text editor preserves a file's line endings when the file consistently uses 
 
 1. Choose a server and scheduler, then query current jobs or history.
 2. Open details for state, elapsed time, core count, path, and raw scheduler output.
-3. Watch or unwatch a job.
+3. Select **Watch job** or **Unwatch job** in the job details. Repeating the same action from another window keeps that watch state.
 4. Verify its ID before canceling.
 5. Core-hour statistics support presets and date ranges and use job CPUTime without double-counting job steps.
 6. History depends on scheduler support and permissions.
@@ -505,7 +505,7 @@ During a structural edit preview, the legend above the canvas shows the proposed
 
 ### 2.14 Single frame, batch ranges, precision, and names
 
-If cell dimensions or angles become invalid at PDB precision, choose CIF or Extended XYZ. PDB connectivity follows the selected atom when alternative conformations represent the same site. LAMMPS data keeps numeric type identifiers. `Masses` and `Atom Type Labels` require complete per-type sections, so check the export review and supply any required masses in the LAMMPS input. [LAMMPS data format](https://docs.lammps.org/read_data.html)
+If cell dimensions or angles become invalid at PDB precision, choose CIF or Extended XYZ. PDB connectivity follows the selected atom when alternative conformations represent the same site. LAMMPS data keeps numeric type identifiers. `Masses` and `Atom Type Labels` require complete per-type sections, so check the export review and supply any required masses in the LAMMPS input. If the two printed bounds of an axis coincide, increase the number of decimal places and export again. [LAMMPS data format](https://docs.lammps.org/read_data.html)
 
 1. Check the current-frame export source, atom count, and supercell dimensions. Choose a format, coordinate decimal precision, and destination.
 2. Check whether the cell, periodicity, constraints, forces, charges, and other properties survive.
@@ -955,6 +955,7 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 1. Link COLVAR or native CP2K MetaD data and check CV, time, and energy units.
 2. Choose columns and intervals for time traces and 2D distributions.
 3. For a free-energy estimate, set method and range, review split-half diagnostics and coverage, then export DAT.
+4. For well-tempered metadynamics, enter the system temperature `T` and bias temperature increment `ΔT`. Both free-energy curves use `-V × (T + ΔT)/ΔT` and are shifted to their respective minima. `bias_eV` in the DAT records the original summed bias `V`. Recompute estimates made with older versions if you need the corrected energy scale. [Barducci et al., Eq. (6)](https://arxiv.org/pdf/0803.3861)
 
 ![Enhanced sampling, COLVAR distributions, and free energy, figure 1](images/61-colvar.png)
 
@@ -1160,7 +1161,7 @@ Select **Plotted columns** or **All columns in segment**, then click **Export .d
 
 ### 8.5 Use recorded time for MSD
 
-1. Open **Analysis → Mean squared displacement (MSD)** and select frames from one trajectory segment. The default uses `ITEM: TIME` first, followed by uniquely verified thermo time. To select the latter directly, choose **Use verified log time**. When the dump omits its unit style, confirm **Trajectory time unit style**.
+1. Open **Analysis → Mean squared displacement (MSD)** and select frames from one trajectory segment. The default uses `ITEM: TIME` first, followed by uniquely verified thermo time. To select the latter directly, choose **Use verified log time**. A step repeated within the same log segment cannot supply a verified time, even if only one record has `Time`. This also applies to per-atom property histories. When the dump omits its unit style, confirm **Trajectory time unit style**.
 2. For files that omit time, enter the actual fs/step after confirming the timestep is constant. Use single-origin MSD with variable timesteps. Multi-origin averaging requires equally spaced frames.
 3. The plot, diffusion fit, and DAT include the time source and unit. Physical time is converted to fs. Reduced LJ time uses τ.
 

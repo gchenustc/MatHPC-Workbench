@@ -203,7 +203,7 @@ export function openCp2kMetadynamics(parent,{entries,initial,readText,readTrajec
     if (!fes) return;
     const dimensions=fes.yr ? 2 : 1;
     const lines=['# '+safe(fesSource)+' · '+fesSettings.mode+' · '+fes.nHills+' hills',
-      '# CV units use the CP2K native scale; periods '+fesSettings.periods.join(' ')+' · WT bias divisor '+fes.factor,
+      '# CV units use the CP2K native scale; periods '+fesSettings.periods.join(' ')+' · FES scale factor '+fes.factor,
       ['cv1',...(dimensions===2 ? ['cv2'] : []),'relative_fes_eV','first_half_relative_fes_eV','bias_eV','hills_within_2sigma'].join('\t'),
       ...fes.rows.map(row=>[...row.coords,row.fes,row.early,row.bias,row.support].join('\t')),''];
     try {await saveDat('cp2k-fes',lines.join('\n'));}

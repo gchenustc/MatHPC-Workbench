@@ -10,6 +10,7 @@ import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.BiConsumer;
+import java.util.function.Predicate;
 import java.util.regex.*;
 
 /** Implements every RPC action. Mirrors HPC-Pocket MainActivity + adds RemoteDrive features + terminal. */
@@ -262,13 +263,20 @@ public final class Bridge {
                 String id = Json.opt(p, "id");
                 if (!validJobId(id, Json.opt(p, "scheduler"))) throw new Exception("作业号格式无效");
                 synchronized (store) {
-                    ArrayList<Object> w = Json.asArr(store.db().get("watched"));
+                    var data = store.db();
+                    var current = Json.asArr(data.get("watched"));
                     String srv = Json.opt(p, "server"), scheduler = Json.opt(p, "scheduler", "slurm");
-                    boolean removed = w.removeIf(o -> Json.opt(o, "server").equals(srv) && Json.opt(o, "id").equals(id)
-                            && Json.opt(o, "scheduler", "slurm").equals(scheduler));
-                    if (!removed) w.add(Json.object().put("server", srv).put("id", id)
+                    Predicate<Object> sameJob = o -> Json.opt(o, "server").equals(srv)
+                            && Json.opt(o, "id").equals(id) && Json.opt(o, "scheduler", "slurm").equals(scheduler);
+                    boolean ensureWatched = Json.bool(p.get("watch"));
+                    if (ensureWatched && current.stream().anyMatch(sameJob)) return state();
+                    var updated = new ArrayList<>(current);
+                    if (ensureWatched || !updated.removeIf(sameJob)) updated.add(Json.object().put("server", srv).put("id", id)
                             .put("name", Json.opt(p, "name")).put("scheduler", scheduler).put("state", ""));
-                    store.save(); return state();
+                    data.put("watched", updated);
+                    try { store.save(); }
+                    catch (RuntimeException e) { data.put("watched", current); throw e; }
+                    return state();
                 }
             }
             case "unwatchJob": {
@@ -1198,6 +1206,7 @@ public final class Bridge {
     }
 
     private final Map<String,RegularTransfer> regularTransfers = new ConcurrentHashMap<>();
+    private final String transferSession = Long.toUnsignedString(ThreadLocalRandom.current().nextLong(), 36);
     private final java.util.concurrent.atomic.AtomicLong transferSeq = new java.util.concurrent.atomic.AtomicLong();
     // Transfers get their own threads so a long copy never blocks UI requests.
     private final ExecutorService transfers = Executors.newFixedThreadPool(4, r -> {
@@ -1217,9 +1226,8 @@ public final class Bridge {
         volatile JsonObject latest;
 
         RegularTransfer(String direction, String server, String remote, String name, String path) {
-            // A monotonic counter is enough to identify a transfer and cannot block on the
-            // platform entropy source the way UUID.randomUUID() can on a cold start.
-            this.id = direction + "-" + transferSeq.incrementAndGet();
+            // History outlives the process. Scope the counter to this session without blocking on system entropy.
+            this.id = direction + "-" + transferSession + "-" + transferSeq.incrementAndGet();
             this.direction = direction; this.server = server; this.remote = remote;
             this.name = name; this.path = path;
             regularTransfers.put(id, this);

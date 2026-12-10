@@ -717,9 +717,13 @@ export function writeLammps(frame,{precision}={}) {
   const restricted=Math.abs(rounded[0][1])+Math.abs(rounded[0][2])+Math.abs(rounded[1][2])===0
     && [0,1,2].every(i=>rounded[i][i]>0);
   if (restricted) {
-    for (let i=0;i<3;i++) {
+    const bounds=origin.map((lo,i)=>[num(lo),num(lo+cell[i][i])]);
+    for (const [i,[lo,hi]] of bounds.entries()) {
+      const length=Number(hi)-Number(lo);
+      if (!(length>0) || !Number.isFinite(length))
+        throw Error('LAMMPS 晶胞边界无法在当前精度下写出有效长度，请检查原点和晶胞或提高小数位数。');
       const a='xyz'[i];
-      entries.push(num(origin[i])+' '+num(origin[i]+cell[i][i])+' '+a+'lo '+a+'hi');
+      entries.push(lo+' '+hi+' '+a+'lo '+a+'hi');
     }
     if ([rounded[1][0],rounded[2][0],rounded[2][1]].some(Boolean))
       entries.push([cell[1][0],cell[2][0],cell[2][1]].map(num).join(' ')+' xy xz yz');

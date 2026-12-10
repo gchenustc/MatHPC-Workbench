@@ -21,7 +21,7 @@ export function verifiedLammpsClock(source,{runKey,rows,units,trajectoryUnits},r
         !Array.isArray(rows)) return null;
     const times=new Map(), repeated=new Set(), seen=new Set();
     for (const row of rows) {
-        if (!Number.isFinite(row.time) || !Number.isSafeInteger(row.step)) continue;
+        if (!Number.isSafeInteger(row.step)) continue;
         if (seen.has(row.step)) repeated.add(row.step);
         seen.add(row.step);
     }

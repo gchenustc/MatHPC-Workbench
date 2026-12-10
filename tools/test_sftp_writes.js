@@ -208,6 +208,11 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
             body:JSON.stringify({id:String(++seq),action,json:JSON.stringify({server:server.id,...args})})});
         return response.json();
     };
+    const job={id:'17012',scheduler:'slurm',name:'fixture job'};
+    assert.equal((await rpc('watchJob',{...job,watch:true})).value.watched.length,1);
+    assert.equal((await rpc('watchJob',{...job,watch:true,name:'stale name'})).value.watched[0].name,job.name);
+    assert.deepEqual((await rpc('unwatchJob',job)).value.watched,[]);
+    assert.deepEqual((await rpc('unwatchJob',job)).value.watched,[]);
     assert.ok((await rpc('setPassword',{password:secret})).value);
     const upload=(name,policy,text)=>rpc('uploadData',{path:'/case',policy,
         files:[{name,data:Buffer.from(text).toString('base64')}]});
@@ -288,6 +293,7 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
     await fs.writeFile(target,'old local download');
     holdRead={};
     const queued=(await rpc('download',{path:'/case/download.dat',target})).value;
+    assert.match(queued.id,/^download-[0-9a-z]+-\d+$/,'transfer ID includes a process-wide session component');
     try {
         await wait(()=>holdRead.release);
         assert.equal(await fs.readFile(target,'utf8'),'old local download');

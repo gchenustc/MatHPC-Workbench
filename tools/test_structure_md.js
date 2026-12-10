@@ -186,6 +186,15 @@ test('LAMMPS data never outputs short type sections for sparse or partially docu
   assert.doesNotMatch(writeLammps(partial),/Masses/);
 });
 
+test('LAMMPS export checks printed box bounds when a nonzero origin is rounded',async()=>{
+  const {parseLammps,writeLammps}=await api;
+  const box={cell:[[.00051,0,0],[0,1,0],[0,0,1]],origin:[.00051,0,0],
+    units:'angstrom',atoms:[{id:1,element:'H',position:[.0007,.5,.5],mass:1}]};
+  assert.throws(()=>writeLammps(box,{precision:3}),/晶胞|精度/);
+  const parsed=parseLammps(writeLammps(box,{precision:5}),'lammps-data').getFrame(0);
+  assert.ok(Math.abs(parsed.cell[0][0]-.00051)<1e-10);
+});
+
 test('force and magnetic color values use source components and preserve the sign',async()=>{
   const {parseXyz,writeXyz}=await api;
   const {measuredAtomProperty}=await import('../web/structure/particle-analysis.mjs');

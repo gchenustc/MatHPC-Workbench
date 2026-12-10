@@ -614,7 +614,7 @@ function nav() {
     // Remove only generated nav buttons and any previous footer, keep the brand.
     bar.querySelectorAll('button, .foot').forEach(el => el.remove());
     const foot = document.createElement('div'); foot.className = 'foot';
-    foot.textContent = 'v2.1.6 · 本地运行 · 数据仅存本机';
+    foot.textContent = 'v2.1.7 · 本地运行 · 数据仅存本机';
     bar.appendChild(foot);  // footer must be a child before insertBefore can target it
     const themeBtn = document.createElement('button');
     themeBtn.className = 'theme-toggle';
@@ -658,8 +658,12 @@ function title(kicker, text, button = '') {
 const overviewHiddenPrefix = 'rdt.overview.hidden.v1:';
 const overviewHiddenFallback = new Map();
 const overviewLocationKey = ({server, path}) => JSON.stringify([server, path]);
-const overviewDownloadKey = record => record.id ? JSON.stringify(['id', record.id]) :
-    JSON.stringify(['legacy', record.server, record.path, record.remote, record.time]);
+const legacyDownloadId = /^download-\d+$/;
+function overviewDownloadKey(record) {
+    if (!record.id) return JSON.stringify(['legacy', record.server, record.path, record.remote, record.time]);
+    if (legacyDownloadId.test(record.id)) return JSON.stringify(['legacy', record.id, record.server, record.path, record.remote, record.time]);
+    return JSON.stringify(['id', record.id]);
+}
 
 function overviewHidden(group) {
     if (overviewHiddenFallback.has(group)) return overviewHiddenFallback.get(group);
@@ -672,6 +676,9 @@ function setOverviewHidden(group, key, hide) {
     const hidden = overviewHidden(group);
     if (hide === hidden.has(key)) return;
     if (hide) hidden.add(key); else hidden.delete(key);
+    saveOverviewHidden(group, hidden);
+}
+function saveOverviewHidden(group, hidden) {
     try {
         localStorage.setItem(overviewHiddenPrefix + group, JSON.stringify([...hidden].slice(-512)));
         overviewHiddenFallback.delete(group);
@@ -711,7 +718,17 @@ function renderRecentDownloads() {
     const list = $('#downloadsHome');
     if (!list) return;
     const hidden = overviewHidden('downloads');
-    const rows = (db.downloadHistory || []).filter(row=>!hidden.has(overviewDownloadKey(row))).slice(0, 5);
+    const history = db.downloadHistory || [];
+    let migrated = false;
+    // Older versions only saved the reused ID. Apply an old dismissal once, to the newest match.
+    for (const row of history) {
+        if (legacyDownloadId.test(row.id) && hidden.delete(JSON.stringify(['id', row.id]))) {
+            hidden.add(overviewDownloadKey(row));
+            migrated = true;
+        }
+    }
+    if (migrated) saveOverviewHidden('downloads', hidden);
+    const rows = history.filter(row=>!hidden.has(overviewDownloadKey(row))).slice(0, 5);
     list.replaceChildren();
     for (const row of rows) {
         const card = document.createElement('article');
@@ -4136,9 +4153,10 @@ function jobDetail(id, kind, job, name) {
         }
 
         function add(label, fn) { let b = document.createElement('button'); b.textContent = label; b.onclick = fn; $('#jobActions').appendChild(b); }
-        add((db.watched || []).some(w => w.server === id && w.id === job && (w.scheduler || 'slurm') === kind) ? '取消关注' : '关注作业', () => task(async () => {
+        const watched = (db.watched || []).some(w => w.server === id && w.id === job && (w.scheduler || 'slurm') === kind);
+        add(watched ? '取消关注' : '关注作业', () => task(async () => {
             ++watchGeneration;
-            const result = await rpc('watchJob', {server: id, id: job, name, scheduler: kind});
+            const result = await rpc(watched ? 'unwatchJob' : 'watchJob', {server: id, id: job, name, scheduler: kind, watch: true});
             ++watchGeneration;
             db.watched = result.watched || [];
             closeSheet(); if (page === 'home') renderWatchedHome();

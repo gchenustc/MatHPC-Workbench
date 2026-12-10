@@ -1,8 +1,54 @@
 # Changelog · 更新日志
 
-Dates of published versions follow GitHub Releases in China Standard Time (UTC+8). Local builds are labeled separately.
+Dates of published versions follow GitHub Releases in China Standard Time (UTC+8). Local builds are labeled separately. Each module starts its numbered list at 1.
 
-公开版本日期以 GitHub Releases 的北京时间为准，本机版本另行标注。
+公开版本日期以 GitHub Releases 的北京时间为准，本机版本另行标注。每个模块的改动从 1 开始编号。
+
+## 2.1.7 · 2026-12-10 · Local build / 本机版本
+
+### English
+
+#### CP2K output analysis
+
+1. Apply the well-tempered correction to HILLS free-energy curves, including the first-half comparison. Export the original summed bias in `bias_eV`.
+
+#### LAMMPS output analysis
+
+1. Exclude ambiguous thermo steps from verified trajectory times even when one duplicate record lacks a time.
+
+#### Structure workbench
+
+1. Validate the box bounds as written in LAMMPS data exports. Report when rounding collapses a box axis and ask for a higher precision.
+
+#### Overview and transfers
+
+1. Assign transfer IDs that remain distinct across restarts. Keep hidden legacy download entries separate when their old transfer IDs match.
+
+#### Jobs
+
+1. Make Watch and Unwatch safe to repeat when job details were opened before another window changed the watch.
+
+### 简体中文
+
+#### CP2K 输出分析
+
+1. 为 HILLS 的完整历史和前半段自由能曲线应用良调元动力学换算系数，`bias_eV` 导出高斯偏置的原始合计值。
+
+#### LAMMPS 输出分析
+
+1. 重复的日志步号不用于核对轨迹时间，即使某条重复记录缺少时间。
+
+#### 结构工作台
+
+1. 核对 LAMMPS data 实际写出的盒边界，舍入使某个方向的边界重合时提示提高导出精度。
+
+#### 概览与传输
+
+1. 使用跨重启不重复的传输 ID，并兼容旧 ID 重复的下载历史，确保移除概览条目只影响对应记录。
+
+#### 作业
+
+1. 作业详情中的关注与取消关注按按钮含义执行，支持在其他窗口已经做过同样操作时安全重复点击。
 
 ## 2.1.6 · 2026-12-09 · Local build / 本机版本
 
@@ -10,13 +56,17 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### Overview
 
-1. Restore the two-entry collapsed previews and compact the watched jobs, favorite folders, and recent activity cards. Long labels stay on one line, cards in the same row align, and expanded lists scroll inside the card.
+1. Restore the two-entry collapsed previews for watched jobs, favorite folders, and recent activity.
+2. Keep long names and paths on one line and align the cards on each row.
+3. Scroll inside a card when the expanded list exceeds the available height.
 
 ### 简体中文
 
 #### 概览
 
-1. 恢复折叠时最多预览两条，收紧关注的作业、常用目录和最近访问的卡片高度。长名称和路径保持单行，同排卡片对齐，展开后可在卡片内滚动。
+1. 恢复关注的作业、常用目录和最近访问在折叠时最多预览两条的布局。
+2. 长名称和路径保持单行，同排卡片上下对齐。
+3. 展开后的列表超出可用高度时，可在卡片内滚动。
 
 ## 2.1.5 · 2026-12-09
 
@@ -28,16 +78,17 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### Overview
 
-2. Remove individual entries from Research cases, Recent activity, and Recent downloads in Overview. Files, case state, and transfer history are preserved.
+1. Remove individual entries from Research cases, Recent activity, and Recent downloads in Overview. Files, case state, and transfer history are preserved.
 
 #### Structure workbench
 
-3. Customize constraint rings and the immersion of fixed atoms and their bonds.
-4. Apply boundary thresholds to periodic bond endpoints, reconnect kept atoms, and use visible periodic images in symmetry selection and measurements.
+1. Customize constraint rings and the immersion of fixed atoms and their bonds.
+2. Apply boundary thresholds to periodic bond endpoints and reconnect kept atoms to visible neighbors.
+3. Use visible periodic images in symmetry selection and measurements.
 
 #### Interface and localization
 
-5. Organize workbench analysis tools by purpose and correct English terminology across the workbench, VASP, CP2K, LAMMPS, and Multiwfn.
+1. Organize workbench analysis tools by purpose and correct English terminology across the workbench, VASP, CP2K, LAMMPS, and Multiwfn.
 
 ### 简体中文
 
@@ -47,16 +98,17 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### 概览
 
-2. 概览的科研算例、最近访问和最近下载支持逐条移除，保留文件、算例状态和传输历史。
+1. 概览的科研算例、最近访问和最近下载支持逐条移除，保留文件、算例状态和传输历史。
 
 #### 结构工作台
 
-3. 可自定义约束圈，并调整固定原子及相连键的浸没外观。
-4. 边缘阈值适用于跨周期键末端，保留原子后更新成键。等价选择和测量支持可见周期镜像。
+1. 可自定义约束圈，并调整固定原子及相连键的浸没外观。
+2. 边缘阈值适用于跨周期键末端，保留原子后更新它与可见原子之间的键。
+3. 等价选择和测量支持可见周期镜像。
 
 #### 界面与本地化
 
-5. 结构工作台按用途归类分析工具，修正工作台、VASP、CP2K、LAMMPS 和 Multiwfn 的英文术语。
+1. 结构工作台按用途归类分析工具，修正工作台、VASP、CP2K、LAMMPS 和 Multiwfn 的英文术语。
 
 ## 2.1.4 · 2026-12-09 · Local build / 本机版本
 
@@ -117,7 +169,7 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### Interface and localization
 
-3. **English terminology.** Corrected 190 interface entries across structure editing, VASP, CP2K, LAMMPS and Multiwfn. [Audit](docs/analysis-english-audit.md)
+1. **English terminology.** Corrected 190 interface entries across structure editing, VASP, CP2K, LAMMPS and Multiwfn. [Audit](docs/analysis-english-audit.md)
 
 ### 简体中文
 
@@ -128,7 +180,7 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### 界面与本地化
 
-3. **英文术语。** 修正结构编辑、VASP、CP2K、LAMMPS 和 Multiwfn 的 190 处界面文案。[排错记录](docs/analysis-english-audit.md)
+1. **英文术语。** 修正结构编辑、VASP、CP2K、LAMMPS 和 Multiwfn 的 190 处界面文案。[排错记录](docs/analysis-english-audit.md)
 
 ## 2.1.0 · 2026-12-09
 
@@ -146,27 +198,27 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### CP2K input and export
 
-8. CP2K structure export supports fractional coordinates, a shared filename prefix, optional fixed-atom and KIND fragments, and a file review. The input builder and project editor explain parameter units and trial settings.
+1. CP2K structure export supports fractional coordinates, a shared filename prefix, optional fixed-atom and KIND fragments, and a file review. The input builder and project editor explain parameter units and trial settings.
 
 #### Reader and editor
 
-9. Reader searches preserve warnings.
+1. Reader searches preserve warnings.
 
 #### Remote files
 
-10. File actions retain their source server.
+1. File actions retain their source server.
 
 #### Jobs and accounting
 
-11. Job details retain sub-minute runtimes and paths containing spaces.
+1. Job details retain sub-minute runtimes and paths containing spaces.
 
 #### VASP output analysis
 
-12. VASP removes stale OSZICAR supplements when run counts disagree.
+1. VASP removes stale OSZICAR supplements when run counts disagree.
 
 #### CP2K output analysis
 
-13. CP2K validates PDOS sampling and convergence-scan grids before calculation.
+1. CP2K validates PDOS sampling and convergence-scan grids before calculation.
 
 ### 简体中文
 
@@ -182,27 +234,27 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### CP2K 输入与导出
 
-8. CP2K 结构片段支持分数坐标、统一文件名前缀、可选固定原子和 KIND 文件以及导出核对。输入生成器和项目编辑器提供单位、作用和试算取值说明。
+1. CP2K 结构片段支持分数坐标、统一文件名前缀、可选固定原子和 KIND 文件以及导出核对。输入生成器和项目编辑器提供单位、作用和试算取值说明。
 
 #### 阅读器与编辑器
 
-9. 阅读器查找保留警告高亮。
+1. 阅读器查找保留警告高亮。
 
 #### 远程文件
 
-10. 文件操作绑定来源服务器。
+1. 文件操作绑定来源服务器。
 
 #### 作业与核时
 
-11. 作业详情保留秒数和含空格的路径。
+1. 作业详情保留秒数和含空格的路径。
 
 #### VASP 输出分析
 
-12. VASP 在运行段不匹配时清理旧 OSZICAR 补充数据。
+1. VASP 在运行段不匹配时清理旧 OSZICAR 补充数据。
 
 #### CP2K 输出分析
 
-13. CP2K 在计算前检查 PDOS 采样参数和收敛扫描网格。
+1. CP2K 在计算前检查 PDOS 采样参数和收敛扫描网格。
 
 ## 2.0.15 · 2026-12-09
 
@@ -230,31 +282,31 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### Reader and editor
 
-2. The reader highlights the correct text after Unicode characters. The editor retains uniform line endings, and the text diff treats Windows and Unix line endings as equivalent.
+1. The reader highlights the correct text after Unicode characters. The editor retains uniform line endings, and the text diff treats Windows and Unix line endings as equivalent.
 
 #### Transfers
 
-3. Batch downloads honor the configured download folder. Destination names are checked for collisions before queuing the batch.
+1. Batch downloads honor the configured download folder. Destination names are checked for collisions before queuing the batch.
 
 #### SSH and terminal
 
-4. Opening Terminal from Files opens one shell at the selected directory, including `/`, or changes directory in the already-connected shell. Reconnection orders output reads and keeps the active server selected. Paste follows the terminal's bracketed-paste mode. Terminal output retains the initial prompt, preserves split UTF-8 characters, and reads split working-directory reports, including paths containing literal plus signs.
+1. Opening Terminal from Files opens one shell at the selected directory, including `/`, or changes directory in the already-connected shell. Reconnection orders output reads and keeps the active server selected. Paste follows the terminal's bracketed-paste mode. Terminal output retains the initial prompt, preserves split UTF-8 characters, and reads split working-directory reports, including paths containing literal plus signs.
 
 #### Jobs and accounting
 
-5. Switching server or scheduler clears the old job list and CPU-time summary and invalidates their outstanding queries.
+1. Switching server or scheduler clears the old job list and CPU-time summary and invalidates their outstanding queries.
 
 #### Structure workbench
 
-6. RDF coordination includes observations with zero neighbors. Filtered trajectory coordination handles unidentified elements, and CP2K PDB reports supply recorded time to trajectory-event analysis.
+1. RDF coordination includes observations with zero neighbors. Filtered trajectory coordination handles unidentified elements, and CP2K PDB reports supply recorded time to trajectory-event analysis.
 
 #### Structure formats
 
-7. PDB alternative conformations keep connectivity to the retained site. PDB export catches cells that become invalid at the format’s fixed precision. LAMMPS data export omits incomplete type sections while preserving numeric type IDs.
+1. PDB alternative conformations keep connectivity to the retained site. PDB export catches cells that become invalid at the format’s fixed precision. LAMMPS data export omits incomplete type sections while preserving numeric type IDs.
 
 #### CP2K output analysis
 
-8. CP2K PDOS reports damaged or incomplete blocks and plots the remaining usable blocks.
+1. CP2K PDOS reports damaged or incomplete blocks and plots the remaining usable blocks.
 
 ### 简体中文
 
@@ -264,31 +316,31 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### 阅读器与编辑器
 
-2. 阅读器搜索正确高亮 Unicode 文本。编辑器保留原文件统一使用的换行格式，文本对比将 Windows 和 Unix 换行视为等价。
+1. 阅读器搜索正确高亮 Unicode 文本。编辑器保留原文件统一使用的换行格式，文本对比将 Windows 和 Unix 换行视为等价。
 
 #### 文件传输
 
-3. 批量下载使用设置中的保存位置，并在加入队列前检查目标文件名冲突。
+1. 批量下载使用设置中的保存位置，并在加入队列前检查目标文件名冲突。
 
 #### SSH 与终端
 
-4. 从文件页打开终端时，在所选目录建立一次连接，支持根目录 `/`，也可以在已有会话中切换目录。重连会按顺序读取输出并保持服务器选择。粘贴遵循终端的括号粘贴模式。初始提示符、跨数据块的 UTF-8 字符和工作目录上报可完整读取，目录中的 `+` 会保留。
+1. 从文件页打开终端时，在所选目录建立一次连接，支持根目录 `/`，也可以在已有会话中切换目录。重连会按顺序读取输出并保持服务器选择。粘贴遵循终端的括号粘贴模式。初始提示符、跨数据块的 UTF-8 字符和工作目录上报可完整读取，目录中的 `+` 会保留。
 
 #### 作业与核时
 
-5. 切换服务器或调度器后，清除旧作业和核时结果，并使未返回的旧查询失效。
+1. 切换服务器或调度器后，清除旧作业和核时结果，并使未返回的旧查询失效。
 
 #### 结构工作台
 
-6. RDF 配位统计计入零邻居观测。轨迹配位按元素筛选时可处理未知元素，轨迹事件分析可使用 CP2K PDB 帧记录的时间。
+1. RDF 配位统计计入零邻居观测。轨迹配位按元素筛选时可处理未知元素，轨迹事件分析可使用 CP2K PDB 帧记录的时间。
 
 #### 结构格式
 
-7. PDB 选定替代构象后保留有效的连接关系，导出会拦截固定精度下退化的晶胞。LAMMPS data 保留数字类型编号，省略不完整的类型节。
+1. PDB 选定替代构象后保留有效的连接关系，导出会拦截固定精度下退化的晶胞。LAMMPS data 保留数字类型编号，省略不完整的类型节。
 
 #### CP2K 输出分析
 
-8. CP2K PDOS 会提示损坏或不完整的区块，并保留可用数据。
+1. CP2K PDOS 会提示损坏或不完整的区块，并保留可用数据。
 
 ## 2.0.13 · 2026-12-08
 
@@ -300,20 +352,20 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### Transfers
 
-2. Active transfers show that cancellation is pending even as progress updates arrive. Clearing history keeps the active page and discards older snapshots.
+1. Active transfers show that cancellation is pending even as progress updates arrive. Clearing history keeps the active page and discards older snapshots.
 
 #### Jobs and accounting
 
-3. The Jobs page keeps the latest current/history query. Core-hour accounting honors explicit zero values and checks date order. Slurm job-detail actions support paths containing spaces.
+1. The Jobs page keeps the latest current/history query. Core-hour accounting honors explicit zero values and checks date order. Slurm job-detail actions support paths containing spaces.
 
 #### Structure workbench
 
-4. Trajectories display their first complete frame as soon as it is indexed. A repeated slider release reuses the current read, and returning to the displayed frame cancels the pending jump. An invalid link in a new workbench falls back to the first available frame.
-5. The session manager restores valid entries alongside damaged records. Structure previews update the element legend and defer session saves until you apply or cancel the preview. Late PNG/TIFF results preserve newer frame-navigation messages.
+1. Trajectories display their first complete frame as soon as it is indexed. A repeated slider release reuses the current read, and returning to the displayed frame cancels the pending jump. An invalid link in a new workbench falls back to the first available frame.
+2. The session manager restores valid entries alongside damaged records. Structure previews update the element legend and defer session saves until you apply or cancel the preview. Late PNG/TIFF results preserve newer frame-navigation messages.
 
 #### LAMMPS analysis
 
-6. Manually mapped LAMMPS time columns use the time unit of their run in plots and DAT exports.
+1. Manually mapped LAMMPS time columns use the time unit of their run in plots and DAT exports.
 
 ### 简体中文
 
@@ -323,20 +375,20 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### 文件传输
 
-2. 传输进度刷新会保留「正在取消」状态。清空记录后停留在当前页面，旧查询不会恢复已清空的记录。
+1. 传输进度刷新会保留「正在取消」状态。清空记录后停留在当前页面，旧查询不会恢复已清空的记录。
 
 #### 作业与核时
 
-3. 当前和历史作业查询以最近一次操作为准。核时保留调度器返回的 0，并检查日期顺序。Slurm 作业详情支持含空格的工作目录和输出路径。
+1. 当前和历史作业查询以最近一次操作为准。核时保留调度器返回的 0，并检查日期顺序。Slurm 作业详情支持含空格的工作目录和输出路径。
 
 #### 结构工作台
 
-4. 首个完整轨迹帧就绪后自动显示。滑条重复提交时复用已有读取，拖回当前帧可取消待处理的跳转。新开工作台遇到失效联动时回到首个可用帧。
-5. 会话记录部分损坏时仍可恢复有效条目。结构预览会更新元素图例，确认或取消后方可保存会话。PNG/TIFF 保存结果不会覆盖较新的定位提示。
+1. 首个完整轨迹帧就绪后自动显示。滑条重复提交时复用已有读取，拖回当前帧可取消待处理的跳转。新开工作台遇到失效联动时回到首个可用帧。
+2. 会话记录部分损坏时仍可恢复有效条目。结构预览会更新元素图例，确认或取消后方可保存会话。PNG/TIFF 保存结果不会覆盖较新的定位提示。
 
 #### LAMMPS 分析
 
-6. LAMMPS 手动指定时间列后，曲线与 DAT 导出使用该运行段的时间单位。
+1. LAMMPS 手动指定时间列后，曲线与 DAT 导出使用该运行段的时间单位。
 
 ## 2.0.12 · 2026-12-08
 
@@ -381,7 +433,7 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### Interface and localization
 
-3. Corrected English status text for session restoration, export, and read errors.
+1. Corrected English status text for session restoration, export, and read errors.
 
 ### 简体中文
 
@@ -392,7 +444,7 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### 界面与本地化
 
-3. 修正会话恢复、导出和读取错误等英文提示。
+1. 修正会话恢复、导出和读取错误等英文提示。
 
 ## 2.0.9 · 2026-12-08
 
@@ -472,7 +524,7 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### SSH/SFTP
 
-2. The remote rename resolves literal paths and checks for an existing target name before submitting the SFTP operation.
+1. The remote rename resolves literal paths and checks for an existing target name before submitting the SFTP operation.
 
 ### 简体中文
 
@@ -482,7 +534,7 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### SSH/SFTP
 
-2. 远程重命名以字面路径处理名称，提交 SFTP 操作前检查目标是否已存在。
+1. 远程重命名以字面路径处理名称，提交 SFTP 操作前检查目标是否已存在。
 
 ## 2.0.4 · 2026-12-08
 
@@ -572,11 +624,11 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### Structure formats
 
-4. Validate PDB model and entry boundaries.
+1. Validate PDB model and entry boundaries.
 
 #### CP2K output analysis
 
-5. CP2K recognizes `SCALED .FALSE.` and `ANGLES`, reports unresolved external cells, and retains valid fields in energy rows with overflow.
+1. CP2K recognizes `SCALED .FALSE.` and `ANGLES`, reports unresolved external cells, and retains valid fields in energy rows with overflow.
 
 ### 简体中文
 
@@ -588,11 +640,11 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### 结构格式
 
-4. 普通 PDB 验证模型闭合和条目边界。
+1. 普通 PDB 验证模型闭合和条目边界。
 
 #### CP2K 输出分析
 
-5. CP2K 识别 `SCALED .FALSE.` 与 `ANGLES`，提示未载入的 `CELL_FILE_NAME`，能量表保留局部溢出行中的有效值。
+1. CP2K 识别 `SCALED .FALSE.` 与 `ANGLES`，提示未载入的 `CELL_FILE_NAME`，能量表保留局部溢出行中的有效值。
 
 ## 1.1.9 · 2026-12-07
 
@@ -676,7 +728,7 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### Reader and editor
 
-2. The editor requires valid UTF-8 and uses the original bytes for conflict checks. Saves enforce the 512 KB limit and recheck the remote file before replacement.
+1. The editor requires valid UTF-8 and uses the original bytes for conflict checks. Saves enforce the 512 KB limit and recheck the remote file before replacement.
 
 ### 简体中文
 
@@ -686,7 +738,7 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### 阅读器与编辑器
 
-2. 编辑器读取有效 UTF-8，按文件原始字节检查变化。保存遵守 512 KB 上限，替换前再次核对原文件，冲突或替换失败时保留远端原件。
+1. 编辑器读取有效 UTF-8，按文件原始字节检查变化。保存遵守 512 KB 上限，替换前再次核对原文件，冲突或替换失败时保留远端原件。
 
 ## 1.1.4 · 2026-12-07
 
@@ -698,7 +750,7 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### Structure workbench
 
-2. The workbench shows the first available frame while a linked target is still being indexed. Manual navigation, step search, and playback take precedence over the pending jump.
+1. The workbench shows the first available frame while a linked target is still being indexed. Manual navigation, step search, and playback take precedence over the pending jump.
 
 ### 简体中文
 
@@ -708,7 +760,7 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### 结构工作台
 
-2. 从计算分析跳到尚未索引的轨迹帧时先显示首个可用帧。手动选帧、查找步号或播放后，以当前操作为准。
+1. 从计算分析跳到尚未索引的轨迹帧时先显示首个可用帧。手动选帧、查找步号或播放后，以当前操作为准。
 
 ## 1.1.3 · 2026-12-07
 
@@ -720,7 +772,7 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### Structure workbench
 
-2. Structure comparison clears the previous view and displacement table when the frame, source, pairing, or alignment changes. Step and time linking can use a newly indexed B frame as soon as indexing finishes.
+1. Structure comparison clears the previous view and displacement table when the frame, source, pairing, or alignment changes. Step and time linking can use a newly indexed B frame as soon as indexing finishes.
 
 ### 简体中文
 
@@ -730,7 +782,7 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### 结构工作台
 
-2. 结构对比更换帧、来源或配对与对齐设置后，清空旧图和位移表。按步号或物理时间联动时，B 轨迹索引完成后可立即匹配刚就绪的帧。
+1. 结构对比更换帧、来源或配对与对齐设置后，清空旧图和位移表。按步号或物理时间联动时，B 轨迹索引完成后可立即匹配刚就绪的帧。
 
 ## 1.1.2 · 2026-12-07
 
@@ -742,15 +794,15 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### Reader and editor
 
-2. Log following respects manual paging. Unchanged chunks keep search highlights and scroll position. A saved offset beyond a truncated file now falls back to its readable tail.
+1. Log following respects manual paging. Unchanged chunks keep search highlights and scroll position. A saved offset beyond a truncated file now falls back to its readable tail.
 
 #### SSH and transfers
 
-3. Closing password, upload-conflict, or batch-download dialogs releases the waiting operation. Uploads retain their original server and folder, and overwrite applies to duplicates explicitly approved for replacement.
+1. Closing password, upload-conflict, or batch-download dialogs releases the waiting operation. Uploads retain their original server and folder, and overwrite applies to duplicates explicitly approved for replacement.
 
 #### Structure workbench
 
-4. Closing the workbench records an in-progress trajectory analysis as canceled.
+1. Closing the workbench records an in-progress trajectory analysis as canceled.
 
 ### 简体中文
 
@@ -760,15 +812,15 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### 阅读器与编辑器
 
-2. 日志跟随尊重手动翻页。未变化的日志片段保留查找高亮和滚动位置，重写缩短的文件可回到可读的末尾。
+1. 日志跟随尊重手动翻页。未变化的日志片段保留查找高亮和滚动位置，重写缩短的文件可回到可读的末尾。
 
 #### SSH 与传输
 
-3. 关闭登录密码、上传重名或批量下载弹窗时会结束等待。上传沿用启动时的服务器和目录，只有明确选择覆盖的同名文件使用覆盖策略。
+1. 关闭登录密码、上传重名或批量下载弹窗时会结束等待。上传沿用启动时的服务器和目录，只有明确选择覆盖的同名文件使用覆盖策略。
 
 #### 结构工作台
 
-4. 关闭工作台时，进行中的轨迹分析在结构任务记录中标为已取消。
+1. 关闭工作台时，进行中的轨迹分析在结构任务记录中标为已取消。
 
 ## 1.1.1 · 2026-12-06
 
@@ -780,19 +832,19 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### Interface and localization
 
-2. Connection names keep their original spelling when the interface language changes.
+1. Connection names keep their original spelling when the interface language changes.
 
 #### Structure workbench
 
-3. Correcting a numeric workbench field clears its own validation message.
+1. Correcting a numeric workbench field clears its own validation message.
 
 #### CP2K output analysis
 
-4. CP2K keeps the linked thermodynamics filename and result message after automatic association, including in English.
+1. CP2K keeps the linked thermodynamics filename and result message after automatic association, including in English.
 
 #### VASP and CP2K plots
 
-5. VASP and CP2K update drag previews once per animation frame. Batched curve drawing keeps gaps and narrow extrema in long time series.
+1. VASP and CP2K update drag previews once per animation frame. Batched curve drawing keeps gaps and narrow extrema in long time series.
 
 ### 简体中文
 
@@ -802,19 +854,19 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### 界面与本地化
 
-2. 切换语言时，连接名称按用户原来填写的内容显示。
+1. 切换语言时，连接名称按用户原来填写的内容显示。
 
 #### 结构工作台
 
-3. 结构工作台更正数字输入后会清除该字段的校验提示。
+1. 结构工作台更正数字输入后会清除该字段的校验提示。
 
 #### CP2K 输出分析
 
-4. CP2K 自动关联热力学文件后，保留文件名及关联结果提示，包含英文界面。
+1. CP2K 自动关联热力学文件后，保留文件名及关联结果提示，包含英文界面。
 
 #### VASP 与 CP2K 图表
 
-5. VASP 和 CP2K 图表拖选按绘制帧更新。合并曲线绘制命令的同时保留缺步断点及尖峰，改善长序列的交互。
+1. VASP 和 CP2K 图表拖选按绘制帧更新。合并曲线绘制命令的同时保留缺步断点及尖峰，改善长序列的交互。
 
 ## 1.1.0 · 2026-12-06
 
@@ -827,8 +879,8 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### Documentation and release process
 
-3. Added illustrated guides in both languages, linked from both READMEs, with screenshots of synthetic sessions and cases.
-4. Documented how to synchronize the desktop build, GitHub, guides, changelog, and releases.
+1. Added illustrated guides in both languages, linked from both READMEs, with screenshots of synthetic sessions and cases.
+2. Documented how to synchronize the desktop build, GitHub, guides, changelog, and releases.
 
 ### 简体中文
 
@@ -839,8 +891,8 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### 文档与发布流程
 
-3. 两份 README 增加手册入口。中英文手册覆盖本地工作区、结构与轨迹、VASP、CP2K、Multiwfn 和导出，配套合成算例截图。
-4. 交接说明记录桌面、GitHub 主分支、手册、更新日志和 Release 的同步发布办法。
+1. 两份 README 增加手册入口。中英文手册覆盖本地工作区、结构与轨迹、VASP、CP2K、Multiwfn 和导出，配套合成算例截图。
+2. 交接说明记录桌面、GitHub 主分支、手册、更新日志和 Release 的同步发布办法。
 
 ## 1.0.0 · 2026-12-06 · Source snapshot / 源码快照
 

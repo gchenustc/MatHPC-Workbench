@@ -69,4 +69,5 @@
 - 2.1.5 起产品名称为 MatHPC Workbench，发布包入口为 `MatHPC-Workbench.exe`。保留 Electron 包名 `remotedrive-term`、原位安装目录及后端应用标识，以延续配置和数据。GitHub 仓库仍使用 `gchenustc/RemoteDrive-Term` 路径，发布提交用 `v2.1.5` 和安装目录的 `RELEASE-COMMIT.txt` 核对。
 - 2.1.5 在 `web/index.html` 用 `rdt.overview.hidden.v1:` 保存仅用于概览的移除状态。算例和访问条目按服务器与路径区分，下载按传输 ID 区分并兼容旧记录。用 `RDT_OVERVIEW_REMOVE_ONLY=1` 验证刷新、传输记录、再次访问和双语按钮。CHANGELOG 以北京时间记录发布日期，在每个版本内按语言和模块编号。
 - 2.1.6 本机版本压缩概览卡片高度。折叠列表最多两条，长路径和作业名使用单行省略与悬浮全文，收藏附加信息在展开时显示。`RDT_OVERVIEW_REMOVE_ONLY=1` 验证紧凑行高、对齐、展开滚动和原有移除操作。公开版本为 v2.1.5。
+- 2.1.7 本机版本修复 CP2K 良调 HILLS 缩放、LAMMPS 日志步号唯一性与 data 边界舍入、概览传输 ID 冲突、作业跨窗口关注冲突。使用 `test_cp2k_science.js`、`test_lammps_thermo.js`、`test_structure_md.js`、`RDT_OVERVIEW_REMOVE_ONLY=1`、`RDT_RELIABILITY_ONLY=1` 和回环后端核对。旧版概览只记录下载 ID，相同 ID 对应多条历史时迁移到最新一条。曾用旧版生成的良调自由能 DAT 或使用含重复步号的日志时间绘图时，可在此版本重新分析。桌面提交见安装目录的 `LOCAL-SOURCE-COMMIT.txt`，最新公开版为 v2.1.5。
 - [维护约定](AGENTS.md) 记录桌面与 GitHub 同步发布规则。用同一提交构建桌面包并推送 GitHub。每次升级一起维护双语 README、手册和 [更新日志](CHANGELOG.md)，并核对 Release 标签、附件与桌面安装版本。

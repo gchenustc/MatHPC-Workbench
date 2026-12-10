@@ -91,7 +91,7 @@ export function reconstructCp2kFes(hills,{mode,temperature,deltaTemperature,peri
   for (let point=0;point<size;point++) {
     const n=[point%counts,Math.floor(point/counts)];
     const coords=range.map(([lo,hi],axis)=>lo+(hi-lo)*n[axis]/(counts-1));
-    let fes=0,early=0,support=0;
+    let bias=0,earlyBias=0,support=0;
     for (const [index,hill] of hills.entries()) {
       let exponent=0;
       for (let axis=0;axis<dimensions;axis++) {
@@ -101,12 +101,14 @@ export function reconstructCp2kFes(hills,{mode,temperature,deltaTemperature,peri
         if (period>0) distance-=period*Math.round(distance/period);
         exponent+=(distance/width)**2;
       }
-      const energy=-hill.height*hartreeEv*Math.exp(-.5*exponent);
-      fes+=energy;if (index<splits) early+=energy;
+      const energy=hill.height*hartreeEv*Math.exp(-.5*exponent);
+      bias+=energy;if (index<splits) earlyBias+=energy;
       if (exponent<=4) support++;
     }
+    // In well-tempered metadynamics V = -F ΔT / (T + ΔT), up to a constant.
+    const fes=-bias*factor,early=-earlyBias*factor;
     minimum=Math.min(minimum,fes);earlierMinimum=Math.min(earlierMinimum,early);
-    rows.push({coords,fes,early,bias:-fes/factor,support});
+    rows.push({coords,fes,early,bias,support});
   }
   let compared=0,sum=0;
   for (const [index,row] of rows.entries()) {

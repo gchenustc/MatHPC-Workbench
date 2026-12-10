@@ -285,6 +285,7 @@ function fixture() {
                     case 'state': value = state; break;
                     case 'prewarm': value = {}; break;
                     case 'favoriteStatus': value = { items: [] }; break;
+                    case 'pollWatches': value = {watched: state.watched || []}; break;
                     case 'transferSnapshot': value = { live: [] }; break;
                     case 'transferHistorySnapshot': value = transfer; break;
                     case 'ptyOpen': value = {seq:1,data:'fixture@demo:~/fixture$ pwd\r\n/fixture\r\nfixture@demo:~/fixture$ '}; break;
@@ -651,9 +652,14 @@ async function exercise(cdp, f) {
         await initialize();
         assert.deepEqual(await counts(),[1,1,1],'dismissals survive a page reload');
 
-        f.transfer.downloadHistory=[{...downloads[0],id:'download-3'},...downloads];
+        f.transfer.downloadHistory=[{...downloads[0],id:'download-1',time:1700000100000},...downloads];
         await cdp.eval('refreshTransferHistory()');
-        assert.deepEqual(await counts(),[1,1,2],'a new download to the same path is shown');
+        assert.deepEqual(await counts(),[1,1,2],'a new download to the same path stays visible after a legacy transfer ID is reused');
+        const oldDismissal=JSON.stringify([JSON.stringify(['id','download-1'])]);
+        await cdp.eval(`localStorage.setItem('rdt.overview.hidden.v1:downloads',${q(oldDismissal)});renderRecentDownloads();`);
+        assert.deepEqual(await counts(),[1,1,2],'an old ID-only dismissal is migrated to one record');
+        assert.deepEqual(await cdp.eval('JSON.parse(localStorage.getItem("rdt.overview.hidden.v1:downloads")).map(key=>JSON.parse(key))'),
+            [['legacy','download-1',sid,downloads[0].path,downloads[0].remote,1700000100000]]);
         await cdp.eval(`loadDir(${q(sid)},${q(root)})`);
         await nav('概览');
         await wait('opening the directory brings back its overview entry','document.querySelectorAll("#recent .rdt-overview-remove").length===2');
@@ -1545,6 +1551,36 @@ async function exercise(cdp, f) {
         assert.equal(await cdp.eval('window.openedReliabilityDir'),'/fixture/Si relaxation');
         await cdp.eval('openDir=savedReliabilityOpenDir');
         console.log('PASS job details: paths containing spaces remain usable');
+
+        await cdp.eval(`(async()=>{
+            const watched={server:${q(sid)},scheduler:'slurm',id:'17012',name:'fixture-job'};
+            window.reliabilityWatch=watched;
+            db.watched=[watched];
+            window.oldWatchRpc=rpc;
+            window.serverWatches=[];
+            rpc=async(action,args,...rest)=>{
+                if (action==='pollWatches') return {watched:serverWatches};
+                if (action==='watchJob' || action==='unwatchJob') {
+                    if (action==='watchJob' && (!serverWatches.length || args.watch===true)) serverWatches=[watched];
+                    else serverWatches=[];
+                    return {watched:serverWatches};
+                }
+                return oldWatchRpc(action,args,...rest);
+            };
+            jobDetail(${q(sid)},'slurm','17012','fixture-job');
+        })()`);
+        await wait('job detail has a cached watched state','[...document.querySelectorAll("#jobActions button")].some(b=>b.textContent==="取消关注")');
+        await clickText('#jobActions button','取消关注');
+        await wait('unwatch completes','!document.querySelector("#jobActions")');
+        assert.deepEqual(await cdp.eval('serverWatches'),[],'unwatch cannot re-add a watch removed in another window');
+        await cdp.eval(`db.watched=[];serverWatches=[reliabilityWatch];jobDetail(${q(sid)},'slurm','17012','fixture-job');`);
+        await wait('job detail shows a cached unwatched state','[...document.querySelectorAll("#jobActions button")].some(b=>b.textContent==="关注作业")');
+        await clickText('#jobActions button','关注作业');
+        await wait('watch completes','!document.querySelector("#jobActions")');
+        assert.equal(await cdp.eval('serverWatches.length'),1,'watch cannot remove a watch added in another window');
+        f.state.watched=await cdp.eval('serverWatches');
+        await cdp.eval('rpc=oldWatchRpc');
+        console.log('PASS job watch changes are safe with a stale overview');
 
         await nav('概览');
         await cdp.eval(`(async()=>{

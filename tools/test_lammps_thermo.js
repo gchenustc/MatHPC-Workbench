@@ -176,6 +176,9 @@ test('LAMMPS clock joins sparse observations only in the chosen run',()=>{
     const run=source.getLammpsSegments()[1];
     const clock=verifiedLammpsClock(source,{runKey:lammpsDumpRunKey(run),units:'metal',rows:[{step:0,time:2},{step:10,time:3}]},{start:2,end:3});
     assert.deepEqual([...clock.times],[[2,2],[3,3]]);
+    const duplicate=verifiedLammpsClock(source,{runKey:lammpsDumpRunKey(run),units:'metal',
+        rows:[{step:0},{step:0,time:2},{step:10,time:3}]},{start:2,end:3});
+    assert.deepEqual([...duplicate.times],[[3,3]]);
     assert.equal(verifiedLammpsClock(source,{runKey:lammpsDumpRunKey(run),units:'metal',rows:[]},{start:1,end:3}),null);
 });
 

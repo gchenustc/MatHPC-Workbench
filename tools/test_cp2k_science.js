@@ -88,7 +88,11 @@ test('COLVAR and native HILLS use the correct time, extended columns and WT ener
   const fes=reconstructCp2kFes(hills,{mode:'well-tempered',temperature:300,deltaTemperature:300,ranges:[[-1,1]],counts:11});
   assert.equal(fes.factor,2);
   assert.equal(fes.rows[5].fes,0);
-  assert.ok(Math.abs(fes.rows[5].bias-.027211386245988)<1e-10);
+  const standard=reconstructCp2kFes(hills,{mode:'standard',ranges:[[-1,1]],counts:11});
+  assert.ok(Math.abs(fes.rows[5].bias-.054422772491976)<1e-10);
+  assert.ok(Math.abs(fes.rows[0].fes-2*standard.rows[0].fes)<1e-10);
+  assert.ok(Math.abs(fes.rows[0].early-2*standard.rows[0].early)<1e-10);
+  assert.ok(Math.abs(fes.rms-2*standard.rms)<1e-10);
   assert.throws(()=>parseCp2kHills('1 0 .2 .001\n1 0 .2 .001\n',1),/重复/);
   assert.equal(matchColvarFrame([{rows:[{trajectoryIndex:4,time:1.0001}]}],1).trajectoryIndex,4);
   assert.throws(()=>matchColvarFrame([{rows:[{trajectoryIndex:4,time:1},{trajectoryIndex:8,time:1}]}],1),/多个/);

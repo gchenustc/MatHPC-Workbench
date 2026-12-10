@@ -516,6 +516,7 @@ html[data-theme="dark"] .swb input, html[data-theme="dark"] .swb select { backgr
   scrollbar-width:thin; scrollbar-gutter:stable; padding:0 2px 2px;
 }
 .swb .swb-inspector-shell .rdt-pane-tabs { align-self:start; }
+.swb :is(.swb-find-tools,.swb-back-to-view) { display:none; }
 .swb .swb-inspector .swb-tool-group > summary { display:none; }
 .swb .swb-inspector .swb-tool-group { border:0; background:transparent; }
 .swb .swb-inspector .swb-tool-body { padding:0; }
@@ -553,12 +554,25 @@ html[data-theme="dark"] .swb input, html[data-theme="dark"] .swb select { backgr
   padding:5px 8px; border-radius:6px; font-size:.83rem; font-variant-numeric:tabular-nums;
 }
 @container structure-workbench (max-width:740px) {
-  .swb .swb-columns { grid-template-columns:minmax(0,1fr); }
   .swb .swb-frames input[type=range] { min-width:58px; flex-basis:72px; }
 }
-@container structure-workbench (width > 740px) {
+@container structure-workbench (640px <= width < 950px) {
+  .swb .swb-columns:not(.swb-view-only) { grid-template-columns:minmax(0,1fr) clamp(218px,34cqi,286px); gap:8px; }
+  .swb .swb-inspector-shell [role=tab] { padding-inline:4px; }
+}
+@container structure-workbench (width >= 640px) {
   .swb :is(.swb-view,.swb-inspector-shell) { position:sticky; top:8px; }
   .swb .swb-inspector-shell { contain:size; align-self:stretch; max-block-size:none; }
+}
+@container structure-workbench (width < 640px) {
+  .swb .swb-columns { grid-template-columns:minmax(0,1fr); }
+  .swb .swb-toggle-inspector { display:none; }
+  .swb .swb-feature-nav { grid-template-columns:minmax(0,1fr) auto; align-items:start; }
+  .swb :is(.swb-find-tools,.swb-back-to-view) { display:block; }
+  .swb .swb-find-tools { min-height:28px; }
+  .swb .swb-back-to-view { justify-self:start; }
+  .swb .swb-inspector-shell { grid-template-rows:auto auto minmax(0,1fr); scroll-margin-block-start:8px; }
+  .swb .swb-inspector-shell.swb-showing-history { grid-template-rows:auto minmax(0,1fr); }
 }
 @container structure-workbench (width < 1050px) {
   .swb .swb-camera-controls, .swb .swb-edit-history { gap:3px; }

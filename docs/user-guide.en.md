@@ -274,7 +274,7 @@ If a trajectory opens before any frame has been indexed, the first complete fram
 5. In **Screen rotation axis**, choose horizontal X, vertical Y, or screen-normal Z. Type an angle in **Custom angle**, such as `5` or `-37.5`, and press Enter or select **Rotate view**. The axes are fixed to the screen, including for structures without a cell.
    Select **Collapse canvas tools** to free space over the canvas and **Expand canvas tools** to restore the controls.
 6. The **Element legend** in the toolbar above the canvas shows element colors and counts. Click the heading to collapse or expand it, and scroll horizontally when the list exceeds the available space. It stays available when the side tools are collapsed.
-7. Resize the window to change the canvas area without reopening the file. In narrow windows, use the toolbar’s horizontal scrollbar or Tab through controls. Very short, narrow windows open with the canvas toolbar collapsed. You can expand it from the header, and scroll the page to reach any panels stacked under the canvas.
+7. Resize the window to change the canvas area without reopening the file. At 960 × 700, the five tool tabs sit beside the canvas. When the workbench switches to a single column, select **Go to structure tools** above the canvas and **Back to structure view** above the tools. In short, narrow windows the canvas toolbar starts collapsed and can be expanded from the header.
 
 ![Structure workbench with English controls](images/153-workbench-en.png)
 

@@ -4,6 +4,22 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 公开版本日期以 GitHub Releases 的北京时间为准，本机版本另行标注。每个模块的改动从 1 开始编号。
 
+## 2.1.10 · 2026-12-10 · Local build / 本机版本
+
+### English
+
+#### Structure workbench
+
+1. Keep the structure canvas and all five tool tabs visible together at 960 × 700.
+2. In the stacked layout, add shortcuts to jump to **Structure tools** and back to the structure view while retaining the selected tab.
+
+### 简体中文
+
+#### 结构工作台
+
+1. 在 960 × 700 窗口中，画布和右侧五个工具标签可在首屏同时查看。
+2. 单列布局新增「查看结构工具」与「返回结构视图」，跳转时保留当前工具标签。
+
 ## 2.1.9 · 2026-12-10 · Local build / 本机版本
 
 ### English

@@ -325,7 +325,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   let canvasToolsCollapsed;
   const canvasToolsClosed=()=>canvasToolsCollapsed ?? compactCanvasTools.matches;
   const toggleCanvasTools=button('收起画布工具',()=>setCanvasToolsCollapsed(!canvasToolsClosed()));
-  const toggleTools=button('收起工具',()=>showInspector(inspectorShell.hidden));
+  const toggleTools=button('收起工具',()=>showInspector(inspectorShell.hidden),'swb-toggle-inspector');
   toggleTools.setAttribute('aria-expanded','true');
   headActions.append(saveSessionButton,manageSessions,toggleCanvasTools,toggleTools,close);
   heading.append(intro,headActions);
@@ -1076,6 +1076,16 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
 
   const inspectorShell=el('aside','swb-inspector-shell');
   const inspector = el('div', 'swb-inspector');
+  const findTools=button('查看结构工具',()=>{
+    if (inspectorShell.hidden) showInspector(true);
+    inspectorShell.scrollIntoView({block:'start'});
+    const activeTab=inspectorTabs.tablist.querySelector('[aria-selected=true]');
+    (historyPane.hidden ? activeTab : backToView)?.focus({preventScroll:true});
+  },'swb-find-tools');
+  const backToView=button('返回结构视图',()=>{
+    findTools.scrollIntoView({block:'center'});
+    findTools.focus({preventScroll:true});
+  },'swb-back-to-view');
   inspectorShell.append(inspector,historyPane);
   function showInspector(show) {
     inspectorShell.hidden=!show;
@@ -1532,6 +1542,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       if (root.isConnected && imagePanel.open && active()) renderVisual();
       else if (toolPages[index]===atomTablePage) renderAtomTable();
     }});
+  inspectorShell.prepend(backToView);
   for (const card of inspector.querySelectorAll('details:not(.swb-tool-group)')) card.classList.add('swb-subpanel');
   const viewFields = {
     renderMode,projection,overlays,bondMic,bondLabels,measureMode,measureMic,exportFormat,exportPrecision,destination,outsideMode,mirrorStyle,
@@ -1650,6 +1661,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     groups:[['观察与测量',[features.table,features.appearance,features.mirrors,features.bonds,features.measurement]],
       ['结构与轨迹分析',[features.selection,...(lammpsProperties ? [features.lammpsProperties] : []),...(isTrajectory ? [features.paths] : []),features.hydrogen,features.electronic,features.compare,features.rdf,features.msd,features.symmetry]],
       ['编辑、导出与恢复',[features.atoms,features.constraints,features.cell,...(doping ? [features.doping] : []),features.modeling,features.batch,features.image,features.sessions,features.tasks]]]});
+  featureGuide.append(findTools);
   const editBox = section('预览结构修改');
   editBox.classList.add('swb-edit-review'); editBox.hidden = true;
   const editSummary = el('div', 'swb-hint'); editSummary.setAttribute('role', 'status');

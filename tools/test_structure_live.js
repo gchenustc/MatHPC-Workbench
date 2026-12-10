@@ -606,6 +606,15 @@ async function exercise(cdp, f) {
     const saves = () => cdp.eval('window.fixture.saves');
     const canvasImage = () => cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.querySelector(".swb-canvas").toDataURL()))))');
     const listing = () => wait('XDATCAR in the normal file list', '!!document.querySelector("#fileList .open")');
+    const visibleWorkbenchTools = `(() => {
+        const view=document.querySelector('.swb-view').getBoundingClientRect();
+        const canvas=document.querySelector('.swb-view > canvas').getBoundingClientRect();
+        const tools=document.querySelector('.swb-inspector-shell').getBoundingClientRect();
+        const tabs=[...document.querySelectorAll('.swb-inspector-shell [role=tab]')].map(tab=>tab.getBoundingClientRect());
+        return canvas.top<365 && canvas.bottom<=innerHeight+1 && canvas.width>=420 && tools.width>=215 &&
+            tools.left>=view.right && Math.abs(tools.top-view.top)<=1 && tabs.length===5 &&
+            tabs.every(tab=>tab.width>0 && tab.left>=tools.left && tab.right<=tools.right+1 && tab.bottom<innerHeight-100);
+    })()`;
 
     if (process.env.RDT_RESPONSIVE_ONLY==='1') {
         const sizes=[[960,700,1],[640,480,1],[480,800,1.25],[720,1280,1],[960,540,1],[1280,720,1.25],
@@ -652,13 +661,31 @@ async function exercise(cdp, f) {
             await cdp.eval(`document.body.classList.toggle('rdt-structure-window',${detached});window.rdtLocale.setLanguage(${q(language)});`);
             for (const size of sizes) await checkView('structure '+language+(detached?' detached':''),'.swb-view > canvas',size,
                 {scene:true,fit:size[1]>=700});
+            await setViewport([960,700,1]);
+            await wait('960 × 700 shows canvas and all tool tabs together',visibleWorkbenchTools,4000);
             if (!detached) {
-                await setViewport([960,700,1]);
                 await screenshot(language==='en' ? '175-compact-workbench-en' : '174-compact-workbench-zh');
             }
         }
         await cdp.eval('document.body.classList.remove("rdt-structure-window");window.rdtLocale.setLanguage("zh-CN")');
         await frame(1,4);
+        await setViewport([480,800,1.25]);
+        await wait('narrow workbench has an entry above the scene',`(() => {
+            const jump=document.querySelector('.swb-find-tools');
+            return jump?.getClientRects().length && jump.getBoundingClientRect().bottom<document.querySelector('.swb-canvas').getBoundingClientRect().top;
+        })()`);
+        await click('.swb-find-tools');
+        await wait('tool tabs are reachable in the stacked layout',`(() => {
+            const tabs=document.querySelector('.swb-inspector-shell [role=tablist]');
+            return tabs.getBoundingClientRect().bottom<innerHeight && tabs.contains(document.activeElement);
+        })()`);
+        await clickText('.swb-inspector-shell [role=tab]','分析');
+        await click('.swb-back-to-view');
+        await wait('return to the canvas restores focus to its tool entry',
+            'document.activeElement.matches(".swb-find-tools") && document.querySelector(".swb-canvas").getBoundingClientRect().top<innerHeight');
+        await setViewport([960,700,1]);
+        await wait('the same selected tool is visible after widening',visibleWorkbenchTools);
+        assert.equal(await cdp.eval('document.querySelector(".swb-inspector-shell [aria-selected=true]").textContent'),'分析');
         await button('收起画布工具');await checkView('collapsed structure tools','.swb-view > canvas',[960,540,1],{scene:true,fit:true});
         await button('展开画布工具');
         await button('会话管理');
@@ -2851,8 +2878,7 @@ async function exercise(cdp, f) {
     await openSource();
     await frame(1, 4);
     await cdp.send('Emulation.setDeviceMetricsOverride',{width:960,height:700,deviceScaleFactor:1,mobile:false});
-    await wait('narrow workbench fits the canvas above the fold',
-        '(() => {const r=document.querySelector(".swb-view > .swb-canvas").getBoundingClientRect();return r.top<380 && innerHeight-r.top>260 && r.width>470;})()')
+    await wait('narrow workbench shows the canvas and tool tabs side by side',visibleWorkbenchTools)
         .catch(async error=>{
             error.message+=' '+JSON.stringify(await cdp.eval(`Object.fromEntries(['.swb','.swb-view-controls','.swb-camera-controls','.swb-display-controls','.swb-canvas'].map(selector=>[selector,document.querySelector(selector).getBoundingClientRect().toJSON()]))`));
             throw error;

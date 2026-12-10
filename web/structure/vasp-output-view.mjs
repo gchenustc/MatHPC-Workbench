@@ -7,6 +7,7 @@ import {mountFigureExport} from './analysis-figure.mjs';
 import {mountContextHelp} from './context-help.mjs';
 import {mountPaneTabs} from './analysis-layout.mjs';
 import {readAnalysisState,writeAnalysisState,mountAnalysisPresets} from './analysis-presets.mjs';
+import {observeCanvasResize} from './canvas-resize.mjs';
 
 const kinds={static:'静态计算',md:'分子动力学',relaxation:'结构优化',other:'其他或未识别的任务'};
 const refs={energy:'energy',relative:'energy',force:'force',atomForce:'force',pressure:'pressure',stress:'stress',
@@ -626,10 +627,9 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
     for (const control of [from,to,exportMode,atomSource]) control.addEventListener('change',refreshChart);
     recordNumber.addEventListener('keydown',event=>{if (event.key==='Enter') goRecord.click();});
     dialog.addEventListener('close',()=>{if (!dialog.open) {detailVersion++;detailMode='';}});
-    const observer=typeof ResizeObserver==='function' ? new ResizeObserver(()=>{
+    const stopCanvasResize=observeCanvasResize([canvas,scfCanvas,histogram],()=>{
         draw(); if (detailMode==='scf' && dialog.open) paintScf();
-    }) : null;
-    observer?.observe(canvas); observer?.observe(scfCanvas); observer?.observe(histogram);
+    });
     inspector.select(0);
 
     function update() {
@@ -701,7 +701,7 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
         dispose() {
             win.removeEventListener('rdt-language-change',draw);
             clearBrush();
-            saveProfile();disposed=true;win.clearTimeout(renderTimer);observer?.disconnect();help.dispose();
+            saveProfile();disposed=true;win.clearTimeout(renderTimer);stopCanvasResize();help.dispose();
             diagnostics.dispose();geometryView.dispose();comparison.dispose();if (dialog.open) dialog.close();
         }
     };

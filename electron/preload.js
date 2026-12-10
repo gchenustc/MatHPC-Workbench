@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('rdtNative', {
     /** True when running inside the desktop shell (vs a plain browser). */
     available: true,
     setLanguage: locale => ipcRenderer.invoke('rdt-set-language', locale),
+    setUiScale: percent => ipcRenderer.invoke('rdt-set-ui-scale', percent),
     saveAs: name => ipcRenderer.invoke('rdt-save-as', name),
     saveStructure: (name, text) => ipcRenderer.invoke('rdt-save-structure', {name, text}),
     saveStructureBatch: files => ipcRenderer.invoke('rdt-save-structure-batch', files),

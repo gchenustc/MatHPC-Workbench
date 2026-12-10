@@ -3,6 +3,7 @@ import {elementStyle, displayRadius, hasFixedAxis, FIXED_OUTLINE_COLOR} from './
 import {encodeTiff} from './image-export.mjs';
 import {bondCenterDepth,bondDashVisible,createSurfaceBuffer,createSurfaceLighting,mayRenderDepth} from './surface-depth.mjs';
 import {FIXED_LAYER_COLOR,FIXED_LAYER_STRENGTH,FIXED_LIQUID_COLOR,immersesAtom,immersionCoverage,mixImmersion} from './fixed-layer.mjs';
+import {observeCanvasResize} from '../canvas-resize.mjs';
 
 const AXES = ['X', 'Y', 'Z'];
 const CELL_AXES = ['a', 'b', 'c'];
@@ -1228,10 +1229,8 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
   const ignoreContext = event => event.preventDefault();
   const listeners = {pointerdown:onDown, pointermove:onMove, pointerup:onUp, pointercancel:onUp, lostpointercapture:onUp, wheel:onWheel, keydown:onKey, contextmenu:ignoreContext};
   for (const [name, listener] of Object.entries(listeners)) canvas.addEventListener(name, listener, name === 'wheel' ? {passive:false} : undefined);
-  const observer = ctx && typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(schedule) : null;
-  if (observer) observer.observe(canvas);
-  if (ctx) win.addEventListener('resize', schedule);
-  else onUnavailable?.();
+  const stopCanvasResize=ctx ? observeCanvasResize([canvas],schedule) : undefined;
+  if (!ctx) onUnavailable?.();
   const captureSize=(scale,dimensions)=>imageCaptureGeometry(canvas.clientWidth,canvas.clientHeight,scale,dimensions);
   return {
     captureSize,
@@ -1290,8 +1289,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     dispose() {
       stopped = true;
       if (raf !== null) win.cancelAnimationFrame(raf);
-      observer?.disconnect();
-      win.removeEventListener('resize', schedule);
+      stopCanvasResize?.();
       for (const [name, listener] of Object.entries(listeners)) canvas.removeEventListener(name, listener);
     }
   };

@@ -274,8 +274,15 @@ If a trajectory opens before any frame has been indexed, the first complete fram
 5. In **Screen rotation axis**, choose horizontal X, vertical Y, or screen-normal Z. Type an angle in **Custom angle**, such as `5` or `-37.5`, and press Enter or select **Rotate view**. The axes are fixed to the screen, including for structures without a cell.
    Select **Collapse canvas tools** to free space over the canvas and **Expand canvas tools** to restore the controls.
 6. The **Element legend** in the toolbar above the canvas shows element colors and counts. Click the heading to collapse or expand it, and scroll horizontally when the list exceeds the available space. It stays available when the side tools are collapsed.
+7. Resize the window to change the canvas area without reopening the file. In narrow windows, use the toolbar’s horizontal scrollbar or Tab through controls. Very short, narrow windows open with the canvas toolbar collapsed. You can expand it from the header, and scroll the page to reach any panels stacked under the canvas.
 
 ![Structure workbench with English controls](images/153-workbench-en.png)
+
+![Structure workbench in a 960 × 700 window](images/175-compact-workbench-en.png)
+
+To change the size of text and controls, choose **Settings → Appearance → Interface scale**. The desktop saves the selected value and applies it to the main window and detached workbench and analysis windows. Use **100%** for the standard layout. Image export dimensions are set in the export panel.
+
+![Interface scale in Settings](images/177-interface-scale-en.png)
 
 ![Rotation, panning, projection, and cell lines, figure 2](images/18-cell-appearance.png)
 

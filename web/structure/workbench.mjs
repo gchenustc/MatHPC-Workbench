@@ -321,9 +321,10 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     revealInspector(atomTable);
     inspectorTabs.tablist.querySelector('[aria-selected=true]')?.focus();
   }
-  let canvasToolsCollapsed=false;
-  const toggleCanvasTools=button('收起画布工具',()=>setCanvasToolsCollapsed(!canvasToolsCollapsed));
-  toggleCanvasTools.setAttribute('aria-expanded','true');
+  const compactCanvasTools=win.matchMedia('(max-height: 560px) and (max-width: 800px), (max-width: 460px)');
+  let canvasToolsCollapsed;
+  const canvasToolsClosed=()=>canvasToolsCollapsed ?? compactCanvasTools.matches;
+  const toggleCanvasTools=button('收起画布工具',()=>setCanvasToolsCollapsed(!canvasToolsClosed()));
   const toggleTools=button('收起工具',()=>showInspector(inspectorShell.hidden));
   toggleTools.setAttribute('aria-expanded','true');
   headActions.append(saveSessionButton,manageSessions,toggleCanvasTools,toggleTools,close);
@@ -813,6 +814,10 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   });
   function setCanvasToolsCollapsed(collapsed) {
     canvasToolsCollapsed=collapsed;
+    renderCanvasTools();
+  }
+  function renderCanvasTools() {
+    const collapsed=canvasToolsClosed();
     controls.hidden=collapsed || canvasUnavailable;
     toggleCanvasTools.setAttribute('aria-expanded',String(!controls.hidden));
     toggleCanvasTools.textContent=collapsed ? '展开画布工具' : '收起画布工具';
@@ -1659,6 +1664,16 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const workspaceTop=el('div','swb-workspace-top');
   workspaceTop.append(heading,summaryBar,nav);
   root.append(workspaceTop,featureGuide,notices,editBox,columns,sessionDialog,taskDialog);
+  function resizeCanvasToWindow() {
+    if (!root.isConnected) return;
+    // Measure the canvas from the normal-flow columns, even when the viewport itself is sticky.
+    const canvasTop=columns.getBoundingClientRect().top+win.scrollY+canvas.offsetTop;
+    const available=Math.floor(win.innerHeight-canvasTop-16);
+    view.style.setProperty('--swb-available-canvas-height',available+'px');
+  }
+  const layoutObserver=typeof win.ResizeObserver==='function' ? new win.ResizeObserver(resizeCanvasToWindow) : null;
+  for (const element of [workspaceTop,featureGuide,notices,editBox,controls]) layoutObserver?.observe(element);
+  win.addEventListener('resize',resizeCanvasToWindow);
   root.addEventListener('keydown',event=>{
     if (event.defaultPrevented || event.repeat || event.altKey ||
         event.target.closest('input:not([type=checkbox]), textarea, select, [contenteditable], dialog')) return;
@@ -1671,6 +1686,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     }
   });
   container.append(root);
+  compactCanvasTools.addEventListener('change',renderCanvasTools);
+  renderCanvasTools();
+  resizeCanvasToWindow();
   if (!lammpsMount.hidden) lammpsPanel = mountLammpsSettings(lammpsMount, {onChange:applyMetadata,settings:lammpsSettings});
   applyToolHelp();
 
@@ -2098,7 +2116,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     const legacyAngle=Number(snapshot.fields?.rotationAngle);
     if (snapshot.fields?.rotationAngle && snapshot.fields.rotationAngle!=='custom' && Number.isFinite(legacyAngle))
       customAngle.value=String(legacyAngle);
-    setCanvasToolsCollapsed(snapshot.canvasToolsCollapsed===true);
+    setCanvasToolsCollapsed(typeof snapshot.canvasToolsCollapsed==='boolean' ? snapshot.canvasToolsCollapsed : undefined);
     const restoreSolo=solo.checked;
     applySessionPanels(snapshot.panels,legacyTitle);
     const tabId=Number.isInteger(snapshot.toolTab) ? ['display','edit','analysis','export'][snapshot.toolTab] : snapshot.toolTab;
@@ -4314,6 +4332,9 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   }
   function dispose() {
     imageSizeObserver?.disconnect();
+    layoutObserver?.disconnect();
+    win.removeEventListener('resize',resizeCanvasToWindow);
+    compactCanvasTools.removeEventListener('change',renderCanvasTools);
     closeCp2kBuilder?.();
     closeCp2kProject?.();
     if (disposed) return;

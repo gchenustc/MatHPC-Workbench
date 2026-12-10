@@ -2,6 +2,7 @@
 // Also accepts RDT_CHROMIUM. Uses only a loopback mock, synthetic files, and a temporary browser profile.
 // Set RDT_CP2K_ONLY=1 to exercise only the CP2K workflow.
 // Set RDT_LAMMPS_ONLY=1 to verify log import, data export and trajectory matching.
+// Set RDT_RESPONSIVE_ONLY=1 to verify the desktop pages and scientific views at multiple viewport sizes and scales.
 // Set RDT_DOPING_ONLY=1 to verify the doping editor and capture its guide images.
 // Set RDT_SURFACE_ONLY=1 to verify slab modeling and capture its guide images.
 // Set RDT_DEPTH_ONLY=1 to verify optical blur and capture its guide images.
@@ -567,9 +568,9 @@ async function exercise(cdp, f) {
         if (!node) throw Error('Missing navigation: ' + ${q(label)}); node.click();
     })()`);
     const openSource = () => clickText('#fileList .open .fileName', 'XDATCAR');
-    const field = label => `([...document.querySelectorAll('.swb label')].find(n => n.firstElementChild?.textContent === ${q(label)})?.control)`;
-    const set = (label, value) => cdp.eval(`(() => {
-        const node = ${field(label)};
+    const field = (label, scope='.swb') => `([...document.querySelectorAll(${q(scope+' label')})].find(n => n.firstElementChild?.textContent === ${q(label)})?.control)`;
+    const set = (label, value, scope) => cdp.eval(`(() => {
+        const node = ${field(label,scope)};
         if (!node || node.matches(':disabled') || node.closest('[hidden]')) throw Error('Missing or disabled field: ' + ${q(label)});
         node.value = ${q(String(value))};
         node.dispatchEvent(new Event('input', { bubbles: true }));
@@ -605,6 +606,107 @@ async function exercise(cdp, f) {
     const saves = () => cdp.eval('window.fixture.saves');
     const canvasImage = () => cdp.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.querySelector(".swb-canvas").toDataURL()))))');
     const listing = () => wait('XDATCAR in the normal file list', '!!document.querySelector("#fileList .open")');
+
+    if (process.env.RDT_RESPONSIVE_ONLY==='1') {
+        const sizes=[[960,700,1],[640,480,1],[480,800,1.25],[720,1280,1],[960,540,1],[1280,720,1.25],
+            [1536,864,1.5],[1920,1080,1],[2560,1080,1],[3440,1440,1],[1920,1080,2],[960,700,2]];
+        const setViewport=([width,height,deviceScaleFactor])=>cdp.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor,mobile:false});
+        const measure=(selector,size)=>cdp.eval(`(async()=>{
+            window.scrollTo(0,0);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            const node=document.querySelector(${q(selector)}), rect=node?.getBoundingClientRect();
+            const scrollWidth=document.documentElement.scrollWidth;
+            const overflow=scrollWidth>innerWidth+1 ? [...document.querySelectorAll('#app *')].filter(node=>node.clientWidth &&
+                node.getBoundingClientRect().right>innerWidth+1).slice(0,15).map(node=>[node.className,node.scrollWidth,node.clientWidth]) : [];
+            return {rect:rect?.toJSON(),size:${q(size)},w:innerWidth,h:innerHeight,dpr:devicePixelRatio,
+                scrollWidth,overflow,pixels:node?.width,cssWidth:node?.clientWidth,cssHeight:node?.clientHeight};
+        })()`);
+        async function checkView(label,selector,size,{scene=false,plot=false,fit=false}={}) {
+            await setViewport(size);
+            if (scene || plot) await wait(label+' canvas updates pixel density',`(()=>{
+                const node=document.querySelector(${q(selector)}),w=node.clientWidth,h=node.clientHeight;
+                const scale=Math.min(devicePixelRatio,2,${scene?'Math.sqrt(6e6/(w*h))':'2'});
+                return w && h && node.width===Math.round(w*scale);
+            })()`,5000);
+            const dimensions=await measure(selector,size), detail=label+' '+JSON.stringify(dimensions);
+            const {rect,w,h,dpr,scrollWidth,pixels,cssWidth,cssHeight}=dimensions;
+            assert.equal(scrollWidth<=w+1,true,'no page-wide horizontal overflow: '+detail);
+            assert.ok(rect && rect.width>0 && rect.height>0 && rect.left>=-1 && rect.right<=w+1,'view is within the window: '+detail);
+            if (plot) assert.ok(rect.top<h,'plot starts on the initial screen: '+detail);
+            if (scene) {
+                const usable=rect.top<Math.min(h-150,size[1]===700 ? 365 : h);
+                const blocks=usable ? '' : await cdp.eval(`Object.fromEntries(['#sidebar','.swb-workspace-top','.swb-header','.swb-summary','.swb-frames',
+                    '.swb-feature-nav','.swb-warnings','.swb-view-controls','.swb-camera-controls','.swb-display-controls','.swb-legend'].map(selector=>{
+                    const box=document.querySelector(selector).getBoundingClientRect();return [selector,[Math.round(box.top),Math.round(box.height)]];}))`);
+                assert.ok(usable,'usable initial canvas: '+detail+' '+JSON.stringify(blocks));
+                if (fit) assert.ok(rect.bottom<=h+1,'canvas fits below the controls: '+detail);
+                const scale=Math.min(dpr,2,Math.sqrt(6e6/(cssWidth*cssHeight)));
+                assert.equal(pixels,Math.round(cssWidth*scale),'canvas uses the physical pixel scale: '+detail);
+            }
+        }
+        await wait('responsive fixture homepage','!!document.querySelector("#downloadsHome")');
+        f.files.set(outcarPath,testOutcar);f.files.set(cp2kLog,cp2kFiles[cp2kLog]);f.files.set(lammpsLog,lammpsTranscript);
+        for (const [name,value] of Object.entries(electronicFiles)) f.files.set(name,value);
+        await nav('文件');await wait('fixture connection','!!document.querySelector("#serverChoices button")');
+        await click('#serverChoices button');await listing();await openSource();await frame(1,4);
+        for (const [language,detached] of [['zh-CN',false],['en',false],['zh-CN',true],['en',true]]) {
+            await cdp.eval(`document.body.classList.toggle('rdt-structure-window',${detached});window.rdtLocale.setLanguage(${q(language)});`);
+            for (const size of sizes) await checkView('structure '+language+(detached?' detached':''),'.swb-view > canvas',size,
+                {scene:true,fit:size[1]>=700});
+            if (!detached) {
+                await setViewport([960,700,1]);
+                await screenshot(language==='en' ? '175-compact-workbench-en' : '174-compact-workbench-zh');
+            }
+        }
+        await cdp.eval('document.body.classList.remove("rdt-structure-window");window.rdtLocale.setLanguage("zh-CN")');
+        await frame(1,4);
+        await button('收起画布工具');await checkView('collapsed structure tools','.swb-view > canvas',[960,540,1],{scene:true,fit:true});
+        await button('展开画布工具');
+        await button('会话管理');
+        for (const size of sizes) await checkView('workbench session dialog','.swb-session-dialog[open]',size);
+        await button('关闭会话管理');await button('关闭工作台');
+        for (const [label,selector] of [['概览','#homeSections'],['文件','#fileList'],['作业','#jobsResult'],
+            ['终端','#termHolder'],['传输','#trBody'],['设置','#settingsServers']]) {
+            await nav(label);
+            if (label==='作业') await click('#loadJobs');
+            await wait('navigation '+label,`document.querySelector(${q(selector)})?.getBoundingClientRect().height>0`);
+            for (const size of sizes) await checkView(label,selector,size);
+        }
+        await cdp.eval(`(()=>{
+            const scale=document.querySelector('#uiScale');scale.value='85';scale.dispatchEvent(new Event('change'));
+        })()`);
+        await wait('manual interface scale is saved','window.fixture.uiScale===85 && localStorage.getItem("rdt.uiScale")==="85"');
+        await nav('概览');await nav('设置');
+        assert.equal(await cdp.eval('document.querySelector("#uiScale").value'),'85');
+        await cdp.eval(`(()=>{
+            document.querySelector('#uiScale').value='100';document.querySelector('#uiScale').dispatchEvent(new Event('change'));
+        })()`);
+        await wait('default interface scale is restored','window.fixture.uiScale===100 && localStorage.getItem("rdt.uiScale")==="100"');
+        await setViewport([960,700,1]);
+        await screenshot('176-interface-scale-zh','.rdt-ui-scale');
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('the interface scale control is translated','document.querySelector("label[for=uiScale]")?.textContent==="Interface scale"');
+        await screenshot('177-interface-scale-en','.rdt-ui-scale');
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        for (const [label,open,target,selector] of [
+            ['VASP','openVaspOutput',outcarPath,'.vout-chart > .vout-plot'],
+            ['CP2K','openCp2kOutput',cp2kLog,'.cp2k-output .vout-chart > .vout-plot'],
+            ['LAMMPS','openLammpsAnalysis',lammpsLog,'.la-plot'],
+            ['Electronic structure','openElectronic',root+'/DOSCAR','.electronic-preview']]) {
+            await setViewport([1280,800,1]);
+            await cdp.eval(`${open}(${q(sid)},${q(target)})`);
+            await wait(label+' loads its plot',`document.querySelector(${q(selector)})?.getBoundingClientRect().height>0`);
+            for (const detached of [false,true]) {
+                await cdp.eval(`document.body.classList.toggle('rdt-structure-window',${detached})`);
+                for (const size of sizes) await checkView(label+(detached?' detached':''),selector,size,{plot:label!=='Electronic structure'});
+            }
+            await cdp.eval('document.body.classList.remove("rdt-structure-window")');
+        }
+        await cdp.send('Emulation.clearDeviceMetricsOverride');
+        assert.deepEqual(f.unexpected,[]);
+        assert.deepEqual(cdp.errors,[]);
+        console.log('PASS responsive renderers across '+sizes.length+' window sizes and display scales, six desktop pages, and detached scientific views');
+        return;
+    }
 
     if (process.env.RDT_OVERVIEW_REMOVE_ONLY==='1') {
         const recent=[{server:sid,path:root,dir:true},{server:sid,path:source,dir:false}];
@@ -3485,7 +3587,7 @@ async function exercise(cdp, f) {
     await cdp.eval(field('查找功能')+'.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}))');
     assert.equal(await cdp.eval('document.querySelector(".swb-batch-export").open'),true);
     assert.equal(await cdp.eval('document.querySelectorAll(".swb-feature-entry:not([hidden])").length'),1);
-    await set('文件名前缀','stru');
+    await set('文件名前缀','stru','.swb-batch-export');
     await set('起始帧序号',2); await set('结束帧序号',3);
     await set('格式','poscar'); await set('保存位置','local');
     await button('导出帧范围'); await wait('batch conversion review','!document.querySelector(".swb-batch-export .swb-review").hidden');
@@ -3506,7 +3608,7 @@ async function exercise(cdp, f) {
     await button('导出帧范围'); await wait('conflict batch review','!document.querySelector(".swb-batch-export .swb-review").hidden');
     await button('确认批量导出');
     await wait('conflicts remain untouched',`document.querySelector(".swb-batch-report textarea").value.includes("跳过同名\\tstru-3.vasp") && ${batchAvailable}`);
-    await set('文件名前缀','resume'); await set('范围依据','frames');
+    await set('文件名前缀','resume','.swb-batch-export'); await set('范围依据','frames');
     await set('起始帧序号',1); await set('结束帧序号',3);
     await button('导出帧范围'); await wait('interrupted batch review','!document.querySelector(".swb-batch-export .swb-review").hidden');
     await button('确认批量导出');
@@ -4478,7 +4580,7 @@ async function exercise(cdp, f) {
     await set('表面材质','flat'); await canvasImage();
     await pickCenter();
     assert.match(await selectionStatus(),/#1 Si – #2 Si/,'a foreground bond beats the atom behind it');
-    const oneBond='.swb-appearance .swb-tool-card:last-of-type .swb-opacity-editor';
+    const oneBond='.swb-appearance .swb-tool-card:has(> .swb-tool-card-body > .swb-surface-controls) .swb-opacity-editor';
     await cdp.eval(`document.querySelector('.swb-appearance').open=true;document.querySelector('${oneBond}').closest('details').open=true;`);
     await wait('selected bond can be styled',`!document.querySelector('${oneBond} button[type=submit]').disabled`);
     await cdp.eval(`document.querySelector('${oneBond} input').value='0'`);
@@ -5394,7 +5496,7 @@ async function main() {
             window.confirm = text => text.includes('跳过同名文件') ? true : confirmOriginal(text);
             fixture.archives=[];
             fixture.wslChecks=[];
-            window.rdtNative = { async checkCp2kWsl(payload) {
+            window.rdtNative = { async setUiScale(percent) {fixture.uiScale=percent;return true;}, async checkCp2kWsl(payload) {
                 fixture.wslChecks.push(payload);
                 if (payload.directory==='/fixture/missing folder') return {error:'WSL 无法进入指定的 Linux 工作目录。'};
                 return {text:'CP2K version 9.1\\nSUCCESS, the input could be parsed correctly.\\nRDT_CP2K_EXIT=0\\n'};

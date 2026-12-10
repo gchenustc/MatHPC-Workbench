@@ -4,6 +4,34 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 公开版本日期以 GitHub Releases 的北京时间为准，本机版本另行标注。每个模块的改动从 1 开始编号。
 
+## 2.1.9 · 2026-12-10 · Local build / 本机版本
+
+### English
+
+#### Structure workbench
+
+1. Size the canvas using the actual space below the header and controls. Short, narrow windows start with canvas tools collapsed, with an option to expand them.
+2. Keep overflowing toolbar controls inside scrollable rows, and refresh canvas resolution when the display scale changes.
+
+#### Desktop and analysis layouts
+
+1. Open the main and detached windows within the available area on their display. The main navigation adjusts to narrow landscape and portrait windows.
+2. Add a saved 75%–150% interface scale setting for the main window and detached workbench and analysis windows.
+3. Keep the CP2K chart above its data-source controls in compact layouts. Stack LAMMPS analysis panels based on the available content width.
+
+### 简体中文
+
+#### 结构工作台
+
+1. 按标题与控件下方的实际剩余空间分配画布高度。矮窄窗口默认收起画布工具，可随时展开。
+2. 容不下的工具栏控件在本行内滚动，显示缩放变化时刷新画布像素。
+
+#### 桌面与分析布局
+
+1. 主窗口和独立窗口按所在显示器的可用区域打开。主导航适配窄横屏和竖屏。
+2. 新增 75%–150% 界面缩放，自动保存并同步到主窗口和独立工作台、分析窗口。
+3. CP2K 在紧凑布局中优先显示图表，LAMMPS 按内容区宽度切换单列和双列。
+
 ## 2.1.8 · 2026-12-10 · Local build / 本机版本
 
 ### English

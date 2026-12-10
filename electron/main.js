@@ -1,7 +1,7 @@
 // Electron main process for MatHPC Workbench.
 // It boots the existing Java backend (cn.hpc.term.Main) as a child process, waits for
 // the HTTP port to answer, then loads the UI served by the same Java backend.
-const { app, BrowserWindow, Menu, shell, dialog, ipcMain, clipboard, nativeImage, Tray } = require('electron');
+const { app, BrowserWindow, Menu, shell, dialog, ipcMain, clipboard, nativeImage, Tray, screen } = require('electron');
 const os = require('os');
 const { spawn } = require('child_process');
 const path = require('path');
@@ -27,6 +27,7 @@ let dialogSvc = null;        // tiny http server exposing native dialogs to the 
 
 const DIALOG_PORT = 18764;
 let uiLanguage = 'zh-CN';
+let uiScale = 100;
 let english;
 function label(chinese) {
     if (uiLanguage !== 'en') return chinese;
@@ -226,12 +227,28 @@ let quitting = false;
 // this off, and "完全退出" always quits for real.
 let closeToTray = true;
 
+function fitWindowToDisplay(display, preferredWidth, preferredHeight, minimumWidth, minimumHeight) {
+    const area = display.workArea;
+    const width = Math.min(preferredWidth, area.width);
+    const height = Math.min(preferredHeight, area.height);
+    return {
+        width, height,
+        minWidth: Math.min(minimumWidth, width),
+        minHeight: Math.min(minimumHeight, height),
+        x: area.x + Math.floor((area.width - width) / 2),
+        y: area.y + Math.floor((area.height - height) / 2)
+    };
+}
+
+function displayForContents(contents) {
+    const window = BrowserWindow.fromWebContents(contents);
+    return window ? screen.getDisplayMatching(window.getBounds()) : screen.getPrimaryDisplay();
+}
+
 function createWindow() {
+    const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     mainWindow = new BrowserWindow({
-        width: 1440,
-        height: 900,
-        minWidth: 980,
-        minHeight: 620,
+        ...fitWindowToDisplay(display, 1440, 900, 640, 480),
         backgroundColor: '#0e1512',
         title: 'MatHPC Workbench',
         autoHideMenuBar: true,
@@ -335,7 +352,8 @@ async function openStructureWindow(ev,payload) {
         if (focus) context.win.webContents.send('rdt-scientific-focus',focus);
         return true;
     }
-    const win = new BrowserWindow({width:1200,height:870,minWidth:720,minHeight:560,
+    const display = displayForContents(ev.sender);
+    const win = new BrowserWindow({...fitWindowToDisplay(display, 1200, 870, 520, 420),
         show:false,title:mode==='vasp-output' ? 'VASP 计算分析' : mode==='electronic' ? 'VASP 电子结构' : mode==='cp2k-output' ? 'CP2K 计算分析' : mode==='lammps-output' ? 'LAMMPS 计算分析' : '结构工作台',autoHideMenuBar:true,
         webPreferences:{nodeIntegration:false,contextIsolation:true,preload:path.join(__dirname,'preload.js')}});
     const id = win.webContents.id;
@@ -349,7 +367,10 @@ async function openStructureWindow(ev,payload) {
     win.on('closed',() => structureWindows.delete(id));
     try {
         await win.loadURL(structureUrl);
-        if (!win.isDestroyed()) win.show();
+        if (!win.isDestroyed()) {
+            win.webContents.setZoomFactor(uiScale / 100);
+            win.show();
+        }
         return !win.isDestroyed();
     } catch {
         if (!win.isDestroyed()) win.close();
@@ -474,6 +495,13 @@ app.whenReady().then(async () => {
             uiLanguage = locale;
             updateTrayMenu();
         }
+        return true;
+    });
+    ipcMain.handle('rdt-set-ui-scale', (ev, percent) => {
+        if ((!isAppFrame(ev) && !structureContext(ev)) || ![75, 85, 100, 110, 125, 150].includes(percent)) return false;
+        uiScale = percent;
+        const windows = [mainWindow, ...Array.from(structureWindows.values(), context => context.win)];
+        for (const win of windows) if (win && !win.isDestroyed()) win.webContents.setZoomFactor(uiScale / 100);
         return true;
     });
     ipcMain.handle('rdt-open-structure-window',openStructureWindow);
@@ -607,7 +635,7 @@ app.whenReady().then(async () => {
         const target = url.startsWith('/') ? 'http://127.0.0.1:' + PORT + url : url;
         const title = String((payload && payload.title) || 'PDF');
         const win = new BrowserWindow({
-            width: 1100, height: 900, title: title,
+            ...fitWindowToDisplay(displayForContents(ev.sender), 1100, 900, 520, 420), title: title,
             autoHideMenuBar: true,
             webPreferences: { plugins: true, nodeIntegration: false, contextIsolation: true }
         });

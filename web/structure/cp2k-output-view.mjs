@@ -6,6 +6,7 @@ import {openCp2kTimeline} from './cp2k-timeline-view.mjs';
 import {openCp2kPdos} from './cp2k-pdos.mjs';
 import {openCp2kNebResult} from './cp2k-neb-view.mjs';
 import {bindCp2kBrush,cp2kSourceState,cp2kSpanLabel,sameCp2kVersion} from './cp2k-analysis-state.mjs';
+import {observeCanvasResize} from './canvas-resize.mjs';
 
 const finite=Number.isFinite;
 const formatValue=value=>finite(value) ? Number(value.toPrecision(8)).toString() : '—';
@@ -154,7 +155,7 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
   sidebar.append(sources,geometry,...(openNext ? [nextSection] : []));
   details.append(stepCard,inspector.structure,inspector.science);
   content.append(header,metadata,matchNotes,legend,canvas,empty,cursorLabel,rangeInfo,exports);
-  const layout=el('div','cp2k-analysis-grid');layout.append(sidebar,content,details);
+  const layout=el('div','cp2k-analysis-grid');layout.append(content,sidebar,details);
   root.append(head,progressPanel,layout);
   container.replaceChildren(root);
 
@@ -716,8 +717,7 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
     catch(error) { if (!disposed) note.textContent=error.message; }
     finally {if (!disposed) setBusy(false);}
   }
-  const observer=new win.ResizeObserver(()=>paint());
-  observer.observe(canvas);
+  const stopCanvasResize=observeCanvasResize([canvas],paint);
   runSelect.addEventListener('change',()=>{populateFiles();dataset.value='steps';changeDataset();if (!busy) void suggestEnergy();});
   dataset.addEventListener('change',()=>updateSeries());
   axisChoice.addEventListener('change',()=>{chartRange=undefined;paint();statusRow();});
@@ -755,5 +755,5 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
   win.addEventListener('rdt-language-change',paint);
   void begin();
   return {dispose(){disposed=true;generation++;if (cursorPaint) win.cancelAnimationFrame(cursorPaint);
-    win.removeEventListener('rdt-language-change',paint);closeAux?.();inspector.dispose();observer.disconnect();reset();}};
+    win.removeEventListener('rdt-language-change',paint);closeAux?.();inspector.dispose();stopCanvasResize();reset();}};
 }

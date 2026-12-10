@@ -1,6 +1,7 @@
 import * as thermo from './lammps-thermo.mjs';
 import {paintOutcarPlot, plotColors} from './vasp-output-plot.mjs';
 import {lammpsDumpRunKey} from './lammps-session.mjs';
+import {observeCanvasResize} from './canvas-resize.mjs';
 
 const unitStyles = ['lj', 'real', 'metal', 'si', 'cgs', 'electron', 'micro', 'nano'];
 const matchLabels = {
@@ -62,7 +63,7 @@ export function mountLammpsAnalysis(root, options) {
     let source = null, segments = [], trajectoryId = null;
     let trajectoryUnits = '', reading, opening = false, saving = false, disposed = false;
     let generation = 0, match = null, matchError = '', pendingMatch = false;
-    let controls = {}, plot = null, observer;
+    let controls = {}, plot = null, stopCanvasResize;
     let status = '';
     const mappings = new Map(options.state?.mappings || []);
     const associations = new Map(options.state?.associations || []);
@@ -111,7 +112,8 @@ export function mountLammpsAnalysis(root, options) {
     }
     function render() {
         if (disposed) return;
-        observer?.disconnect();
+        stopCanvasResize?.();
+        stopCanvasResize=undefined;
         page.replaceChildren();
         controls = {};
         const header = node('header', 'la-header');
@@ -211,10 +213,7 @@ export function mountLammpsAnalysis(root, options) {
         page.append(controls.status);
         updateRecord();
         renderStructure();
-        if (win.ResizeObserver) {
-            observer = new win.ResizeObserver(draw);
-            observer.observe(controls.canvas);
-        }
+        stopCanvasResize=observeCanvasResize([controls.canvas],draw);
         draw();
     }
     function recordCard() {
@@ -556,7 +555,7 @@ export function mountLammpsAnalysis(root, options) {
         disposed = true;
         ++generation;
         reading?.controller.abort();
-        observer?.disconnect();
+        stopCanvasResize?.();
         win.removeEventListener('rdt-language-change',render);
         void closeSource(source);
         source = null;

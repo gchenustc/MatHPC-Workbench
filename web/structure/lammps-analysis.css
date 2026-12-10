@@ -13,6 +13,7 @@
     font: 14px/1.45 system-ui, sans-serif;
     overflow: auto;
     max-height: 100%;
+    container: lammps-analysis / inline-size;
 }
 .lammps-analysis *, .lammps-analysis *::before, .lammps-analysis *::after { box-sizing: border-box; }
 .lammps-analysis h2, .lammps-analysis h3, .lammps-analysis p, .lammps-analysis dl { margin: 0; }
@@ -70,7 +71,7 @@
 .la-diagnostics { margin-top: 13px; max-height: 250px; overflow: auto; }
 .la-diagnostics p { margin-top: 5px; font-size: 13px; overflow-wrap: anywhere; }
 .la-message { margin-top: 10px; color: var(--la-muted); }
-@media (max-width: 750px) {
+@container lammps-analysis (width < 730px) {
     .la-body { grid-template-columns: minmax(0,1fr); }
     .la-nav h3 { flex-basis: 100%; }
     .la-card { padding: 12px; }

@@ -98,8 +98,12 @@ dialog.cp2k-builder {
 .cp2k-project-group-row { display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--builder-line); }
 .cp2k-project-sync-layout { display:grid;grid-template-columns:minmax(0,1.35fr) minmax(235px,1fr);gap:14px;align-items:start; }
 .cp2k-analysis-grid { display:grid;grid-template-columns:minmax(180px,1fr) minmax(344px,2.65fr) minmax(225px,1.15fr);
+  grid-template-areas:"sources plot details";
   gap:12px;align-items:start; }
 .cp2k-source-column,.cp2k-detail-column { display:grid;gap:9px;min-width:0; }
+.cp2k-analysis-grid > .vout-chart { grid-area:plot; }
+.cp2k-source-column { grid-area:sources; }
+.cp2k-detail-column { grid-area:details; }
 .cp2k-analysis-grid > .vout-chart,.cp2k-analysis-grid .vout-panel { min-width:0; }
 .cp2k-analysis-grid .vout-panel .vout-actions { gap:6px; }
 .cp2k-analysis-grid .vout-panel select { max-width:100%; }
@@ -118,12 +122,15 @@ dialog.cp2k-builder {
 .cp2k-neb-images { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px; }
 .cp2k-neb-images h3 { margin:4px 0 8px; }
 .cp2k-neb-images canvas { height:clamp(115px,26vh,235px); }
-@media(max-width:1200px) {
-  .cp2k-analysis-grid { grid-template-columns:minmax(0,1fr) minmax(220px,.48fr); }
-  .cp2k-source-column { grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); }
+@container vasp-analysis (width < 1080px) {
+  .cp2k-analysis-grid { grid-template-columns:minmax(0,1fr) minmax(220px,.48fr);grid-template-areas:"plot details" "sources sources"; }
+  .cp2k-source-column { grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr)); }
+}
+@container vasp-analysis (width < 690px) {
+  .cp2k-analysis-grid { grid-template-columns:minmax(0,1fr);grid-template-areas:"plot" "sources" "details"; }
 }
 @media(max-width:750px) {
-  .cp2k-analysis-grid,.cp2k-source-column,.cp2k-neb-images { grid-template-columns:minmax(0,1fr); }
+  .cp2k-neb-images { grid-template-columns:minmax(0,1fr); }
 }
 .cp2k-project-sync-controls,.cp2k-project-sync-preview { display:grid;gap:10px;min-width:0; }
 .cp2k-project-sync-preview { position:sticky;top:0; }

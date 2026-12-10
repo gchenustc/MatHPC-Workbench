@@ -4,7 +4,7 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 公开版本日期以 GitHub Releases 的北京时间为准，本机版本另行标注。每个模块的改动从 1 开始编号。
 
-## 2.1.10 · 2026-12-10 · Local build / 本机版本
+## 2.1.10 · 2026-12-10
 
 ### English
 

@@ -1,8 +1,8 @@
 # Changelog · 更新日志
 
-Each release covers the changes since the previous GitHub Release. Dates use China Standard Time (UTC+8). English and Simplified Chinese use the same module order and item numbers. Each module starts at 1.
+Each release covers the changes since the previous GitHub Release. Dates use China Standard Time (UTC+8).
 
-每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。中英文的模块顺序和条目编号一一对应，每个模块从 1 开始。
+每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
 ## 2.1.10 · 2026-12-10
 

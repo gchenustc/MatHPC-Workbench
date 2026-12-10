@@ -1,8 +1,8 @@
 # Changelog · 更新日志
 
-Dates of published versions follow GitHub Releases in China Standard Time (UTC+8). Local builds are labeled separately. Each module starts its numbered list at 1.
+Each release covers the changes since the previous GitHub Release. Dates use China Standard Time (UTC+8). English and Simplified Chinese use the same module order and item numbers. Each module starts at 1.
 
-公开版本日期以 GitHub Releases 的北京时间为准，本机版本另行标注。每个模块的改动从 1 开始编号。
+每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。中英文的模块顺序和条目编号一一对应，每个模块从 1 开始。
 
 ## 2.1.10 · 2026-12-10
 
@@ -10,141 +10,81 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### Structure workbench
 
-1. Keep the structure canvas and all five tool tabs visible together at 960 × 700.
-2. In the stacked layout, add shortcuts to jump to **Structure tools** and back to the structure view while retaining the selected tab.
+1. Keep the structure canvas and all five tool tabs visible together at 960 × 700. In single-column layouts, jump between the canvas and the tool tabs while keeping the selected tab.
+2. Size the canvas to fit the available space. Start with canvas controls collapsed in short, narrow windows, scroll overflowing toolbar rows, and refresh canvas resolution when the display scale changes.
+3. Validate the written box bounds in LAMMPS data exports. If rounding collapses an axis, prompt the user to increase the export precision.
 
-### 简体中文
+#### Desktop and interface
 
-#### 结构工作台
-
-1. 在 960 × 700 窗口中，画布和右侧五个工具标签可在首屏同时查看。
-2. 单列布局新增「查看结构工具」与「返回结构视图」，跳转时保留当前工具标签。
-
-## 2.1.9 · 2026-12-10 · Local build / 本机版本
-
-### English
-
-#### Structure workbench
-
-1. Size the canvas using the actual space below the header and controls. Short, narrow windows start with canvas tools collapsed, with an option to expand them.
-2. Keep overflowing toolbar controls inside scrollable rows, and refresh canvas resolution when the display scale changes.
-
-#### Desktop and analysis layouts
-
-1. Open the main and detached windows within the available area on their display. The main navigation adjusts to narrow landscape and portrait windows.
-2. Add a saved 75%–150% interface scale setting for the main window and detached workbench and analysis windows.
-3. Keep the CP2K chart above its data-source controls in compact layouts. Stack LAMMPS analysis panels based on the available content width.
-
-### 简体中文
-
-#### 结构工作台
-
-1. 按标题与控件下方的实际剩余空间分配画布高度。矮窄窗口默认收起画布工具，可随时展开。
-2. 容不下的工具栏控件在本行内滚动，显示缩放变化时刷新画布像素。
-
-#### 桌面与分析布局
-
-1. 主窗口和独立窗口按所在显示器的可用区域打开。主导航适配窄横屏和竖屏。
-2. 新增 75%–150% 界面缩放，自动保存并同步到主窗口和独立工作台、分析窗口。
-3. CP2K 在紧凑布局中优先显示图表，LAMMPS 按内容区宽度切换单列和双列。
-
-## 2.1.8 · 2026-12-10 · Local build / 本机版本
-
-### English
+1. Open the main and detached windows within the available display area. Adapt the main navigation to narrow landscape and portrait windows.
+2. Add a 75%–150% interface scale under **Settings → Appearance**. Save the setting and apply it to the main and detached workbench and analysis windows.
 
 #### VASP output analysis
 
 1. Read all three noncollinear magnetization components from a verified OSZICAR step and calculate their magnitude.
-2. Drop the previous electronic iteration trace after a restart or an invalid ionic summary, so it cannot be attributed to a later step.
+2. Discard the unfinished SCF trace after a restart or an invalid ionic summary to keep it out of later steps.
 
 #### CP2K output analysis
 
-1. Skip incomplete spin pairs within a spin-polarized band sweep and retain its complete k-point sets.
-2. Clear the previous COLVAR plot and disable export when the source or parsing settings change. Discard results from an earlier read if the settings change while it is in progress.
+1. Apply the well-tempered correction to HILLS free-energy curves, including the first-half comparison. Export the original summed bias in `bias_eV`. Recompute older free-energy plots or DAT files to use the corrected energy scale.
+2. Skip incomplete spin pairs within a spin-polarized band sweep and retain complete k-point sets.
+3. Clear the COLVAR plot and disable export when the source or parsing settings change. Discard results from a read started under previous settings.
+4. Keep the chart above the data-source controls in compact windows.
 
 #### LAMMPS output analysis
 
-1. Preserve precision from the printed time values when a time column is assigned manually, so close but unequal dump timestamps cannot falsely match.
-
-### 简体中文
-
-#### VASP 输出分析
-
-1. 核对 OSZICAR 后，读取非共线磁矩的三个分量并计算模长。
-2. 电子迭代序号重启或遇到无效离子步摘要时，丢弃前一段未结束的 SCF 记录，避免将它归到后续离子步。
-
-#### CP2K 输出分析
-
-1. 自旋极化能带中，跳过缺失自旋通道的路径块，保留其余完整路径。
-2. 修改 COLVAR 文件或解析设置时清除旧图并禁用导出，读取中的过时结果也不再进入当前视图。
-
-#### LAMMPS 输出分析
-
-1. 手动指定时间列时保留日志实际打印的小数精度，避免把时间接近但不对应的 dump 帧错配到同一步。
-
-## 2.1.7 · 2026-12-10 · Local build / 本机版本
-
-### English
-
-#### CP2K output analysis
-
-1. Apply the well-tempered correction to HILLS free-energy curves, including the first-half comparison. Export the original summed bias in `bias_eV`.
-
-#### LAMMPS output analysis
-
-1. Exclude ambiguous thermo steps from verified trajectory times even when one duplicate record lacks a time.
-
-#### Structure workbench
-
-1. Validate the box bounds as written in LAMMPS data exports. Report when rounding collapses a box axis and ask for a higher precision.
+1. Exclude repeated thermo steps from verified trajectory times even when one duplicate record lacks a time.
+2. Preserve printed precision when a time column is assigned manually, so close but unequal dump timestamps cannot falsely match.
+3. Switch between single-column and two-column panels based on the available content width.
 
 #### Overview and transfers
 
-1. Assign transfer IDs that remain distinct across restarts. Keep hidden legacy download entries separate when their old transfer IDs match.
+1. Restore two-entry collapsed previews for watched jobs, favorite folders, and recent activity. Keep long names and paths on one line, align cards in each row, and scroll longer lists within their expanded cards.
+2. Keep transfer IDs distinct across restarts and handle duplicate IDs in older download history, so removing an Overview entry affects only the intended record.
 
 #### Jobs
 
-1. Make Watch and Unwatch safe to repeat when job details were opened before another window changed the watch.
+1. Make Watch and Unwatch safe to repeat when another window has already changed the watch.
 
 ### 简体中文
-
-#### CP2K 输出分析
-
-1. 为 HILLS 的完整历史和前半段自由能曲线应用良调元动力学换算系数，`bias_eV` 导出高斯偏置的原始合计值。
-
-#### LAMMPS 输出分析
-
-1. 重复的日志步号不用于核对轨迹时间，即使某条重复记录缺少时间。
 
 #### 结构工作台
 
-1. 核对 LAMMPS data 实际写出的盒边界，舍入使某个方向的边界重合时提示提高导出精度。
+1. 在 960 × 700 窗口中首屏同时显示结构画布和五个工具标签。单列布局可在画布与工具之间跳转，并保留当前标签。
+2. 按可用空间分配画布大小，矮窄窗口默认收起画布控件，过长的控件行可在本行内滚动，显示缩放变化时刷新画布像素。
+3. 核对 LAMMPS data 实际写出的晶胞边界，舍入使某方向的边界重合时提示提高导出精度。
+
+#### 桌面与界面
+
+1. 主窗口和独立窗口按所在显示器的可用区域打开，主导航适配窄横屏和竖屏。
+2. 「设置 → 外观」新增 75%–150% 界面缩放，自动保存并应用于主窗口及独立工作台和分析窗口。
+
+#### VASP 输出分析
+
+1. 核对 OSZICAR 步号后，读取非共线磁矩的三个分量并计算模长。
+2. 电子迭代重启或遇到无效离子步摘要时，丢弃未结束的 SCF 记录，避免归入后续离子步。
+
+#### CP2K 输出分析
+
+1. 为 HILLS 的完整历史和前半段自由能曲线应用良调元动力学换算系数，`bias_eV` 导出高斯偏置的原始合计值。用新版重新计算旧图或 DAT 可采用修正后的能量尺度。
+2. 在自旋极化能带扫描中跳过缺失自旋通道的路径，保留其余完整 k 点。
+3. 修改 COLVAR 文件或解析设置时清除旧图并禁用导出，丢弃按旧设置启动的读取结果。
+4. 紧凑窗口中，图表显示在数据来源控件上方。
+
+#### LAMMPS 输出分析
+
+1. 重复的热力学日志步号不用于核对轨迹时间，即使其中一条记录缺少时间。
+2. 手动指定时间列时保留日志实际打印的精度，避免把时间接近但不对应的 dump 帧错配到同一步。
+3. 按内容区的可用宽度在单列和双列布局之间切换。
 
 #### 概览与传输
 
-1. 使用跨重启不重复的传输 ID，并兼容旧 ID 重复的下载历史，确保移除概览条目只影响对应记录。
+1. 关注的作业、常用目录和最近访问恢复折叠时最多预览两项。长名称和路径保持单行，同排卡片对齐，展开后的长列表在卡片内滚动。
+2. 传输 ID 跨重启保持唯一，并兼容旧下载记录中重复的 ID，从概览移除条目只影响对应记录。
 
 #### 作业
 
-1. 作业详情中的关注与取消关注按按钮含义执行，支持在其他窗口已经做过同样操作时安全重复点击。
-
-## 2.1.6 · 2026-12-09 · Local build / 本机版本
-
-### English
-
-#### Overview
-
-1. Restore the two-entry collapsed previews for watched jobs, favorite folders, and recent activity.
-2. Keep long names and paths on one line and align the cards on each row.
-3. Scroll inside a card when the expanded list exceeds the available height.
-
-### 简体中文
-
-#### 概览
-
-1. 恢复关注的作业、常用目录和最近访问在折叠时最多预览两条的布局。
-2. 长名称和路径保持单行，同排卡片上下对齐。
-3. 展开后的列表超出可用高度时，可在卡片内滚动。
+1. 在其他窗口已更改关注状态后，仍可安全地重复执行关注或取消关注。
 
 ## 2.1.5 · 2026-12-09
 
@@ -160,13 +100,18 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 #### Structure workbench
 
-1. Customize constraint rings and the immersion of fixed atoms and their bonds.
-2. Apply boundary thresholds to periodic bond endpoints and reconnect kept atoms to visible neighbors.
-3. Use visible periodic images in symmetry selection and measurements.
+1. Customize constraint rings and the immersion appearance of fixed atoms and their bonds.
+
+   Show or hide constraint rings and adjust their color and width. A translucent liquid level automatically rises above the fixed atoms, with four presets and independent colors for the liquid and immersed atoms. Include partly fixed atoms if needed and tint the submerged halves of connected bonds. The appearance carries through to PNG and TIFF exports.
+
+2. Apply boundary thresholds to periodic bond endpoints and update bonding when an atom is kept. Symmetry selection and measurements support visible periodic images.
+
+   Select visible copies of a site without making a supercell. Selection sets mark every visible copy and count each site once. Reconnecting kept atoms respects hidden atoms and bonds. The status bar reports coordinates for source atoms outside their cell, measurements use the exact periodic occurrence picked and clear hidden points, and layer filters use the shifted endpoints of hydrogen bonds and bond-order overlays.
 
 #### Interface and localization
 
-1. Organize workbench analysis tools by purpose and correct English terminology across the workbench, VASP, CP2K, LAMMPS, and Multiwfn.
+1. Group workbench analysis tools by purpose. Show the required data source, frames, and selection, and let users switch from the working copy to the original trajectory.
+2. Support English search in the analysis tool finder and update 190 English interface entries across structure editing, VASP, CP2K, LAMMPS, and Multiwfn. [Audit](docs/analysis-english-audit.md)
 
 ### 简体中文
 
@@ -181,84 +126,17 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 #### 结构工作台
 
 1. 可自定义约束圈，并调整固定原子及相连键的浸没外观。
-2. 边缘阈值适用于跨周期键末端，保留原子后更新它与可见原子之间的键。
-3. 等价选择和测量支持可见周期镜像。
+
+   约束圈可开关并调整颜色和线宽。半透明液面自动抬过固定原子的上缘，提供四套配色，液体与浸没原子可分别调色。可将部分固定原子纳入着色，并同步着色相连键浸没的半段。PNG 和 TIFF 导出沿用画布外观。
+
+2. 边缘阈值适用于跨周期键末端，保留原子后更新成键。等价选择和测量支持可见周期镜像。
+
+   未扩胞时也可选中可见的同源镜像。选择集标记全部可见镜像，同一位点只统计一次。保留原子后重新成键时遵循已有隐藏设置。状态栏可显示源位置已在胞外的原子坐标，测量使用实际点选的镜像位置并清除被隐藏的测量点，晶层筛选使用氢键和键级图层在周期平移后的实际端点。
 
 #### 界面与本地化
 
-1. 结构工作台按用途归类分析工具，修正工作台、VASP、CP2K、LAMMPS 和 Multiwfn 的英文术语。
-
-## 2.1.4 · 2026-12-09 · Local build / 本机版本
-
-### English
-
-#### Structure workbench
-
-1. Added **Tint immersed bonds** to fixed-layer appearance. The submerged half next to an eligible atom follows its cell-relative liquid level and tint in the viewport and image exports.
-2. Measurements use the picked periodic occurrence and drop points hidden by display changes. Layer filtering checks the actual positions of shifted hydrogen-bond and bond-order endpoints.
-
-### 简体中文
-
-#### 结构工作台
-
-1. 固定原子浸没新增「键同步浸没」。键靠近参与浸没原子的半段按该端所在晶胞的液面与颜色着色，画布和图片导出同步。
-2. 测量使用点选的周期镜像位置，显示条件变化后移除被隐藏的测量点。晶层筛选按周期平移后的实际位置判断氢键与键级图层端点。
-
-## 2.1.3 · 2026-12-09 · Local build / 本机版本
-
-### English
-
-#### Structure workbench
-
-1. Boundary thresholds also govern atoms and bonds drawn by automatic periodic bond completion. Manually kept atoms reconnect to visible endpoints, honoring hidden atoms and bonds.
-2. Symmetry selection includes visible periodic images. The status bar reports coordinates for source atoms whose positions are already outside the cell.
-
-### 简体中文
-
-#### 结构工作台
-
-1. 边缘阈值同时控制跨周期键自动带出的胞外原子及其键。手动保留原子后与可见端点重新成键，已有隐藏设置仍生效。
-2. 对称等价选择包含可见周期镜像。状态栏可显示源坐标已在晶胞外的原子坐标。
-
-## 2.1.2 · 2026-12-09 · Local build / 本机版本
-
-### English
-
-#### Structure workbench
-
-1. **Atom constraint appearance.** Constraint rings have their own controls for visibility, color, and width. An optional translucent liquid rises above the top of the fixed atoms. Four presets and independent colors for the liquid and immersed atoms are available. Partly fixed atoms can be included. The appearance follows PNG and TIFF export.
-2. **Periodic selection.** Find visible copies of a site without building a supercell, including atoms added at the ends of periodic bonds. Adding a site to a selection set marks all visible images and counts each virtual site once.
-
-### 简体中文
-
-#### 结构工作台
-
-1. **原子约束外观。** 约束圈可独立开关并调整颜色和线宽。半透明液面自动抬过固定原子的上缘，提供四套配色，并可分别调整液体和浸没原子的颜色。部分固定原子可选是否着色。外观随 PNG 和 TIFF 导出。
-2. **同源原子选择。** 未扩胞时也可选中可见的同源镜像，包括跨周期键补出的端点。加入选择集后会标记所有可见镜像，虚拟镜像按同一位点统计。
-
-## 2.1.1 · 2026-12-09 · Local build / 本机版本
-
-### English
-
-#### Structure workbench
-
-1. **Fixed-layer immersion.** Display a translucent guide plane in a periodic cell and tint the part of each fully fixed atom below it. Choose a lattice axis and an automatic or manual height. Partially fixed atoms retain their constraint rings. The guide and tint follow image export.
-2. **Analysis navigation.** Group tools by the question they answer. Show the input source, frame and selection requirements, and a shortcut from a working copy to the original trajectory. The tool finder searches English terms in the English interface.
-
-#### Interface and localization
-
-1. **English terminology.** Corrected 190 interface entries across structure editing, VASP, CP2K, LAMMPS and Multiwfn. [Audit](docs/analysis-english-audit.md)
-
-### 简体中文
-
-#### 结构工作台
-
-1. **固定层浸没。** 在周期晶胞内绘制半透明参考面，只着色液面以下的全固定原子表面。可选晶轴与自动或手动高度。部分固定原子继续用约束圈标记，参考面和着色随图片导出。
-2. **分析导航。** 按用途归类工具，提示数据来源、帧数和选区要求，并可从副本切回原始轨迹。英文界面的功能查找支持英文词。
-
-#### 界面与本地化
-
-1. **英文术语。** 修正结构编辑、VASP、CP2K、LAMMPS 和 Multiwfn 的 190 处界面文案。[排错记录](docs/analysis-english-audit.md)
+1. 结构工作台按用途归类分析工具，提示所需的数据来源、帧和选区，并提供从工作副本切回原始轨迹的入口。
+2. 分析工具查找支持英文关键词，修正结构编辑、VASP、CP2K、LAMMPS 和 Multiwfn 的 190 处英文界面用词。 [排错记录](docs/analysis-english-audit.md)
 
 ## 2.1.0 · 2026-12-09
 
@@ -950,6 +828,10 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 ### English
 
+#### Windows desktop
+
+1. The first GitHub Release built on the original Windows desktop source snapshot.
+
 #### Interface and localization
 
 1. Added Simplified Chinese and English in Settings. The local preference applies to separate scientific windows and the Windows tray menu.
@@ -962,6 +844,10 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 ### 简体中文
 
+#### Windows 桌面
+
+1. 首个 GitHub Release 基于 Windows 桌面版的初始源码快照。
+
 #### 界面与本地化
 
 1. 设置增加简体中文与 English 切换。选择在本机保存，并同步到独立科学窗口和 Windows 托盘菜单。
@@ -971,17 +857,3 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 1. 两份 README 增加手册入口。中英文手册覆盖本地工作区、结构与轨迹、VASP、CP2K、Multiwfn 和导出，配套合成算例截图。
 2. 交接说明记录桌面、GitHub 主分支、手册、更新日志和 Release 的同步发布办法。
-
-## 1.0.0 · 2026-12-06 · Source snapshot / 源码快照
-
-### English
-
-#### Windows desktop
-
-1. Initial repository snapshot of the Windows desktop application.
-
-### 简体中文
-
-#### Windows 桌面
-
-1. Windows 桌面版的首个源码快照。

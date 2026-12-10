@@ -5113,6 +5113,16 @@ async function exercise(cdp, f) {
     await clickText('dialog[open] button','导出二维分布 DAT');
     await screenshot("61-colvar", "dialog[open]", true);
     await wait('COLVAR histogram exports counts','window.fixture.saves.at(-1)?.text.includes("cv_x_bin_center")');
+    await layerSet('CV 个数','1');
+    assert.equal(await cdp.eval(`(()=>{
+        const dialog=document.querySelector('dialog[open]');
+        return dialog.querySelector('canvas[aria-label=集体变量二维采样分布]').hidden &&
+            [...dialog.querySelectorAll('button')].find(button=>button.textContent==='导出 COLVAR DAT').disabled;
+    })()`),true,'changing the COLVAR definition invalidates the old data and disables export');
+    await layerSet('CV 个数','2');
+    await clickText('dialog[open] button','读取 COLVAR');
+    await wait('COLVAR exports return after rereading the updated definition',
+        '[...document.querySelectorAll("dialog[open] button")].some(button=>button.textContent==="导出 COLVAR DAT" && !button.disabled)');
     await clickText('dialog[open] summary','原生 MetaD 自由能估算');
     await layerSet('原生 CP2K HILLS',cp2kHills);
     await layerSet('偏置温升 DELTA_T（K）','300');

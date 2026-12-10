@@ -65,6 +65,17 @@ test('LAMMPS log reads native multi and YAML blocks with their own columns and m
     assert.equal(segments[1].columns[2].unit,'kcal/mol/atom');
 });
 
+test('manually mapped time keeps trailing decimal places for exact dump matching',()=>{
+    const {segments:[run]}=parse(['units metal','TimeAlias Step Temp','0.123400000000 100 300','']);
+    const [row]=mapLammpsThermoSegment(run,{step:-1,time:0}).rows;
+    assert.equal(row.time,.1234);
+    assert.equal(row.timeTolerance,5e-13);
+    const close=parseLammps(frame(100,.1234000000004,'metal'),'lammps-dump');
+    const wrong=parseLammps(frame(100,.123400004,'metal'),'lammps-dump');
+    assert.equal(close.matchLammpsRecord(0,{...row,units:'metal'}).status,'matched');
+    assert.equal(wrong.matchLammpsRecord(0,{...row,units:'metal'}).status,'time-conflict');
+});
+
 const frame=(step,time,units)=>[
     ...(units ? ['ITEM: UNITS',units] : []),'ITEM: TIME',time,'ITEM: TIMESTEP',step,'ITEM: NUMBER OF ATOMS',1,
     'ITEM: BOX BOUNDS pp pp pp','0 8','0 8','0 8','ITEM: ATOMS id type x y z q vz mol vx vy',

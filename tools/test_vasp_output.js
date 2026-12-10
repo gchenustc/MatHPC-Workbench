@@ -136,6 +136,28 @@ test('ISIF=1 ignores tensor columns, and matching OSZICAR fills only verified mi
     assert.equal(reparsed.verified,2);
 });
 
+test('OSZICAR supplements noncollinear moments as three components and a magnitude',async()=>{
+    const {parseOutcar,matchOszicar}=await parser();
+    const text=header(-1,0).replace('ISPIN = 2','ISPIN = 1 LNONCOLLINEAR = T')+
+        step(1,{md:false}).replace('number of electron  6.0 magnetization  -1.520000','')+timing;
+    const result=await parseOutcar(source(text));
+    const data=matchOszicar(result,'1 F= -101 E0= -100.8 mag= 0.0 -3.0 4.0\n').patches[0].data;
+    assert.deepEqual(data,{magX:0,magY:-3,magZ:4,magNorm:5});
+    assert.deepEqual(matchOszicar(result,'1 F= -101 E0= -100.8 mag= 0.0\n').patches[0].data,{});
+});
+
+test('OSZICAR separates the SCF trace after a restart or invalid ionic summary',async()=>{
+    const {parseOszicar}=await parser();
+    const [segment]=parseOszicar([
+        'DAV: 1 -9 .1 .01','DAV: 2 -8 .1 .01',
+        'DAV: 1 -7 .1 .01','RMM: 2 -6 .1 .01','1 F= -6 E0= -6',
+        'DAV: 1 -5 .1 .01','2 F= ***** E0= -5',
+        '3 F= -4 E0= -4',''
+    ].join('\n'));
+    assert.deepEqual(segment.get(1).scf.map(row=>row.energy),[-7,-6]);
+    assert.deepEqual(segment.get(3).scf,[]);
+});
+
 test('MD diagnostics fits actual timestamps, retains sparse statistics and exports bounded fits',async()=>{
     const {compareMdIntervals,intervalSummaryDat,intervalCurvesDat,fitEnergyDrift}=await import('../web/structure/vasp-md-diagnostics.mjs');
     const rows=[

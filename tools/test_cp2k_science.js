@@ -78,6 +78,15 @@ test('band paths respect sets, occupation evidence and one shared plotting refer
   assert.match(cp2kBandDat(graph,{source:'chain.bs',zero:-1,low:-3,high:3}),/\t-2\t-1\t2/);
 });
 
+test('CP2K band sweeps skip incomplete spin pairs without affecting a separate spin-restricted sweep',async()=>{
+  const [,,,{parseCp2kBands}]=await modules;
+  const block=(id,spins)=>`# Set ${id}: 1 special points, 1 k-points, 2 bands\n# Special point 1 0 0 0 GAMMA\n`+
+    spins.map(spin=>`# Point 1 Spin ${spin}: 0 0 0 1\n1 -2 1\n2 1 0\n`).join('');
+  const {groups,dropped}=parseCp2kBands(block(1,[1,2])+block(2,[1])+block(1,[1]));
+  assert.equal(dropped,1);
+  assert.deepEqual(groups.map(group=>group.map(set=>[set.id,set.spins])),[[[1,[1,2]]],[[1,[1]]]]);
+});
+
 test('COLVAR and native HILLS use the correct time, extended columns and WT energy scaling',async()=>{
   const [,,,,{parseColvar,parseCp2kHills,cvHistogram,reconstructCp2kFes,matchColvarFrame}]=await modules;
   const table=parseColvar('0 2 3 0 0 0 0 0 0 0 0\n5 4 6 0 0 0 0 0 0 0 0\n',{mode:'cp2k-extended',count:1});

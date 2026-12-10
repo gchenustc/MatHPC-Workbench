@@ -338,17 +338,23 @@ export function parseOszicar(text) {
     for (const [index,line] of text.split(/\r\n|[\r\n]/).entries()) {
         const iteration = /^\s*[A-Z][A-Z0-9-]*:\s*(\d+)\s+(\S+)\s+(\S+)\s+(\S+)/.exec(line);
         if (iteration) {
-            scf.push({iteration:Number(iteration[1]),energy:number(iteration[2]),delta:number(iteration[3]),eigenDelta:number(iteration[4])});
+            const index=Number(iteration[1]);
+            if (!Number.isSafeInteger(index) || index<1) continue;
+            if (index<=scf.at(-1)?.iteration) scf=[];
+            scf.push({iteration:index,energy:number(iteration[2]),delta:number(iteration[3]),eigenDelta:number(iteration[4])});
             continue;
         }
         const match = /^\s*(\d+)\s+(?=(?:F|T)\s*=)/.exec(line);
         if (!match) continue;
         const step = Number(match[1]), energy = tagged(line,'F');
-        if (!Number.isFinite(energy) || !Number.isSafeInteger(step) || step<1) continue;
+        if (!Number.isFinite(energy) || !Number.isSafeInteger(step) || step<1) {scf=[];continue;}
         if (!segments.length || step <= previousStep) { rows = new Map(); segments.push(rows); }
         previousStep = step;
+        const moment=numbers(/\bmag\s*=\s*(.*)$/i.exec(line)?.[1] ?? '');
         rows.set(step,{energy,sigma0:tagged(line,'E0'),temperature:tagged(line,'T'),etotal:tagged(line,'E'),
-            ekin:tagged(line,'EK'),magTotal:tagged(line,'mag'),scf,line:index+1,text:line.trim()});
+            ekin:tagged(line,'EK'),...(moment?.length===1 && {magTotal:moment[0]}),
+            ...(moment?.length===3 && {magX:moment[0],magY:moment[1],magZ:moment[2],magNorm:Math.hypot(...moment)}),
+            scf,line:index+1,text:line.trim()});
         scf = [];
     }
     return segments;
@@ -368,7 +374,7 @@ export function matchOszicar(output,text) {
         return {patches,verified,conflicts,unconfirmed:output.records.length,
             message:'OSZICAR 与 OUTCAR 的运行段数不同，补充信息未合并。'};
     }
-    const sectionsForRun = new Map(runs.map((run,i)=>[run.id,{section:sections[i],md:run.kind==='md'}]));
+    const sectionsForRun = new Map(runs.map((run,i)=>[run.id,{section:sections[i],md:run.kind==='md',noncollinear:run.settings?.noncollinear}]));
     for (const row of output.records) {
         const matched = sectionsForRun.get(row.run);
         const other = matched?.section.get(row.step);
@@ -387,9 +393,12 @@ export function matchOszicar(output,text) {
         verified++;
         const data = {};
         const disagrees = [];
-        for (const key of matched.md ? ['temperature','etotal','ekin','magTotal'] : ['magTotal']) {
+        const fields=matched.md ? ['temperature','etotal','ekin'] : [];
+        if (matched.noncollinear!==false && Number.isFinite(other.magNorm)) fields.push('magX','magY','magZ','magNorm');
+        else if (matched.noncollinear!==true) fields.push('magTotal');
+        for (const key of fields) {
             if (Number.isFinite(other[key])) {
-                const tolerance = key==='temperature' ? .6 : key==='magTotal' ? .005 : .00005;
+                const tolerance = key==='temperature' ? .6 : key.startsWith('mag') ? .005 : .00005;
                 if (!Number.isFinite(row.data[key])) data[key]=other[key];
                 else if (Math.abs(row.data[key]-other[key])>tolerance && !equivalentEnergy(row.data[key],other[key])) disagrees.push(key);
             }

@@ -6,7 +6,14 @@ const format=n=>Number(n.toPrecision(8)).toString();
 
 export function parseCp2kBands(text) {
   const groups=[];
-  let group=[],set,point,dropped=0,count=0;
+  let group=[],set,point,hasSpinTwo=false,dropped=0,count=0;
+  function finishGroup() {
+    // CP2K uses one spin count for every k-point set in the same sweep.
+    const confirmed=hasSpinTwo ? group.filter(row=>row.spins.length===2) : group;
+    dropped+=group.length-confirmed.length;
+    if (confirmed.length) groups.push(confirmed);
+    group=[];hasSpinTwo=false;
+  }
   function complete() {
     if (!set) return;
     const spins=[...new Set(set.points.map(point=>point.spin))].sort();
@@ -27,7 +34,7 @@ export function parseCp2kBands(text) {
       const [id,nSpecial,nPoints,nBands]=head.slice(1).map(Number);
       const previous=set?.id;
       complete();
-      if (previous!==undefined && id<=previous && group.length) {groups.push(group);group=[];}
+      if (previous!==undefined && id<=previous) finishGroup();
       if (nSpecial<1 || nPoints<1 || nBands<1 || nPoints*nBands>1_500_000)
         throw Error('CP2K 能带块的点数或带数超出支持范围。');
       set={id,nSpecial,nPoints,nBands,special:[],points:[]};continue;
@@ -43,6 +50,7 @@ export function parseCp2kBands(text) {
     }
     const marker=/^#\s*Point\s+(\d+)\s+Spin\s+(\d+):\s*(.+)$/i.exec(line);
     if (marker) {
+      if (+marker[2]===2) hasSpinTwo=true;
       const [a,b,c,weight]=marker[3].trim().split(/\s+/).map(real);
       if (![a,b,c].every(finite)) {set.bad=true;point=undefined;continue;}
       point={index:+marker[1],spin:+marker[2],k:[a,b,c],weight,bands:[]};set.points.push(point);continue;
@@ -53,7 +61,7 @@ export function parseCp2kBands(text) {
     if (++count>1_500_000) throw Error('能带文件超过 150 万个本征值。');
     point.bands.push({id,energy,occupation});
   }
-  complete();if (group.length) groups.push(group);
+  complete();finishGroup();
   if (!groups.length) throw Error('未读到完整的 CP2K .bs 路径与占据数据。请在 BAND_STRUCTURE 中设置 FILE_NAME。');
   return {groups,dropped};
 }

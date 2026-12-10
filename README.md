@@ -6,7 +6,7 @@
 
 [Windows 2.1.5](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.1.5) adds per-entry removal in Overview and includes the recent workbench fixes for periodic measurements and constraint appearance.
 
-Local build 2.1.7 corrects CP2K well-tempered free-energy estimates, LAMMPS time matching and data export, Overview download entries, and job watches. [Changelog](CHANGELOG.md#217--2026-12-10--local-build--本机版本)
+Local build 2.1.8 fixes VASP noncollinear magnetization and SCF restart traces, CP2K partial spin bands and stale COLVAR results, and LAMMPS time matching for renamed columns. [Changelog](CHANGELOG.md#218--2026-12-10--local-build--本机版本)
 
 MatHPC Workbench, formerly RemoteDrive-Term, is a local Windows workbench for remote SSH access, structure editing, job management, and results analysis. Its main uses are preparing and editing structures for first-principles calculations, analyzing VASP and CP2K outputs, and examining molecular dynamics trajectories from LAMMPS and other supported formats. Use the desktop interface to build supercells and slabs, set atom constraints, prepare CP2K inputs, plot energies, forces, stress and temperature, and export structures, figures and DAT tables. Files, Terminal, and Jobs connect to the selected remote server through SSH/SFTP. Switch between English and Simplified Chinese in **Settings → Language**.
 

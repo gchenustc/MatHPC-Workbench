@@ -704,7 +704,7 @@ For a CP2K PDB trajectory, select the CP2K time axis to use the times recorded i
 2. Use ionic step for static/relaxation runs and physical time for MD when POTIM and step association are known.
 3. Review IBRION, NSW, POTIM, ENCUT, k mesh, and completion in Run settings.
 4. Use the source inspector to check provenance.
-5. OSZICAR can fill gaps after verification.
+5. OSZICAR can fill gaps after verification. Noncollinear moments are shown as three components and a magnitude. An electronic iteration sequence cut off by a restart or invalid ionic summary is discarded before the next ionic step.
 
 ![Incremental indexing, run settings, and source audit, figure 1](images/05-vasp-outcar.png)
 
@@ -915,6 +915,7 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 1. Select PDOS files, states and orbitals, broadening, and reference.
 2. Read and redraw before exporting.
 3. Load bands and PDOS for a joint view, verify energy references, offsets, and k path, then export DAT with aligned energies.
+4. If an interrupted spin-polarized band sweep has a k-point set missing one spin channel, the status reports the skipped set. Remaining complete sets are available for plotting.
 
 ![CP2K PDOS, bands, and joint aligned plots, figure 1](images/50-cp2k-pdos.png)
 
@@ -952,7 +953,7 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 
 ### 5.9 Enhanced sampling, COLVAR distributions, and free energy
 
-1. Link COLVAR or native CP2K MetaD data and check CV, time, and energy units.
+1. Link COLVAR or native CP2K MetaD data and check CV, time, and energy units. After changing COLVAR files, layout, number of CVs, or input time units, select **Read COLVAR** to regenerate the plot and enable export.
 2. Choose columns and intervals for time traces and 2D distributions.
 3. For a free-energy estimate, set method and range, review split-half diagnostics and coverage, then export DAT.
 4. For well-tempered metadynamics, enter the system temperature `T` and bias temperature increment `ΔT`. Both free-energy curves use `-V × (T + ΔT)/ΔT` and are shifted to their respective minima. `bias_eV` in the DAT records the original summed bias `V`. Recompute estimates made with older versions if you need the corrected energy scale. [Barducci et al., Eq. (6)](https://arxiv.org/pdf/0803.3861)
@@ -1133,7 +1134,7 @@ When the WSL check cannot enter the directory or find CP2K, correct that field a
 2. Use **Run segment** to switch between equilibration, production, minimization, and restart logs. The summary shows the output style, unit system, and extensive normalization. Single-line tables, multi-line records, and LAMMPS compact YAML are supported. Log files can be up to 64 MiB.
 3. Choose an X axis and a quantity to plot. Use simulation time when the MD output contains a verified `Time` column. Use step or record index with logs that omit time. Minimization uses iteration steps. Curves are available for the columns recorded by the calculation.
 4. Click a plotted point or enter a record number. Expand **View source** for the corresponding lines, or **Read diagnostics** for missing values, warnings, and unfinished records. Use **Refresh log** to read completed records while a job writes to the file. A growing log retains the active record and its binding. If the file was rewritten or shortened, review it and link the trajectory again. **Cancel read** stops a refresh in progress.
-5. Use **Column roles and units** to confirm missing metadata or identify renamed step and time columns. Column names with spaces can be restored from the echoed `thermo_modify colname` command. If the header remains ambiguous, compare the numbered columns with the raw header and assign their roles. Check units and normalization before comparing segments.
+5. Use **Column roles and units** to confirm missing metadata or identify renamed step and time columns. Column names with spaces can be restored from the echoed `thermo_modify colname` command. If the header remains ambiguous, compare the numbered columns with the raw header and assign their roles. Verified dump matches use the printing precision of the original time values, including trailing decimal zeros. Check units and normalization before comparing segments.
 
 A column assigned the time role uses the selected run segment’s time unit in plots and DAT exports. For example, LAMMPS `real` uses fs and `metal` uses ps. The values stay in the units recorded by the simulation.
 

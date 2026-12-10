@@ -4,6 +4,40 @@ Dates of published versions follow GitHub Releases in China Standard Time (UTC+8
 
 公开版本日期以 GitHub Releases 的北京时间为准，本机版本另行标注。每个模块的改动从 1 开始编号。
 
+## 2.1.8 · 2026-12-10 · Local build / 本机版本
+
+### English
+
+#### VASP output analysis
+
+1. Read all three noncollinear magnetization components from a verified OSZICAR step and calculate their magnitude.
+2. Drop the previous electronic iteration trace after a restart or an invalid ionic summary, so it cannot be attributed to a later step.
+
+#### CP2K output analysis
+
+1. Skip incomplete spin pairs within a spin-polarized band sweep and retain its complete k-point sets.
+2. Clear the previous COLVAR plot and disable export when the source or parsing settings change. Discard results from an earlier read if the settings change while it is in progress.
+
+#### LAMMPS output analysis
+
+1. Preserve precision from the printed time values when a time column is assigned manually, so close but unequal dump timestamps cannot falsely match.
+
+### 简体中文
+
+#### VASP 输出分析
+
+1. 核对 OSZICAR 后，读取非共线磁矩的三个分量并计算模长。
+2. 电子迭代序号重启或遇到无效离子步摘要时，丢弃前一段未结束的 SCF 记录，避免将它归到后续离子步。
+
+#### CP2K 输出分析
+
+1. 自旋极化能带中，跳过缺失自旋通道的路径块，保留其余完整路径。
+2. 修改 COLVAR 文件或解析设置时清除旧图并禁用导出，读取中的过时结果也不再进入当前视图。
+
+#### LAMMPS 输出分析
+
+1. 手动指定时间列时保留日志实际打印的小数精度，避免把时间接近但不对应的 dump 帧错配到同一步。
+
 ## 2.1.7 · 2026-12-10 · Local build / 本机版本
 
 ### English

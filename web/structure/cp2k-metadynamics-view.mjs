@@ -69,6 +69,9 @@ export function openCp2kMetadynamics(parent,{entries,initial,readText,readTrajec
   const x=select(),y=select(),unitX=input('text',{placeholder:'原始单位，例 bohr / rad'}),unitY=input('text',{placeholder:'原始单位'});
   const sample=input('range',{min:0,max:0,value:0}),cvRead=button('读取 COLVAR',()=>void loadCv());
   const link=button('在工作台定位匹配帧',()=>void locate());
+  const cvDat=button('导出 COLVAR DAT',()=>void writeCv(false));
+  const histDat=button('导出二维分布 DAT',()=>void writeCv(true));
+  const histPng=button('导出二维分布 PNG',()=>void image(heat,'colvar-density'));
   const curve=el('canvas','','vout-plot'),heat=el('canvas','','cube-section');
   curve.setAttribute('aria-label','集体变量时间曲线');heat.setAttribute('aria-label','集体变量二维采样分布');
   const cvArea=el('details','','vout-panel'),formats=el('p','','vout-caption');
@@ -77,8 +80,7 @@ export function openCp2kMetadynamics(parent,{entries,initial,readText,readTrajec
     field('列布局',mode),field('CV 个数',count),
     field('PLUMED 时间单位',clock),cvRead),formats,fields(field('横向 CV',x),field('CV X 单位',unitX),field('纵向 CV',y),
     field('CV Y 单位',unitY),field('选中样本',sample)),cvInfo,curve,heat,
-    fields(...trajFile.fields,link,button('导出 COLVAR DAT',()=>void writeCv(false)),button('导出二维分布 DAT',()=>void writeCv(true)),
-      button('导出二维分布 PNG',()=>void image(heat,'colvar-density'))));
+    fields(...trajFile.fields,link,cvDat,histDat,histPng));
   const method=select([['well-tempered','Well-tempered MetaD'],['standard','普通 MetaD']]);
   const dims=select([['1','一维'],['2','二维']]);
   const t=input('number',{step:'any',min:0,value:300}),dt=input('number',{step:'any',min:0,placeholder:'输入文件 DELTA_T'});
@@ -96,7 +98,7 @@ export function openCp2kMetadynamics(parent,{entries,initial,readText,readTrajec
       field('每轴网格点数',grid)),fields(field('已确认历史完整、无截断高斯 / 慢增长 / 外加墙势',confirm),
       doFes,exportFes,exportFesImage),fesInfo,fesLine,fesHeat);
   body.append(status,cvArea,freeArea);
-  let dataset,cvSource='',drawing,hist,fes,fesSource='',fesSettings,disposed=false,fesVersion=0;
+  let dataset,cvSource='',drawing,hist,fes,fesSource='',fesSettings,disposed=false,cvVersion=0,fesVersion=0,locating=false;
   const names=()=>[dataset?.names[+x.value],dataset?.names[+y.value]];
   const cvLabel=i=>names()[i]+((i ? unitY : unitX).value.trim() ? '（'+(i ? unitY : unitX).value.trim()+'）' : '');
   const observers=new win.ResizeObserver(()=>{drawCv();drawFes();});
@@ -106,7 +108,7 @@ export function openCp2kMetadynamics(parent,{entries,initial,readText,readTrajec
       'CP2K 原生第一列为 fs。请确认 CV 个数和是否启用扩展拉格朗日。';
     count.disabled=mode.value==='plumed';clock.disabled=mode.value!=='plumed';
   }
-  formatsHelp();mode.onchange=formatsHelp;
+  formatsHelp();
   function drawCv() {
     if (!dataset) return;
     const selected=dataset.rows[+sample.value],first=+x.value,second=y.value==='' ? undefined : +y.value;
@@ -115,13 +117,14 @@ export function openCp2kMetadynamics(parent,{entries,initial,readText,readTrajec
       curves:columns.map((key,i)=>({unit:columns.length===1 ? cvLabel(0) : '原始 CV 值',color:plotColors[i],value:row=>row.values[key]})),
       active:selected?.time,breakBefore:row=>row.breakBefore});
     cvInfo.textContent='时间 '+fmt(selected?.time)+' fs · '+columns.map((key,i)=>cvLabel(i)+' '+fmt(selected?.values[key])).join(' · ');
-    link.disabled=!selected || !openFrame;
+    link.disabled=locating || !selected || !openFrame;
   }
   function plotCv() {
     hist=undefined;
-    if (!dataset) {heat.hidden=curve.hidden=true;link.disabled=true;return;}
-    curve.hidden=false;drawCv();
-    heat.hidden=y.value==='' || +y.value===+x.value;
+    sample.disabled=cvDat.disabled=curve.hidden=!dataset;
+    histDat.disabled=histPng.disabled=heat.hidden=!dataset || y.value==='' || +y.value===+x.value;
+    if (!dataset) {drawing=undefined;cvInfo.textContent='';link.disabled=true;return;}
+    drawCv();
     if (!heat.hidden) {
       hist=cvHistogram(dataset.rows,+x.value,+y.value);paintTable(heat,hist,cvLabel(0),cvLabel(1));
     }
@@ -129,30 +132,32 @@ export function openCp2kMetadynamics(parent,{entries,initial,readText,readTrajec
   async function loadCv() {
     if (!cvFile.value() && !moreCv.selectedOptions.length) {status.textContent='请选择 COLVAR 文件。';return;}
     cvRead.disabled=true;dataset=undefined;plotCv();
+    const version=++cvVersion;
     status.textContent='正在读取 COLVAR…';
     try {
       const settings={mode:mode.value,count:count.valueAsNumber,clock:clock.value};
       const {text,source}=await readParts(cvFile,moreCv);
       const data=parseColvar(text,settings);
-      if (disposed) return;
+      if (disposed || version!==cvVersion) return;
       cvSource=source;dataset=data;
       const items=dataset.names.map((name,i)=>[String(i),name]);
       options(x,items);options(y,[['','无'],...items]);
       y.value=items.length>1 ? '1' : '';sample.max=String(dataset.rows.length-1);sample.value='0';
       plotCv();status.textContent=dataset.rows.length+' 条样本 · '+dataset.names.length+' 个可选列。二维图表示观测计数。';
-    } catch(error) {if (!disposed) status.textContent=error.message;}
+    } catch(error) {if (!disposed && version===cvVersion) status.textContent=error.message;}
     finally {cvRead.disabled=false;}
   }
   async function locate() {
-    const target=trajFile.value(),time=dataset?.rows[+sample.value]?.time;
-    if (!target || !Number.isFinite(time)) {status.textContent='请选择坐标轨迹与样本。';return;}
-    link.disabled=true;
+    const target=trajFile.value(),item=dataset?.rows[+sample.value],version=cvVersion;
+    if (!target || !Number.isFinite(item?.time)) {status.textContent='请选择坐标轨迹与样本。';return;}
+    const current=()=>!disposed && cvVersion===version && dataset?.rows[+sample.value]===item && trajFile.value()===target;
+    locating=link.disabled=true;
     let source;
     try {
       source=await readTrajectory(target);
-      if (!disposed) await openFrame(source.path,matchColvarFrame(source.data.runs,time));
-    } catch(error) {if (!disposed) status.textContent=error.message;}
-    finally {source?.close();link.disabled=!dataset;}
+      if (current()) await openFrame(source.path,matchColvarFrame(source.data.runs,item.time));
+    } catch(error) {if (current()) status.textContent=error.message;}
+    finally {source?.close();locating=false;if (!disposed) drawCv();}
   }
   async function writeCv(asHistogram) {
     if (!dataset || asHistogram && !hist) return;
@@ -215,6 +220,14 @@ export function openCp2kMetadynamics(parent,{entries,initial,readText,readTrajec
     catch(error) {if (!disposed) status.textContent=error.message;}
   }
   for (const node of [x,y,unitX,unitY]) node.addEventListener('change',plotCv);
+  function invalidateCv() {
+    cvVersion++;dataset=undefined;formatsHelp();plotCv();
+    status.textContent='COLVAR 输入已更改，请重新读取。';
+  }
+  for (const node of [mode,count,clock,cvFile.path,cvFile.dropdown,moreCv]) {
+    node.addEventListener('change',invalidateCv);
+    node.addEventListener('input',invalidateCv);
+  }
   sample.oninput=drawCv;
   bindCp2kBrush(curve,()=>drawing,time=>{
     if (!dataset) return;

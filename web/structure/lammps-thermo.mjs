@@ -175,12 +175,14 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
     if (tail) lines.pop();
     let ctx = freshContext(), segment = null, pending = null, yamlData = false;
     let yamlStart = null, lastClosed = null, summary = null, waitingSummary = null, breakNext = false, rowLayout=null;
+    let allowTimeMapping=false;
 
     function start(style,raw,startLine,columns=columnsFor(raw,ctx)) {
         segment = {id:segments.length+1,style,kind:ctx.kind,units:ctx.units,dimension:ctx.dimension,
             normalization:normalization(ctx),normalizationSource:ctx.norm ? 'explicit' : normalization(ctx) ? 'default' : null,
             columns,rows:[],startLine,endLine:startLine,complete:false,summary:[]};
         rowLayout=style==='one' ? printedLayout(ctx.lineFormat) : null;
+        allowTimeMapping=!columns.some(column=>column.key==='time');
         return segment;
     }
     function close(complete=false) {
@@ -202,6 +204,7 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
         const values = tokens.map(number);
         let step=null, time=null, timeRounding=0;
         const bad=[];
+        let timeFormatOverrides;
         segment.columns.forEach(({key,name,format},i) => {
             if (key === 'step') {
                 if (!Number.isSafeInteger(values[i])) values[i]=null;
@@ -210,6 +213,12 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
             if (key === 'time') {
                 time=values[i];
                 if (time !== null) timeRounding=timeTolerance(tokens[i],time,segment.style,format);
+            }
+            // Numeric conversion removes fractional zeroes that can establish a tighter time match.
+            if (allowTimeMapping && values[i]!==null && /\.\d*0(?:[eEdD][+-]?\d+)?$/.test(tokens[i])) {
+                const printed=timeTolerance(tokens[i],values[i],segment.style,format);
+                if (printed<timeTolerance(String(values[i]),values[i],segment.style,format))
+                    (timeFormatOverrides ??= {})[i]=printed;
             }
             if (values[i] === null) bad.push(name);
         });
@@ -223,7 +232,8 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
             yamlData = previous.style === 'yaml';
             warn(line,'Non-increasing step or reversed simulation time; opened a separate segment.');
         }
-        segment.rows.push({values,line,step,time,timeTolerance:timeRounding,...(breakNext && {breakBefore:true})});
+        segment.rows.push({values,line,step,time,timeTolerance:timeRounding,...(timeFormatOverrides && {timeFormatOverrides}),
+            ...(breakNext && {breakBefore:true})});
         breakNext = false;
         segment.endLine=line;
     }
@@ -434,7 +444,8 @@ export function mapLammpsThermoSegment(segment,mapping) {
         const time=mapping.time>=0 ? row.values[mapping.time] : row.time;
         return {...row,step:mapping.step>=0 ? row.values[mapping.step] : row.step,time,
             timeTolerance:mapping.time>=0 && Number.isFinite(time)
-                ? timeTolerance(String(time),time,segment.style,columns[mapping.time]?.format) : row.timeTolerance};
+                ? row.timeFormatOverrides?.[mapping.time] ?? timeTolerance(String(time),time,segment.style,columns[mapping.time]?.format)
+                : row.timeTolerance};
     })};
 }
 

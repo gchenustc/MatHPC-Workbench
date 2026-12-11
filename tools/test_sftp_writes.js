@@ -84,6 +84,11 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
             shell.write('demo prompt\r\n');
           });
           session.on('exec',(acceptExec,_,{command})=>{
+            if (command==="LC_ALL=C df -Pk '/case/space and '\\''quote'") {
+              const stream=acceptExec();
+              stream.write('Filesystem 1024-blocks Used Available Capacity Mounted on\nremote volume 8192 2048 6096 25% /case/with space\n');
+              stream.exit(0);stream.end();return;
+            }
             assert.equal(command,'pwd');
             const stream=acceptExec();stream.write('/fixture-home\n');stream.exit(0);stream.end();
           });
@@ -214,6 +219,8 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
     assert.deepEqual((await rpc('unwatchJob',job)).value.watched,[]);
     assert.deepEqual((await rpc('unwatchJob',job)).value.watched,[]);
     assert.ok((await rpc('setPassword',{password:secret})).value);
+    assert.deepEqual((await rpc('fileSystemCapacity',{path:"/case/space and 'quote"})).value,{used:2097152,total:8388608});
+    assert.match((await rpc('fileSystemCapacity',{path:'relative'})).error,/绝对目录/);
     const upload=(name,policy,text)=>rpc('uploadData',{path:'/case',policy,
         files:[{name,data:Buffer.from(text).toString('base64')}]});
     const get=name=>files.get('/case/'+name)?.bytes.toString();

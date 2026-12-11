@@ -143,6 +143,7 @@ public final class Bridge {
                 return Json.object().put("path", cached);
             }
             case "list": return list(p);
+            case "fileSystemCapacity": return fileSystemCapacity(p);
             case "read": return read(p);
             case "structureRead": return structureRead(p);
             case "structureStat": return structureStat(p);
@@ -586,6 +587,22 @@ public final class Bridge {
         boolean noCache = Json.bool(p.get("nocache"));
         boolean remember = !Json.bool(p.get("noRecent"));
         return ssh.withSftpRead(srv, channel -> listResolved(channel, srv, channel.realpath(path), noCache, remember));
+    }
+
+    private static final Pattern DF_ROW = Pattern.compile("^.+?\\s+(\\d+)\\s+(\\d+)\\s+-?\\d+\\s+(?:-?\\d+%|-)\\s+.+$");
+
+    private Object fileSystemCapacity(LinkedHashMap<String,Object> p) throws Exception {
+        String server = Json.opt(p, "server"), path = Json.opt(p, "path");
+        if (!path.startsWith("/") || path.indexOf(0) >= 0) throw new IOException("容量查询需要已解析的绝对目录。");
+        String report = ssh.exec(server, "LC_ALL=C df -Pk " + Ssh.shellQuote(path), 7000);
+        for (String line : report.split("\\R")) {
+            Matcher row = DF_ROW.matcher(line);
+            if (!row.matches()) continue;
+            long total = Math.multiplyExact(Long.parseLong(row.group(1)), 1024L);
+            long used = Math.multiplyExact(Long.parseLong(row.group(2)), 1024L);
+            if (total > 0) return Json.object().put("used", used).put("total", total);
+        }
+        return Json.object();
     }
 
     private LinkedHashMap<String,Object> listResolved(ChannelSftp sftp, String srv, String full,

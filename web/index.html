@@ -649,6 +649,7 @@ function nav() {
 }
 
 function render() {
+    if (page !== 'files') abortCapacityRead();
     nav();
     if (page === 'home') home();
     else if (page === 'settings') settings();
@@ -1063,6 +1064,10 @@ async function loadDir(id, p, remember = true, nocache = false) {
     if (remember && old.path) history.push(old);
     serverId = id;
     path = result.path;
+    if (nocache) {
+        capacityCache.delete(JSON.stringify([id,path]));
+        abortCapacityRead();
+    }
     entries = result.entries;
     selectedPaths.clear(); multiMode=false;
     // list no longer ships the whole db (that was the slow part of opening a folder).
@@ -1083,6 +1088,53 @@ function openDir(id, p, remember = true) {
     task(() => loadDir(id, p, remember));
 }
 
+const capacityCache=new Map();
+let capacityRead;
+window.addEventListener('rdt-language-change',()=>{
+    const root=$('#fileCrumbRoot');
+    if (root) root.textContent=window.rdtLocale.text('根目录');
+});
+function abortCapacityRead() {
+    capacityRead?.controller.abort();
+    capacityRead=undefined;
+}
+
+function showFileSystemCapacity(view,server,folder) {
+    if (!folder?.startsWith('/')) {view.hidden=true;return;}
+    const key=JSON.stringify([server,folder]);
+    const draw=value=>{
+        if (!view.isConnected || page!=='files' || serverId!==server || path!==folder) return;
+        if (!value || !Number.isFinite(value.used) || value.used<0 || !(value.total>0) || !Number.isFinite(value.total)) {
+            view.textContent='无法读取文件系统容量';
+            return;
+        }
+        const display=bytes=>bytes>=1024**5 ? (bytes/1024**5).toFixed(2)+' PiB' :
+            bytes>=1024**4 ? (bytes/1024**4).toFixed(2)+' TiB' : size(bytes);
+        view.textContent='文件系统已用／总容量 · '+display(value.used)+' / '+display(value.total);
+    };
+    const cached=capacityCache.get(key);
+    if (capacityRead && capacityRead.key!==key) abortCapacityRead();
+    if (cached && cached.until>Date.now()) {draw(cached.value);return;}
+    if (capacityRead?.key!==key) {
+        const controller=new AbortController();
+        const active={key,controller};
+        capacityRead=active;
+        active.promise=rpc('fileSystemCapacity',{server,path:folder,__authRetry:true},
+            AbortSignal.any([controller.signal,AbortSignal.timeout(8500)]))
+            .catch(()=>null).then(value=>{
+                if (!controller.signal.aborted) {
+                    capacityCache.delete(key);
+                    capacityCache.set(key,{value,until:Date.now()+(value?.total ? 30000 : 8000)});
+                    if (capacityCache.size>32) capacityCache.delete(capacityCache.keys().next().value);
+                }
+                return value;
+            }).finally(()=>{if (capacityRead===active) capacityRead=undefined;});
+    }
+    const active=capacityRead;
+    view.textContent='正在读取文件系统容量…';
+    void active.promise.then(value=>{if (!active.controller.signal.aborted) draw(value);});
+}
+
 function renderFiles() {
     nav();
     if (!serverId) {
@@ -1090,6 +1142,7 @@ function renderFiles() {
         return;
     }
     $('#app').innerHTML = title(esc(sname(serverId)), '远程文件', `<button class="star" id="currentStar" aria-label="收藏当前目录">${favorite()?'★':'☆'}</button>`) + `<div class="crumb" id="crumb"></div>
+      <p class="muted" id="fileSystemCapacity" role="status" title="容量属于当前目录所在的文件系统，可包含其他用户的数据。"></p>
       <div class="ftools" id="fileTools" data-size="${fileToolSize}">
         <div class="fgrp"><span class="flabel">导航</span>
           <button id="home" title="回到账号主目录">⌂<span>主目录</span></button>
@@ -1165,7 +1218,8 @@ function renderFiles() {
         dirs = ['/', ...pieces.map((_, i) => '/' + pieces.slice(0, i + 1).join('/'))];
     dirs.forEach((p, i) => {
         let b = document.createElement('button');
-        b.textContent = i === 0 ? '根目录' : basename(p);
+        if (i===0) {b.id='fileCrumbRoot';b.textContent=window.rdtLocale.text('根目录');}
+        else b.textContent=basename(p);
         b.onclick = () => openDir(serverId, p);
         $('#crumb').append(b);
     });
@@ -1217,6 +1271,7 @@ function renderFiles() {
         $('#logs').append(b);
     }
     drawFiles();
+    showFileSystemCapacity($('#fileSystemCapacity'),serverId,path);
 }
 
 function drawFiles() {
@@ -2197,6 +2252,7 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
                 readVolume:(name,abort,progress)=>readScientificVolume(id,cp2kAbsolute(parent(p),name),AbortSignal.any([abort,signal]),progress)
             },
             cp2k:{saveArchive:saveCp2kArchive,preflight:cp2kPreflight(id,parent(p),signal),inputPath:reference?.cp2k?.input,
+                readRestart:async name=>(await lookupCp2kModel(id,cp2kAbsolute(parent(p),name),signal)).model,
                 openProject:({name,...options})=>openCp2kProjectFromFiles(id,cp2kAbsolute(parent(p),name),{...options,signal}),
                 loadNebEndpoint:async name=>{
                     const controller=new AbortController();
@@ -2287,15 +2343,24 @@ function cp2kExtraKind(path) {
     if (/\.pdos$/i.test(name)) return 'pdos';
     if (/\.metadynlog$/i.test(name) || /^(?:COLVAR|HILLS)(?:[._-].*)?$/i.test(name)) return 'meta';
 }
-async function openCp2kProjectFromFiles(server,path,{parent:container=document.body,structure,text,signal}={}) {
+async function openCp2kProjectFromFiles(server,path,{parent:container=document.body,structure,text,signal,template}={}) {
     const [{readCp2kEditableProject},{openCp2kProjectEditor}]=await Promise.all([
         import('/structure/cp2k-workflows.mjs'),import('/structure/cp2k-project-view.mjs')]);
-    const read=async file=>file===path && text!==undefined ? text : (await rpc('structureRead',{server,path:file},signal)).text;
+    const templateFiles=template && new Map(template.files);
+    const directory=parent(path), prefix=directory.endsWith('/') ? directory : directory+'/';
+    const read=async file=>{
+        if (templateFiles) {
+            const name=file.startsWith(prefix) && file.slice(prefix.length);
+            if (!templateFiles.has(name)) throw Error('模板缺少配套文件：'+file);
+            return templateFiles.get(name);
+        }
+        return file===path && text!==undefined ? text : (await rpc('structureRead',{server,path:file},signal)).text;
+    };
     const project=await readCp2kEditableProject(path,read,{allowUnresolved:true});
     signal?.throwIfAborted();
-    return openCp2kProjectEditor({parent:container,project,read,structure,save:saveCp2kArchive,
-        existingInput:text===undefined ? path : undefined,...cp2kPreflight(server,parent(path),signal),
-        openStructure:!structure && (()=>openCp2kStructureFromFiles(server,path))});
+    return openCp2kProjectEditor({parent:container,project,read,structure,save:saveCp2kArchive,template,
+        existingInput:!template && text===undefined ? path : undefined,...cp2kPreflight(server,directory,signal),
+        openStructure:!structure && !template && (()=>openCp2kStructureFromFiles(server,path))});
 }
 function cp2kAbsolute(base,name) {
     if (!name) return '';
@@ -2709,18 +2774,20 @@ async function openCp2kOutput(server,path) {
                 const continueMd=mode==='continue';
                 if (continueMd && (model.settings.runType?.toUpperCase()!=='MD' || !model.hasVelocities))
                     throw Error('MD 续跑需要含每个原子速度的 MD 重启文件。');
-                if (continueMd && !['NVE','NVT','NPT_I'].includes(model.settings.ensemble?.toUpperCase()))
-                    throw Error('此续跑预设支持 NVE、NVT 和 NPT_I。其他系综可编辑原输入。');
+                if (continueMd && !['NVE','NVT','NPT_I','NPT_F'].includes(model.settings.ensemble?.toUpperCase()))
+                    throw Error('此续跑预设支持 NVE、NVT、NPT_I 和 NPT_F。其他系综可编辑原输入。');
                 if (continueMd && model.settings.ensemble?.toUpperCase()!=='NVE' && model.settings.thermostatType?.toUpperCase()!=='CSVR')
                     throw Error('此续跑预设使用 CSVR 恒温器。请保留原输入中的恒温器设置再续跑。');
-                const [{cp2kInitialSource},{openCp2kBuilder}]=await Promise.all([
-                    import('/structure/cp2k-input.mjs'),import('/structure/cp2k-builder-view.mjs')]);
+                const [{cp2kInitialSource},{openCp2kBuilder},{cp2kRestartInfo}]=await Promise.all([
+                    import('/structure/cp2k-input.mjs'),import('/structure/cp2k-builder-view.mjs'),import('/structure/cp2k-delivery.mjs')]);
                 signal.throwIfAborted();
                 closeNextBuilder?.();
                 closeNextBuilder=openCp2kBuilder({parent:app,frame:cp2kInitialSource(model).getFrame(0),constraintBasis:'lattice',
                     sourceName:basename(restart),settings:model.settings,saveArchive:saveCp2kArchive,
-                    preflight:cp2kPreflight(server,parent(restart),signal),
+                    preflight:cp2kPreflight(server,parent(restart),signal),readRestart:async name=>
+                        (await lookupCp2kModel(server,cp2kAbsolute(parent(restart),name),signal)).model,
                     next:{run:continueMd ? 'MD' : mode,continueMd,restart:continueMd ? restart : '',wavefunction,
+                        restartInfo:continueMd ? cp2kRestartInfo(restart,model) : undefined,
                         restartThermostat:continueMd && model.settings.thermostatState,
                         restartBarostat:continueMd && model.settings.barostatState},
                     save:data=>saveStructureFile(session,{...data,extension:'.inp'})});

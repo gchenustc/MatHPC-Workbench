@@ -15,7 +15,7 @@ MatHPC Workbench, formerly RemoteDrive-Term, is a local Windows workbench for re
 | Task | Entry point | Results |
 | --- | --- | --- |
 | Manage Overview entries | Overview → Research cases, Recent activity, or Recent downloads | Preview two entries per group. Remove entries from the display while preserving files, case settings, and transfer history. |
-| Manage remote calculations | Files, Terminal, Jobs, Transfers | Upload and download, preview and diff, job monitoring, and case navigation |
+| Manage remote calculations | Files, Terminal, Jobs, Transfers | File-system capacity, upload and download, preview and diff, job monitoring, and case navigation |
 | Inspect and edit structures | Open a recognized structure file | Trajectories, supercells, bulk atom operations, working-copy sessions, before-and-after comparison, and PNG/TIFF at exact dimensions |
 | Control periodic images | Structure workbench → Display → Periodic images and supercell | Boundary thresholds, selective retention with automatic bonds, and symmetry selection including visible images |
 | Visualize constraints | Structure workbench → Display → Atom and bond appearance → Atom constraint appearance | Adjustable constraint rings, automatic liquid level, and optional tint for bonds and partly fixed atoms |
@@ -25,7 +25,7 @@ MatHPC Workbench, formerly RemoteDrive-Term, is a local Windows workbench for re
 | Inspect CP2K output | Right-click the actual output → CP2K analysis | Time series, matching PDB/XYZ frames, restart comparisons, NEB, vibrations, and free energy |
 | Inspect LAMMPS output | Open log.lammps or right-click any transcript → LAMMPS analysis | Thermo plots by run, column mapping, DAT export, and linked dump frames or data reference structures |
 | Plot LAMMPS atom properties | Open a text dump → Structure workbench → Analysis → LAMMPS per-atom property history | Signed components and custom columns, force magnitude and speed, statistics by atom group, type or molecule, and selected curves in DAT |
-| Prepare CP2K input | Structure workbench → Export | Fractional or Cartesian fragments, fixed atoms, KIND mapping, visual INP builder, parameter guidance, syntax preflight, and project ZIP |
+| Prepare CP2K input | Structure workbench → Export | Element-aware grid starting values, per-file print intervals, modular ZIP and dependency review, local templates, restart checks, and syntax preflight |
 | View Multiwfn results | Structure workbench → Analysis → Electronic structure results (Multiwfn) | Charges, QTAIM, bond orders, weak-interaction isosurfaces, and scatter plots |
 
 The guide gives menu paths, steps, screenshots, and expected outputs. [Read the English illustrated guide](docs/user-guide.en.md)
@@ -64,6 +64,8 @@ Users manage VASP, CP2K, and Multiwfn installations and their licensing separate
 ### Multiwfn
 
 We thank Tian Lu, Feiwu Chen, and the Multiwfn developers for the wavefunction analysis software, documentation, and examples. MatHPC Workbench reads Multiwfn charges, QTAIM topology, bond orders, and weak-interaction grids and associates them with a structure. [Official Multiwfn website](https://www.umsyar.com/multiwfn/)
+
+The CP2K input builder uses the Multiwfn generator’s 350 / 50 Ry setting as a reference for its standard grid starting values.
 
 When using Multiwfn for research results, cite both software papers. See *How to cite Multiwfn.pdf* in the distribution for method-specific papers. [Official citation instructions](https://www.umsyar.com/multiwfn/download.html)
 

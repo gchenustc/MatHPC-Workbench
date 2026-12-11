@@ -4,6 +4,8 @@ import {mountViewport} from './visual/viewport.mjs';
 import {colvarTypes,cp2kCollectiveText,cp2kMeasure,cp2kScanCases,parseCp2kScan} from './cp2k-workflows.mjs';
 import {mountCp2kCheck} from './cp2k-workflows-view.mjs';
 import {cp2kParameterGuide} from './cp2k-parameter-guide.mjs';
+import {cp2kGridAdvice,cp2kMotionPrintKeys,cp2kPackageFiles,cp2kPackagePlan,cp2kRestartInfo,cp2kRestartReview} from './cp2k-delivery.mjs';
+import {readCp2kInput} from './cp2k-input.mjs';
 
 const help={
   project:'PROJECT 用于命名输出和续跑文件。建议为不同算例使用不同项目名。',
@@ -14,12 +16,15 @@ const help={
   solver:'OT 适用于 Γ 点下有带隙的体系。k 点网格使用对角化；金属是否展宽需根据算例另外设置。',
   charge:'体系总电荷。默认 0。与赝势的价电子数和自旋多重度一起校验。',
   multiplicity:'自旋多重度等于 2S+1。高于 1 时启用 UKS，比如双重态填 2。',
+  poisson:'CELL 的周期性用于几何相互作用，POISSON 的周期性用于静电。生成器使用相同方向，并按求解器限制检查组合。',
   basisFile:'CP2K 在运行目录或 data 目录查找此文件。自定义文件需在目标机器可读。',
   potentialFile:'CP2K 在运行目录或 data 目录查找 GTH 赝势。各 KIND 的赝势名必须存在于该文件。',
   kinds:'KIND 可区分同元素的不同标签。基组和赝势的 q 后数字表示价电子数，应当一致。',
   optimizer:'BFGS 适合常规优化。LBFGS 的内存开销较小；CG 可用于备选优化策略。',
   iterations:'优化离子步上限。收敛还需要梯度、位移和适用的压力判据满足。',
-  ensemble:'NVE 保持能量；NVT 用 CSVR 调控温度；NPT_I 还允许晶胞作各向同性体积变化。',
+  ensemble:'NPT_I 各向同性缩放晶胞；NPT_F 允许晶胞形状变化。NVE 无恒温器，NVT 保持体积。',
+  cellConstraint:'设置晶胞优化中要约束的压力张量分量。固定原子轴在结构工作台另行管理。',
+  pressureTolerance:'晶胞优化的压力收敛容差，单位 bar。CP2K 9.1 默认 100 bar。',
   print:'PRINT_LEVEL 控制主日志详细程度，独立打印项还由各自开关和输出间隔决定。',
   stride:'每 N 步写一条适用的轨迹或热力学文件记录。更密的输出需要更大的磁盘空间。',
   printTraj:'写出位置轨迹，可与 CP2K 分析中的步号和时间对应。',
@@ -30,7 +35,10 @@ const help={
   mulliken:'输出 Mulliken 原子布居。自旋极化时，可读到对应的自旋布居。',
   hirshfeld:'输出 Hirshfeld 布居。它使用自己的空间分区方式。',
   pdos:'输出逐原子种类与轨道投影。这里使用 CP2K 9.1 的 Γ 点预设。',
-  cube:'输出电子密度 CUBE。本预设按 2×2×2 网格间隔写出，文件仍可能较大。',
+  cube:'输出电子密度 CUBE，可关联到结构工作台的实空间分析。',
+  espCube:'写出 GPW 静电势 CUBE。CP2K 9.1 文件的符号约定与通常的物理静电势相反。',
+  cubeStride:'每轴每 N 个网格点输出一次。1 保留全部网格点，增大间隔可减小文件并降低空间分辨率。',
+  bandPath:'以倒格分数坐标填写出图路径。此路径独立于计算 SCF 密度使用的 k 点网格。',
   precision:'设定输入中坐标和晶胞向量的十进制小数位数。',
   smearing:'对角化时使用费米–狄拉克展宽处理部分占据。请根据体系和收敛情况决定是否开启。',
   addedMos:'参与电子占据的额外未占据轨道数。若输出提示最高轨道仍被占据，应增加。',
@@ -46,16 +54,20 @@ const help={
   restartVelocities:'从 MD 重启文件读取已保存的速度。一般与步数选项一起用于续跑。'
 };
 
-export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,settings,save,saveArchive,preflight,next,openAdvanced,loadNebEndpoint}) {
+export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,settings,save,saveArchive,preflight,next,
+  openAdvanced,loadNebEndpoint,readRestart,openTemplate}) {
   const doc=parent.ownerDocument, win=doc.defaultView;
   const opts=defaultCp2kOptions(frame,sourceName,settings);
+  opts.restartMode='manual';
   if (next) {
     opts.run=next.run;
     opts.project=(opts.project.slice(0,50)+'-'+(next.run==='MD' ? 'md' : next.run==='VIBRATIONAL_ANALYSIS' ? 'vib' : 'single'));
     if (next.run==='VIBRATIONAL_ANALYSIS') opts.epsScf=Math.min(opts.epsScf,1e-8);
     opts.wavefunction=next.wavefunction || '';
+    opts.restartMode=next.continueMd ? 'continue' : 'fresh';
     if (next.restart) {
       opts.restartFile=next.restart;
+      opts.restartInfo=next.restartInfo;
       opts.restartPositions=opts.restartCell=true;
       opts.restartVelocities=opts.restartCounters=Boolean(next.continueMd);
       opts.restartThermostat=Boolean(next.restartThermostat);
@@ -101,7 +113,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   const copy=button('复制输入',()=>void copyText());
   const foot=create('footer','cp2k-builder-footer');
   foot.append(status,warnings,create('div','cp2k-builder-footer-actions'));
-  let closeAdvanced, closeNeb;
+  let closeAdvanced, closeNeb, closeTemplate;
   const advanced=button('在项目编辑器中定制',async()=>{
     const result=compute();
     if (!result || busy || disposed) return;
@@ -114,8 +126,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
       if (!disposed) {status.dataset.error='true';status.textContent=error.message;}
     } finally {
       busy=false;
-      if (!disposed) advanced.disabled=!validResult;
-      if (!disposed) local.disabled=remote.disabled=copy.disabled=!validResult;
+      if (!disposed) advanced.disabled=local.disabled=remote.disabled=copy.disabled=createArchive.disabled=!validResult;
     }
   });
   if (openAdvanced) foot.lastElementChild.append(advanced);
@@ -144,10 +155,30 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     const change=()=>{
       opts[key]=check ? node.checked : node.value;
       if (key==='functional') buildKinds();
+      if (key==='restartMode' && opts.restartMode==='fresh') {
+        applyValues({restartFile:'',restartPositions:false,restartCell:false,restartVelocities:false,
+          restartCounters:false,restartThermostat:false,restartBarostat:false});
+        restartStatus.textContent='';
+        return;
+      }
+      if (key==='restartMode' && opts.restartMode==='continue') {
+        applyValues({run:'MD',restartPositions:true,restartCell:true,restartVelocities:true,restartCounters:true,
+          ...(opts.restartInfo?.path===opts.restartFile.trim() && opts.restartInfo.ensemble &&
+            {ensemble:opts.restartInfo.ensemble,restartThermostat:Boolean(opts.restartInfo.thermostatState),
+              restartBarostat:Boolean(opts.restartInfo.barostatState)})});
+        return;
+      }
+      if (key==='restartFile') restartStatus.textContent='';
       syncFields();recompute();
     };
     node.addEventListener('input',change);
     return wrapper;
+  }
+  function useRestartInfo(info) {
+    opts.restartInfo=info;
+    applyValues({restartFile:info.path,restartMode:opts.restartMode==='fresh' ? 'manual' : opts.restartMode,
+      ...(opts.restartMode==='continue' && info.ensemble &&
+        {ensemble:info.ensemble,restartThermostat:Boolean(info.thermostatState),restartBarostat:Boolean(info.barostatState)})});
   }
   const numeric=(key,label,step='any',min=0,max)=>param(key,label,{type:'number',step,min,...(max!=null && {max})});
   const toggle=(key,label)=>param(key,label,{type:'checkbox'});
@@ -167,7 +198,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   const grid=(...fields)=>{const node=create('div','cp2k-builder-grid');node.append(...fields);return node;};
   const system=create('section','cp2k-builder-pane'), electronic=create('section','cp2k-builder-pane'),
     motion=create('section','cp2k-builder-pane'), output=create('section','cp2k-builder-pane'),
-    workflow=create('section','cp2k-builder-pane');
+    workflow=create('section','cp2k-builder-pane'), delivery=create('section','cp2k-builder-pane');
   function block(title,...nodes) {
     const section=create('details','cp2k-builder-block');
     section.append(create('summary','',title),...nodes);return section;
@@ -187,9 +218,18 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     ['ENERGY','单点能量'],['ENERGY_FORCE','单点能量与力'],['GEO_OPT','几何优化'],
     ['CELL_OPT','晶胞优化'],['MD','分子动力学'],['VIBRATIONAL_ANALYSIS','振动频率与模态']]),choice('periodic','周期边界',[
     ['', '请选择边界'],['NONE','无周期'],['XYZ','三维周期 XYZ'],['XY','薄膜 XY'],
-    ['XZ','薄膜 XZ'],['YZ','薄膜 YZ'],['X','一维 X'],['Y','一维 Y'],['Z','一维 Z']])),box);
+    ['XZ','薄膜 XZ'],['YZ','薄膜 YZ'],['X','一维 X'],['Y','一维 Y'],['Z','一维 Z']]),
+    choice('poisson','Poisson 求解器',[['AUTO','按周期方向自动选择'],...['PERIODIC','ANALYTIC','MT','MULTIPOLE'].map(key=>[key,key])])),box);
   if (settings) system.append(create('p','cp2k-builder-subtle','已填入原输入中识别出的参数。预览展示本次生成的完整输入。'));
   if (next) system.append(create('p','cp2k-builder-subtle','此输入使用在分析中选定的结构。请核对新任务及继承项。'));
+  if (openTemplate) system.append(button('复用本机 CP2K 模板',async()=>{
+    if (busy || disposed) return;
+    try {
+      busy=true;closeTemplate?.();closeTemplate=await openTemplate(frame,parent);
+      if (disposed) closeTemplate?.();
+    } catch(error) {if (!disposed) {status.textContent=error.message;status.dataset.error='true';}}
+    finally {busy=false;}
+  }));
   const kindRows=create('div','cp2k-builder-kinds'), kindSection=create('details','cp2k-builder-block');
   kindSection.open=true;
   const kindTitle=create('summary','','原子种类、基组与赝势');explain(kindTitle,'kinds');
@@ -208,11 +248,20 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   kindSection.append(kindTitle,kindRows,grid(param('basisFile','基组数据文件',{type:'text',maxLength:255}),
     param('potentialFile','赝势数据文件',{type:'text',maxLength:255})));
   kindSection.append(block('为选中的位点分配 KIND',grid(label('种类标签',kindName,'kinds'),kindPick,applyKind),kindPicked));
+  const gridAdvice=create('ul','cp2k-builder-warnings'), gridStarting=create('p','cp2k-builder-subtle');
+  const useGridAdvice=button('采用经验初值',()=>{
+    const advice=gridRecommendation();
+    if (advice?.complete && advice.cutoff) applyValues({cutoff:advice.cutoff,relativeCutoff:advice.relative});
+  });
+  const adviceBlock=block('按元素与基组推荐 CUTOFF / REL_CUTOFF',
+    create('p','cp2k-builder-subtle','参考 Multiwfn 的常规 350 / 50 Ry 起点。较紧价层、过渡金属、半芯和较大基组采用更保守的经验初值。多元素体系取已匹配种类中的较高值。'),
+    gridStarting,useGridAdvice,gridAdvice);
+  adviceBlock.open=true;
   electronic.append(grid(choice('functional','交换关联泛函',[['PBE','PBE'],['BLYP','BLYP'],['PADE','LDA · PADE']]),
     choice('solver','SCF 方法',[['diagonalization','对角化'],['ot','轨道变换 · OT']]),
     numeric('cutoff','CUTOFF（Ry）'),numeric('relativeCutoff','REL_CUTOFF（Ry）'),numeric('epsScf','EPS_SCF'),
     numeric('maxScf','MAX_SCF','1',1),numeric('charge','总电荷','1',-100000),numeric('multiplicity','自旋多重度','1',1)),
-    tuple('kpoints','k 点网格',['a*','b*','c*'],1,64),
+    adviceBlock,tuple('kpoints','k 点网格',['a*','b*','c*'],1,64),
     block('电子展宽与密度混合',grid(toggle('smearing','费米–狄拉克展宽'),numeric('electronicTemperature','电子温度（K）'),
       numeric('addedMos','额外轨道数','1',1),numeric('mixingAlpha','混合系数'),numeric('broydenHistory','Broyden 历史长度','1',1))),
     block('自旋与色散',grid(toggle('unrestricted','启用 UKS'),toggle('dispersion','D3(BJ) 色散修正'),
@@ -221,10 +270,12 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   const optFields=grid(choice('optimizer','优化器',[['BFGS','BFGS'],['LBFGS','LBFGS'],['CG','CG']]),
     numeric('iterations','最多优化步','1',1),numeric('maxForce','最大梯度阈值'),numeric('rmsForce','RMS 梯度阈值'),
     numeric('maxDr','最大位移阈值'),numeric('rmsDr','RMS 位移阈值'));
-  const mdFields=grid(choice('ensemble','系综',[['NVE','NVE'],['NVT','NVT · CSVR'],['NPT_I','NPT · 各向同性']]),
+  const mdFields=grid(choice('ensemble','系综',[['NVE','NVE'],['NVT','NVT · CSVR'],['NPT_I','NPT · 各向同性'],['NPT_F','NPT · 柔性晶胞']]),
     numeric('steps','MD 步数','1',1),numeric('timestep','时间步长（fs）'),numeric('temperature','温度（K）'),
     numeric('thermostatTime','恒温时间（fs）'),numeric('barostatTime','恒压时间（fs）'));
   const pressure=grid(numeric('pressure','外压（bar）','any',-100000000));
+  const cellOpt=grid(choice('cellConstraint','约束晶胞分量',['NONE','X','Y','Z','XY','XZ','YZ'].map(axis=>[axis,axis])),
+    toggle('keepAngles','保持晶胞夹角'),numeric('pressureTolerance','压力容差（bar）','any',0.000001));
   const optGuide=parameterGuide(['maxForce','rmsForce','maxDr','rmsDr']);
   const mdGuide=parameterGuide(['timestep','steps','temperature','thermostatTime','pressure','barostatTime']);
   const staticHint=create('p','cp2k-builder-subtle','单点任务的参数在「体系」和「电子结构」中设置。');
@@ -252,23 +303,136 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   const constraintsBlock=block('距离、键角和二面角约束',
     grid(label('约束类型',constraintType),label('目标值（Å / °）',constraintTarget),label('谐和常数 K',constraintSpring)),
     grid(button('从图上依次点选',()=>chooseAtoms('constraint')),addConstraint,fragments),constraintStatus,constraintList);
+  const restartSummary=create('ul','cp2k-builder-warnings');
+  const restartStatus=create('p','cp2k-builder-subtle');
+  restartStatus.setAttribute('role','status');
+  const restartPicker=Object.assign(create('input'),{type:'file',accept:'.restart,.inp'});
+  restartPicker.hidden=true;
+  restartPicker.addEventListener('change',async()=>{
+    const file=restartPicker.files?.[0];
+    restartPicker.value='';
+    if (!file) return;
+    try {
+      if (file.size>8_000_000) throw Error('重启文件超过可预览大小。');
+      const model=readCp2kInput(await file.text());
+      if (disposed) return;
+      useRestartInfo(cp2kRestartInfo(file.name,model));
+      restartStatus.textContent='已核对重启文件 '+file.name;
+    } catch(error) {if (!disposed) restartStatus.textContent=error.message;}
+  });
+  const checkRestart=button('读取服务器重启文件',async()=>{
+    const path=opts.restartFile.trim();
+    if (!path || !readRestart) return;
+    checkRestart.disabled=true;
+    try {
+      const model=await readRestart(path);
+      if (disposed || path!==opts.restartFile.trim()) return;
+      useRestartInfo(cp2kRestartInfo(path,model));
+      restartStatus.textContent='已核对重启文件 '+path;
+    } catch(error) {if (!disposed && path===opts.restartFile.trim()) restartStatus.textContent=error.message;}
+    finally {if (!disposed) checkRestart.disabled=false;}
+  });
   const restartBlock=block('从已有计算启动',
+    choice('restartMode','启动方式',[['fresh','用当前结构开新计算'],['continue','继续原 MD'],['manual','手动选择继承项']]),
     grid(param('restartFile','结构 .restart 路径',{type:'text',maxLength:1024}),param('wavefunction','波函数 .wfn 路径',{type:'text',maxLength:1024})),
+    restartPicker,grid(button('读取本机重启文件',()=>restartPicker.click()),...(readRestart ? [checkRestart] : [])),restartStatus,
     grid(toggle('restartPositions','继承坐标'),toggle('restartCell','继承晶胞'),toggle('restartVelocities','继承速度'),
-      toggle('restartCounters','继承计步'),toggle('restartThermostat','继承恒温器状态'),toggle('restartBarostat','继承恒压器状态')));
+      toggle('restartCounters','继承计步'),toggle('restartThermostat','继承恒温器状态'),toggle('restartBarostat','继承恒压器状态')),
+    restartSummary);
   restartBlock.open=Boolean(next?.restart);
-  motion.append(staticHint,optFields,optGuide,mdFields,mdGuide,vibration,pressure,constraintsBlock,restartBlock);
-  const outputs=grid(toggle('printTraj','位置轨迹'),toggle('printEnergy','MD 热力学 .ener'),toggle('printCell','逐帧晶胞'),
-    toggle('printForce','原子力'),toggle('printStress','应力张量'),toggle('mulliken','Mulliken 布居'),
-    toggle('hirshfeld','Hirshfeld 布居'),toggle('pdos','投影态密度 PDOS'),toggle('cube','电子密度 CUBE'));
+  motion.append(staticHint,optFields,optGuide,mdFields,mdGuide,vibration,pressure,cellOpt,constraintsBlock,restartBlock);
+  const cadenceFields=new Map();
+  const outputs=grid(...cp2kMotionPrintKeys.flatMap(([flag,,labelText])=>{
+    const input=Object.assign(create('input'),{type:'number',min:1,max:10000000,step:1,value:opts.printIntervals[flag] ?? ''});
+    input.addEventListener('input',()=>{opts.printIntervals[flag]=input.value;recompute();});
+    const field=label(labelText+'间隔（步）',input,'stride');
+    cadenceFields.set(flag,{field,input});
+    return [toggle(flag,flag==='printForce' ? '原子力' : flag==='printStress' ? '应力张量' : labelText),field];
+  }));
+  const bandPath=Object.assign(create('textarea'),{rows:5,maxLength:6000,spellcheck:false});
+  const bandField=label('能带路径（标签和三个倒格分数坐标）',bandPath,'bandPath');
+  bandPath.addEventListener('input',()=>{opts.bandPath=bandPath.value;recompute();});
+  const electronicOutputs=block('电子结构与电荷输出',grid(toggle('mulliken','Mulliken 布居'),
+    toggle('hirshfeld','Hirshfeld 布居'),toggle('pdos','投影态密度 PDOS'),toggle('cube','电子密度 CUBE'),
+    toggle('espCube','静电势 CUBE'),numeric('cubeStride','CUBE 网格间隔','1',1,64),toggle('band','能带路径'),
+    numeric('bandPoints','每段能带点数','1',2,1000),numeric('bandMos','能带额外空轨道数','1',0,10000)),
+    bandField);
+  electronicOutputs.open=true;
+  const expectedOutputs=create('ul','cp2k-builder-warnings');
   output.append(grid(choice('print','主日志级别',[
     ['SILENT','SILENT'],['LOW','LOW'],['MEDIUM','MEDIUM'],['HIGH','HIGH'],['DEBUG','DEBUG']]),
-    numeric('stride','输出间隔（步）','1',1),numeric('precision','坐标小数位数','1',0,16)),outputs);
+    numeric('stride','输出间隔（步）','1',1),numeric('precision','坐标小数位数','1',0,16)),outputs,electronicOutputs,
+    create('h3','','预计写出的结果文件'),expectedOutputs);
+  const outputGuide=create('p','cp2k-builder-subtle');
   const outputRecipes=grid(
-    button('MD · 轨迹与热力学',()=>applyOutput({print:'MEDIUM',printTraj:true,printEnergy:true,printCell:true})),
-    button('MD · 包含力轨迹',()=>applyOutput({print:'MEDIUM',printTraj:true,printEnergy:true,printCell:true,printForce:true})),
-    button('电子结构 · PDOS',()=>applyOutput({print:'MEDIUM',pdos:true})));
-  output.prepend(block('可用的分析输出预设',outputRecipes));
+    button('MD · 轨迹与热力学',()=>applyValues({print:'MEDIUM',printTraj:true,printEnergy:true,printCell:true})),
+    button('MD · 包含力轨迹',()=>applyValues({print:'MEDIUM',printTraj:true,printEnergy:true,printCell:true,printForce:true})),
+    button('变胞轨迹',()=>{
+      outputGuide.textContent='变胞分析按步号或时间关联位置与晶胞。此操作将两者设为相同间隔，并提醒核对任务类型。';
+      opts.printIntervals.printCell=opts.printIntervals.printTraj || opts.stride;
+      cadenceFields.get('printCell').input.value=opts.printIntervals.printCell;
+      applyValues({printTraj:true,printCell:true});
+    }),
+    button('电子结构 · PDOS',()=>applyValues({print:'MEDIUM',pdos:true})),
+    button('能带分析',()=>{
+      electronicOutputs.open=true;
+      outputGuide.textContent='先设定电子结构中的 SCF k 点网格，再填写用于绘图的能带路径。标签示例：GAMMA 0 0 0。';
+      applyValues({band:true});bandPath.focus();
+    }),
+    button('电荷与实空间分析',()=>{
+      outputGuide.textContent='布居用于原子电荷分析，密度与静电势 CUBE 用于实空间分析。可在下方单独关闭其中任一项。';
+      applyValues({hirshfeld:true,cube:true,espCube:true});
+    }));
+  output.prepend(block('可用的分析输出预设',outputRecipes,outputGuide));
+
+  const attachments=new Map();
+  const fileInputs=Object.assign(create('input'),{type:'file',multiple:true});
+  fileInputs.hidden=true;
+  const projectStatus=create('p','cp2k-builder-subtle');
+  projectStatus.setAttribute('role','status');
+  const manifestPreview=create('ul','cp2k-builder-warnings');
+  const packagePreview=create('pre','cp2k-package-preview');
+  packagePreview.tabIndex=0;
+  const createArchive=button('导出完整项目 ZIP',async()=>{
+    const result=compute();
+    if (!result || busy || !saveArchive) return;
+    try {
+      busy=true;createArchive.disabled=true;
+      const plan=cp2kPackagePlan(result,opts.project,attachments);
+      await archive(opts.project+'-project.zip',cp2kPackageFiles(plan));
+    } catch(error) {if (!disposed) projectStatus.textContent=error.message;}
+    finally {busy=false;if (!disposed) createArchive.disabled=!validResult;}
+  },'primary');
+  fileInputs.addEventListener('change',async()=>{
+    const selected=[...fileInputs.files];
+    fileInputs.value='';
+    if (!selected.length || busy || disposed) return;
+    const result=compute();
+    if (!result) return;
+    busy=true;createArchive.disabled=true;
+    try {
+      const dependencies=cp2kPackagePlan(result,opts.project).dependencies;
+      const updated=new Map(attachments);
+      let total=[...updated.values()].reduce((size,bytes)=>size+bytes.byteLength,0);
+      for (const file of selected) {
+        const paths=[...new Set(dependencies.filter(dep=>dep.status!=='external' && dep.path.split('/').at(-1)===file.name).map(dep=>dep.path))];
+        if (paths.length!==1) throw Error('配套文件名无法唯一匹配输入中的引用：'+file.name);
+        total+=file.size-(updated.get(paths[0])?.byteLength ?? 0);
+        if (total>50*1024*1024) throw Error('配套文件合计超过 50 MiB。');
+        updated.set(paths[0],new Uint8Array(await file.arrayBuffer()));
+      }
+      if (disposed) return;
+      attachments.clear();
+      for (const [path,bytes] of updated) attachments.set(path,bytes);
+      projectStatus.textContent='已加入选定的配套文件。';
+    } catch(error) {if (!disposed) projectStatus.textContent=error.message;}
+    finally {busy=false;if (!disposed) compute();}
+  });
+  if (saveArchive) delivery.append(
+    create('p','cp2k-builder-subtle','项目包把方法、结构和约束写入独立片段。右侧仍显示展开后的完整 INP。解压后请在项目目录运行。'),
+    fileInputs,grid(button('加入配套文件',()=>fileInputs.click()),
+      button('清除已附加文件',()=>{attachments.clear();projectStatus.textContent='';compute();}),createArchive),
+    projectStatus,create('h3','','项目文件与依赖'),manifestPreview,block('预览项目主 INP',packagePreview));
   const sweepInputs=Object.fromEntries([['cutoff','例如 300, 400, 500'],['relative','例如 40, 60'],
     ['kpoints','例如 1x1x1, 2x2x2'],['eps','例如 1e-6, 1e-7']].map(([key,placeholder])=>[
       key,Object.assign(create('input'),{placeholder,maxLength:180})]));
@@ -290,10 +454,13 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
           loadEndpoint:loadNebEndpoint,saveArchive});
       } catch(error) {if (!disposed) {status.textContent=error.message;status.dataset.error='true';}}
     })));
-  forms.append(system,electronic,motion,output,workflow);
+  forms.append(system,electronic,motion,output,delivery,workflow);
   mountPaneTabs(config,'CP2K 参数分组',[
     {name:'体系',pane:system},{name:'电子结构',pane:electronic},{name:'计算参数',pane:motion},{name:'输出',pane:output},
-    ...(workflow.children.length ? [{name:'预检与扫描',pane:workflow}] : [])]);
+    ...(saveArchive ? [{name:'项目导出',pane:delivery}] : []),
+    ...(workflow.children.length ? [{name:'预检与扫描',pane:workflow}] : [])],{onSelect:()=>{
+      if (delivery.classList.contains('is-active')) renderDelivery(validResult);
+    }});
   config.append(forms,helpPanel);body.append(config,side);dialog.append(header,body,foot);
   parent.append(dialog);
 
@@ -330,22 +497,33 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   }
   function syncFields() {
     const md=opts.run==='MD', opt=['GEO_OPT','CELL_OPT'].includes(opts.run), moving=md || opt;
+    const npt=md && ['NPT_I','NPT_F'].includes(opts.ensemble), fresh=opts.restartMode==='fresh';
     vibration.hidden=opts.run!=='VIBRATIONAL_ANALYSIS';
     staticHint.hidden=moving || !vibration.hidden;optFields.hidden=optGuide.hidden=!opt;mdFields.hidden=mdGuide.hidden=!md;
-    pressure.hidden=opts.run!=='CELL_OPT' && !(md && opts.ensemble==='NPT_I');
+    cellOpt.hidden=opts.run!=='CELL_OPT';
+    pressure.hidden=cellOpt.hidden && !npt;
     constraintsBlock.hidden=!moving && !opts.collective.length;
-    controls.restartVelocities.wrapper.hidden=controls.restartCounters.wrapper.hidden=!md && !opts.restartVelocities && !opts.restartCounters;
-    controls.restartThermostat.wrapper.hidden=!(md && opts.ensemble!=='NVE') && !opts.restartThermostat;
-    controls.restartBarostat.wrapper.hidden=!(md && opts.ensemble==='NPT_I') && !opts.restartBarostat;
+    controls.restartFile.wrapper.hidden=controls.restartPositions.wrapper.hidden=controls.restartCell.wrapper.hidden=fresh;
+    controls.restartVelocities.wrapper.hidden=controls.restartCounters.wrapper.hidden=fresh || !md && !opts.restartVelocities && !opts.restartCounters;
+    controls.restartThermostat.wrapper.hidden=fresh || !(md && opts.ensemble!=='NVE') && !opts.restartThermostat;
+    controls.restartBarostat.wrapper.hidden=fresh || !npt && !opts.restartBarostat;
+    checkRestart.hidden=fresh;
     controls.electronicTemperature.wrapper.hidden=controls.addedMos.wrapper.hidden=!opts.smearing;
     controls.mixingAlpha.wrapper.hidden=controls.broydenHistory.wrapper.hidden=opts.solver==='ot';
     controls.dispersionFile.wrapper.hidden=!opts.dispersion;
     controls.thermostatTime.wrapper.hidden=opts.ensemble==='NVE';
-    controls.barostatTime.wrapper.hidden=opts.ensemble!=='NPT_I';
+    controls.barostatTime.wrapper.hidden=!npt;
     controls.printEnergy.wrapper.hidden=!md;
-    controls.printTraj.wrapper.hidden=controls.printCell.wrapper.hidden=controls.stride.wrapper.hidden=!moving;
+    controls.printTraj.wrapper.hidden=controls.printCell.wrapper.hidden=controls.stride.wrapper.hidden=
+      controls.printRestart.wrapper.hidden=controls.printRestartHistory.wrapper.hidden=!moving;
+    for (const [flag,{field,input}] of cadenceFields) {
+      field.hidden=!moving || controls[flag].wrapper.hidden || !opts[flag];
+      input.placeholder=String(opts.stride);
+    }
+    bandField.hidden=controls.bandPoints.wrapper.hidden=controls.bandMos.wrapper.hidden=!opts.band;
+    controls.cubeStride.wrapper.hidden=!opts.cube && !opts.espCube;
   }
-  function applyOutput(values) {
+  function applyValues(values) {
     for (const [key,value] of Object.entries(values)) {
       opts[key]=value;
       const {node}=controls[key];
@@ -353,6 +531,56 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
       else node.value=value;
     }
     syncFields();compute();
+  }
+  function gridRecommendation(result) {
+    if (result) return cp2kGridAdvice(result.kinds);
+    try {
+      return cp2kGridAdvice(cp2kGeometryKinds(frame).map(kind=>{
+        const library=cp2kLibraryFor(kind.element,opts.functional), override=opts.overrides[kind.name];
+        return {...kind,basis:override?.basis || library.preferred,potential:override?.potential || library.potential};
+      }));
+    } catch {return undefined;}
+  }
+  function renderDelivery(result) {
+    const advice=gridRecommendation(result);
+    useGridAdvice.disabled=!advice?.complete || !advice.cutoff;
+    gridStarting.textContent=advice?.complete && advice.cutoff ? '当前体系的经验初值：'+advice.cutoff+' / '+advice.relative+' Ry' :
+      '部分种类缺少已知适用的经验初值，请根据所选基组和赝势填写。';
+    gridAdvice.replaceChildren(...(advice?.rows ?? []).map(row=>create('li','',
+      row.name+' · '+(row.basis || '—')+' · '+(row.cutoff ? row.cutoff+' / '+row.relative+' Ry · ' : '')+row.reason)));
+
+    const restart=result?.restartReview ?? cp2kRestartReview(opts,frame);
+    const info=restart.info;
+    const restartRows=restart.fields.map(row=>row.label+' ← '+opts.restartFile+' · '+
+      (row.available===true ? '已核对' : row.available===false ? '缺失' : '待核对'));
+    if (info) restartRows.unshift(info.atoms+' 个原子 · '+(info.ensemble || '—')+' · '+(info.step ?? '—')+' 步 · '+(info.time ?? '—')+' fs');
+    if (!opts.restartFile || !opts.restartPositions) restartRows.push('坐标 ← 当前工作台结构');
+    if (!opts.restartFile || !opts.restartCell) restartRows.push('晶胞 ← 当前输入');
+    if (opts.wavefunction) restartRows.push('SCF 初猜 ← '+opts.wavefunction+' · 需在目标机核对波函数');
+    restartSummary.replaceChildren(...restartRows.map(text=>create('li','',text)));
+    const outputs=(result?.outputSchedule ?? []).filter(item=>item.enabled)
+      .map(item=>item.label+' · '+item.pattern+' · '+item.iteration+' / '+item.interval);
+    if (result) {
+      if (opts.printForce && opts.run==='ENERGY_FORCE') outputs.push('主日志 · 原子力');
+      if (opts.printStress) outputs.push('主日志 · 应力张量');
+      if (opts.mulliken || opts.hirshfeld) outputs.push('主日志 · 原子布居');
+      if (opts.pdos) outputs.push('*.pdos · 投影态密度');
+      if (opts.band) outputs.push(opts.project+'-bands.bs · 能带路径');
+      if (opts.cube || opts.espCube) outputs.push('*.cube · 网格间隔 '+opts.cubeStride);
+    }
+    expectedOutputs.replaceChildren(...outputs.map(text=>create('li','',text)));
+    createArchive.disabled=busy || !result;
+    if (!saveArchive || !delivery.classList.contains('is-active')) return;
+    let plan;
+    try {if (result) plan=cp2kPackagePlan(result,opts.project,attachments);}
+    catch (error) {manifestPreview.replaceChildren(create('li','',error.message));createArchive.disabled=true;packagePreview.textContent='';return;}
+    const locations={packed:'已打包','target-data':'由目标 CP2K 数据目录提供',external:'目标机器外部路径，需确认',missing:'待补齐相对路径'};
+    manifestPreview.replaceChildren(...(plan ? [
+      ...plan.files.filter(file=>file.text!==undefined).map(file=>create('li','',file.name)),
+      ...plan.dependencies.map(item=>create('li','',item.key+': '+item.value+' · '+locations[item.status]))
+    ] : []));
+    const main=plan?.files[0].text ?? '';
+    packagePreview.textContent=main.slice(0,120000)+(main.length>120000 ? '\n…' : '');
   }
   function updateViewer(geometry=validResult?.frame ?? frame) {
     viewport.update(geometry,picked.at(-1) ?? -1,[],{
@@ -402,6 +630,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     status.textContent=error || '可导出 '+opts.project+'.inp';
     status.dataset.error=String(Boolean(error));
     warnings.replaceChildren(...((result?.warnings ?? []).map(text=>create('li','',text))));
+    renderDelivery(result);
     preview.value=result ? result.text.slice(0,120000)+(result.text.length>120000 ? '\n! 预览到此，导出包含完整坐标。' : '') : '';
     const geometry=result?.frame ?? frame;
     const key=JSON.stringify([geometry.cell,geometry.pbc,geometry.origin]);
@@ -412,8 +641,14 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     }
     const fixed=frame.atoms.filter(atom=>atom.movable?.some(value=>!value)).length;
     const cell=geometry.cell?.map(axis=>Math.hypot(...axis).toFixed(2)).join(' × ');
+    const vacuum=result && opts.periodic!=='XYZ' ? ['X','Y','Z'].flatMap((axis,i)=>{
+      if (opts.periodic.includes(axis)) return [];
+      let low=Infinity,high=-Infinity;
+      for (const atom of geometry.atoms) {low=Math.min(low,atom.position[i]);high=Math.max(high,atom.position[i]);}
+      return [axis+' '+Math.max(0,Math.hypot(...geometry.cell[i])-(high-low)).toFixed(2)+' Å'];
+    }) : [];
     geometryInfo.textContent=[frame.atoms.length+' 个原子',fixed+' 个含固定轴',
-      cell && cell+' Å',result && 'Poisson '+result.solver,
+      cell && cell+' Å',vacuum.length && '非周期方向的剩余盒长 '+vacuum.join(' / '),result && 'Poisson '+result.solver,
       result?.electrons!=null && result.electrons+' 个价电子'].filter(Boolean).join(' · ');
     return result;
   }
@@ -423,7 +658,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   async function archive(name,files) {
     try {
       const response=await saveArchive(name,files);
-      if (!disposed) status.textContent=response?.cancelled ? '已取消保存。' : '已保存 '+name+'。';
+      if (!disposed) status.textContent=response?.cancelled ? '已取消保存。' : '项目包已保存 '+name+'。';
     } catch(error) {
       if (!disposed) {status.dataset.error='true';status.textContent=error.message;}
     }
@@ -467,7 +702,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   dialog.addEventListener('close',()=>{
     disposed=true;
     if (request) win.cancelAnimationFrame(request);
-    closeAdvanced?.();closeNeb?.();viewport.dispose();dialog.remove();
+    closeAdvanced?.();closeNeb?.();closeTemplate?.();viewport.dispose();dialog.remove();
   },{once:true});
   buildKinds();syncFields();renderConstraints();updatePicked();dialog.showModal();compute();
   return ()=>{if (dialog.open) dialog.close();};

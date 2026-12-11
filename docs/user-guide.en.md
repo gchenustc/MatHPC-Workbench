@@ -81,6 +81,10 @@ Start the desktop app and use Settings → Language → English. Return to Setti
 
 ### 1.4 Remote folders, sorting, filters, and favorites
 
+**File system used / total** under the path shows capacity for the remote file system containing the current folder. It may include other users’ data. The app reads capacity after displaying the file list and checks again when you refresh the folder.
+
+![File-system capacity in the remote files window](images/181-remote-capacity-en.png)
+
 1. Choose a server from Files.
 2. Use breadcrumbs, Home, Up, or Path to navigate, and Refresh to reload.
 3. Filter the current folder, sort by name, time, or size, toggle dotfiles, and adjust toolbar icon size.
@@ -1022,8 +1026,14 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 5. Choose PRINT_LEVEL and trajectory, energy, force or restart print intervals suited to downstream analysis.
 6. Expand **Parameter value guide** in Electronic structure or Calculation parameters. Hover or focus a control to see what it changes, its units, and trial values. For an existing input, open the project editor's parameter tree to see the same help and the CP2K 9.1 defaults.
 7. For grid convergence, first test different CUTOFF values at REL_CUTOFF 60 Ry, then test REL_CUTOFF with CUTOFF fixed. Check forces and stress as well as energy when optimizing. Validate final settings on your own system. [CP2K grid convergence tutorial](https://manual.cp2k.org/trunk/methods/dft/cutoff.html)
+8. Under Electronic structure, review suggested CUTOFF and REL_CUTOFF values for each KIND. The standard MOLOPT/GTH starting point follows Multiwfn at 350 / 50 Ry. Compact valence shells, transition metals, semicore electrons, and larger basis sets use more conservative values. Select **Use suggested starting values** to fill the form. For unmatched custom combinations, enter values appropriate for your basis set and potential.
+9. Check the periodic directions, Poisson solver, and remaining box length on nonperiodic axes under System. Three-dimensional cell optimization supports constraining cell components, keeping cell angles, and setting the pressure tolerance. For MD, choose isotropic `NPT_I` or flexible-cell `NPT_F`.
+10. Choose independent intervals for positions, cells, forces, stress, thermodynamics, and restart records under Output. Blank intervals follow the shared setting. Restart intervals start at 20 and 100 steps. The variable-cell preset aligns position and cell intervals. To print bands, enter a label and three fractional reciprocal coordinates on each line and use blank lines to split disconnected paths. Charge and real-space output controls include populations, electron density CUBE, electrostatic potential CUBE, and grid stride.
+11. Under Calculation parameters, choose a fresh run, an MD continuation, or manual restart inheritance. Read the `.restart` file to review atom order, coordinates, cell, velocities, and counters. A `.wfn` supplies the electronic guess. Check compatibility with the calculation and target computer.
 
 ![CP2K parameter value guide](images/152-cp2k-numeric-guide-en.png)
+
+![Suggested grid starting values by element, basis, and potential](images/177-cp2k-grid-starting-values-en.png)
 
 ![Build CP2K inputs and configure printing, figure 1](images/08-cp2k-input.png)
 
@@ -1039,6 +1049,7 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 3. Edit comments and advanced directives in Source and switch include files from the project tree.
 4. Use Structure sync to stage the workbench cell, coordinates, and groups after reviewing a diff.
 5. Undo staged edits and review individual project files.
+6. In **Fragment library → Whole-project templates**, give the input a name and save it with its readable relative files. Choose **Reuse local CP2K template** from the generator’s System tab. Select coordinates, cell, and fixed axes as needed, and enter a new project name if desired. Review the file-by-file diff and export a copy. When replacing a structure with a different atom count or order, rebuild fixed-atom indices and inspect any remaining indexed references.
 
 [Screenshot 53](images/53-project-sync.png)
 
@@ -1072,6 +1083,9 @@ When the WSL check cannot enter the directory or find CP2K, correct that field a
 1. Save a standalone INP or use project ZIP to keep project files and relative includes together.
 2. Choose a parameter and values for a convergence sweep and inspect the subcases and manifest before exporting the scan ZIP.
 3. After running the jobs, reopen the manifest to summarize the logs.
+4. Open **Project export** in the generator to preview the entry INP and review dependencies. Attach the files you want to include. The input references `method.inc`, `structure.inc`, and optional `constraints.inc`. The `manifest.json` lists packed files and external dependencies. Run CP2K from the extracted project folder and supply the external files recorded in the manifest.
+
+![CP2K project export and dependency review](images/179-cp2k-project-export-en.png)
 
 [Screenshot 52](images/52-cp2k-scan-builder.png)
 

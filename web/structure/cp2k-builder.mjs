@@ -2,6 +2,7 @@ import {cp2kKinds} from './cp2k-basis.mjs';
 import {exportCp2kPair} from './cp2k-input.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
 import {checkedCp2kPath,cp2kCollectiveText} from './cp2k-workflows.mjs';
+import {cp2kMotionOutputs,cp2kRestartReview,parseCp2kBandPath} from './cp2k-delivery.mjs';
 
 const validToken=/^[\w.+-]+$/;
 const axisKeys=['X','Y','Z'];
@@ -16,6 +17,7 @@ const lengths=frame=>frame.cell?.map(v=>Math.hypot(...v));
 export const cp2kKindLabel=atom=>atom.label && /^[A-Za-z][\w+-]*$/.test(atom.label) ? atom.label : atom.element;
 const quoted=s=>'"'+s+'"';
 const runTypes=['ENERGY','ENERGY_FORCE','GEO_OPT','CELL_OPT','MD','VIBRATIONAL_ANALYSIS'];
+const ensembles=['NVE','NVT','NPT_I','NPT_F'];
 
 export function cp2kGeometryKinds(frame) {
   const kinds=new Map();
@@ -51,10 +53,13 @@ export function defaultCp2kOptions(frame,project='structure',previous) {
     optimizer:'BFGS',iterations:100,maxForce:4.5e-4,rmsForce:3e-4,maxDr:.003,rmsDr:.0015,
     steps:1000,timestep:.5,ensemble:'NVT',temperature:300,thermostatTime:100,pressure:1,barostatTime:1000,
     stride:10,printForce:false,printStress:false,printTraj:true,printEnergy:true,printCell:true,
-    mulliken:false,hirshfeld:false,pdos:false,cube:false,precision:10,vibrationDx:.01,vibrationIr:false};
+    printRestart:true,printRestartHistory:false,printIntervals:{printRestart:20,printRestartHistory:100},
+    poisson:'AUTO',keepAngles:false,cellConstraint:'NONE',pressureTolerance:100,
+    mulliken:false,hirshfeld:false,pdos:false,cube:false,espCube:false,cubeStride:2,
+    band:false,bandPath:'',bandPoints:20,bandMos:0,precision:10,vibrationDx:.01,vibrationIr:false};
   if (!previous) return options;
   const values={run:previous.runType,ensemble:previous.ensemble,print:previous.print,functional:previous.functional,optimizer:previous.optimizer};
-  const allowed={run:runTypes,ensemble:['NVE','NVT','NPT_I'],
+  const allowed={run:runTypes,ensemble:ensembles,
     print:['SILENT','LOW','MEDIUM','HIGH','DEBUG'],functional:['PBE','BLYP','PADE'],optimizer:['BFGS','LBFGS','CG']};
   for (const [key,value] of Object.entries(values)) if (allowed[key].includes(value?.toUpperCase())) options[key]=value.toUpperCase();
   for (const key of ['basisFile','potentialFile','solver','dispersionFile','unrestricted','smearing','dispersion'])
@@ -118,8 +123,9 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   if (!['PBE','BLYP','PADE'].includes(o.functional)) throw Error('请选择泛函。');
   if (!['NONE','X','Y','Z','XY','XZ','YZ','XYZ'].includes(o.periodic)) throw Error('请确认周期边界。');
   if (!['diagonalization','ot'].includes(o.solver)) throw Error('请选择 SCF 求解器。');
-  if (!['NVE','NVT','NPT_I'].includes(o.ensemble)) throw Error('请选择 MD 系综。');
-  if (o.run==='CELL_OPT' || o.run==='MD' && o.ensemble==='NPT_I') {
+  if (!ensembles.includes(o.ensemble)) throw Error('请选择 MD 系综。');
+  const npt=o.run==='MD' && ['NPT_I','NPT_F'].includes(o.ensemble);
+  if (o.run==='CELL_OPT' || npt) {
     if (o.periodic!=='XYZ') throw Error('此处的晶胞优化和 NPT 预设要求三维周期体系。');
   }
   const k=o.kpoints.map((n,i)=>number(n,'k 点 '+axisKeys[i],1,64,true));
@@ -135,6 +141,7 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   let electrons=0,electronsKnown=true;
   let initialSpin=false;
   const kindBlocks=[];
+  const appliedKinds=[];
   for (const kind of kinds) {
     const library=cp2kLibraryFor(kind.element,o.functional);
     const entry=o.overrides[kind.name] ?? {};
@@ -149,6 +156,7 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
     if (!library.basis.includes(basis) || !library.potentials.includes(potential))
       warnings.push(kind.name+' 使用自定义基组或赝势，请核对目标机器的数据文件。');
     const kindBody=['ELEMENT '+kind.element,'BASIS_SET '+basis,'POTENTIAL '+potential];
+    appliedKinds.push({...kind,basis,potential});
     if (entry.magnetization!=null && entry.magnetization!=='') {
       const magnetization=number(entry.magnetization,kind.name+' 初始磁化',-100,100);
       initialSpin ||= magnetization!==0;
@@ -177,7 +185,17 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   else scf.push(...section('DIAGONALIZATION',['ALGORITHM STANDARD']),
     ...section('MIXING',['METHOD BROYDEN_MIXING','ALPHA '+number(o.mixingAlpha,'混合系数',.00001,1),
       'NBROYDEN '+number(o.broydenHistory,'Broyden 历史长度',1,1000,true)]));
-  const poisson=o.periodic==='XYZ' ? 'PERIODIC' : o.periodic==='NONE' ? 'MT' : 'ANALYTIC';
+  const poisson=o.poisson && o.poisson!=='AUTO' ? o.poisson :
+    o.periodic==='XYZ' ? 'PERIODIC' : o.periodic==='NONE' ? 'MT' : 'ANALYTIC';
+  const validPoisson=o.periodic==='XYZ' ? ['PERIODIC'] :
+    o.periodic==='NONE' ? ['MT','ANALYTIC','MULTIPOLE'] : ['ANALYTIC',...(o.periodic.length===2 ? ['MT'] : [])];
+  if (!validPoisson.includes(poisson)) throw Error('所选 Poisson 求解器与周期方向不相容。');
+  if (poisson==='MT' && axisKeys.some((axis,i)=>{
+    if (o.periodic.includes(axis)) return false;
+    let lo=Infinity,hi=-Infinity;
+    for (const atom of geometry.atoms) {lo=Math.min(lo,atom.position[i]);hi=Math.max(hi,atom.position[i]);}
+    return Math.hypot(...geometry.cell[i])<=2*(hi-lo);
+  })) warnings.push('MT 求解器需要充足真空；至少一个非周期方向的盒长未超过原子跨度的两倍，电子密度所需空间还会更大。');
   const xc=section('XC_FUNCTIONAL '+o.functional,[]);
   if (o.dispersion) {
     if (o.functional==='PADE') throw Error('D3(BJ) 预设支持 PBE 或 BLYP。');
@@ -201,20 +219,36 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   if (o.mulliken) printDFT.push(...section('MULLIKEN ON',[]));
   if (o.hirshfeld) printDFT.push(...section('HIRSHFELD ON',[]));
   if (o.pdos) printDFT.push(...section('PDOS ON',['NLUMO '+(o.solver==='ot' ? 0 : -1)]));
-  if (o.cube) printDFT.push(...section('E_DENSITY_CUBE ON',['STRIDE 2 2 2']));
+  if (o.cube || o.espCube) {
+    const stride=number(o.cubeStride ?? 2,'CUBE 网格间隔',1,64,true);
+    for (const [enabled,name] of [[o.cube,'E_DENSITY_CUBE'],[o.espCube,'V_HARTREE_CUBE']]) {
+      if (enabled) printDFT.push(...section(name+' ON',['STRIDE '+[stride,stride,stride].join(' ')]));
+    }
+  }
+  if (o.band) {
+    if (!['ENERGY','ENERGY_FORCE'].includes(o.run) || o.solver==='ot' || o.periodic==='NONE')
+      throw Error('能带路径需要有周期边界的对角化单点计算。');
+    const points=number(o.bandPoints,'每段能带点数',2,1000,true);
+    const path=parseCp2kBandPath(o.bandPath,o.periodic);
+    printDFT.push(...section('BAND_STRUCTURE',[
+      'FILE_NAME '+o.project+'-bands.bs','ADDED_MOS '+number(o.bandMos,'能带额外空轨道数',0,10000,true),
+      ...path.flatMap(([from,to])=>section('KPOINT_SET',['UNITS B_VECTOR','NPOINTS '+points,
+        'SPECIAL_POINT '+from.join(' '),'SPECIAL_POINT '+to.join(' ')]))]));
+  }
   if (printDFT.length) dft.push(...section('PRINT',printDFT));
   const pair=exportCp2kPair({...geometry,atoms:geometry.atoms.map(({force,moment,...atom})=>atom)},{
     precision:number(o.precision,'坐标小数位数',0,16,true),constraintBasis});
   const fragment=file=>file.text.trimEnd().split('\n').filter(line=>!line.startsWith('!'));
   const collective=cp2kCollectiveText(geometry,o.collective ?? []);
+  const geometryLines=fragment(pair.files[0]);
   const forceEval=['METHOD QUICKSTEP',...section('DFT',dft),
-    ...section('SUBSYS',[...fragment(pair.files[0]),...kindBlocks,...collective.definitions])];
-  const stress=o.printStress || o.run==='CELL_OPT' || o.run==='MD' && o.ensemble==='NPT_I';
+    ...section('SUBSYS',[...geometryLines,...kindBlocks,...collective.definitions])];
+  const stress=o.printStress || o.run==='CELL_OPT' || npt;
   if (stress && o.periodic!=='XYZ') throw Error('本生成器的解析应力选项用于三维周期体系。');
   if (stress) forceEval.splice(1,0,'STRESS_TENSOR ANALYTICAL');
   if (o.printForce || o.printStress) forceEval.push(...section('PRINT',[
     ...section('FORCES '+(o.printForce ? 'ON' : 'OFF'),[]),...section('STRESS_TENSOR '+(o.printStress ? 'ON' : 'OFF'),[])]));
-  const result=['! RemoteDrive-Term | CP2K 9.1 Quickstep',...section('GLOBAL',['PROJECT '+o.project,'RUN_TYPE '+o.run,'PRINT_LEVEL '+o.print]),
+  const result=['! MatHPC Workbench | CP2K 9.1 Quickstep',...section('GLOBAL',['PROJECT '+o.project,'RUN_TYPE '+o.run,'PRINT_LEVEL '+o.print]),
     '',...section('FORCE_EVAL',forceEval)];
   const motion=[],fixed=fragment(pair.files[1]);
   const moving=['GEO_OPT','CELL_OPT','MD'].includes(o.run);
@@ -227,6 +261,9 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
     if (o.epsScf>1e-8) warnings.push('振动频率对力的精度敏感。可复核结构是否为驻点，并考虑收紧 EPS_SCF 到 1e-8。');
   }
   if (collective.constraints.length && !moving) throw Error('集体约束适用于几何优化、晶胞优化和 MD。');
+  const restartReview=cp2kRestartReview(o,geometry);
+  warnings.push(...restartReview.warnings);
+  if (restartReview.error) throw Error(restartReview.error);
   if (o.restartFile) {
     const selection=[['RESTART_POS',o.restartPositions],['RESTART_CELL',o.restartCell],
       ['RESTART_VEL',o.restartVelocities],['RESTART_COUNTERS',o.restartCounters],['RESTART_THERMOSTAT',o.restartThermostat],
@@ -234,42 +271,57 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
     if (!selection.some(([,enabled])=>enabled)) throw Error('至少选择一项要从 .restart 继承的数据。');
     if (o.run!=='MD' && (o.restartVelocities || o.restartCounters)) throw Error('速度和步数续用仅用于 MD。');
     if (o.restartThermostat && (o.run!=='MD' || o.ensemble==='NVE')) throw Error('恒温器续用需要 NVT 或 NPT。');
-    if (o.restartBarostat && (o.run!=='MD' || o.ensemble!=='NPT_I')) throw Error('恒压器续用需要 NPT。');
+    if (o.restartBarostat && !npt) throw Error('恒压器续用需要 NPT。');
     const restart=checkedCp2kPath(o.restartFile,'重启文件路径');
     result.push('',...section('EXT_RESTART',['RESTART_FILE_NAME '+(/\s/.test(restart) ? quoted(restart) : restart),
       'RESTART_DEFAULT FALSE',...selection.filter(([,enabled])=>enabled).map(([key])=>key+' TRUE')]));
   }
+  const outputSchedule=cp2kMotionOutputs(o);
   if (moving) {
-    const stride=number(o.stride,'输出间隔',1,10000000,true);
-    const print=(name,on,itr)=>section(name+(on ? ' ON' : ' OFF'),on ? section('EACH',[itr+' '+stride]) : []);
+    const print=({key,enabled,interval})=>section(key+(enabled ? ' ON' : ' OFF'),
+      enabled ? section('EACH',[o.run+' '+number(interval,'输出间隔 '+key,1,10000000,true)]) : []);
+    const motionPrint=outputSchedule.filter(row=>row.key!=='ENERGY').flatMap(print);
     if (o.run==='MD') {
       const md=['ENSEMBLE '+o.ensemble,'STEPS '+number(o.steps,'MD 步数',1,100000000,true),
         'TIMESTEP [fs] '+number(o.timestep,'时间步长',.00001,10000),'TEMPERATURE [K] '+number(o.temperature,'温度',1,1000000)];
       if (o.ensemble!=='NVE') md.push(...section('THERMOSTAT',['TYPE CSVR',
         ...section('CSVR',['TIMECON [fs] '+number(o.thermostatTime,'恒温时间常数',.001,1000000)])]));
-      if (o.ensemble==='NPT_I') md.push(...section('BAROSTAT',['PRESSURE [bar] '+number(o.pressure,'外压',-100000000,100000000),
+      if (npt) md.push(...section('BAROSTAT',['PRESSURE [bar] '+number(o.pressure,'外压',-100000000,100000000),
         'TIMECON [fs] '+number(o.barostatTime,'恒压时间常数',.001,10000000)]));
-      md.push(...section('PRINT',print('ENERGY',o.printEnergy,'MD')));
-      motion.push(...section('MD',md),...section('PRINT',[
-        ...print('TRAJECTORY',o.printTraj,'MD'),...print('CELL',o.printCell,'MD'),
-        ...print('FORCES',o.printForce,'MD'),...print('STRESS',o.printStress,'MD')]));
+      md.push(...section('PRINT',print(outputSchedule.find(row=>row.key==='ENERGY'))));
+      motion.push(...section('MD',md));
     } else {
       if (!['BFGS','LBFGS','CG'].includes(o.optimizer)) throw Error('请选择优化器。');
       const opt=['OPTIMIZER '+o.optimizer,'MAX_ITER '+number(o.iterations,'优化步数',1,10000000,true),
         'MAX_DR '+number(o.maxDr,'最大位移阈值',1e-10,10),'RMS_DR '+number(o.rmsDr,'RMS 位移阈值',1e-10,10),
         'MAX_FORCE '+number(o.maxForce,'最大梯度阈值',1e-10,10),'RMS_FORCE '+number(o.rmsForce,'RMS 梯度阈值',1e-10,10)];
-      if (o.run==='CELL_OPT') opt.push('EXTERNAL_PRESSURE [bar] '+number(o.pressure,'外压',-100000000,100000000));
-      motion.push(...section(o.run,opt),...section('PRINT',[
-        ...print('TRAJECTORY',o.printTraj,'GEO_OPT'),...print('CELL',o.printCell,'GEO_OPT')]));
+      if (o.run==='CELL_OPT') {
+        const cellConstraint=o.cellConstraint || 'NONE';
+        if (!['NONE','X','Y','Z','XY','XZ','YZ'].includes(cellConstraint)) throw Error('请选择有效的晶胞分量约束。');
+        opt.push('EXTERNAL_PRESSURE [bar] '+number(o.pressure,'外压',-100000000,100000000),
+          'PRESSURE_TOLERANCE [bar] '+number(o.pressureTolerance ?? 100,'压力容差',1e-6,100000000),
+          'CONSTRAINT '+cellConstraint,'KEEP_ANGLES '+(o.keepAngles ? 'TRUE' : 'FALSE'));
+      }
+      motion.push(...section(o.run,opt));
     }
+    motion.push(...section('PRINT',motionPrint));
   }
-  if ((fixed.length || collective.constraints.length) && moving) motion.push(...section('CONSTRAINT',[...fixed,...collective.constraints]));
+  if (o.printTraj && o.printCell && (npt || o.run==='CELL_OPT') &&
+      outputSchedule.find(row=>row.key==='TRAJECTORY').interval%outputSchedule.find(row=>row.key==='CELL').interval)
+    warnings.push('变胞轨迹的晶胞间隔应整除位置轨迹间隔，否则部分位置帧可能没有同期晶胞。');
+  if (o.printTraj && !o.printCell && (npt || o.run==='CELL_OPT')) warnings.push('变胞轨迹缺少逐帧晶胞输出。');
+  const constraints=moving ? [...fixed,...collective.constraints] : [];
+  if (constraints.length) motion.push(...section('CONSTRAINT',constraints));
   if (fixed.length && !moving) warnings.push(vibration ? '振动预设使用当前结构的全部原子，固定标记未写入。' :
     '当前任务只计算电子结构，固定标记会在选择几何优化或 MD 后写入。');
   if (!frame.cell) warnings.push('已为无晶胞结构生成盒子并将其居中，请核对真空尺寸。');
   if (o.print==='SILENT') warnings.push('SILENT 会省略常用主日志摘要，后续分析可关联独立输出文件。');
   if (o.run==='ENERGY' && o.printForce) warnings.push('静态力需要选择单点能量与力（ENERGY_FORCE）。');
   if (motion.length) result.push('',...section('MOTION',motion));
-  return {text:result.join('\n')+'\n',frame:geometry,kinds,warnings,solver:poisson,
+  return {text:result.join('\n')+'\n',frame:geometry,kinds:appliedKinds,warnings,solver:poisson,
+    outputSchedule,restartReview,fragments:[
+      {name:'method.inc',lines:dft,indent:4},{name:'structure.inc',lines:geometryLines,indent:4},
+      ...(constraints.length ? [{name:'constraints.inc',lines:constraints,indent:4}] : [])
+    ],
     electrons:electronsKnown ? electrons-charge : undefined};
 }

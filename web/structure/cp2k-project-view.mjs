@@ -1,4 +1,5 @@
 import {mountPaneTabs} from './analysis-layout.mjs';
+import {cp2kTemplates,removeCp2kTemplate,saveCp2kTemplate} from './cp2k-templates.mjs';
 import {locateCp2kDiagnostics,mountCp2kCheck} from './cp2k-workflows-view.mjs';
 import {colvarTypes,cp2kMeasure,readCp2kEditableProject} from './cp2k-workflows.mjs';
 import {cp2kChangeHunks,cp2kParameterTargets,cp2kProjectChanges,cp2kSectionCaption,indexCp2kProject,stageCp2kGeometry,stageCp2kParameter,stageCp2kSnippet} from './cp2k-project.mjs';
@@ -58,7 +59,7 @@ function loadSchema() {
   }).catch(error=>{pendingSchema=undefined;throw error;});
 }
 
-export function openCp2kProjectEditor({parent,project,read,save,check,remoteDirectory,localAvailable,existingInput,structure,openStructure}) {
+export function openCp2kProjectEditor({parent,project,read,save,check,remoteDirectory,localAvailable,existingInput,structure,openStructure,template}) {
   const doc=parent.ownerDocument;
   const el=(tag,text='',cls='')=>Object.assign(doc.createElement(tag),{textContent:text,className:cls});
   const button=(label,action,cls='')=>{
@@ -87,7 +88,7 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
   const title=el('div');
   const heading=el('h2','编辑 CP2K 输入');
   heading.id='cp2k-project-heading';dialog.setAttribute('aria-labelledby',heading.id);
-  title.append(heading,el('p',existingInput || project.main));
+  title.append(heading,el('p',template ? template.name+' · '+project.main : existingInput || project.main));
   const close=button('关闭',()=>dialog.close());
   const headerActions=el('div','','cp2k-project-actions');
   if (openStructure) headerActions.append(button('在工作台打开结构',()=>void run(openStructure)));
@@ -215,6 +216,7 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
 
   const syncing=structure && mountGeometry();
   const snippetSetup=mountSnippets();
+  const refreshTemplates=mountTemplates();
   function note(message,error=false) {status.textContent=message;status.dataset.error=String(error);}
   async function run(action) {
     if (busy || disposed) return;
@@ -233,6 +235,7 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
     rawFile.disabled=rawScope.disabled=rawDirty;
     write.disabled=busy || !currentSpec || !target.value || rawDirty;
     if (syncing) syncing.disabled=busy || rawDirty || !index?.systems.length;
+    refreshTemplates();
   }
   function snapshot() {
     return {files:new Map(currentFiles),notices:[...notices],geometryReport};
@@ -490,6 +493,36 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
     files.addEventListener('change',refresh);
     return {name,refresh};
   }
+  function mountTemplates() {
+    const storage=doc.defaultView.localStorage, name=input({maxLength:80}), list=el('select');
+    const keep=button('保存当前项目为本机模板',()=>void run(async()=>{
+      if (rawDirty || !index) throw Error('请先暂存原文并修正输入。');
+      await saveCp2kTemplate(storage,name.value,current,currentFiles,read);
+      note('已保存本机 CP2K 模板。');
+    }));
+    const remove=button('删除本机项目模板',()=>{
+      if (!list.value || !doc.defaultView.confirm('删除本机项目模板「'+list.value+'」？')) return;
+      try {removeCp2kTemplate(storage,list.value);refresh();}
+      catch (error) {note(error.message,true);}
+    });
+    const area=el('details','','cp2k-builder-block'), controls=el('div','','cp2k-project-field-row');
+    controls.append(field('项目模板名',name),keep,field('已保存的项目模板',list),remove);
+    area.append(el('summary','整套项目模板'),
+      el('p','模板保存在本机。可从工作台复用主输入、包含文件和可读的相对路径结构文件。','cp2k-builder-subtle'),controls);
+    library.prepend(area);
+    function refresh() {
+      if (area.open || !list.options.length) {
+        let entries=[];
+        try {entries=cp2kTemplates(storage);} catch (error) {note(error.message,true);}
+        choose(list,[['','选择一个项目模板'],...entries.map(row=>[row.name,row.name])]);
+      }
+      keep.disabled=busy || rawDirty || !index;
+      remove.disabled=busy || !list.value;
+    }
+    area.addEventListener('toggle',refresh);
+    list.addEventListener('change',()=>{remove.disabled=busy || !list.value;});
+    return refresh;
+  }
   function renderReview() {
     const diff=cp2kProjectChanges(original,currentFiles);
     if (check) {
@@ -517,11 +550,11 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
     if (!diff.length) changes.append(el('p','尚无暂存改动。','cp2k-builder-subtle'));
     checklist.replaceChildren();
     if (geometryReport) {
-      const {mapping,oldCount,atomCount,comparesAtoms}=geometryReport;
+      const {mapping,oldCount,atomCount,comparesAtoms,hasGeometry}=geometryReport;
       const changed=mapping.map((next,i)=>next===i+1 ? '' : (i+1)+' → '+(next || '移除')).filter(Boolean);
       const summary=comparesAtoms ? '原子数 '+oldCount+' → '+atomCount+(mapping.length ? ' · '+(changed.length ?
         changed.slice(0,40).join('、')+(changed.length>40 ? ' … 共 '+changed.length+' 处' : '') : '原有编号一致') : '') :
-        '当前结构 '+atomCount+' 个原子 · 晶胞向量已暂存';
+        hasGeometry ? '当前结构 '+atomCount+' 个原子 · 晶胞向量已暂存' : '项目名已暂存';
       checklist.append(el('p',summary,'cp2k-builder-subtle'));
       if (changed.length>40) {
         const full=el('details','','cp2k-builder-block');
@@ -542,6 +575,8 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
     const system=el('select');
     const coordinates=checkbox('坐标与原子种类',true), cell=checkbox('晶胞向量'), fixed=checkbox('同步工作台固定轴');
     const confirmed=checkbox('我已核对输入和工作台结构的原子顺序');
+    const replaceTemplate=checkbox('换入不同结构并重新生成固定编号');
+    const projectName=input({maxLength:64});
     const top=el('div','','cp2k-project-field-row');
     const switches=el('div','','cp2k-project-actions');
     switches.append(coordinates.field,cell.field,fixed.field);
@@ -614,13 +649,15 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
       const report=await stageCp2kGeometry({project:{...current,documents:currentFiles},index,system:target,frame:structure.frame,
         baseline:structure.baseline,read,groups:kindRows,fixedGroups:fixedRows,collective:collectiveRows,
         options:{coordinates:coordinates.box.checked,cell:cell.box.checked,fixed:fixed.box.checked,confirmed:confirmed.box.checked,
+          projectName:projectName.value,replaceTemplate:Boolean(template && replaceTemplate.box.checked),
           precision:structure.precision,constraintBasis:structure.constraintBasis}});
       await stage(report.files,{stageNotices:[...new Set([...notices,...report.warnings])],report});
       kindRows.length=fixedRows.length=collectiveRows.length=0;showGroups();
       tabs.reveal(review);
     }),'primary');
     const setup=el('div','','cp2k-project-sync-controls');
-    setup.append(top,confirmed.field,groupPanel,el('div','','cp2k-project-actions'));setup.lastChild.append(apply);
+    setup.append(top,field('新的 PROJECT 名称（可选）',projectName),confirmed.field,
+      ...(template ? [replaceTemplate.field] : []),groupPanel,el('div','','cp2k-project-actions'));setup.lastChild.append(apply);
     const viewer=el('aside','','cp2k-project-sync-preview');
     viewer.append(canvas,el('p','拖动旋转。定义几何约束时，可按顺序点选原子。','cp2k-builder-subtle'));
     const syncLayout=el('div','','cp2k-project-sync-layout');syncLayout.append(setup,viewer);

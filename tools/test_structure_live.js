@@ -359,6 +359,11 @@ function fixture() {
                         value={path:args.path,entries};
                         break;
                     }
+                    case 'fileSystemCapacity': {
+                        assert.ok(['/',root,refFolder,scfFolder].includes(args.path));
+                        value={used:2*1024**4,total:8*1024**4};
+                        break;
+                    }
                     case 'structureRead': {
                         assert.ok([dopingPath,lammpsLog,lammpsDump,lammpsPath,slabPath,cifPath,perovskitePath,crowdedPath,outsidePath,noCellPath,pdbRoundtrip,pickPath,overlapPath,flaggedPath,crossingPath,...Object.keys(cp2kFiles)].includes(args.path));
                         const text = files.get(args.path);
@@ -5057,6 +5062,15 @@ async function exercise(cdp, f) {
     const builderSet=(label,value)=>cdp.eval(`(()=>{const node=${builderField(label)};node.value=${q(String(value))};node.dispatchEvent(new Event("input",{bubbles:true}));})()`);
     await clickText('.cp2k-builder [role=tab]','电子结构');
     await builderSet('自旋多重度',2);
+    await wait('element-aware grid advice appears',
+        'document.querySelector(".cp2k-builder .rdt-pane.is-active")?.innerText.includes("当前体系的经验初值")');
+    await clickText('.cp2k-builder button','采用经验初值');
+    await screenshot('176-cp2k-grid-starting-values',null,true);
+    await cdp.eval('window.rdtLocale.setLanguage("en")');
+    await wait('English grid recommendation',
+        'document.querySelector(".cp2k-builder .rdt-pane.is-active")?.innerText.includes("Use suggested starting values")');
+    await screenshot('177-cp2k-grid-starting-values-en',null,true);
+    await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
     assert.match(await cdp.eval(`(() => {
         const cutoff=${builderField('CUTOFF（Ry）')};
         cutoff.dispatchEvent(new PointerEvent('pointerenter'));
@@ -5073,6 +5087,23 @@ async function exercise(cdp, f) {
     await builderSet('时间步长（fs）',.25);
     await wait('input preview updates for MD with a linked structure',
         'document.querySelector(".cp2k-builder-preview").value.includes("TIMESTEP [fs] 0.25")');
+    await clickText('.cp2k-builder [role=tab]','输出');
+    await builderSet('位置轨迹间隔（步）',7);
+    await builderSet('逐帧晶胞间隔（步）',14);
+    await wait('independent CP2K file cadences are exported',`/TRAJECTORY ON[\\s\\S]*?MD 7/.test(document.querySelector(".cp2k-builder-preview").value)
+        && /CELL ON[\\s\\S]*?MD 14/.test(document.querySelector(".cp2k-builder-preview").value)`);
+    await clickText('.cp2k-builder [role=tab]','项目导出');
+    await wait('builder ZIP lists modular input and target data',
+        'document.querySelector(".cp2k-builder .rdt-pane.is-active").innerText.includes("structure.inc")');
+    await clickText('.cp2k-builder button','导出完整项目 ZIP');
+    await wait('complete project saved','window.fixture.archives.at(-1)?.name.endsWith("-project.zip")');
+    assert.match(await cdp.eval('window.fixture.archives.at(-1).text'), /manifest\.json/);
+    await screenshot('178-cp2k-project-export',null,true);
+    await cdp.eval('window.rdtLocale.setLanguage("en")');
+    await wait('English project export','document.querySelector(".cp2k-builder .rdt-pane.is-active").innerText.includes("Attach dependency files")');
+    await screenshot('179-cp2k-project-export-en',null,true);
+    await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+    await clickText('.cp2k-builder [role=tab]','计算参数');
     await screenshot('80-builder-controls', null, true);
     await screenshot('08-cp2k-input');
     const builderSaves=await cdp.eval('window.fixture.saves.length');
@@ -5130,13 +5161,36 @@ async function exercise(cdp, f) {
     await clickText('.cp2k-builder:not(.cp2k-project-editor) button','关闭');
     await button('编辑 CP2K 项目');
     await wait('workbench binds linked.inp as its editable CP2K project','document.querySelector(".cp2k-project-editor header p")?.textContent.endsWith("/linked.inp")');
+    await clickText('.cp2k-project-editor [role=tab]','片段库');
+    await clickText('.cp2k-project-editor summary','整套项目模板');
+    await cdp.eval(`(() => { const name=${projectField('项目模板名')}; name.value="fixture-template"; })()`);
+    await clickText('.cp2k-project-editor button','保存当前项目为本机模板');
+    await wait('whole-input template is saved locally','localStorage.getItem("rdt.cp2k.templates.v1")?.includes("fixture-template")');
+    await clickText('.cp2k-project-editor [role=tab]','结构同步');
     await cdp.eval(`(()=>{const coords=${projectField('坐标与原子种类')},cell=${projectField('晶胞向量')};
         coords.checked=false;cell.checked=true;})()`);
     await clickText('.cp2k-project-editor button','预览并暂存结构改动');
     await wait('geometry-only editing preserves topology references','document.querySelector(".cp2k-project-editor .cp2k-project-diff")?.textContent.includes("A [angstrom]")');
     await clickText('.cp2k-project-editor button','关闭');
+    await button('生成 CP2K 输入');
+    await clickText('.cp2k-builder button','复用本机 CP2K 模板');
+    await wait('local template chooser is open','document.querySelector(".cp2k-template-dialog")?.open');
+    await clickText('.cp2k-template-dialog button','打开模板副本');
+    await wait('stored template opens as a separate project','document.querySelector(".cp2k-project-editor header p")?.textContent.includes("fixture-template")');
+    await cdp.eval(`(() => { const coordinates=${projectField('坐标与原子种类')}, name=${projectField('新的 PROJECT 名称（可选）')};
+        coordinates.checked=false;name.value="new-project"; })()`);
+    await clickText('.cp2k-project-editor button','预览并暂存结构改动');
+    await wait('template stage uses the new name','document.querySelector(".cp2k-project-editor .cp2k-project-diff")?.textContent.includes("PROJECT new-project")');
+    await clickText('.cp2k-project-editor button','关闭');
+    await clickText('.cp2k-builder:not(.cp2k-project-editor) button','关闭');
     await button('关闭工作台');
     await listing();
+    await wait('remote storage capacity is visible','document.querySelector("#fileSystemCapacity")?.textContent.includes("2.00 TiB / 8.00 TiB")');
+    await screenshot('180-remote-capacity','#fileSystemCapacity',true);
+    await cdp.eval('window.rdtLocale.setLanguage("en")');
+    await wait('English remote storage capacity','document.querySelector("#fileSystemCapacity")?.textContent.includes("File system used / total")');
+    await screenshot('181-remote-capacity-en','#fileSystemCapacity',true);
+    await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
     await openCp2kMenu('linked.inp');await clickText('#modal button','编辑 CP2K 输入');
     await wait('source-preserving editor opened','document.querySelector(".cp2k-project-editor")?.open');
     await wait('full CP2K 9.1 keyword catalog is loaded','[...document.querySelectorAll(".cp2k-project-editor .cp2k-project-key")].some(node=>node.textContent==="PRINT_LEVEL")');

@@ -4107,6 +4107,14 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       closeCp2kBuilder=openCp2kBuilder({parent:root,frame,sourceName:path.split('/').at(-1).replace(/\.[^.]+$/,''),
         constraintBasis:latticeConstraints ? 'lattice' : 'cartesian',settings:source.cp2kSettings,
         ...cp2k,...(run && {next:{run}}),save:data=>onExport({...data,extension:'.inp'}),
+        openTemplate:cp2k?.openProject && (async (current,parent)=>{
+          const {chooseCp2kTemplate}=await import('./cp2k-templates.mjs');
+          if (disposed) return;
+          const template=await chooseCp2kTemplate(parent);
+          if (!template || disposed) return;
+          return cp2k.openProject({parent,name:template.main,template,
+            structure:{...cp2kStructureContext(frame),frame:current,baseline:undefined}});
+        }),
         openAdvanced:cp2k?.openProject && ((generated,parent)=>cp2k.openProject({parent,name:generated.name,
           text:generated.text,structure:{...cp2kStructureContext(frame),frame:generated.frame,baseline:generated.frame}}))});
     } catch(error) {if (!disposed) message('无法打开 CP2K 输入生成器：'+errorText(error),true);}

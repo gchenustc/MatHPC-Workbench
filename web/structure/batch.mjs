@@ -16,7 +16,7 @@ export function batchArchive(files) {
     const header = size => new DataView(new ArrayBuffer(size));
     let offset = 0, indexed = 0;
     for (const file of files) {
-        const name = encoder.encode(file.name), data = encoder.encode(file.text);
+        const name = encoder.encode(file.name), data = file.bytes instanceof Uint8Array ? file.bytes : encoder.encode(file.text);
         let crc = 0xffffffff;
         for (const value of data) crc = (crc>>>8) ^ crcTable[(crc^value)&255];
         crc = (crc^0xffffffff)>>>0;

@@ -307,7 +307,10 @@ export async function stageCp2kGeometry({project,index,system,frame,baseline,rea
   if (!index.systems.includes(system)) throw Error('请选择要更新的 SUBSYS。');
   if (!frame?.atoms?.length || frame.units && frame.units!=='angstrom') throw Error('请选择长度单位明确的结构。');
   const writeFixed=options.fixed || fixedGroups.length;
-  if (!options.coordinates && !options.cell && !writeFixed && !groups.length && !collective.length) throw Error('请选择要更新的内容。');
+  if (!options.coordinates && !options.cell && !writeFixed && !groups.length && !collective.length && !options.projectName)
+    throw Error('请选择要更新的内容。');
+  if (options.replaceTemplate && (!options.coordinates || !options.fixed || !options.confirmed))
+    throw Error('换入不同结构时，请核对新结构并同时同步坐标和固定轴。');
   if ((groups.length || collective.length) && !options.coordinates)
     throw Error('新增 KIND 或几何约束需要同步坐标与原子顺序。');
   const source=targetModel(project,system);
@@ -317,11 +320,11 @@ export async function stageCp2kGeometry({project,index,system,frame,baseline,rea
         source.model.coordinate.replace(/^(?:\.\/)+/,'')))
     throw Error('多个 SUBSYS 共用该 XYZ 文件，请先为目标区块设置独立的坐标路径。');
   const old=options.coordinates || writeFixed ? await getOriginalAtoms(source,project,read) : [];
-  const mapping=old.length ? originalMap(old,baseline,frame,options.confirmed) : [];
+  const mapping=options.replaceTemplate ? [] : old.length ? originalMap(old,baseline,frame,options.confirmed) : [];
   if (!options.coordinates && writeFixed && (!old.length || old.length!==frame.atoms.length || mapping.some((next,i)=>next!==i+1)))
     throw Error('固定原子编号已变化，请同时更新坐标。');
   const warnings=[], references=indexedReferences(index);
-  const reordered=old.length && (frame.atoms.length!==old.length || mapping.some((next,i)=>next!==i+1));
+  const reordered=options.replaceTemplate || old.length && (frame.atoms.length!==old.length || mapping.some((next,i)=>next!==i+1));
   const electronic=only(system.parent,'DFT');
   const density=first(electronic,'WFN_RESTART_FILE_NAME','RESTART_FILE_NAME');
   const restart=only(index.root,'EXT_RESTART');
@@ -334,6 +337,19 @@ export async function stageCp2kGeometry({project,index,system,frame,baseline,rea
       frame.cell.some((axis,i)=>axis.some((coordinate,j)=>Math.abs(coordinate-source.model.cell.cell[i][j])>1e-6)))
     warnings.push('工作台晶胞与输入不同，请核对坐标是否需要连同晶胞一并写入。');
   const patches=makePatches(project);
+  if (options.projectName) {
+    const name=options.projectName.trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(name)) throw Error('项目名以字母或数字开头，可使用 . _ -。');
+    const global=only(index.root,'GLOBAL');
+    const keys=global?.rows.filter(row=>['PROJECT','PROJECT_NAME'].includes(row.key)) ?? [];
+    if (keys.length>1) throw Error('项目有多个 PROJECT 定义，请在原文中核对。');
+    if (keys.length) {
+      const oldName=keys[0], trailing=comment(oldName.raw);
+      if (!/^\s*PROJECT(?:_NAME)?\s/i.test(oldName.raw)) throw Error('请在原文中调整使用预处理的项目名。');
+      patches.set(oldName,[indent(oldName.raw)+oldName.key+' '+name+(trailing ? '  '+trailing : '')]);
+    } else if (global) patches.insert(global,['PROJECT '+name]);
+    else patches.insert(index.root,wrap('GLOBAL',['PROJECT '+name]));
+  }
   const origin=frame.origin ?? [0,0,0];
   const atoms=frame.atoms.map(atom=>({...atom,position:atom.position.map((n,i)=>n-origin[i])}));
   for (const [i,dest] of mapping.entries()) if (dest && !atoms[dest-1].label && old[i].label &&
@@ -423,7 +439,8 @@ export async function stageCp2kGeometry({project,index,system,frame,baseline,rea
     else if (motion && additions.length) patches.insert(motion,wrap('CONSTRAINT',additions));
     else if (additions.length) patches.insert(index.root,wrap('MOTION',wrap('CONSTRAINT',additions)));
   }
-  return {files:patches.files(),mapping,oldCount:old.length,atomCount:atoms.length,comparesAtoms:Boolean(options.coordinates || writeFixed),warnings};
+  return {files:patches.files(),mapping,oldCount:old.length,atomCount:atoms.length,
+    comparesAtoms:Boolean(options.coordinates || writeFixed),hasGeometry:Boolean(options.coordinates || options.cell || writeFixed),warnings};
 }
 
 export function cp2kProjectChanges(before,after) {

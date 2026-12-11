@@ -64,6 +64,32 @@ test('project synchronization edits the included structure, maps fixed atoms and
   assert.deepEqual(api.cp2kProjectChanges(project.documents,modified.files).map(change=>change.name),['job.inp','geometry/slab.inc']);
 });
 
+test('a stored template keeps include sources and accepts explicitly replaced geometry with a new project name',async()=>{
+  const [api,{readCp2kEditableProject},{readCp2kInput,cp2kInitialSource}]=await imports;
+  const {cp2kTemplates,saveCp2kTemplate}=await import('../web/structure/cp2k-templates.mjs');
+  const items=new Map();
+  const storage={getItem:name=>items.get(name),setItem:(name,value)=>items.set(name,value)};
+  const project=await readCp2kEditableProject('/sample/job.inp',read);
+  await saveCp2kTemplate(storage,'Periodic system',project,project.documents,read);
+  const saved=cp2kTemplates(storage)[0];
+  assert.deepEqual(new Map(saved.files),sourceFiles);
+  await assert.rejects(()=>saveCp2kTemplate(storage,'periodic system',project,project.documents,read),/名称已存在/);
+  const index=api.indexCp2kProject(project);
+  const original=cp2kInitialSource(readCp2kInput(project.expanded)).getFrame(0);
+  const frame={...original,atoms:original.atoms.slice(0,2).map((atom,i)=>({...atom,movable:[i!==0,true,true]}))};
+  const options={coordinates:true,fixed:true,confirmed:true,replaceTemplate:true,projectName:'new-run',constraintBasis:'lattice'};
+  const args={project,index,system:index.systems[0],frame,read,options};
+  const staged=await api.stageCp2kGeometry(args);
+  assert.ok(staged.warnings.some(item=>item.includes('ATOMS')));
+  assert.equal(staged.files.get('job.inp').includes('@INCLUDE geometry/slab.inc'),true);
+  assert.match(staged.files.get('job.inp'),/PROJECT new-run[\s\S]*MAX_SCF 40  ! keep SCF/);
+  const generated=await readCp2kEditableProject('/sample/job.inp',file=>staged.files.get(file.slice('/sample/'.length)));
+  const model=readCp2kInput(generated.expanded);
+  assert.equal(model.atoms.length,2);
+  assert.deepEqual(model.fixed,[{mode:'X',ranges:[[1,1]]}]);
+  await assert.rejects(()=>api.stageCp2kGeometry({...args,options:{...options,fixed:false}}),/同时同步/);
+});
+
 test('schema-guided editing inserts missing sections, updates aliases and preserves repeated values',async()=>{
   const [{indexCp2kProject,cp2kParameterTargets,stageCp2kParameter},{readCp2kEditableProject}]=await imports;
   const schema=JSON.parse(await readFile(path.join(__dirname,'../web/structure/cp2k-91-schema.json'),'utf8'));

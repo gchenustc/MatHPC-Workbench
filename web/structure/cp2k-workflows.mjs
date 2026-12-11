@@ -99,13 +99,14 @@ export function patchCp2kProject(project,edits) {
   return {files,changes};
 }
 
-export function cp2kDependencies(text) {
+export function cp2kDependencies(text,{detailed=false}={}) {
   // Pass the preprocessed input when includes and variables are already resolved.
   const matches=text.matchAll(/^\s*(BASIS_SET_FILE_NAME|POTENTIAL_FILE_NAME|PARAMETER_FILE_NAME|COORD_FILE_NAME|CELL_FILE_NAME|RESTART_FILE_NAME|WFN_RESTART_FILE_NAME)\s+(?:"([^"]+)"|'([^']+)'|([^\s!#]+))/gim);
   const dataKeys=new Set(['BASIS_SET_FILE_NAME','POTENTIAL_FILE_NAME','PARAMETER_FILE_NAME']);
   return [...new Map([...matches].map(([,key,a,b,c])=>{
     const value=a ?? b ?? c, data=dataKeys.has(key.toUpperCase());
-    return [(data ? 'data:' : 'file:')+value,{value,data}];
+    return [detailed ? key.toUpperCase()+':'+value : (data ? 'data:' : 'file:')+value,
+      detailed ? {key:key.toUpperCase(),value,data} : {value,data}];
   })).values()];
 }
 

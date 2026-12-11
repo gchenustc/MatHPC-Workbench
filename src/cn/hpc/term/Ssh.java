@@ -408,6 +408,7 @@ public final class Ssh implements AutoCloseable {
             ch.setInputStream(null);
             ByteArrayOutputStream err = new ByteArrayOutputStream();
             ch.setErrStream(err);
+            InputStream in = ch.getInputStream();
             ch.connect(15000);
 
             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -415,7 +416,6 @@ public final class Ssh implements AutoCloseable {
             long total = 0;
             boolean truncated = false;
             long deadline = System.currentTimeMillis() + Math.max(1000, timeoutMs);
-            InputStream in = ch.getInputStream();
             while (true) {
                 int avail = in.available();
                 if (avail > 0) {

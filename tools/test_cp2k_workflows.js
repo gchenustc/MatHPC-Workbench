@@ -64,6 +64,84 @@ test('collective atoms and internal units match the generated structure; restart
   assert.throws(()=>buildCp2kInput(frame,{...settings,run:'ENERGY',collective:[]}),/仅用于 MD/);
 });
 
+test('variable-cell jobs emit per-file CP2K iteration keys and the modular project round-trips',async()=>{
+  const [,{buildCp2kInput,defaultCp2kOptions},,,{readCp2kInput}]=await api;
+  const {cp2kPackagePlan,cp2kPackageFiles}=await import('../web/structure/cp2k-delivery.mjs');
+  const {batchArchive}=await import('../web/structure/batch.mjs');
+  const [{readCp2kEditableProject}]=await api;
+  const sample={...frame,atoms:frame.atoms.map((atom,i)=>i===0 ? {...atom,movable:[false,true,false]} : atom)};
+  const opts={...defaultCp2kOptions(sample),run:'CELL_OPT',keepAngles:true,cellConstraint:'Z',printForce:true,
+    printStress:true,printRestartHistory:true,printIntervals:{printTraj:7,printCell:3,printForce:11,printStress:12,printRestart:20,printRestartHistory:40},
+    wavefunction:'restart.wfn',basisFile:'data/BASIS'};
+  const built=buildCp2kInput(sample,opts);
+  for (const [section,interval] of [['TRAJECTORY',7],['CELL',3],['FORCES',11],['STRESS',12],['RESTART',20],['RESTART_HISTORY',40]]) {
+    assert.match(built.text,new RegExp('&'+section+' ON\\s+&EACH\\s+CELL_OPT '+interval+'\\b'));
+  }
+  assert.doesNotMatch(built.text,/GEO_OPT /);
+  assert.match(built.text,/CONSTRAINT Z\s+KEEP_ANGLES TRUE/);
+  assert.ok(built.warnings.some(message=>message.includes('整除')));
+  assert.throws(()=>buildCp2kInput(sample,{...opts,printIntervals:{printTraj:0}}),/TRAJECTORY/);
+  const bytes=Uint8Array.of(0x00,0x80,0xff,0x44);
+  const plan=cp2kPackagePlan(built,opts.project,new Map([['restart.wfn',bytes]]));
+  assert.deepEqual(plan.files.map(file=>file.name),['structure.inp','method.inc','structure.inc','constraints.inc','restart.wfn']);
+  const input=await readCp2kEditableProject('/case/'+plan.main,file=>plan.files.find(entry=>entry.name===file.slice(6))?.text);
+  assert.deepEqual(readCp2kInput(input.expanded),readCp2kInput(built.text));
+  assert.equal(plan.dependencies.find(d=>d.value==='restart.wfn').status,'packed');
+  assert.equal(plan.dependencies.find(d=>d.value==='data/BASIS').status,'missing');
+  assert.equal(plan.dependencies.find(d=>d.value==='GTH_POTENTIALS').status,'target-data');
+  const zip=new Uint8Array(await batchArchive(cp2kPackageFiles(plan)).arrayBuffer());
+  assert.ok(Buffer.from(zip).includes(Buffer.from(bytes)));
+  const npt=buildCp2kInput(sample,{...opts,run:'MD',ensemble:'NPT_F'}).text;
+  assert.match(npt,/ENSEMBLE NPT_F[\s\S]*&BAROSTAT/);
+  assert.throws(()=>buildCp2kInput(sample,{...opts,run:'MD',ensemble:'NPT_F',periodic:'XY'}),/三维周期/);
+});
+
+test('band and charge outputs keep the SCF mesh independent and validate electrostatic periodicity',async()=>{
+  const [,{buildCp2kInput,defaultCp2kOptions}]=await api;
+  const options={...defaultCp2kOptions(frame),periodic:'XY',kpoints:[3,3,1],band:true,bandPoints:12,bandMos:4,
+    bandPath:'Γ 0 0 0\nM .5 .5 0\n\nM .5 .5 0\nX .5 0 0',espCube:true,cube:true,cubeStride:3};
+  const {text,solver}=buildCp2kInput(frame,options);
+  assert.equal(solver,'ANALYTIC');
+  assert.match(text,/SCHEME MONKHORST-PACK 3 3 1/);
+  assert.match(text,/SPECIAL_POINT GAMMA 0 0 0/);
+  assert.equal((text.match(/&KPOINT_SET\n/g) ?? []).length,2);
+  assert.match(text,/&V_HARTREE_CUBE ON\s+STRIDE 3 3 3/);
+  assert.throws(()=>buildCp2kInput(frame,{...options,poisson:'PERIODIC'}),/周期方向不相容/);
+  assert.throws(()=>buildCp2kInput(frame,{...options,bandPath:'A 0 0 0\nB 0 0 .5'}),/非周期方向/);
+});
+
+test('grid advice combines verified KIND rows without applying a heuristic to custom basis names',async()=>{
+  const {cp2kGridAdvice}=await import('../web/structure/cp2k-delivery.mjs');
+  const kinds=[
+    {name:'C',element:'C',basis:'DZVP-MOLOPT-GTH-q4',potential:'GTH-PBE-q4'},
+    {name:'O',element:'O',basis:'DZVP-MOLOPT-GTH-q6',potential:'GTH-PBE-q6'},
+    {name:'Fe_high',element:'Fe',basis:'DZVP-MOLOPT-SR-GTH-q16',potential:'GTH-PBE-q16'}
+  ];
+  const advice=cp2kGridAdvice(kinds);
+  assert.deepEqual(advice.rows.map(row=>[row.cutoff,row.relative]),[[350,50],[450,60],[600,70]]);
+  assert.deepEqual([advice.cutoff,advice.relative,advice.complete],[600,70,true]);
+  assert.equal(cp2kGridAdvice([{...kinds[0],basis:'Custom'}]).complete,false);
+});
+
+test('continuation checks velocity contents, site order and counters from the selected restart',async()=>{
+  const [,{buildCp2kInput,defaultCp2kOptions},,,{readCp2kInput}]=await api;
+  const {cp2kRestartInfo}=await import('../web/structure/cp2k-delivery.mjs');
+  const basis={...defaultCp2kOptions(frame),run:'MD',ensemble:'NVE'};
+  const {text}=buildCp2kInput(frame,basis);
+  const withData=text.replace('&END SUBSYS','&VELOCITY\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n&END VELOCITY\n&END SUBSYS')
+    .replace('ENSEMBLE NVE','ENSEMBLE NVE\nSTEP_START_VAL 17\nTIME_START_VAL [fs] 8.5');
+  const restartInfo=cp2kRestartInfo('job.restart',readCp2kInput(withData));
+  const configuration={...basis,restartMode:'continue',restartFile:'job.restart',restartPositions:true,
+    restartCell:true,restartVelocities:true,restartCounters:true,restartInfo};
+  assert.equal(restartInfo.step,17);
+  assert.equal(restartInfo.time,8.5);
+  assert.match(buildCp2kInput(frame,configuration).text,/RESTART_COUNTERS TRUE/);
+  assert.throws(()=>buildCp2kInput({...frame,atoms:frame.atoms.slice().reverse()},configuration),/KIND 顺序不匹配/);
+  const damaged=cp2kRestartInfo('job.restart',readCp2kInput(withData.replace('0 0 0','NaN 0 0')));
+  assert.equal(damaged.hasVelocities,false);
+  assert.throws(()=>buildCp2kInput(frame,{...configuration,restartInfo:damaged}),/缺少已勾选/);
+});
+
 test('scan output reads only one complete, converged project and computes vector force differences',async()=>{
   const [{parseCp2kScan,cp2kScanCases,validateScanManifest},{defaultCp2kOptions},,{cp2kScanRun,compareCp2kScan,cp2kScanDat}]=await api;
   const cases=cp2kScanCases(defaultCp2kOptions(frame),parseCp2kScan('350 450','40,50','1x1x1','1e-6'));

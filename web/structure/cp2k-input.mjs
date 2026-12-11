@@ -176,8 +176,9 @@ export function readCp2kInput(text,{allowBare=false}={}) {
     })};
   const dynamicCell=/CELL_OPT/i.test(settings.runType ?? '') || /NPT|NPH/i.test(settings.ensemble ?? '');
   const velocities=section(subsys,'VELOCITY');
-  const hasVelocities=Boolean(atoms.length && velocities &&
-    velocities.rows.filter(row=>row[0].toUpperCase()!=='UNIT').length===atoms.length);
+  const velocityRows=velocities?.rows.filter(row=>row[0].toUpperCase()!=='UNIT') ?? [];
+  const hasVelocities=Boolean(atoms.length && velocityRows.length===atoms.length &&
+    velocityRows.every(row=>row.length===3 && row.every(value=>Number.isFinite(num(value)))));
   return {atoms,cell,coordinate,format,fixed:fixedRules(root,warnings),settings,warnings,replicated,dynamicCell,hasVelocities};
 }
 
@@ -195,7 +196,7 @@ export function cp2kOutputSchedule(text) {
   return [
     ['轨迹',section(printing,'TRAJECTORY')],['晶胞',section(printing,'CELL')],
     ['力轨迹',section(printing,'FORCES')],['应力轨迹',section(printing,'STRESS')],
-    ['热力学',section(section(md,'PRINT'),'ENERGY')],['结构重启',section(printing,'RESTART')],
+    ['热力学',section(section(md,'PRINT'),'ENERGY')],['结构重启',section(printing,'RESTART')],['历史重启快照',section(printing,'RESTART_HISTORY')],
     ['主日志原子力',section(forced,'FORCES')]
   ].filter(([,block])=>block).map(([name,block])=>({name,level:block.args[0] || undefined,
     filename:keyword(block,'FILENAME')[0],last:keyword(block,'ADD_LAST')[0],each:stride(block)}));

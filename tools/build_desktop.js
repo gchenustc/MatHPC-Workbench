@@ -93,6 +93,7 @@ fs.copyFileSync(path.join(ROOT, 'electron', launcherName), path.join(OUT, launch
 console.log('copying runtime (build/lib/web)…');
 const RT = path.join(APP, 'runtime');
 fs.mkdirSync(RT, { recursive: true });
+fs.copyFileSync(path.join(ROOT, 'VERSION'), path.join(RT, 'VERSION'));
 const classes = path.join(RT, 'build');
 fs.mkdirSync(classes);
 execFileSync(javac, ['--release', '11', '-encoding', 'UTF-8', '-cp',

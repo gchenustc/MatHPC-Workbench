@@ -7,29 +7,34 @@ rdt_probe_library() {
     rdt_name=$4
     shift 4
     rdt_state=missing-file
-    rdt_unresolved=
     for rdt_requested do
         case "$rdt_requested" in
             /*) rdt_file=$rdt_requested ;;
             *) rdt_file=$PWD/$rdt_requested ;;
         esac
-        if [ ! -f "$rdt_file" ] || [ ! -r "$rdt_file" ]; then
+        if [ ! -e "$rdt_file" ]; then
             case "$rdt_requested" in
-                /*) continue ;;
+                /*) ;;
+                *)
+                    if [ -z "${CP2K_DATA_DIR+x}" ]; then
+                        rdt_state=unknown
+                        break
+                    fi
+                    case "$CP2K_DATA_DIR" in
+                        '') ;;
+                        /*) rdt_file=$CP2K_DATA_DIR/$rdt_requested ;;
+                        *) rdt_file=$PWD/$CP2K_DATA_DIR/$rdt_requested ;;
+                    esac ;;
             esac
-            if [ -z "${CP2K_DATA_DIR:-}" ]; then
-                rdt_unresolved=yes
-                continue
-            fi
-            case "$CP2K_DATA_DIR" in
-                /*) rdt_file=$CP2K_DATA_DIR/$rdt_requested ;;
-                *) rdt_file=$PWD/$CP2K_DATA_DIR/$rdt_requested ;;
-            esac
-            [ -f "$rdt_file" ] && [ -r "$rdt_file" ] || continue
+        fi
+        # CP2K opens each file in order and stops if it cannot be opened.
+        if [ ! -f "$rdt_file" ] || [ ! -r "$rdt_file" ]; then
+            rdt_state=missing-file
+            break
         fi
         case "$rdt_file" in
             *"$(printf '\t')"*|*'
-'*) rdt_unresolved=yes; continue ;;
+'*) rdt_state=unknown; break ;;
         esac
         rdt_state=missing-entry
         if ! rdt_record=$(LC_ALL=C RDT_NAME="$rdt_name" RDT_ELEMENT="$rdt_element" RDT_TYPE="$rdt_type" awk '
@@ -72,18 +77,13 @@ rdt_probe_library() {
                 else if (matches) print "ok",line,canonical,(valence ? valence : tag ? tag : "-")
             }
         ' "$rdt_file" 2>/dev/null); then
-            rdt_unresolved=yes
-            continue
+            rdt_state=unknown
+            break
         fi
         if [ -n "$rdt_record" ]; then
-            if [ -n "$rdt_unresolved" ]; then
-                printf 'RDT_LIB_%s=unknown\n' "$rdt_id"
-            else
-                printf 'RDT_LIB_%s=%s\t%s\n' "$rdt_id" "$rdt_record" "$rdt_file"
-            fi
+            printf 'RDT_LIB_%s=%s\t%s\n' "$rdt_id" "$rdt_record" "$rdt_file"
             return
         fi
     done
-    if [ -n "$rdt_unresolved" ]; then rdt_state=unknown; fi
     printf 'RDT_LIB_%s=%s\n' "$rdt_id" "$rdt_state"
 }

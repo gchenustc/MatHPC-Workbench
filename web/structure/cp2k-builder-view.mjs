@@ -456,7 +456,8 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     grid(label('CUTOFF（Ry）',sweepInputs.cutoff,'cutoff'),label('REL_CUTOFF（Ry）',sweepInputs.relative,'relativeCutoff'),
       label('k 点网格',sweepInputs.kpoints,'kpoints'),label('EPS_SCF',sweepInputs.eps,'epsScf')),
     button('导出扫描项目 ZIP',()=>void exportScan()),scanStatus));
-  if (preflight) workflow.append(mountCp2kCheck({doc,...preflight,getInput:()=>compute()?.text}));
+  const preflightPanel=preflight && mountCp2kCheck({doc,...preflight,getInput:()=>compute()?.text});
+  if (preflightPanel) workflow.append(preflightPanel.pane);
   if (loadNebEndpoint && saveArchive) workflow.append(block('NEB 路径',
     create('p','cp2k-builder-subtle','使用当前工作台结构为起点，加载终点并核对图像。电子结构沿用此表单。'),
     button('配置 NEB 输入',async()=>{
@@ -659,6 +660,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     try {result=buildCp2kInput(frame,opts,{constraintBasis});}
     catch(issue) {error=issue.message;}
     validResult=result;
+    preflightPanel?.invalidate(result?.text);
     local.disabled=remote.disabled=copy.disabled=advanced.disabled=busy || !result;
     status.textContent=error || '可导出 '+opts.project+'.inp';
     status.dataset.error=String(Boolean(error));

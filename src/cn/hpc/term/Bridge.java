@@ -17,6 +17,7 @@ import java.util.regex.*;
 public final class Bridge {
     private final Store store;
     private final Ssh ssh;
+    private final String appVersion;
     // Interactive requests must not queue behind background polling (job watches, refresh).
     private final ExecutorService worker = Executors.newFixedThreadPool(6, r -> {
         Thread t = new Thread(r, "rdt-worker");
@@ -26,7 +27,20 @@ public final class Bridge {
     private BiConsumer<String,Object> eventSink = (n, d) -> {};
     private String editServer = "";
 
-    public Bridge(Store store, Ssh ssh) { this.store = store; this.ssh = ssh; }
+    public Bridge(Store store, Ssh ssh) {
+        this.store = store;
+        this.ssh = ssh;
+        this.appVersion = readAppVersion(Paths.get(store.rootPath(), "VERSION"));
+    }
+
+    private static String readAppVersion(Path file) {
+        try {
+            String version = Files.readString(file).trim();
+            return version.matches("\\d+\\.\\d+\\.\\d+") ? version : "";
+        } catch (IOException ignored) {
+            return "";
+        }
+    }
     public void onEvent(BiConsumer<String,Object> sink) { this.eventSink = sink; }
     public void event(String name, Object data) { eventSink.accept(name, data); }
     public void setEditServer(String s) { this.editServer = s; }
@@ -76,7 +90,11 @@ public final class Bridge {
         return m;
     }
 
-    private LinkedHashMap<String,Object> state() { return store.publicDb(ssh.connectedId(), editServer, true); }
+    private LinkedHashMap<String,Object> state() {
+        LinkedHashMap<String,Object> state = store.publicDb(ssh.connectedId(), editServer, true);
+        state.put("appVersion", appVersion);
+        return state;
+    }
 
     private Object execute(String a, LinkedHashMap<String,Object> p) throws Exception {
         switch (a) {
@@ -925,13 +943,14 @@ public final class Bridge {
                     String value = Json.opt(row, "value");
                     if (value.isEmpty() || value.length() > 1024 || value.matches("(?s).*[\\p{Cntrl}].*"))
                         throw new IOException("输入包含无效的配套文件路径");
-                    script.append("if [ -f ").append(Ssh.shellQuote(value)).append(" ] && [ -r ")
-                            .append(Ssh.shellQuote(value)).append(" ]; then printf 'RDT_DEP_").append(i).append("=ok\\n'; ");
+                    String file = Ssh.shellQuote(value);
+                    script.append("if [ -f ").append(file).append(" ] && [ -r ")
+                            .append(file).append(" ]; then printf 'RDT_DEP_").append(i).append("=ok\\n'; ");
                     if (Json.bool(row.get("data")) && !value.startsWith("/")) {
-                        script.append("elif [ -n \"\u0024{CP2K_DATA_DIR:-}\" ] && [ -f \"$CP2K_DATA_DIR/\"")
-                                .append(Ssh.shellQuote(value)).append(" ] && [ -r \"$CP2K_DATA_DIR/\"")
-                                .append(Ssh.shellQuote(value)).append(" ]; then printf 'RDT_DEP_").append(i).append("=ok\\n'; ");
-                        script.append("elif [ -z \"\u0024{CP2K_DATA_DIR:-}\" ]; then printf 'RDT_DEP_").append(i)
+                        script.append("elif [ ! -e ").append(file).append(" ] && [ -n \"$CP2K_DATA_DIR\" ] && [ -f \"$CP2K_DATA_DIR/\"")
+                                .append(file).append(" ] && [ -r \"$CP2K_DATA_DIR/\"")
+                                .append(file).append(" ]; then printf 'RDT_DEP_").append(i).append("=ok\\n'; ");
+                        script.append("elif [ ! -e ").append(file).append(" ] && [ -z \"${CP2K_DATA_DIR+x}\" ]; then printf 'RDT_DEP_").append(i)
                                 .append("=unknown\\n'; ");
                     }
                     script.append("else printf 'RDT_DEP_").append(i).append("=missing\\n'; fi; ");

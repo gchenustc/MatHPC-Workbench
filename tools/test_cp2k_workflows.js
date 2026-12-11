@@ -118,6 +118,67 @@ test('KIND checks retain FORCE_EVAL scope and compare actual valence and auxilia
 });
 
 const posix=process.env.RDT_POSIX_SH || (process.platform==='win32' ? undefined : '/bin/sh');
+test('KIND lookup honors CP2K 9.1 role, form, alias and kind-specific potential file',async()=>{
+  const {cp2kLibraryPlan}=await import('../web/structure/cp2k-library.mjs');
+  const {readCp2kInput}=await import('../web/structure/cp2k-input.mjs');
+  const source=`&FORCE_EVAL
+ &DFT
+  BASIS_SET_FILE_NAME BASIS
+  POTENTIAL_FILE_NAME DEFAULT_POT
+ &END
+ &SUBSYS
+  &COORD
+   top 0 0 0
+  &END
+  &KIND top
+   ELEMENT_SYMBOL O
+   BASIS_SET ORB GTO main-q6
+   BASIS_SET AUX_FIT GTO aux-q6
+   POT GTH GTH-PBE
+   POTENTIAL_FILE_NAME site-pot
+  &END
+ &END
+&END`;
+  const plan=cp2kLibraryPlan(source);
+  assert.deepEqual(plan.kinds[0].rows.map(row=>[row.role,row.name]),
+    [['orbital','main-q6'],['auxiliary','aux-q6'],['potential','GTH-PBE']]);
+  assert.deepEqual(plan.checks.map(({element,name,files})=>[element,name,files]),
+    [['O','main-q6',['BASIS']],['O','aux-q6',['BASIS']],['O','GTH-PBE',['site-pot']]]);
+  assert.equal(readCp2kInput(source).atoms[0].element,'O');
+  assert.equal(readCp2kInput(source).settings.kinds[0][4].auxBasis,'aux-q6');
+  assert.equal(readCp2kInput(source).settings.kinds[0][3][0],'GTH-PBE');
+});
+
+test('preflight distinguishes combined inline and external orbital data and skips ghost libraries',async()=>{
+  const {cp2kLibraryPlan}=await import('../web/structure/cp2k-library.mjs');
+  const plan=cp2kLibraryPlan(`&FORCE_EVAL
+ &DFT
+ &END
+ &SUBSYS
+  &KIND H
+   BASIS_SET NONE
+   GHOST
+  &END
+  &KIND O
+   BASIS_SET ORB reference
+   &BASIS
+    O local
+    1
+   &END
+   POTENTIAL GTH-PBE
+   &POTENTIAL
+    O GTH-PBE
+    2 4
+   &END
+  &END
+ &END
+&END`);
+  assert.deepEqual(plan.checks,[{element:'O',name:'reference',type:'basis',files:['BASIS_SET']}]);
+  assert.equal(plan.kinds[0].rows[0].state,'built-in');
+  assert.deepEqual(plan.kinds[1].rows.map(row=>[row.name,row.state]),
+    [['reference',undefined],['local','inline'],['GTH-PBE','inline']]);
+});
+
 test('target library probe reads aliases and GTH occupations without returning the library', {skip:!posix},async()=>{
   const temp=await fs.mkdtemp(path.join(os.tmpdir(),'rdt-cp2k-library-'));
   try {
@@ -139,8 +200,12 @@ test('target library probe reads aliases and GTH occupations without returning t
       'rdt_probe_library 2 potential F GTH-PBE POT',
       'rdt_probe_library 3 basis H my-alias BASIS',
       'rdt_probe_library 4 basis H my-alias absent',
+      'rdt_probe_library 6 basis C my-alias absent BASIS',
+      'rdt_probe_library 7 basis C my-alias BASIS absent',
       'unset CP2K_DATA_DIR',
-      'rdt_probe_library 5 basis C my-alias absent BASIS'
+      'rdt_probe_library 5 basis C my-alias absent BASIS',
+      'CP2K_DATA_DIR=; export CP2K_DATA_DIR',
+      'rdt_probe_library 8 basis O GTH-PBE absent BASIS'
     ].join('\n');
     const {stdout}=await promisify(execFile)(posix,['-c',script],{cwd:temp});
     assert.match(stdout,/RDT_LIB_0=ok\t6\tDZVP-MOLOPT-GTH-q6\t6\t.*\/BASIS/);
@@ -149,6 +214,9 @@ test('target library probe reads aliases and GTH occupations without returning t
     assert.match(stdout,/RDT_LIB_3=missing-entry/);
     assert.match(stdout,/RDT_LIB_4=missing-file/);
     assert.match(stdout,/RDT_LIB_5=unknown/);
+    assert.match(stdout,/RDT_LIB_6=missing-file/);
+    assert.match(stdout,/RDT_LIB_7=ok\t2\tDZVP-MOLOPT-GTH-q4/);
+    assert.match(stdout,/RDT_LIB_8=missing-file/);
     assert.doesNotMatch(stdout,/0.3 1 -2.0/);
   } finally {await fs.rm(temp,{recursive:true,force:true});}
 });

@@ -51,7 +51,7 @@ export function locateCp2kDiagnostics(text,project,{expanded=false}={}) {
   return [...locations.values()];
 }
 
-export function mountCp2kCheck({doc,check,getInput,remoteDirectory,localAvailable,existingInput,label='CP2K 9.1 预检',onStart,onResult,onFinish}) {
+export function mountCp2kCheck({doc,check,getInput,remoteDirectory,localAvailable,existingInput,label='CP2K 9.1 预检',onStart,onResult,onFinish,onInvalidate}) {
   const el=(tag,text='')=>Object.assign(doc.createElement(tag),{textContent:text});
   const details=el('details');details.className='cp2k-builder-block';
   details.append(el('summary',label));
@@ -71,14 +71,13 @@ export function mountCp2kCheck({doc,check,getInput,remoteDirectory,localAvailabl
     '填写 PATH 中的程序名或绝对路径。远程检查通过当前 SSH 连接执行。');
   const data=field('CP2K 数据目录（可选）',Object.assign(el('input'),{placeholder:'/path/to/cp2k/data'}),
     '用于核对基组、赝势和 D3 参数文件。留空时沿用运行环境的 CP2K_DATA_DIR。');
-  mode.addEventListener('change',()=>{directory.value=mode.value==='remote' ? remoteDirectory : '';});
   const run=Object.assign(el('button',existingInput ? '检查服务器上的原文件' : '检查当前输入'),{type:'button'});
   const result=el('pre');result.className='cp2k-check-result';result.hidden=true;result.setAttribute('aria-live','polite');
   const library=el('section');library.className='cp2k-library-report';library.hidden=true;
   library.setAttribute('aria-live','polite');
   const states={ok:'条目已核对','missing-entry':'文件可读但未找到条目','missing-file':'库文件缺失或不可读',
     unknown:'条目尚无法核对',duplicate:'同一文件中有重复条目',malformed:'条目头或价电子配置异常',
-    unspecified:'输入未显式指定条目','built-in':'内建势或全电子设置'};
+    unspecified:'输入未显式指定条目','built-in':'无需外部库条目',inline:'定义在输入文件内'};
   const roles={orbital:'轨道基组',auxiliary:'ADMM 辅助基组',potential:'赝势'};
   function renderLibrary(plan,text) {
     library.replaceChildren(el('h4','KIND 库条目核对'));
@@ -95,7 +94,7 @@ export function mountCp2kCheck({doc,check,getInput,remoteDirectory,localAvailabl
       const card=el('details');
       card.className='cp2k-builder-block';
       card.open=plan.kinds.length<=6 || kind.mismatch ||
-        kind.rows.some(row=>!['ok','built-in'].includes(row.state));
+        kind.rows.some(row=>!['ok','built-in','inline'].includes(row.state));
       const summary=el('summary');
       summary.append(el('span','FORCE_EVAL '+kind.force+' / KIND '+kind.name),el('span',kind.element ? ' · '+kind.element : ' · 元素待确认'));
       const list=el('ul');
@@ -120,10 +119,27 @@ export function mountCp2kCheck({doc,check,getInput,remoteDirectory,localAvailabl
     }
   }
   const selection=()=>[mode.value,directory.value.trim(),executable.value.trim(),data.value.trim()];
-  for (const field of [mode,directory,executable,data]) field.addEventListener('input',()=>{library.hidden=true;});
+  let checked;
+  function clearReport() {
+    checked=undefined;
+    library.hidden=true;
+    result.hidden=true;
+    onInvalidate?.();
+  }
+  const sameTarget=selected=>selection().every((value,i)=>value===selected[i]);
+  const invalidateTarget=()=>{if (checked && !sameTarget(checked.selected)) clearReport();};
+  mode.addEventListener('change',()=>{
+    directory.value=mode.value==='remote' ? remoteDirectory : '';
+    invalidateTarget();
+  });
+  for (const field of [directory,executable,data]) field.addEventListener('input',invalidateTarget);
+  const isCurrent=request=>sameTarget(request.selected) && request.source===getInput();
+  const stale='预检期间输入或目标环境已改变，请重新检查。';
   run.addEventListener('click',async()=>{
+    checked=undefined;
     run.disabled=true;result.hidden=false;result.textContent='正在检查语法和依赖文件…';
     library.hidden=true;
+    let request;
     try {
       onStart?.();
       const source=getInput();
@@ -131,21 +147,24 @@ export function mountCp2kCheck({doc,check,getInput,remoteDirectory,localAvailabl
       const dependencies=cp2kDependencies(source);
       const plan=cp2kLibraryPlan(source);
       const selected=selection();
+      request={source,selected};
       const [modeValue,working,program,dataDir]=selected;
       const response=await check({mode:modeValue,directory:working,executable:program,
         dataDirectory:dataDir,dependencies,libraryChecks:plan.checks,...(existingInput ? {existingInput} : {text:source})});
+      if (!isCurrent(request)) {result.textContent=stale;return;}
       if (response.error) throw Error(response.error);
-      if (selection().some((value,i)=>value!==selected[i]) || source!==getInput()) {
-        result.textContent='预检期间输入或目标环境已改变，请重新检查。';
-        return;
-      }
+      checked=request;
       result.textContent=formatCp2kCheck(response.text,dependencies);
       renderLibrary(plan,response.text);
       onResult?.({text:response.text,source,dependencies});
-    } catch(error) {result.textContent=error.message;}
+    } catch(error) {
+      const current=!request || isCurrent(request);
+      if (current) checked=request;
+      result.textContent=current ? error.message : stale;
+    }
     finally {run.disabled=false;onFinish?.();}
   });
   details.append(grid,run,library,result);
-  return details;
+  return {pane:details,invalidate(source) {if (checked && source!==checked.source) clearReport();}};
 }
 

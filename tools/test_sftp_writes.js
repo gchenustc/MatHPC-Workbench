@@ -208,6 +208,7 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
     const sshPort=await listen(ssh), rpcPort=await reservePort();
     const server={id:'sftp-fixture',name:'fixture',host:'127.0.0.1',port:sshPort,user:'fixture',mode:'password'};
     await fs.mkdir(path.join(temp,'data'));
+    await fs.writeFile(path.join(temp,'VERSION'),'91.2.3\r\n');
     await fs.writeFile(path.join(temp,'data','hpc-db.json'),JSON.stringify({servers:[server]}));
     java=spawn('java',['-Drdt.home='+temp,'-cp',['build','lib/jsch.jar','lib/bcprov.jar']
         .map(name=>path.join(runtime,name)).join(path.delimiter),'cn.hpc.term.Main','--port',String(rpcPort)],
@@ -221,6 +222,7 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
         return response.json();
     };
     const job={id:'17012',scheduler:'slurm',name:'fixture job'};
+    assert.equal((await rpc('state')).value.appVersion,'91.2.3');
     assert.equal((await rpc('watchJob',{...job,watch:true})).value.watched.length,1);
     assert.equal((await rpc('watchJob',{...job,watch:true,name:'stale name'})).value.watched[0].name,job.name);
     assert.deepEqual((await rpc('unwatchJob',job)).value.watched,[]);

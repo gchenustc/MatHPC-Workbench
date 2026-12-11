@@ -7,8 +7,8 @@ const bohr=.529177210903;
 const numeric=/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eEdD][+-]?\d+)?$/;
 const num=value=>numeric.test(value ?? '') ? Number(value.replace(/[dD]/g,'e')) : NaN;
 const element=value=>{
-  const normalized=value?.[0]?.toUpperCase()+value?.slice(1).toLowerCase();
-  return elementStyle(normalized).covalent!=null ? normalized : undefined;
+  const style=elementStyle(value);
+  return style.z ? style.symbol : undefined;
 };
 const lines=text=>String(text).replace(/^\uFEFF/,'').split(/\r\n|\n|\r/);
 const words=line=>[...line.matchAll(/"([^"]*)"|'([^']*)'|([^\s#!]+)/g)].map(match=>match[1] ?? match[2] ?? match[3]);
@@ -18,8 +18,20 @@ function strip(line) {
 }
 const section=(node,name)=>node?.sections.find(child=>child.name===name);
 const sections=(node,name)=>node?.sections.filter(child=>child.name===name) ?? [];
-const keyword=(node,name)=>node?.rows.findLast(row=>row[0].toUpperCase()===name)?.slice(1) ?? [];
+const keyword=(node,...names)=>node?.rows.findLast(row=>names.includes(row[0].toUpperCase()))?.slice(1) ?? [];
 const repeated=(node,name)=>(node?.rows ?? []).filter(row=>row[0].toUpperCase()===name).map(row=>row.slice(1));
+export function cp2kKindLibraries(node) {
+  const elementName=keyword(node,'ELEMENT','ELEMENT_SYMBOL');
+  const bases=repeated(node,'BASIS_SET').map(args=>({
+    type:args.length>1 ? args[0].toUpperCase() : 'ORB',
+    name:args.length===1 || args.length===2 || args.length===3 && /^(?:GTO|STO)$/i.test(args[1]) ? args.at(-1) : undefined
+  }));
+  const potential=keyword(node,'POTENTIAL','POT');
+  const potentialName=potential.length<=2 ? potential.at(-1) : undefined;
+  const file=keyword(node,'POTENTIAL_FILE_NAME')[0];
+  return {elementName,element:element(elementName[0] ?? node.args[0]),bases,potentialName,
+    potentialFile:file==='-' ? undefined : file};
+}
 function multiplier(unit) {
   const key=String(unit || 'angstrom').toLowerCase().replace(/[\[\]]/g,'');
   if (['angstrom','ang','a'].includes(key)) return 1;
@@ -133,9 +145,8 @@ export function readCp2kInput(text,{allowBare=false}={}) {
   const copies=mol.length ? mol : keyword(section(subsys,'CELL'),'MULTIPLE_UNIT_CELL');
   const replicated=copies.some(n=>num(n)!==1);
   if (replicated) warnings.push('输入设置了 MULTIPLE_UNIT_CELL，需选择 CP2K 已展开的实际坐标才能映射固定编号。');
-  const kinds=new Map(sections(subsys,'KIND').map(item=>[
-    item.args[0]?.toUpperCase(),element(keyword(item,'ELEMENT')[0] ?? item.args[0])
-  ]));
+  const kindSettings=sections(subsys,'KIND').map(node=>({node,...cp2kKindLibraries(node)}));
+  const kinds=new Map(kindSettings.map(kind=>[kind.node.args[0]?.toUpperCase(),kind.element]));
   const coord=section(subsys,'COORD');
   const atoms=coord ? atomRows(coord,kinds,cell) :
     allowBare && root.sections.length===0 && !warnings.length ? atomRows(root,kinds,cell,true) : [];
@@ -188,13 +199,12 @@ export function readCp2kInput(text,{allowBare=false}={}) {
     addedMos:keyword(scf,'ADDED_MOS')[0],mixingAlpha:keyword(mixing,'ALPHA')[0],broydenHistory:keyword(mixing,'NBROYDEN')[0],
     dispersion:keyword(pair,'TYPE')[0]?.toUpperCase()==='DFTD3(BJ)',dispersionFile:keyword(pair,'PARAMETER_FILE_NAME')[0],
     optimizer:keyword(optimization,'OPTIMIZER')[0],iterations:keyword(optimization,'MAX_ITER')[0],
-    kinds:sections(subsys,'KIND').map(kind=>{
-      const plusU=section(kind,'DFT_PLUS_U');
-      const bases=repeated(kind,'BASIS_SET');
-      const basis=bases.findLast(row=>row.length===1 || row[0]?.toUpperCase()==='ORB');
-      const auxBasis=bases.findLast(row=>row[0]?.toUpperCase()==='AUX_FIT')?.[1];
-      return [kind.args[0],keyword(kind,'ELEMENT'),basis?.slice(-1) ?? [],keyword(kind,'POTENTIAL'),
-        {auxBasis,magnetization:keyword(kind,'MAGNETIZATION')[0],orbital:keyword(plusU,'L')[0],u:keyword(plusU,'U_MINUS_J').join(' ')}];
+    kinds:kindSettings.map(({node,elementName,bases,potentialName})=>{
+      const plusU=section(node,'DFT_PLUS_U');
+      const basis=bases.findLast(row=>row.type==='ORB')?.name;
+      const auxBasis=bases.findLast(row=>row.type==='AUX_FIT')?.name;
+      return [node.args[0],elementName,basis ? [basis] : [],potentialName ? [potentialName] : [],
+        {auxBasis,magnetization:keyword(node,'MAGNETIZATION')[0],orbital:keyword(plusU,'L')[0],u:keyword(plusU,'U_MINUS_J').join(' ')}];
     })};
   const dynamicCell=/CELL_OPT/i.test(settings.runType ?? '') || /NPT|NPH/i.test(settings.ensemble ?? '');
   const velocities=section(subsys,'VELOCITY');

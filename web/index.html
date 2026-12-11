@@ -217,6 +217,7 @@ let db = {
     favoriteStats={},
     multiMode = false, selectedPaths = new Set(), compareFirst = null;
 let transferTab = 'active';
+let appVersion = '';
 const liveTransfers = new Map();
 const transferCancelRequests = new Set();
 let transferHistoryRequest = 0;
@@ -622,7 +623,15 @@ function nav() {
     // Remove only generated nav buttons and any previous footer, keep the brand.
     bar.querySelectorAll('button, .foot').forEach(el => el.remove());
     const foot = document.createElement('div'); foot.className = 'foot';
-    foot.textContent = 'v2.1.10 · 本地运行 · 数据仅存本机';
+    if (appVersion) {
+        const version = document.createElement('span');
+        version.dataset.rdtVerbatim = '';
+        version.textContent = 'v' + appVersion + ' · ';
+        foot.append(version);
+    }
+    const runtime = document.createElement('span');
+    runtime.textContent = '本地运行 · 数据仅存本机';
+    foot.append(runtime);
     bar.appendChild(foot);  // footer must be a child before insertBefore can target it
     const themeBtn = document.createElement('button');
     themeBtn.className = 'theme-toggle';
@@ -1097,6 +1106,10 @@ window.addEventListener('rdt-language-change',()=>{
 function abortCapacityRead() {
     capacityRead?.controller.abort();
     capacityRead=undefined;
+}
+function resetFileSystemCapacity() {
+    abortCapacityRead();
+    capacityCache.clear();
 }
 
 function showFileSystemCapacity(view,server,folder) {
@@ -4411,6 +4424,7 @@ function settings() {
     $('#notify').onclick = () => task(() => rpc('notifications'));
     $('#disconnect').onclick = () => task(async () => {
         db = await rpc('disconnect');
+        resetFileSystemCapacity();
         toast('已断开连接');
     });
     db.servers.forEach(s => {
@@ -4476,6 +4490,7 @@ function editServer(s = {}) {
         $('#saveServer').disabled = true;
         try {
             db = await rpc('saveServer', data);
+            resetFileSystemCapacity();
             closeSheet();
             page = 'home';
             render();
@@ -4490,6 +4505,7 @@ function editServer(s = {}) {
             db = await rpc('deleteServer', {
                 id: s.id
             });
+            resetFileSystemCapacity();
             if (serverId === s.id) {
                 serverId = '';
                 path = '';
@@ -5012,6 +5028,7 @@ window.addEventListener('resize', () => { if (page === 'terminal') termDoFit(); 
 task(async () => {
     if (!detachedStructure && window.rdtNative?.setUiScale) void window.rdtNative.setUiScale(readUiScale()).catch(()=>{});
     db = await rpc('state');
+    appVersion = /^\d+\.\d+\.\d+$/.test(db.appVersion ?? '') ? db.appVersion : '';
     if (detachedStructure) {
         document.body.classList.add('rdt-structure-window');
         window.addEventListener('pagehide',() => {

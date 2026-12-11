@@ -20,6 +20,7 @@ check('main.js present', fs.existsSync(path.join(APP_DIR, 'electron', 'main.js')
 
 const RT = path.join(APP_DIR, 'runtime');
 check('runtime present', fs.existsSync(RT));
+check('backend and desktop package agree on the version', fs.readFileSync(path.join(RT, 'VERSION'), 'utf8').trim() === pkg.version);
 for (const p of ['build/cn/hpc/term/Main.class', 'build/cn/hpc/term/Bridge$RegularTransfer.class', 'build/cn/hpc/term/Bridge$StagedRemoteFile.class', 'build/cn/hpc/term/TextPreview.class', 'lib/jsch.jar', 'lib/bcprov.jar', 'web/index.html', 'web/desktop-refresh.css', 'web/vendor/xterm.js', 'web/vendor/pdf.mjs', 'web/vendor/pdf.worker.mjs', 'data']) {
     check('runtime/' + p, fs.existsSync(path.join(RT, p)));
 }

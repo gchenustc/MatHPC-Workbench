@@ -83,6 +83,8 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
   const original=new Map(project.documents);
   let current=project, currentFiles=new Map(project.documents), index, schema=new Map(), disposed=false, busy=false, generation=0;
   let sectionId, keywordName, currentSpec, rawDirty=false, notices=[], history=[], geometryReport, outstandingChecks=0;
+  const draftInput=()=>!rawDirty && !current.error ? current.expanded : undefined;
+  let stagedCheck;
   const dialog=el('dialog','','cp2k-builder cp2k-project-editor cp2k-project-dialog');
   const header=el('header','','cp2k-builder-header');
   const title=el('div');
@@ -184,7 +186,7 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
     function setupLocations(holder,expanded) {
       return {onStart(){
         outstandingChecks++;holder.replaceChildren();
-      },onFinish(){outstandingChecks--;},onResult({text,source}) {
+      },onFinish(){outstandingChecks--;},onInvalidate(){holder.replaceChildren();},onResult({text,source}) {
         if (disposed) return;
         const checked=expanded ? current : project;
         if (expanded && (source!==checked.expanded || rawDirty)) {
@@ -200,16 +202,16 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
       }};
     }
     const stagedLocations=el('div','','cp2k-project-actions');
-    const stagedCheck=mountCp2kCheck({doc,check,remoteDirectory,localAvailable,label:'检查当前草稿',
-      getInput:()=>!rawDirty && !current.error && current.expanded,...setupLocations(stagedLocations,true)});
-    stagedCheck.open=true;
+    stagedCheck=mountCp2kCheck({doc,check,remoteDirectory,localAvailable,label:'检查当前草稿',
+      getInput:draftInput,...setupLocations(stagedLocations,true)});
+    stagedCheck.pane.open=true;
     diagnostics.append(stagedLocations);
     checkPane.append(checkSummary,el('p','检查展开后的草稿语法，并核对目标运行目录里可读取的依赖。ZIP 新增的坐标文件需解包到运行目录。','cp2k-builder-subtle'),
-      diagnostics,stagedCheck);
+      diagnostics,stagedCheck.pane);
     if (existingInput) {
       const existingLocations=el('div','','cp2k-project-actions');
       checkPane.append(existingLocations,mountCp2kCheck({doc,check,remoteDirectory,existingInput,
-        label:'检查服务器原文件',getInput:()=>project.expanded || project.documents.get(project.main),...setupLocations(existingLocations,false)}));
+        label:'检查服务器原文件',getInput:()=>project.expanded || project.documents.get(project.main),...setupLocations(existingLocations,false)}).pane);
     }
   }
   dialog.append(header,content,footer);parent.append(dialog);
@@ -226,6 +228,7 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
     finally {if (!disposed) {busy=false;updateButtons();}}
   }
   function updateButtons() {
+    stagedCheck?.invalidate(draftInput());
     const changed=[...currentFiles].filter(([name,text])=>text!==(original.get(name) ?? '')).length;
     inspect.textContent=changed ? '查看改动 · '+changed+' 份文件' : '查看改动';
     download.disabled=busy || !changed || rawDirty || notices.length>0 && !acknowledgment.box.checked;

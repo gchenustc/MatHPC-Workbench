@@ -1,12 +1,13 @@
-import {parseCp2kInputTree} from './cp2k-input.mjs';
+import {cp2kKindLibraries,parseCp2kInputTree} from './cp2k-input.mjs';
 import {cp2kGridAdvice} from './cp2k-delivery.mjs';
-import {elementStyle} from './visual/elements.mjs';
 
 const fields=(node,key)=>(node?.rows ?? []).filter(([name])=>name.toUpperCase()===key).map(row=>row.slice(1));
 const child=(node,name)=>node?.sections.find(section=>section.name===name);
 const token=/^[A-Za-z0-9][A-Za-z0-9_.+*(),\/-]{0,119}$/;
 const usablePath=path=>path && path.length<=1024 && !/[\x00-\x1f\x7f]/.test(path);
 const valenceTag=name=>Number(/-q(\d+)$/i.exec(name ?? '')?.[1]) || undefined;
+const basisRole=type=>({ORB:'orbital',ORBITAL:'orbital',AUX_FIT:'auxiliary'})[type] ?? type;
+const enabled=value=>/^(?:T|TRUE|YES|ON|1|\.TRUE\.)$/i.test(value ?? 'TRUE');
 
 export function cp2kLibraryPlan(source) {
   let tree;
@@ -18,7 +19,8 @@ export function cp2kLibraryPlan(source) {
   function entry(role,element,name,files) {
     const record={role,name};
     if (!name) return {...record,state:'unspecified'};
-    if (/^(?:ALL|ALL_ELECTRON|NONE)$/i.test(name) && role==='potential') return {...record,state:'built-in'};
+    if (/^NONE$/i.test(name) || role==='potential' && /^(?:ALL|ALL_ELECTRON)$/i.test(name))
+      return {...record,state:'built-in'};
     if (!element || !token.test(name) || files.some(value=>!usablePath(value))) return {...record,state:'unknown'};
     const request={type:role==='potential' ? 'potential' : 'basis',element,name,files};
     const key=JSON.stringify(request);
@@ -32,22 +34,24 @@ export function cp2kLibraryPlan(source) {
     const dft=child(force,'DFT'), system=child(force,'SUBSYS');
     if (!dft || !system) continue;
     const hf=child(child(dft,'XC'),'HF');
-    if (hf && Number(fields(hf,'FRACTION').at(-1)?.[0] ?? 1)!==0) needsLibint=true;
+    if (hf && Number((fields(hf,'FRACTION').at(-1)?.[0] ?? '1').replace(/[dD]/g,'e'))!==0) needsLibint=true;
     const basis=[...new Set(fields(dft,'BASIS_SET_FILE_NAME').map(row=>row[0]))];
     const potential=fields(dft,'POTENTIAL_FILE_NAME').at(-1)?.[0] || 'POTENTIAL';
     const auxiliary=child(dft,'AUXILIARY_DENSITY_MATRIX_METHOD');
     for (const kind of system.sections.filter(node=>node.name==='KIND')) {
       const name=kind.args[0] ?? '—';
-      const symbol=fields(kind,'ELEMENT').at(-1)?.[0] ?? name;
-      const candidate=symbol[0]?.toUpperCase()+symbol.slice(1).toLowerCase();
-      const element=/^[A-Z][a-z]?$/.test(candidate) && elementStyle(candidate).covalent!=null ? candidate : undefined;
-      const entries=fields(kind,'BASIS_SET').map(row=>row.length===1 ? ['orbital',row[0]] :
-        [row[0]?.toUpperCase()==='AUX_FIT' ? 'auxiliary' : row[0]?.toUpperCase()==='ORB' ? 'orbital' : row[0],row.length===2 ? row[1] : undefined]);
-      if (!entries.some(([role])=>role==='orbital')) entries.push(['orbital',undefined]);
-      if (auxiliary && !entries.some(([role])=>role==='auxiliary')) entries.push(['auxiliary',undefined]);
+      const {element,bases,potentialName,potentialFile}=cp2kKindLibraries(kind);
       const basisFiles=basis.length ? basis : ['BASIS_SET'];
-      const rows=[...entries.map(([role,value])=>entry(role,element,value,basisFiles)),
-        entry('potential',element,fields(kind,'POTENTIAL').at(-1)?.[0],[potential])];
+      const rows=bases.map(base=>entry(basisRole(base.type),element,base.name,basisFiles));
+      for (const inline of kind.sections.filter(node=>node.name==='BASIS'))
+        rows.push({role:basisRole(inline.args[0]?.toUpperCase() ?? 'ORB'),name:inline.rows[0]?.[1],state:'inline'});
+      if (!rows.some(row=>row.role==='orbital')) rows.push(entry('orbital',element,undefined,basisFiles));
+      if (auxiliary && !rows.some(row=>row.role==='auxiliary')) rows.push(entry('auxiliary',element,undefined,basisFiles));
+      const inlinePotential=child(kind,'POTENTIAL');
+      const noPotential=['GHOST','FLOATING_BASIS_CENTER'].some(flag=>fields(kind,flag).some(args=>enabled(args[0])));
+      rows.push(noPotential ? {role:'potential',state:'built-in'} :
+        inlinePotential ? {role:'potential',name:potentialName ?? inlinePotential.rows[0]?.[1],state:'inline'} :
+          entry('potential',element,potentialName,[potentialFile ?? potential]));
       kinds.push({name,element,force:i+1,rows});
     }
   }
@@ -79,7 +83,7 @@ export function cp2kLibraryResults(text,plan) {
     const orbital=rows.filter(row=>row.role==='orbital' && row.state==='ok');
     const mismatch=Boolean(potential?.valence && rows.some(row=>row.role!=='potential' && row.state==='ok' &&
       (row.valence ?? valenceTag(row.name)) && (row.valence ?? valenceTag(row.name))!==potential.valence));
-    const advice=potential && orbital.length===1 ? cp2kGridAdvice([{...kind,basis:orbital[0].canonical,
+    const advice=potential && orbital.length===1 && rows.filter(row=>row.role==='orbital').length===1 ? cp2kGridAdvice([{...kind,basis:orbital[0].canonical,
       potential:potential.canonical,valence:potential.valence}]).rows[0] : undefined;
     return {...kind,rows,mismatch,advice};
   });

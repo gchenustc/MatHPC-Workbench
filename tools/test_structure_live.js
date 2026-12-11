@@ -252,10 +252,10 @@ function fixture() {
     const files = new Map([[source, xdatcar], [lammpsPath, lammpsData], [slabPath, slab],
         [cifPath, symmetryCif], [perovskitePath, perovskite], [largePath,largeTrajectory],[crowdedPath,crowded],[outsidePath,outside]]);
     const transfer = { downloadHistory: [], uploadHistory: [] };
-    const state = { servers: [{ id: sid, name: 'Structure fixture', host:'demo.example.invalid', port:22, user: 'fixture', start: root, mode: 'key' }],
+    const state = { appVersion:'91.2.3',servers: [{ id: sid, name: 'Structure fixture', host:'demo.example.invalid', port:22, user: 'fixture', start: root, mode: 'key' }],
         recent: [], favorites: [], watched: [], templates: [], ...transfer };
     const unexpected = [], calls = [], sse = new Set(), assets = new Set();
-    let holdRead, holdTail, holdRpc, largeStats = 0, interruption = true;
+    let holdRead, holdTail, holdRpc, largeStats = 0, interruption = true, capacityUsed = 2;
     const reply = (res, type, body, status = 200) => {
         res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
         res.end(body);
@@ -284,6 +284,7 @@ function fixture() {
                 let value;
                 switch (action) {
                     case 'state': value = state; break;
+                    case 'disconnect': capacityUsed=3;value=state;break;
                     case 'prewarm': value = {}; break;
                     case 'favoriteStatus': value = { items: [] }; break;
                     case 'pollWatches': value = {watched: state.watched || []}; break;
@@ -361,7 +362,7 @@ function fixture() {
                     }
                     case 'fileSystemCapacity': {
                         assert.ok(['/',root,refFolder,scfFolder].includes(args.path));
-                        value={used:2*1024**4,total:8*1024**4};
+                        value={used:capacityUsed*1024**4,total:8*1024**4};
                         break;
                     }
                     case 'structureRead': {
@@ -5134,6 +5135,8 @@ async function exercise(cdp, f) {
         field.dispatchEvent(new Event('change'));
     })()`);
     await chooseCheckMode('wsl');
+    await wait('switching the preflight target clears the prior syntax and KIND reports',
+        'document.querySelector(".cp2k-check-result")?.hidden && document.querySelector(".cp2k-library-report")?.hidden');
     await builderSet('Linux 工作目录','/fixture/missing folder');
     await clickText('.cp2k-builder button','检查当前输入');
     await wait('WSL preflight shows the setup error from the desktop bridge',
@@ -5145,6 +5148,10 @@ async function exercise(cdp, f) {
         'document.querySelector(".cp2k-check-result")?.textContent.includes("语法检查通过")');
     assert.equal(await cdp.eval('window.fixture.wslChecks.at(-1).directory'),'/fixture/calculation with spaces');
     assert.match(await cdp.eval('window.fixture.wslChecks.at(-1).text'),/RUN_TYPE MD/);
+    await clickText('.cp2k-builder [role=tab]','计算参数');
+    await builderSet('时间步长（fs）',.5);
+    await wait('editing the generated input clears the previous WSL result',
+        'document.querySelector(".cp2k-builder-preview")?.value.includes("TIMESTEP [fs] 0.5") && document.querySelector(".cp2k-check-result")?.hidden');
     await chooseCheckMode('remote');
     await clickText('.cp2k-builder [role=tab]','体系');
     await builderSet('计算任务','ENERGY_FORCE');
@@ -5212,6 +5219,8 @@ async function exercise(cdp, f) {
     await wait('geometry-only editing preserves topology references','document.querySelector(".cp2k-project-editor .cp2k-project-diff")?.textContent.includes("A [angstrom]")');
     await clickText('.cp2k-project-editor button','关闭');
     await button('生成 CP2K 输入');
+    await wait('reopened builder shows the template action',
+        '[...document.querySelectorAll("dialog.cp2k-builder[open] button")].some(node=>node.textContent==="复用本机 CP2K 模板" && !node.disabled && !node.closest("[hidden]"))');
     await clickText('.cp2k-builder button','复用本机 CP2K 模板');
     await wait('local template chooser is open','document.querySelector(".cp2k-template-dialog")?.open');
     await clickText('.cp2k-template-dialog button','打开模板副本');
@@ -5230,6 +5239,15 @@ async function exercise(cdp, f) {
     await wait('English remote storage capacity','document.querySelector("#fileSystemCapacity")?.textContent.includes("File system used / total")');
     await screenshot('181-remote-capacity-en','#fileSystemCapacity',true);
     await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+    await wait('the sidebar uses the running package version',
+        'document.querySelector("#sidebar .foot")?.textContent.startsWith("v91.2.3 · ")');
+    await nav('设置');
+    await click('#disconnect');
+    await wait('disconnect finishes','document.querySelector("#messages")?.textContent.includes("已断开连接")');
+    await nav('文件');
+    await listing();
+    await wait('the previous session capacity is no longer cached',
+        'document.querySelector("#fileSystemCapacity")?.textContent.includes("3.00 TiB / 8.00 TiB")');
     await openCp2kMenu('linked.inp');await clickText('#modal button','编辑 CP2K 输入');
     await wait('source-preserving editor opened','document.querySelector(".cp2k-project-editor")?.open');
     await wait('full CP2K 9.1 keyword catalog is loaded','[...document.querySelectorAll(".cp2k-project-editor .cp2k-project-key")].some(node=>node.textContent==="PRINT_LEVEL")');
@@ -5252,6 +5270,16 @@ async function exercise(cdp, f) {
     await wait('CP2K preflight provides a clickable location in the original draft',
         '[...document.querySelectorAll(".cp2k-project-editor button")].some(button=>button.textContent==="linked.inp · 第 4 行")');
     await screenshot("55-project-preflight", null, true);
+    await clickText('.cp2k-project-editor [role=tab]','原文');
+    await cdp.eval(`(()=>{const node=document.querySelector(".cp2k-project-source");
+        node.value=node.value.replace("TYPO_TEST 42","! removed invalid keyword");node.dispatchEvent(new Event("input"));})()`);
+    await wait('editing the draft clears its completed syntax report and diagnostic links',
+        'document.querySelector(".cp2k-project-editor .cp2k-library-report + .cp2k-check-result")?.hidden && ![...document.querySelectorAll(".cp2k-project-editor button")].some(button=>button.textContent==="linked.inp · 第 4 行")');
+    await clickText('.cp2k-project-editor button','恢复到暂存版本');
+    await clickText('.cp2k-project-editor [role=tab]','预检');
+    await clickText('.cp2k-project-editor button','检查当前输入');
+    await wait('running the check again restores its diagnostic link',
+        '[...document.querySelectorAll(".cp2k-project-editor button")].some(button=>button.textContent==="linked.inp · 第 4 行")');
     await clickText('.cp2k-project-editor button','linked.inp · 第 4 行');
     assert.match(await cdp.eval('(()=>{const area=document.querySelector(".cp2k-project-source");return area.value.slice(area.selectionStart,area.selectionEnd);})()'),/TYPO_TEST/);
     await clickText('.cp2k-project-editor button','撤销上一次暂存');

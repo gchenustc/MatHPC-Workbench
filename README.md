@@ -2,9 +2,9 @@
 
 **English** · [中文 README](README.zh-CN.md)
 
-[English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases)
+[English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-[Download Windows 2.1.10](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.1.10). The workbench keeps the structure canvas and tool tabs visible together at 960 × 700. This release also adds interface scaling and fixes issues in VASP, CP2K, and LAMMPS analysis. [Changelog](CHANGELOG.md#2110--2026-12-10)
+Version 2.1.11 adds CP2K target-library checks by KIND, PBE0/HSE06 and ADMM presets, and modular project ZIPs. The Files page shows used and total capacity for the current remote filesystem. [Download Windows 2.1.11](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.1.11) · [Changelog](CHANGELOG.md#2111--2026-12-11)
 
 MatHPC Workbench, formerly RemoteDrive-Term, is a local Windows workbench for remote SSH access, structure editing, job management, and results analysis. Its main uses are preparing and editing structures for first-principles calculations, analyzing VASP and CP2K outputs, and examining molecular dynamics trajectories from LAMMPS and other supported formats. Use the desktop interface to build supercells and slabs, set atom constraints, prepare CP2K inputs, plot energies, forces, stress and temperature, and export structures, figures and DAT tables. Files, Terminal, and Jobs connect to the selected remote server through SSH/SFTP. Switch between English and Simplified Chinese in **Settings → Language**.
 
@@ -30,9 +30,11 @@ MatHPC Workbench, formerly RemoteDrive-Term, is a local Windows workbench for re
 
 The guide gives menu paths, steps, screenshots, and expected outputs. [Read the English illustrated guide](docs/user-guide.en.md)
 
+![CP2K basis set and pseudopotential preflight by KIND, with English controls](docs/images/183-cp2k-kind-library-en.png)
+
 ## Run or build
 
-Install Java 11 or newer, extract the desktop package, and launch `MatHPC-Workbench.exe` or its companion launcher from the extracted directory. Keep the executable and runtime files together. [Download a release](https://github.com/gchenustc/RemoteDrive-Term/releases)
+Install Java 11 or newer, extract the desktop package, and launch `MatHPC-Workbench.exe` or its companion launcher from the extracted directory. Keep the executable and runtime files together. [Download a release](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
 To build, install JDK 11 or newer and Node.js 22 or newer on Windows. Extract an Electron Windows runtime, then adapt and run these PowerShell commands.
 

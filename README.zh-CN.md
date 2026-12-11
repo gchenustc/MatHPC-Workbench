@@ -2,9 +2,9 @@
 
 **简体中文** · [English](README.md)
 
-[中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases)
+[中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-[下载 Windows 2.1.10](https://github.com/gchenustc/RemoteDrive-Term/releases/tag/v2.1.10)。结构工作台在 960 × 700 下可并排显示画布和工具标签。本版还加入界面缩放并修复 VASP、CP2K 和 LAMMPS 分析问题。详见[更新日志](CHANGELOG.md#2110--2026-12-10)。
+2.1.11 新增 CP2K 的逐 KIND 目标库核对、PBE0／HSE06 与 ADMM 预设，以及模块化项目 ZIP。文件窗口可查看当前远程文件系统的已用容量和总容量。 [下载 Windows 2.1.11](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.1.11) · [更新日志](CHANGELOG.md#2111--2026-12-11)
 
 MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）集成 SSH 连接、结构编辑、作业管理和结果分析。主要用途包括第一性原理计算的结构构建与编辑、VASP 和 CP2K 输出分析，以及 LAMMPS 等分子动力学轨迹的可视化与统计。你可以在本地桌面构建超胞与晶面、设置原子约束、准备 CP2K 输入、绘制能量、力、应力和温度曲线，并导出结构、图片和 DAT 数据。文件、终端和作业通过 SSH/SFTP 使用所选远程服务器。通过 **设置 → 语言** 切换简体中文和 English。
 
@@ -30,9 +30,11 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）集成 SSH 
 
 完整步骤、界面截图和常见提示见 [图文操作手册](docs/使用手册.md)。
 
+![CP2K 预检逐个 KIND 核对基组和赝势](docs/images/182-cp2k-kind-library.png)
+
 ## 运行与构建
 
-从 [GitHub Releases](https://github.com/gchenustc/RemoteDrive-Term/releases) 下载、解压桌面包，双击 `MatHPC-Workbench.exe` 或同目录的启动脚本。运行需要 Java 11 或更高版本。主程序与配套文件需要放在同一目录。
+下载并解压桌面包，双击 `MatHPC-Workbench.exe` 或同目录的启动脚本。运行需要 Java 11 或更高版本。主程序与配套文件需要放在同一目录。 [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
 从本仓库打包时，需要 Windows、JDK 11 或更高版本、Node.js 22 或更高版本，以及已解压的 Electron Windows 运行时。将示例路径改为本机路径后，在 PowerShell 中执行。
 

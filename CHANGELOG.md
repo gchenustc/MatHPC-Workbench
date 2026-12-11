@@ -4,6 +4,38 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
+## 2.1.11 · 2026-12-11
+
+### English
+
+#### CP2K input and export
+
+1. Set independent output intervals for positions, cells, forces, stress, thermodynamics, and restart files. Align position and cell output for variable-cell trajectories.
+2. Configure periodic boundaries, Poisson solvers, cell constraints, flexible-cell `NPT_F`, band paths, population analysis, and density and electrostatic-potential CUBE output.
+3. Review the required files and export modular CP2K inputs as a project ZIP. Save complete input templates locally and review atom references and constraints when applying them to edited geometry.
+4. Get suggested `CUTOFF` and `REL_CUTOFF` starting values by element, orbital basis, and pseudopotential.
+5. Verify each KIND against the libraries available over SSH or in local WSL. See which file and line matched, recognize aliases, and review missing entries and valence-count inconsistencies.
+6. Generate PBE0 and HSE06 inputs for Γ-point single-point calculations in CP2K 9.1. Enable ADMM for closed-shell systems, set per-KIND auxiliary bases, and review whether the target CP2K build reports Libint.
+
+#### Remote files
+
+1. Show used and total capacity for the filesystem that contains the current remote directory. The directory list loads independently of the capacity query.
+
+### 简体中文
+
+#### CP2K 输入与导出
+
+1. 分别设置位置、晶胞、力、应力、热力学和重启文件的输出间隔。变胞计算可对齐位置和晶胞的输出步。
+2. 设置周期边界、Poisson 求解器、晶胞约束和柔性晶胞 `NPT_F`，以及能带路径、布居分析、电子密度和静电势 CUBE 输出。
+3. 核对所需依赖后，将模块化 CP2K 输入导出为项目 ZIP。完整输入可在本机保存为模板，应用到编辑过的结构时可核对原子引用和约束。
+4. 按元素、轨道基组与赝势提供 `CUTOFF` 和 `REL_CUTOFF` 经验初值。
+5. 通过 SSH 或本机 WSL 逐个核对 KIND 所用的库条目，显示命中文件、行号和别名匹配，并提示缺失条目或价电子数不一致。
+6. 生成适用于 CP2K 9.1 Γ 点单点计算的 PBE0 和 HSE06 输入。闭壳层体系可启用 ADMM 并逐 KIND 设置辅助基组。预检会显示目标 CP2K 是否报告 Libint 支持。
+
+#### 远程文件
+
+1. 在文件窗口显示当前远程目录所在文件系统的已用容量和总容量。容量查询独立于目录列表加载。
+
 ## 2.1.10 · 2026-12-10
 
 ### English

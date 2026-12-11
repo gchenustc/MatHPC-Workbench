@@ -1030,6 +1030,10 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 9. Check the periodic directions, Poisson solver, and remaining box length on nonperiodic axes under System. Three-dimensional cell optimization supports constraining cell components, keeping cell angles, and setting the pressure tolerance. For MD, choose isotropic `NPT_I` or flexible-cell `NPT_F`.
 10. Choose independent intervals for positions, cells, forces, stress, thermodynamics, and restart records under Output. Blank intervals follow the shared setting. Restart intervals start at 20 and 100 steps. The variable-cell preset aligns position and cell intervals. To print bands, enter a label and three fractional reciprocal coordinates on each line and use blank lines to split disconnected paths. Charge and real-space output controls include populations, electron density CUBE, electrostatic potential CUBE, and grid stride.
 11. Under Calculation parameters, choose a fresh run, an MD continuation, or manual restart inheritance. Read the `.restart` file to review atom order, coordinates, cell, velocities, and counters. A `.wfn` supplies the electronic guess. Check compatibility with the calculation and target computer.
+12. Choose PBE0 or HSE06 in Electronic structure and review **Hybrid functionals and ADMM**. The presets cover CP2K 9.1 Gamma-point single points for molecules and 3D periodic systems. For periodic PBE0, check the cutoff radius and `t_c_g.dat`. HSE06 uses a fixed screening parameter of 0.11 bohr⁻¹.
+13. For a closed-shell single point, optionally enable ADMM. Set the auxiliary library and choose an AUX_FIT basis for each KIND. Suggestions for common elements come from the CP2K 9.1 data files. Use preflight to verify what is available on the target computer.
+
+![HSE06 and ADMM settings](images/185-cp2k-hybrid-en.png)
 
 ![CP2K parameter value guide](images/152-cp2k-numeric-guide-en.png)
 
@@ -1066,6 +1070,11 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 2. For a local check, choose Local WSL, enter the Linux working directory and the CP2K program name or path, and select Check current input. Set the CP2K data directory if the input needs basis sets or potentials stored there.
 3. Select a diagnostic to locate its source line.
 4. Confirm the keywords, paths and data files available in CP2K 9.1 and verify settings even after a successful preflight.
+5. Expand each atomic kind under **KIND library verification**. Review the file and line for orbital bases, ADMM auxiliary bases, and pseudopotentials. The check follows the configured basis files in input order and recognizes aliases. The GTH entry supplies its valence electron count. A basis label with `qN` is checked against the pseudopotential.
+6. Review the working directory and CP2K data directory if a file is missing. If a readable file lacks an entry, check its element and exact name. The library report and syntax result are displayed separately. Rerun preflight after changing the input or target environment.
+7. For hybrid inputs, preflight also shows whether the CP2K executable reports Libint support. When build flags are absent from the output, its status is unknown.
+
+![Basis set and pseudopotential checks by KIND](images/183-cp2k-kind-library-en.png)
 
 ![Preflight, error navigation, and version checks, figure 1](images/55-project-preflight.png)
 

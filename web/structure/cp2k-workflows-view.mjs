@@ -1,8 +1,9 @@
 import {cp2kDependencies} from './cp2k-workflows.mjs';
+import {cp2kLibraryPlan,cp2kLibraryResults,cp2kLibintStatus} from './cp2k-library.mjs';
 
 export function formatCp2kCheck(text,dependencies) {
   const status=/^RDT_CP2K_EXIT=(\d+)$/m.exec(text)?.[1];
-  const details=text.split(/\r?\n/).filter(line=>!/^RDT_(?:CP2K_EXIT|DEP_\d+)=/.test(line)).join('\n').trim();
+  const details=text.split(/\r?\n/).filter(line=>!/^RDT_(?:CP2K_EXIT|DEP_\d+|LIB_\d+)=/.test(line)).join('\n').trim();
   const success=status==='0' && /SUCCESS, the input could be parsed correctly/i.test(details);
   const version=/CP2K version ([\d.]+)/i.exec(details)?.[1];
   const hasVersion=version && /^9\.1(?:\.|$)/.test(version);
@@ -73,22 +74,78 @@ export function mountCp2kCheck({doc,check,getInput,remoteDirectory,localAvailabl
   mode.addEventListener('change',()=>{directory.value=mode.value==='remote' ? remoteDirectory : '';});
   const run=Object.assign(el('button',existingInput ? '检查服务器上的原文件' : '检查当前输入'),{type:'button'});
   const result=el('pre');result.className='cp2k-check-result';result.hidden=true;result.setAttribute('aria-live','polite');
+  const library=el('section');library.className='cp2k-library-report';library.hidden=true;
+  library.setAttribute('aria-live','polite');
+  const states={ok:'条目已核对','missing-entry':'文件可读但未找到条目','missing-file':'库文件缺失或不可读',
+    unknown:'条目尚无法核对',duplicate:'同一文件中有重复条目',malformed:'条目头或价电子配置异常',
+    unspecified:'输入未显式指定条目','built-in':'内建势或全电子设置'};
+  const roles={orbital:'轨道基组',auxiliary:'ADMM 辅助基组',potential:'赝势'};
+  function renderLibrary(plan,text) {
+    library.replaceChildren(el('h4','KIND 库条目核对'));
+    library.hidden=false;
+    if (plan.note) library.append(el('p',plan.note));
+    if (plan.needsLibint) {
+      const state=cp2kLibintStatus(text);
+      const build=el('p',state==='ok' ? '目标程序的编译标记包含 Libint。' :
+        state==='unavailable' ? '目标程序的编译标记缺少 Libint，请核对精确交换支持。' : '无法从目标程序的版本输出确认 Libint。');
+      build.dataset.state=state==='unavailable' ? 'missing-entry' : state;
+      library.append(build);
+    }
+    for (const kind of cp2kLibraryResults(text,plan)) {
+      const card=el('details');
+      card.className='cp2k-builder-block';
+      card.open=plan.kinds.length<=6 || kind.mismatch ||
+        kind.rows.some(row=>!['ok','built-in'].includes(row.state));
+      const summary=el('summary');
+      summary.append(el('span','FORCE_EVAL '+kind.force+' / KIND '+kind.name),el('span',kind.element ? ' · '+kind.element : ' · 元素待确认'));
+      const list=el('ul');
+      for (const row of kind.rows) {
+        const item=el('li');
+        const label=el('strong',roles[row.role] || row.role || '基组');
+        const entry=el('code',row.name || '—');
+        const status=el('span',states[row.state]);
+        status.dataset.state=row.state;
+        item.append(label,entry,status);
+        if (row.path && row.line) item.append(el('code',row.path+':'+row.line));
+        else if (plan.checks[row.index]) item.append(el('code',plan.checks[row.index].files.join(' · ')));
+        if (row.canonical && row.canonical!==row.name) item.append(el('small','库中名称：'+row.canonical));
+        if (row.valence) item.append(el('small','价电子数：'+row.valence));
+        list.append(item);
+      }
+      card.append(summary,list);
+      if (kind.mismatch) card.append(el('p','基组名称标注的价电子数与赝势配置不一致，请核对。'));
+      if (kind.advice?.cutoff && !kind.mismatch) card.append(el('p',
+        'CUTOFF / REL_CUTOFF 经验初值：'+kind.advice.cutoff+' / '+kind.advice.relative+' Ry'));
+      library.append(card);
+    }
+  }
+  const selection=()=>[mode.value,directory.value.trim(),executable.value.trim(),data.value.trim()];
+  for (const field of [mode,directory,executable,data]) field.addEventListener('input',()=>{library.hidden=true;});
   run.addEventListener('click',async()=>{
     run.disabled=true;result.hidden=false;result.textContent='正在检查语法和依赖文件…';
+    library.hidden=true;
     try {
       onStart?.();
       const source=getInput();
       if (!source) throw Error('当前输入有待修正的参数。');
       const dependencies=cp2kDependencies(source);
-      const response=await check({mode:mode.value,directory:directory.value.trim(),executable:executable.value.trim(),
-        dataDirectory:data.value.trim(),dependencies,...(existingInput ? {existingInput} : {text:source})});
+      const plan=cp2kLibraryPlan(source);
+      const selected=selection();
+      const [modeValue,working,program,dataDir]=selected;
+      const response=await check({mode:modeValue,directory:working,executable:program,
+        dataDirectory:dataDir,dependencies,libraryChecks:plan.checks,...(existingInput ? {existingInput} : {text:source})});
       if (response.error) throw Error(response.error);
+      if (selection().some((value,i)=>value!==selected[i]) || source!==getInput()) {
+        result.textContent='预检期间输入或目标环境已改变，请重新检查。';
+        return;
+      }
       result.textContent=formatCp2kCheck(response.text,dependencies);
+      renderLibrary(plan,response.text);
       onResult?.({text:response.text,source,dependencies});
     } catch(error) {result.textContent=error.message;}
     finally {run.disabled=false;onFinish?.();}
   });
-  details.append(grid,run,result);
+  details.append(grid,run,library,result);
   return details;
 }
 

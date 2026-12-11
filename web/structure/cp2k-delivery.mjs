@@ -28,8 +28,8 @@ const semicoreValence={Li:1,Na:1,K:1,Rb:1,Cs:1,Be:2,Mg:2,Ca:2,Sr:2,Ba:2,
   Tc:7,Ru:8,Rh:9,Pd:10,Ag:11,Cd:12,Hf:4,Ta:5,W:6,Re:7,Os:8,Ir:9,Pt:10,Au:11,Hg:12};
 
 export function cp2kGridAdvice(kinds) {
-  const rows=kinds.map(({name,element,basis,potential})=>{
-    const q=Number(/-q(\d+)$/i.exec(potential ?? '')?.[1]);
+  const rows=kinds.map(({name,element,basis,potential,valence})=>{
+    const q=valence ?? Number(/-q(\d+)$/i.exec(potential ?? '')?.[1]);
     const gth=/^GTH-/i.test(potential ?? '');
     const supported=gth && /MOLOPT/i.test(basis ?? '');
     if (!supported) return {name,element,basis,potential,reason:'自定义基组或赝势，缺少可核对的初值经验'};

@@ -62,6 +62,7 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
         ['/case/download.dat',leaf(Buffer.alloc(512*1024,0x62))],
         ['/case/colon?.txt',leaf('edited before')],
         ['/case/invalid.txt',leaf([0x61,0xff])],
+        ['/case/existing.inp',leaf('&GLOBAL\n RUN_TYPE ENERGY\n&END GLOBAL\n')],
         ['/case/last.txt',leaf('editor original')]
     ]);
     let holdWrite, holdRead, rejectWrite=false, compete=false, editDuringStage=false, failReplace=false;
@@ -84,6 +85,12 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
             shell.write('demo prompt\r\n');
           });
           session.on('exec',(acceptExec,_,{command})=>{
+            if (command.includes("'cp2k.ssmp' --check -i '/case/existing.inp'")) {
+              assert.ok(command.includes("rdt_probe_library 0 basis H 'test-basis' 'my library'"),'literal KIND lookup request');
+              const stream=acceptExec();
+              stream.write('CP2K version 9.1\nRDT_CP2K_EXIT=0\nRDT_LIB_0=ok\t8\ttest-basis\t1\t/case/my library\n');
+              stream.exit(0);stream.end();return;
+            }
             if (command==="LC_ALL=C df -Pk '/case/space and '\\''quote'") {
               const stream=acceptExec();
               stream.write('Filesystem 1024-blocks Used Available Capacity Mounted on\nremote volume 8192 2048 6096 25% /case/with space\n');
@@ -221,6 +228,11 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
     assert.ok((await rpc('setPassword',{password:secret})).value);
     assert.deepEqual((await rpc('fileSystemCapacity',{path:"/case/space and 'quote"})).value,{used:2097152,total:8388608});
     assert.match((await rpc('fileSystemCapacity',{path:'relative'})).error,/绝对目录/);
+    const libraryLookup={directory:'/case',existingInput:'/case/existing.inp',executable:'cp2k.ssmp',
+      libraryChecks:[{type:'basis',element:'H',name:'test-basis',files:['my library']}]};
+    assert.match((await rpc('cp2kCheck',libraryLookup)).value.text,/^RDT_LIB_0=ok\t8\ttest-basis\t1\t\/case\/my library$/m);
+    libraryLookup.libraryChecks[0].files=['invalid\npath'];
+    assert.match((await rpc('cp2kCheck',libraryLookup)).error,/KIND 库文件路径/);
     const upload=(name,policy,text)=>rpc('uploadData',{path:'/case',policy,
         files:[{name,data:Buffer.from(text).toString('base64')}]});
     const get=name=>files.get('/case/'+name)?.bytes.toString();

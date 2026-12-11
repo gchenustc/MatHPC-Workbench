@@ -892,6 +892,7 @@ public final class Bridge {
             throw new IOException("请选择服务器目录和有效的 CP2K 程序路径");
         if (!input.isEmpty() && (!input.startsWith("/") || input.matches("(?s).*[\\p{Cntrl}].*") || !text.isEmpty()))
             throw new IOException("无效的 CP2K 源路径");
+        String libraryCommands = Cp2kLibraryProbe.commands(p.get("libraryChecks"), store.rootPath());
         String staging = null;
         ChannelSftp channel = transferChannel(server);
         try {
@@ -936,6 +937,7 @@ public final class Bridge {
                     script.append("else printf 'RDT_DEP_").append(i).append("=missing\\n'; fi; ");
                 }
             }
+            script.append(libraryCommands);
             return Json.object().put("text", ssh.exec(server, script.toString(), 45000));
         } finally {
             if (staging != null) {

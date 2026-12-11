@@ -1,4 +1,5 @@
 const {execFile} = require('node:child_process');
+const fs = require('node:fs');
 const path = require('node:path');
 const {promisify} = require('node:util');
 const exec = promisify(execFile);
@@ -11,11 +12,11 @@ const stageMessages = {
     executable:'WSL 找不到可执行的 CP2K 程序。',
     staging:'WSL 无法写入 CP2K 预检的临时输入。'
 };
-const wslCheck = [
+const wslCheck = (probe,readChecks) => [
     'fail() { printf "RDT_WSL_STAGE=%s\\n" "$1"; exit 1; }',
     'ulimit -c 0',
     'export OMP_NUM_THREADS=1',
-    'IFS= read -r directory && IFS= read -r cp2k && IFS= read -r data && IFS= read -r count || fail input',
+    'IFS= read -r directory && IFS= read -r cp2k && IFS= read -r data && IFS= read -r count && IFS= read -r checks || fail input',
     'cd -- "$directory" || fail directory',
     'command -v "$cp2k" >/dev/null 2>&1 || fail executable',
     'if [ -n "$data" ]; then export CP2K_DATA_DIR="$data"; fi',
@@ -29,6 +30,7 @@ const wslCheck = [
     '  fi',
     '  printf "RDT_DEP_%s=%s\\n" "$i" "$status"; i=$((i+1));',
     'done',
+    ...(probe ? [probe,readChecks] : []),
     'umask 077',
     'staging=$(mktemp -d "${TMPDIR:-/tmp}/rdt-cp2k-check-XXXXXXXX") || fail staging',
     'trap \'rm -f -- "$staging/input.inp"; rmdir -- "$staging"\' EXIT',
@@ -40,6 +42,37 @@ const wslCheck = [
     'printf "\\nRDT_CP2K_EXIT=%s\\n" "$?"'
 ].join('\n');
 
+const readLibraryChecks = [
+    'j=0; while [ "$j" -lt "$checks" ]; do',
+    '  IFS= read -r type && IFS= read -r symbol && IFS= read -r name && IFS= read -r paths || fail input',
+    '  set --; k=0',
+    '  while [ "$k" -lt "$paths" ]; do IFS= read -r file || fail input; set -- "$@" "$file"; k=$((k+1)); done',
+    '  rdt_probe_library "$j" "$type" "$symbol" "$name" "$@"',
+    '  j=$((j+1))',
+    'done'
+].join('\n');
+
+function libraryInput(checks) {
+    if (!Array.isArray(checks) || checks.length>96) throw Error('无效的 KIND 库检查请求');
+    const rows=[];
+    for (const item of checks) {
+        if (!['basis','potential'].includes(item?.type) || !/^[A-Z][a-z]?$/.test(item.element) ||
+            !/^[A-Za-z0-9][A-Za-z0-9_.+*(),\/-]{0,119}$/.test(item.name) ||
+            !Array.isArray(item.files) || !item.files.length || item.files.length>12 ||
+            item.files.some(value=>typeof value!=='string' || !value || value.length>1024 || /[\x00-\x1f\x7f]/.test(value)))
+            throw Error('无效的 KIND 库检查请求');
+        rows.push(item.type,item.element,item.name,item.files.length,...item.files);
+    }
+    if (rows.join('\n').length>24_000) throw Error('KIND 库检查超出单次范围，请分别预检子项目。');
+    return rows;
+}
+
+function readLibraryProbe() {
+    const asset=path.join('web','structure','cp2k-library-probe.sh');
+    const packaged=path.join(__dirname,'..','runtime',asset);
+    return fs.readFileSync(fs.existsSync(packaged) ? packaged : path.join(__dirname,'..',asset),'utf8').replace(/\r\n/g,'\n');
+}
+
 function processText(buffer) {
     if (!Buffer.isBuffer(buffer) || !buffer.length) return '';
     // WSL launcher errors can be UTF-16LE, while Linux tools write UTF-8.
@@ -49,7 +82,7 @@ function processText(buffer) {
 }
 
 async function checkCp2kInWsl(payload) {
-    const {text,directory,executable,dataDirectory,dependencies}=payload ?? {};
+    const {text,directory,executable,dataDirectory,dependencies,libraryChecks=[]}=payload ?? {};
     if (typeof text!=='string' || !text || text.includes('\0') || Buffer.byteLength(text)>12*1024*1024 ||
         !validDirectory(directory) || !validExecutable(executable) || (dataDirectory && !validDirectory(dataDirectory)) ||
         !Array.isArray(dependencies) || dependencies.length>100 ||
@@ -57,10 +90,11 @@ async function checkCp2kInWsl(payload) {
         throw Error('请输入 Linux 工作目录、CP2K 程序和有效的输入文件。');
     // Keep paths and input off the Windows command line. The fixed shell script reads
     // literal lines first, then copies the rest of stdin into its Linux scratch file.
-    const input=[directory,executable,dataDirectory || '',dependencies.length,
-        ...dependencies.flatMap(row=>[row.data ? 'data' : 'file',row.value]),text].join('\n');
+    const checks=libraryInput(libraryChecks);
+    const input=[directory,executable,dataDirectory || '',dependencies.length,libraryChecks.length,
+        ...dependencies.flatMap(row=>[row.data ? 'data' : 'file',row.value]),...checks,text].join('\n');
     const request=exec(path.join(process.env.SystemRoot || 'C:\\Windows','System32','wsl.exe'),
-        ['--exec','/bin/sh','-c',wslCheck],
+        ['--exec','/bin/sh','-c',wslCheck(checks.length ? readLibraryProbe() : '',readLibraryChecks)],
         {encoding:'buffer',timeout:45000,windowsHide:true,maxBuffer:2*1024*1024});
     // An early Linux error can close stdin before a large input is written.
     // Keep the stage reported by the process rather than surfacing a pipe error.

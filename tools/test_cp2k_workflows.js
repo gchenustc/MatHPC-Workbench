@@ -45,6 +45,114 @@ test('advanced generation writes UKS, smearing, D3 and named KIND settings and r
   assert.throws(()=>buildCp2kInput(frame,{...options,solver:'ot'}),/需要使用对角化/);
 });
 
+test('PBE0 and HSE06 produce explicit exchange recipes and typed ADMM libraries',async()=>{
+  const [,{buildCp2kInput,defaultCp2kOptions,cp2kHybridRadiusLimit},,,{readCp2kInput}]=await api;
+  const {cp2kLibraryPlan,cp2kLibintStatus}=await import('../web/structure/cp2k-library.mjs');
+  const base={...defaultCp2kOptions(frame),functional:'PBE0',admm:true};
+  for (const name of ['H_up','H_down','H']) base.overrides[name]={auxBasis:'cFIT3'};
+  assert.equal(cp2kHybridRadiusLimit(frame.cell),5);
+  const pbe0=buildCp2kInput(frame,base);
+  assert.match(pbe0.text,/&PBE_HOLE_T_C_LR\s+SCALE_X 0.25\s+CUTOFF_RADIUS \[angstrom\] 4.5/);
+  assert.match(pbe0.text,/POTENTIAL_TYPE TRUNCATED\s+CUTOFF_RADIUS \[angstrom\] 4.5\s+T_C_G_DATA "t_c_g.dat"/);
+  assert.match(pbe0.text,/BASIS_SET_FILE_NAME "BASIS_MOLOPT"\s+BASIS_SET_FILE_NAME "BASIS_ADMM"/);
+  assert.match(pbe0.text,/BASIS_SET ORB .+\s+POTENTIAL GTH-PBE-q1\s+BASIS_SET AUX_FIT cFIT3/);
+  assert.match(pbe0.text,/&AUXILIARY_DENSITY_MATRIX_METHOD\s+METHOD BASIS_PROJECTION/);
+  const parsed=readCp2kInput(pbe0.text);
+  assert.equal(parsed.settings.functional,'PBE0');
+  assert.equal(parsed.settings.kinds[0][4].auxBasis,'cFIT3');
+  const plan=cp2kLibraryPlan(pbe0.text);
+  assert.equal(plan.needsLibint,true);
+  assert.equal(cp2kLibintStatus('  cp2kflags: omp libint fftw3\n'),'ok');
+  assert.equal(cp2kLibintStatus('  cp2kflags: omp libxc\n'),'unavailable');
+  assert.equal(plan.kinds.length,3);
+  assert.equal(plan.checks.length,3,'equivalent library lookups across KINDs are deduplicated');
+  assert.deepEqual(plan.checks.find(request=>request.name==='cFIT3').files,['BASIS_MOLOPT','BASIS_ADMM']);
+  const [{cp2kDependencies}]=await api;
+  assert.ok(cp2kDependencies(pbe0.text).some(row=>row.value==='t_c_g.dat' && row.data));
+  const hse=buildCp2kInput(frame,{...base,functional:'HSE06'});
+  assert.match(hse.text,/&XWPBE ON\s+SCALE_X -0.25\s+SCALE_X0 1\s+OMEGA 0.11/);
+  assert.match(hse.text,/POTENTIAL_TYPE SHORTRANGE\s+OMEGA 0.11/);
+  assert.equal(readCp2kInput(hse.text).settings.functional,'HSE06');
+  assert.match(buildCp2kInput(frame,{...base,periodic:'NONE'}).text,/POTENTIAL_TYPE COULOMB/);
+  assert.throws(()=>buildCp2kInput(frame,{...base,hfxRadius:5}),/半/);
+  assert.throws(()=>buildCp2kInput(frame,{...base,kpoints:[2,1,1]}),/Γ 点/);
+  assert.throws(()=>buildCp2kInput(frame,{...base,unrestricted:true}),/闭壳层/);
+  assert.throws(()=>buildCp2kInput(frame,{...base,overrides:{}}),/辅助基组/);
+});
+
+test('KIND checks retain FORCE_EVAL scope and compare actual valence and auxiliary matches',async()=>{
+  const {cp2kLibraryPlan,cp2kLibraryResults}=await import('../web/structure/cp2k-library.mjs');
+  const block=(basis,potential)=>`&FORCE_EVAL
+  METHOD QS
+  &DFT
+    BASIS_SET_FILE_NAME "my folder/${basis}"
+    BASIS_SET_FILE_NAME AUX
+    POTENTIAL_FILE_NAME ${potential}
+    &AUXILIARY_DENSITY_MATRIX_METHOD
+    &END
+  &END
+  &SUBSYS
+    &KIND O_top
+      ELEMENT O
+      BASIS_SET ORB selected
+      BASIS_SET AUX_FIT aux
+      POTENTIAL GTH-PBE
+    &END
+  &END
+&END`;
+  const plan=cp2kLibraryPlan(block('A','GTH1')+'\n'+block('B','GTH2'));
+  assert.equal(plan.checks.length,6);
+  assert.deepEqual(plan.checks[0].files,['my folder/A','AUX']);
+  const text=['RDT_LIB_0=ok\t21\tDZVP-MOLOPT-GTH-q4\t4\t/home/user/my folder/A',
+    'RDT_LIB_1=missing-entry','RDT_LIB_2=ok\t36\tGTH-PBE-q6\t6\t/target/GTH1',
+    'RDT_LIB_3=ok\t35\tDZVP-MOLOPT-GTH-q6\t6\t/target/B',
+    'RDT_LIB_4=duplicate\t7\tcFIT3\t-\t/target/AUX','RDT_LIB_5=ok\t9\tGTH-PBE-q6\t6\t/target/GTH2'].join('\n');
+  const [first,second]=cp2kLibraryResults(text,plan);
+  assert.equal(first.mismatch,true);
+  assert.equal(first.rows[0].path,'/home/user/my folder/A');
+  assert.equal(second.mismatch,false);
+  assert.equal(second.rows[1].state,'duplicate');
+  assert.deepEqual([second.advice.cutoff,second.advice.relative],[450,60]);
+  assert.match(cp2kLibraryPlan('@INCLUDE missing.inc').note,/未展开/);
+  assert.equal(cp2kLibraryResults('',plan)[0].rows[0].state,'unknown');
+});
+
+const posix=process.env.RDT_POSIX_SH || (process.platform==='win32' ? undefined : '/bin/sh');
+test('target library probe reads aliases and GTH occupations without returning the library', {skip:!posix},async()=>{
+  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'rdt-cp2k-library-'));
+  try {
+    await fs.mkdir(path.join(temp,'runtime data'));
+    await fs.writeFile(path.join(temp,'BASIS'),[
+      '# not a match: O my-alias',
+      'C DZVP-MOLOPT-GTH-q4 my-alias','1','2 0 1 1 1 1','0.5 0.2 0.3',
+      'O DZVP-MOLOPT-GTH-q6 my-alias','1','2 0 1 1 1 1','0.4 0.2 0.3'
+    ].join('\n'));
+    await fs.writeFile(path.join(temp,'runtime data','POT'),[
+      'O GTH-PBE-q6 GTH-PBE','  2 4',' 0.3 1 -2.0',' 0',
+      'F GTH-PBE-q8 GTH-PBE','  2 5',' 0.3 1 -2.0',' 0'
+    ].join('\r\n'));
+    const helper=await fs.readFile(path.join(__dirname,'../web/structure/cp2k-library-probe.sh'),'utf8');
+    const script=helper.replace(/\r\n/g,'\n')+[
+      '', 'CP2K_DATA_DIR="runtime data"; export CP2K_DATA_DIR',
+      'rdt_probe_library 0 basis O MY-ALIAS BASIS',
+      'rdt_probe_library 1 potential O GTH-PBE POT',
+      'rdt_probe_library 2 potential F GTH-PBE POT',
+      'rdt_probe_library 3 basis H my-alias BASIS',
+      'rdt_probe_library 4 basis H my-alias absent',
+      'unset CP2K_DATA_DIR',
+      'rdt_probe_library 5 basis C my-alias absent BASIS'
+    ].join('\n');
+    const {stdout}=await promisify(execFile)(posix,['-c',script],{cwd:temp});
+    assert.match(stdout,/RDT_LIB_0=ok\t6\tDZVP-MOLOPT-GTH-q6\t6\t.*\/BASIS/);
+    assert.match(stdout,/RDT_LIB_1=ok\t1\tGTH-PBE-q6\t6\t.*\/runtime data\/POT/);
+    assert.match(stdout,/RDT_LIB_2=malformed\t5\tGTH-PBE-q8/);
+    assert.match(stdout,/RDT_LIB_3=missing-entry/);
+    assert.match(stdout,/RDT_LIB_4=missing-file/);
+    assert.match(stdout,/RDT_LIB_5=unknown/);
+    assert.doesNotMatch(stdout,/0.3 1 -2.0/);
+  } finally {await fs.rm(temp,{recursive:true,force:true});}
+});
+
 test('collective atoms and internal units match the generated structure; restart only inherits selected fields',async()=>{
   const [{cp2kMeasure},{buildCp2kInput,defaultCp2kOptions}]=await api;
   assert.equal(cp2kMeasure(frame,'DISTANCE',[0,1]),1);

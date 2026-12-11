@@ -19,6 +19,7 @@ function strip(line) {
 const section=(node,name)=>node?.sections.find(child=>child.name===name);
 const sections=(node,name)=>node?.sections.filter(child=>child.name===name) ?? [];
 const keyword=(node,name)=>node?.rows.findLast(row=>row[0].toUpperCase()===name)?.slice(1) ?? [];
+const repeated=(node,name)=>(node?.rows ?? []).filter(row=>row[0].toUpperCase()===name).map(row=>row.slice(1));
 function multiplier(unit) {
   const key=String(unit || 'angstrom').toLowerCase().replace(/[\[\]]/g,'');
   if (['angstrom','ang','a'].includes(key)) return 1;
@@ -52,7 +53,7 @@ function cellGeometry(node) {
   return {cell,pbc:['X','Y','Z'].map(key=>periodic.includes(key) && periodic!=='NONE'),file:keyword(node,'CELL_FILE_NAME')[0]};
 }
 
-function parseTree(text) {
+export function parseCp2kInputTree(text) {
   const root={name:'',rows:[],sections:[]}, stack=[root], warnings=[];
   for (const [i,raw] of lines(text).entries()) {
     const text=strip(raw);
@@ -121,7 +122,7 @@ function fixedRules(root,warnings) {
   return result;
 }
 export function readCp2kInput(text,{allowBare=false}={}) {
-  const {root,warnings}=parseTree(text);
+  const {root,warnings}=parseCp2kInputTree(text);
   const force=sections(root,'FORCE_EVAL');
   const systems=[...force.flatMap(node=>sections(node,'SUBSYS')),...sections(root,'SUBSYS')];
   if (systems.length>1) throw Error('输入含多个 SUBSYS，请打开其中明确的坐标文件或单独的 SUBSYS 片段。');
@@ -143,7 +144,22 @@ export function readCp2kInput(text,{allowBare=false}={}) {
   const global=section(root,'GLOBAL'), md=section(section(root,'MOTION'),'MD');
   const dft=section(force[0],'DFT'), grid=section(dft,'MGRID'), scf=section(dft,'SCF');
   const smear=section(scf,'SMEAR'), mixing=section(scf,'MIXING'), thermostat=section(md,'THERMOSTAT'), barostat=section(md,'BAROSTAT');
-  const pair=section(section(section(dft,'XC'),'VDW_POTENTIAL'),'PAIR_POTENTIAL');
+  const xc=section(dft,'XC'), pair=section(section(xc,'VDW_POTENTIAL'),'PAIR_POTENTIAL');
+  const xcFunctional=section(xc,'XC_FUNCTIONAL'), pbe=section(xcFunctional,'PBE'), xwpbe=section(xcFunctional,'XWPBE');
+  const hf=section(xc,'HF'), interaction=section(hf,'INTERACTION_POTENTIAL');
+  const kernel=keyword(interaction,'POTENTIAL_TYPE')[0]?.toUpperCase();
+  const scaleX=num(keyword(pbe,'SCALE_X')[0]);
+  const exactFraction=num(keyword(hf,'FRACTION')[0])===.25;
+  const knownHse=kernel==='SHORTRANGE' && scaleX===0 && num(keyword(interaction,'OMEGA')[0])===.11 &&
+    num(keyword(xwpbe,'OMEGA')[0])===.11 && num(keyword(xwpbe,'SCALE_X')[0])===-.25 && num(keyword(xwpbe,'SCALE_X0')[0])===1 &&
+    xcFunctional.sections.length===2;
+  const longRange=section(xcFunctional,'PBE_HOLE_T_C_LR');
+  const knownPbe0=scaleX===.75 && (kernel==='COULOMB' && xcFunctional.sections.length===1 ||
+    kernel==='TRUNCATED' && xcFunctional.sections.length===2 && num(keyword(longRange,'SCALE_X')[0])===.25 &&
+    keyword(longRange,'CUTOFF_RADIUS').join(' ')===keyword(interaction,'CUTOFF_RADIUS').join(' '));
+  const hybrid=exactFraction && num(keyword(pbe,'SCALE_C')[0])===1 &&
+    (knownHse ? 'HSE06' : knownPbe0 ? 'PBE0' : undefined);
+  const basisFiles=repeated(dft,'BASIS_SET_FILE_NAME');
   const on=value=>/^(?:T|TRUE|YES|ON|1|\.TRUE\.)$/i.test(value ?? '');
   const optimization=section(section(root,'MOTION'),keyword(global,'RUN_TYPE')[0]?.toUpperCase());
   const stepStart=num(keyword(md,'STEP_START_VAL')[0]), startTime=keyword(md,'TIME_START_VAL');
@@ -154,9 +170,12 @@ export function readCp2kInput(text,{allowBare=false}={}) {
     project:keyword(global,'PROJECT_NAME')[0] ?? keyword(global,'PROJECT')[0],
     cutoff:keyword(grid,'CUTOFF').join(' '),relativeCutoff:keyword(grid,'REL_CUTOFF').join(' '),
     epsScf:keyword(scf,'EPS_SCF').join(' '),kpoints:keyword(section(dft,'KPOINTS'),'SCHEME').join(' '),
-    functional:section(section(dft,'XC'),'XC_FUNCTIONAL')?.args.join(' '),print:keyword(global,'PRINT_LEVEL')[0],
+    functional:hybrid || xcFunctional?.args.join(' '),customHybrid:Boolean(hf && !hybrid),print:keyword(global,'PRINT_LEVEL')[0],
     charge:keyword(dft,'CHARGE')[0],multiplicity:keyword(dft,'MULTIPLICITY')[0],
-    basisFile:keyword(dft,'BASIS_SET_FILE_NAME')[0],potentialFile:keyword(dft,'POTENTIAL_FILE_NAME')[0],
+    basisFile:basisFiles[0]?.[0],auxBasisFile:basisFiles[1]?.[0],potentialFile:keyword(dft,'POTENTIAL_FILE_NAME')[0],
+    admm:Boolean(section(dft,'AUXILIARY_DENSITY_MATRIX_METHOD')),hfxTable:keyword(interaction,'T_C_G_DATA')[0],
+    hfxRadius:keyword(interaction,'CUTOFF_RADIUS').join(' '),hfxMemory:keyword(section(hf,'MEMORY'),'MAX_MEMORY')[0],
+    hfxScreen:keyword(section(hf,'SCREENING'),'EPS_SCHWARZ')[0],
     solver:section(scf,'OT') && !/^(?:OFF|FALSE|F|NO)$/i.test(section(scf,'OT').args[0] ?? '') ? 'ot' : 'diagonalization',
     maxScf:keyword(scf,'MAX_SCF')[0],steps:keyword(md,'STEPS')[0],
     timestep:keyword(md,'TIMESTEP').join(' '),temperature:keyword(md,'TEMPERATURE').join(' '),
@@ -171,8 +190,11 @@ export function readCp2kInput(text,{allowBare=false}={}) {
     optimizer:keyword(optimization,'OPTIMIZER')[0],iterations:keyword(optimization,'MAX_ITER')[0],
     kinds:sections(subsys,'KIND').map(kind=>{
       const plusU=section(kind,'DFT_PLUS_U');
-      return [kind.args[0],keyword(kind,'ELEMENT'),keyword(kind,'BASIS_SET'),keyword(kind,'POTENTIAL'),
-        {magnetization:keyword(kind,'MAGNETIZATION')[0],orbital:keyword(plusU,'L')[0],u:keyword(plusU,'U_MINUS_J').join(' ')}];
+      const bases=repeated(kind,'BASIS_SET');
+      const basis=bases.findLast(row=>row.length===1 || row[0]?.toUpperCase()==='ORB');
+      const auxBasis=bases.findLast(row=>row[0]?.toUpperCase()==='AUX_FIT')?.[1];
+      return [kind.args[0],keyword(kind,'ELEMENT'),basis?.slice(-1) ?? [],keyword(kind,'POTENTIAL'),
+        {auxBasis,magnetization:keyword(kind,'MAGNETIZATION')[0],orbital:keyword(plusU,'L')[0],u:keyword(plusU,'U_MINUS_J').join(' ')}];
     })};
   const dynamicCell=/CELL_OPT/i.test(settings.runType ?? '') || /NPT|NPH/i.test(settings.ensemble ?? '');
   const velocities=section(subsys,'VELOCITY');
@@ -183,7 +205,7 @@ export function readCp2kInput(text,{allowBare=false}={}) {
 }
 
 export function cp2kOutputSchedule(text) {
-  const {root}=parseTree(text);
+  const {root}=parseCp2kInputTree(text);
   const motion=section(root,'MOTION'), md=section(motion,'MD'), printing=section(motion,'PRINT');
   const forced=section(section(root,'FORCE_EVAL'),'PRINT');
   const stride=block=>{

@@ -3,6 +3,7 @@ import {exportCp2kPair} from './cp2k-input.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
 import {checkedCp2kPath,cp2kCollectiveText} from './cp2k-workflows.mjs';
 import {cp2kMotionOutputs,cp2kRestartReview,parseCp2kBandPath} from './cp2k-delivery.mjs';
+import {cross,dot,norm} from './visual/bonds.mjs';
 
 const validToken=/^[\w.+-]+$/;
 const axisKeys=['X','Y','Z'];
@@ -18,6 +19,8 @@ export const cp2kKindLabel=atom=>atom.label && /^[A-Za-z][\w+-]*$/.test(atom.lab
 const quoted=s=>'"'+s+'"';
 const runTypes=['ENERGY','ENERGY_FORCE','GEO_OPT','CELL_OPT','MD','VIBRATIONAL_ANALYSIS'];
 const ensembles=['NVE','NVT','NPT_I','NPT_F'];
+const functionals=['PBE','BLYP','PADE','PBE0','HSE06'];
+export const cp2kIsHybrid=value=>value==='PBE0' || value==='HSE06';
 
 export function cp2kGeometryKinds(frame) {
   const kinds=new Map();
@@ -47,6 +50,7 @@ export function defaultCp2kOptions(frame,project='structure',previous) {
     run:'ENERGY_FORCE',print:'MEDIUM',periodic,box:suggestedCp2kBox(frame),functional:'PBE',
     solver:'diagonalization',cutoff:350,relativeCutoff:50,epsScf:1e-6,maxScf:100,charge:0,multiplicity:1,
     kpoints:[1,1,1],basisFile:'BASIS_MOLOPT',potentialFile:'GTH_POTENTIALS',overrides:Object.create(null),
+    admm:false,auxBasisFile:'BASIS_ADMM',hfxMemory:512,hfxScreen:1e-8,hfxRadius:'',hfxTable:'t_c_g.dat',
     addedMos:20,smearing:false,electronicTemperature:300,unrestricted:false,mixingAlpha:.4,broydenHistory:8,
     dispersion:false,dispersionFile:'dftd3.dat',collective:[],restartFile:'',wavefunction:'',restartPositions:false,
     restartCell:false,restartVelocities:false,restartCounters:false,restartThermostat:false,restartBarostat:false,
@@ -60,17 +64,17 @@ export function defaultCp2kOptions(frame,project='structure',previous) {
   if (!previous) return options;
   const values={run:previous.runType,ensemble:previous.ensemble,print:previous.print,functional:previous.functional,optimizer:previous.optimizer};
   const allowed={run:runTypes,ensemble:ensembles,
-    print:['SILENT','LOW','MEDIUM','HIGH','DEBUG'],functional:['PBE','BLYP','PADE'],optimizer:['BFGS','LBFGS','CG']};
+    print:['SILENT','LOW','MEDIUM','HIGH','DEBUG'],functional:functionals,optimizer:['BFGS','LBFGS','CG']};
   for (const [key,value] of Object.entries(values)) if (allowed[key].includes(value?.toUpperCase())) options[key]=value.toUpperCase();
-  for (const key of ['basisFile','potentialFile','solver','dispersionFile','unrestricted','smearing','dispersion'])
+  for (const key of ['basisFile','potentialFile','solver','dispersionFile','unrestricted','smearing','dispersion','auxBasisFile','admm','hfxTable'])
     if (previous[key]) options[key]=previous[key];
-  for (const key of ['epsScf','charge','multiplicity','maxScf','steps','iterations','addedMos','mixingAlpha','broydenHistory']) {
+  for (const key of ['epsScf','charge','multiplicity','maxScf','steps','iterations','addedMos','mixingAlpha','broydenHistory','hfxMemory','hfxScreen']) {
     const value=previous[key];
     if (value && Number.isFinite(+value.replace(/[dD]/,'e'))) options[key]=+value.replace(/[dD]/,'e');
   }
   for (const [key,units] of [['cutoff',{ry:1,hartree:2,ev:2/27.211386245988}],['relativeCutoff',{ry:1,hartree:2,ev:2/27.211386245988}],
     ['temperature',{k:1}],['timestep',{fs:1,ps:1000}],['electronicTemperature',{k:1}],
-    ['thermostatTime',{fs:1,ps:1000}],['barostatTime',{fs:1,ps:1000}],['pressure',{bar:1,gpa:10000}]]) {
+    ['thermostatTime',{fs:1,ps:1000}],['barostatTime',{fs:1,ps:1000}],['pressure',{bar:1,gpa:10000}],['hfxRadius',{angstrom:1,bohr:.529177210903}]]) {
     const value=withUnit(previous[key],units);
     if (Number.isFinite(value)) options[key]=value;
   }
@@ -78,7 +82,7 @@ export function defaultCp2kOptions(frame,project='structure',previous) {
   if (kpoints) options.kpoints=kpoints.slice(1).map(Number);
   for (const [name,,basis,potential,kind] of previous.kinds ?? []) {
     const u=withUnit(kind?.u,{ev:1,hartree:27.211386245988},27.211386245988);
-    options.overrides[name]={basis:basis[0],potential:potential[0],magnetization:kind?.magnetization?.replace(/[dD]/,'e'),
+    options.overrides[name]={basis:basis[0],potential:potential[0],auxBasis:kind?.auxBasis,magnetization:kind?.magnetization?.replace(/[dD]/,'e'),
       orbital:kind?.orbital,...(Number.isFinite(u) && {u})};
   }
   return options;
@@ -89,12 +93,57 @@ function withUnit(value,units,defaultScale=1) {
 }
 export function cp2kLibraryFor(symbol,functional) {
   const [basis=[],functionalPotentials={}]=cp2kKinds[symbol] ?? [];
-  const potentials=functionalPotentials[functional] ?? [];
+  const potentials=functionalPotentials[cp2kIsHybrid(functional) ? 'PBE' : functional] ?? [];
   const potential=potentials.find(name=>basis.some(b=>b.endsWith(name.match(/-q\d+$/)?.[0] ?? 'no-valence'))) ?? potentials[0];
   const eligible=basis.filter(name=>name.endsWith(potential?.match(/-q\d+$/)?.[0] ?? 'no-valence'));
   const preferred=eligible.find(name=>name.startsWith('DZVP-MOLOPT-SR-')) ??
     eligible.find(name=>name.startsWith('DZVP-MOLOPT-')) ?? eligible[0];
   return {basis,potentials,potential:potential ?? '',preferred:preferred ?? ''};
+}
+
+export function cp2kAuxiliaryNames(element,potential,file) {
+  const reference={H:1,C:4,N:5,O:6,Si:4}[element];
+  const q=Number(/-q(\d+)$/i.exec(potential ?? '')?.[1]);
+  if (!reference || reference!==q) return [];
+  const name=file?.trim().split('/').at(-1);
+  if (name==='BASIS_ADMM') return ['cFIT3','FIT3'];
+  return name==='BASIS_ADMM_UZH' && ['H','C','N'].includes(element) ?
+    ['admm-dz-q'+q,'admm-dzp-q'+q,'admm-tzp-q'+q,'admm-tz2p-q'+q] : [];
+}
+
+export function cp2kHybridRadiusLimit(cell) {
+  if (!cell) return undefined;
+  return Math.min(...cell.map((vector,i)=>{
+    const normal=cross(cell[(i+1)%3],cell[(i+2)%3]);
+    return Math.abs(dot(vector,normal))/norm(normal)/2;
+  }));
+}
+
+function hybridXC(o,cell,warnings) {
+  const hse=o.functional==='HSE06';
+  const periodicPbe0=!hse && o.periodic==='XYZ';
+  const functional=section('XC_FUNCTIONAL',[
+    ...section('PBE',['SCALE_X '+(hse ? 0 : .75),'SCALE_C 1']),
+    ...(hse ? section('XWPBE ON',['SCALE_X -0.25','SCALE_X0 1','OMEGA 0.11']) : [])
+  ]);
+  let potential=['POTENTIAL_TYPE COULOMB'];
+  if (hse) potential=['POTENTIAL_TYPE SHORTRANGE','OMEGA 0.11'];
+  if (periodicPbe0) {
+    const limit=cp2kHybridRadiusLimit(cell);
+    const automatic=o.hfxRadius==null || o.hfxRadius==='';
+    const radius=number(automatic ? Math.floor(Math.min(6,limit*.9)*1000)/1000 : o.hfxRadius,
+      'HF 截断半径',.001,100000);
+    if (radius>=limit) throw Error('PBE0 的 HF 截断半径必须小于最短晶胞面间距的一半。');
+    functional.splice(-1,0,...section('PBE_HOLE_T_C_LR',['SCALE_X 0.25','CUTOFF_RADIUS [angstrom] '+radius]).map(line=>'  '+line));
+    potential=['POTENTIAL_TYPE TRUNCATED','CUTOFF_RADIUS [angstrom] '+radius,
+      'T_C_G_DATA '+quoted(checkedCp2kPath(o.hfxTable,'截断库文件路径'))];
+    if (automatic) warnings.push('PBE0 使用按晶胞估算的截断半径，请核对交换能对半径的收敛。');
+  }
+  return [...functional,...section('HF',['FRACTION 0.25',
+    ...section('SCREENING',['EPS_SCHWARZ '+number(o.hfxScreen,'EPS_SCHWARZ',1e-16,.1),'SCREEN_ON_INITIAL_P FALSE']),
+    ...section('MEMORY',['MAX_MEMORY '+number(o.hfxMemory,'HF 内存',1,1048576,true)]),
+    ...section('INTERACTION_POTENTIAL',potential)
+  ])];
 }
 function templateFrame(frame,options) {
   let cell=frame.cell,offset=(frame.origin ?? [0,0,0]).map(n=>-n);
@@ -120,7 +169,7 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(o.project)) throw Error('项目名以字母或数字开头，可使用 . _ -。');
   if (!runTypes.includes(o.run)) throw Error('请选择计算任务。');
   if (!['LOW','MEDIUM','HIGH','SILENT','DEBUG'].includes(o.print)) throw Error('请选择输出级别。');
-  if (!['PBE','BLYP','PADE'].includes(o.functional)) throw Error('请选择泛函。');
+  if (!functionals.includes(o.functional)) throw Error('请选择泛函。');
   if (!['NONE','X','Y','Z','XY','XZ','YZ','XYZ'].includes(o.periodic)) throw Error('请确认周期边界。');
   if (!['diagonalization','ot'].includes(o.solver)) throw Error('请选择 SCF 求解器。');
   if (!ensembles.includes(o.ensemble)) throw Error('请选择 MD 系综。');
@@ -130,10 +179,14 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   }
   const k=o.kpoints.map((n,i)=>number(n,'k 点 '+axisKeys[i],1,64,true));
   const km=k.some(n=>n>1);
+  const hybrid=cp2kIsHybrid(o.functional), admm=hybrid && o.admm;
+  if (hybrid && (!['ENERGY','ENERGY_FORCE'].includes(o.run) || km || o.band || o.smearing || !['NONE','XYZ'].includes(o.periodic)))
+    throw Error('CP2K 9.1 的杂化预设用于 Γ 点分子或三维周期单点，需关闭展宽和能带路径。');
+  if (hybrid && o.dispersion) throw Error('杂化预设中的色散参数请在项目编辑器单独配置。');
   if (k.length!==3 || k.some((n,i)=>n>1 && !o.periodic.includes(axisKeys[i]))) throw Error('非周期方向的 k 点数要设为 1。');
   if (km && o.solver==='ot') throw Error('此版本的 k 点预设需要使用对角化。');
   if (km && o.pdos) throw Error('此处的 9.1 PDOS 预设使用 Γ 点，请关闭 PDOS 或将 k 点设为 1 × 1 × 1。');
-  if (![o.basisFile,o.potentialFile].every(s=>typeof s==='string' && s.trim() && !/["\x00-\x1f]/.test(s)))
+  if (![o.basisFile,o.potentialFile,...(admm ? [o.auxBasisFile] : [])].every(s=>typeof s==='string' && s.trim() && !/["\x00-\x1f]/.test(s)))
     throw Error('请输入有效的基组和赝势文件路径。');
   const geometry=templateFrame(frame,o);
   if (o.periodic!=='XYZ' && !isAligned(geometry.cell)) throw Error('本版本的非周期或部分周期预设使用沿笛卡尔轴的正交晶胞。请在结构工作台调整晶胞。');
@@ -148,14 +201,21 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
     const potential=entry.potential || library.potential,basis=entry.basis || library.preferred;
     if (![potential,basis].every(name=>typeof name==='string' && validToken.test(name))) throw Error('请给 '+kind.name+' 选择或填写基组与赝势。');
     const family=/^GTH-(PBE|BLYP|PADE)(?:-q\d+)?$/i.exec(potential)?.[1];
-    if (family && family.toUpperCase()!==o.functional) throw Error(kind.name+' 的 GTH 赝势与所选泛函不一致。');
+    if (family && family.toUpperCase()!==(hybrid ? 'PBE' : o.functional)) throw Error(kind.name+' 的 GTH 赝势与所选泛函不一致。');
     const q=potential.match(/-q(\d+)$/i)?.[1], bq=basis.match(/-q(\d+)$/i)?.[1];
     if (q && bq && +q!==+bq) throw Error(kind.name+' 的基组和赝势价电子数不一致。');
     if (!q) electronsKnown=false;
     else electrons+=Number(q)*kind.count;
     if (!library.basis.includes(basis) || !library.potentials.includes(potential))
       warnings.push(kind.name+' 使用自定义基组或赝势，请核对目标机器的数据文件。');
-    const kindBody=['ELEMENT '+kind.element,'BASIS_SET '+basis,'POTENTIAL '+potential];
+    const kindBody=['ELEMENT '+kind.element,'BASIS_SET '+(admm ? 'ORB ' : '')+basis,'POTENTIAL '+potential];
+    if (admm) {
+      const auxiliary=entry.auxBasis;
+      if (!auxiliary || !validToken.test(auxiliary)) throw Error('请为 '+kind.name+' 填写 ADMM 辅助基组。');
+      const aq=auxiliary.match(/-q(\d+)$/i)?.[1];
+      if (q && aq && +q!==+aq) throw Error(kind.name+' 的 ADMM 辅助基组和赝势价电子数不一致。');
+      kindBody.push('BASIS_SET AUX_FIT '+auxiliary);
+    }
     appliedKinds.push({...kind,basis,potential});
     if (entry.magnetization!=null && entry.magnetization!=='') {
       const magnetization=number(entry.magnetization,kind.name+' 初始磁化',-100,100);
@@ -168,6 +228,8 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
     kindBlocks.push(...section('KIND '+kind.name,kindBody));
   }
   const charge=number(o.charge,'总电荷',-100000,100000,true), multiplicity=number(o.multiplicity,'自旋多重度',1,999,true);
+  if (admm && (multiplicity!==1 || o.unrestricted || initialSpin))
+    throw Error('此 ADMM 预设仅用于闭壳层单点。其他自旋设置可在项目编辑器定制。');
   if (electronsKnown && (electrons-charge<multiplicity-1 || (electrons-charge-(multiplicity-1))%2!==0))
     throw Error('价电子数、总电荷与自旋多重度不相容。');
   const cutoff=number(o.cutoff,'CUTOFF',1,10000),relCutoff=number(o.relativeCutoff,'REL_CUTOFF',1,10000);
@@ -196,19 +258,22 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
     for (const atom of geometry.atoms) {lo=Math.min(lo,atom.position[i]);hi=Math.max(hi,atom.position[i]);}
     return Math.hypot(...geometry.cell[i])<=2*(hi-lo);
   })) warnings.push('MT 求解器需要充足真空；至少一个非周期方向的盒长未超过原子跨度的两倍，电子密度所需空间还会更大。');
-  const xc=section('XC_FUNCTIONAL '+o.functional,[]);
+  const xc=hybrid ? hybridXC(o,geometry.cell,warnings) : section('XC_FUNCTIONAL '+o.functional,[]);
   if (o.dispersion) {
     if (o.functional==='PADE') throw Error('D3(BJ) 预设支持 PBE 或 BLYP。');
     xc.push(...section('VDW_POTENTIAL',['POTENTIAL_TYPE PAIR_POTENTIAL',...section('PAIR_POTENTIAL',[
       'TYPE DFTD3(BJ)','REFERENCE_FUNCTIONAL '+o.functional,
       'PARAMETER_FILE_NAME '+quoted(checkedCp2kPath(o.dispersionFile,'D3 数据文件路径'))])]));
   }
-  const dft=['BASIS_SET_FILE_NAME '+quoted(o.basisFile.trim()),'POTENTIAL_FILE_NAME '+quoted(o.potentialFile.trim()),
+  const dft=[...new Set([o.basisFile,...(admm ? [o.auxBasisFile] : [])].map(name=>'BASIS_SET_FILE_NAME '+quoted(name.trim()))),
+    'POTENTIAL_FILE_NAME '+quoted(o.potentialFile.trim()),
     'CHARGE '+charge,'MULTIPLICITY '+multiplicity,...(multiplicity>1 || o.unrestricted || initialSpin ? ['UKS TRUE'] : []),
     ...(wavefunction ? ['WFN_RESTART_FILE_NAME '+wavefunction] : []),
     ...section('QS',['METHOD GPW']),...section('POISSON',['PERIODIC '+o.periodic,'PSOLVER '+poisson]),
     ...section('MGRID',['CUTOFF [Ry] '+cutoff,'REL_CUTOFF [Ry] '+relCutoff]),
-    ...section('XC',xc),...section('SCF',scf)];
+    ...section('XC',xc),...section('SCF',scf),
+    ...(admm ? section('AUXILIARY_DENSITY_MATRIX_METHOD',['METHOD BASIS_PROJECTION','ADMM_PURIFICATION_METHOD NONE',
+      'EXCH_CORRECTION_FUNC PBEX']) : [])];
   if (km) dft.push(...section('KPOINTS',['SCHEME MONKHORST-PACK '+k.join(' ')]));
   const printDFT=[];
   const vibration=o.run==='VIBRATIONAL_ANALYSIS';
@@ -244,6 +309,7 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   const forceEval=['METHOD QUICKSTEP',...section('DFT',dft),
     ...section('SUBSYS',[...geometryLines,...kindBlocks,...collective.definitions])];
   const stress=o.printStress || o.run==='CELL_OPT' || npt;
+  if (hybrid && stress) throw Error('杂化单点预设不生成解析应力。请在项目编辑器核对所需方法。');
   if (stress && o.periodic!=='XYZ') throw Error('本生成器的解析应力选项用于三维周期体系。');
   if (stress) forceEval.splice(1,0,'STRESS_TENSOR ANALYTICAL');
   if (o.printForce || o.printStress) forceEval.push(...section('PRINT',[

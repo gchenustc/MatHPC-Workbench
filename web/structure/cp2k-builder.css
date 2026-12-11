@@ -54,6 +54,16 @@ dialog.cp2k-builder {
 .cp2k-builder-warnings:empty { display:none; }
 .cp2k-check-result,.cp2k-package-preview { max-height:230px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;
   padding:10px;margin:0;border:1px solid var(--builder-line);border-radius:8px;color:var(--ink);font-size:.8rem; }
+.cp2k-library-report { display:grid;gap:8px;min-width:0;font-size:.84rem; }
+.cp2k-library-report h4,.cp2k-library-report ul { margin:0; }
+.cp2k-library-report ul { list-style:none;padding:0; }
+.cp2k-library-report li { display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:7px 0;
+  border-bottom:1px solid var(--builder-line); }
+.cp2k-library-report li:last-child { border-bottom:0; }
+.cp2k-library-report code { overflow-wrap:anywhere; }
+.cp2k-library-report [data-state] { color:var(--builder-quiet); }
+.cp2k-library-report :is([data-state=missing-file],[data-state=missing-entry],[data-state=duplicate],[data-state=malformed]) {
+  color:var(--warn,#a44f22);font-weight:600; }
 .cp2k-scan-table { overflow:auto; }
 .cp2k-scan-table table { width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums; }
 .cp2k-scan-table :is(th,td) { padding:7px 9px;white-space:nowrap;border-bottom:1px solid var(--vout-grid,#d2dfed);text-align:left; }

@@ -405,7 +405,11 @@ function fixture() {
                             break;
                         }
                         assert.ok(args.dependencies.some(item=>item.value==='BASIS_MOLOPT'));
-                        value={text:'CP2K version 9.1\nSUCCESS, the input could be parsed correctly\nRDT_CP2K_EXIT=0\nRDT_DEP_0=ok\nRDT_DEP_1=ok\n'};
+                        const checks=(args.libraryChecks ?? []).map((row,i)=>{
+                            const suffix=/-q(\d+)$/i.exec(row.name)?.[1] ?? '-';
+                            return 'RDT_LIB_'+i+'=ok\t17\t'+row.name+'\t'+suffix+'\t/fixture/cp2k data/'+row.files[0];
+                        });
+                        value={text:'CP2K version 9.1\ncp2kflags: omp libint\nSUCCESS, the input could be parsed correctly\nRDT_CP2K_EXIT=0\nRDT_DEP_0=ok\nRDT_DEP_1=ok\n'+checks.join('\n')};
                         break;
                     }
                     case 'structureExport': {
@@ -5117,6 +5121,13 @@ async function exercise(cdp, f) {
     await clickText('.cp2k-builder button','检查当前输入');
     await wait('generated input renders the CP2K check result',
         'document.querySelector(".cp2k-check-result")?.textContent.includes("语法检查通过")');
+    await wait('per-kind results identify the source and valence',
+        'document.querySelector(".cp2k-library-report")?.textContent.includes("/fixture/cp2k data/GTH_POTENTIALS:17")');
+    await screenshot('182-cp2k-kind-library','.cp2k-library-report',true);
+    await cdp.eval('window.rdtLocale.setLanguage("en")');
+    await wait('English per-kind results','document.querySelector(".cp2k-library-report")?.textContent.includes("KIND library verification")');
+    await screenshot('183-cp2k-kind-library-en','.cp2k-library-report',true);
+    await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
     const chooseCheckMode=mode=>cdp.eval(`(() => {
         const field=${builderField('运行位置')};
         field.value=${q(mode)};
@@ -5137,6 +5148,34 @@ async function exercise(cdp, f) {
     await chooseCheckMode('remote');
     await clickText('.cp2k-builder [role=tab]','体系');
     await builderSet('计算任务','ENERGY_FORCE');
+    await clickText('.cp2k-builder [role=tab]','电子结构');
+    await builderSet('交换关联泛函','HSE06');
+    await wait('HSE06 preview writes short-range potential',
+        'document.querySelector(".cp2k-builder-preview")?.value.includes("POTENTIAL_TYPE SHORTRANGE")');
+    await builderSet('总电荷',-1);
+    await builderSet('自旋多重度',1);
+    await cdp.eval(`(() => { const uks=${builderField('启用 UKS')}; if (uks.checked) uks.click(); ${builderField('启用 ADMM')}.click(); })()`);
+    await builderSet('AUX_FIT 辅助基组','cFIT3');
+    await wait('ADMM preview writes orbital and auxiliary roles',
+        'document.querySelector(".cp2k-builder-preview")?.value.includes("BASIS_SET AUX_FIT cFIT3")');
+    await screenshot('184-cp2k-hybrid','.cp2k-builder .rdt-pane.is-active details:nth-of-type(2)',true);
+    await cdp.eval('window.rdtLocale.setLanguage("en")');
+    await wait('English hybrid controls','document.querySelector(".cp2k-builder .rdt-pane.is-active").textContent.includes("Hybrid functionals and ADMM")');
+    await screenshot('185-cp2k-hybrid-en','.cp2k-builder .rdt-pane.is-active details:nth-of-type(2)',true);
+    await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+    await clickText('.cp2k-builder [role=tab]','预检与扫描');
+    await clickText('.cp2k-builder button','检查当前输入');
+    await wait('Hybrid preflight shows the auxiliary basis and target Libint capability',
+        'document.querySelector(".cp2k-library-report")?.textContent.includes("包含 Libint") && document.querySelector(".cp2k-library-report")?.textContent.includes("cFIT3")');
+    await clickText('.cp2k-builder [role=tab]','电子结构');
+    await cdp.eval(`${builderField('启用 ADMM')}.click()`);
+    await builderSet('总电荷',0);
+    await builderSet('自旋多重度',2);
+    await cdp.eval(`${builderField('启用 UKS')}.click()`);
+    await builderSet('交换关联泛函','PBE0');
+    await wait('periodic PBE0 includes the truncated potential and long-range correction',
+        'document.querySelector(".cp2k-builder-preview")?.value.includes("PBE_HOLE_T_C_LR")');
+    await builderSet('交换关联泛函','PBE');
     await clickText('.cp2k-builder [role=tab]','预检与扫描');
     await clickText('.cp2k-builder summary','生成收敛测试算例');
     await cdp.eval('document.querySelector(".cp2k-builder input[placeholder=\\\"例如 300, 400, 500\\\"]").value="300,400"');

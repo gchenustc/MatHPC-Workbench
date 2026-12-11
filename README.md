@@ -25,7 +25,7 @@ MatHPC Workbench, formerly RemoteDrive-Term, is a local Windows workbench for re
 | Inspect CP2K output | Right-click the actual output → CP2K analysis | Time series, matching PDB/XYZ frames, restart comparisons, NEB, vibrations, and free energy |
 | Inspect LAMMPS output | Open log.lammps or right-click any transcript → LAMMPS analysis | Thermo plots by run, column mapping, DAT export, and linked dump frames or data reference structures |
 | Plot LAMMPS atom properties | Open a text dump → Structure workbench → Analysis → LAMMPS per-atom property history | Signed components and custom columns, force magnitude and speed, statistics by atom group, type or molecule, and selected curves in DAT |
-| Prepare CP2K input | Structure workbench → Export | Element-aware grid starting values, per-file print intervals, modular ZIP and dependency review, local templates, restart checks, and syntax preflight |
+| Prepare CP2K input | Structure workbench → Export | Grid starting values, per-KIND checks against target libraries, PBE0/HSE06 and ADMM presets, modular ZIP, templates, and restart checks |
 | View Multiwfn results | Structure workbench → Analysis → Electronic structure results (Multiwfn) | Charges, QTAIM, bond orders, weak-interaction isosurfaces, and scatter plots |
 
 The guide gives menu paths, steps, screenshots, and expected outputs. [Read the English illustrated guide](docs/user-guide.en.md)

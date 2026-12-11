@@ -1,4 +1,4 @@
-import {buildCp2kInput,cp2kGeometryKinds,cp2kLibraryFor,defaultCp2kOptions} from './cp2k-builder.mjs';
+import {buildCp2kInput,cp2kAuxiliaryNames,cp2kGeometryKinds,cp2kHybridRadiusLimit,cp2kIsHybrid,cp2kLibraryFor,defaultCp2kOptions} from './cp2k-builder.mjs';
 import {mountPaneTabs} from './analysis-layout.mjs';
 import {mountViewport} from './visual/viewport.mjs';
 import {colvarTypes,cp2kCollectiveText,cp2kMeasure,cp2kScanCases,parseCp2kScan} from './cp2k-workflows.mjs';
@@ -19,6 +19,10 @@ const help={
   poisson:'CELL 的周期性用于几何相互作用，POISSON 的周期性用于静电。生成器使用相同方向，并按求解器限制检查组合。',
   basisFile:'CP2K 在运行目录或 data 目录查找此文件。自定义文件需在目标机器可读。',
   potentialFile:'CP2K 在运行目录或 data 目录查找 GTH 赝势。各 KIND 的赝势名必须存在于该文件。',
+  auxBasisFile:'辅助基组库通过额外的 BASIS_SET_FILE_NAME 引用。每个 KIND 另选一个 AUX_FIT 条目，用预检核对目标文件。',
+  hfxMemory:'CP2K 9.1 的 HF 积分缓存上限以 MiB 计。起点为 512 MiB，请按进程数和节点内存调整。',
+  hfxScreen:'Schwarz 积分筛选阈值。数值越小，保留的积分越多。默认试算值 1e-8，比较能量或力时应验证收敛。',
+  hfxRadius:'三维周期 PBE0 的截断半径以 Å 计。空白时由晶胞估算。需小于最短晶胞面间距的一半，并核对交换能收敛。',
   kinds:'KIND 可区分同元素的不同标签。基组和赝势的 q 后数字表示价电子数，应当一致。',
   optimizer:'BFGS 适合常规优化。LBFGS 的内存开销较小；CG 可用于备选优化策略。',
   iterations:'优化离子步上限。收敛还需要梯度、位移和适用的压力判据满足。',
@@ -154,7 +158,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     const wrapper=label(name,node,key);controls[key]={node,wrapper};
     const change=()=>{
       opts[key]=check ? node.checked : node.value;
-      if (key==='functional') buildKinds();
+      if (key==='functional' || key==='auxBasisFile') buildKinds();
       if (key==='restartMode' && opts.restartMode==='fresh') {
         applyValues({restartFile:'',restartPositions:false,restartCell:false,restartVelocities:false,
           restartCounters:false,restartThermostat:false,restartBarostat:false});
@@ -221,6 +225,8 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     ['XZ','薄膜 XZ'],['YZ','薄膜 YZ'],['X','一维 X'],['Y','一维 Y'],['Z','一维 Z']]),
     choice('poisson','Poisson 求解器',[['AUTO','按周期方向自动选择'],...['PERIODIC','ANALYTIC','MT','MULTIPOLE'].map(key=>[key,key])])),box);
   if (settings) system.append(create('p','cp2k-builder-subtle','已填入原输入中识别出的参数。预览展示本次生成的完整输入。'));
+  if (settings?.customHybrid) system.append(create('p','cp2k-builder-subtle',
+    '原输入含自定义 HF 设置。请使用项目编辑器核对和保留原方法。'));
   if (next) system.append(create('p','cp2k-builder-subtle','此输入使用在分析中选定的结构。请核对新任务及继承项。'));
   if (openTemplate) system.append(button('复用本机 CP2K 模板',async()=>{
     if (busy || disposed) return;
@@ -257,11 +263,19 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     create('p','cp2k-builder-subtle','参考 Multiwfn 的常规 350 / 50 Ry 起点。较紧价层、过渡金属、半芯和较大基组采用更保守的经验初值。多元素体系取已匹配种类中的较高值。'),
     gridStarting,useGridAdvice,gridAdvice);
   adviceBlock.open=true;
-  electronic.append(grid(choice('functional','交换关联泛函',[['PBE','PBE'],['BLYP','BLYP'],['PADE','LDA · PADE']]),
+  const hfxInfo=create('p','cp2k-builder-subtle');
+  const hybridBlock=block('杂化泛函与 ADMM',
+    create('p','cp2k-builder-subtle','用于 CP2K 9.1 的 Γ 点分子或三维周期单点。ADMM 预设用于闭壳层，需为每个 KIND 选择辅助基组。'),
+    hfxInfo,grid(numeric('hfxMemory','HF 积分缓存上限（MiB）','1',1,1048576),numeric('hfxScreen','EPS_SCHWARZ'),
+      numeric('hfxRadius','HF 截断半径（Å）','any',.001),param('hfxTable','截断积分数据文件',{type:'text',maxLength:255}),
+      toggle('admm','启用 ADMM'),param('auxBasisFile','ADMM 辅助基组文件',{type:'text',maxLength:255})));
+  hybridBlock.open=true;
+  electronic.append(grid(choice('functional','交换关联泛函',[
+    ['PBE','PBE'],['BLYP','BLYP'],['PADE','LDA · PADE'],['PBE0','PBE0'],['HSE06','HSE06']]),
     choice('solver','SCF 方法',[['diagonalization','对角化'],['ot','轨道变换 · OT']]),
     numeric('cutoff','CUTOFF（Ry）'),numeric('relativeCutoff','REL_CUTOFF（Ry）'),numeric('epsScf','EPS_SCF'),
     numeric('maxScf','MAX_SCF','1',1),numeric('charge','总电荷','1',-100000),numeric('multiplicity','自旋多重度','1',1)),
-    adviceBlock,tuple('kpoints','k 点网格',['a*','b*','c*'],1,64),
+    adviceBlock,hybridBlock,tuple('kpoints','k 点网格',['a*','b*','c*'],1,64),
     block('电子展宽与密度混合',grid(toggle('smearing','费米–狄拉克展宽'),numeric('electronicTemperature','电子温度（K）'),
       numeric('addedMos','额外轨道数','1',1),numeric('mixingAlpha','混合系数'),numeric('broydenHistory','Broyden 历史长度','1',1))),
     block('自旋与色散',grid(toggle('unrestricted','启用 UKS'),toggle('dispersion','D3(BJ) 色散修正'),
@@ -474,13 +488,17 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
       const row=create('div','cp2k-builder-kind');
       row.append(create('strong','',name+(name===element ? '' : ' · '+element)+' × '+count));
       const requested=opts.overrides[name] ??= {};
+      const auxiliaryChoices=create('datalist');
+      auxiliaryChoices.id='cp2k-aux-'+kindRows.children.length;
+      const refreshAux=()=>auxiliaryChoices.replaceChildren(...cp2kAuxiliaryNames(element,
+        requested.potential || library.potential,opts.auxBasisFile).map(value=>Object.assign(create('option'),{value})));
       for (const [key,caption,choices,preferred] of [
         ['basis','基组',library.basis,library.preferred],['potential','赝势',library.potentials,library.potential]]) {
         const node=Object.assign(create('input'),{type:'text',maxLength:90,value:requested[key] ?? '',placeholder:preferred || '填写名称'});
         const datalist=create('datalist');datalist.id='cp2k-kind-'+kindRows.children.length+'-'+key;
         datalist.replaceChildren(...choices.map(value=>Object.assign(create('option'),{value})));
         node.setAttribute('list',datalist.id);
-        node.addEventListener('input',()=>{requested[key]=node.value.trim();recompute();});
+        node.addEventListener('input',()=>{requested[key]=node.value.trim();if (key==='potential') refreshAux();recompute();});
         row.append(label(caption,node,'kinds'),datalist);
       }
       const settings=block(name+' · 初始磁化与 DFT+U');
@@ -491,8 +509,18 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
         node.addEventListener('input',()=>{requested[key]=node.value;recompute();});
         advanced.push(label(caption,node,key));
       }
+      if (cp2kIsHybrid(opts.functional)) {
+        const auxiliary=Object.assign(create('input'),{type:'text',maxLength:90,value:requested.auxBasis ?? ''});
+        refreshAux();
+        auxiliary.setAttribute('list',auxiliaryChoices.id);
+        auxiliary.addEventListener('input',()=>{requested.auxBasis=auxiliary.value.trim();recompute();});
+        const field=label('AUX_FIT 辅助基组',auxiliary,'auxBasisFile');
+        field.dataset.admmKind='';
+        field.append(auxiliaryChoices);
+        kindRows.append(row,field);
+      } else kindRows.append(row);
       settings.append(grid(...advanced));
-      kindRows.append(row,settings);
+      kindRows.append(settings);
     }
   }
   function syncFields() {
@@ -522,6 +550,11 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     }
     bandField.hidden=controls.bandPoints.wrapper.hidden=controls.bandMos.wrapper.hidden=!opts.band;
     controls.cubeStride.wrapper.hidden=!opts.cube && !opts.espCube;
+    const hybrid=cp2kIsHybrid(opts.functional), periodicPbe0=opts.functional==='PBE0' && opts.periodic==='XYZ';
+    hybridBlock.hidden=!hybrid;
+    controls.hfxRadius.wrapper.hidden=controls.hfxTable.wrapper.hidden=!periodicPbe0;
+    controls.auxBasisFile.wrapper.hidden=!hybrid || !opts.admm;
+    for (const field of kindRows.querySelectorAll('[data-admm-kind]')) field.hidden=!hybrid || !opts.admm;
   }
   function applyValues(values) {
     for (const [key,value] of Object.entries(values)) {
@@ -633,6 +666,10 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     renderDelivery(result);
     preview.value=result ? result.text.slice(0,120000)+(result.text.length>120000 ? '\n! 预览到此，导出包含完整坐标。' : '') : '';
     const geometry=result?.frame ?? frame;
+    const limit=cp2kHybridRadiusLimit(geometry.cell);
+    hfxInfo.textContent=opts.functional==='HSE06' ? 'HSE06 使用 25% 短程精确交换，屏蔽参数为 0.11 bohr⁻¹。' :
+      opts.periodic==='XYZ' && limit>0 ? 'PBE0 使用截断库仑势与长程修正。当前晶胞半间距：'+limit.toFixed(3)+' Å' :
+        '孤立分子 PBE0 使用未截断库仑势和 25% 精确交换。';
     const key=JSON.stringify([geometry.cell,geometry.pbc,geometry.origin]);
     if (key!==geometryKey) {
       geometryKey=key;

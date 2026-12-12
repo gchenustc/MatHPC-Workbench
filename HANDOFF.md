@@ -2,6 +2,8 @@
 
 ## 当前迭代 · 2026-12-13
 
+- 科研绘图的 `plot-uncertainty.mjs`、`plot-error-controls.mjs` 支持横纵误差棒和重复样本统计。`plot-package.mjs` 按勾选曲线生成和校验 `.mathpc.zip`，仅识别本工具的未压缩 ZIP 结构，从数值表重绘，不执行包内代码或解析 SVG。`node --test tools/test_plot_archive.js` 和 `RDT_PHASE3_ONLY=1 RDT_FLOWS_ONLY=plot` 测了上下界、缺失值、SD/SEM、双语布局、SHA-256 异常、SVG 字节一致和 PNG。
+
 - `local-order.mjs` 用实际周期近邻、常规 CNA 和全邻居等权 Q₄/Q₆。`local-strain.mjs` 以参考近邻拟合形变梯度，输出 Green–Lagrange 分量、剪切、体积变化率和残差平方和。`local-environment*.mjs` 在独立线程逐帧统计，候选按相邻采样间标签的变化比例，逐原子对比固定参考帧。无效值为 NaN，须按元素、边界、ID 或确认行序核对。`node --test tools/test_local_environment.js` 与 `RDT_PHASE3_ONLY=1 RDT_FLOWS_ONLY=environment` 覆盖原胞、变胞、解缠、已知仿射变化、跳帧、着色与中英文。
 
 - 在 `density-field.mjs`、`density-worker.mjs` 与 `cube-view.mjs` 实现首组 CHGCAR/CHG 与 CUBE 的密度差分和积分，输入密度按显式单位转为 Å⁻³，三轴网格要求相符，输出 CUBE 使用原子单位。仅处理标量总密度，不含 PAW 增广占据矩阵。`node --test tools/test_density_fields.js` 和 `RDT_PHASE3_ONLY=1 RDT_FLOWS_ONLY=density` 验收斜晶胞、混合单位、分量拒绝、工作台联动和导出。

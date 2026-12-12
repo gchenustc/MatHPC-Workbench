@@ -1868,6 +1868,7 @@ async function saveAnalysisGraphic(session,graphic) {
     return session.caseLink?.save('figure',result,point) ?? result;
 }
 async function saveLocalFigure(stem,{kind,format,text,blob,width,height},active=()=>true) {
+    if(format==='zip')return active()?saveStructureZip(stem+'-'+(kind||'plot')+'.mathpc.zip',blob,'figure'):{cancelled:true};
     const name=stem+'-'+(kind || 'analysis')+'.'+format;
     const native=window.rdtNative;
     if (format==='pdf' && native?.saveAnalysisPdf) {

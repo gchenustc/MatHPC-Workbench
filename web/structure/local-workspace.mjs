@@ -1,4 +1,4 @@
-const labels={volume:'三维场与差分电荷密度',structure:'结构工作台',input:'CP2K 结构',project:'编辑 CP2K 输入',vasp:'VASP 计算分析',
+const labels={package:'打开可复现图包',volume:'三维场与差分电荷密度',structure:'结构工作台',input:'CP2K 结构',project:'编辑 CP2K 输入',vasp:'VASP 计算分析',
     electronic:'VASP 电子结构',cp2k:'CP2K 计算分析',lammps:'LAMMPS 计算分析',preview:'文本预览',detect:'识别日志',table:'科研绘图'};
 
 export function detectLocalLog(text) {
@@ -9,6 +9,7 @@ export function detectLocalLog(text) {
 }
 
 function classify(name,api) {
+    if(api.saveChart && /\.mathpc\.zip$/i.test(name))return 'package';
     if (api.cp2kExtraKind(name)==='volume') return 'volume';
     if (/^log\.lammps(?:[._-]|$)/i.test(name)) return 'lammps';
     if (api.isVaspOutput(name)) return 'vasp';
@@ -83,7 +84,7 @@ export function mountLocalWorkspace(container,api) {
             ['cube','结构与轨迹','打开 POSCAR、CIF、XYZ、PDB 或 LAMMPS 结构，编辑工作副本并另存。','POSCAR · CIF · XYZ','files'],
             ['pulse','计算结果','选择 OUTCAR、CP2K 输出或 LAMMPS 日志。可手动指定分析方式。','VASP · CP2K · LAMMPS','files'],
             ['folderOpen','输入与配套文件','多选同一目录内的输入和坐标文件，或打开目录以关联轨迹与重启文件。','INP · INC · RESTART','folder'],
-            ['chart','科研绘图','选择数值表后，核对数据列、绘制曲线并导出图像。','DAT · CSV · TSV','table']
+            ['chart','科研绘图','选择数值表后，核对数据列、绘制曲线并导出图像。','DAT · CSV · TSV · .mathpc.zip','table']
         ]) {
             if(kind==='table' && !api.saveChart)continue;
             const card=button('',()=>choose(kind==='table'?'files':kind,kind),'local-launch');
@@ -133,6 +134,12 @@ export function mountLocalWorkspace(container,api) {
         if (busy) return;
         lock(true);report('');
         try {
+            if(kind==='package'){
+                const {openLocalPlot}=await import('./plot-open.mjs');
+                await openLocalPlot({doc:root.ownerDocument,rpc,server:room.server,path,save:api.saveChart,
+                    active:()=>root.isConnected && state.room===room});
+                return;
+            }
             if (kind==='table') {
                 const {showNumericTable}=await import('./figure-studio.mjs');
                 if (!root.isConnected) return;
@@ -200,7 +207,7 @@ export function mountLocalWorkspace(container,api) {
                 const link=button('',open,'local-name plain',window.rdtDesk?.fileIcon(name,dir));
                 const format=api.structureFormat(name);
                 const type=dir ? 'DIR' : kind==='structure' ? ({'lammps-dump':'DUMP','lammps-data':'DATA'}[format] || format.toUpperCase()) :
-                    ({volume:/\.cub(e)?$/i.test(name)?'CUBE':'CHG',input:'INP',cp2k:'CP2K',lammps:'LOG',vasp:'VASP',electronic:'VASP',detect:/\.(csv|tsv|dat)$/i.exec(name)?.[1].toUpperCase() || 'TXT'})[kind];
+                    ({package:'PLOT',volume:/\.cub(e)?$/i.test(name)?'CUBE':'CHG',input:'INP',cp2k:'CP2K',lammps:'LOG',vasp:'VASP',electronic:'VASP',detect:/\.(csv|tsv|dat)$/i.exec(name)?.[1].toUpperCase() || 'TXT'})[kind];
                 link.append(raw('span',type,'local-type'),raw('span',name,'local-filename'));
                 link.title=name;
                 row.append(link,raw('span',dir ? '' : api.size(size),'local-size'));

@@ -2,6 +2,8 @@ import {makeFigure} from './analysis-figure.mjs';
 import {defaultPlot,plotStyle,plotFonts,plotPalette,publicationSvg} from './publication-plot.mjs';
 import {importPlotTable} from './plot-data.mjs';
 import {researchUI,setNote} from './research-ui.mjs';
+import {uncertaintyTools} from './plot-error-controls.mjs';
+import {plotArchive} from './plot-package.mjs';
 
 const key='rdt.research.plotStyles.v1';
 function presets(win) {
@@ -34,7 +36,7 @@ export function showNumericTable(doc,name,data,save) {
         curves,table:true},save);
 }
 
-export function showFigureStudio(doc,model,save,parent=doc.body) {
+export function showFigureStudio(doc,model,save,parent=doc.body,restored) {
     const {win,el,ref,btn,row,select,input,field,tr,text,dialog}=researchUI(doc);
     const {panel,actions,main,signal}=dialog('rs-studio',tr('科研绘图','Plot studio'),
         tr('当前曲线的独立副本。调整预览不会更改原数据。','Edit a snapshot of the plotted curves. The source data stays unchanged.'),parent);
@@ -44,11 +46,14 @@ export function showFigureStudio(doc,model,save,parent=doc.body) {
     problem.setAttribute('role','alert');status.setAttribute('role','status');
     const counts=ref(el('span','rs-sub'),'counts');
     const format=select('format',(win.rdtNative?.saveAnalysisPdf ? ['SVG','PDF','PNG'] : ['SVG','PNG']).map(f=>[f.toLowerCase(),f]));
+    format.append(new win.Option(tr('可复现图包 ZIP','Plot package ZIP'),'zip'));
+    const packageNote=ref(el('p','rs-sub rs-package-note',tr('图包包含所有已勾选曲线的全量绘图数据（含坐标范围外）、标签、误差、图形设置、SVG 与校验清单。分享前请核对内容。可从「本地」重新打开。','Includes all points of checked series, even outside the axis limits, plus labels, errors, settings, SVG and checksums. Review the contents before sharing. Reopen from Local.')),'package-note');
+    packageNote.hidden=true;format.onchange=()=>packageNote.hidden=format.value!=='zip';
     const exportBtn=btn(tr('保存图表','Save plot'),'save-figure',exportFigure,'primary');
     format.setAttribute('aria-label',tr('导出格式','Export format'));
     actions.prepend(format,exportBtn);
     const holder=el('div','rs-plot-sheet');
-    holder.append(image,problem);preview.append(holder,counts,status);
+    holder.append(image,problem);preview.append(holder,counts,packageNote,status);
     layout.append(preview,controls);main.append(layout);
     const messages={
         dimensions:tr('宽、高须为 400–5000 的整数，总像素不超过 1600 万。','Use 400–5000 whole pixels per side, up to 16 megapixels.'),
@@ -60,13 +65,23 @@ export function showFigureStudio(doc,model,save,parent=doc.body) {
         space:tr('绘图区太小。请调整图例位置、减小字号或加大画布。','Not enough space. Move the legend, reduce the font or enlarge the canvas.'),
         empty:tr('没有可绘制的数值。请勾选有效曲线或导入数值表。','No finite points. Select a curve or import a numeric table.'),
         fileSize:tr('仅支持不超过 12 MiB 的本地数值表。','Choose a local numeric table up to 12 MiB.'),
+        errors:tr('误差数据无效，请检查各列长度和数值。','Check error column lengths and values.'),
+        errorValue:tr('误差值必须为非负数。','Use a nonnegative uncertainty.'),
+        errorGrid:tr('请选择同一行数、相同 X 顺序和数值的误差列或重复样本列。','Select columns with the same row count, X values and order.'),
+        errorStyle:tr('绘制间隔须为 1–1000000 的整数，端帽半宽为 0–40 px。','Bar interval must be an integer from 1 to 1,000,000. Cap half-width must be 0–40 px.'),
+        errorEmpty:tr('没有与曲线对应的有效误差值。','No finite uncertainties align with this curve.'),
+        errorLimit:tr('当前误差棒超过 5 万条，请增大绘制间隔。图包仍保留所有数值。','More than 50,000 bars. Increase the stride. The package retains all values.'),
+        replicates:tr('请至少选择两列重复测量。','Select at least two replicate columns.'),
+        packageSize:tr('图包最多 64 MiB、200 万个数据点和 64 条曲线。','Plot packages support 64 MiB, 2 million points and 64 series.'),
+        packageLabel:tr('请缩短图表或曲线名称，检查控制字符。','Shorten chart or series labels and check for control characters.'),
         columns:tr('需要一列横坐标、1–24 列纵坐标。','Use one X column and 1–24 Y columns.'),
         tooMany:tr('最多叠加 64 条曲线。','Overlay up to 64 curves.'),
         storage:tr('无法写入本机样式，请检查本地存储空间。','Could not write styles. Check local storage.'),
         name:tr('请输入样式名称。','Enter a style name.'),
         limit:tr('最多保存 40 套样式。','You can save up to 40 styles.')
     };
-    const describe=e=>messages[e.message] || (e.message.startsWith('line:') ?
+    const describe=e=>messages[e.message] || (e.message.startsWith('errorRow:')?tr('误差距离无效或为负，行 ','Invalid or negative uncertainty on row ')+e.message.split(':')[1]:
+        e.message.startsWith('errorBounds:')?tr('上下界未包含中心值，行 ','Bounds exclude the center on row ')+e.message.split(':')[1]:e.message.startsWith('line:') ?
         tr('数值表列数或数值无效，行号 ','Invalid number or column count on line ')+e.message.split(':')[1] : text(e.message));
     const notes=(s,error=false)=>setNote(status,s,error);
     const block=(title,id,open=false)=>{
@@ -76,14 +91,15 @@ export function showFigureStudio(doc,model,save,parent=doc.body) {
     const cfg={},labels={};
     const number=(name,min,max,step='any')=>cfg[name]=input('number',name,{min,max,step});
     const check=name=>cfg[name]=input('checkbox',name);
-    const original={title:text(model?.title || ''),xLabel:text(model?.xLabel || ''),yLabel:text(model?.yLabel || ''),note:text(model?.note || '')};
+    const chartText=v=>restored?String(v??''):text(v);
+    const original={title:chartText(model?.title || ''),xLabel:chartText(model?.xLabel || ''),yLabel:chartText(model?.yLabel || ''),note:chartText(model?.note || '')};
     const normalizer=doc.createElement('canvas').getContext('2d');
     function color(value,i) {
         if (!normalizer || !value) return plotPalette[i%plotPalette.length];
         normalizer.fillStyle=plotPalette[i%plotPalette.length];normalizer.fillStyle=value;
         return /^#[\da-f]{6}$/i.test(normalizer.fillStyle) ? normalizer.fillStyle : plotPalette[i%plotPalette.length];
     }
-    const base=(model?.curves || []).map((c,i)=>({...c,label:text(c.label || 'Y'+(i+1)),color:color(c.color,i)}));
+    const base=(model?.curves || []).map((c,i)=>({...c,label:chartText(restored?c.label:c.label || 'Y'+(i+1)),color:color(c.color,i)}));
     let curves=base.map(c=>({...c})),timer,url,saving=false;
     const ranges=block(tr('坐标与刻度','Axes and ticks'),'axes',true);
     const auto=()=>{for (const key of ['xmin','xmax','xstep','ymin','ymax','ystep']) cfg[key].value='';};
@@ -106,6 +122,7 @@ export function showFigureStudio(doc,model,save,parent=doc.body) {
         field(tr('图例','Legend'),cfg.legend),field(tr('线宽 (px)','Line width (px)'),number('lineWidth',.25,24,.25))));
     const channels=block(tr('曲线与叠加','Curves and overlays'),'series',true);
     const list=el('div','rs-series');
+    const errors=uncertaintyTools(doc,block,{curves:()=>curves,refresh:()=>{series();render();},describe,notes});
     function series() {
         list.replaceChildren();
         for (const [i,c] of curves.entries()) {
@@ -115,14 +132,17 @@ export function showFigureStudio(doc,model,save,parent=doc.body) {
             const dash=input('checkbox','series-dash',{checked:!!c.dash}),points=input('checkbox','series-points',{checked:!!c.markers});
             const line=row(active,picker,name);
             const options=row(field(tr('虚线','Dashed'),dash),field(tr('数据点','Markers'),points));
+            const axes=['x','y'].filter(a=>c.errors?.[a]).join(', ').toUpperCase();
+            if(axes)options.append(el('span','rs-has-bars','± '+axes));
             for (const [control,label] of [[active,tr('绘制','Plot')],[picker,tr('颜色','Color')],[name,tr('名称','Name')]]) control.setAttribute('aria-label',label+' '+(i+1));
-            name.oninput=()=>c.label=name.value;
+            name.oninput=()=>c.label=name.value;name.onchange=()=>errors.columns();
             picker.oninput=()=>c.color=picker.value;
             active.oninput=()=>c.visible=active.checked;
             dash.oninput=()=>c.dash=dash.checked;points.oninput=()=>c.markers=points.checked;
             if (c.imported) options.append(btn(tr('移除','Remove'),'remove-series',()=>{curves.splice(i,1);series();render();},'plain'));
             const card=el('div','rs-series-item');card.append(line,options);list.append(card);
         }
+        errors.columns();
     }
     const file=input('file','import-file',{accept:'.dat,.tsv,.csv,.txt',hidden:true});
     const agree=input('checkbox','units');
@@ -169,7 +189,7 @@ export function showFigureStudio(doc,model,save,parent=doc.body) {
             image.src=url;image.hidden=false;holder.classList.toggle('rs-transparent',config.transparent);
             counts.textContent=config.width+' × '+config.height+' px · '+curves.filter(c=>c.visible!==false).length+tr(' 条曲线',' curves');
             setNote(problem,'');exportBtn.disabled=saving;
-            return {svg,config};
+            return {svg,config,data};
         } catch(e) {
             image.hidden=true;setNote(problem,describe(e),true);counts.textContent='';exportBtn.disabled=true;
         }
@@ -179,7 +199,9 @@ export function showFigureStudio(doc,model,save,parent=doc.body) {
         if (!state || saving) return;
         saving=true;exportBtn.disabled=true;
         try {
-            const result=await makeFigure({renderSvg:()=>state.svg},{...state.config,format:format.value},doc);
+            const result=format.value==='zip'?{format:'zip',blob:await plotArchive(state.data,state.config)}:
+                await makeFigure({renderSvg:()=>state.svg},{...state.config,format:format.value},doc);
+            if(signal.aborted)return;
             const reply=await save({...result,kind:model?.kind || 'plot'});
             notes(reply?.cancelled ? tr('已取消保存。','Save cancelled.') : tr('已保存图表。','Plot saved.'));
         } catch(e) {notes(describe(e),true);}
@@ -224,7 +246,7 @@ export function showFigureStudio(doc,model,save,parent=doc.body) {
         } catch {notes(messages.storage,true);}
     },'plain');
     function reset() {
-        fill(defaultPlot);
+        fill(restored || defaultPlot);
         curves=base.map(c=>({...c}));
         for (const [k,n] of Object.entries(labels)) n.value=original[k];
         styleName.value='';include.checked=agree.checked=false;choose.disabled=true;
@@ -238,9 +260,13 @@ export function showFigureStudio(doc,model,save,parent=doc.body) {
     const jump=btn(tr('绘图样式','Plot styles'),'open-styles',()=>{
         library.open=true;library.scrollIntoView({block:'nearest'});styleName.focus({preventScroll:true});
     },'plain');
-    preview.append(row(jump,btn(tr('重置并移除叠加数据','Reset and clear imports'),'reset-plot',reset,'plain')));
+    const jumpErrors=btn(tr('误差棒','Error bars'),'open-errors',()=>{
+        errors.box.open=true;errors.box.scrollIntoView({block:'nearest'});
+        errors.box.querySelector('select').focus({preventScroll:true});
+    },'plain');
+    preview.append(row(jumpErrors,jump,btn(tr('重置并移除叠加数据','Reset and clear imports'),'reset-plot',reset,'plain')));
     controls.addEventListener('input',e=>{
-        if (library.contains(e.target) || e.target===file || e.target===agree) return;
+        if (library.contains(e.target) || errors.box.contains(e.target) || e.target===file || e.target===agree) return;
         win.clearTimeout(timer);notes('');timer=win.setTimeout(render,90);
     });
     signal.addEventListener('abort',()=>{win.clearTimeout(timer);if (url) URL.revokeObjectURL(url);},{once:true});

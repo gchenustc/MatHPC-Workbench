@@ -197,3 +197,21 @@ dialog.density-view {width:min(1100px,96vw);max-height:94dvh}
 .swb .le-scale{display:flex;align-items:center;width:100%;gap:6px;font-size:12px}
 .swb .le-ramp{flex:1;height:10px;border-radius:5px}
 .swb .swb-environment [data-local=picked]:not([hidden]){color:var(--ui-data);background:var(--ui-data-bg);padding:6px 8px;border-radius:7px}
+
+.rs-studio [data-rs=errors] .rs-field {min-width:0}
+.rs-studio [data-rs=errors] select,.rs-studio [data-rs=errors] input:not([type=checkbox]) {max-width:100%;width:100%;min-width:0}
+.rs-studio [data-rs=errors] .rs-plot-grid {grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)}
+.rs-studio .rs-replicates {padding-top:10px;border-top:1px solid var(--line)}
+.rs-studio .rs-replicate-list {display:grid;gap:5px;max-height:160px;overflow:auto}
+.rs-studio .rs-has-bars,.rs-studio .rs-error-info {color:var(--rdt-teal);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.rs-studio .rs-package-note {border-left:3px solid var(--rdt-teal);padding:4px 10px;line-height:1.45;overflow-wrap:anywhere}
+.rs-studio [data-rs=errors] [hidden],.rs-studio .rs-package-note[hidden] {display:none !important}
+.rs-studio [data-rs=format] {max-width:min(44vw,178px)}
+.rs-studio .rs-series-item .rs-row + .rs-row {gap:7px;flex-wrap:wrap}
+@media(max-width:680px){
+  .rs-studio .rs-head {flex-wrap:wrap}
+  .rs-studio .rs-head .rs-row {width:100%;flex-wrap:wrap;justify-content:flex-start}
+  .rs-studio .rs-plot-preview {flex:0 0 auto}
+  .rs-studio .rs-plot-sheet {height:clamp(180px,33vh,290px);flex:auto}
+  .rs-studio .rs-plot-sheet img {max-height:clamp(175px,32vh,285px)}
+}

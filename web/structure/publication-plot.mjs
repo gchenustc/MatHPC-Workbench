@@ -1,4 +1,5 @@
 import {curveSvg} from './analysis-figure.mjs';
+import {validateErrors,extents,uncertaintySvg} from './plot-uncertainty.mjs';
 
 export const plotFonts=['Arial','Times New Roman','Georgia','Segoe UI','Microsoft YaHei','Calibri','Consolas'];
 export const plotLegends=['top','bottom','upper-left','upper-right','none'];
@@ -74,15 +75,18 @@ export function publicationSvg(model,raw={}) {
     const {title='',note='',xLabel='',yLabel='',guides=[],regions=[]}=model;
     const curves=model.curves.filter(c=>c.visible!==false);
     if (!curves.length) fail('empty');
+    if(curves.reduce((n,c)=>n+validateErrors(c),0)>50000)fail('errorLimit');
     let lowX=Infinity,highX=-Infinity,lowY=Infinity,highY=-Infinity;
     for (const c of curves) for (let i=0;i<c.x.length;i++) {
         const x=c.x[i],y=c.y[i];
         if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-        lowX=Math.min(x,lowX);highX=Math.max(x,highX);lowY=Math.min(y,lowY);highY=Math.max(y,highY);
+        const [xa,xb]=c.errors?.x?extents(c,'x',i):[x,x];
+        const [ya,yb]=c.errors?.y?extents(c,'y',i):[y,y];
+        lowX=Math.min(xa,lowX);highX=Math.max(xb,highX);lowY=Math.min(ya,lowY);highY=Math.max(yb,highY);
     }
     if (lowX===Infinity) fail('empty');
     for (const g of guides) if (Number.isFinite(g.x)) {lowX=Math.min(lowX,g.x);highX=Math.max(highX,g.x);}
-    const xpad=highX===lowX ? Math.max(.5,Math.abs(lowX)*.01) : 0;
+    const xpad=highX===lowX ? Math.max(.5,Math.abs(lowX)*.01) : curves.some(c=>c.errors) ? .035*(highX-lowX) : 0;
     const ypad=(highY-lowY)*.07 || Math.max(.01,Math.abs(lowY)*.025);
     const xmin=optional(cfg.xmin) ?? lowX-xpad,xmax=optional(cfg.xmax) ?? highX+xpad;
     const ymin=optional(cfg.ymin) ?? lowY-ypad,ymax=optional(cfg.ymax) ?? highY+ypad;
@@ -131,6 +135,7 @@ export function publicationSvg(model,raw={}) {
     }
     for (const g of guides) if (Number.isFinite(g.x)) svg.push('<path d="M'+px(g.x)+' '+top+'v'+h+'" stroke="'+(hex(g.color) ? g.color : '#8195ab')+'" stroke-dasharray="6 5"/>');
     const color=(c,i)=>hex(c.color) ? c.color : plotPalette[i%plotPalette.length];
+    curves.forEach((c,i)=>svg.push(uncertaintySvg(c,px,py,color(c,i),lineWidth)));
     curves.forEach((c,i)=>svg.push(curveSvg({...c,color:color(c,i)},px,py,Math.max(.6,f/15),{lineWidth,markers:c.markers,clipWidth:width})));
     svg.push('</g>');
     if (legend!=='none') {
@@ -141,6 +146,10 @@ export function publicationSvg(model,raw={}) {
             const x=start+col*(i%columns)+f*.38,y=origin+(1+Math.floor(i/columns)*1.46)*f;
             svg.push('<path d="M'+x+' '+(y-f*.3)+'h'+f*1.9+'" stroke="'+color(c,i)+'" stroke-width="'+lineWidth+'"'+(c.dash ? ' stroke-dasharray="7 5"' : '')+'/>',
                 label(fit(c.label,col-3.1*f,f),x+f*2.4,y,'start'));
+            const center=x+.95*f,mid=y-.3*f,r=f*.42;
+            if(c.errors?.y)svg.push('<path d="M'+center+' '+(mid-r)+'v'+r*2+' M'+(center-r/2)+' '+(mid-r)+'h'+r+' M'+(center-r/2)+' '+(mid+r)+'h'+r+'" stroke="'+color(c,i)+'" stroke-width="'+Math.max(.7,lineWidth*.7)+'"/>');
+            if(c.errors?.x)svg.push('<path d="M'+(center-r)+' '+(mid-r/2)+'v'+r+' M'+(center+r)+' '+(mid-r/2)+'v'+r+'" stroke="'+color(c,i)+'" stroke-width="'+Math.max(.7,lineWidth*.7)+'"/>');
+            if(c.markers)svg.push('<circle cx="'+center+'" cy="'+mid+'" r="'+Math.max(2,f*.16)+'" fill="'+color(c,i)+'"/>');
         });
     }
     if (note) svg.push(label(fit(note,width-2*f,f*.86),width/2,height-.6*f,'middle','font-size="'+f*.86+'" fill="#50667e"'));

@@ -1,5 +1,6 @@
 {
   "strings": {
+    "打开可复现图包": "Open plot package",
     "局部标签随截断和热振动改变。请结合 RDF、温度和能量核实相变。": "Labels depend on cutoff and thermal motion. Cross-check the RDF, temperature and energy before inferring a phase transition.",
     "轨迹中的解缠信息不一致。请分段分析或明确选择最近像。": "Unwrapping data changed. Analyze separate segments or explicitly choose nearest images.",
     "局部晶型与应变": "Local order & strain",

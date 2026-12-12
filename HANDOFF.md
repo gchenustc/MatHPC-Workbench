@@ -1,4 +1,4 @@
-# RemoteDrive-Term 开发交接
+# MatHPC Workbench 开发交接
 
 ## 目录与入口
 
@@ -85,7 +85,12 @@
 - PBE0、HSE06 和闭壳层 ADMM 的预设使用 CP2K 9.1 Γ 点单点方案。三维周期 PBE0 的截断长程修正需要 `t_c_g.dat`，它进入项目依赖表。辅助基组与轨道基组分别检查，常见元素的 AUX_FIT 候选按 9.1 库名称显示。语法、库条目与计算收敛是三项独立验证。
 - 发布来源由 `v2.1.11` 标签和 ZIP 内的 `RELEASE-COMMIT.txt` 核对。桌面安装目录为 `E:\app\RemoteDrive\RemoteDrive-Term-App`。PBE0、HSE06 和 ADMM 输入生成、界面与回环 SSH 预检已验收，实际求解仍需在目标 CP2K 9.1 环境试算。
 
-## 待发布改动
+## 2.2.0 · 2026-12-12
+
+- [GitHub Release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.2.0) 的版本标签为 `v2.2.0`。后续发布从此标签开始汇总新改动。发布时同步 `VERSION`、中英文 README、图文手册、分模块编号的双语更新日志及发行说明。
+- 桌面安装目录为 `E:\app\RemoteDrive\RemoteDrive-Term-App`。桌面端与 Windows x64 ZIP 的 `RELEASE-COMMIT.txt` 和标签指向同一提交。更新现有桌面版时保留运行数据，发行 ZIP 不包含运行数据。程序包根目录同时保留 `HANDOFF.md` 和 `开发交接.md`，便于从 README 打开。
+- 本次覆盖本地工作区、多算例汇总、绘图、作业进度、结构工作台、桌面重构和计算分析修复。下列记录按开发阶段列出。验收使用隔离桌面环境、合成数据和本机 SSH/SFTP 回环。真实调度器、求解器和外部样本仍需在相应环境下验证。
+- 发布附件为 `MatHPC-Workbench-2.2.0-Windows-x64.zip` 及同名 `.sha256`。版本、安装包来源和下载校验分别核对 `VERSION`、`RELEASE-COMMIT.txt` 与 GitHub Release 附件摘要。下次未收到发布指令时继续使用 2.2.0，只更新本机并记录本地提交。
 
 - CP2K 预检和结构导入共用 KIND 的元素、基组和赝势解释。识别别名、三参数基组、每个 KIND 的赝势文件，以及输入内定义的基组与赝势。CP2K 9.1 先读外部基组再合并内联基组，打开前置基组文件失败时也不会跳过它。用 `test_cp2k_workflows.js` 的组合输入及目标机 POSIX 模拟核对。
 - CP2K 生成器和项目草稿编辑后清除上一份语法和库报告，目标切换也清除关联诊断链接。进行中的结果按完整输入和目标字段核对，避免用过期结果覆盖界面。
@@ -99,7 +104,7 @@
 - 第 9–11 项用 `test_structure_coordination.js`、`test_structure_msd.js` 验证精确半径累计配位、半胞上限钳制和 MSD 元素交叉筛选。累计配位的横坐标为 `coordinationRadii`，直方图使用 `radii`。DAT 包含截断与最大半径的采样点。
 - 第 12 项默认下载、重新下载及批量下载均在提交临时文件时分配不重名路径，只有明确的另存为操作允许覆盖。用 `test_sftp_writes.js` 回环测试并发下载、取消和实际保存路径。
 - 第 13–15 项区分 Slurm 排队申请与占用，解析含竖线的作业名，按 `sacct -T` 限定的服务器时间区间计算每日核时。跨日分摊按时长估计，总和保留 CPUTime，真实集群调度器仍需现场核对。使用 `RDT_RELIABILITY_ONLY=1` 验证。
-- 本次单元及格式回归 266 项通过，15 项依赖外部样本或程序而跳过。完整 Edge 回归和三个专项通过。手册图 186–189 均为模拟数据。保留 2.1.11 和既有桌面入口，来源见安装目录的 `LOCAL-SOURCE-COMMIT.txt`。下一次明确发布时从 `v2.1.11` 汇总本节和前一批待发布改动。
+- 本次单元及格式回归 266 项通过，15 项依赖外部样本或程序而跳过。完整 Edge 回归和三个专项通过。手册图 186–189 均为模拟数据。
 
 ### 2026-12-12 第二阶段
 
@@ -114,7 +119,7 @@
 - LAMMPS 选点、列映射、轨迹关联和工作台日志时间依据都需要核对原有内容。旧偏好没有校验摘要时需重新确认映射及关联。用 `test_local_workspace.js` 和 `RDT_LOCAL_ONLY=1` 检查首行相同的同名替换。用 `RDT_LAMMPS_ONLY=1` 验证中途改写时间后 MSD 拒绝旧关联，恢复原文后可继续计算。
 - 先后做了 2,181 次和 2,144 次逐字节追加对照，增量解析与从头解析结果一致。第二组已纳入 `test_local_workspace.js`。独立 Electron 演示副本使用空配置和合成数据，同时打开日志与结构窗口，关闭父工作区后继续读取 65 MiB 日志，补完第 266,241 条记录，核对原文再完整重读。没有连接真实服务器。
 
-单元回归 287 项通过，15 项缺少外部样本或工具跳过。完整 Edge、离线流程、CP2K、LAMMPS 专项及 12 组尺寸与缩放测试通过。手册图 190–199 只使用合成数据。保留 2.1.11，安装目录为 `E:\app\RemoteDrive\RemoteDrive-Term-App`，提交号见该目录的 `LOCAL-SOURCE-COMMIT.txt`。待用户明确要求发布时从 `v2.1.11` 汇总所有待发布改动。
+单元回归 287 项通过，15 项缺少外部样本或工具跳过。完整 Edge、离线流程、CP2K、LAMMPS 专项及 12 组尺寸与缩放测试通过。手册图 190–199 只使用合成数据。
 
 ### 2026-12-12 第三阶段
 
@@ -125,7 +130,6 @@
 
 验收使用合成数据和本机 SSH 回环，未连接实际集群。`tools/test_research.js` 覆盖 18 个专项，全套 Node 测试 305 项通过，15 项因外部样本或工具未配置而跳过。`RDT_PHASE3_ONLY=1` 运行 `tools/test_structure_live.js`，专项脚本为 `tools/research-live.cjs`。复验了两种语言、四种弹窗尺寸、同大小日志改写、混合单位、取消、多段日志、导出及 Slurm/PBS 模拟作业。完整 Edge、离线、可靠性、12 组尺寸及缩放、CP2K、LAMMPS、周期边界和原子表回归通过。手册图 200–209 使用独立的演示配置。`tools/test_sftp_writes.js` 另验批量只读不覆盖最近访问及普通打开记录。
 
-沿用发布版本 2.1.11。桌面路径仍为 `E:\app\RemoteDrive\RemoteDrive-Term-App`，来源提交见安装根目录的 `LOCAL-SOURCE-COMMIT.txt`。只做本地提交和桌面安装，等用户明确要求后再从 `v2.1.11` 汇总发布改动。
 
 ### 结构工作台布局与出图
 
@@ -134,7 +138,6 @@
 3. `visual/materials.mjs` 为原子、键与样片提供相同的光照。`soft-shadows.mjs` 和 `surface-depth.mjs` 绘制软阴影及可见表面。`lens.mjs` 逐像素控制弥散半径，预乘颜色并校正实心区域的不透明度。`surface-renderer.mjs` 对高分辨率图片重叠分块。非常大的场景和受限设备有简化绘制。
 4. `visual/vector-context.mjs` 输出可编辑 SVG，桌面 PDF 复用原生矢量打印通道。矢量图采用渐变及近似遮挡，省略接触阴影与景深。保留所有渲染细节时用 PNG 或 TIFF。SVG 支持透明背景，PDF 使用当前背景。
 5. `tools/test_material_studio.js` 覆盖显示半径、旧会话、光照、弥散、接缝与 SVG。设置 `RDT_STUDIO_ONLY=1` 运行 `tools/test_structure_live.js` 验证实际点按、七组窗口和语言切换。双语操作手册的 210 至 229 号图片由合成数据生成。隔离桌面窗口测试写出 2400 × 1600 的四种文件，普通结构 PDF 内有渐变对象且未嵌入位图。
-6. 此次继续沿用 2.1.11。在桌面其他界面重构、打包和安装后核对最终提交。暂不更新发布说明、推送或打标签。
 
 ### 桌面导航、阅读器、任务与分析界面
 
@@ -143,4 +146,4 @@
 3. `activity.css` 管理作业、终端、传输、阅读、编辑与本地任务。注意保留一个远程 PTY，变更布局只重新适配大小。远程文件页 Ctrl+F 筛选目录，预览和编辑窗口 Ctrl+F 查找文本。`reader.js` 管理带双行号的差异段跳转和当前片段异常定位。`reader-charts.mjs` 画两张共用横坐标的曲线，支持点选、键盘、PNG 与科研绘图。超过 6000 个数据点先均匀抽样。
 4. `science.css`、`web/structure/analysis-ui.mjs` 管理算例及 VASP、电子结构、CP2K、LAMMPS 图表侧栏。加宽图表保留当前分析实例，Esc 恢复。CP2K 生成器提供三个快捷入口，项目编辑器区分原文件、未暂存文字和已暂存副本。检查中英文界面时同步验证模态窗口、长关键词和深色模式。
 5. `tools/test_structure_live.js` 配合 `RDT_DESIGN_ONLY=1` 验证主要界面和弹窗，另设 `RDT_DESIGN_PAGE=interaction` 测试键鼠、图表、单终端会话以及两种语言、五种视口和八个界面组合。`RDT_LANGUAGE_AUDIT=1` 检查显示文字。新手册图 230 至 293 使用合成数据。12 组响应式回归、完整 Edge 回归、掺杂与工作台专项均通过。Node 测试通过 320 项，16 项因平台、专用程序或外部样本条件跳过，无失败。
-6. 结构工作台提交 `a4cbc8557d8f807aa1095bff106de5a2888aae1f` 后接本次界面改动，合并安装仍使用 2.1.11。安装目录的 `LOCAL-SOURCE-COMMIT.txt` 指向实际构建提交。安装时只更新程序文件，将现有桌面快捷方式图标指向 `resources/app/runtime/web/interface/mathpc.ico`，保留原有数据目录。待收到发布要求时再从 `v2.1.11` 汇总全部改动并更新版本、更新日志及双语发布材料。
+6. 结构工作台与其余界面改动一同纳入 2.2.0。桌面快捷方式指向 `MatHPC-Workbench.exe`，图标位于 `resources/app/runtime/web/interface/mathpc.ico`。发布版本的实际构建提交见安装目录的 `RELEASE-COMMIT.txt`。

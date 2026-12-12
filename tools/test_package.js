@@ -51,8 +51,22 @@ for (const rel of ['web/index.html', 'web/i18n/locale.js', 'web/i18n/en.json', '
     const packaged = path.join(RT, rel);
     check(rel + ' matches source', fs.existsSync(packaged) && fs.readFileSync(packaged).equals(fs.readFileSync(path.join(ROOT, rel))));
 }
-for (const rel of ['README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'docs/使用手册.md', 'docs/user-guide.en.md']) {
+for (const rel of ['README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'HANDOFF.md', 'THIRD_PARTY_NOTICES.md', 'docs/使用手册.md', 'docs/user-guide.en.md']) {
     check(rel + ' is bundled', fs.readFileSync(path.join(PKG, rel)).equals(fs.readFileSync(path.join(ROOT, rel))));
+}
+// Follow links in both READMEs and guides in the extracted package, where
+// GitHub cannot resolve a missing file or a differently named copy.
+for (const rel of ['README.md', 'README.zh-CN.md', 'docs/使用手册.md', 'docs/user-guide.en.md']) {
+    const doc = path.join(PKG, rel);
+    const missing = [];
+    for (const [,url] of fs.readFileSync(doc,'utf8').matchAll(/\]\(([^)\s]+)\)/g)) {
+        if (/^(?:[a-z]+:|#)/i.test(url)) continue;
+        const file = path.resolve(path.dirname(doc),decodeURIComponent(url.split('#')[0]));
+        const inside = path.relative(PKG,file);
+        if (inside.startsWith('..') || path.isAbsolute(inside) ||
+            !fs.existsSync(file) || !fs.statSync(file).isFile()) missing.push(url);
+    }
+    check(rel + ' local links resolve in the package', !missing.length, missing.join(', '));
 }
 const bridgeDir = path.join(RT, 'build', 'cn', 'hpc', 'term');
 check('Java 11 bytecode', fs.readFileSync(path.join(bridgeDir, 'Main.class')).readUInt16BE(6) === 55);

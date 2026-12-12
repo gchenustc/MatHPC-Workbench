@@ -4,7 +4,9 @@
 
 [English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-Version 2.1.11 adds CP2K target-library checks by KIND, PBE0/HSE06 and ADMM presets, and modular project ZIPs. The Files page shows used and total capacity for the current remote filesystem. [Download Windows 2.1.11](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.1.11) · [Changelog](CHANGELOG.md#2111--2026-12-11)
+**[Download 2.2.0 for Windows x64](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.2.0)** · [What changed](CHANGELOG.md#220--2026-12-12) · [Upgrade instructions](docs/user-guide.en.md#upgrade)
+
+In 2.2.0, open a local case, compare runs, plot results and export SVG or PDF figures from the redesigned 3D workbench. To try it without an SSH connection, start with **Local → Choose case folder**.
 
 MatHPC Workbench, formerly RemoteDrive-Term, is a local Windows workbench for remote SSH access, structure editing, job management, and results analysis. Its main uses are preparing and editing structures for first-principles calculations, analyzing VASP and CP2K outputs, and examining molecular dynamics trajectories from LAMMPS and other supported formats. Use the desktop interface to build supercells and slabs, set atom constraints, prepare CP2K inputs, plot energies, forces, stress and temperature, and export structures, figures and DAT tables. Files, Terminal, and Jobs connect to the selected remote server through SSH/SFTP. Switch between English and Simplified Chinese in **Settings → Appearance & language → Display language**.
 

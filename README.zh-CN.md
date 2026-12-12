@@ -4,7 +4,9 @@
 
 [中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-2.1.11 新增 CP2K 的逐 KIND 目标库核对、PBE0／HSE06 与 ADMM 预设，以及模块化项目 ZIP。文件窗口可查看当前远程文件系统的已用容量和总容量。 [下载 Windows 2.1.11](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.1.11) · [更新日志](CHANGELOG.md#2111--2026-12-11)
+**[下载 Windows x64 版 2.2.0](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.2.0)** · [查看本次更新](CHANGELOG.md#220--2026-12-12) · [升级说明](docs/使用手册.md#upgrade)
+
+2.2.0 支持直接打开本机算例、比较多组计算、绘制曲线，并从重新设计的三维工作台导出 SVG 和 PDF。首次使用可从「本地 → 选择算例目录」开始。
 
 MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）集成 SSH 连接、结构编辑、作业管理和结果分析。主要用途包括第一性原理计算的结构构建与编辑、VASP 和 CP2K 输出分析，以及 LAMMPS 等分子动力学轨迹的可视化与统计。你可以在本地桌面构建超胞与晶面、设置原子约束、准备 CP2K 输入、绘制能量、力、应力和温度曲线，并导出结构、图片和 DAT 数据。文件、终端和作业通过 SSH/SFTP 使用所选远程服务器。通过 **设置 → 外观与语言 → 界面语言** 切换简体中文和 English。
 

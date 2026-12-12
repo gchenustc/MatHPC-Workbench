@@ -71,7 +71,7 @@ if (electronExe !== desktopExe) fs.renameSync(path.join(OUT, electronExe), path.
 
 console.log('writing app entry…');
 fs.copyFileSync(path.join(ROOT, 'HANDOFF.md'), path.join(OUT, '开发交接.md'));
-for (const name of ['AGENTS.md', 'CHANGELOG.md', 'README.md', 'README.zh-CN.md', 'THIRD_PARTY_NOTICES.md']) {
+for (const name of ['AGENTS.md', 'HANDOFF.md', 'CHANGELOG.md', 'README.md', 'README.zh-CN.md', 'THIRD_PARTY_NOTICES.md']) {
     fs.copyFileSync(path.join(ROOT, name), path.join(OUT, name));
 }
 copyDir(path.join(ROOT, 'docs'), path.join(OUT, 'docs'));
@@ -123,12 +123,14 @@ fs.writeFileSync(path.join(OUT, 'README.txt'), [
     'MatHPC Workbench ' + version + ' — Windows desktop',
     'Launch MatHPC-Workbench.exe. Java 11 or newer is required.',
     'SSH access, structure editing, job management and results analysis.',
-    'Choose English or Simplified Chinese in Settings → Language.',
+    'Choose English or Simplified Chinese in Settings → Appearance & language → Display language.',
+    'Keep resources/app/runtime/data when updating an existing installation.',
     'English README: README.md',
     'English illustrated guide: docs/user-guide.en.md',
     '',
     '双击 MatHPC-Workbench.exe 启动。材料计算工作台集成 SSH 连接、结构编辑、作业管理和结果分析。',
-    '程序启动本机 Java 服务并打开窗口。可在「设置 → 语言」切换中英文。',
+    '程序启动本机 Java 服务并打开窗口。可在「设置 → 外观与语言 → 界面语言」切换中英文。',
+    '原位更新时请保留原有的 resources/app/runtime/data 目录。',
     '中文 README：README.zh-CN.md',
     '中文图文手册：docs/使用手册.md',
     '',

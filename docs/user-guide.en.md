@@ -8,6 +8,17 @@ Use the language button at the top of Overview or go to **Settings → Appearanc
 
 ![First launch with local files, case folders and server setup](images/231-welcome-en.png)
 
+<a name="upgrade"></a>
+
+## Getting started with 2.2.0
+
+1. Download the Windows x64 ZIP and its `.sha256` file from [the 2.2.0 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.2.0). In PowerShell, run `Get-FileHash -Algorithm SHA256 .\MatHPC-Workbench-2.2.0-Windows-x64.zip` in the download folder. Compare the hash with the first field in the checksum file.
+2. Save any edits, finish transfers, then quit the earlier version from the system tray. Extract the whole ZIP into a writable folder. When updating in place, keep the existing `resources/app/runtime/data` folder with your settings. The ZIP includes an empty data directory.
+3. Run `MatHPC-Workbench.exe` with Java 11 or newer. To start offline, choose [Local → Choose case folder](#offline). To use a cluster, [add or select a server](#connection).
+4. On the first read, some older indexes are rebuilt. Confirm old LAMMPS column or trajectory mappings if prompted. If a manual edit leaves both file size and modification time unchanged, refresh the file explicitly.
+
+[Structure lighting](#appearance) · [Vector export](#images) · [Case summary](#case-summary) · [Plot studio](#plot-studio) · [Job progress](#job-progress)
+
 ## Contents
 
 1. [Local workspace and HPC access](#workspace)

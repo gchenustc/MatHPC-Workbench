@@ -4,6 +4,120 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
+## 2.2.0 · 2026-12-12
+
+### English
+
+#### Desktop and local workspace
+
+1. Open selected files or a case folder on this PC without SSH. Inspect structures, trajectories and outputs in independent windows. Local input files stay read-only and exports go to a location you choose.
+2. Start from an interactive crystal on Overview or resume work from recent cases, jobs, folders and downloads. Collapse the sidebar for more space and switch languages from Overview.
+3. Refresh the icons, navigation, dialogs, light and dark themes, and keyboard focus. Adapt controls to small windows, high DPI and the system preference for reduced motion.
+
+#### Structure workbench
+
+1. Give the 3D canvas more space with a compact toolbar, a timeline and five task tabs. Press Ctrl+K to find a tool. Narrow windows can open the controls over the canvas and return with Esc.
+2. Choose from ten surface materials, five rendering styles and six lighting directions. Adjust highlights, rim light and shadows together for atoms and bonds. Depth of field varies across the visible surfaces.
+3. Rebalance default display radii for small atoms. Bond detection, coordinates and measurements retain their original values. Older saved views can retain the classic appearance.
+4. Export editable SVG and desktop PDF with a vector preview. Use PNG or TIFF for depth of field and contact shadows. Large raster exports render in overlapping tiles.
+5. Compare the working copy with its original frame before export. Review cell vectors, constraints, added and deleted atoms and displacements. Save a full or filtered DAT report. Hiding atoms does not count as deletion.
+6. Evaluate cumulative coordination at the labeled radius, apply the half-cell limit and correct combined atom and element filters in MSD calculations.
+
+#### Case comparison and scientific plots
+
+1. Scan selected local or remote folders for VASP, CP2K and LAMMPS runs. Compare results by physical quantity and unit, overlay up to 24 compatible curves and export selected rows as DAT.
+2. Open numeric tables or send analysis curves to Plot studio. Edit axes, tick spacing, fonts, markers and legends, save reusable styles and export SVG, PDF or PNG.
+3. Widen the plot in VASP, electronic structure, CP2K and LAMMPS analysis. Restore the controls with Esc. Improve point selection, axis precision and redraws after a theme or size change.
+
+#### Result checks and incremental reads
+
+1. Inspect termination markers, reported failures, convergence evidence, parameter changes and structure coverage for each run. The checks distinguish missing evidence from a reported failure.
+2. Verify the previous file contents before reusing OUTCAR, XDATCAR, CP2K and LAMMPS indexes. Some older indexes rebuild on first use. Refresh manually if the file changed without a change to its size or timestamp.
+
+#### VASP output analysis
+
+1. Separate ionic data when step numbers restart in a joined OUTCAR. Keep the source lines for the first FEXCF and EDDDAV errors in the corresponding run.
+
+#### CP2K input and output
+
+1. Compare generated CP2K input with the source. Preserve supported CELL_OPT pressure, cell constraints, convergence settings, MD print intervals, units and per-KIND potential files. Flag unsupported values for review.
+2. Use the same KIND, basis and potential rules for import and preflight. Recognize aliases, inline definitions and external libraries. Discard stale diagnostics after an edit or target change.
+3. Jump from the builder to electronic structure, run settings and output. The project editor shows whether edits are staged in the working copy before project export.
+4. Keep interrupted starts separate in joined logs. Report SCF messages, completed force evaluations, matched frames and coordinate coverage separately.
+
+#### LAMMPS log analysis
+
+1. Read logs larger than 64 MiB in blocks, inspect source lines and resume at the last complete line. A full reread is available when the file has been rewritten.
+2. Handle missing values, interleaved warnings and restarts in mapped step and time columns. Verify saved column and trajectory mappings against the source. Older links may need confirmation.
+
+#### SSH, files, transfers and terminal
+
+1. Group file actions by task. Ctrl+F filters a folder or searches the current text. Navigate comparison groups with both line numbers and jump from a filtered warning to the matching source.
+2. Inspect two quantities against the same X axis in the reader, select a record on both plots and save one or two panels together as PNG.
+3. Preserve existing local files on download, batch download and retry by assigning a numbered filename. Clear old file-system capacity readings when connections change.
+4. Keep the active terminal session when resizing the window, changing navigation width or entering full screen.
+
+#### Slurm and PBS jobs
+
+1. Read progress from a selected output in job details, with optional 30-second refresh. Estimate remaining time when an end step and usable timing data are available.
+2. Distinguish requested from allocated Slurm resources, handle job names containing vertical bars and apportion daily core-hours across the selected server time range.
+
+### 简体中文
+
+#### 桌面与本地工作区
+
+1. 无需 SSH 即可打开本机文件或算例目录，在独立窗口中查看结构、轨迹和计算输出。本地输入文件保持只读，导出位置由用户选择。
+2. 概览新增可旋转的晶体模型，可从最近算例、作业、目录和下载继续工作。侧栏可收起，首页可直接切换语言。
+3. 重新设计图标、导航、弹窗、明暗主题和键盘焦点反馈。控件适配小窗口、高 DPI 和系统减少动态效果设置。
+
+#### 结构工作台
+
+1. 用精简工具栏、轨迹条和五个任务页签为三维画布留出更多空间。按 Ctrl+K 查找功能。窄窗口可打开浮动工具面板，按 Esc 返回画布。
+2. 提供十种表面材质、五种渲染风格和六个光照方向。原子与键统一调整高光、轮廓光和阴影。景深随可见表面的深度连续变化。
+3. 调整小原子的默认显示半径，保持成键判据、结构坐标和测量值不变。旧会话可沿用原有外观。
+4. 增加可编辑 SVG、桌面 PDF 和矢量预览。需要景深和接触阴影时可选 PNG 或 TIFF。大幅位图采用重叠分块渲染。
+5. 导出前可对照原始帧，核对晶胞、约束、原子增删和位移，生成完整或筛选后的 DAT 差异报告。仅隐藏的原子不计为删除。
+6. 修正累计配位数的采样半径和半胞上限，修复 MSD 计算中原子与元素组合筛选的问题。
+
+#### 多算例汇总与科研绘图
+
+1. 扫描本机或远程选定目录中的 VASP、CP2K 和 LAMMPS 算例。按物理量与单位比较结果，最多叠加 24 条可比曲线，并导出所选行的 DAT 表格。
+2. 从数值表或分析曲线进入科研绘图。调整坐标轴、刻度、字体、标记和图例，保存可复用的样式，导出 SVG、PDF 或 PNG。
+3. VASP、电子结构、CP2K 和 LAMMPS 分析页可加宽图表，按 Esc 恢复侧栏。改善曲线选点、坐标精度和主题或窗口变化后的重绘。
+
+#### 结果检查与增量读取
+
+1. 按运行段检查结束标志、异常、收敛信息、参数变化及结构帧覆盖情况，区分未报告和明确失败。
+2. 复用 OUTCAR、XDATCAR、CP2K 及 LAMMPS 索引前核对已有文件内容。部分旧索引首次使用会重建。文件大小和时间戳均未变的手动改写需主动刷新。
+
+#### VASP 输出分析
+
+1. 拼接 OUTCAR 的步号重新起算时，分开记录各段的离子数据。保留对应运行段中 FEXCF、EDDDAV 等异常首次出现的原文行号。
+
+#### CP2K 输入与输出
+
+1. 生成 CP2K 输入后可与原文比较。保留支持的 CELL_OPT 外压、晶胞约束、收敛设置、MD 输出间隔、单位和各 KIND 的赝势文件，对不支持的值提示核对。
+2. 导入与预检共用 KIND、基组及赝势解析规则，识别别名、内联定义和外部库。输入或目标改变后清除过期诊断。
+3. 生成器增加电子结构、计算参数和输出的快捷入口。项目编辑器显示原文修改是否已暂存到工作副本，便于导出前核对。
+4. 拼接日志中单独保留启动后中止的运行段，分开统计 SCF 消息、完整力评估、轨迹帧匹配及主序列坐标覆盖情况。
+
+#### LAMMPS 日志分析
+
+1. 分块读取超过 64 MiB 的日志，可核对原文并从完整行边界继续增量读取。文件被改写时可完整重读。
+2. 处理缺值、穿插警告和手动映射步号或时间后的续跑分段。按原文核验已保存的列映射和轨迹关联，部分旧关联需重新确认。
+
+#### SSH、文件、传输与终端
+
+1. 文件操作按用途分组。Ctrl+F 可筛选目录或查找文字。文本对比支持双行号和差异段跳转，异常定位可按关键词筛选并回到原文。
+2. 阅读器可在共用横轴的两幅图中同步读数，支持将单图或双图保存为 PNG。
+3. 普通下载、批量下载和重新下载遇到本机重名时自动编号，保留已有文件。连接变更后清除旧的文件系统容量缓存。
+4. 窗口缩放、侧栏收起及进入全屏时，终端自动调整行列并保持现有会话。
+
+#### Slurm 与 PBS 作业
+
+1. 在作业详情中选择输出文件读取进度，可选每 30 秒刷新。结束步号和计时信息充分时给出剩余时间估计。
+2. 区分 Slurm 排队申请和已占资源，处理名称中含竖线的作业，按所选服务器时间范围分摊跨日核时。
+
 ## 2.1.11 · 2026-12-11
 
 ### English

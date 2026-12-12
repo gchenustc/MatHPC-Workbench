@@ -2,7 +2,7 @@ import {mountPaneTabs} from './analysis-layout.mjs';
 import {cp2kTemplates,removeCp2kTemplate,saveCp2kTemplate} from './cp2k-templates.mjs';
 import {locateCp2kDiagnostics,mountCp2kCheck} from './cp2k-workflows-view.mjs';
 import {colvarTypes,cp2kMeasure,readCp2kEditableProject} from './cp2k-workflows.mjs';
-import {cp2kChangeHunks,cp2kParameterTargets,cp2kProjectChanges,cp2kSectionCaption,indexCp2kProject,stageCp2kGeometry,stageCp2kParameter,stageCp2kSnippet} from './cp2k-project.mjs';
+import {cp2kChangeHunks,cp2kParameterTargets,cp2kProjectChanges,cp2kSectionCaption,indexCp2kProject,indexCp2kSchema,stageCp2kGeometry,stageCp2kParameter,stageCp2kSnippet} from './cp2k-project.mjs';
 import {decimalFormatter} from './precision.mjs';
 import {mountViewport} from './visual/viewport.mjs';
 import {cp2kProjectParameterGuide} from './cp2k-parameter-guide.mjs';
@@ -42,21 +42,11 @@ const guideUrl=path=>manual+(path ? '/'+path : '')+'.html';
 const parameterTip=spec=>cp2kProjectParameterGuide(spec.path,spec.name) || parameterTips[spec.name];
 let pendingSchema;
 let nextEditor=0;
-function loadSchema() {
+export function loadSchema() {
   return pendingSchema ??= fetch(new URL('./cp2k-91-schema.json',import.meta.url)).then(response=>{
     if (!response.ok) throw Error('CP2K 9.1 参数索引读取失败。');
     return response.json();
-  }).then(schema=>{
-    const byPath=new Map();
-    for (const [path,repeat,parameter,ids] of schema.sections) {
-      const keywords=ids.map(id=>{
-        const [name,kind,count,defaultValue,unit,repeat,aliases,choices]=schema.keywords[id];
-        return {path,name,kind,count,defaultValue,unit,repeat,aliases,choices};
-      });
-      byPath.set(path,{repeat,parameter,keywords});
-    }
-    return byPath;
-  }).catch(error=>{pendingSchema=undefined;throw error;});
+  }).then(indexCp2kSchema).catch(error=>{pendingSchema=undefined;throw error;});
 }
 
 export function openCp2kProjectEditor({parent,project,read,save,check,remoteDirectory,localAvailable,existingInput,structure,openStructure,template}) {

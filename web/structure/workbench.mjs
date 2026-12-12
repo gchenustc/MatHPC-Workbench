@@ -80,7 +80,7 @@ function measurement(points) {
   return Math.atan2(dot(cross(u, v), b) / length, dot(u, v)) * (180 / Math.PI);
 }
 
-export function mountWorkbench(container, {path, source, sessionKey, onClose, onExport, onExportImage, onExportMsd, onExportAnalysis, onExportBatch, onExportDoping, onVaspLink, onLammpsFrameLinked, onLammpsLink, hasLammpsLink, onDumpMap, onChart, initialFocus, cp2k, multiwfn}) {
+export function mountWorkbench(container, {path, source, offline=false, sessionKey, onClose, onExport, onExportImage, onExportMsd, onExportAnalysis, onExportBatch, onExportDoping, onVaspLink, onLammpsFrameLinked, onLammpsLink, hasLammpsLink, onDumpMap, onChart, initialFocus, cp2k, multiwfn}) {
   const doc = container.ownerDocument, win = doc.defaultView;
   const storageKey = sessionKey && 'rdt.structure.session.v1:'+sessionKey;
   let pendingSession = null;
@@ -1326,7 +1326,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   const exportFormat = choices(formats);
   if (source.format==='cp2k-input') exportFormat.value='cp2k';
   else if (formats.some(([key]) => key === source.format)) exportFormat.value = source.format;
-  const destination = choices([['local','本地文件'], ['remote','远程目录']]);
+  const destination = choices(offline ? [['local','本地文件']] : [['local','本地文件'], ['remote','远程目录']]);
   const exportPrecision = input('number',{min:0,max:MAX_DECIMALS,step:1,value:String(DEFAULT_DECIMALS),required:true});
   const exportButton = button('导出', () => prepareExport(), 'swb-primary');
   const compareDraftButton=button('对照原始结构',()=>comparison.showDraft());
@@ -1442,7 +1442,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
     read:readAdjustedFrame,save:onExportAnalysis,focus:selectAtom,center:point=>cameraAction(()=>viewport.centerOn(point)),onDisplay:()=>renderVisual()});
   const electronic=mountMultiwfnResults({...mountControls,...multiwfn,frame:active,save:onExportAnalysis,
     saveChart:onChart,focus:selectAtom,center:point=>cameraAction(()=>viewport.centerOn(point)),onDisplay:()=>renderVisual()});
-  const comparison = mountComparison({...mountControls,available:() => count,current:() => ordinal,
+  const comparison = mountComparison({...mountControls,offline,available:() => count,current:() => ordinal,
     read:readAdjustedFrame,openExternal:source.openComparison,stepAt:source.stepAt,nearestStep:source.nearestStep,
     adjustExternal:frame => frame.lammps ? applyLammpsSettings(frame,lammpsSettings) : frame,save:onExportAnalysis,
     workingCopy:()=>editable() && !editReview && {original:draft.original,frame:draft.frame,
@@ -1490,7 +1490,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
   batchForm.append(el('p','swb-hint swb-export-source','批量导出读取原始轨迹帧。当前编辑副本请使用「导出当前帧」。'),
     batchSettings,checkpointStatus,batchOutput,batchReview,batchReport);batchPanel.append(batchTitle,batchForm);
   batchPanel.hidden = !isTrajectory || !onExportBatch;
-  help.add(batchTitle,'按现有的格式、小数位数和保存位置，每帧写成一个结构文件。远程导出保存在源目录。');
+  help.add(batchTitle,offline ? '按当前格式和精度逐帧保存到所选本地目录。' : '按现有的格式、小数位数和保存位置，每帧写成一个结构文件。远程导出保存在源目录。');
   let batchJob, batchPending, batchWriting = false, customBatchEnd = false;
   batchEnd.addEventListener('input',() => { customBatchEnd = true; });
   for (const node of [batchMode,batchStart,batchEnd,batchStride,batchPrefix,exportFormat,exportPrecision,destination])
@@ -1733,7 +1733,7 @@ export function mountWorkbench(container, {path, source, sessionKey, onClose, on
       ['原始坐标的长度单位','确认 LAMMPS 输入使用的长度单位。若使用约化单位，可填写到 Å 的换算比例。'],
       ['类型 → 元素（每行一条；覆盖同类型的文件元素）','用 1=Si 这样的格式补齐类型和元素的对应关系。'],
       ['小数位数','同时适用于单帧和范围导出。坐标和晶胞数值会按设置对齐。'],
-      ['保存位置','远程文件写到源文件所在目录，本地文件由保存对话框指定位置。'],
+      ['保存位置',offline ? '用保存对话框选择本地位置。' : '远程文件写到源文件所在目录，本地文件由保存对话框指定位置。'],
       ['透明背景','只影响导出的 PNG/TIFF，可以保留原子和晶胞并去掉底色。'],
       ['格式','不同结构格式支持的晶胞、原子约束和标签不同。导出时会列出转换警告。']
     ]);

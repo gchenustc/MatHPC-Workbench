@@ -34,10 +34,15 @@ export function makeRemoteRangeReader(rpc,source,snapshot,owner,signal,{allowGro
             const hit = cached(offset,length);
             if (hit) return hit;
             const result = await fetchRange(offset,length);
-            const binary = atob(result.base64);
-            if (binary.length !== length) throw Error('轨迹分段读取不完整，请重新打开。');
-            const bytes = new Uint8Array(length);
-            for (let i=0;i<length;i++) bytes[i] = binary.charCodeAt(i);
+            let bytes=result.bytes;
+            if (!bytes) {
+                const binary = atob(result.base64);
+                if (binary.length!==length) throw Error('轨迹分段读取不完整，请重新打开。');
+                bytes=new Uint8Array(binary.length);
+                for (let i=0;i<length;i++) bytes[i] = binary.charCodeAt(i);
+            }
+            if (bytes.byteLength !== length) throw Error('轨迹分段读取不完整，请重新打开。');
+            if (bytes.byteOffset || bytes.buffer.byteLength!==length) bytes=Uint8Array.from(bytes);
             if (length >= 512*1024) {
                 recent.unshift({start:offset,bytes:bytes.buffer.slice(0)});
                 if (recent.length > 2) recent.pop();

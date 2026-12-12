@@ -120,6 +120,15 @@ function withUnit(value,units,defaultScale=1) {
   return match ? +match[2].replace(/[dD]/,'e')*(match[1] ? units[match[1].toLowerCase().replace(/\s/g,'')] : defaultScale) : NaN;
 }
 
+// Used for numeric comparisons only. Unknown unit combinations remain visible
+// as written instead of being treated as equal to the schema default.
+const unitFamilies=[energyRy,pressureBar,timeFs,lengthBohr,forceAtomic];
+export function cp2kScalarInUnit(value,unit) {
+  const normalized=unit?.toLowerCase().replace(/\s/g,'') ?? '';
+  const units=unitFamilies.find(map=>Object.hasOwn(map,normalized)) ?? {[normalized]:1};
+  return withUnit(value,units,units[normalized])/units[normalized];
+}
+
 const printLevels=['SILENT','LOW','MEDIUM','HIGH','DEBUG'];
 const printActive=(block,level)=>block && (printLevels.includes(block.level)
   ? printLevels.indexOf(level)>=printLevels.indexOf(block.level)

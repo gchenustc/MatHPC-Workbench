@@ -63,12 +63,17 @@ export function mountCp2kCheck({doc,check,getInput,remoteDirectory,localAvailabl
     grid.append(label);return control;
   };
   const mode=el('select');
-  for (const [value,label] of [['remote','当前服务器'],...(!existingInput && localAvailable ? [['wsl','本机 WSL']] : [])])
+  const offline=remoteDirectory===null;
+  if (offline && !localAvailable) {
+    details.append(el('p','本地预检需要安装 WSL 和 CP2K。'));
+    return {pane:details,invalidate(){}};
+  }
+  for (const [value,label] of [...(offline ? [] : [['remote','当前服务器']]),...(!existingInput && localAvailable ? [['wsl','本机 WSL']] : [])])
     mode.append(Object.assign(el('option',label),{value}));
   field('运行位置',mode);
-  const directory=field('Linux 工作目录',Object.assign(el('input'),{value:remoteDirectory,placeholder:'/home/user/calculation'}));
+  const directory=field('Linux 工作目录',Object.assign(el('input'),{value:remoteDirectory ?? '',placeholder:'/home/user/calculation'}));
   const executable=field('CP2K 程序',Object.assign(el('input'),{value:'cp2k.ssmp',spellcheck:false}),
-    '填写 PATH 中的程序名或绝对路径。远程检查通过当前 SSH 连接执行。');
+    offline ? '填写 WSL 中的程序名或绝对路径。' : '填写 PATH 中的程序名或绝对路径。远程检查通过当前 SSH 连接执行。');
   const data=field('CP2K 数据目录（可选）',Object.assign(el('input'),{placeholder:'/path/to/cp2k/data'}),
     '用于核对基组、赝势和 D3 参数文件。留空时沿用运行环境的 CP2K_DATA_DIR。');
   const run=Object.assign(el('button',existingInput ? '检查服务器上的原文件' : '检查当前输入'),{type:'button'});

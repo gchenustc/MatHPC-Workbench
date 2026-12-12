@@ -19,6 +19,18 @@ const value=row=>row ? words(row.expanded).slice(1) : [];
 const tagName=section=>section.args[0] || '';
 const wrap=(key,lines)=>['&'+key,...lines.map(line=>'  '+line),'&END '+key.split(' ')[0]];
 
+export function indexCp2kSchema(schema) {
+  const byPath=new Map();
+  for (const [path,repeat,parameter,ids] of schema.sections) {
+    const keywords=ids.map(id=>{
+      const [name,kind,count,defaultValue,unit,repeat,aliases,choices]=schema.keywords[id];
+      return {path,name,kind,count,defaultValue,unit,repeat,aliases,choices};
+    });
+    byPath.set(path,{repeat,parameter,keywords});
+  }
+  return byPath;
+}
+
 export function indexCp2kProject(project) {
   if (project.error) throw Error(project.error);
   const root={id:'root',key:'',path:'',args:[],rows:[],children:[],parent:null}, stack=[root];

@@ -37,7 +37,7 @@ function kind(settings) {
 const location = (line,start,end) => ({line,start,end});
 const runInfo = run => ({id:run.id,version:run.version,settings:run.settings,species:run.species,saxis:run.saxis,
     kind:run.kind,count:run.count,kmesh:run.kmesh,finished:run.finished,ionicConverged:run.ionicConverged,
-    partial:run.partial,missingSteps:run.missingSteps});
+    partial:run.partial,missingSteps:run.missingSteps,failed:run.failed});
 
 function cellMetrics(vectors) {
     const [a,b,c] = vectors;
@@ -190,6 +190,7 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
             return;
         }
         if (!run) startRun();
+        if (/VERY BAD NEWS!|^FATAL ERROR\b|^ERROR(?:\s+in\b|\s*:)|^ZBRENT:\s*fatal error/i.test(line)) run.failed=true;
         if (step) step.end = end;
         const match = iterator.exec(line);
         if (match) {

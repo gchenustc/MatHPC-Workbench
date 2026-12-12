@@ -1,3 +1,4 @@
+import {showReview} from './result-review.mjs';
 import {cp2kDat,cp2kView,foundCurves} from './cp2k-series.mjs';
 import {paintOutcarPlot,plotColors} from './vasp-output-plot.mjs';
 import {cp2kCoverage} from './cp2k-timeline.mjs';
@@ -65,7 +66,15 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
   });
   options(advanced,[['volume','CUBE 三维场'],['vibration','振动与红外谱'],['meta','增强采样与自由能']]);
   pdos.hidden=!readText;neb.hidden=true;
-  actions.append(timeline,pdos,neb,...(openAdvanced ? [field('扩展分析',advanced),more] : []),refresh,saveSession,forgetSession,leave);
+  const review=btn('结果可信度检查',()=>{
+    if (!main) return;
+    const i=+runSelect.value,run=main.data.runs[i];
+    const trajectory=storage.find(item=>item.run===i && item.data.kind==='trajectory' && item.data.runs.length===1);
+    const linked=trajectory && cp2kView(main,storage,i).matches.get(trajectory.key);
+    showReview(root,'CP2K',{run,segment:i+1,previous:main.data.runs[i-1],linked,mainLog:main.data.kind==='log',reading:busy});
+  });
+  review.className='review-results';
+  actions.append(review,timeline,pdos,neb,...(openAdvanced ? [field('扩展分析',advanced),more] : []),refresh,saveSession,forgetSession,leave);
   head.append(title,actions);
   const progressPanel=el('div','vout-load'), note=el('p','vout-status'), progress=el('progress');
   progress.max=1;progress.hidden=true;note.setAttribute('role','status');progressPanel.append(note,progress);
@@ -172,7 +181,7 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
     progress.hidden=false;progress.value=value.total ? Math.min(1,value.loaded/value.total) : 0;
   }
   function setBusy(value) {
-    busy=value;refresh.disabled=runSelect.disabled=dataset.disabled=value;attach.disabled=value || !files.value;
+    busy=value;review.disabled=value || !main;refresh.disabled=runSelect.disabled=dataset.disabled=value;attach.disabled=value || !files.value;
     declared.disabled=value || !main;
     [save,saveAll,visibleDat,image,showAtom,traceAtom,goTrajectory,saveSession].forEach(node=>{node.disabled=value;});
     timeline.disabled=value;firstStructure.disabled=value || !openInitial || !inputPath.value.trim();

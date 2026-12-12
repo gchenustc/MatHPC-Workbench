@@ -261,6 +261,7 @@ async function until(label, test, ms = 10000) {
     }
 }
 
+let localExercise;
 function fixture() {
     const files = new Map([[source, xdatcar], [lammpsPath, lammpsData], [slabPath, slab],
         [cifPath, symmetryCif], [perovskitePath, perovskite], [largePath,largeTrajectory],[crowdedPath,crowded],[outsidePath,outside]]);
@@ -276,6 +277,15 @@ function fixture() {
     const server = http.createServer(async (req, res) => {
         try {
             const { pathname } = new URL(req.url, 'http://127.0.0.1');
+            if (localExercise && req.method==='POST' && pathname==='/fixture-local') {
+                const chunks=[];
+                for await (const chunk of req) chunks.push(chunk);
+                let value;
+                try {value=await localExercise(...JSON.parse(Buffer.concat(chunks).toString()));}
+                catch (error) {value={error:error.message};}
+                if (value.bytes) value.bytes=Buffer.from(value.bytes).toString('base64');
+                return reply(res,'application/json',JSON.stringify(value));
+            }
             if (req.method === 'GET' && pathname === '/events') {
                 res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
                 res.write(': ready\n\n');
@@ -645,6 +655,98 @@ async function exercise(cdp, f) {
             tabs.every(tab=>tab.width>0 && tab.left>=tools.left && tab.right<=tools.right+1 && tab.bottom<innerHeight-100);
     })()`;
 
+    if (process.env.RDT_LOCAL_ONLY==='1') {
+        const room=require('../electron/local-workspace.js').createLocalWorkspace();
+        const folder=await fs.mkdtemp(path.join(os.tmpdir(),'workbench-local-'));
+        const demo=path.join(folder,'Simulation files');
+        try {
+            await fs.mkdir(demo);
+            await fs.mkdir(path.join(demo,'reference'));
+            for (const [name,text] of Object.entries({OUTCAR:testOutcar,XDATCAR:xdatcar,'silicon.inp':cp2kFiles[root+'/silicon.inp'],
+                'run-01.out':cp2kFiles[cp2kLog],'log.lammps':lammpsTranscript,'dump.production':lammpsSnapshots,
+                'notes.txt':'<b>plain text only</b>','reference/SrTiO3.vasp':perovskite}))
+                await fs.writeFile(path.join(demo,name),text);
+            localExercise=async(action,data)=>{
+                if (action==='pick') return data==='close' ? {closed:true} : room.select(data==='files' ?
+                    [path.join(demo,'OUTCAR'),path.join(demo,'XDATCAR')] : [demo],data);
+                return room.read(action,data,1);
+            };
+            await wait('local fixture homepage','!!document.querySelector("#downloadsHome")');
+            await cdp.eval(`(() => {
+                const bridge=async(...args)=>{
+                    const v=await (await fetch('/fixture-local',{method:'POST',body:JSON.stringify(args)})).json();
+                    if (v.bytes) v.bytes=Uint8Array.from(atob(v.bytes),c=>c.charCodeAt(0));
+                    return v;
+                };
+                Object.assign(window.rdtNative,{pickLocal:kind=>bridge('pick',kind),readLocal:bridge});
+            })()`);
+            const open=name=>click('.local-name[title="'+name+'"]');
+            const ready=()=>wait('local folder indexed','document.querySelectorAll(".local-row").length===8 && !document.querySelector(".local-desk").inert');
+            const back=async()=>{await cdp.eval('leaveStructure()');await ready();};
+            const capture=async(a,b,selector)=>{
+                await screenshot(a,selector,true);
+                await cdp.eval('window.rdtLocale.setLanguage("en")');
+                await screenshot(b,selector,true);
+                await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+            };
+            const before=f.calls.length;
+            await nav('本地');await wait('local file actions','!!document.querySelector("#localFolder")');
+            await click('#localFiles');
+            await wait('file scope','document.querySelectorAll(".local-row").length===2');
+            await click('#localFolder');await ready();
+            await capture('190-local-workspace','191-local-workspace-en','.local-desk');
+            await open('reference');
+            await wait('subfolder','!!document.querySelector(".local-name[title=\\"SrTiO3.vasp\\"]")');
+            await click('.local-trail button');await ready();
+            await open('notes.txt');await wait('safe preview','document.querySelector(".local-preview pre")?.textContent==="<b>plain text only</b>"');
+            await click('.local-preview button');
+            await open('silicon.inp');
+            await wait('local CP2K structure','!!document.querySelector(".swb-canvas")');
+            await button('生成 CP2K 输入');
+            await wait('generated input','!!document.querySelector(".cp2k-builder-preview")?.value.includes("CUTOFF")');
+            assert.equal(await cdp.eval('document.querySelector(".cp2k-builder").innerText.includes("导出到远程")'),false);
+            await click('.cp2k-compare-input');
+            await wait('bound CP2K input differences','!!document.querySelector(".cp2k-diff-row")');
+            await capture('192-cp2k-diff','193-cp2k-diff-en','.cp2k-diff');
+            await click('.cp2k-diff-filters [data-status=added]');
+            assert.equal(await cdp.eval('[...document.querySelectorAll(".cp2k-diff-row")].every(e=>e.dataset.status==="added")'),true);
+            await cdp.eval('document.querySelector(".cp2k-diff").close();document.querySelector(".cp2k-builder").close()');
+            await back();
+            await open('OUTCAR');
+            await wait('local VASP records','document.querySelector(".vout-status")?.textContent.includes("已读取")');
+            await click('.review-results');await wait('VASP checks','document.querySelector(".result-review")?.textContent.includes("EDIFF")');
+            await screenshot('194-vasp-review','.result-review',true);
+            await click('.result-review button');await cdp.eval('window.rdtLocale.setLanguage("en")');
+            await click('.review-results');await screenshot('195-vasp-review-en','.result-review',true);
+            await click('.result-review button');await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');await back();
+            await open('run-01.out');
+            await wait('detect CP2K log','!!document.querySelector(".cp2k-output .review-results:enabled")');
+            await click('.review-results');await wait('CP2K checks','document.querySelector(".result-review")?.textContent.includes("SCF")');
+            await click('.result-review button');await back();
+            await open('log.lammps');await wait('LAMMPS log','!!document.querySelector(".la-plot")');
+            await capture('196-lammps-log','197-lammps-log-en','.la-header');
+            await fs.writeFile(path.join(demo,'log.lammps'),'Step Temp\n'+
+                Array.from({length:22000},(_,i)=>(i+' '+(300+i%20)).padEnd(56)+'\n').join(''));
+            await click('[data-la=refresh-log]');
+            await wait('large log replaces previous runs','document.querySelector("[data-la=record]")?.max==="22000"');
+            await cdp.eval('const recordField=document.querySelector("[data-la=record]");recordField.value=21995;recordField.dispatchEvent(new Event("change"));');
+            await click('.la-raw-details summary');
+            await wait('raw text from selected page','document.querySelector("[data-la=source-lines]")?.textContent.includes("21996  21994 314")');
+            await click('[data-la=reread-log]');
+            await wait('force reread','document.querySelector("[data-la=notice]")?.textContent.includes("完整重读")');
+            await click('.review-results');await wait('LAMMPS checks','document.querySelector(".result-review")?.textContent.includes("运行状态")');
+            await click('.result-review button');await back();
+            for (const file of ['XDATCAR','dump.production']) {
+                await open(file);await wait('local trajectory '+file,'!!document.querySelector(".swb-canvas")');await back();
+            }
+            await clickText('.local-toolbar button','关闭工作区');
+            await wait('offline workspace closed','!!document.querySelector(".local-intro")');
+            assert.deepEqual(f.calls.slice(before).filter(c=>c.args?.server || /^structure/.test(c.action)),[]);
+            assert.deepEqual(cdp.errors,[]);
+            console.log('Offline browser flow, three result reviews, CP2K comparison and full reread passed.');
+        } finally {localExercise=undefined;await fs.rm(folder,{recursive:true,force:true});}
+        return;
+    }
     if (process.env.RDT_RESPONSIVE_ONLY==='1') {
         const sizes=[[960,700,1],[640,480,1],[480,800,1.25],[720,1280,1],[960,540,1],[1280,720,1.25],
             [1536,864,1.5],[1920,1080,1],[2560,1080,1],[3440,1440,1],[1920,1080,2],[960,700,2]];
@@ -720,7 +822,7 @@ async function exercise(cdp, f) {
         await button('会话管理');
         for (const size of sizes) await checkView('workbench session dialog','.swb-session-dialog[open]',size);
         await button('关闭会话管理');await button('关闭工作台');
-        for (const [label,selector] of [['概览','#homeSections'],['文件','#fileList'],['作业','#jobsResult'],
+        for (const [label,selector] of [['概览','#homeSections'],['文件','#fileList'],['本地','.local-space'],['作业','#jobsResult'],
             ['终端','#termHolder'],['传输','#trBody'],['设置','#settingsServers']]) {
             await nav(label);
             if (label==='作业') await click('#loadJobs');
@@ -760,7 +862,7 @@ async function exercise(cdp, f) {
         await cdp.send('Emulation.clearDeviceMetricsOverride');
         assert.deepEqual(f.unexpected,[]);
         assert.deepEqual(cdp.errors,[]);
-        console.log('PASS responsive renderers across '+sizes.length+' window sizes and display scales, six desktop pages, and detached scientific views');
+        console.log('PASS responsive renderers across '+sizes.length+' window sizes and display scales, seven desktop pages, and detached scientific views');
         return;
     }
 

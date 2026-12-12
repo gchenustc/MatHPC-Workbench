@@ -75,7 +75,7 @@ for (const name of ['AGENTS.md', 'CHANGELOG.md', 'README.md', 'README.zh-CN.md',
 }
 copyDir(path.join(ROOT, 'docs'), path.join(OUT, 'docs'));
 fs.mkdirSync(path.join(APP, 'electron'), { recursive: true });
-for (const name of ['main.js', 'preload.js', 'structure-batch.js', 'cp2k-check.js']) {
+for (const name of ['main.js', 'preload.js', 'structure-batch.js', 'cp2k-check.js', 'local-workspace.js']) {
     fs.copyFileSync(path.join(ROOT, 'electron', name), path.join(APP, 'electron', name));
 }
 fs.writeFileSync(path.join(APP, 'package.json'), JSON.stringify({

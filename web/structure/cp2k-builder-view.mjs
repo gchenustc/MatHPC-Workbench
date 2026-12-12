@@ -5,7 +5,7 @@ import {colvarTypes,cp2kCollectiveText,cp2kMeasure,cp2kScanCases,parseCp2kScan} 
 import {mountCp2kCheck} from './cp2k-workflows-view.mjs';
 import {cp2kParameterGuide} from './cp2k-parameter-guide.mjs';
 import {cp2kGridAdvice,cp2kMotionPrintKeys,cp2kPackageFiles,cp2kPackagePlan,cp2kRestartInfo,cp2kRestartReview} from './cp2k-delivery.mjs';
-import {readCp2kInput} from './cp2k-input.mjs';
+import {cp2kInputSource,readCp2kInput} from './cp2k-input.mjs';
 
 const help={
   project:'PROJECT 用于命名输出和续跑文件。建议为不同算例使用不同项目名。',
@@ -111,7 +111,23 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   preview.readOnly=true;preview.spellcheck=false;preview.setAttribute('aria-label','CP2K 输入文本预览');
   const previewTitle=create('h3','','输入预览');
   const summary=create('div','cp2k-builder-summary');summary.append(geometryInfo,viewer);
-  const raw=create('section','cp2k-builder-raw');raw.append(previewTitle,preview);
+  const previewBar=create('div','cp2k-preview-bar');
+  let comparisonSource=cp2kInputSource(settings),closeComparison;
+  const compare=button('对照原输入',async()=>{
+    if (busy || disposed || !compute()) return;
+    try {
+      const {showCp2kDifferences}=await import('./cp2k-diff-view.mjs');
+      if (disposed || !dialog.open || !compute() || closeComparison) return;
+      closeComparison=showCp2kDifferences({parent:dialog,source:comparisonSource,generated:validResult.text,
+        name:opts.project+'.inp',original:cp2kInputSource(settings),onClose:source=>{
+          comparisonSource=source;closeComparison=null;
+        }});
+    } catch(error) {
+      if (!disposed) {status.dataset.error='true';status.textContent=error.message;}
+    }
+  },'small cp2k-compare-input');
+  previewBar.append(previewTitle,compare);
+  const raw=create('section','cp2k-builder-raw');raw.append(previewBar,preview);
   side.append(summary,raw);
   const local=button('导出 .inp',()=>void exportInput('local'),'primary');
   const remote=button('导出到远程…',()=>void exportInput('remote'));
@@ -135,7 +151,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     }
   });
   if (openAdvanced) foot.lastElementChild.append(advanced);
-  foot.lastElementChild.append(copy,remote,local);
+  foot.lastElementChild.append(copy,...(preflight?.offline ? [] : [remote]),local);
 
   const controls={};
   function explain(node,key) {
@@ -671,6 +687,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     try {result=buildCp2kInput(frame,opts,{constraintBasis});}
     catch(issue) {error=issue.message;}
     validResult=result;
+    compare.disabled=!result;
     preflightPanel?.invalidate(result?.text);
     local.disabled=remote.disabled=copy.disabled=advanced.disabled=busy || !result;
     status.textContent=error || '可导出 '+opts.project+'.inp';
@@ -752,7 +769,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   dialog.addEventListener('close',()=>{
     disposed=true;
     if (request) win.cancelAnimationFrame(request);
-    closeAdvanced?.();closeNeb?.();closeTemplate?.();viewport.dispose();dialog.remove();
+    closeComparison?.();closeAdvanced?.();closeNeb?.();closeTemplate?.();viewport.dispose();dialog.remove();
   },{once:true});
   buildKinds();syncFields();renderConstraints();updatePicked();dialog.showModal();compute();
   return ()=>{if (dialog.open) dialog.close();};

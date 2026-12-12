@@ -11,6 +11,7 @@ Start the desktop app and use Settings → Language → English. Return to Setti
 ## Contents
 
 1. [Local workspace and HPC access](#workspace)
+   - [Open files or a case folder offline](#offline)
 2. [Structure and trajectory workbench](#workbench)
 3. [Trajectory, local structure, and Multiwfn](#trajectory-analysis)
 4. [VASP 5.4.4 output and electronic structure](#vasp)
@@ -231,6 +232,18 @@ While a cancellation request is pending, the active row shows **Canceling…**. 
 
 ![Calculation cases and saved entry points, figure 1](images/32-cases.png)
 
+
+<a name="offline"></a>
+
+### 1.11 Open files or a case folder offline
+
+1. Select **Local** in the sidebar. Use **Choose files** for one or more files in the same folder. Only the selected files are accessible. Use **Open case folder** to include companion trajectories, restart files and input fragments.
+2. Click folders to enter them and use the path above the list to go back. Filter by name or category. Each folder lists up to 20,000 entries and skips links. Select **Show more** to see the next page.
+3. Select OUTCAR to plot results, XDATCAR or a dump to inspect trajectories, or silicon.inp to open the structure workbench. For inputs without coordinates, choose **Edit CP2K input** in the action menu. The app reads the beginning of custom log files to identify their type. Select an analysis manually if needed. Text preview covers the first 256 KiB.
+4. Edit a working copy in the separate window. Choose a new file name in the save dialog when exporting. This workflow keeps files local and leaves your SSH selection unchanged. Optional local CP2K preflight requires WSL and CP2K.
+5. Select **Refresh** to update the listing. **Close workspace** clears the list. Existing analysis windows retain access to their original selection until you close them.
+
+![Local workspace folder, filters and file actions](images/191-local-workspace-en.png)
 
 <a name="workbench"></a>
 
@@ -721,6 +734,10 @@ For a CP2K PDB trajectory, select the CP2K time axis to use the times recorded i
 
 ### 4.1 Incremental indexing, run settings, and source audit
 
+Select a run and click **Result checks**. Reopen it after refreshing to see the latest snapshot. The SCF row counts steps with an EDIFF marker and flags steps that reached NELM without one. Relaxation has its own stopping criteria. In the example below, all three recorded steps have SCF convergence markers, only two have position and force tables, and the log has no end marker. Check the missing step, output settings and job status.
+
+![VASP end markers, SCF evidence and structure coverage](images/195-vasp-review-en.png)
+
 When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic step after an ionic energy, a new segment starts even if the preceding segment lacks `LOOP+`. Inspect forces, pressure, and SCF convergence within the selected segment. Missing values stay separate from earlier results.
 
 1. Open OUTCAR and check indexing, update, and follow controls.
@@ -855,6 +872,8 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 <a name="cp2k-open"></a>
 
 ### 5.1 Custom log names, data sources, and incremental plotting
+
+Select **Result checks** to inspect explicit SCF results, optimization stopping conditions and abort markers for the selected run. Link a single-segment coordinate trajectory to see matched frame counts. Check the run boundaries and source files when steps repeat or the time step, ensemble or output intervals change. Companion files alone cannot confirm normal termination. Verify the model and perform convergence tests separately.
 
 Before reusing an index, the reader checks the previous content of CP2K logs, OUTCAR, LAMMPS logs, and XDATCAR. For large files it first requests a SHA-256 digest of the old prefix on the server over SSH. If unavailable, it checks blocks over SFTP, which may take longer. Refresh manually after editing earlier records. If XDATCAR reports a replacement, save any working copy before reopening the trajectory.
 
@@ -1033,6 +1052,14 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 
 ### 6.3 Build CP2K inputs and configure printing
 
+**Compare with the original before export**
+
+1. Open an input or restart containing a structure. Select **Export → Generate CP2K input**, adjust settings and click **Compare inputs** next to the preview. For a structure from another format, use **Choose local input** to load UTF-8 text up to 8 MiB. Comparison leaves both files untouched.
+2. Filter by **Changed**, **Reset**, **Removed** or **Added**, or search for a keyword, section or value. Select a row to locate the source on both sides. Use the line number boxes to jump. **Reset** covers scalar keywords with documented CP2K 9.1 defaults in retained sections. Deleting a whole section does not imply a reset.
+3. Imported inputs with includes or variables use the expanded source. Supply a fully expanded file for a separate local comparison. KIND sections match by label. Repeated sections and coordinates match by order. Check the cell when atoms move in the list or fractional coordinates become Cartesian. The viewer falls back to text when parsing fails or the input exceeds 2 million characters, 30,000 lines or 65,536 characters on a line. Use a text editor above 200,000 lines.
+
+![Filtering CP2K changes and locating both source lines](images/193-cp2k-diff-en.png)
+
 **When rebuilding from an existing input**, check external pressure, cell constraints, fixed angles, and force and displacement thresholds in Calculation settings. For MD, review each output switch and interval. Separate controls appear when the main log and trajectory differ for forces or stress. For pressure tensors, unsupported units, or print options that could not be imported, follow the prompt or preserve the original text in the project editor.
 
 Set **KIND-specific potential file** under the relevant KIND. Leave it blank to use the global file. Check `POTENTIAL_FILE_NAME` in the preview, then verify the entry on the target system under **Preflight and scans**. Exporting a new input leaves the source unchanged.
@@ -1183,10 +1210,15 @@ When the WSL check cannot enter the directory or find CP2K, correct that field a
 Valid thermo rows remain available after a parallel warning or a first record containing `*****`. When mapping custom columns, repeated or decreasing steps and decreasing times start a new segment. Check the selected run and its dump association for each segment before exporting DAT or using log times for MSD.
 
 1. In Files, open `log.lammps` or right-click any file containing LAMMPS thermodynamic output and choose **LAMMPS analysis**. A scheduler transcript such as `production.stdout` works through the same menu. Analysis runs locally and uses the active connection to read the file.
-2. Use **Run segment** to switch between equilibration, production, minimization, and restart logs. The summary shows the output style, unit system, and extensive normalization. Single-line tables, multi-line records, and LAMMPS compact YAML are supported. Log files can be up to 64 MiB.
+2. Use **Run segment** to switch between equilibration, production, minimization, and restart logs. The summary shows the output style, unit system, and extensive normalization. Block reads support single-line tables, multi-line records and compact YAML in logs larger than 64 MiB. Individual lines can reach 4 MiB. Available memory still limits record counts, column counts and DAT exports.
 3. Choose an X axis and a quantity to plot. Use simulation time when the MD output contains a verified `Time` column. Use step or record index with logs that omit time. Minimization uses iteration steps. Curves are available for the columns recorded by the calculation.
 4. Click a plotted point or enter a record number. Expand **View source** for the corresponding lines, or **Read diagnostics** for missing values, warnings, and unfinished records. Use **Refresh log** to read completed records while a job writes to the file. A growing log retains the active record and its binding. If the file was rewritten or shortened, review it and link the trajectory again. **Cancel read** stops a refresh in progress.
 5. Use **Column roles and units** to confirm missing metadata or identify renamed step and time columns. Column names with spaces can be restored from the echoed `thermo_modify colname` command. If the header remains ambiguous, compare the numbered columns with the raw header and assign their roles. Verified dump matches use the printing precision of the original time values, including trailing decimal zeros. Check units and normalization before comparing segments.
+
+6. **Refresh log** verifies existing content before parsing newly completed lines. Verification may still read the previous content. Use **Full reread** to rebuild the index from the start after edits. Large logs load and verify source lines on demand. Display sampling preserves extrema and breaks. Point selection and DAT export use the full records.
+7. **Result checks** shows errors, termination, minimization stops, step resets and changes to units or columns. With a linked dump, check the selected record’s match. Sparse thermo output alone cannot establish whether trajectory frames are missing.
+
+![LAMMPS result checks, refresh and full reread](images/197-lammps-log-en.png)
 
 A column assigned the time role uses the selected run segment’s time unit in plots and DAT exports. For example, LAMMPS `real` uses fs and `metal` uses ps. The values stay in the units recorded by the simulation.
 

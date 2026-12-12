@@ -14,6 +14,9 @@ MatHPC Workbench, formerly RemoteDrive-Term, is a local Windows workbench for re
 
 | Task | Entry point | Results |
 | --- | --- | --- |
+| Work offline | [Local → Choose files or Open case folder](docs/user-guide.en.md#offline) | Inspect structures, trajectories, OUTCAR, CP2K output and LAMMPS logs with no SSH connection. Save working copies separately. |
+| Check calculation results | VASP, CP2K or LAMMPS analysis → Result checks | Review convergence evidence, termination, repeated steps, frame coverage and changes from the previous run. |
+| Compare CP2K inputs | Generate CP2K input → Compare inputs | Filter changes, additions, deletions and resets to documented defaults. Inspect the source lines side by side. |
 | Manage Overview entries | Overview → Research cases, Recent activity, or Recent downloads | Preview two entries per group. Remove entries from the display while preserving files, case settings, and transfer history. |
 | Manage remote calculations | Files, Terminal, Jobs, Transfers | File-system capacity, numbered copies for conflicting downloads, preview and diff, pending and allocated resources, daily core-hours |
 | Inspect and edit structures | Open a recognized structure file | Trajectories, supercells, bulk atom operations, working-copy sessions, before-and-after comparison, and PNG/TIFF at exact dimensions |
@@ -23,7 +26,7 @@ MatHPC Workbench, formerly RemoteDrive-Term, is a local Windows workbench for re
 | Analyze structures and trajectories | Structure workbench → Analysis | Compare structures and study motion, diffusion, and local interactions. Check the elements and counts used in an MSD calculation or read cumulative coordination at the labeled radius. |
 | Inspect VASP output | Open OUTCAR or a case's electronic analysis | Energies, temperature, forces, moments, bands, DOS, work functions, and DAT |
 | Inspect CP2K output | Right-click the actual output → CP2K analysis | Time series, matching PDB/XYZ frames, restart comparisons, NEB, vibrations, and free energy |
-| Inspect LAMMPS output | Open log.lammps or right-click any transcript → LAMMPS analysis | Thermo plots by run, column mapping, DAT export, and linked dump frames or data reference structures |
+| Inspect LAMMPS output | Open log.lammps or right-click any transcript → LAMMPS analysis | Incremental reads beyond 64 MiB, full reread, source lines, thermo plots, column mapping, DAT export and linked structures |
 | Plot LAMMPS atom properties | Open a text dump → Structure workbench → Analysis → LAMMPS per-atom property history | Signed components and custom columns, force magnitude and speed, statistics by atom group, type or molecule, and selected curves in DAT |
 | Prepare CP2K input | Structure workbench → Export | Imported cell optimization and MD print settings, grid starting values, KIND-specific potential files and library checks, PBE0/HSE06 and ADMM presets, modular ZIP, templates, and restart checks |
 | View Multiwfn results | Structure workbench → Analysis → Electronic structure results (Multiwfn) | Charges, QTAIM, bond orders, weak-interaction isosurfaces, and scatter plots |

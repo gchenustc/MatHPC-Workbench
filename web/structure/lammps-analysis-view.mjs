@@ -1,4 +1,6 @@
+import {showReview} from './result-review.mjs';
 import * as thermo from './lammps-thermo.mjs';
+import {thermoEnvelope} from './lammps-rows.mjs';
 import {paintOutcarPlot, plotColors} from './vasp-output-plot.mjs';
 import {lammpsDumpRunKey} from './lammps-session.mjs';
 import {observeCanvasResize} from './canvas-resize.mjs';
@@ -52,7 +54,7 @@ export function mountLammpsAnalysis(root, options) {
     const page = node('section', 'lammps-analysis');
     page.dataset.rdtVerbatim = '';
     root.replaceChildren(page);
-    let lines = text.split(/\r\n|\n|\r/);
+    let lines=text?.split(/\r\n|\n|\r/),readSource=options.readSource,sourceRequest;
     let report=options.report, failure;
     try {
         if (!report) report = thermo.parseLammpsThermo(text, {sourceName, incompleteTail});
@@ -63,7 +65,7 @@ export function mountLammpsAnalysis(root, options) {
     let source = null, segments = [], trajectoryId = null;
     let trajectoryUnits = '', reading, opening = false, saving = false, disposed = false;
     let generation = 0, match = null, matchError = '', pendingMatch = false;
-    let controls = {}, plot = null, stopCanvasResize;
+    let controls = {}, plot = null, stopCanvasResize, envelope;
     let status = '';
     const mappings = new Map(options.state?.mappings || []);
     const associations = new Map(options.state?.associations || []);
@@ -94,14 +96,14 @@ export function mountLammpsAnalysis(root, options) {
     const timeUnit = () => segment.columns.find(col => col.key === 'time')?.unit;
     const axisLabel = () => x === 'index' ? tr('记录序号', 'Record') : x === 'step' ? stepKind()
         : tr('模拟时间', 'Simulation time') + ' (' + (timeUnit() || tr('单位未知','unknown unit')) + ')';
-    const rowX = (row,i) => x === 'index' ? i + 1 : row[x];
+    const rowX = (row,i) => x === 'index' ? row.index ?? i + 1 : row[x];
 
     function switchSegment(index,restore=true) {
         if (reading?.kind==='structure') reading.controller.abort();
         segmentIndex = index;
         segment = report.segments[index];
         const saved=selections.get(key());
-        selected = Math.max(0,segment.rows.findIndex(row=>row.line===saved?.line));
+        selected = saved?.line ? Math.max(0,segment.rows.findIndex(row=>row.line===saved.line)) : 0;
         x = saved?.x==='index' || hasKey(saved?.x) && !(saved.x==='time' && segment.kind==='minimize') ? saved.x
             : hasKey('time') && segment.kind !== 'minimize' ? 'time' : hasKey('step') ? 'step' : 'index';
         y = Number.isInteger(saved?.y) && segment.columns[saved.y] ? saved.y : segment.columns.findIndex(col => col.key === 'temp');
@@ -126,6 +128,7 @@ export function mountLammpsAnalysis(root, options) {
     }
     function render() {
         if (disposed) return;
+        sourceRequest?.abort();
         stopCanvasResize?.();
         stopCanvasResize=undefined;
         page.replaceChildren();
@@ -135,10 +138,22 @@ export function mountLammpsAnalysis(root, options) {
         name.append(node('h2', '', tr('LAMMPS 计算分析', 'LAMMPS analysis')), node('div', 'la-path', sourceName));
         header.append(name);
         const actions=node('div','la-header-actions');
+        const review=button(tr('结果可信度检查','Result checks'),'review',()=>{
+            const end=report.segments[segmentIndex+1]?.startLine ?? Infinity;
+            const diagnostics=report.diagnostics.filter(d=>d.line>=(segmentIndex && segment ? segment.startLine : 0) && d.line<end);
+            const frameStatus=match && (match.status==='matched' ? tr('所选记录已匹配结构帧。','Selected record matched to a frame.') :
+                matchLabels[match.status]?.[english() ? 1 : 0]);
+            showReview(page,'LAMMPS',{run:segment,previous:report.segments[segmentIndex-1],diagnostics,frameStatus,reading:Boolean(reading)});
+        });
+        review.className='review-results';
+        if (report) actions.append(review);
         if (onRefreshLog) {
-            const refresh=button(tr('刷新日志','Refresh log'),'refresh-log',refreshLog);
-            refresh.disabled=Boolean(reading) || opening;
-            actions.append(refresh);
+            const refresh=button(tr('刷新日志','Refresh log'),'refresh-log',()=>refreshLog(false));
+            const reread=button(tr('完整重读','Full reread'),'reread-log',()=>refreshLog(true));
+            refresh.title=tr('校验旧内容，只解析追加的完整行。','Verify the previous content and parse appended complete lines.');
+            reread.title=tr('从文件开头重建索引。','Rebuild the index from the beginning.');
+            refresh.disabled=reread.disabled=Boolean(reading) || opening;
+            actions.append(refresh,reread);
         }
         if (onClose) actions.append(button(tr('关闭', 'Close'), 'close', onClose));
         header.append(actions);
@@ -252,7 +267,8 @@ export function mountLammpsAnalysis(root, options) {
         controls.values = node('dl', 'la-values');
         controls.sourceLabel = node('summary');
         controls.raw = role(node('pre', 'la-source'), 'source-lines');
-        const detail = node('details', 'la-raw-details');
+        const detail = controls.detail = node('details', 'la-raw-details');
+        detail.ontoggle=()=>{if (detail===controls.detail) updateSource();};
         detail.append(controls.sourceLabel, controls.raw);
         container.append(nav, controls.values, detail);
         return container;
@@ -269,15 +285,35 @@ export function mountLammpsAnalysis(root, options) {
             item.append(node('dt', '', colLabel(col)), node('dd', '', row.values[i] ?? '—'));
             controls.values.append(item);
         }
+        updateSource();
+    }
+    function updateSource() {
+        sourceRequest?.abort();
+        const row=segment.rows[selected];
         const firstLine = row.line;
         const end = row.endLine ?? (segment.style === 'multi' ? Math.min(segment.rows[selected+1]?.line - 1 || segment.endLine, segment.endLine) : firstLine);
         controls.sourceLabel.textContent = tr('查看原文 · 第 ', 'View source · Line ') + firstLine;
-        controls.raw.textContent = lines.slice(firstLine - 1, Math.min(end, firstLine + 24)).map((line,i) => (firstLine+i) + '  ' + line).join('\n');
+        const last=Math.min(end,firstLine+24);
+        const display=data=>data.map((line,i)=>(firstLine+i)+'  '+line).join('\n');
+        if (lines) {controls.raw.textContent=display(lines.slice(firstLine-1,last));return;}
+        if (!controls.detail.open || !readSource) return;
+        sourceRequest=new AbortController();
+        const {signal}=sourceRequest,raw=controls.raw;
+        raw.textContent=tr('正在读取原文…','Reading source…');
+        readSource(firstLine,last,signal).then(data=>{
+            if (!signal.aborted) raw.textContent=display(data);
+        }).catch(error=>{
+            if (!signal.aborted) raw.textContent=win.rdtLocale?.text(error.message) ?? error.message;
+        });
     }
     function draw() {
         if (!controls.canvas || disposed) return;
+        const width=controls.canvas.clientWidth;
+        if (!width || !segment) return;
+        if (envelope?.source!==segment.rows || envelope.x!==x || envelope.y!==y || envelope.width!==width)
+            envelope={source:segment.rows,x,y,width,rows:thermoEnvelope(segment.rows,x,y,width)};
         plot = paintOutcarPlot(controls.canvas, {
-            rows: segment.rows, axis: {label: axisLabel(), value: rowX},
+            rows: envelope.rows, axis: {label: axisLabel(), value: rowX},
             curves: [{unit: segment.columns[y].unit || '', color: plotColors[0], value: row => row.values[y]}],
             active: rowX(segment.rows[selected], selected),
             breakBefore: (row, prev) => row.breakBefore || (x !== 'index' && row[x] < prev[x])
@@ -396,7 +432,7 @@ export function mountLammpsAnalysis(root, options) {
         if (!pendingMatch) return;
         const row = segment.rows[selected];
         try {
-            const repeated=Number.isSafeInteger(row.step) && segment.rows.some(item=>item!==row && item.step===row.step);
+            const repeated=Number.isSafeInteger(row.step) && segment.rows.some((item,i)=>i!==selected && item.step===row.step);
             const result = repeated ? {status:'ambiguous-step'} : await source.matchLammpsRecord(trajectoryId,{step:row.step,time:row.time,units:segment.units,
                 timeTolerance:row.timeTolerance,trajectoryUnits});
             if (disposed || token !== generation) return;
@@ -428,18 +464,19 @@ export function mountLammpsAnalysis(root, options) {
     function endRead(job) {
         if (reading===job) {reading=null;render();}
     }
-    async function refreshLog() {
+    async function refreshLog(force) {
         if (disposed || reading || opening || !onRefreshLog) return;
         const {job,signal,progress}=startRead('log');
         try {
-            const next=await onRefreshLog({signal,progress});
+            const next=await onRefreshLog({signal,progress,force});
             signal.throwIfAborted();
             if (disposed || !next) return;
             const prior=key();
             const replaced=next.mode==='replace';
             rawReport=next.report;
             report=thermo.mappedLammpsThermoReport(rawReport,mappings);
-            lines=next.text.split(/\r\n|\n|\r/);
+            lines=next.text?.split(/\r\n|\n|\r/);
+            readSource=next.readSource;
             const index=savedRunIndex(prior);
             if (replaced) {
                 associations.clear();
@@ -448,8 +485,10 @@ export function mountLammpsAnalysis(root, options) {
             }
             reading=null;
             if (report.segments.length) await switchSegment(Math.max(0,index));
-            else {segment=undefined;render();}
+            else {segment=undefined;segmentIndex=0;envelope=undefined;match=null;render();}
             notice(replaced ? tr('日志已重写或缩短，请核对并重新关联轨迹。','The log was rewritten or shortened. Review it and link the trajectory again.') :
+                force ? tr('已完整重读日志。','Full reread complete.') :
+                next.mode==='append' ? tr('日志已刷新。已增量解析追加内容。','Log refreshed. Parsed the appended records.') :
                 index>=0 || !prior ? tr('日志已刷新。','Log refreshed.') :
                 tr('之前的运行段在新快照中不可用。','The previous run is unavailable in the new snapshot.'));
             persist();
@@ -583,6 +622,7 @@ export function mountLammpsAnalysis(root, options) {
     }
     function dispose() {
         disposed = true;
+        sourceRequest?.abort();
         ++generation;
         reading?.controller.abort();
         stopCanvasResize?.();

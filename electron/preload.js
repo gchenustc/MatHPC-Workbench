@@ -5,6 +5,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('rdtNative', {
     /** True when running inside the desktop shell (vs a plain browser). */
     available: true,
+    pickLocal: kind => ipcRenderer.invoke('rdt-local-pick',kind),
+    readLocal: (action,args) => ipcRenderer.invoke('rdt-local-read',action,args),
     setLanguage: locale => ipcRenderer.invoke('rdt-set-language', locale),
     setUiScale: percent => ipcRenderer.invoke('rdt-set-ui-scale', percent),
     saveAs: name => ipcRenderer.invoke('rdt-save-as', name),

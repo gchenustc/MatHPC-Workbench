@@ -65,7 +65,7 @@ function cellGeometry(node) {
   return {cell,pbc:['X','Y','Z'].map(key=>periodic.includes(key) && periodic!=='NONE'),file:keyword(node,'CELL_FILE_NAME')[0]};
 }
 
-export function parseCp2kInputTree(text) {
+export function parseCp2kInputTree(text,{locations}={}) {
   const root={name:'',rows:[],sections:[]}, stack=[root], warnings=[];
   for (const [i,raw] of lines(text).entries()) {
     const text=strip(raw);
@@ -82,8 +82,12 @@ export function parseCp2kInputTree(text) {
       stack.pop();
     } else if (/^&[a-z0-9_]+$/i.test(row[0])) {
       const child={name:row[0].slice(1).toUpperCase(),args:row.slice(1),rows:[],sections:[]};
+      locations?.set(child,i);
       parent.sections.push(child);stack.push(child);
-    } else parent.rows.push(row);
+    } else {
+      locations?.set(row,i);
+      parent.rows.push(row);
+    }
   }
   if (stack.length>1) throw Error('CP2K 输入的 &'+stack.at(-1).name+' 尚未闭合。');
   return {root,warnings:[...new Set(warnings)]};
@@ -148,6 +152,20 @@ function generatorOutputs(motion,force,dft) {
     main:read(force,['FORCES','STRESS_TENSOR']),
     population:read(dft,['MULLIKEN','HIRSHFELD'])
   };
+}
+
+// A comparison belongs to this open input only. Do not include its original
+// text in worker messages, saved settings, templates, or exported projects.
+const sourceBySettings=new WeakMap();
+export const cp2kInputSource=settings=>sourceBySettings.get(settings);
+export async function loadCp2kModelWithSource(input,read) {
+  let main;
+  const expanded=await expandCp2kInput(input,read,{onFile:(path,text)=>{if (path===input) main=text;}});
+  const model=readCp2kInput(expanded,{allowBare:/\.inc$/i.test(input)});
+  const processed=/^\s*@(SET|INCLUDE)\s+/im.test(main);
+  const text=processed ? expanded : main;
+  sourceBySettings.set(model.settings,{name:input.split('/').at(-1),text,processed});
+  return model;
 }
 
 export function readCp2kInput(text,{allowBare=false}={}) {

@@ -118,6 +118,16 @@ dialog.cp2k-builder {
 .cp2k-analysis-grid .vout-panel .vout-actions { gap:6px; }
 .cp2k-analysis-grid .vout-panel select { max-width:100%; }
 .cp2k-analysis-grid .vout-panel .vout-caption { overflow-wrap:anywhere; }
+@container vasp-analysis (max-width:760px) {
+  .cp2k-output > .vout-header {gap:6px;padding:8px}
+  .cp2k-output > .vout-header .vout-file {display:flex;gap:10px;align-items:baseline;flex-basis:100%}
+  .cp2k-output > .vout-header .vout-file h1 {font-size:1.05rem;flex:none}
+  .cp2k-output > .vout-header .vout-path {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+  .cp2k-output > .vout-header .vout-actions {gap:4px;align-items:center}
+  .cp2k-output > .vout-header .vout-field {display:flex;align-items:center}
+  .cp2k-output > .vout-header :is(button,select) {padding:4px 6px;font-size:.85rem;min-height:30px}
+  .cp2k-output > .vout-load {padding:5px 8px}
+}
 .cp2k-source-column ul { display:grid;gap:6px;list-style:none;padding:0; }
 .cp2k-source-column li { display:grid;gap:2px;padding:6px 7px;border:1px solid var(--vout-grid,#d2dfed);border-radius:7px;overflow-wrap:anywhere; }
 .cp2k-source-column li button { justify-self:start; }
@@ -160,3 +170,35 @@ dialog.cp2k-builder {
   gap:8px 12px;margin:8px 0;color:var(--builder-quiet);overflow-wrap:anywhere; }
 .cp2k-builder-guide dt { color:var(--ink, #182a3c);font-weight:600; }
 .cp2k-builder-guide dd { margin:0; }
+.cp2k-preview-bar,.cp2k-diff-actions,.cp2k-diff-toolbar,.cp2k-diff-filters,.cp2k-diff-pager,.cp2k-diff-source-header {
+  display:flex;align-items:center;flex-wrap:wrap;gap:7px;
+}
+.cp2k-preview-bar,.cp2k-diff-toolbar {justify-content:space-between}
+dialog.cp2k-diff {width:min(1240px,96vw);max-width:none;max-height:94vh;padding:0;overflow:auto;border:1px solid var(--line);
+  border-radius:14px;background:var(--card);color:var(--ink)}
+.cp2k-diff::backdrop {background:#07132795}
+.cp2k-diff-content {padding:12px 18px 18px;display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.cp2k-diff-note,.cp2k-diff-hint {color:var(--muted);font-size:.88rem;line-height:1.5}
+.cp2k-diff-filter {width:min(100%,260px)}
+.cp2k-diff-list {overflow:auto;max-height:32vh;border:1px solid var(--line);border-radius:8px}
+:root body .cp2k-diff-row,.cp2k-diff-columns {display:grid;grid-template-columns:6rem minmax(140px,1.65fr) repeat(2,minmax(100px,1fr));
+  width:100%;min-width:520px;text-align:left;gap:10px;align-items:center;border:0;border-radius:0;border-bottom:1px solid var(--line);
+  padding:6px 10px;background:var(--card);color:var(--ink);font-size:.86rem;white-space:normal}
+.cp2k-diff-columns {position:sticky;top:0;background:var(--rdt-secondary);color:var(--muted);font-weight:600}
+.cp2k-diff-row span,.cp2k-diff-key small,.cp2k-diff-key strong {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cp2k-diff-key small {color:var(--muted)}
+:root body .cp2k-diff-row:hover {background:var(--rdt-hover)}
+:root body .cp2k-diff button[aria-pressed=true] {background:var(--rdt-active);color:var(--ink);box-shadow:inset 3px 0 var(--green)}
+.cp2k-diff-badge {font-weight:600;color:var(--green)}
+[data-status=removed] .cp2k-diff-badge {color:var(--rdt-danger)}
+[data-status=reset] .cp2k-diff-badge {color:var(--warn)}
+[data-status=added] .cp2k-diff-badge {color:light-dark(#087456,#75e6bf)}
+.cp2k-diff-pager {justify-content:center}
+.cp2k-diff-texts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.cp2k-diff-source-header :first-child {margin-right:auto;overflow-wrap:anywhere}
+.cp2k-diff-source-header input {width:5.6rem}
+.cp2k-diff-text pre {margin:6px 0 0;border-radius:8px;overflow:auto;background:var(--bg);color:var(--ink);padding:8px;max-height:29vh;font:13px/1.55 var(--rdt-mono)}
+.cp2k-diff-line {display:block;min-width:100%;width:max-content}
+.cp2k-diff-line.is-current {background:var(--rdt-active);color:var(--green);font-weight:bold}
+.cp2k-diff-line span {display:inline-block;width:4em;text-align:right;padding-right:1em;color:var(--muted)}
+@media(max-width:740px) {.cp2k-diff-texts {grid-template-columns:minmax(0,1fr)}}

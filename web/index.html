@@ -284,7 +284,19 @@ function askPassword(serverId, signal) {
         setTimeout(() => { if (input.isConnected) input.focus(); }, 60);
     });
 }
+const isLocalWorkspace=id=>typeof id==='string' && id.startsWith('local:');
+const isLocalToken=id=>typeof id==='string' && id.startsWith('local-source:');
 async function rpc(action, data = {}, signal) {
+    if (isLocalWorkspace(data.server) || isLocalToken(data.source)) {
+        signal?.throwIfAborted();
+        if (!window.rdtNative?.readLocal || !['structureRead','structureStat','structureChunk','structureDigest','structureClose','list','localPreview'].includes(action))
+            throw Error('本地工作区只读，请导出到本机新文件。');
+        const value=await window.rdtNative.readLocal(action,data);
+        if (signal?.aborted && action==='structureStat' && value?.source) releaseScientificSource(value.source);
+        signal?.throwIfAborted();
+        if (value?.error) throw Error(value.error);
+        return value;
+    }
     const send = (act, payload) => fetch('/rpc', {
         method: 'POST', signal,
         headers: {'Content-Type': 'application/json'},
@@ -608,6 +620,7 @@ function nav() {
     let names = [
         ['home', '⌂', '概览'],
         ['files', '▤', '文件'],
+        ['local', '▦', '本地'],
         ['jobs', '◷', '作业'],
         ['terminal', '>_', '终端'],
         ['transfers', '⇅', '传输'],
@@ -661,6 +674,7 @@ function render() {
     if (page !== 'files') abortCapacityRead();
     nav();
     if (page === 'home') home();
+    else if (page === 'local') void renderLocal();
     else if (page === 'settings') settings();
     else if (page === 'jobs') jobsPage();
     else if (page === 'transfers' || page === 'downloads') transfersPage();
@@ -703,6 +717,7 @@ function saveOverviewHidden(group, hidden) {
     } catch { overviewHiddenFallback.set(group, hidden); }
 }
 function rememberRecent(server, path, dir) {
+    if (isLocalWorkspace(server)) return;
     const entry = {server, path, dir};
     setOverviewHidden('recent', overviewLocationKey(entry), false);
     db.recent = [entry, ...(db.recent || []).filter(r => r.server !== server || r.path !== path)].slice(0, 15);
@@ -851,7 +866,7 @@ function homeGroup(key, label, listId, action = '') {
 }
 function home() {
     $('#app').innerHTML = '<header class="row between rdt-home-title"><h1>超算文件夹</h1><div class="rdt-home-actions"><button class="plain" id="homeCustomize">调整顺序</button><button class="plain" id="add" aria-label="添加服务器">＋</button></div></header>' +
-        (db.servers.length ? '' : '<div class="card hero"><h2>连接超算服务器</h2><p>连接后可浏览远程文件和作业。</p><button id="first">添加第一台服务器 ↗</button></div>') +
+        (db.servers.length ? '' : '<div class="card hero"><h2>连接超算服务器</h2><p>连接后可浏览远程文件和作业。</p><div class="toolbar"><button id="first">添加第一台服务器 ↗</button><button id="firstLocal">打开本地工作区</button></div></div>') +
         `<div id="homeSections">
             <section id="section-expiry"><div id="expiry"></div></section>
             ${homeGroup('jobs','关注的作业','watchedHome','<button id="homeJobs" class="plain small">作业页 →</button>')}
@@ -860,6 +875,7 @@ function home() {
             ${homeGroup('recent','最近访问','recent')}
             ${homeGroup('downloads','最近下载','downloadsHome')}
         </div>`;
+    if ($('#firstLocal')) $('#firstLocal').onclick=()=>{page='local';render();};
     for (const toggle of document.querySelectorAll('[data-home-group]')) toggle.onclick = () => {
         const expanded = toggle.getAttribute('aria-expanded') !== 'true';
         if (expanded) expandedHomeGroups.add(toggle.dataset.homeGroup);
@@ -1716,6 +1732,7 @@ function leaveStructure() {
     if (detachedStructure) { window.close(); return; }
     const old = structureSession;
     disposeStructurePage();
+    if (isLocalWorkspace(old?.server)) {page='local';render();return;}
     if (old?.returnToCase) { void openCase(old.server,old.returnToCase); return; }
     if (old && serverId === old.server && path === parent(old.path)) { page = 'files'; render(); }
     else if (old) openDir(old.server, parent(old.path), false);
@@ -1823,7 +1840,8 @@ async function saveCp2kArchive(name,files) {
     return saveStructureZip(name,batchArchive(files),'cp2k');
 }
 function cp2kPreflight(server,directory,signal) {
-    return {remoteDirectory:directory,localAvailable:Boolean(window.rdtNative?.checkCp2kWsl),
+    const offline=isLocalWorkspace(server);
+    return {offline,remoteDirectory:offline ? null : directory,localAvailable:Boolean(window.rdtNative?.checkCp2kWsl),
         check:async ({mode,...payload})=>{
             signal?.throwIfAborted();
             if (mode==='wsl') return window.rdtNative.checkCp2kWsl(payload);
@@ -2156,7 +2174,7 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
             source.refreshTrajectory=refresh;
             source.followTrajectory=(value,feedback)=>{enabled=value;updateFeedback=feedback;schedule();};
         }
-        db.connectedId = id;
+        if (!isLocalWorkspace(id)) db.connectedId = id;
         rememberRecent(id,p,false);
         source.getFrame = index => parser.request('frame', {index});
         source.stepAt = index => parser.request('stepAt',{index});
@@ -2253,7 +2271,7 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
                 fingerprint:source.fingerprint,runKey:linked.runKey,dumpRun:linked.dumpRun});
         };
         if (reference?.cp2k?.model?.settings) source.cp2kSettings=reference.cp2k.model.settings;
-        session.unmount = mountWorkbench(workbench, {path:p,source,sessionKey:JSON.stringify([id,p]),onClose:leaveStructure,
+        session.unmount = mountWorkbench(workbench, {path:p,source,offline:isLocalWorkspace(id),sessionKey:JSON.stringify([id,p]),onClose:leaveStructure,
             onVaspLink:format==='xdatcar' ? link : undefined,initialFocus,
             onLammpsFrameLinked:target=>{if (target.runKey && target.dumpRun) session.lammpsLink=target;},
             onLammpsLink:dump ? openLammpsRecord : undefined,hasLammpsLink:()=>Boolean(session.lammpsLink),
@@ -2376,7 +2394,7 @@ async function openCp2kProjectFromFiles(server,path,{parent:container=document.b
     const project=await readCp2kEditableProject(path,read,{allowUnresolved:true});
     signal?.throwIfAborted();
     return openCp2kProjectEditor({parent:container,project,read,structure,save:saveCp2kArchive,template,
-        existingInput:!template && text===undefined ? path : undefined,...cp2kPreflight(server,directory,signal),
+        existingInput:!template && text===undefined && !isLocalWorkspace(server) ? path : undefined,...cp2kPreflight(server,directory,signal),
         openStructure:!structure && !template && (()=>openCp2kStructureFromFiles(server,path))});
 }
 function cp2kAbsolute(base,name) {
@@ -2391,11 +2409,10 @@ function cp2kAbsolute(base,name) {
     return '/'+target.join('/');
 }
 async function lookupCp2kModel(server,input,signal) {
-    const [{expandCp2kInput,readCp2kInput},{parseStructure}]=await Promise.all([
+    const [{loadCp2kModelWithSource},{parseStructure}]=await Promise.all([
         import('/structure/cp2k-input.mjs'),import('/structure/index.mjs')]);
     const text=async file=>(await rpc('structureRead',{server,path:file},signal)).text;
-    const expanded=await expandCp2kInput(input,text);
-    const model=readCp2kInput(expanded,{allowBare:/\.inc$/i.test(input)});
+    const model=await loadCp2kModelWithSource(input,text);
     return {model,text,parseStructure};
 }
 async function cp2kStructurePlan(server,input,options={},signal) {
@@ -2547,19 +2564,9 @@ async function chooseLammpsColumns(columns,mappings,signal) {
         mode.focus();
     });
 }
-async function readLammpsAnalysisSnapshot(server,path,signal,progress,previous) {
+async function readLammpsAnalysisSnapshot(server,path,signal,progress,previous,force=false) {
     const {readLammpsLog}=await import('/structure/lammps-source.mjs');
-    const snapshot=await readLammpsLog({rpc,server,path,signal,previous,progress});
-    if (snapshot.report) return snapshot;
-    signal.throwIfAborted();
-    const parser=structureWorker();
-    const stop=()=>parser.stop();
-    signal.addEventListener('abort',stop,{once:true});
-    try {
-        const report=await parser.request('lammpsThermo',{text:snapshot.text,sourceName:basename(path),incompleteTail:true});
-        signal.throwIfAborted();
-        return {...snapshot,report};
-    } finally {signal.removeEventListener('abort',stop);stop();}
+    return readLammpsLog({rpc,server,path,signal,previous,progress,force});
 }
 async function lammpsLogClock(session,link,signal) {
     const [{readLammpsPreference},{lammpsThermoRunKey,mappedLammpsThermoReport}]=await Promise.all([
@@ -2625,11 +2632,11 @@ async function openLammpsAnalysis(server,file,focus) {
             })]);
         signal.throwIfAborted();
         let snapshot=result;
-        const view=mountLammpsAnalysis(app,{text:result.text,report:result.report,sourceName:basename(file),
+        const view=mountLammpsAnalysis(app,{text:result.text,report:result.report,readSource:result.readSource,sourceName:basename(file),
             state:stateApi.readLammpsPreference(localStorage,'analysis',server,file),initialFocus:waitingFocus || focus,
             onStateChange:state=>stateApi.saveLammpsPreference(localStorage,'analysis',server,file,state),
-            onRefreshLog:async ({signal:abort,progress})=>snapshot=await readLammpsAnalysisSnapshot(server,file,
-                AbortSignal.any([signal,abort]),progress,snapshot),
+            onRefreshLog:async ({signal:abort,progress,force})=>snapshot=await readLammpsAnalysisSnapshot(server,file,
+                AbortSignal.any([signal,abort]),progress,snapshot,force),
             onChooseStructure:options=>readLammpsAssociation(session,options),onOpenFrame:async(source,ordinal,link)=>{
                 const frame=await source.frame(ordinal);
                 signal.throwIfAborted();
@@ -3072,7 +3079,7 @@ async function openVaspOutput(id,p,focus) {
             loadOszicar:()=>readVaspCompanion(session,request),
             saveChart:payload=>saveAnalysisGraphic(session,payload),
             openElectronic:()=>void openElectronicFromFiles(id,p),
-            remember:summary=>void caseStore(id,parent(p),{lastPath:p,summary}),
+            remember:isLocalWorkspace(id) ? undefined : summary=>void caseStore(id,parent(p),{lastPath:p,summary}),
             compare:(paths,signal)=>loadCaseComparisons(session,paths,signal),
             scanConvergenceCases:(path,signal)=>scanConvergenceCases(session,path,signal),
             readConvergenceInputs:async(path,signal)=>{
@@ -3232,6 +3239,32 @@ async function openElectronic(server,path) {
     } catch (error) {
         if (!signal.aborted) placeholder.textContent=error.message;
     }
+}
+const localState={room:null,folder:'/',query:'',filter:'all',choices:new Map()};
+let localRender=0;
+async function renderLocal() {
+    const stamp=++localRender;
+    const app=$('#app');
+    app.innerHTML=title('OFFLINE','本地工作区');
+    try {
+        const {mountLocalWorkspace}=await import('/structure/local-workspace.mjs');
+        if (page!=='local' || stamp!==localRender) return;
+        mountLocalWorkspace(app,{state:localState,pick:window.rdtNative?.pickLocal,rpc,size,join,
+            structureFormat,electronicSource,isVaspOutput,isCp2kInput,cp2kExtraKind,
+            open:async (kind,server,file)=>{
+                if (kind==='vasp') return openVaspOutputFromFiles(server,file);
+                if (kind==='electronic') return openElectronicFromFiles(server,file);
+                if (kind==='cp2k') return openCp2kFromFiles(server,file);
+                if (kind==='project') return openCp2kProjectFromFiles(server,file);
+                if (kind==='lammps') return openLammpsFromFiles(server,file);
+                if (kind==='input') {
+                    const plan=await cp2kStructurePlan(server,file);
+                    if (page==='local' && stamp===localRender) return openCp2kStructureFromFiles(server,file,{},plan);
+                    return;
+                }
+                if (kind==='structure') return openStructureFromFiles(server,file,structureFormat(file));
+            }});
+    } catch (err) {if (page==='local') toast(err.message);}
 }
 function loadRecognizedFile(id,p,run=action=>action()) {
     setOverviewHidden('recent',overviewLocationKey({server:id,path:p}),false);
@@ -5074,7 +5107,7 @@ task(async () => {
         document.body.classList.add('rdt-structure-window');
         window.addEventListener('pagehide',() => {
             const token = structureSession?.sourceToken || structureSession?.activeToken?.();
-            if (token) {
+            if (token && !isLocalToken(token)) {
                 const body = JSON.stringify({id:'structure-close',action:'structureClose',json:JSON.stringify({source:token})});
                 if (navigator.sendBeacon('/rpc',new Blob([body],{type:'application/json'}))) structureSession.sourceToken = null;
             }
@@ -5094,7 +5127,7 @@ task(async () => {
             await openElectronic(context.server,context.path);
             return;
         }
-        if (context?.mode==='vasp-output' && isVaspOutput(context.path)) {
+        if (context?.mode==='vasp-output' && (isVaspOutput(context.path) || isLocalWorkspace(context.server))) {
             document.title = basename(context.path) + ' · VASP 计算分析';
             await openVaspOutput(context.server,context.path,context.focus);
             return;

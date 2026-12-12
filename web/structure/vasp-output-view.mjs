@@ -1,3 +1,4 @@
+import {showReview} from './result-review.mjs';
 import {Groups,Tabs,getAxis,summarize,outcarDat,scfDat} from './vasp-output-series.mjs';
 import {paintOutcarPlot,paintOutcarHistogram,plotColors} from './vasp-output-plot.mjs';
 import {mountMdDiagnostics} from './vasp-md-view.mjs';
@@ -58,7 +59,13 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
     const followLabel=field('自动跟随输出',live,'定期检查 OUTCAR；新完成的步会加入曲线。');
     followLabel.classList.add('vout-check');
     if (openElectronic) headActions.append(button('能带与态密度',openElectronic));
-    headActions.append(compareButton,button('关闭分析',close));
+    const review=button('结果可信度检查',()=>{
+        const current=run() || [...runs.values()].at(-1);
+        const previous=runs.get(current?.id-1);
+        showReview(root,'VASP',{run:current,previous,rows:rows(),priorRows:dataset.get(previous?.id)?.rows,reading:scanning});
+    });
+    review.className='review-results';
+    headActions.append(review,compareButton,button('关闭分析',close));
     heading.append(title,headActions);
     const scan=el('section','vout-load'), status=el('p','vout-status','正在打开 OUTCAR…'), progress=el('progress');
     status.setAttribute('role','status'); progress.setAttribute('aria-label','OUTCAR 读取进度');

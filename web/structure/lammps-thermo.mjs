@@ -1,5 +1,6 @@
 // Text thermo, multi-line thermo and LAMMPS' documented compact YAML records.
 // Keep file order and source line numbers. Input commands in a log are metadata only.
+import {appendThermoRow} from './lammps-rows.mjs';
 const one = 'step temp epair emol etotal press'.split(' ');
 const multi = 'etotal ke temp pe ebond eangle edihed eimp evdwl ecoul elong press'.split(' ');
 const yaml = 'step temp ke pe ebond eangle edihed eimp evdwl ecoul elong press'.split(' ');
@@ -176,13 +177,27 @@ function flowList(content) {
 /** Parse a snapshot. incompleteTail discards a final line without a newline. */
 export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) {
     const lines = text.replace(/^\uFEFF/,'').split(/\r\n|\n|\r/);
-    const segments = [], diagnostics = [];
-    const warn = (line,message) => diagnostics.push({line,message});
     const tail = incompleteTail && !!lines.at(-1);
     if (tail) lines.pop();
-    let ctx = freshContext(), segment = null, pending = null, yamlData = false;
-    let yamlStart = null, lastClosed = null, summary = null, waitingSummary = null, breakNext = false, rowLayout=null;
-    let allowTimeMapping=false;
+    const parser=createThermoParser(sourceName);
+    parser.write(lines,true);
+    return parser.end(tail);
+}
+
+// Keep the current run, thermo_modify metadata, partially emitted multi-line
+// records and one lookahead line between UTF-8 chunks and refreshes.
+export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
+    const {segments=[],diagnostics=[]}=checkpoint;
+    let {ctx=freshContext(),segment=null,pending=null,yamlData=false,yamlStart=null,lastClosed=null,
+        summary=null,waitingSummary=null,breakNext=false,rowLayout=null,allowTimeMapping=false,
+        candidate=null,lineNumber=0,deferred=null,omitted=0}=checkpoint;
+    const warn=(line,message)=>{
+        if (!compact || diagnostics.length<4096) diagnostics.push({line,message});
+        else {
+            if (error.test(message)) diagnostics[4095]={line,message};
+            omitted++;
+        }
+    };
 
     function start(style,raw,startLine,columns=columnsFor(raw,ctx)) {
         segment = {id:segments.length+1,style,kind:ctx.kind,units:ctx.units,dimension:ctx.dimension,
@@ -238,8 +253,10 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
             yamlData = previous.style === 'yaml';
             warn(line,restartMessage);
         }
-        segment.rows.push({values,line,step,time,timeTolerance:timeRounding,...(timeFormatOverrides && {timeFormatOverrides}),
-            ...(breakNext && {breakBefore:true})});
+        const item={values,line,step,time,timeTolerance:timeRounding,...(timeFormatOverrides && {timeFormatOverrides}),
+            ...(breakNext && {breakBefore:true})};
+        if (compact) appendThermoRow(segment,item);
+        else segment.rows.push(item);
         breakNext = false;
         segment.endLine=line;
     }
@@ -278,14 +295,33 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
         // An echoed run/setup line supplies context for fully user-named columns.
         return ctx.running && !segment && fields.every(f=>/^[\w.\-[\]]+$/.test(f));
     }
-    for (let i=0;i<lines.length;i++) {
-        const line=i+1, s=lines[i].trim();
+    function acceptHeader({fields,line,header},s,next) {
+        const formatter=printedLayout(ctx.lineFormat);
+        const first=formatter?.exec(s)?.slice(1) || s.split(/\s+/);
+        if (!numeric.test(first[0]) && !(first.every(valueToken) && (first.length===fields.length || first.length>1))) return;
+        close();
+        const second=next?.trim().split(/\s+/);
+        const ambiguous=fields.length>first.length && !ctx.fields && !formatter &&
+            first.length===second?.length && first.every(valueToken) && second.every(valueToken);
+        if (ambiguous) {
+            start('one',Array.from({length:first.length},(_,n)=>'Column '+(n+1)),line);
+            segment.rawHeader=header;
+            warn(line,'Column names could not be separated safely. Confirm step and time columns from the original header.');
+        } else start('one',fields,line);
+    }
+    function write(lines,final=false) {
+      const first=deferred==null ? 0 : -1;
+      const past=deferred;
+      deferred=final ? null : lines.at(-1) ?? deferred;
+      for (let i=first;i<lines.length-Number(!final);i++) {
+        const line=++lineNumber, s=(i===-1 ? past : lines[i]).trim();
         if (!s || s.startsWith('#')) continue;
         if (warning.test(s) || error.test(s)) {
             warn(line,s);
-            if (error.test(s)) { finish(); ctx.running=false; }
+            if (error.test(s)) { candidate=null; finish(); ctx.running=false; }
             continue;
         }
+        if (candidate) {acceptHeader(candidate,s,lines[i+1]);candidate=null;}
         if (/^LAMMPS\s*\(/.test(s) || /^clear\s*(?:#.*)?$/.test(s)) {
             finish(); ctx=freshContext(); lastClosed=null; summary=null; waitingSummary=null;
             continue;
@@ -409,33 +445,29 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
             continue;
         }
         const fields=namedHeader(s,ctx);
-        if (tryHeader(fields)) {
-            // A nearby numeric row distinguishes headers from ordinary log messages.
-            let j=i+1;
-            while (j<lines.length) {
-                const next=lines[j].trim();
-                if (next && !next.startsWith('#') && !warning.test(next)) break;
-                j++;
-            }
-            if (j>=lines.length) continue;
-            const formatter=printedLayout(ctx.lineFormat);
-            const first=formatter?.exec(lines[j].trim())?.slice(1) || lines[j].trim().split(/\s+/);
-            if (numeric.test(first[0]) || first.every(valueToken) && (first.length===fields.length || first.length>1)) {
-                close();
-                const second=lines[j+1]?.trim().split(/\s+/);
-                const ambiguous=fields.length>first.length && !ctx.fields && !formatter &&
-                    first.length===second?.length && first.every(valueToken) && second.every(valueToken);
-                if (ambiguous) {
-                    start('one',Array.from({length:first.length},(_,n)=>'Column '+(n+1)),line);
-                    segment.rawHeader=s;
-                    warn(line,'Column names could not be separated safely. Confirm step and time columns from the original header.');
-                } else start('one',fields,line);
-            }
-        }
+        if (tryHeader(fields)) candidate={fields,line,header:s};
+      }
     }
-    finish();
-    if (tail) warn(lines.length+1,'Final line is still incomplete and was omitted.');
-    return {sourceName,segments,diagnostics};
+    function end(tail) {
+        write([],true);
+        finish();
+        if (omitted) diagnostics.push({line:lineNumber,message:omitted+' additional diagnostics omitted.'});
+        if (tail) diagnostics.push({line:lineNumber+1,message:'Final line is still incomplete and was omitted.'});
+        return {sourceName,segments,diagnostics};
+    }
+    function fork() {
+        // The next minimization summary can update the last closed run.
+        const closed=lastClosed && {...lastClosed,summary:lastClosed.summary.slice()};
+        const copy=segments.slice();
+        if (closed) copy[copy.length-1]=closed;
+        const active=segment && {...segment,rows:segment.rows.fork?.() ?? segment.rows.slice()};
+        return createThermoParser(sourceName,compact,{
+            segments:copy,diagnostics:diagnostics.slice(),ctx:structuredClone(ctx),segment:active,pending:structuredClone(pending),
+            yamlData,yamlStart,lastClosed:closed,summary:summary && closed,waitingSummary:structuredClone(waitingSummary),
+            breakNext,rowLayout,allowTimeMapping,candidate,lineNumber,deferred,omitted
+        });
+    }
+    return {write,end,fork};
 }
 
 export function lammpsThermoRunKey(segment) {
@@ -454,13 +486,14 @@ export function mapLammpsThermoSegment(segment,mapping) {
         const inferred=thermoColumnUnit(key,units,segment.normalization,segment.dimension);
         return {...column,key,unit:key===column.key ? column.unit || inferred : inferred};
     });
-    return {...segment,units,columns,rows:segment.rows.map(row=>{
+    const apply=row=>{
         const time=mapping.time>=0 ? row.values[mapping.time] : row.time;
         return {...row,step:mapping.step>=0 ? row.values[mapping.step] : row.step,time,
             timeTolerance:mapping.time>=0 && Number.isFinite(time)
                 ? row.timeFormatOverrides?.[mapping.time] ?? timeTolerance(String(time),time,segment.style,columns[mapping.time]?.format)
                 : row.timeTolerance};
-    })};
+    };
+    return {...segment,units,columns,rows:segment.rows.view?.(apply) ?? segment.rows.map(apply)};
 }
 
 // Column choices belong to the source table. Selections, exports and trajectory
@@ -478,8 +511,8 @@ export function mappedLammpsThermoReport(report,mappings) {
         const mapped=mapLammpsThermoSegment(source,mapping);
         let start=0;
         for (let i=1;i<=mapped.rows.length;i++) {
-            const next=mapped.rows[i];
-            if (next && !startsNewRun(mapped.rows[i-1],next.step,next.time)) continue;
+            const next=mapped.rows.at(i);
+            if (next && !startsNewRun(mapped.rows.at(i-1),next.step,next.time)) continue;
             const splitByMapping=start>0 || !!next;
             const rows=splitByMapping ? mapped.rows.slice(start,i) : mapped.rows;
             segments.push({...mapped,id:segments.length+1,mappingSource:source,splitByMapping,rows,

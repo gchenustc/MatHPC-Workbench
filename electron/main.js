@@ -290,6 +290,12 @@ function isAppFrame(ev) {
 }
 
 const structureWindows = new Map();
+const offline=require('./local-workspace.js').createLocalWorkspace();
+let selectedLocal;
+function forgetUnusedSelection(id) {
+    if (id?.startsWith('local:') && id!==selectedLocal && ![...structureWindows.values()].some(w=>w.server===id))
+        offline.discard(id);
+}
 const structureBatches = new Map();
 const structureUrl = 'http://127.0.0.1:' + PORT + '/?structureWindow=1';
 function structureContext(ev) {
@@ -342,6 +348,7 @@ async function openStructureWindow(ev,payload) {
     if (focus?.kind==='lammps-log' && mode!=='lammps-output') return false;
     if (typeof server !== 'string' || !server || server.length > 180 || server.includes('\0') ||
         typeof remotePath !== 'string' || !remotePath.startsWith('/') || remotePath.length > 4096 || remotePath.includes('\0')) return false;
+    if (server.startsWith('local:') && server!==(caller?.server ?? selectedLocal)) return false;
     for (const context of structureWindows.values()) {
         if (context.server !== server || context.path !== remotePath || context.mode !== mode || context.win.isDestroyed()) continue;
         if (mode==='cp2k-structure' && JSON.stringify(context.focus)!==JSON.stringify(focus)) continue;
@@ -364,7 +371,11 @@ async function openStructureWindow(ev,payload) {
         return {action:'deny'};
     });
     win.webContents.on('will-navigate',event => event.preventDefault());
-    win.on('closed',() => structureWindows.delete(id));
+    win.on('closed',() => {
+        structureWindows.delete(id);
+        offline.release(id);
+        forgetUnusedSelection(server);
+    });
     try {
         await win.loadURL(structureUrl);
         if (!win.isDestroyed()) {
@@ -503,6 +514,35 @@ app.whenReady().then(async () => {
         const windows = [mainWindow, ...Array.from(structureWindows.values(), context => context.win)];
         for (const win of windows) if (win && !win.isDestroyed()) win.webContents.setZoomFactor(uiScale / 100);
         return true;
+    });
+    ipcMain.handle('rdt-local-pick',async (ev,kind)=>{
+        if (!isAppFrame(ev) || !['files','folder','close'].includes(kind)) return {cancelled:true};
+        const old=selectedLocal;
+        if (kind==='close') {
+            selectedLocal=undefined;
+            offline.release(ev.sender.id);
+            forgetUnusedSelection(old);
+            return {closed:true};
+        }
+        const {canceled,filePaths}=await dialog.showOpenDialog(mainWindow,{
+            title:label(kind==='files' ? '选择本地文件' : '选择算例目录'),
+            properties:kind==='files' ? ['openFile','multiSelections'] : ['openDirectory']
+        });
+        if (canceled || !filePaths.length || !isAppFrame(ev)) return {cancelled:true};
+        try {
+            const choice=await offline.select(filePaths,kind);
+            selectedLocal=choice.server;
+            if (old!==selectedLocal) offline.release(ev.sender.id);
+            forgetUnusedSelection(old);
+            return choice;
+        } catch {return {error:'无法打开所选内容，请检查文件和目录权限。'};}
+    });
+    ipcMain.handle('rdt-local-read',async (ev,action,args)=>{
+        const allowed=isAppFrame(ev) ? selectedLocal : structureContext(ev)?.server;
+        if (!allowed?.startsWith('local:') || !args || (action!=='structureClose' && args.server!==allowed))
+            return {error:'本地工作区已关闭，请重新选择文件。'};
+        try {return await offline.read(action,args,ev.sender.id);}
+        catch (err) {return {error:err.code ? '本地文件不可用，请检查所选文件或重新选择目录。' : err.message};}
     });
     ipcMain.handle('rdt-open-structure-window',openStructureWindow);
     ipcMain.handle('rdt-structure-window-context',ev => {

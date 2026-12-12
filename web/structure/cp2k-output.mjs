@@ -277,7 +277,11 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
       return;
     }
     match=/\bSCF run (NOT converged|converged in\s+(\d+)\s+steps)/i.exec(line);
-    if (match) { scf={scfOK:match[2]!==undefined,...(match[2] && {scfSteps:Number(match[2])})};return; }
+    if (match) {
+      scf={scfOK:match[2]!==undefined,...(match[2] && {scfSteps:Number(match[2])})};
+      if (!scf.scfOK) run.scfFailures=(run.scfFailures ?? 0)+1;
+      return;
+    }
     match=/^ENERGY\|\s+Total FORCE_EVAL\s*\(\s*([^)]+?)\s*\)\s+energy\s+\[a\.u\.\]:\s*(\S+)/i.exec(line);
     if (match) {
       discardPendingSummary();

@@ -85,10 +85,10 @@ export function compareWorkingCopy({original,frame,replicaIds,removedIds}) {
     return {...result,draftChanges:{before,after,counts}};
 }
 
-export function mountComparison({el,button,field,input,choices,onSubmit,help,available,current,read,openExternal,stepAt,nearestStep,adjustExternal,save,workingCopy}) {
+export function mountComparison({el,button,field,input,choices,onSubmit,help,available,current,read,openExternal,stepAt,nearestStep,adjustExternal,save,workingCopy,offline=false}) {
     const panel = el('details','swb-compare');
     const name = el('summary','','结构与轨迹对比');
-    help.add(name,'对比此文件的两帧，也可与本机文件或同一服务器上的结构对比。');
+    help.add(name,offline ? '对比当前文件的两帧或本机的其他结构。' : '对比此文件的两帧，也可与本机文件或同一服务器上的结构对比。');
     const open = button('打开结构对比',show);
     panel.append(name,open);
     const openDraft=button('对照原始结构',()=>showDraft());
@@ -100,7 +100,7 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     const form = el('form','swb-form'), controls = el('div','swb-toolbar');
     const frameA = input('number',{min:1,step:1,required:true});
     const frameB = input('number',{min:1,step:1,required:true});
-    const target = choices([['current','同一文件'],['local','本机文件'],['remote','同服务器文件']]);
+    const target = choices([['current','同一文件'],['local','本机文件'],['remote',offline ? '本地工作区' : '同服务器文件']]);
     const link = choices([['manual','分别选帧'],['step','按原始步号联动'],['time','按经过时间联动']]);
     const dtA = input('number',{min:0,step:'any',value:'1',required:true});
     const dtB = input('number',{min:0,step:'any',value:'1',required:true});
@@ -109,7 +109,7 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     const local = input('file');
     const remote = input('text',{placeholder:'CONTCAR 或 /目录/文件',maxLength:4096});
     const localField = field('对比文件',local);
-    const remoteField = field('对比路径',remote,'可填写同一目录下的文件名，也可填写服务器上的绝对路径。');
+    const remoteField = field('对比路径',remote,offline ? '填写同目录文件名或工作区内的路径。' : '可填写同一目录下的文件名，也可填写服务器上的绝对路径。');
     const order = input('checkbox');
     const alignment = choices(Object.entries(alignments));
     const anchor = input('number',{min:1,step:1,value:'1',required:true});

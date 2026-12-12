@@ -249,7 +249,7 @@ function createWindow() {
     const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     mainWindow = new BrowserWindow({
         ...fitWindowToDisplay(display, 1440, 900, 640, 480),
-        backgroundColor: '#0e1512',
+        backgroundColor: '#101a2c', icon:applicationIcon(),
         title: 'MatHPC Workbench',
         autoHideMenuBar: true,
         webPreferences: {
@@ -361,6 +361,7 @@ async function openStructureWindow(ev,payload) {
     }
     const display = displayForContents(ev.sender);
     const win = new BrowserWindow({...fitWindowToDisplay(display, 1200, 870, 520, 420),
+        icon:applicationIcon(),
         show:false,title:mode==='vasp-output' ? 'VASP 计算分析' : mode==='electronic' ? 'VASP 电子结构' : mode==='cp2k-output' ? 'CP2K 计算分析' : mode==='lammps-output' ? 'LAMMPS 计算分析' : '结构工作台',autoHideMenuBar:true,
         webPreferences:{nodeIntegration:false,contextIsolation:true,preload:path.join(__dirname,'preload.js')}});
     const id = win.webContents.id;
@@ -441,22 +442,13 @@ async function saveGeneratedFile(owner, name, content, title, filters) {
 // ---- tray: keep running in the notification area -------------------------
 // The state itself is declared near the top, before createWindow() uses it.
 
-/** A small app icon drawn in code, so no extra asset has to ship. */
+// Share the vector-derived desktop mark with the navigation and shortcut.
+function applicationIcon() {
+    return nativeImage.createFromPath(path.join(ROOT,'web','interface','mathpc.png'));
+}
 function trayIcon() {
-    const size = 16, buf = Buffer.alloc(size * size * 4);
-    const put = (x, y, b, g, r, a) => {
-        if (x < 0 || y < 0 || x >= size || y >= size) return;
-        const i = (y * size + x) * 4;
-        buf[i] = b; buf[i + 1] = g; buf[i + 2] = r; buf[i + 3] = a;
-    };
-    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-        const d = Math.hypot(x - 7.5, y - 7.5);
-        // Rounded green disc with a lighter terminal prompt mark in the middle.
-        if (d <= 7.2) put(x, y, 80, 92, 71, 255);
-    }
-    for (let x = 5; x <= 7; x++) { put(x, 4 + (x - 5), 214, 237, 217, 255); put(x, 10 - (x - 5), 214, 237, 217, 255); }
-    for (let x = 8; x <= 11; x++) put(x, 10, 214, 237, 217, 255);
-    return nativeImage.createFromBitmap(buf, { width: size, height: size });
+    const icon=nativeImage.createFromPath(path.join(ROOT,'web','interface','tray.png'));
+    return icon.isEmpty() ? applicationIcon().resize({width:16,height:16,quality:'best'}) : icon;
 }
 
 function showWindow() {
@@ -676,6 +668,7 @@ app.whenReady().then(async () => {
         const title = String((payload && payload.title) || 'PDF');
         const win = new BrowserWindow({
             ...fitWindowToDisplay(displayForContents(ev.sender), 1100, 900, 520, 420), title: title,
+            icon:applicationIcon(),
             autoHideMenuBar: true,
             webPreferences: { plugins: true, nodeIntegration: false, contextIsolation: true }
         });

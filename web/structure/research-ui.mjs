@@ -1,3 +1,5 @@
+import {actionIcon} from './analysis-ui.mjs';
+
 export function researchUI(doc) {
     const win=doc.defaultView;
     const english=(win.rdtLocale?.language || doc.documentElement.lang || '').startsWith('en');
@@ -13,7 +15,7 @@ export function researchUI(doc) {
     const ref=(node,key)=>{if (key) node.dataset.rs=key;return node;};
     const btn=(label,key,action,cls='')=>{
         const b=ref(el('button',cls,label),key);
-        b.type='button';b.onclick=action;return b;
+        b.type='button';b.onclick=action;return actionIcon(b,key);
     };
     const input=(type,key,attrs={})=>Object.assign(ref(el('input'),key),{type,...attrs});
     const select=(key,items,value)=>{
@@ -35,7 +37,9 @@ export function researchUI(doc) {
         panel.setAttribute('aria-label',title);
         const header=el('header','rs-head'),main=el('div','rs-main');
         const heading=el('div','rs-heading');
-        heading.append(el('h2','',title),el('p','rs-sub',desc));
+        const label=el('h2','',title);
+        label.dataset.glyph=cls==='rs-studio' ? 'chart' : cls==='rs-cases' ? 'layers' : 'compare';
+        heading.append(label,el('p','rs-sub',desc));
         const actions=row(btn(tr('关闭','Close'),'close',()=>panel.close(),'plain'));
         header.append(heading,actions);
         panel.append(header,main);parent.append(panel);

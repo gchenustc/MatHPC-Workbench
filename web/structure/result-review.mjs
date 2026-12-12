@@ -136,6 +136,7 @@ export function showReview(root,engine,options) {
     const title=el('h2',engine+(english ? ' · Result checks' : ' · 结果可信度检查'));
     dialog.setAttribute('aria-label',title.textContent);
     const close=el('button',english ? 'Close' : '关闭');close.onclick=()=>dialog.close();
+    title.dataset.glyph='shield';close.dataset.glyph='close';
     const head=el('header','');head.append(title,close);
     dialog.append(head,el('p',(english ? 'Run ' : '运行段 ')+(segment || '—')+
         (reading ? (english ? ' · Reading in progress' : ' · 正在读取') : '')+
@@ -143,7 +144,9 @@ export function showReview(root,engine,options) {
     for (const {label,note,status} of checks) {
         const row=el('div','');row.dataset.status=status;
         const labels=english ? {info:'Info',ok:'Recorded',warn:'Review',error:'Error'} : {info:'说明',ok:'已确认',warn:'请核对',error:'异常'};
-        row.append(el('small',labels[status]),el('strong',label),el('span',note));dialog.append(row);
+        const badge=el('small',labels[status]);
+        badge.dataset.glyph=({info:'info',ok:'check',warn:'alert',error:'alert'})[status] || 'info';
+        row.append(badge,el('strong',label),el('span',note));dialog.append(row);
     }
     dialog.onclose=()=>dialog.remove();root.append(dialog);dialog.showModal();
 }

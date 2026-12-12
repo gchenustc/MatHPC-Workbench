@@ -1,3 +1,4 @@
+import {actionIcon,plotWidthControl} from './analysis-ui.mjs';
 import {showReview} from './result-review.mjs';
 import {Groups,Tabs,getAxis,summarize,outcarDat,scfDat} from './vasp-output-series.mjs';
 import {paintOutcarPlot,paintOutcarHistogram,plotColors} from './vasp-output-plot.mjs';
@@ -28,7 +29,7 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
     };
     function button(name,click,primary=false) {
         const node=el('button',primary ? 'primary' : '',name);
-        node.type='button'; node.addEventListener('click',click); return node;
+        node.type='button'; node.addEventListener('click',click); return actionIcon(node,name);
     }
     function field(name,control,tip) {
         const label=el('label','vout-field'); label.append(el('span','',name),control);
@@ -146,6 +147,7 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
     compactRecord.setAttribute('aria-live','polite');
     chart.append(tabs,chartHeader,atomControls,legend,compactRecord,canvas,reading,chartTip,range,exportCard);
     const columns=el('div','vout-columns'); columns.append(chart,aside);
+    plotWidthControl(columns,chartHeader);
     const top=el('div','vout-top');top.append(heading,metadata,scan);
     root.append(top,columns);container.replaceChildren(root);
     metadata.hidden=columns.hidden=true;

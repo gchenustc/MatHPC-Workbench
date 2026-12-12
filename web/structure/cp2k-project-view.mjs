@@ -1,3 +1,4 @@
+import {actionIcon} from './analysis-ui.mjs';
 import {mountPaneTabs} from './analysis-layout.mjs';
 import {cp2kTemplates,removeCp2kTemplate,saveCp2kTemplate} from './cp2k-templates.mjs';
 import {locateCp2kDiagnostics,mountCp2kCheck} from './cp2k-workflows-view.mjs';
@@ -54,6 +55,7 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
   const el=(tag,text='',cls='')=>Object.assign(doc.createElement(tag),{textContent:text,className:cls});
   const button=(label,action,cls='')=>{
     const node=Object.assign(el('button',label,cls),{type:'button'});
+    actionIcon(node,label);
     node.addEventListener('click',action);
     return node;
   };
@@ -79,10 +81,16 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
   const header=el('header','','cp2k-builder-header');
   const title=el('div');
   const heading=el('h2','编辑 CP2K 输入');
+  heading.dataset.glyph='fileCode';
   heading.id='cp2k-project-heading';dialog.setAttribute('aria-labelledby',heading.id);
-  title.append(heading,el('p',template ? template.name+' · '+project.main : existingInput || project.main));
+  const source=el('p',template ? template.name+' · '+project.main : existingInput || project.main);
+  source.dataset.rdtVerbatim='';
+  title.append(heading,source);
   const close=button('关闭',()=>dialog.close());
   const headerActions=el('div','','cp2k-project-actions');
+  const draftStatus=el('span','','cp2k-draft-status');
+  draftStatus.setAttribute('role','status');
+  headerActions.append(draftStatus);
   if (openStructure) headerActions.append(button('在工作台打开结构',()=>void run(openStructure)));
   headerActions.append(close);header.append(title,headerActions);
 
@@ -220,6 +228,10 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
   function updateButtons() {
     stagedCheck?.invalidate(draftInput());
     const changed=[...currentFiles].filter(([name,text])=>text!==(original.get(name) ?? '')).length;
+    draftStatus.dataset.state=rawDirty ? 'editing' : changed ? 'staged' : 'clean';
+    draftStatus.dataset.glyph=rawDirty ? 'edit' : changed ? 'check' : 'shield';
+    draftStatus.textContent=rawDirty ? '原文尚未暂存' : changed ? '改动已暂存' : '原文件未改动';
+    draftStatus.title='当前仅编辑项目副本。暂存后请核对改动并另存 ZIP。';
     inspect.textContent=changed ? '查看改动 · '+changed+' 份文件' : '查看改动';
     download.disabled=busy || !changed || rawDirty || notices.length>0 && !acknowledgment.box.checked;
     undo.disabled=busy || !history.length || rawDirty;
@@ -320,7 +332,7 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
     catalog.replaceChildren(...options.map(spec=>{
       const id=spec.path+'|'+spec.name;
       const row=button(spec.name,()=>{keywordName=id;renderParameters();},'cp2k-project-key');
-      row.title=parameterTip(spec) || spec.path+' / '+spec.name;
+      row.title=spec.name+' · '+(parameterTip(spec) || spec.path);
       if (section?.path===spec.path && section.rows.some(source=>[spec.name,...spec.aliases].includes(source.key)))
         row.classList.add('is-defined');
       if (terms.length) row.append(el('small',spec.path));

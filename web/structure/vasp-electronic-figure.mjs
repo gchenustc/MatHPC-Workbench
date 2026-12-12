@@ -76,10 +76,11 @@ export function electronicFigure(model,{width=1600,height=940,transparent=false}
     const line=(x1,y1,x2,y2,c,weight=ratio,dash='')=>'<path d="M '+xml(x1)+' '+xml(y1)+' L '+xml(x2)+' '+xml(y2)+'" fill="none" stroke="'+c+'" stroke-width="'+xml(weight)+'"'+(dash ? ' stroke-dasharray="'+dash+'"' : '')+'/>';
     const rect=(x,y,w,h,c)=>'<rect x="'+xml(x)+'" y="'+xml(y)+'" width="'+xml(w)+'" height="'+xml(h)+'" fill="'+c+'"/>';
     const comparisonZero=model.bandOverlay?.reference;
-    const zeroText=(model.alignmentLabel || (reference.source ? '零点 '+fmt(reference.offset)+' eV · '+reference.source : '原始能量 (eV)'))+
-        (comparisonZero?.source ? ' · 对比零点 '+fmt(comparisonZero.offset)+' eV · '+comparisonZero.source : '')+
-        (projection && activeBand ? ' · PROCAR '+projection.orbital+' · '+(projection.ions.length ? '原子 '+projection.ions.join(',') : '全部原子') : '');
-    const referenceDetails=[...(model.alignmentLabel && activeBand ? ['能带 '+fmt(reference.offset)+' eV · '+reference.source] : []),
+    const tr=value=>globalThis.rdtLocale?.text?.(value) ?? value;
+    const zeroText=(model.alignmentLabel || (reference.source ? tr('零点')+' '+fmt(reference.offset)+' eV · '+reference.source : tr('原始能量 (eV)')))+
+        (comparisonZero?.source ? ' · '+tr('对比零点')+' '+fmt(comparisonZero.offset)+' eV · '+comparisonZero.source : '')+
+        (projection && activeBand ? ' · PROCAR '+projection.orbital+' · '+(projection.ions.length ? tr('原子')+' '+projection.ions.join(',') : tr('全部原子')) : '');
+    const referenceDetails=[...(model.alignmentLabel && activeBand ? [tr('能带')+' '+fmt(reference.offset)+' eV · '+reference.source] : []),
         ...dos.filter(row=>row.reference).map(row=>row.label+' '+fmt(row.reference.offset)+' eV · '+row.reference.source)];
     const description=[zeroText,...referenceDetails].join('\n');
     const items=['<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'">',
@@ -89,7 +90,7 @@ export function electronicFigure(model,{width=1600,height=940,transparent=false}
         '<g font-family="Arial,Microsoft YaHei,sans-serif" fill="'+ink+'">',
         text(tidy(style.title,Math.floor(width/(font*1.5))),24*ratio,34*ratio,'start',font*1.55,'font-weight="bold"'),
         text(tidy(zeroText,Math.floor(width/(font*.75))),24*ratio,61*ratio,'start',font*.81,'fill="'+muted+'"')];
-    const panels=[...(activeBand ? [[left,bandWidth,'能带']] : []),...(activeDos ? [[dosX,dosWidth,model.dosKind==='integral' ? '积分 DOS' : '态密度']] : [])];
+    const panels=[...(activeBand ? [[left,bandWidth,tr('能带')]] : []),...(activeDos ? [[dosX,dosWidth,model.dosKind==='integral' ? tr('积分 DOS') : tr('态密度')]] : [])];
     const tickCount=Math.max(3,Math.min(9,style.ticks || 5));
     for (let i=0;i<tickCount;i++) {
         const at=lo+(hi-lo)*i/(tickCount-1),yy=y(at);
@@ -115,12 +116,12 @@ export function electronicFigure(model,{width=1600,height=940,transparent=false}
             const xx=x(tick.x);
             items.push(line(xx,top,xx,top+h,grid),text(tick.label,xx,top+h+23*ratio,'middle',font*.85));
         }
-        items.push(text(path.axis,left+bandWidth/2,top+h+47*ratio,'middle',font*.90),'<g clip-path="url(#eb)">');
+        items.push(text(tr(path.axis),left+bandWidth/2,top+h+47*ratio,'middle',font*.90),'<g clip-path="url(#eb)">');
         const stride=Math.max(1,Math.ceil(band.nk*band.nb/115000));
         for (let s=0;s<band.spin;s++) {
             if (style.spin!=='all' && style.spin!==spinName(s,band.spin) && band.spin===2) continue;
             const shade=s ? color(style.secondary,palette[1]) : color(style.primary,palette[0]);
-            const name=model.bandLabel || '能带';
+            const name=model.bandLabel || tr('能带');
             caption.push({label:band.spin===2 ? name+(s ? ' ↓' : ' ↑') : name,shade,dash:Boolean(s)});
             const fragments=[],dots=[];
             for (let b=0;b<band.nb;b++) {
@@ -190,7 +191,7 @@ export function electronicFigure(model,{width=1600,height=940,transparent=false}
             const at=min+(max-min)*i/3,xx=x(at);
             items.push(line(xx,top,xx,top+h,grid),text(tick(at),xx,top+h+23*ratio,'middle',font*.78));
         }
-        items.push(text(model.dosUnit || (model.dosKind==='integral' ? '态数' : '态 / eV'),dosX+dosWidth/2,top+h+47*ratio,'middle',font*.90),
+        items.push(text(tr(model.dosUnit || (model.dosKind==='integral' ? '态数' : '态 / eV')),dosX+dosWidth/2,top+h+47*ratio,'middle',font*.90),
             '<g clip-path="url(#ed)">');
         if (min<0) items.push(line(x(0),top,x(0),top+h,'#8ca0b8'));
         for (const row of dos) {

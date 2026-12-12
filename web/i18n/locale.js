@@ -7,7 +7,7 @@
     const cjk = /[\u3400-\u9fff]/u;
     const attributes = ['aria-label', 'aria-description', 'title', 'placeholder', 'alt', 'data-help'];
     const rawContent = [
-        '[data-rdt-verbatim]', '[translate=no]', 'textarea', 'pre', 'code',
+        '[data-rdt-verbatim]', '[translate=no]', 'pre', 'code',
         '[contenteditable]:not([contenteditable=false])', '.xterm', '#content',
         '.fileName', '.path', '.crumb', '.vout-path', '#readerFileHeading',
         '#diffPaths', '#editorText', 'script', 'style'
@@ -36,7 +36,13 @@
             const indexes = [];
             for (let i = 0; i < parts.length; i++) {
                 if (i % 2) { indexes.push(Number(parts[i])); pattern += '((?:(?! · ).)*?)'; }
-                else pattern += escapeRegex(parts[i]);
+                else {
+                    // A value may end immediately before a separator. The
+                    // negative lookahead above keeps the separator out of the
+                    // captured value, so its leading space belongs here.
+                    if (i && parts[i].startsWith('·')) pattern+=' ?';
+                    pattern += escapeRegex(parts[i]);
+                }
             }
             return [{pattern: new RegExp(pattern + '$', 'u'), indexes, target}];
         });
@@ -45,6 +51,16 @@
     function translateKey(key) {
         if (!cjk.test(key)) return key;
         if (Object.hasOwn(dictionary, key)) return dictionary[key];
+        const duration=key.match(/^(?:(\d+) 天 )?(?:(\d+) 时 )?(?:(\d+) 分 )?(\d+) 秒$/u);
+        if(duration)return duration.slice(1).map((n,i)=>n ? n+['d','h','m','s'][i] : '').filter(Boolean).join(' ');
+        // Only localize known metric names. Numeric values, units, and paths
+        // in the same caption must survive every language switch unmodified.
+        if(key.startsWith('此序列未读到 ') && !key.includes(' · ')){
+            const items=key.slice('此序列未读到 '.length).split('、');
+            return 'Unavailable in this series: '+items.map(cachedTranslation).join(', ');
+        }
+        const quantity=key.match(/^(.+?) ([-+−]?(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?(?: [^ ·]+)?)$/u);
+        if(quantity && !cjk.test(quantity[2]) && Object.hasOwn(dictionary,quantity[1]))return dictionary[quantity[1]]+' '+quantity[2];
         const icon = key.match(navIcons)?.[0];
         if (icon) {
             const label = key.slice(icon.length);
@@ -84,7 +100,7 @@
     }
     function updateText(node) {
         const parent = node.parentElement;
-        if (!parent || parent.closest(rawContent)) return;
+        if (!parent || parent.localName==='textarea' || parent.closest(rawContent)) return;
         const previous = textSources.get(node);
         const current = node.nodeValue;
         if (language === english && previous?.rendered === current) return;

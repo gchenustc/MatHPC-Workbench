@@ -1,3 +1,4 @@
+import {actionIcon,plotWidthControl} from './analysis-ui.mjs';
 import {showReview,cp2kScfEvidence} from './result-review.mjs';
 import {cp2kDat,cp2kView,foundCurves} from './cp2k-series.mjs';
 import {paintOutcarPlot,plotColors} from './vasp-output-plot.mjs';
@@ -22,7 +23,7 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
   const doc=container.ownerDocument, win=doc.defaultView;
   const el=(tag,cls='',text='')=>Object.assign(doc.createElement(tag),{className:cls,textContent:text});
   const btn=(text,fn,cls='')=>{
-    const button=el('button',cls,text);button.type='button';button.addEventListener('click',fn);return button;
+    const button=el('button',cls,text);button.type='button';button.addEventListener('click',fn);return actionIcon(button,text);
   };
   const field=(text,control)=>{
     const label=el('label','vout-field');label.append(el('span','',text),control);return label;
@@ -174,6 +175,7 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
   details.append(stepCard,inspector.structure,inspector.science);
   content.append(header,metadata,matchNotes,legend,canvas,empty,cursorLabel,rangeInfo,exports);
   const layout=el('div','cp2k-analysis-grid');layout.append(content,sidebar,details);
+  plotWidthControl(layout,header);
   root.append(head,progressPanel,layout);
   container.replaceChildren(root);
 

@@ -44,7 +44,8 @@ function javaSources(dir) {
 }
 const javac = process.env.JAVA_HOME && fs.existsSync(path.join(process.env.JAVA_HOME, 'bin', 'javac.exe'))
     ? path.join(process.env.JAVA_HOME, 'bin', 'javac.exe') : 'javac';
-for (const file of ['web/index.html','web/desktop-refresh.css','web/vendor/pdf.mjs','web/vendor/pdf.worker.mjs','electron/preload.js']) {
+for (const file of ['web/index.html','web/desktop-refresh.css','web/interface/shell.js','web/interface/mathpc.ico',
+    'web/interface/mathpc.png','web/interface/tray.png','web/vendor/pdf.mjs','web/vendor/pdf.worker.mjs','electron/preload.js']) {
     if (!fs.statSync(path.join(ROOT, file)).isFile()) throw new Error('Missing app asset: ' + file);
 }
 console.log('cleaning ' + OUT);

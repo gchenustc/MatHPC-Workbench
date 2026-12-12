@@ -1,3 +1,4 @@
+import {actionIcon} from './analysis-ui.mjs';
 import {validateScanManifest} from './cp2k-workflows.mjs';
 import {paintOutcarPlot,plotColors} from './vasp-output-plot.mjs';
 
@@ -41,6 +42,7 @@ export function mountCp2kScan(container,{path,readManifest,readRun,saveDat,close
   const el=(tag,text='',cls='')=>Object.assign(doc.createElement(tag),{className:cls,textContent:text});
   const button=(text,action,cls='')=>{
     const node=Object.assign(el('button',text,cls),{type:'button'});
+    actionIcon(node,text);
     node.addEventListener('click',action);
     return node;
   };

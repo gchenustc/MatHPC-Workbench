@@ -46,8 +46,8 @@ function filesUnder(directory) {
         return entry.isDirectory() ? filesUnder(file) : [file];
     });
 }
-const structureAssets = filesUnder(path.join(ROOT, 'web/structure')).map(file => path.relative(ROOT, file));
-for (const rel of ['web/index.html', 'web/i18n/locale.js', 'web/i18n/en.json', 'web/desktop-refresh.css', 'web/vendor/pdf.mjs', 'web/vendor/pdf.worker.mjs', ...structureAssets]) {
+const interfaceAssets = ['structure','interface'].flatMap(dir=>filesUnder(path.join(ROOT,'web',dir))).map(file=>path.relative(ROOT,file));
+for (const rel of ['web/index.html', 'web/i18n/locale.js', 'web/i18n/en.json', 'web/desktop-refresh.css', 'web/vendor/pdf.mjs', 'web/vendor/pdf.worker.mjs', ...interfaceAssets]) {
     const packaged = path.join(RT, rel);
     check(rel + ' matches source', fs.existsSync(packaged) && fs.readFileSync(packaged).equals(fs.readFileSync(path.join(ROOT, rel))));
 }

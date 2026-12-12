@@ -4,9 +4,9 @@
 
 MatHPC Workbench is a local Windows workbench for visualizing and working with remote calculation files and results. Use the desktop interface to examine structures, analyze trajectories and outputs, edit working copies, prepare inputs, and export figures or data. The Files, Terminal, and Jobs pages connect directly to the selected server over SSH/SFTP. Actions such as upload, remote save, and job cancellation act on the server.
 
-Start the desktop app and use Settings → Language → English. Return to Settings to switch back. Screenshots come from an isolated demo with synthetic structures, logs, files, and jobs. Most show the Chinese interface. Follow the matching layout and workflow in the language you choose.
+Use the language button at the top of Overview or go to **Settings → Appearance & language**. Screenshots use synthetic structures, logs, files and jobs in an isolated demo. Some specialized examples retain earlier layouts or Chinese labels.
 
-![Choose English under Settings → Language](images/85-language-settings.png)
+![First launch with local files, case folders and server setup](images/231-welcome-en.png)
 
 ## Contents
 
@@ -42,28 +42,38 @@ Start the desktop app and use Settings → Language → English. Return to Setti
 
 ### 1.1 Overview and shortcuts
 
-1. Open Overview at startup.
+1. On first launch, use **Quick start** to open files, choose a case folder or set up a server. Drag the sample crystal to rotate it. Double-click to reset. You can also Tab to the model and use the arrow keys and Home. The demo does not read your structure files.
 2. Each collapsed group previews up to two entries. Cards on the same row line up, and long names and paths fit on one line. Hover to read the full text.
 3. Select **Expand** to show more entries and see favorite-folder notes, status, and log shortcuts. Scroll inside the card when the list is long.
 4. Select an entry to reopen it.
 5. Select **Remove** beside an entry in **Research cases**, **Recent activity**, or **Recent downloads**. This removes the entry from the local Overview. File contents, case pins and analysis state, access history, and download records under **Transfers** are preserved. Reopen a case or revisit a folder or file to show it again. A new download to the same path appears as a separate entry.
 
-![Compact Overview with single-line paths and aligned cards](images/173-overview-compact-en.png)
+![Overview with cases, watched jobs, folders and recent activity](images/235-dashboard-en.png)
+
+[Long paths and collapsed cards](images/173-overview-compact-en.png) · [Remove an item from Overview](images/169-overview-entry-removal-en.png)
+
+Select **Collapse sidebar** at the lower left for more space. Use the same control to expand it again. The desktop remembers your choice. Narrow windows use compact navigation and the smallest widths use a horizontal strip. Toggle light and dark mode from the sidebar or change the size of the whole interface under **Settings → Interface scale**. The app respects the system preference for reduced motion.
+
+![Overview and shortcuts in dark mode](images/293-dashboard-dark-en.png)
 
 
 <a name="connection"></a>
 
 ### 1.2 Add servers, SSH keys, and expiry reminders
 
-1. Open Settings → Add and set the host, port, user, and optional starting path.
+1. Select **Add server** from Overview or Settings. Enter the name, host address, port, username and optional starting folder.
 2. In password mode, leave the password blank to enter it at login, or opt in to encrypted local storage.
 3. In key mode, select a key or set its path, review the fingerprint and expiry schedule, then verify and save.
 4. Enter a passphrase when prompted.
 5. Use Edit / Replace key to verify and save a replacement.
 
-![Add servers, SSH keys, and expiry reminders, figure 1](images/70-connection-password.png)
+![Adding a server with password authentication](images/233-connection-en.png)
 
-![Add servers, SSH keys, and expiry reminders, figure 2](images/71-connection-key.png)
+![Private key selection and optional expiry reminders](images/289-key-form-en.png)
+
+Check Caps Lock if a warning appears while typing a password. Tab and Shift+Tab move within the dialog. Esc returns to the previous view. When prompted, enter the password or key passphrase in the sign-in dialog.
+
+![Check the server name before signing in](images/275-login-en.png)
 
 
 <a name="settings"></a>
@@ -78,16 +88,15 @@ Start the desktop app and use Settings → Language → English. Return to Setti
 6. Choose a connection and an alias to write SSH config.
 7. Existing aliases are preserved.
 
-![Language, appearance, backups, and connections, figure 1](images/69-settings.png)
+![Connections, language, scaling, reminders and backups](images/247-preferences-en.png)
 
 
 <a name="files"></a>
 
 ### 1.4 Remote folders, sorting, filters, and favorites
 
-**File system used / total** under the path shows capacity for the remote file system containing the current folder. It may include other users’ data. The app reads capacity after displaying the file list and checks again when you refresh the folder.
+**File system used / total** near the Remote files heading reports capacity for the current mount. On a shared system this includes other users’ files. The listing appears first. Refresh the folder to request a new reading.
 
-![File-system capacity in the remote files window](images/181-remote-capacity-en.png)
 
 1. Choose a server from Files.
 2. Use breadcrumbs, Home, Up, or Path to navigate, and Refresh to reload.
@@ -97,7 +106,9 @@ Start the desktop app and use Settings → Language → English. Return to Setti
 
 Enter an absolute remote file path in **Path** to open that file directly. It uses the same format detection as opening from the list, including the structure workbench and recognized calculation viewers.
 
-![Remote folders, sorting, filters, and favorites, figure 1](images/02-files.png)
+Press Ctrl+F in the listing to filter the current folder. Clear the field to restore the list. Hover over an icon to see its name when space is limited.
+
+![Remote path, capacity, file tools and folder filter](images/237-remote-files-en.png)
 
 Use the ellipsis on a favorite to rename, group, annotate, or pin it. Use Bookmark this file or Set as folder's main log to reopen an output directly from Overview.
 
@@ -115,7 +126,9 @@ In **Manage favorite**, enter one relative path per line under **File shortcuts*
 4. Enter Multi-select and apply the available batch action to checked entries.
 5. Verify the server and directory before deleting.
 
-![Upload, download, batch actions, and paths, figure 1](images/66-file-menu.png)
+Right-click a file or select the dots at the end of a row. The dialog groups available actions by purpose and file type. Check the full path at the top before changing anything on the server.
+
+![Viewing, analyzing, downloading and managing a structure file](images/257-file-commands-en.png)
 
 To rename a remote file or folder, right-click its row and choose **Rename**. The current name is filled in. Enter the new name and press **Enter** or **Confirm rename**. The item stays in its current remote directory. If the name is invalid or a target with that name already exists, correct it in the dialog. The current listing refreshes after success.
 
@@ -137,7 +150,7 @@ Downloads to the default location, batch downloads, and repeat downloads keep ex
 
 ![Batch download destination](images/88-batch-download.png)
 
-[Screenshot 02](images/02-files.png)
+[Reading filesystem capacity](images/181-remote-capacity-en.png)
 
 
 <a name="preview"></a>
@@ -149,9 +162,15 @@ Downloads to the default location, batch downloads, and repeat downloads keep ex
 3. Use Edit text to edit a regular UTF-8 file up to 512 KB. Check the path before saving back to the server. If the file changed remotely after opening, reopen it before saving your edits.
 4. Select two regular text files to compare them and verify which file is on each side.
 
-![File preview, editing, and text comparison, figure 1](images/72-text-preview.png)
+In the preview, Ctrl+F searches the loaded block. In the editor, press Ctrl+F to focus the search box, Enter to find and F3 to continue. A marker indicates unsaved edits. Check the prompt before discarding them.
 
-![File preview, editing, and text comparison, figure 2](images/73-text-diff.png)
+![Preview with search and block navigation](images/259-text-reader-en.png)
+
+![Finding an INCAR keyword in the numbered editor](images/261-editor-en.png)
+
+The first and second paths in the comparison match the left and right line numbers. A minus marks a removal and a plus marks an addition. Select **Changes only**, then **Previous change** or **Next change** to jump between groups of adjacent edits. Each file is limited to 500 lines and the product of the line counts must be at most 200,000.
+
+![Comparing two INCAR files by change group](images/279-compare-text-en.png)
 
 For large logs, jump to the beginning, end, or neighboring blocks. Search scans the loaded block. The science summary and plots read the entire file. Warning navigation helps locate diagnostics, and related calculations opens outputs in the same group. Change wrapping or font size for long lines, and use Copy path to reuse the location in Terminal.
 
@@ -163,7 +182,15 @@ The text editor preserves a file's line endings when the file consistently uses 
 
 ![Search and highlights while following a log](images/86-follow-search.png)
 
-[Screenshot 66](images/66-file-menu.png)
+**Locate a message.** Open **Find warnings** and filter by ERROR, WARNING, ZBRENT or FATAL. Results show the line number within the loaded block and nearby text. Load up to 200 more at a time. Select a result to pause live updates and return to its source. Check the surrounding calculation before concluding that a run failed.
+
+![Locating messages in the current log block](images/281-warning-list-en.png)
+
+**Follow two quantities.** Open **Analysis & charts**, pick X and Y, then optionally choose a second Y. The two plots share X and keep independent Y scales. Choose the last 20, 50 or 100 rows, or all rows, then **Zoom in on tail**. Click a curve or focus it and press the arrow keys to read both plots. If more than 6,000 points are available, a notice indicates that the series has been sampled evenly before range selection and zooming. Consult the source for an exact step.
+
+![Reading temperature and energy at a common time](images/283-quick-chart-en.png)
+
+**Save PNG** writes the current plot or both plots to a local file. One panel is 1800 × 900 pixels and two panels are 1800 × 1800. Open **Plot studio** beside either series to edit the legend or overlay data.
 
 
 <a name="terminal"></a>
@@ -178,7 +205,9 @@ The text editor preserves a file's line endings when the file consistently uses 
 
 **Open in Terminal** reuses the live shell when it is connected to the same server. The terminal toolbar uses the active session's server. Multi-line pastes follow the shell's paste mode. **Open in Files** requires a known directory from the current session.
 
-![Terminal, working directory, and clipboard, figure 1](images/67-terminal.png)
+The toolbar shows the active connection and folder. Resizing the window or collapsing the sidebar adjusts the rows and columns in the current session. Press Esc to leave full screen.
+
+![Terminal connection, working directory and text size controls](images/243-terminal-en.png)
 
 
 <a name="jobs"></a>
@@ -200,9 +229,9 @@ You can switch to the history query while the current-job query is still running
 
 Changing the server or scheduler clears the visible results. Run the query again for the new selection.
 
-![Slurm/PBS queries, watched jobs, and core-hours, figure 1](images/68-jobs.png)
+![Queue queries and core-hour accounting](images/241-jobs-en.png)
 
-![Slurm/PBS queries, watched jobs, and core-hours, figure 2](images/74-job-details.png)
+![Job output, resources, timings and working folder](images/285-job-detail-en.png)
 
 
 <a name="job-progress"></a>
@@ -234,7 +263,9 @@ Changing the server or scheduler clears the visible results. Run the query again
 4. Structure tasks tracks analyses, exports, and resumable work. Closing the workbench records an unfinished trajectory analysis as canceled.
 5. Check active transfers before exiting.
 
-![Transfers, history, and structure tasks, figure 1](images/65-transfers.png)
+![Transfer queues and save location](images/245-transfers-en.png)
+
+![Saved filenames and local folders in Download history](images/287-saved-downloads-en.png)
 
 While a cancellation request is pending, the active row shows **Canceling…**. **Clear history** removes records from the selected history tab. Files already transferred stay at their destinations.
 
@@ -252,12 +283,16 @@ While a cancellation request is pending, the active row shows **Canceling…**. 
 3. Pin frequently used cases to Overview.
 4. Reopen the case and choose Resume last analysis to restore its recorded entry point and settings.
 
-![Calculation cases and saved entry points, figure 1](images/32-cases.png)
+![Resuming work with structures, results, inputs and job files](images/265-case-en.png)
 
 
 <a name="offline"></a>
 
 ### 1.11 Open files or a case folder offline
+
+In **Local**, start with structures and trajectories, calculation results, inputs and supporting files, or **Plot studio**. Choose a case folder when you need companion files. To plot a numeric table, start with a DAT, CSV, TSV or TXT file.
+
+![Local tasks and file pickers](images/239-local-start-en.png)
 
 1. Select **Local** in the sidebar. Use **Choose files** for one or more files in the same folder. Only the selected files are accessible. Use **Open case folder** to include companion trajectories, restart files and input fragments.
 2. Click folders to enter them and use the path above the list to go back. Filter by name or category. Each folder lists up to 20,000 entries and skips links. Select **Show more** to see the next page.
@@ -285,6 +320,8 @@ While a cancellation request is pending, the active row shows **Canceling…**. 
 | Energy and pressure | VASP uses TOTEN free energy and external pressure. CP2K uses potential energy and measured pressure. LAMMPS uses potential energy when the column exists, otherwise total energy. |
 | Peak force and moment | The maximum atomic force magnitude is separate from the largest LAMMPS force component. VASP total moment or vector magnitude is separate from peak absolute Mulliken or Hirshfeld atomic spin populations in CP2K. |
 | Convergence and termination | VASP shows the latest recorded electronic iterations. The CP2K fraction counts converged SCF reports out of explicit reports in that run. LAMMPS minimization lists the stopping criterion. |
+
+![Selecting folders and compatible results for comparison](images/267-case-summary-en.png)
 
 ![Five synthetic cases with separate units, convergence evidence and termination status](images/201-case-summary-en.png)
 
@@ -353,7 +390,9 @@ If a trajectory opens before any frame has been indexed, the first complete fram
 
 ![Structure workbench in a 960 × 700 window](images/175-compact-workbench-en.png)
 
-To change the size of text and controls, choose **Settings → Appearance → Interface scale**. The desktop saves the selected value and applies it to the main window and detached workbench and analysis windows. Use **100%** for the standard layout. Image export dimensions are set in the export panel.
+[Compact material selector and 3D canvas](images/215-compact-studio-en.png)
+
+To change the size of text and controls, choose **Settings → Appearance & language → Interface scale**. The desktop saves the selected value and applies it to the main window and detached workbench and analysis windows. Use **100%** for the standard layout. Image export dimensions are set in the export panel.
 
 ![Interface scale in Settings](images/177-interface-scale-en.png)
 
@@ -825,6 +864,8 @@ For a CP2K PDB trajectory, select the CP2K time axis to use the times recorded i
 
 Select a run and click **Result checks**. Reopen it after refreshing to see the latest snapshot. The SCF row counts steps with an EDIFF marker and flags steps that reached NELM without one. Relaxation has its own stopping criteria. In the example below, all three recorded steps have SCF convergence markers, only two have position and force tables, and the log has no end marker. Check the missing step, output settings and job status.
 
+![Checking termination, convergence and geometry for one run](images/277-result-review-en.png)
+
 ![VASP end markers, SCF evidence and structure coverage](images/195-vasp-review-en.png)
 
 When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic step after an ionic energy, a new segment starts even if the preceding segment lacks `LOOP+`. Inspect forces, pressure, and SCF convergence within the selected segment. Missing values stay separate from earlier results.
@@ -835,7 +876,7 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 4. Use the source inspector to check provenance.
 5. OSZICAR can fill gaps after verification. Noncollinear moments are shown as three components and a magnitude. An electronic iteration sequence cut off by a restart or invalid ionic summary is discarded before the next ionic step.
 
-![Incremental indexing, run settings, and source audit, figure 1](images/05-vasp-outcar.png)
+![Run segments, curves and sources in VASP analysis](images/249-vasp-en.png)
 
 ![Incremental indexing, run settings, and source audit, figure 2](images/33-source-audit.png)
 
@@ -915,7 +956,7 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 5. Set ranges with the controls or a brush, save multiple DOS regions, and check normalization, units and data sources.
 6. Save pairings and settings in an electronic session.
 
-![Bands, DOS/PDOS, projections, gaps, and integration, figure 1](images/06-electronic.png)
+![Band and DOS plot controls](images/255-bands-dos-en.png)
 
 ![Bands, DOS/PDOS, projections, gaps, and integration, figure 2](images/37-dos-integrals.png)
 
@@ -979,7 +1020,11 @@ Before reusing an index, the reader checks the previous content of CP2K logs, OU
 
 ![Custom log names, data sources, and incremental plotting, figure 1](images/45-cp2k-md.png)
 
-![Custom log names, data sources, and incremental plotting, figure 2](images/07-cp2k-output.png)
+![Energy against time from a CP2K run](images/251-cp2k-en.png)
+
+In VASP, electronic structure, CP2K and LAMMPS analysis, use **Widen plot** to hide the sidebar. Select **Show sidebar** or press Esc to restore it. In narrow windows scroll below the chart to reach the stacked controls.
+
+![An expanded CP2K chart with the control to restore the sidebar](images/263-wide-plot-en.png)
 
 ![CP2K output analysis in English](images/84-cp2k-english.png)
 
@@ -1121,7 +1166,7 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 4. If the file is a settings fragment, link the actual geometry.
 5. The project editor's Structure sync also shows the sources.
 
-[Screenshot 66](images/66-file-menu.png)
+![Opening a CP2K input from the remote file menu](images/291-input-commands-en.png)
 
 ![Import geometry and constraints from INP/INC, figure 2](images/53-project-sync.png)
 
@@ -1179,7 +1224,9 @@ Set **KIND-specific potential file** under the relevant KIND. Leave it blank to 
 
 ![Suggested grid starting values by element, basis, and potential](images/177-cp2k-grid-starting-values-en.png)
 
-![Build CP2K inputs and configure printing, figure 1](images/08-cp2k-input.png)
+In **System**, check the run type and periodic boundaries. Three shortcuts open **Electronic structure**, **Run settings** and **Output**. Review the structure and input preview as you edit.
+
+![CP2K input builder shortcuts and preview](images/269-cp2k-builder-en.png)
 
 ![Build CP2K inputs and configure printing, figure 2](images/80-builder-controls.png)
 
@@ -1199,7 +1246,9 @@ Set **KIND-specific potential file** under the relevant KIND. Leave it blank to 
 
 ![Project editor, parameter tree, source, and structure sync, figure 2](images/54-project-source.png)
 
-![Project editor, parameter tree, source, and structure sync, figure 3](images/81-project-tree.png)
+Check the status beside the title. **Source unchanged** means there are no staged changes. With **Unstaged edits**, stage the source edits in the working copy first. When it reads **Changes staged**, review the differences, run preflight and save the project ZIP. Staging leaves the original files intact.
+
+![CP2K parameter tree, source, staging and review](images/271-cp2k-project-en.png)
 
 
 <a name="check"></a>
@@ -1281,6 +1330,8 @@ Already have a numeric DAT, CSV, TSV or TXT file? In **Local**, choose files or 
 5. **Plot styles.** Enter a name, save it and apply it to another plot. Reuse a name to update a style. Up to 40 styles are stored locally. Colors, dashes and markers follow curve order. Axis limits and ticks are optional. Styles exclude source data, paths and titles. Reset clears current imports while keeping saved styles.
 6. **Save plot.** Each side can be 400–5000 px with a total of up to 16 megapixels. **Size and background** offers transparency. Choose SVG, desktop PDF or PNG, then a new local filename to avoid overwriting earlier work.
 
+![Plot studio with axes, line widths, fonts and export formats](images/273-plot-studio-en.png)
+
 ![Three silicon energy traces with tick intervals, legend placement and markers](images/203-plot-studio-en.png)
 
 <a name="help"></a>
@@ -1295,7 +1346,7 @@ Already have a numeric DAT, CSV, TSV or TXT file? In **Local**, choose files or 
 
 [Screenshot 21](images/21-saved-view.png)
 
-[Screenshot 69](images/69-settings.png)
+[View the Settings page](images/247-preferences-en.png)
 
 
 <a name="desktop"></a>
@@ -1307,7 +1358,7 @@ Already have a numeric DAT, CSV, TSV or TXT file? In **Local**, choose files or 
 3. Save edits and allow transfers to finish before upgrading.
 4. The desktop package, GitHub Release, bilingual docs, and changelog for a release use the same commit.
 
-[Screenshot 69](images/69-settings.png)
+[See backup and export controls](images/247-preferences-en.png)
 
 [Screenshot 03](images/03-workbench.png)
 
@@ -1332,7 +1383,7 @@ Valid thermo rows remain available after a parallel warning or a first record co
 
 A column assigned the time role uses the selected run segment’s time unit in plots and DAT exports. For example, LAMMPS `real` uses fs and `metal` uses ps. The values stay in the units recorded by the simulation.
 
-![LAMMPS run selector, plot, structure matching, and export](images/90-lammps-analysis-en.png)
+![LAMMPS run selector, plot, structure matching and export](images/253-lammps-en.png)
 
 ### 8.2 Open a matching trajectory frame
 

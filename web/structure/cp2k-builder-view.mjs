@@ -1,3 +1,4 @@
+import {actionIcon} from './analysis-ui.mjs';
 import {buildCp2kInput,cp2kAuxiliaryNames,cp2kGeometryKinds,cp2kHybridRadiusLimit,cp2kIsHybrid,cp2kLibraryFor,defaultCp2kOptions} from './cp2k-builder.mjs';
 import {mountPaneTabs} from './analysis-layout.mjs';
 import {mountViewport} from './visual/viewport.mjs';
@@ -81,7 +82,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   }
   const create=(tag,cls='',text='')=>Object.assign(doc.createElement(tag),{className:cls,textContent:text});
   const button=(text,run,cls='')=>{
-    const node=create('button',cls,text);node.type='button';node.addEventListener('click',run);return node;
+    const node=create('button',cls,text);node.type='button';node.addEventListener('click',run);return actionIcon(node,text);
   };
   const select=items=>{
     const node=create('select');
@@ -90,6 +91,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   };
   const dialog=create('dialog','cp2k-builder');
   const heading=create('h2','','CP2K 输入生成器');
+  heading.dataset.glyph='molecule';
   const headingId='cp2k-builder-title';heading.id=headingId;dialog.setAttribute('aria-labelledby',headingId);
   const close=button('关闭',()=>dialog.close());
   const header=create('header','cp2k-builder-header');
@@ -492,12 +494,35 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
       } catch(error) {if (!disposed) {status.textContent=error.message;status.dataset.error='true';}}
     })));
   forms.append(system,electronic,motion,output,delivery,workflow);
-  mountPaneTabs(config,'CP2K 参数分组',[
+  const tabs=mountPaneTabs(config,'CP2K 参数分组',[
     {name:'体系',pane:system},{name:'电子结构',pane:electronic},{name:'计算参数',pane:motion},{name:'输出',pane:output},
     ...(saveArchive ? [{name:'项目导出',pane:delivery}] : []),
     ...(workflow.children.length ? [{name:'预检与扫描',pane:workflow}] : [])],{onSelect:()=>{
+      forms.scrollTop=0;
       if (delivery.classList.contains('is-active')) renderDelivery(validResult);
     }});
+  // Short routes keep the current draft intact. All settings remain in the
+  // existing panes, sharing the same validation and input preview.
+  const routes=create('nav','cp2k-routes');
+  routes.setAttribute('aria-label','继续设置输入');
+  function route(pane,icon,title,description) {
+    const link=button('',()=>{
+      tabs.reveal(pane);
+      tabs.tablist.querySelector('[aria-selected=true]')?.focus({preventScroll:true});
+      config.scrollIntoView({block:'nearest'});
+    },'cp2k-route');
+    const text=create('span');
+    link.dataset.glyph=icon;
+    link.setAttribute('aria-controls',pane.id);
+    text.append(create('strong','',title),create('small','',description));
+    const arrow=create('i','rdt-symbol');
+    arrow.dataset.glyph='right';arrow.setAttribute('aria-hidden','true');
+    link.append(text,arrow);routes.append(link);
+  }
+  route(electronic,'molecule','电子结构','基组、赝势、网格与 SCF 收敛');
+  route(motion,'sliders','计算参数','优化、分子动力学或振动设置');
+  route(output,'fileCode','输出','轨迹、力、重启文件与输出间隔');
+  system.append(routes);
   config.append(forms,helpPanel);body.append(config,side);dialog.append(header,body,foot);
   parent.append(dialog);
 

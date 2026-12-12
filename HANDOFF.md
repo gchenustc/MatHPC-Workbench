@@ -135,3 +135,12 @@
 4. `visual/vector-context.mjs` 输出可编辑 SVG，桌面 PDF 复用原生矢量打印通道。矢量图采用渐变及近似遮挡，省略接触阴影与景深。保留所有渲染细节时用 PNG 或 TIFF。SVG 支持透明背景，PDF 使用当前背景。
 5. `tools/test_material_studio.js` 覆盖显示半径、旧会话、光照、弥散、接缝与 SVG。设置 `RDT_STUDIO_ONLY=1` 运行 `tools/test_structure_live.js` 验证实际点按、七组窗口和语言切换。双语操作手册的 210 至 229 号图片由合成数据生成。隔离桌面窗口测试写出 2400 × 1600 的四种文件，普通结构 PDF 内有渐变对象且未嵌入位图。
 6. 此次继续沿用 2.1.11。在桌面其他界面重构、打包和安装后核对最终提交。暂不更新发布说明、推送或打标签。
+
+### 桌面导航、阅读器、任务与分析界面
+
+1. `web/interface/shell.js` 与 `desk.css` 管理主导航、概览与文件。新用户从交互晶体旁的按钮进入本机或添加服务器。已有记录时显示常用入口和紧凑卡片。侧栏宽度偏好只写本机。模型由 `crystal.js` 绘制，支持拖动、方向键及复位。系统首选减少动态时跳过装饰动画。
+2. `symbols.js` 提供本地图标与标志。运行 `RDT_RENDER_BRAND=1`、`RDT_DESIGN_ONLY=1`、`RDT_DESIGN_PAGE=welcome` 对应的隔离界面流程可生成 PNG、ICO 和托盘图标。窗口、托盘和桌面快捷方式使用对应文件，保留上游 Electron 运行文件。设置与凭据表单在 `preferences.js`。用户输入、路径及终端输出保持原样。
+3. `activity.css` 管理作业、终端、传输、阅读、编辑与本地任务。注意保留一个远程 PTY，变更布局只重新适配大小。远程文件页 Ctrl+F 筛选目录，预览和编辑窗口 Ctrl+F 查找文本。`reader.js` 管理带双行号的差异段跳转和当前片段异常定位。`reader-charts.mjs` 画两张共用横坐标的曲线，支持点选、键盘、PNG 与科研绘图。超过 6000 个数据点先均匀抽样。
+4. `science.css`、`web/structure/analysis-ui.mjs` 管理算例及 VASP、电子结构、CP2K、LAMMPS 图表侧栏。加宽图表保留当前分析实例，Esc 恢复。CP2K 生成器提供三个快捷入口，项目编辑器区分原文件、未暂存文字和已暂存副本。检查中英文界面时同步验证模态窗口、长关键词和深色模式。
+5. `tools/test_structure_live.js` 配合 `RDT_DESIGN_ONLY=1` 验证主要界面和弹窗，另设 `RDT_DESIGN_PAGE=interaction` 测试键鼠、图表、单终端会话以及两种语言、五种视口和八个界面组合。`RDT_LANGUAGE_AUDIT=1` 检查显示文字。新手册图 230 至 293 使用合成数据。12 组响应式回归、完整 Edge 回归、掺杂与工作台专项均通过。Node 测试通过 320 项，16 项因平台、专用程序或外部样本条件跳过，无失败。
+6. 结构工作台提交 `a4cbc8557d8f807aa1095bff106de5a2888aae1f` 后接本次界面改动，合并安装仍使用 2.1.11。安装目录的 `LOCAL-SOURCE-COMMIT.txt` 指向实际构建提交。安装时只更新程序文件，将现有桌面快捷方式图标指向 `resources/app/runtime/web/interface/mathpc.ico`，保留原有数据目录。待收到发布要求时再从 `v2.1.11` 汇总全部改动并更新版本、更新日志及双语发布材料。

@@ -3,6 +3,10 @@ export function observeCanvasResize(canvases, redraw) {
   const win=canvases[0].ownerDocument.defaultView;
   const observer=typeof win.ResizeObserver==='function' ? new win.ResizeObserver(redraw) : null;
   for (const canvas of canvases) observer?.observe(canvas);
+  // A theme switch changes the tick, grid and selection colors but not the
+  // canvas dimensions. Respond without rebuilding a running analysis.
+  const theme=typeof win.MutationObserver==='function' ? new win.MutationObserver(()=>redraw()) : null;
+  theme?.observe(win.document.documentElement,{attributes:true,attributeFilter:['data-theme']});
   let density;
   let pixelRatio=win.devicePixelRatio || 1;
   function watchDensity() {
@@ -23,6 +27,7 @@ export function observeCanvasResize(canvases, redraw) {
   win.addEventListener('resize',redraw);
   return () => {
     observer?.disconnect();
+    theme?.disconnect();
     density?.removeEventListener('change',densityChanged);
     win.clearInterval?.(densityCheck);
     win.removeEventListener('resize',redraw);

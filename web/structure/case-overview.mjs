@@ -1,3 +1,4 @@
+import {actionIcon} from './analysis-ui.mjs';
 import {readAnalysisState} from './analysis-presets.mjs';
 
 const storageKey='rdt.cases.v1';
@@ -47,16 +48,19 @@ export function mountCaseOverview(container,{title,path,buckets,current,actions,
         const node=doc.createElement(tag);if (className) node.className=className;if (text) node.textContent=text;return node;
     };
     function button(name,run,className) {
-        const node=element('button',className,name);node.type='button';node.onclick=run;return node;
+        const node=element('button',className,name);node.type='button';node.onclick=run;return actionIcon(node,name);
     }
     const root=element('section','vout rdt-case');
     const top=element('div','vout-header'),head=element('div','vout-file'),controls=element('div','vout-actions');
     const location=element('p','vout-path',path);location.title=path;
-    head.append(element('h1','',title),location);
+    const name=element('h1','',title);name.dataset.rdtVerbatim='';
+    head.append(name,location);
     const pin=button(current?.pinned ? '取消首页置顶' : '置顶到首页',()=>{
         current=actions.pin(!current?.pinned);
         pin.textContent=current?.pinned ? '取消首页置顶' : '置顶到首页';
+        pin.setAttribute('aria-pressed',String(!!current?.pinned));
     });
+    pin.setAttribute('aria-pressed',String(!!current?.pinned));
     controls.append(pin,button('刷新算例',actions.refresh),button('打开远程目录',actions.files));
     if (actions.summary) controls.append(button('多算例汇总',actions.summary,'case-summary-open'));
     top.append(head,controls);
@@ -71,20 +75,29 @@ export function mountCaseOverview(container,{title,path,buckets,current,actions,
     if (current?.lastPath) quick.append(button('继续上次分析',()=>actions.resume(current.lastPath),'primary'));
     const best=buckets[0].files.find(row=>/^OUTCAR$/i.test(row.name)) || buckets[0].files.find(row=>/^OUTCAR[._-]/i.test(row.name));
     const bestFrame=buckets[1].files.find(row=>/^XDATCAR$/i.test(row.name)) || buckets[1].files.find(row=>/^CONTCAR$/i.test(row.name));
-    if (best) quick.append(button('分析 '+best.name,()=>actions.open(best.name)));
+    if (best) quick.append(actionIcon(button('分析 '+best.name,()=>actions.open(best.name)),'plot'));
     const electronic=buckets[0].files.find(row=>/^(EIGENVAL|DOSCAR|LOCPOT)$/i.test(row.name));
     if (electronic) quick.append(button('能带与态密度',()=>actions.open(electronic.name)));
-    if (bestFrame) quick.append(button('查看 '+bestFrame.name,()=>actions.open(bestFrame.name)));
+    if (bestFrame) {
+        const view=actionIcon(button('查看 ',()=>actions.open(bestFrame.name)),'open-frame');
+        const filename=element('span','',bestFrame.name);filename.dataset.rdtVerbatim='';
+        view.append(filename);quick.append(view);
+    }
     quick.append(button('查看作业',actions.jobs));
     main.append(status,quick);root.append(main);
 
     const grid=element('div','rdt-case-grid');
-    for (const group of buckets) {
+    for (const [index,group] of buckets.entries()) {
         const card=element('section','vout-panel'),list=element('div','rdt-case-rows');
-        card.append(element('h2','',group.name),list);
+        const heading=element('h2','',group.name);
+        const level=element('span','rdt-case-count',String(group.files.length));
+        heading.dataset.glyph=['chart','cube','sliders','jobs'][index] || 'files';
+        heading.append(level);
+        card.append(heading,list);
         if (!group.files.length) list.append(element('p','vout-caption','此目录尚无相关文件。'));
         function fileRow(entry) {
             const row=button('',()=>actions.open(entry.name),'rdt-case-row');
+            row.dataset.rdtVerbatim='';
             row.title=entry.name;
             row.append(element('strong','',entry.name),
                 element('span','vout-caption',[formatSize(entry.size),entry.modified ? formatDate(entry.modified) : ''].filter(Boolean).join(' · ')));

@@ -1,3 +1,4 @@
+import {actionIcon,plotWidthControl} from './analysis-ui.mjs';
 import {mountFigureExport} from './analysis-figure.mjs';
 import {mountAnalysisPresets,captureFields,applyFields,readAnalysisState,writeAnalysisState} from './analysis-presets.mjs';
 import {mountContextHelp} from './context-help.mjs';
@@ -31,7 +32,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     const root=el('section','vout electronic');
     root.setAttribute('aria-label','VASP 电子结构');
     const help=mountContextHelp(root);
-    const button=(label,fn,cls='')=>Object.assign(el('button',cls,label),{type:'button',onclick:fn});
+    const button=(label,fn,cls='')=>actionIcon(Object.assign(el('button',cls,label),{type:'button',onclick:fn}),label);
     function field(label,node,tip) {
         const box=el('label','vout-field'),span=el('span','',label);
         box.append(span,node);
@@ -91,6 +92,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     const comparison=mountBandComparison({el,button,field,select,saveData,saveChart,doc,notice,update:()=>render()});
     const vacuum=mountVacuumView({el,button,field,select,doc,initialPath:initial.locpot,load:loadPotential,
         apply:applyVacuumReference,saveData,saveChart,notice});
+    plotWidthControl(main,chartTools);
     plotSide.append(chartTools,plot,hoverStatus,selectionStatus,readout,bandEdges.panel,flags,resultTools,comparison.panel,integral.view,vacuum.panel);
 
     const bandFile=input('text',{value:initial.band || '',placeholder:'EIGENVAL 路径',maxLength:4096});
@@ -144,7 +146,8 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         projectButton,button('清除能带投影',()=>{clearTimeout(projectionTimer);projection=null;projectDirty=false;projectNote.textContent='';render();}),projectNote);
     controls.append(details('能带轨道投影',[projectionControls]));
 
-    const title=input('text',{value:'VASP 能带与态密度',maxLength:100}),font=input('number',{value:'15',min:10,max:24,step:1});
+    const defaultTitle='VASP 能带与态密度';
+    const title=input('text',{placeholder:defaultTitle,maxLength:100}),font=input('number',{value:'15',min:10,max:24,step:1});
     const line=input('number',{value:'1.5',min:.5,max:5,step:.1}),ticks=input('number',{value:'5',min:3,max:9,step:1});
     const primary=input('color',{value:'#2472b8'}),secondary=input('color',{value:'#e07636'}),showEdges=input('checkbox',{checked:true});
     const visual=el('div','electronic-settings');
@@ -564,7 +567,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         let lo=Number.isFinite(lower.valueAsNumber) ? lower.valueAsNumber : Number.isFinite(auto[0]) ? auto[0] : -1;
         let hi=Number.isFinite(upper.valueAsNumber) ? upper.valueAsNumber : Number.isFinite(auto[1]) ? auto[1] : 1;
         if (!lower.value && !upper.value && hi===lo) {lo-=1;hi+=1;}
-        const style={title:title.value.trim()||'VASP 能带与态密度',font:bounded(font,15,10,24),line:bounded(line,1.5,.5,5),
+        const style={title:title.value.trim()||(doc.defaultView.rdtLocale?.text(defaultTitle) ?? defaultTitle),font:bounded(font,15,10,24),line:bounded(line,1.5,.5,5),
             ticks:Math.round(bounded(ticks,5,3,9)),primary:primary.value,secondary:secondary.value,spin:spin.value,mirror:dosRows.mirror.checked,showEdges:showEdges.checked};
         model=hi>lo && (showBand || curves.length) ? {mode:mode.value,band:showBand ? bands : undefined,path,dos:curves,
             reference:baseline,alignmentLabel,energy:[lo,hi],style,projection,edges,sources:{...existingPaths},
@@ -597,7 +600,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
             ...(edges ? [edges.scope+' · '+(edges.gap ? '观察到的能隙 '+fmt(edges.gap)+' eV · VBM '+fmt(edges.vbm-baseline.offset)+
                 ' eV · CBM '+fmt(edges.cbm-baseline.offset)+' eV' : edges.status)] : []),
             ...(curves.length ? [curves.length+' 条 DOS 曲线'] : [])
-        ].join('  /  ');
+        ].join(' · ');
         flags.replaceChildren(...[...new Set(notes)].map(note=>el('li','',note)));
         flags.hidden=!notes.length;
     }
@@ -627,12 +630,14 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     const saved=readSavedSession();
     if (saved) stageSession(saved);
     if (initial.openPotential) {vacuum.path.value=initial.openPotential;vacuum.panel.open=true;}
+    doc.defaultView.addEventListener('rdt-language-change',render);
     void (async()=>{
         await refresh();
         if (!disposed && (initial.openPotential || saved?.vacuum?.open && vacuum.path.value.trim()) &&
             (bandFile.value.trim() || dosFile.value.trim())) await vacuum.refresh();
     })();
     return ()=>{
+        doc.defaultView.removeEventListener('rdt-language-change',render);
         disposed=true;active?.abort();clearTimeout(renderTimer);clearTimeout(projectionTimer);help.dispose();sourcePicker.dispose();comparison.dispose();vacuum.dispose();
         if (previewUrl) URL.revokeObjectURL(previewUrl);
     };

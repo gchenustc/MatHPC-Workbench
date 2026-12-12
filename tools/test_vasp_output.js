@@ -29,7 +29,7 @@ test('large plots batch curve strokes and retain gaps and narrow extrema', async
     const rows=Array.from({length:5000},(_,i)=>({
         step:i+(i>=2600?2:0), y:i===400?NaN:i===1001?100:i===1002?-100:0
     }));
-    paintOutcarPlot(canvas,{rows,axis:{label:'Step',value:row=>row.step},curves:[{color:'probe',value:row=>row.y}]});
+    paintOutcarPlot(canvas,{rows,active:1002,axis:{label:'Step',value:row=>row.step},curves:[{color:'probe',value:row=>row.y}]});
     assert.equal(strokes.length,1,'one stroke for the entire series');
     const segments=strokes[0].filter(point=>point.kind==='start');
     assert.equal(segments.length,3,'missing data and skipped steps start new subpaths');

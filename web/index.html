@@ -4,15 +4,6 @@ main.readerPage{height:calc(100dvh - 72px);display:flex;flex-direction:column;pa
 /* ===== MatHPC Workbench desktop layout ===== */
 :root{--side:#12241f;--side-ink:#dce9df;--accent:#7fc7a8}
 body{font-size:14px}
-#sidebar{position:fixed;top:0;left:0;bottom:0;width:212px;background:var(--side);color:var(--side-ink);display:flex;flex-direction:column;z-index:30;box-shadow:2px 0 14px rgba(0,0,0,.16)}
-#sidebar .brand{padding:22px 18px 16px;font-size:17px;font-weight:700;letter-spacing:.4px;border-bottom:1px solid rgba(255,255,255,.09)}
-#sidebar .brand small{display:block;color:#8fae9c;font-size:11px;font-weight:400;margin-top:4px}
-#sidebar button{display:flex;align-items:center;gap:11px;min-height:42px;border-radius:9px;background:transparent;color:var(--side-ink);text-align:left;padding:9px 16px;margin:3px 9px;font-size:14px}
-#sidebar button:hover{background:rgba(255,255,255,.08)}
-#sidebar button.active{background:var(--green);color:#fff}
-#sidebar button b{width:20px;text-align:center;font-size:17px}
-#sidebar .spacer{flex:1}
-#sidebar .foot{padding:14px 18px;color:#87a495;font-size:11px;border-top:1px solid rgba(255,255,255,.09);line-height:1.6}
 main{margin-left:212px;max-width:none;padding:22px 30px 40px}
 h1{font-size:25px}
 button{min-height:36px;padding:8px 13px;border-radius:9px}
@@ -99,18 +90,12 @@ html[data-theme="dark"] .ftools button.primary{background:var(--green);color:#06
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px}
 .kv{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px dashed var(--line)}
 .kv:last-child{border-bottom:0}
-@media(prefers-color-scheme:dark){#sidebar{background:#0a1512}}
 /* ===== Dark mode (explicit toggle, overrides system preference) ===== */
 html[data-theme="dark"]{
   --bg:#0e1512;--card:#16211c;--ink:#dfe9e2;--muted:#8ba296;--line:#26362e;
   --green:#5fbf95;--soft:#1d2c25;--warn:#c98a4b;
 }
 html[data-theme="dark"] body{background:var(--bg);color:var(--ink)}
-html[data-theme="dark"] #sidebar{background:#080f0c;color:#cfe0d5}
-html[data-theme="dark"] #sidebar button{color:#cfe0d5}
-html[data-theme="dark"] #sidebar button:hover{background:rgba(255,255,255,.07)}
-html[data-theme="dark"] #sidebar button.active{background:var(--green);color:#06231a}
-html[data-theme="dark"] #sidebar .brand small,html[data-theme="dark"] #sidebar .foot{color:#7d998b}
 html[data-theme="dark"] .hero{background:#12332a}
 html[data-theme="dark"] .hero button{background:#2f5d49;color:#eaf5ee}
 html[data-theme="dark"] .file.row:hover{background:rgba(95,191,149,.12)}
@@ -135,7 +120,16 @@ body.term-fs main{margin-left:0;padding:0}
 #termWrap.term-fs-wrap #termCard{flex:1 1 auto;min-height:0;margin:0;display:flex;flex-direction:column}
 #termWrap.term-fs-wrap #termHolder{flex:1 1 auto;height:auto;min-height:0}
 #termWrap.term-fs-wrap h1{display:none}
-</style><link rel="stylesheet" href="vendor/xterm.css"><link rel="stylesheet" href="desktop-refresh.css"><link rel="stylesheet" href="structure/workbench.css"><link rel="stylesheet" href="structure/vasp-output.css"><link rel="stylesheet" href="structure/analysis-layout.css"><link rel="stylesheet" href="structure/vasp-electronic.css"><link rel="stylesheet" href="structure/cp2k-builder.css"><link rel="stylesheet" href="structure/lammps-analysis.css"><link rel="stylesheet" href="structure/workspace.css"><main id="app"></main><nav class="nav" id="nav"></nav><div id="modal"></div><div id="messages"></div><script src="i18n/locale.js"></script><script src="vendor/xterm.js"></script><script src="vendor/addon-fit.js"></script><script>
+</style><link rel="stylesheet" href="vendor/xterm.css"><link rel="stylesheet" href="desktop-refresh.css"><link rel="stylesheet" href="structure/workbench.css"><link rel="stylesheet" href="structure/vasp-output.css"><link rel="stylesheet" href="structure/analysis-layout.css"><link rel="stylesheet" href="structure/vasp-electronic.css"><link rel="stylesheet" href="structure/cp2k-builder.css"><link rel="stylesheet" href="structure/lammps-analysis.css"><link rel="stylesheet" href="structure/workspace.css">
+<link rel="stylesheet" href="interface/desk.css">
+<link rel="stylesheet" href="interface/activity.css">
+<link rel="stylesheet" href="interface/science.css">
+<script src="interface/symbols.js"></script>
+<script src="interface/crystal.js"></script>
+<script src="interface/shell.js"></script>
+<script src="interface/preferences.js"></script>
+<script src="interface/reader.js"></script>
+<main id="app"></main><nav class="nav" id="nav"></nav><div id="modal"></div><div id="messages"></div><script src="i18n/locale.js"></script><script src="vendor/xterm.js"></script><script src="vendor/addon-fit.js"></script><script>
 'use strict';
 // Theme: follow the OS by default, but let the user pin light/dark in the sidebar.
 // NOTE: `term` is declared much later, so this must not touch it here (a `let` in its
@@ -169,9 +163,8 @@ function setThemePreference(pref) {
     darkMode = themePreference === 'auto' ? systemPrefersDark() : themePreference === 'dark';
     applyTheme();
     refreshTermTheme();
-    if (page === 'home' || page === 'settings') render();
-    else if (page === 'terminal') terminalPage();
-    else nav();
+    if (page==='settings') settings();
+    nav();
 }
 function setDarkMode(on) {
     setThemePreference(on ? 'dark' : 'light');
@@ -189,6 +182,7 @@ try {
         applyTheme();
         refreshTermTheme();
         if (page === 'settings') settings();
+        if (document.getElementById('sidebar')) nav();
     });
 } catch (e) {}
 applyTheme();
@@ -234,7 +228,10 @@ function setFileToolSize(sz) {
     const box = $('#fileTools');
     if (box) {
         box.setAttribute('data-size', sz);
-        box.querySelectorAll('button[data-fs]').forEach(b => b.classList.toggle('on', b.dataset.fs === sz));
+        box.querySelectorAll('button[data-fs]').forEach(b => {
+            b.classList.toggle('on', b.dataset.fs === sz);
+            b.setAttribute('aria-pressed',String(b.dataset.fs===sz));
+        });
     }
 }
 const $ = s => document.querySelector(s),
@@ -250,7 +247,7 @@ const basename = p => p.split('/').filter(Boolean).pop() || '根目录',
     parent = p => p.substring(0, p.lastIndexOf('/')) || '/',
     join = (p, n) => (p === '/' ? '' : p) + '/' + n;
 const size = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB';
-const date = n => new Date(n).toLocaleString('zh-CN', {
+const date = n => n==null || n==='' || !Number.isFinite(new Date(n).getTime()) ? '—' : new Date(n).toLocaleString('zh-CN', {
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
@@ -264,23 +261,29 @@ function askPassword(serverId, signal) {
         const s = ((db && db.servers) || []).find(x => x.id === serverId);
         let password = null;
         const abort = () => closeSheet();
-        sheet(`<p>${esc((s && s.name) || '该服务器')} 需要登录密码。</p>
-          <label>登录密码</label>
-          <input type="password" id="pwInput" autocomplete="off" placeholder="输入密码">
-          <p class="muted">密码只保留在本次运行中；如需长期保存，请在「编辑连接」里勾选在本机加密保存密码。</p>
-          <div class="toolbar"><button class="primary" id="pwOk">连接</button><button id="pwCancel">取消</button></div>`, () => {
+        sheet(`<section class="rdt-unlock">
+          <div class="rdt-login-host" data-glyph="server"><strong data-rdt-verbatim>${esc(s?.name || '')}</strong><span>需验证身份</span></div>
+          <label for="pwInput">登录密码</label>
+          <input type="password" id="pwInput" autocomplete="off" placeholder="输入密码" aria-describedby="pwHint">
+          <p class="muted" id="pwHint">密码仅用于本次运行。若要长期保存，请在「编辑连接」中选择在本机加密保存。</p>
+          <div class="toolbar"><button id="pwCancel">取消</button><button class="primary" data-glyph="link" id="pwOk">连接</button></div></section>`, () => {
             signal?.removeEventListener('abort', abort);
             resolve(password);
         });
+        $('#sheetTitle').dataset.glyph='key';
         $('#sheetTitle').textContent = '输入密码';
         const input = $('#pwInput');
+        rdtDesk.capsHint(input);
+        if (signal?.aborted) { closeSheet();return; }
         function submit() {
             password = input.value;
             closeSheet();
         }
         $('#pwOk').onclick = submit;
         $('#pwCancel').onclick = closeSheet;
-        input.onkeydown = event => { if (event.key === 'Enter') submit(); };
+        input.onkeydown = event => {
+            if (event.key === 'Enter' && !event.isComposing && !event.repeat) { event.preventDefault();submit(); }
+        };
         signal?.addEventListener('abort', abort, {once:true});
         setTimeout(() => { if (input.isConnected) input.focus(); }, 60);
     });
@@ -476,7 +479,7 @@ function wireFileDrop() {
 }
 
 function toast(message) {
-    $('#messages').innerHTML = '<div class="toast" role="status">' + esc(message) + '</div>';
+    $('#messages').innerHTML = '<div data-glyph="info" class="toast" role="status">' + esc(message) + '</div>';
     clearTimeout(toast.timer);
     toast.timer = setTimeout(() => $('#messages').innerHTML = '', 6000);
 }
@@ -602,7 +605,10 @@ function stopFollow() {
     followTimer = null;
     readerRead?.abort();
     readerRead = null;
-    if ($('#follow')) $('#follow').textContent = '跟随更新';
+    if ($('#follow')) {
+        $('#follow').textContent='跟随更新';$('#follow').dataset.glyph='play';
+        $('#follow').setAttribute('aria-pressed','false');
+    }
 }
 
 function nav() {
@@ -614,61 +620,22 @@ function nav() {
     if (page !== 'structure' && typeof disposeStructurePage === 'function') disposeStructurePage();
     if (page !== 'case') { caseRequest?.abort(); caseRequest=null; }
     if (page!=='terminal') {
+        termResize?.disconnect();termResize=null;
         if (termFullscreen) termExitFull();
         termStopPolling();
     }
     $('#app').classList.toggle('readerPage', page === 'reader' || page === 'structure' || page === 'case');
-    let names = [
-        ['home', '⌂', '概览'],
-        ['files', '▤', '文件'],
-        ['local', '▦', '本地'],
-        ['jobs', '◷', '作业'],
-        ['terminal', '>_', '终端'],
-        ['transfers', '⇅', '传输'],
-        ['settings', '☷', '设置']
-    ];
-    if (!$('#sidebar')) {
-        const bar = document.createElement('div');
-        bar.id = 'sidebar';
-        bar.innerHTML = '<div class="brand">MatHPC Workbench<small>SSH · 结构 · 作业 · 分析</small></div>';
-        document.body.appendChild(bar);
-    }
-    const bar = $('#sidebar');
-    // Remove only generated nav buttons and any previous footer, keep the brand.
-    bar.querySelectorAll('button, .foot').forEach(el => el.remove());
-    const foot = document.createElement('div'); foot.className = 'foot';
-    if (appVersion) {
-        const version = document.createElement('span');
-        version.dataset.rdtVerbatim = '';
-        version.textContent = 'v' + appVersion + ' · ';
-        foot.append(version);
-    }
-    const runtime = document.createElement('span');
-    runtime.textContent = '本地运行 · 数据仅存本机';
-    foot.append(runtime);
-    bar.appendChild(foot);  // footer must be a child before insertBefore can target it
-    const themeBtn = document.createElement('button');
-    themeBtn.className = 'theme-toggle';
-    themeBtn.innerHTML = '<b>' + (darkMode ? '☀' : '☾') + '</b>' + (darkMode ? '浅色模式' : '夜间模式');
-    themeBtn.onclick = () => { setDarkMode(!darkMode); };
-    bar.insertBefore(themeBtn, foot);
-    names.forEach(([id, icon, name]) => {
-        const b = document.createElement('button');
-        b.className = page === id ? 'active' : '';
-        b.innerHTML = '<b>' + icon + '</b>' + name;
-        b.onclick = () => {
-            cancelPageRead();
-            stopFollow();
-            if (id === 'files') {
-                if (!serverId) { chooseServer(); return; }
-                page = 'files'; renderFiles(); return;
-            }
-            page = id; render();
-            if (id === 'home' || id === 'transfers') refreshTransferHistory();
-            if (id === 'home') scheduleWatch(true);
-        };
-        bar.insertBefore(b, foot);
-    });
+    window.rdtDesk.navigate({page,version:appVersion,dark:darkMode,toggleTheme:()=>setDarkMode(!darkMode),navigate(id) {
+        cancelPageRead();
+        stopFollow();
+        if (id === 'files') {
+            if (!serverId) { chooseServer(); return; }
+            page = 'files'; renderFiles(); return;
+        }
+        page = id; render();
+        if (id === 'home' || id === 'transfers') refreshTransferHistory();
+        if (id === 'home') scheduleWatch(true);
+    }});
 }
 
 function render() {
@@ -676,7 +643,6 @@ function render() {
     nav();
     if (page === 'home') home();
     else if (page === 'local') void renderLocal();
-    else if (page === 'settings') settings();
     else if (page === 'jobs') jobsPage();
     else if (page === 'transfers' || page === 'downloads') transfersPage();
     else if (page === 'files') renderFiles();
@@ -768,9 +734,12 @@ function renderRecentDownloads() {
         const card = document.createElement('article');
         card.className = 'card rdt-overview-row';
         const text = document.createElement('div');
-        text.textContent = [row.name || basename(row.path || row.remote || ''), sname(row.server), row.time ? date(row.time) : ''].filter(Boolean).join(' · ');
-        text.className = 'rdt-overview-line';
-        text.title = text.textContent;
+        const name=row.name || basename(row.path || row.remote || '');
+        const meta=[sname(row.server),row.time ? date(row.time):''].filter(Boolean).join(' · ');
+        text.className='rdt-overview-open rdt-overview-download';
+        text.dataset.rdtVerbatim='';
+        text.innerHTML=`<h3 class="rdt-overview-line">${rdtSymbols.glyph(rdtDesk.fileIcon(name))} ${esc(name)}</h3><div class="path rdt-overview-line">${esc(meta)}</div>`;
+        text.title=[name,meta].join(' · ');
         card.append(text, overviewRemoveButton('downloads', overviewDownloadKey(row), renderRecentDownloads));
         list.append(card);
     }
@@ -789,7 +758,8 @@ function renderRecentHome() {
         open.type = 'button';
         open.className = 'plain rdt-overview-open';
         open.title = `${sname(row.server)} · ${row.path}`;
-        open.innerHTML = `<h3 class="rdt-overview-line">${row.dir ? '▱' : '≡'} ${esc(basename(row.path) || row.path)}</h3><div class="path rdt-overview-line">${esc(open.title)}</div>`;
+        open.dataset.rdtVerbatim='';
+        open.innerHTML = `<h3 class="rdt-overview-line">${rdtSymbols.glyph(rdtDesk.fileIcon(row.path,row.dir))} ${esc(basename(row.path) || row.path)}</h3><div class="path rdt-overview-line">${esc(open.title)}</div>`;
         open.onclick = () => row.dir ? openDir(row.server, row.path) : openFile(row.server, row.path);
         card.append(open, overviewRemoveButton('recent', overviewLocationKey(row), renderRecentHome));
         list.append(card);
@@ -849,7 +819,7 @@ function renderFavoritesHome() {
     if (!$('#favorites')) return;
     $('#favorites').replaceChildren();
     let fs = [...db.favorites].sort((a, b) => Number(b.pinned) - Number(a.pinned)).slice(0, 6);
-    if (!fs.length) $('#favorites').innerHTML = '<div class="card empty">进入远程目录，点击 ☆ 收藏<br><small>下次从这里，一键直达</small></div>';
+    if (!fs.length) $('#favorites').innerHTML = '<div class="card empty">打开远程目录后，点击星标收藏。<br><small>下次从这里，一键直达</small></div>';
     fs.forEach(f => favCard($('#favorites'), f));
 }
 const expandedHomeGroups = new Set();
@@ -857,7 +827,7 @@ function homeGroup(key, label, listId, action = '') {
     const expanded = expandedHomeGroups.has(key);
     return `<section id="section-${key}" class="rdt-home-group" aria-labelledby="home-title-${key}">
         <header class="rdt-home-group-head">
-            <h2 id="home-title-${key}">${label}</h2>
+            <h2 id="home-title-${key}">${window.rdtSymbols.glyph({cases:'cube',jobs:'jobs',favorites:'star',recent:'history',downloads:'download'}[key])}<span>${label}</span></h2>
             <div class="rdt-home-group-actions">${action}<button type="button" class="plain small rdt-home-toggle"
                 data-home-group="${key}" aria-expanded="${expanded}" aria-controls="${listId}"
                 aria-label="${expanded ? '收起' : '展开'}${label}">${expanded ? '收起' : '展开'}</button></div>
@@ -866,8 +836,8 @@ function homeGroup(key, label, listId, action = '') {
     </section>`;
 }
 function home() {
-    $('#app').innerHTML = '<header class="row between rdt-home-title"><h1>超算文件夹</h1><div class="rdt-home-actions"><button class="plain" id="homeCustomize">调整顺序</button><button class="plain" id="add" aria-label="添加服务器">＋</button></div></header>' +
-        (db.servers.length ? '' : '<div class="card hero"><h2>连接超算服务器</h2><p>连接后可浏览远程文件和作业。</p><div class="toolbar"><button id="first">添加第一台服务器 ↗</button><button id="firstLocal">打开本地工作区</button></div></div>') +
+    const ready=Boolean(db.servers.length);
+    $('#app').innerHTML = window.rdtDesk.overview(ready) +
         `<div id="homeSections">
             <section id="section-expiry"><div id="expiry"></div></section>
             ${homeGroup('jobs','关注的作业','watchedHome','<button id="homeJobs" class="plain small">作业页 →</button>')}
@@ -876,7 +846,14 @@ function home() {
             ${homeGroup('recent','最近访问','recent')}
             ${homeGroup('downloads','最近下载','downloadsHome')}
         </div>`;
-    if ($('#firstLocal')) $('#firstLocal').onclick=()=>{page='local';render();};
+    window.rdtDesk.connectHome({ready,start(kind) {
+        if (kind==='settings') {page='settings';render();return;}
+        page='local';nav();void renderLocal(kind);
+    },language:async()=>{
+        try { await window.rdtLocale.setLanguage(document.documentElement.lang==='en' ? 'zh-CN' : 'en'); }
+        catch(error) {toast(error.message);}
+    }});
+    $('#firstLocal').onclick=()=>{page='local';render();};
     for (const toggle of document.querySelectorAll('[data-home-group]')) toggle.onclick = () => {
         const expanded = toggle.getAttribute('aria-expanded') !== 'true';
         if (expanded) expandedHomeGroups.add(toggle.dataset.homeGroup);
@@ -899,7 +876,7 @@ function home() {
     const refresh = document.createElement('button');
     refresh.type = 'button';
     refresh.className = 'plain small rdt-overview-refresh';
-    refresh.textContent = '⟳';
+    refresh.innerHTML=window.rdtSymbols.glyph('refresh');
     refresh.title = '刷新当前服务器目录状态';
     refresh.setAttribute('aria-label', refresh.title);
     refresh.onclick = () => task(async () => {
@@ -943,7 +920,7 @@ function favCard(container, f) {
     let el = document.createElement('div');
     el.className = 'card';
     if(['#c6544c','#3474a3','#965aa8','#d29232','#398362'].includes(f.color))el.style.borderLeft='5px solid '+f.color;
-    el.innerHTML = `<div class="row"><button class="plain grow" style="text-align:left;padding:0;color:var(--ink)"><h3>${f.pinned?'◆ ':''}${esc(f.name||basename(f.path))}</h3><div class="path">${esc(sname(f.server))} · ${esc(f.path)}</div></button><button class="plain" aria-label="管理收藏">⋯</button></div>`;
+    el.innerHTML = `<div class="row"><button class="plain grow" style="text-align:left;padding:0;color:var(--ink)"><h3 data-rdt-verbatim>${f.pinned?rdtSymbols.glyph('pin')+' ':''}${esc(f.name||basename(f.path))}</h3><div class="path" data-rdt-verbatim>${esc(sname(f.server))} · ${esc(f.path)}</div></button><button class="plain" aria-label="管理收藏" title="管理收藏" data-glyph="dots"></button></div>`;
     el.querySelector('.grow').title = `${f.name || basename(f.path)} · ${sname(f.server)} · ${f.path}`;
     el.querySelectorAll('button')[0].onclick = () => {
         closeSheet();
@@ -982,18 +959,23 @@ function favCard(container, f) {
     container.append(el);
 }
 
-let onSheetClose;
+let onSheetClose, sheetTrigger;
 function sheet(html, onClose) {
     closeSheet();
     onSheetClose = onClose;
-    $('#modal').innerHTML = `<div class="sheetback"><div class="sheet"><div class="handle"></div><div class="row between"><h2 id="sheetTitle"></h2><button class="plain" id="closeSheet">关闭</button></div>${html}</div></div>`;
+    sheetTrigger = document.activeElement;
+    $('#modal').innerHTML = `<div class="sheetback"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1"><div class="handle"></div><div class="row between"><h2 id="sheetTitle"></h2><button class="plain" id="closeSheet" data-glyph="close" title="关闭" aria-label="关闭"></button></div>${html}</div></div>`;
     $('#closeSheet').onclick = closeSheet;
+    rdtDesk.focusDialog($('#modal .sheet'));
 }
 
 function closeSheet() {
     const onClose = onSheetClose;
     onSheetClose = undefined;
     $('#modal').innerHTML = '';
+    const trigger=sheetTrigger;
+    sheetTrigger=undefined;
+    if(trigger?.isConnected) trigger.focus({preventScroll:true});
     onClose?.();
 }
 
@@ -1053,14 +1035,13 @@ function toggleFav(p, id = serverId) {
 }
 
 function chooseServer() {
-    sheet('<div id="serverChoices"></div><button id="addChoice" class="primary" style="width:100%">添加服务器</button>');
+    sheet('<div id="serverChoices"></div><button id="addChoice" class="primary" data-glyph="plus" style="width:100%">添加服务器</button>');
     $('#sheetTitle').textContent = '选择服务器';
     db.servers.forEach(s => {
         let b = document.createElement('button');
-        b.className = 'card';
-        b.style.width = '100%';
-        b.dataset.rdtVerbatim = '';
-        b.textContent = s.name + ' · ' + s.user;
+        b.className='card rdt-server-choice';
+        b.dataset.rdtVerbatim='';
+        b.innerHTML=rdtSymbols.glyph('server')+`<span><strong>${esc(s.name)}</strong><small>${esc(s.user)}</small></span>`+rdtSymbols.glyph('right');
         b.onclick = () => {
             closeSheet();
             openDir(s.id, s.start || '.');
@@ -1142,6 +1123,8 @@ function showFileSystemCapacity(view,server,folder) {
         const display=bytes=>bytes>=1024**5 ? (bytes/1024**5).toFixed(2)+' PiB' :
             bytes>=1024**4 ? (bytes/1024**4).toFixed(2)+' TiB' : size(bytes);
         view.textContent='文件系统已用／总容量 · '+display(value.used)+' / '+display(value.total);
+        view.style.setProperty('--used', Math.min(100,100*value.used/value.total)+'%');
+        view.dataset.usage=value.used>=value.total*.9?'high':'normal';
     };
     const cached=capacityCache.get(key);
     if (capacityRead && capacityRead.key!==key) abortCapacityRead();
@@ -1172,40 +1155,42 @@ function renderFiles() {
         chooseServer();
         return;
     }
-    $('#app').innerHTML = title(esc(sname(serverId)), '远程文件', `<button class="star" id="currentStar" aria-label="收藏当前目录">${favorite()?'★':'☆'}</button>`) + `<div class="crumb" id="crumb"></div>
-      <p class="muted" id="fileSystemCapacity" role="status" title="容量属于当前目录所在的文件系统，可包含其他用户的数据。"></p>
+    const saved=favorite();
+    $('#app').innerHTML = title(esc(sname(serverId)), '远程文件', '<div class="muted" id="fileSystemCapacity" data-glyph="disk" role="status" title="容量属于当前目录所在的文件系统，可包含其他用户的数据。"></div>') + `
+      <div class="rdt-address">
+        <button id="home" data-glyph="house" aria-label="主目录" title="回到账号主目录"></button>
+        <button id="up" data-glyph="up" aria-label="上一级目录" title="上一级目录"></button>
+        <div class="crumb" id="crumb"></div>
+        <button id="jump" data-glyph="jump" title="输入路径直达" aria-label="输入路径直达"></button>
+        <button id="refresh" data-glyph="refresh" title="刷新目录（跳过缓存）" aria-label="刷新目录（跳过缓存）"></button>
+        <button class="star" id="currentStar" data-glyph="${saved?'saved':'star'}" aria-pressed="${!!saved}" title="收藏当前目录" aria-label="收藏当前目录"></button>
+      </div>
       <div class="ftools" id="fileTools" data-size="${fileToolSize}">
-        <div class="fgrp"><span class="flabel">导航</span>
-          <button id="home" title="回到账号主目录">⌂<span>主目录</span></button>
-          <button id="up" title="上一级目录">↑<span>上级</span></button>
-          <button id="jump" title="输入路径直达">⇥<span>路径</span></button>
-          <button id="refresh" title="刷新目录（跳过缓存）">↻<span>刷新</span></button>
+        <div class="fgrp">
+          <button id="upload" data-glyph="upload" class="primary" title="上传文件到当前目录"><span>上传</span></button>
+          <button id="makeDir" data-glyph="folderAdd" title="在当前目录新建文件夹"><span>新建</span></button>
+          <button id="multi" data-glyph="select" aria-pressed="${multiMode}" title="多选"><span>多选</span></button>
         </div>
-        <div class="fsep"></div>
-        <div class="fgrp"><span class="flabel">操作</span>
-          <button id="upload" class="primary" title="上传文件到当前目录">⬆<span>上传</span></button>
-          <button id="makeDir" title="在当前目录新建文件夹">＋<span>新建</span></button>
-          <button id="multi" title="进入多选模式">☑<span>多选</span></button>
+        <div class="fgrp">
+          <button id="openInTerm" data-glyph="terminal" title="在当前目录打开终端"><span>终端</span></button>
+          <button id="favOpen" data-glyph="star" title="打开收藏夹"><span>收藏</span></button>
+          <button id="switchServer" data-glyph="switch" title="切换服务器"><span>换机</span></button>
         </div>
-        <div class="fsep"></div>
-        <div class="fgrp"><span class="flabel">跳转</span>
-          <button id="openInTerm" title="在当前目录打开终端">⌨<span>终端</span></button>
-          <button id="favOpen" title="打开收藏夹">★<span>收藏</span></button>
-          <button id="switchServer" title="切换服务器">⇄<span>换机</span></button>
+        <div class="fgrp">
+          <button id="sort" data-glyph="sort" title="切换排序：名称 / 时间 / 大小"><span>${sort==='name'?'名称':sort==='time'?'时间':'大小'}</span></button>
+          <button id="hidden" data-glyph="${hidden?'eye':'eyeOff'}" aria-pressed="${hidden}" title="显示或隐藏点文件"><span>${hidden?'含隐藏':'无隐藏'}</span></button>
         </div>
-        <div class="fsep"></div>
-        <div class="fgrp"><span class="flabel">视图</span>
-          <button id="sort" title="切换排序：名称 / 时间 / 大小">⇅<span>${sort==='name'?'名称':sort==='time'?'时间':'大小'}</span></button>
-          <button id="hidden" title="显示或隐藏点文件">◌<span>${hidden?'含隐藏':'无隐藏'}</span></button>
-        </div>
-        <div class="grow"></div>
-        <div class="fgrp fsize"><span class="flabel">图标</span>
+        <div class="fgrp fsize" role="group" aria-label="图标">
           <button data-fs="s" title="小图标（只显示符号）">小</button>
           <button data-fs="m" title="标准图标">中</button>
           <button data-fs="l" title="大图标">大</button>
         </div>
       </div>
-      <input id="filter" placeholder="筛选当前目录，例如 GPa、OUTCAR" value="${esc(filter)}"><div id="selectionTools"></div><div id="logs"></div><div id="fileList"></div><button id="more" style="width:100%;margin-top:14px">加载更多</button>`;
+      <div class="rdt-file-query">
+        <div class="rdt-search" data-glyph="search"><input type="search" id="filter" aria-label="筛选当前目录" title="筛选当前目录 (Ctrl+F)" placeholder="筛选当前目录，例如 GPa、OUTCAR" value="${esc(filter)}"></div>
+        <div id="logs"></div>
+      </div>
+      <div id="selectionTools"></div><div id="fileList"></div><button id="more" data-glyph="down" style="width:100%;margin-top:14px">加载更多</button>`;
     $('#currentStar').onclick = () => toggleFav(path);
     $('#home').onclick = () => task(async () => {
         const server = serverId;
@@ -1224,8 +1209,10 @@ function renderFiles() {
         if (connection) await connection;
         else await termGotoDir(owner,target);
     });
-    $('#multi').onclick=()=>{multiMode=!multiMode;selectedPaths.clear();drawFiles();drawSelection();const b=$('#multi');if(b)b.classList.toggle('on',multiMode)};
-    if ($('#multi')) $('#multi').classList.toggle('on', multiMode);
+    $('#multi').onclick=()=>{
+        multiMode=!multiMode;selectedPaths.clear();drawFiles();drawSelection();
+        $('#multi').setAttribute('aria-pressed',String(multiMode));
+    };
     drawSelection();
     $('#upload').onclick = () => pickAndUpload();
     $('#makeDir').onclick = () => {
@@ -1243,6 +1230,7 @@ function renderFiles() {
     // Icon-size controls (小 / 中 / 大), remembered across sessions.
     document.querySelectorAll('#fileTools button[data-fs]').forEach(b => {
         b.classList.toggle('on', b.dataset.fs === fileToolSize);
+        b.setAttribute('aria-pressed',String(b.dataset.fs===fileToolSize));
         b.onclick = () => setFileToolSize(b.dataset.fs);
     });
     let pieces = path.split('/').filter(Boolean),
@@ -1250,7 +1238,9 @@ function renderFiles() {
     dirs.forEach((p, i) => {
         let b = document.createElement('button');
         if (i===0) {b.id='fileCrumbRoot';b.textContent=window.rdtLocale.text('根目录');}
-        else b.textContent=basename(p);
+        else { b.textContent=basename(p);b.dataset.rdtVerbatim=''; }
+        b.title=p;
+        if(i===dirs.length-1)b.setAttribute('aria-current','location');
         b.onclick = () => openDir(serverId, p);
         $('#crumb').append(b);
     });
@@ -1262,11 +1252,11 @@ function renderFiles() {
     };
     $('#sort').onclick = () => {
         sort = sort === 'name' ? 'time' : sort === 'time' ? 'size' : 'name';
-        renderFiles();
+        renderFiles();$('#sort')?.focus({preventScroll:true});
     };
     $('#hidden').onclick = () => {
         hidden = !hidden;
-        renderFiles();
+        renderFiles();$('#hidden')?.focus({preventScroll:true});
     };
     $('#more').onclick = () => {
         limit += 100;
@@ -1274,20 +1264,20 @@ function renderFiles() {
     };
     wireFileDrop();
     const summary=document.createElement('button');
-    summary.type='button';summary.className='case-summary-open';summary.textContent='多算例汇总';
+    summary.type='button';summary.className='case-summary-open';summary.dataset.glyph='compare';summary.textContent='多算例汇总';
     summary.onclick=()=>openCaseSummary(serverId,path,entries,directoryTruncated,new Set(selectedPaths));
     $('#logs').append(summary);
     let logs = entries.filter(e => !e.dir && (isVaspOutput(e.name) || /^(OSZICAR|log\.lammps)$/.test(e.name) || /^slurm-.*\.out$/.test(e.name)));
     if (entries.some(entry=>!entry.dir && /^(?:OUTCAR|OSZICAR|INCAR|XDATCAR|CONTCAR)(?:[._-]|$)/i.test(entry.name))) {
         const caseHome=document.createElement('button');
-        caseHome.textContent='打开算例主页';
+        caseHome.dataset.glyph='cube';caseHome.textContent='打开算例主页';
         caseHome.onclick=()=>void openCase(serverId,path);
         $('#logs').append(caseHome);
     }
     if (logs.length) {
         let b = document.createElement('button');
         b.textContent = '查看计算输出 · ' + logs.length + ' 个文件 ↗';
-        b.style.cssText = 'width:100%;margin:10px 0';
+        b.dataset.glyph='chart';
         b.onclick = () => {
             sheet('<div id="logChoices"></div>');
             $('#sheetTitle').textContent = '选择计算输出';
@@ -1319,7 +1309,9 @@ function drawFiles() {
         let p = join(path, e.name),
             r = document.createElement('div');
         r.className = 'file row';
-        r.innerHTML = `<div class="symbol">${e.dir?'▱':e.link?'↗':'≡'}</div><button class="open"><div class="fileName">${esc(middleName(e.name))}</div><div class="meta">${e.dir?'文件夹':size(e.size)} · ${date(e.modified)}</div></button><button class="star" aria-label="${e.dir?'收藏目录':'文件操作'}">${e.dir?(favorite(p)?'★':'☆'):'⋯'}</button>`;
+        const saved=e.dir && favorite(p),action=e.dir?'收藏目录':'文件操作';
+        r.innerHTML = `<div class="symbol" aria-hidden="true" data-glyph="${rdtDesk.fileIcon(e.name,e.dir,e.link)}"></div><button class="open"><div class="fileName" data-rdt-verbatim>${esc(middleName(e.name))}</div><div class="meta">${e.dir?'文件夹':size(e.size)} · ${date(e.modified)}</div></button><button class="star" data-glyph="${e.dir?(saved?'saved':'star'):'dots'}" aria-label="${action}" title="${action}"></button>`;
+        if(e.dir)r.querySelector('.star').setAttribute('aria-pressed',String(!!saved));
         const openEntry=()=>e.dir || e.link ? openDir(serverId, p) : openFile(serverId, p);
         const openButton=r.querySelector('.open');
         if (multiMode) {
@@ -1365,7 +1357,7 @@ function drawFiles() {
 }
 
 function drawSelection(){
- let box=$('#selectionTools');if(!box)return;if(!multiMode){box.innerHTML='';return}box.innerHTML='<div class="card"><p id="selCount"></p><div class="toolbar"><button id="batchDl">批量下载文件</button><button id="batchFav">收藏目录</button><button id="batchDiff">对比两个文件</button><button id="batchDelete" class="danger">批量删除</button></div></div>';$('#selCount').textContent='已选择 '+selectedPaths.size+' 项（最多 100 项）';
+ let box=$('#selectionTools');if(!box)return;if(!multiMode){box.innerHTML='';return}box.innerHTML='<div class="card"><p id="selCount" role="status"></p><div class="toolbar"><button id="batchDl" data-glyph="download">批量下载文件</button><button id="batchFav" data-glyph="star">收藏目录</button><button id="batchDiff" data-glyph="compare">对比两个文件</button><button id="batchDelete" data-glyph="trash" class="danger">批量删除</button></div></div>';$('#selCount').textContent='已选择 '+selectedPaths.size+' 项（最多 100 项）';
  let picked=()=>entries.filter(e=>selectedPaths.has(join(path,e.name)));
  // Batch download: ask where to put them first, so it is not forced into the default folder.
  $('#batchDl').onclick=()=>task(async()=>{
@@ -1429,10 +1421,7 @@ function compareFiles(a,b) {
     });
 }
 function showDiff(a,b,left,right){
- let aa=left.split(/\r\n|[\r\n]/),bb=right.split(/\r\n|[\r\n]/);if(aa.length>500||bb.length>500||aa.length*bb.length>200000){toast('文件行数过多；对比支持每个文件最多 500 行、总计算量 20 万');return}
- let cols=bb.length+1,table=new Uint16Array((aa.length+1)*cols);for(let i=aa.length-1;i>=0;i--)for(let j=bb.length-1;j>=0;j--)table[i*cols+j]=aa[i]===bb[j]?1+table[(i+1)*cols+j+1]:Math.max(table[(i+1)*cols+j],table[i*cols+j+1]);
- sheet('<p class="muted" id="diffPaths"></p><p class="muted">绿色为新增，红色为删除；修改显示为删除和新增。</p><pre id="diffResult" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></pre>');$('#sheetTitle').textContent='文本对比';$('#diffPaths').textContent=a.path+' → '+b.path;let target=$('#diffResult'),i=0,j=0;function add(mark,line,color){let el=document.createElement('span');el.textContent=mark+' '+line+'\n';el.style.color=color;target.append(el)}
- while(i<aa.length||j<bb.length){if(i<aa.length&&j<bb.length&&aa[i]===bb[j]){add(' ',aa[i],'inherit');i++;j++}else if(j<bb.length&&(i===aa.length||table[i*cols+j+1]>=table[(i+1)*cols+j])){add('+',bb[j++],'#168346')}else{add('-',aa[i++],'#c44545')}}
+    rdtReader.compare(a,b,left,right);
 }
 function jump() {
     sheet('<p class="muted">粘贴远程目录或文件的绝对路径</p><input id="jumpPath" placeholder="/home/username/project"><button id="jumpGo" class="primary" style="width:100%;margin-top:14px">打开路径</button>');
@@ -1456,11 +1445,26 @@ function jump() {
 
 function fileMenu(p) {
     const owner=serverId;
-    sheet(`<p class="path">${esc(p)}</p><div class="stack"><button id="previewFile">打开预览</button><button id="cp2kFile">CP2K 计算分析</button><button id="cp2kGeometry">打开 CP2K 结构工作台</button><button id="downloadFile">下载到本机</button><button id="downloadAsFile">另存为…</button><button id="favFile">收藏此文件</button><button id="setLog">设为文件夹主日志</button><button id="editFile">编辑文本</button><button id="compareFile">对比文件</button><button id="renameFile">重命名</button><button id="deleteFile" class="danger">删除文件</button></div>`);
+    sheet(`<p class="path" data-rdt-verbatim>${esc(p)}</p>
+      <div class="rdt-file-commands">
+        <section><h3>查看与分析</h3>
+          <button id="previewFile" data-glyph="eye">打开预览</button><button id="cp2kFile" data-glyph="chart">CP2K 计算分析</button>
+          <button id="cp2kGeometry" data-glyph="cube">打开 CP2K 结构工作台</button>
+          <button id="compareFile" data-glyph="compare">对比文件</button>
+        </section>
+        <section><h3>下载与收藏</h3>
+          <button id="downloadFile" data-glyph="download">下载到本机</button><button id="downloadAsFile" data-glyph="save">另存为…</button>
+          <button id="favFile" data-glyph="star">收藏此文件</button><button id="setLog" data-glyph="pin">设为文件夹主日志</button>
+        </section>
+        <section><h3>管理文件</h3>
+          <button id="editFile" data-glyph="fileCode">编辑文本</button><button id="renameFile" data-glyph="edit">重命名</button>
+          <button id="deleteFile" data-glyph="trash" class="danger">删除文件</button>
+        </section>
+      </div>`);
     $('#sheetTitle').textContent = basename(p);
     $('#sheetTitle').dataset.rdtVerbatim = '';
     const lammpsButton=document.createElement('button');
-    lammpsButton.id='lammpsFile';lammpsButton.textContent='LAMMPS 计算分析';
+    lammpsButton.id='lammpsFile';lammpsButton.textContent='LAMMPS 计算分析';lammpsButton.dataset.glyph='pulse';
     lammpsButton.onclick=()=>{closeSheet();void openLammpsFromFiles(owner,p);};
     $('#cp2kFile').after(lammpsButton);
     const cp2kKind=cp2kExtraKind(p);
@@ -1470,23 +1474,24 @@ function fileMenu(p) {
     $('#cp2kGeometry').hidden=!isCp2kInput(p);
     $('#cp2kGeometry').onclick=()=>{closeSheet();task(()=>openCp2kStructureFromFiles(owner,p));};
     if (isCp2kInput(p)) {
-        const edit=document.createElement('button');edit.textContent='编辑 CP2K 输入';
+        const edit=document.createElement('button');edit.textContent='编辑 CP2K 输入';edit.dataset.glyph='sliders';
         edit.onclick=()=>{closeSheet();task(()=>openCp2kProjectFromFiles(owner,p));};
         $('#cp2kGeometry').after(edit);
     }
     const fmt = structureFormat(p), lammpsLog=isLammpsLog(p);
     if (lammpsLog || fmt || isVaspOutput(p)) {
         $('#previewFile').textContent = lammpsLog ? 'LAMMPS 计算分析' : fmt ? '打开结构工作台' : '打开 VASP 计算分析';
+        $('#previewFile').dataset.glyph=fmt?'cube':'chart';
         if (lammpsLog) lammpsButton.remove();
         const raw = document.createElement('button');
-        raw.textContent = '以文本预览';
+        raw.textContent = '以文本预览';raw.dataset.glyph='file';
         raw.onclick = () => { closeSheet(); task(() => loadFile(owner, p)); };
         $('#previewFile').after(raw);
     }
     if (window.rdtNative?.desktopDirectory) {
         const srv = serverId;
         const save = document.createElement('button');
-        save.textContent = '保存到桌面';
+        save.textContent = '保存到桌面';save.dataset.glyph='local';
         save.onclick = () => {
             closeSheet();
             task(async () => {
@@ -2006,7 +2011,9 @@ async function renderCasePins() {
         card.className='rdt-home-case';
         const caption=document.createElement('button');
         caption.type='button';caption.className='rdt-home-case-title';
-        caption.textContent=(row.pinned ? '★ ' : '')+(basename(row.path) || '/')+' · '+sname(row.server);
+        caption.dataset.rdtVerbatim='';
+        if(row.pinned)caption.append(document.createRange().createContextualFragment(rdtSymbols.glyph('pin')));
+        caption.append((basename(row.path) || '/')+' · '+sname(row.server));
         caption.title=row.path;
         caption.onclick=()=>void openCase(row.server,row.path);
         card.append(caption,overviewRemoveButton('cases',overviewLocationKey(row),renderCasePins));
@@ -3283,10 +3290,10 @@ async function openElectronic(server,path) {
 }
 const localState={room:null,folder:'/',query:'',filter:'all',choices:new Map()};
 let localRender=0;
-async function renderLocal() {
+async function renderLocal(pickNow) {
     const stamp=++localRender;
     const app=$('#app');
-    app.innerHTML=title('OFFLINE','本地工作区');
+    app.innerHTML=title('LOCAL','本地工作区');
     try {
         const {mountLocalWorkspace}=await import('/structure/local-workspace.mjs');
         if (page!=='local' || stamp!==localRender) return;
@@ -3306,6 +3313,7 @@ async function renderLocal() {
                 }
                 if (kind==='structure') return openStructureFromFiles(server,file,structureFormat(file));
             }});
+        if (pickNow==='files' || pickNow==='folder') app.querySelector(pickNow==='files' ? '#localFiles' : '#localFolder')?.click();
     } catch (err) {if (page==='local') toast(err.message);}
 }
 function loadRecognizedFile(id,p,run=action=>action()) {
@@ -3331,9 +3339,9 @@ function imageViewer(src, name) {
     const box = document.createElement('div');
     box.className = 'media-view';
     box.innerHTML = `<div class="media-bar">
-        <button data-z="out" title="缩小">−</button>
+        <button data-z="out" data-glyph="minus" title="缩小" aria-label="缩小"></button>
         <span class="media-zoom" data-zoom-label>100%</span>
-        <button data-z="in" title="放大">＋</button>
+        <button data-z="in" data-glyph="plus" title="放大" aria-label="放大"></button>
         <button data-z="fit">适应窗口</button>
         <button data-z="actual">原始大小</button>
         <span class="muted">滚轮缩放 · 拖动平移</span></div>
@@ -3351,13 +3359,13 @@ function pdfViewer(src, name) {
     // Rendered by pdf.js onto a canvas. Chromium's built-in viewer refuses to initialise
     // inside a frame or an embedded object, which is why the preview used to stay blank.
     box.innerHTML = `<div class="media-bar">
-        <button data-pg="prev" title="上一页">‹</button>
+        <button data-pg="prev" data-glyph="left" title="上一页" aria-label="上一页"></button>
         <span class="media-zoom" data-pg-label>1 / 1</span>
-        <button data-pg="next" title="下一页">›</button>
-        <button data-z="out" title="缩小">−</button>
-        <button data-z="in" title="放大">＋</button>
+        <button data-pg="next" data-glyph="right" title="下一页" aria-label="下一页"></button>
+        <button data-z="out" data-glyph="minus" title="缩小" aria-label="缩小"></button>
+        <button data-z="in" data-glyph="plus" title="放大" aria-label="放大"></button>
         <button data-z="fit">适应宽度</button>
-        <button data-dl>下载到本机</button><button data-save-as>另存为…</button>
+        <button data-dl data-glyph="download">下载到本机</button><button data-save-as data-glyph="save">另存为…</button>
         <span class="muted">滚轮缩放</span>
       </div>
       <div class="media-stage pdf-canvas"><canvas></canvas></div>`;
@@ -3563,13 +3571,44 @@ function renderReader() {
 
     nav();
     let r = readState;
-    $('#app').innerHTML = `<div class="row between"><button class="plain" id="readerBack">‹ 返回目录</button><button class="plain" id="readerSave">下载到本机</button></div><h2 id="readerFileHeading" style="margin:10px 0">${esc(basename(r.path))}</h2><div class="path">${esc(sname(serverId))} · ${esc(parent(r.path))}</div><div id="readMeta" class="muted"></div><div class="toolbar"><button id="analysisBtn">科研概览 / 图表</button><button id="warningsBtn">异常定位</button><button id="copyPath">复制路径</button><button id="editText">编辑</button></div><div class="reader wrap" id="reader"><pre id="content"></pre></div><div class="row"><input id="searchText" placeholder="在当前视图中查找"><button id="searchNext">查找</button></div><div class="toolbar"><button id="wrap">换行 ✓</button><button id="font">字号 +</button><button id="earlier">前一段</button><button id="later">后一段</button><button id="siblings">同组计算</button></div><div class="toolbar stickytools"><button id="start">开头</button><button id="end">末尾</button><button id="follow">${follow?'暂停跟随':'跟随更新'}</button></div>`;
+    $('#app').innerHTML = `<div class="rdt-read-head">
+          <button data-glyph="back" id="readerBack">返回目录</button>
+          <h2 id="readerFileHeading" data-rdt-verbatim>${esc(basename(r.path))}</h2>
+          <button data-glyph="download" id="readerSave">下载到本机</button>
+        </div>
+        <div class="rdt-read-source">
+          <div class="path" data-rdt-verbatim>${esc(sname(serverId))} · ${esc(parent(r.path))}</div>
+          <div id="readMeta" class="muted"></div>
+        </div>
+        <div class="toolbar rdt-reader-tools">
+          <button id="analysisBtn" data-glyph="chart">科研概览 / 图表</button>
+          <button id="warningsBtn" data-glyph="alert">异常定位</button>
+          <button id="siblings" data-glyph="compare">同组计算</button>
+          <button id="copyPath" data-glyph="copy">复制路径</button>
+          <button id="editText" data-glyph="edit">编辑</button>
+        </div>
+        <div class="reader wrap" id="reader" tabindex="0"><pre id="content" data-rdt-verbatim></pre></div>
+        <div class="rdt-read-bottom">
+          <div class="rdt-read-search">
+            <div class="rdt-search" data-glyph="search"><input type="search" id="searchText" aria-label="在当前视图中查找" placeholder="在当前视图中查找" title="在当前视图中查找 (Ctrl+F)"></div>
+            <button id="searchNext" data-glyph="next">查找</button>
+            <button id="wrap" data-glyph="layers" aria-pressed="true">换行</button>
+            <button id="font" data-glyph="plus">字号</button>
+          </div>
+          <div class="rdt-read-paging">
+            <button id="start" data-glyph="up">开头</button>
+            <button id="earlier" data-glyph="left">前一段</button>
+            <button id="later" data-glyph="right">后一段</button>
+            <button id="end" data-glyph="down">末尾</button>
+            <button id="follow" data-glyph="${follow?'pause':'play'}" aria-pressed="${follow}">${follow?'暂停跟随':'跟随更新'}</button>
+          </div>
+        </div>`;
     $('#readerFileHeading').oncontextmenu=event=>{event.preventDefault();fileMenu(r.path);};
     $('#editText').onclick=()=>{openEditor(serverId,r.path)};
     // Desktop: always analyse the WHOLE remote file, never just the visible chunk.
     $('#analysisBtn').onclick = () => isLammpsLog(r.path) ? openLammpsFromFiles(serverId,r.path) : task(async () => {
         const result = await readForPage(signal => rpc('analysisRead', {server: serverId, path: r.path}, signal));
-        if (result) scienceView(result);
+        if (result) await scienceView(result);
     });
     $('#warningsBtn').onclick = warningView;
     $('#copyPath').onclick = () => { navigator.clipboard.writeText(r.path).then(()=>toast('路径已复制')).catch(()=>toast('无法复制')); };
@@ -3580,7 +3619,8 @@ function renderReader() {
     $('#readerSave').onclick = () => download(r.path);
     $('#wrap').onclick = () => {
         let wrap = $('#reader').classList.toggle('wrap');
-        $('#wrap').textContent = wrap ? '换行 ✓' : '横向滚动';
+        $('#wrap').textContent=wrap?'换行':'横向滚动';
+        $('#wrap').setAttribute('aria-pressed',String(wrap));
     };
     let font = 13;
     $('#font').onclick = () => {
@@ -3609,6 +3649,7 @@ function renderReader() {
         else {
             follow = true;
             $('#follow').textContent = '暂停跟随';
+            $('#follow').dataset.glyph='pause';$('#follow').setAttribute('aria-pressed','true');
             scheduleFollow(0);
         }
     };
@@ -3651,6 +3692,7 @@ function colorReaderWarnings() {
 function showRead(bottom) {
     let r = readState;
     $('#readMeta').textContent = `${size(r.size)} · 已读取 ${size(r.offset)}—${size(r.offset+r.length)} · ${date(r.modified ?? r.time)} 更新`;
+    $('#app').classList.toggle('rdt-reading-media',Boolean(r.image || r.pdf));
     colorReaderWarnings();
 
     $('#reader').querySelectorAll('.media-view').forEach(i => i.remove());
@@ -3794,11 +3836,11 @@ function transferCard(t) {
         : t.status === 'running' ? (pct === null ? '正在连接…' : pct + '%')
         : t.status === 'completed' ? '已完成' : t.status === 'dropped' ? '已保存'
         : t.status === 'cancelled' ? '已取消' : '失败';
-    const bar = pct === null ? '' : `<div class="pbar"><div class="pfill" style="width:${pct}%"></div></div>`;
+    const bar = pct === null ? '' : `<div class="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><div class="pfill" style="width:${pct}%"></div></div>`;
     const hint = t.method === 'drag' && t.status === 'running'
         ? '<p class="muted">拖动前需要先有本地副本，正在后台准备；同一文件准备过之后，再次拖动即可立即开始。</p>' : '';
     return `<div class="card" data-tid="${esc(t.id)}">
-      <div class="row between"><h3>${esc(t.name || basename(t.remote || ''))}</h3><span class="muted">${esc(verb)} · ${esc(state)}</span></div>
+      <div class="row between"><h3 data-glyph="${t.direction==='upload'?'upload':'download'}" data-rdt-verbatim>${esc(t.name || basename(t.remote || ''))}</h3><span class="muted">${esc(verb)} · ${esc(state)}</span></div>
       <p class="path">${esc(sname(t.server))} · ${esc(t.remote || '')}</p>
       ${bar}
       <p class="muted">${size(t.done || 0)}${t.total > 0 ? ' / ' + size(t.total) : ''}${t.path ? '<br>本地：' + esc(t.path) : ''}</p>${hint}
@@ -3810,11 +3852,11 @@ function transferRow(record, direction) {
     const when = record.time ? date(record.time) : '';
     const meta = record.elapsed ? ` · 用时 ${(record.elapsed / 1000).toFixed(1)} 秒` : '';
     const where = direction === 'download'
-        ? (record.path ? '保存到 ' + esc(record.path) : '由系统拖放到你指定的位置（桌面或文件夹）')
-        : '上传到 ' + esc(sname(record.server)) + ' · ' + esc(record.remote || '');
+        ? (record.path ? '<span>保存到</span> <span data-rdt-verbatim>'+esc(record.path)+'</span>' : '由系统拖放到你指定的位置（桌面或文件夹）')
+        : '<span>上传到</span> <span data-rdt-verbatim>'+esc(sname(record.server))+' · '+esc(record.remote || '')+'</span>';
     const card = document.createElement('div');
     card.className = 'card';
-    card.innerHTML = `<div class="row between"><h3>${esc(name)}</h3><span class="muted">${esc(size(record.size || 0))}</span></div>
+    card.innerHTML = `<div class="row between"><h3 data-glyph="${rdtDesk.fileIcon(name)}" data-rdt-verbatim>${esc(name)}</h3><span class="muted">${esc(size(record.size || 0))}</span></div>
       <p class="path">${esc(sname(record.server))} · ${esc(record.remote || '')}</p>
       <p class="muted">${where}<br>${esc(when)}${meta}${isDrag ? ' · 拖放' : ''}</p>`;
     const bar = document.createElement('div');
@@ -3822,13 +3864,13 @@ function transferRow(record, direction) {
     if (direction === 'download') {
         if (record.path) {
             const reveal = document.createElement('button');
-            reveal.textContent = '在文件夹中显示';
+            reveal.textContent = '在文件夹中显示';reveal.dataset.glyph='folderOpen';
             reveal.onclick = () => task(() => rpc('revealPath', {path: record.path}));
             bar.append(reveal);
         }
         if (record.remote) {
             const again = document.createElement('button');
-            again.textContent = '重新下载';
+            again.textContent = '重新下载';again.dataset.glyph='download';
             again.onclick = () => task(async () => {
                 await rpc('download', {server: record.server, path: record.remote});
                 refreshTransferHistory();
@@ -3838,7 +3880,7 @@ function transferRow(record, direction) {
         }
     } else if (record.remote) {
         const open = document.createElement('button');
-        open.textContent = '在文件中打开目录';
+        open.textContent = '在文件中打开目录';open.dataset.glyph='folderOpen';
         open.onclick = () => {
             const dir = record.remote.slice(0, record.remote.lastIndexOf('/')) || '/';
             openDir(record.server, dir);
@@ -3856,12 +3898,14 @@ function transfersPage() {
     const downloads = db.downloadHistory || [];
     const uploads = db.uploadHistory || [];
     const tab = transferTab || 'active';
+    const icons={active:'transfers',structure:'cube',download:'download',upload:'upload'};
     const tabBtn = (id, label, count) =>
-        `<button class="small${tab === id ? ' primary' : ''}" data-ttab="${id}">${label}${count ? ' · ' + count : ''}</button>`;
+        `<button class="small${tab===id?' primary':''}" data-ttab="${id}" data-glyph="${icons[id]}" aria-pressed="${tab===id}">
+            <span>${label}</span>${count ? '<small>'+count+'</small>' : ''}</button>`;
 
     $('#app').innerHTML = title('TRANSFERS', '传输管理',
-        `<button class="plain small" id="trPickDir">保存位置</button>`) + `
-      <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px">
+        `<button id="trPickDir" data-glyph="folderOpen">保存位置</button>`) + `
+      <div class="rdt-switchbar" role="group" aria-label="传输管理">
         ${tabBtn('active', '进行中', running.length + prepared.length)}
         ${tabBtn('structure', '结构任务', 0)}
         ${tabBtn('download', '下载记录', downloads.length)}
@@ -3871,7 +3915,10 @@ function transfersPage() {
 
     document.querySelectorAll('[data-ttab]').forEach(b => {
         if (b.dataset.ttab === 'structure') b.title = '集中查看结构工作台的分析和批量导出进度';
-        b.onclick = () => { transferTab = b.dataset.ttab; transfersPage(); };
+        b.onclick = () => {
+            transferTab=b.dataset.ttab; transfersPage();
+            $('[data-ttab="'+transferTab+'"]')?.focus({preventScroll:true});
+        };
     });
     if ($('#trPickDir')) $('#trPickDir').onclick = () => task(async () => {
         const r = await rpc('pickPath', {kind: 'dir'});
@@ -3891,7 +3938,10 @@ function transfersPage() {
     }
     if (tab === 'active') {
         if (!running.length && !prepared.length) {
-            body.innerHTML = '<div class="card"><p class="muted">当前没有进行中的传输。在文件页上传或下载时，进度会实时显示在这里。</p></div>';
+            body.innerHTML = `<div class="card rdt-quiet"><i data-glyph="transfers" aria-hidden="true"></i>
+                <h2>传输队列为空</h2><p class="muted">当前没有进行中的传输。在文件页上传或下载时，进度会实时显示在这里。</p>
+                <button data-glyph="files" id="trGoFiles">打开远程文件</button></div>`;
+            $('#trGoFiles').onclick=()=>$('#sidebar [data-nav="files"]').click();
             return;
         }
         body.innerHTML = running.concat(prepared).map(transferCard).join('');
@@ -3900,7 +3950,7 @@ function transfersPage() {
             const card = body.querySelector(`[data-tid="${CSS.escape(t.id)}"]`);
             if (!card) return;
             const cancel = document.createElement('button');
-            cancel.className = 'danger small';
+            cancel.className = 'danger small';cancel.dataset.glyph='close';
             cancel.disabled = transferCancelRequests.has(t.id);
             cancel.textContent = cancel.disabled ? '正在取消…' : '取消';
             cancel.onclick = async () => {
@@ -3927,10 +3977,10 @@ function transfersPage() {
         ? '默认下载和批量下载遇到同名文件时自动编号。这里只记录成功保存的文件。'
         : '上传完成后记录会保留；重名文件按你选择的策略处理。';
     body.innerHTML = `<div class="card"><div class="row between"><div><h3>默认下载位置</h3>
-        <p class="path">${esc(dir || '未指定（默认保存到系统「下载」文件夹）')}</p></div>
-        <button class="small" id="trOpenDir">打开</button></div>
+        <p class="${dir ? 'path' : 'muted'}">${esc(dir || '未指定（默认保存到系统「下载」文件夹）')}</p></div>
+        <button class="small" id="trOpenDir" data-glyph="folderOpen">打开</button></div>
         <p class="muted">${esc(hint)}</p></div><div class="row between"><h2>${tab === 'download' ? '下载' : '上传'}记录</h2>
-        <button class="plain small" id="trClear">清空记录</button></div><div id="trList"></div>`;
+        <button class="plain small" id="trClear" data-glyph="trash">清空记录</button></div><div id="trList"></div>`;
 
     if ($('#trOpenDir')) $('#trOpenDir').onclick = () => task(async () => {
         if (!dir) { toast('尚未指定位置'); return; }
@@ -3964,9 +4014,8 @@ async function renderStructureJobs(body) {
     const jobs = listStructureJobs(window).slice(0,40);
     body.replaceChildren();
     if (!jobs.length) {
-        const empty = document.createElement('p'); empty.className = 'muted';
-        empty.textContent = '打开结构工作台运行 MSD、RDF 或批量导出，进度会显示在这里。';
-        body.append(empty);
+        body.innerHTML='<div class="card rdt-quiet"><i data-glyph="cube" aria-hidden="true"></i><h2>结构任务</h2><p class="muted">打开结构工作台运行 MSD、RDF 或批量导出，进度会显示在这里。</p><button data-glyph="local" id="trLocal">打开本地工作区</button></div>';
+        $('#trLocal').onclick=()=>$('#sidebar [data-nav="local"]').click();
         return;
     }
     const states = {running:'进行中',complete:'已完成',cancelled:'已停止',failed:'失败',partial:'部分成功',interrupted:'进程已中断'};
@@ -4125,7 +4174,56 @@ async function jobUsage(srvId, kind, start, end) {
 }
 
 function jobsPage() {
-    $('#app').innerHTML = title('JOBS', '我的作业') + `<div class="card"><label>服务器</label><select id="jobServer"></select><label>调度系统</label><select id="scheduler"><option value="slurm">Slurm</option><option value="pbs">PBS</option></select><button class="primary" id="loadJobs" style="width:100%;margin-top:12px">查询当前作业</button><button id="historyJobs" style="width:100%;margin-top:8px">查询历史作业</button><p class="muted">核时 = 分配核数 × 已运行时间。Slurm 查询最近 7 天；PBS 尝试 qstat -x，能否查询取决于调度器版本和权限。</p></div><div class="card"><h3>核时统计</h3><div class="row" style="gap:6px;flex-wrap:wrap"><button class="small" data-usage="today">今天</button><button class="small" data-usage="3d">近 3 天</button><button class="small" data-usage="7d">近 7 天</button><button class="small" data-usage="30d">近 30 天</button><button class="small" data-usage="month">近一月</button></div><div class="row" style="gap:8px;margin-top:10px"><input type="date" id="usageStart" style="flex:1" aria-label="开始日期"><span class="muted">至</span><input type="date" id="usageEnd" style="flex:1" aria-label="结束日期"><button id="usageCustom">统计</button></div><p class="muted">核时取调度器的 CPUTime；只统计作业本身（不含 .batch 等步骤），避免重复计算。</p></div><div id="usageResult"></div><div id="jobsSummary"></div><div id="jobsResult"></div>`;
+    $('#app').innerHTML = title('Slurm · PBS','我的作业',db.servers.length?'':'<button id="jobAdd" data-glyph="plus">添加服务器</button>') + `
+      <div class="rdt-jobs">
+        <div class="rdt-job-forms">
+          <section class="card rdt-job-source">
+            <h2 data-glyph="server">作业查询</h2>
+            <div class="rdt-job-inputs">
+              <div><label for="jobServer">服务器</label><select id="jobServer"></select></div>
+              <div><label for="scheduler">调度系统</label><select id="scheduler"><option value="slurm">Slurm</option><option value="pbs">PBS</option></select></div>
+            </div>
+            <div class="toolbar">
+              <button class="primary" id="loadJobs" data-glyph="jobs">查询当前作业</button>
+              <button id="historyJobs" data-glyph="history">查询历史作业</button>
+            </div>
+            <p class="muted">核时 = 分配核数 × 已运行时间。Slurm 查询最近 7 天；PBS 尝试 qstat -x，能否查询取决于调度器版本和权限。</p>
+          </section>
+          <section class="card rdt-job-usage">
+            <h2 data-glyph="clock">核时统计</h2>
+            <div class="toolbar" role="group" aria-label="核时统计">
+              <button class="small" data-usage="today">今天</button><button class="small" data-usage="3d">近 3 天</button>
+              <button class="small" data-usage="7d">近 7 天</button><button class="small" data-usage="30d">近 30 天</button>
+              <button class="small" data-usage="month">近一月</button>
+            </div>
+            <div class="rdt-job-range">
+              <input type="date" id="usageStart" aria-label="开始日期"><span class="muted">至</span>
+              <input type="date" id="usageEnd" aria-label="结束日期"><button id="usageCustom" data-glyph="chart">统计</button>
+            </div>
+            <p class="muted">核时取调度器的 CPUTime；只统计作业本身（不含 .batch 等步骤），避免重复计算。</p>
+          </section>
+        </div>
+        <div id="usageResult" role="status"></div>
+        <div id="jobsSummary" role="status"></div>
+        <div id="jobsResult"></div>
+      </div>`;
+    if(!db.servers.length){
+        $('#jobAdd').onclick=()=>editServer();
+        $('#jobServer').append(new Option('请先添加服务器',''));
+        for(const b of document.querySelectorAll('.rdt-job-forms button'))b.disabled=true;
+    }
+    function showUsageChoice(choice){
+        for(const b of document.querySelectorAll('[data-usage],#usageCustom'))
+            b.setAttribute('aria-pressed',String(b===choice));
+    }
+    function jobCard(status){
+        const card=document.createElement('div');card.className='card';
+        const state=String(status).toUpperCase();
+        card.dataset.state=/^(R|RUNNING|COMPLETED|C)$/.test(state)?'ok':
+            /^(Q|PENDING|HELD|H|SUSPENDED)$/.test(state)?'waiting':
+            /^(FAILED|TIMEOUT|CANCELLED|NODE_FAIL|OUT_OF_MEMORY)/.test(state)?'issue':'unknown';
+        return card;
+    }
     db.servers.forEach(s => {
         const option = new Option(s.name, s.id);
         option.dataset.rdtVerbatim = '';
@@ -4150,6 +4248,7 @@ function jobsPage() {
     document.querySelectorAll('[data-usage]').forEach(b => {
         b.onclick = () => {
             const w = usageWindow(b.dataset.usage);
+            showUsageChoice(b);
             void jobUsage($('#jobServer').value, $('#scheduler').value, w.start, w.end);
         };
     });
@@ -4158,11 +4257,15 @@ function jobsPage() {
         if (!s) { toast('请先选择开始日期'); return; }
         if (e && e<s) { toast('结束日期不能早于开始日期。'); return; }
         const until=e ? new Date(slurmDate(e)+86400000).toISOString().slice(0,10)+'T00:00:00' : '';
+        showUsageChoice($('#usageCustom'));
         void jobUsage($('#jobServer').value, $('#scheduler').value, s, until);
     };
     let jobsRequest=0;
     const resetResults=()=>{
         ++jobsRequest; ++usageRequest;
+        showUsageChoice(null);
+        $('#jobsResult').removeAttribute('aria-busy');
+        for(const btn of [$('#loadJobs'),$('#historyJobs')])btn.removeAttribute('aria-busy');
         for (const selector of ['#jobsResult','#jobsSummary','#usageResult']) $(selector).replaceChildren();
     };
     $('#jobServer').onchange=$('#scheduler').onchange=resetResults;
@@ -4170,10 +4273,18 @@ function jobsPage() {
         const target=$('#jobsResult'), request=++jobsRequest;
         const current=()=>target.isConnected && page==='jobs' && request===jobsRequest &&
             $('#jobServer').value===id && $('#scheduler').value===kind;
+        target.setAttribute('aria-busy','true');
+        for (const btn of [$('#loadJobs'),$('#historyJobs')])
+            btn.setAttribute('aria-busy',String((btn.id==='loadJobs')===(action==='jobs')));
         try {
             const r=await rpc(action,{server:id,scheduler:kind});
             if (current()) return {target,r};
-        } catch (error) {if (current()) toast(error.message);}
+        } catch (error) {if (current()) toast(error.message);} finally {
+            if (current()) {
+                target.removeAttribute('aria-busy');
+                for(const btn of [$('#loadJobs'),$('#historyJobs')])btn.removeAttribute('aria-busy');
+            }
+        }
     };
 
     $('#historyJobs').onclick = async () => {
@@ -4193,8 +4304,8 @@ function jobsPage() {
             const ch=jobCoreHours(cpuTime,cpus,a[4]);
             totalCh += ch; rows++;
             let per = (Number(nodes) || 0) > 0 ? Math.round((Number(cpus) || 0) / Number(nodes)) : (Number(cpus) || 0);
-            let d = document.createElement('div'); d.className = 'card';
-            let h = document.createElement('h3'); h.textContent = (a[1] || '作业') + ' · ' + (a[0] || '');
+            const d=jobCard(a[2]);
+            let h = document.createElement('h3'); h.dataset.rdtVerbatim=''; h.textContent = (a[1] || '作业') + ' · ' + (a[0] || '');
             let x = document.createElement('p');
             x.textContent = [a[2], a[3] ? '退出码 ' + a[3] : '', a[5] ? '分区 ' + a[5] : '',
                 (Number(nodes) || 0) ? nodes + ' 节点' : '', per ? '每节点 ' + per + ' 核' : '',
@@ -4204,7 +4315,7 @@ function jobsPage() {
             if (nodeList && nodeList !== 'None' && nodeList !== '(null)') {
                 let nl = document.createElement('p'); nl.className = 'muted'; nl.textContent = '节点：' + nodeList; d.appendChild(nl);
             }
-            let b = document.createElement('button'); b.textContent = '详情 / 操作';
+            let b = document.createElement('button'); b.dataset.glyph='right'; b.textContent = '详情 / 操作';
             b.onclick = () => jobDetail(id, kind, a[0], a[1]);
             d.appendChild(b); target.appendChild(d);
         });
@@ -4224,10 +4335,10 @@ function jobsPage() {
             r.text.split('\n').forEach(line => {
                 let m = line.trim().match(/^(\d+(?:\[\d*\])?(?:\.[\w-]+)*)\s+(\S+)\s+(\S+)\s+(\S+)\s+([A-Za-z])\s+(\S+)/);
                 if (!m) return; matched++;
-                let d = document.createElement('div'); d.className = 'card';
-                let h = document.createElement('h3'); h.textContent = m[2] + ' · ' + m[1];
+                const d=jobCard(m[5]);
+                let h = document.createElement('h3'); h.dataset.rdtVerbatim=''; h.textContent = m[2] + ' · ' + m[1];
                 let x = document.createElement('p'); x.textContent = '状态 ' + m[5] + ' · 队列 ' + m[6] + ' · 用时 ' + elapsedLabel(m[4]);
-                let b = document.createElement('button'); b.textContent = '详情 / 操作';
+                let b = document.createElement('button'); b.dataset.glyph='right'; b.textContent = '详情 / 操作';
                 b.onclick = () => jobDetail(id, kind, m[1], m[2]);
                 d.appendChild(h); d.appendChild(x); d.appendChild(b); target.appendChild(d);
             });
@@ -4247,8 +4358,8 @@ function jobsPage() {
             let ch = queued ? 0 : c * hoursFromElapsed(elapsed);
             if (queued) pending++;
             else {totNodes += n; totCpus += c; totCh += ch; count++;}
-            let d = document.createElement('div'); d.className = 'card';
-            let h = document.createElement('h3'); h.textContent = (a[1] || '作业') + ' · ' + (a[0] || '');
+            const d=jobCard(a[2]);
+            let h = document.createElement('h3'); h.dataset.rdtVerbatim=''; h.textContent = (a[1] || '作业') + ' · ' + (a[0] || '');
             let x = document.createElement('p');
             x.textContent = [a[2], a[3] ? '分区 ' + a[3] : '',
                 queued ? '申请资源' : '',n ? n + ' 节点' : '', per ? '每节点 ' + per + ' 核' : '',
@@ -4258,7 +4369,7 @@ function jobsPage() {
             if (nodeList && nodeList !== 'None' && nodeList !== '(null)') {
                 let nl = document.createElement('p'); nl.className = 'muted'; nl.textContent = '节点：' + nodeList; d.appendChild(nl);
             }
-            let b = document.createElement('button'); b.textContent = '详情 / 操作';
+            let b = document.createElement('button'); b.dataset.glyph='right'; b.textContent = '详情 / 操作';
             b.onclick = () => jobDetail(id, kind, a[0], a[1]);
             d.appendChild(b); target.appendChild(d);
         });
@@ -4306,8 +4417,9 @@ function jobDetail(id, kind, job, name) {
         const details=jobOutputPaths(kind,text);
         let unmountProgress;
 
-        sheet('<div id="jobProgress"></div><div id="jobGrouped"></div><p class="muted">调度器原始输出：</p><pre id="jobRaw" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto"></pre><div id="jobActions" class="toolbar"></div>',()=>unmountProgress?.());
+        sheet('<div id="jobActions" class="toolbar"></div><div id="jobProgress"></div><div id="jobGrouped"></div><p class="muted">调度器原始输出：</p><pre id="jobRaw" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto"></pre>',()=>unmountProgress?.());
         $('#sheetTitle').textContent = (window.rdtLocale?.language==='en' ? 'Job ' : '作业 ') + job;
+        $('#sheetTitle').dataset.glyph='jobs';
         const host=$('#jobProgress');
         renderJobDetails(text,details);
         import('/structure/job-progress.mjs').then(({mountJobProgress})=>{
@@ -4337,9 +4449,9 @@ function jobDetail(id, kind, job, name) {
                 const ch = nCpus * hoursFromElapsed(map.RunTime);
                 const head = document.createElement('div');
                 head.className = 'card';
-                head.innerHTML = '<h3>资源占用</h3>'
-                    + '<p><strong>' + nNodes + '</strong> 节点 · 平均每节点 <strong>' + per + '</strong> 核 · 共 <strong>' + nCpus + '</strong> 核</p>'
-                    + '<p>已运行 ' + esc(elapsedLabel(map.RunTime)) + ' · 消耗 <strong>' + fmtNum(ch, 2) + '</strong> 核时</p>'
+                head.innerHTML = '<h3>资源占用</h3><div class="rdt-job-metrics">'
+                    + [['节点数',nNodes],['平均每节点核数',per],['总核数',nCpus],['已运行',elapsedLabel(map.RunTime)],['累计核时',fmtNum(ch,2)]]
+                        .map(([label,value])=>'<div><span>'+label+'</span><strong>'+esc(String(value))+'</strong></div>').join('')+'</div>'
                     + (map.NodeList && map.NodeList !== '(null)' ? '<p class="muted">节点名：' + esc(map.NodeList) + '</p>' : '')
                     + (map.TimeLimit ? '<p class="muted">时限：' + esc(map.TimeLimit) + '</p>' : '');
                 $('#jobGrouped').appendChild(head);
@@ -4377,7 +4489,13 @@ function jobDetail(id, kind, job, name) {
                 }
             }
 
-            function add(label, fn) { let b = document.createElement('button'); b.textContent = label; b.onclick = fn; $('#jobActions').appendChild(b); }
+            function add(label,fn) {
+                const b=document.createElement('button');
+                b.textContent=label;b.onclick=fn;
+                b.dataset.glyph=({'关注作业':'star','取消关注':'saved','打开工作目录':'folderOpen','查看输出':'chart','取消作业':'stop'})[label];
+                if (label==='取消作业')b.className='danger';
+                $('#jobActions').appendChild(b);
+            }
             const watched = (db.watched || []).some(w => w.server === id && w.id === job && (w.scheduler || 'slurm') === kind);
             add(watched ? '取消关注' : '关注作业', () => task(async () => {
                 ++watchGeneration;
@@ -4440,22 +4558,63 @@ function openEditor(id,p) {
     });
 }
 function editorSheet(id,p,r){
- sheet('<p class="path" id="editPath"></p><p class="muted">最多 512 KB。保存前检查远程文件内容；若服务器不允许替换，将保留原文件。</p><div style="display:flex;height:45vh;overflow:hidden"><pre id="lineNumbers" class="lineno" aria-hidden="true">1</pre><textarea id="editArea" class="codeedit" spellcheck="false" wrap="off"></textarea></div><div class="toolbar"><button id="editFind">查找</button><button id="editUndo">撤销</button><button id="editSave" class="primary">保存</button></div>');$('#sheetTitle').textContent='编辑文本';$('#editPath').textContent=p;let area=$('#editArea');area.value=r.text;let gutter=$('#lineNumbers');function updateLines(){let count=area.value.split('\n').length,visible=Math.min(count,10000);gutter.textContent=Array.from({length:visible},(_,i)=>i+1).join('\n')+(count>visible?'\n…':'');gutter.scrollTop=area.scrollTop}area.addEventListener('input',updateLines);area.addEventListener('scroll',()=>gutter.scrollTop=area.scrollTop);updateLines();
- $('#editFind').onclick=()=>{let q=prompt('查找文字');if(!q)return;let start=area.value.indexOf(q,area.selectionEnd);if(start<0)start=area.value.indexOf(q);if(start<0){toast('未找到');return}area.focus();area.setSelectionRange(start,start+q.length)};
- $('#editUndo').onclick=()=>{area.focus();document.execCommand('undo')};
- const lineEndings=new Set(r.text.match(/\r\n|[\r\n]/g));
- const ending=lineEndings.size===1 ? [...lineEndings][0] : '\n';
- let baseline=area.value;
- $('#editSave').onclick=()=>task(async()=>{
-     const edited=area.value;
-     const text=edited===baseline ? r.text : edited.replace(/\n/g,ending);
-     const result=await rpc('editorSave',{server:id,path:p,text,hash:r.hash});
-     r.hash=result.hash; r.text=text; baseline=edited;
-     toast('已保存');
- });
+    sheet(`<p class="path" id="editPath" data-rdt-verbatim></p>
+        <p class="muted">最多 512 KB。保存前检查远程文件内容；若服务器不允许替换，将保留原文件。</p>
+        <div class="rdt-edit-stage"><pre id="lineNumbers" class="lineno" aria-hidden="true">1</pre><textarea id="editArea" class="codeedit" aria-label="编辑文本" spellcheck="false" wrap="off"></textarea></div>
+        <div class="rdt-edit-tools">
+          <div class="rdt-search" data-glyph="search"><input type="search" id="editQuery" aria-label="查找文字" placeholder="查找文字"></div>
+          <button id="editFind" data-glyph="next">查找</button><button id="editUndo" data-glyph="back">撤销</button>
+          <button id="editSave" data-glyph="save" class="primary">保存</button>
+        </div>`);
+    const title=$('#sheetTitle'),area=$('#editArea'),gutter=$('#lineNumbers'),find=$('#editQuery');
+    title.dataset.glyph='edit';title.textContent='编辑文本';
+    $('#editPath').textContent=p;
+    area.value=r.text;
+    let baseline=area.value;
+    const update=()=>{
+        const count=area.value.split('\n').length,visible=Math.min(count,10000);
+        gutter.textContent=Array.from({length:visible},(_,i)=>i+1).join('\n')+(count>visible?'\n…':'');
+        gutter.scrollTop=area.scrollTop;
+        title.classList.toggle('rdt-edited',area.value!==baseline);
+    };
+    area.addEventListener('input',update);
+    area.addEventListener('scroll',()=>gutter.scrollTop=area.scrollTop);
+    update();
+    $('#closeSheet').onclick=()=>{
+        if(area.value===baseline || confirm(rdtLocale.text('编辑尚未保存。放弃更改并关闭？')))closeSheet();
+    };
+    $('#editFind').onclick=()=>{
+        if(!find.value){find.focus();return;}
+        let start=area.value.indexOf(find.value,area.selectionEnd);
+        if(start<0)start=area.value.indexOf(find.value);
+        if(start<0){toast('未找到');return;}
+        area.focus();area.setSelectionRange(start,start+find.value.length);
+        const row=area.value.slice(0,start).split('\n').length-1;
+        area.scrollTop=row*parseFloat(getComputedStyle(area).lineHeight)-area.clientHeight/2;
+    };
+    area.closest('.sheet').addEventListener('keydown',e=>{
+        if(e.isComposing||e.defaultPrevented)return;
+        if(e.ctrlKey && !e.altKey && e.key.toLowerCase()==='f'){
+            e.preventDefault();find.focus();find.select();
+        } else if(e.target===find && e.key==='Enter'){
+            e.preventDefault();$('#editFind').click();
+        } else if(e.key==='F3'){
+            e.preventDefault();$('#editFind').click();
+        }
+    });
+    $('#editUndo').onclick=()=>{area.focus();document.execCommand('undo')};
+    const lineEndings=new Set(r.text.match(/\r\n|[\r\n]/g));
+    const ending=lineEndings.size===1 ? [...lineEndings][0] : '\n';
+    $('#editSave').onclick=()=>task(async()=>{
+        const edited=area.value;
+        const text=edited===baseline ? r.text : edited.replace(/\n/g,ending);
+        const result=await rpc('editorSave',{server:id,path:p,text,hash:r.hash});
+        r.hash=result.hash;r.text=text;baseline=edited;
+        update();toast('已保存');
+    });
 }
 function settings() {
-    $('#app').innerHTML = title('WORKSPACE', '我的连接', '<button id="addSettings" class="primary">＋ 添加</button>') + `<div id="settingsServers"></div><h2>密钥提醒</h2><div class="card"><p>默认在到期前 7 天、1 天和当天提醒，可在连接设置中修改。提醒使用本机时间，系统省电模式可能延后通知。</p><p class="muted">${db.notifications?'通知已开启':'通知未开启，首页仍显示到期状态'}</p><button id="notify">设置通知权限</button></div><h2>后台作业提醒</h2><div class="card"><p class="muted"><span>${db.backgroundJobs?'已开启':'已关闭'}</span> · <span>系统约每 15 分钟或更久检查已关注的 Slurm/PBS 作业，仅使用已保存密码或无需口令的私钥；需验证码、私钥口令、VPN 或系统限制可能导致无法检查。</span></p><button id="bgJobs">${db.backgroundJobs?'关闭后台检查':'开启后台检查'}</button></div><h2>语言</h2><div class="card"><label for="uiLanguage">界面语言</label><select id="uiLanguage" data-rdt-language><option value="zh-CN" lang="zh-CN" translate="no">简体中文</option><option value="en" lang="en" translate="no">English</option></select></div><h2>外观</h2><div class="card"><p class="muted">界面配色。选择会记住，下次打开沿用。</p><div class="toolbar"><button id="themeLight">浅色</button><button id="themeDark">深色</button><button id="themeAuto">跟随系统</button></div></div><h2>备份与导出</h2><div class="card"><h3>本软件备份</h3><p class="muted">导出连接与收藏。恢复时只新增条目，不覆盖已有配置。</p><div class="toolbar"><button id="backupExport">导出</button><button id="backupImport">恢复</button></div><h3 style="margin-top:16px">导出到 SSH config</h3><p class="muted">把某个连接写成 <code>~/.ssh/config</code> 里的一段，方便在系统终端直接 <code>ssh 别名</code>。只写公钥路径，不写密码或私钥内容；已存在的同名 Host 不会被覆盖。</p><div class="row"><input id="rdAlias" placeholder="Host 别名，如 island-hpc"><select id="rdCfgServer"></select></div><button id="rdExpCfg" style="margin-top:8px">写入 SSH config</button></div><div id="rdOut" class="card" style="display:none"></div><h2>连接历史</h2><div class="card"><p class="muted">记录每次连接的结果，最多保留 200 条。</p><div class="toolbar"><button id="rdHist">查看历史</button><button id="rdClr" class="danger">清空历史</button></div></div><h2>连接</h2><div class="card"><p class="muted">需要校园网络的超算，请先连接学校 VPN。断开后终端与文件浏览都会停止，配置保留。</p><button id="disconnect">断开当前连接</button></div><p class="muted" style="text-align:center">MatHPC Workbench · 桌面版</p>`;
+    $('#app').innerHTML = title('MatHPC Workbench', '设置', '<button id="addSettings" data-glyph="plus" class="primary">添加服务器</button>') + rdtPreferences.settings(db);
     if (window.rdtNative?.setUiScale) {
         const row=document.createElement('div');
         row.className='row rdt-ui-scale';
@@ -4530,7 +4689,8 @@ function settings() {
         if (!b) return;
         const want = themeChoices[id];
         b.classList.toggle('primary', (want === 'auto' ? themePreference === 'auto' : themePreference !== 'auto' && darkMode === (want === 'dark')));
-        b.onclick = () => { setThemePreference(want); settings(); };
+        b.setAttribute('aria-pressed',String(b.classList.contains('primary')));
+        b.onclick = () => { setThemePreference(want); $('#'+id).focus({preventScroll:true}); };
     });
     // Connection history and SSH config export live here now that the RemoteDrive page is gone.
     const cfgSelect = $('#rdCfgServer');
@@ -4542,6 +4702,7 @@ function settings() {
             ? r.items.slice().reverse().map(h =>
                 `<div class="kv"><span>${esc(h.Time)} · ${esc(h.Action)} · ${esc(h.ProfileName||'')}</span><span>${h.Success?'成功':'失败'} ${esc(h.Detail||'')}</span></div>`).join('')
             : '<p class="muted">暂无历史</p>');
+        o.scrollIntoView({block:'nearest'});
     });
     if ($('#rdClr')) $('#rdClr').onclick = () => task(async () => {
         if (!confirm('确认清空连接历史？')) return;
@@ -4556,6 +4717,7 @@ function settings() {
         if (r.manual) {
             const o = $('#rdOut'); o.style.display = '';
             o.innerHTML = '<h3>请手动合并以下配置</h3><p class="muted">现有 config 含 Include/Match 等指令，程序不会自动改写。</p><pre style="white-space:pre-wrap">' + esc(r.preview) + '</pre>';
+            o.scrollIntoView({block:'nearest'});
             toast('已生成配置，请手动合并');
         } else toast('已写入 ' + r.path);
     });
@@ -4568,7 +4730,7 @@ function settings() {
     db.servers.forEach(s => {
         let d = document.createElement('div');
         d.className = 'card';
-        d.innerHTML = `<div class="row between"><h3 data-rdt-verbatim>${esc(s.name)}</h3><span class="badge">${s.mode==='key'?'密钥':'密码'}</span></div><p class="path">${esc(s.user)} @ ${esc(s.host)}:${s.port}</p>${s.expires?'<p class="muted">到期 '+esc(new Date(s.expires).toLocaleString())+'</p>':''}<div class="toolbar"><button>打开目录</button><button>编辑 / 换钥</button><button>连接诊断</button></div>`;
+        d.innerHTML = `<div class="row between"><h3 data-rdt-verbatim data-glyph="server">${esc(s.name)}</h3><span class="badge">${s.mode==='key'?'密钥':'密码'}</span></div><p class="path" data-rdt-verbatim>${esc(s.user)} @ ${esc(s.host)}:${esc(s.port||22)}</p>${s.expires?'<p class="muted">到期 '+esc(new Date(s.expires).toLocaleString())+'</p>':''}<div class="toolbar"><button data-glyph="folderOpen">打开目录</button><button data-glyph="edit">编辑 / 换钥</button><button data-glyph="pulse">连接诊断</button></div>`;
         d.querySelectorAll('button')[0].onclick = () => openDir(s.id, s.start || '.');
         d.querySelectorAll('button')[1].onclick = () => editServer(s);
         d.querySelectorAll('button')[2].onclick = () => task(async()=>{let r=await rpc('diagnose',{server:s.id});sheet('<pre id="diagnoseResult" style="white-space:pre-wrap"></pre><p class="muted">SSH 与 SFTP 会依次尝试连接；验证时可能要求输入密码、密钥口令或动态验证码。</p>');$('#sheetTitle').textContent='连接诊断';$('#diagnoseResult').textContent=r.steps.join('\n');});
@@ -4579,7 +4741,9 @@ function settings() {
 function editServer(s = {}) {
     imported = false;
     stopFollow();
-    sheet(`<div class="form"><label>服务器名称</label><input id="name" placeholder="例如 学校超算" value="${esc(s.name||'')}"><div class="row"><div class="grow"><label>主机地址</label><input id="host" autocapitalize="off" placeholder="login.example.edu.cn" value="${esc(s.host||'')}"></div><div style="width:90px"><label>端口</label><input id="port" type="number" value="${s.port||22}"></div></div><label>用户名</label><input id="user" autocapitalize="off" value="${esc(s.user||'')}"><label>登录方式</label><select id="mode"><option value="password">账号密码</option><option value="key">私钥文件</option></select><div id="passwordFields"><label>账号密码（留空时连接时输入）</label><input type="password" id="password" autocomplete="off"><label class="check"><input type="checkbox" id="remember" ${s.remember ? "checked" : ""}>在本机加密保存密码</label></div><div id="keyFields"><label>私钥文件（选择文件）</label><button id="keyButton" style="width:100%">${s.hasKey&&!s.keyPath?'已配置私钥 · 点击导入新私钥':'选择私钥文件…'}</button><p class="muted" id="oldFingerprint">${s.hasKey&&s.keyPath?'当前私钥文件：'+esc(s.keyPath):(s.hasKey?'当前私钥：'+esc(s.keyFingerprint||'暂不可用'):'尚未选择私钥')}</p>${s.hasKey?'<button id="inspectOldKey">查看当前私钥指纹</button>':''}<p class="muted" id="newFingerprint">新私钥尚未选择</p><label>或私钥路径（可手填，如 C:\\Users\\你\\.ssh\\id_rsa）</label><div class="row"><input id="keyPath" autocapitalize="off" placeholder="私钥文件的完整路径" value="${esc(s.keyPath||s.rdKeyPath||'')}"><button id="keyBrowse" class="small" style="flex:0 0 auto">浏览…</button></div><p class="muted">填写路径后，连接将直接使用该文件；优先级低于上方选择的私钥文件。</p><label>更换 / 到期时间（可留空）</label><input type="datetime-local" id="expires"><p class="muted">时区 ${esc(Intl.DateTimeFormat().resolvedOptions().timeZone)} · 可自定义提前提醒的天数</p><label>提前提醒天数（逗号分隔，0 为到期时）</label><input id="reminderDays" value="${esc(s.reminderDays||'7,1,0')}" placeholder="30,14,7,1,0"><label class="check"><input type="checkbox" id="stopExpired" ${s.stopExpired?'checked':''}>到期后，本机停止用此密钥发起新登录</label><p class="muted">此时间仅管理本机提醒及登录。超算端的授权有效期请以管理员配置为准。</p></div><label>启动目录（可留空）</label><input id="startPath" placeholder="默认进入账号主目录" value="${esc(s.start||'')}"><div class="toolbar"><button class="primary" id="saveServer">验证连接并保存</button>${s.id?'<button class="danger" id="deleteServer">删除</button>':''}</div><p class="muted">更换私钥会先验证新连接，验证成功后保存。私钥口令将在连接时单独询问。</p></div>`);
+    sheet(rdtPreferences.edit(s,esc));
+    rdtDesk.capsHint($('#password'));
+    $('#sheetTitle').dataset.glyph='server';
     $('#sheetTitle').textContent = s.id ? '编辑连接 / 更换密钥' : '添加服务器';
     $('#mode').value = s.mode || 'password';
     let mode = () => {
@@ -4658,14 +4822,25 @@ function editServer(s = {}) {
 
 
 function warningView() {
- let lines=(readState.text||'').split('\n'), hits=[];
- lines.forEach((line,i)=>{if(/\b(error|warning|zbrent|fatal)\b/i.test(line))hits.push(i)});
- sheet('<p class="muted">仅检查当前已加载片段；提示不代表计算失败。点击条目查看原文及上下文。</p><div id="warnList"></div>');
- $('#sheetTitle').textContent='异常关键词 · '+hits.length;
- hits.slice(0,200).forEach(i=>{let b=document.createElement('button');b.className='card';b.style.cssText='width:100%;text-align:left;white-space:pre-wrap';b.textContent='片段第 '+(i+1)+' 行\n'+lines.slice(Math.max(0,i-1),Math.min(lines.length,i+2)).join('\n');b.onclick=()=>{closeSheet();let pos=lines.slice(0,i).reduce((sum,line)=>sum+line.length+1,0),content=readState.text||'',c=$('#content');c.textContent='';c.append(document.createTextNode(content.slice(0,pos)));let mark=document.createElement('mark');mark.textContent=lines[i];c.append(mark,document.createTextNode(content.slice(pos+lines[i].length)));let r=$('#reader');r.scrollTop+=mark.getBoundingClientRect().top-r.getBoundingClientRect().top-r.clientHeight/2;};$('#warnList').append(b)});
- if(!hits.length)$('#warnList').textContent='当前片段未找到匹配项。';
+    // Use offsets from the displayed text. A live tail can advance while this
+    // sheet is open, in which case the offsets from this snapshot are invalid.
+    const source=readState,text=source.text || '';
+    rdtReader.warnings(text,(pos,line)=>{
+        if(page!=='reader' || readState!==source || (source.text || '')!==text){
+            toast('读取片段已更新，请重新定位。');return;
+        }
+        stopFollow();
+        const content=$('#content'),mark=document.createElement('mark');
+        mark.textContent=line;
+        content.replaceChildren(document.createTextNode(text.slice(0,pos)),mark,document.createTextNode(text.slice(pos+line.length)));
+        const reader=$('#reader');
+        reader.scrollTop+=mark.getBoundingClientRect().top-reader.getBoundingClientRect().top-reader.clientHeight/2;
+    });
 }
-function scienceView(extended){
+async function scienceView(extended){
+ const source=readState;
+ const {openReaderCharts}=await import('/structure/reader-charts.mjs');
+ if (page!=='reader' || source!==readState || !source || $('#modal .sheet'))return;
  const text=extended?extended.text:(readState.text||''), name=basename(readState.path), lines=text.split('\n'); let info=[], series=[], headers=[];
  const number='[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[EeDd][-+]?\\d+)?';
  if(/^OSZICAR$/i.test(name)){
@@ -4688,20 +4863,16 @@ function scienceView(extended){
  }else{
   let rows=lines.map(l=>l.trim().split(/[\s,]+/)).filter(a=>a.length>=2&&a.every(x=>x!==''&&Number.isFinite(Number(x)))); if(rows.length){let n=rows.reduce((v,a)=>Math.min(v,a.length),Infinity);series=rows.filter(a=>a.length===n).map(a=>a.map(Number));headers=Array.from({length:n},(_,i)=>'第 '+(i+1)+' 列');}
  }
- let scope=extended?(extended.streamed?('已完整读取文件 '+size(extended.size)+(extended.records!==undefined?'，匹配 '+extended.records+' 条数值行':'')):(extended.offset?'已读取文件内容。':'已读取文件内容。')):'已读取当前视图内容。';let sampled=false;if(series.length>6000){let raw=series, step=(raw.length-1)/5999;series=Array.from({length:6000},(_,i)=>raw[Math.round(i*step)]);sampled=true;}
- sheet('<p class="muted">'+esc(scope)+(sampled?' 数据点已均匀抽样至 6000 个。':'')+' 请结合原始文件判断。</p><div id="scienceInfo"></div><div id="chartControls"></div><canvas id="chart" style="width:100%;height:230px;background:white;border-radius:12px;touch-action:none"></canvas><p class="muted" id="chartHint"></p><canvas id="chart2" style="display:none;width:100%;height:180px;background:white;border-radius:12px"></canvas><p class="muted" id="chart2Hint"></p><div id="recentRows"></div>');$('#sheetTitle').textContent='科研概览';
- $('#scienceInfo').textContent=info.length?info.join('\n'):'当前片段未识别到对应数据，可返回查看原始内容。';$('#scienceInfo').style.whiteSpace='pre-wrap';
- if(series.length && headers.length>=2){
-  $('#chartControls').innerHTML='<div class="row"><select id="xCol"></select><select id="yCol"></select><select id="nRows"><option value="20">最近20</option><option value="50">最近50</option><option value="100">最近100</option><option value="0">全部片段</option></select></div><label class="muted">第二个变量（独立坐标轴）</label><select id="y2Col"><option value="">不显示</option></select><div class="toolbar"><button id="zoomIn">放大</button><button id="zoomOut">缩小</button><button id="chartReset">重置</button><button id="saveChart">保存图片</button></div>';
-  for(let i=0;i<headers.length;i++){for(const id of ['xCol','yCol','y2Col']){let o=document.createElement('option');o.value=i;o.textContent=headers[i];$('#'+id).append(o)}}$('#yCol').value='1';
-  let zoom=1, plotted=[], xIndex=0,yIndex=1, plotBounds=null;
-  function plot(){let x=+$('#xCol').value,y=+$('#yCol').value,n=+$('#nRows').value,data=(n?series.slice(-n):series).filter(r=>Number.isFinite(r[x])&&Number.isFinite(r[y]));if(zoom>1)data=data.slice(-Math.max(2,Math.ceil(data.length/zoom)));plotted=data;xIndex=x;yIndex=y;let c=$('#chart'),ctx=c.getContext('2d');c.width=900;c.height=460;ctx.fillStyle='white';ctx.fillRect(0,0,900,460);if(!data.length){$('#chartHint').textContent='当前变量没有可用数据';return;}let xs=data.map(r=>r[x]),ys=data.map(r=>r[y]),xmin=Math.min(...xs),xmax=Math.max(...xs),ymin=Math.min(...ys),ymax=Math.max(...ys);plotBounds={xmin,xmax,ymin,ymax};ctx.strokeStyle='#165c50';ctx.lineWidth=3;ctx.beginPath();data.forEach((r,i)=>{let px=65+(r[x]-xmin)/(xmax-xmin||1)*800,py=400-(r[y]-ymin)/(ymax-ymin||1)*350;i?ctx.lineTo(px,py):ctx.moveTo(px,py)});ctx.stroke();ctx.fillStyle='#192d29';ctx.font='22px sans-serif';ctx.fillText(headers[x]+' → '+headers[y],280,25);ctx.fillText(String(ymax),5,30);ctx.fillText(String(ymin),5,420);ctx.fillText(String(xmin),65,450);ctx.fillText(String(xmax),730,450);$('#chartHint').textContent=headers[x]+' → '+headers[y]+' · '+data.length+' 点 · 点击曲线查看数据 · 单位以原始文件为准';$('#recentRows').textContent='最近数据：\n'+data.slice(-10).map(r=>r[x]+'  '+r[y]).join('\n');$('#recentRows').style.whiteSpace='pre-wrap';let y2=$('#y2Col').value, c2=$('#chart2');if(y2===''){c2.style.display='none';$('#chart2Hint').textContent='';}else{let col=Number(y2),points=data.filter(r=>Number.isFinite(r[col]));c2.style.display='block';c2.width=900;c2.height=360;let cc=c2.getContext('2d');cc.fillStyle='white';cc.fillRect(0,0,900,360);if(points.length){let lo=Math.min(...points.map(r=>r[col])),hi=Math.max(...points.map(r=>r[col]));cc.strokeStyle='#b64a42';cc.lineWidth=3;cc.beginPath();points.forEach((r,i)=>{let px=65+(r[x]-xmin)/(xmax-xmin||1)*800,py=310-(r[col]-lo)/(hi-lo||1)*260;i?cc.lineTo(px,py):cc.moveTo(px,py)});cc.stroke();cc.fillStyle='#333';cc.font='22px sans-serif';cc.fillText(headers[x]+' → '+headers[col],280,25);cc.fillText(String(hi),5,25);cc.fillText(String(lo),5,335);$('#chart2Hint').textContent=headers[x]+' → '+headers[col]+' · '+points.length+' 点；独立纵轴，单位以原始文件为准';}else $('#chart2Hint').textContent='第二个变量没有可用数据';}}
-  $('#zoomIn').onclick=()=>{zoom=Math.min(32,zoom*2);plot()};$('#zoomOut').onclick=()=>{zoom=Math.max(1,zoom/2);plot()};$('#chartReset').onclick=()=>{zoom=1;plot()};
-  $('#chart').onclick=e=>{if(!plotBounds||!plotted.length)return;let rect=e.currentTarget.getBoundingClientRect(),px=(e.clientX-rect.left)/rect.width*900,py=(e.clientY-rect.top)/rect.height*460,best=null,dist=Infinity;for(const r of plotted){let x=65+(r[xIndex]-plotBounds.xmin)/(plotBounds.xmax-plotBounds.xmin||1)*800,y=400-(r[yIndex]-plotBounds.ymin)/(plotBounds.ymax-plotBounds.ymin||1)*350,d=(px-x)**2+(py-y)**2;if(d<dist){dist=d;best=r}}if(best)$('#chartHint').textContent=headers[xIndex]+': '+best[xIndex]+' · '+headers[yIndex]+': '+best[yIndex]};
-  let pinch=0;$('#chart').addEventListener('touchstart',e=>{if(e.touches.length===2)pinch=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY)},{passive:true});$('#chart').addEventListener('touchend',e=>{if(pinch&&e.changedTouches.length&&e.touches.length===1){let distance=Math.hypot(e.changedTouches[0].clientX-e.touches[0].clientX,e.changedTouches[0].clientY-e.touches[0].clientY);if(distance>pinch*1.15)zoom=Math.min(32,zoom*2);else if(distance<pinch*.85)zoom=Math.max(1,zoom/2);pinch=0;plot()}},{passive:true});
-  $('#saveChart').onclick=()=>task(()=>{let first=$('#chart'),second=$('#chart2');if(second.style.display==='none')return rpc('saveChart',{data:first.toDataURL('image/png')});let combined=document.createElement('canvas');combined.width=900;combined.height=860;let ctx=combined.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,900,860);ctx.drawImage(first,0,0);ctx.drawImage(second,0,500);return rpc('saveChart',{data:combined.toDataURL('image/png')})});
-  ['xCol','yCol','y2Col','nRows'].forEach(id=>$('#'+id).onchange=()=>{zoom=1;plot()});plot();
- }else $('#chart').style.display='none';
+ const scope=extended?.streamed
+    ? ['已完整读取文件 '+size(extended.size),extended.records!==undefined?'匹配记录 '+extended.records:''].filter(Boolean).join(' · ')
+    : extended?'已读取文件内容。':'已读取当前视图内容。';
+ const sampled=series.length>6000;
+ if(sampled){
+    const raw=series,step=(raw.length-1)/5999;
+    series=Array.from({length:6000},(_,i)=>raw[Math.round(i*step)]);
+ }
+ openReaderCharts({sheet,series,headers,info,scope,sampled,name,
+    save:graphic=>saveLocalFigure(structureFileStem(source.path),graphic)});
 }
 
 
@@ -4712,6 +4883,7 @@ let term = null;
 let termFit = null;
 let termPollTimer = null;
 let termServerId = '';
+let termResize;
 let termReady = false;
 let termGeneration = 0;
 let termConnecting = false;
@@ -4726,16 +4898,16 @@ function queueTerminal(run) {
 
 function termTheme() {
     return darkMode ? {
-        background: '#10161c', foreground: '#d7e2d9', cursor: '#7fd1a8',
-        selectionBackground: '#2c4b3c',
+        background: '#101a2c', foreground: '#e1eafb', cursor: '#72e1ce',
+        selectionBackground: '#254367',
         black: '#1b242a', red: '#e0837c', green: '#8fd694', yellow: '#e2c07a',
         blue: '#7fb2e0', magenta: '#c79bd8', cyan: '#7fd1c4', white: '#d7e2d9',
-        brightBlack: '#4a5a54', brightRed: '#f0a49b', brightGreen: '#a8e6ac',
+        brightBlack: '#8fa5be', brightRed: '#f0a49b', brightGreen: '#a8e6ac',
         brightYellow: '#f0d69a', brightBlue: '#9cc9ee', brightMagenta: '#dcb4ea',
         brightCyan: '#9ce6da', brightWhite: '#f2f7f2'
     } : {
-        background: '#fbfdfb', foreground: '#1b2b26', cursor: '#165c50',
-        selectionBackground: '#cfe6d8',
+        background: '#fcfdff', foreground: '#192942', cursor: '#3158d7',
+        selectionBackground: '#cbdcff',
         black: '#1b2b26', red: '#b23329', green: '#1c7a44', yellow: '#8a6a10',
         blue: '#1f5f9e', magenta: '#8a3f97', cyan: '#0f6f66', white: '#e8efe9',
         brightBlack: '#5c6b64', brightRed: '#c9483c', brightGreen: '#2a8f55',
@@ -4831,43 +5003,58 @@ function termPull() {
         if (r.data) term.write(r.data);
         if (r.alive) termCwdTick();
         else {
-            termReady=false;
+            termReady=false;termShowState();
             termStopPolling();
-            term.write('\r\n\x1b[33m[终端会话已结束，点击「重新连接」可重开]\x1b[0m\r\n');
+            term.write('\r\n\x1b[33m['+rdtLocale.text('终端会话已结束，点击「重新连接」可重开')+']\x1b[0m\r\n');
         }
     }).catch(()=>{}).finally(()=>{termRead=null;});
 }
 
+function termShowState(){
+    const state=$('#termState');
+    if(!state)return;
+    state.dataset.status=termReady?'ready':termConnecting?'connecting':'idle';
+    state.textContent=termReady?'已连接':termConnecting?'正在连接…':'未连接';
+}
 async function terminalPage() {
     const selected=termReady || termConnecting ? termServerId : serverId;
     const opts = (db.servers || []).map(s => `<option data-rdt-verbatim value="${esc(s.id)}" ${s.id===selected?'selected':''}>${esc(s.name||s.host)}</option>`).join('');
-    $('#app').innerHTML = `<h1>终端</h1>
+    $('#app').innerHTML = title('SSH','终端',db.servers.length?'':'<button id="termAdd" data-glyph="plus">添加服务器</button>') + `
       <div id="termWrap">
-        <div class="card term-bar" id="termBar"><div class="row"><div class="grow"><select id="termServer">${opts||'<option value="">请先添加服务器</option>'}</select></div>
-        <button id="termConnect" class="primary">连接</button>
-        <button id="termReconnect">重新连接</button>
-        <button id="termFitBtn">适配窗口</button>
-        <button id="termFull">全屏</button>
-        <button id="termClear">清屏</button>
-        <button id="termCopy" title="复制选中的终端内容">复制</button>
-        <button id="termPasteBtn" title="从剪贴板粘贴">粘贴</button>
-        <button id="termClose" class="danger">断开</button></div>
-        <div class="row" style="margin-top:8px;gap:8px">
-          <span class="muted" style="flex:0 0 auto">当前目录</span>
-          <input id="termCwd" readonly placeholder="(等待终端上报)" style="flex:1;min-height:32px;font-family:Consolas,monospace;font-size:12px" title="终端当前工作目录">
-          <button id="termToFiles" class="small" title="在文件页打开这个目录">→ 在文件打开</button>
+        <div class="card term-bar" id="termBar">
+          <div class="rdt-term-session">
+            <select id="termServer" aria-label="服务器">${opts||'<option value="">请先添加服务器</option>'}</select>
+            <span id="termState" role="status"></span>
+            <button id="termConnect" data-glyph="link" class="primary">连接</button>
+            <button id="termReconnect" data-glyph="refresh">重新连接</button>
+            <button id="termClose" data-glyph="stop" class="danger">断开</button>
+          </div>
+          <div class="rdt-term-path">
+            <label for="termCwd" class="muted" data-glyph="folder">当前目录</label>
+            <input id="termCwd" readonly placeholder="(等待终端上报)" title="终端当前工作目录">
+            <button id="termToFiles" data-glyph="folderOpen" class="small" title="在文件页打开这个目录">在文件打开</button>
+          </div>
         </div>
-        <div class="row" style="margin-top:8px;gap:8px">
-          <span class="muted" style="flex:0 0 auto">字号</span>
-          <button id="termZoomOut" class="small" title="缩小 (Ctrl+-)">A−</button>
-          <button id="termZoomReset" class="small" title="重置字号">100%</button>
-          <button id="termZoomIn" class="small" title="放大 (Ctrl++)">A+</button>
-          <span class="grow"></span>
-          <small>Tab 补全 · ↑/↓ 历史 · Ctrl+C 中断 · Esc 退出全屏</small>
-        </div></div>
-        <div class="card" id="termCard" style="padding:10px"><div id="termHolder" class="term-holder"></div></div>
-        <div id="termContext" hidden><button data-copy>复制选中文本</button><button data-paste>粘贴</button></div>
+        <div class="card" id="termCard">
+          <div class="rdt-term-actions">
+            <div class="rdt-term-zoom">
+              <button id="termZoomOut" class="small" data-glyph="minus" title="缩小 (Ctrl+-)" aria-label="缩小 (Ctrl+-)"></button>
+              <button id="termZoomReset" class="small" title="重置字号">100%</button>
+              <button id="termZoomIn" class="small" data-glyph="plus" title="放大 (Ctrl++)" aria-label="放大 (Ctrl++)"></button>
+            </div>
+            <button id="termCopy" data-glyph="copy" title="复制选中的终端内容">复制</button>
+            <button id="termPasteBtn" data-glyph="paste" title="从剪贴板粘贴">粘贴</button>
+            <button id="termClear" data-glyph="trash">清屏</button>
+            <button id="termFitBtn" data-glyph="panel">适配窗口</button>
+            <button id="termFull" data-glyph="full" aria-pressed="false">全屏</button>
+          </div>
+          <div id="termHolder" class="term-holder"></div>
+          <small class="rdt-term-hint">Tab 补全 · ↑/↓ 历史 · Ctrl+C 中断 · Esc 退出全屏</small>
+        </div>
+        <div id="termContext" hidden><button data-copy data-glyph="copy">复制选中文本</button><button data-paste data-glyph="paste">粘贴</button></div>
       </div>`;
+    if($('#termAdd'))$('#termAdd').onclick=()=>editServer();
+    termShowState();
     $('#termConnect').onclick = () => termConnect($('#termServer').value);
     $('#termServer').onchange = () => { if (termReady || termConnecting) termConnect($('#termServer').value); };
     $('#termReconnect').onclick = () => termConnect($('#termServer').value);
@@ -4884,13 +5071,13 @@ async function terminalPage() {
         const generation=++termGeneration;
         termStopPolling();
         termReady = false;
-        termConnecting=false;
+        termConnecting=false;termShowState();
         task(()=>queueTerminal(async()=>{
             await termRead;
             await rpc('ptyClose',{});
             if (generation!==termGeneration) return;
             if ($('#termCwd')) $('#termCwd').value='';
-            if (term) term.write('\r\n\x1b[33m[已断开]\x1b[0m\r\n');
+            if (term) term.write('\r\n\x1b[33m['+rdtLocale.text('已断开')+']\x1b[0m\r\n');
         }));
     };
     // Re-apply the theme: xterm paints its own canvas, so CSS variables alone are not enough.
@@ -4898,6 +5085,9 @@ async function terminalPage() {
     // Re-attach the ONE existing terminal. open() creates the DOM on first use; afterwards
     // we just move the existing element, which preserves scrollback and the live session.
     const holder = $('#termHolder');
+    termResize?.disconnect();
+    termResize=new ResizeObserver(()=>{if(holder.isConnected && page==='terminal')termDoFit();});
+    termResize.observe(holder);
     const t = termEnsure();
     // The holder exists before xterm mounts and is rebuilt on every page visit.
     // Capture the menu event before xterm's own right-click handling can consume it.
@@ -4935,7 +5125,11 @@ function termApplyFull(on) {
     const btn = $('#termFull');
     document.body.classList.toggle('term-fs', termFullscreen);
     if (wrap) wrap.classList.toggle('term-fs-wrap', termFullscreen);
-    if (btn) btn.textContent = termFullscreen ? '退出全屏' : '全屏';
+    if (btn) {
+        btn.textContent=termFullscreen?'退出全屏':'全屏';
+        btn.dataset.glyph=termFullscreen?'exitFull':'full';
+        btn.setAttribute('aria-pressed',String(termFullscreen));
+    }
 }
 function termToggleFull() {
     termApplyFull(!termFullscreen);
@@ -4948,6 +5142,12 @@ function termExitFull() {
     setTimeout(termDoFit, 60);
 }
 document.addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.isComposing || $('#modal').firstChild || document.querySelector('dialog[open]')) return;
+    if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key?.toLowerCase()==='f') {
+        const filter=page==='files'?$('#filter'):page==='local'?$('.local-controls input[type=search]'):
+            page==='reader' && !$('#reader')?.classList.contains('has-media')?$('#searchText'):null;
+        if(filter) {e.preventDefault();filter.focus();filter.select();return;}
+    }
     if (e.key === 'Escape' && termFullscreen) { e.preventDefault(); termExitFull(); }
 });
 
@@ -5000,12 +5200,11 @@ async function termConnect(srv, startDir) {
     const generation=++termGeneration;
     termStopPolling();
     termReady = false;
-    termConnecting=true;
+    termConnecting=true;termShowState();
     termServerId=srv;
     termTypeBuf=termLastCwd='';
     if ($('#termCwd')) $('#termCwd').value='';
     t.reset();
-    t.write('\x1b[2m正在连接…\x1b[0m\r\n');
     return queueTerminal(async()=>{
         try {
             await termRead;
@@ -5016,14 +5215,14 @@ async function termConnect(srv, startDir) {
             if (page==='terminal') termDoFit();
             try {await rpc('ptyResize',{server:srv,cols:t.cols,rows:t.rows});} catch {}
             if (generation!==termGeneration) return;
-            termReady=true;
+            termReady=true;termShowState();
             termStartPolling();
             termRefreshCwd();
             if (page==='terminal') t.focus();
         } catch (e) {
-            if (generation===termGeneration) t.write('\r\n\x1b[31m连接失败: '+String(e.message || e)+'\x1b[0m\r\n');
+            if (generation===termGeneration) t.write('\r\n\x1b[31m'+rdtLocale.text('连接失败')+': '+String(e.message || e)+'\x1b[0m\r\n');
         } finally {
-            if (generation===termGeneration) termConnecting=false;
+            if (generation===termGeneration) {termConnecting=false;termShowState();}
         }
     });
 }
@@ -5163,9 +5362,20 @@ function goBack() {
 if (!detachedStructure) connectEvents();
 window.addEventListener('resize', () => { if (page === 'terminal') termDoFit(); });
 
+$('#app').innerHTML='<div class="rdt-boot" role="status"><img src="'+rdtSymbols.logo+'" width="54" height="54" alt=""><strong>MatHPC Workbench</strong><span>正在打开工作区…</span></div>';
 task(async () => {
     if (!detachedStructure && window.rdtNative?.setUiScale) void window.rdtNative.setUiScale(readUiScale()).catch(()=>{});
-    db = await rpc('state');
+    try {db=await rpc('state');}
+    catch (error) {
+        const splash=$('.rdt-boot');
+        if(splash){
+            splash.querySelector('span').textContent='工作区启动失败。请重试。';
+            const retry=document.createElement('button');
+            retry.dataset.glyph='refresh';retry.textContent='重试';retry.onclick=()=>location.reload();
+            splash.append(retry);
+        }
+        throw error;
+    }
     appVersion = /^\d+\.\d+\.\d+$/.test(db.appVersion ?? '') ? db.appVersion : '';
     if (detachedStructure) {
         document.body.classList.add('rdt-structure-window');

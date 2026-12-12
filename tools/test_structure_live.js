@@ -342,6 +342,11 @@ function fixture() {
                         value = {}; break;
                     case 'position': value = {}; break;
                     case 'editorRead': value = {text:files.get(args.path) || ''}; break;
+                    case 'analysisRead': {
+                        assert.ok(files.has(args.path));
+                        const text=files.get(args.path);
+                        value={text,size:Buffer.byteLength(text),streamed:true,wholeFile:true};break;
+                    }
                     case 'editorSave': files.set(args.path,args.text);value={hash:'fixture-revision'};break;
                     case 'read': {
                         if (args.path===previewRace) {
@@ -478,7 +483,7 @@ function fixture() {
                 return;
             }
             const asset = pathname === '/' ? 'index.html' : pathname.slice(1);
-            if (req.method === 'GET' && /^(?:index\.html|desktop-refresh\.css|native-drag\.js|i18n\/[a-z0-9_.-]+\.(?:js|json)|vendor\/[a-z0-9_.-]+\.(?:js|css)|structure\/(?:vendor\/moyo\/|visual\/)?[a-z0-9_.-]+\.(?:mjs|css|wasm|json))$/i.test(asset)) {
+            if (req.method === 'GET' && /^(?:index\.html|desktop-refresh\.css|interface\/[a-z0-9_-]+\.(?:js|css)|i18n\/[a-z0-9_.-]+\.(?:js|json)|vendor\/[a-z0-9_.-]+\.(?:js|css)|structure\/(?:vendor\/moyo\/|visual\/)?[a-z0-9_.-]+\.(?:mjs|css|wasm|json))$/i.test(asset)) {
                 const type = asset.endsWith('.css') ? 'text/css' : asset === 'index.html' ? 'text/html'
                     : asset.endsWith('.wasm') ? 'application/wasm' : asset.endsWith('.json') ? 'application/json' : 'application/javascript';
                 reply(res, type + '; charset=utf-8', await fs.readFile(path.join(web, asset)));
@@ -672,6 +677,13 @@ async function exercise(cdp, f) {
             tabs.every(tab=>tab.width>0 && tab.left>=tools.left && tab.right<=tools.right+1 && tab.bottom<innerHeight-100);
     })()`;
 
+    if (process.env.RDT_DESIGN_ONLY==='1') {
+        f.files.set(outcarPath,testOutcar);f.files.set(cp2kLog,cp2kFiles[cp2kLog]);f.files.set(lammpsLog,lammpsTranscript);
+        for (const [name,value] of Object.entries(electronicFiles)) f.files.set(name,value);
+        await require('./desktop-design-live.cjs')({cdp,f,wait,click,button,clickText,field,set,screenshot,assert,
+            nav,listing,sid,root,source,refFolder,testOutcar,outcarStep,outcarPath,cp2kLog,cp2kInput,cp2kFiles,lammpsLog});
+        return;
+    }
     if (process.env.RDT_STUDIO_ONLY==='1') {
         await require('./workspace-live.cjs')({cdp,wait,click,button,clickText,field,set,screenshot,assert,canvasImage});
         return;
@@ -987,7 +999,7 @@ async function exercise(cdp, f) {
         await cdp.eval(`openCase(${q(sid)},${q(root)})`);
         await nav('概览');
         await wait('reopening a case brings back its pin and state',
-            'document.querySelector("#casePins article")?.innerText.includes("Demo analysis") && document.querySelector("#casePins button")?.textContent.startsWith("★")');
+            'document.querySelector("#casePins article")?.innerText.includes("Demo analysis") && !!document.querySelector("#casePins button .rdt-symbol[data-glyph=pin]")');
         assert.deepEqual(await counts(),[2,2,2]);
         const longName='vasp-slab-vacuum-and-k-point-convergence-series-'.repeat(6);
         await cdp.eval(`(() => {
@@ -2508,7 +2520,12 @@ async function exercise(cdp, f) {
         const fieldIn=label=>`[...document.querySelectorAll('${panel} label')].find(node=>node.firstElementChild.textContent===${q(label)})?.control`;
         const value=(label,value)=>cdp.eval(`(() => { const node=${fieldIn(label)}; node.value=${q(String(value))};
             node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-        const run=()=>clickText(panel+' button','生成掺杂预览');
+        const showDoping=async()=>{
+            await clickText('.swb [role=tab]','编辑');
+            await click('[data-work-tool=doping]');
+            await wait('doping panel is on screen','document.querySelector(".swb-doping.is-current-task")?.getBoundingClientRect().height>0');
+        };
+        const run=async()=>{await showDoping();await clickText(panel+' button','生成掺杂预览');};
         const preview=()=>wait('doping preview is visible','document.querySelector(".swb-edit-review:not([hidden])")?.textContent.includes("Si → Ge")');
         const closePreview=()=>clickText('.swb-edit-review button','取消预览');
         const variants=n=>wait(`there are ${n} variants`,`${fieldIn('掺杂方案')}?.options.length===${n} && !document.querySelector('${panel} .swb-doping-results').hidden`);
@@ -2533,7 +2550,8 @@ async function exercise(cdp, f) {
         await wait('doping template opens','document.querySelector(".swb-frame-label")?.textContent.includes("4 个原子")');
         assert.equal(await cdp.eval(field('原子不透明度 (%)')+'.valueAsNumber'),100);
         assert.equal(await cdp.eval(field('键不透明度 (%)')+'.valueAsNumber'),100);
-        await cdp.eval(`document.querySelector('.swb-appearance').open=true`);
+        await click('[data-work-tool=atoms]');
+        assert.ok(await cdp.eval('document.querySelector("[data-work-panel=atoms] .swb-opacity-editor").getBoundingClientRect().height>0'));
         await click('.swb-element-colors summary');
         const channels=labels=>cdp.eval(`[${labels.map(label=>field(label)+'.valueAsNumber').join(',')}]`);
         await set('色相 (°)',120); await set('饱和度 (%)',100); await set('亮度 (%)',50);
@@ -2547,6 +2565,7 @@ async function exercise(cdp, f) {
         assert.deepEqual(await channels(['色相 (°)','饱和度 (%)','亮度 (%)']),[225.341,76.522,54.902]);
         await set('颜色选择器','#f0c8a0');
         assert.deepEqual(await channels(['R','G','B']),[240,200,160]);
+        await click('[data-work-tool=material]');
         await set('表面材质','ceramic');
         const opaque=await canvasImage();
         await set('景深模糊 (%)',85);
@@ -2569,9 +2588,13 @@ async function exercise(cdp, f) {
         await cdp.send('Emulation.clearDeviceMetricsOverride');
         await chooseAtom();
         const selectedOpacity=await canvasImage();
-        await cdp.eval(`document.getElementById(document.querySelector('.swb-appearance').closest('.swb-tool-group').getAttribute('aria-labelledby')).click()`);
-        const singleAtom='.swb-appearance .swb-tool-card:first-of-type .swb-opacity-editor';
-        await wait('selected atom can be styled',`!document.querySelector('${singleAtom} button[type=submit]').disabled`);
+        await clickText('.swb [role=tab]','显示');
+        await click('[data-work-tool=atoms]');
+        const singleAtom='[data-work-panel=atoms].is-current-task .swb-opacity-editor';
+        await wait('selected atom can be styled',`(() => {
+            const apply=document.querySelector('${singleAtom} button[type=submit]');
+            return apply && !apply.disabled && apply.getBoundingClientRect().width>0;
+        })()`);
         await cdp.eval(`document.querySelector('${singleAtom} input').value='35'`);
         await clickText(singleAtom+' button','应用不透明度');
         assert.notEqual(await canvasImage(),selectedOpacity,'individual opacity reaches the current canvas');
@@ -2582,7 +2605,9 @@ async function exercise(cdp, f) {
         await screenshot('108-atom-bond-appearance-en','.swb-appearance',true);
         await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
         await clickText(singleAtom+' button','沿用总体设置');
-        await click(panel+' > summary');
+        await clickText('.swb [role=tab]','编辑');
+        await click('[data-work-tool=doping]');
+        await wait('doping controls visible','document.querySelector(".swb-doping.is-current-task")?.getBoundingClientRect().height>0');
         await wait('host selector populates on demand',`${fieldIn('待替换元素')}?.value==='Si'`);
         await value('掺杂方式','manual');await value('掺杂元素','si');
         await run();
@@ -2622,6 +2647,7 @@ async function exercise(cdp, f) {
         assert.match(await cdp.eval('document.querySelector(".swb-legend-list").textContent'),/Ge\s*×\s*2/,
             'applying a second variant uses the original template without retaining the first substitutions');
         await button('撤销');await button('撤销');
+        await showDoping();
         await set('掺杂方案滑条',2);await preview();
         await value('掺杂方案',1);
         await value('起始编号',7);await value('方案文件名前缀','variants');
@@ -2650,7 +2676,7 @@ async function exercise(cdp, f) {
         assert.match(archive.text,/manifest\.tsv/);
         assert.match(archive.text,/F T T/);
         assert.match(archive.text,/parent_atom_ids_json/);
-        await cdp.eval(`document.querySelector('${panel}').open=true`);
+        await showDoping();
         await screenshot('103-doping-preview',panel+' .swb-doping-results',true);
         await cdp.eval('window.rdtLocale.setLanguage("en")');
         await wait('doping controls switch to English','document.querySelector(".swb-doping > summary")?.textContent.includes("Substitutional doping")');
@@ -4234,7 +4260,7 @@ async function exercise(cdp, f) {
     await vbutton('关闭分析');
     await wait('analysis returns to the calculation homepage','!!document.querySelector(".rdt-case-grid")');
     await nav('概览');
-    await wait('pinned case appears on the overview','document.querySelector("#casePins button")?.textContent.startsWith("★ fixture")');
+    await wait('pinned case appears on the overview','document.querySelector("#casePins button")?.textContent.startsWith("fixture") && !!document.querySelector("#casePins button .rdt-symbol[data-glyph=pin]")');
     await wait('the overview shows the last inspected frame and direct resume','document.querySelector("#casePins article")?.innerText.includes("OUTCAR · 上次选中第 4 步") && !!document.querySelector("#casePins article button.small")');
     await click('#casePins button');
     await wait('the pinned case can resume its last analysis','[...document.querySelectorAll(".rdt-case button")].some(node=>node.textContent==="继续上次分析")');

@@ -129,6 +129,7 @@ export async function makeFigure(model,settings,doc=document) {
 export function figureStudioButton(doc,model,save) {
     const caption=doc.defaultView.rdtLocale?.text?.('科研绘图') || '科研绘图';
     const button=Object.assign(doc.createElement('button'),{type:'button',textContent:caption,className:'rs-studio-open',hidden:!save});
+    if(button.dataset)button.dataset.glyph='chart';
     let opening=false;
     button.onclick=async()=>{
         if (opening) return;
@@ -157,6 +158,7 @@ export function mountFigureExport(doc,model,save,{studio=true}={}) {
         span.textContent=text;label.append(span,node);return label;
     }
     const go=Object.assign(doc.createElement('button'),{type:'button',textContent:'保存图表'});
+    if(go.dataset)go.dataset.glyph='save';
     const status=doc.createElement('p');status.setAttribute('role','status');
     go.onclick=async()=>{
         go.disabled=true;status.textContent='';

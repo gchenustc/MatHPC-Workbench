@@ -6,9 +6,25 @@
 
 Version 2.1.11 adds CP2K target-library checks by KIND, PBE0/HSE06 and ADMM presets, and modular project ZIPs. The Files page shows used and total capacity for the current remote filesystem. [Download Windows 2.1.11](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.1.11) · [Changelog](CHANGELOG.md#2111--2026-12-11)
 
-MatHPC Workbench, formerly RemoteDrive-Term, is a local Windows workbench for remote SSH access, structure editing, job management, and results analysis. Its main uses are preparing and editing structures for first-principles calculations, analyzing VASP and CP2K outputs, and examining molecular dynamics trajectories from LAMMPS and other supported formats. Use the desktop interface to build supercells and slabs, set atom constraints, prepare CP2K inputs, plot energies, forces, stress and temperature, and export structures, figures and DAT tables. Files, Terminal, and Jobs connect to the selected remote server through SSH/SFTP. Switch between English and Simplified Chinese in **Settings → Language**.
+MatHPC Workbench, formerly RemoteDrive-Term, is a local Windows workbench for remote SSH access, structure editing, job management, and results analysis. Its main uses are preparing and editing structures for first-principles calculations, analyzing VASP and CP2K outputs, and examining molecular dynamics trajectories from LAMMPS and other supported formats. Use the desktop interface to build supercells and slabs, set atom constraints, prepare CP2K inputs, plot energies, forces, stress and temperature, and export structures, figures and DAT tables. Files, Terminal, and Jobs connect to the selected remote server through SSH/SFTP. Switch between English and Simplified Chinese in **Settings → Appearance & language → Display language**.
+
+## Start from your data
+
+Choose **Open local workspace** to work with files on this PC. You can also add an SSH connection to browse a remote folder, check a job or open a terminal. The overview model responds to dragging and the arrow keys. Double-click it to reset the view.
+
+![Welcome screen with local and remote entry points and an interactive crystal](docs/images/231-welcome-en.png)
+
+The overview keeps your recent cases, watched jobs, folders and downloads together. Collapse the sidebar for more space. **Ctrl+F** focuses the filter in a file listing or finds text in the reader and editor.
+
+![Dark overview with synthetic data and quick links to cases and remote folders](docs/images/293-dashboard-dark-en.png)
+
+## Inspect a calculation
+
+Open a structure for a large 3D view. Pick a task in the side panel or use **Ctrl+K** to find a tool. In VASP, CP2K and LAMMPS analysis, use **Widen plot** to hide the sidebar temporarily. **Esc** restores it while the plot has focus.
 
 ![Structure workbench showing a synthetic Si–O–N framework and the material picker](docs/images/211-workspace-en.png)
+
+![CP2K energy and running average with source and record details](docs/images/251-cp2k-en.png)
 
 ## What you can do
 

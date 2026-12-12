@@ -1,3 +1,4 @@
+import {actionIcon,plotWidthControl} from './analysis-ui.mjs';
 import {showReview} from './result-review.mjs';
 import {figureStudioButton} from './analysis-figure.mjs';
 import {tabularCurve} from './plot-data.mjs';
@@ -28,7 +29,7 @@ export function mountLammpsAnalysis(root, options) {
         const element = doc.createElement(tag);
         if (className) element.className = className;
         if (label !== undefined) element.textContent = label;
-        return element;
+        return actionIcon(element,name);
     };
     const role = (element, name) => { element.dataset.la = name; return element; };
     const button = (label, name, handler) => {
@@ -217,6 +218,7 @@ export function mountLammpsAnalysis(root, options) {
             }
             if (best >= 0) selectRow(best);
         };
+        plotWidthControl(body,axes,tr);
         chart.append(axes, controls.canvas);
         left.append(chart, recordCard());
         if (segment.summary?.length) {

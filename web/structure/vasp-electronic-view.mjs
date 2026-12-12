@@ -85,7 +85,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     const resultTools=el('footer','rdt-result-footer');
     resultTools.append(bandDat,dosDat,originBox,mountFigureExport(doc,()=>model && ({
         kind:'electronic-'+model.mode,renderSvg:settings=>electronicFigure(model,settings)
-    }),saveChart));
+    }),saveChart,{studio:false}));
     const integral=mountDosIntegral({el,button,field,saveData,notice});
     integral.view.hidden=true;
     const comparison=mountBandComparison({el,button,field,select,saveData,saveChart,doc,notice,update:()=>render()});

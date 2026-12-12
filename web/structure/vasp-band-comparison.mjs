@@ -93,7 +93,7 @@ export function mountBandComparison({el,button,field,select,saveData,saveChart,d
             notice(result?.cancelled ? '已取消保存。' : '能带对比数据已保存。');
         } catch(error) {notice(error.message);}
     });
-    const exportBox=mountFigureExport(doc,()=>model && ({kind:'bands-compare',renderSvg:settings=>bandComparisonFigure(markedComparison(model,selected),settings)}),saveChart);
+    const exportBox=mountFigureExport(doc,()=>model && ({kind:'bands-compare',renderSvg:settings=>bandComparisonFigure(markedComparison(model,selected),settings)}),saveChart,{studio:false});
     panel.append(el('summary','','能带对比'),field('对比能带文件',path),field('对比布局',mode),notes,summary,measurements,picture,data,exportBox);
     mode.addEventListener('change',update);
     panel.addEventListener('toggle',update);

@@ -7,6 +7,7 @@
 // Set RDT_SURFACE_ONLY=1 to verify slab modeling and capture its guide images.
 // Set RDT_DEPTH_ONLY=1 to verify optical blur and capture its guide images.
 // Set RDT_RENAME_ONLY=1 to verify remote rename and capture its guide images.
+// Set RDT_PHASE3_ONLY=1 for case summaries, publication plots, working-copy changes and scheduler progress.
 // Set RDT_DOC_SCREENSHOTS to a writable directory to capture screenshots of the synthetic fixture.
 // RDT_CHROMIUM_PROFILE_PARENT sets a scratch directory. RDT_CHROMIUM_NO_SANDBOX=1 is an opt-in
 // for running these trusted assets without Chromium sandboxing when the sandbox is unavailable.
@@ -321,7 +322,15 @@ function fixture() {
                     case 'jobs': value = {text:'17012|silicon-relax|RUNNING|compute|1|node01|16|00:32:00|'}; break;
                     case 'jobHistory': value={text:'17300|finished-fixture|COMPLETED|0:0|00:30:00|compute|1|8|node01|00:00:00'};break;
                     case 'jobUsage': value={text:'17300|finished-fixture|COMPLETED|2026-12-01T00:00|2026-12-01T00:30|00:30:00|1|8|00:00:00'};break;
-                    case 'jobDetail': value = {text:'JobId=17012 JobName=silicon-relax JobState=RUNNING NumNodes=1 NumCPUs=16 RunTime=00:32:00 '+
+                    case 'jobDetail':
+                        if (process.env.RDT_PHASE3_ONLY==='1') {
+                            value={text:args.scheduler==='pbs' ?
+                                'Job Id: 17012.demo\n    job_state = R\n    Output_Path = demo:/fixture/reference/OUTCAR\n    Variable_List = PBS_O_WORKDIR=/fixture/refe\n\trence,PBS_O_HOME=/fixture\n' :
+                                'JobId='+args.id+' JobName=silicon-md JobState='+(args.id==='17013' ? 'PENDING' : 'RUNNING')+
+                                ' NumNodes=1 NumCPUs=16 RunTime=00:32:00 WorkDir=/fixture/reference StdOut=/fixture/reference/slurm-17012.out'};
+                            break;
+                        }
+                        value = {text:'JobId=17012 JobName=silicon-relax JobState=RUNNING NumNodes=1 NumCPUs=16 RunTime=00:32:00 '+
                         (process.env.RDT_RELIABILITY_ONLY==='1' ? 'WorkDir=/fixture/Si relaxation StdOut=/fixture/Si relaxation/job.out' : 'WorkDir=/fixture StdOut=/fixture/slurm-17012.out')}; break;
                     case 'getPosition':
                         if (args.path===lockedPreview) {
@@ -373,6 +382,10 @@ function fixture() {
                     }
                     case 'list': {
                         if (process.env.RDT_RELIABILITY_ONLY==='1' && args.path===lammpsLog) {value={file:lammpsLog};break;}
+                        if (process.env.RDT_RELIABILITY_ONLY==='1' && args.path==='/fixture/Si relaxation') {
+                            assert.equal(args.noRecent,true);
+                            value={path:args.path,entries:[]};break;
+                        }
                         assert.ok(['/',root,refFolder,scfFolder].includes(args.path));
                         const entries=[...files].filter(([p])=>path.posix.dirname(p)===args.path).map(([p,text])=>({
                             name:path.posix.basename(p),size:Buffer.byteLength(text),dir:false,modified:1700000000000
@@ -395,6 +408,10 @@ function fixture() {
                         break;
                     }
                     case 'structureStat': {
+                        if (process.env.RDT_RELIABILITY_ONLY==='1' && args.path==='/fixture/Si relaxation/job.out') {
+                            assert.equal(args.noRecent,true);
+                            reply(res,'application/json',JSON.stringify({error:'文件不存在'}));return;
+                        }
                         if (/^\/fixture\/(?:KPOINTS|INCAR|POSCAR|CONTCAR)\.broken$/.test(args.path)) {
                             reply(res,'application/json',JSON.stringify({error:'文件不存在'}));return;
                         }
@@ -655,7 +672,7 @@ async function exercise(cdp, f) {
             tabs.every(tab=>tab.width>0 && tab.left>=tools.left && tab.right<=tools.right+1 && tab.bottom<innerHeight-100);
     })()`;
 
-    if (process.env.RDT_LOCAL_ONLY==='1') {
+    if (process.env.RDT_LOCAL_ONLY==='1' || process.env.RDT_PHASE3_ONLY==='1') {
         const room=require('../electron/local-workspace.js').createLocalWorkspace();
         const folder=await fs.mkdtemp(path.join(os.tmpdir(),'workbench-local-'));
         const demo=path.join(folder,'Simulation files');
@@ -694,6 +711,11 @@ async function exercise(cdp, f) {
             await click('#localFiles');
             await wait('file scope','document.querySelectorAll(".local-row").length===2');
             await click('#localFolder');await ready();
+            if (process.env.RDT_PHASE3_ONLY==='1') {
+                await require('./research-live.cjs')({fs,path,assert,cdp,click,open,wait,screenshot,button,clickText,atomTableTab,setRanges,nav,
+                    demo,back,f,sid,refOutcar,outcarStep,testOutcar,cp2k:cp2kFiles[cp2kLog],lammps:lammpsTranscript});
+                return;
+            }
             await capture('190-local-workspace','191-local-workspace-en','.local-desk');
             await open('reference');
             await wait('subfolder','!!document.querySelector(".local-name[title=\\"SrTiO3.vasp\\"]")');
@@ -1871,6 +1893,7 @@ async function exercise(cdp, f) {
         console.log('PASS job accounting: zero core-hours are valid and reversed dates are rejected');
         await clickText('#jobsResult button','详情 / 操作');
         await wait('job detail preserves spaces','document.querySelector("#jobGrouped")?.textContent.includes("/fixture/Si relaxation/job.out")');
+        await wait('missing job output does not hide details','document.querySelector("#jobProgress")?.innerText.includes("文件不存在")');
         await cdp.eval('window.savedReliabilityOpenDir=openDir;openDir=(server,path)=>window.openedReliabilityDir=path');
         await clickText('#jobActions button','打开工作目录');
         assert.equal(await cdp.eval('window.openedReliabilityDir'),'/fixture/Si relaxation');
@@ -3980,6 +4003,10 @@ async function exercise(cdp, f) {
         await click(section+' button');
         await wait('scientific SVG saved for '+name,`window.fixture.saves.at(-1)?.name.endsWith(${q('-'+name+'.svg')})`);
         assert.match((await saves()).at(-1).text,label);
+        await click(section+' .rs-studio-open');
+        await wait('studio embedded in '+name,'document.querySelector("dialog.rs-studio[open] img")?.naturalWidth===1440');
+        await click('dialog.rs-studio [data-rs=close]');
+        await wait(name+' remains open','!document.querySelector("dialog.rs-studio") && !!document.querySelector('+q(panel+' dialog[open]')+')');
     }
     async function verifyTemplate(panel,name,label,alternate) {
         const section=panel+' .rdt-analysis-presets';

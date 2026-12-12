@@ -102,6 +102,7 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
         const mdComplete = (run.kind !== 'md' && !step.md) || step.thermoComplete || step.loopComplete;
         const energyComplete = Object.hasOwn(step.data,'toten') && (step.energyPair || step.loopComplete || run.finished || boundary);
         if (energyComplete && (mdComplete || boundary || run.finished && !step.md)) {
+            delete run.pendingIonicStep;
             if (step.magTotal?.iter === step.scfCount) {
                 const v = step.magTotal.values;
                 if (v.length===1 && run.settings.noncollinear !== true) step.data.magTotal = v[0];
@@ -131,6 +132,7 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
         } else if (step.scfCount || step.md || Object.keys(step.data).length) {
             run.partial = true;
             if (!run.incompleteScf || !run.count) run.incompleteScf = step;
+            run.pendingIonicStep={step:step.step,scfCount:step.scfCount};
         }
         step = electronic = undefined;
     }
@@ -260,7 +262,13 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
         }
         if (!step) return;
         if (/aborting loop because EDIFF is reached/i.test(line)) { step.scfConverged = true; return; }
-        if (/^LOOP\+\s*:/i.test(line)) { step.loopComplete = true; return; }
+        if (/^LOOP\+\s*:/i.test(line)) {
+            step.loopComplete = true;
+            const real=/\breal time\s+(\S+)/i.exec(line);
+            const seconds=real && number(real[1]);
+            if (Number.isFinite(seconds) && seconds>0) step.elapsedSeconds=seconds;
+            return;
+        }
         if (/^ENERGY OF THE ELECTRON-ION-THERMOSTAT SYSTEM/i.test(line)) {
             phase = 'thermo'; step.md = true; run.kind = 'md'; step.refs.thermo = ref; return;
         }

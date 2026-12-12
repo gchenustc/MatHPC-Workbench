@@ -59,8 +59,8 @@ export function compareStructures(left,right,{align,alignment = align ? 'origin'
     return {left,right:shifted,vectors,units:unitA,rms:rmsDistance,alignment,reference,periodic,translation};
 }
 
-export function compareWorkingCopy({original,frame,replicaIds,removedIds}) {
-    const result=compareStructures(original,frame,{editedCopy:true});
+export function compareWorkingCopy({original,frame,replicaIds,removedIds},{periodic=false}={}) {
+    const result=compareStructures(original,frame,{editedCopy:true,periodic});
     const before=new Map(),after=new Map(),counts=new Map();
     const present=new Set(result.vectors.map(row=>String(row.id)));
     function mark(target,index,kind) {
@@ -71,7 +71,7 @@ export function compareWorkingCopy({original,frame,replicaIds,removedIds}) {
     for (const row of result.vectors) {
         const a=original.atoms[row.i],b=frame.atoms[row.j];
         if (a.element!==b.element) mark(after,row.j,'element');
-        if (JSON.stringify(a.movable ?? null)!==JSON.stringify(b.movable ?? null)) mark(after,row.j,'constraint');
+        if ([0,1,2].some(axis=>(a.movable?.[axis]===false)!==(b.movable?.[axis]===false))) mark(after,row.j,'constraint');
         if (row.distance>1e-7) mark(after,row.j,'moved');
     }
     original.atoms.forEach((atom,i)=>{

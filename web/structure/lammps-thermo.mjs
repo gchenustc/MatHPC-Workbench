@@ -9,7 +9,7 @@ const lengths = new Set('lx ly lz xlo xhi ylo yhi zlo zhi xy xz yz cella cellb c
 const pressures = new Set('press pxx pyy pzz pxy pxz pyz'.split(' '));
 const counts = new Set('step elapsed elaplong atoms bonds angles dihedrals impropers nbuild ndanger part'.split(' '));
 const names = new Map(Object.entries({
-    poteng:'pe', kineng:'ke', toteng:'etotal', volume:'vol', e_vdwl:'evdwl', e_coul:'ecoul',
+    poteng:'pe', kineng:'ke', toteng:'etotal', volume:'vol', cpuleft:'cpuremain', e_vdwl:'evdwl', e_coul:'ecoul',
     e_pair:'epair', e_bond:'ebond', e_angle:'eangle', e_dihed:'edihed', e_impro:'eimp',
     e_mol:'emol', e_long:'elong', e_tail:'etail', e_couple:'ecouple', e_conserve:'econserve',
 }));
@@ -208,6 +208,7 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
         return segment;
     }
     function close(complete=false) {
+        if (segment || complete) ctx.runRequest=null;
         if (segment?.rows.length) {
             segment.complete = complete;
             segments.push(segment);
@@ -245,6 +246,15 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
             if (values[i] === null) bad.push(name);
         });
         if (bad.length) warn(line,'Missing or invalid numeric value: '+bad.join(', '));
+        if (!segment.rows.length && ctx.runRequest) {
+            const {steps,upto}=ctx.runRequest;
+            const elapsed=values[segment.columns.findIndex(c=>c.key==='elapsed')];
+            if (Number.isSafeInteger(step) && (upto || elapsed==null || elapsed===0)) {
+                const target=upto ? steps : step+steps;
+                if (Number.isSafeInteger(target) && target>step) segment.targetStep=target;
+            }
+            ctx.runRequest=null;
+        }
         const prior=segment.rows.at(-1);
         if (startsNewRun(prior,step,time)) {
             const previous = segment;
@@ -324,7 +334,7 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
         if (!s || s.startsWith('#')) continue;
         if (warning.test(s) || error.test(s)) {
             warn(line,s);
-            if (error.test(s)) { candidate=null; finish(false,line); ctx.running=false; }
+            if (error.test(s)) { candidate=null; finish(false,line); ctx.running=false; ctx.runRequest=null; }
             continue;
         }
         if (candidate) {acceptHeader(candidate,s,lines[i+1]);candidate=null;}
@@ -405,6 +415,8 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
         }
         if (['run','rerun','minimize'].includes(cmd) || /^Setting up .* (?:run|minimization)\b/i.test(s)) {
             finish(); ctx.running=true;
+            if (['run','rerun','minimize'].includes(cmd)) ctx.runRequest=cmd==='run' && /^\d+$/.test(arg) && Number.isSafeInteger(+arg) &&
+                !tokens.includes('every') ? {steps:+arg,upto:tokens.includes('upto')} : null;
             ctx.kind=cmd==='minimize' || / minimization\b/i.test(s) ? 'minimize'
                 : cmd==='rerun' || /rerun/i.test(s) ? 'unknown' : 'md';
             continue;
@@ -526,6 +538,7 @@ export function mappedLammpsThermoReport(report,mappings) {
                 ...(!next && failed && {failed,failureLine}),
                 startLine:start ? rows[0].line : source.startLine,
                 endLine:rows.at(-1).endLine ?? rows.at(-1).line,
+                ...(splitByMapping && source.targetStep && {targetStep:undefined}),
                 complete:!next && source.complete,summary:next ? [] : source.summary});
             if (next) diagnostics.push({line:next.line,message:restartMessage,mappedRestart:true});
             start=i;

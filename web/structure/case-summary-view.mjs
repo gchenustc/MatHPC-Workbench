@@ -1,0 +1,347 @@
+import {calculationSource,outputCandidates,validBasename} from './calculation-source.mjs';
+import {resultsDat,metricNames,metricIdentity} from './calculation-summary.mjs';
+import {researchUI,metricText,resultStatus,convergenceText,resultLabels,setNote} from './research-ui.mjs';
+import {plotColors} from './vasp-output-plot.mjs';
+
+const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+const base=path=>path.split('/').at(-1) || '/';
+export function sortResults(rows,key,direction) {
+    const get=r=>key==='termination' ? resultStatus(r) : key==='folder' ? r.label || r.folder : r[key];
+    return [...rows].sort((a,b)=>{
+        const metric=metricNames.includes(key);
+        const x=metric ? a.metrics?.[key] : get(a),y=metric ? b.metrics?.[key] : get(b);
+        if (x==null || y==null) return Number(x==null)-Number(y==null);
+        if (metric) return collator.compare(metricIdentity(x),metricIdentity(y)) || direction*(x.value-y.value);
+        return direction*(typeof x==='number' ? x-y : collator.compare(x,y));
+    });
+}
+
+export function showCaseSummary(doc,api) {
+    const {btn,el,field,input,select,row,dialog,tr,ref,text}=researchUI(doc);
+    const labels=resultLabels(tr);
+    const reader=calculationSource(api);
+    const {panel,main,signal}=dialog('rs-cases',tr('多算例汇总','Case summary'),api.title+' · '+api.folder);
+    const nameOf=path=>path===api.folder ? base(path) : path.substring(api.folder==='/' ? 1 : api.folder.length+1);
+    const folderSet=new Map(),checked=new Set();
+    const current=api.folder;
+    const layout=el('div','rs-cases-layout'),filters=el('aside','rs-card rs-case-folders'),right=el('section','rs-case-results');
+    const folderTools=el('div','rs-folder-options'),folderList=el('div','rs-folder-list');
+    const folderLabel=el('strong'),search=input('search','folder-filter',{placeholder:tr('筛选目录','Filter folders')});
+    const format=select('engine',[['',tr('自动识别','Auto detect')],...['VASP','CP2K','LAMMPS'].map(k=>[k,k])]);
+    const exact=input('text','exact-name',{placeholder:tr('自动查找，可指定文件名','Auto or exact filename'),maxLength:254});
+    const checkAll=btn(tr('全选','All'),'all-folders',()=>toggleFolders(true),'plain');
+    const checkNone=btn(tr('全不选','None'),'no-folders',()=>toggleFolders(false),'plain');
+    const start=btn(tr('开始扫描','Scan folders'),'scan',scan,'primary');
+    const cancel=btn(tr('停止','Stop'),'cancel',()=>job?.abort(),'plain');
+    const progress=ref(el('progress'),'progress'),feedback=ref(el('p','rs-note'),'notice');
+    feedback.setAttribute('role','status');progress.hidden=cancel.hidden=true;
+    const allRuns=input('checkbox','all-runs');
+    const filter=input('search','filter',{placeholder:tr('筛选目录、文件或程序','Filter folder, file or engine')});
+    const exportData=btn(tr('导出 DAT','Export DAT'),'export',save);
+    const metric=select('quantity',metricNames.map(k=>[k,labels[k]]));
+    const units=select('metric-group',[]);
+    const unitsLabel=field(tr('量与单位','Quantity and unit'),units);
+    const overlay=btn(tr('叠加曲线','Overlay curves'),'plot',plot,'primary');
+    const count=el('strong','rs-count');
+    const options=el('div','rs-case-actions');
+    options.append(row(count,field(tr('所有运行段','All runs'),allRuns),filter,exportData),
+        row(field(tr('对比量','Compare'),metric),unitsLabel,overlay));
+    const tableHost=el('div','rs-table-box'),empty=el('div','rs-case-empty');
+    const hint=el('p','rs-sub',tr('每个文件默认取最后一段的最后一条记录。缺值用 — 表示。同一物理量和单位内排序。点击文件名打开详细分析。',
+        'The last record of the last run in each file is shown by default. Missing values appear as —. Values sort within matching quantities and units. Click a file to open its analysis.'));
+    const legend=el('p','rs-sub',tr('TOTEN 为自由能，Epot 为势能，Etot 为总能。Pext 为外压。max |Fᵢ| 是最大分量，max |F| 是最大原子力模。SCF 分数为 CP2K 明确报告的收敛次数 / 报告总数。',
+        'TOTEN is free energy, Epot potential energy, Etot total energy and Pext external pressure. max |Fᵢ| is the largest force component and max |F| the largest atomic force magnitude. CP2K SCF fractions count converged results out of explicit reports.'));
+    const pages=row();pages.classList.add('rs-pages');
+    const status=row(progress,feedback,cancel);status.classList.add('rs-scan-status');
+    const what=el('p','rs-sub',tr('自动查找 OUTCAR、log.lammps、*.log、*.out 和常用标准输出。自定义名称可直接填入。只读所选目录，不递归扫描。',
+        'Searches for OUTCAR, log.lammps, *.log, *.out and common stdout files. Enter a custom name if needed. Only the checked folders are read, without recursion.'));
+    folderTools.append(folderLabel,search,row(checkAll,checkNone));
+    filters.append(folderTools,folderList,field(tr('文件名（可选）','Filename (optional)'),exact),
+        field(tr('输出类型','Output type'),format),what,start);
+    right.append(options,hint,status,empty,tableHost,pages,legend);
+    layout.append(filters,right);main.append(layout);
+    let results=[],job,sortKey='folder',direction=1,page=0,scanned=false,warning='';
+    const picked=new Set(),pageSize=100;
+    signal.addEventListener('abort',()=>{job?.abort();reader.stop();},{once:true});
+    function busy(value) {
+        filters.inert=value;
+        cancel.hidden=!value;progress.hidden=!value;
+        if (value) progress.removeAttribute('value');
+        enable();
+    }
+    function note(value,err=false) {setNote(feedback,value,err);}
+    function visibleFolders() {
+        return [...folderSet.keys()].filter(p=>nameOf(p).toLowerCase().includes(search.value.trim().toLowerCase()));
+    }
+    function updateTitle() {
+        folderLabel.textContent=tr('已选目录 ','Selected folders ')+checked.size+' / '+folderSet.size;
+        start.disabled=!checked.size;
+    }
+    function toggleFolders(value) {
+        for (const path of visibleFolders()) value ? checked.add(path) : checked.delete(path);
+        folders();
+    }
+    let limit=120;
+    function folders() {
+        folderList.replaceChildren();
+        const matching=visibleFolders();
+        for (const path of matching.slice(0,limit)) {
+            const box=input('checkbox','folder',{checked:checked.has(path)});
+            const label=field(path===current ? tr('当前目录','Current folder') : nameOf(path),box,path);
+            box.onchange=()=>{box.checked ? checked.add(path) : checked.delete(path);updateTitle();};
+            const line=row(label);
+            if (path!==current && !folderSet.get(path)) {
+                const more=btn('+','expand',async()=>{
+                    if (job) return;
+                    job=new AbortController();busy(true);
+                    try {
+                        const data=await reader.list(path,job.signal);
+                        job.signal.throwIfAborted();
+                        const added=addFolders(path,data.entries || []);
+                        folderSet.set(path,true);
+                        note(added ? tr('新增子目录 ','Added subfolders ')+added : tr('没有其他子目录。','No other subfolders.'));
+                        folders();
+                    } catch(e){if (!job.signal.aborted) note(text(e.message),true);}
+                    finally {job=null;busy(false);}
+                },'plain');
+                more.title=tr('列出此目录的下一层','List one level deeper');
+                more.setAttribute('aria-label',more.title+' '+nameOf(path));
+                line.append(more);
+            }
+            folderList.append(line);
+        }
+        if (matching.length>limit) folderList.append(btn(tr('显示更多','Show more'),'more',()=>{limit+=120;folders();}));
+        updateTitle();
+    }
+    function addFolders(path,entries) {
+        const start=folderSet.size;
+        for (const d of entries.filter(e=>e.dir && !e.link && validBasename(e.name)).sort((a,b)=>collator.compare(a.name,b.name))) {
+            const full=api.join(path,d.name);
+            if (!folderSet.has(full)) folderSet.set(full,false);
+        }
+        return folderSet.size-start;
+    }
+    search.oninput=()=>{limit=120;folders();};
+    function matchingRows() {
+        const q=filter.value.trim().toLowerCase();
+        return results.filter(r=>(allRuns.checked || r.last) &&
+            (!q || [r.folder,r.name,r.engine,r.mode].some(x=>x?.toLowerCase().includes(q))));
+    }
+    function visibleRows() {
+        return sortResults(matchingRows().filter(r=>!units.value || metricIdentity(r.metrics?.[metric.value])===units.value),sortKey,direction);
+    }
+    function updateGroups() {
+        const selected=units.value;
+        const ids=new Set(matchingRows().map(r=>metricIdentity(r.metrics?.[metric.value])));
+        units.replaceChildren(new doc.defaultView.Option(tr('全部','All'),''));
+        for (const id of [...ids].filter(Boolean).sort(collator.compare)) units.append(new doc.defaultView.Option(id,id));
+        units.value=ids.has(selected) ? selected : '';
+        unitsLabel.hidden=ids.size<2;
+    }
+    const selection=()=>visibleRows().filter(r=>picked.has(r));
+    function enable() {
+        const visible=visibleRows(),selected=visible.filter(r=>picked.has(r));
+        count.textContent=selected.length+' / '+visible.length+tr(' 条',' rows');
+        exportData.disabled=Boolean(job) || !selected.length;
+        overlay.disabled=Boolean(job) || !selected.some(r=>r.metrics?.[metric.value]);
+        tableHost.querySelectorAll('button.rs-file').forEach(b=>b.disabled=Boolean(job));
+    }
+    function cell(r,key) {
+        if (key==='scf') return convergenceText(r,labels);
+        if (key==='termination') {
+            if (r.error) return r.error;
+            return [labels[resultStatus(r)],r.failureLine && 'L'+r.failureLine,r.outside && tr('段外错误 L','Outside table L')+r.outside.join(', '),
+                r.partial && tr('部分记录不完整','Partial records')].filter(Boolean).join(' · ');
+        }
+        if (key==='optimization') return r.stop || labels[r.optimization] || '—';
+        if (key==='folder') return r.label;
+        if (key==='mode') return r.evaluations ? tr('力评估','Force evaluation') : labels[r.mode] || r.mode || '—';
+        return r[key] ?? '—';
+    }
+    function paint() {
+        updateGroups();
+        const visible=visibleRows(),active=visible.filter(r=>picked.has(r));
+        enable();
+        tableHost.replaceChildren();pages.replaceChildren();
+        tableHost.hidden=legend.hidden=!visible.length;empty.hidden=!!visible.length;
+        empty.textContent=visible.length ? '' : scanned ? tr('没有符合筛选条件的记录。','No matching rows.') :
+            tr('选择左侧算例目录并开始扫描。可用 + 加入更深一层的目录。','Choose folders to scan. Use + to add another level of subfolders.');
+        if (!visible.length) return;
+        const table=ref(el('table','rs-table'),'results'),head=table.createTHead().insertRow();
+        const all=input('checkbox','all-rows',{checked:active.length===visible.length,indeterminate:!!active.length && active.length<visible.length});
+        all.setAttribute('aria-label',tr('选择所有筛选结果','Select all filtered rows'));
+        all.onchange=()=>{for (const r of visible) all.checked ? picked.add(r) : picked.delete(r);paint();};
+        const corner=el('th');corner.append(all);head.append(corner);
+        const columns=['folder','name','engine','segment','mode','step',metric.value,'scf','optimization','termination',
+            ...metricNames.filter(k=>k!==metric.value),'count'];
+        for (const key of columns) {
+            const th=el('th');
+            const b=btn(labels[key]+(sortKey===key ? direction>0 ? ' ↑':' ↓' : ''),'sort-'+key,()=>{
+                direction=key===sortKey ? -direction : 1;sortKey=key;page=0;paint();
+            },'plain');
+            th.setAttribute('aria-sort',sortKey!==key ? 'none' : direction>0 ? 'ascending':'descending');
+            th.append(b);head.append(th);
+        }
+        const body=table.createTBody();
+        page=Math.max(0,Math.min(page,Math.ceil(visible.length/pageSize)-1));
+        for (const r of visible.slice(page*pageSize,(page+1)*pageSize)) {
+            const line=body.insertRow(),cb=input('checkbox','case',{checked:picked.has(r)});
+            cb.setAttribute('aria-label',r.label+' '+(r.name || '')+' '+(r.segment || ''));
+            cb.onchange=()=>{
+                cb.checked ? picked.add(r) : picked.delete(r);
+                const n=visible.filter(x=>picked.has(x)).length;
+                all.checked=n===visible.length;all.indeterminate=n>0 && n<visible.length;enable();
+            };
+            line.insertCell().append(cb);
+            for (const key of columns) {
+                const td=line.insertCell(),m=r.metrics?.[key];
+                if (key==='name' && r.path && !r.error) {
+                    const open=btn(r.name,'open-file',()=>{panel.close();api.open(r.engine,r.path);},'rs-file plain');
+                    open.disabled=Boolean(job);open.title=r.path;td.append(open);
+                } else if (m) {
+                    td.append(el('strong','',metricText(m)),el('small','',m.quantity));td.title=m.quantity+' = '+m.value+' '+m.unit;
+                } else {
+                    const value=cell(r,key);
+                    td.textContent=value;
+                    td.title=key==='folder' ? r.folder : String(value);
+                    if (key==='termination' || key==='scf' || key==='optimization') {
+                        td.className='rs-state';
+                        td.dataset.state=key==='termination' ? resultStatus(r) : r[key];
+                    }
+                }
+            }
+        }
+        tableHost.append(table);
+        if (visible.length>pageSize) {
+            const prev=btn('‹','prev',()=>{page--;paint();}),next=btn('›','next',()=>{page++;paint();});
+            prev.disabled=!page;next.disabled=(page+1)*pageSize>=visible.length;
+            pages.append(prev,el('span','',String(page+1)+' / '+Math.ceil(visible.length/pageSize)),next);
+        }
+    }
+    function push(rows) {
+        for (const [i,r] of rows.entries()) {
+            const item={...r,label:nameOf(r.folder),last:i===rows.length-1};
+            results.push(item);picked.add(item);
+        }
+    }
+    async function scan() {
+        if (job || !checked.size) return;
+        const filename=exact.value.trim(),engine=format.value;
+        if (filename && !validBasename(filename)) return note(tr('文件名请勿包含目录。','Enter a filename without a path.'),true);
+        const dirs=[...checked];
+        results=[];picked.clear();page=0;scanned=false;filter.value='';units.value='';
+        job=new AbortController();
+        const s=job.signal;
+        busy(true);paint();
+        let done=0,lastPaint=0,skipped=0;
+        const missing=tr('未找到可识别的输出，请指定文件名或类型。','No recognized output. Specify a filename or type.');
+        try {
+            for (const folder of dirs) {
+                const caption=String(done+1)+' / '+dirs.length+' · '+nameOf(folder);
+                note(caption);
+                progress.max=dirs.length;progress.value=done;
+                const before=results.length;
+                try {
+                    const listing=await reader.list(folder,s);
+                    s.throwIfAborted();
+                    const entries=listing.entries || [];
+                    const files=filename ? entries.filter(e=>!e.dir && !e.link && e.name===filename) : outputCandidates(entries);
+                    if (listing.truncated) skipped++;
+                    if (filename && listing.truncated && !files.length) files.push({name:filename});
+                    for (const [i,file] of files.entries()) {
+                        const {name}=file;
+                        note(caption+' / '+name);
+                        try {
+                            const rows=await reader.read({folder,name,engine:filename ? engine : ''},s,{progress:({loaded,total})=>{
+                                progress.value=done+(i+loaded/total)/files.length;
+                            }});
+                            s.throwIfAborted();
+                            if (rows.length && (!engine || rows[0].engine===engine)) push(rows);
+                        } catch(e) {
+                            s.throwIfAborted();
+                            push([{folder,name,error:text(e.message)}]);
+                        }
+                    }
+                    if (results.length===before) push([{folder,name:filename,error:missing}]);
+                } catch(e) {
+                    s.throwIfAborted();push([{folder,name:filename,error:text(e.message)}]);
+                }
+                done++;
+                if (performance.now()-lastPaint>250) {paint();lastPaint=performance.now();}
+            }
+        } catch(e) {if (!s.aborted) note(text(e.message),true);}
+        finally {
+            reader.stop();job=null;scanned=true;busy(false);paint();
+            if (!signal.aborted) {
+                const errors=results.filter(r=>r.error).length;
+                note([s.aborted ? tr('已停止，保留已读取的结果','Stopped. Results retained') : tr('已扫描','Scanned'),
+                    done+' / '+dirs.length+tr(' 个目录',' folders'),
+                    errors ? errors+tr(' 项未读取',' unread') : '',skipped ? tr('部分目录列表不完整','Some listings were truncated') : warning].filter(Boolean).join(' · '),!!errors || !!skipped);
+            }
+        }
+    }
+    async function save() {
+        const rows=selection();if (!rows.length || job) return;
+        exportData.disabled=true;
+        try {
+            const result=await api.save('case-summary.dat',resultsDat(rows));
+            note(result?.cancelled ? tr('已取消保存。','Save canceled.') : tr('已导出 ','Exported ')+rows.length+tr(' 条记录。',' rows.'));
+        } catch(e) {note(text(e.message),true);}
+        finally {enable();}
+    }
+    async function plot() {
+        if (job) return;
+        const key=metric.value, rows=selection().filter(r=>r.metrics?.[key]);
+        if (!rows.length) return;
+        const unit=metricIdentity(rows[0].metrics[key]);
+        if (rows.some(r=>metricIdentity(r.metrics[key])!==unit) || rows.length>1 && rows.some(r=>/\?|\^dim/.test(r.metrics[key].unit)))
+            return note(tr('仅可叠加物理量和已知单位一致的曲线。请调整勾选。','Select matching quantities with the same known units.'),true);
+        if (rows.length>24) return note(tr('一次最多叠加 24 条曲线。','Select up to 24 curves at a time.'),true);
+        job=new AbortController();const s=job.signal;busy(true);
+        const curves=[];let byStep;
+        try {
+            const files=new Map();
+            for (const r of rows) {
+                if (!files.has(r.path)) files.set(r.path,[]);
+                files.get(r.path).push(r);
+            }
+            const traces=new Map();
+            for (const group of files.values()) {
+                const r=group[0];
+                note(tr('核对曲线 ','Verifying series ')+r.label+' / '+r.name);
+                const next=await reader.read(r,s,{trace:{metric:key,segments:group.map(item=>item.segment)}});
+                for (const row of group) traces.set(row,next.find(item=>item.segment===row.segment)?.curve);
+            }
+            for (const r of rows) {
+                const data=traces.get(r);
+                if (!data) throw Error(tr('数据已更改，请重新扫描。','Data changed. Scan again.'));
+                if (byStep!==undefined && data.byStep!==byStep)
+                    throw Error(tr('步号和记录序号不能直接叠加。','Step and record indices cannot share an axis.'));
+                byStep=data.byStep;
+                curves.push({...data,label:r.label+' / '+r.name+' #'+r.segment,color:plotColors[curves.length%plotColors.length]});
+            }
+            const {showFigureStudio}=await import('./figure-studio.mjs');
+            s.throwIfAborted();
+            showFigureStudio(doc,{title:labels[key],xLabel:byStep ? labels.step:tr('记录序号','Record'),yLabel:unit,
+                kind:'case-comparison',curves},api.saveChart,panel);
+            note(rows.length<selection().length ? tr('已跳过缺少所选量的记录。','Skipped rows without the selected quantity.') : '');
+        } catch(e) {
+            note(s.aborted ? tr('已停止。','Stopped.') : e.sourceChanged ? tr('输出文件已变化，请重新扫描。','A source changed. Scan again.') : text(e.message),true);
+        } finally {reader.stop();job=null;busy(false);}
+    }
+    for (const node of [allRuns,filter]) node.oninput=()=>{page=0;paint();};
+    metric.onchange=()=>{units.value='';page=0;paint();};
+    units.onchange=()=>{page=0;paint();};
+    panel.showModal();
+    folderSet.set(current,true);addFolders(current,api.entries);
+    const pre=api.selected || new Set();
+    for (const path of folderSet.keys()) if (pre.has(path)) checked.add(path);
+    if (!checked.size) {
+        if (outputCandidates(api.entries).length || folderSet.size===1) checked.add(current);
+        for (const path of folderSet.keys()) if (path!==current && !base(path).startsWith('.') && checked.size<20) checked.add(path);
+    }
+    if (api.truncated) warning=tr('本目录列表不完整，可进入子目录重试。','Listing truncated. Open a subfolder to narrow the scan.');
+    folders();paint();
+    if (warning) note(warning,true);
+    return panel;
+}

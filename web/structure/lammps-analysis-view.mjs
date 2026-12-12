@@ -1,4 +1,6 @@
 import {showReview} from './result-review.mjs';
+import {figureStudioButton} from './analysis-figure.mjs';
+import {tabularCurve} from './plot-data.mjs';
 import * as thermo from './lammps-thermo.mjs';
 import {thermoEnvelope} from './lammps-rows.mjs';
 import {paintOutcarPlot, plotColors} from './vasp-output-plot.mjs';
@@ -350,7 +352,12 @@ export function mountLammpsAnalysis(root, options) {
         });
         controls.save = save;
         save.disabled = saving || !onSaveDat;
-        box.append(field(tr('列范围','Columns'), mode), save);
+        const studio=figureStudioButton(doc,()=>{
+            const column=segment.columns[y];
+            return {title:'LAMMPS · '+column.name,kind:'lammps-'+segment.id,xLabel:axisLabel(),yLabel:colLabel(column),
+                curves:[tabularCurve(segment.rows,rowX,row=>row.values[y],{label:column.name,color:plotColors[0]})]};
+        },options.onSaveChart);
+        box.append(field(tr('列范围','Columns'), mode), save,studio);
         return box;
     }
     function metadataCard() {

@@ -58,6 +58,7 @@ export function mountCaseOverview(container,{title,path,buckets,current,actions,
         pin.textContent=current?.pinned ? '取消首页置顶' : '置顶到首页';
     });
     controls.append(pin,button('刷新算例',actions.refresh),button('打开远程目录',actions.files));
+    if (actions.summary) controls.append(button('多算例汇总',actions.summary,'case-summary-open'));
     top.append(head,controls);
     root.append(top);
     const main=element('section','vout-panel rdt-case-continue');

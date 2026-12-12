@@ -1,0 +1,72 @@
+export function researchUI(doc) {
+    const win=doc.defaultView;
+    const english=(win.rdtLocale?.language || doc.documentElement.lang || '').startsWith('en');
+    const tr=(zh,en)=>english ? en : zh;
+    const text=value=>english ? win.rdtLocale?.text?.(value) ?? value : value;
+    const el=(tag,cls,label)=>{
+        const node=doc.createElement(tag);
+        if (cls) node.className=cls;
+        if (label!=null) node.textContent=label;
+        return node;
+    };
+    const row=(...children)=>{const node=el('div','rs-row');node.append(...children);return node;};
+    const ref=(node,key)=>{if (key) node.dataset.rs=key;return node;};
+    const btn=(label,key,action,cls='')=>{
+        const b=ref(el('button',cls,label),key);
+        b.type='button';b.onclick=action;return b;
+    };
+    const input=(type,key,attrs={})=>Object.assign(ref(el('input'),key),{type,...attrs});
+    const select=(key,items,value)=>{
+        const s=ref(el('select'),key);
+        for (const [id,label] of items) s.append(new win.Option(label,id));
+        if (value!=null) s.value=value;
+        return s;
+    };
+    const field=(label,control,tip)=>{
+        const node=el('label','rs-field'+(control.type==='checkbox' ? ' rs-check':''));
+        if (tip) node.title=tip;
+        if (control.type==='checkbox') node.append(control,el('span','',label));
+        else node.append(el('span','',label),control);
+        return node;
+    };
+    function dialog(cls,title,desc,parent=doc.body) {
+        const panel=el('dialog','rs-space rs-dialog '+cls);
+        panel.dataset.rdtVerbatim='';
+        panel.setAttribute('aria-label',title);
+        const header=el('header','rs-head'),main=el('div','rs-main');
+        const heading=el('div','rs-heading');
+        heading.append(el('h2','',title),el('p','rs-sub',desc));
+        const actions=row(btn(tr('关闭','Close'),'close',()=>panel.close(),'plain'));
+        header.append(heading,actions);
+        panel.append(header,main);parent.append(panel);
+        const abort=new AbortController();
+        panel.addEventListener('close',()=>{abort.abort();panel.remove();},{once:true});
+        return {panel,actions,main,signal:abort.signal};
+    }
+    return {doc,win,el,ref,btn,row,select,input,field,tr,text,dialog,english};
+}
+export const prettyNumber=(n,digits=9)=>Number.isFinite(n) ? String(Number(n.toPrecision(digits))) : '—';
+export const metricText=m=>m ? prettyNumber(m.value)+' '+m.unit : '—';
+export const setNote=(node,message,error=false)=>{
+    node.textContent=message || '';node.classList.toggle('rs-problem',error);
+    node.hidden=!message;
+};
+export function resultLabels(tr) {
+    return {
+        energy:tr('能量','Energy'),volume:tr('体积 / 面积','Volume / area'),pressure:tr('压力','Pressure'),
+        moment:tr('磁矩','Moment'),force:tr('最大力','Peak force'),temperature:tr('温度','Temperature'),
+        converged:tr('已收敛','Converged'),unconverged:tr('有未收敛','Not converged'),
+        unknown:tr('未报告','Unreported'),limit:tr('达到上限','At limit'),
+        end:tr('有结束记录','End recorded'),error:tr('异常','Error'),open:tr('未见结束','No end marker'),
+        md:'MD',relaxation:tr('结构优化','Relaxation'),static:tr('静态','Static'),minimize:tr('最小化','Minimization'),
+        other:tr('其他','Other'),step:tr('步号','Step'),segment:tr('段','Run'),count:tr('记录','Records'),
+        optimization:tr('优化','Optimization'),termination:tr('结束状态','Termination'),
+        folder:tr('算例目录','Case folder'),name:tr('来源文件','Source file'),mode:tr('类型','Type'),
+        engine:tr('程序','Engine'),scf:'SCF'
+    };
+}
+export const resultStatus=r=>r.error || r.failed ? 'error' : r.ended ? 'end' : 'open';
+export function convergenceText(r,labels) {
+    if (r.scfReports) return labels[r.scf]+' · '+(r.scfReports-r.scfFailures)+'/'+r.scfReports;
+    return (labels[r.scf] || '—')+(r.cycles ? ' · '+r.cycles : '');
+}

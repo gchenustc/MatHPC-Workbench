@@ -1,0 +1,34 @@
+import {summarizeCalculation} from './calculation-summary.mjs';
+
+// Reuse the range channel of the structure worker. A scan never receives an
+// SSH identity or an absolute OS path.
+let serial=0;
+const pending=new Map();
+const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
+self.onmessage=async ({data})=>{
+    if (data.chunk!=null) {
+        const delay=pending.get(data.chunk);
+        if (!delay) return;
+        pending.delete(data.chunk);
+        if (data.error) delay.reject(Error(data.error));else delay.resolve(new Uint8Array(data.buffer));
+        return;
+    }
+    const {id,size,engine,trace}=data;
+    const hashes=[];
+    const read=async (offset,length)=>{
+        const bytes=await new Promise((resolve,reject)=>{
+            const chunk=++serial;
+            pending.set(chunk,{resolve,reject});
+            self.postMessage({chunk,offset,length});
+        });
+        hashes.push(hex(await crypto.subtle.digest('SHA-256',bytes)));
+        return bytes;
+    };
+    try {
+        const progress=loaded=>self.postMessage({progress:{loaded,total:size}});
+        const runs=await summarizeCalculation(engine,{size,read,progress,trace});
+        const signature=hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(hashes.join(''))));
+        const buffers=runs.flatMap(r=>r.curve ? [r.curve.x.buffer,r.curve.y.buffer,r.curve.gaps.buffer]:[]);
+        self.postMessage({id,value:{runs,signature}},buffers);
+    } catch(e) {self.postMessage({id,error:e.message || String(e)});}
+};

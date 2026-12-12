@@ -736,7 +736,7 @@ public final class Bridge {
             if (!attrs.isReg()) throw new IOException("只支持普通文件");
             boolean allowLiveRead=Json.bool(p.get("cp2kLive")) || Json.bool(p.get("lammpsLive"));
             synchronized(this) { cleanupStructureSources(); structureSources.put(token, new StructureSource(server,path,attrs,channel,allowLiveRead)); installed=true; }
-            recent(server, path, false);
+            if (!Json.bool(p.get("noRecent"))) recent(server, path, false);
             return Json.object().put("source", token).put("size", attrs.getSize()).put("mtime", attrs.getMTime());
         } finally { if(!installed) channel.disconnect(); }
     }

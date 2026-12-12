@@ -59,46 +59,54 @@ export function figureSvg(model,{width=1600,height=940,transparent=false}={}) {
             '" fill="'+safeColor(region.color)+'" fill-opacity=".12"/>');
     for (const guide of guides) if (Number.isFinite(guide.x)) items.push('<path d="M '+px(guide.x)+' '+top+' V '+(top+h)+
         '" stroke="'+safeColor(guide.color)+'" stroke-dasharray="6 5" fill="none"/>');
-    for (const curve of curves) {
-        const {x,y,gaps}=curve,color=safeColor(curve.color);
-        const parts=[],markers=[];
-        let bucket=[],col=-1,open=false,segmentCount=0,last;
-        function keep(point) {
-            parts.push((open ? 'L' : 'M')+px(point.x).toFixed(2)+' '+py(point.y).toFixed(2));
-            open=true;segmentCount++;last=point;
-        }
-        function flush() {
-            for (const p of [...new Set(bucket)].sort((a,b)=>a.i-b.i)) keep(p);
-            bucket=[];
-        }
-        function finish() {
-            if (segmentCount===1) markers.push('<circle cx="'+px(last.x).toFixed(2)+'" cy="'+py(last.y).toFixed(2)+
-                '" r="'+(2.6*k)+'" fill="'+color+'"/>');
-            segmentCount=0;open=false;
-        }
-        for (let i=0;i<x.length;i++) {
-            if (!Number.isFinite(x[i]) || !Number.isFinite(y[i]) || gaps?.[i]) {
-                flush();finish();
-                if (!Number.isFinite(x[i]) || !Number.isFinite(y[i])) continue;
-            }
-            const next=Math.floor(px(x[i]));
-            if (next!==col) {flush();col=next;}
-            const point={i,x:x[i],y:y[i]};
-            if (!bucket.length) bucket=[point,point,point,point];
-            else {
-                if (point.y<bucket[1].y) bucket[1]=point;
-                if (point.y>bucket[2].y) bucket[2]=point;
-                bucket[3]=point;
-            }
-        }
-        flush();finish();
-        items.push('<path d="'+parts.join(' ')+'" fill="none" stroke="'+color+'" stroke-width="'+(1.65*k)+'"'+
-            (curve.dash ? ' stroke-dasharray="7 5"' : '')+'/>',markers.join(''));
-    }
+    for (const curve of curves) items.push(curveSvg(curve,px,py,k));
     items.push('</g>');
     if (note) items.push(text(tidy(note,Math.floor((width-35*k)/(font*.66))),left,height-13*k));
     items.push('</g></svg>');
     return items.join('');
+}
+
+// Both the quick export and the studio preserve the first, last and extreme samples
+// per pixel column, in source order. Never bridge a gap or discard a single point.
+export function curveSvg(curve,px,py,k,{lineWidth=1.65*k,markers:showPoints=false,clipWidth}={}) {
+    const {x,y,gaps}=curve,color=safeColor(curve.color);
+    const parts=[],markers=[];
+    let bucket=[],col=-1,open=false,segmentCount=0,last;
+    function keep(point) {
+        parts.push((open ? 'L' : 'M')+px(point.x).toFixed(2)+' '+py(point.y).toFixed(2));
+        if (showPoints) markers.push(dot(point));
+        open=true;segmentCount++;last=point;
+    }
+    function dot(p) {
+        return '<circle cx="'+px(p.x).toFixed(2)+'" cy="'+py(p.y).toFixed(2)+'" r="'+(2.6*k)+'" fill="'+color+'"/>';
+    }
+    function flush() {
+        for (const p of [...new Set(bucket)].sort((a,b)=>a.i-b.i)) keep(p);
+        bucket=[];
+    }
+    function finish() {
+        if (segmentCount===1 && !showPoints) markers.push(dot(last));
+        segmentCount=0;open=false;
+    }
+    for (let i=0;i<x.length;i++) {
+        if (!Number.isFinite(x[i]) || !Number.isFinite(y[i]) || gaps?.[i]) {
+            flush();finish();
+            if (!Number.isFinite(x[i]) || !Number.isFinite(y[i])) continue;
+        }
+        const column=Math.floor(px(x[i]));
+        const next=clipWidth ? Math.max(-1,Math.min(clipWidth+1,column)) : column;
+        if (next!==col) {flush();col=next;}
+        const point={i,x:x[i],y:y[i]};
+        if (!bucket.length) bucket=[point,point,point,point];
+        else {
+            if (point.y<bucket[1].y) bucket[1]=point;
+            if (point.y>bucket[2].y) bucket[2]=point;
+            bucket[3]=point;
+        }
+    }
+    flush();finish();
+    return '<path d="'+parts.join(' ')+'" fill="none" stroke="'+color+'" stroke-width="'+lineWidth+'"'+
+        (curve.dash ? ' stroke-dasharray="7 5"' : '')+'/>'+markers.join('');
 }
 
 export async function makeFigure(model,settings,doc=document) {
@@ -118,7 +126,22 @@ export async function makeFigure(model,settings,doc=document) {
     } finally {URL.revokeObjectURL(url);}
 }
 
-export function mountFigureExport(doc,model,save) {
+export function figureStudioButton(doc,model,save) {
+    const caption=doc.defaultView.rdtLocale?.text?.('科研绘图') || '科研绘图';
+    const button=Object.assign(doc.createElement('button'),{type:'button',textContent:caption,className:'rs-studio-open',hidden:!save});
+    let opening=false;
+    button.onclick=async()=>{
+        if (opening) return;
+        opening=true;
+        try {
+            const {showFigureStudio}=await import('./figure-studio.mjs');
+            if (button.isConnected && !button.disabled) showFigureStudio(doc,model(),save,button.closest('dialog') || doc.body);
+        } finally {opening=false;}
+    };
+    return button;
+}
+
+export function mountFigureExport(doc,model,save,{studio=true}={}) {
     const box=doc.createElement('details');box.className='rdt-figure-export';
     if (!save) {box.hidden=true;return box;}
     const formats=doc.defaultView.rdtNative?.saveAnalysisPdf ? ['PNG','SVG','PDF'] : ['PNG','SVG'];
@@ -147,5 +170,6 @@ export function mountFigureExport(doc,model,save) {
         finally {go.disabled=false;}
     };
     tools.append(field('图表格式',format),field('宽度 (px)',width),field('高度 (px)',height),field('图表透明背景',transparent),go);
+    if (studio) tools.append(figureStudioButton(doc,model,save));
     box.append(title,tools,status);return box;
 }

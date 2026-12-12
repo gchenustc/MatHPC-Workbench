@@ -115,3 +115,14 @@
 - 先后做了 2,181 次和 2,144 次逐字节追加对照，增量解析与从头解析结果一致。第二组已纳入 `test_local_workspace.js`。独立 Electron 演示副本使用空配置和合成数据，同时打开日志与结构窗口，关闭父工作区后继续读取 65 MiB 日志，补完第 266,241 条记录，核对原文再完整重读。没有连接真实服务器。
 
 单元回归 287 项通过，15 项缺少外部样本或工具跳过。完整 Edge、离线流程、CP2K、LAMMPS 专项及 12 组尺寸与缩放测试通过。手册图 190–199 只使用合成数据。保留 2.1.11，安装目录为 `E:\app\RemoteDrive\RemoteDrive-Term-App`，提交号见该目录的 `LOCAL-SOURCE-COMMIT.txt`。待用户明确要求发布时从 `v2.1.11` 汇总所有待发布改动。
+
+### 2026-12-12 第三阶段
+
+1. 多算例汇总。`calculation-source.mjs`、`calculation-worker.mjs` 和 `calculation-summary.mjs` 复用三类输出解析器，按文件、运行段、物理量和单位记录数据。`case-summary-view.mjs` 接入本地、文件页和算例主页。默认最多勾选 20 个目录，可手动展开子目录。筛选后按勾选行导出 DAT。叠图最多 24 条，同一文件的多个运行段合并为一次读取，并重新核对分块摘要。只在有可靠依据时比较，不换算不同物理量或缺失单位。
+2. 科研绘图。`figure-studio.mjs`、`publication-plot.mjs` 和 `plot-data.mjs` 负责曲线编辑、数值表、绘图样式和 SVG 共用预览。入口覆盖三类主曲线、MSD、RDF、LAMMPS 原子属性和多算例。独立数值表用「本地 → 打开方式 → 科研绘图」，上限 12 MiB。`rdt.research.plotStyles.v1` 只存样式，曲线数据、路径和标题不入库。电子结构专用导出保持独立。
+3. 作业计算进度。`job-progress.mjs` 从 Slurm 或 PBS 详情获取候选输出。排队时跳过，多候选手选，超过 32 MiB 手动读取。每 30 秒刷新可选。计时使用明确的运行终点和最近至多八个计时样本的中位数，LAMMPS 优先使用 CPULeft。续算绝对结束步号可手填，优化上限和冲突参数不用于自动估时。批量目录及结构统计传 `noRecent`，旧配置补齐缺少的列表和映射。
+4. 结构差异报告。`structure-changes.mjs` 和 `structure-changes-view.mjs` 通过 `compareWorkingCopy` 复用按稳定 ID 的配对。编辑和导出面板对照原始帧，显示净变化、原点、晶胞、PBC、约束及位移。直接位移和最小镜像位移可切换，后者要求相同晶胞和明确的周期边界。完整和筛选 DAT 均写到本机，显示隐藏不计为删除。
+
+验收使用合成数据和本机 SSH 回环，未连接实际集群。`tools/test_research.js` 覆盖 18 个专项，全套 Node 测试 305 项通过，15 项因外部样本或工具未配置而跳过。`RDT_PHASE3_ONLY=1` 运行 `tools/test_structure_live.js`，专项脚本为 `tools/research-live.cjs`。复验了两种语言、四种弹窗尺寸、同大小日志改写、混合单位、取消、多段日志、导出及 Slurm/PBS 模拟作业。完整 Edge、离线、可靠性、12 组尺寸及缩放、CP2K、LAMMPS、周期边界和原子表回归通过。手册图 200–209 使用独立的演示配置。`tools/test_sftp_writes.js` 另验批量只读不覆盖最近访问及普通打开记录。
+
+沿用发布版本 2.1.11。桌面路径仍为 `E:\app\RemoteDrive\RemoteDrive-Term-App`，来源提交见安装根目录的 `LOCAL-SOURCE-COMMIT.txt`。只做本地提交和桌面安装，等用户明确要求后再从 `v2.1.11` 汇总发布改动。

@@ -1,0 +1,212 @@
+import {parseOutcar} from './vasp-output.mjs';
+import {parseCp2k} from './cp2k-output.mjs';
+import {createThermoParser,lammpsReviewEvidence} from './lammps-thermo.mjs';
+import {scanLines} from './md-stream.mjs';
+import {cp2kScfEvidence} from './result-review.mjs';
+
+const finite=Number.isFinite;
+const integer=Number.isSafeInteger;
+const metricsFor=(run,engine,last)=>{
+    // Key, source column, exact physical quantity, unit. Never fill a missing
+    // value from an older row, a target pressure or an unrelated SCF cycle.
+    if (engine==='VASP') return [
+        ['energy','toten','TOTEN','eV'],['volume','volume','V','Å³'],['pressure','pressure','Pext','kbar'],
+        ['temperature','temperature','T','K'],['force','forceMax','max |F|','eV/Å'],
+        run.settings.noncollinear || finite(last?.data?.magNorm) ? ['moment','magNorm','|M|','μB'] : ['moment','magTotal','M','μB']];
+    if (engine==='CP2K') return [
+        ['energy','potential','Epot','Ha'],['volume','volume','V','Å³'],['pressure','pressure','P','bar'],
+        ['temperature','temperature','T','K'],['force','maxForce','max |F|','Ha/bohr'],
+        finite(last?.mullikenMax) ? ['moment','mullikenMax','Mulliken max |Mᵢ|','μB'] :
+            ['moment','hirshfeldMax','Hirshfeld max |Mᵢ|','μB']];
+    const column=key=>run.columns.findIndex(c=>c.key===key);
+    const choices=[['energy',column('pe')>=0 ? 'pe':'etotal',column('pe')>=0 ? 'Epot':'Etot'],
+        ['volume','vol',run.dimension===2 ? 'Area':'V'],['pressure','press','P'],['temperature','temp','T'],['force','fmax','max |Fᵢ|']];
+    return choices.flatMap(([name,key,quantity])=>{
+        const i=column(key);
+        if (i<0 || run.columns.filter(c=>c.key===key).length!==1) return [];
+        return [[name,i,quantity,run.columns[i].unit || '?']];
+    });
+};
+
+function median(values) {
+    if (!values.length) return;
+    const ordered=values.slice().sort((a,b)=>a-b);
+    const i=Math.floor(ordered.length/2);
+    return ordered.length%2 ? ordered[i] : (ordered[i-1]+ordered[i])/2;
+}
+function timing(engine,run,rows) {
+    const first=rows.at(0)?.step, last=rows.at(-1)?.step;
+    const data={};
+    if (!integer(last) || !integer(first)) return data;
+    const lammps=engine==='LAMMPS';
+    const samples=[];
+    let target,source;
+    if (lammps) {
+        const column=key=>run.columns.filter(c=>c.key===key).length===1 ? run.columns.findIndex(c=>c.key===key) : -1;
+        const remain=rows.at(-1).values[column('cpuremain')];
+        if (finite(remain) && remain>0) data.reported=remain;
+        target=run.targetStep;source='run';
+        const cpu=column('cpu');
+        if (cpu>=0) for (let i=Math.max(1,rows.length-8);i<rows.length;i++) {
+            const a=rows.at(i-1),b=rows.at(i),start=a.values[cpu],end=b.values[cpu];
+            if (integer(a.step) && integer(b.step) && b.step>a.step && finite(start) && finite(end) && end>start)
+                samples.push((end-start)/(b.step-a.step));
+        }
+    } else if (engine==='VASP') {
+        if (run.kind==='md' && run.settings.IBRION!=null && run.settings.IBRION!==0) return {conflict:true};
+        if (run.kind==='md' && first===1) {target=run.settings.NSW;source='NSW';}
+        for (const row of rows.slice(-8)) if (row.elapsedSeconds>0) samples.push(row.elapsedSeconds);
+    } else if (run.meta.type==='MD' || rows.at(-1).type==='md') {
+        if (run.meta.type && run.meta.type!=='MD') return {conflict:true};
+        // A restart counter may be absolute while STEPS is relative. Do not
+        // invent a final step when the first record starts partway through.
+        if (first===1 || first===0) {target=run.meta.mdSteps;source='MD_PAR';}
+        for (const row of rows.slice(-8)) if (row.cpu>0) samples.push(row.cpu);
+    }
+    if (integer(target) && target>0 && target>=last) Object.assign(data,{target,source});
+    if (samples.length) Object.assign(data,{seconds:median(samples),samples:samples.length});
+    return data;
+}
+
+export function estimateProgress(record,override) {
+    const {step,ended,failed,mode,timing={}}=record;
+    const manual=override!=='' && override!=null;
+    if (manual && (!integer(+override) || +override<1 || +override<step)) return {invalid:true};
+    if (failed || ended || timing.conflict || ['static','ENERGY','ENERGY_FORCE','minimize','relaxation','GEO_OPT','CELL_OPT'].includes(mode))
+        return {};
+    const target=manual ? +override : timing.target;
+    const result={};
+    if (integer(target) && integer(step) && step>=0 && step<=target) {
+        result.target=target;
+        result.left=target-step;
+        result.source=manual ? 'manual' : timing.source;
+        if (timing.seconds>0 && finite(timing.seconds*result.left))
+            result.eta=timing.seconds*result.left;
+    }
+    if (!manual && timing.reported>0) {
+        result.eta=timing.reported;
+        result.reported=true;
+    }
+    return result;
+}
+
+function convergence(engine,run,rows) {
+    if (engine==='VASP') {
+        const last=rows.at(-1);
+        const atLimit=run.settings.NELM>0 && last?.scfCount>=run.settings.NELM;
+        return {scf:last?.scfConverged ? 'converged' : atLimit ? 'limit' : 'unknown',
+            cycles:last?.scfCount || undefined,
+            optimization:run.kind==='relaxation' ? run.ionicConverged ? 'converged' :
+                run.finished && run.settings.NSW>0 && last?.step>=run.settings.NSW ? 'limit':'unknown' : undefined};
+    }
+    if (engine==='CP2K') {
+        const {failed,total,unpaired}=cp2kScfEvidence(run);
+        const last=run.evaluations.at(-1);
+        return {scf:failed ? 'unconverged' : total ? 'converged':'unknown',scfFailures:failed,scfReports:total,
+            unpaired,cycles:unpaired ? undefined : last?.scfSteps,
+            optimization:/^(GEO_OPT|CELL_OPT)$/i.test(run.meta.type) ? run.optimization || 'unknown' : undefined};
+    }
+    const stop=run.summary?.find(item=>/^Stopping criterion$/i.test(item.name))?.value;
+    return {stop,optimization:run.kind==='minimize' ?
+        /(?:energy|force) tolerance/i.test(stop) ? 'converged' : /max(imum)? (?:iter|force eval)/i.test(stop) ? 'limit' : 'unknown' : undefined};
+}
+
+function summary(engine,run,rows,segment,trace) {
+    const last=rows.at(-1);
+    const metrics={};
+    const values=row=>engine==='VASP' ? row.data : engine==='LAMMPS' ? row.values : row;
+    let curve;
+    for (const [name,key,quantity,unit] of metricsFor(run,engine,last)) {
+        const value=last && values(last)[key];
+        if (finite(value)) metrics[name]={value,quantity,unit};
+        if (!trace || trace.metric!==name || !(trace.segment===segment || trace.segments?.includes(segment)) || !finite(value)) continue;
+        const x=new Float64Array(rows.length),y=new Float64Array(rows.length),gaps=new Uint8Array(rows.length);
+        const byStep=rows.every(row=>integer(row.step));
+        let i=0,prior;
+        for (const row of rows) {
+            const v=values(row)[key];
+            x[i]=byStep ? row.step : i+1;
+            y[i]=finite(v) ? v : NaN;
+            if (row.breakBefore || byStep && prior!=null && (row.step<=prior || engine==='VASP' && row.step>prior+1)) gaps[i]=1;
+            prior=row.step;i++;
+        }
+        curve={x,y,gaps,byStep};
+    }
+    return {engine,segment,mode:run.meta?.type || run.kind || last?.type || 'unknown',step:last?.step,
+        count:rows.length,metrics,curve,failed:Boolean(run.failed),failureLine:run.failureLine,
+        ended:Boolean(run.ended || run.finished || run.complete),
+        partial:Boolean(run.partial || run.meta?.incompleteSummaries || last?.partial),
+        ...convergence(engine,run,rows),timing:timing(engine,run,rows)};
+}
+
+// Only plain summaries leave the worker. A requested overlay transfers the
+// selected numeric channel, never atom tables, raw logs or all other columns.
+export async function summarizeCalculation(engine,{size,read,progress,signal,trace}) {
+    if (engine==='VASP') {
+        const {runs,records}=await parseOutcar({size,read,progress,signal});
+        let start=0;
+        return runs.map((run,i)=>{
+            const rows=records.slice(start,start+run.count);start+=run.count;
+            const result=summary(engine,run,rows,i+1,trace);
+            const pending=run.pendingIonicStep;
+            if (pending && (!result.step || pending.step>result.step))
+                result.pending={step:pending.step,cycles:pending.scfCount};
+            return result;
+        });
+    }
+    if (engine==='CP2K') {
+        const data=await parseCp2k({size,read,progress,format:'log'});
+        return data.runs.map((run,i)=>{
+            const evaluations=!run.rows.length && run.evaluations.length>0;
+            const rows=evaluations ? run.evaluations : run.rows;
+            return {...summary(engine,run,rows,i+1,trace),evaluations};
+        });
+    }
+    if (engine!=='LAMMPS') throw Error('Unknown engine');
+    const parser=createThermoParser('',true);
+    let batch=[],tail=false;
+    await scanLines(size,read,(line,start,end,number,terminated)=>{
+        if (!terminated) {tail=true;return;}
+        batch.push(line);
+        if (batch.length>=2048) {parser.write(batch);batch=[];}
+    },progress,4*1024*1024);
+    if (batch.length) parser.write(batch);
+    const report=parser.end(tail);
+    const runs=report.segments;
+    if (!runs.length) {
+        const fatal=report.diagnostics.find(d=>/^ERROR(?:\s+on\s+proc\s+\d+)?\s*:/i.test(d.message));
+        if (!fatal) return [];
+        return [{engine,segment:1,mode:'unknown',count:0,metrics:{},failed:true,failureLine:fatal.line}];
+    }
+    const outside=lammpsReviewEvidence(report,0).unassignedFailureLines;
+    const all=runs.map((run,i)=>summary(engine,run,run.rows,i+1,trace));
+    if (outside.length) all.at(-1).outside=outside.slice(0,8);
+    if (tail) all.at(-1).partial=true;
+    return all;
+}
+
+export function metricIdentity(value) {
+    return value ? value.quantity+' ['+value.unit+']' : '';
+}
+const clean=x=>String(x ?? '').replace(/[\r\n\t]+/g,' ');
+export const metricNames=['energy','volume','pressure','moment','force','temperature'];
+export function resultsDat(results) {
+    const headings=['directory','file','engine','segment','mode','step','records',
+        ...metricNames.flatMap(k=>[k,k+'_quantity',k+'_unit']),
+        'SCF','SCF_failures','SCF_reports','optimization','stop_reason','termination','error_line','partial','note'];
+    const lines=['# Last recorded values per segment. Missing numbers are NaN. Compare matching quantities and units only.',
+        headings.join('\t')];
+    for (const r of results) {
+        const row=[r.folder,r.name,r.engine,r.segment,r.mode,r.step ?? 'NaN',r.count ?? 0];
+        for (const name of metricNames) {
+            const m=r.metrics?.[name];
+            row.push(m?.value ?? 'NaN',m?.quantity,m?.unit);
+        }
+        row.push(r.scf,r.scfFailures ?? '',r.scfReports ?? '',r.optimization,r.stop,
+            r.error ? 'unread' : r.failed ? 'error' : r.ended ? 'end_marker' : 'no_end_marker',
+            r.failureLine,r.partial ? 1 : 0,r.error || (r.outside ? 'error outside table at '+r.outside.join(',') :
+                r.evaluations ? 'force evaluations only' : ''));
+        lines.push(row.map(clean).join('\t'));
+    }
+    return lines.join('\n')+'\n';
+}

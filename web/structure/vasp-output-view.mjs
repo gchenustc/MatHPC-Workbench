@@ -4,7 +4,7 @@ import {paintOutcarPlot,paintOutcarHistogram,plotColors} from './vasp-output-plo
 import {mountMdDiagnostics} from './vasp-md-view.mjs';
 import {mountVaspGeometry} from './vasp-geometry-view.mjs';
 import {mountCaseCompare} from './vasp-run-compare.mjs';
-import {mountFigureExport} from './analysis-figure.mjs';
+import {figureStudioButton,mountFigureExport} from './analysis-figure.mjs';
 import {mountContextHelp} from './context-help.mjs';
 import {mountPaneTabs} from './analysis-layout.mjs';
 import {readAnalysisState,writeAnalysisState,mountAnalysisPresets} from './analysis-presets.mjs';
@@ -135,7 +135,10 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
     const save=button('导出 DAT',writeDat,true), saveInfo=el('p','vout-caption');
     saveInfo.setAttribute('role','status');
     exportCard.className='vout-export-tools';
-    exportCard.append(field('数据列',exportMode),save,mountFigureExport(doc,()=>chartModel(),saveChart),saveInfo);
+    const studio=figureStudioButton(doc,()=>chartModel(),saveChart);
+    studio.disabled=true;
+    exportCard.append(field('数据列',exportMode),save,studio,
+        mountFigureExport(doc,()=>chartModel(),saveChart,{studio:false}),saveInfo);
     aside.append(recordCard,statsCard,params);
     const inspector=mountPaneTabs(aside,'分析详情',[{name:'当前步',pane:recordCard},{name:'区间统计',pane:statsCard},
         {name:'运行参数',pane:params}],{activate:false,onSelect:index=>{if (index===1) updateStats();}});
@@ -301,6 +304,7 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
         if (Number.isFinite(min) && Number.isFinite(max) && min>max) notices.push('范围起点应小于或等于终点。');
         chartTip.textContent=[visibleRows.length+' 个已确认记录',...notices].join(' · ');
         save.disabled=saving || !visibleRows.length || exportMode.value==='curves' && !curves.length;
+        studio.disabled=!visibleRows.length || !curves.length;
         peak.hidden=group!=='force';
         peak.disabled=peak.hidden || !visibleRows.some(row=>Number.isFinite(row.data.forceMax));
         mdTool.hidden=current.kind!=='md';

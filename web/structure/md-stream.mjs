@@ -23,12 +23,12 @@ async function readExact(read, offset, length) {
 
 // Physical lines with byte ranges (not UTF-16 offsets). Keep only the unfinished
 // line between chunks. CR is deferred at a boundary so a split CRLF is one line.
-export async function scanLines(size, read, accept, progress) {
+export async function scanLines(size, read, accept, progress, maxLine=MAX_LINE) {
   let start = 0, number = 1, carry, pendingCR = false;
   const decoder = utf8();
   function append(part) {
-    if (part.length + (carry?.length ?? 0) > MAX_LINE) {
-      throw new RangeError(`Line ${number} exceeds the 1 MiB text line limit.`);
+    if (part.length + (carry?.length ?? 0) > maxLine) {
+      throw new RangeError(`Line ${number} exceeds the ${maxLine/CHUNK} MiB text line limit.`);
     }
     if (!carry?.length) return part;
     if (!part.length) return carry;

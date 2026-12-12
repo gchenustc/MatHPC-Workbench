@@ -1,5 +1,5 @@
 const labels={structure:'结构工作台',input:'CP2K 结构',project:'编辑 CP2K 输入',vasp:'VASP 计算分析',
-    electronic:'VASP 电子结构',cp2k:'CP2K 计算分析',lammps:'LAMMPS 计算分析',preview:'文本预览',detect:'识别日志'};
+    electronic:'VASP 电子结构',cp2k:'CP2K 计算分析',lammps:'LAMMPS 计算分析',preview:'文本预览',detect:'识别日志',table:'科研绘图'};
 
 export function detectLocalLog(text) {
     if (/^\s*(?:LAMMPS\s*\(|Step\s+(?:Time|Temp|PotEng|TotEng|Press)|thermo_style\s+|Loop time of )/im.test(text)) return 'lammps';
@@ -110,15 +110,22 @@ export function mountLocalWorkspace(container,api) {
             state.folder=dir;
             report(result.truncated ? '目录过大，仅列出前 20000 项。' :
                 result.skipped ? '已跳过链接、缺失或无法读取的文件。' : '');
-            draw(room,result.entries);
+            draw(room,result.entries,result.truncated);
         } catch (e) {
             if (state.room===room && request===current) {desk.replaceChildren();report(e.message,true);}
         } finally {if (request===current) lock(false);}
     }
-    async function launch(room,path,kind) {
+    async function launch(room,path,kind,size) {
         if (busy) return;
         lock(true);report('');
         try {
+            if (kind==='table') {
+                const {showNumericTable}=await import('./figure-studio.mjs');
+                if (!root.isConnected) return;
+                const data=size>12*1024*1024 ? {size} : await rpc('structureRead',{server:room.server,path});
+                if (root.isConnected && state.room===room) showNumericTable(root.ownerDocument,path.split('/').at(-1),data,api.saveChart);
+                return;
+            }
             if (kind==='preview' || kind==='detect') {
                 const value=await rpc('localPreview',{server:room.server,path});
                 if (!root.isConnected) return;
@@ -129,7 +136,7 @@ export function mountLocalWorkspace(container,api) {
         } catch (e) {report(e.message,true);}
         finally {lock(false);}
     }
-    function draw(room,entries) {
+    function draw(room,entries,truncated) {
         const head=node('div',null,'local-head');
         const trail=node('nav',null,'local-trail');
         const home=button(room.label,()=>load('/'),'plain small');
@@ -151,9 +158,10 @@ export function mountLocalWorkspace(container,api) {
         filter.value=state.filter;
         const count=raw('span','','muted');
         controls.append(search,filter,count);
+        if (api.summary) controls.append(button('多算例汇总',()=>api.summary(room.server,state.folder,entries,truncated),'case-summary-open'));
         const rows=node('div',null,'local-list');
         const more=button('显示更多',()=>{limit+=100;update();},'plain');
-        const guide=node('p','点击文件名打开，或在右侧更改打开方式。无法识别的日志先显示文本预览。','muted local-guide');
+        const guide=node('p','点击文件名打开，或在右侧更改打开方式。DAT、CSV 等数值表可选「科研绘图」。','muted local-guide');
         desk.replaceChildren(head,controls,rows,more,guide);
         let limit=100;
         const list=entries.map(e=>({...e,kind:e.dir ? 'dir' : classify(e.name,api)}))
@@ -171,17 +179,17 @@ export function mountLocalWorkspace(container,api) {
                 const path=api.join(state.folder,name);
                 const row=node('div',null,'local-row');
                 const mode=node('select');
-                const open=()=>dir ? load(path) : launch(room,path,mode.value);
+                const open=()=>dir ? load(path) : launch(room,path,mode.value,size);
                 const link=button('',open,'local-name plain');
                 const format=api.structureFormat(name);
                 const type=dir ? 'DIR' : kind==='structure' ? ({'lammps-dump':'DUMP','lammps-data':'DATA'}[format] || format.toUpperCase()) :
-                    ({input:'INP',cp2k:'CP2K',lammps:'LOG',vasp:'VASP',electronic:'VASP',detect:'TXT'})[kind];
+                    ({input:'INP',cp2k:'CP2K',lammps:'LOG',vasp:'VASP',electronic:'VASP',detect:/\.(csv|tsv|dat)$/i.exec(name)?.[1].toUpperCase() || 'TXT'})[kind];
                 link.append(raw('span',type,'local-type'),raw('span',name,'local-filename'));
                 link.title=name;
                 row.append(link,raw('span',dir ? '' : api.size(size),'local-size'));
                 if (!dir) {
                     const options=new Set([kind,...(kind==='input' ? ['project'] : []),...(format ? ['structure'] : []),
-                        'cp2k','lammps','vasp','preview']);
+                        'cp2k','lammps','vasp',...(api.saveChart ? ['table'] : []),'preview']);
                     for (const value of options) mode.append(new Option(labels[value],value));
                     mode.setAttribute('aria-label','打开方式');
                     if (options.has(state.choices.get(path))) mode.value=state.choices.get(path);

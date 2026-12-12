@@ -1,4 +1,5 @@
 import {mountAnalysisLayout} from './analysis-layout.mjs';
+import {figureStudioButton} from './analysis-figure.mjs';
 import {lammpsAtomGroup} from './lammps-columns.mjs';
 import {lammpsPropertyChoices,lammpsPropertyData} from './lammps-properties.mjs';
 import {curveLegend,seriesColor} from './msd-panel.mjs';
@@ -12,7 +13,7 @@ const number=value=>Number(value.toPrecision(6)).toString();
 const local=value=>globalThis.rdtLocale?.text(value) ?? value;
 
 export function mountLammpsPropertyPanel({doc,el,button,field,input,choices,onSubmit,help,frame,ordinal,selectedAtoms,
-    savedGroups,segments,run,cancel,save}) {
+    savedGroups,segments,run,cancel,save,saveChart}) {
     const panel=el('details','swb-lammps-properties');
     const title=el('summary','','LAMMPS 原子属性历史');
     const badge=cardStatus(title,el);
@@ -78,7 +79,14 @@ export function mountLammpsPropertyPanel({doc,el,button,field,input,choices,onSu
     const overview=el('p','swb-hint'), coverage=el('p','swb-hint'), detail=el('div','swb-fit-result');
     const exportStatus=el('p','swb-hint'); exportStatus.setAttribute('role','status');
     const exportButton=button('导出属性 DAT',write); exportButton.hidden=!save;
-    mountAnalysisLayout(dialog,{heading,chart:[plot,legend,chartContext],sidebar:[overview,coverage,detail],footer:[exportButton,exportStatus]});
+    const studio=figureStudioButton(doc,()=>result && ({
+        title:'LAMMPS · '+result.name,kind:'lammps-atom-properties',
+        xLabel:local(axes[result.xSource])+(result.xUnit ? ' ('+result.xUnit+')' : ''),
+        yLabel:result.name+(result.unit ? ' ('+result.unit+')' : ''),
+        curves:result.series.flatMap((curve,i)=>selected.has(curve.key) ? [{x:result.x,y:curve.values,
+            label:curve.key==='selection' ? local(labels.selection) : curve.key,color:seriesColor(i)}]:[])
+    }),saveChart);
+    mountAnalysisLayout(dialog,{heading,chart:[plot,legend,chartContext],sidebar:[overview,coverage,detail],footer:[exportButton,studio,exportStatus]});
     panel.append(title,form,progress,status,contextStatus,dialog);
 
     let count=0, nextRange=0, rangeSet=false, running=false, disposed=false, result, geometry, cursor;
@@ -204,7 +212,7 @@ export function mountLammpsPropertyPanel({doc,el,button,field,input,choices,onSu
             curves:series.map(curve=>({unit:result.name+(result.unit ? ` (${result.unit})` : ''),
                 color:seriesColor(result.series.indexOf(curve)),value:i=>curve.values[i]})),
             active:result.x[cursor],breakBefore:()=>false});
-        exportButton.disabled=!selected.size;
+        studio.disabled=exportButton.disabled=!selected.size;
         if (cursor===undefined) {detail.textContent='点击曲线图查看该帧的值和有效原子数。';return;}
         const step=result.steps[cursor];
         const frameNumber=result.start+cursor*result.stride+1;

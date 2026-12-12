@@ -12,12 +12,15 @@ Start the desktop app and use Settings → Language → English. Return to Setti
 
 1. [Local workspace and HPC access](#workspace)
    - [Open files or a case folder offline](#offline)
+   - [Case summary](#case-summary) · [Calculation progress](#job-progress)
 2. [Structure and trajectory workbench](#workbench)
+   - [Review structure changes before exporting](#structure-changes)
 3. [Trajectory, local structure, and Multiwfn](#trajectory-analysis)
 4. [VASP 5.4.4 output and electronic structure](#vasp)
 5. [CP2K 9.1 logs and scientific analysis](#cp2k-analysis)
 6. [CP2K inputs, structures, and projects](#cp2k-input)
 7. [Exports, help, and maintenance](#export-help)
+   - [Plot studio, overlays and reusable styles](#plot-studio)
 8. [LAMMPS logs and linked structures](#lammps-analysis)
 
 <a name="workspace"></a>
@@ -202,6 +205,25 @@ Changing the server or scheduler clears the visible results. Run the query again
 ![Slurm/PBS queries, watched jobs, and core-hours, figure 2](images/74-job-details.png)
 
 
+<a name="job-progress"></a>
+
+#### Calculation progress in a job
+
+1. In **Jobs**, choose a server and Slurm or PBS, query current jobs, then open **Details / Actions**. Check the working directory, output file and state. Queued jobs skip older output in their directory.
+2. One candidate can load automatically. If both scheduler output and a calculation log exist, choose the file for this job and click **Read**. Use **Other filename** for custom CP2K names. Enter a file name inside the job directory and select the engine if needed. Check **Open analysis** for an older run in a reused folder.
+3. The cards show the latest step, energy, temperature and available force, moment, SCF and optimization evidence. During an unfinished VASP electronic iteration, the metrics refer to the previous recorded ionic step. Check SCF convergence, geometry convergence and termination separately.
+4. **Refresh progress** updates both the scheduler details and the calculation. **Every 30 s** enables polling while the view is active. A file change or closing the dialog turns polling off. **Stop reading** interrupts the scan. Logs over 32 MiB require a manual **Read** to limit remote traffic. Reading and estimating time leave the job untouched.
+
+**Reading the estimate.** At step 12 of 24, a median of 14 seconds per step over eight recent timing samples gives 12 × 14 = 168 seconds, or 2 minutes 48 seconds. For a restart, enter the absolute **Expected final step**. Clear the field to return to automatic detection. The panel leaves unsupported estimates blank.
+
+| Engine | Timing evidence | Limits |
+| --- | --- | --- |
+| VASP | MD [NSW](https://vasp.at/wiki/index.php/NSW) and `LOOP+` real time | An optimization step limit cannot predict convergence. Conflicting run parameters disable the estimate. |
+| CP2K | [MD steps](https://manual.cp2k.org/cp2k-9_1-branch/CP2K_INPUT/MOTION/MD.html) and time per MD step | Logs that start well into a run need an explicit endpoint. Force evaluations alone do not establish MD steps. |
+| LAMMPS | [Thermo output](https://docs.lammps.org/thermo_style.html) `CPULeft` takes precedence. An explicit `run N` or `run N upto` and CPU differences can also support an estimate. | `timeremain` reports time until a timer limit. It cannot predict when the calculation will finish. |
+
+![Simulated PBS job showing the selected output, current step and estimated time left](images/207-job-progress-en.png)
+
 <a name="transfers"></a>
 
 ### 1.9 Transfers, history, and structure tasks
@@ -244,6 +266,27 @@ While a cancellation request is pending, the active row shows **Canceling…**. 
 5. Select **Refresh** to update the listing. **Close workspace** clears the list. Existing analysis windows retain access to their original selection until you close them.
 
 ![Local workspace folder, filters and file actions](images/191-local-workspace-en.png)
+
+<a name="case-summary"></a>
+
+### 1.12 Case summary
+
+**Example.** Three silicon MD runs, a CP2K calculation and a LAMMPS run share one parent folder. First check termination across the folder, then compare the energy traces of the silicon runs.
+
+1. Open the parent in **Files** or **Local → Open case folder**, then choose **Case summary**. Remote directories selected in Files are preselected. Otherwise, up to 20 candidate folders are checked, including the current folder if it contains output. Click **+** to list one more level. **All / None** applies to matching folders on the left. Verify the selected count before scanning.
+2. Automatic discovery covers `OUTCAR`, `log.lammps`, common `.log` and `.out` names and standard output. For a custom name, enter the same basename in each folder, such as `run-03.results`, and choose the engine. An engine alone filters detected results. Decompress archives first.
+3. **Scan folders** reads the checked folders sequentially without recursive traversal. Remote files are read through SSH/SFTP and analyzed locally. **Stop** retains returned results. Look in **Termination** for missing or unreadable files.
+4. Each output file initially shows the last recognized record of its last run. Turn on **All runs** for concatenated logs. Missing fields show — and are never filled from another run. Check SCF, optimization and termination separately. A truncated file can also lack an end marker. Click a filename to open the detailed analysis.
+5. Click a column name to change sort direction. **Compare** moves the chosen metric next to Step. Select `TOTEN [eV]` in **Quantity and unit**, check the three silicon runs and click **Overlay curves**. Up to 24 traces can share an axis if their X conventions, quantities and known units match. Rescan changed files. Check the atom counts, energy references and input settings yourself before drawing physical conclusions.
+6. **Export DAT** saves **checked rows in the current filter** across pages to a local tab-separated file. It includes paths, names, run numbers, quantities, units, statuses and error lines. Missing numbers are `NaN`. Check units before plotting in Origin and review the directory names before sharing.
+
+| Column | Interpretation |
+| --- | --- |
+| Energy and pressure | VASP uses TOTEN free energy and external pressure. CP2K uses potential energy and measured pressure. LAMMPS uses potential energy when the column exists, otherwise total energy. |
+| Peak force and moment | The maximum atomic force magnitude is separate from the largest LAMMPS force component. VASP total moment or vector magnitude is separate from peak absolute Mulliken or Hirshfeld atomic spin populations in CP2K. |
+| Convergence and termination | VASP shows the latest recorded electronic iterations. The CP2K fraction counts converged SCF reports out of explicit reports in that run. LAMMPS minimization lists the stopping criterion. |
+
+![Five synthetic cases with separate units, convergence evidence and termination status](images/201-case-summary-en.png)
 
 <a name="workbench"></a>
 
@@ -511,6 +554,20 @@ Choose **Compare with original** in **Analysis → Structure and trajectory comp
 
 ![Split and overlay comparison, figure 2](images/24-comparison-overlay.png)
 
+
+<a name="structure-changes"></a>
+
+#### Structure changes before export
+
+1. Edit a working copy. For a trajectory, copy the frame you want to edit. Confirm or cancel any pending edit preview, then choose **Structure changes** under **Edit** or **Export**. Opening the report leaves the source file untouched.
+2. The cards summarize net changes against the original frame. Click a category such as **Deleted**, **Replicas** or **Constraints** to filter atoms. An atom can change both element and position, so the counts overlap. Replicas are counted separately. Hidden atoms remain in structure exports. Edge images used only for display add no atoms.
+3. Expand **Cell and boundaries** to compare origins, vectors, lengths, volumes and periodic axes. PBC uses Y / N / ? for periodic, nonperiodic and unknown. Constraint flags use F for fixed and T for free. A missing side shows —.
+4. Search by atom ID or element and sort by distance. Displacement is working copy minus original. RMS and maximum distance use all matched IDs. With matching cells and known periodic boundaries, **Minimum image** removes whole-cell crossings from displacements while both XYZ columns keep their actual Cartesian coordinates. **Compare in 3D** opens the structural comparison.
+5. **Export full DAT** saves all atoms including unchanged ones locally. **Export filtered DAT** writes matching rows only. Both headers include the entire copy's statistics and cells. Review the target format's precision and supported properties separately when exporting a structure.
+
+In this example the five-atom SrTiO₃ cell doubles to ten atoms. Deleting ID 1 and hiding ID 2 leaves nine atoms for export, including ID 2.
+
+![Original and edited cells, one deletion and five supercell replicas](images/205-structure-changes-en.png)
 
 <a name="session"></a>
 
@@ -1176,6 +1233,23 @@ When the WSL check cannot enter the directory or find CP2K, correct that field a
 
 [Screenshot 45](images/45-cp2k-md.png)
 
+
+<a name="plot-studio"></a>
+
+#### Plot studio, overlays and reusable styles
+
+Already have a numeric DAT, CSV, TSV or TXT file? In **Local**, choose files or a case folder. Set the file's opening mode to **Plot studio** and click **Open**. The first column supplies X in ascending or descending order. Only the first Y column is checked initially. Check units before selecting additional columns. No server connection is required.
+
+![Setting the opening mode of a local CSV file to Plot studio](images/209-local-table-en.png)
+
+1. Choose **Plot studio** beside the main VASP, CP2K or LAMMPS plot, or **Case summary → Overlay curves**. For MSD, RDF, VASP SCF, MD drift, run comparison and vacuum profiles, expand the figure export controls. LAMMPS atom-property history provides the button in its result footer. Specialized band and DOS plots keep their own export controls.
+2. **Axes and ticks.** Choose the series and visible range in the analysis first. The studio works on a snapshot. Fill any combination of X and Y minimum, maximum and positive tick interval. Leave a field blank for automatic scaling. **Auto range and ticks** clears all limits. If labels overlap, increase the interval, decrease the font size or widen the canvas.
+3. **Font, line width and legend.** Set the typeface, size, stroke width and legend placement. In **Curves and overlays**, toggle individual curves, choose colors, edit names and add dashes or markers. Edit the title, axis labels and footnote. Check the preview for abbreviated text. Missing values and run breaks interrupt the line. Dense series keep the first, last and extreme samples in each pixel column. Use DAT from the analysis for the full numeric data.
+4. **Add a numeric table.** Confirm that the axes and units match. Choose a local DAT, CSV, TSV or TXT file of up to 12 MiB with X first and 1–24 Y columns. Tabs, commas or whitespace, one header, `#` or `%` comments and Fortran D exponents are supported. Use `NaN` for missing values. Values retain their units and the table remains local. Restore auto range if the imported trace lies outside the current axes. **Remove** affects the overlay only.
+5. **Plot styles.** Enter a name, save it and apply it to another plot. Reuse a name to update a style. Up to 40 styles are stored locally. Colors, dashes and markers follow curve order. Axis limits and ticks are optional. Styles exclude source data, paths and titles. Reset clears current imports while keeping saved styles.
+6. **Save plot.** Each side can be 400–5000 px with a total of up to 16 megapixels. **Size and background** offers transparency. Choose SVG, desktop PDF or PNG, then a new local filename to avoid overwriting earlier work.
+
+![Three silicon energy traces with tick intervals, legend placement and markers](images/203-plot-studio-en.png)
 
 <a name="help"></a>
 

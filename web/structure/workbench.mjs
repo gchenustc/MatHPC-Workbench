@@ -1330,6 +1330,23 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const exportPrecision = input('number',{min:0,max:MAX_DECIMALS,step:1,value:String(DEFAULT_DECIMALS),required:true});
   const exportButton = button('导出', () => prepareExport(), 'swb-primary');
   const compareDraftButton=button('对照原始结构',()=>comparison.showDraft());
+  const changeReport=button('结构差异报告',showChanges,'rs-changes-open');
+  const editReport=button('结构差异报告',showChanges,'rs-changes-open');
+  draftTools.append(editReport);
+  function currentWorkingCopy() {
+    return editable() && !editReview && {original:draft.original,frame:draft.frame,
+      replicaIds:expansion() && new Set([...expansion().copyIds.values()].flat().map(String)),
+      removedIds:new Set([...draft.removed.keys()].map(String))};
+  }
+  async function showChanges() {
+    stopPlayback();
+    try {
+      const {showStructureChanges}=await import('./structure-changes-view.mjs');
+      if (disposed) return;
+      const copy=currentWorkingCopy();
+      if (copy) showStructureChanges(doc,copy,{save:onExportAnalysis,compare:()=>comparison.showDraft()});
+    } catch(error) {message(errorText(error),true);}
+  }
   const exportSource=el('p','swb-hint swb-export-source');exportSource.setAttribute('role','status');
   const cp2kBuilderButton=button('生成 CP2K 输入',()=>void showCp2kBuilder());
   let closeCp2kBuilder;
@@ -1352,7 +1369,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   cp2kExportFields.hidden=exportFormat.value!=='cp2k';
   exportFormat.addEventListener('change',syncExportFormat); destination.addEventListener('change', clearReview);
   exportPrecision.addEventListener('input',clearReview);
-  exportRow.append(field('格式', exportFormat),field('小数位数',exportPrecision),field('保存位置', destination),exportButton,compareDraftButton,cp2kBuilderButton);
+  exportRow.append(field('格式', exportFormat),field('小数位数',exportPrecision),field('保存位置', destination),exportButton,changeReport,compareDraftButton,cp2kBuilderButton);
   const review = el('div', 'swb-review'); review.hidden = true;
   const reviewWarnings=el('ul','swb-warnings'),reviewFields=el('dl','swb-export-fields');
   const reviewButtons = el('div', 'swb-toolbar');
@@ -1405,7 +1422,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     savedGroups:()=>draftView || !rawFrame?.explicitIds ? [] : selectionTools.projectGroups().map(({name,indices,missing})=>
       ({name,missing,ids:indices.map(index=>rawFrame.atoms[index]?.id).filter(id=>id!==undefined)})),
     run:(settings,progress)=>runAnalysis(source.computeLammpsProperties,settings,progress),
-    cancel:source.cancelLammpsProperties,save:onExportAnalysis});
+    cancel:source.cancelLammpsProperties,save:onExportAnalysis,saveChart:onChart});
   const particleInfo = el('div','swb-view-particle');
   particleInfo.append(selectionTools.legend,selectionTools.pickedInfo);
   viewInfo.append(particleInfo,selectionBar,status);
@@ -1445,9 +1462,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const comparison = mountComparison({...mountControls,offline,available:() => count,current:() => ordinal,
     read:readAdjustedFrame,openExternal:source.openComparison,stepAt:source.stepAt,nearestStep:source.nearestStep,
     adjustExternal:frame => frame.lammps ? applyLammpsSettings(frame,lammpsSettings) : frame,save:onExportAnalysis,
-    workingCopy:()=>editable() && !editReview && {original:draft.original,frame:draft.frame,
-      replicaIds:expansion() && new Set([...expansion().copyIds.values()].flat().map(String)),
-      removedIds:new Set([...draft.removed.keys()].map(String))}});
+    workingCopy:currentWorkingCopy});
   const symmetry = mountSymmetryPanel({...mountControls,frame:active,run:source.identifySymmetry,onChange:renderAtomTable,
     save:(standard,suffix) => prepareExport(standard,suffix)});
   const analysisSources=[
@@ -2266,6 +2281,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     cp2kExportFields.hidden=exportFormat.value!=='cp2k';
     cp2kBuilderButton.disabled=loading || !active() || Boolean(editReview) || typeof onExport!=='function';
     compareDraftButton.disabled=!editable() || Boolean(editReview);
+    changeReport.disabled=editReport.disabled=compareDraftButton.disabled;
+    editReport.hidden=!draftView;
     comparison.updateDraft(!compareDraftButton.disabled);
     updateProject.disabled=loading || !active() || Boolean(editReview) || !projectPath.value.trim();
     computeNeighbors.disabled = loading || Boolean(editReview?.showFrame) || !active()?.atoms[selected];

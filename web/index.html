@@ -202,6 +202,7 @@ let db = {
     serverId = '',
     path = '',
     entries = [],
+    directoryTruncated = false,
     history = [],
     readState = null,
     follow = false,
@@ -1094,6 +1095,7 @@ async function loadDir(id, p, remember = true, nocache = false) {
         abortCapacityRead();
     }
     entries = result.entries;
+    directoryTruncated = !!result.truncated;
     selectedPaths.clear(); multiMode=false;
     // list no longer ships the whole db (that was the slow part of opening a folder).
     // Update only the recent-list slice locally; other views refetch when shown.
@@ -1271,6 +1273,10 @@ function renderFiles() {
         drawFiles();
     };
     wireFileDrop();
+    const summary=document.createElement('button');
+    summary.type='button';summary.className='case-summary-open';summary.textContent='多算例汇总';
+    summary.onclick=()=>openCaseSummary(serverId,path,entries,directoryTruncated,new Set(selectedPaths));
+    $('#logs').append(summary);
     let logs = entries.filter(e => !e.dir && (isVaspOutput(e.name) || /^(OSZICAR|log\.lammps)$/.test(e.name) || /^slurm-.*\.out$/.test(e.name)));
     if (entries.some(entry=>!entry.dir && /^(?:OUTCAR|OSZICAR|INCAR|XDATCAR|CONTCAR)(?:[._-]|$)/i.test(entry.name))) {
         const caseHome=document.createElement('button');
@@ -1792,9 +1798,12 @@ async function saveStructureView(session, {format, blob}) {
     }
     return downloadStructureBlob(name, blob);
 }
-async function saveAnalysisGraphic(session,{kind,format,text,blob,width,height}) {
+async function saveAnalysisGraphic(session,graphic) {
     if (structureSession!==session) return {cancelled:true};
-    const name=structureFileStem(session.path)+'-'+(kind || 'analysis')+'.'+format;
+    return saveLocalFigure(structureFileStem(session.path),graphic,()=>structureSession===session);
+}
+async function saveLocalFigure(stem,{kind,format,text,blob,width,height},active=()=>true) {
+    const name=stem+'-'+(kind || 'analysis')+'.'+format;
     const native=window.rdtNative;
     if (format==='pdf' && native?.saveAnalysisPdf) {
         const result=await native.saveAnalysisPdf(name,text,width,height);
@@ -1808,7 +1817,7 @@ async function saveAnalysisGraphic(session,{kind,format,text,blob,width,height})
     }
     if (format==='png' && native?.saveStructureImage) {
         const bytes=await blob.arrayBuffer();
-        if (structureSession!==session) return {cancelled:true};
+        if (!active()) return {cancelled:true};
         const result=await native.saveStructureImage(name,format,bytes);
         if (result?.error) throw Error(result.error);
         return result;
@@ -1820,6 +1829,9 @@ function saveStructureAnalysis(session, kind, text) {
 }
 async function saveAnalysisDat(session, name, text) {
     if (structureSession !== session) return {cancelled:true};
+    return saveLocalDat(name,text);
+}
+async function saveLocalDat(name,text) {
     if (window.rdtNative?.saveStructure) {
         const result = await window.rdtNative.saveStructure(name,text);
         if (result?.error) throw Error(result.error);
@@ -1950,6 +1962,20 @@ function structureFormat(path) {
 }
 const canStreamStructure = format => ['xdatcar','xyz','extxyz','lammps-dump','cp2k-pdb'].includes(format);
 
+function openCalculation(server,engine,file) {
+    if (engine==='VASP') return openVaspOutputFromFiles(server,file);
+    if (engine==='CP2K') return openCp2kFromFiles(server,file);
+    if (engine==='LAMMPS') return openLammpsFromFiles(server,file);
+}
+async function openCaseSummary(server,folder,entries,truncated,selected) {
+    try {
+        const {showCaseSummary}=await import('/structure/case-summary-view.mjs');
+        const title=isLocalWorkspace(server) ? localState.room?.label : sname(server);
+        showCaseSummary(document,{server,folder,entries,truncated,selected,title,join,rpc,structureWorker,
+            save:saveLocalDat,saveChart:graphic=>saveLocalFigure('summary',graphic),
+            open:(engine,file)=>openCalculation(server,engine,file)});
+    } catch(e) {toast(e.message);}
+}
 async function caseStore(server,folder,patch) {
     const {rememberCase}=await import('/structure/case-overview.mjs');
     return rememberCase(window.localStorage,server,folder,patch);
@@ -2006,6 +2032,7 @@ async function openCase(server,folder) {
         module.mountCaseOverview(app,{title:basename(path) || path,path:sname(server)+' · '+path,
             buckets:module.classifyCaseFiles(listing.entries || []),current,formatDate:date,formatSize:size,
             actions:{refresh:()=>void openCase(server,path),files:()=>openDir(server,path),
+                summary:()=>openCaseSummary(server,path,listing.entries || [],listing.truncated),
                 jobs:()=>{page='jobs';render();},
                 pin:pinned=>module.rememberCase(window.localStorage,server,path,{pinned}),
                 resume:target=>openFile(server,target),open:name=>openFile(server,join(path,name))}});
@@ -2637,6 +2664,7 @@ async function openLammpsAnalysis(server,file,focus) {
         let snapshot=result;
         const stateChanged=Boolean(saved && !result.matchesSaved);
         const view=mountLammpsAnalysis(app,{text:result.text,report:result.report,readSource:result.readSource,sourceName:basename(file),
+            onSaveChart:graphic=>saveAnalysisGraphic(session,graphic),
             state:stateChanged ? null : saved,stateChanged,initialFocus:stateChanged ? undefined : waitingFocus || focus,
             onStateChange:state=>stateApi.saveLammpsPreference(localStorage,'analysis',server,file,{...state,stamp:snapshot.stamp}),
             onRefreshLog:async ({signal:abort,progress,force})=>snapshot=await readLammpsAnalysisSnapshot(server,file,
@@ -3254,7 +3282,8 @@ async function renderLocal() {
     try {
         const {mountLocalWorkspace}=await import('/structure/local-workspace.mjs');
         if (page!=='local' || stamp!==localRender) return;
-        mountLocalWorkspace(app,{state:localState,pick:window.rdtNative?.pickLocal,rpc,size,join,
+        mountLocalWorkspace(app,{state:localState,pick:window.rdtNative?.pickLocal,rpc,size,join,summary:openCaseSummary,
+            saveChart:graphic=>saveLocalFigure('table',graphic),
             structureFormat,electronicSource,isVaspOutput,isCp2kInput,cp2kExtraKind,
             open:async (kind,server,file)=>{
                 if (kind==='vasp') return openVaspOutputFromFiles(server,file);
@@ -4248,90 +4277,112 @@ function parseScontrolLine(text) {
     });
     return { map, order };
 }
+function jobOutputPaths(kind,text) {
+    if (kind!=='pbs') {
+        const {map}=parseScontrolLine(text);
+        return {work:map.WorkDir,out:map.StdOut,state:map.JobState};
+    }
+    // qstat wraps long attribute values, including Variable_List and paths.
+    const flat=text.replace(/\r/g,'').replace(/\n[ \t]+(?![ \t]|\w[\w.-]*\s+=\s+)/g,'');
+    const work=flat.match(/(?:^|[,\s])PBS_O_WORKDIR=([^,\r\n]+)/m)?.[1]?.trim() ||
+        flat.match(/^\s*init_work_dir\s*=\s*(.+)$/mi)?.[1]?.trim();
+    const raw=flat.match(/^\s*Output_Path\s*=\s*(.+)$/mi)?.[1]?.trim();
+    const out=raw?.replace(/^[^/]*:\//,'/');
+    return {work,out,state:text.match(/^\s*job_state\s*=\s*(\S+)/mi)?.[1]};
+}
 function jobDetail(id, kind, job, name) {
     task(async () => {
         const res=await readForPage(signal=>rpc('jobDetail',{server:id,scheduler:kind,id:job},signal));
         if (!res) return;
-        let text = res.text || '';
-        let work, out;
+        const text = res.text || '';
+        const details=jobOutputPaths(kind,text);
+        let unmountProgress;
 
-        sheet('<div id="jobGrouped"></div><p class="muted">调度器原始输出：</p><pre id="jobRaw" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto"></pre><div id="jobActions" class="toolbar"></div>');
-        $('#sheetTitle').textContent = '作业 ' + job;
-        $('#jobRaw').textContent = text;
+        sheet('<div id="jobProgress"></div><div id="jobGrouped"></div><p class="muted">调度器原始输出：</p><pre id="jobRaw" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto"></pre><div id="jobActions" class="toolbar"></div>',()=>unmountProgress?.());
+        $('#sheetTitle').textContent = (window.rdtLocale?.language==='en' ? 'Job ' : '作业 ') + job;
+        const host=$('#jobProgress');
+        renderJobDetails(text,details);
+        import('/structure/job-progress.mjs').then(({mountJobProgress})=>{
+            if (!host.isConnected) return;
+            unmountProgress=mountJobProgress(host,{server:id,join,rpc,structureWorker,initial:details,
+                refresh:async signal=>{
+                    const raw=(await rpc('jobDetail',{server:id,scheduler:kind,id:job},signal)).text || '';
+                    signal.throwIfAborted();
+                    const latest=jobOutputPaths(kind,raw);
+                    if (host.isConnected && $('#jobRaw').textContent!==raw) renderJobDetails(raw,latest);
+                    return latest;
+                },
+                open:(engine,path)=>{closeSheet();openCalculation(id,engine,path);}});
+        }).catch(error=>{if (host.isConnected) host.textContent=error.message;});
 
-        if (kind === 'pbs') {
-            let clean = text.replace(/\n[ \t]+/g, '');
-            work = (clean.match(/(?:^|[,\s])PBS_O_WORKDIR=([^,\r\n]+)/m) || [])[1]?.trim();
-            let raw = (text.match(/^\s*Output_Path\s*=\s*(.+)$/m) || [])[1];
-            if (raw) { let at = raw.indexOf(':'); out = (at >= 0 ? raw.slice(at + 1) : raw).trim(); }
-            let pre = document.createElement('pre');
-            pre.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere';
-            pre.textContent = text;
-            $('#jobGrouped').appendChild(pre);
-        } else {
-            const parsed = parseScontrolLine(text);
-            const map = parsed.map, order = parsed.order;
-            work=map.WorkDir;out=map.StdOut;
-            // The numbers the user asked for, up front.
-            const nNodes = Number(map.NumNodes) || 0;
-            const nCpus = Number(map.NumCPUs) || Number((String(map.AllocTRES || '').match(/cpu=(\d+)/) || [])[1]) || 0;
-            const per = nNodes > 0 ? fmtNum(nCpus / nNodes,2) : '—';
-            const ch = nCpus * hoursFromElapsed(map.RunTime);
-            const head = document.createElement('div');
-            head.className = 'card';
-            head.innerHTML = '<h3>资源占用</h3>'
-                + '<p><strong>' + nNodes + '</strong> 节点 · 平均每节点 <strong>' + per + '</strong> 核 · 共 <strong>' + nCpus + '</strong> 核</p>'
-                + '<p>已运行 ' + esc(elapsedLabel(map.RunTime)) + ' · 消耗 <strong>' + fmtNum(ch, 2) + '</strong> 核时</p>'
-                + (map.NodeList && map.NodeList !== '(null)' ? '<p class="muted">节点名：' + esc(map.NodeList) + '</p>' : '')
-                + (map.TimeLimit ? '<p class="muted">时限：' + esc(map.TimeLimit) + '</p>' : '');
-            $('#jobGrouped').appendChild(head);
+        function renderJobDetails(text,{work,out}) {
+            $('#jobGrouped').replaceChildren();
+            $('#jobActions').replaceChildren();
+            $('#jobRaw').textContent=text;
+            if (kind !== 'pbs') {
+                const parsed = parseScontrolLine(text);
+                const map = parsed.map, order = parsed.order;
+                // The numbers the user asked for, up front.
+                const nNodes = Number(map.NumNodes) || 0;
+                const nCpus = Number(map.NumCPUs) || Number((String(map.AllocTRES || '').match(/cpu=(\d+)/) || [])[1]) || 0;
+                const per = nNodes > 0 ? fmtNum(nCpus / nNodes,2) : '—';
+                const ch = nCpus * hoursFromElapsed(map.RunTime);
+                const head = document.createElement('div');
+                head.className = 'card';
+                head.innerHTML = '<h3>资源占用</h3>'
+                    + '<p><strong>' + nNodes + '</strong> 节点 · 平均每节点 <strong>' + per + '</strong> 核 · 共 <strong>' + nCpus + '</strong> 核</p>'
+                    + '<p>已运行 ' + esc(elapsedLabel(map.RunTime)) + ' · 消耗 <strong>' + fmtNum(ch, 2) + '</strong> 核时</p>'
+                    + (map.NodeList && map.NodeList !== '(null)' ? '<p class="muted">节点名：' + esc(map.NodeList) + '</p>' : '')
+                    + (map.TimeLimit ? '<p class="muted">时限：' + esc(map.TimeLimit) + '</p>' : '');
+                $('#jobGrouped').appendChild(head);
 
-            const used = new Set();
-            JOB_GROUPS.forEach(group => {
-                const present = group[1].filter(k => k in map);
-                if (!present.length) return;
-                present.forEach(k => used.add(k));
-                const card = document.createElement('div');
-                card.className = 'card';
-                const h = document.createElement('h3'); h.textContent = group[0];
-                card.appendChild(h);
-                present.forEach(k => {
-                    const row = document.createElement('p');
-                    row.style.margin = '2px 0';
-                    row.innerHTML = '<span class="muted">' + esc(k) + '</span> · ' + esc(map[k]);
-                    card.appendChild(row);
+                const used = new Set();
+                JOB_GROUPS.forEach(group => {
+                    const present = group[1].filter(k => k in map);
+                    if (!present.length) return;
+                    present.forEach(k => used.add(k));
+                    const card = document.createElement('div');
+                    card.className = 'card';
+                    const h = document.createElement('h3'); h.textContent = group[0];
+                    card.appendChild(h);
+                    present.forEach(k => {
+                        const row = document.createElement('p');
+                        row.style.margin = '2px 0';
+                        row.innerHTML = '<span class="muted">' + esc(k) + '</span> · ' + esc(map[k]);
+                        card.appendChild(row);
+                    });
+                    $('#jobGrouped').appendChild(card);
                 });
-                $('#jobGrouped').appendChild(card);
-            });
-            const rest = order.filter(k => !used.has(k));
-            if (rest.length) {
-                const card = document.createElement('div');
-                card.className = 'card';
-                const h = document.createElement('h3'); h.textContent = '其他';
-                card.appendChild(h);
-                rest.forEach(k => {
-                    const row = document.createElement('p');
-                    row.style.margin = '2px 0';
-                    row.innerHTML = '<span class="muted">' + esc(k) + '</span> · ' + esc(map[k]);
-                    card.appendChild(row);
-                });
-                $('#jobGrouped').appendChild(card);
+                const rest = order.filter(k => !used.has(k));
+                if (rest.length) {
+                    const card = document.createElement('div');
+                    card.className = 'card';
+                    const h = document.createElement('h3'); h.textContent = '其他';
+                    card.appendChild(h);
+                    rest.forEach(k => {
+                        const row = document.createElement('p');
+                        row.style.margin = '2px 0';
+                        row.innerHTML = '<span class="muted">' + esc(k) + '</span> · ' + esc(map[k]);
+                        card.appendChild(row);
+                    });
+                    $('#jobGrouped').appendChild(card);
+                }
             }
-        }
 
-        function add(label, fn) { let b = document.createElement('button'); b.textContent = label; b.onclick = fn; $('#jobActions').appendChild(b); }
-        const watched = (db.watched || []).some(w => w.server === id && w.id === job && (w.scheduler || 'slurm') === kind);
-        add(watched ? '取消关注' : '关注作业', () => task(async () => {
-            ++watchGeneration;
-            const result = await rpc(watched ? 'unwatchJob' : 'watchJob', {server: id, id: job, name, scheduler: kind, watch: true});
-            ++watchGeneration;
-            db.watched = result.watched || [];
-            closeSheet(); if (page === 'home') renderWatchedHome();
-            toast('关注设置已更新'); scheduleWatch(true);
-        }));
-        if (work && work.startsWith('/')) add('打开工作目录', () => { closeSheet(); openDir(id, work); });
-        if (out && out.startsWith('/') && !out.includes('%')) add('查看输出', () => { closeSheet(); openFile(id, out); });
-        add('取消作业', () => { if (!confirm('确认取消作业 ' + job + ' · ' + name + '？')) return; task(async () => { await rpc('jobCancel', { server: id, scheduler: kind, id: job }); closeSheet(); toast('取消请求已发送，请刷新状态'); }); });
+            function add(label, fn) { let b = document.createElement('button'); b.textContent = label; b.onclick = fn; $('#jobActions').appendChild(b); }
+            const watched = (db.watched || []).some(w => w.server === id && w.id === job && (w.scheduler || 'slurm') === kind);
+            add(watched ? '取消关注' : '关注作业', () => task(async () => {
+                ++watchGeneration;
+                const result = await rpc(watched ? 'unwatchJob' : 'watchJob', {server: id, id: job, name, scheduler: kind, watch: true});
+                ++watchGeneration;
+                db.watched = result.watched || [];
+                closeSheet(); if (page === 'home') renderWatchedHome();
+                toast('关注设置已更新'); scheduleWatch(true);
+            }));
+            if (work && work.startsWith('/')) add('打开工作目录', () => { closeSheet(); openDir(id, work); });
+            if (out && out.startsWith('/') && !out.includes('%')) add('查看输出', () => { closeSheet(); openFile(id, out); });
+            add('取消作业', () => { if (!confirm('确认取消作业 ' + job + ' · ' + name + '？')) return; task(async () => { await rpc('jobCancel', { server: id, scheduler: kind, id: job }); closeSheet(); toast('取消请求已发送，请刷新状态'); }); });
+        }
     });
 }
 

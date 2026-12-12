@@ -15,6 +15,10 @@ MatHPC Workbench, formerly RemoteDrive-Term, is a local Windows workbench for re
 | Task | Entry point | Results |
 | --- | --- | --- |
 | Work offline | [Local → Choose files or Open case folder](docs/user-guide.en.md#offline) | Inspect structures, trajectories, OUTCAR, CP2K output and LAMMPS logs with no SSH connection. Save working copies separately. |
+| Compare many calculations | [Files or Local → Case summary](docs/user-guide.en.md#case-summary) | Scan selected folders, sort by quantity and unit, overlay comparable runs and save the selected rows as DAT. |
+| Follow a calculation | [Jobs → Details / Actions → Calculation progress](docs/user-guide.en.md#job-progress) | Check the output behind a Slurm or PBS job, see the latest step and estimate time left when timing evidence is available. |
+| Review edits before export | [Structure workbench → Edit or Export → Structure changes](docs/user-guide.en.md#structure-changes) | Compare atoms, constraints, cell vectors and displacements against the original frame. Export a full or filtered report. |
+| Prepare a figure | [Local or analysis results → Plot studio](docs/user-guide.en.md#plot-studio) | Open numeric tables, overlay curves, customize axes and legends, reuse styles and save SVG, PDF or PNG. |
 | Check calculation results | VASP, CP2K or LAMMPS analysis → Result checks | Review convergence evidence, termination, repeated steps, frame coverage and changes from the previous run. |
 | Compare CP2K inputs | Generate CP2K input → Compare inputs | Filter changes, additions, deletions and resets to documented defaults. Inspect the source lines side by side. |
 | Manage Overview entries | Overview → Research cases, Recent activity, or Recent downloads | Preview two entries per group. Remove entries from the display while preserving files, case settings, and transfer history. |

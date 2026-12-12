@@ -209,6 +209,8 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
         band=undefined;
       }
     }
+    match=/^MD_PAR\|\s*Number of time steps\s+(\d+)\s*$/i.exec(line);
+    if (match && Number.isSafeInteger(Number(match[1]))) {run.meta.mdSteps=Number(match[1]);return;}
     match=/^MD_PAR\|\s*(Coordinates|Energies|Forces|Cell|Stress)\s+(\d+)\s+(.+)$/i.exec(line);
     if (match) {
       const key=match[1].toLowerCase();

@@ -60,6 +60,7 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
         ['/case/cancel.dat',leaf('original')],
         ['/case/blocked.dat',leaf('previous')],
         ['/case/download.dat',leaf(Buffer.alloc(512*1024,0x62))],
+        ['/case/log.lammps',leaf('LAMMPS (29 Sep 2021)\nunits metal\nrun 400\nStep Temp PotEng CPU\n0 300 -10 0\n100 310 -12 8\n')],
         ['/case/colon?.txt',leaf('edited before')],
         ['/case/invalid.txt',leaf([0x61,0xff])],
         ['/case/existing.inp',leaf('&GLOBAL\n RUN_TYPE ENERGY\n&END GLOBAL\n')],
@@ -133,6 +134,19 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
                 else s.status(request,S.NO_SUCH_FILE);
             };
             s.on('REALPATH',(request,name)=>s.name(request,[{filename:name,longname:name,attrs:{}}]));
+            const listings=new Map();
+            s.on('OPENDIR',(request,name)=>{
+                if(!directories.has(name)) return s.status(request,S.NO_SUCH_FILE);
+                const handle=Buffer.from('directory-'+request);
+                listings.set(handle.toString(),[...files].flatMap(([file,entry])=>path.posix.dirname(file)===name ?
+                    [{filename:path.posix.basename(file),longname:file,attrs:{mode:entry.mode,size:entry.bytes.length,atime:1,mtime:1}}] : []));
+                s.handle(request,handle);
+            });
+            s.on('READDIR',(request,handle)=>{
+                const rows=listings.get(handle.toString());
+                if (!rows?.length) return s.status(request,S.EOF);
+                s.name(request,rows.splice(0));
+            });
             s.on('STAT',stat); s.on('LSTAT',stat);
             s.on('FSTAT',(request,handle)=>stat(request,handles.get(handle.toString())));
             s.on('MKDIR',(request,name)=>{
@@ -170,6 +184,7 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
                 } else s.status(request,S.OK);
             });
             s.on('CLOSE',(request,handle)=>{
+                listings.delete(handle.toString());
                 handles.delete(handle.toString());s.status(request,S.OK);
             });
             s.on('SETSTAT',(request,name,attrs)=>{
@@ -242,7 +257,35 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
     assert.deepEqual((await rpc('fileSystemCapacity',{path:"/case/space and 'quote"})).value,{used:2097152,total:8388608});
     assert.match((await rpc('fileSystemCapacity',{path:'relative'})).error,/绝对目录/);
     assert.match((await rpc('jobUsage',{scheduler:'slurm',start:'2026-12-10',end:'2026-12-12T00:00:00'})).value.text,/16:00:00/);
+    const recentBefore=(await rpc('state')).value.recent;
+    assert.deepEqual(recentBefore,[]);
+    const position={path:'/case/download.dat',offset:8192,scroll:12};
+    await rpc('position',position);
+    assert.deepEqual((await rpc('getPosition',position)).value,{offset:8192,scroll:12});
+    const {calculationSource,outputCandidates}=await import('../web/structure/calculation-source.mjs');
+    const {summarizeCalculation,estimateProgress}=await import('../web/structure/calculation-summary.mjs');
+    const reader=calculationSource({server:server.id,join:path.posix.join,
+        rpc:async(action,args)=>{
+            const response=await rpc(action,args);
+            if (response.error) throw Error(response.error);
+            return response.value;
+        },structureWorker:({read})=>({stop(){},async request(action,{engine,size}){
+            assert.equal(action,'summarize');
+            return {runs:await summarizeCalculation(engine,{size,read:async(pos,length)=>new Uint8Array(await read(pos,length))})};
+        }})});
+    const signal=new AbortController().signal;
+    const listing=await reader.list('/case',signal);
+    assert.deepEqual(outputCandidates(listing.entries).map(e=>e.name),['log.lammps']);
+    const [calc]=await reader.read({folder:'/case',name:'log.lammps'},signal);
+    reader.stop();
+    assert.equal(calc.metrics.energy.value,-12);assert.equal(estimateProgress(calc).eta,24);
+    assert.deepEqual((await rpc('state')).value.recent,recentBefore);
     const snap=(await rpc('structureStat',{path:'/case/download.dat'})).value;
+    assert.ok((await rpc('state')).value.recent.some(item=>item.path==='/case/download.dat'));
+    await reader.list('/case',signal);
+    await reader.read({folder:'/case',name:'log.lammps'},signal);
+    reader.stop();
+    assert.deepEqual((await rpc('state')).value.recent.map(item=>item.path),['/case/download.dat']);
     const check={...snap,path:'/case/download.dat',length:17};
     assert.equal((await rpc('structureDigest',check)).value.hash,require('node:crypto').createHash('sha256').update(Buffer.alloc(17,0x62)).digest('hex'));
     assert.match((await rpc('structureDigest',{...check,path:'/case/existing.inp'})).error,/不匹配/);

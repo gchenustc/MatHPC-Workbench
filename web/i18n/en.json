@@ -1,5 +1,9 @@
 {
   "strings": {
+    "多算例汇总": "Case summary",
+    "科研绘图": "Plot studio",
+    "点击文件名打开，或在右侧更改打开方式。DAT、CSV 等数值表可选「科研绘图」。": "Click a file name or change how it opens on the right. Choose Plot studio for numeric DAT and CSV tables.",
+    "结构差异报告": "Structure changes",
     "mulliken 原子顺序或标签未匹配": "Mulliken atom order or labels do not match",
     "hirshfeld 原子顺序或标签未匹配": "Hirshfeld atom order or labels do not match",
     "force 原子顺序或标签未匹配": "Main log force atom order or labels do not match",

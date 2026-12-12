@@ -1,0 +1,149 @@
+import {curveSvg} from './analysis-figure.mjs';
+
+export const plotFonts=['Arial','Times New Roman','Georgia','Segoe UI','Microsoft YaHei','Calibri','Consolas'];
+export const plotLegends=['top','bottom','upper-left','upper-right','none'];
+export const defaultPlot={width:1440,height:900,font:'Arial',size:22,lineWidth:3,legend:'top',grid:true,transparent:false,
+    xmin:'',xmax:'',xstep:'',ymin:'',ymax:'',ystep:''};
+export const plotPalette=['#17649c','#db6734','#158071','#8a4ca3','#b38310','#c04561','#3049a2','#529641'];
+const escapeXml=s=>String(s ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,'')
+    .replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'})[c]);
+const hex=c=>/^#[\da-f]{6}$/i.test(c || '');
+const fail=code=>{throw Error(code);};
+const real=s=>typeof s==='number' ? s : /^(?:[-+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)$/i.test(String(s).trim()) ? Number(s) : NaN;
+const optional=s=>s==null || String(s).trim()==='' ? undefined : real(s);
+const rangeKeys=['xmin','xmax','xstep','ymin','ymax','ystep'];
+
+export function plotSettings(raw={}) {
+    const input={...defaultPlot,...raw};
+    const {width,height,font,legend,size,lineWidth,transparent,grid}=input;
+    if (![width,height].every(n=>Number.isSafeInteger(n) && n>=400 && n<=5000) || width*height>16e6) fail('dimensions');
+    if (!(Number.isFinite(size) && size>=8 && size<=80) || !(Number.isFinite(lineWidth) && lineWidth>=.25 && lineWidth<=24)) fail('sizes');
+    if (!plotFonts.includes(font) || !plotLegends.includes(legend)) fail('style');
+    const settings={width,height,font,legend,size,lineWidth,grid:grid===true,transparent:transparent===true};
+    for (const key of rangeKeys) {
+        const n=optional(input[key]);
+        if (n!==undefined && (!Number.isFinite(n) || key.endsWith('step') && n<=0)) fail('range');
+        settings[key]=n ?? '';
+    }
+    for (const a of ['x','y']) if (settings[a+'min']!=='' && settings[a+'max']!=='' && settings[a+'min']>=settings[a+'max']) fail('range');
+    return settings;
+}
+
+// A style contains no curve names, source paths, coordinates or data.
+export function plotStyle(raw,curves=[],includeRange=false) {
+    const settings=plotSettings(raw);
+    if (!includeRange) for (const key of rangeKeys) delete settings[key];
+    return {settings,includeRange:!!includeRange,series:curves.slice(0,64).map(({color,dash,markers},i)=>({
+        color:hex(color) ? color : plotPalette[i%plotPalette.length],dash:dash===true,markers:markers===true
+    }))};
+}
+function ticks(lo,hi,step,count,manualLower) {
+    const span=hi-lo;
+    if (!(span>0 && Number.isFinite(span))) fail('range');
+    if (!step) {
+        const rough=span/count,p=10**Math.floor(Math.log10(rough));
+        step=([1,2,2.5,5,10].find(n=>n*p>=rough) || 10)*p;
+    }
+    if (!step || span/step>60 || lo+step===lo) fail('ticks');
+    const first=manualLower ? lo : Math.ceil(lo/step-1e-10)*step;
+    const values=[];
+    for (let i=0;i<=60;i++) {
+        const value=first+i*step;
+        if (value>hi+step*1e-9) break;
+        if (value>=lo-step*1e-9) values.push(Math.abs(value)<step*1e-10 ? 0 : value);
+    }
+    if (!values.length) values.push(lo);
+    let labels;
+    for (let n=6;n<=17;n++) {
+        labels=values.map(v=>String(Number(v.toPrecision(n))));
+        if (new Set(labels).size===values.length && values.every((v,i)=>Math.abs(Number(labels[i])-v)<step*.0001)) break;
+    }
+    return values.map((value,i)=>({value,label:labels[i]}));
+}
+const measure=(s,size)=>Array.from(String(s)).reduce((n,ch)=>n+(/[^\x00-\xff]/.test(ch) ? 1.04 : .608),0)*size;
+function fit(s,space,size) {
+    s=String(s ?? '');
+    if (measure(s,size)<=space) return s;
+    const chars=Array.from(s).slice(0,Math.max(0,Math.floor(space/(.6*size))));
+    while (chars.length && measure(chars.join('')+'…',size)>space) chars.pop();
+    return chars.join('')+'…';
+}
+export function publicationSvg(model,raw={}) {
+    const cfg=plotSettings(raw);
+    const {width,height,size:f,font,lineWidth,legend}=cfg;
+    const {title='',note='',xLabel='',yLabel='',guides=[],regions=[]}=model;
+    const curves=model.curves.filter(c=>c.visible!==false);
+    if (!curves.length) fail('empty');
+    let lowX=Infinity,highX=-Infinity,lowY=Infinity,highY=-Infinity;
+    for (const c of curves) for (let i=0;i<c.x.length;i++) {
+        const x=c.x[i],y=c.y[i];
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        lowX=Math.min(x,lowX);highX=Math.max(x,highX);lowY=Math.min(y,lowY);highY=Math.max(y,highY);
+    }
+    if (lowX===Infinity) fail('empty');
+    for (const g of guides) if (Number.isFinite(g.x)) {lowX=Math.min(lowX,g.x);highX=Math.max(highX,g.x);}
+    const xpad=highX===lowX ? Math.max(.5,Math.abs(lowX)*.01) : 0;
+    const ypad=(highY-lowY)*.07 || Math.max(.01,Math.abs(lowY)*.025);
+    const xmin=optional(cfg.xmin) ?? lowX-xpad,xmax=optional(cfg.xmax) ?? highX+xpad;
+    const ymin=optional(cfg.ymin) ?? lowY-ypad,ymax=optional(cfg.ymax) ?? highY+ypad;
+    if (xmin>highX || xmax<lowX || ymin>highY || ymax<lowY) fail('outside');
+    const yt=ticks(ymin,ymax,cfg.ystep,Math.min(10,Math.max(2,Math.floor(height/(f*5)))),cfg.ymin!=='');
+    const left=(yLabel ? 2.7 : 1.1)*f+Math.max(...yt.map(t=>measure(t.label,f)));
+    const xt=ticks(xmin,xmax,cfg.xstep,Math.min(10,Math.max(2,Math.floor((width-left)/(f*6)))),cfg.xmin!=='');
+    const right=Math.max(f*1.1,measure(xt.at(-1).label,f)/2+.5*f);
+    const w=width-left-right;
+    const inside=legend.startsWith('upper-');
+    const maxName=Math.max(...curves.map(c=>measure(c.label,f)));
+    const columns=inside ? 1 : Math.min(curves.length,Math.max(1,Math.floor(w/Math.max(8*f,maxName+3.6*f))));
+    const col=inside ? Math.min(w*.66,maxName+3.8*f) : w/columns;
+    const legendH=legend==='none' ? 0 : (Math.ceil(curves.length/columns)*1.46+.42)*f;
+    const top=(title ? 2.6 : 1.1)*f+(legend==='top' ? legendH : 0);
+    const bottom=(2.45+(xLabel ? 1.42 : 0)+(note ? 1.45 : 0))*f+(legend==='bottom' ? legendH : 0);
+    const h=height-top-bottom;
+    if (w<Math.max(100,5*f) || h<Math.max(110,4*f) || inside && legendH>h-.5*f) fail('space');
+    const px=x=>left+(x-xmin)/(xmax-xmin)*w,py=y=>top+(ymax-y)/(ymax-ymin)*h;
+    if (yt.length>1 && py(yt[0].value)-py(yt[1].value)<1.15*f ||
+        xt.some((t,i)=>i && px(t.value)-px(xt[i-1].value)<(measure(t.label,f)+measure(xt[i-1].label,f))/2+f*.36)) fail('ticks');
+    const label=(s,x,y,a='middle',attr='')=>'<text x="'+x+'" y="'+y+'" text-anchor="'+a+'" '+attr+'>'+escapeXml(s)+'</text>';
+    const ink='#18283e';
+    const svg=['<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'">',
+        '<title>'+escapeXml(title)+'</title><desc>'+escapeXml(note)+'</desc>',
+        cfg.transparent ? '' : '<rect width="100%" height="100%" fill="white"/>',
+        '<defs><clipPath id="plot"><rect x="'+left+'" y="'+top+'" width="'+w+'" height="'+h+'"/></clipPath></defs>',
+        '<g font-family="'+font+',Microsoft YaHei,sans-serif" font-size="'+f+'" fill="'+ink+'">'];
+    if (title) svg.push(label(fit(title,width-f*2,1.3*f),width/2,1.55*f,'middle','font-size="'+(f*1.3)+'" font-weight="bold"'));
+    for (const t of yt) {
+        const y=py(t.value);
+        if (cfg.grid) svg.push('<path stroke="#dae1ea" d="M'+left+' '+y+'h'+w+'"/>');
+        svg.push('<path stroke="'+ink+'" d="M'+left+' '+y+'h-'+f*.3+'"/>',label(t.label,left-f*.55,y+f*.34,'end'));
+    }
+    for (const t of xt) {
+        const x=px(t.value);
+        if (cfg.grid) svg.push('<path stroke="#dae1ea" d="M'+x+' '+top+'v'+h+'"/>');
+        svg.push('<path stroke="'+ink+'" d="M'+x+' '+(top+h)+'v'+f*.3+'"/>',label(t.label,x,top+h+f*1.43));
+    }
+    svg.push('<rect x="'+left+'" y="'+top+'" width="'+w+'" height="'+h+'" fill="none" stroke="'+ink+'" stroke-width="1.4"/>',
+        label(fit(xLabel,w,f),left+w/2,top+h+f*2.97),
+        label(fit(yLabel,h,f),f*1.22,top+h/2,'middle','transform="rotate(-90 '+f*1.22+' '+(top+h/2)+')"'),
+        '<g clip-path="url(#plot)">');
+    for (const r of regions) if (Number.isFinite(r.lo) && Number.isFinite(r.hi) && r.hi>r.lo) {
+        svg.push('<rect x="'+px(r.lo)+'" y="'+top+'" width="'+(px(r.hi)-px(r.lo))+'" height="'+h+'" fill="'+(hex(r.color) ? r.color : '#498ba5')+'" fill-opacity=".13"/>');
+    }
+    for (const g of guides) if (Number.isFinite(g.x)) svg.push('<path d="M'+px(g.x)+' '+top+'v'+h+'" stroke="'+(hex(g.color) ? g.color : '#8195ab')+'" stroke-dasharray="6 5"/>');
+    const color=(c,i)=>hex(c.color) ? c.color : plotPalette[i%plotPalette.length];
+    curves.forEach((c,i)=>svg.push(curveSvg({...c,color:color(c,i)},px,py,Math.max(.6,f/15),{lineWidth,markers:c.markers,clipWidth:width})));
+    svg.push('</g>');
+    if (legend!=='none') {
+        const origin=legend==='top' ? top-legendH-.38*f : legend==='bottom' ? top+h+bottom-legendH-(note ? 1.7 : .35)*f : top+.25*f;
+        const start=legend==='upper-right' ? left+w-col-.28*f : left+(inside ? .28*f : 0);
+        if (inside) svg.push('<rect x="'+start+'" y="'+origin+'" width="'+col+'" height="'+legendH+'" fill="white" fill-opacity=".89" rx="4"/>');
+        curves.forEach((c,i)=>{
+            const x=start+col*(i%columns)+f*.38,y=origin+(1+Math.floor(i/columns)*1.46)*f;
+            svg.push('<path d="M'+x+' '+(y-f*.3)+'h'+f*1.9+'" stroke="'+color(c,i)+'" stroke-width="'+lineWidth+'"'+(c.dash ? ' stroke-dasharray="7 5"' : '')+'/>',
+                label(fit(c.label,col-3.1*f,f),x+f*2.4,y,'start'));
+        });
+    }
+    if (note) svg.push(label(fit(note,width-2*f,f*.86),width/2,height-.6*f,'middle','font-size="'+f*.86+'" fill="#50667e"'));
+    svg.push('</g></svg>');
+    return svg.join('');
+}

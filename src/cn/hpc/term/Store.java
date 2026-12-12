@@ -39,18 +39,14 @@ public final class Store {
     public synchronized LinkedHashMap<String,Object> db() {
         if (db == null) {
             db = readJson(dbFile);
-            if (db.isEmpty()) {
-                db = Json.object();
-                db.put("servers", Json.array());
-                db.put("favorites", Json.array());
-                db.put("recent", Json.array());
-                db.put("templates", Json.array());
-                db.put("watched", Json.array());
-                db.put("positions", Json.object());
-                db.put("homeOrder", new ArrayList<>(Arrays.asList("jobs","favorites","recent","expiry","downloads")));
-                db.put("backgroundJobs", false);
-                db.put("partialDownload", Json.object());
-            }
+            // A legacy profile can already contain servers but lack the lists/maps that
+            // callers mutate in place. Keep their defaults attached to the loaded store.
+            for (String key : new String[]{"servers","favorites","recent","templates","watched"})
+                db.putIfAbsent(key, Json.array());
+            db.putIfAbsent("positions", Json.object());
+            db.putIfAbsent("homeOrder", new ArrayList<>(Arrays.asList("jobs","favorites","recent","expiry","downloads")));
+            db.putIfAbsent("backgroundJobs", false);
+            db.putIfAbsent("partialDownload", Json.object());
             // Older stores predate upload history; preserve existing download records.
             for (String history : new String[]{"downloadHistory", "uploadHistory"}) {
                 if (!(db.get(history) instanceof List)) db.put(history, Json.array());

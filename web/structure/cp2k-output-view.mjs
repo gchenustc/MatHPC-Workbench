@@ -8,6 +8,8 @@ import {openCp2kPdos} from './cp2k-pdos.mjs';
 import {openCp2kNebResult} from './cp2k-neb-view.mjs';
 import {bindCp2kBrush,cp2kSourceState,cp2kSpanLabel,sameCp2kVersion} from './cp2k-analysis-state.mjs';
 import {observeCanvasResize} from './canvas-resize.mjs';
+import {figureStudioButton} from './analysis-figure.mjs';
+import {tabularCurve} from './plot-data.mjs';
 
 const finite=Number.isFinite;
 const formatValue=value=>finite(value) ? Number(value.toPrecision(8)).toString() : '—';
@@ -140,7 +142,12 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
   const resetRange=btn('显示全范围',()=>{chartRange=undefined;paint();statusRow();});
   const rangeInfo=el('p','vout-caption','在图上横向拖动可缩放，单击可定位数据记录。');
   const goTrajectory=btn('在结构工作台查看此步',()=>void showTrajectory());
-  exports.append(save,saveAll,visibleDat,image,resetRange,goTrajectory);
+  const studio=figureStudioButton(doc,()=>{
+    const group=curveGroups.find(item=>item.key===quantity.value);
+    return {title:group?.name,kind:'cp2k',xLabel:activeAxis?.label,yLabel:group?.unit,
+      curves:activeCurves.filter(c=>c.control.checked).map(c=>tabularCurve(projection.visible,plotNumber,c.value,{...c,breakEqual:true}))};
+  },saveChart);
+  exports.append(save,saveAll,visibleDat,image,studio,resetRange,goTrajectory);
   const atomic=el('div','vout-atomic vout-actions');
   const atomNumber=Object.assign(el('input'),{type:'number',step:'1',min:'1',value:'1'});
   const atomicKind=el('select');
@@ -185,7 +192,7 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
   function setBusy(value) {
     busy=value;review.disabled=value || !main;refresh.disabled=runSelect.disabled=dataset.disabled=value;attach.disabled=value || !files.value;
     declared.disabled=value || !main;
-    [save,saveAll,visibleDat,image,showAtom,traceAtom,goTrajectory,saveSession].forEach(node=>{node.disabled=value;});
+    [save,saveAll,visibleDat,image,studio,showAtom,traceAtom,goTrajectory,saveSession].forEach(node=>{node.disabled=value;});
     timeline.disabled=value;firstStructure.disabled=value || !openInitial || !inputPath.value.trim();
     if (!value) {progress.hidden=true;statusRow();}
   }
@@ -554,7 +561,7 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
       const trace=atomTraces.get(curve.key);
       const caption=curve.label+(trace ? ' · '+trace.element+' #'+trace.id : '');
       const label=el('label','vout-curve');label.append(control,dot,el('span','',caption));
-      control.addEventListener('change',()=>paint());
+      control.addEventListener('change',()=>{paint();statusRow();});
       legend.append(label);
       activeCurves.push({...curve,label:caption,color,control,value:row=>row[curve.key]});
     }
@@ -598,7 +605,7 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
     resetRange.disabled=!chartRange;
     rangeInfo.textContent=chartRange ? activeAxis.label+' · '+chartRange.map(formatValue).join('–')+' · '+(projection?.visible.length ?? 0)+' 条记录' :
       '在图上横向拖动可缩放，单击可定位数据记录。';
-    image.disabled=busy || canvas.hidden;
+    studio.disabled=image.disabled=busy || canvas.hidden || !projection?.visible?.length || !activeCurves.some(c=>c.control.checked);
     goTrajectory.hidden=!row?.trajectorySource || !openTrajectory || !Number.isSafeInteger(row.trajectoryIndex);
     goTrajectory.disabled=busy;
     firstStructure.disabled=busy || !openInitial || !inputPath.value.trim();

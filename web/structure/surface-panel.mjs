@@ -6,7 +6,7 @@ const display = number => Number(number.toPrecision(6));
 const formula = parts => parts.map(([element,count])=>element+' '+count).join(', ');
 const volume = cell => Math.abs(dot(cell[0],cross(cell[1],cell[2])));
 
-export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,help,frame,editable,basis,preview,invalidate,redrawCut}) {
+export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,help,frame,editable,basis,preview,invalidate,redrawCut,onCampaign}) {
     const win = doc.defaultView;
     const panel = el('details','swb-surface-builder');
     const title = el('summary','','晶面建模与矩阵超胞');
@@ -55,6 +55,17 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
     candidates.append(el('summary','','候选终止层'),el('p','swb-hint','每个候选位于相邻原子层之间。点击一项，把偏移填入上方，并在原晶胞标出切面。'),pager,candidateList);
     candidates.addEventListener('toggle',()=>{if (candidates.open) findCandidates();});
     cut.append(el('h4','','切割位置'),cutValues,cutActions,cutStatus,candidates);
+    if(onCampaign)cut.append(button('终止层批量计算',()=>{
+        if(!slab.reportValidity() || !findCandidates())return;
+        const source=frame(),offsets=options.map(o=>o.offset);
+        const config={indices:indices(),layers:layers.valueAsNumber,vacuum:vacuum.valueAsNumber,vacuumSide:vacuumSide.value,
+            constraintBasis:basis(),dropAmbiguous:drop.checked};
+        onCampaign({kind:'slab',count:offsets.length,basis:config.constraintBasis,variant:i=>{
+            const candidate=buildSlab(source,{...config,termination:offsets[i]});
+            return {frame:candidate.frame,lost:candidate.dropped,
+                label:'('+config.indices.join(' ')+') · Δ '+display(offsets[i])+' · '+config.layers+' × d'};
+        }});
+    }));
     slab.append(cut,slabSettings);
     const profile = el('section','swb-slab-profile'); profile.hidden = true;
     const stage = el('canvas'); stage.setAttribute('aria-label','切面两侧的原子层、层间距和真空分布');

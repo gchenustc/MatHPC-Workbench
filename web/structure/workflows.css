@@ -75,3 +75,67 @@ dialog.rs-dialog.rs-timeline { width:min(1120px,96vw); height:min(842px,92dvh); 
   .rs-timeline .rs-main { overflow:auto; }
   .rs-event-detail { overflow:visible; }
 }
+
+.rs-campaign .rs-main {overflow:hidden}
+.rs-campaign .rs-heading {min-width:0}
+.rs-campaign :is(.rs-card, .batch-group, .batch-result-box) {min-width:0}
+.batch-layout {display:grid;grid-template-columns:minmax(300px, .85fr) minmax(0,1.65fr);gap:12px;min-height:0;flex:1}
+.rs-campaign .batch-feedback {flex:none}
+.batch-feedback:not(:has(:not([hidden]))) {display:none}
+.batch-form, .batch-preview {display:flex;flex-direction:column;gap:12px;min-height:0;overflow:auto;overscroll-behavior:contain}
+.batch-form {scrollbar-gutter:stable}
+.batch-form>* {flex-shrink:0}
+.batch-form h3 {padding-block:3px}
+.batch-form>h3 {padding-top:12px;border-top:1px solid var(--line)}
+.batch-form .rs-row>.rs-field {flex:1 1 102px}
+.batch-form .rs-field :is(input,select,textarea) {width:100%;min-width:0}
+.batch-group {display:grid;gap:8px}
+details.batch-group {display:block;border-radius:8px;background:var(--soft);padding:9px 12px}
+details.batch-group summary {font-size:13px;font-weight:640;cursor:pointer;color:var(--ink)}
+.batch-group[open]>:not(summary) {margin-top:7px}
+.rs-campaign :is(textarea,.batch-code) {font:12.5px/1.55 Consolas,monospace;border-radius:6px;color:var(--ink);background:var(--bg);
+    padding:9px 10px;border:1px solid var(--line);text-align:left;white-space:pre}
+.rs-campaign textarea {max-width:100%;resize:vertical;min-height:72px}
+.rs-campaign .batch-code {margin:0;min-height:115px;overflow:auto;flex:1;min-width:0;max-width:100%}
+.batch-preview {gap:10px}
+.batch-preview>:is(.batch-warnings,.rs-row) {flex-shrink:0}
+.rs-campaign .batch-empty {display:grid;gap:10px;place-content:center;margin:auto;max-width:390px;padding:16px}
+.rs-campaign .batch-preview .rs-table-box {min-height:160px;flex:1.2}
+.batch-preview .rs-table tbody tr {cursor:pointer}
+.rs-campaign .rs-table tbody tr:is([aria-selected=true],[data-recommended=true]) {background:var(--rdt-hover)}
+.rs-campaign .rs-table tbody tr:is([aria-selected=true],[data-recommended=true])>:first-child {box-shadow:inset 3px 0 var(--green)}
+.rs-campaign .rs-table td {padding:6px 9px}
+.rs-campaign td button.plain {padding:4px 6px;min-height:26px}
+.rs-campaign .batch-state {white-space:normal;min-width:135px;max-width:255px;line-height:1.45;overflow-wrap:anywhere}
+.rs-campaign .batch-flag {color:var(--rdt-danger)}
+.rs-campaign .batch-good {font-weight:700;color:var(--green)}
+.rs-campaign .batch-checks {display:grid;gap:10px}
+.rs-campaign .batch-checks pre {max-height:38dvh;overflow:auto}
+.rs-campaign .batch-rules {display:grid;gap:9px}
+.rs-campaign .batch-rules .rs-row {align-items:center}
+.rs-campaign .batch-rules .rs-field {flex-direction:row;align-items:center}
+.rs-campaign .batch-rules input[type=number] {width:92px}
+.rs-batch-results .rs-main {overflow:auto}
+.rs-batch-results .rs-main>* {flex-shrink:0}
+.rs-batch-results .batch-result-box {display:flex;flex:1 0 170px}
+.rs-batch-results .batch-result-box:empty {display:none}
+.rs-batch-results [data-rs=batch-recommendations] {max-height:110px;overflow:auto}
+.rs-batch-results .batch-result-box .rs-table-box {max-height:65dvh}
+.rs-batch-results .rs-table td:nth-child(2) {max-width:300px;overflow-wrap:anywhere;white-space:normal}
+@media(max-width:840px),(max-height:545px) {
+    .rs-campaign .rs-head {padding:8px 10px;gap:6px}
+    .rs-campaign .rs-main {overflow:auto;padding:8px}
+    .batch-layout {display:flex;flex-direction:column;min-height:auto}
+    .batch-form,.batch-preview {flex:none;overflow:visible}
+    .batch-preview .rs-table-box {max-height:365px}
+    .rs-campaign .batch-code {max-height:285px}
+    .rs-campaign .batch-rules .rs-field {flex-wrap:wrap}
+}
+@media(max-width:515px) {
+    .rs-campaign .rs-head .rs-row {gap:4px}
+    .rs-campaign .rs-head button {padding:5px 7px;min-height:30px;font-size:12px}
+    .rs-campaign .rs-head h2 {font-size:16px}
+    .rs-campaign .rs-head .rs-sub {display:none}
+    .rs-campaign .rs-head .rs-heading {flex:1 1 auto}
+    .rs-campaign .rs-head {max-height:39dvh;overflow:auto}
+}

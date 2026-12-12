@@ -61,7 +61,7 @@ const help={
 };
 
 export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,settings,save,saveArchive,preflight,next,
-  openAdvanced,loadNebEndpoint,readRestart,openTemplate}) {
+  openAdvanced,loadNebEndpoint,readRestart,openTemplate,onCampaign}) {
   const doc=parent.ownerDocument, win=doc.defaultView;
   const opts=defaultCp2kOptions(frame,sourceName,settings);
   opts.restartMode='manual';
@@ -480,6 +480,12 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     grid(label('CUTOFF（Ry）',sweepInputs.cutoff,'cutoff'),label('REL_CUTOFF（Ry）',sweepInputs.relative,'relativeCutoff'),
       label('k 点网格',sweepInputs.kpoints,'kpoints'),label('EPS_SCF',sweepInputs.eps,'epsScf')),
     button('导出扫描项目 ZIP',()=>void exportScan()),scanStatus));
+  if(onCampaign)workflow.append(button('批量计算与收敛测试',()=>{
+    if(!compute() || busy)return;
+    const options=structuredClone(opts),relative=!sweepInputs.cutoff.value.trim() && !!sweepInputs.relative.value.trim();
+    onCampaign({kind:'builder',count:1,options,basis:constraintBasis,variant:()=>({frame,label:options.project}),
+      values:relative?sweepInputs.relative.value:sweepInputs.cutoff.value,axis:relative?'REL_CUTOFF':'CUTOFF'});
+  }));
   const preflightPanel=preflight && mountCp2kCheck({doc,...preflight,getInput:()=>compute()?.text});
   if (preflightPanel) workflow.append(preflightPanel.pane);
   if (loadNebEndpoint && saveArchive) workflow.append(block('NEB 路径',

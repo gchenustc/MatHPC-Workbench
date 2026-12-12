@@ -1,5 +1,13 @@
 {
   "strings": {
+    "批量结果": "Batch results",
+    "批量计算与收敛测试": "Batch calculations and convergence",
+    "掺杂方案批量计算": "Plan doping batch",
+    "终止层批量计算": "Plan termination batch",
+    "保存批量任务 ZIP": "Save batch ZIP",
+    "保存可复现图包 ZIP": "Save plot package ZIP",
+    "ZIP 超过 64 MiB。": "ZIP exceeds 64 MiB.",
+    "ZIP 超过 64 MiB 或名称无效。": "ZIP exceeds 64 MiB or has an invalid name.",
     "算例时间线": "Case timeline",
     "算例记录与当前文件或运行段不一致，请重新核对来源。": "This record no longer matches the current file or run. Check the source again.",
     "没有唯一匹配的坐标帧。请在数据来源关联轨迹并核对步号。": "No unique coordinate frame matches. Link a trajectory in Data sources and check step numbers.",

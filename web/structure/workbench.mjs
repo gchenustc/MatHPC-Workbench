@@ -81,7 +81,7 @@ function measurement(points) {
   return Math.atan2(dot(cross(u, v), b) / length, dot(u, v)) * (180 / Math.PI);
 }
 
-export function mountWorkbench(container, {path, source, offline=false, sessionKey, onClose, onCaseTimeline, onExport, onExportImage, onExportMsd, onExportAnalysis, onExportBatch, onExportDoping, onVaspLink, onLammpsFrameLinked, onLammpsLink, hasLammpsLink, onDumpMap, onChart, initialFocus, cp2k, multiwfn}) {
+export function mountWorkbench(container, {path, source, offline=false, sessionKey, onClose, onCaseTimeline, onCampaign, onExport, onExportImage, onExportMsd, onExportAnalysis, onExportBatch, onExportDoping, onVaspLink, onLammpsFrameLinked, onLammpsLink, hasLammpsLink, onDumpMap, onChart, initialFocus, cp2k, multiwfn}) {
   const doc = container.ownerDocument, win = doc.defaultView;
   const storageKey = sessionKey && 'rdt.structure.session.v1:'+sessionKey;
   let pendingSession = null;
@@ -1380,6 +1380,14 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   }
   const exportSource=el('p','swb-hint swb-export-source');exportSource.setAttribute('role','status');
   const cp2kBuilderButton=button('生成 CP2K 输入',()=>void showCp2kBuilder());
+  const campaignButton=button('批量计算与收敛测试',()=>{
+    const frame=active();
+    if(!frame || editReview || loading || !onCampaign)return;
+    stopPlayback();
+    onCampaign({kind:'single',base:frame,count:1,basis:latticeConstraints?'lattice':'cartesian',hasCell:!!frame.cell,
+      settings:source.cp2kSettings,variant:()=>({frame,label:path.split('/').at(-1)})});
+  });
+  campaignButton.hidden=!onCampaign;
   let closeCp2kBuilder;
   let closeCp2kProject;
   const projectPath=input('text',{placeholder:'相对路径或服务器绝对路径',value:cp2k?.inputPath ?? ''});
@@ -1414,7 +1422,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   review.append(el('p','','核对本次导出能保存的内容。确认后才会写出文件。'),reviewFields,reviewWarnings,reviewButtons);
   exportPanel.append(exportSource,exportRow,cp2kExportFields,exportActions,review,
     el('p','swb-hint','只导出当前显示的帧或副本，不会直接修改源文件。'),exportCheck,
-    cp2kBuilderButton,...(cp2k?.openProject ? [cp2kProjectRow] : []));
+    cp2kBuilderButton,campaignButton,...(cp2k?.openProject ? [cp2kProjectRow] : []));
   projectPath.addEventListener('input',()=>{updateProject.disabled=loading || !active() || Boolean(editReview) || !projectPath.value.trim();});
   const atomCard = toolCard('原子',[atomsPanel],true);
   const cellCard = toolCard('晶胞',[cellPanel]);
@@ -1429,11 +1437,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     run:typeof source.computeMsd === 'function' && ((settings,progress) => runAnalysis(source.computeMsd,settings,lammpsSettings,progress)),
     cancel:source.cancelMsd,save:onExportMsd,saveChart:onChart,lengthUnit:()=>sourceFrame && unitsLabel(sourceFrame)});
   const mountControls = {doc,el,button,field,input,choices,onSubmit,help};
-  const modeling = mountSurfacePanel({...mountControls,frame:active,editable,basis:() => latticeConstraints ? 'lattice' : 'cartesian',
+  const modeling = mountSurfacePanel({...mountControls,onCampaign,frame:active,editable,basis:() => latticeConstraints ? 'lattice' : 'cartesian',
     preview:(model,report) => previewEdit(model,report,{index:-1,showFrame:true,anchor:modeling.panel}),
     invalidate:()=>{if (editReview?.anchor===modeling.panel) clearEdit();},
     redrawCut:opening=>{if (opening) clearEdit();renderVisual();}});
-  const doping=source.computeDoping && mountDopingPanel({...mountControls,frame:active,editable,picked:selectedAtomIndices,
+  const doping=source.computeDoping && mountDopingPanel({...mountControls,onCampaign,frame:active,editable,picked:selectedAtomIndices,
     basis:()=>latticeConstraints ? 'lattice' : 'cartesian',run:source.computeDoping,cancel:source.cancelDoping,save:onExportDoping,
     precision:()=>exportPrecision.valueAsNumber,pack:source.packDoping,cancelPack:source.cancelPackDoping,
     preview:(frame,report,sites)=>previewEdit(frame,report,{index:sites[0],showFrame:true,showImages:true,highlighted:new Set(sites),anchor:doping.previewAnchor}),
@@ -2377,6 +2385,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     exportFormat.disabled = destination.disabled = exportPrecision.disabled = exporting || Boolean(batchJob) || batchWriting;
     cp2kExportFields.hidden=exportFormat.value!=='cp2k';
     cp2kBuilderButton.disabled=loading || !active() || Boolean(editReview) || typeof onExport!=='function';
+    campaignButton.disabled=loading || !active() || Boolean(editReview);
     compareDraftButton.disabled=!editable() || Boolean(editReview);
     changeReport.disabled=editReport.disabled=compareDraftButton.disabled;
     editReport.hidden=!draftView;
@@ -4231,7 +4240,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       const {openCp2kBuilder}=await import('./cp2k-builder-view.mjs');
       if (disposed || frame!==active()) return;
       closeCp2kBuilder?.();
-      closeCp2kBuilder=openCp2kBuilder({parent:root,frame,sourceName:path.split('/').at(-1).replace(/\.[^.]+$/,''),
+      closeCp2kBuilder=openCp2kBuilder({parent:root,onCampaign,frame,sourceName:path.split('/').at(-1).replace(/\.[^.]+$/,''),
         constraintBasis:latticeConstraints ? 'lattice' : 'cartesian',settings:source.cp2kSettings,
         ...cp2k,...(run && {next:{run}}),save:data=>onExport({...data,extension:'.inp'}),
         openTemplate:cp2k?.openProject && (async (current,parent)=>{

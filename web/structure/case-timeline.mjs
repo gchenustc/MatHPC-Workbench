@@ -49,7 +49,9 @@ export function showCaseTimeline(doc,api,initial={}){
     layout.append(left,detail);main.append(layout);
     const refresh=btn(tr('刷新','Refresh'),'timeline-refresh',load);
     const summary=btn(tr('多算例汇总','Case summary'),'timeline-summary',()=>api.summary(folder,entries,truncated));
-    actions.prepend(refresh,summary);
+    const campaign=btn(tr('批量结果','Batch results'),'timeline-batch',()=>api.campaign(folder));
+    campaign.hidden=true;
+    actions.prepend(refresh,summary,campaign);
     let entries=[],choicesCache=[],truncated=false,local=[],selected,pending,selectionSignal=new AbortController(),limit=100;
     const write=record=>recordCase(storage,server,folder,record);
     const stamp=n=>n?new Date(n).toLocaleString(ui.english?'en-GB':'zh-CN',{hour12:false}):'—';
@@ -137,8 +139,15 @@ export function showCaseTimeline(doc,api,initial={}){
         const heading=el('h3','',caption(r));
         const meta=[names[r.type],location(r),stamp(r.at)].filter(Boolean).join(' · ');
         preview.append(heading,el('p','rs-sub',meta));
-        if(r.artifact)preview.append(el('p','rs-sub',tr('导出来源 · ','Exported from · ')+(r.name || '—')));
-        if(!r.file && r.name && !exists(r.name))preview.append(el('p','rs-alert',tr('当前列表未找到原文件。请确认来源。','The original file is absent from the current listing. Check the source.')));
+        const sub=r.name && (r.type==='batch' || r.type==='submitted') && entries.find(e=>e.dir && !e.link && e.name===r.name);
+        if(sub){
+            file.value='';
+            const path=api.join(folder,r.name);
+            if(r.type==='batch' && api.campaign)preview.append(btn(tr('批量结果','Batch results'),'timeline-child-batch',()=>api.campaign(path)));
+            else if(api.timeline)preview.append(btn(tr('打开任务时间线','Open task timeline'),'timeline-child-case',()=>api.timeline(path)));
+        }
+        if(r.artifact && r.name)preview.append(el('p','rs-sub',tr('导出来源 · ','Exported from · ')+r.name));
+        if(!r.file && !sub && r.name && !exists(r.name))preview.append(el('p','rs-alert',tr('当前列表未找到原文件。请确认来源。','The original file is absent from the current listing. Check the source.')));
         if(r.job && api.job)preview.append(btn(tr('查看作业','View job'),'timeline-job',()=>{panel.close();api.job(r.scheduler,r.job);}));
         if(r.point)preview.append(recordActions(r.point));
         if(r.type==='input' || r.type==='restart' || r.type==='script'){
@@ -301,6 +310,7 @@ export function showCaseTimeline(doc,api,initial={}){
             note(tr('读取算例目录…','Reading case folder…'));
             const listing=await reader.list(folder,s);
             s.throwIfAborted();entries=listing.entries || [];truncated=!!listing.truncated;
+            campaign.hidden=!api.campaign || !exists('mathpc-batch.json');
             redraw();
             const focus=selected?.name || initial.name;
             const first=choicesCache.find(r=>same(selected,r)) || choicesCache.find(r=>r.name===focus) ||

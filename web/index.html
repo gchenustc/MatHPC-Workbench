@@ -1273,6 +1273,11 @@ function renderFiles() {
     events.dataset.glyph='history';events.textContent='算例时间线';
     events.onclick=()=>openCaseTimeline(serverId,path);
     $('#logs').append(events);
+    if(entries.some(e=>!e.dir && !e.link && e.name==='mathpc-batch.json')){
+        const batch=document.createElement('button');
+        batch.dataset.glyph='chart';batch.textContent='批量结果';batch.className='rs-open-batch';
+        batch.onclick=()=>openCampaign(serverId,path);$('#logs').append(batch);
+    }
     let logs = entries.filter(e => !e.dir && (isVaspOutput(e.name) || /^(OSZICAR|log\.lammps)$/.test(e.name) || /^slurm-.*\.out$/.test(e.name)));
     if (entries.some(entry=>!entry.dir && /^(?:OUTCAR|OSZICAR|INCAR|XDATCAR|CONTCAR|POSCAR|cp2k|log\.lammps|in)(?:[._-]|$)|\.(?:inp|log|out|xyz|lammpstrj)$/i.test(entry.name))) {
         const caseHome=document.createElement('button');
@@ -1868,7 +1873,7 @@ async function saveLocalDat(name,text) {
 }
 async function saveStructureZip(name,zip,kind) {
     const isBlob=zip instanceof Blob;
-    if ((isBlob ? zip.size : zip.byteLength)>64*1024*1024) throw Error(kind==='doping' ? '掺杂 ZIP 过大，请减少方案数量后重新生成。' : 'CP2K 项目 ZIP 超过 64 MiB。');
+    if ((isBlob ? zip.size : zip.byteLength)>64*1024*1024) throw Error(kind==='doping' ? '掺杂 ZIP 过大，请减少方案数量后重新生成。' : 'ZIP 超过 64 MiB。');
     if (!window.rdtNative?.saveCp2kArchive) return downloadStructureBlob(name,isBlob ? zip : new Blob([zip],{type:'application/zip'}));
     const result=await window.rdtNative.saveCp2kArchive(name,isBlob ? await zip.arrayBuffer() : zip,kind);
     if (result?.error) throw Error(result.error);
@@ -2009,7 +2014,20 @@ function workspaceCaseApi(server,folder){
         },
         job:!detachedStructure && !local ? (kind,id)=>jobDetail(server,kind,id,basename(folder)) : undefined,
         summary:(dir,items,truncated)=>openCaseSummary(server,dir,items,truncated),
+        timeline:(dir,initial)=>openCaseTimeline(server,dir,initial),campaign:dir=>openCampaign(server,dir),
+        archive:async (name,files,kind='campaign')=>{
+            const {batchArchive}=await import('/structure/batch.mjs');
+            return saveStructureZip(name,batchArchive(files),kind);
+        },
         save:saveLocalDat,saveChart:graphic=>saveLocalFigure('summary',graphic)};
+}
+async function openCampaign(server,folder,source){
+    try{
+        const show=source ? (await import('/structure/campaign-view.mjs')).showCampaign :
+            (await import('/structure/campaign-results.mjs')).showCampaignResults;
+        const api=workspaceCaseApi(server,folder);
+        if(api.active())show(document,api,source);
+    }catch(error){toast(error.message);}
 }
 async function openCaseTimeline(server,folder,initial){
     try {
@@ -2361,6 +2379,7 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
         events.remember({type:'structure'});
         session.unmount = mountWorkbench(workbench, {path:p,source,offline:isLocalWorkspace(id),sessionKey:JSON.stringify([id,p]),onClose:leaveStructure,
             onCaseTimeline:()=>openCaseTimeline(id,parent(p),{name:basename(p)}),
+            onCampaign:source=>structureSession===session && openCampaign(id,parent(p),source),
             onVaspLink:format==='xdatcar' ? link : undefined,initialFocus,
             onLammpsFrameLinked:target=>{if (target.runKey && target.dumpRun) session.lammpsLink=target;},
             onLammpsLink:dump ? openLammpsRecord : undefined,hasLammpsLink:()=>Boolean(session.lammpsLink),
@@ -3359,7 +3378,7 @@ async function renderLocal(pickNow) {
         const {mountLocalWorkspace}=await import('/structure/local-workspace.mjs');
         if (page!=='local' || stamp!==localRender) return;
         mountLocalWorkspace(app,{state:localState,pick:window.rdtNative?.pickLocal,rpc,size,join,summary:openCaseSummary,
-            timeline:openCaseTimeline,
+            timeline:openCaseTimeline,campaign:openCampaign,
             saveChart:graphic=>saveLocalFigure('table',graphic),
             structureFormat,electronicSource,isVaspOutput,isCp2kInput,cp2kExtraKind,
             open:async (kind,server,file)=>{

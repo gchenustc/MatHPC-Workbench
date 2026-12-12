@@ -6,7 +6,7 @@ const readLimit=12*1024*1024;
 const percent=(n,d)=>d ? +(100*n/d).toPrecision(4) : 0;
 
 export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,frame,editable,picked,basis,precision,run,cancel,
-    preview,invalidate,pack,cancelPack,save}) {
+    preview,invalidate,pack,cancelPack,save,onCampaign}) {
     const panel=el('details','swb-doping');
     const title=el('summary','','替位掺杂');
     const badge=cardStatus(title,el);
@@ -59,6 +59,15 @@ export function mountDopingPanel({el,button,input,field,choices,onSubmit,help,fr
     const archiveProgress=el('progress','swb-msd-progress'); archiveProgress.setAttribute('aria-label','掺杂方案打包进度');
     const exportRow=el('div','swb-toolbar'); exportRow.hidden=!pack || !save;
     exportRow.append(field('方案文件名前缀',prefix),field('起始编号',first),field('结构格式',formats),archive,stopArchive);
+    if(onCampaign)exportRow.append(button('掺杂方案批量计算',()=>{
+        const data=result,source=base;
+        if(!data?.variants?.length || !source || operation || archiveJob)return;
+        onCampaign({kind:'doping',base:source,count:data.variants.length,basis:basis(),variant:i=>{
+            const sites=data.variants[i],ids=sites.slice(0,14).map(j=>source.atoms[j].id).join(', ');
+            return {frame:substituteSites(source,data.from,data.to,sites),
+                label:data.from+' → '+data.to+' · ID '+ids+(sites.length>14?' …':'')};
+        }});
+    }));
     const exportStatus=el('p','swb-hint'); exportStatus.setAttribute('role','status');
     results.append(timeline,row,summary,exportRow,archiveProgress,exportStatus);
     panel.append(title,guidance,form,results);

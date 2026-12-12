@@ -1,0 +1,207 @@
+import {calculationSource} from './calculation-source.mjs';
+import {readEvidence} from './case-evidence.mjs';
+import {caseName,recordCase} from './case-ledger.mjs';
+import {makeRemoteRangeReader} from './input-reader.mjs';
+import {digest,groupDigest,manifestName,plannedIssues,recognizeSubmission,taskScript,validateCampaign} from './campaign.mjs';
+const binary=data=>{
+    let s='';
+    for(let i=0;i<data.length;i+=16384)s+=String.fromCharCode(...data.subarray(i,i+16384));
+    return btoa(s);
+};
+const enc=new TextEncoder();
+const sha64=hex=>binary(Uint8Array.from(hex.match(/../g),v=>parseInt(v,16))).replace(/=+$/,'');
+function issue(code){throw Object.assign(Error(code),{campaign:code});}
+function destination(api){
+    if(api.local || !api.active() || !api.folder?.startsWith('/') || /[\0\r\n]/.test(api.folder) ||
+        api.folder.split('/').some(v=>v==='.' || v==='..'))issue('target');
+}
+export async function readCampaign(api,signal){
+    const source=await readEvidence(api,manifestName,signal,{max:1024*1024,full:true});
+    try{return validateCampaign(JSON.parse(source.text));}
+    catch{issue('manifest');}
+}
+export async function publishCampaign(api,plan,{signal,progress}){
+    destination(api);
+    const m=validateCampaign(plan.manifest);
+    const {server,join,rpc}=api,folder=join(api.folder,m.name);
+    const contents=new Map(plan.files.map(f=>[f.name,f.text]));
+    if(contents.size!==plan.files.length || contents.get(manifestName)!==JSON.stringify(m,null,2)+'\n')issue('manifest');
+    const abort=()=>{signal.throwIfAborted();destination(api);};
+    // Do not abort an in-flight write. Recheck cancellation at file boundaries.
+    const mkdir=async path=>{abort();await rpc('fileOperation',{op:'mkdir',server,path});};
+    const send=async(path,name,text)=>{
+        abort();
+        const result=await rpc('uploadData',{server,path,policy:'skip',files:[{name,data:binary(enc.encode(text))}]});
+        if(result?.done!==1)issue('conflict');
+    };
+    for(const task of m.tasks)for(const f of task.files){
+        const t=contents.get(task.id+'/'+f.name);
+        if(typeof t!=='string' || enc.encode(t).length!==f.size || await digest(t)!==f.sha256)issue('changed');
+    }
+    await mkdir(folder); // mkdir must succeed. Never merge with an existing project.
+    let done=0;
+    try{
+        for(const task of m.tasks){
+            const sub=join(folder,task.id);
+            await mkdir(sub);
+            for(const f of task.files)await send(sub,f.name,contents.get(task.id+'/'+f.name));
+            progress?.(++done,m.tasks.length);
+        }
+        await send(folder,manifestName,contents.get(manifestName));
+    }catch(e){e.partialDirectory=folder;throw e;}
+    recordCase(api.storage,server,api.folder,{type:'batch',name:m.name,engine:m.engine,count:done});
+    return folder;
+}
+const attemptKey=(api,task)=>'rdt.task.dispatch.v1:'+JSON.stringify([api.server,api.folder,task.id]);
+export function dispatchRecord(api,task){
+    const value=api.storage.getItem(attemptKey(api,task));
+    if(value==null)return;
+    try{const rec=JSON.parse(value);return rec && typeof rec==='object'?rec:{uncertain:true};}
+    catch{return {uncertain:true};}
+}
+export function forgetDispatch(api,task){
+    api.storage.removeItem(attemptKey(api,task));
+}
+async function fileDigest(api,name,signal,readText=false){
+    if(!caseName(name))issue('manifest');
+    const {rpc,server,folder,join}=api,scope={server,path:join(folder,name),noRecent:true};
+    const snapshot=await rpc('structureStat',scope,signal),owner={sourceToken:snapshot.source};
+    try{
+        if(!Number.isSafeInteger(snapshot.size) || snapshot.size<=0 || snapshot.size>128*1024*1024)issue('changed');
+        const read=makeRemoteRangeReader(rpc,scope,snapshot,owner,signal);
+        if(!readText){
+            const hash=await read.prefixDigest(snapshot.size);
+            if(hash.byteLength===32)return {hash:Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')};
+        }
+        if(snapshot.size>12*1024*1024)issue('digest');
+        const data=new Uint8Array(snapshot.size);
+        for(let i=0;i<data.length;i+=1048576)data.set(new Uint8Array(await read(i,Math.min(1048576,data.length-i))),i);
+        return {hash:await digest(data),text:readText?new TextDecoder('utf-8',{fatal:true}).decode(data):undefined};
+    }finally{
+        if(owner.sourceToken)await rpc('structureClose',{source:owner.sourceToken}).catch(()=>{});
+    }
+}
+async function inspectTask(api,manifest,task,signal,submit=false){
+    const folder=api.join(api.folder,task.id);
+    const sub={...api,folder};
+    const listing=await api.rpc('list',{server:api.server,path:folder,nocache:true,noRecent:true},signal);
+    if(listing.truncated || listing.path && listing.path!==folder)issue('target');
+    const files=new Map(listing.entries.map(f=>[f.name,f]));
+    const regular=name=>{
+        const entry=files.get(name);
+        return entry && !entry.dir && !entry.link && entry.size>0 ? entry : null;
+    };
+    if(submit && [task.output,'scheduler.out','scheduler.err'].some(name=>files.has(name)))issue('existing');
+    let script,scanInput,latest=0,external;
+    for(const f of task.files){
+        const source=regular(f.name);
+        if(!source || source.size!==f.size)issue('changed');
+        const scan=f.name==='INCAR' || f.name==='calc.inp';
+        const {hash,text}=await fileDigest(sub,f.name,signal,scan || submit && f.name==='run.sh');
+        if(scan)scanInput=text;
+        if(hash!==f.sha256)issue('changed');
+        if(f.name==='run.sh')script=text;
+        latest=Math.max(latest,source.modified || 0);
+    }
+    if(await groupDigest(manifest.axis,task.value,scanInput,task.files)!==task.group)issue('mismatch');
+    if(manifest.engine==='VASP'){
+        const pot=regular('POTCAR');
+        if(!pot)issue('potential');
+        external=(await fileDigest(sub,'POTCAR',signal)).hash;
+        latest=Math.max(latest,pot.modified || 0);
+    }
+    if(submit && !script)issue('script');
+    return {folder,output:regular(task.output),latest,script,external};
+}
+export async function prepareDispatch(api,manifest,tasks,signal,progress){
+    destination(api);validateCampaign(manifest);
+    if(!tasks.length || tasks.length>128)issue('count');
+    const records=[];
+    let command;
+    const seen=new Set();
+    const list=await api.rpc('list',{server:api.server,path:api.folder,nocache:true,noRecent:true},signal);
+    for(const task of tasks){
+        if(!manifest.tasks.includes(task) || seen.has(task.id))issue('manifest');
+        seen.add(task.id);
+        if(dispatchRecord(api,task))issue('sent');
+        if(list.path && list.path!==api.folder || !list.entries.some(e=>e.name===task.id && e.dir && !e.link))issue('target');
+        const {folder,script,external}=await inspectTask(api,manifest,task,signal,true);
+        // A downloaded manifest must not add directives or conceal a different
+        // launch command in one of the variants. All scripts share one body.
+        const marker='\nexport OMP_NUM_THREADS='+manifest.resources.threads+'\n';
+        if(!script.includes(marker))issue('script');
+        const body=script.slice(script.indexOf(marker)+marker.length).trim();
+        if(command!=null && body!==command || script!==taskScript(task.id,manifest.resources,body))issue('script');
+        command=body;
+        const sha=task.files.find(f=>f.name==='run.sh').sha256;
+        records.push({folder,script,task,external,hash:sha64(sha)});
+        progress?.(records.length,tasks.length);
+    }
+    return {command,records};
+}
+export async function dispatchCampaign(api,manifest,prepared,{signal,onResult}){
+    destination(api);validateCampaign(manifest);
+    const scheduler=manifest.resources.scheduler;
+    const submitted=[];
+    for(const item of prepared.records){
+        const {task,folder,script,hash}=item;
+        const run=async()=>{
+            signal.throwIfAborted();destination(api);
+            if(dispatchRecord(api,task))issue('sent');
+            // Re-check all inputs after the user has inspected the script.
+            const parent=await api.rpc('list',{server:api.server,path:api.folder,nocache:true,noRecent:true},signal);
+            if(!parent.entries.some(e=>e.name===task.id && e.dir && !e.link) || parent.path && parent.path!==api.folder)issue('target');
+            const next=await inspectTask(api,manifest,task,signal,true);
+            if(script!==next.script || folder!==next.folder || item.external!==next.external ||
+                !manifest.tasks.includes(task) || hash!==sha64(await digest(script)))issue('changed');
+            signal.throwIfAborted();destination(api);
+            const key=attemptKey(api,task);
+            if(dispatchRecord(api,task))issue('sent');
+            api.storage.setItem(key,JSON.stringify({uncertain:true,at:Date.now()}));
+            // Never cancel an RPC that may already have issued sbatch/qsub.
+            const result=await api.rpc('submitJob',{server:api.server,scheduler,directory:folder,path:api.join(folder,'run.sh'),hash});
+            const job=recognizeSubmission(result.text,scheduler);
+            if(!job)issue('uncertain');
+            const event={job,scheduler,type:'submitted',engine:manifest.engine,name:task.output,script:'run.sh',at:Date.now()};
+            api.storage.setItem(key,JSON.stringify({job,scheduler,at:event.at}));
+            recordCase(api.storage,api.server,folder,event);
+            recordCase(api.storage,api.server,api.folder,{...event,name:task.id});
+            submitted.push(event);onResult?.(task,event);
+        };
+        if(globalThis.navigator?.locks)await navigator.locks.request(attemptKey(api,task),{signal},run);
+        else await run();
+    }
+    return submitted;
+}
+export async function collectCampaign(api,manifest,{signal,onResult,automatic=false}){
+    const m=validateCampaign(manifest),reader=calculationSource(api);
+    const result=[];
+    // No recursive scans. Only directories listed in the manifest are read.
+    const listing=await reader.list(api.folder,signal);
+    const allowed=new Set(listing.entries.filter(e=>e.dir && !e.link).map(e=>e.name));
+    let remaining=automatic?64*1024*1024:Infinity;
+    for(const task of m.tasks){
+        signal.throwIfAborted();
+        if(!api.active())issue('target');
+        const row={task,folder:api.join(api.folder,task.id),issues:[]};
+        try{
+            if(!allowed.has(task.id))issue('folder');
+            const {output,latest,external}=await inspectTask(api,m,task,signal);
+            row.external=external;
+            if(!output)issue('missing');
+            if(output.size>remaining)issue('budget');
+            remaining-=output.size;
+            const runs=await reader.read({folder:row.folder,name:task.output,engine:m.engine},signal,
+                {autoLimit:automatic?Math.min(32*1024*1024,output.size):0});
+            row.output=runs.at(-1);
+            if(row.output && row.output.size!==output.size)issue('partial');
+            row.issues=plannedIssues(task,row.output,{stale:output.modified>0 && output.modified+1000<latest,spliced:runs.length>1});
+        }catch(e){
+            signal.throwIfAborted();
+            row.issues=[e.campaign || (e.large?'budget':'unreadable')];
+            if(!e.campaign)row.error=e.message;
+        }finally{reader.stop();}
+        result.push(row);onResult?.(row,result.length);
+    }
+    return result;
+}

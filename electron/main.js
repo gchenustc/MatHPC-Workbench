@@ -568,8 +568,8 @@ app.whenReady().then(async () => {
         if (!owner) return {cancelled:true};
         if (!validExportName(name) || !name.endsWith('.zip') || !(bytes instanceof ArrayBuffer) ||
             bytes.byteLength<22 || bytes.byteLength>64*1024*1024)
-            return {error:kind==='doping' ? '掺杂 ZIP 超过 64 MiB 或名称无效。' : 'CP2K 项目 ZIP 超过 64 MiB 或名称无效。'};
-        const title=label(kind==='doping' ? '保存掺杂方案 ZIP' : '保存 CP2K 项目 ZIP');
+            return {error:kind==='doping' ? '掺杂 ZIP 超过 64 MiB 或名称无效。' : 'ZIP 超过 64 MiB 或名称无效。'};
+        const title=label(kind==='doping' ? '保存掺杂方案 ZIP' : kind==='campaign' ? '保存批量任务 ZIP' : kind==='figure' ? '保存可复现图包 ZIP' : '保存 CP2K 项目 ZIP');
         return saveGeneratedFile(owner,name,Buffer.from(bytes),title,[{name:'ZIP',extensions:['zip']}]);
     });
     ipcMain.handle('rdt-save-as', async (ev, name) => {

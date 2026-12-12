@@ -2,6 +2,8 @@
 
 ## 当前迭代 · 2026-12-13
 
+- `local-order.mjs` 用实际周期近邻、常规 CNA 和全邻居等权 Q₄/Q₆。`local-strain.mjs` 以参考近邻拟合形变梯度，输出 Green–Lagrange 分量、剪切、体积变化率和残差平方和。`local-environment*.mjs` 在独立线程逐帧统计，候选按相邻采样间标签的变化比例，逐原子对比固定参考帧。无效值为 NaN，须按元素、边界、ID 或确认行序核对。`node --test tools/test_local_environment.js` 与 `RDT_PHASE3_ONLY=1 RDT_FLOWS_ONLY=environment` 覆盖原胞、变胞、解缠、已知仿射变化、跳帧、着色与中英文。
+
 - 在 `density-field.mjs`、`density-worker.mjs` 与 `cube-view.mjs` 实现首组 CHGCAR/CHG 与 CUBE 的密度差分和积分，输入密度按显式单位转为 Å⁻³，三轴网格要求相符，输出 CUBE 使用原子单位。仅处理标量总密度，不含 PAW 增广占据矩阵。`node --test tools/test_density_fields.js` 和 `RDT_PHASE3_ONLY=1 RDT_FLOWS_ONLY=density` 验收斜晶胞、混合单位、分量拒绝、工作台联动和导出。
 
 - 大文件续传由 `Bridge.RegularTransfer` 和 `TransferJournal`、`TransferChecks`、`TransferParts` 处理。桌面上传走 Electron 文件句柄与原生流。至少 8 MiB 的普通文件在读写前后校验，恢复以实际长度和 SHA-256 为准，保留原文件，重名自动编号。断点保存在运行目录 `data/transfer-checkpoints`，不随配置导出。Windows 临时文件用专属标记，无法确认文件身份时退回一次性校验下载。`tools/test_sftp_writes.js` 在隔离的模拟服务器验证暂停、真实 SFTP 字节偏移、重启、断线、内容变更、替换临时文件、取消与清理，`RDT_RELIABILITY_ONLY=1` 验证控件。不要在实际账户上运行这些夹具。

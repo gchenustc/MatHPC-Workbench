@@ -45,6 +45,7 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）集成 SSH 
 | 批量计算与收敛 | 结构工作台 → 导出当前帧、替位掺杂、终止层或 CP2K 输入生成器 | 选择候选及 [VASP ENCUT](https://vasp.at/wiki/ENCUT) 或 [CP2K 网格截断能](https://manual.cp2k.org/cp2k-9_1-branch/CP2K_INPUT/FORCE_EVAL/DFT/MGRID.html)，预览输入和核时。ZIP 在本机保存，远程新建目录和提交作业分别确认。VASP 需按元素顺序提供 [POTCAR](https://www.vasp.at/wiki/POTCAR)。在含 `mathpc-batch.json` 的目录打开「批量结果」，按同一结构核对静态能量、查看未纳入判定的原因并导出 DAT。 |
 | 大文件暂停与续传 | 传输 → 进行中 | 桌面端用磁盘文件上传、普通文件下载，达到 8 MiB 时自动校验。暂停后可继续，断线或重启后也可核对源文件和已传部分的 SHA-256。恢复时遇到重名会自动编号。取消或清理仅删除临时副本。服务器仅提供 SFTP 时，校验会额外读取数据。 |
 | 比较电子密度 | 打开 CHGCAR、CHG、CUBE，或在结构工作台选择 **分析 → 相互作用 → 差分电荷密度**。按相同晶胞、网格、原点计算 A − B 或 A − B − C，查看正负等值面和法向平面平均，导出 DAT、CUBE 和图。 | [VASP CHGCAR](https://vasp.at/wiki/CHGCAR) 只读首个总密度网格。[CUBE](https://h5cube-spec.readthedocs.io/en/latest/cubeformat.html) 请确认密度单位与物理含义。正值表示电子积累。核对片段位置、赝势和电荷。最多 2400 万点，差分 CUBE 最多 64 MiB。 |
+| 查找局部环境变化 | 在 **分析 → 结构 → 局部晶型与应变** 选择当前结构、参考帧或轨迹扫描。设置近邻距离，按晶型、Q₄/Q₆、应变或 D²min 着色。定位变化帧并导出逐原子和逐帧 DAT。 | [常规 CNA](https://docs.lammps.org/compute_cna_atom.html) 匹配 FCC、HCP、BCC、ICO。热振动或截断改变也会影响标签，候选变化需另行核实。[局部应变](https://www.ovito.org/docs/current/reference/pipelines/modifiers/atomic_strain.html) 要求可跟踪的原子、三个以上不共面近邻向量。若无原子 ID 须确认顺序。 |
 | 查看和编辑结构 | 打开受支持的结构文件 | 轨迹播放、超胞、批量原子操作、工作副本、前后对照和 Ctrl+K 功能搜索 |
 | 控制周期镜像 | 结构工作台 → 显示 → 周期镜像 | 边缘阈值、保留原子后自动成键，以及包含可见镜像的等价选择 |
 | 查看原子约束 | 结构工作台 → 显示 → 约束圈 | 可调约束圈、自动液面，可选是否给部分固定原子和相连的键着色 |

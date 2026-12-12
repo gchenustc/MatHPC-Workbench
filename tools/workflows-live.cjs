@@ -32,6 +32,7 @@ module.exports=async function workflows(ctx){
     Object.assign(ctx,{exec,settle,lang,press,field,fit,seen,no});
     if(test==='campaign')return require('./campaign-live.cjs')(ctx);
     if(test==='density')return require('./density-live.cjs')(ctx);
+    if(test==='environment')return require('./environment-live.cjs')(ctx);
     if(test!=='timeline')throw Error('Unknown workflow');
     const start=f.calls.length;
     const show=async()=>{

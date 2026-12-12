@@ -171,3 +171,29 @@ dialog.density-view {width:min(1100px,96vw);max-height:94dvh}
   .density-stats > div {display:flex;justify-content:space-between;align-items:center;padding:6px 8px}
   .density-stats strong {font-size:15px}
 }
+
+/* Local environment analysis */
+.swb :is(.le-input,.le-comparison,.le-result,.le-series){display:grid;grid-template-columns:minmax(0,1fr);gap:9px;min-width:0}
+.swb .swb-environment [hidden], .swb .le-badge[hidden] {display:none!important}
+.swb .swb-environment :is(.swb-toolbar,.swb-hint){margin:0}
+.swb .swb-environment .swb-toolbar{align-items:end;margin-block:2px}
+.swb .swb-environment .swb-field{flex:1 1 100px;min-width:0;max-width:100%}
+.swb .swb-environment .swb-field:has(input[type=checkbox]){flex:0 1 auto}
+.swb .swb-environment .swb-field :is(input:not([type=checkbox]),select){width:100%;min-width:0;max-width:100%}
+.swb .swb-environment .swb-field:has([data-local=positions]){flex-basis:182px}
+.swb .swb-environment .swb-toolbar:has([data-local=run]){margin:9px 0}
+.swb .swb-environment :is(.le-guide,.le-series){border:1px solid var(--ui-border);background:var(--ui-face);border-radius:9px;padding:9px}
+.swb .swb-environment .le-guide summary{font-size:12.5px;color:var(--ui-link);cursor:pointer;line-height:1.55}
+.swb .swb-environment .le-guide[open] p{margin-top:7px}
+.swb .swb-environment .le-heading,.swb .swb-environment h4{color:var(--ui-title);font-weight:650;margin:3px 0;font-size:13px}
+.swb .swb-environment .le-error{color:var(--rdt-danger)}
+.swb .swb-environment progress{width:100%;height:8px}
+.swb .le-stats{display:grid;gap:6px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.swb .le-stat{display:grid;gap:3px;color:var(--ui-label);border-radius:8px;background:var(--ui-face);padding:7px 9px;font-size:12px}
+.swb .le-stat strong{font-size:14px;color:var(--ui-data);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.swb :is(.le-legend,.le-badge){display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.swb .le-legend button::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--le-chip);margin-right:6px}
+.swb .le-badge {font-size:12px;color:var(--ui-data);padding:3px 5px}
+.swb .le-scale{display:flex;align-items:center;width:100%;gap:6px;font-size:12px}
+.swb .le-ramp{flex:1;height:10px;border-radius:5px}
+.swb .swb-environment [data-local=picked]:not([hidden]){color:var(--ui-data);background:var(--ui-data-bg);padding:6px 8px;border-radius:7px}

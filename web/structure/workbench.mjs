@@ -18,6 +18,7 @@ import {mountRdfPanel} from './rdf-panel.mjs';
 import {mountHydrogenBonds} from './hydrogen-bond-view.mjs';
 import {fixedLayer,FIXED_LAYER_COLOR,FIXED_LIQUID_COLOR} from './visual/fixed-layer.mjs';
 import {mountMultiwfnResults} from './multiwfn-view.mjs';
+import {mountEnvironment} from './local-environment-panel.mjs';
 import {mountComparison} from './comparison.mjs';
 import {mountSymmetryPanel} from './symmetry-panel.mjs';
 import {batchStem} from './batch.mjs';
@@ -1467,8 +1468,15 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       ({name,missing,ids:indices.map(index=>rawFrame.atoms[index]?.id).filter(id=>id!==undefined)})),
     run:(settings,progress)=>runAnalysis(source.computeLammpsProperties,settings,progress),
     cancel:source.cancelLammpsProperties,save:onExportAnalysis,saveChart:onChart});
+  const environment=mountEnvironment({...mountControls,frame:active,original:isOriginalTrajectory,current:()=>ordinal,
+    trajectory:isTrajectory,available:()=>count,read:readAdjustedFrame,stop:stopPlayback,
+    seek:index=>loadFrame(index,++frameRequest,undefined,{showSource:true}),
+    selected:()=>selected,selectMany:indices=>{
+      if(loading || editReview?.showFrame)return;
+      clearSceneSelection();selected=-1;setAtomChecks(indices,true);renderAtom();renderVisual();
+    },redraw:()=>{if(active())renderVisual();},save:onExportAnalysis,saveChart:onChart});
   const particleInfo = el('div','swb-view-particle');
-  particleInfo.append(selectionTools.legend,selectionTools.pickedInfo);
+  particleInfo.append(selectionTools.legend,selectionTools.pickedInfo,environment.badge);
   viewInfo.append(particleInfo,selectionBar,status);
   const paths = mountTrajectoryPanel({...mountControls,frame:active,selected:() => selected,original:isOriginalTrajectory,
     selection:selectionTools.tracked,available:() => count,
@@ -1580,7 +1588,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   analysisNavigation.setAttribute('aria-label','分析分类');
   analysisOverview.append(el('h3','','按问题选分析'),analysisNavigation,analysisContext,analysisOriginal);
   const analysisGroups=[
-    ['structure','结构','观察当前结构',selectionTools.panel,planePanel,coordinationPanel,symmetry.panel],
+    ['structure','结构','观察当前结构',selectionTools.panel,planePanel,coordinationPanel,symmetry.panel,environment.panel],
     ['motion','轨迹','运动、扩散与事件',paths.panel,msd.panel,trajectoryEventPanel.panel,lammpsProperties?.panel],
     ['interaction','相互作用','配位、氢键与电子结构',rdf.panel,hydrogen.panel,electronic.panel,densityPanel],
     ['compare','对比','结构与轨迹对照',comparison.panel]
@@ -1642,6 +1650,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         ['doping','替位掺杂',doping?.panel],['slab','晶面建模',modeling.panel],['metadata','LAMMPS',lammpsCard]],
       analysis:[['selection','选择集与属性着色',selectionTools.panel],['plane','晶面与晶层',planePanel],
         ['coordination','配位分析',coordinationPanel],['symmetry','空间群与标准晶胞',symmetry.panel],
+        ['environment','局部晶型与应变',environment.panel],
         ['paths','原子迁移轨迹线',paths.panel],['msd','MSD 与扩散系数',msd.panel],
         ['events','轨迹事件与局部几何',trajectoryEventPanel.panel],['atom-history','LAMMPS 原子属性历史',lammpsProperties?.panel],
         ['rdf','RDF 与配位统计',rdf.panel],['hbond','氢键分析',hydrogen.panel],
@@ -1751,6 +1760,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       : '选择元素对和帧范围，比较局部配位或导出 DAT。',keywords:'径向 薄膜 近邻',target:rdf.panel},
     hydrogen:{label:'氢键分析',hint:'设置距离与角度阈值，在结构中用虚线显示氢键，或统计轨迹占据率。',keywords:'氢键 H-bond 供体 受体',target:hydrogen.panel},
     electronic:{label:'电子结构结果',hint:'导入 Multiwfn 电荷、临界点、键路径、键级和弱相互作用网格。',keywords:'Multiwfn 电荷 临界点 拓扑 RDG 键级 IGMH',target:electronic.panel},
+    environment:{label:'局部晶型与应变',hint:'识别局部环境，比较参考帧并定位候选变化帧。',keywords:'相变 应变 剪切 CNA FCC HCP BCC Q4 Q6 D2min',target:environment.panel},
+    ...(densityPanel && {density:{label:'差分电荷密度',hint:'对齐密度网格，查看差分和积分',keywords:'CHGCAR CHG CUBE',target:densityPanel}}),
     ...(isTrajectory && {events:{label:'轨迹事件与局部几何',short:'轨迹事件',hint:'跟踪距离、键角、配位，定位成键或质子转移候选。',keywords:'键长 反应 断键 质子',target:trajectoryEventPanel.panel}}),
     msd:{label:'MSD 与扩散系数',hint:'计算位移曲线并检查扩散系数的拟合区间。',target:msd.panel},
     ...(lammpsProperties && {lammpsProperties:{label:'LAMMPS 原子属性历史',hint:'查看力、速度、电荷及 dump 自定义列的历史曲线，可按原子、类型和分子分组。',
@@ -2410,7 +2421,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     rdf.update(count);
     lammpsProperties?.update(count);
     doping?.update();
-    selectionTools.update(); paths.update(); modeling.update();
+    selectionTools.update(); paths.update(); modeling.update(); environment.update();
     updateBatchRange();
     const showingCopy=draftView && (isTrajectory || draft?.edited);
     const analysisCaption=!active() ? '正在准备结构数据。' : showingCopy && isTrajectory
@@ -3223,6 +3234,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     const hiddenBonds = !geometryPreview && hiddenPrimaryBonds.size ? new Set(bonds.filter(bond=>hiddenPrimaryBonds.has(primaryBondKey(frame,bond)))) : null;
     let visible = geometryPreview ? null : displayedAtoms();
     particleInfo.hidden = Boolean(preview);
+    environment.pick();
     const visualSelection = geometryPreview ? {} : selectionTools.visual(active());
     const trackAtom = preview ? -1 : paths.highlightedAtom(active());
     const highlight = trackAtom < 0 ? visualSelection.highlight : new Set([...(visualSelection.highlight || []),trackAtom]);
@@ -3434,7 +3446,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       markKeptAtoms:!preview && filter && imagePanel.open && imagePanel.getClientRects().length>0,
       background:appearance.background === 'custom' ? appearance.custom : ({black:'#000000',white:'#ffffff'})[appearance.background],
       size:appearance.size, styles:appearance.styles, bondLabels:bondLabels.checked,
-      selectionHighlight:highlight,previewSites:editReview?.highlighted,atomColor:electronicView.color || visualSelection.color,paths:!preview && paths.visual(ordinal),
+      selectionHighlight:highlight,previewSites:editReview?.highlighted,atomColor:(!preview && environment.visual()) || electronicView.color || visualSelection.color,paths:!preview && paths.visual(ordinal),
       atomOpacityFor:atomOpacities.size ? atom=>atomOpacities.get(visibilityAtomKey(atom)) : undefined,
       bondOpacityFor:bondOpacities.size ? bond=>bondOpacities.get(primaryBondKey(frame,bond)) : undefined,
       analysisLines:[...hydrogenLines,...electronicLines],
@@ -3515,7 +3527,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       msd.update(count);
       rdf.update(count);
       lammpsProperties?.update(count);
-      paths.update(); selectionTools.update();
+      paths.update(); selectionTools.update(); environment.update();
       updateBatchRange();
       if (requestedLink && (!indexing || count > requestedLink.ordinal)) void applyLinkedFrame();
       else if (pendingSession && (!indexing || count > pendingSession.ordinal) && !loading) void restoreSession();
@@ -3595,7 +3607,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   function invalidateAnalysisSource(reason) {
     paths.sourceChanged(reason); selectionTools.sourceChanged(); msd.sourceChanged(reason); rdf.sourceChanged(reason);
     lammpsProperties?.sourceChanged(reason);
-    trajectoryEventPanel.invalidate();
+    trajectoryEventPanel.invalidate(); environment.invalidate();
     hydrogen.invalidate();
   }
   async function runAnalysis(run,...parameters) {
@@ -4535,7 +4547,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     disposed = true; frameRequest++; clearScrub();
     batchJob?.abort();
     win.removeEventListener('storage',refreshTaskStorage); win.removeEventListener(jobEvent,showTaskProgress);
-    selectionTools.dispose(); paths.dispose(); modeling.dispose();trajectoryEventPanel.dispose();hydrogen.dispose();electronic.dispose();
+    selectionTools.dispose(); paths.dispose(); modeling.dispose();trajectoryEventPanel.dispose();hydrogen.dispose();electronic.dispose();environment.dispose();
     stopPlayback(); help.dispose(); msd.dispose(); rdf.dispose(); lammpsProperties?.dispose(); doping?.dispose(); modeling.dispose();
     comparison.dispose(); symmetry.dispose(); stylePresets.dispose(); lammpsPanel?.dispose(); viewport.dispose(); root.remove();
   }

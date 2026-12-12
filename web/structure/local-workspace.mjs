@@ -1,4 +1,4 @@
-const labels={structure:'结构工作台',input:'CP2K 结构',project:'编辑 CP2K 输入',vasp:'VASP 计算分析',
+const labels={volume:'三维场与差分电荷密度',structure:'结构工作台',input:'CP2K 结构',project:'编辑 CP2K 输入',vasp:'VASP 计算分析',
     electronic:'VASP 电子结构',cp2k:'CP2K 计算分析',lammps:'LAMMPS 计算分析',preview:'文本预览',detect:'识别日志',table:'科研绘图'};
 
 export function detectLocalLog(text) {
@@ -9,6 +9,7 @@ export function detectLocalLog(text) {
 }
 
 function classify(name,api) {
+    if (api.cp2kExtraKind(name)==='volume') return 'volume';
     if (/^log\.lammps(?:[._-]|$)/i.test(name)) return 'lammps';
     if (api.isVaspOutput(name)) return 'vasp';
     if (api.electronicSource(name)) return 'electronic';
@@ -199,7 +200,7 @@ export function mountLocalWorkspace(container,api) {
                 const link=button('',open,'local-name plain',window.rdtDesk?.fileIcon(name,dir));
                 const format=api.structureFormat(name);
                 const type=dir ? 'DIR' : kind==='structure' ? ({'lammps-dump':'DUMP','lammps-data':'DATA'}[format] || format.toUpperCase()) :
-                    ({input:'INP',cp2k:'CP2K',lammps:'LOG',vasp:'VASP',electronic:'VASP',detect:/\.(csv|tsv|dat)$/i.exec(name)?.[1].toUpperCase() || 'TXT'})[kind];
+                    ({volume:/\.cub(e)?$/i.test(name)?'CUBE':'CHG',input:'INP',cp2k:'CP2K',lammps:'LOG',vasp:'VASP',electronic:'VASP',detect:/\.(csv|tsv|dat)$/i.exec(name)?.[1].toUpperCase() || 'TXT'})[kind];
                 link.append(raw('span',type,'local-type'),raw('span',name,'local-filename'));
                 link.title=name;
                 row.append(link,raw('span',dir ? '' : api.size(size),'local-size'));

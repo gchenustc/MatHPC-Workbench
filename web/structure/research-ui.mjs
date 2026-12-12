@@ -2,9 +2,9 @@ import {actionIcon} from './analysis-ui.mjs';
 
 export function researchUI(doc) {
     const win=doc.defaultView;
-    const english=(win.rdtLocale?.language || doc.documentElement.lang || '').startsWith('en');
-    const tr=(zh,en)=>english ? en : zh;
-    const text=value=>english ? win.rdtLocale?.text?.(value) ?? value : value;
+    const isEnglish=()=>(win.rdtLocale?.language || doc.documentElement.lang || '').startsWith('en');
+    const tr=(zh,en)=>isEnglish() ? en : zh;
+    const text=value=>isEnglish() ? win.rdtLocale?.text?.(value) ?? value : value;
     const el=(tag,cls,label)=>{
         const node=doc.createElement(tag);
         if (cls) node.className=cls;
@@ -47,7 +47,7 @@ export function researchUI(doc) {
         panel.addEventListener('close',()=>{abort.abort();panel.remove();},{once:true});
         return {panel,actions,main,signal:abort.signal};
     }
-    return {doc,win,el,ref,btn,row,select,input,field,tr,text,dialog,english};
+    return {doc,win,el,ref,btn,row,select,input,field,tr,text,dialog,get english(){return isEnglish();}};
 }
 export const prettyNumber=(n,digits=9)=>Number.isFinite(n) ? String(Number(n.toPrecision(digits))) : '—';
 export const metricText=m=>m ? prettyNumber(m.value)+' '+m.unit : '—';

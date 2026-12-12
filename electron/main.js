@@ -388,7 +388,7 @@ async function openStructureWindow(ev,payload) {
     const focus=readScientificFocus(payload.focus),caller=structureContext(ev);
     if (mode==='cp2k-structure' && (focus?.kind!=='cp2k' || focus.path!==remotePath)) return false;
     if (!isAppFrame(ev) && (!caller || caller.server!==server || (!focus && mode!=='electronic'))) return false;
-    if (!['structure','vasp-output','electronic','cp2k-output','cp2k-structure','lammps-output'].includes(mode)) return false;
+    if (!['structure','vasp-output','electronic','volume','cp2k-output','cp2k-structure','lammps-output'].includes(mode)) return false;
     if (focus?.kind==='lammps-log' && mode!=='lammps-output') return false;
     if(payload.focus?.kind==='case-record' && (!focus || mode!==focus.engine.toLowerCase()+'-output'))return false;
     if (typeof server !== 'string' || !server || server.length > 180 || server.includes('\0') ||
@@ -407,7 +407,7 @@ async function openStructureWindow(ev,payload) {
     const display = displayForContents(ev.sender);
     const win = new BrowserWindow({...fitWindowToDisplay(display, 1200, 870, 520, 420),
         icon:applicationIcon(),
-        show:false,title:mode==='vasp-output' ? 'VASP 计算分析' : mode==='electronic' ? 'VASP 电子结构' : mode==='cp2k-output' ? 'CP2K 计算分析' : mode==='lammps-output' ? 'LAMMPS 计算分析' : '结构工作台',autoHideMenuBar:true,
+        show:false,title:mode==='volume' ? '电子密度与三维场' : mode==='vasp-output' ? 'VASP 计算分析' : mode==='electronic' ? 'VASP 电子结构' : mode==='cp2k-output' ? 'CP2K 计算分析' : mode==='lammps-output' ? 'LAMMPS 计算分析' : '结构工作台',autoHideMenuBar:true,
         webPreferences:{nodeIntegration:false,contextIsolation:true,preload:path.join(__dirname,'preload.js')}});
     const id = win.webContents.id;
     structureWindows.set(id,{win,server,path:remotePath,mode,focus});
@@ -618,7 +618,7 @@ app.whenReady().then(async () => {
         if (!validExportName(name) ||
             typeof text !== 'string' || !text || text.includes('\0') || Buffer.byteLength(text) > 64 * 1024 * 1024)
             return {error: label('导出名称或内容无效')};
-        const extension=path.extname(name).toLowerCase(), analysis=extension==='.dat' || extension==='.svg';
+        const extension=path.extname(name).toLowerCase(), analysis=extension==='.dat' || extension==='.svg' || extension==='.cube';
         return saveGeneratedFile(owner,name,text,analysis ? label('保存分析结果') : label('另存结构（不覆盖已有文件）'),
             analysis ? [{name:extension.slice(1).toUpperCase(),extensions:[extension.slice(1)]}] : []);
     });

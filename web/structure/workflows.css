@@ -139,3 +139,35 @@ details.batch-group summary {font-size:13px;font-weight:640;cursor:pointer;color
     .rs-campaign .rs-head .rs-heading {flex:1 1 auto}
     .rs-campaign .rs-head {max-height:39dvh;overflow:auto}
 }
+
+/* Scalar volumes and planar profiles */
+dialog.density-view {width:min(1100px,96vw);max-height:94dvh}
+.density-view > .cp2k-project-pane.is-active {max-height:calc(94dvh - 78px);grid-template-columns:minmax(0,1fr);overscroll-behavior:contain}
+.density-view .vout-actions {display:flex;align-items:end;gap:10px;flex-wrap:wrap;min-width:0;margin:0}
+.density-view .vout-field {display:grid;gap:5px;min-width:0;flex:1 1 146px;max-width:100%}
+.density-view .vout-field:has(input[type=text]) {flex:1 1 250px}
+.density-view .vout-field:has(input[type=checkbox]) {display:flex;align-items:center;flex:1 1 auto;flex-direction:row-reverse;justify-content:flex-end;margin-block:6px}
+.density-view :is(input:not([type=checkbox]),select) {min-width:0;max-width:100%;width:100%}
+.density-view .vout-field > span,.density-view .vout-caption,.density-view .density-caption {font-size:13px;line-height:1.55;color:var(--muted);overflow-wrap:anywhere}
+.density-view .vout-status {color:var(--rdt-teal);font-weight:550;overflow-wrap:anywhere}
+.density-view .vout-status:empty {display:none}
+.density-view .vout-status.is-error,.density-view .density-warning {color:var(--rdt-danger)}
+.density-view progress {width:100%;height:8px}
+.density-view button {max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.density-view .cube-field-content {min-width:0}
+.density-view .cube-viewport {display:block;min-width:0;min-height:220px;max-height:65dvh}
+.density-difference,.density-report {padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--soft)}
+.density-difference summary {color:var(--rdt-primary);font-weight:650;font-size:15px;cursor:pointer}
+.density-difference > :not(summary),.density-report > :not(:first-child) {margin-top:10px}
+.density-stats {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.density-stats > div {display:grid;gap:4px;min-width:0;padding:9px 13px;border-radius:8px;background:var(--rdt-surface);border:1px solid var(--line);overflow-wrap:anywhere}
+.density-stats span {font-size:12px;color:var(--muted)}
+.density-stats strong {font-size:18px;font-variant-numeric:tabular-nums;color:var(--ink)}
+.density-stats > :first-child strong {color:var(--rdt-primary)}
+.density-stats > :nth-child(2) strong {color:var(--rdt-danger)}
+@media (max-width:640px) {
+  .density-view > .cp2k-project-pane.is-active {padding:10px}
+  .density-stats {grid-template-columns:minmax(0,1fr);gap:4px}
+  .density-stats > div {display:flex;justify-content:space-between;align-items:center;padding:6px 8px}
+  .density-stats strong {font-size:15px}
+}

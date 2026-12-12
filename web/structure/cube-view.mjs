@@ -1,17 +1,24 @@
-import {cubePoint,cubeRange,cubeSlice,cubeSurface,differenceCube} from './cube-field.mjs';
+import {cubePoint,cubeRange,cubeSlice,cubeSurface} from './cube-field.mjs';
+import {isVolumeFile} from './density-field.mjs';
+import {mountDensity} from './density-panel.mjs';
+import {researchUI} from './research-ui.mjs';
 import {mountViewport} from './visual/viewport.mjs';
 import {canvasPng,scientificDialog} from './scientific-tools-ui.mjs';
 
-export function openCubeView(parent,{entries,initial,readVolume,saveDat,saveChart}) {
-  const {doc,el,input,fields,button,field,body,status,options,select,fileControl,open}=scientificDialog(parent,'电子密度与轨道 CUBE');
-  const isCube=item=>/\.(?:cube|cub)$/i.test(item.name);
-  const file=fileControl(entries,'CUBE 文件',isCube);
-  const fragmentB=fileControl(entries,'片段 B',isCube),fragmentC=fileControl(entries,'片段 C',isCube);
-  const difference=el('details','','vout-panel');
-  const agree=input('checkbox');
-  difference.append(el('summary','差分电荷密度 A − B − C'),
-    el('p','A 为完整体系。B 和 C 应分别使用相同网格、原点、坐标系及密度单位。','vout-caption'),
-    fields(...fragmentB.fields,...fragmentC.fields,field('已确认三个文件采用相同密度单位',agree),button('计算差分',()=>void calcDifference())));
+export function openCubeView(parent,{entries,initial,readVolume,saveDat,saveChart,saveCube,resolvePath=v=>v,local=false,expand=false}) {
+  const ui=scientificDialog(parent,'电子密度与三维场');
+  const {doc,el,input,fields,button,field,body,status,options,select,fileControl,open}=ui;
+  const {tr,text}=researchUI(doc);
+  ui.dialog.classList.add('density-view');
+  const file=fileControl(entries,'主文件 A',item=>isVolumeFile(item.name));
+  file.dropdown.dataset.density='a';
+  file.path.dataset.density='a-path';
+  const feedback=(v,warning=false)=>{status.textContent=v;status.classList.toggle('is-error',warning);};
+  let cube,original,sourcePath='',fieldRange,mesh,controller,disposed=false,meshVersion=0,sliceRequest=0;
+  file.path.placeholder=tr(local?'同目录文件名或项目内相对路径':'可输入文件名或服务器绝对路径',local?'File name or path in the local project':'File name or absolute server path');
+  const density=mountDensity({ui,entries,file,resolvePath,original:()=>({data:original,path:sourcePath}),
+    receive:(...args)=>receive(...args),reading,show,saveDat,saveChart,saveCube,feedback});
+  density.diff.open=expand;
   const progress=el('progress');progress.max=1;progress.hidden=true;
   const canvas=el('canvas','','swb-canvas cube-viewport');canvas.tabIndex=0;canvas.setAttribute('aria-label','原子与三维等值面');
   const section=el('canvas','','cube-section');section.setAttribute('aria-label','CUBE 网格切片');
@@ -34,10 +41,12 @@ export function openCubeView(parent,{entries,initial,readVolume,saveDat,saveChar
   const content=el('div','','cube-field-content');
   content.hidden=true;
   content.append(surfaceTools,meshInfo,canvas,images,sliceTools,sliceInfo,section);
-  const loadButton=button('读取 CUBE',()=>void load());
+  const loadButton=button('读取三维场',()=>void load());
+  loadButton.dataset.density='load';loadButton.classList.add('primary');
   const cancelButton=button('取消读取',()=>controller?.abort(Error('已取消读取。')));cancelButton.disabled=true;
-  body.append(fields(...file.fields,loadButton,cancelButton),difference,status,progress,content);
-  let cube,original,sourcePath='',fieldRange,mesh,controller,disposed=false,meshVersion=0,sliceRequest=0;
+  const help=el('p','CHGCAR / CHG 读取首个总电子密度网格，换算为 Å⁻³。CUBE 预览保留文件数值。','density-caption');
+  const sourceFields=fields(...file.fields,loadButton,cancelButton);
+  body.append(sourceFields,help,density.diff,status,progress,density.report,content);
   const view=mountViewport(canvas,{});
   function sourceFrame() {
     return {atoms:cube.atoms,cell:cube.cell,origin:cube.origin,pbcKnown:[false,false,false],units:'angstrom'};
@@ -58,39 +67,54 @@ export function openCubeView(parent,{entries,initial,readVolume,saveDat,saveChar
   }
   function show(data) {
     cube=data;mesh=undefined;content.hidden=false;
-    options(dataset,Array.from({length:cube.nFields},(_,i)=>[String(i),cube.datasetIds.length ? '轨道 '+cube.datasetIds[i] : '数据列 '+(i+1)]));
-    status.textContent=cube.title+' · '+cube.dimensions.join(' × ')+' 网格 · '+cube.atoms.length+' 个原子 · 网格标量保留文件数值。';
+    dataset.value='0';status.classList.remove('is-error');
+    refreshLabels();
     viewport();view.fit();settings();
+  }
+  function refreshLabels(){
+    if(!cube)return;
+    const column=+dataset.value;
+    options(dataset,Array.from({length:cube.nFields},(_,i)=>[String(i),cube.datasetIds.length ? tr('轨道 ','Orbital ')+cube.datasetIds[i] : tr('数据列 ','Column ')+(i+1)]));
+    if(column<cube.nFields)dataset.value=String(column);
+    status.textContent=cube.title+' · '+cube.dimensions.join(' × ')+' · '+cube.atoms.length+tr(' 个原子',' atoms')+
+      (cube.unit==='angstrom' ? ' · Å⁻³' : tr(' · 文件原值',' · File values'));
+  }
+  function relabel(){
+    if(!cube)return;
+    refreshLabels();drawSlice();density.relabel();
+    if(mesh)meshCaption();
   }
   async function reading(task) {
     if (controller) return;
     controller=new AbortController();const {signal}=controller;
+    status.classList.remove('is-error');
     loadButton.disabled=true;cancelButton.disabled=false;progress.hidden=false;progress.value=0;
-    try {await task(signal);}
-    catch(error) {if (!disposed) status.textContent=error.message;}
-    finally {controller=undefined;loadButton.disabled=false;cancelButton.disabled=true;progress.hidden=true;}
+    const locked=[...file.fields,density.diff,density.report,content];
+    for(const item of locked)item.inert=true;
+    try {await task(signal,(n,total)=>{progress.value=total?n/total:0;});}
+    catch(error) {if (!disposed) feedback(text(error.message),true);}
+    finally {
+      for(const item of locked)item.inert=false;
+      controller=undefined;loadButton.disabled=false;cancelButton.disabled=true;progress.hidden=true;
+    }
   }
   const receive=(path,signal)=>readVolume(path,signal,(n,total)=>{progress.value=total ? n/total : 0;});
-  async function load(fallback) {
-    const path=file.value() || fallback;
-    if (!path) {status.textContent='请选择 CUBE 文件。';return;}
-    await reading(async signal=>{
-      status.textContent='正在读取 CUBE 的网格…';
-      const data=await receive(path,signal);signal.throwIfAborted();
-      if (!disposed) {original=data;sourcePath=path;show(data);}
-    });
+  function invalidate(){
+    meshVersion++;cube=original=mesh=fieldRange=undefined;sourcePath='';
+    content.hidden=true;density.reset();status.textContent='';
   }
-  async function calcDifference() {
-    if (!original || !agree.checked || !fragmentB.value() || !fragmentC.value()) {
-      status.textContent='请先读取 A，选择 B、C 并确认密度单位。';return;
-    }
-    if (original.values.length>6_000_000) {status.textContent='差分预览最多支持 600 万网格点。';return;}
+  file.path.addEventListener('input',invalidate);
+  file.dropdown.addEventListener('change',invalidate);
+  async function load(fallback) {
+    if(controller)return;
+    invalidate();
+    const input=file.value() || fallback;
+    if (!input || !isVolumeFile(input)) {status.textContent='请选择 CHGCAR、CHG 或 CUBE 文件。';return;}
     await reading(async signal=>{
-      const pathB=fragmentB.value(),pathC=fragmentC.value();
-      status.textContent='正在核对片段 B、C 的网格…';
-      const b=await receive(pathB,signal),c=await receive(pathC,signal);
-      signal.throwIfAborted();
-      if (!disposed) show({...differenceCube(original,b,c),title:'差分 '+[sourcePath,pathB,pathC].map(path=>path.split('/').at(-1)).join(' − ')});
+      const path=resolvePath(input);
+      status.textContent='正在读取三维网格…';
+      const data=await receive(path,signal);signal.throwIfAborted();
+      if (!disposed) {original=data;sourcePath=path;density.reset();show(data);}
     });
   }
   async function makeSurface() {
@@ -107,9 +131,12 @@ export function openCubeView(parent,{entries,initial,readVolume,saveDat,saveChar
       mesh=cubeSurface(cube,fieldIndex,levels.map(value=>({value})));
       // Keep the sign beside every triangle so color changes do not remesh the field.
       viewport();
-      meshInfo.textContent=mesh.faces.length+' 个面片 · 网格显示间隔 '+mesh.stride+' · 原值范围 '+fieldRange.map(n=>Number(n.toPrecision(6))).join(' 至 ')+
-        (mesh.faces.length ? '' : ' · 当前阈值没有穿过网格。');
-    } catch(error) {meshInfo.textContent=error.message;}
+      meshCaption();
+    } catch(error) {meshInfo.textContent=text(error.message);}
+  }
+  function meshCaption(){
+      meshInfo.textContent=mesh.faces.length+tr(' 个面片 · 网格显示间隔 ',' faces · Grid stride ')+mesh.stride+tr(' · 原值范围 ',' · Value range ')+
+        fieldRange.map(n=>Number(n.toPrecision(6))).join(tr(' 至 ',' to '))+(mesh.faces.length?'':tr(' · 当前阈值没有穿过网格。',' · No crossing at this level.'));
   }
   function sliceAxis() {
     if (!cube) return;
@@ -132,8 +159,8 @@ export function openCubeView(parent,{entries,initial,readVolume,saveDat,saveChar
       image.data[i+3]=255;
     }
     ctx.putImageData(image,0,0);
-    sliceInfo.textContent='第 '+(n+1)+' / '+(Number(index.max)+1)+' 层 · '+['a','b','c'][u]+' / '+['a','b','c'][v]+
-      ' 网格平面 · '+width+' × '+height+' 采样点。DAT 包含实际笛卡尔坐标。';
+    sliceInfo.textContent=tr('第 ','Layer ')+(n+1)+' / '+(Number(index.max)+1)+' · '+['a','b','c'][u]+' / '+['a','b','c'][v]+
+      ' · '+width+' × '+height+tr(' 采样点。DAT 包含实际笛卡尔坐标。',' samples. The DAT includes Cartesian coordinates.');
   }
   async function action(job) {
     try {if (cube && !disposed) await job();}
@@ -145,7 +172,7 @@ export function openCubeView(parent,{entries,initial,readVolume,saveDat,saveChar
   async function exportSlice() {
     const a=+axis.value,n=+index.value,{width,height,values,u,v}=cubeSlice(cube,+dataset.value,a,n);
     if (width*height>400000) throw Error('切片点数超过 40 万，可导出 PNG 或使用降采样 CUBE。');
-    const rows=['# '+cube.title.replace(/[\t\r\n]/g,' ')+' · grid_layer '+(n+1)+' · original scalar values','i\tj\tx_A\ty_A\tz_A\tvalue'];
+    const rows=['# '+cube.title.replace(/[\t\r\n]/g,' ')+' · grid_layer '+(n+1)+(cube.unit==='angstrom'?' · electron_density_A^-3':' · original scalar values'),'i\tj\tx_A\ty_A\tz_A\tvalue'];
     for (let y=0;y<height;y++) for (let x=0;x<width;x++) {
       const ids=[];ids[a]=n;ids[u]=x;ids[v]=y;
       rows.push([x+1,y+1,...cubePoint(cube,ids).map(n=>n.toPrecision(11)),values[y*width+x]].join('\t'));
@@ -157,7 +184,8 @@ export function openCubeView(parent,{entries,initial,readVolume,saveDat,saveChar
   };
   opacity.oninput=viewport;
   for (const color of [plus,minus]) color.oninput=()=>{viewport();drawSlice();};
-  const close=open(()=>{disposed=true;controller?.abort();view.dispose();if (sliceRequest) doc.defaultView.cancelAnimationFrame(sliceRequest);});
+  doc.defaultView.addEventListener('rdt-language-change',relabel);
+  const close=open(()=>{disposed=true;doc.defaultView.removeEventListener('rdt-language-change',relabel);controller?.abort();view.dispose();if (sliceRequest) doc.defaultView.cancelAnimationFrame(sliceRequest);});
   if (initial) {file.dropdown.value=initial;void load(initial);}
   return close;
 }

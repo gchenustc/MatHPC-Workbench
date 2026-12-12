@@ -26,7 +26,7 @@ export function caseLastAnalysis(storage,row) {
 
 import {classifyCaseItem} from './case-ledger.mjs';
 const kinds=[
-    ['计算输出',/^(OUTCAR|OSZICAR|DOSCAR|EIGENVAL|PROCAR|LOCPOT)(?:[._-].+)?$/i],
+    ['计算输出',/^(OUTCAR|OSZICAR|DOSCAR|EIGENVAL|PROCAR|LOCPOT|CHG|CHGCAR)(?:[._-].+)?$|\.(?:cub|cube)$/i],
     ['结构与轨迹',/^(POSCAR|CONTCAR|XDATCAR)(?:[._-].+)?$/i],
     ['输入参数',/^(INCAR|KPOINTS|POTCAR)(?:[._-].+)?$/i],
     ['作业与日志',/^(?:slurm-\d+\.(?:out|err)|.*\.(?:pbs|sbatch|slurm|log)|stdout|stderr|vasp\.out)$/i]

@@ -31,6 +31,7 @@ module.exports=async function workflows(ctx){
     const test=process.env.RDT_FLOWS_ONLY;
     Object.assign(ctx,{exec,settle,lang,press,field,fit,seen,no});
     if(test==='campaign')return require('./campaign-live.cjs')(ctx);
+    if(test==='density')return require('./density-live.cjs')(ctx);
     if(test!=='timeline')throw Error('Unknown workflow');
     const start=f.calls.length;
     const show=async()=>{

@@ -1514,7 +1514,7 @@ function fileMenu(p) {
     lammpsButton.onclick=()=>{closeSheet();void openLammpsFromFiles(owner,p);};
     $('#cp2kFile').after(lammpsButton);
     const cp2kKind=cp2kExtraKind(p);
-    if (cp2kKind) $('#cp2kFile').textContent=({volume:'打开 CUBE 三维场',vibration:'CP2K 振动与红外谱',
+    if (cp2kKind) $('#cp2kFile').textContent=({volume:isVaspCharge(p)?'打开 CHGCAR 三维场':'打开 CUBE 三维场',vibration:'CP2K 振动与红外谱',
         band:'CP2K 能带与 PDOS',pdos:'CP2K 投影态密度',meta:'CP2K 增强采样与自由能'})[cp2kKind];
     $('#cp2kFile').onclick=()=>{closeSheet();void openCp2kFromFiles(owner,p);};
     $('#cp2kGeometry').hidden=!isCp2kInput(p);
@@ -2415,6 +2415,7 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
         session.unmount = mountWorkbench(workbench, {path:p,source,offline:isLocalWorkspace(id),sessionKey:JSON.stringify([id,p]),onClose:leaveStructure,
             onCaseTimeline:()=>openCaseTimeline(id,parent(p),{name:basename(p)}),
             onCampaign:source=>structureSession===session && openCampaign(id,parent(p),source),
+            onDensity:container=>openDensityFromStructure(session,container),
             onVaspLink:format==='xdatcar' ? link : undefined,initialFocus,
             onLammpsFrameLinked:target=>{if (target.runKey && target.dumpRun) session.lammpsLink=target;},
             onLammpsLink:dump ? openLammpsRecord : undefined,hasLammpsLink:()=>Boolean(session.lammpsLink),
@@ -2513,9 +2514,12 @@ async function openVaspOutputFromFiles(id,p,focus) {
     await openVaspOutput(id,p,focus);
 }
 function isCp2kInput(path) { return /\.(?:inp|inc|restart)$/i.test(path); }
+function isVaspCharge(name) {
+    return /^(?:CHGCAR|CHG)(?:[._-].+)?$/i.test(basename(name)) && !/\.(?:gz|xz|bz2|zst|zip|cub|cube)$/i.test(name);
+}
 function cp2kExtraKind(path) {
     const name=basename(path);
-    if (/\.(?:cube|cub)$/i.test(name)) return 'volume';
+    if (isVaspCharge(name) || /\.(?:cube|cub)$/i.test(name)) return 'volume';
     if (/\.(?:mol|molden)$/i.test(name)) return 'vibration';
     if (/\.(?:bs|bands?)$/i.test(name)) return 'band';
     if (/\.pdos$/i.test(name)) return 'pdos';
@@ -2623,7 +2627,7 @@ async function smartCp2kOpen(server,input) {
 }
 async function openCp2kFromFiles(server,path,focus) {
     if ((!detachedStructure || focus) && window.rdtNative?.openStructureWindow) {
-        try { if (await window.rdtNative.openStructureWindow(server,path,'cp2k-output',focus)) return; }
+        try { if (await window.rdtNative.openStructureWindow(server,path,cp2kExtraKind(path)==='volume'?'volume':'cp2k-output',focus)) return; }
         catch (_) { /* The current window can still open the analysis. */ }
     }
     await openCp2kOutput(server,path,focus);
@@ -2811,7 +2815,7 @@ async function openCp2kOutput(server,path,focus) {
     page='structure';nav();termStopPolling();
     const session=structureSession={server,path,returnToCase,abort:new AbortController()};
     const {signal}=session.abort, app=$('#app');
-    const placeholder=document.createElement('p');placeholder.textContent='正在打开 CP2K 计算分析…';app.replaceChildren(placeholder);
+    const placeholder=document.createElement('p');placeholder.textContent=cp2kExtraKind(path)==='volume'?'正在打开三维场…':'正在打开 CP2K 计算分析…';app.replaceChildren(placeholder);
     let serial=0;
     try {
         const [{mountCp2kOutput},{makeRemoteRangeReader}]=await Promise.all([
@@ -2875,11 +2879,7 @@ async function openCp2kOutput(server,path,focus) {
             session.unmount=panel.dispose;
             return;
         }
-        const listed=async()=>{
-            const listing=await rpc('list',{server,path:parent(path),noRecent:true},signal);
-            return (listing.entries || []).filter(item=>!item.dir && !item.link && item.name && !/[/\\]/.test(item.name)
-                && !['.','..'].includes(item.name)).map(item=>({name:item.name,path:join(parent(path),item.name)}));
-        };
+        const listed=()=>scientificFiles(server,parent(path),signal);
         const resolvePath=name=>cp2kAbsolute(parent(path),name);
         const readText=async name=>(await rpc('structureRead',{server,path:resolvePath(name)},signal)).text;
         const saveDat=(kind,text)=>saveStructureAnalysis(session,kind,text);
@@ -2903,6 +2903,7 @@ async function openCp2kOutput(server,path,focus) {
             if (signal.aborted) return;
             const initialEntry=initial ? [{path:initial,name:basename(initial)},...entries.filter(entry=>entry.path!==initial)] : entries;
             const common={entries:initialEntry,initial,readText,saveDat,saveChart,readVolume,
+                resolvePath,local:isLocalWorkspace(server),saveCube:value=>saveAnalysisDat(session,structureFileStem(path)+'-difference.cube',value),
                 readTrajectory:target=>read(resolvePath(target),'trajectory','unknown'),openFrame:(target,row)=>openTrajectory(target,row,link)};
             if (kind==='volume') return (await import('/structure/cube-view.mjs')).openCubeView(app,common);
             if (kind==='vibration') return (await import('/structure/cp2k-vibration-view.mjs')).openCp2kVibration(app,common);
@@ -2912,6 +2913,8 @@ async function openCp2kOutput(server,path,focus) {
         }
         const extraKind=cp2kExtraKind(path);
         if (extraKind) {
+            await attachCase(session,isVaspCharge(path)?'VASP':extraKind==='volume'?'':'CP2K');
+            if(signal.aborted)return;
             placeholder.textContent=basename(path);
             const reopen=document.createElement('button');reopen.textContent='打开分析面板';
             const back=document.createElement('button');back.textContent='返回文件';back.onclick=leaveStructure;
@@ -3064,15 +3067,40 @@ function releaseScientificSource(token) {
     if (!token) return;
     rpc('structureClose',{source:token}).catch(()=>{});
 }
+async function scientificFiles(server,folder,signal) {
+    const listing=await rpc('list',{server,path:folder,noRecent:true},signal);
+    return (listing.entries || []).filter(item=>!item.dir && !item.link && item.name && !/[/\\]/.test(item.name)
+        && !['.','..'].includes(item.name)).map(item=>({name:item.name,path:join(folder,item.name)}));
+}
+async function openDensityFromStructure(session,container) {
+    const {server,path,abort:{signal}}=session,folder=parent(path);
+    const [{openCubeView},entries]=await Promise.all([import('/structure/cube-view.mjs'),
+        scientificFiles(server,folder,signal).catch(()=>[])]);
+    if(signal.aborted || structureSession!==session)return;
+    const resolvePath=name=>cp2kAbsolute(folder,name);
+    const close=openCubeView(container,{entries,resolvePath,local:isLocalWorkspace(server),expand:true,
+        saveDat:(kind,text)=>saveStructureAnalysis(session,kind,text),
+        saveCube:value=>saveAnalysisDat(session,structureFileStem(path)+'-difference.cube',value),
+        saveChart:figure=>saveAnalysisGraphic(session,figure),
+        readVolume:(name,abort,progress)=>readScientificVolume(server,resolvePath(name),AbortSignal.any([signal,abort]),progress)});
+    signal.addEventListener('abort',close,{once:true});
+    container.querySelector('dialog.density-view')?.addEventListener('close',()=>signal.removeEventListener('abort',close),{once:true});
+}
 async function readScientificVolume(server,path,signal,progress) {
-    const [{readCube},{makeRemoteRangeReader}]=await Promise.all([
-        import('/structure/cube-field.mjs'),import('/structure/input-reader.mjs')]);
+    const {makeRemoteRangeReader}=await import('/structure/input-reader.mjs');
     const scope={server,path},snapshot=await rpc('structureStat',scope,signal);
     const owner={sourceToken:snapshot.source};
+    let worker;
+    const stop=()=>worker?.stop(signal.reason);
     try {
+        signal.throwIfAborted();
         const read=makeRemoteRangeReader(rpc,scope,snapshot,owner,signal);
-        return await readCube({size:snapshot.size,read:async(at,n)=>new Uint8Array(await read(at,n)),progress,signal});
-    } finally {releaseScientificSource(owner.sourceToken);}
+        worker=structureWorker({module:'/structure/density-worker.mjs',read,progress:({loaded,total})=>progress?.(loaded,total)});
+        signal.addEventListener('abort',stop,{once:true});
+        return await worker.request('field',{kind:isVaspCharge(path)?'chgcar':'cube',size:snapshot.size});
+    } finally {
+        signal.removeEventListener('abort',stop);worker?.stop();releaseScientificSource(owner.sourceToken);
+    }
 }
 async function makeVaspDataset(server,path,signal,{progress,indexing,reading}={}) {
     const {makeRemoteRangeReader}=await import('/structure/input-reader.mjs');
@@ -3419,7 +3447,7 @@ async function renderLocal(pickNow) {
             open:async (kind,server,file)=>{
                 if (kind==='vasp') return openVaspOutputFromFiles(server,file);
                 if (kind==='electronic') return openElectronicFromFiles(server,file);
-                if (kind==='cp2k') return openCp2kFromFiles(server,file);
+                if (kind==='cp2k'||kind==='volume') return openCp2kFromFiles(server,file);
                 if (kind==='project') return openCp2kProjectFromFiles(server,file);
                 if (kind==='lammps') return openLammpsFromFiles(server,file);
                 if (kind==='input') {
@@ -3435,6 +3463,7 @@ async function renderLocal(pickNow) {
 function loadRecognizedFile(id,p,run=action=>action()) {
     setOverviewHidden('recent',overviewLocationKey({server:id,path:p}),false);
     if (isLammpsLog(p)) return openLammpsFromFiles(id,p);
+    if (cp2kExtraKind(p)==='volume') return openCp2kFromFiles(id,p);
     const format = structureFormat(p);
     if (format) return openStructureFromFiles(id,p,format);
     if (isVaspOutput(p)) return openVaspOutputFromFiles(id,p);
@@ -5606,8 +5635,8 @@ task(async () => {
             await openStructure(context.server,plan.path,plan.format,plan.reference,plan.focus);
             return;
         }
-        if (context?.mode==='cp2k-output') {
-            document.title=basename(context.path)+' · CP2K 计算分析';
+        if (context?.mode==='cp2k-output' || context?.mode==='volume') {
+            document.title=basename(context.path)+(context.mode==='volume'?' · 3D':' · CP2K 计算分析');
             await openCp2kOutput(context.server,context.path,context.focus);
             return;
         }

@@ -81,7 +81,7 @@ function measurement(points) {
   return Math.atan2(dot(cross(u, v), b) / length, dot(u, v)) * (180 / Math.PI);
 }
 
-export function mountWorkbench(container, {path, source, offline=false, sessionKey, onClose, onCaseTimeline, onCampaign, onExport, onExportImage, onExportMsd, onExportAnalysis, onExportBatch, onExportDoping, onVaspLink, onLammpsFrameLinked, onLammpsLink, hasLammpsLink, onDumpMap, onChart, initialFocus, cp2k, multiwfn}) {
+export function mountWorkbench(container, {path, source, offline=false, sessionKey, onClose, onCaseTimeline, onCampaign, onDensity, onExport, onExportImage, onExportMsd, onExportAnalysis, onExportBatch, onExportDoping, onVaspLink, onLammpsFrameLinked, onLammpsLink, hasLammpsLink, onDumpMap, onChart, initialFocus, cp2k, multiwfn}) {
   const doc = container.ownerDocument, win = doc.defaultView;
   const storageKey = sessionKey && 'rdt.structure.session.v1:'+sessionKey;
   let pendingSession = null;
@@ -1503,6 +1503,19 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     read:readAdjustedFrame,save:onExportAnalysis,focus:selectAtom,center:point=>cameraAction(()=>viewport.centerOn(point)),onDisplay:()=>renderVisual()});
   const electronic=mountMultiwfnResults({...mountControls,...multiwfn,frame:active,save:onExportAnalysis,
     saveChart:onChart,focus:selectAtom,center:point=>cameraAction(()=>viewport.centerOn(point)),onDisplay:()=>renderVisual()});
+  const densityPanel=onDensity && el('details','swb-density');
+  if(densityPanel){
+    const feedback=el('p','swb-hint');
+    const chooseField=button('打开三维场与差分分析',async()=>{
+      feedback.textContent='';chooseField.disabled=true;
+      try{await onDensity(root);}
+      catch(error){feedback.textContent=error.message;}
+      finally{chooseField.disabled=false;}
+    },'primary');
+    densityPanel.append(el('summary','','差分电荷密度'),
+      el('p','swb-hint','从同目录选择 CHGCAR、CHG 或 CUBE。比较总电子密度，查看正负等值面、切片与平面平均。'),
+      chooseField,feedback);
+  }
   const comparison = mountComparison({...mountControls,offline,available:() => count,current:() => ordinal,
     read:readAdjustedFrame,openExternal:source.openComparison,stepAt:source.stepAt,nearestStep:source.nearestStep,
     adjustExternal:frame => frame.lammps ? applyLammpsSettings(frame,lammpsSettings) : frame,save:onExportAnalysis,
@@ -1569,7 +1582,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const analysisGroups=[
     ['structure','结构','观察当前结构',selectionTools.panel,planePanel,coordinationPanel,symmetry.panel],
     ['motion','轨迹','运动、扩散与事件',paths.panel,msd.panel,trajectoryEventPanel.panel,lammpsProperties?.panel],
-    ['interaction','相互作用','配位、氢键与电子结构',rdf.panel,hydrogen.panel,electronic.panel],
+    ['interaction','相互作用','配位、氢键与电子结构',rdf.panel,hydrogen.panel,electronic.panel,densityPanel],
     ['compare','对比','结构与轨迹对照',comparison.panel]
   ].map(([key,label,title,...panels])=>{
     const region=el('section','swb-analysis-category');
@@ -1632,7 +1645,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         ['paths','原子迁移轨迹线',paths.panel],['msd','MSD 与扩散系数',msd.panel],
         ['events','轨迹事件与局部几何',trajectoryEventPanel.panel],['atom-history','LAMMPS 原子属性历史',lammpsProperties?.panel],
         ['rdf','RDF 与配位统计',rdf.panel],['hbond','氢键分析',hydrogen.panel],
-        ['electronic','电子结构结果',electronic.panel],['compare','并排或叠加对比',comparison.panel]],
+        ['electronic','电子结构结果',electronic.panel],['density','差分电荷密度',densityPanel],['compare','并排或叠加对比',comparison.panel]],
       export:[['frame','当前帧',exportCard],['image','结构图片',imageExportPanel],['batch','批量导出',batchPanel]]
     }});
   const viewFields = {

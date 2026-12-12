@@ -7,7 +7,7 @@ const terms=text=>text.trim().split(/\s+/).filter(Boolean);
 const finite=Number.isFinite;
 const number=token=>/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[ed][+-]?\d+)?$/i.test(token ?? '') ? Number(token.replace(/[dD]/,'e')) : NaN;
 
-export async function readCube({size,read,progress,signal}) {
+export async function readCube({size,read,progress,signal,precise=false}) {
   const title=[], dimensions=[], vectors=[], atoms=[], datasetIds=[];
   let nAtoms,nFields=1,offset,scale,orbitalList=false,orbitalCount,values,used=0;
   await scanLines(size,(at,length)=>{signal?.throwIfAborted();return read(at,length);},(raw,_at,_end,line)=>{
@@ -24,6 +24,7 @@ export async function readCube({size,read,progress,signal}) {
           throw Error('CUBE 原子数或每格数据列超出支持范围。');
       } else {
         const factor=n<0 ? 1 : bohr;
+        if (precise && Math.abs(n)>50000) throw Error('密度网格最多支持 2400 万点，每轴最多 5 万点。');
         if (!n || scale && factor!==scale) throw Error('CUBE 网格轴的单位标记不一致。');
         scale=factor;dimensions.push(Math.abs(n));vectors.push(fields.map(value=>value*scale));
       }
@@ -33,7 +34,7 @@ export async function readCube({size,read,progress,signal}) {
       const [z,charge,...position]=tokens.map(number);
       if (!Number.isSafeInteger(z) || z<0 || z>118 || !finite(charge) || position.length!==3 || !position.every(finite))
         throw Error('CUBE 第 '+line+' 行的原子坐标无效。');
-      atoms.push({id:atoms.length+1,element:elementSymbol(z),position:position.map(value=>value*scale)});
+      atoms.push({id:atoms.length+1,element:elementSymbol(z),...(precise?{z,nuclearCharge:charge}:{}),position:position.map(value=>value*scale)});
       return;
     }
     if (orbitalList) {
@@ -54,7 +55,7 @@ export async function readCube({size,read,progress,signal}) {
     if (!values) {
       const count=dimensions.reduce((product,n)=>product*n,nFields);
       if (!Number.isSafeInteger(count) || count>24_000_000) throw Error('CUBE 单次最多 2400 万个标量，请减小输出网格。');
-      values=new Float32Array(count);
+      values=precise ? new Float64Array(count) : new Float32Array(count);
     }
     for (const token of tokens) {
       const value=number(token);
@@ -140,12 +141,13 @@ export function cubeSurface(cube,field,levels,{limit=12000,resolution=44,colorGr
         }
       }
     if (!full) return {faces,stride};
+    if (stride>=Math.max(...dims)) throw Error('等值面片数上限太低。');
   }
 }
 
 export function cubeSlice(cube,field,axis,index) {
   const [u,v]=[0,1,2].filter(i=>i!==axis);
-  const width=cube.dimensions[u],height=cube.dimensions[v],values=new Float32Array(width*height);
+  const width=cube.dimensions[u],height=cube.dimensions[v],values=cube.values instanceof Float64Array?new Float64Array(width*height):new Float32Array(width*height);
   for (let y=0;y<height;y++) for (let x=0;x<width;x++) {
     const xyz=[];xyz[axis]=index;xyz[u]=x;xyz[v]=y;
     values[y*width+x]=cubeValue(cube,...xyz,field);

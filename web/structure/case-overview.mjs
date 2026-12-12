@@ -24,6 +24,7 @@ export function caseLastAnalysis(storage,row) {
     return [file,Number.isSafeInteger(state?.step) ? '上次选中第 '+state.step+' 步' : row.summary].filter(Boolean).join(' · ');
 }
 
+import {classifyCaseItem} from './case-ledger.mjs';
 const kinds=[
     ['计算输出',/^(OUTCAR|OSZICAR|DOSCAR|EIGENVAL|PROCAR|LOCPOT)(?:[._-].+)?$/i],
     ['结构与轨迹',/^(POSCAR|CONTCAR|XDATCAR)(?:[._-].+)?$/i],
@@ -34,7 +35,8 @@ export function classifyCaseFiles(entries) {
     const buckets=kinds.map(([name])=>({name,files:[]}));
     for (const entry of entries) {
         if (entry.dir || entry.link) continue;
-        const i=kinds.findIndex(([,pattern])=>pattern.test(entry.name));
+        let i=kinds.findIndex(([,pattern])=>pattern.test(entry.name));
+        if(i<0)i=({output:0,structure:1,input:2,restart:2,script:3})[classifyCaseItem(entry.name)] ?? -1;
         if (i>=0) buckets[i].files.push(entry);
     }
     for (const {files} of buckets) files.sort((a,b)=>Number(!/^(OUTCAR|CONTCAR|XDATCAR|INCAR)$/.test(a.name))-
@@ -62,6 +64,7 @@ export function mountCaseOverview(container,{title,path,buckets,current,actions,
     });
     pin.setAttribute('aria-pressed',String(!!current?.pinned));
     controls.append(pin,button('刷新算例',actions.refresh),button('打开远程目录',actions.files));
+    if (actions.timeline) controls.append(button('算例时间线',actions.timeline,'rs-open-timeline'));
     if (actions.summary) controls.append(button('多算例汇总',actions.summary,'case-summary-open'));
     top.append(head,controls);
     root.append(top);

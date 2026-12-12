@@ -312,6 +312,20 @@ function readScientificFocus(value) {
             trajectory:optionalPath(value.trajectory),focus:value.focus?.kind==='frame' ? readScientificFocus(value.focus) : undefined};
     }
     const bounded=(n,max)=>Number.isSafeInteger(n) && n>=0 && n<=max;
+    if(kind==='case-record'){
+        if(!['VASP','CP2K','LAMMPS'].includes(value.engine) || !bounded(value.run,1000000) || !value.run || !bounded(value.index,100000000))return null;
+        const target={kind,engine:value.engine,run:value.run,index:value.index};
+        for(const key of ['size','mtime','offset','line']){
+            if(value[key]!=null && !bounded(value[key],Number.MAX_SAFE_INTEGER))return null;
+            if(value[key]!=null)target[key]=value[key];
+        }
+        for(const key of ['time','step','value'])if(Number.isFinite(value[key]))target[key]=value[key];
+        if(target.line==null && target.offset==null && target.step==null && target.value==null)return null;
+        if(typeof value.metric==='string' && /^[a-zA-Z][\w.-]{0,40}$/.test(value.metric))target.metric=value.metric;
+        if(value.evaluations===true && value.engine==='CP2K')target.evaluations=true;
+        if(['frame','raw'].includes(value.action))target.action=value.action;
+        return target;
+    }
     if (kind==='lammps-log' || kind==='frame' && ['lammps-data','lammps-dump'].includes(format)) {
         if (!optionalPath(related)?.startsWith('/') || !bounded(ordinal,100000) ||
             typeof value.fingerprint!=='string' || !/^\d+:\d+$/.test(value.fingerprint) ||
@@ -346,6 +360,7 @@ async function openStructureWindow(ev,payload) {
     if (!isAppFrame(ev) && (!caller || caller.server!==server || (!focus && mode!=='electronic'))) return false;
     if (!['structure','vasp-output','electronic','cp2k-output','cp2k-structure','lammps-output'].includes(mode)) return false;
     if (focus?.kind==='lammps-log' && mode!=='lammps-output') return false;
+    if(payload.focus?.kind==='case-record' && (!focus || mode!==focus.engine.toLowerCase()+'-output'))return false;
     if (typeof server !== 'string' || !server || server.length > 180 || server.includes('\0') ||
         typeof remotePath !== 'string' || !remotePath.startsWith('/') || remotePath.length > 4096 || remotePath.includes('\0')) return false;
     if (server.startsWith('local:') && server!==(caller?.server ?? selectedLocal)) return false;

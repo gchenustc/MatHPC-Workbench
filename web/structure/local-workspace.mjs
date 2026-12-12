@@ -171,6 +171,7 @@ export function mountLocalWorkspace(container,api) {
         filter.value=state.filter;
         const count=raw('span','','muted');
         controls.append(search,filter,count);
+        if(api.timeline)controls.append(button('算例时间线',()=>api.timeline(room.server,state.folder),'rs-open-timeline','history'));
         if (api.summary) controls.append(button('多算例汇总',()=>api.summary(room.server,state.folder,entries,truncated),'case-summary-open','compare'));
         const rows=node('div',null,'local-list');
         const more=button('显示更多',()=>{limit+=100;update();},'plain');

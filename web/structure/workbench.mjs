@@ -81,7 +81,7 @@ function measurement(points) {
   return Math.atan2(dot(cross(u, v), b) / length, dot(u, v)) * (180 / Math.PI);
 }
 
-export function mountWorkbench(container, {path, source, offline=false, sessionKey, onClose, onExport, onExportImage, onExportMsd, onExportAnalysis, onExportBatch, onExportDoping, onVaspLink, onLammpsFrameLinked, onLammpsLink, hasLammpsLink, onDumpMap, onChart, initialFocus, cp2k, multiwfn}) {
+export function mountWorkbench(container, {path, source, offline=false, sessionKey, onClose, onCaseTimeline, onExport, onExportImage, onExportMsd, onExportAnalysis, onExportBatch, onExportDoping, onVaspLink, onLammpsFrameLinked, onLammpsLink, hasLammpsLink, onDumpMap, onChart, initialFocus, cp2k, multiwfn}) {
   const doc = container.ownerDocument, win = doc.defaultView;
   const storageKey = sessionKey && 'rdt.structure.session.v1:'+sessionKey;
   let pendingSession = null;
@@ -1770,7 +1770,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   });
   const workspaceTop=el('div','swb-workspace-top');
   workspaceTop.append(heading,summaryBar);
-  shellUI=mountWorkbenchShell({el,button,root,heading,intro,frameLabel,headActions,guide:featureGuide,findTools,backToView,
+  shellUI=mountWorkbenchShell({el,button,onCaseTimeline,root,heading,intro,frameLabel,headActions,guide:featureGuide,findTools,backToView,
     save:saveSessionButton,manage:manageSessions,toggleControls:toggleCanvasTools,toggleTools,close,
     openDrawer:openTaskDrawer,closeDrawer:closeTaskDrawer,inspectorShell,tabs:inspectorTabs,view,controls,
     camera:cameraControls,display:displayControls,legend,history:historyTools,pickPoint,pickBox,drag:rotatePan,fit:fitView,

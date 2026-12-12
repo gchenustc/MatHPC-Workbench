@@ -728,7 +728,7 @@ async function exercise(cdp, f) {
             await wait('file scope','document.querySelectorAll(".local-row").length===2');
             await click('#localFolder');await ready();
             if (process.env.RDT_PHASE3_ONLY==='1') {
-                await require('./research-live.cjs')({fs,path,assert,cdp,click,open,wait,screenshot,button,clickText,atomTableTab,setRanges,nav,
+                await require(process.env.RDT_FLOWS_ONLY ? './workflows-live.cjs':'./research-live.cjs')({fs,path,assert,cdp,click,open,wait,screenshot,button,clickText,atomTableTab,setRanges,nav,
                     demo,back,f,sid,refOutcar,outcarStep,testOutcar,cp2k:cp2kFiles[cp2kLog],lammps:lammpsTranscript});
                 return;
             }

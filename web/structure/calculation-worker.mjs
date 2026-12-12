@@ -28,7 +28,8 @@ self.onmessage=async ({data})=>{
         const progress=loaded=>self.postMessage({progress:{loaded,total:size}});
         const runs=await summarizeCalculation(engine,{size,read,progress,trace});
         const signature=hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(hashes.join(''))));
-        const buffers=runs.flatMap(r=>r.curve ? [r.curve.x.buffer,r.curve.y.buffer,r.curve.gaps.buffer]:[]);
+        const buffers=runs.flatMap(({curve:c})=>c?[c.x,c.y,c.gaps,...Object.values(c.locator || {})]
+            .filter(ArrayBuffer.isView).map(v=>v.buffer):[]);
         self.postMessage({id,value:{runs,signature}},buffers);
     } catch(e) {self.postMessage({id,error:e.message || String(e)});}
 };

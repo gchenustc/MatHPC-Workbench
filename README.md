@@ -41,6 +41,7 @@ Open a structure for a large 3D view. Pick a task in the side panel or use **Ctr
 | Compare CP2K inputs | Generate CP2K input → Compare inputs | Filter changes, additions, deletions and resets to documented defaults. Inspect the source lines side by side. |
 | Manage Overview entries | Overview → Research cases, Recent activity, or Recent downloads | Preview two entries per group. Remove entries from the display while preserving files, case settings, and transfer history. |
 | Manage remote calculations | Files, Terminal, Jobs, Transfers | File-system capacity, numbered copies for conflicting downloads, preview and diff, pending and allocated resources, daily core-hours |
+| Trace a calculation | Case timeline in a folder, job details or analysis | Follow a plotted point to a log record and a matched structure, compare input settings and review errors and restart candidates. Export names and references stay on this device. |
 | Inspect and edit structures | Open a recognized structure file | Trajectories, supercells, bulk atom operations, working-copy sessions, before-and-after comparison, and a searchable task panel (Ctrl+K) |
 | Control periodic images | Structure workbench → Display → Periodic | Boundary thresholds, selective retention with automatic bonds, and symmetry selection including visible images |
 | Visualize constraints | Structure workbench → Display → Markers | Adjustable constraint rings, automatic liquid level, and optional tint for bonds and partly fixed atoms |

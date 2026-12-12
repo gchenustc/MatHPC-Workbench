@@ -1,3 +1,4 @@
+import {rowPoint,matchesPoint} from './case-ledger.mjs';
 import {actionIcon,plotWidthControl} from './analysis-ui.mjs';
 import {showReview} from './result-review.mjs';
 import {figureStudioButton} from './analysis-figure.mjs';
@@ -274,9 +275,13 @@ export function mountLammpsAnalysis(root, options) {
         detail.ontoggle=()=>{if (detail===controls.detail) updateSource();};
         detail.append(controls.sourceLabel, controls.raw);
         container.append(nav, controls.values, detail);
+        controls.caseLink=options.caseLink?.controls(doc,()=>rowPoint('LAMMPS',segmentIndex+1,selected,segment?.rows[selected],
+            {...options.caseVersion?.(),columns:segment?.columns}));
+        if(controls.caseLink)container.append(controls.caseLink.bar);
         return container;
     }
     function updateRecord() {
+        controls.caseLink?.reset();
         const row = segment.rows[selected];
         if (!row) return;
         controls.record.value = String(selected + 1);
@@ -328,7 +333,7 @@ export function mountLammpsAnalysis(root, options) {
         persist();
         updateRecord();
         draw();
-        refreshMatch();
+        return refreshMatch();
     }
     function exportCard() {
         const box = node('section', 'la-card');
@@ -548,6 +553,42 @@ export function mountLammpsAnalysis(root, options) {
         finally { opening = false; if (!disposed) renderStructure(); }
     }
     async function focusFrame(target) {
+        if(target?.kind==='case-record'){
+            let idx=target.run-1;
+            if(disposed || !report?.segments?.length)return options.caseLink?.missing();
+            const candidates=report.segments;
+            const actual=({run,index})=>rowPoint('LAMMPS',target.run,target.index,candidates[run]?.rows[index],
+                {...options.caseVersion?.(),metric:target.metric,columns:candidates[run]?.columns});
+            let index=target.index;
+            if(!matchesPoint(target,actual({run:idx,index}))){
+                // A verified column mapping can split the viewed thermo segment.
+                const hits=[];
+                if(target.line!=null)for(const [run,s] of candidates.entries()){
+                    const j=s.rows.findIndex(r=>r.line===target.line);
+                    if(j>=0 && matchesPoint(target,actual({run,index:j})))hits.push([run,j]);
+                }
+                if(hits.length!==1)return options.caseLink?.missing();
+                [idx,index]=hits[0];
+            }
+            if(disposed)return;
+            await switchSegment(idx);
+            if(disposed || segmentIndex!==idx)return;
+            await selectRow(index);
+            if(disposed || segmentIndex!==idx || selected!==index)return;
+            if(target.action==='raw'){
+                const detail=controls.raw.closest('details');
+                detail.open=true;detail.scrollIntoView({block:'nearest'});
+            }
+            if(target.action==='frame'){
+                if(match?.status==='matched' && source?.format==='lammps-dump')await open(match.index);
+                else {
+                    controls.structure?.scrollIntoView({block:'nearest'});
+                    notice(tr('没有唯一匹配的轨迹帧。请关联 dump 并核对运行段、步号及单位。',
+                        'No unique frame matches. Link a dump and verify the run, step and units.'));
+                }
+            }
+            return;
+        }
         if (disposed) return;
         const index=report?.segments.findIndex(item=>thermo.lammpsThermoRunKey(item)===target.runKey) ?? -1;
         if (index<0) return notice(tr('未找到此帧关联的日志段。','The log segment linked to this frame is unavailable.'));

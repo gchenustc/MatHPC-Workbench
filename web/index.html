@@ -125,6 +125,7 @@ body.term-fs main{margin-left:0;padding:0}
 <link rel="stylesheet" href="interface/activity.css">
 <link rel="stylesheet" href="interface/science.css">
 <link rel="stylesheet" href="structure/inspector.css">
+<link rel="stylesheet" href="structure/workflows.css">
 <script src="interface/symbols.js"></script>
 <script src="interface/crystal.js"></script>
 <script src="interface/shell.js"></script>
@@ -1268,8 +1269,12 @@ function renderFiles() {
     summary.type='button';summary.className='case-summary-open';summary.dataset.glyph='compare';summary.textContent='多算例汇总';
     summary.onclick=()=>openCaseSummary(serverId,path,entries,directoryTruncated,new Set(selectedPaths));
     $('#logs').append(summary);
+    const events=document.createElement('button');
+    events.dataset.glyph='history';events.textContent='算例时间线';
+    events.onclick=()=>openCaseTimeline(serverId,path);
+    $('#logs').append(events);
     let logs = entries.filter(e => !e.dir && (isVaspOutput(e.name) || /^(OSZICAR|log\.lammps)$/.test(e.name) || /^slurm-.*\.out$/.test(e.name)));
-    if (entries.some(entry=>!entry.dir && /^(?:OUTCAR|OSZICAR|INCAR|XDATCAR|CONTCAR)(?:[._-]|$)/i.test(entry.name))) {
+    if (entries.some(entry=>!entry.dir && /^(?:OUTCAR|OSZICAR|INCAR|XDATCAR|CONTCAR|POSCAR|cp2k|log\.lammps|in)(?:[._-]|$)|\.(?:inp|log|out|xyz|lammpstrj)$/i.test(entry.name))) {
         const caseHome=document.createElement('button');
         caseHome.dataset.glyph='cube';caseHome.textContent='打开算例主页';
         caseHome.onclick=()=>void openCase(serverId,path);
@@ -1791,7 +1796,11 @@ function downloadStructureBlob(name, blob) {
     setTimeout(() => URL.revokeObjectURL(url), 30000);
     return {path:name};
 }
-async function saveStructureView(session, {format, blob, width, height}) {
+async function saveStructureView(session,data) {
+    const result=await writeStructureView(session,data);
+    return session.caseLink?.save('figure',result) ?? result;
+}
+async function writeStructureView(session, {format, blob, width, height}) {
     if (structureSession !== session) return {cancelled:true};
     const name = structureFileStem(session.path) + '-view.' + format;
     if (format==='svg' || format==='pdf') {
@@ -1814,7 +1823,9 @@ async function saveStructureView(session, {format, blob, width, height}) {
 }
 async function saveAnalysisGraphic(session,graphic) {
     if (structureSession!==session) return {cancelled:true};
-    return saveLocalFigure(structureFileStem(session.path),graphic,()=>structureSession===session);
+    const point=session.caseLink?.current();
+    const result=await saveLocalFigure(structureFileStem(session.path),graphic,()=>structureSession===session);
+    return session.caseLink?.save('figure',result,point) ?? result;
 }
 async function saveLocalFigure(stem,{kind,format,text,blob,width,height},active=()=>true) {
     const name=stem+'-'+(kind || 'analysis')+'.'+format;
@@ -1843,7 +1854,9 @@ function saveStructureAnalysis(session, kind, text) {
 }
 async function saveAnalysisDat(session, name, text) {
     if (structureSession !== session) return {cancelled:true};
-    return saveLocalDat(name,text);
+    const point=session.caseLink?.current();
+    const result=await saveLocalDat(name,text);
+    return session.caseLink?.save('data',result,point) ?? result;
 }
 async function saveLocalDat(name,text) {
     if (window.rdtNative?.saveStructure) {
@@ -1976,10 +1989,39 @@ function structureFormat(path) {
 }
 const canStreamStructure = format => ['xdatcar','xyz','extxyz','lammps-dump','cp2k-pdb'].includes(format);
 
-function openCalculation(server,engine,file) {
-    if (engine==='VASP') return openVaspOutputFromFiles(server,file);
-    if (engine==='CP2K') return openCp2kFromFiles(server,file);
-    if (engine==='LAMMPS') return openLammpsFromFiles(server,file);
+async function attachCase(session,engine){
+    const {createCaseLink}=await import('/structure/case-links.mjs');
+    session.abort.signal.throwIfAborted();
+    return session.caseLink=createCaseLink({session,engine,storage:window.localStorage,open:openCaseTimeline,showError:toast});
+}
+function workspaceCaseApi(server,folder){
+    const local=isLocalWorkspace(server);
+    return {server,folder,local,rpc,structureWorker,join,formatSize:size,storage:window.localStorage,
+        title:local ? localState.room?.label || basename(folder) : sname(server),
+        active:()=>!local || detachedStructure || localState.room?.server===server,
+        open:(engine,file,focus)=>openCalculation(server,engine,file,focus),
+        structure:detachedStructure ? undefined : file=>{
+            if(isCp2kInput(file))return smartCp2kOpen(server,file);
+            const format=structureFormat(file);
+            if(format)return openStructureFromFiles(server,file,format);
+            if(!local)return openFile(server,file);
+            toast('此文件暂不支持三维预览。');
+        },
+        job:!detachedStructure && !local ? (kind,id)=>jobDetail(server,kind,id,basename(folder)) : undefined,
+        summary:(dir,items,truncated)=>openCaseSummary(server,dir,items,truncated),
+        save:saveLocalDat,saveChart:graphic=>saveLocalFigure('summary',graphic)};
+}
+async function openCaseTimeline(server,folder,initial){
+    try {
+        const {showCaseTimeline}=await import('/structure/case-timeline.mjs');
+        const api=workspaceCaseApi(server,folder);
+        if(api.active())showCaseTimeline(document,api,initial);
+    }catch(e){toast(e.message);}
+}
+function openCalculation(server,engine,file,focus) {
+    if (engine==='VASP') return openVaspOutputFromFiles(server,file,focus);
+    if (engine==='CP2K') return openCp2kFromFiles(server,file,focus);
+    if (engine==='LAMMPS') return openLammpsFromFiles(server,file,focus);
 }
 async function openCaseSummary(server,folder,entries,truncated,selected) {
     try {
@@ -2049,6 +2091,7 @@ async function openCase(server,folder) {
             buckets:module.classifyCaseFiles(listing.entries || []),current,formatDate:date,formatSize:size,
             actions:{refresh:()=>void openCase(server,path),files:()=>openDir(server,path),
                 summary:()=>openCaseSummary(server,path,listing.entries || [],listing.truncated),
+                timeline:()=>openCaseTimeline(server,path),
                 jobs:()=>{page='jobs';render();},
                 pin:pinned=>module.rememberCase(window.localStorage,server,path,{pinned}),
                 resume:target=>openFile(server,target),open:name=>openFile(server,join(path,name))}});
@@ -2314,7 +2357,10 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
                 fingerprint:source.fingerprint,runKey:linked.runKey,dumpRun:linked.dumpRun});
         };
         if (reference?.cp2k?.model?.settings) source.cp2kSettings=reference.cp2k.model.settings;
+        const events=await attachCase(session);
+        events.remember({type:'structure'});
         session.unmount = mountWorkbench(workbench, {path:p,source,offline:isLocalWorkspace(id),sessionKey:JSON.stringify([id,p]),onClose:leaveStructure,
+            onCaseTimeline:()=>openCaseTimeline(id,parent(p),{name:basename(p)}),
             onVaspLink:format==='xdatcar' ? link : undefined,initialFocus,
             onLammpsFrameLinked:target=>{if (target.runKey && target.dumpRun) session.lammpsLink=target;},
             onLammpsLink:dump ? openLammpsRecord : undefined,hasLammpsLink:()=>Boolean(session.lammpsLink),
@@ -2521,12 +2567,12 @@ async function smartCp2kOpen(server,input) {
     if (!result.plan) return loadFile(server,input);
     return openCp2kStructureFromFiles(server,input,{},result.plan);
 }
-async function openCp2kFromFiles(server,path) {
-    if (!detachedStructure && window.rdtNative?.openStructureWindow) {
-        try { if (await window.rdtNative.openStructureWindow(server,path,'cp2k-output')) return; }
+async function openCp2kFromFiles(server,path,focus) {
+    if ((!detachedStructure || focus) && window.rdtNative?.openStructureWindow) {
+        try { if (await window.rdtNative.openStructureWindow(server,path,'cp2k-output',focus)) return; }
         catch (_) { /* The current window can still open the analysis. */ }
     }
-    await openCp2kOutput(server,path);
+    await openCp2kOutput(server,path,focus);
 }
 const isLammpsLog = path => /^log\.lammps$/i.test(basename(path));
 async function openLammpsFromFiles(server,file,focus) {
@@ -2663,8 +2709,9 @@ async function readLammpsAssociation(session,{preferred,columns,signal:request,p
     }
 }
 async function openLammpsAnalysis(server,file,focus) {
+    const returnToCase=page==='case' && currentCase?.server===server ? currentCase.folder : undefined;
     disposeStructurePage();page='structure';nav();termStopPolling();
-    const session=structureSession={server,path:file,abort:new AbortController()};
+    const session=structureSession={server,returnToCase,path:file,abort:new AbortController()};
     const app=$('#app'), signal=session.abort.signal;
     const status=document.createElement('p'),progress=document.createElement('progress'),back=document.createElement('button');
     status.textContent='正在读取 LAMMPS 日志…';back.textContent='取消读取';back.onclick=leaveStructure;
@@ -2679,9 +2726,12 @@ async function openLammpsAnalysis(server,file,focus) {
         signal.throwIfAborted();
         let snapshot=result;
         const stateChanged=Boolean(saved && !result.matchesSaved);
+        const caseLink=await attachCase(session,'LAMMPS');
+        caseLink.remember({type:'output',size:snapshot.size,mtime:snapshot.mtime});
         const view=mountLammpsAnalysis(app,{text:result.text,report:result.report,readSource:result.readSource,sourceName:basename(file),
+            caseLink,caseVersion:()=>({size:snapshot.size,mtime:snapshot.mtime}),
             onSaveChart:graphic=>saveAnalysisGraphic(session,graphic),
-            state:stateChanged ? null : saved,stateChanged,initialFocus:stateChanged ? undefined : waitingFocus || focus,
+            state:stateChanged ? null : saved,stateChanged,initialFocus:stateChanged && (waitingFocus || focus)?.kind!=='case-record' ? undefined : waitingFocus || focus,
             onStateChange:state=>stateApi.saveLammpsPreference(localStorage,'analysis',server,file,{...state,stamp:snapshot.stamp}),
             onRefreshLog:async ({signal:abort,progress,force})=>snapshot=await readLammpsAnalysisSnapshot(server,file,
                 AbortSignal.any([signal,abort]),progress,snapshot,force),
@@ -2701,10 +2751,11 @@ async function openLammpsAnalysis(server,file,focus) {
         status.textContent=error.message;back.textContent='返回';app.replaceChildren(status,back);
     }
 }
-async function openCp2kOutput(server,path) {
+async function openCp2kOutput(server,path,focus) {
+    const returnToCase=page==='case' && currentCase?.server===server ? currentCase.folder : undefined;
     stopFollow();disposeStructurePage();
     page='structure';nav();termStopPolling();
-    const session=structureSession={server,path,abort:new AbortController()};
+    const session=structureSession={server,path,returnToCase,abort:new AbortController()};
     const {signal}=session.abort, app=$('#app');
     const placeholder=document.createElement('p');placeholder.textContent='正在打开 CP2K 计算分析…';app.replaceChildren(placeholder);
     let serial=0;
@@ -2724,6 +2775,7 @@ async function openCp2kOutput(server,path) {
                 current=staged=undefined;
             }
             const item={key:String(++serial),name:basename(file),path:file,format,forceUnit,close:cleanup,
+                readRecord:(offset,length)=>current.read(offset,length),
                 request:(...args)=>parser?.request(...args) ?? Promise.reject(Error('数据源已关闭。'))};
             async function update() {
                 if (closed || staged) throw Error('CP2K 数据源正在读取或已关闭。');
@@ -2821,7 +2873,9 @@ async function openCp2kOutput(server,path) {
             return;
         }
         let closeNextBuilder;
+        const caseLink=await attachCase(session,'CP2K');
         const panel=mountCp2kOutput(app,{path,read,openAdvanced,sessionKey:JSON.stringify([server,path]),
+            caseLink,initialFocus:waitingFocus || focus,
             readInitialCell:async name=>{
                 const {model}=await lookupCp2kModel(server,resolvePath(name),signal);
                 if (model.cell?.cell) return {vectors:model.cell.cell,referenceOnly:model.dynamicCell};
@@ -2867,6 +2921,8 @@ async function openCp2kOutput(server,path) {
                     save:data=>saveStructureFile(session,{...data,extension:'.inp'})});
             },
             openTrajectory});
+        session.caseFocus=target=>panel.focusRecord(target);
+        waitingFocus=undefined;
         session.unmount=()=>{closeNextBuilder?.();panel.dispose();};
     } catch(error) {
         if (signal.aborted) return;
@@ -3005,7 +3061,7 @@ async function makeVaspDataset(server,path,signal,{progress,indexing,reading}={}
             try {return await parser.request(action,values,onProgress);}
             finally {queries--;}
         },
-        close,token:()=>owner?.sourceToken
+        close,token:()=>owner?.sourceToken,version:()=>({size:complete?.size,mtime:complete?.mtime})
     };
 }
 async function recentComparisonCases(session) {
@@ -3111,7 +3167,10 @@ async function openVaspOutput(id,p,focus) {
         async function scan(force=false) {
             try {
                 const result=await dataset.scan(force);
-                if (active() && !['busy','unchanged'].includes(result.mode)) panel.done(null,result.mode);
+                if (active() && !['busy','unchanged'].includes(result.mode)){
+                    panel.done(null,result.mode);
+                    session.caseLink?.remember({type:'output',...dataset.version()});
+                }
                 else if (active() && force && result.mode==='busy') panel.notice('当前有读取任务，请稍后更新。');
             } catch (error) {
                 if (active()) panel.done(/轨迹源文件已变化/.test(error.message)
@@ -3123,6 +3182,7 @@ async function openVaspOutput(id,p,focus) {
             if (active() && panel.following()) timer=setTimeout(async()=>{await scan();follow();},8000);
         }
         panel=mountVaspOutput(app,{path:p,sessionKey:JSON.stringify([id,p]),close:leaveStructure,
+            caseLink:await attachCase(session,'VASP'),caseVersion:dataset.version,
             reload:()=>void scan(true),follow,request,
             exportData:(kind,text)=>saveStructureAnalysis(session,kind,text),
             loadOszicar:()=>readVaspCompanion(session,request),
@@ -3144,7 +3204,7 @@ async function openVaspOutput(id,p,focus) {
         session.stop=()=>{clearTimeout(timer);dataset.close();};
         session.activeToken=dataset.token;
         session.unmount=panel.dispose;
-        session.focus=target=>void followTrajectoryToOutcar(session,panel,request,target);
+        session.focus=target=>target?.kind==='case-record' ? panel.focusRecord(target) : void followTrajectoryToOutcar(session,panel,request,target);
         await scan();
         if (active()) {
             follow();
@@ -3299,6 +3359,7 @@ async function renderLocal(pickNow) {
         const {mountLocalWorkspace}=await import('/structure/local-workspace.mjs');
         if (page!=='local' || stamp!==localRender) return;
         mountLocalWorkspace(app,{state:localState,pick:window.rdtNative?.pickLocal,rpc,size,join,summary:openCaseSummary,
+            timeline:openCaseTimeline,
             saveChart:graphic=>saveLocalFigure('table',graphic),
             structureFormat,electronicSource,isVaspOutput,isCp2kInput,cp2kExtraKind,
             open:async (kind,server,file)=>{
@@ -4397,10 +4458,10 @@ function parseScontrolLine(text) {
     });
     return { map, order };
 }
-function jobOutputPaths(kind,text) {
+function jobOutputPaths(kind,text,start) {
     if (kind!=='pbs') {
         const {map}=parseScontrolLine(text);
-        return {work:map.WorkDir,out:map.StdOut,state:map.JobState};
+        return {start,work:map.WorkDir,out:map.StdOut,state:map.JobState};
     }
     // qstat wraps long attribute values, including Variable_List and paths.
     const flat=text.replace(/\r/g,'').replace(/\n[ \t]+(?![ \t]|\w[\w.-]*\s+=\s+)/g,'');
@@ -4408,14 +4469,14 @@ function jobOutputPaths(kind,text) {
         flat.match(/^\s*init_work_dir\s*=\s*(.+)$/mi)?.[1]?.trim();
     const raw=flat.match(/^\s*Output_Path\s*=\s*(.+)$/mi)?.[1]?.trim();
     const out=raw?.replace(/^[^/]*:\//,'/');
-    return {work,out,state:text.match(/^\s*job_state\s*=\s*(\S+)/mi)?.[1]};
+    return {start,work,out,state:text.match(/^\s*job_state\s*=\s*(\S+)/mi)?.[1]};
 }
 function jobDetail(id, kind, job, name) {
     task(async () => {
         const res=await readForPage(signal=>rpc('jobDetail',{server:id,scheduler:kind,id:job},signal));
         if (!res) return;
         const text = res.text || '';
-        const details=jobOutputPaths(kind,text);
+        const details=jobOutputPaths(kind,text,res.startMillis);
         let unmountProgress;
 
         sheet('<div id="jobActions" class="toolbar"></div><div id="jobProgress"></div><div id="jobGrouped"></div><p class="muted">调度器原始输出：</p><pre id="jobRaw" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto"></pre>',()=>unmountProgress?.());
@@ -4426,17 +4487,19 @@ function jobDetail(id, kind, job, name) {
         import('/structure/job-progress.mjs').then(({mountJobProgress})=>{
             if (!host.isConnected) return;
             unmountProgress=mountJobProgress(host,{server:id,join,rpc,structureWorker,initial:details,
+                inspect:({folder,name,engine})=>{closeSheet();openCaseTimeline(id,folder,{name,engine,diagnose:true});},
                 refresh:async signal=>{
-                    const raw=(await rpc('jobDetail',{server:id,scheduler:kind,id:job},signal)).text || '';
+                    const reply=await rpc('jobDetail',{server:id,scheduler:kind,id:job},signal);
+                    const raw=reply.text || '';
                     signal.throwIfAborted();
-                    const latest=jobOutputPaths(kind,raw);
+                    const latest=jobOutputPaths(kind,raw,reply.startMillis);
                     if (host.isConnected && $('#jobRaw').textContent!==raw) renderJobDetails(raw,latest);
                     return latest;
                 },
                 open:(engine,path)=>{closeSheet();openCalculation(id,engine,path);}});
         }).catch(error=>{if (host.isConnected) host.textContent=error.message;});
 
-        function renderJobDetails(text,{work,out}) {
+        function renderJobDetails(text,{work,out,start,state}) {
             $('#jobGrouped').replaceChildren();
             $('#jobActions').replaceChildren();
             $('#jobRaw').textContent=text;
@@ -4507,6 +4570,13 @@ function jobDetail(id, kind, job, name) {
                 toast('关注设置已更新'); scheduleWatch(true);
             }));
             if (work && work.startsWith('/')) add('打开工作目录', () => { closeSheet(); openDir(id, work); });
+            if(work?.startsWith('/')){
+                const folder=work.replace(/\/+$/,'') || '/';
+                const file=out && !out.includes('%') && parent(out)===folder ? basename(out) : undefined;
+                const event={type:'observed',job,scheduler:kind,name:file,state,start};
+                import('/structure/case-ledger.mjs').then(m=>m.recordCase(localStorage,id,folder,event)).catch(()=>{});
+                add('算例时间线',()=>{closeSheet();openCaseTimeline(id,folder,event);});
+            }
             if (out && out.startsWith('/') && !out.includes('%')) add('查看输出', () => { closeSheet(); openFile(id, out); });
             add('取消作业', () => { if (!confirm('确认取消作业 ' + job + ' · ' + name + '？')) return; task(async () => { await rpc('jobCancel', { server: id, scheduler: kind, id: job }); closeSheet(); toast('取消请求已发送，请刷新状态'); }); });
         }
@@ -5394,6 +5464,9 @@ task(async () => {
                 structureSession.unmount.focusFrame(target);
             } else if (target.kind==='lammps-log' && structureSession?.lammpsFocus) structureSession.lammpsFocus(target);
             else if (target.kind==='outcar' && structureSession?.focus) structureSession.focus(target);
+            else if(target.kind==='case-record' && structureSession?.caseFocus)structureSession.caseFocus(target);
+            else if(target.kind==='case-record' && target.engine==='LAMMPS' && structureSession?.lammpsFocus)structureSession.lammpsFocus(target);
+            else if(target.kind==='case-record' && target.engine==='VASP' && structureSession?.focus)structureSession.focus(target);
             else waitingFocus=target;
         });
         const context = await window.rdtNative.structureWindowContext();
@@ -5402,7 +5475,7 @@ task(async () => {
             await openElectronic(context.server,context.path);
             return;
         }
-        if (context?.mode==='vasp-output' && (isVaspOutput(context.path) || isLocalWorkspace(context.server))) {
+        if (context?.mode==='vasp-output') {
             document.title = basename(context.path) + ' · VASP 计算分析';
             await openVaspOutput(context.server,context.path,context.focus);
             return;
@@ -5415,7 +5488,7 @@ task(async () => {
         }
         if (context?.mode==='cp2k-output') {
             document.title=basename(context.path)+' · CP2K 计算分析';
-            await openCp2kOutput(context.server,context.path);
+            await openCp2kOutput(context.server,context.path,context.focus);
             return;
         }
         if (context?.mode==='lammps-output') {

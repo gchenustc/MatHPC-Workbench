@@ -1,4 +1,5 @@
 import {calculationSource,outputCandidates,validBasename} from './calculation-source.mjs';
+import {logAge} from './case-evidence.mjs';
 import {estimateProgress} from './calculation-summary.mjs';
 import {researchUI,metricText,resultLabels,convergenceText,resultStatus,setNote} from './research-ui.mjs';
 
@@ -46,7 +47,12 @@ export function mountJobProgress(root,api) {
     const source=field(tr('计算输出','Calculation output'),file);
     const read=btn(tr('读取','Read'),'read-job',()=>update(false,false,true),'primary');
     const open=btn(tr('打开分析','Open analysis'),'open-job',()=>api.open(result.engine,result.path));
-    const sourceLine=row(source,read,open);
+    const inspect=btn(tr('异常与续算','Diagnostics and restart'),'inspect-job',()=>{
+        const source=file.value==='custom'?{name:custom.value.trim(),folder:job.work,engine:engine.value}:sources.find(f=>f.path===file.value);
+        if(source && validBasename(source.name))api.inspect?.(source);
+    });
+    inspect.hidden=!api.inspect;
+    const sourceLine=row(source,read,open,inspect);
     const scale=ref(el('progress'),'job-progress');
     const estimate=field(tr('预计最终步号','Expected final step'),target,tr('续跑请填绝对步号。输入仅用于这次估算。','For restarts, use the absolute final step. This affects only the estimate.'));
     const footer=row(estimate,eta),notice=ref(el('p','rs-note'),'job-notice');
@@ -115,6 +121,7 @@ export function mountJobProgress(root,api) {
             r.partial && tr('末尾或中间有不完整记录。','Some records are incomplete.'),
             r.evaluations && tr('仅有力评估，无法确认 MD 步。','Force evaluations only. MD steps are unconfirmed.'),
             r.outside && tr('段外错误 L','Errors outside tables L')+r.outside.join(', '),
+            r.age==='unknown' && tr('未核实文件与本次作业的时间关系。','File timing could not be verified against the job start.'),
             !r.stdout && tr('按工作目录选择，请核对该文件属于此作业。','Selected from the working directory. Verify that it belongs to this job.')];
         caption.textContent=[job.state,r.engine,r.path,new Date().toLocaleTimeString(english?'en-GB':'zh-CN')].filter(Boolean).join(' · ');
         note(warnings.filter(Boolean).join(' '),Boolean(r.failed || r.outside));
@@ -125,6 +132,7 @@ export function mountJobProgress(root,api) {
         open.disabled=!!current;
         customBox.hidden=file.value!=='custom';
         read.disabled=!!current || !file.value || file.value==='custom' && !validBasename(custom.value.trim());
+        inspect.disabled=read.disabled;
     }
     function changeSource() {
         auto.checked=false;win.clearTimeout(timer);
@@ -149,7 +157,7 @@ export function mountJobProgress(root,api) {
             if (checkScheduler) {
                 const next=await api.refresh(s);
                 s.throwIfAborted();
-                if (next.work!==job.work || next.out!==job.out) {
+                if (next.start!==job.start || next.work!==job.work || next.out!==job.out) {
                     chosen='';lastStamp='';target.value='';custom.value='';reset();
                 }
                 job=next;
@@ -192,6 +200,11 @@ export function mountJobProgress(root,api) {
             const f=file.value==='custom' ? {name:custom.value.trim(),folder:job.work,engine:engine.value} :
                 sources.find(d=>d.path===file.value);
             if (!f || !validBasename(f.name)) return;
+            const ignoreOlder=()=>{
+                reset();auto.checked=false;lastStamp='';
+                note(tr('输出早于作业启动时间，已排除旧日志。请选择其他文件。','This output predates the job start. It was excluded. Choose a different file.'),true);
+            };
+            if(!explicit && logAge(job,f)==='older')return ignoreOlder();
             const stamp=JSON.stringify([f.path,f.size,f.modified]);
             if (polling && result && f.modified && stamp===lastStamp) {draw(result);return;}
             const rows=await reader.read(f,s,{autoLimit:explicit ? 0 : 32*1024*1024,
@@ -201,8 +214,10 @@ export function mountJobProgress(root,api) {
                 reset();note(tr('尚未识别到计算记录。可选择其他输出。','No calculation records recognized. Try another output.'));return;
             }
             const last=rows.at(-1);
+            const age=logAge(job,{modified:last.mtime*1000});
+            if(age==='older')return ignoreOlder();
             chosen=file.value;lastStamp=stamp;
-            draw({...last,stdout:f.stdout});
+            draw({...last,age,stdout:f.stdout});
             if (jobPhase(job.state)==='other') auto.checked=false;
         } catch(e) {
             if (closed) return;

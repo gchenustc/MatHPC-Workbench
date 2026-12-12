@@ -119,7 +119,12 @@ function summary(engine,run,rows,segment,trace) {
     for (const [name,key,quantity,unit] of metricsFor(run,engine,last)) {
         const value=last && values(last)[key];
         if (finite(value)) metrics[name]={value,quantity,unit};
-        if (!trace || trace.metric!==name || !(trace.segment===segment || trace.segments?.includes(segment)) || !finite(value)) continue;
+        const linked=trace?.locate && (trace.segment==='all' || trace.segment===segment);
+        if(!trace || !(linked || trace.segment===segment || trace.segments?.includes(segment)))continue;
+        if(linked){
+            if(trace.metric ? trace.metric!==name : !!curve)continue;
+            if(!finite(value) && !rows.some(r=>finite(values(r)[key])))continue;
+        }else if(trace.metric!==name || !finite(value))continue;
         const x=new Float64Array(rows.length),y=new Float64Array(rows.length),gaps=new Uint8Array(rows.length);
         const byStep=rows.every(row=>integer(row.step));
         let i=0,prior;
@@ -131,8 +136,21 @@ function summary(engine,run,rows,segment,trace) {
             prior=row.step;i++;
         }
         curve={x,y,gaps,byStep};
+        if(trace.locate){
+            const lines=new Float64Array(rows.length),offsets=new Float64Array(rows.length),times=new Float64Array(rows.length);
+            const steps=new Float64Array(rows.length);
+            for(let i=0;i<rows.length;i++){
+                const row=rows[i],ref=row.refs?.step ?? row.logRef ?? row.evalRef;
+                steps[i]=row.step ?? NaN;
+                lines[i]=ref?.line ?? row.line ?? NaN;
+                offsets[i]=ref?.start ?? NaN;
+                times[i]=engine==='CP2K'?row.time ?? NaN:NaN;
+            }
+            Object.assign(curve,{name,quantity,unit});
+            curve.locator={lines,offsets,times,steps,metric:engine==='LAMMPS'?run.columns[key].key:key};
+        }
     }
-    return {engine,segment,mode:run.meta?.type || run.kind || last?.type || 'unknown',step:last?.step,
+    return {engine,segment,firstStep:rows[0]?.step,mode:run.meta?.type || run.kind || last?.type || 'unknown',step:last?.step,
         count:rows.length,metrics,curve,failed:Boolean(run.failed),failureLine:run.failureLine,
         ended:Boolean(run.ended || run.finished || run.complete),
         partial:Boolean(run.partial || run.meta?.incompleteSummaries || last?.partial),

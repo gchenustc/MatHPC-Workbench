@@ -34,7 +34,7 @@ export function icon(node,key,title) {
   return node;
 }
 
-export function mountWorkbenchShell({el,button,root,heading,intro,frameLabel,headActions,guide,findTools,backToView,
+export function mountWorkbenchShell({el,button,onCaseTimeline,root,heading,intro,frameLabel,headActions,guide,findTools,backToView,
   save,manage,toggleControls,toggleTools,close,openDrawer,closeDrawer,inspectorShell,tabs,view,controls,camera,display,legend,
   history,pickPoint,pickBox,drag,fit,reset,undo,redo,showHistory,zoomIn,zoomOut,renderMode,background,customBackground,
   direction,projection,rotationAxis,customAngle,rotate,nav,prev,next,stepForm,ordinalForm,summary,liveNote}) {
@@ -87,6 +87,7 @@ export function mountWorkbenchShell({el,button,root,heading,intro,frameLabel,hea
   for (const node of [quickMode,quickBackground]) node.title=node.firstElementChild.textContent;
   display.replaceChildren(quickMode,quickBackground,customBackground,viewToggle,viewMenu);
   const [moreToggle,moreMenu]=popover('更多工具','more','extra',compact,reset,showHistory);
+  if(onCaseTimeline)moreMenu.append(button('算例时间线',onCaseTimeline));
   camera.append(moreToggle,moreMenu);
   controls.replaceChildren(camera,display,legend);
   const [frameToggle,frameMenu]=popover('帧工具','more','seek',ordinalForm,stepForm,summary);

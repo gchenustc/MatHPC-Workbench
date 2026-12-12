@@ -155,9 +155,9 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
     run.meta.incompleteSummaries=(run.meta.incompleteSummaries ?? 0)+1;
     row=undefined;evaluations=[];evaluation=undefined;
   }
-  function flushRow() {
+  function flushRow(end) {
     if (!row) return;
-    if (!Object.keys(row).some(key=>!['step','type'].includes(key))) { row=undefined; return; }
+    if (!Object.keys(row).some(key=>!['step','type','logRef'].includes(key))) { row=undefined; return; }
     const possible=evaluations.length===1 ? evaluations[0] : undefined;
     if (possible && cp2kClose(row.potential,possible.potential,1e-8)) {
       const {ordinal,potential,...fields}=possible;
@@ -165,6 +165,7 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
     }
     if (finite(row.pressure) && finite(row.pressureDeviation)) row.targetPressure=row.pressure-row.pressureDeviation;
     if (row.type==='md') assign(row,'targetPressure',run.meta.targetPressure);
+    if(row.logRef && end!=null)row.logRef.end=end;
     run.rows.push(finishValues(row));row=undefined;evaluations=[];evaluation=undefined;
   }
   function flushRun() {
@@ -174,7 +175,7 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
     if (hasRunEvidence(run)) runs.push(run);
     run=newRun();
   }
-  function logLine(line,at,end,lineNumber) {
+  function logLine(line,at,end,lineNumber,raw) {
     if (/\bPROGRAM STARTED AT\b/.test(line)) {
       flushRun();run.started=line.split('PROGRAM STARTED AT').at(-1).trim();
       return;
@@ -293,16 +294,16 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
     match=/^ENERGY\|\s+Total FORCE_EVAL\s*\(\s*([^)]+?)\s*\)\s+energy\s+\[a\.u\.\]:\s*(\S+)/i.exec(line);
     if (match) {
       discardPendingSummary();
-      evaluation=addEvaluation({...(/^CELL_OPT|^ENERGY/.test(run.meta.type ?? '') ? cell : {}),...scf,method:match[1],lineOffset:at,
+      evaluation=addEvaluation({...(/^CELL_OPT|^ENERGY/.test(run.meta.type ?? '') ? cell : {}),...scf,method:match[1],lineOffset:at,evalRef:{start:at,end:at+new TextEncoder().encode(raw).length,line:lineNumber},
         ...(scfTables.length && {scfTrace:scfTables})});
       if (pendingSpin) appendValues(evaluation,pendingSpin);
       pendingSpin=undefined;
       assign(evaluation,'potential',number(match[2]));scf=undefined;scfTables=[];scfTable=undefined;return;
     }
     match=/^-+\s+Informations at step\s*=\s*(\d+)/i.exec(line);
-    if (match) { discardPendingSummary();row={step:Number(match[1]),type:'optimization'};return; }
+    if (match) { discardPendingSummary();row={logRef:{start:at,end,line:lineNumber},step:Number(match[1]),type:'optimization'};return; }
     match=/^MD\|\s+Step number\s+(\d+)/i.exec(line);
-    if (match) { discardPendingSummary();row={step:Number(match[1]),type:'md'};return; }
+    if (match) { discardPendingSummary();row={logRef:{start:at,end,line:lineNumber},step:Number(match[1]),type:'md'};return; }
     match=/^(MD(?:_INI)?)\|\s+(.+?)\s{2,}(.+)$/i.exec(line);
     if (match) {
       if (match[1]==='MD_INI') {
@@ -323,12 +324,12 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
         }
       }
     }
-    if (row?.type==='md' && /^MD\|\s+\*+/.test(line)) {flushRow();return;}
+    if (row?.type==='md' && /^MD\|\s+\*+/.test(line)) {flushRow(at);return;}
     if (row?.type==='optimization') {
       match=/^([^=]+?)\s+=\s*(\S+)/.exec(line);
       const key=match && optFields.get(match[1].trim());
       if (key) assign(row,key,number(match[2]));
-      if (/^-{12,}$/.test(line)) {flushRow();return;}
+      if (/^-{12,}$/.test(line)) {flushRow(at);return;}
     }
     if (/MAXIMUM NUMBER OF OPTIMIZATION STEPS REACHED/i.test(line)) run.optimization='limit';
     if (/GEOMETRY OPTIMIZATION COMPLETED|CELL OPTIMIZATION COMPLETED/i.test(line)) run.optimization='converged';
@@ -400,7 +401,7 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
       if (!kind && /^(?:\*.*PROGRAM STARTED AT|CP2K\||GLOBAL\|)/.test(line)) kind='log';
       if (!kind && tableType(line)) kind='blocks';
     }
-    if (kind==='log' || kind==='blocks') logLine(line,at,end,lineNumber);
+    if (kind==='log' || kind==='blocks') logLine(line,at,end,lineNumber,raw);
     else if (pdb) pdbLine(raw,at,end,lineNumber);
     else if (kind==='force-xyz' || kind==='trajectory') xyzLine(line,at,end);
     else if (kind) fileRow(kind,line);

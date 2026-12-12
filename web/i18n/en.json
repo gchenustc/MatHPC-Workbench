@@ -1,5 +1,11 @@
 {
   "strings": {
+    "算例时间线": "Case timeline",
+    "算例记录与当前文件或运行段不一致，请重新核对来源。": "This record no longer matches the current file or run. Check the source again.",
+    "没有唯一匹配的坐标帧。请在数据来源关联轨迹并核对步号。": "No unique coordinate frame matches. Link a trajectory in Data sources and check step numbers.",
+    "此文件暂不支持三维预览。": "3D preview is unavailable for this file.",
+    "此记录没有可核对的原文位置。": "This record has no verifiable source location.",
+    "正在读取原文…": "Reading source…",
     "结构": "Structure",
     "相互作用": "Interactions",
     "对比": "Compare",

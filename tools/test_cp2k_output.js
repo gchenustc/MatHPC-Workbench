@@ -186,7 +186,10 @@ test('CP2K CG energy trials and unfinished blocks never turn into accepted optim
         ' Conv. limit for gradients  =         0.00045',' ---------------------------------------------------',
         energy(-5),' --------  Informations at step =     2 ------------',' Total Energy = -5',''];
     const {runs:[run]}=await parseCp2k(input(rows.join('\n')));
-    assert.deepEqual(run.rows,[{type:'optimization',step:1,potential:-3.5,maxGradient:.09,maxGradientLimit:.00045}]);
+    const mark=rows.findIndex(line=>line.includes('Informations at step'));
+    const lineStart=i=>Buffer.byteLength(rows.slice(0,i).join('\n')+'\n');
+    assert.deepEqual(run.rows,[{type:'optimization',step:1,potential:-3.5,maxGradient:.09,maxGradientLimit:.00045,
+        logRef:{line:mark+1,start:lineStart(mark),end:lineStart(mark+4)}}]);
     assert.equal(run.evaluations.length,3);
 });
 

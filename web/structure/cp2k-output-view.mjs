@@ -1,3 +1,5 @@
+import {readLogExcerpt} from './case-links.mjs';
+import {rowPoint,matchesPoint} from './case-ledger.mjs';
 import {actionIcon,plotWidthControl} from './analysis-ui.mjs';
 import {showReview,cp2kScfEvidence} from './result-review.mjs';
 import {cp2kDat,cp2kView,foundCurves} from './cp2k-series.mjs';
@@ -19,7 +21,7 @@ const fileTypes=[
 ];
 const typeNames={log:'主日志',ener:'热力学',cell:'晶胞',stress:'应力',blocks:'数据表','force-xyz':'力轨迹',trajectory:'坐标轨迹'};
 
-export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChart,openTrajectory,openInitial,openNext,resolvePath,readText,readSchedule,readRestart,readInitialCell,openAdvanced,sessionKey}) {
+export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,close,saveDat,saveChart,openTrajectory,openInitial,openNext,resolvePath,readText,readSchedule,readRestart,readInitialCell,openAdvanced,sessionKey}) {
   const doc=container.ownerDocument, win=doc.defaultView;
   const el=(tag,cls='',text='')=>Object.assign(doc.createElement(tag),{className:cls,textContent:text});
   const btn=(text,fn,cls='')=>{
@@ -171,6 +173,64 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
   const sidebar=el('aside','cp2k-source-column'), details=el('aside','cp2k-detail-column');
   const stepCard=el('section','vout-panel cp2k-step-card');
   stepCard.append(el('h3','','当前记录'),rowInfo,atomic);
+  let pendingCase=initialFocus;
+  const caseSource=(index=+cursor.value)=>{
+    if(partial || !main?.version || main?.data.kind!=='log' || !['steps','evaluations'].includes(dataset.value))return;
+    const run=main.data.runs[+runSelect.value], evaluations=dataset.value==='evaluations';
+    const logs=evaluations ? run.evaluations : run.rows;
+    // A verified step zero from an energy table can precede the log.
+    const ordinal=index-(rows.length-logs.length);
+    const source=logs[ordinal],row=rows[index];
+    const ref=source?.logRef ?? source?.evalRef;
+    if(!ref || ref.start!==(row?.logRef ?? row?.evalRef)?.start)return;
+    return {source,ref,ordinal,evaluations};
+  };
+  const caseControls=caseLink?.controls(doc,()=>{
+    const pick=caseSource();
+    if(pick)return rowPoint('CP2K',+runSelect.value+1,pick.ordinal,pick.source,
+      {size:main.version.size,mtime:main.version.mtime,evaluations:pick.evaluations});
+  });
+  const rawRecord=el('details','rs-raw-record'), rawBody=el('pre','vout-raw'), rawHeading=el('summary','','核对原文');
+  rawBody.dataset.rdtVerbatim='';
+  rawRecord.append(rawHeading,rawBody);
+  let rawTicket=0,rawKey;
+  async function updateExcerpt(){
+    const pick=caseSource();
+    rawRecord.hidden=!pick || !main?.readRecord;
+    if(rawRecord.hidden || !rawRecord.open){rawKey=undefined;rawTicket++;rawBody.textContent='';return;}
+    const key=[main.version.size,main.version.mtime,pick.ref.start].join(':');
+    if(key===rawKey)return;
+    const token=++rawTicket;
+    rawKey=key;
+    rawBody.textContent='正在读取原文…';
+    try{
+      const content=await readLogExcerpt(main,pick.ref);
+      if(token===rawTicket && !disposed)rawBody.textContent=content;
+    }catch(error){if(token===rawTicket){rawKey=undefined;rawBody.textContent=error.message;}}
+  }
+  rawRecord.addEventListener('toggle',updateExcerpt);
+  stepCard.append(rawRecord);
+  if(caseControls)stepCard.append(caseControls.bar);
+  function focusRecord(target){
+    if(!target || disposed)return;
+    if(busy || !main){pendingCase=target;return;}
+    const run=main.data.runs[target.run-1];
+    const source=(target.evaluations?run?.evaluations:run?.rows)?.[target.index];
+    const candidate=rowPoint('CP2K',target.run,target.index,source,{metric:target.metric,
+      size:main.version.size,mtime:main.version.mtime,evaluations:target.evaluations});
+    if(!matchesPoint(target,candidate))return caseLink?.missing();
+    runSelect.value=String(target.run-1);
+    changeDataset({mode:target.evaluations?'evaluations':'steps'});
+    const index=rows.length-(target.evaluations?run.evaluations:run.rows).length+target.index;
+    if(caseSource(index)?.ordinal!==target.index)return caseLink?.missing();
+    cursor.value=String(index);chartRange=undefined;paint();statusRow();
+    if(target.action==='raw'){
+      rawRecord.open=true;rawRecord.scrollIntoView({block:'nearest'});
+    }else if(target.action==='frame'){
+      if(!goTrajectory.hidden)void showTrajectory();
+      else note.textContent='没有唯一匹配的坐标帧。请在数据来源关联轨迹并核对步号。';
+    }
+  }
   sidebar.append(sources,geometry,...(openNext ? [nextSection] : []));
   details.append(stepCard,inspector.structure,inspector.science);
   content.append(header,metadata,matchNotes,legend,canvas,empty,cursorLabel,rangeInfo,exports);
@@ -296,6 +356,7 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
       refreshRuns(preserve?.run);
       populateFiles();
       changeDataset(preserve,changed.length ? undefined : retained);
+      caseLink?.remember({type:'output',size:main.version?.size,mtime:main.version?.mtime});
       const triedEnergyLink=main.data.kind==='log' && !saved && (!previous || primary.mode==='replace') && await suggestEnergy();
       if (disposed || ticket!==generation) return;
       if (changed.length) {
@@ -312,7 +373,13 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
         else if (partial) {main=previous;refreshRuns(selected?.run);changeDataset(selected,retained);}
         partial=false;note.textContent='无法读取 CP2K 数据 · '+error.message;
       }
-    } finally { if (!disposed && ticket===generation) {onIndex=undefined;setBusy(false);} }
+    } finally {
+      if(!disposed && ticket===generation){
+        onIndex=undefined;setBusy(false);
+        const target=pendingCase;pendingCase=undefined;
+        if(target && main)focusRecord(target);
+      }
+    }
   }
   function populateFiles() {
     const prefer=main?.data.runs[+runSelect.value]?.meta?.files ?? {};
@@ -601,6 +668,7 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
   }
   function statusRow() {
     const row=rows[+cursor.value];
+    caseControls?.reset();void updateExcerpt();
     cursor.disabled=!row || rows.length<2;
     save.disabled=busy || !activeCurves.some(curve=>curve.control.checked);saveAll.disabled=busy || !curveGroups.length;
     visibleDat.disabled=save.disabled || !chartRange || !projection?.visible.length;
@@ -772,6 +840,6 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
   content.hidden=true;
   win.addEventListener('rdt-language-change',paint);
   void begin();
-  return {dispose(){disposed=true;generation++;if (cursorPaint) win.cancelAnimationFrame(cursorPaint);
+  return {focusRecord,dispose(){disposed=true;generation++;if (cursorPaint) win.cancelAnimationFrame(cursorPaint);
     win.removeEventListener('rdt-language-change',paint);closeAux?.();inspector.dispose();stopCanvasResize();reset();}};
 }

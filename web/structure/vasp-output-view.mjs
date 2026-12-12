@@ -1,3 +1,4 @@
+import {rowPoint,matchesPoint} from './case-ledger.mjs';
 import {actionIcon,plotWidthControl} from './analysis-ui.mjs';
 import {showReview} from './result-review.mjs';
 import {Groups,Tabs,getAxis,summarize,outcarDat,scfDat} from './vasp-output-series.mjs';
@@ -19,7 +20,7 @@ const atomGroups={atomForce:'force',atomMag:'moment'};
 const fmt=value=>Number.isFinite(value) ? String(Number(value.toPrecision(9))) : '—';
 
 export function mountVaspOutput(container,{path,sessionKey,close,reload,exportData,loadOszicar,request,follow,
-    remember,compare,findCases,browseCases,openLinked,openElectronic,saveChart,readConvergenceInputs,scanConvergenceCases}) {
+    caseLink,caseVersion,remember,compare,findCases,browseCases,openLinked,openElectronic,saveChart,readConvergenceInputs,scanConvergenceCases}) {
     const doc=container.ownerDocument,win=doc.defaultView;
     const el=(tag,cls,text)=>{
         const node=doc.createElement(tag);
@@ -127,6 +128,11 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
     recordActions.append(viewStructure,goLink,viewAtoms,viewScf,viewRaw);
     recordCard.classList.add('vout-record');
     recordCard.append(recordJump,recordInfo,recordNote,recordActions,linkOptions);
+    const caseControls=caseLink?.controls(doc,()=>{
+        const index=active?.id-rows()[0]?.id;
+        return rowPoint('VASP',activeRun,index,active,caseVersion?.());
+    });
+    if(caseControls)recordCard.append(caseControls.bar);
     const statsCard=el('section','vout-panel'),statsText=el('p','vout-caption'),histogram=el('canvas','vout-histogram');
     histogram.setAttribute('aria-label','所选时间范围的瞬时温度分布');
     const rangeStats=el('dl','vout-readings');
@@ -400,6 +406,7 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
     }
     function renderRecord() {
         const current=run(),row=active;
+        caseControls?.reset();
         viewAtoms.disabled=!row?.tables.length; viewScf.disabled=viewRaw.disabled=!row;
         viewStructure.disabled=!row?.tables.includes('force');
         viewStructure.title=viewStructure.disabled ? '这一步需要完整的 OUTCAR 位置与力表。' : '';
@@ -683,6 +690,19 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
         reading(){scanning=true;scan.hidden=stop.hidden=progress.hidden=false;stop.disabled=false;},
         following:()=>live.checked,
         notice,
+        focusRecord(target){
+            const row=dataset.get(target.run)?.rows[target.index];
+            const point=rowPoint('VASP',target.run,target.index,row,{...caseVersion?.(),metric:target.metric});
+            if(!matchesPoint(target,point))return caseLink?.missing();
+            if(activeRun!==target.run){activate(target.run);runSelect.value=String(target.run);}
+            from.value=to.value='';brush=null;refreshChart();
+            selectRow(row);
+            if(target.action==='raw')void openDetail('raw');
+            else if(target.action==='frame'){
+                if(row.tables.includes('force'))void geometryView.open(row);
+                else notice('这一步需要完整的 OUTCAR 位置与力表。');
+            }
+        },
         focusFrame(match,atomId,configuration) {
             const row=byId.get(match.id);
             if (!row) return;

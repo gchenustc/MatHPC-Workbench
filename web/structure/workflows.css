@@ -1,0 +1,77 @@
+
+/* Workflow surfaces. Preserve the app theme and keep the selected directory
+   and calculation controls visible while scrolling a long list. */
+.rs-record-link { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:9px; }
+.rs-record-link .rs-point-feedback { color:var(--rdt-teal); font-size:12px; }
+.rs-raw-record { margin-block:9px; border:1px solid var(--line); border-radius:8px; }
+.rs-raw-record summary { padding:7px 10px; font-size:13px; cursor:pointer; color:var(--rdt-primary); }
+.rs-raw-record pre { margin:0 5px 5px; max-height:30vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
+dialog.rs-dialog.rs-timeline { width:min(1120px,96vw); height:min(842px,92dvh); }
+.rs-timeline .rs-main { overflow:hidden; }
+.rs-timeline-grid { display:grid; grid-template-columns:minmax(270px,33%) minmax(0,1fr); flex:auto; min-height:0; gap:12px; }
+.rs-events { display:flex; flex-direction:column; gap:10px; min-height:0; }
+.rs-events .rs-event-search { display:grid; grid-template-columns:minmax(0,auto) 1fr; }
+.rs-event-search input[type=search] { width:100%; }
+.rs-events > .rs-row:not(.rs-event-search) { justify-content:space-between; }
+.rs-event-list { min-height:0; flex:1; overflow:auto; scrollbar-width:thin; scrollbar-gutter:stable; overscroll-behavior:contain; padding:2px 4px; }
+.rs-timeline .rs-event { display:block; width:100%; text-align:left; border:1px solid transparent; border-radius:9px;
+  background:none; color:var(--ink); padding:11px; box-shadow:none; }
+.rs-timeline .rs-event+.rs-event { margin-top:4px; }
+.rs-timeline .rs-event:not(:disabled):hover { color:var(--ink); background:var(--rdt-hover); }
+.rs-timeline .rs-event[aria-pressed=true] { border-color:var(--rdt-focus); background:color-mix(in srgb,var(--rdt-focus) 7%,var(--card)); }
+.rs-event strong { font-size:13.5px; display:block; line-height:1.42; margin-top:5px; }
+.rs-event .rs-row { justify-content:space-between; }
+.rs-event time,.rs-event small { font-size:11.8px; font-variant-numeric:tabular-nums; color:var(--muted); font-weight:450; }
+.rs-event-kind { color:var(--rdt-primary); font-size:12px; display:inline-flex; align-items:center; gap:6px; }
+.rs-event-kind::before { content:''; border-radius:50%; background:currentColor; width:7px; height:7px; }
+.rs-event:is([data-event=input],[data-event=structure],[data-event=model]) .rs-event-kind { color:var(--rdt-teal); }
+.rs-event:is([data-event=point],[data-event=data],[data-event=figure]) .rs-event-kind { color:var(--rdt-plum); }
+.rs-event:is([data-event=observed],[data-event=submitted],[data-event=restart],[data-event=batch]) .rs-event-kind { color:var(--rdt-gold); }
+.rs-event-detail { overflow:auto; min-height:0; scrollbar-width:thin; overscroll-behavior:contain; padding:18px; container:rs-detail / inline-size; }
+.rs-preview:not(:empty) { display:grid; gap:8px; padding-bottom:14px; border-bottom:1px solid var(--line); margin-bottom:14px; }
+.rs-preview > button { justify-self:start; }
+.rs-preview h3 { font-size:18px; font-weight:670; }
+.rs-event-detail .rs-source-form,.rs-event-detail .rs-runs { display:grid; grid-template-columns:minmax(0,1fr) minmax(100px,auto) auto; gap:8px; align-items:end; margin-bottom:10px; }
+.rs-source-form .rs-field:first-child input { width:100%; }
+.rs-event-notice { margin-top:8px; }
+.rs-event-notice .rs-note { flex:1 1 100%; }
+.rs-event-notice progress { height:6px; flex:1; accent-color:var(--rdt-focus); }
+.rs-event-content:not(:empty) { margin-top:10px; }
+.rs-event-content > h3 { margin-block:16px 9px; }
+.rs-space .rs-alert,.rs-space .rs-note.rs-alert { font-size:13px; color:var(--rdt-danger); overflow-wrap:anywhere; }
+.rs-meta { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(118px,100%),1fr)); grid-template-rows:auto auto; grid-auto-flow:row; gap:5px; margin:9px 0; }
+.rs-space .rs-meta { grid-template-columns:minmax(105px,2fr) minmax(0,3fr); padding:10px 12px; background:var(--soft); border-radius:8px; }
+.rs-meta :is(dt,dd) { margin:0; font-size:12.5px; overflow-wrap:anywhere; }
+.rs-meta dt { color:var(--muted); }
+.rs-meta dd { color:var(--ink); font-weight:600; font-variant-numeric:tabular-nums; }
+.rs-evidence-line { background:var(--soft); color:var(--ink); border-radius:7px; padding:8px; font-size:12px; overflow-wrap:anywhere; white-space:pre-wrap; }
+.rs-restart-row { display:grid; grid-template-columns:minmax(100px,1fr) minmax(0,2fr); gap:4px 8px; padding:8px 0; border-block-start:1px solid var(--line); }
+.rs-restart-row > :nth-child(n+3) { grid-column:1/-1; }
+.rs-restart-row summary { cursor:pointer; color:var(--rdt-primary); }
+.rs-trace { border-top:1px solid var(--line); padding-top:12px; margin-top:12px; }
+.rs-trace .rs-row { justify-content:space-between; }
+.rs-trace .rs-point-value { color:var(--rdt-teal); font-variant-numeric:tabular-nums; font-size:12px; }
+.rs-trace canvas { display:block; width:100%; height:clamp(146px,23vh,245px); cursor:crosshair; color:var(--muted); }
+.rs-space .rs-trace input[type=range] { margin:0 18px 8px 74px; width:calc(100% - 92px); accent-color:var(--rdt-focus); padding:0; height:18px; min-height:18px; }
+.rs-space .rs-trace .rs-row:has(button) { justify-content:flex-start; }
+@container rs-detail (width < 425px) {
+  .rs-event-detail :is(.rs-source-form,.rs-runs) { grid-template-columns:minmax(0,1fr) auto; }
+  .rs-event-detail :is(.rs-source-form,.rs-runs) .rs-field:first-child { grid-column:1/-1; }
+}
+@media(max-width:740px){
+  .rs-timeline .rs-main { padding:6px; }
+  .rs-timeline-grid { display:flex; flex-direction:column; gap:6px; }
+  .rs-events { flex:none; padding:7px; gap:4px; }
+  .rs-events > .rs-sub { display:none; }
+  .rs-timeline .rs-event-list { display:flex; gap:4px; overflow:auto hidden; padding:2px; flex:none; }
+  .rs-timeline .rs-event,.rs-timeline .rs-event+.rs-event { width:min(240px,70vw); flex:none; margin:0; padding:6px; }
+  .rs-events .rs-event-list :is(strong,small) { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .rs-events .rs-event-list button strong { margin-top:3px; }
+  .rs-event-detail { flex:auto; padding:10px; }
+  .rs-timeline .rs-head { padding:8px 10px; }
+  .rs-timeline .rs-head .rs-row { gap:3px; }
+}
+@media(max-height:550px) and (max-width:740px) {
+  .rs-timeline .rs-main { overflow:auto; }
+  .rs-event-detail { overflow:visible; }
+}

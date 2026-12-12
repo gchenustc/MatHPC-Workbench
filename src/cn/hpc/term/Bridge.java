@@ -260,7 +260,7 @@ public final class Bridge {
                     jobUsageCmd(Json.opt(p, "server"), Json.opt(p, "scheduler"),
                             Json.opt(p, "start"), Json.opt(p, "end")));
             case "jobHistory": return Json.object().put("text", execJobs(Json.opt(p, "server"), Json.opt(p, "scheduler"), "history"));
-            case "jobDetail": return Json.object().put("text", jobCmd(Json.opt(p, "server"), Json.opt(p, "scheduler"), "detail", Json.opt(p, "id")));
+            case "jobDetail": return jobDetail(Json.opt(p, "server"), Json.opt(p, "scheduler"), Json.opt(p, "id"));
             case "jobCancel": return Json.object().put("text", jobCmd(Json.opt(p, "server"), Json.opt(p, "scheduler"), "cancel", Json.opt(p, "id")));
             case "submitJob": {
                 String srv = Json.opt(p, "server"), path = Json.opt(p, "path"), dir = Json.opt(p, "directory");
@@ -1243,6 +1243,28 @@ public final class Bridge {
         if (!end.isEmpty()) cmd.append(" -E ").append(Ssh.shellQuote(end));
         cmd.append(" -o JobID,JobName,State,Start,End,Elapsed,AllocNodes,AllocCPUS,CPUTime");
         return ssh.exec(srv, cmd.toString());
+    }
+
+    // Let the cluster interpret its own scheduler timestamps, including DST.
+    // Querying the raw job still works on hosts without GNU date.
+    static String schedulerStart(String scheduler, String text) {
+        Matcher m = Pattern.compile("pbs".equals(scheduler)
+            ? "(?im)^\\s*stime\\s*=\\s*([A-Za-z]{3} [A-Za-z]{3} +\\d{1,2} \\d{2}:\\d{2}:\\d{2} \\d{4}|\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2})\\s*$"
+            : "(?:^|\\s)StartTime=(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2})(?=\\s|$)").matcher(text);
+        return m.find() ? m.group(1) : "";
+    }
+
+    private JsonObject jobDetail(String srv, String scheduler, String id) throws Exception {
+        String text = jobCmd(srv, scheduler, "detail", id);
+        JsonObject result = Json.object().put("text", text);
+        String local = schedulerStart(scheduler, text);
+        if (!local.isEmpty()) {
+            try {
+                String epoch = ssh.exec(srv, "LC_ALL=C date -d " + Ssh.shellQuote(local) + " +%s").trim();
+                if (epoch.matches("[0-9]{10}")) result.put("startMillis", Long.parseLong(epoch) * 1000L);
+            } catch (Exception ignored) { /* ambiguous clocks stay unverified */ }
+        }
+        return result;
     }
 
     private String jobCmd(String srv, String scheduler, String kind, String id) throws Exception {        if (!validJobId(id, scheduler)) throw new Exception("作业号格式无效");

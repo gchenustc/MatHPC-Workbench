@@ -2,6 +2,8 @@
 
 ## 当前迭代 · 2026-12-13
 
+- 算例时间线入口与日志回查使用 `case-timeline.mjs`、`case-ledger.mjs` 和 `case-links.mjs`。按文件版本、运行段、段内序号、原文位置及对应数值核对，禁止单独以步号认领重复记录。目录历史每个算例最多 100 条，全局上限 1200 条。作业详情按服务器解释的时间排除明显旧输出。合成浏览器验收使用 `RDT_PHASE3_ONLY=1` 与 `RDT_FLOWS_ONLY=timeline`，覆盖三种程序的曲线定位、双语、小窗和作业防误读。
+
 - 用户已暂停中英文操作手册及配套截图维护，等待明确恢复指令。中英文界面和 README 随功能更新。暂时保留 2.2.0 版本号，收到发布指令后再统一更新 CHANGELOG 和版本。
 - 结构工作台在 `web/structure/analysis-index.mjs` 按任务组织分析入口，`inspector.css` 区分说明、数值、来源与操作。入口键盘、触控、双语与配色回归使用 `RDT_STUDIO_ONLY=1` 和 `RDT_INSPECTOR_ONLY=1` 运行浏览器测试。
 - 已清理旧的本地打包目录及重复发行压缩包。今后可直接用当前安装目录作为 ELRUN，并指定 RDT_ELECTRON_EXE 为 `MatHPC-Workbench.exe`，构建输出使用单独空目录。切勿将运行数据、诊断明细、个人算例或未合并补丁作为历史构建清理。

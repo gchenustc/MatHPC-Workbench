@@ -1,0 +1,101 @@
+'use strict';
+// No account, filesystem or simulator access beyond test_structure_live's temporary fixture.
+module.exports=async function workflows(ctx){
+    const {fs,path,assert,cdp,click,open,wait,screenshot,button,clickText,demo,back,f,sid,refOutcar,outcarStep,testOutcar,cp2k,lammps,nav}=ctx;
+    const exec=(fn,...args)=>cdp.eval('('+fn.toString()+')(...'+JSON.stringify(args)+')');
+    const settle=()=>cdp.eval('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+    const lang=async v=>{await exec(k=>window.rdtLocale.setLanguage(k),v);await settle();};
+    const press=(key,scope='')=>click(scope+' [data-rs="'+key+'"]');
+    const field=(key,value,scope='')=>exec((k,v,root)=>{
+        const n=document.querySelector(root+' [data-rs="'+k+'"]');
+        if(!n || n.disabled)throw Error('Not ready '+k);
+        if(typeof v==='boolean')n.checked=v;else n.value=String(v);
+        n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}));
+    },key,value,scope);
+    const fit=async (scope,points=[[1360,850,1],[960,700,1.25],[720,540,1],[390,640,1.5]])=>{
+        try{
+            for(const [width,height,deviceScaleFactor] of points){
+                await cdp.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor,mobile:false});
+                await settle();
+                const bad=await exec(s=>{
+                    const view=document.querySelector(s),r=view.getBoundingClientRect();
+                    if(r.left< -1 || r.right>innerWidth+1 || r.top< -1 || r.bottom>innerHeight+1)return [s,r];
+                    return [view,...view.querySelectorAll('.rs-main,.rs-head,.rs-card,.rs-event-detail,.rs-timeline-grid')].filter(n=>n.offsetWidth && n.scrollWidth>n.clientWidth+2).map(n=>[n.className,n.scrollWidth,n.clientWidth]);
+                },scope);
+                assert.deepEqual(bad,[],JSON.stringify({width,bad}));
+            }
+        }finally{await cdp.send('Emulation.clearDeviceMetricsOverride');await settle();}
+    };
+    const seen=(sel)=>wait('visible '+sel,'!!document.querySelector('+JSON.stringify(sel)+')?.offsetWidth');
+    const no=(sel)=>wait('closed '+sel,'!document.querySelector('+JSON.stringify(sel)+')');
+    const test=process.env.RDT_FLOWS_ONLY;
+    Object.assign(ctx,{exec,settle,lang,press,field,fit,seen,no});
+    if(test!=='timeline')throw Error('Unknown workflow');
+    const start=f.calls.length;
+    const show=async()=>{
+        await click('.local-controls .rs-open-timeline');
+        try{await wait('timeline opened','!!document.querySelector(".rs-timeline .rs-event")?.offsetWidth',2600);}
+        catch(e){console.error(await exec(()=>document.querySelector('.rs-timeline')?.innerText || document.body.innerText.slice(-650)));throw e;}
+    };
+    const entry=async name=>click('.rs-event[data-source="'+name+'"]');
+    const scan=async()=>{
+        await press('timeline-read');
+        try{await wait('trace','!!document.querySelector(".rs-trace canvas")?.offsetWidth',5600);}
+        catch(e){console.error(await exec(()=>document.querySelector('.rs-event-detail')?.innerText));throw e;}
+    };
+    await show();
+    await entry('silicon.inp');await press('timeline-input');
+    await seen('.rs-timeline .rs-meta dd');
+    await entry('OUTCAR');await scan();
+    await field('trace-cursor',0);await press('trace-pin');
+    await seen('[data-event=point]');
+    await fit('.rs-timeline');
+    await screenshot('timeline-zh','.rs-timeline',true);
+    await press('trace-raw');
+    await seen('dialog[open] .vout-raw');
+    await wait('true raw VASP evidence','document.querySelector("dialog[open] .vout-raw").textContent.length>8');
+    await exec(()=>document.querySelector('dialog[open] .vout-raw').closest('dialog').close());
+    await press('case-timeline','.rs-record-link');
+    await seen('.rs-timeline .rs-event');
+    await press('locate-frame');
+    await seen('dialog[open].vout-geometry-dialog canvas');
+    await exec(()=>document.querySelector('dialog[open]')?.close());
+    await back();
+    await show();
+    await entry('run-01.out');await scan();
+    await press('trace-raw');
+    await seen('.cp2k-output .rs-raw-record[open]');
+    await wait('CP2K log at exact cursor','/MD\\||ENERGY\\||Informations at step/.test(document.querySelector(".cp2k-output .rs-raw-record pre")?.innerText)');
+    await press('case-pin','.rs-record-link');
+    await back();
+    await lang('en');await show();await entry('log.lammps');
+    await press('timeline-evidence');await seen('.rs-restart-row');
+    await scan();await fit('.rs-timeline');
+    await screenshot('timeline-en','.rs-timeline',true);
+    await press('trace-raw');
+    await seen('.la-raw-details[open] .la-source');
+    await wait('LAMMPS exact line','document.querySelector(".la-source")?.textContent.trim().length>2');
+    await back();
+    await lang('zh-CN');
+    await show();
+    await field('timeline-file','../OUTCAR');
+    await press('timeline-read');
+    await seen('.rs-timeline .rs-alert');
+    await press('close','.rs-timeline');await no('.rs-timeline');
+    assert.equal(f.calls.slice(start).some(c=>c.args?.server || /^structure/.test(c.action)),false);
+    await exec(async()=>{
+        const {mountJobProgress}=await import('/structure/job-progress.mjs');
+        const box=document.createElement('div');box.id='fixture-job-age';document.body.append(box);
+        window.olderLogReads=0;
+        window.testOldJob=mountJobProgress(box,{server:'fixture',join:(p,f)=>p+'/'+f,
+            initial:{state:'RUNNING',start:1700000200000,work:'/calc',out:'/calc/OUTCAR'},
+            rpc:async action=>{
+                if(action==='list')return {entries:[{name:'OUTCAR',modified:1700000000000,size:2301}]};
+                window.olderLogReads++;throw Error('Unexpected stale read');
+            }});
+    });
+    await wait('stale job output stays excluded','document.querySelector("#fixture-job-age").innerText.includes("早于作业")');
+    assert.equal(await exec(()=>{testOldJob();document.querySelector('#fixture-job-age').remove();return olderLogReads;}),0);
+    assert.deepEqual(cdp.errors,[]);
+    console.log('PASS local timeline, both languages, original VASP/CP2K/LAMMPS records, structure link and directory boundary');
+};

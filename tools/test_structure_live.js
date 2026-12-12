@@ -1823,6 +1823,7 @@ async function exercise(cdp, f) {
         } finally {f.releaseRpc();}
         await transferEvent({status:'cancelled'});
         console.log('PASS active transfers: progress redraw preserves pending cancellation');
+        await require('./transfers-live.cjs')({assert,cdp,wait,click,screenshot,transferEvent,activeTransfer,sid,root});
 
         await click('[data-ttab="download"]');
         await wait('initial transfer history settled','!historyRefreshRunning');

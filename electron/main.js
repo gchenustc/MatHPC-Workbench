@@ -283,6 +283,36 @@ function createWindow() {
     mainWindow.on('closed', () => { mainWindow = null; });
 }
 
+function queueUpload(ev,payload) {
+    const {local,server,folder,policy,name,size}=payload || {};
+    if (!isAppFrame(ev) || typeof server!=='string' || !server || server.startsWith('local:') ||
+        typeof local!=='string' || !path.isAbsolute(local) || path.basename(local)!==name ||
+        !Number.isSafeInteger(size) || size<0 || !['skip','rename','overwrite'].includes(policy) ||
+        typeof folder!=='string' || !folder.startsWith('/') || /[\0]/.test(folder)) return {error:'请选择本机普通文件'};
+    const json=JSON.stringify({server,path:folder,policy,files:[local],expectedSize:size,background:true});
+    const body=Buffer.from(JSON.stringify({id:'native-upload',action:'upload',json}));
+    return new Promise(resolve=>{
+        const fail=()=>resolve({error:'未收到本机传输回执，请先核对传输列表。'});
+        const req=http.request({host:'127.0.0.1',port:PORT,path:'/rpc',method:'POST',timeout:120000,
+            headers:{'Content-Type':'application/json','Content-Length':body.byteLength}},response=>{
+            let result='';
+            response.setEncoding('utf8');
+            response.on('data',s=>{result+=s;if(result.length>32768)req.destroy();});
+            response.on('error',fail);
+            response.on('aborted',fail);
+            response.on('end',()=>{
+                try {
+                    const parsed=JSON.parse(result);
+                    if(parsed.error)resolve({error:parsed.error});
+                    else if(parsed.value?.queued===1)resolve({queued:1});
+                    else fail();
+                } catch {fail();}
+            });
+        });
+        req.on('error',fail);req.on('timeout',()=>req.destroy(Error('Timeout')));
+        req.end(body);
+    });
+}
 function isAppFrame(ev) {
     const frame = ev.senderFrame;
     return !!(mainWindow && frame && ev.sender === mainWindow.webContents &&
@@ -522,6 +552,7 @@ app.whenReady().then(async () => {
         for (const win of windows) if (win && !win.isDestroyed()) win.webContents.setZoomFactor(uiScale / 100);
         return true;
     });
+    ipcMain.handle('rdt-queue-upload',queueUpload);
     ipcMain.handle('rdt-local-pick',async (ev,kind)=>{
         if (!isAppFrame(ev) || !['files','folder','close'].includes(kind)) return {cancelled:true};
         const old=selectedLocal;

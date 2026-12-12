@@ -1,10 +1,17 @@
 // Minimal, explicit bridge for the few things a web page cannot do itself.
 // The page never receives Node, ipcRenderer, a drag cache path, or a download key.
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('rdtNative', {
     /** True when running inside the desktop shell (vs a plain browser). */
     available: true,
+    queueUpload: (file,server,folder,policy) => {
+        // Only a genuine, user-selected File has a backing path. Pass that path
+        // straight to the main process, never to the web page.
+        const local=webUtils?.getPathForFile(file);
+        if (!local) return null;
+        return ipcRenderer.invoke('rdt-queue-upload',{local,server,folder,policy,name:file.name,size:file.size});
+    },
     pickLocal: kind => ipcRenderer.invoke('rdt-local-pick',kind),
     readLocal: (action,args) => ipcRenderer.invoke('rdt-local-read',action,args),
     setLanguage: locale => ipcRenderer.invoke('rdt-set-language', locale),

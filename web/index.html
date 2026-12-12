@@ -217,6 +217,8 @@ let transferTab = 'active';
 let appVersion = '';
 const liveTransfers = new Map();
 const transferCancelRequests = new Set();
+const transferRequests=new Map();
+let lastTransferToast=0,uploadListTimer;
 let transferHistoryRequest = 0;
 // File-toolbar icon size: 's' symbols only, 'm' standard, 'l' large. Remembered.
 let fileToolSize = (() => {
@@ -357,9 +359,9 @@ async function refreshTransferSnapshot() {
     try {
         const before = new Map(liveTransfers);
         const snapshot = await rpc('transferSnapshot');
-        const active = new Map((snapshot.live || []).map(t => [t.id, t]));
+        const active = new Map([...(snapshot.paused || []),...(snapshot.live || [])].map(t => [t.id, t]));
         for (const [id, previous] of before) {
-            if (liveTransfers.get(id) === previous && previous.method === 'regular' && ['queued', 'running'].includes(previous.status) && !active.has(id)) {
+            if (liveTransfers.get(id) === previous && previous.method === 'regular' && ['queued', 'running', 'paused'].includes(previous.status) && !active.has(id)) {
                 liveTransfers.delete(id);
                 transferCancelRequests.delete(id);
             }
@@ -382,7 +384,7 @@ function connectEvents() {
         };
     } catch (e) {}
 }
-// Desktop upload: browser file picker -> base64 to backend (no local path needed).
+// Legacy browser uploads without a backing file use a bounded in-memory fallback.
 async function pickUpload(action, data = {}) {
     const input = document.createElement('input');
     input.type = 'file'; input.multiple = true;
@@ -427,6 +429,18 @@ function askUploadConflicts(names) {
         $('#upSkip').onclick = () => done('skip');
     });
 }
+async function queueNativeUpload(file,server,folder,policy){
+    if(!window.rdtNative?.queueUpload)return null;
+    let result=await window.rdtNative.queueUpload(file,server,folder,policy);
+    if(result?.error==='NEED_PASSWORD'){
+        const pw=await askPassword(server);
+        if(pw===null)throw new DOMException('已取消输入密码','AbortError');
+        await rpc('setPassword',{server,password:pw});
+        result=await window.rdtNative.queueUpload(file,server,folder,policy);
+    }
+    if(result?.error)throw Error(result.error==='NEED_PASSWORD'?'需要输入登录密码':result.error);
+    return result;
+}
 async function uploadFiles(fileList, target = {server: serverId, folder: path}) {
     const files = Array.from(fileList || []).filter(f => f && f.name);
     if (!files.length) return;
@@ -445,17 +459,23 @@ async function uploadFiles(fileList, target = {server: serverId, folder: path}) 
         policy = await askUploadConflicts(existing);
         if (!policy) return;
     }
-    let sent = 0;
+    let sent=0,queued=0;
     for (const f of files) {
         const dup = existing.indexOf(f.name) >= 0;
         const use = dup ? policy : 'rename';
         if (dup && use === 'skip') continue;
+        const job=await queueNativeUpload(f,server,folder,use);
+        if(job?.queued){queued+=job.queued;continue;}
+        if(f.size>64*1024*1024)throw Error('请使用桌面端选择磁盘上的大文件，浏览器上传限 64 MiB。');
         const b64 = await readFileBase64(f);
         const result = await rpc('uploadData', {server, path: folder, policy: use, files: [{name: f.name, data: b64}]});
         sent += result.done || 0;
     }
-    toast(sent ? ('已上传 ' + sent + ' 个文件') : '没有上传任何文件');
-    if (page === 'files' && serverId === server && path === folder) await loadDir(server, folder, false, true);
+    if(queued){
+        toast(window.rdtLocale?.language==='en'?queued+' uploads queued. See Transfers.':queued+' 个文件已加入上传队列，可在传输管理中查看。');
+        void refreshTransferSnapshot();
+    }else toast(sent ? ('已上传 ' + sent + ' 个文件') : '没有上传任何文件');
+    if (sent && page === 'files' && serverId === server && path === folder) await loadDir(server, folder, false, true);
 }
 function pickAndUpload() {
     const target = {server: serverId, folder: path};
@@ -524,15 +544,29 @@ window.onNative = (name, data) => {
         const t = data || {};
         if (!t.id) return;
         const prior = liveTransfers.get(t.id);
-        liveTransfers.set(t.id, {...prior, ...t});
+        liveTransfers.set(t.id, t.method==='regular'?{...t}:{...prior,...t});
+        if(t.status==='paused'){
+            if(t.error)toast(t.error);
+            else toast('传输已暂停');
+        }
+        if(t.status==='completed' && t.direction==='upload' && t.method==='regular' && t.path &&
+            page==='files' && serverId===t.server && path===parent(t.remote)){
+            const folder=path;
+            clearTimeout(uploadListTimer);
+            uploadListTimer=setTimeout(()=>{
+                if(page==='files' && serverId===t.server && path===folder)void loadDir(serverId,folder,false,true).catch(e=>toast(e.message));
+            },240);
+        }
         if (t.status && !['queued', 'running'].includes(t.status)) transferCancelRequests.delete(t.id);
         if (t.status === 'running') {
             // Prefetches (hover) and drags share this event; only chatter for a drag the
             // user actually started, otherwise moving the mouse would spam the screen.
             const isPrefetch = t.method === 'drag' && !t.gesture;
-            if (page !== 'transfers' && !isPrefetch) {
+            if (page !== 'transfers' && !isPrefetch && (!prior || Date.now()-lastTransferToast>2200)) {
+                lastTransferToast=Date.now();
                 const verb = t.direction === 'upload' ? '上传' : '下载';
-                toast(`正在${verb} ${t.name || ''} ${size(t.done || 0)}${t.total > 0 ? ' / ' + size(t.total) : ''}`);
+                if(t.phase && t.phase!=='copy')toast(transferState(t)+' · '+(t.name||''));
+                else toast(`正在${verb} ${t.name || ''} ${size(t.done || 0)}${t.total > 0 ? ' / ' + size(t.total) : ''}`);
             }
         }
         if (t.status === 'prepared' && t.gesture) toast('文件已就绪，可以拖到桌面或资源管理器');
@@ -544,14 +578,15 @@ window.onNative = (name, data) => {
         // A finished transfer leaves the live list right away; a short delay only made it
         // look stuck at 100%. A staged drag copy is not "in progress" either — it waits
         // for the user, so it is removed as soon as it is ready.
-        const LEAVES_LIVE = ['completed', 'dropped', 'cancelled', 'prepared'];
+        const LEAVES_LIVE = ['completed', 'dropped', 'cancelled', 'prepared','failed'];
         if (LEAVES_LIVE.includes(t.status)) {
             setTimeout(() => {
                 if (liveTransfers.get(t.id)?.status === t.status) liveTransfers.delete(t.id);
                 if (page === 'transfers') transfersPage();
             }, t.status === 'prepared' ? 1200 : 250);
         }
-        if (page === 'transfers') transfersPage();
+        if (page==='transfers' && !(t.status==='running' && prior?.status==='running' &&
+            transferTab==='active' && updateTransferCard(t))) transfersPage();
         return;
     }
     if (name === 'downloadProgress') {
@@ -3908,23 +3943,68 @@ function transferPercent(t) {
     if (!(t.total > 0)) return null;
     return Math.max(0, Math.min(100, Math.round((t.done || 0) / t.total * 100)));
 }
+function transferState(t){
+    if(t.status==='paused')return t.cleanup?'待清理':'已暂停';
+    if(t.status==='queued')return '等待传输';
+    if(t.status==='prepared')return '已就绪，可以拖动';
+    if(t.status==='completed')return '已完成';
+    if(t.status==='cancelled')return '已取消';
+    if(t.status==='dropped')return '已保存';
+    if(t.status!=='running')return '失败';
+    const phase={single:'普通下载（不可暂停）',source:'正在核对源文件',prefix:'校验续传位置',verify:'校验完整文件',publish:'保存已校验文件',
+        'sftp-check':'通过 SFTP 读取并校验'};
+    return phase[t.phase] || (t.total>0 ? transferPercent(t)+'%':'正在连接…');
+}
+// Update only live numbers during a copy. Keep the user's focus and click target.
+function updateTransferCard(t){
+    const card=$('#trBody')?.querySelector('[data-tid="'+CSS.escape(t.id)+'"]');
+    if(!card || !!card.querySelector('[data-transfer=pauseTransfer]')!==!!t.canPause ||
+        !!card.querySelector('.pbar')!==(t.total>0) || t.phase==='publish')return false;
+    const pct=transferPercent(t);
+    card.querySelector('[data-progress-text]').textContent=transferState(t);
+    card.querySelector('[data-progress-size]').textContent=size(t.done||0)+(t.total>0?' / '+size(t.total):'');
+    if(pct!=null){
+        card.querySelector('.pbar').setAttribute('aria-valuenow',String(pct));
+        card.querySelector('.pfill').style.width=pct+'%';
+    }
+    return true;
+}
+async function requestTransfer(t,action){
+    if(transferRequests.has(t.id) || transferCancelRequests.has(t.id))return;
+    const discard=action==='discardTransfer';
+    if(discard && !confirm(rdtLocale.text(t.direction==='upload'?
+        '确定删除服务器上的上传临时副本和本机续传记录？源文件和已完成的文件将保留。':
+        '确定删除本机的下载临时副本和续传记录？源文件和已完成的文件将保留。')+'\n'+sname(t.server)+' · '+t.name))return;
+    transferRequests.set(t.id,action);
+    document.querySelectorAll('[data-tid="'+CSS.escape(t.id)+'"] button').forEach(b=>b.disabled=true);
+    try{
+        await rpc(action,{id:t.id,server:t.server});
+        if(discard)toast('临时文件已清理');
+        else if(action==='pauseTransfer')toast('正在暂停…');
+    }catch(error){if(error.name!=='AbortError')toast(error.message);}
+    finally{
+        transferRequests.delete(t.id);
+        await refreshTransferSnapshot();
+        if(page==='transfers' && $('#trBody'))transfersPage();
+    }
+}
 function transferCard(t) {
     const pct = transferPercent(t);
     // A drag transfer is staged locally first, then handed to the shell.
     const verb = t.direction === 'upload' ? '上传' : (t.method === 'drag' ? '准备拖出' : '下载');
-    const state = t.status === 'queued' ? '等待传输'
-        : t.status === 'prepared' ? '已就绪，可以拖动'
-        : t.status === 'running' ? (pct === null ? '正在连接…' : pct + '%')
-        : t.status === 'completed' ? '已完成' : t.status === 'dropped' ? '已保存'
-        : t.status === 'cancelled' ? '已取消' : '失败';
+    const state=transferState(t);
     const bar = pct === null ? '' : `<div class="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><div class="pfill" style="width:${pct}%"></div></div>`;
     const hint = t.method === 'drag' && t.status === 'running'
         ? '<p class="muted">拖动前需要先有本地副本，正在后台准备；同一文件准备过之后，再次拖动即可立即开始。</p>' : '';
-    return `<div class="card" data-tid="${esc(t.id)}">
-      <div class="row between"><h3 data-glyph="${t.direction==='upload'?'upload':'download'}" data-rdt-verbatim>${esc(t.name || basename(t.remote || ''))}</h3><span class="muted">${esc(verb)} · ${esc(state)}</span></div>
-      <p class="path">${esc(sname(t.server))} · ${esc(t.remote || '')}</p>
+    return `<div class="card transfer-live" data-tid="${esc(t.id)}">
+      <div class="row between"><h3 data-glyph="${t.direction==='upload'?'upload':'download'}" data-rdt-verbatim>${esc(t.name || basename(t.remote || ''))}</h3><span class="muted"><span>${esc(verb)}</span> · <span data-progress-text>${esc(state)}</span></span></div>
+      <p class="path" data-rdt-verbatim>${esc(sname(t.server))} · ${esc(t.remote || '')}</p>
       ${bar}
-      <p class="muted">${size(t.done || 0)}${t.total > 0 ? ' / ' + size(t.total) : ''}${t.path ? '<br>本地：' + esc(t.path) : ''}</p>${hint}
+      <p class="muted"><span data-progress-size>${size(t.done || 0)}${t.total>0?' / '+size(t.total):''}</span>${t.path?'<br><span>本地</span> · <span data-rdt-verbatim>'+esc(t.path)+'</span>':''}</p>${hint}
+      ${t.status==='paused'?'<p class="transfer-note">'+esc(t.cleanup?'请先核对目标文件，清理仅涉及临时副本。':'恢复前会核对源文件和已传部分的 SHA-256。重名时自动编号。')+'</p>':''}
+      ${t.error?'<p class="transfer-warning">'+esc(t.error)+'</p>':''}
+      ${t.status==='paused' && t.sha256?'<p class="transfer-sum" data-rdt-verbatim>SHA-256 · '+esc(t.sha256)+'</p>':''}
+      <div class="toolbar transfer-actions"></div>
     </div>`;
 }
 function transferRow(record, direction) {
@@ -3940,6 +4020,11 @@ function transferRow(record, direction) {
     card.innerHTML = `<div class="row between"><h3 data-glyph="${rdtDesk.fileIcon(name)}" data-rdt-verbatim>${esc(name)}</h3><span class="muted">${esc(size(record.size || 0))}</span></div>
       <p class="path">${esc(sname(record.server))} · ${esc(record.remote || '')}</p>
       <p class="muted">${where}<br>${esc(when)}${meta}${isDrag ? ' · 拖放' : ''}</p>`;
+    if(/^[a-f0-9]{64}$/.test(record.sha256 || '')){
+        const hash=document.createElement('p');
+        hash.className='transfer-sum';hash.dataset.rdtVerbatim='';
+        hash.textContent='SHA-256 · '+record.sha256;card.append(hash);
+    }
     const bar = document.createElement('div');
     bar.className = 'toolbar';
     if (direction === 'download') {
@@ -3976,6 +4061,7 @@ function transfersPage() {
     const dir = db.downloadDir || '';
     const running = [...liveTransfers.values()].filter(t => ['queued', 'running'].includes(t.status));
     const prepared = [...liveTransfers.values()].filter(t => t.status === 'prepared');
+    const paused=[...liveTransfers.values()].filter(t=>t.status==='paused');
     const downloads = db.downloadHistory || [];
     const uploads = db.uploadHistory || [];
     const tab = transferTab || 'active';
@@ -3987,7 +4073,7 @@ function transfersPage() {
     $('#app').innerHTML = title('TRANSFERS', '传输管理',
         `<button id="trPickDir" data-glyph="folderOpen">保存位置</button>`) + `
       <div class="rdt-switchbar" role="group" aria-label="传输管理">
-        ${tabBtn('active', '进行中', running.length + prepared.length)}
+        ${tabBtn('active', '进行中', running.length + prepared.length + paused.length)}
         ${tabBtn('structure', '结构任务', 0)}
         ${tabBtn('download', '下载记录', downloads.length)}
         ${tabBtn('upload', '上传记录', uploads.length)}
@@ -4018,21 +4104,36 @@ function transfersPage() {
         return;
     }
     if (tab === 'active') {
-        if (!running.length && !prepared.length) {
+        if (!running.length && !prepared.length && !paused.length) {
             body.innerHTML = `<div class="card rdt-quiet"><i data-glyph="transfers" aria-hidden="true"></i>
                 <h2>传输队列为空</h2><p class="muted">当前没有进行中的传输。在文件页上传或下载时，进度会实时显示在这里。</p>
                 <button data-glyph="files" id="trGoFiles">打开远程文件</button></div>`;
             $('#trGoFiles').onclick=()=>$('#sidebar [data-nav="files"]').click();
             return;
         }
-        body.innerHTML = running.concat(prepared).map(transferCard).join('');
+        body.innerHTML=running.concat(prepared).map(transferCard).join('')+(paused.length ?
+            '<h2 class="transfer-paused-label">可续传与待清理</h2>'+paused.map(transferCard).join(''):'');
         [...liveTransfers.values()].forEach(t => {
-            if (!['queued', 'running'].includes(t.status)) return;
+            if (!['queued', 'running', 'paused'].includes(t.status)) return;
             const card = body.querySelector(`[data-tid="${CSS.escape(t.id)}"]`);
             if (!card) return;
+            const actions=card.querySelector('.transfer-actions');
+            const operation=(key,label,cls='small')=>{
+                const op=document.createElement('button');
+                op.className=cls;op.dataset.transfer=key;op.textContent=label;
+                op.disabled=transferRequests.has(t.id) || transferCancelRequests.has(t.id);
+                op.onclick=()=>requestTransfer(t,key);actions.append(op);
+            };
+            if(t.status==='paused'){
+                if(!t.cleanup)operation('resumeTransfer','校验并续传','small primary');
+                operation('discardTransfer','清理临时文件…','small danger');
+                return;
+            }
+            if(t.canPause)operation('pauseTransfer','暂停');
+            if(t.phase==='publish')return;
             const cancel = document.createElement('button');
             cancel.className = 'danger small';cancel.dataset.glyph='close';
-            cancel.disabled = transferCancelRequests.has(t.id);
+            cancel.disabled = transferCancelRequests.has(t.id) || transferRequests.has(t.id);
             cancel.textContent = cancel.disabled ? '正在取消…' : '取消';
             cancel.onclick = async () => {
                 if (transferCancelRequests.has(t.id)) return;
@@ -4048,7 +4149,7 @@ function transfersPage() {
                     toast(error.message);
                 }
             };
-            card.appendChild(cancel);
+            actions.appendChild(cancel);
         });
         return;
     }

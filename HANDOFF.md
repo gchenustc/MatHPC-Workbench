@@ -2,6 +2,8 @@
 
 ## 当前迭代 · 2026-12-13
 
+- 大文件续传由 `Bridge.RegularTransfer` 和 `TransferJournal`、`TransferChecks`、`TransferParts` 处理。桌面上传走 Electron 文件句柄与原生流。至少 8 MiB 的普通文件在读写前后校验，恢复以实际长度和 SHA-256 为准，保留原文件，重名自动编号。断点保存在运行目录 `data/transfer-checkpoints`，不随配置导出。Windows 临时文件用专属标记，无法确认文件身份时退回一次性校验下载。`tools/test_sftp_writes.js` 在隔离的模拟服务器验证暂停、真实 SFTP 字节偏移、重启、断线、内容变更、替换临时文件、取消与清理，`RDT_RELIABILITY_ONLY=1` 验证控件。不要在实际账户上运行这些夹具。
+
 - 批量计算与收敛判定由 `web/structure/campaign*.mjs` 提供。当前结构、CP2K 表单、掺杂候选和切面终止层可按序号组批，单批至多 128 个目录。VASP 的非周期结构须主动确认仅对导出副本做周期与原点转换。ZIP 不含 POTCAR 等外部依赖。远程写入仅新建，清单最后落盘，脚本与资源需再次核对才调用原有的提交接口。提交结果未知时用本机标记防止重发。按结构单独比较静态能量，需所有更高点可信且至少两个，汇总核对输入摘要、截断能及取值外的模板一致性。仍须由使用者核对外部依赖及执行环境。`node --test tools/test_campaign.js` 和 `RDT_PHASE3_ONLY=1 RDT_FLOWS_ONLY=campaign` 覆盖两种引擎、预览、解包、汇总、窄窗中英文、丢失调度器回执和变更输入。未使用真实服务器提交。
 
 - 算例时间线入口与日志回查使用 `case-timeline.mjs`、`case-ledger.mjs` 和 `case-links.mjs`。按文件版本、运行段、段内序号、原文位置及对应数值核对，禁止单独以步号认领重复记录。目录历史每个算例最多 100 条，全局上限 1200 条。作业详情按服务器解释的时间排除明显旧输出。合成浏览器验收使用 `RDT_PHASE3_ONLY=1` 与 `RDT_FLOWS_ONLY=timeline`，覆盖三种程序的曲线定位、双语、小窗和作业防误读。

@@ -342,3 +342,13 @@ body[data-workspace=terminal] #app > .eyebrow { padding-top:1px; }
 .rdt-job-metrics > div { display:grid; gap:4px; }
 .rdt-job-metrics span { font-size:12px; color:var(--muted); }
 .rdt-job-metrics strong { font:600 16px var(--rdt-mono); color:var(--ink); }
+
+.transfer-live {overflow-wrap:anywhere}
+.transfer-live h3 {min-width:0;max-width:100%;overflow-wrap:anywhere}
+.transfer-live .pfill {transition:width .18s ease-out}
+.transfer-actions {gap:7px;flex-wrap:wrap}
+.transfer-paused-label {margin:20px 0 10px;font-size:16px}
+.transfer-live .transfer-note {color:var(--muted);font-size:13px;line-height:1.5}
+.transfer-warning {color:var(--rdt-danger);line-height:1.5}
+.transfer-sum {overflow-wrap:anywhere;font:12px/1.6 Consolas,monospace;color:var(--muted);user-select:text}
+@media(prefers-reduced-motion:reduce){.transfer-live .pfill{transition:none}}

@@ -51,7 +51,7 @@ async function reservePort() {
 }
 
 test('SFTP writes keep existing files intact until a complete upload or text save is ready',
-    {skip:!ssh2Path || !runtime,timeout:35000},async t=>{
+    {skip:!ssh2Path || !runtime,timeout:165000},async t=>{
     const {Server:SSHServer,utils:{sftp:{STATUS_CODE:S,OPEN_MODE:O}}}=require(ssh2Path);
     const secret=randomUUID(), clients=new Set();
     const directories=new Set(['/','/case']);
@@ -67,6 +67,7 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
         ['/case/last.txt',leaf('editor original')]
     ]);
     let holdWrite, holdRead, rejectWrite=false, compete=false, editDuringStage=false, failReplace=false;
+    const streamChecks={reads:[],writes:[],hashes:[]};
     let extensionMode='all', shell, terminalInput='';
     const ssh=new SSHServer({hostKeys:[generateKeyPairSync('rsa',{modulusLength:2048})
         .privateKey.export({type:'pkcs1',format:'pem'})]},client=>{
@@ -86,6 +87,16 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
             shell.write('demo prompt\r\n');
           });
           session.on('exec',(acceptExec,_,{command})=>{
+            if(command.includes('rdt-transfer-digest')){
+                const stream=acceptExec();
+                const [,limit,remote]=command.match(/rdt-transfer-digest (\d+) '(.*)'$/);
+                streamChecks.hashes.push([remote,Number(limit)]);
+                if(streamChecks.noExec){stream.exit(127);stream.end();return;}
+                const bytes=files.get(remote)?.bytes;
+                if(!bytes){stream.exit(1);stream.end();return;}
+                const hash=require('node:crypto').createHash('sha256').update(bytes.subarray(0,Number(limit))).digest('hex');
+                stream.write(hash+'  -\n');stream.exit(0);stream.end();return;
+            }
             if (command.includes('rdt-digest')) {
               assert.equal(command,'bash -o pipefail -c \'head -c "$1" < "$2" | sha256sum\' rdt-digest 17 \'/case/download.dat\'');
               const digest=require('node:crypto').createHash('sha256').update(files.get('/case/download.dat').bytes.subarray(0,17)).digest('hex');
@@ -166,17 +177,27 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
             });
             s.on('READ',(request,handle,offset,length)=>{
                 const bytes=files.get(handles.get(handle.toString())).bytes;
+                if(streamChecks.active)streamChecks.reads.push(offset);
                 const reply=()=>offset>=bytes.length ? s.status(request,S.EOF) : s.data(request,bytes.subarray(offset,offset+length));
+                if(streamChecks.active && streamChecks.readAt!=null && offset>=streamChecks.readAt){
+                    streamChecks.replies.push(reply);return;
+                }
                 if(holdRead && !holdRead.release) holdRead.release=reply;
                 else reply();
             });
             s.on('WRITE',(request,handle,offset,bytes)=>{
                 const name=handles.get(handle.toString()), row=files.get(name);
                 if(rejectWrite){s.status(request,S.FAILURE,'fixture write failed');return;}
-                const next=Buffer.alloc(Math.max(offset+bytes.length,row.bytes.length));
-                row.bytes.copy(next);bytes.copy(next,offset);row.bytes=next;
+                if(streamChecks.active)streamChecks.writes.push(offset);
+                const length=Math.max(offset+bytes.length,row.bytes.length);
+                const next=streamChecks.active && length<=streamChecks.total?
+                    (row.storage??=Buffer.alloc(streamChecks.total)).subarray(0,length):Buffer.alloc(length);
+                if(row.bytes.buffer!==next.buffer)row.bytes.copy(next);bytes.copy(next,offset);row.bytes=next;
                 if(editDuringStage && name.includes('/.rdt-write-')) {
                     editDuringStage=false; files.set('/case/last.txt',leaf('another writer'));
+                }
+                if(streamChecks.active && streamChecks.writeAt!=null && offset>=streamChecks.writeAt){
+                    streamChecks.replies.push(()=>s.status(request,S.OK));return;
                 }
                 if(holdWrite && !holdWrite.entered) {
                     holdWrite.entered=true;
@@ -216,7 +237,7 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
     const tmpBase=await fs.realpath(os.tmpdir());
     const temp=await fs.mkdtemp(path.join(tmpBase,'rdt-sftp-fixture-'));
     let java;
-    t.after(async()=>{
+    const stopJava=async()=>{
         if(java && java.exitCode===null && java.signalCode===null) {
             const exited=once(java,'exit');
             if(process.platform==='win32') {
@@ -226,6 +247,9 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
             } else java.kill();
             await exited;
         }
+    };
+    t.after(async()=>{
+        await stopJava();
         for(const client of clients) client.end();
         await new Promise(resolve=>ssh.close(resolve));
         if(path.dirname(temp)===tmpBase && path.basename(temp).startsWith('rdt-sftp-fixture-'))
@@ -236,11 +260,14 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
     await fs.mkdir(path.join(temp,'data'));
     await fs.writeFile(path.join(temp,'VERSION'),'91.2.3\r\n');
     await fs.writeFile(path.join(temp,'data','hpc-db.json'),JSON.stringify({servers:[server]}));
+    const boot=async()=>{
     java=spawn('java',['-Drdt.home='+temp,'-cp',['build','lib/jsch.jar','lib/bcprov.jar']
-        .map(name=>path.join(runtime,name)).join(path.delimiter),'cn.hpc.term.Main','--port',String(rpcPort)],
+        .map(name=>name==='build' && process.env.RDT_TEST_BUILD || path.join(runtime,name)).join(path.delimiter),'cn.hpc.term.Main','--port',String(rpcPort)],
     {stdio:'ignore',windowsHide:true});
-    const origin='http://127.0.0.1:'+rpcPort;
     await wait(()=>fetch(origin+'/health').then(r=>r.ok).catch(()=>false));
+    };
+    const origin='http://127.0.0.1:'+rpcPort;
+    await boot();
     let seq=0;
     const rpc=async (action,args={})=>{
         const response=await fetch(origin+'/rpc',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -426,4 +453,9 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
     await wait(async()=> (await rpc('ptyRead')).value?.data);
     assert.equal((await rpc('ptyCwd')).value.cwd,'/case/a+b c');
     await rpc('ptyClose');
+    const {testResume}=await import('./transfers-loopback.mjs');
+    await testResume({temp,rpc,wait,server,files,leaf,clients,directories,streamChecks,reboot:async()=>{
+        await stopJava();await boot();
+        assert.ok((await rpc('setPassword',{password:secret})).value);
+    }});
 });

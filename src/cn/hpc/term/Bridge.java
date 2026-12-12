@@ -18,6 +18,8 @@ public final class Bridge {
     private final Store store;
     private final Ssh ssh;
     private final String appVersion;
+    private final TransferJournal checkpoints;
+    private final Set<String> discarding=ConcurrentHashMap.newKeySet();
     // Interactive requests must not queue behind background polling (job watches, refresh).
     private final ExecutorService worker = Executors.newFixedThreadPool(6, r -> {
         Thread t = new Thread(r, "rdt-worker");
@@ -30,6 +32,7 @@ public final class Bridge {
     public Bridge(Store store, Ssh ssh) {
         this.store = store;
         this.ssh = ssh;
+        this.checkpoints = new TransferJournal(store);
         this.appVersion = readAppVersion(Paths.get(store.rootPath(), "VERSION"));
     }
 
@@ -49,14 +52,19 @@ public final class Bridge {
     public void call(String id, String action, String json, Resolver resolver) {
         try {
             if ("cancelAnalysis".equals(action)) { ssh.cancelAnalysis(); resolver.accept(id, Json.object(), null); return; }
+            if ("pauseTransfer".equals(action)) {
+                RegularTransfer t=regularTransfers.get(Json.opt(Json.parse(json),"id"));
+                if (t==null || !t.requestStop(true)) throw new IOException("传输已结束或当前阶段不能暂停");
+                resolver.accept(id,Json.object(),null); return;
+            }
             if ("cancelUpload".equals(action) || "cancelDownload".equals(action)) {
                 String direction = "cancelUpload".equals(action) ? "upload" : "download";
                 String transferId = Json.opt(Json.parse(json == null || json.isEmpty() ? "{}" : json), "id");
                 if (transferId.isEmpty()) {
-                    for (RegularTransfer t : regularTransfers.values()) if (direction.equals(t.direction)) t.cancelled = true;
+                    for (RegularTransfer t : regularTransfers.values()) if (direction.equals(t.direction)) t.requestStop(false);
                 } else {
                     RegularTransfer t = regularTransfers.get(transferId);
-                    if (t != null && direction.equals(t.direction)) t.cancelled = true;
+                    if (t != null && direction.equals(t.direction)) t.requestStop(false);
                 }
                 resolver.accept(id, Json.object(), null); return;
             }
@@ -406,7 +414,8 @@ public final class Bridge {
                 return Json.object().put("ok", true);
             }
             case "batchDownload": return batchDownload(p);
-            case "resumeDownload": return state();
+            case "resumeTransfer": return resumeTransfer(p);
+            case "discardTransfer": return discardTransfer(p);
             case "saveChart": {
                 String data = Json.opt(p, "data");
                 if (!data.startsWith("data:image/png;base64,") || data.length() > 5 * 1024 * 1024) throw new Exception("图表数据无效或超过 5 MB");
@@ -1306,33 +1315,65 @@ public final class Bridge {
         return t;
     });
 
-    private final class RegularTransfer {
+    private final class RegularTransfer implements TransferChecks.Progress {
         final String id;
         final String direction, server, name;
         volatile String path;
         final long started = System.currentTimeMillis();
         String remote;
         long done, total = -1, lastUpdate;
-        volatile boolean cancelled;
+        volatile boolean cancelled, pause, publishing;
+        volatile TransferJournal.Entry record;
+        String phase="";
+        long recorded, savedAt;
+        String verifiedHash="";
         volatile JsonObject latest;
 
         RegularTransfer(String direction, String server, String remote, String name, String path) {
             // History outlives the process. Scope the counter to this session without blocking on system entropy.
-            this.id = direction + "-" + transferSession + "-" + transferSeq.incrementAndGet();
+            this(direction+"-"+transferSession+"-"+transferSeq.incrementAndGet(),direction,server,remote,name,path);
+        }
+
+        RegularTransfer(String id,String direction,String server,String remote,String name,String path) {
+            this.id=id;
             this.direction = direction; this.server = server; this.remote = remote;
             this.name = name; this.path = path;
-            regularTransfers.put(id, this);
+            if (regularTransfers.putIfAbsent(id,this)!=null) throw new IllegalStateException("此任务已在运行");
         }
 
         void publish(String status, Exception error) {
-            latest = Json.object().put("id", id).put("direction", direction).put("method", "regular")
+            JsonObject state = Json.object().put("id", id).put("direction", direction).put("method", "regular")
                     .put("status", status).put("name", name).put("server", server).put("remote", remote)
                     .put("path", path).put("done", done).put("total", total).put("time", started);
-            if (error != null) latest.put("error", friendly(error));
+            state.put("phase",phase).put("checkpoint",record!=null).put("canPause",canPause());
+            if (!verifiedHash.isEmpty()) state.put("sha256",verifiedHash);
+            if (error!=null) state.put("error",friendly(error));
+            latest=state;
             event("transferProgress", latest);
         }
 
+        boolean canPause(){return record!=null && !publishing && !record.cleanup && !cancelled && !pause;}
+        synchronized boolean requestStop(boolean onlyPause){
+            if (publishing || (onlyPause && !canPause())) return false;
+            if (onlyPause) pause=true; else cancelled=true;
+            return true;
+        }
+        synchronized void beforeCommit() throws IOException {
+            checkCancelled();
+            publishing=true;
+            record.cleanup=true;
+            record.done=done;
+            // On a power loss at publication the final name may already exist.
+            // A cleanup-only record must never repeat publication.
+            checkpoints.save(record);
+            phase("publish");
+        }
+        public void check() throws IOException { checkCancelled(); }
+        public void fallback(){phase("sftp-check");}
+        void phase(String value) { phase=value; publish("running",null); }
+
         void checkCancelled() throws IOException {
+            if (pause && !cancelled) throw new IOException("传输已暂停");
             if (cancelled) throw new IOException("upload".equals(direction) ? "上传已取消" : "下载已取消");
         }
 
@@ -1344,6 +1385,10 @@ public final class Bridge {
             if (latest == null || now - lastUpdate >= TimeUnit.MILLISECONDS.toNanos(200)) {
                 lastUpdate = now;
                 publish("running", null);
+                if (record!=null && done-recorded>=8L*1024*1024 && now-savedAt>TimeUnit.SECONDS.toNanos(4)) {
+                    record.done=recorded=done; savedAt=now;
+                    try { checkpoints.save(record); } catch (IOException ignored) { /* Resume re-stats the part. */ }
+                }
             }
         }
 
@@ -1351,7 +1396,7 @@ public final class Bridge {
             if (saveHistory) store.addTransferHistory(direction + "History", Json.object().put("id", id)
                     .put("method", "regular").put("status", "completed").put("server", server)
                     .put("remote", remote).put("path", path)
-                    .put("name", "download".equals(direction) ? Paths.get(path).getFileName().toString() : name).put("size", done)
+                    .put("name", "download".equals(direction) ? Paths.get(path).getFileName().toString() : name).put("size", done).put("sha256",verifiedHash)
                     .put("time", started).put("elapsed", System.currentTimeMillis() - started));
             publish("completed", null);
         }
@@ -1369,7 +1414,11 @@ public final class Bridge {
             JsonObject latest = t.latest;
             if (latest != null && ("queued".equals(Json.opt(latest, "status")) || "running".equals(Json.opt(latest, "status")))) live.add(latest);
         }
-        return Json.object().put("live", live);
+        List<Object> paused=Json.array();
+        for (TransferJournal.Entry entry:checkpoints.list()) {
+            if (!regularTransfers.containsKey(entry.id) && !discarding.contains(entry.id)) paused.add(entry.paused());
+        }
+        return Json.object().put("live",live).put("paused",paused);
     }
 
     /** A separate channel avoids sharing SFTP packet state with listing, drag or another transfer. */
@@ -1379,12 +1428,206 @@ public final class Bridge {
         catch (Exception e) { sftp.disconnect(); throw e; }
     }
 
+    private Object queueUploads(String server,String dir,String policy,List<Object> files) throws Exception {
+        validateRemoteRead(server,dir);
+        if (files.size()>100 || !Set.of("rename","skip","overwrite").contains(policy))
+            throw new IOException("请核对上传数量和重名策略");
+        List<Path> sources=new ArrayList<>();
+        for (Object file:files) {
+            Path src=Paths.get(Json.str(file));
+            if (!src.isAbsolute() || !Files.isRegularFile(src,LinkOption.NOFOLLOW_LINKS) ||
+                    !validUploadName(src.getFileName().toString())) throw new IOException("请选择本机普通文件");
+            sources.add(src.normalize());
+        }
+        // Resolve missing passwords while the caller can still show the sign-in prompt.
+        ssh.session(server);
+        ArrayList<Object> ids=Json.array();
+        for (Path source:sources) {
+            String name=source.getFileName().toString();
+            RegularTransfer t=new RegularTransfer("upload",server,(dir.endsWith("/")?dir:dir+"/")+name,name,source.toString());
+            ids.add(t.id);
+            t.publish("queued",null);
+            transfers.submit(()->runUpload(t,source,policy));
+        }
+        return Json.object().put("ids",ids).put("queued",ids.size()).put("background",true);
+    }
+
+    private void runUpload(RegularTransfer t,Path local,String policy) {
+        ChannelSftp ch=null;
+        try {
+            t.checkCancelled();
+            if (!Files.isRegularFile(local,LinkOption.NOFOLLOW_LINKS)) throw new IOException("请选择本机普通文件");
+            t.total=Files.size(local);
+            t.publish("running",null);
+            if (t.total<TransferJournal.MINIMUM) {
+                try (InputStream in=Files.newInputStream(local,LinkOption.NOFOLLOW_LINKS)) {
+                    uploadSmall(t,policy,in,t.total);
+                }
+                return;
+            }
+            ch=transferChannel(t.server);
+            if ("skip".equals(policy) && remoteAttrsIfPresent(ch,t.remote)!=null) {
+                t.publish("cancelled",null); return;
+            }
+            checkedTransfer(t,ch,local,policy,true,false);
+        } catch (Exception e) {
+            if (regularTransfers.get(t.id)==t) t.fail(e);
+        } finally {
+            if (ch!=null) ch.disconnect();
+            regularTransfers.remove(t.id,t);
+        }
+    }
+
+    private void checkTransferServer(String server) throws IOException {
+        if (ssh.connected() && !server.equals(ssh.connectedId()))
+            throw new IOException("请切换至该传输原来的服务器后重试");
+    }
+    private Object resumeTransfer(Map<String,Object> p) throws Exception {
+        String id=Json.opt(p,"id"),server=Json.opt(p,"server");
+        TransferJournal.Entry entry=checkpoints.require(id,server);
+        if (entry.cleanup) throw new IOException("该任务只能清理，请先核对目标目录");
+        checkTransferServer(server);
+        ssh.session(server);
+        RegularTransfer t;
+        synchronized (checkpoints) {
+            if (checkpoints.require(id,server)!=entry || entry.cleanup || discarding.contains(id))
+                throw new IOException(TransferJournal.UNAVAILABLE);
+            t=new RegularTransfer(id,entry.upload?"upload":"download",server,entry.remote,entry.name(),entry.local);
+            t.record=entry;t.total=entry.total;t.done=entry.done;
+            t.publish("queued",null);
+        }
+        transfers.submit(()->{
+            ChannelSftp ch=null;
+            try {
+                t.checkCancelled();
+                ch=transferChannel(server);
+                // Replacement permission is scoped to the initial transfer only.
+                checkedTransfer(t,ch,Paths.get(entry.local),"rename",entry.history,false);
+            } catch (Exception e) { suspendOrClean(t,ch,e); }
+            finally {
+                if (ch!=null) ch.disconnect();
+                regularTransfers.remove(t.id,t);
+            }
+        });
+        return Json.object().put("id",id).put("background",true);
+    }
+
+    private Object discardTransfer(Map<String,Object> p) throws Exception {
+        String id=Json.opt(p,"id"),server=Json.opt(p,"server");
+        TransferJournal.Entry entry;
+        synchronized (checkpoints) {
+            entry=checkpoints.require(id,server);
+            if (regularTransfers.containsKey(id) || !discarding.add(id)) throw new IOException("此任务已在运行");
+        }
+        ChannelSftp ch=null;
+        try {
+            if (entry.upload) {
+                checkTransferServer(server);
+                ch=transferChannel(server);
+            }
+            TransferParts.remove(checkpoints,ch,entry);
+            if (entry.upload) invalidateListCache(server);
+            event("transferProgress",entry.paused().put("status","cancelled").put("error",""));
+            return Json.object().put("removed",true);
+        } finally {
+            if (ch!=null) ch.disconnect();
+            discarding.remove(id);
+        }
+    }
+
+    private void suspendOrClean(RegularTransfer t,ChannelSftp ch,Exception failure) {
+        TransferJournal.Entry entry=t.record;
+        if (entry==null) { t.fail(failure);return; }
+        if (t.cancelled) {
+            entry.cleanup=true;
+            try {
+                if (entry.upload && ch==null) throw new IOException("网络已断开，请重新连接后清理上传临时文件");
+                TransferParts.remove(checkpoints,ch,entry);
+                if (entry.upload) invalidateListCache(entry.server);
+                t.publish("cancelled",null);
+                return;
+            } catch (Exception e) { failure=e; }
+        }
+        entry.detail=t.pause && !t.cancelled ? "" : friendly(failure);
+        try { entry.done=TransferParts.size(ch,entry); }
+        catch (Exception e) { entry.done=Math.max(0,Math.min(entry.total,t.done)); }
+        try { checkpoints.save(entry); }
+        catch (Exception ignored) { /* Previous record still names the same staging file. */ }
+        synchronized (checkpoints) {
+            regularTransfers.remove(t.id,t);
+            event("transferProgress",entry.paused());
+        }
+    }
+
+    private void checkedTransfer(RegularTransfer t,ChannelSftp ch,Path local,String policy,boolean history,boolean replace) throws Exception {
+        boolean resuming=t.record!=null;
+        boolean upload="upload".equals(t.direction);
+        try {
+            t.phase(resuming?"prefix":"source");
+            t.checkCancelled();
+            if (!resuming) {
+                t.record=TransferParts.create(checkpoints,ch,t,t.id,t.server,t.remote,local,t.total,t.started,history);
+            }
+            TransferJournal.Entry e=t.record;
+            t.done=resuming?TransferParts.verifyPrefix(ch,e,t):0;
+            t.recorded=t.done;
+            t.checkCancelled();
+            t.phase("copy");
+            if (t.done<t.total) {
+                try (InputStream in=TransferParts.input(ch,e,t.done); OutputStream out=TransferParts.output(ch,e,t.done)) {
+                    copyTransfer(in,out,t);
+                }
+            }
+            t.checkCancelled();
+            if (t.done!=t.total) throw new IOException(TransferChecks.CHANGED);
+            t.phase("verify");
+            TransferParts.verifyAll(ch,e,t);
+            t.verifiedHash=e.hash;
+            t.beforeCommit();
+            boolean committed;
+            if (upload) {
+                StagedRemoteFile staged=new StagedRemoteFile(ch,e);
+                committed=publishUpload(staged,t,e.remote,policy);
+                invalidateListCache(t.server);
+            } else {
+                Path tmp=e.downloadPart();
+                TransferChecks.unmark(e);
+                try {
+                    if (replace) {
+                        if (Files.isSymbolicLink(local) || (Files.exists(local) && !Files.isRegularFile(local)))
+                            throw new IOException("只能覆盖本机普通文件");
+                        Files.move(tmp,local,StandardCopyOption.REPLACE_EXISTING);
+                    } else t.path=commitUniqueDownload(tmp,local,t).toString();
+                } catch (Exception move) {
+                    if (e.marked && Files.isRegularFile(tmp,LinkOption.NOFOLLOW_LINKS) &&
+                            e.identity.equals(TransferChecks.identity(tmp))) TransferChecks.mark(tmp,e.token);
+                    throw move;
+                }
+                committed=true;
+            }
+            try { TransferParts.remove(checkpoints,ch,e); }
+            catch (Exception cleanup) {
+                e.detail="请核对目标目录，并清理临时文件";
+                event("notice",e.detail);
+            }
+            if (committed) t.complete(history); else t.publish("cancelled",null);
+        } catch (Exception failure) {
+            if (t.record==null) throw failure;
+            suspendOrClean(t,ch,failure);
+        }
+    }
+
     private Object upload(LinkedHashMap<String,Object> p) throws Exception {
         // Desktop: browser sends local file path list; server streams them into the remote directory.
         String srv = Json.opt(p, "server"), dir = Json.opt(p, "path");
         String policy = Json.opt(p, "policy", "skip");
         ArrayList<Object> files = Json.asArr(p.get("files"));
         if (files.isEmpty()) throw new Exception("没有选择文件");
+        if (Json.bool(p.get("background"))) {
+            if (p.containsKey("expectedSize") && files.size()==1 &&
+                    Files.size(Paths.get(Json.str(files.get(0))))!=Json.num(p.get("expectedSize"))) throw new IOException(TransferChecks.CHANGED);
+            return queueUploads(srv,dir,policy,files);
+        }
         int done = 0;
         for (Object o : files) {
             Path src = Paths.get(Json.str(o));
@@ -1423,6 +1666,11 @@ public final class Bridge {
         if (!Set.of("skip", "rename", "overwrite").contains(policy)) throw new IOException("无效的上传同名处理策略");
         String dest = (dir.endsWith("/") ? dir : dir + "/") + name;
         RegularTransfer t = new RegularTransfer("upload", srv, dest, name, local);
+        return uploadSmall(t,policy,in,size);
+    }
+
+    private boolean uploadSmall(RegularTransfer t,String policy,InputStream in,long size) throws Exception {
+        String srv=t.server, dest=t.remote;
         ChannelSftp sftp = null;
         t.total = size;
         t.publish("running", null);
@@ -1450,7 +1698,7 @@ public final class Bridge {
             throw e;
         } finally {
             if (sftp != null) sftp.disconnect();
-            regularTransfers.remove(t.id);
+            regularTransfers.remove(t.id,t);
         }
     }
 
@@ -1482,7 +1730,7 @@ public final class Bridge {
         throw new IOException("无法分配不重复的上传文件名");
     }
 
-    private static String sftpLiteral(String path) {
+    static String sftpLiteral(String path) {
         // JSch interprets wildcard characters even for single-file get/put.
         return path.replace("\\", "\\\\").replace("*", "\\*").replace("?", "\\?");
     }
@@ -1492,6 +1740,8 @@ public final class Bridge {
         int n;
         while ((n = in.read(buf)) != -1) {
             t.checkCancelled();
+            if (t.total>=0 && n>t.total-t.done) throw new IOException(t.record!=null ?
+                    TransferChecks.CHANGED : "文件大小在传输期间发生变化，请刷新后重试");
             out.write(buf, 0, n);
             t.advance(n);
         }
@@ -1518,6 +1768,12 @@ public final class Bridge {
             directory = sftpLiteral(parent + ".rdt-write-" + UUID.randomUUID());
             content = directory + "/content";
             channel.mkdir(directory);
+        }
+
+        StagedRemoteFile(ChannelSftp channel,TransferJournal.Entry record) {
+            this.channel=channel;
+            this.directory=sftpLiteral(record.uploadDir());
+            this.content=sftpLiteral(record.uploadPart());
         }
 
         OutputStream open() throws SftpException { return channel.put(content); }
@@ -1596,6 +1852,17 @@ public final class Bridge {
             t.publish("running", null);
             t.checkCancelled();
             Files.createDirectories(dest.getParent());
+            String oneShotHash=null;
+            if (t.total>=TransferJournal.MINIMUM && sftp.lstat(remote).isReg()) {
+                try {
+                    checkedTransfer(t,sftp,dest.toAbsolutePath().normalize(),"",saveHistory,replace);
+                    return;
+                } catch (TransferParts.OneShot fallback) {
+                    oneShotHash=fallback.expected;
+                    t.phase("single");
+                    event("notice",fallback.getMessage());
+                }
+            }
             // Keep an interrupted transfer from truncating an existing destination.
             tmp = Files.createTempFile(dest.getParent(), ".rdt-download-", ".part");
             try (InputStream in = sftp.get(remote); OutputStream out = Files.newOutputStream(tmp)) {
@@ -1603,6 +1870,11 @@ public final class Bridge {
             }
             t.checkCancelled();
             if (t.done != t.total) throw new IOException("文件大小在下载期间发生变化，请刷新后重试");
+            if (oneShotHash!=null) {
+                t.phase("verify");
+                if (!oneShotHash.equals(TransferChecks.local(tmp,t.total,t))) throw new IOException(TransferChecks.VERIFY);
+                t.verifiedHash=oneShotHash;
+            }
             if (!replace) {
                 dest = commitUniqueDownload(tmp, dest, t);
                 t.path = dest.toString();
@@ -1615,7 +1887,7 @@ public final class Bridge {
             if (!t.cancelled) event("notice", "下载失败：" + friendly(e));
         } finally {
             if (sftp != null) sftp.disconnect();
-            regularTransfers.remove(t.id);
+            regularTransfers.remove(t.id,t);
             if (tmp != null) try { Files.deleteIfExists(tmp); } catch (IOException ignored) {}
         }
     }

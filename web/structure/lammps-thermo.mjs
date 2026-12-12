@@ -280,8 +280,14 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
         segment.rows.at(-1).endLine=lastLine;
         segment.endLine=lastLine;
     }
-    function finish(complete=false) {
+    function finish(complete=false,failureLine) {
         flushMulti(!complete);
+        // Only a live table owns this failure. An error during a later setup
+        // must not turn a finished run (or the next table) into a failed one.
+        if (failureLine && segment?.rows.length) {
+            segment.failed=true;
+            segment.failureLine=failureLine;
+        }
         close(complete);
         yamlStart=null;
     }
@@ -318,7 +324,7 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
         if (!s || s.startsWith('#')) continue;
         if (warning.test(s) || error.test(s)) {
             warn(line,s);
-            if (error.test(s)) { candidate=null; finish(); ctx.running=false; }
+            if (error.test(s)) { candidate=null; finish(false,line); ctx.running=false; }
             continue;
         }
         if (candidate) {acceptHeader(candidate,s,lines[i+1]);candidate=null;}
@@ -509,13 +515,15 @@ export function mappedLammpsThermoReport(report,mappings) {
             continue;
         }
         const mapped=mapLammpsThermoSegment(source,mapping);
+        const {failed,failureLine,...table}=mapped;
         let start=0;
         for (let i=1;i<=mapped.rows.length;i++) {
             const next=mapped.rows.at(i);
             if (next && !startsNewRun(mapped.rows.at(i-1),next.step,next.time)) continue;
             const splitByMapping=start>0 || !!next;
             const rows=splitByMapping ? mapped.rows.slice(start,i) : mapped.rows;
-            segments.push({...mapped,id:segments.length+1,mappingSource:source,splitByMapping,rows,
+            segments.push({...table,id:segments.length+1,mappingSource:source,splitByMapping,rows,
+                ...(!next && failed && {failed,failureLine}),
                 startLine:start ? rows[0].line : source.startLine,
                 endLine:rows.at(-1).endLine ?? rows.at(-1).line,
                 complete:!next && source.complete,summary:next ? [] : source.summary});
@@ -524,6 +532,20 @@ export function mappedLammpsThermoReport(report,mappings) {
         }
     }
     return {...report,segments,diagnostics};
+}
+
+export function lammpsReviewEvidence(report,index) {
+    const {segments,diagnostics}=report;
+    const run=segments[index],previous=segments[index-1];
+    if (!run) return {diagnostics};
+    const end=segments[index+1]?.startLine ?? Infinity;
+    const unassignedFailureLines=new Set(diagnostics.filter(d=>error.test(d.message)).map(d=>d.line));
+    if (unassignedFailureLines.size) for (const item of segments) {
+        unassignedFailureLines.delete(item.failureLine);
+        if (!unassignedFailureLines.size) break;
+    }
+    return {run,previous,unassignedFailureLines:[...unassignedFailureLines],
+        diagnostics:diagnostics.filter(d=>!error.test(d.message) && d.line>=(index ? run.startLine : 0) && d.line<end)};
 }
 
 function flat(value) {return String(value).replace(/[\t\r\n]/g,' ');}

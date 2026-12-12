@@ -1,4 +1,4 @@
-import {showReview} from './result-review.mjs';
+import {showReview,cp2kScfEvidence} from './result-review.mjs';
 import {cp2kDat,cp2kView,foundCurves} from './cp2k-series.mjs';
 import {paintOutcarPlot,plotColors} from './vasp-output-plot.mjs';
 import {cp2kCoverage} from './cp2k-timeline.mjs';
@@ -70,7 +70,9 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
     if (!main) return;
     const i=+runSelect.value,run=main.data.runs[i];
     const trajectory=storage.find(item=>item.run===i && item.data.kind==='trajectory' && item.data.runs.length===1);
-    const linked=trajectory && cp2kView(main,storage,i).matches.get(trajectory.key);
+    const series=trajectory && (dataset.value==='steps' && viewInfo || cp2kView(main,storage,i));
+    const match=series?.matches.get(trajectory.key);
+    const linked=match && {...match,seriesCount:series.rows.length,covered:series.rows.reduce((n,row)=>n+Number(row.trajectorySource===trajectory.key),0)};
     showReview(root,'CP2K',{run,segment:i+1,previous:main.data.runs[i-1],linked,mainLog:main.data.kind==='log',reading:busy});
   });
   review.className='review-results';
@@ -496,15 +498,13 @@ export function mountCp2kOutput(container,{path,read,list,close,saveDat,saveChar
         for (const key of atomTraces.keys()) if (finite(retained.rows[index][key])) row[key]=retained.rows[index][key];
     }
     const info=run.meta;
-    const evaluations=run.evaluations ?? [];
-    const reported=evaluations.filter(item=>item.scfOK!==undefined);
-    const failed=reported.filter(item=>!item.scfOK).length;
+    const {total:scfReports,failed}=cp2kScfEvidence(run);
     const details=info ? [
       info.version && '版本 '+info.version+(info.version!=='9.1' ? '（9.1 之外的格式按已识别字段读取）' : ''),
       info.project,info.type,info.printLevel,info.ensemble,
       run.failed ? '异常终止' : run.ended ? '程序已结束' : '未见结束标记',
       run.optimization==='limit' ? '优化达到步数上限' : run.optimization==='converged' ? '优化已收敛' : '',
-      reported.length ? `SCF 未收敛 ${failed} / ${reported.length} 次` : '未读到 SCF 收敛记录'
+      scfReports ? `SCF 未收敛 ${failed} / ${scfReports} 次` : '未读到 SCF 收敛记录'
     ] : [typeNames[main.data.kind]];
     metadata.textContent=details.filter(Boolean).join(' · ');
     const notes=[...next.notes];

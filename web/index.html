@@ -2564,9 +2564,9 @@ async function chooseLammpsColumns(columns,mappings,signal) {
         mode.focus();
     });
 }
-async function readLammpsAnalysisSnapshot(server,path,signal,progress,previous,force=false) {
+async function readLammpsAnalysisSnapshot(server,path,signal,progress,previous,force=false,savedStamp) {
     const {readLammpsLog}=await import('/structure/lammps-source.mjs');
-    return readLammpsLog({rpc,server,path,signal,previous,progress,force});
+    return readLammpsLog({rpc,server,path,signal,previous,progress,force,savedStamp});
 }
 async function lammpsLogClock(session,link,signal) {
     const [{readLammpsPreference},{lammpsThermoRunKey,mappedLammpsThermoReport}]=await Promise.all([
@@ -2575,7 +2575,8 @@ async function lammpsLogClock(session,link,signal) {
     const association=new Map(state?.associations || []).get(link.runKey);
     if (association?.path!==session.path || association.dumpRun!==link.dumpRun) return null;
     const prior=session.lammpsLogSnapshot?.path===link.path ? session.lammpsLogSnapshot.snapshot : undefined;
-    const snapshot=await readLammpsAnalysisSnapshot(session.server,link.path,signal,undefined,prior);
+    const snapshot=await readLammpsAnalysisSnapshot(session.server,link.path,signal,undefined,prior,false,link.logStamp ?? state.stamp);
+    if (!snapshot.matchesSaved) return null;
     session.lammpsLogSnapshot={path:link.path,snapshot};
     const report=mappedLammpsThermoReport(snapshot.report,new Map(state.mappings || []));
     const segment=report.segments.find(item=>lammpsThermoRunKey(item)===link.runKey);
@@ -2626,22 +2627,26 @@ async function openLammpsAnalysis(server,file,focus) {
     status.textContent='正在读取 LAMMPS 日志…';back.textContent='取消读取';back.onclick=leaveStructure;
     app.replaceChildren(status,progress,back);
     try {
-        const [{mountLammpsAnalysis},stateApi,result]=await Promise.all([import('/structure/lammps-analysis-view.mjs'),
-            import('/structure/lammps-session.mjs'),readLammpsAnalysisSnapshot(server,file,signal,(loaded,total)=>{
+        const stateApi=await import('/structure/lammps-session.mjs');
+        const saved=stateApi.readLammpsPreference(localStorage,'analysis',server,file);
+        const [{mountLammpsAnalysis},result]=await Promise.all([import('/structure/lammps-analysis-view.mjs'),
+            readLammpsAnalysisSnapshot(server,file,signal,(loaded,total)=>{
                 if (total>0) {progress.max=total;progress.value=loaded;}
-            })]);
+            },undefined,false,saved?.stamp)]);
         signal.throwIfAborted();
         let snapshot=result;
+        const stateChanged=Boolean(saved && !result.matchesSaved);
         const view=mountLammpsAnalysis(app,{text:result.text,report:result.report,readSource:result.readSource,sourceName:basename(file),
-            state:stateApi.readLammpsPreference(localStorage,'analysis',server,file),initialFocus:waitingFocus || focus,
-            onStateChange:state=>stateApi.saveLammpsPreference(localStorage,'analysis',server,file,state),
+            state:stateChanged ? null : saved,stateChanged,initialFocus:stateChanged ? undefined : waitingFocus || focus,
+            onStateChange:state=>stateApi.saveLammpsPreference(localStorage,'analysis',server,file,{...state,stamp:snapshot.stamp}),
             onRefreshLog:async ({signal:abort,progress,force})=>snapshot=await readLammpsAnalysisSnapshot(server,file,
                 AbortSignal.any([signal,abort]),progress,snapshot,force),
             onChooseStructure:options=>readLammpsAssociation(session,options),onOpenFrame:async(source,ordinal,link)=>{
                 const frame=await source.frame(ordinal);
                 signal.throwIfAborted();
                 await openStructureFromFiles(server,source.path,source.format,{kind:'frame',path:file,ordinal,step:frame.step,
-                    time:frame.time,sourceUnits:frame.sourceUnits,format:source.format,fingerprint:source.fingerprint,mappingKey:source.mappingKey,...link});
+                    time:frame.time,sourceUnits:frame.sourceUnits,format:source.format,fingerprint:source.fingerprint,mappingKey:source.mappingKey,
+                    logStamp:snapshot.stamp,...link});
             },
             onSaveDat:(name,text)=>saveAnalysisDat(session,name,text),onClose:leaveStructure});
         waitingFocus=undefined;

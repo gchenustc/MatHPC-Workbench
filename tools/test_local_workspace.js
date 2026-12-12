@@ -7,7 +7,7 @@ import {createHash} from 'node:crypto';
 import {createLocalWorkspace} from '../electron/local-workspace.js';
 import {detectLocalLog} from '../web/structure/local-workspace.mjs';
 import {readLammpsLog} from '../web/structure/lammps-source.mjs';
-import {exportLammpsDat} from '../web/structure/lammps-thermo.mjs';
+import {exportLammpsDat,parseLammpsThermo} from '../web/structure/lammps-thermo.mjs';
 import {thermoEnvelope} from '../web/structure/lammps-rows.mjs';
 
 async function demo(t) {
@@ -70,6 +70,30 @@ test('Safe log detection and bounded local previews handle unknown names and UTF
     await fs.writeFile(file,'\0');
     await assert.rejects(rpc('localPreview',req));
 });
+test('Reopening LAMMPS analyses verifies the saved log, including edits behind an unchanged first row',async t=>{
+    const {file,rpc,server}=await demo(t);
+    const options={rpc,server,path:'/log.lammps',signal:new AbortController().signal};
+    const original='Step Temp\n0 305\n10 320\n';
+    await fs.writeFile(file,original);
+    const first=await readLammpsLog(options);
+    const savedStamp=JSON.parse(JSON.stringify(first.stamp));
+    const reopen=previous=>readLammpsLog({...options,previous,savedStamp});
+    assert.equal((await reopen()).matchesSaved,true);
+    await fs.utimes(file,new Date(),new Date(Date.now()+5000));
+    assert.equal((await reopen(first)).mode,'reread');
+    await fs.appendFile(file,'20 306\n');
+    const next=await reopen();
+    assert.equal(next.matchesSaved,true);
+    assert.equal((await reopen(next)).matchesSaved,true);
+    await fs.writeFile(file,original.replace('320','321')+'20 306\n');
+    const changed=await reopen(next);
+    assert.equal(changed.mode,'replace');
+    assert.equal(changed.matchesSaved,false);
+    assert.equal((await reopen(changed)).matchesSaved,false);
+    await fs.writeFile(file,original.slice(0,-2));
+    assert.equal((await reopen()).matchesSaved,false);
+});
+
 test('Large LAMMPS log reads 65 MiB of numeric records, appends a split tail, rereads and verifies source pages',async t=>{
     const {file,rpc,server}=await demo(t);
     const writer=await fs.open(file,'w');
@@ -117,6 +141,8 @@ test('Large LAMMPS log reads 65 MiB of numeric records, appends a split tail, re
     assert.ok(next.report.segments[0].complete);
     assert.equal(segment.rows.length,total);
     assert.equal((await readLammpsLog({...options,previous:next})).mode,'cached');
+    assert.ok(JSON.stringify(first.stamp).length<200);
+    assert.ok((await readLammpsLog({...options,previous:next,savedStamp:first.stamp})).matchesSaved);
     const rebuilt=await readLammpsLog({...options,previous:next,force:true});
     assert.equal(rebuilt.mode,'reread');assert.equal(rebuilt.scannedBytes,rebuilt.size);
     assert.equal(rebuilt.report.segments[0].rows.length,total+1);
@@ -133,6 +159,37 @@ test('Plot envelope preserves spikes, missing values and explicit line breaks',(
     assert.ok(points.some(p=>p.step===113*25 && p.values[0]===-500));
     assert.deepEqual(points.filter(p=>p.breakBefore).map(p=>p.step),[140*25,523*25]);
 });
+test('Every incremental LAMMPS byte preserves section boundaries, UTF-8 warnings and error ownership',async t=>{
+    const input=['LAMMPS (demo)','units metal','run 20','Step Temp Press','0 292 1',
+        'WARNING on proc 2: 跨块提示','10 295 2','Loop time of 1','run 50','ERROR: cannot start',
+        'LAMMPS (demo)','units real','minimize 0 0 100 1000','Step Temp','0 300','2 298','Loop time of 1',
+        'Minimization stats:','  Stopping criterion = max iterations','  Energy initial, next-to-last, final =',
+        ' -1 -1.03 -1.04','clear','thermo_style custom step time temp','thermo_modify colname 2 Clock',
+        'run 100','Step Clock Temp','0 0 310','100 .01 312','ERROR on proc 0: lost atoms',
+        'LAMMPS (demo)','---','keywords: [Step, Temp]','data:','  - [2, 320]','  - [3, 330]','...',
+        '----- Step 4 ----- CPU = 0.01 (sec) -----','Temp = 340 Press = 1',
+        '----- Step 5 ----- CPU = 0.02 (sec) -----','Temp = 343 Press = 1.2','Loop time of 1',''];
+    let checked=0;
+    for (const newline of ['\n','\r','\r\n']) {
+        const bytes=Buffer.from(input.join(newline));
+        let size=0,previous;
+        const rpc=async (action,{offset,length})=>{
+            if (action==='structureStat') return {source:'fixture',size,mtime:size};
+            if (action==='structureChunk') return {bytes:bytes.subarray(offset,offset+length)};
+            assert.equal(action,'structureClose');
+        };
+        const signal=new AbortController().signal;
+        for (size=1;size<=bytes.length;size++) {
+            previous=await readLammpsLog({rpc,path:'/demo',server:'fixture',previous,signal});
+            const text=bytes.toString('utf8',0,size);
+            assert.equal(previous.text,text);
+            assert.deepEqual(previous.report,parseLammpsThermo(text,{sourceName:'demo',incompleteTail:true}));
+            checked++;
+        }
+    }
+    t.diagnostic(checked+' incremental snapshots agree with the full parser');
+});
+
 test('Log refresh around CRLF, multi-line and YAML boundaries is equivalent to a clean scan',async t=>{
     const {file,rpc,server}=await demo(t);
     const options={rpc,server,path:'/log.lammps',signal:new AbortController().signal};

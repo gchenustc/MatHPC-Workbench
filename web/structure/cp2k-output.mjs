@@ -47,6 +47,12 @@ function scfIteration(line) {
 function newRun() {
   return {meta:{files:{}},rows:[],evaluations:[],unmatched:[],bands:[],ended:false,failed:false,optimization:''};
 }
+// A launch may fail before the version banner or its first energy. Preserve
+// that segment only inside an independently verified CP2K log.
+function hasRunEvidence(run) {
+  return run.meta.version || run.meta.type || run.meta.project || run.rows.length || run.evaluations.length ||
+    run.unmatched.length || run.bands.length || run.failed || run.scfReports;
+}
 function tableType(line) {
   if (/^ATOMIC FORCES\s+in\s+\[a\.u\.\]/i.test(line)) return 'force';
   if (/^Mulliken Population Analysis\b/i.test(line)) return 'mulliken';
@@ -136,7 +142,7 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
     if (!segment || restarted) {segment={rows:[]};runs.push(segment);}
     segment.rows.push(frame);
   });
-  let recognized=false, cursor=0, trailingCr=false;
+  let recognized=false, cursor=0, trailingCr=false, physicalLine=0;
   let scfTables=[], scfTable, band;
   function addEvaluation(values={}) {
     const next={ordinal:run.evaluations.length+1,...values};
@@ -165,11 +171,10 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
     discardPendingSummary();
     if (pendingSpin) addUnmatched(pendingSpin);
     pendingSpin=undefined;block=undefined;blockOwner=undefined;scf=undefined;scfTables=[];scfTable=undefined;band=undefined;evaluation=undefined;evaluations=[];initial=false;cell=firstVectors=undefined;
-    if (run.meta.version || run.meta.type || run.meta.project || run.rows.length || run.evaluations.length || run.unmatched.length || run.bands.length)
-      runs.push(run);
+    if (hasRunEvidence(run)) runs.push(run);
     run=newRun();
   }
-  function logLine(line,at,end) {
+  function logLine(line,at,end,lineNumber) {
     if (/\bPROGRAM STARTED AT\b/.test(line)) {
       flushRun();run.started=line.split('PROGRAM STARTED AT').at(-1).trim();
       return;
@@ -178,7 +183,7 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
     if (timing) {run.meta.wallSeconds=Number(timing[1]);return;}
     let match=/^CP2K\|\s*version string:\s*CP2K version\s+(\S+)/i.exec(line);
     if (match) {
-      if (run.meta.version) flushRun();
+      if (run.meta.version || run.failed || run.ended || run.scfReports || run.rows.length || run.evaluations.length) flushRun();
       run.meta.version=match[1];recognized=true;return;
     }
     match=/^GLOBAL\|\s*(Run type|Project name|(?:Global )?Print level)\s+(.+)$/i.exec(line);
@@ -279,6 +284,7 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
     match=/\bSCF run (NOT converged|converged in\s+(\d+)\s+steps)/i.exec(line);
     if (match) {
       scf={scfOK:match[2]!==undefined,...(match[2] && {scfSteps:Number(match[2])})};
+      run.scfReports=(run.scfReports ?? 0)+1;
       if (!scf.scfOK) run.scfFailures=(run.scfFailures ?? 0)+1;
       return;
     }
@@ -324,7 +330,10 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
     }
     if (/MAXIMUM NUMBER OF OPTIMIZATION STEPS REACHED/i.test(line)) run.optimization='limit';
     if (/GEOMETRY OPTIMIZATION COMPLETED|CELL OPTIMIZATION COMPLETED/i.test(line)) run.optimization='converged';
-    if (/^[\s*|!]*ABORT[\s*|!]*$|\[ABORT\]/.test(line)) run.failed=true;
+    if (/^[\s*|!]*ABORT[\s*|!]*$|\[ABORT\]/.test(line)) {
+      run.failed=true;
+      run.failureLine??=lineNumber;
+    }
     if (/\bPROGRAM ENDED AT\b/.test(line)) {discardPendingSummary();run.ended=true;run.meta.completed=true;}
   }
 
@@ -389,7 +398,7 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
       if (!kind && /^(?:\*.*PROGRAM STARTED AT|CP2K\||GLOBAL\|)/.test(line)) kind='log';
       if (!kind && tableType(line)) kind='blocks';
     }
-    if (kind==='log' || kind==='blocks') logLine(line,at,end);
+    if (kind==='log' || kind==='blocks') logLine(line,at,end,lineNumber);
     else if (pdb) pdbLine(raw,at,end,lineNumber);
     else if (kind==='force-xyz' || kind==='trajectory') xyzLine(line,at,end);
     else if (kind) fileRow(kind,line);
@@ -397,7 +406,7 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
   function result(strict) {
     let visible=runs.slice();
     if (kind==='log') {
-      if (run.meta.version || run.meta.type || run.meta.project || run.rows.length || run.evaluations.length || run.unmatched.length || run.bands.length)
+      if (hasRunEvidence(run))
         visible.push({...run,meta:{...run.meta,...(row && {incompleteSummaries:(run.meta.incompleteSummaries ?? 0)+1})},
           unmatched:pendingSpin ? [...run.unmatched,{ordinal:run.unmatched.length+1,...pendingSpin}] : run.unmatched});
       if (!recognized && !visible.some(part=>part.meta.type && (part.rows.length || part.evaluations.length))) {
@@ -436,7 +445,7 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
       if (!terminated) return;
       cursor=start+end;
       trailingCr=cursor===size && lastByte===13;
-      accept(raw,start+at,cursor,line);
+      accept(raw,start+at,cursor,++physicalLine);
     },(loaded,total)=>{
       progress?.(start+loaded,start+total);
       if (report && Date.now()-lastReport>750) {

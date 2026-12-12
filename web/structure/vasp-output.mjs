@@ -18,6 +18,8 @@ const iterator = /^-+\s*Iteration\s+(\d+)\s*\(\s*(\d+)\s*\)/i;
 const separator = /^-{4,}$/;
 const axisMark = /^magnetization\s*\(\s*([xyz])\s*\)\s*$/i;
 const completeTiming = /^General timing and accounting informations?\s+for this job/i;
+// Keep normal EDIFF and model error estimates out of termination checks.
+const fatalMessage=/VERY BAD NEWS!|^(?:\|\s*)?(?:FATAL ERROR\b|ERROR(?:\s+in\b|\s*:|\s+(?:FEXCF|EDDDAV|EDDRMM|EDDIAG|ZHEGV|ZPOTRF)\s*:)|ZBRENT:\s*fatal error)/i;
 const CHUNK = 1024*1024;
 const MAX_STEPS = 300_000;
 const MAX_IONS = 100_000;
@@ -37,7 +39,7 @@ function kind(settings) {
 const location = (line,start,end) => ({line,start,end});
 const runInfo = run => ({id:run.id,version:run.version,settings:run.settings,species:run.species,saxis:run.saxis,
     kind:run.kind,count:run.count,kmesh:run.kmesh,finished:run.finished,ionicConverged:run.ionicConverged,
-    partial:run.partial,missingSteps:run.missingSteps,failed:run.failed});
+    partial:run.partial,missingSteps:run.missingSteps,failed:run.failed,failureLine:run.failureLine});
 
 function cellMetrics(vectors) {
     const [a,b,c] = vectors;
@@ -190,7 +192,7 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
             return;
         }
         if (!run) startRun();
-        if (/VERY BAD NEWS!|^FATAL ERROR\b|^ERROR(?:\s+in\b|\s*:)|^ZBRENT:\s*fatal error/i.test(line)) run.failed=true;
+        if (!run.failed && fatalMessage.test(line)) {run.failed=true;run.failureLine=index;}
         if (step) step.end = end;
         const match = iterator.exec(line);
         if (match) {

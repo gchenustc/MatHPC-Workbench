@@ -3,6 +3,9 @@ import {readIndex,writeIndex,compareSnapshot,collectAnchorHashes} from './range-
 import {ionicStepCandidates} from './vasp-frame-link.mjs';
 
 const blockSize = 1024*1024;
+// Earlier cached runs did not retain termination evidence. A content hash
+// alone cannot establish whether the old parser captured those lines.
+const outcarIndexRevision=2;
 const chunks = new Map(), blocks = new Map();
 const channels = ['force','mx','my','mz'];
 let serial = 0, size = 0, output, scanning, atomic, memory;
@@ -120,7 +123,8 @@ self.onmessage = async ({data}) => {
             try {
                 const persistent=data.cacheKey && size>=2*blockSize;
                 const snapshot={size,mtime:data.mtime};
-                const known=memory || (persistent ? await readIndex(data.cacheKey) : null);
+                const cached=memory || (persistent ? await readIndex(data.cacheKey) : null);
+                const known=cached?.outcarIndexRevision===outcarIndexRevision ? cached : undefined;
                 const mode=await compareSnapshot(known,snapshot,fetchBytes);
                 scanning.signal.throwIfAborted();
                 if (mode==='cached' && known.output) {
@@ -142,7 +146,7 @@ self.onmessage = async ({data}) => {
                             self.postMessage({indexing:batch});
                         }});
                     const anchors=await collectAnchorHashes(fetchBytes,size,output.checkpoint?.offset).catch(()=>[]);
-                    memory={...snapshot,output,anchors};
+                    memory={...snapshot,output,anchors,outcarIndexRevision};
                     if (persistent && anchors.length) void writeIndex(data.cacheKey,memory);
                 }
                 value={scanned:output.records.length,mode};

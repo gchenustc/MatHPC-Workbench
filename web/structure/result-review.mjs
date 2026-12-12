@@ -1,17 +1,42 @@
+// An explicit SCF result can precede an incomplete force evaluation. Count
+// messages and paired evaluations independently without creating a fake step.
+export function cp2kScfEvidence(run) {
+    const evaluations=run.evaluations ?? [];
+    let paired=0,bad=0;
+    for (const item of evaluations) {
+        if (typeof item.scfOK!=='boolean') continue;
+        paired++;
+        if (!item.scfOK) bad++;
+    }
+    const failed=Math.max(bad,run.scfFailures ?? 0);
+    const total=Math.max(paired+failed-bad,run.scfReports ?? 0);
+    return {total,failed,unpaired:total-paired,unreported:evaluations.length-paired};
+}
+
 // Evidence from the selected run only. An unfinished log can still be growing.
 export function reviewResults(engine,{run={},previous,rows=run.rows || [],priorRows=previous?.rows,
-    diagnostics=[],linked,reading=false,mainLog=true,segment=run.id,frameStatus},english=false) {
+    diagnostics=[],linked,reading=false,mainLog=true,segment=run.id,frameStatus,frameProblem=false,failedWithoutSteps=[],unassignedFailureLines=[]},english=false) {
     const t=(zh,en)=>english ? en : zh;
     const checks=[];
     const add=(label,note,status='info')=>checks.push({label,note,status});
     const vasp=engine==='VASP',cp=engine==='CP2K',lam=engine==='LAMMPS';
-    const failed=run.failed || diagnostics.some(d=>/^ERROR(?:\s+on\s+proc\s+\d+)?\s*:/i.test(d.message));
+    const logError=diagnostics.find(d=>/^ERROR(?:\s+on\s+proc\s+\d+)?\s*:/i.test(d.message));
+    const failed=run.failed || logError;
+    const failureLine=run.failureLine || logError?.line;
     const ended=vasp ? run.finished : cp ? run.ended : run.complete;
-    add(t('运行状态','Run status'),failed ? t('发现异常终止标记，请检查日志原文。','Failure marker found. Inspect the log.') :
+    add(t('运行状态','Run status'),failed ? t('发现异常终止标记，请检查日志原文。','Failure marker found. Inspect the log.')+
+        (failureLine ? t('原文行号 ',' Source line ')+failureLine : '') :
         !mainLog ? t('配套文件无法证明主程序是否结束。','A companion file cannot establish termination.') :
         ended ? lam ? t('本段有结束记录。','End of segment recorded.') : t('记录了程序结束。','Program exit recorded.') :
         t('未见结束标记，可能仍在计算或输出不完整。','No end marker. The run may still be active or incomplete.'),
         failed ? 'error' : ended && mainLog ? 'ok' : 'info');
+    if (failedWithoutSteps.length)
+        add(t('其他计算段','Other runs'),t('以下段有异常标记但没有完整离子步，请检查原文。段号 ',
+            'Failure before a complete ionic step. Inspect the log for run numbers ')+failedWithoutSteps.join(', '),'error');
+    if (unassignedFailureLines.length)
+        add(t('段外错误','Errors outside tables'),t('以下错误无法归入某个热力学段，请核对原文行号 ',
+            'These errors cannot be assigned to a thermo segment. Check source lines ')+
+            unassignedFailureLines.slice(0,8).join(', ')+(unassignedFailureLines.length>8 ? ' …' : ''),'error');
     const meta=run.settings || run.meta || run;
     let count=0,repeats=0,backwards=0,gaps=0,first,last,stride,unavailable=0;
     let scf=0,limit=0,positions=0;
@@ -46,14 +71,12 @@ export function reviewResults(engine,{run={},previous,rows=run.rows || [],priorR
             (scf<count ? t('。缺少标记的步需核对电子迭代。',' · Check the electronic iterations for unmarked steps.') : ''),
             limit ? 'warn' : count && scf===count ? 'ok' : 'info');
     } else if (cp && mainLog) {
-        const evals=run.evaluations || [],reported=evals.filter(r=>typeof r.scfOK==='boolean');
-        const bad=reported.filter(r=>!r.scfOK).length;
-        add('SCF',run.scfFailures>bad ? t('日志中的 SCF 未收敛标记次数 ','SCF failure markers ')+run.scfFailures+
-            t('，部分标记未能对应完整力评估。',' · Some markers lack a complete force evaluation.') :
-            reported.length ? t('未收敛的力评估 ','Unconverged force evaluations ')+bad+' / '+reported.length+
-            t('，未报告 ',' · Unreported ')+(evals.length-reported.length) :
+        const {total,failed,unpaired,unreported}=cp2kScfEvidence(run);
+        add('SCF',total ? [t('未收敛次数 ','Unconverged SCF results ')+failed+' / '+total,
+            unpaired && t('尚未匹配到完整力评估的 SCF 记录 ','SCF records without a complete force evaluation ')+unpaired,
+            unreported && t('未报告 SCF 的力评估 ','Force evaluations without an SCF result ')+unreported].filter(Boolean).join(' · ') :
             t('没有明确的 SCF 记录，请检查输出级别。','No explicit SCF result. Check print settings.'),
-            bad || run.scfFailures ? 'error' : reported.length && reported.length===evals.length ? 'ok' : 'info');
+            failed ? 'error' : total && !unreported && !unpaired ? 'ok' : 'info');
     }
     if (run.kind==='relaxation' || /^(GEO_OPT|CELL_OPT)$/i.test(meta.type)) {
         const ok=run.ionicConverged || run.optimization==='converged';
@@ -79,11 +102,12 @@ export function reviewResults(engine,{run={},previous,rows=run.rows || [],priorR
         incomplete && t('有不完整或跳过的记录。','Incomplete or skipped records.'),
         vasp && t('有坐标与力表的记录 ','Records with positions and forces ')+positions+' / '+count,
         cp && linked && t('已配对的轨迹帧 ','Matched trajectory frames ')+linked.matched+' / '+(linked.unmatched+linked.matched),
+        cp && linked?.seriesCount>0 && t('主序列中有匹配坐标的记录 ','Series records with matched coordinates ')+linked.covered+' / '+linked.seriesCount,
         lam && frameStatus,
         !vasp && !linked && !frameStatus && t('尚无可核对的轨迹匹配结果。','No verified trajectory match yet.'),
         t('输出间隔不等于丢帧，请结合写出设置判断。','Check output cadence before inferring frame loss.')];
     add(t('记录与结构帧','Records and frames'),frames.filter(Boolean).join(' · '),
-        incomplete || run.missingSteps || linked?.unmatched || vasp && positions>0 && positions<count ? 'warn' : 'info');
+        incomplete || run.missingSteps || linked?.unmatched || frameProblem || vasp && positions>0 && positions<count ? 'warn' : 'info');
     const before=previous?.settings || previous?.meta || previous;
     const keys=vasp ? [...new Set([...Object.keys(meta),'kmesh'])] :
         cp ? ['type','ensemble','timestep','targetPressure','printLevel','outputStride'] : ['kind','units','dimension','normalization','style','columns'];

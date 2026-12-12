@@ -139,11 +139,10 @@ export function mountLammpsAnalysis(root, options) {
         header.append(name);
         const actions=node('div','la-header-actions');
         const review=button(tr('结果可信度检查','Result checks'),'review',()=>{
-            const end=report.segments[segmentIndex+1]?.startLine ?? Infinity;
-            const diagnostics=report.diagnostics.filter(d=>d.line>=(segmentIndex && segment ? segment.startLine : 0) && d.line<end);
             const frameStatus=match && (match.status==='matched' ? tr('所选记录已匹配结构帧。','Selected record matched to a frame.') :
                 matchLabels[match.status]?.[english() ? 1 : 0]);
-            showReview(page,'LAMMPS',{run:segment,previous:report.segments[segmentIndex-1],diagnostics,frameStatus,reading:Boolean(reading)});
+            showReview(page,'LAMMPS',{...thermo.lammpsReviewEvidence(report,segmentIndex),frameStatus,
+                frameProblem:match && match.status!=='matched',reading:Boolean(reading)});
         });
         review.className='review-results';
         if (report) actions.append(review);
@@ -473,20 +472,24 @@ export function mountLammpsAnalysis(root, options) {
             if (disposed || !next) return;
             const prior=key();
             const replaced=next.mode==='replace';
+            if (replaced) {
+                mappings.clear();
+                selections.clear();
+                associations.clear();
+            }
             rawReport=next.report;
             report=thermo.mappedLammpsThermoReport(rawReport,mappings);
             lines=next.text?.split(/\r\n|\n|\r/);
             readSource=next.readSource;
-            const index=savedRunIndex(prior);
+            const index=replaced ? -1 : savedRunIndex(prior);
             if (replaced) {
-                associations.clear();
                 await closeSource(source);
                 source=null;segments=[];trajectoryId=null;
             }
             reading=null;
             if (report.segments.length) await switchSegment(Math.max(0,index));
             else {segment=undefined;segmentIndex=0;envelope=undefined;match=null;render();}
-            notice(replaced ? tr('日志已重写或缩短，请核对并重新关联轨迹。','The log was rewritten or shortened. Review it and link the trajectory again.') :
+            notice(replaced ? tr('日志已重写或缩短，请重新确认列设置并关联轨迹。','The log was rewritten or shortened. Check column settings and link the trajectory again.') :
                 force ? tr('已完整重读日志。','Full reread complete.') :
                 next.mode==='append' ? tr('日志已刷新。已增量解析追加内容。','Log refreshed. Parsed the appended records.') :
                 index>=0 || !prior ? tr('日志已刷新。','Log refreshed.') :
@@ -636,6 +639,8 @@ export function mountLammpsAnalysis(root, options) {
     }
     else render();
     win.addEventListener('rdt-language-change',render);
+    if (options.stateChanged) notice(tr('无法核实上次日志内容，已跳过旧设置。请重新确认列设置并关联轨迹。',
+        'The previous log content could not be verified. Check column settings and link the trajectory again.'));
     if (options.initialFocus) void focusFrame(options.initialFocus).catch(error=>notice(error.message));
     return {dispose,focusFrame};
 }

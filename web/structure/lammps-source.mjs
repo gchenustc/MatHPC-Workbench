@@ -11,6 +11,14 @@ const join=(left,right)=>{
     return bytes;
 };
 const hash=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).join(',');
+// Keep the stored preference bounded even when a server uses per-block hashes.
+const stampFor=async (size,anchors)=>({size,digest:await hash(new TextEncoder().encode(JSON.stringify(anchors)))});
+async function matchesStamp(saved,current,read) {
+    if (!saved || !Number.isSafeInteger(saved.size) || saved.size<1 || saved.size>current.size ||
+        typeof saved.digest!=='string') return false;
+    const prefix=saved.size===current.size ? current : await stampFor(saved.size,await collectAnchorHashes(read,saved.size));
+    return saved.digest===prefix.digest;
+}
 const yieldTask=()=>globalThis.scheduler?.yield?.() ?? new Promise(resolve=>setTimeout(resolve,0));
 const decode=(bytes,offset)=>new TextDecoder('utf-8',{ignoreBOM:offset>0}).decode(bytes);
 
@@ -47,7 +55,7 @@ function sourceReader(rpc,request,pages) {
 
 /** Parse only terminated physical lines. Keep a resumable checkpoint from
  * before the provisional EOF flush, including pending YAML and multi records. */
-export async function readLammpsLog({rpc,server,path,signal,previous,progress,force=false}) {
+export async function readLammpsLog({rpc,server,path,signal,previous,progress,force=false,savedStamp}) {
     const request={server,path,lammpsLive:true};
     const snapshot=await rpc('structureStat',request,signal);
     const owner={sourceToken:snapshot.source};
@@ -57,8 +65,13 @@ export async function readLammpsLog({rpc,server,path,signal,previous,progress,fo
         if (!Number.isSafeInteger(size) || size<0) throw new RangeError('无效的结构文件读取区间');
         const read=makeRemoteRangeReader(rpc,request,snapshot,owner,signal,{allowGrowth:true});
         const verified=await compareSnapshot(previous,snapshot,read);
-        if (!force && verified==='cached') {progress?.(size,size);return {...previous,mode:'cached'};}
-        const mode=force && verified!=='replace' ? 'reread' : verified;
+        if (!force && verified==='cached') {
+            const matchesSaved=await matchesStamp(savedStamp,previous.stamp,read);
+            signal.throwIfAborted();
+            progress?.(size,size);
+            return {...previous,mode:'cached',matchesSaved};
+        }
+        let mode=force && verified!=='replace' ? 'reread' : verified;
         const append=mode==='append';
         const start=append ? previous.completeBytes : 0;
         const parser=append ? previous.parser.fork() : createThermoParser(path.split('/').at(-1),true);
@@ -109,8 +122,12 @@ export async function readLammpsLog({rpc,server,path,signal,previous,progress,fo
         if (text!==undefined) text+=decode(remainder,completeBytes);
         const report=parser.fork().end(remainder.length>0);
         const anchors=await collectAnchorHashes(read,size);
+        const stamp=await stampFor(size,anchors);
+        const matchesSaved=await matchesStamp(savedStamp,stamp,read);
+        // Rewriting identical bytes may only have changed the modification time.
+        if (mode==='replace' && previous?.size===size && previous.stamp?.digest===stamp.digest) mode='reread';
         signal.throwIfAborted();
-        return {text,completeBytes,completeChars,size,mtime,anchors,mode,report,line,previousCR,parser,pages,
+        return {text,completeBytes,completeChars,size,mtime,anchors,stamp,matchesSaved,mode,report,line,previousCR,parser,pages,
             scannedBytes:size-start,readSource:sourceReader(rpc,request,pages)};
     } finally {
         if (owner.sourceToken) void rpc('structureClose',{source:owner.sourceToken}).catch(()=>{});

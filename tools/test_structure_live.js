@@ -719,6 +719,16 @@ async function exercise(cdp, f) {
             await click('.result-review button');await cdp.eval('window.rdtLocale.setLanguage("en")');
             await click('.review-results');await screenshot('195-vasp-review-en','.result-review',true);
             await click('.result-review button');await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');await back();
+            // Old snapshots can have valid source bytes but no termination evidence.
+            // A poisoned obsolete index must not become the result of an unchanged file.
+            const localCache=`(async()=>{const {readIndex,writeIndex}=await import('/structure/range-index-cache.mjs');
+                const key=JSON.stringify(['outcar',localState.room.server,'/OUTCAR']);
+                const value=await readIndex(key);`;
+            await wait('local OUTCAR persisted with current schema',localCache+'return !!value?.outcarIndexRevision;})()');
+            await cdp.eval(localCache+'delete value.outcarIndexRevision;value.output.runs[0].failed=true;await writeIndex(key,value);})()');
+            await open('OUTCAR');
+            await wait('outdated OUTCAR index was rebuilt',localCache+'return !!value?.outcarIndexRevision && !value.output.runs[0].failed;})()');
+            await back();
             await open('run-01.out');
             await wait('detect CP2K log','!!document.querySelector(".cp2k-output .review-results:enabled")');
             await click('.review-results');await wait('CP2K checks','document.querySelector(".result-review")?.textContent.includes("SCF")');
@@ -735,7 +745,32 @@ async function exercise(cdp, f) {
             await click('[data-la=reread-log]');
             await wait('force reread','document.querySelector("[data-la=notice]")?.textContent.includes("完整重读")');
             await click('.review-results');await wait('LAMMPS checks','document.querySelector(".result-review")?.textContent.includes("运行状态")');
-            await click('.result-review button');await back();
+            await click('.result-review button');
+            const sameHead='Step Temp\n0 300\n10 320\nLoop time of 1\nrun 50\nERROR: setup failed\n';
+            const changeLog=text=>fs.writeFile(path.join(demo,'log.lammps'),text);
+            const setUnits=async()=>{
+                await click('[data-la=metadata] > summary');
+                await cdp.eval('document.querySelector("[data-la=map-units]").value="metal"');
+                await click('[data-la=apply-metadata]');
+                await wait('explicit metal units','document.querySelector("[data-la=map-units]")?.value==="metal"');
+            };
+            await changeLog(sameHead);
+            await click('[data-la=refresh-log]');
+            await wait('first table remains intact','document.querySelector("[data-la=record]")?.max==="2"');
+            await click('.review-results');
+            await wait('failure in setup is separate from the preceding complete thermo table',
+                'document.querySelector(".result-review [data-status=ok]")?.textContent.includes("本段有结束记录") && document.querySelector(".result-review [data-status=error]")?.textContent.includes("原文行号 6")');
+            await click('.result-review button');
+            await setUnits();
+            await back();await open('log.lammps');
+            await wait('verified log reopens with user units','document.querySelector("[data-la=map-units]")?.value==="metal"');
+            await changeLog(sameHead.replace('320','321'));
+            await click('[data-la=refresh-log]');
+            await wait('rewrite invalidates units on refresh','document.querySelector("[data-la=map-units]")?.value==="" && document.querySelector("[data-la=notice]")?.textContent.includes("已重写")');
+            await setUnits();await back();
+            await changeLog(sameHead.replace('320','322'));await open('log.lammps');
+            await wait('rewrite invalidates units on reopen','document.querySelector("[data-la=map-units]")?.value==="" && document.querySelector("[data-la=notice]")?.textContent.includes("已跳过旧设置")');
+            await back();
             for (const file of ['XDATCAR','dump.production']) {
                 await open(file);await wait('local trajectory '+file,'!!document.querySelector(".swb-canvas")');await back();
             }
@@ -2885,6 +2920,16 @@ async function exercise(cdp, f) {
         const mappedClock=(await saves()).at(-1).text;
         assert.match(mappedClock,/verified LAMMPS thermo Time/);
         assert.ok(Math.abs(Number(mappedClock.trim().split('\n').at(-1).split('\t')[0])-100)<1e-8);
+        const beforeEdit=f.files.get(lammpsLog);
+        f.files.set(lammpsLog,beforeEdit.replace('100 .45 300','100 .65 300'));
+        await useField('.swb-msd','时间依据','log');
+        await button('计算 MSD');
+        await wait('a rewritten thermo table cannot silently change time in an open workbench',
+            'document.querySelector(".swb-msd-status")?.textContent.includes("没有已核对的日志时间")');
+        f.files.set(lammpsLog,beforeEdit);
+        await button('计算 MSD');
+        await wait('restoring the verified table makes its clock usable again',
+            'document.querySelector(".swb-msd-status")?.textContent.includes("1 条曲线")');
         await button('查看此帧 LAMMPS 日志');
         await wait('reverse link selects the mapped second run',controlExpr('segment')+'?.value==="1" && '+controlExpr('match-status')+'?.textContent.includes("帧 4")');
         await click(control('metadata')+' > summary');
@@ -5123,6 +5168,20 @@ async function exercise(cdp, f) {
     await clickText('.cp2k-output summary','当前步 · 三维结构');
     await wait('matched CP2K force and coordinate view is rendered',
         'document.querySelector(".cp2k-frame-inspector .vout-geometry")?.hidden===false');
+    await click('.cp2k-output .review-results');
+    await wait('CP2K review checks both coverage denominators',
+        '["已配对的轨迹帧","主序列中有匹配坐标的记录"].every(s=>document.querySelector(".result-review")?.textContent.includes(s))');
+    await screenshot('198-cp2k-review','.result-review',true);
+    await click('.result-review button');
+    await cdp.eval('window.rdtLocale.setLanguage("en")');
+    await click('.cp2k-output .review-results');
+    await wait('English CP2K review checks both coverage denominators',
+        '["Matched trajectory frames","Series records with matched coordinates"].every(s=>document.querySelector(".result-review")?.textContent.includes(s))');
+    await wait('English force, spin and atom matching status preserve scientific units',
+        '["Maximum absolute Mulliken spin 0.5 μB","Mulliken atom order or labels do not match","Main log forces (eV/Å)"].every(s=>document.querySelector(".cp2k-output")?.textContent.includes(s))');
+    await screenshot('199-cp2k-review-en','.result-review',true);
+    await click('.result-review button');
+    await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
     await clickText('.cp2k-output summary','当前步 · 收敛诊断');
     await wait('SCF inner iteration is visible','document.querySelector(".cp2k-scf-inspector .vout-caption")?.textContent.includes("1 次迭代")');
     await screenshot("47-cp2k-scf", ".cp2k-scf-inspector", true);

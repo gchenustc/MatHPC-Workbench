@@ -62,7 +62,8 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
     const review=button('结果可信度检查',()=>{
         const current=run() || [...runs.values()].at(-1);
         const previous=runs.get(current?.id-1);
-        showReview(root,'VASP',{run:current,previous,rows:rows(),priorRows:dataset.get(previous?.id)?.rows,reading:scanning});
+        const failedWithoutSteps=[...runs.values()].filter(item=>item.failed && !item.count && item!==current).map(item=>item.id);
+        showReview(root,'VASP',{run:current,previous,rows:rows(),priorRows:dataset.get(previous?.id)?.rows,reading:scanning,failedWithoutSteps});
     });
     review.className='review-results';
     headActions.append(review,compareButton,button('关闭分析',close));

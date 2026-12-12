@@ -8,7 +8,7 @@ Version 2.1.11 adds CP2K target-library checks by KIND, PBE0/HSE06 and ADMM pres
 
 MatHPC Workbench, formerly RemoteDrive-Term, is a local Windows workbench for remote SSH access, structure editing, job management, and results analysis. Its main uses are preparing and editing structures for first-principles calculations, analyzing VASP and CP2K outputs, and examining molecular dynamics trajectories from LAMMPS and other supported formats. Use the desktop interface to build supercells and slabs, set atom constraints, prepare CP2K inputs, plot energies, forces, stress and temperature, and export structures, figures and DAT tables. Files, Terminal, and Jobs connect to the selected remote server through SSH/SFTP. Switch between English and Simplified Chinese in **Settings → Language**.
 
-![MatHPC Workbench structure canvas and tool tabs at 960 × 700, with English controls](docs/images/175-compact-workbench-en.png)
+![Structure workbench showing a synthetic Si–O–N framework and the material picker](docs/images/211-workspace-en.png)
 
 ## What you can do
 
@@ -23,10 +23,12 @@ MatHPC Workbench, formerly RemoteDrive-Term, is a local Windows workbench for re
 | Compare CP2K inputs | Generate CP2K input → Compare inputs | Filter changes, additions, deletions and resets to documented defaults. Inspect the source lines side by side. |
 | Manage Overview entries | Overview → Research cases, Recent activity, or Recent downloads | Preview two entries per group. Remove entries from the display while preserving files, case settings, and transfer history. |
 | Manage remote calculations | Files, Terminal, Jobs, Transfers | File-system capacity, numbered copies for conflicting downloads, preview and diff, pending and allocated resources, daily core-hours |
-| Inspect and edit structures | Open a recognized structure file | Trajectories, supercells, bulk atom operations, working-copy sessions, before-and-after comparison, and PNG/TIFF at exact dimensions |
-| Control periodic images | Structure workbench → Display → Periodic images and supercell | Boundary thresholds, selective retention with automatic bonds, and symmetry selection including visible images |
-| Visualize constraints | Structure workbench → Display → Atom and bond appearance → Atom constraint appearance | Adjustable constraint rings, automatic liquid level, and optional tint for bonds and partly fixed atoms |
-| Build doped structures | Structure workbench → Edit → Substitutional doping | Manual substitutions, reproducible variants, symmetry and reference exclusions, highlighted previews, POSCAR and ExtXYZ ZIP |
+| Inspect and edit structures | Open a recognized structure file | Trajectories, supercells, bulk atom operations, working-copy sessions, before-and-after comparison, and a searchable task panel (Ctrl+K) |
+| Control periodic images | Structure workbench → Display → Periodic | Boundary thresholds, selective retention with automatic bonds, and symmetry selection including visible images |
+| Visualize constraints | Structure workbench → Display → Markers | Adjustable constraint rings, automatic liquid level, and optional tint for bonds and partly fixed atoms |
+| Build doped structures | Structure workbench → Edit → Doping | Manual substitutions, reproducible variants, symmetry and reference exclusions, highlighted previews, POSCAR and ExtXYZ ZIP |
+| Light a structure | [Display → Material](docs/user-guide.en.md#appearance) | Ten finishes, five lighting styles, adjustable highlights and contact shadows, and depth of field across atoms and bonds |
+| Prepare a figure | [Export → Image](docs/user-guide.en.md#images) | Exact-size PNG and TIFF, editable SVG and desktop PDF. Preview the vector rendering first |
 | Analyze structures and trajectories | Structure workbench → Analysis | Compare structures and study motion, diffusion, and local interactions. Check the elements and counts used in an MSD calculation or read cumulative coordination at the labeled radius. |
 | Inspect VASP output | Open OUTCAR or a case's electronic analysis | Energies, temperature, forces, moments, bands, DOS, work functions, and DAT |
 | Inspect CP2K output | Right-click the actual output → CP2K analysis | Time series, matching PDB/XYZ frames, restart comparisons, NEB, vibrations, and free energy |

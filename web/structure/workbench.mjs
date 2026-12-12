@@ -10,6 +10,9 @@ import {DEFAULT_DECIMALS, MAX_DECIMALS} from './precision.mjs';
 import {mountMsdPanel} from './msd-panel.mjs';
 import {mountLammpsPropertyPanel} from './lammps-property-panel.mjs';
 import {mountPaneTabs} from './analysis-layout.mjs';
+import {mountTaskDeck} from './task-deck.mjs';
+import {icon,mountWorkbenchShell} from './workbench-shell.mjs';
+import {lightingFor,loadSurface,mountSurfaceEditor,surfaceDefaults} from './surface-editor.mjs';
 import {mountContextHelp} from './context-help.mjs';
 import {mountRdfPanel} from './rdf-panel.mjs';
 import {mountHydrogenBonds} from './hydrogen-bond-view.mjs';
@@ -40,8 +43,6 @@ const IDENTITY = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const ATOMS_PER_PAGE = 40;
 const validColor = value => typeof value === 'string' && /^#[a-f0-9]{6}$/i.test(value);
 const validSize = value => Number.isFinite(value) && value >= .1 && value <= 5;
-const materials = [['matte','哑光'],['gloss','光泽'],['ceramic','缎面陶瓷'],['metal','金属感'],['flat','平面']];
-const lights = [['left','左上'],['right','右上'],['top','上方'],['front','正面']];
 const bondMaterials = [['cylinder','圆柱'],['solid','实线'],['dash','虚线']];
 const liquidStyles=[
   ['water','蓝绿水体',FIXED_LIQUID_COLOR,FIXED_LAYER_COLOR],
@@ -219,8 +220,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   let exportingImage = false, canvasUnavailable = false;
   const defaultCellStyle = {visible:true,color:'',line:'auto',mirrorColor:'',mirrorLine:'dash',divisions:true,width:1,opacity:1};
   const cellLineStyles=[['solid','实线'],['dash','虚线'],['dot','点线']];
-  const defaultAppearance = () => ({size:1,atomOpacity:1,depthBlur:0,depthSlope:1,ambient:.31, background:'default', custom:'#243348', styles:new Map(), cell:{...defaultCellStyle},
-    wrap:false, material:'gloss', light:'left', intensity:.72, shadows:false,
+  const defaultAppearance = () => ({...surfaceDefaults(),size:1,atomOpacity:1,background:'default',custom:'#243348',styles:new Map(),cell:{...defaultCellStyle},
+    wrap:false,
     fixedRing:{color:FIXED_OUTLINE_COLOR,width:1.5},
     fixedLayer:{enabled:false,axis:'auto',includePartial:false,includeBonds:false,liquidColor:FIXED_LIQUID_COLOR,atomTint:FIXED_LAYER_COLOR},
     bond:{material:'cylinder',width:1,opacity:1,scheme:'element',color:'#8ea5c0'}});
@@ -241,14 +242,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (cell?.width >= .5 && cell.width <= 6 && Number.isFinite(cell.width)) appearance.cell.width = cell.width;
     if (cell?.opacity >= 0 && cell.opacity <= 1 && Number.isFinite(cell.opacity)) appearance.cell.opacity = cell.opacity;
     if (typeof saved?.wrap === 'boolean') appearance.wrap = saved.wrap;
-    if (materials.some(([key]) => key === saved?.material)) appearance.material = saved.material;
-    if (lights.some(([key]) => key === saved?.light)) appearance.light = saved.light;
-    if (Number.isFinite(saved?.intensity) && saved.intensity >= 0 && saved.intensity <= 1) appearance.intensity = saved.intensity;
-    if (typeof saved?.shadows === 'boolean') appearance.shadows = saved.shadows;
+    loadSurface(appearance,saved);
     if (Number.isFinite(saved?.atomOpacity) && saved.atomOpacity>=0 && saved.atomOpacity<=1) appearance.atomOpacity=saved.atomOpacity;
-    if (Number.isFinite(saved?.depthBlur) && saved.depthBlur>=0 && saved.depthBlur<=1) appearance.depthBlur=saved.depthBlur;
-    if (saved) appearance.depthSlope=Number.isFinite(saved.depthSlope) && saved.depthSlope>=0 && saved.depthSlope<=4 ? saved.depthSlope : 1;
-    if (Number.isFinite(saved?.ambient) && saved.ambient>=0 && saved.ambient<=1) appearance.ambient=saved.ambient;
     if (validColor(saved?.fixedRing?.color)) appearance.fixedRing.color=saved.fixedRing.color;
     if (Number.isFinite(saved?.fixedRing?.width) && saved.fixedRing.width>=.5 && saved.fixedRing.width<=8)
       appearance.fixedRing.width=saved.fixedRing.width;
@@ -296,6 +291,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const displayedFrame = () => wrapForDisplay(active()).frame;
 
   const root = el('section', 'swb');
+  let shellUI;
   const help = mountContextHelp(root);
   root.setAttribute('aria-label', '结构工作台');
   const heading = el('header', 'swb-header');
@@ -321,7 +317,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     revealInspector(atomTable);
     inspectorTabs.tablist.querySelector('[aria-selected=true]')?.focus();
   }
-  const compactCanvasTools=win.matchMedia('(max-height: 560px) and (max-width: 800px), (max-width: 460px)');
+  const compactCanvasTools=win.matchMedia('(max-height: 370px)');
   let canvasToolsCollapsed;
   const canvasToolsClosed=()=>canvasToolsCollapsed ?? compactCanvasTools.matches;
   const toggleCanvasTools=button('收起画布工具',()=>setCanvasToolsCollapsed(!canvasToolsClosed()));
@@ -330,7 +326,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   headActions.append(saveSessionButton,manageSessions,toggleCanvasTools,toggleTools,close);
   heading.append(intro,headActions);
 
-  const nav = el('div', 'swb-toolbar swb-frames');
+  const nav = el('div', 'swb-toolbar swb-frames swb-timeline');
   const prev = button('上一帧', () => jump(ordinal - 1));
   const play = button('播放', togglePlayback);
   const next = button('下一帧', () => jump(ordinal + 1));
@@ -443,6 +439,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     dragPan=pan;
     rotatePan.setAttribute('aria-pressed',String(pan));
     rotatePan.textContent=pan ? '拖动：平移' : '拖动：旋转';
+    icon(rotatePan,pan ? 'move' : 'rotate',rotatePan.textContent);
     viewport.setPanMode(pan);
   }
   rotatePan.setAttribute('aria-pressed', 'false');
@@ -803,7 +800,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     boxPicking=box;
     viewport.setBoxSelection(box);
     rotatePan.disabled=box;
-    rotatePan.title=box ? '切回点选可切换左键旋转与平移。' : '';
+    rotatePan.title=box ? '切回点选可切换左键旋转与平移。' : rotatePan.textContent;
     pickPoint.setAttribute('aria-pressed',String(!box));
     pickBox.setAttribute('aria-pressed',String(box));
     hint.textContent=box ? '拖动框选 · Shift 拖动追加 · 右键拖动平移 · Delete 隐藏所选'
@@ -821,6 +818,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     controls.hidden=collapsed || canvasUnavailable;
     toggleCanvasTools.setAttribute('aria-expanded',String(!controls.hidden));
     toggleCanvasTools.textContent=collapsed ? '展开画布工具' : '收起画布工具';
+    toggleCanvasTools.title=toggleCanvasTools.textContent;
     renderImageSize();
   }
   const zoomIn = button('＋', () => viewport.zoom(1.2)), zoomOut = button('－', () => viewport.zoom(1 / 1.2));
@@ -828,7 +826,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const historyTools=el('div','swb-toolbar swb-edit-history');
   historyTools.setAttribute('role','group');historyTools.setAttribute('aria-label','编辑历史');
   historyTools.append(undo,redo,showHistory);
-  cameraControls.append(pickTools, rotatePan, zoomIn, zoomOut, button('适应窗口', () => cameraAction(()=>viewport.fit())), button('重置视图', () => cameraAction(()=>viewport.reset())),historyTools);
+  const fitView=button('适应窗口', () => cameraAction(()=>viewport.fit()));
+  const resetCamera=button('重置视图', () => cameraAction(()=>viewport.reset()));
+  cameraControls.append(pickTools,rotatePan,zoomIn,zoomOut,fitView,resetCamera,historyTools);
   displayControls.append(field('显示模式', renderMode), field('投影', projection), field('定向观察', direction),
     field('屏幕旋转轴',rotationAxis,'X 沿屏幕向右，Y 沿屏幕向上，Z 指向观察者。可旋转有晶胞或无晶胞的结构。'),
     customAngleField,rotateFixed);
@@ -857,7 +857,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const uniformClear = button('恢复自动成键', () => setUniformCutoff(0));
   uniformForm.append(field('统一成键截断',uniformValue,'重新应用截断会重算并恢复从画面删除的键。'),uniformApply,uniformClear);
   onSubmit(uniformForm, () => setUniformCutoff(uniformValue.value === '' ? 0 : uniformValue.valueAsNumber));
-  const bondStatus = el('div', 'swb-hint');
+  const bondStatus = el('div', 'swb-hint swb-bond-status');
   const bondPicked = el('div', 'swb-measure'); bondPicked.setAttribute('role', 'status');
   const cutoffForm = el('form', 'swb-toolbar');
   const cutoffA = choices([]), cutoffB = choices([]), cutoffValue = input('number', {min:0, step:'any', required:true});
@@ -902,12 +902,14 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     appearance.styles.delete(appearanceElement()); renderAppearance(true); saveAppearance(true);
   });
   displayControls.append(field('结构背景',backgroundMode),backgroundField);
-  appearanceRow.append(field('全部原子大小 (%)',atomScale));
+  const radiusProfile=choices([['balanced','均衡比例'],['classic','经典比例']]);
+  const radiusReadout=el('p','swb-radius-readout swb-hint');
+  radiusProfile.addEventListener('change',()=>{appearance.radiusProfile=radiusProfile.value;saveAppearance();});
+  appearanceRow.append(field('半径方案',radiusProfile,'均衡比例区分轻元素并控制大原子的遮挡。经典比例保留旧图大小。空间填充沿用范德华半径。'),
+    field('全部原子大小 (%)',atomScale));
   elementAppearance.append(field('元素外观',styleElement),field('元素大小 (%)',styleRadius),resetElementStyle,elementColor.panel);
   const atomOpacity=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.atomOpacity))});
-  const depthBlur=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.depthBlur))});
   appearanceRow.append(field('原子不透明度 (%)',atomOpacity,'总体默认 100%。可在下方为选中或筛选出的原子设置独立数值。'));
-  const depthControl=field('景深模糊 (%)',depthBlur,'设置远处原子和键的最大模糊强度。');
   const pairA=choices([]),pairB=choices([]);
   const applyOpacity=map=>(keys,value)=>{
     for (const key of keys) {if (value===undefined) map.delete(key);else map.set(key,value);}
@@ -962,28 +964,15 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   for (const [control,key] of [[liquidColor,'liquidColor'],[atomTint,'atomTint']]) control.addEventListener('input',()=>{
     appearance.fixedLayer[key]=control.value;syncLiquidColors();saveAppearance();
   });
-  const atomAppearanceCard=toolCard('原子外观',[appearanceRow,elementAppearance,atomOpacityEditor.form],true);
+  const atomAppearanceCard=toolCard('原子外观',[appearanceRow,elementAppearance,radiusReadout,atomOpacityEditor.form],true);
   const bondAppearanceCard=toolCard('键外观',[bondAppearance,bondOpacityEditor.form]);
   const constraintAppearance=toolCard('原子约束外观',[ringSettings,fixedLayerCard]);
   appearancePanel.append(el('summary','','原子与键外观'),atomAppearanceCard,bondAppearanceCard,constraintAppearance);
   for (const card of [appearancePanel,atomAppearanceCard,bondAppearanceCard]) card.addEventListener('toggle',refreshOpacityEditors);
-  const lightingPanel = el('details','swb-bond-settings swb-surface-controls');
-  const lightingRow = el('div','swb-toolbar');
-  const material = choices(materials), light = choices(lights);
-  material.value = appearance.material; light.value = appearance.light;
-  const intensity=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.intensity))});
-  const ambient=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.ambient))});
-  const shadows = input('checkbox',{checked:appearance.shadows});
-  const depthSlope=input('number',{min:0,max:400,step:1,value:String(100*appearance.depthSlope)});
-  lightingRow.append(field('表面材质',material,'同一表面材质和光照同时作用于原子和键。'),field('光照方向',light),field('光照强度 (%)',intensity),field('环境补光 (%)',ambient,'补充暗面光线，降低阴影反差。'),field('投影阴影',shadows));
-  const depthControls=el('div','swb-toolbar');
-  depthControls.append(depthControl,field('景深模糊斜率 (%)',depthSlope,'100% 是默认增长速度。降低数值会让模糊随深度变化得更缓，增大数值会更快达到最大强度。'));
-  lightingPanel.append(el('summary','','材质与光照'),lightingRow,depthControls);
-  material.addEventListener('change',() => {appearance.material = material.value; saveAppearance();});
-  light.addEventListener('change',() => {appearance.light = light.value; saveAppearance();});
-  shadows.addEventListener('change',() => {appearance.shadows = shadows.checked; saveAppearance();});
-  percentage(intensity,appearance,'intensity');percentage(ambient,appearance,'ambient');percentage(atomOpacity,appearance,'atomOpacity');percentage(depthBlur,appearance,'depthBlur');
-  percentage(depthSlope,appearance,'depthSlope');
+  const studio=mountSurfaceEditor({el,button,field,choices,input,commitNumber,appearance,
+    save:group=>saveAppearance(false,group)});
+  const lightingPanel=studio.panel;
+  percentage(atomOpacity,appearance,'atomOpacity');
   percentage(atomScale,appearance,'size');
   backgroundMode.addEventListener('change', () => { appearance.background = backgroundMode.value; renderAppearance(); saveAppearance(); });
   backgroundColor.addEventListener('input', () => { appearance.custom = backgroundColor.value; saveAppearance(); });
@@ -1000,7 +989,21 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   }
   const imageExportPanel = el('details', 'swb-bond-settings');
   const imageExportOptions = el('div', 'swb-toolbar');
-  const imageFormat = choices([['png','PNG'],['tiff','TIFF']]);
+  const imageFormat = choices([['png','PNG'],['tiff','TIFF'],['svg','SVG'],...(win.rdtNative?.saveAnalysisPdf ? [['pdf','PDF']] : [])]);
+  const vectorFormat=()=>['svg','pdf'].includes(imageFormat.value);
+  const vectorNote=el('p','swb-hint swb-vector-note','矢量图保留几何、文字和渐变。遮挡和浸没采用近似绘制，景深和接触阴影不写入。需保留完整光影时请选择 PNG 或 TIFF。');
+  const previewVector=button('预览矢量图',previewVectorImage);
+  const vectorDialog=el('dialog','swb-vector-dialog');
+  const vectorImage=el('img');vectorImage.alt='矢量图预览';
+  const vectorHead=el('div','swb-toolbar');
+  vectorHead.append(el('h3','','矢量图预览'),button('关闭预览',()=>vectorDialog.close()));
+  vectorDialog.append(vectorHead,vectorImage);
+  function releaseVector() {
+    if (vectorImage.src) win.URL.revokeObjectURL(vectorImage.src);
+    vectorImage.removeAttribute('src');
+  }
+  vectorDialog.addEventListener('close',releaseVector);
+  imageFormat.addEventListener('change',renderImageSize);
   const imageScale = choices([['1','1×'],['2','2×'],['3','3×'],['custom','自定义像素尺寸']]);imageScale.value='2';
   const imageWidth=input('number',{min:1,max:8192,step:1,value:'2400'});
   const imageHeight=input('number',{min:1,max:8192,step:1,value:'1800'});
@@ -1016,8 +1019,10 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const imageExportButton = button('保存图片', exportViewImage, 'swb-primary');
   const imageSize=el('p','swb-hint swb-image-size');imageSize.setAttribute('role','status');
   imageExportOptions.append(field('图片格式',imageFormat),field('图片分辨率',imageScale),
-    field('透明背景',imageTransparent), imageExportButton);
-  imageExportPanel.append(el('summary','','导出结构图片'),imageExportOptions,imageDimensions,imageSize);
+    field('透明背景',imageTransparent));
+  const imageActionsRow=el('div','swb-toolbar');
+  imageActionsRow.append(previewVector,imageExportButton);
+  imageExportPanel.append(el('summary','','导出结构图片'),imageExportOptions,imageDimensions,imageSize,vectorNote,imageActionsRow);
   const viewInfo = el('div','swb-view-info');
   const selectionBar = el('div','swb-toolbar swb-selection-status');
   const pickedAtom = el('span','swb-measure'); pickedAtom.setAttribute('role','status');
@@ -1076,35 +1081,50 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
 
   const inspectorShell=el('aside','swb-inspector-shell');
   const inspector = el('div', 'swb-inspector');
-  const findTools=button('查看结构工具',()=>{
+  function openTaskDrawer() {
+    if (!findTools.getClientRects().length) return;
     if (inspectorShell.hidden) showInspector(true);
-    inspectorShell.scrollIntoView({block:'start'});
+    root.classList.add('swb-drawer-open');
+    shellUI?.update();
+    placeEditPreview();
+  }
+  function closeTaskDrawer() {
+    root.classList.remove('swb-drawer-open');
+    shellUI?.update();
+    placeEditPreview();
+    findTools.focus({preventScroll:true});
+  }
+  const findTools=button('查看结构工具',()=>{
+    if (root.classList.contains('swb-drawer-open')) return closeTaskDrawer();
+    openTaskDrawer();
     const activeTab=inspectorTabs.tablist.querySelector('[aria-selected=true]');
     (historyPane.hidden ? activeTab : backToView)?.focus({preventScroll:true});
   },'swb-find-tools');
-  const backToView=button('返回结构视图',()=>{
-    findTools.scrollIntoView({block:'center'});
-    findTools.focus({preventScroll:true});
-  },'swb-back-to-view');
+  const backToView=button('返回结构视图',closeTaskDrawer,'swb-back-to-view');
   inspectorShell.append(inspector,historyPane);
   function showInspector(show) {
     inspectorShell.hidden=!show;
     columns.classList.toggle('swb-view-only',!show);
     toggleTools.textContent=show ? '收起工具' : '展开工具';
+    toggleTools.title=toggleTools.textContent;
     toggleTools.setAttribute('aria-expanded',String(show));
     showHistory.setAttribute('aria-expanded',String(show && !historyPane.hidden));
     if (imagePanel.open && active()) renderVisual();
     else if (show) renderAtomTable();
     renderImageSize();
+    placeEditPreview();
   }
   function revealInspector(target) {
     if (!historyPane.hidden) setHistoryOpen(false,false);
     showInspector(true);
     inspectorTabs.reveal(target);
+    taskDeck.reveal(target);
+    openTaskDrawer();
   }
   function setHistoryOpen(open,focus=true) {
     historyPane.hidden=!open;inspector.hidden=open;inspectorTabs.tablist.hidden=open;
     inspectorShell.classList.toggle('swb-showing-history',open);
+    placeEditPreview();
     if (open) {
       showInspector(true);renderHistory();
       if (focus) historyList.querySelector('[aria-current="true"]')?.focus();
@@ -1541,24 +1561,59 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   });
   if (!isTrajectory) analysisGroups[1].append(el('p','swb-analysis-note','此文件是单帧结构。打开多帧轨迹后可使用迁移轨迹、MSD 和事件分析。'));
   const atomTablePage=toolGroup('原子表',false,atomTable);
+  const measurementCard=toolCard('测量',[measurePanel]);
+  const exportCard=toolCard('导出当前帧',[exportPanel],true);
   const toolPageEntries=[
-    ['display',toolGroup('显示',true,imagePanel,cellLines,appearancePanel,lightingPanel,bondSettings,stylePresets.panel,toolCard('测量',[measurePanel]))],
+    ['display',toolGroup('显示',true,imagePanel,cellLines,appearancePanel,lightingPanel,bondSettings,stylePresets.panel,measurementCard)],
     ['atoms',atomTablePage],
     ['edit',editTools],
     ['analysis',toolGroup('分析',false,analysisOverview,...analysisGroups)],
-    ['export',toolGroup('导出',false,imageExportPanel,toolCard('导出当前帧',[exportPanel],true),batchPanel)]
+    ['export',toolGroup('导出',false,imageExportPanel,exportCard,batchPanel)]
   ];
   const toolPages=toolPageEntries.map(([,pane])=>pane);
   inspector.append(...toolPages);
+  let taskDeck;
   const inspectorTabs=mountPaneTabs(inspectorShell,'结构工作台工具',toolPages.map(pane=>({name:pane.firstElementChild.textContent,pane})),
     {onSelect:index=>{
       toolPages[index].open=true; inspector.scrollTop=0;
+      taskDeck?.sync();
+      if (root.isConnected) placeEditPreview();
       renderImageSize();
       if (root.isConnected && imagePanel.open && active()) renderVisual();
       else if (toolPages[index]===atomTablePage) renderAtomTable();
     }});
   inspectorShell.prepend(backToView);
   for (const card of inspector.querySelectorAll('details:not(.swb-tool-group)')) card.classList.add('swb-subpanel');
+  // These are regular sections inside the chosen task, not extra levels
+  // of navigation. Keep their original panel keys for saved sessions.
+  for (const section of [positionCard,atomConstraintCard,batch,fixedLayerCard]) {
+    section.open=true;
+    section.classList.add('swb-direct-section');
+    const title=section.firstElementChild;
+    title.tabIndex=-1;
+    title.setAttribute('role','heading');
+    title.setAttribute('aria-level','4');
+    title.addEventListener('click',event=>event.preventDefault());
+  }
+  taskDeck=mountTaskDeck({el,button,shell:inspectorShell,inspector,tabs:inspectorTabs,pages:toolPageEntries,
+    appearance:appearancePanel,analysisGroups,analysisOverview,onChange:()=>{
+      if (!root.isConnected) return;
+      placeEditPreview();refreshOpacityEditors();renderImageSize();
+      if (active()) renderVisual();
+    },tools:{
+      display:[['material','材质',lightingPanel],['atoms','原子',atomAppearanceCard],['bonds','键',bondAppearanceCard],
+        ['markers','约束圈',constraintAppearance],['periodic','周期镜像',imagePanel],['wire','线框',cellLines],
+        ['cutoff','成键',bondSettings],['presets','预设',stylePresets.panel],['measure','测量',measurementCard]],
+      edit:[['edit-atom','原子位置',atomCard],['constraints','约束',constraintsCard],['edit-cell','晶胞',cellCard],
+        ['doping','替位掺杂',doping?.panel],['slab','晶面建模',modeling.panel],['metadata','LAMMPS',lammpsCard]],
+      analysis:[['selection','选择集与属性着色',selectionTools.panel],['plane','晶面与晶层',planePanel],
+        ['coordination','配位分析',coordinationPanel],['symmetry','空间群与标准晶胞',symmetry.panel],
+        ['paths','原子迁移轨迹线',paths.panel],['msd','MSD 与扩散系数',msd.panel],
+        ['events','轨迹事件与局部几何',trajectoryEventPanel.panel],['atom-history','LAMMPS 原子属性历史',lammpsProperties?.panel],
+        ['rdf','RDF 与配位统计',rdf.panel],['hbond','氢键分析',hydrogen.panel],
+        ['electronic','电子结构结果',electronic.panel],['compare','并排或叠加对比',comparison.panel]],
+      export:[['frame','当前帧',exportCard],['image','结构图片',imageExportPanel],['batch','批量导出',batchPanel]]
+    }});
   const viewFields = {
     renderMode,projection,overlays,bondMic,bondLabels,measureMode,measureMic,exportFormat,exportPrecision,destination,outsideMode,mirrorStyle,
     imageFormat,imageScale,imageWidth,imageHeight,imageAspect,imageTransparent,rotationAxis,customAngle,
@@ -1635,7 +1690,12 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const refreshTaskStorage = event => { if (event.key?.startsWith(jobPrefix)) showTaskProgress(); };
   win.addEventListener('storage',refreshTaskStorage); win.addEventListener(jobEvent,showTaskProgress);
   const features = {
-    appearance:{label:'结构外观',hint:'调整原子大小、元素颜色和固定原子标记。',keywords:'背景 材质 光照 显示',target:appearancePanel},
+    appearance:{label:'结构外观',hint:'调整默认半径方案、原子大小、元素颜色和不透明度。',keywords:'颜色 半径 大小 radius size color',target:atomAppearanceCard},
+    surface:{label:'材质与光照',hint:'同步调整原子和键的质感、阴影、轮廓光和景深。',keywords:'渲染 模糊 材质 光照 立体感 render focus blur lighting material',target:lightingPanel},
+    bondLook:{label:'键外观',hint:'设置键的颜色、宽度、线型和不透明度。',target:bondAppearanceCard},
+    marker:{label:'原子约束外观',hint:'调整固定原子的约束圈和浸没颜色。',target:constraintAppearance},
+    wire:{label:'晶胞线框',hint:'设置晶胞的线型、颜色和内部子胞分界。',target:cellLines},
+    presets:{label:'样式预设',hint:'保存或应用基础样式和体系样式。',target:stylePresets.panel},
     mirrors:{label:'周期镜像与超胞',hint:'设定超胞范围和边缘补全，或逐个保留和隐藏晶胞外原子与键。',target:imagePanel},
     bonds:{label:'成键与键长',hint:'调整截断距离、键长标注和键外观。',target:bondSettings},
     measurement:{label:'距离、夹角与二面角',hint:'按顺序选取原子进行测量。',target:measurePanel.parentElement.parentElement},
@@ -1643,6 +1703,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     atoms:{label:'编辑原子位置与属性',hint:'调整选中原子的坐标、元素、类型和标签。',target:atomCard},
     constraints:{label:'原子约束',hint:'设置单个原子或一组原子的移动约束。',target:constraintsCard},
     cell:{label:'修改晶胞',hint:'预览晶格、原点和周期边界的修改。',target:cellCard},
+    planes:{label:'晶面与晶层',hint:'按米勒指数显示晶面，或按高度筛选晶层。',target:planePanel},
+    neighbors:{label:'配位分析',hint:'查看中心原子的邻居、距离与配位多面体。',keywords:'多面体 polyhedra neighbors neighbours',target:coordinationPanel},
+    changes:{label:'结构差异报告',hint:'核对工作副本中的原子、约束和晶胞变化。',action:showChanges},
+    metadata:{label:'LAMMPS 补充信息',hint:'设置单位、元素和原子类型映射。',target:lammpsCard},
+    frame:{label:'导出当前帧',hint:'选择结构格式，检查导出精度、约束和原子属性。',keywords:'CP2K VASP POSCAR XYZ CIF PDB LAMMPS',target:exportCard},
     modeling:{label:'晶面建模与矩阵超胞',short:'晶面建模',hint:'按晶面切 slab、设置真空和终止层，或做非对角扩胞。',target:modeling.panel},
     ...(doping && {doping:{label:'替位掺杂',hint:'替换画布选中的原子，或生成、预览和导出多种掺杂分布。',keywords:'掺杂 替换 dopant substitution',target:doping.panel}}),
     selection:{label:'原子选择集与属性着色',short:'原子选择集',hint:'按元素、晶层、位移或配位数筛选和着色，保存选中的原子。',target:selectionTools.panel},
@@ -1664,7 +1729,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       else exportPanel.closest('.swb-tool-card').open = true;
       target.scrollIntoView({block:'nearest'});
     }},
-    image:{label:'导出图片',hint:'按当前视角生成 PNG 或 TIFF，也可使用透明背景。',target:imageExportPanel},
+    image:{label:'导出图片',hint:'按当前视角保存 PNG、TIFF 或 SVG。桌面版还支持 PDF。',keywords:'PDF SVG 矢量图 vector',target:imageExportPanel},
     sessions:{label:'会话与编辑恢复',hint:'打开命名会话，或从多个自动保存的编辑恢复点中选择。',action:openSessions},
     tasks:{label:'任务进度',hint:'集中查看本结构的分析和导出进度。',action:() => {
       if (!taskDialog.open) taskDialog.showModal();
@@ -1673,9 +1738,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   };
   const featureGuide = mountWorkbenchGuide({el,button,input,field,reveal:revealInspector,
     quick:[features.appearance,features.selection,features.compare,features.rdf,features.modeling,features.batch,features.sessions,features.tasks],
-    groups:[['观察与测量',[features.table,features.appearance,features.mirrors,features.bonds,features.measurement]],
-      ['结构与轨迹分析',[features.selection,...(lammpsProperties ? [features.lammpsProperties] : []),...(isTrajectory ? [features.paths] : []),features.hydrogen,features.electronic,features.compare,features.rdf,features.msd,features.symmetry]],
-      ['编辑、导出与恢复',[features.atoms,features.constraints,features.cell,...(doping ? [features.doping] : []),features.modeling,features.batch,features.image,features.sessions,features.tasks]]]});
+    groups:[['观察与测量',[features.table,features.surface,features.appearance,features.bondLook,features.marker,features.mirrors,features.wire,features.bonds,features.presets,features.measurement]],
+      ['结构与轨迹分析',[features.selection,features.planes,features.neighbors,features.symmetry,...(lammpsProperties ? [features.lammpsProperties] : []),
+        ...(isTrajectory ? [features.paths,features.events,features.msd] : []),features.hydrogen,features.electronic,features.compare,features.rdf]],
+      ['编辑、导出与恢复',[features.atoms,features.constraints,features.cell,...(doping ? [features.doping] : []),features.modeling,
+        ...(lammpsCard.hidden ? [] : [features.metadata]),features.changes,features.frame,...(batchPanel.hidden ? [] : [features.batch]),features.image,features.sessions,features.tasks]]]});
   featureGuide.append(findTools);
   const editBox = section('预览结构修改');
   editBox.classList.add('swb-edit-review'); editBox.hidden = true;
@@ -1689,17 +1756,24 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     clearEdit();
   });
   const workspaceTop=el('div','swb-workspace-top');
-  workspaceTop.append(heading,summaryBar,nav);
-  root.append(workspaceTop,featureGuide,notices,editBox,columns,sessionDialog,taskDialog);
+  workspaceTop.append(heading,summaryBar);
+  shellUI=mountWorkbenchShell({el,button,root,heading,intro,frameLabel,headActions,guide:featureGuide,findTools,backToView,
+    save:saveSessionButton,manage:manageSessions,toggleControls:toggleCanvasTools,toggleTools,close,
+    openDrawer:openTaskDrawer,closeDrawer:closeTaskDrawer,inspectorShell,tabs:inspectorTabs,view,controls,
+    camera:cameraControls,display:displayControls,legend,history:historyTools,pickPoint,pickBox,drag:rotatePan,fit:fitView,
+    reset:resetCamera,undo,redo,showHistory,zoomIn,zoomOut,renderMode,background:backgroundMode,customBackground:backgroundField,
+    direction,projection,rotationAxis,customAngle,rotate:rotateFixed,nav,prev,next,stepForm,ordinalForm,summary:summaryBar});
+  root.append(workspaceTop,notices,editBox,columns,nav,sessionDialog,taskDialog,vectorDialog);
   function resizeCanvasToWindow() {
     if (!root.isConnected) return;
-    // Measure the canvas from the normal-flow columns, even when the viewport itself is sticky.
-    const canvasTop=columns.getBoundingClientRect().top+win.scrollY+canvas.offsetTop;
-    const available=Math.floor(win.innerHeight-canvasTop-16);
-    view.style.setProperty('--swb-available-canvas-height',available+'px');
+    const top=root.getBoundingClientRect().top+win.scrollY;
+    root.style.setProperty('--swb-room',Math.floor(win.innerHeight-top-10)+'px');
+    shellUI.update();
+    placeEditPreview();
   }
   const layoutObserver=typeof win.ResizeObserver==='function' ? new win.ResizeObserver(resizeCanvasToWindow) : null;
-  for (const element of [workspaceTop,featureGuide,notices,editBox,controls]) layoutObserver?.observe(element);
+  for (const element of [workspaceTop,featureGuide,notices,editBox,controls,doc.querySelector('#sidebar')])
+    if (element) layoutObserver?.observe(element);
   win.addEventListener('resize',resizeCanvasToWindow);
   root.addEventListener('keydown',event=>{
     if (event.defaultPrevented || event.repeat || event.altKey ||
@@ -1801,7 +1875,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     for (const [node,key] of sessionPanels) {
       const legacy = english && key.split(' / ').map(english).join(' / ');
       const open = panels.get(key) ?? panels.get(legacy);
-      if (typeof open==='boolean') node.open=open;
+      if (typeof open==='boolean') node.open=open || node.classList.contains('swb-direct-section');
     }
   }
   function captureSession() {
@@ -1812,7 +1886,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     const scenePicks=saveScenePicks(atoms,checkedMirrors.values(),checkedBonds.values(),{
       mirror:pickedMirrorAtom,bond:selectedBond,bondImage:selectedBondImage});
     return win.structuredClone({ordinal:draftView ? draft.ordinal : ordinal,camera:viewport.camera(),fields,panels,hidden,
-      toolTab:toolPageEntries[inspectorTabs.current()][0],periodicView:capturePeriodicView(),
+      toolTab:toolPageEntries[inspectorTabs.current()][0],toolTasks:taskDeck.capture(),periodicView:capturePeriodicView(),
       picked:picked && {id:String(picked.id),element:picked.element},pickedAtoms,scenePicks,boxPicking,dragPan,canvasToolsCollapsed,
       atomGroups:atomRows.captureState(),appearance:{...appearance,styles:[...appearance.styles]},
       particleColors:selectionTools.captureColors(),atomOpacities:[...atomOpacities],bondOpacities:[...bondOpacities],
@@ -1974,6 +2048,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     restorePeriodicView();
     setCanvasToolsCollapsed(false);
     applySessionPanels(defaultPanels);
+    taskDeck.restore();
     inspectorTabs.select(0);
     if (!historyPane.hidden) setHistoryOpen(false,false);
     showInspector(true);
@@ -2062,16 +2137,14 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     cellLine.value=appearance.cell.line;mirrorCellColor.value=appearance.cell.mirrorColor || '#657990';
     mirrorCellLine.value=appearance.cell.mirrorLine;cellDivisions.checked=appearance.cell.divisions;
     viewWrap.checked = appearance.wrap;
-    material.value = appearance.material; light.value = appearance.light;
-    intensity.value=percent(appearance.intensity);ambient.value=percent(appearance.ambient);
-    atomOpacity.value=percent(appearance.atomOpacity);depthBlur.value=percent(appearance.depthBlur);shadows.checked=appearance.shadows;
+    studio.sync();
+    atomOpacity.value=percent(appearance.atomOpacity);
     fixedLayerToggle.checked=appearance.fixedLayer.enabled;
     fixedLayerAxis.value=appearance.fixedLayer.axis;
     includePartial.checked=appearance.fixedLayer.includePartial;
     includeImmersedBonds.checked=appearance.fixedLayer.includeBonds;
     syncLiquidColors();
     ringColor.value=appearance.fixedRing.color;syncRingWidth(appearance.fixedRing.width);
-    depthSlope.value=percent(appearance.depthSlope);
     bondMaterial.value = appearance.bond.material; bondWidth.value = percent(appearance.bond.width);
     bondOpacity.value = percent(appearance.bond.opacity);
     bondColorMode.value = appearance.bond.scheme; bondColor.value = appearance.bond.color;
@@ -2146,6 +2219,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     setCanvasToolsCollapsed(typeof snapshot.canvasToolsCollapsed==='boolean' ? snapshot.canvasToolsCollapsed : undefined);
     const restoreSolo=solo.checked;
     applySessionPanels(snapshot.panels,legacyTitle);
+    taskDeck.restore(snapshot.toolTasks,!snapshot.toolTasks);
     const tabId=Number.isInteger(snapshot.toolTab) ? ['display','edit','analysis','export'][snapshot.toolTab] : snapshot.toolTab;
     if (tabId) inspectorTabs.select(toolPageEntries.findIndex(([key])=>key===tabId));
     if (!historyPane.hidden) setHistoryOpen(false,false);
@@ -2203,6 +2277,16 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   function cancelEditPreview() {
     clearEdit();modeling.clearPreview();render();
     message('已取消预览，工作副本未改变。');
+  }
+  // Keep the decision available when the originating task is no longer
+  // visible, including a phone-width drawer and the operation history.
+  function placeEditPreview() {
+    const anchor=editReview?.anchor;
+    if (!anchor) return;
+    const inline=!!anchor.getClientRects().length;
+    editBox.classList.toggle('swb-inline-edit-review',inline);
+    if (inline && anchor.nextElementSibling!==editBox) anchor.after(editBox);
+    if (!inline && editBox.parentElement!==root) columns.before(editBox);
   }
   function previewEdit(frame,text,{index=selected,showFrame=false,showImages=false,highlighted,anchor}={}) {
     clearReview();
@@ -2658,6 +2742,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   }
   function appearanceElement() { return styleElement.value === 'null' ? null : styleElement.value; }
   function renderAppearance(force = false) {
+    updateRadiusReadout();
     const element = appearanceElement(), style = appearance.styles.get(element);
     backgroundField.hidden = appearance.background !== 'custom';
     styleElement.disabled = styleRadius.disabled = !styleElement.options.length;
@@ -2667,8 +2752,19 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     renderAppearance.element = element;
     resetElementStyle.disabled = !style;
   }
-  function saveAppearance(updateLegend = false) {
-    rememberDisplay(doc.activeElement?.matches('input:not([type=checkbox])') ? doc.activeElement : undefined);
+  function updateRadiusReadout() {
+    radiusProfile.value=appearance.radiusProfile;
+    radiusProfile.disabled=renderMode.value==='spacefill';
+    const element=appearanceElement(),frame=active();
+    radiusReadout.hidden=!frame || !element || !isAngstrom(frame);
+    if (radiusReadout.hidden) return;
+    const value=displayRadius(element,renderMode.value,appearance.radiusProfile)*appearance.size*(appearance.styles.get(element)?.size ?? 1);
+    radiusReadout.replaceChildren(element+' · ',el('span','','显示半径'),' '+value.toFixed(3)+' Å');
+  }
+  renderMode.addEventListener('change',updateRadiusReadout);
+  function saveAppearance(updateLegend = false,group) {
+    updateRadiusReadout();
+    rememberDisplay(group ?? (doc.activeElement?.matches('input:not([type=checkbox])') ? doc.activeElement : undefined));
     if (updateLegend) {
       renderLegend(editReview?.showFrame ? editReview.frame : active());
       resetElementStyle.disabled = !appearance.styles.has(appearanceElement());
@@ -3071,11 +3167,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     const {enabled,axis,includePartial:partial,includeBonds,liquidColor:liquid,atomTint:tint}=appearance.fixedLayer;
     if (enabled) {
       const mode=renderMode.value;
-      const scaleKey=JSON.stringify([mode,partial,appearance.size,[...appearance.styles].map(([element,style])=>[element,style.size])]);
+      const scaleKey=JSON.stringify([mode,partial,appearance.radiusProfile,appearance.size,[...appearance.styles].map(([element,style])=>[element,style.size])]);
       if (fixedLayerCache?.frame!==frame || fixedLayerCache?.axis!==axis || fixedLayerCache.scaleKey!==scaleKey) {
         const angstrom=isAngstrom(frame);
         fixedLayerCache={frame,axis,scaleKey,model:fixedLayer(frame,{axis,includePartial:partial,radiusFor:(atom,spacing)=>
-          (angstrom ? displayRadius(atom.element,mode) : .035*spacing)*appearance.size*(appearance.styles.get(atom.element)?.size ?? 1)})};
+          (angstrom ? displayRadius(atom.element,mode,appearance.radiusProfile) : .035*spacing)*appearance.size*(appearance.styles.get(atom.element)?.size ?? 1)})};
       }
     }
     const water=enabled ? fixedLayerCache.model : null;
@@ -3309,8 +3405,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       analysisPoints:[...(layerView?.isolate ? [] : electronicView.points.filter(point=>point.anchor===undefined || shownAtom(point.anchor))),
         ...hydrogenEndpoints],
       fieldFaces:layerView?.isolate ? undefined : electronicView.faces,
-      lighting:{material:appearance.material,direction:appearance.light,intensity:appearance.intensity,shadows:appearance.shadows,
-        ambient:appearance.ambient,atomOpacity:appearance.atomOpacity,depthBlur:appearance.depthBlur,depthSlope:appearance.depthSlope},
+      lighting:lightingFor(appearance),radiusProfile:appearance.radiusProfile,
       bondStyle:appearance.bond,
       images,showPrimary,cellStyle:appearance.cell,cellGrid,physicalGrid:Boolean(expanded),interactive:!preview,projection:projection.value,
       primaryCellOnly:onlyOutside,selectedBondImage,
@@ -3790,8 +3885,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (lastDisplay && JSON.stringify(next)!==JSON.stringify(lastDisplay)) {
       if (!label) label=JSON.stringify(next.appearance.cell)!==JSON.stringify(lastDisplay.appearance.cell) ? '调整晶胞线框'
         : JSON.stringify(next.appearance.bond)!==JSON.stringify(lastDisplay.appearance.bond) ? '调整键外观'
-        : next.appearance.depthBlur!==lastDisplay.appearance.depthBlur || next.appearance.depthSlope!==lastDisplay.appearance.depthSlope
-          ? '调整景深模糊' : '调整显示';
+        : ['depthBlur','depthClear','depthSlope'].some(key=>next.appearance[key]!==lastDisplay.appearance[key])
+          ? '调整景深模糊' : ['material','light','intensity','ambient','rim','contact','highlights','renderStyle','shadows']
+            .some(key=>next.appearance[key]!==lastDisplay.appearance[key]) ? '调整材质与光照' : '调整显示';
       recordHistory({display:lastDisplay,camera,label},group);
     }
     else if (camera) recordCamera(camera,group);
@@ -4173,15 +4269,33 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       if (!disposed) renderNav();
     }
   }
+  const imageSettings=()=>({format:imageFormat.value,transparent:imageTransparent.checked && imageFormat.value!=='pdf',
+    scale:Number(imageScale.value),dimensions:customImageDimensions()});
+  async function previewVectorImage() {
+    if (previewVector.disabled || !vectorFormat()) return;
+    const request=frameRequest;
+    try {
+      const blob=await viewport.capture(imageSettings());
+      if (disposed || request!==frameRequest) return;
+      releaseVector();
+      vectorImage.src=win.URL.createObjectURL(blob);
+      await vectorImage.decode();
+      if (disposed || request!==frameRequest) {releaseVector();return;}
+      vectorDialog.showModal();
+    } catch (error) {
+      releaseVector();
+      if (!disposed) message('矢量图预览失败。'+errorText(error),true);
+    }
+  }
   async function exportViewImage() {
     if (canvasUnavailable || exportingImage || loading || !active() || typeof onExportImage !== 'function') return;
     exportingImage = true; renderNav();
     const request=frameRequest;
     try {
-      const format = imageFormat.value;
-      const blob = await viewport.capture({format,transparent:imageTransparent.checked,scale:Number(imageScale.value),
-        dimensions:customImageDimensions()});
-      const result = disposed ? false : await onExportImage({format, blob});
+      const settings=imageSettings(),{format}=settings;
+      const {width,height}=viewport.captureSize(settings.scale,settings.dimensions);
+      const blob = await viewport.capture(settings);
+      const result = disposed ? false : await onExportImage({format,blob,width,height});
       if (!disposed && request===frameRequest) message(result === false || result?.cancelled ? '已取消图片导出。' : '已保存结构图片。');
     } catch (error) {
       if (!disposed && request===frameRequest) message(`图片导出失败：${errorText(error)}`, true);
@@ -4202,11 +4316,16 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     const dimensions=customImageDimensions();
     imageDimensions.hidden=!dimensions;
     const {w,h,width,height,crop,valid}=viewport.captureSize(Number(imageScale.value),dimensions);
-    const label=valid ? `${width} × ${height} px` : dimensions ? '尺寸须为正整数，每边最多 8192 px，总计最多 1600 万像素。'
+    const pdf=imageFormat.value==='pdf';
+    const invalidPdf=pdf && valid && [width,height].some(n=>n<400 || n>5000);
+    imageTransparent.closest('label').hidden=pdf;
+    vectorNote.hidden=previewVector.hidden=!vectorFormat();
+    const label=invalidPdf ? 'PDF 每边需要 400 至 5000 px，请调整图片尺寸。' : valid ? `${width} × ${height} px` : dimensions ? '尺寸须为正整数，每边最多 8192 px，总计最多 1600 万像素。'
       : w && h ? '画面过大，请降低导出分辨率。' : '';
     if (imageSize.dataset.label!==label) {imageSize.textContent=label;imageSize.dataset.label=label;}
     imageSize.hidden=!label;
-    imageExportButton.disabled=!valid || canvasUnavailable || loading || !active() || exportingImage || typeof onExportImage!=='function';
+    previewVector.disabled=!valid || invalidPdf || canvasUnavailable || loading || !active() || exportingImage;
+    imageExportButton.disabled=previewVector.disabled || typeof onExportImage!=='function';
     const showGuide=dimensions && valid && active() && imageExportPanel.open && imageExportPanel.getClientRects().length;
     imageGuide.hidden=!showGuide;
     if (showGuide) {
@@ -4368,6 +4487,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     }
   }
   function dispose() {
+    releaseVector();
+    shellUI?.dispose();
     imageSizeObserver?.disconnect();
     layoutObserver?.disconnect();
     win.removeEventListener('resize',resizeCanvasToWindow);

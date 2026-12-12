@@ -672,6 +672,10 @@ async function exercise(cdp, f) {
             tabs.every(tab=>tab.width>0 && tab.left>=tools.left && tab.right<=tools.right+1 && tab.bottom<innerHeight-100);
     })()`;
 
+    if (process.env.RDT_STUDIO_ONLY==='1') {
+        await require('./workspace-live.cjs')({cdp,wait,click,button,clickText,field,set,screenshot,assert,canvasImage});
+        return;
+    }
     if (process.env.RDT_LOCAL_ONLY==='1' || process.env.RDT_PHASE3_ONLY==='1') {
         const room=require('../electron/local-workspace.js').createLocalWorkspace();
         const folder=await fs.mkdtemp(path.join(os.tmpdir(),'workbench-local-'));
@@ -1269,8 +1273,9 @@ async function exercise(cdp, f) {
         await clickText('.swb [role=tab]','分析');
         const categoryNames=()=>cdp.eval('[...document.querySelectorAll(".swb-analysis-category > h3")].map(x=>x.textContent)');
         assert.equal((await categoryNames()).length,4);
-        await clickText('.swb summary','原子迁移轨迹线');
+        await click('.swb-analysis-links [data-work-tool=paths]');
         assert.match(await cdp.eval('document.querySelector(".swb-trajectory-paths").innerText'),/先在画布或原子表选中/);
+        await click('.swb-analysis-back');
         await screenshot('158-analysis-navigation','.swb-analysis-overview',true);
         await cdp.eval('window.rdtLocale.setLanguage("en")');
         await wait('analysis categories are English','document.querySelector(".swb-analysis-overview").innerText.includes("Choose analysis by purpose")');
@@ -1946,7 +1951,7 @@ async function exercise(cdp, f) {
         await cdp.eval('updateReliabilityIndex({count:3,indexing:false})');
         await frame(1,0);
         console.log('PASS streaming: arrival of the first indexed frame opens it automatically');
-        const scrub=(value,type)=>cdp.eval(`(() => {const slider=document.querySelector('.swb-frames input[type=range]');slider.value=${q(String(value))};slider.dispatchEvent(new Event(${q(type)}));})()`);
+        const scrub=(value,type)=>cdp.eval(`(() => {const slider=document.querySelector('.swb-timeline input[type=range]');slider.value=${q(String(value))};slider.dispatchEvent(new Event(${q(type)}));})()`);
         await cdp.eval('window.heldReliabilityFrame=1');
         await scrub(2,'input');
         await wait('held frame read started','!!window.releaseReliabilityFrame');
@@ -2244,7 +2249,7 @@ async function exercise(cdp, f) {
         await set('原始步号','4');await button('查找');await ready();
         assert.ok((await canvasImage())===hiddenView,'looking up its step preserves hidden atoms');
         await cdp.eval(`(() => {
-            const slider=document.querySelector('.swb-frames input[type=range]');
+            const slider=document.querySelector('.swb-timeline input[type=range]');
             slider.value='2';slider.dispatchEvent(new Event('input'));
             slider.value='1';slider.dispatchEvent(new Event('change'));
         })()`);
@@ -2404,12 +2409,11 @@ async function exercise(cdp, f) {
             await button('重做');assert.equal(await cdp.eval(field('景深模糊斜率 (%)')+'.valueAsNumber'),175);
             assert.equal(await canvasImage(),slopeImage);
             await screenshot('145-depth-slope','.swb-surface-controls',true);
-            await cdp.eval(`[...document.querySelectorAll('.swb-tool-group[aria-labelledby]:not([hidden]) details')].forEach(node=>node.open=true);`);
-            await screenshot('113-depth-of-field','.swb-appearance',true);
+            await screenshot('113-depth-of-field','.swb-studio-lens',true);
             await cdp.eval('window.rdtLocale.setLanguage("en")');
-            await wait('depth control switches to English','document.querySelector(".swb-appearance").innerText.includes("Depth of field blur") || document.querySelector(".swb-surface-controls[open]")?.innerText.includes("Depth of field blur")');
+            await wait('depth control switches to English','document.querySelector(".swb-surface-controls[open] .swb-studio-lens")?.innerText.includes("Blur slope (%)")');
             await screenshot('146-depth-slope-en','.swb-surface-controls',true);
-            await screenshot('114-depth-of-field-en','.swb-appearance',true);
+            await screenshot('114-depth-of-field-en','.swb-studio-lens',true);
         }
         console.log('Depth-of-field coverage passed on both viewport renderers and in PNG export');
         return;
@@ -3633,7 +3637,7 @@ async function exercise(cdp, f) {
                 return original.call(this,data,...args);
             };
             window.restoreScrubWorker = () => { Worker.prototype.postMessage = original; };
-            const slider = document.querySelector('.swb input[type=range]');
+            const slider = document.querySelector('.swb-timeline input[type=range]');
             for (const value of ['2','1','2']) {
                 slider.value = value; slider.dispatchEvent(new Event('input'));
             }
@@ -4818,6 +4822,7 @@ async function exercise(cdp, f) {
     await button('撤销');
     assert.equal(await cdp.eval('document.querySelector(".swb-outside-list").children.length'),0,'undo restores the entire mirror batch');
     await pickMirror();
+    await click('[data-work-tool=periodic]');
     await set('晶胞外对象','kept');
     assert.equal(await cdp.eval(mirrorPickShown),false,'selection clears when only retained images are visible');
     await set('晶胞外对象','normal'); await pickMirror(); await button('保留选中的晶胞外对象');
@@ -4830,10 +4835,10 @@ async function exercise(cdp, f) {
     })()`);
     await canvasImage();
     assert.ok(await keptPixels()>0,'retained outside atom is marked while the controls are open');
-    await clickText('.swb summary','周期镜像与超胞');
+    await click('[data-work-tool=material]');
     await canvasImage();
     assert.equal(await keptPixels(),0,'the retention marker is removed when the controls close');
-    await clickText('.swb summary','周期镜像与超胞');
+    await click('[data-work-tool=periodic]');
     await setImageRadius('a',0);
     await pickMirrorAt(16.7);
     assert.match(await cdp.eval('document.querySelector(".swb-selection-status").innerText'),/ID 2.*\[1, 0, 0\]/);

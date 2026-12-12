@@ -306,7 +306,7 @@ While a cancellation request is pending, the active row shows **Canceling…**. 
 - [2.12 Split and overlay comparison](#compare)
 - [2.13 Quick sessions, named sessions, and drafts](#session)
 - [2.14 Single frame, batch ranges, precision, and names](#export)
-- [2.15 PNG, TIFF, and transparency](#images)
+- [2.15 Save PNG, TIFF, SVG or PDF](#images)
 
 <a name="open-structure"></a>
 
@@ -322,11 +322,18 @@ While a cancellation request is pending, the active row shows **Canceling…**. 
 
 If a trajectory opens before any frame has been indexed, the first complete frame appears as soon as it is available. Dragging the slider back to the displayed frame cancels a pending jump. If a link is invalid in a newly opened workbench, the warning remains visible and the first readable frame opens.
 
-![Open structures, detached windows, and frame navigation, figure 1](images/03-workbench.png)
+**Start at the canvas**
 
-![Open structures, detached windows, and frame navigation, figure 2](images/11-trajectory.png)
+- The top toolbar handles picking, box selection, rotation, panning, fitting, undo and redo. Choose **View** for projection, orientation and rotation angles. In compact windows **More tools** holds zoom and history.
+- Select **Display**, **Atom table**, **Edit**, **Analysis** or **Export**, then choose a task. The workbench retains form settings when you switch tasks. A pending preview keeps its Apply and Cancel actions.
+- Press **Ctrl+K** for **Find tools**. Try “highlights”, “coordination” or `SVG`. Enter opens the first available match. Escape closes the search or the active menu.
+- The timeline stays below the canvas. In compact windows choose **Frame tools** to jump by frame number or original step. **Analysis** groups tasks by question. Use **Back to analysis** to choose another task.
 
-![Structure workbench in English](images/82-workbench-english.png)
+![Viewport, frequently used controls and inspector](images/211-workspace-en.png)
+
+![Trajectory controls and analysis by question](images/219-analysis-deck-en.png)
+
+![Atom table alongside the canvas](images/229-table-dock-en.png)
 
 
 <a name="view"></a>
@@ -334,15 +341,15 @@ If a trajectory opens before any frame has been indexed, the first complete fram
 ### 2.2 Rotation, panning, projection, and cell lines
 
 1. Drag to rotate, pan to reposition, scroll around the pointer to zoom, and use Fit to recenter.
-2. Choose an axis view and projection as needed.
-3. In Display, toggle the cell outline and set color, width, and opacity.
+2. Choose **View** for an axis direction and perspective or orthographic projection.
+3. Under **Display → Cell**, set the outline, color, line type, width and opacity.
 4. Set the background from the viewport toolbar.
 5. In **Screen rotation axis**, choose horizontal X, vertical Y, or screen-normal Z. Type an angle in **Custom angle**, such as `5` or `-37.5`, and press Enter or select **Rotate view**. The axes are fixed to the screen, including for structures without a cell.
    Select **Collapse canvas tools** to free space over the canvas and **Expand canvas tools** to restore the controls.
 6. The **Element legend** in the toolbar above the canvas shows element colors and counts. Click the heading to collapse or expand it, and scroll horizontally when the list exceeds the available space. It stays available when the side tools are collapsed.
-7. Resize the window to change the canvas area without reopening the file. At 960 × 700, the five tool tabs sit beside the canvas. When the workbench switches to a single column, select **Go to structure tools** above the canvas and **Back to structure view** above the tools. In short, narrow windows the canvas toolbar starts collapsed and can be expanded from the header.
+7. Resize the window without reopening the structure. At 960 × 700 the five tool tabs sit beside the canvas. At smaller widths use **Go to structure tools** to open the floating inspector, then **Back to structure view** or Escape to return.
 
-![Structure workbench with English controls](images/153-workbench-en.png)
+![Trajectory tools in a narrow window](images/223-studio-narrow-en.png)
 
 ![Structure workbench in a 960 × 700 window](images/175-compact-workbench-en.png)
 
@@ -357,25 +364,45 @@ To change the size of text and controls, choose **Settings → Appearance → In
 
 ### 2.3 Atom and element appearance, material, and lighting
 
-1. In **Display → Atom and bond appearance → Atom appearance**, set the overall scale or choose an element and set its size. Expand **Element color** to see the palette and both RGB and HSL. Changing either set of values or picking a color updates the other controls and the structure.
-2. Under **Atom appearance**, set the overall opacity. It starts at 100%. Use **Selected atoms**, **Current element**, or **Atom table filter results** to apply a separate value to the matching atoms. **Use overall setting** clears those overrides. Apply or clear selected-atom color overrides in the same section.
-   Open **Atom constraint appearance** alongside **Atom appearance** to toggle the constraint rings and set their color and width. Fully and partly fixed atoms have yellow rings by default. Opaque foreground atoms hide the parts of rings they cover. Periodic images and image exports use the same rule.
-   Under **Atom constraint appearance → Fixed-layer immersion**, enable **Show immersed fixed atoms**. A valid cell and at least one confirmed periodic axis are required. The surface runs parallel to the other two lattice vectors. Auto uses the nonperiodic axis of a two-dimensional periodic slab, or c for other cells. The liquid surface rises above the highest upper edge of the atoms included in immersion. Translucent liquid fills the space below.
+1. In **Display → Atom**, set the overall scale or choose an element and set its size. Expand **Element color** to see the palette and both RGB and HSL. Changing either set of values or picking a color updates the other controls and the structure.
+2. Under **Display → Atom**, set the overall opacity. It starts at 100%. Use **Selected atoms**, **Current element**, or **Atom table filter results** to apply a separate value to the matching atoms. **Use overall setting** clears those overrides. Apply or clear selected-atom color overrides in the same section.
+   Open **Display → Markers** to toggle the constraint rings and set their color and width. Fully and partly fixed atoms have yellow rings by default. Opaque foreground atoms hide the parts of rings they cover. Periodic images and image exports use the same rule.
+   Under **Markers → Fixed-layer immersion**, enable **Show immersed fixed atoms**. A valid cell and at least one confirmed periodic axis are required. The surface runs parallel to the other two lattice vectors. Auto uses the nonperiodic axis of a two-dimensional periodic slab, or c for other cells. The liquid surface rises above the highest upper edge of the atoms included in immersion. Translucent liquid fills the space below.
    Choose **Turquoise water**, **Ice-blue gel**, **Amber resin**, or **Lavender gel**, then adjust **Liquid color** and **Immersed atom color** independently. By default the tint applies to fully fixed atoms. Enable **Tint partly fixed atoms** to include them in the tint and the automatic liquid level. Mobile atoms at the same height keep their colors. Visible periodic images inherit the tint, including outside-cell endpoints drawn by periodic bonds. PNG and TIFF use the current appearance. Structure exports write coordinates and constraints according to the chosen format.
 
    Enable **Tint immersed bonds** to tint bonds as well. The half nearest an immersed atom follows that endpoint's cell-relative liquid level and atom tint. When both endpoints are included, each half follows its own liquid level. The option is off by default, can be saved in a workbench session, and applies to image exports.
 
 ![Atom constraint appearance with an automatic liquid level and optional bond tint](images/167-immersed-bonds-en.png)
-3. Set **Depth of field blur (%)** and **Depth blur slope (%)** under **Display → Material and lighting**. The first sets the maximum blur and the second controls how quickly it increases with camera depth. A sphere or an inclined bond can show varying blur across its surface. A slope of 100% uses the default rate, lower values give a gentler transition, and 0% keeps the scene sharp. PNG and TIFF use the same settings, including transparent images.
-4. Open **Materials and lighting** to choose the shared surface material, light direction and intensity. **Satin ceramic** has broad highlights. In the two-column layout the narrower side tools end level with the bottom of the whole structure panel. Scroll inside the side tools to see expanded content.
 
-![Depth-of-field control, editing history, and independently scrolling side tools](images/114-depth-of-field-en.png)
+**Sizes and proportions**
 
-![Depth blur slope control](images/146-depth-slope-en.png)
+Go to **Display → Atom** and choose a radius profile. **Balanced** is the default for new views. Its ball-and-stick display radii for H, He, C, N and O are about 0.228, 0.308, 0.395, 0.369 and 0.343 Å. Select an element to see its scaled display radius. A minimum and maximum screen size apply at extreme zoom levels. **Classic** reproduces earlier proportions. Space filling continues to use van der Waals radii with a visual fallback for missing values.
+
+The profile only changes how the structure looks. Bond cutoffs, coordinates, measurements and exported structures stay unchanged. For background on scaled display radii and covalent radii, see [VMD graphical representations](https://www.ks.uiuc.edu/Research/vmd/vmd-1.8.7/ug.pdf#page=63) and [Cordero and colleagues](https://doi.org/10.1039/B801115J).
+
+![Element sizes, display radius, color and opacity](images/221-atom-size-en.png)
+
+**Materials and lighting**
+
+1. Select **Display → Material**. The swatches share a blue sample for comparison. Choosing one applies the same finish to atoms and bonds while preserving the assigned colors. Start with Resin for routine inspection. Ceramic and Matte soften reflections. Try Pearl, Lacquer, Gloss, Velvet, Metal or Alloy for different highlights. Flat shows the unshaded base colors.
+2. Choose Soft studio, Natural diffuse, Side light, Illustration or Classic. Set the light direction, then tune intensity, fill light, highlights, rim light and contact shadows. Increase fill to soften dark areas. Reduce highlights for very bright surfaces. Cast shadows can be switched on independently.
+3. Zoom in, choose **Lacquer** and **Side light**, then set contact shadows to 70%. Look at the junction between a bond and an atom. **Reset lighting** restores the material, light and focus defaults while keeping sizes, colors and opacity. Older styles load with classic lighting and radii.
+
+![Lacquer with side lighting at close range](images/225-studio-closeup-en.png)
+
+**Keep the foreground sharp**
+
+In **Depth of field**, try 42% blur, 17% in focus and a 132% blur slope. The in-focus range starts at the front. Raise it to keep more layers sharp. Raise the slope to reach maximum blur sooner. A zero blur or slope switches the effect off. The default slope is 100%. A scene needs depth separation for the effect to show.
+
+The normal renderer uses the depth of each visible surface pixel. Blur can change across a sphere or along a tilted bond. Contact shadows use opaque surfaces. Very large scenes and low-memory devices can fall back to banded focus and omit contact shadows. Labels and controls stay sharp.
+
+![Depth of field across atoms and bonds](images/213-lighting-en.png)
+
+![Blur slope in a two-layer test](images/146-depth-slope-en.png)
 
 ![Fixed-atom markers ordered from fully visible to fully covered](images/121-fixed-atom-occlusion.png)
 
-Open **Display → Style presets**. Enter a name, choose the scope, and select **Save style**. Open another structure and apply it from **Saved styles**.
+Open **Display → Presets**. Enter a name, choose the scope, and select **Save style**. Open another structure and apply it from **Saved styles**.
 
 - **Basic style** works across structures. It includes cell lines, atom and bond appearance, element-specific colors and sizes, materials, and lighting.
 - **System style** also includes rotation, zoom, pan, outside-cell atom style, bond cutoffs, image ranges, projection, and filters. Apply it to structures with the same elements, periodic axes and length units. Framing scales with the target structure and canvas. Per-atom, per-bond and retained-object settings also require matching atom IDs, elements and order. Older presets still apply their saved appearance. Set a view and save under the same name to add camera framing. Presets are stored locally.
@@ -400,7 +427,7 @@ When multiple workbench windows are open, saving or deleting a style updates the
 1. Enable bond detection in Display → Bonds and lengths.
 2. Tune the cutoff and turn on bond-length labels when needed.
 3. A LAMMPS dump may contain coordinates only, so infer its bonds by distance.
-4. In **Display → Atom and bond appearance → Bond appearance**, set bond width, color, style, and overall opacity. Set a separate opacity for the selected bond or for bonds matching an element pair, touching selected atoms, or with both ends matching the atom-table filters.
+4. In **Display → Bonds**, set bond width, color, style, and overall opacity. Set a separate opacity for the selected bond or for bonds matching an element pair, touching selected atoms, or with both ends matching the atom-table filters.
 5. Follow Measure to pick two, three, or four atoms for a distance, angle, or dihedral.
 6. Pick visible periodic images directly. **Direct Cartesian** uses the displayed positions and shows each image's lattice offset. **Minimum image (MIC)** uses the shortest periodic displacement. If hiding an object or changing a boundary threshold removes a point from view, the measurement drops that point.
 
@@ -621,20 +648,25 @@ If cell dimensions or angles become invalid at PDB precision, choose CIF or Exte
 
 <a name="images"></a>
 
-### 2.15 PNG, TIFF, and transparency
+### 2.15 Save PNG, TIFF, SVG or PDF
 
-1. Set the crop, background, cell, and visible objects.
-2. Close temporary selection or marking tools and open Export structure image.
-3. Choose PNG or TIFF, resolution multiplier, and background transparency. Check the final pixel dimensions beside the controls.
-4. Save and inspect the file.
+1. Set the camera, background, cell and visible objects. Leave any temporary marking mode that you want to exclude. Open **Export → Image**.
+2. Choose a format and scale, or select **Custom pixel dimensions** and enter an exact size such as `2400 × 1800`. Lock the aspect ratio to link the two fields. The dashed outline marks the centered crop. Pan, rotate or zoom to compose the figure.
+3. Check the dimensions and select **Save image**. PNG, TIFF and SVG support transparent backgrounds. Choose **Preview vector image** to inspect SVG or PDF before saving. The checkerboard indicates transparency and stays out of the file. PDF uses the current background. The image captures the frame visible when you click Save.
 
-Choose **Custom pixel dimensions** to enter an exact size, such as `2400 × 1800`. Lock the aspect ratio to link both values. The dashed frame shows the centered area that will be exported. Pan, rotate, or zoom the structure to compose the image.
+| Goal | Format | Result |
+|---|---|---|
+| Preserve fine lighting or transparency | PNG or TIFF | Rendered at output resolution with current depth of field and contact shadows. Large images use tiles |
+| Edit individual objects | SVG | Circles for atoms, paths for bonds and cell lines, editable gradients and text |
+| Place in a manuscript | PDF on desktop | Single page from the vector preview. Each side must be 400 to 5000 px |
 
-The image uses the canvas at the time you click Save. If you navigate to another frame while the save finishes, the newer frame-navigation message stays visible.
+All formats have a limit of 8192 px per side and 16 million pixels overall. Vector rendering approximates occlusion, reflection and immersion. It omits per-pixel focus and contact shadows. If the vector file is too large, hide unneeded objects or use PNG. Image export leaves the source structure intact.
 
-![PNG, TIFF, and transparency, figure 1](images/17-image-export.png)
+![Structure image export settings](images/217-structure-vector-en.png)
 
-![Custom image dimensions and the crop guide](images/142-custom-image-size-en.png)
+![Transparent SVG preview](images/227-vector-preview-en.png)
+
+![Custom dimensions and crop guide](images/142-custom-image-size-en.png)
 
 
 <a name="trajectory-analysis"></a>

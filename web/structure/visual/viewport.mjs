@@ -1,7 +1,12 @@
 import {add, sub, norm, dot} from './bonds.mjs';
 import {elementStyle, displayRadius, hasFixedAxis, FIXED_OUTLINE_COLOR} from './elements.mjs';
 import {encodeTiff} from './image-export.mjs';
-import {bondCenterDepth,bondDashVisible,createSurfaceBuffer,createSurfaceLighting,mayRenderDepth} from './surface-depth.mjs';
+import {bondCenterDepth,bondDashVisible,bondTilt,mayRenderDepth} from './surface-depth.mjs';
+import {createSurfaceLighting,defaultSurface,lamps,paintSwatch} from './materials.mjs';
+import {createSurfaceRenderer} from './surface-renderer.mjs';
+import {createVectorContext} from './vector-context.mjs';
+import {depthBlurFraction} from './lens.mjs';
+export {depthBlurFraction} from './lens.mjs';
 import {FIXED_LAYER_COLOR,FIXED_LAYER_STRENGTH,FIXED_LIQUID_COLOR,immersesAtom,immersionCoverage,mixImmersion} from './fixed-layer.mjs';
 import {observeCanvasResize} from '../canvas-resize.mjs';
 
@@ -36,28 +41,11 @@ export const PRIMARY_IMAGE = {shift:[0, 0, 0], delta:[0, 0, 0]};
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const FOCUS_BANDS = 8;
 const MAX_DEFOCUS = 16;
-export function depthBlurFraction(z,nearZ,depthSpan,slope=1) {
-  const depth=(nearZ-z)/Math.max(.28,depthSpan);
-  return clamp((depth-.08)*slope/.92,0,1);
-}
-const LIGHT = {left:[-.34,-.38],right:[.34,-.38],top:[0,-.42],front:[0,0]};
-const SURFACE = {matte:[.36,.40,.34],gloss:[.90,.46,.46],ceramic:[.56,.50,.24],metal:[.98,.31,.70]};
 
 function shade(color, amount) {
   const target = amount < 0 ? 0 : 255, strength = Math.abs(amount);
   const channels = [1,3,5].map(i => parseInt(color.slice(i,i+2),16));
   return `rgb(${channels.map(v => Math.round(v+(target-v)*strength)).join(',')})`;
-}
-
-function sphereColor(ctx,x,y,r,color,material,[dx,dy],intensity) {
-  if (!SURFACE[material] || !intensity) return color;
-  const [shine,falloff,dark] = SURFACE[material];
-  const gradient = ctx.createRadialGradient(x+r*dx,y+r*dy,0,x,y,r);
-  gradient.addColorStop(0,shade(color,shine*intensity));
-  gradient.addColorStop(falloff,shade(color,.10*intensity));
-  gradient.addColorStop(.76,color);
-  gradient.addColorStop(1,shade(color,-dark*intensity));
-  return gradient;
 }
 
 function cellCorners(frame) {
@@ -108,7 +96,8 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
   let stopped = false, raf = null, center = [0, 0, 0], extent = 1, hits = [], bondHits = [], pathHits = [], drag = null;
   let orientation=initialOrientation(),zoom=1,panX=0,panY=0;
   const sprites = new Map();
-  let surfaceKey,depthCanvas,depthContext,buffer,focusPixels,focusBands,depthHits=false;
+  const renderSurfaces=createSurfaceRenderer(canvas.ownerDocument);
+  let surfaceKey,depthCanvas,depthContext,depthHits=false;
   let guideCanvas,wetSprite,wetMask;
   const schedule = () => { if (!stopped && ctx && raf === null) raf = win.requestAnimationFrame(draw); };
   const camera = () => ({orientation:orientation.map(row=>[...row]),zoom,panX,panY,extent,center:[...center]});
@@ -295,20 +284,22 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     const {color:fixedColor=FIXED_OUTLINE_COLOR,width:fixedWidth=1.5}=options.fixedRing ?? {};
     const fixedLayer=options.fixedLayer, untouchedDisks=[];
     const waterNormal=fixedLayer && rotate(fixedLayer.normal);
-    const {material='gloss',direction='left',intensity=.72,ambient=.31,shadows=false,atomOpacity=1,
-      depthBlur:blurAmount=0,depthSlope=1}=options.lighting ?? {};
+    const {material=defaultSurface.material,direction='left',intensity=defaultSurface.intensity,ambient=.31,shadows=false,atomOpacity=1,
+      renderStyle='studio',highlights=1,rim=defaultSurface.rim,contact=defaultSurface.contact,
+      depthBlur:blurAmount=0,depthSlope=1,depthClear=.08}=options.lighting ?? {};
     const depthBlur=depthSlope>0 ? blurAmount : 0;
-    const lamp = LIGHT[direction] ?? LIGHT.left;
-    const lighting = {lamp,intensity,ambient};
+    const lamp = lamps[direction] ?? lamps.left;
+    const physicalScale = options.angstrom ? scale / extent : 15 * Math.sqrt(zoom);
+    const lighting = {lamp,intensity,ambient,renderStyle,highlights,rim,scale,contact:material==='flat' ? 0 : contact,
+      centerX:w/2+panX,centerY:h/2+panY,contactRadius:clamp(.18*physicalScale,3,18)};
     const {cssOf} = createSurfaceLighting(lighting);
-    const appearanceKey = [material,direction,intensity,ambient].join('|');
+    const appearanceKey = [material,direction,intensity,ambient,renderStyle,highlights,rim].join('|');
     if (surfaceKey !== appearanceKey) {sprites.clear(); surfaceKey = appearanceKey;}
     const bondStyle = options.bondStyle ?? {};
     const bondOpacity = bondStyle.opacity ?? 1, bondMaterial = bondStyle.material ?? 'cylinder';
     const showBonds = renderMode === 'ball-stick' && (bondOpacity > 0 || options.bondOpacityFor) && bonds.length > 0;
-    const physicalScale = options.angstrom ? scale / extent : 15 * Math.sqrt(zoom);
     const atomColor = (atom,index) => options.atomColor?.(atom,index) || styles?.get(atom.element)?.color || elementStyle(atom.element).color;
-    const radius = (p, atom) => clamp(Math.max(2.6, displayRadius(atom.element, renderMode) * physicalScale * p.depth)
+    const radius = (p, atom) => clamp(Math.max(2.6, displayRadius(atom.element,renderMode,options.radiusProfile) * physicalScale * p.depth)
       * size * (styles?.get(atom.element)?.size ?? 1) * (options.atomScale?.(atom) ?? 1), 1, 150);
     const atomVisible = i => !visible || visible.has(i);
     const mirrorStyle=options.mirrorStyle ?? 'dash';
@@ -461,6 +452,20 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       const cuts = new Set([lo,hi]);
       if (lo<.5 && hi>.5) cuts.add(.5);
       const bondRadius=(width/2)/(scale*midpoint.depth), worldRadius=bondRadius*extent;
+      const tilt=bondTilt(first,second,scale);
+      // Extend the depth-tested cylinder under the sphere. An endpoint cut
+      // exactly at its silhouette leaves two square gaps on thicker bonds.
+      const joint=(radius,nearer)=>{
+        const tube=Math.min(.8*radius,width/2);
+        const chord=Math.sqrt(radius*radius-tube*tube);
+        const inset=nearer ? chord : chord*tilt.cosine-tube*Math.abs(tilt.sine);
+        return Math.max(.12*radius,inset-.5)/length;
+      };
+      const solid=baseOpacity===1 && image===PRIMARY_IMAGE && bondMaterial!=='dash';
+      const atomSolid=(atom,index)=>(options.atomOpacityFor?.(atom,index) ?? atomOpacity)===1 &&
+        !options.isOutsideAtom?.(index,PRIMARY_IMAGE.shift);
+      const begin=solid && atomSolid(a,bond.i) ? joint(lo*length,dz<=0) : lo;
+      const finishAt=solid && !targetShift.some(Boolean) && atomSolid(b,bond.j) ? 1-joint(targetRadius,dz>=0) : hi;
       const tint=fixedLayer?.atomTint ?? FIXED_LAYER_COLOR;
       const wetStarts=fixedLayer?.includeBonds && !active && [a,b].map(atom=>
         immersesAtom(atom,fixedLayer.includePartial) ? fixedLayer.distance(atom.position) : undefined);
@@ -511,8 +516,11 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
         if (material==='flat' || !intensity) return color;
         const rx=nx*width/2,ry=ny*width/2;
         const gradient=target.createLinearGradient(midpoint.x-rx,midpoint.y-ry,midpoint.x+rx,midpoint.y+ry);
-        for (const normal of [-1,-.75,-.5,-.25,0,.25,.5,.75,1])
-          gradient.addColorStop((normal+1)/2,cssOf(color,nx*normal,ny*normal,Math.sqrt(1-normal*normal),material));
+        for (const normal of [-1,-.94,-.84,-.72,-.6,-.5,-.4,-.3,-.2,-.1,0,.1,.2,.3,.4,.5,.6,.72,.84,.94,1]) {
+          const front=Math.sqrt(1-normal*normal);
+          gradient.addColorStop((normal+1)/2,cssOf(color,nx*normal-ny*tilt.sine*front,
+            ny*normal+nx*tilt.sine*front,front*tilt.cosine,material));
+        }
         return gradient;
       }
       const shadowPoint=point=>({x:point.x-lamp[0]*width*.6,y:point.y+(.42-lamp[1]*.6)*width,z:point.z-width/(scale*point.depth),depth:point.depth});
@@ -523,8 +531,10 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
         const opacity=orderStyle?.opacity!=null ? orderStyle.opacity*baseOpacity : baseOpacity*(image===PRIMARY_IMAGE ? 1 : .66);
         const focusZ=at(middle).z;
         const side=middle<.5 ? 0 : 1;
-        const wet=wetStarts && wetStarts[side]!==undefined ? {normal:waterNormal,color:tint,from:wetOffset(start,side),to:wetOffset(end,side)} : undefined;
-        const surface={kind:'bond',a:from,b:to,r:width*.5+(active ? 1.5 : 0),dz:bondRadius,focusZ,immersion:wet,
+        const t0=start===lo ? begin : start,t1=end===hi ? finishAt : end;
+        const wet=wetStarts && wetStarts[side]!==undefined ? {normal:waterNormal,color:tint,from:wetOffset(t0,side),to:wetOffset(t1,side)} : undefined;
+        const surface={kind:'bond',a:start===t0 ? from : at(t0),b:end===t1 ? to : at(t1),tilt,
+          r:width*.5+(active ? 1.5 : 0),dz:bondRadius/Math.max(.35,tilt.cosine),focusZ,immersion:wet,
           color:active ? '#fce282' : color,material,opacity,offset:(start-lo)*length,
           dash:!orderStyle && bondMaterial==='dash' ? [Math.max(3,width*2.4),Math.max(2,width*1.2)] : null};
         const shadow=shadows && image===PRIMARY_IMAGE && width>=2 ? {...surface,a:shadowPoint(from),b:shadowPoint(to),
@@ -552,8 +562,9 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
           target.setLineDash([]);target.lineDashOffset=0;target.globalAlpha=1;
         }
         objects.push({z:focusZ,paintBase,draw:order=>{
-          if (live) bondHits.push({from,to,bond,order,width,shift:image.shift,dash:surface.dash,offset:surface.offset,
-            radius:useDepth ? surface.r : width/2+(active ? 2 : 0), depthRadius:surface.dz});
+          if (live) bondHits.push({from:useDepth ? surface.a : from,to:useDepth ? surface.b : to,
+            bond,order,width,shift:image.shift,dash:surface.dash,offset:surface.offset,
+            radius:useDepth ? surface.r : width/2+(active ? 2 : 0),depthRadius:useDepth ? surface.dz : bondRadius});
           if (!compositedBase) paintBase(ctx);
         }});
       }
@@ -676,8 +687,8 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       for (const object of objects) if (object.paintBase) includeFocusDepth(object.z);
     }
     const depthSpan=nearZ-farZ;
-    const defocus=depthBlur>0 && depthSpan>1e-6 && typeof ctx.filter==='string';
-    const bandFor=z=>Math.round((FOCUS_BANDS-1)*depthBlurFraction(z,nearZ,depthSpan,depthSlope));
+    const defocus=depthBlur>0 && depthSpan>1e-6;
+    const bandFor=z=>Math.round((FOCUS_BANDS-1)*depthBlurFraction(z,nearZ,depthSpan,depthSlope,depthClear));
     const drawBand=index=>{
       ctx.save();
       if (index) {
@@ -715,46 +726,20 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     };
     objects.sort((a,b)=>a.z-b.z || Number(Boolean(a.opaque))-Number(Boolean(b.opaque)));
     const canLayer=surfaces.length && ctx.drawImage;
-    const canRenderDepth=canLayer && mayRenderDepth(w,h,surfaces);
-    if (canLayer && (defocus || canRenderDepth)) {
-      try {
-        if (!depthCanvas) {
-          depthCanvas=canvas.ownerDocument.createElement('canvas');depthContext=depthCanvas.getContext('2d');
-        }
-        if (depthContext) {
-          const ratio=Math.min(live ? 1.35 : 1.65,Math.sqrt(1050000/(w*h)),
-            live ? Math.max(1.18,win.devicePixelRatio || 1) : 1.25);
-          const width=Math.max(2,Math.round(w*ratio)),height=Math.max(2,Math.round(h*ratio));
-          if (depthCanvas.width!==width) depthCanvas.width=width;
-          if (depthCanvas.height!==height) depthCanvas.height=height;
-          if (canRenderDepth && depthContext.createImageData && depthContext.putImageData) {
-            buffer ||=createSurfaceBuffer();
-            const image=depthContext.createImageData(width,height);
-            if (defocus) {
-              const size=width*height;
-              if (focusPixels?.length!==size) {focusPixels=new Float32Array(size);focusBands=new Uint8Array(size);}
-              const data=buffer.paint(width,height,w,h,surfaces,{lighting,depthOutput:focusPixels});
-              const painted=new Uint32Array(data.buffer),layerPixels=new Uint32Array(image.data.buffer);
-              const activeBands=new Set();
-              for (let i=0;i<size;i++) {
-                const band=painted[i] ? bandFor(focusPixels[i]) : 255;
-                focusBands[i]=band;
-                if (band!==255) activeBands.add(band);
-              }
-              for (let index=FOCUS_BANDS-1;index>=0;index--) if (activeBands.has(index)) {
-                for (let i=0;i<size;i++) layerPixels[i]=focusBands[i]===index ? painted[i] : 0;
-                depthContext.putImageData(image,0,0);
-                drawBand(index);
-              }
-            } else {
-              image.data.set(buffer.paint(width,height,w,h,surfaces,{lighting}));
-              depthContext.putImageData(image,0,0);
-              drawBand(0);
-            }
-            compositedBase=useDepth=true;
-          }
-        }
-      } catch { /* Large or unsupported surfaces use the bounded canvas drawing path. */ }
+    // The disc filter uses the visible depth of each pixel. The banded
+    // painter below is only a last resort when the depth path is unavailable.
+    const canRenderDepth=canLayer && (mayRenderDepth(w,h,surfaces) || defocus && surfaces.length<=12000);
+    if (canRenderDepth) {
+      const lens=defocus ? {amount:depthBlur,nearZ,span:depthSpan,slope:depthSlope,clear:depthClear} : null;
+      try {compositedBase=useDepth=renderSurfaces(ctx,w,h,surfaces,lighting,lens,live,drag?.moved);}
+      catch { /* Keep canvas-only hosts and devices with limited memory usable. */ }
+    }
+    if (!compositedBase && canLayer && defocus && typeof ctx.filter==='string') {
+      if (!depthCanvas) {
+        depthCanvas=canvas.ownerDocument.createElement('canvas');depthContext=depthCanvas.getContext('2d');
+      }
+      const ratio=Math.min(1.35,Math.sqrt(1050000/(w*h)),live ? Math.max(1,win.devicePixelRatio || 1) : 1.25);
+      depthCanvas.width=Math.max(2,Math.round(w*ratio));depthCanvas.height=Math.max(2,Math.round(h*ratio));
     }
     if (!compositedBase && defocus && depthContext) {
       const bands=fallbackBands();
@@ -818,11 +803,11 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       if (sprites.has(color)) return sprites.get(color);
       if (sprites.size >= 128) sprites.clear();
       const sprite = canvas.ownerDocument.createElement('canvas');
-      sprite.width = sprite.height = 160;
+      sprite.width = sprite.height = 176;
       const brush = sprite.getContext('2d');
       if (!brush) return null;
-      brush.fillStyle = sphereColor(brush,80,80,79,color,material,lamp,intensity);
-      brush.beginPath(); brush.arc(80,80,79,0,2*Math.PI); brush.fill();
+      try { if (!paintSwatch(sprite,color,material,lighting)) return null; }
+      catch {return null;}
       sprites.set(color,sprite);
       return sprite;
     }
@@ -832,8 +817,9 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       const width=Math.max(2,Math.round(w*pixelRatio)),height=Math.max(2,Math.round(h*pixelRatio));
       if (guideCanvas.width!==width) guideCanvas.width=width;
       if (guideCanvas.height!==height) guideCanvas.height=height;
-      const guide=guideCanvas.getContext('2d');
-      if (!guide || !ctx.drawImage) return;
+      const guide=ctx.isVector===true ? ctx : guideCanvas.getContext('2d');
+      if (!guide || ctx.isVector!==true && !ctx.drawImage) return;
+      if (ctx.isVector===true) ctx.beginLiquid(untouchedDisks);
       guide.setTransform(width/w,0,0,height/h,0,0);
       guide.clearRect(0,0,w,h);
       const liquid=fixedLayer.liquidColor ?? FIXED_LIQUID_COLOR;
@@ -869,6 +855,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
         guide.lineWidth=kind==='top' ? 1.25 : .8;guide.stroke();
         if (world) drawRipples(world);
       }
+      if (ctx.isVector===true) {ctx.endLiquid();return;}
       if (untouchedDisks.length) {
         guide.globalCompositeOperation='destination-out';
         guide.globalAlpha=1;
@@ -949,10 +936,12 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       if (p.surfaceRing) {
         target.strokeStyle = color; target.lineWidth = p.sampled ? 0.85 : 1.5;
         target.setLineDash([3, 2]); target.stroke(); target.setLineDash([]);
+      } else if (target.isVector===true) {
+        target.atom(p,color,material,lighting);
       } else {
         const sprite = p.immersion ? immersedSprite(color,p.immersion) : spriteFor(color);
         if (sprite) target.drawImage(sprite,p.x-p.r,p.y-p.r,2*p.r,2*p.r);
-        else {target.fillStyle=sphereColor(target,p.x,p.y,p.r,color,material,lamp,intensity);target.fill();}
+        else {target.fillStyle=color;target.fill();}
       }
       if (p.ghostOutline) {
         target.globalAlpha=p.ghostOutline;target.strokeStyle=color;target.lineWidth=p.sampled ? .85 : 1.5;
@@ -1138,7 +1127,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     drag=null;
     canvas.classList.remove('is-dragging');
     if (gesture.box) onBoxRect?.(null);
-    if (!gesture.box && gesture.moved) onCameraChange?.(gesture.before);
+    if (!gesture.box && gesture.moved) {schedule();onCameraChange?.(gesture.before);}
     if (event.type!=='pointerup') return;
     if (options.interactive===false) {if (gesture.pick && !gesture.moved) onBlockedPick?.();return;}
     if (gesture.box && gesture.moved) {
@@ -1239,6 +1228,11 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       const {w,h,width,height,crop,valid}=captureSize(scale,dimensions);
       if (!valid) {
         throw new Error('画面过大，请降低导出分辨率。');
+      }
+      if (format==='svg' || format==='pdf') {
+        const vector=createVectorContext({width,height,crop},ctx,format==='pdf' ? 16*1024*1024 : undefined);
+        paint(vector,w,h,transparent && format==='svg',false);
+        return new Blob([vector.finish()],{type:'image/svg+xml;charset=utf-8'});
       }
       const output = canvas.ownerDocument.createElement('canvas');
       output.width = width; output.height = height;

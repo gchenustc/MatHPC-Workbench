@@ -126,3 +126,12 @@
 验收使用合成数据和本机 SSH 回环，未连接实际集群。`tools/test_research.js` 覆盖 18 个专项，全套 Node 测试 305 项通过，15 项因外部样本或工具未配置而跳过。`RDT_PHASE3_ONLY=1` 运行 `tools/test_structure_live.js`，专项脚本为 `tools/research-live.cjs`。复验了两种语言、四种弹窗尺寸、同大小日志改写、混合单位、取消、多段日志、导出及 Slurm/PBS 模拟作业。完整 Edge、离线、可靠性、12 组尺寸及缩放、CP2K、LAMMPS、周期边界和原子表回归通过。手册图 200–209 使用独立的演示配置。`tools/test_sftp_writes.js` 另验批量只读不覆盖最近访问及普通打开记录。
 
 沿用发布版本 2.1.11。桌面路径仍为 `E:\app\RemoteDrive\RemoteDrive-Term-App`，来源提交见安装根目录的 `LOCAL-SOURCE-COMMIT.txt`。只做本地提交和桌面安装，等用户明确要求后再从 `v2.1.11` 汇总发布改动。
+
+### 结构工作台布局与出图
+
+1. `web/structure/workbench-shell.mjs` 管理画布常用工具、搜索、弹出菜单及底部轨迹条。`task-deck.mjs` 管理显示、原子表、编辑、分析、导出任务和旧会话映射。窄窗口的工具抽屉、焦点与内滚动样式在 `workspace.css`。子任务按钮保持挂载，切换语言时不遗漏隐藏任务。
+2. `surface-editor.mjs` 管理十种材质、五种风格、光照与景深设置。旧会话缺少渲染风格字段时读取经典光照与显示半径。新比例只影响显示，成键和结构数据沿用原始值。约束和浸没沿用现有编辑模型。
+3. `visual/materials.mjs` 为原子、键与样片提供相同的光照。`soft-shadows.mjs` 和 `surface-depth.mjs` 绘制软阴影及可见表面。`lens.mjs` 逐像素控制弥散半径，预乘颜色并校正实心区域的不透明度。`surface-renderer.mjs` 对高分辨率图片重叠分块。非常大的场景和受限设备有简化绘制。
+4. `visual/vector-context.mjs` 输出可编辑 SVG，桌面 PDF 复用原生矢量打印通道。矢量图采用渐变及近似遮挡，省略接触阴影与景深。保留所有渲染细节时用 PNG 或 TIFF。SVG 支持透明背景，PDF 使用当前背景。
+5. `tools/test_material_studio.js` 覆盖显示半径、旧会话、光照、弥散、接缝与 SVG。设置 `RDT_STUDIO_ONLY=1` 运行 `tools/test_structure_live.js` 验证实际点按、七组窗口和语言切换。双语操作手册的 210 至 229 号图片由合成数据生成。隔离桌面窗口测试写出 2400 × 1600 的四种文件，普通结构 PDF 内有渐变对象且未嵌入位图。
+6. 此次继续沿用 2.1.11。在桌面其他界面重构、打包和安装后核对最终提交。暂不更新发布说明、推送或打标签。

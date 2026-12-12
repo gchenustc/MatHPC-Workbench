@@ -1,4 +1,4 @@
-// Indexed by atomic number. Sources and display fallbacks: see README.md in this directory.
+// Indexed by atomic number. Covalent distances follow Cordero et al., doi:10.1039/B801115J.
 const symbols = ('X H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr ' +
   'Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu ' +
   'Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt ' +
@@ -26,11 +26,20 @@ export function elementStyle(label) {
 }
 export const elementSymbol=number=>symbols[number] ?? 'X';
 
-export function displayRadius(element, mode) {
+export function displayRadius(element, mode, profile='balanced') {
   const style = elementStyle(element);
   // Fallbacks are visual only; missing radii never cause automatic bond inference.
   if (mode === 'spacefill') return style.vdw ?? (style.covalent == null ? 1.5 : style.covalent * 1.25);
   const ballStick = mode === 'ball-stick';
+  // Visual scales only. Keep C/N/O distinguishable, compress the upper end
+  // gently and leave room for a bond next to H. Preserve the He/Ne floor.
+  if (profile!=='classic') {
+    const cov=style.covalent ?? .8, lightNoble=style.z===2 || style.z===10;
+    const scaled=ballStick ? .52*Math.min(.8,cov)+.355*Math.max(0,cov-.8)
+      : .67*Math.min(.8,cov)+.54*Math.max(0,cov-.8);
+    const floor=ballStick ? (lightNoble ? .22 : .19) : (lightNoble ? .30 : .26);
+    return Math.max(scaled,floor*(style.vdw ?? 0));
+  }
   // Keep light noble gases legible in ball mode using a fraction of their
   // van der Waals radius. The covalent radii used for bond inference stay intact.
   return Math.max((ballStick ? .42 : .60) * (style.covalent ?? .8), (ballStick ? .22 : .30) * (style.vdw ?? 0));

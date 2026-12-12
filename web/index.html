@@ -135,7 +135,7 @@ body.term-fs main{margin-left:0;padding:0}
 #termWrap.term-fs-wrap #termCard{flex:1 1 auto;min-height:0;margin:0;display:flex;flex-direction:column}
 #termWrap.term-fs-wrap #termHolder{flex:1 1 auto;height:auto;min-height:0}
 #termWrap.term-fs-wrap h1{display:none}
-</style><link rel="stylesheet" href="vendor/xterm.css"><link rel="stylesheet" href="desktop-refresh.css"><link rel="stylesheet" href="structure/workbench.css"><link rel="stylesheet" href="structure/vasp-output.css"><link rel="stylesheet" href="structure/analysis-layout.css"><link rel="stylesheet" href="structure/vasp-electronic.css"><link rel="stylesheet" href="structure/cp2k-builder.css"><link rel="stylesheet" href="structure/lammps-analysis.css"><main id="app"></main><nav class="nav" id="nav"></nav><div id="modal"></div><div id="messages"></div><script src="i18n/locale.js"></script><script src="vendor/xterm.js"></script><script src="vendor/addon-fit.js"></script><script>
+</style><link rel="stylesheet" href="vendor/xterm.css"><link rel="stylesheet" href="desktop-refresh.css"><link rel="stylesheet" href="structure/workbench.css"><link rel="stylesheet" href="structure/vasp-output.css"><link rel="stylesheet" href="structure/analysis-layout.css"><link rel="stylesheet" href="structure/vasp-electronic.css"><link rel="stylesheet" href="structure/cp2k-builder.css"><link rel="stylesheet" href="structure/lammps-analysis.css"><link rel="stylesheet" href="structure/workspace.css"><main id="app"></main><nav class="nav" id="nav"></nav><div id="modal"></div><div id="messages"></div><script src="i18n/locale.js"></script><script src="vendor/xterm.js"></script><script src="vendor/addon-fit.js"></script><script>
 'use strict';
 // Theme: follow the OS by default, but let the user pin light/dark in the sidebar.
 // NOTE: `term` is declared much later, so this must not touch it here (a `let` in its
@@ -1785,9 +1785,17 @@ function downloadStructureBlob(name, blob) {
     setTimeout(() => URL.revokeObjectURL(url), 30000);
     return {path:name};
 }
-async function saveStructureView(session, {format, blob}) {
+async function saveStructureView(session, {format, blob, width, height}) {
     if (structureSession !== session) return {cancelled:true};
     const name = structureFileStem(session.path) + '-view.' + format;
+    if (format==='svg' || format==='pdf') {
+        const text=await blob.text();
+        if (structureSession!==session) return {cancelled:true};
+        if (format==='pdf' && !window.rdtNative?.saveAnalysisPdf) throw Error('PDF 需要桌面版。');
+        const result=await saveLocalFigure(structureFileStem(session.path),{kind:'view',format,text,width,height});
+        if (result?.path) toast('已保存到 ' + result.path);
+        return result;
+    }
     if (window.rdtNative?.saveStructureImage) {
         const bytes = await blob.arrayBuffer();
         if (structureSession !== session) return {cancelled:true};

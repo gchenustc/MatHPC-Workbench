@@ -1285,6 +1285,9 @@ async function exercise(cdp, f) {
         await clickText('.swb [role=tab]','分析');
         const categoryNames=()=>cdp.eval('[...document.querySelectorAll(".swb-analysis-category > h3")].map(x=>x.textContent)');
         assert.equal((await categoryNames()).length,4);
+        if (await cdp.eval('!!document.querySelector(".swb-analysis-back").offsetWidth')) await click('.swb-analysis-back');
+        await click('.swb-section-choice[data-section=motion]');
+        assert.ok(await cdp.eval('document.querySelector(".swb-analysis-links [data-work-tool=paths]").offsetWidth>0'));
         await click('.swb-analysis-links [data-work-tool=paths]');
         assert.match(await cdp.eval('document.querySelector(".swb-trajectory-paths").innerText'),/先在画布或原子表选中/);
         await click('.swb-analysis-back');

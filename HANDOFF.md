@@ -1,5 +1,11 @@
 # MatHPC Workbench 开发交接
 
+## 当前迭代 · 2026-12-13
+
+- 用户已暂停中英文操作手册及配套截图维护，等待明确恢复指令。中英文界面和 README 随功能更新。暂时保留 2.2.0 版本号，收到发布指令后再统一更新 CHANGELOG 和版本。
+- 结构工作台在 `web/structure/analysis-index.mjs` 按任务组织分析入口，`inspector.css` 区分说明、数值、来源与操作。入口键盘、触控、双语与配色回归使用 `RDT_STUDIO_ONLY=1` 和 `RDT_INSPECTOR_ONLY=1` 运行浏览器测试。
+- 已清理旧的本地打包目录及重复发行压缩包。今后可直接用当前安装目录作为 ELRUN，并指定 RDT_ELECTRON_EXE 为 `MatHPC-Workbench.exe`，构建输出使用单独空目录。切勿将运行数据、诊断明细、个人算例或未合并补丁作为历史构建清理。
+
 ## 目录与入口
 
 | 目录 | 内容 |

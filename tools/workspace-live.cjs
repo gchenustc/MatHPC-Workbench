@@ -26,6 +26,12 @@ module.exports=async({cdp,wait,click,button,clickText,field,set,screenshot,asser
         window.openStudio=(count=1,model=frame)=>{
             window.studio.dispose?.();
             const source={format:'extxyz',count,trajectory:count>1,getFrame:async i=>({...model,step:i*10})};
+            source.computeDoping=async (frame,settings,progress,signal)=>
+                (await import('/structure/doping.mjs')).generateDoping(frame,settings,{progress,signal});
+            source.computeMsd=async (settings,progress,signal)=>
+                (await import('/structure/msd.mjs')).computeMsd(source,settings,{progress,signal});
+            source.computeRdf=async (settings,progress,signal)=>
+                (await import('/structure/rdf.mjs')).computeRdf(source,settings,{progress,signal});
             window.studio.dispose=mountWorkbench(host,{source,path:'examples/SiON.xyz',sessionKey:'studio',
                 offline:true,onExport:async()=>{},onExportBatch:async()=>{},onExportImage:async data=>window.studio.images.push(data)});
         };
@@ -49,6 +55,9 @@ module.exports=async({cdp,wait,click,button,clickText,field,set,screenshot,asser
     const tab=name=>clickText('.swb [role=tab]',name);
     const capture=async name=>{await settle();await screenshot(name);};
     const language=async name=>{await cdp.eval('window.rdtLocale.setLanguage('+JSON.stringify(name)+')');await settle();};
+    if(process.env.RDT_INSPECTOR_ONLY==='1'){
+        return require('./workspace-inspector-live.cjs')({cdp,wait,click,button,tab,task,pointer,key,size,settle,language,assert,screenshot});
+    }
     await language('en');await capture('211-workspace-en');await language('zh-CN');
     await button('＋');
     await click('[data-finish=pearl]');

@@ -353,7 +353,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
 
   const summaryBar = el('div', 'swb-toolbar swb-summary');
   const frameLabel = el('div', 'swb-frame-label'); frameLabel.setAttribute('aria-live', 'polite');
-  const copy = button('复制当前帧', copyFrame);
+  const copy = button('复制当前帧', copyFrame, 'swb-primary');
   const switchView = button('查看原始帧', switchFrameView);
   const undo = button('撤销', () => restore('undo', 'redo'));
   const redo = button('重做', () => restore('redo', 'undo'));
@@ -531,8 +531,15 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   let imageGeometry,tableImageDelta=PRIMARY_IMAGE.delta;
   const imageForm=el('form','swb-periodic-range');
   const imageAxes=el('div','swb-periodic-axes');
+  const rangeHeading=el('div','swb-axes-labels');
+  rangeHeading.setAttribute('aria-hidden','true');
+  rangeHeading.append(el('span','','轴'),el('span','','起点'),el('span','','终点'));
+  imageAxes.append(rangeHeading);
   const imageBounds = CELL_AXES.map(axis => {
     const row=el('div','swb-periodic-axis');
+    const axisLabel=el('strong','',axis);
+    axisLabel.setAttribute('aria-hidden','true');
+    row.append(axisLabel);
     const values=['起点','终点'].map((label,i)=>{
       const control=input('number',{min:-MAX_DISPLAY_OFFSET,max:MAX_DISPLAY_OFFSET,step:1,required:true,value:String(i)});
       row.append(field(`${axis} 轴${label}`,control));
@@ -988,7 +995,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     saveAppearance(true);
   }
   const imageExportPanel = el('details', 'swb-bond-settings');
-  const imageExportOptions = el('div', 'swb-toolbar');
+  const imageExportOptions = el('div', 'swb-toolbar swb-output-grid');
   const imageFormat = choices([['png','PNG'],['tiff','TIFF'],['svg','SVG'],...(win.rdtNative?.saveAnalysisPdf ? [['pdf','PDF']] : [])]);
   const vectorFormat=()=>['svg','pdf'].includes(imageFormat.value);
   const vectorNote=el('p','swb-hint swb-vector-note','矢量图保留几何、文字和渐变。遮挡和浸没采用近似绘制，景深和接触阴影不写入。需保留完整光影时请选择 PNG 或 TIFF。');
@@ -1009,7 +1016,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const imageHeight=input('number',{min:1,max:8192,step:1,value:'1800'});
   const imageAspect=input('checkbox',{checked:true});
   let lockedImageRatio=4/3;
-  const imageDimensions=el('div','swb-toolbar');
+  const imageDimensions=el('div','swb-toolbar swb-output-grid');
   imageDimensions.hidden=true;
   imageDimensions.append(field('宽度 (px)',imageWidth),field('高度 (px)',imageHeight),field('锁定宽高比',imageAspect,
     '根据当前宽高比联动另一项。取消锁定后可单独设置宽度和高度。'));
@@ -1020,7 +1027,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const imageSize=el('p','swb-hint swb-image-size');imageSize.setAttribute('role','status');
   imageExportOptions.append(field('图片格式',imageFormat),field('图片分辨率',imageScale),
     field('透明背景',imageTransparent));
-  const imageActionsRow=el('div','swb-toolbar');
+  const imageActionsRow=el('div','swb-toolbar swb-save-actions');
   imageActionsRow.append(previewVector,imageExportButton);
   imageExportPanel.append(el('summary','','导出结构图片'),imageExportOptions,imageDimensions,imageSize,vectorNote,imageActionsRow);
   const viewInfo = el('div','swb-view-info');
@@ -1195,7 +1202,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const solo = input('checkbox');
   const showAll = button('显示所有隐藏原子',restoreTableAtoms);
   solo.addEventListener('change', renderMeasure);
-  const tableControls = el('div', 'swb-toolbar');
+  const tableControls = el('div', 'swb-toolbar swb-atom-filters');
   tableControls.append(field('按元素筛选', filterElement), field('按约束筛选', filterConstraint),
     field('按原子 ID 筛选', filterId),field('按原子状态筛选',filterAtomStatus,'筛选原子表中的行。批量按钮只作用于当前筛选中的勾选对象。'),
     subcellField,field('只看选中原子', solo),showAll);
@@ -1216,8 +1223,12 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   help.add(selectEquivalent,'在「分析 → 空间群与标准晶胞」设置容差并识别。选中一个原子后，可选择当前结构中同元素、同对称轨道的原子。');
   tableSelectAll.title='勾选符合当前筛选条件的所有原子';
   tableDeselectAll.title='取消勾选所有原子';
-  const tableSelection=el('div','swb-toolbar');
-  tableSelection.append(tableSelectAll,tableDeselectAll,hideChecked,deleteChecked,restoreChecked,selectFamily,selectEquivalent,tableStatus);
+  const tableSelection=el('div','swb-table-selection');
+  const tableToggle=el('div','swb-table-toggles'),tableExtend=el('div','swb-table-extend'),tableEdit=el('div','swb-table-edit');
+  tableToggle.append(tableSelectAll,tableDeselectAll,tableStatus);
+  tableExtend.append(selectFamily,selectEquivalent);
+  tableEdit.append(hideChecked,restoreChecked,deleteChecked);
+  tableSelection.append(tableToggle,tableExtend,tableEdit);
   const atomRows=mountAtomRows({el,button,input,pageSize:ATOMS_PER_PAGE,onCheck:setTableChecks,
     onLocate:index=>{if (selectAtom(index)) cameraAction(()=>viewport.centerOn(displayedFrame().atoms[index].position.map((n,i)=>n+tableImageDelta[i])));},
     onHide:index=>setAtomsHidden([index],true),
@@ -1340,7 +1351,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   columns.append(view, inspectorShell);
 
   const exportPanel = section('导出当前帧'); exportPanel.classList.add('swb-export');
-  const exportRow = el('div', 'swb-toolbar');
+  const exportRow = el('div', 'swb-toolbar swb-output-grid swb-output-format');
   const formats=[['extxyz','扩展 XYZ'],['xyz','XYZ'],['poscar','VASP POSCAR'],['cif','CIF (P1)'],['pdb','PDB'],['cp2k','CP2K 结构片段']];
   if (canWriteLammps) formats.push(['lammps-data','LAMMPS .data']);
   const exportFormat = choices(formats);
@@ -1379,7 +1390,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const cp2kFixed=input('checkbox',{checked:true}), cp2kKinds=input('checkbox');
   const cp2kCoordinates=choices([['cartesian','笛卡尔坐标 (Å)'],['fractional','分数坐标 (SCALED TRUE)']]);
   const cp2kPrefix=input('text',{placeholder:'沿用源文件名',maxlength:60});
-  const cp2kExportFields=el('div','swb-toolbar');
+  const cp2kExportFields=el('div','swb-toolbar swb-output-fields');
   cp2kExportFields.append(field('CP2K 坐标表示',cp2kCoordinates),field('CP2K 片段包含晶胞',cp2kIncludeCell),
     field('固定原子片段',cp2kFixed,'写入 -fixed.inp，编号按本次导出的原子顺序。'),
     field('KIND 元素映射',cp2kKinds,'按坐标标签写入 -kind.inc。基组、赝势和其他方法参数按算例填写。'),
@@ -1389,7 +1400,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   cp2kExportFields.hidden=exportFormat.value!=='cp2k';
   exportFormat.addEventListener('change',syncExportFormat); destination.addEventListener('change', clearReview);
   exportPrecision.addEventListener('input',clearReview);
-  exportRow.append(field('格式', exportFormat),field('小数位数',exportPrecision),field('保存位置', destination),exportButton,changeReport,compareDraftButton,cp2kBuilderButton);
+  exportRow.append(field('格式',exportFormat),field('小数位数',exportPrecision),field('保存位置',destination));
+  const exportActions=el('div','swb-toolbar swb-save-actions');
+  exportActions.append(exportButton);
+  const exportCheck=el('div','swb-export-check');
+  exportCheck.append(changeReport,compareDraftButton);
   const review = el('div', 'swb-review'); review.hidden = true;
   const reviewWarnings=el('ul','swb-warnings'),reviewFields=el('dl','swb-export-fields');
   const reviewButtons = el('div', 'swb-toolbar');
@@ -1397,8 +1412,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (exportReview) void sendExport(exportReview);
   }, 'swb-primary'), button('取消导出', clearReview));
   review.append(el('p','','核对本次导出能保存的内容。确认后才会写出文件。'),reviewFields,reviewWarnings,reviewButtons);
-  exportPanel.append(exportSource,exportRow,cp2kExportFields, ...(cp2k?.openProject ? [cp2kProjectRow] : []), review,
-    el('p', 'swb-hint', '只导出当前显示的帧或副本，不会直接修改源文件。'));
+  exportPanel.append(exportSource,exportRow,cp2kExportFields,exportActions,review,
+    el('p','swb-hint','只导出当前显示的帧或副本，不会直接修改源文件。'),exportCheck,
+    cp2kBuilderButton,...(cp2k?.openProject ? [cp2kProjectRow] : []));
   projectPath.addEventListener('input',()=>{updateProject.disabled=loading || !active() || Boolean(editReview) || !projectPath.value.trim();});
   const atomCard = toolCard('原子',[atomsPanel],true);
   const cellCard = toolCard('晶胞',[cellPanel]);
@@ -1536,30 +1552,27 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     ready:()=>Boolean(active() && !loading && !editReview)});
   const analysisOverview=el('section','swb-analysis-overview');
   analysisOverview.setAttribute('aria-label','分析入门');
-  const analysisContext=el('p','swb-hint');analysisContext.setAttribute('role','status');
+  const analysisContext=el('p','swb-hint swb-analysis-context');analysisContext.setAttribute('role','status');
   const analysisOriginal=button('查看原始轨迹',()=>{if (draftView && isTrajectory) switchFrameView();},'swb-analysis-original');
   const analysisNavigation=el('div','swb-analysis-navigation');
-  analysisOverview.append(el('h3','','按问题选分析'),analysisContext,analysisOriginal,analysisNavigation);
+  analysisNavigation.setAttribute('role','group');
+  analysisNavigation.setAttribute('aria-label','分析分类');
+  analysisOverview.append(el('h3','','按问题选分析'),analysisNavigation,analysisContext,analysisOriginal);
   const analysisGroups=[
-    ['观察当前结构','看晶面、近邻或原子属性时，从这里开始。空间群识别需要完整晶胞和已知元素。',
-      selectionTools.panel,planePanel,coordinationPanel,symmetry.panel],
-    ['运动、扩散与事件','用轨迹追踪路径、检测局部变化，或从 MSD 的线性区间拟合扩散系数。',
-      paths.panel,msd.panel,trajectoryEventPanel.panel,lammpsProperties?.panel],
-    ['配位、氢键与电子结构','RDF 统计一组原子的邻近距离，氢键可画在当前结构上。电子结构结果从配套文件导入。',
-      rdf.panel,hydrogen.panel,electronic.panel],
-    ['结构与轨迹对照','用同一帧编号、步号或时间对齐另一结构或轨迹，也可核对工作副本的编辑。',
-      comparison.panel]
-  ].map(([title,description,...panels])=>{
+    ['structure','结构','观察当前结构',selectionTools.panel,planePanel,coordinationPanel,symmetry.panel],
+    ['motion','轨迹','运动、扩散与事件',paths.panel,msd.panel,trajectoryEventPanel.panel,lammpsProperties?.panel],
+    ['interaction','相互作用','配位、氢键与电子结构',rdf.panel,hydrogen.panel,electronic.panel],
+    ['compare','对比','结构与轨迹对照',comparison.panel]
+  ].map(([key,label,title,...panels])=>{
     const region=el('section','swb-analysis-category');
-    const heading=el('h3','',title);heading.tabIndex=-1;
-    region.append(heading,el('p','swb-hint',description),...panels.filter(Boolean));
-    analysisNavigation.append(button(title,()=>{
-      heading.focus({preventScroll:true});
-      region.scrollIntoView({block:'start'});
-    }));
+    region.dataset.section=key;
+    region.dataset.label=label;
+    const heading=el('h3','',title);
+    heading.hidden=true;
+    region.append(heading,...panels.filter(Boolean));
     return region;
   });
-  if (!isTrajectory) analysisGroups[1].append(el('p','swb-analysis-note','此文件是单帧结构。打开多帧轨迹后可使用迁移轨迹、MSD 和事件分析。'));
+  if (!isTrajectory) analysisOverview.append(el('p','swb-analysis-note','打开多帧轨迹后可使用迁移路径、MSD 和事件分析。'));
   const atomTablePage=toolGroup('原子表',false,atomTable);
   const measurementCard=toolCard('测量',[measurePanel]);
   const exportCard=toolCard('导出当前帧',[exportPanel],true);
@@ -2381,12 +2394,13 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     const analysisCaption=!active() ? '正在准备结构数据。' : showingCopy && isTrajectory
       ? '当前显示工作副本。本帧工具读取副本，轨迹统计仍读取源文件。'
       : showingCopy ? '当前显示编辑后的单帧结构。本帧工具读取副本，RDF 读取原始结构。'
-        : isTrajectory ? '当前显示原始轨迹。运动与扩散分析需要至少两帧，先确认帧范围与坐标来源。'
-        : '当前显示单帧结构。可分析晶胞、近邻、氢键和关联电子结构数据。';
+        : isTrajectory ? '当前显示原始轨迹。'
+        : '当前显示单帧结构。';
     if (analysisContext.dataset.caption!==analysisCaption) {
       analysisContext.dataset.caption=analysisCaption;
       analysisContext.textContent=analysisCaption;
     }
+    analysisOverview.classList.toggle('is-draft',Boolean(showingCopy));
     analysisOriginal.hidden=!isTrajectory || !draftView;
     for (const {node,kind} of analysisSources) {
       const label=kind==='comparison' ? isTrajectory ? '原始轨迹与对比文件' : '原始结构与对比文件'

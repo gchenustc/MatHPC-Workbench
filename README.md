@@ -22,7 +22,7 @@ The overview keeps your recent cases, watched jobs, folders and downloads togeth
 
 ## Inspect a calculation
 
-Open a structure for a large 3D view. Pick a task in the side panel or use **Ctrl+K** to find a tool. In VASP, CP2K and LAMMPS analysis, use **Widen plot** to hide the sidebar temporarily. **Esc** restores it while the plot has focus.
+Open a structure for a large 3D view. Pick a task in the side panel or use **Ctrl+K** to find a tool. **Analysis** groups tools by Structure, Trajectory, Interactions and Compare. Returning to the list keeps your place and form entries. In VASP, CP2K and LAMMPS analysis, use **Widen plot** to hide the sidebar temporarily. **Esc** restores it while the plot has focus.
 
 ![Structure workbench showing a synthetic Si–O–N framework and the material picker](docs/images/211-workspace-en.png)
 

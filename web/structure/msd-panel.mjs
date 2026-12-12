@@ -127,6 +127,7 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     help.add(panel.firstElementChild,'比较各帧和参考帧之间的位移平方。可按元素、原子和方向画曲线，选中曲线后导出 DAT。');
     const form = el('form','swb-form swb-msd-form');
     const frames = el('div','swb-toolbar'), time = el('div','swb-toolbar'), filters = el('div','swb-toolbar');
+    frames.classList.add('swb-msd-frames');time.classList.add('swb-msd-clock');filters.classList.add('swb-msd-filters');
     const start = input('number',{min:1,step:1,value:'1',required:true});
     const end = input('number',{min:2,step:1,value:'2',required:true});
     const dt = input('number',{step:'any',placeholder:lammps ? '确认后填写' : '默认 1'});

@@ -1,0 +1,109 @@
+// Keep the catalogue separate from the forms. Navigating between categories
+// only changes visibility; live plots, selections and pending reads stay mounted.
+const descriptions = {
+  selection:'按元素、晶层或属性选择并着色',
+  plane:'标出晶面，查看层间距',
+  coordination:'查看邻居、键长和配位多面体',
+  symmetry:'识别对称性，预览原胞或常规胞',
+  paths:'追踪选中原子的运动路径',
+  msd:'绘制均方位移，拟合扩散系数',
+  events:'跟踪键长、键角和配位变化',
+  'atom-history':'按原子或分组绘制力、速度和电荷',
+  rdf:'统计原子对距离和累计配位数',
+  hbond:'显示氢键，统计轨迹占据率',
+  electronic:'导入 Multiwfn 电荷、键级和弱相互作用',
+  compare:'对齐帧或时间，比较两组原子位置'
+};
+
+const shapes = {
+  selection:'M9 4H4V9 M4 15V20H9 M15 4H20V9 M20 15V20H15 M16 12A4 4 0 1 0 8 12A4 4 0 1 0 16 12',
+  plane:'M2 8L12 3L22 8L12 13Z M2 12L12 17L22 12 M2 16L12 21L22 16',
+  coordination:'M12 3L21 9L17 20H7L3 9Z M3 9L12 13L21 9 M7 20L12 13L17 20 M12 3V13',
+  symmetry:'M3 7L12 2L21 7V17L12 22L3 17Z M3 7L12 12L21 7 M12 12V22 M7 5L17 10V19',
+  paths:'M5 18C-2 12 20 16 13 10S9 1 18 5 M7 19A2 2 0 1 1 3 19A2 2 0 1 1 7 19 M16 8L20 6L18 2',
+  msd:'M3 3V21H21 M6 17L10 12L14 13L20 6 M6 13L9 11 M13 8L16 6 M19 4H20',
+  events:'M2 12H6L9 4L14 20L17 12H22',
+  'atom-history':'M3 19H21 M6 15V10 M12 15V4 M18 15V7',
+  rdf:'M3 3V20H21 M5 18C9 18 7 4 10 4S10 16 13 16S15 10 17 10S18 14 21 13',
+  hbond:'M8 17A3 3 0 1 1 2 17A3 3 0 1 1 8 17 M22 7A3 3 0 1 1 16 7A3 3 0 1 1 22 7 M8 15L9 14 M11 12.5L13 11 M15 9.5L16 9',
+  electronic:'M7 12C1 5 6 0 13 6S24 20 16 19S10 15 7 12 M17 12C23 5 18 0 11 6S0 20 8 19S14 15 17 12 M11.5 12H12.5',
+  compare:'M9 4H3V20H9Z M15 4H21V20H15Z M12 3V21'
+};
+
+function pictogram(el,id) {
+  const mark=el('span','swb-analysis-symbol');
+  mark.setAttribute('aria-hidden','true');
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+shapes[id]+'"/></svg>';
+  mark.style.setProperty('--analysis-mask','url("data:image/svg+xml,'+encodeURIComponent(svg)+'")');
+  return mark;
+}
+
+export function mountAnalysisIndex({el,button,overview,sections,rows,inspector}){
+  const nav=overview.querySelector('.swb-analysis-navigation');
+  const entries=[];
+  const tabs=new Map();
+  let selected,offset=0;
+  for(const section of sections){
+    const name=section.dataset.section;
+    const items=rows.filter(row=>row.group===section);
+    const heading=section.querySelector('h3');
+    const control=button(section.dataset.label,()=>choose(name),'swb-section-choice');
+    control.title=heading.textContent;
+    control.dataset.section=name;
+    control.setAttribute('aria-controls',section.id);
+    control.setAttribute('aria-pressed','false');
+    if(!items.length){
+      control.disabled=true;
+      control.title='打开多帧轨迹后可用';
+    }else entries.push(name);
+    tabs.set(name,{control,section});
+    nav.append(control);
+    const list=el('div','swb-analysis-links');
+    for (const row of items) {
+      const link=row.control;
+      const copy=el('span','swb-analysis-copy');
+      const title=el('strong','',row.label);
+      title.id=row.panel.id+'-title';
+      const help=el('span','swb-analysis-purpose',descriptions[row.id]);
+      help.id=row.panel.id+'-purpose';
+      copy.append(title,help);
+      link.replaceChildren(pictogram(el,row.id),copy);
+      link.removeAttribute('title');
+      link.removeAttribute('aria-pressed');
+      link.setAttribute('aria-labelledby',title.id);
+      link.setAttribute('aria-describedby',help.id);
+      list.append(link);
+    }
+    section.append(list);
+  }
+  function choose(name,resetScroll=true){
+    selected=entries.includes(name)?name:entries[0];
+    for(const [id,{control,section}] of tabs){
+      const on=selected===id;
+      control.setAttribute('aria-pressed',String(on));
+      section.classList.toggle('is-selected-section',on);
+    }
+    if(resetScroll){offset=0;inspector.scrollTop=0;}
+  }
+  nav.addEventListener('keydown',event=>{
+    const pos=entries.indexOf(event.target.dataset.section);
+    if(pos<0 || event.altKey || event.metaKey || event.ctrlKey || event.isComposing)return;
+    const n=entries.length;
+    const next={Home:0,End:n-1,ArrowLeft:(pos+n-1)%n,ArrowRight:(pos+1)%n}[event.key];
+    if(next===undefined)return;
+    event.preventDefault();
+    choose(entries[next]);
+    tabs.get(selected).control.focus({preventScroll:true});
+  });
+  choose(null,false);
+  return {
+    enter(section){
+      if(!section)return;
+      if(overview.classList.contains('is-browsing'))offset=inspector.scrollTop;
+      if(selected!==section.dataset.section){choose(section.dataset.section,false);offset=0;}
+    },
+    resume(){inspector.scrollTop=offset;},
+    current:()=>selected,
+    restore(name){choose(name,false);offset=0;}
+  };
+}

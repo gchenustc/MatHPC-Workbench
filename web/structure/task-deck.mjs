@@ -1,3 +1,5 @@
+import {mountAnalysisIndex} from './analysis-index.mjs';
+
 // One working surface per task. Preserve the underlying forms and their
 // listeners when switching pages (including long-running analyses).
 export function mountTaskDeck({el,button,shell,inspector,tabs,pages,tools,appearance,analysisGroups,analysisOverview,onChange}) {
@@ -36,11 +38,6 @@ export function mountTaskDeck({el,button,shell,inspector,tabs,pages,tools,appear
       panel.addEventListener('toggle',()=>{
         if (panel.open && active.get(tab)!==id && !panel.hidden) select(tab,id);
       });
-      if (group) {
-        let links=group.querySelector('.swb-analysis-links');
-        if (!links) {links=el('div','swb-analysis-links');group.children[1].after(links);}
-        links.append(control);
-      }
       rows.push({id,label,name,control,panel,group});
     }
     byTab.set(tab,rows);
@@ -51,6 +48,9 @@ export function mountTaskDeck({el,button,shell,inspector,tabs,pages,tools,appear
     }
     initial.set(tab,tab==='analysis' ? null : rows[0]?.id ?? null);
   }
+  const analysisPage=pages.find(([key])=>key==='analysis')[1];
+  for(const group of analysisGroups)group.id=analysisPage.id+'-index-'+group.dataset.section;
+  const catalogue=mountAnalysisIndex({el,button,overview:analysisOverview,sections:analysisGroups,rows:byTab.get('analysis'),inspector});
   if (appearance) {
     appearance.firstElementChild.tabIndex=-1;
     appearance.firstElementChild.addEventListener('click',event=>{event.preventDefault();select('display','atoms');});
@@ -79,7 +79,7 @@ export function mountTaskDeck({el,button,shell,inspector,tabs,pages,tools,appear
     active.set(tab,selected?.id ?? null);
     for (const {control,panel,id} of rows) {
       const chosen=selected?.id===id;
-      control.setAttribute('aria-pressed',String(chosen));
+      if (tab!=='analysis')control.setAttribute('aria-pressed',String(chosen));
       panel.classList.toggle('is-current-task',chosen);
       panel.open=chosen;
     }
@@ -89,6 +89,7 @@ export function mountTaskDeck({el,button,shell,inspector,tabs,pages,tools,appear
       appearance.open=show;
     }
     if (tab==='analysis') {
+      catalogue.enter(selected?.group);
       analysisOverview.classList.toggle('is-browsing',!selected);
       for (const region of analysisGroups) {
         region.classList.toggle('is-browsing',!selected);
@@ -99,6 +100,7 @@ export function mountTaskDeck({el,button,shell,inspector,tabs,pages,tools,appear
       sync();
       if (tab==='analysis') {
         const target=selected ? returnToAnalysis : rows.find(t=>t.id===previous)?.control;
+        if(!selected)catalogue.resume();
         target?.focus({preventScroll:true});
         if (!selected) target?.scrollIntoView({block:'nearest'});
       }
@@ -106,6 +108,7 @@ export function mountTaskDeck({el,button,shell,inspector,tabs,pages,tools,appear
     }
   }
   function restore(state,oldSession=false) {
+    catalogue.restore(state?.analysisGroup);
     for (const [tab,rows] of byTab) {
       const id=oldSession ? rows.find(t=>t.panel.open && (!appearance.contains(t.panel) || appearance.open))?.id : state?.[tab];
       select(tab,rows.some(t=>t.id===id) ? id : initial.get(tab),false);
@@ -124,5 +127,5 @@ export function mountTaskDeck({el,button,shell,inspector,tabs,pages,tools,appear
     }
   }
   restore();
-  return {sync,restore,reveal,capture:()=>Object.fromEntries(active)};
+  return {sync,restore,reveal,capture:()=>({...Object.fromEntries(active),analysisGroup:catalogue.current()})};
 }

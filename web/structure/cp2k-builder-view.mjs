@@ -18,7 +18,8 @@ const help={
   multiplicity:'自旋多重度等于 2S+1。高于 1 时启用 UKS，比如双重态填 2。',
   poisson:'CELL 的周期性用于几何相互作用，POISSON 的周期性用于静电。生成器使用相同方向，并按求解器限制检查组合。',
   basisFile:'CP2K 在运行目录或 data 目录查找此文件。自定义文件需在目标机器可读。',
-  potentialFile:'CP2K 在运行目录或 data 目录查找 GTH 赝势。各 KIND 的赝势名必须存在于该文件。',
+  potentialFile:'CP2K 在运行目录或 data 目录查找 GTH 赝势。单独指定赝势库的 KIND 优先使用该库。',
+  kindPotentialFile:'留空时沿用全局赝势数据文件。',
   auxBasisFile:'辅助基组库通过额外的 BASIS_SET_FILE_NAME 引用。每个 KIND 另选一个 AUX_FIT 条目，用预检核对目标文件。',
   hfxMemory:'CP2K 9.1 的 HF 积分缓存上限以 MiB 计。起点为 512 MiB，请按进程数和节点内存调整。',
   hfxScreen:'Schwarz 积分筛选阈值。数值越小，保留的积分越多。默认试算值 1e-8，比较能量或力时应验证收敛。',
@@ -225,6 +226,8 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     ['XZ','薄膜 XZ'],['YZ','薄膜 YZ'],['X','一维 X'],['Y','一维 Y'],['Z','一维 Z']]),
     choice('poisson','Poisson 求解器',[['AUTO','按周期方向自动选择'],...['PERIODIC','ANALYTIC','MT','MULTIPOLE'].map(key=>[key,key])])),box);
   if (settings) system.append(create('p','cp2k-builder-subtle','已填入原输入中识别出的参数。预览展示本次生成的完整输入。'));
+  if (opts.unconverted) system.append(create('p','cp2k-builder-subtle',
+    '部分原始参数无法换算为单个数值。请手动填写空缺项，或用项目编辑器保留原值。'));
   if (settings?.customHybrid) system.append(create('p','cp2k-builder-subtle',
     '原输入含自定义 HF 设置。请使用项目编辑器核对和保留原方法。'));
   if (next) system.append(create('p','cp2k-builder-subtle','此输入使用在分析中选定的结构。请核对新任务及继承项。'));
@@ -363,6 +366,9 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     cadenceFields.set(flag,{field,input});
     return [toggle(flag,flag==='printForce' ? '原子力' : flag==='printStress' ? '应力张量' : labelText),field];
   }));
+  const separateMain=grid(create('p','cp2k-builder-subtle','原文件分别设置了主日志与轨迹的输出。'),
+    ...(opts.mainForce==null ? [] : [toggle('mainForce','主日志原子力')]),
+    ...(opts.mainStress==null ? [] : [toggle('mainStress','主日志应力张量')]));
   const bandPath=Object.assign(create('textarea'),{rows:5,maxLength:6000,spellcheck:false});
   const bandField=label('能带路径（标签和三个倒格分数坐标）',bandPath,'bandPath');
   bandPath.addEventListener('input',()=>{opts.bandPath=bandPath.value;recompute();});
@@ -375,7 +381,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   const expectedOutputs=create('ul','cp2k-builder-warnings');
   output.append(grid(choice('print','主日志级别',[
     ['SILENT','SILENT'],['LOW','LOW'],['MEDIUM','MEDIUM'],['HIGH','HIGH'],['DEBUG','DEBUG']]),
-    numeric('stride','输出间隔（步）','1',1),numeric('precision','坐标小数位数','1',0,16)),outputs,electronicOutputs,
+    numeric('stride','输出间隔（步）','1',1),numeric('precision','坐标小数位数','1',0,16)),outputs,separateMain,electronicOutputs,
     create('h3','','预计写出的结果文件'),expectedOutputs);
   const outputGuide=create('p','cp2k-builder-subtle');
   const outputRecipes=grid(
@@ -502,7 +508,11 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
         node.addEventListener('input',()=>{requested[key]=node.value.trim();if (key==='potential') refreshAux();recompute();});
         row.append(label(caption,node,'kinds'),datalist);
       }
-      const settings=block(name+' · 初始磁化与 DFT+U');
+      const settings=block(name);
+      settings.firstElementChild.append(' · 初始磁化与 DFT+U');
+      const potentialFile=Object.assign(create('input'),{type:'text',maxLength:1024,value:requested.potentialFile ?? ''});
+      potentialFile.addEventListener('input',()=>{requested.potentialFile=potentialFile.value.trim();recompute();});
+      const potentialField=label('KIND 专属赝势库',potentialFile,'kindPotentialFile');
       const advanced=[];
       for (const [key,caption,min,max,step] of [['magnetization','初始磁化',-100,100,'any'],
         ['u','U−J（eV）',-100,100,'any'],['orbital','轨道 L（s=0, p=1, d=2, f=3）',0,3,'1']]) {
@@ -521,7 +531,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
         kindRows.append(row,field);
       } else kindRows.append(row);
       settings.append(grid(...advanced));
-      kindRows.append(settings);
+      kindRows.append(potentialField,settings);
     }
   }
   function syncFields() {
@@ -543,6 +553,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     controls.thermostatTime.wrapper.hidden=opts.ensemble==='NVE';
     controls.barostatTime.wrapper.hidden=!npt;
     controls.printEnergy.wrapper.hidden=!md;
+    separateMain.hidden=opts.sourceRun!==opts.run || (opts.mainForce==null && opts.mainStress==null);
     controls.printTraj.wrapper.hidden=controls.printCell.wrapper.hidden=controls.stride.wrapper.hidden=
       controls.printRestart.wrapper.hidden=controls.printRestartHistory.wrapper.hidden=!moving;
     for (const [flag,{field,input}] of cadenceFields) {
@@ -595,8 +606,8 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     const outputs=(result?.outputSchedule ?? []).filter(item=>item.enabled)
       .map(item=>item.label+' · '+item.pattern+' · '+item.iteration+' / '+item.interval);
     if (result) {
-      if (opts.printForce && opts.run==='ENERGY_FORCE') outputs.push('主日志 · 原子力');
-      if (opts.printStress) outputs.push('主日志 · 应力张量');
+      if (result.mainForce && opts.run!=='ENERGY') outputs.push('主日志 · 原子力');
+      if (result.mainStress) outputs.push('主日志 · 应力张量');
       if (opts.mulliken || opts.hirshfeld) outputs.push('主日志 · 原子布居');
       if (opts.pdos) outputs.push('*.pdos · 投影态密度');
       if (opts.band) outputs.push(opts.project+'-bands.bs · 能带路径');

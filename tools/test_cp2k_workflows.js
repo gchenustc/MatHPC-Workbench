@@ -286,6 +286,129 @@ test('band and charge outputs keep the SCF mesh independent and validate electro
   assert.throws(()=>buildCp2kInput(frame,{...options,bandPath:'A 0 0 0\nB 0 0 .5'}),/非周期方向/);
 });
 
+async function reopenInGenerator(text) {
+  const [,{buildCp2kInput,defaultCp2kOptions},,,{readCp2kInput,cp2kInitialSource}]=await api;
+  const source=cp2kInitialSource(readCp2kInput(text));
+  const geometry=source.getFrame(0);
+  const options=defaultCp2kOptions(geometry,'fresh',structuredClone(source.cp2kSettings));
+  return {options,generate:()=>buildCp2kInput(geometry,options)};
+}
+
+test('CELL_OPT and GEO_OPT keep their own optimizer, tolerances, constraints and pressure when reopened',async()=>{
+  const [,{buildCp2kInput,defaultCp2kOptions}]=await api;
+  for (const run of ['CELL_OPT','GEO_OPT']) {
+    const options={...defaultCp2kOptions(frame),run,optimizer:'LBFGS',iterations:88,pressure:50000,pressureTolerance:50,
+      cellConstraint:'XY',keepAngles:true,maxDr:.002,rmsDr:.001,maxForce:1e-5,rmsForce:5e-6};
+    const {text}=buildCp2kInput(frame,options);
+    const reopened=await reopenInGenerator(text);
+    assert.equal(reopened.generate().text,text);
+    const mixed=await reopenInGenerator(text.replace('&MOTION','&MOTION\n &MD\n  &BAROSTAT\n   PRESSURE 99\n  &END\n &END')
+      .replace('OPTIMIZER LBFGS','MINIMIZER lbfgs').replace('KEEP_ANGLES TRUE','KEEP_ANGLES')
+      .replace('CONSTRAINT XY','CONSTRAINT xy').replace('[bar] 50000','[GPa] 5D+0').replace('[bar] 50','[MPa] 5'));
+    assert.equal(mixed.generate().text,text);
+    if (run==='CELL_OPT') {
+      const tensor=await reopenInGenerator(text.replace('[bar] 50000','[bar] 100 0 0 0 200 0 0 0 300'));
+      assert.equal(tensor.options.pressure,'');
+      assert.equal(tensor.options.unconverted,true);
+      assert.throws(tensor.generate,/外压/);
+    }
+  }
+});
+
+test('generator converts Ha, Ry, length and gradient units and never substitutes a preset for an unfamiliar unit',async()=>{
+  const [,{buildCp2kInput,defaultCp2kOptions}]=await api;
+  const {text}=buildCp2kInput(frame,{...defaultCp2kOptions(frame),run:'CELL_OPT',overrides:{H_up:{orbital:0,u:1}}});
+  const source=text.replace('CUTOFF [Ry] 350','CUTOFF [Ha] 3D2').replace('REL_CUTOFF [Ry] 50','RELATIVE_CUTOFF [Hartree] 31')
+    .replace('U_MINUS_J [eV] 1','U_MINUS_J [Ha] 0.1').replace('MAX_FORCE 0.00045','MAX_FORCE [eV/angstrom] 0.05')
+    .replace('RMS_FORCE 0.0003','RMS_FORCE [bohr^-1*hartree] 2D-4').replace('MAX_DR 0.003','MAX_DR [angstrom] 0.01');
+  const imported=await reopenInGenerator(source);
+  assert.equal(imported.options.cutoff,600);
+  assert.equal(imported.options.relativeCutoff,62);
+  assert.equal(imported.options.rmsForce,.0002);
+  assert.ok(Math.abs(imported.options.maxForce-.05*.529177210903/27.211386245988)<1e-12);
+  assert.ok(Math.abs(imported.options.maxDr-.01/.529177210903)<1e-12);
+  assert.match(imported.generate().text,/U_MINUS_J \[eV\] 2\.7211386/);
+  const unrecognized=await reopenInGenerator(source.replace('CUTOFF [Ha]','CUTOFF [unknown]'));
+  assert.throws(unrecognized.generate,/CUTOFF/);
+});
+
+test('MD force, stress, trajectory, energy, restart and population print settings survive a generator round trip',async()=>{
+  const [,{buildCp2kInput,defaultCp2kOptions}]=await api;
+  const options={...defaultCp2kOptions(frame),run:'MD',ensemble:'NPT_I',pressure:40000,mulliken:true,hirshfeld:true,
+    printForce:true,printStress:true,printRestartHistory:true,printIntervals:{printTraj:6,printCell:2,printEnergy:4,
+      printForce:11,printStress:15,printRestart:50,printRestartHistory:800}};
+  for (const override of [{},{printTraj:false,printRestart:false,printEnergy:false},
+      {printForce:false,printStress:false,printCell:false,printRestartHistory:false}]) {
+    const {text}=buildCp2kInput(frame,{...options,...override});
+    const reopened=await reopenInGenerator(text);
+    assert.equal(reopened.generate().text,text);
+  }
+});
+
+test('main and motion force/stress reports remain independent, including custom file format and cadence edits',async()=>{
+  const [,{buildCp2kInput,defaultCp2kOptions},,,{readCp2kInput}]=await api;
+  const {text}=buildCp2kInput(frame,{...defaultCp2kOptions(frame),run:'MD',printForce:true,printStress:false});
+  const source=text.replace('&FORCES ON','&FORCES OFF').replace('&STRESS_TENSOR OFF','&STRESS_TENSOR ON')
+    .replace('&TRAJECTORY ON','&TRAJECTORY ON\n FORMAT PDB\n FILENAME "my file"\n ADD_LAST NUMERIC')
+    .replace('&RESTART ON','&RESTART ON\n BACKUP_COPIES 7');
+  const {options,generate}=await reopenInGenerator(source);
+  assert.equal(options.mainForce,false);assert.equal(options.printForce,true);
+  assert.equal(options.mainStress,true);assert.equal(options.printStress,false);
+  options.printIntervals.printTraj=42;
+  const result=generate();
+  const outputs=readCp2kInput(result.text).settings.outputs;
+  assert.equal(outputs.motion.TRAJECTORY.each[0][1],'42');
+  assert.deepEqual(outputs.motion.TRAJECTORY.rows,[['FORMAT','PDB'],['FILENAME','my file'],['ADD_LAST','NUMERIC']]);
+  assert.equal(result.outputSchedule.find(item=>item.key==='TRAJECTORY').pattern,'FILENAME my file');
+  assert.deepEqual(outputs.motion.RESTART.rows,[['BACKUP_COPIES','7']]);
+  assert.equal(outputs.main.FORCES.level,'OFF');assert.equal(outputs.main.STRESS_TENSOR.level,'ON');
+  assert.equal(outputs.motion.FORCES.level,'ON');assert.equal(outputs.motion.STRESS.level,'OFF');
+  assert.match(result.text,/STRESS_TENSOR ANALYTICAL/);
+  options.printForce=false;
+  assert.equal(readCp2kInput(generate().text).settings.outputs.motion.FORCES.level,'OFF');
+});
+
+test('print thresholds and disabled periodic writes preserve explicit final-frame and custom format settings',async()=>{
+  const [,{buildCp2kInput,defaultCp2kOptions},,,{readCp2kInput}]=await api;
+  const {text}=buildCp2kInput(frame,{...defaultCp2kOptions(frame),run:'MD'});
+  const source=text.replace('&TRAJECTORY ON','&TRAJECTORY ON\n FORMAT PDB\n ADD_LAST NUMERIC')
+    .replace(/(&TRAJECTORY ON[\s\S]*?MD )10/,(_,prefix)=>prefix+'0').replace('&RESTART ON','&RESTART HIGH');
+  const {options,generate}=await reopenInGenerator(source);
+  assert.equal(options.printTraj,false);
+  assert.equal(options.printRestart,false);
+  const outputs=readCp2kInput(generate().text).settings.outputs;
+  assert.equal(outputs.motion.TRAJECTORY.level,'ON');
+  assert.equal(outputs.motion.TRAJECTORY.each[0][1],'0');
+  assert.equal(outputs.motion.RESTART.level,'HIGH');
+  options.printTraj=true;
+  options.printIntervals.printTraj=9;
+  const result=generate();
+  assert.equal(result.outputSchedule.find(item=>item.key==='TRAJECTORY').pattern,'*-pos-*.pdb');
+  assert.deepEqual(readCp2kInput(result.text).settings.outputs.motion.TRAJECTORY.each,[['MD','9']]);
+  const bare=await reopenInGenerator(text.replace('&TRAJECTORY ON','&TRAJECTORY\n ADD_LAST NUMERIC'));
+  assert.match(bare.generate().text,/&TRAJECTORY\s+ADD_LAST NUMERIC/);
+  bare.options.printIntervals.printTraj=7;
+  assert.match(bare.generate().text,/&TRAJECTORY ON\s+ADD_LAST NUMERIC\s+&EACH\s+MD 7\b/);
+});
+
+test('per-KIND potential paths survive regeneration, library planning, ZIP dependencies and explicit reset',async()=>{
+  const [,{buildCp2kInput,defaultCp2kOptions}]=await api;
+  const {cp2kLibraryPlan}=await import('../web/structure/cp2k-library.mjs');
+  const {cp2kPackagePlan}=await import('../web/structure/cp2k-delivery.mjs');
+  const {text}=buildCp2kInput(frame,defaultCp2kOptions(frame));
+  const source=text.replace('&KIND H_up','&KIND h_UP\n POTENTIAL_FILE_NAME "lib/other file"')
+    .replace('&KIND H_down','&KIND H_down\n POTENTIAL_FILE_NAME -');
+  const {options,generate}=await reopenInGenerator(source);
+  const result=generate(),plan=cp2kLibraryPlan(result.text);
+  const files=plan.kinds.map(kind=>plan.checks[kind.rows.find(row=>row.role==='potential').index].files[0]);
+  assert.deepEqual(files,['lib/other file','GTH_POTENTIALS','GTH_POTENTIALS']);
+  assert.ok(cp2kPackagePlan(result,'job').dependencies.some(row=>row.path==='lib/other file'));
+  options.overrides.H_up.potentialFile='bad"file';
+  assert.throws(generate,/文件路径/);
+  options.overrides.H_up.potentialFile='';
+  assert.equal(generate().text,text);
+});
+
 test('grid advice combines verified KIND rows without applying a heuristic to custom basis names',async()=>{
   const {cp2kGridAdvice}=await import('../web/structure/cp2k-delivery.mjs');
   const kinds=[

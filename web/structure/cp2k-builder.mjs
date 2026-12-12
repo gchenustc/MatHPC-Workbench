@@ -2,11 +2,22 @@ import {cp2kKinds} from './cp2k-basis.mjs';
 import {exportCp2kPair} from './cp2k-input.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
 import {checkedCp2kPath,cp2kCollectiveText} from './cp2k-workflows.mjs';
-import {cp2kMotionOutputs,cp2kRestartReview,parseCp2kBandPath} from './cp2k-delivery.mjs';
+import {cp2kMotionOutputs,cp2kMotionPrintKeys,cp2kRestartReview,parseCp2kBandPath} from './cp2k-delivery.mjs';
 import {cross,dot,norm} from './visual/bonds.mjs';
 
 const validToken=/^[\w.+-]+$/;
 const axisKeys=['X','Y','Z'];
+const cellConstraints=['NONE','X','Y','Z','XY','XZ','YZ'];
+const bohrAngstrom=.529177210903, hartreeEv=27.211386245988;
+const pressureBar={bar:1,kbar:1000,pa:1e-5,kpa:.01,mpa:10,gpa:10000,atm:1.01325};
+const energyRy={ry:1,rydberg:1,hartree:2,ha:2,au:2,'a.u.':2,ev:2/hartreeEv};
+const timeFs={fs:1,ps:1000,as:.001};
+const lengthBohr={bohr:1,au:1,'a.u.':1,angstrom:1/bohrAngstrom,ang:1/bohrAngstrom,nm:10/bohrAngstrom};
+const forceAtomic={au:1,'a.u.':1};
+for (const [energy,toRy] of Object.entries(energyRy)) for (const [length,toBohr] of Object.entries(lengthBohr)) {
+  const factor=toRy/(2*toBohr);
+  for (const unit of [energy+'/'+length,energy+'*'+length+'^-1',length+'^-1*'+energy]) forceAtomic[unit]=factor;
+}
 const section=(name,body)=>['&'+name,...body.map(line=>'  '+line),'&END '+name.split(' ')[0]];
 const number=(value,label,min,max,integer=false)=>{
   if (value==='' || value==null || !Number.isFinite(+value) || +value<min || +value>max || integer && !Number.isSafeInteger(+value))
@@ -62,35 +73,117 @@ export function defaultCp2kOptions(frame,project='structure',previous) {
     mulliken:false,hirshfeld:false,pdos:false,cube:false,espCube:false,cubeStride:2,
     band:false,bandPath:'',bandPoints:20,bandMos:0,precision:10,vibrationDx:.01,vibrationIr:false};
   if (!previous) return options;
-  const values={run:previous.runType,ensemble:previous.ensemble,print:previous.print,functional:previous.functional,optimizer:previous.optimizer};
+  const values={run:previous.runType,ensemble:previous.ensemble,print:previous.print,functional:previous.functional,
+    optimizer:previous.optimizer,cellConstraint:previous.cellConstraint};
   const allowed={run:runTypes,ensemble:ensembles,
-    print:['SILENT','LOW','MEDIUM','HIGH','DEBUG'],functional:functionals,optimizer:['BFGS','LBFGS','CG']};
+    print:['SILENT','LOW','MEDIUM','HIGH','DEBUG'],functional:functionals,optimizer:['BFGS','LBFGS','CG'],cellConstraint:cellConstraints};
   for (const [key,value] of Object.entries(values)) if (allowed[key].includes(value?.toUpperCase())) options[key]=value.toUpperCase();
+  if (previous.keepAngles!=null) options.keepAngles=previous.keepAngles;
+  if (previous.outputs) restorePrintOptions(options,previous.outputs);
   for (const key of ['basisFile','potentialFile','solver','dispersionFile','unrestricted','smearing','dispersion','auxBasisFile','admm','hfxTable'])
     if (previous[key]) options[key]=previous[key];
   for (const key of ['epsScf','charge','multiplicity','maxScf','steps','iterations','addedMos','mixingAlpha','broydenHistory','hfxMemory','hfxScreen']) {
     const value=previous[key];
     if (value && Number.isFinite(+value.replace(/[dD]/,'e'))) options[key]=+value.replace(/[dD]/,'e');
   }
-  for (const [key,units] of [['cutoff',{ry:1,hartree:2,ev:2/27.211386245988}],['relativeCutoff',{ry:1,hartree:2,ev:2/27.211386245988}],
-    ['temperature',{k:1}],['timestep',{fs:1,ps:1000}],['electronicTemperature',{k:1}],
-    ['thermostatTime',{fs:1,ps:1000}],['barostatTime',{fs:1,ps:1000}],['pressure',{bar:1,gpa:10000}],['hfxRadius',{angstrom:1,bohr:.529177210903}]]) {
+  for (const [key,units] of [['cutoff',energyRy],['relativeCutoff',energyRy],['temperature',{k:1}],['timestep',timeFs],
+    ['electronicTemperature',{k:1}],['thermostatTime',timeFs],['barostatTime',timeFs],
+    ['pressure',pressureBar],['pressureTolerance',pressureBar],['maxDr',lengthBohr],['rmsDr',lengthBohr],
+    ['maxForce',forceAtomic],['rmsForce',forceAtomic],['hfxRadius',{angstrom:1,bohr:bohrAngstrom}]]) {
+    if (previous[key]==null || previous[key]==='') continue;
     const value=withUnit(previous[key],units);
     if (Number.isFinite(value)) options[key]=value;
+    else {
+      // A pressure tensor or unknown unit must not silently become a preset scalar.
+      options[key]='';
+      options.unconverted=true;
+    }
   }
   const kpoints=/^MONKHORST-PACK\s+(\d+)\s+(\d+)\s+(\d+)$/i.exec(previous.kpoints ?? '');
   if (kpoints) options.kpoints=kpoints.slice(1).map(Number);
-  for (const [name,,basis,potential,kind] of previous.kinds ?? []) {
-    const u=withUnit(kind?.u,{ev:1,hartree:27.211386245988},27.211386245988);
-    options.overrides[name]={basis:basis[0],potential:potential[0],auxBasis:kind?.auxBasis,magnetization:kind?.magnetization?.replace(/[dD]/,'e'),
+  const labels=new Set(frame.atoms.map(cp2kKindLabel));
+  const originalKinds=new Map((previous.kinds ?? []).map(row=>[row[0]?.toUpperCase(),row]));
+  for (const name of labels) {
+    const original=originalKinds.get(name?.toUpperCase());
+    if (!original) continue;
+    const [,,basis,potential,kind]=original;
+    const u=withUnit(kind?.u,{ev:1,hartree:hartreeEv,ha:hartreeEv,au:hartreeEv,'a.u.':hartreeEv,ry:hartreeEv/2},hartreeEv);
+    if (kind?.u && !Number.isFinite(u)) options.unconverted=true;
+    options.overrides[name]={basis:basis[0],potential:potential[0],potentialFile:kind?.potentialFile,
+      auxBasis:kind?.auxBasis,magnetization:kind?.magnetization?.replace(/[dD]/,'e'),
       orbital:kind?.orbital,...(Number.isFinite(u) && {u})};
   }
   return options;
 }
 function withUnit(value,units,defaultScale=1) {
-  const match=/^(?:\[([^\]]+)\]\s*)?(\S+)$/.exec(value ?? '');
-  return match ? +match[2].replace(/[dD]/,'e')*(match[1] ? units[match[1].toLowerCase()] : defaultScale) : NaN;
+  const match=/^(?:\[([^\]]+)\]\s*)?([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eEdD][+-]?\d+)?)$/.exec(value ?? '');
+  return match ? +match[2].replace(/[dD]/,'e')*(match[1] ? units[match[1].toLowerCase().replace(/\s/g,'')] : defaultScale) : NaN;
 }
+
+const printLevels=['SILENT','LOW','MEDIUM','HIGH','DEBUG'];
+const printActive=(block,level)=>block && (printLevels.includes(block.level)
+  ? printLevels.indexOf(level)>=printLevels.indexOf(block.level)
+  : !/^(?:OFF|F|FALSE|NO|0|\.FALSE\.)$/.test(block.level));
+
+function restorePrintOptions(options,outputs) {
+  options.sourceOutputs=outputs;
+  options.sourceRun=options.run;
+  const active=block=>Boolean(printActive(block,options.print));
+  for (const [flag,key] of cp2kMotionPrintKeys) {
+    const block=outputs.motion[key];
+    if (!block) continue;
+    const step=block.each.findLast(row=>row[0].toUpperCase()===options.run)?.[1];
+    // CP2K 9.1 defaults in MOTION/PRINT/*/EACH differ for restart files.
+    const fallback=key==='RESTART_HISTORY' && options.run!=='CELL_OPT' ? 500 :
+      key==='RESTART' && options.run==='MD' ? 20 : 1;
+    options[flag]=active(block) && Number(step)!==0;
+    if (step!=null || options[flag]) options.printIntervals[flag]=step==null || Number(step)===0 ? fallback : Number(step);
+  }
+  for (const [flag,main,key] of [['printForce','mainForce','FORCES'],['printStress','mainStress','STRESS_TENSOR']]) {
+    if (['MD','GEO_OPT','CELL_OPT'].includes(options.run)) {
+      if (active(outputs.main[key])!==options[flag]) options[main]=active(outputs.main[key]);
+    } else if (outputs.main[key]) options[flag]=active(outputs.main[key]);
+  }
+  for (const flag of ['mulliken','hirshfeld']) options[flag]=active(outputs.population[flag.toUpperCase()]);
+}
+
+// Carry over recognized PRINT metadata without copying arbitrary input lines.
+// A changed switch or interval in the form always takes precedence.
+function printBlock(key,enabled,source,o,warnings,interval) {
+  const lines=[],each=[];
+  let zeroInterval=false,originalInterval;
+  const skip=()=>warnings.push('部分输出选项未导入，请在项目编辑器中核对原始 PRINT 设置。');
+  for (const [name,...values] of source?.rows ?? []) {
+    const keyword=name.toUpperCase(), [value]=values;
+    if (keyword==='FILENAME' && values.length===1 && !/["\x00-\x1f]/.test(value)) {
+      lines.push(keyword+' '+quoted(value));
+    } else if (/^(?:ADD_LAST|COMMON_ITERATION_LEVELS|LOG_PRINT_KEY|UNIT|FORMAT|CHARGE_OCCUP|CHARGE_BETA|CHARGE_EXTENDED|PRINT_ATOM_KIND|BACKUP_COPIES|SPLIT_RESTART_FILE|NDIGITS|COMPONENTS|__CONTROL_VAL)$/.test(keyword) &&
+      values.length<=1 && values.every(item=>/^[\w.+*/^-]+$/.test(item))) lines.push([keyword,...values].join(' '));
+    else skip();
+  }
+  for (const [name,...values] of source?.each ?? []) {
+    const keyword=name.toUpperCase();
+    if (!/^[A-Z_]+$/.test(keyword) || values.length!==1 || !/^\d+$/.test(values[0])) {skip();continue;}
+    if (interval!=null && keyword===o.run) {
+      originalInterval=Number(values[0]);
+      if (enabled) continue;
+      zeroInterval=originalInterval===0;
+    }
+    each.push(keyword+' '+values[0]);
+  }
+  if (interval!=null && enabled) each.push(o.run+' '+number(interval,'输出间隔 '+key,1,10000000,true));
+  if (each.length) lines.push(...section('EACH',each));
+  // EACH MD 0 may still be paired with ADD_LAST. Keep the original section
+  // active in this case until the user selects a positive interval.
+  const active=enabled || (zeroInterval && printActive(source,o.print));
+  const preserve=source && printLevels.includes(source.level) && printActive(source,o.print)===active;
+  const level=preserve ? source.level : active ? 'ON' : 'OFF';
+  // If a bare print section is edited, use the explicit ON switch from the
+  // generator instead of relying on the original implicit print level.
+  const keepImplicit=source && !source.level && active && (interval==null || zeroInterval || +interval===originalInterval);
+  return section(keepImplicit ? key : key+' '+level,lines);
+}
+
 export function cp2kLibraryFor(symbol,functional) {
   const [basis=[],functionalPotentials={}]=cp2kKinds[symbol] ?? [];
   const potentials=functionalPotentials[cp2kIsHybrid(functional) ? 'PBE' : functional] ?? [];
@@ -166,6 +259,9 @@ function templateFrame(frame,options) {
 export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   if (!frame?.atoms?.length || frame.units && frame.units!=='angstrom') throw Error('请选择长度单位明确的结构。');
   const o=options, warnings=[];
+  const original=o.sourceRun===o.run ? o.sourceOutputs : undefined;
+  const mainForce=original ? o.mainForce ?? o.printForce : o.printForce;
+  const mainStress=original ? o.mainStress ?? o.printStress : o.printStress;
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(o.project)) throw Error('项目名以字母或数字开头，可使用 . _ -。');
   if (!runTypes.includes(o.run)) throw Error('请选择计算任务。');
   if (!['LOW','MEDIUM','HIGH','SILENT','DEBUG'].includes(o.print)) throw Error('请选择输出级别。');
@@ -209,6 +305,11 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
     if (!library.basis.includes(basis) || !library.potentials.includes(potential))
       warnings.push(kind.name+' 使用自定义基组或赝势，请核对目标机器的数据文件。');
     const kindBody=['ELEMENT '+kind.element,'BASIS_SET '+(admm ? 'ORB ' : '')+basis,'POTENTIAL '+potential];
+    const potentialFile=entry.potentialFile?.trim();
+    if (potentialFile && potentialFile!=='-') {
+      if (potentialFile.length>1024 || /["\x00-\x1f]/.test(potentialFile)) throw Error('请输入有效的基组和赝势文件路径。');
+      kindBody.push('POTENTIAL_FILE_NAME '+quoted(potentialFile));
+    }
     if (admm) {
       const auxiliary=entry.auxBasis;
       if (!auxiliary || !validToken.test(auxiliary)) throw Error('请为 '+kind.name+' 填写 ADMM 辅助基组。');
@@ -281,8 +382,10 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
     if (o.periodic!=='NONE') throw Error('此 IR 输入预设用于无周期分子。周期体系请在项目编辑器中配置。');
     printDFT.push(...section('MOMENTS ON',['PERIODIC FALSE']));
   }
-  if (o.mulliken) printDFT.push(...section('MULLIKEN ON',[]));
-  if (o.hirshfeld) printDFT.push(...section('HIRSHFELD ON',[]));
+  for (const flag of ['mulliken','hirshfeld']) {
+    const name=flag.toUpperCase(), source=original?.population[name];
+    if (o[flag] || source) printDFT.push(...printBlock(name,o[flag],source,o,warnings));
+  }
   if (o.pdos) printDFT.push(...section('PDOS ON',['NLUMO '+(o.solver==='ot' ? 0 : -1)]));
   if (o.cube || o.espCube) {
     const stride=number(o.cubeStride ?? 2,'CUBE 网格间隔',1,64,true);
@@ -308,12 +411,13 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   const geometryLines=fragment(pair.files[0]);
   const forceEval=['METHOD QUICKSTEP',...section('DFT',dft),
     ...section('SUBSYS',[...geometryLines,...kindBlocks,...collective.definitions])];
-  const stress=o.printStress || o.run==='CELL_OPT' || npt;
+  const stress=mainStress || o.printStress || o.run==='CELL_OPT' || npt;
   if (hybrid && stress) throw Error('杂化单点预设不生成解析应力。请在项目编辑器核对所需方法。');
   if (stress && o.periodic!=='XYZ') throw Error('本生成器的解析应力选项用于三维周期体系。');
   if (stress) forceEval.splice(1,0,'STRESS_TENSOR ANALYTICAL');
-  if (o.printForce || o.printStress) forceEval.push(...section('PRINT',[
-    ...section('FORCES '+(o.printForce ? 'ON' : 'OFF'),[]),...section('STRESS_TENSOR '+(o.printStress ? 'ON' : 'OFF'),[])]));
+  if (mainForce || mainStress || original?.main.FORCES || original?.main.STRESS_TENSOR) forceEval.push(...section('PRINT',[
+    ...printBlock('FORCES',mainForce,original?.main.FORCES,o,warnings),
+    ...printBlock('STRESS_TENSOR',mainStress,original?.main.STRESS_TENSOR,o,warnings)]));
   const result=['! MatHPC Workbench | CP2K 9.1 Quickstep',...section('GLOBAL',['PROJECT '+o.project,'RUN_TYPE '+o.run,'PRINT_LEVEL '+o.print]),
     '',...section('FORCE_EVAL',forceEval)];
   const motion=[],fixed=fragment(pair.files[1]);
@@ -344,8 +448,7 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   }
   const outputSchedule=cp2kMotionOutputs(o);
   if (moving) {
-    const print=({key,enabled,interval})=>section(key+(enabled ? ' ON' : ' OFF'),
-      enabled ? section('EACH',[o.run+' '+number(interval,'输出间隔 '+key,1,10000000,true)]) : []);
+    const print=({key,enabled,interval})=>printBlock(key,enabled,original?.motion[key],o,warnings,interval);
     const motionPrint=outputSchedule.filter(row=>row.key!=='ENERGY').flatMap(print);
     if (o.run==='MD') {
       const md=['ENSEMBLE '+o.ensemble,'STEPS '+number(o.steps,'MD 步数',1,100000000,true),
@@ -363,7 +466,7 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
         'MAX_FORCE '+number(o.maxForce,'最大梯度阈值',1e-10,10),'RMS_FORCE '+number(o.rmsForce,'RMS 梯度阈值',1e-10,10)];
       if (o.run==='CELL_OPT') {
         const cellConstraint=o.cellConstraint || 'NONE';
-        if (!['NONE','X','Y','Z','XY','XZ','YZ'].includes(cellConstraint)) throw Error('请选择有效的晶胞分量约束。');
+        if (!cellConstraints.includes(cellConstraint)) throw Error('请选择有效的晶胞分量约束。');
         opt.push('EXTERNAL_PRESSURE [bar] '+number(o.pressure,'外压',-100000000,100000000),
           'PRESSURE_TOLERANCE [bar] '+number(o.pressureTolerance ?? 100,'压力容差',1e-6,100000000),
           'CONSTRAINT '+cellConstraint,'KEEP_ANGLES '+(o.keepAngles ? 'TRUE' : 'FALSE'));
@@ -384,8 +487,8 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   if (o.print==='SILENT') warnings.push('SILENT 会省略常用主日志摘要，后续分析可关联独立输出文件。');
   if (o.run==='ENERGY' && o.printForce) warnings.push('静态力需要选择单点能量与力（ENERGY_FORCE）。');
   if (motion.length) result.push('',...section('MOTION',motion));
-  return {text:result.join('\n')+'\n',frame:geometry,kinds:appliedKinds,warnings,solver:poisson,
-    outputSchedule,restartReview,fragments:[
+  return {text:result.join('\n')+'\n',frame:geometry,kinds:appliedKinds,warnings:[...new Set(warnings)],solver:poisson,
+    outputSchedule,mainForce,mainStress,restartReview,fragments:[
       {name:'method.inc',lines:dft,indent:4},{name:'structure.inc',lines:geometryLines,indent:4},
       ...(constraints.length ? [{name:'constraints.inc',lines:constraints,indent:4}] : [])
     ],

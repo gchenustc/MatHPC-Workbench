@@ -7,13 +7,14 @@ const chunks = new Map(), blocks = new Map();
 const channels = ['force','mx','my','mz'];
 let serial = 0, size = 0, output, scanning, atomic, memory;
 
-function fetchBytes(offset,length) {
+function fetchBytes(offset,length,digestOnly=false) {
     const chunk=++serial;
     return new Promise((resolve,reject)=>{
         chunks.set(chunk,{resolve,reject});
-        self.postMessage({chunk,offset,length});
+        self.postMessage({chunk,offset,length,digestOnly});
     });
 }
+fetchBytes.prefixDigest=length=>fetchBytes(0,length,true);
 function requestBlock(block) {
     const previous = blocks.get(block);
     if (previous) {

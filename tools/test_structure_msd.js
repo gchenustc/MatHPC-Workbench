@@ -12,6 +12,22 @@ const source = (list,format = 'extxyz') => ({count:list.length,format,getFrame:i
 const settings = {start:0,end:2,dt:1,stepsPerFrame:1,timeBasis:'auto',coordinates:'auto',groups:['all','element','atom'],
     directions:['total','x','y'],elements:[],ids:[],defaultDt:true};
 
+test('MSD validates every requested element after all filters and reports the measured population',async()=>{
+    const frames=source([0,1].map(i=>frame(i,[atom(1,'Li',i,0),atom(2,'O',2*i,1)])));
+    const options={...settings,end:1,directions:['total']};
+    await assert.rejects(computeMsd(frames,{...options,elements:['Li','Og','He']}),/未匹配的元素 · Og, He/);
+    await assert.rejects(computeMsd(frames,{...options,elements:['LI','O'],ids:['1'],drift:'mean'}),/未匹配的元素 · O$/);
+    const result=await computeMsd(frames,{...options,elements:['LI','li','O']});
+    assert.equal(result.channels[0].values[1],2.5);
+    assert.deepEqual(result.selection.elements,[['Li',1],['O',1]]);
+    const oxygen=msdData(result,new Set(['element:O:total']));
+    assert.match(oxygen,/matched atoms: 2 \(Li=1, O=1\)/);
+    assert.match(oxygen,/exported groups: element:O=1 \(O=1\)\n/);
+    const filtered=await computeMsd(frames,{...options,elements:['Li'],ids:['1'],drift:'mean'});
+    assert.equal(filtered.selection.atoms,1);
+    assert.match(msdData(filtered,new Set(['all:total'])),/matched atoms: 1 \(Li=1\); ids=1/);
+});
+
 test('MSD subtracts the entire system drift before filtering and uses explicit masses', async () => {
     const withMass = (id,element,x,mass) => ({...atom(id,element,x,0),mass});
     const frames = [

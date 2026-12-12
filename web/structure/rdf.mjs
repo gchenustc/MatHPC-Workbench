@@ -11,6 +11,12 @@ export function rdfRadiusLimit(frame) {
     return Math.min(...reach.filter((_,i) => axes[i]).map(value => .5/value));
 }
 
+export function rdfRadiusSettings(limit,cutoff) {
+    // Keep the same margin below the half-cell limit for both input fields.
+    const range = limit*(1-1e-8);
+    return {range,cutoff:Math.min(cutoff,range)};
+}
+
 export async function computeRdf(source,settings,options) {
     return collectRdf(source,settings,[{start:settings.start,end:settings.end}],false,options);
 }
@@ -32,13 +38,16 @@ async function collectRdf(source, {stride,range,bins,cutoff,mode,pairs,basis='el
     const groupOf=typeBasis ? atom=>lammpsAtomGroup(atom,'type') : atom=>atom.element;
     const width = range/bins;
     const radii = Array.from({length:bins},(_,i) => (i+.5)*width);
+    // Histogram values belong to shell centers. Coordination instead counts all
+    // distances <= each labeled radius, including the exact cutoff and endpoint.
+    const coordinationRadii = [...new Set([...radii,cutoff,range])].sort((a,b)=>a-b);
     const dimension = mode === 'plane' ? 2 : 3;
     const shell = radii.map((_,i) => (dimension === 2 ? Math.PI : 4*Math.PI/3) *
         (((i+1)*width)**dimension-(i*width)**dimension));
     const series = pairs.map(([a,b]) => ({a,b,label:a+(typeBasis ? ' / ' : '–')+b,values:new Float64Array(bins),
-        integral:new Float64Array(bins),distribution:new Map(),samples:0,coordSamples:0,centers:0,average:0}));
+        integral:new Float64Array(coordinationRadii.length),distribution:new Map(),samples:0,coordSamples:0,centers:0,average:0}));
     const groups = windows.map((window,i) => ({...window,total:Math.floor((window.end-window.start)/stride)+1,axesKey:null,
-        series:i === 0 ? series : series.map(row => ({...row,values:new Float64Array(bins),integral:new Float64Array(bins),distribution:new Map()}))}));
+        series:i === 0 ? series : series.map(row => ({...row,values:new Float64Array(bins),integral:new Float64Array(coordinationRadii.length),distribution:new Map()}))}));
     const schedule = new Map();
     for (const group of groups) for (let i=group.start;i<=group.end;i+=stride) {
         if (!schedule.has(i)) schedule.set(i,[]);
@@ -105,7 +114,7 @@ async function collectRdf(source, {stride,range,bins,cutoff,mode,pairs,basis='el
             const centers = indexes.get(row.a) || [];
             const neighbors = Math.max(0,(indexes.get(row.b)?.length || 0)-(row.a === row.b ? 1 : 0));
             if (centers.length) participating.set(i,{centers,neighbors,
-                histogram:new Float64Array(bins),nearest:new Uint32Array(atoms.length)});
+                histogram:new Float64Array(bins),coordination:new Float64Array(coordinationRadii.length),nearest:new Uint32Array(atoms.length)});
         }
         const nearest = nearestImageSolver(frame.cell,axes);
         let checked = 0;
@@ -118,26 +127,29 @@ async function collectRdf(source, {stride,range,bins,cutoff,mode,pairs,basis='el
             if (!Number.isFinite(distance)) throw new Error(label+'无法确定最小镜像。');
             if (distance > range) continue;
             const bin = Math.min(bins-1,Math.floor(distance/width));
+            // Only the extra cutoff and the center of this shell can precede
+            // the first applicable sample beyond the lower bound `bin`.
+            let first = bin;
+            while (distance > coordinationRadii[first]) first++;
             for (const iRow of matching) {
                 const row = series[iRow], data = participating.get(iRow);
                 if (!data) continue;
                 const identical = row.a === row.b;
                 data.histogram[bin] += identical ? 2 : 1;
+                data.coordination[first] += identical ? 2 : 1;
                 if (distance <= cutoff) {
                     data.nearest[a === row.a ? i : j]++;
                     if (identical) data.nearest[j]++;
                 }
             }
         }
-        for (const [i,{centers,neighbors,histogram,nearest:coord}] of participating) {
+        for (const [i,{centers,neighbors,histogram,coordination,nearest:coord}] of participating) {
             const target = assigned.map(group => group.series[i]);
             const normalize=mode==='counts' || neighbors>0;
-            let cumulative = 0;
             for (let k=0;k<bins;k++) {
                 const density = histogram[k]/centers.length;
-                cumulative += density;
                 const value=mode==='counts' ? density : normalize ? density*areaOrVolume/(neighbors*shell[k]) : 0;
-                for (const row of target) { row.values[k] += value; row.integral[k] += cumulative; }
+                for (const row of target) row.values[k] += value;
             }
             const distribution = new Map();
             let sum = 0;
@@ -147,6 +159,7 @@ async function collectRdf(source, {stride,range,bins,cutoff,mode,pairs,basis='el
                 sum += number;
             }
             for (const row of target) {
+                for (let k=0;k<coordination.length;k++) row.integral[k] += coordination[k];
                 for (const [n,count] of distribution) row.distribution.set(n,(row.distribution.get(n) || 0)+count);
                 row.average += sum;
                 row.centers += centers.length;
@@ -160,13 +173,20 @@ async function collectRdf(source, {stride,range,bins,cutoff,mode,pairs,basis='el
     }
     for (const group of groups) for (const row of group.series) {
         if (!row.samples) throw new Error((group.name ? '「'+group.name+'」' : '帧范围内')+'没有可统计的 '+row.label+' 原子对。');
-        for (let k=0;k<bins;k++) { row.values[k] /= row.samples; row.integral[k] /= row.coordSamples; }
+        for (let k=0;k<bins;k++) row.values[k] /= row.samples;
+        // Weight each center once, as in the exact coordination distribution,
+        // even when atom counts change between sampled frames.
+        let cumulative = 0;
+        for (let k=0;k<row.integral.length;k++) {
+            cumulative += row.integral[k];
+            row.integral[k] = cumulative/row.centers;
+        }
         row.average /= row.centers;
         row.distribution = [...row.distribution].sort(([a],[b]) => a-b);
     }
     const total = groups.reduce((sum,group) => sum+group.total,0);
     const start = Math.min(...groups.map(group => group.start)), end = Math.max(...groups.map(group => group.end));
-    return {radii,units,mode,basis,start,end,stride,range,bins,cutoff,total,uniqueFrames,
+    return {radii,coordinationRadii,units,mode,basis,start,end,stride,range,bins,cutoff,total,uniqueFrames,
         ...(multi ? {windows:groups.map(({name,start,end,total})=>({name,start,end,total})),
             series:groups.flatMap(group => group.series.map(row => ({...row,window:group.name,label:group.name+' · '+row.label})))} : {series})};
 }
@@ -185,11 +205,17 @@ export function rdfData(result, coordination = false) {
             rows.push([...(result.windows ? [row.window] : []),pairLabel(row),number,count,count/row.centers].join('\t'));
         }
     } else {
+        rows.push('# Cumulative coordination counts distances <= r per sampled center. Histogram columns are blank outside bin centers.');
         rows.push(['r', ...series.flatMap(row => {
             const label = (row.window ? row.window.replace(/\s+/g,'_')+'_' : '')+pairLabel(row);
             return [label+(mode === 'counts' ? '_count_per_center' : '_g_r'),label+'_cumulative_coordination'];
         })].join('\t'));
-        radii.forEach((r,i) => rows.push([r,...series.flatMap(row => [row.values[i],row.integral[i]])].join('\t')));
+        let bin = 0;
+        (result.coordinationRadii ?? radii).forEach((r,i) => {
+            const center = radii[bin] === r;
+            rows.push([r,...series.flatMap(row => [center ? row.values[bin] : '',row.integral[i]])].join('\t'));
+            if (center) bin++;
+        });
     }
     return rows.join('\n')+'\n';
 }

@@ -68,8 +68,22 @@ export function mountLammpsAnalysis(root, options) {
     const mappings = new Map(options.state?.mappings || []);
     const associations = new Map(options.state?.associations || []);
     const selections = new Map(options.state?.selections || []);
-    const original = () => report?.segments[segmentIndex];
-    const key = () => original() && thermo.lammpsThermoRunKey(original());
+    let rawReport=report;
+    report=thermo.mappedLammpsThermoReport(rawReport,mappings);
+    const original = () => segment.mappingSource ?? segment;
+    const key = () => segment && thermo.lammpsThermoRunKey(segment);
+    const mappingKey = () => thermo.lammpsThermoRunKey(original());
+    function savedRunIndex(runKey) {
+        const found=report.segments.findIndex(item=>thermo.lammpsThermoRunKey(item)===runKey);
+        if (found>=0 || !runKey) return found;
+        // Appending the first restart may split the previously selected table.
+        const saved=selections.get(runKey);
+        if (!saved) return -1;
+        const index=report.segments.findIndex(item=>item.splitByMapping && saved.line>=item.startLine &&
+            saved.line<=item.endLine && thermo.lammpsThermoRunKey(item.mappingSource)===runKey);
+        if (index>=0) selections.set(thermo.lammpsThermoRunKey(report.segments[index]),saved);
+        return index;
+    }
     function persist() {
         if (segment) selections.set(key(),{line:segment.rows[selected]?.line,x,y});
         onStateChange?.({run:key(),mappings:[...mappings].slice(-128),associations:[...associations].slice(-128),selections:[...selections].slice(-128)});
@@ -85,8 +99,8 @@ export function mountLammpsAnalysis(root, options) {
     function switchSegment(index,restore=true) {
         if (reading?.kind==='structure') reading.controller.abort();
         segmentIndex = index;
+        segment = report.segments[index];
         const saved=selections.get(key());
-        segment = thermo.mapLammpsThermoSegment(original(), mappings.get(key()));
         selected = Math.max(0,segment.rows.findIndex(row=>row.line===saved?.line));
         x = saved?.x==='index' || hasKey(saved?.x) && !(saved.x==='time' && segment.kind==='minimize') ? saved.x
             : hasKey('time') && segment.kind !== 'minimize' ? 'time' : hasKey('step') ? 'step' : 'index';
@@ -289,7 +303,7 @@ export function mountLammpsAnalysis(root, options) {
             try {
                 const xCol = segment.columns.findIndex(col => col.key === x);
                 const cols = exportMode === 'all' ? undefined : [...new Set([xCol,y].filter(i => i >= 0))];
-                const mapping = mappings.get(key());
+                const mapping = mappings.get(mappingKey());
                 const notes = mapping ? Object.entries(mapping).filter(([key,val]) => key === 'units' ? Boolean(val) : val >= 0)
                     .map(([key,val]) => '# User mapping: ' + key + ' = ' + (key === 'units' ? val : segment.columns[val].name) + '\n').join('') : '';
                 const data = notes + thermo.exportLammpsDat(segment, cols, {sourceName});
@@ -308,7 +322,10 @@ export function mountLammpsAnalysis(root, options) {
         const card = role(node('details', 'la-card la-mapping'), 'metadata');
         card.append(node('summary', '', tr('列含义与单位', 'Column roles and units')));
         const src = original();
-        const prior = mappings.get(key());
+        const prior = mappings.get(mappingKey());
+        if (segment.splitByMapping) card.append(node('p','la-note',tr(
+            '步号重复、回退或时间倒退，已分段。此表头下各段共用列设置，请分别关联轨迹段。',
+            'Repeated or decreasing steps or a decrease in time split this table. Runs share column settings. Link each trajectory segment separately.')));
         if (src.rawHeader) card.append(node('pre','la-source',src.rawHeader));
         const roleChoices = [[-1, tr('未指定', 'Unassigned')], ...src.columns.map((c,i) => [i,c.name])];
         const fields = {};
@@ -322,7 +339,8 @@ export function mountLammpsAnalysis(root, options) {
         const units = select('map-units', [['',tr('未知', 'Unknown')], ...[...new Set([...unitStyles,...(src.units ? [src.units] : [])])].map(u => [u,u])], src.units || prior?.units || '');
         units.disabled = Boolean(src.units);
         card.append(field(tr('单位制', 'Unit style'), units));
-        const apply = button(tr('应用到此段', 'Apply to this segment'), 'apply-metadata', () => {
+        const apply = button(segment.splitByMapping ? tr('应用到此表头各段','Apply to runs under this header') :
+            tr('应用到此段', 'Apply to this segment'), 'apply-metadata', () => {
             const step = Number(fields.step.value), time = Number(fields.time.value);
             if (step >= 0 && step === time) return notice(tr('步号与时间需要不同的列。','Choose distinct step and time columns.'));
             if (!fields.step.disabled && step >= 0 && !src.rows.every(row => Number.isSafeInteger(row.values[step]) && row.values[step] >= 0)) {
@@ -332,14 +350,24 @@ export function mountLammpsAnalysis(root, options) {
                 return notice(tr('所选时间列存在缺失值。', 'The selected time column has missing values.'));
             }
             const mapping = {step: fields.step.disabled ? -1 : step, time: fields.time.disabled ? -1 : time, units: units.disabled ? '' : units.value};
-            if (mapping.step >= 0 || mapping.time >= 0 || mapping.units) mappings.set(key(),mapping);
-            else mappings.delete(key());
-            segment = thermo.mapLammpsThermoSegment(src, mappings.get(key()));
-            if (x !== 'index' && !hasKey(x)) x = 'index';
-            status = tr('此段的列设置已更新。', 'Column settings updated for this segment.');
-            persist();
-            render();
-            refreshMatch();
+            const line=segment.rows[selected].line, origin=mappingKey();
+            if (mapping.step >= 0 || mapping.time >= 0 || mapping.units) mappings.set(origin,mapping);
+            else mappings.delete(origin);
+            const next=thermo.mappedLammpsThermoReport(rawReport,mappings);
+            const index=next.segments.findIndex(item=>line>=item.startLine && line<=item.endLine);
+            const target=next.segments[index];
+            if ((segment.splitByMapping || target.splitByMapping) &&
+                (prior?.step!==mapping.step || prior?.time!==mapping.time)) {
+                for (const item of report.segments) if (item.mappingSource===src || item===segment)
+                    associations.delete(thermo.lammpsThermoRunKey(item));
+                associations.delete(origin);
+            }
+            report=next;
+            selections.set(thermo.lammpsThermoRunKey(target),{line,x,y});
+            void switchSegment(index,false);
+            notice(target.splitByMapping ? tr('已按映射后的步号或时间分段，请分别核对轨迹段。',
+                'Split by the mapped step or time. Check each trajectory segment separately.') :
+                tr('此段的列设置已更新。', 'Column settings updated for this segment.'));
         });
         apply.disabled = fields.step.disabled && fields.time.disabled && units.disabled;
         card.append(apply);
@@ -350,7 +378,8 @@ export function mountLammpsAnalysis(root, options) {
         if (!list.length) return;
         const detail = node('details', 'la-card la-diagnostics');
         detail.append(node('summary', '', tr('读取提示', 'Read diagnostics') + ' (' + list.length + ')'));
-        for (const item of list.slice(0, 120)) detail.append(node('p', '', item.line + ' · ' + item.message));
+        for (const item of list.slice(0, 120)) detail.append(node('p', '', item.line + ' · ' +
+            (item.mappedRestart ? tr('映射后步号重复、回退或时间倒退，已另开运行段。',item.message) : item.message)));
         if (list.length > 120) detail.append(node('p', '', tr('已显示前 120 条。','Showing the first 120 entries.')));
         page.append(detail);
     }
@@ -408,9 +437,10 @@ export function mountLammpsAnalysis(root, options) {
             if (disposed || !next) return;
             const prior=key();
             const replaced=next.mode==='replace';
-            report=next.report;
+            rawReport=next.report;
+            report=thermo.mappedLammpsThermoReport(rawReport,mappings);
             lines=next.text.split(/\r\n|\n|\r/);
-            const index=report.segments.findIndex(item=>thermo.lammpsThermoRunKey(item)===prior);
+            const index=savedRunIndex(prior);
             if (replaced) {
                 associations.clear();
                 await closeSource(source);
@@ -561,7 +591,7 @@ export function mountLammpsAnalysis(root, options) {
         source = null;
     }
     if (report?.segments?.length) {
-        const initial=report.segments.findIndex(item=>thermo.lammpsThermoRunKey(item)===options.state?.run);
+        const initial=savedRunIndex(options.state?.run);
         void switchSegment(Math.max(0,initial),!options.initialFocus);
     }
     else render();

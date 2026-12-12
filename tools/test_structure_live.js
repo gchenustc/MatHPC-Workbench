@@ -19,6 +19,7 @@ const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 
 const web = path.resolve(__dirname, '../web');
+const fixtureVersion=process.env.RDT_DOC_SCREENSHOTS ? require('node:fs').readFileSync(path.resolve(__dirname,'../VERSION'),'utf8').trim() : '91.2.3';
 const sid = 'structure-fixture';
 const root = '/fixture';
 const source = `${root}/XDATCAR`;
@@ -157,6 +158,18 @@ const interactionCube='Multiwfn\nGrid fixture\n3 0 0 0\n-2 4 0 0\n-2 0 2 0\n-2 0
 const scanCases=[1,2].map((cutoff,i)=>({id:'case-00'+(i+1),project:'scan-case-00'+(i+1),
     cutoff:cutoff*100,relativeCutoff:50,kpoints:[1,1,1],epsScf:1e-6,output:'case-00'+(i+1)+'/cp2k.out'}));
 const cp2kFiles={
+    [root+'/silicon.inp']:[
+        '&GLOBAL',' PROJECT silicon',' RUN_TYPE CELL_OPT','&END GLOBAL',
+        '&FORCE_EVAL',' METHOD QS',' &DFT','  BASIS_SET_FILE_NAME BASIS_MOLOPT','  POTENTIAL_FILE_NAME GTH_POTENTIALS',
+        '  &MGRID','   CUTOFF [Ha] 300','   REL_CUTOFF [Ry] 60','  &END MGRID',' &END DFT',' &SUBSYS',
+        '  &CELL','   ABC 5.43 5.43 5.43','  &END CELL','  &COORD','   SCALED TRUE',
+        '   Si 0 0 0','   Si 0 .5 .5','   Si .5 0 .5','   Si .5 .5 0',
+        '   Si .25 .25 .25','   Si .25 .75 .75','   Si .75 .25 .75','   Si .75 .75 .25','  &END COORD',
+        '  &KIND Si','   ELEMENT Si','   BASIS_SET DZVP-MOLOPT-GTH-q4','   POTENTIAL GTH-PBE-q4',
+        '   POTENTIAL_FILE_NAME data/Si_POTENTIALS','  &END KIND',' &END SUBSYS','&END FORCE_EVAL',
+        '&MOTION',' &CELL_OPT','  EXTERNAL_PRESSURE [GPa] 5','  PRESSURE_TOLERANCE [bar] 50',
+        '  CONSTRAINT XY','  KEEP_ANGLES TRUE','  MAX_FORCE 1D-5',' &END CELL_OPT','&END MOTION',''
+    ].join('\n'),
     [cp2kCube]:'Quickstep\nSpin density\n1 0 0 0\n2 1 0 0\n2 0 1 0\n2 0 0 1\n1 0 1 1 1\n-1 -1 -1 -1 1 1 1 1\n',
     [cp2kMolden]:'[Molden Format]\n[FREQ]\n-24.5\n[FR-COORD]\nH 0 0 0\n[FR-NORM-COORD]\nvibration 1\n0.5 0 0\n',
     [cp2kBand]:'# Set 1: 2 special points, 2 k-points, 2 bands\n# Special point 1 0 0 0 GAMMA\n# Special point 2 .5 0 0 X\n'+
@@ -252,7 +265,7 @@ function fixture() {
     const files = new Map([[source, xdatcar], [lammpsPath, lammpsData], [slabPath, slab],
         [cifPath, symmetryCif], [perovskitePath, perovskite], [largePath,largeTrajectory],[crowdedPath,crowded],[outsidePath,outside]]);
     const transfer = { downloadHistory: [], uploadHistory: [] };
-    const state = { appVersion:'91.2.3',servers: [{ id: sid, name: 'Structure fixture', host:'demo.example.invalid', port:22, user: 'fixture', start: root, mode: 'key' }],
+    const state = { appVersion:fixtureVersion,servers: [{ id: sid, name: 'Structure fixture', host:'demo.example.invalid', port:22, user: 'fixture', start: root, mode: 'key' }],
         recent: [], favorites: [], watched: [], templates: [], ...transfer };
     const unexpected = [], calls = [], sse = new Set(), assets = new Set();
     let holdRead, holdTail, holdRpc, largeStats = 0, interruption = true, capacityUsed = 2;
@@ -381,6 +394,12 @@ function fixture() {
                         if (gate) await gate.promise;
                         const token = args.path === largePath && ++largeStats > 1 ? 'b' : 'a';
                         value = { source: token.repeat(64), size: Buffer.byteLength(files.get(args.path)), mtime: 1700000000 };
+                        break;
+                    }
+                    case 'structureDigest': {
+                        const bytes=Buffer.from(files.get(args.path));
+                        assert.ok(args.length>0 && args.length<=bytes.length);
+                        value={hash:require('node:crypto').createHash('sha256').update(bytes.subarray(0,args.length)).digest('hex')};
                         break;
                     }
                     case 'structureChunk': {
@@ -1677,7 +1696,37 @@ async function exercise(cdp, f) {
         await click('[data-usage="today"]');
         await wait('pipe in a job name preserves core-hours','document.querySelector("#usageResult")?.textContent.includes("合计 4 核时")');
         assert.equal(await cdp.eval('elapsedLabel("00:00:42")'),'42 秒');
+        await cdp.eval(`rpc=async (action,...args)=>{
+            if (action==='jobUsage') return {text:'42|alpha|beta|COMPLETED|2026-12-10T23:00:00|2026-12-11T01:00:00|02:00:00|1|8|16:00:00'};
+            if (action==='jobHistory') return {text:'42|alpha|beta|COMPLETED|0:0|00:30:00|compute|1|8|n1|04:00:00'};
+            if (action==='jobs') return {text:'42|alpha|beta|RUNNING|compute|1|n1|8|30:00|N/A\\n43|relax|PENDING|compute|4||128|0:00|N/A'};
+            return oldUsageRpc(action,...args);
+        }`);
+        await click('#historyJobs');
+        await wait('historical job name with separator retains node count and CPUTime',
+            'document.querySelector("#jobsResult").textContent.includes("alpha|beta") && document.querySelector("#jobsResult").textContent.includes("核时 4")');
+        await click('#loadJobs');
+        await wait('pending CPU requests excluded from occupied resources',
+            'document.querySelector("#jobsSummary").textContent.includes("1 节点 · 8 核 · 核时合计 4") && document.querySelector("#jobsSummary").textContent.includes("排队中 1")');
+        assert.match(await cdp.eval('document.querySelector("#jobsResult").textContent'),/alpha\|beta.*RUNNING.*申请资源.*128 核/s);
+        await cdp.eval('document.querySelector("#usageStart").value="2026-12-10";document.querySelector("#usageEnd").value="2026-12-11"');
+        await click('#usageCustom');
+        await wait('split one job across midnight without double-counting',
+            'document.querySelector("#usageResult").textContent.includes("1 个作业 · 覆盖 2 天") && [...document.querySelectorAll("#usageResult .between")].filter(r=>r.textContent.includes("8 核时")).length===2');
+        assert.deepEqual(await cdp.eval(`(() => {
+            const d=new Map();splitJobHours(d,'2026-02-28T22:30:00','2026-03-02T00:00:00','1-01:30:00',51);
+            return [...d].map(([date,row])=>[date,row.hours]);
+        })()`),[['2026-02-28',3],['2026-03-01',48]]);
+        await screenshot('186-job-accounting','#jobsSummary',true);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        await wait('English daily and pending summary',
+            'document.querySelector("#usageResult").innerText.includes("16 core-hours") && document.querySelector("#jobsSummary").innerText.includes("Pending")');
+        await screenshot('187-job-accounting-en','#jobsSummary',true);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
         await cdp.eval('rpc=oldUsageRpc');
+        await click('#historyJobs');
+        await wait('restore history after scheduler samples','document.querySelector("#jobsResult").textContent.includes("finished-fixture")');
+        console.log('PASS Slurm pending resources, delimited names and daily core-hour allocation');
         const usageCalls=f.calls.filter(row=>row.action==='jobUsage').length;
         await cdp.eval('document.querySelector("#usageStart").value="2026-12-02";document.querySelector("#usageEnd").value="2026-12-01"');
         await click('#usageCustom');
@@ -2690,6 +2739,59 @@ async function exercise(cdp, f) {
         await clickText(propertyPanel+' button','关闭属性曲线');
         await button('查看此帧 LAMMPS 日志');
         await wait('return preserves the linked run',controlExpr('match-status')+'?.textContent.includes("步号 100")');
+        // A single header can contain two restarts hidden by custom column names.
+        const customLog=['units metal','run 200','Cycle Clock Temp','WARNING on proc 0: synthetic diagnostic',
+            '0 0 298.3','100 .12345679 303.1','0 .35 298.2','100 .45 300',''].join('\n');
+        f.files.set(lammpsLog,customLog);
+        await click(control('refresh-log'));
+        await wait('custom log remains intact before mapping',controlExpr('segment')+'?.options.length===1 && '+controlExpr('record')+'?.max==="4"');
+        await change('record',4);
+        await click(control('metadata')+' > summary');
+        await change('map-step',0);
+        await change('map-time',1);
+        await click(control('apply-metadata'));
+        assert.equal(await cdp.eval(controlExpr('segment')+'.options.length'),2);
+        assert.equal(await cdp.eval(controlExpr('segment')+'.value'),'1');
+        assert.equal(await cdp.eval(controlExpr('record')+'.value'),'2');
+        await change('x-axis','time');
+        await click(control('export'));
+        const mappedDat=(await saves()).at(-1);
+        assert.equal(mappedDat.name,'production.stdout-segment-2.dat');
+        assert.match(mappedDat.text,/# User mapping: time = Clock/);
+        assert.match(mappedDat.text,/^2\t8\t0\.45\t300$/m);
+        assert.doesNotMatch(mappedDat.text,/303\.1/);
+        await associate('dump.without-time');
+        await wait('mapped runs require an explicit dump segment',controlExpr('structure-segment')+'?.options.length===3');
+        assert.equal(await cdp.eval(controlExpr('open-frame')+'.disabled'),true);
+        await change('structure-segment',1);
+        await wait('second mapped run resolves to frame four',controlExpr('match-status')+'?.textContent.includes("帧 4")');
+        await change('segment',0);
+        assert.equal(await cdp.eval(controlExpr('structure-segment')+'.value'),'');
+        await change('structure-segment',0);
+        await change('segment',1);
+        assert.equal(await cdp.eval(controlExpr('structure-segment')+'.value'),'1');
+        f.files.set(lammpsLog,customLog+'200 .55 301\n');
+        await click(control('refresh-log'));
+        await wait('append restores mapped segment, record and dump binding',controlExpr('record')+'?.max==="3" && '+controlExpr('match-status')+'?.textContent.includes("帧 4")');
+        await click(control('open-frame'));
+        await wait('workbench opens the second restart frame','document.querySelector(".swb-frame-label")?.textContent.includes("第 4 / 4 帧 · 原始步号 100")');
+        await useField('.swb-msd','结束帧',4);
+        await useField('.swb-msd','起始帧',3);
+        await button('计算 MSD');
+        await wait('MSD uses only the selected restart clock','document.querySelector(".swb-msd-status")?.textContent.includes("1 条曲线")');
+        await clickText('.swb-msd button','导出 DAT');
+        const mappedClock=(await saves()).at(-1).text;
+        assert.match(mappedClock,/verified LAMMPS thermo Time/);
+        assert.ok(Math.abs(Number(mappedClock.trim().split('\n').at(-1).split('\t')[0])-100)<1e-8);
+        await button('查看此帧 LAMMPS 日志');
+        await wait('reverse link selects the mapped second run',controlExpr('segment')+'?.value==="1" && '+controlExpr('match-status')+'?.textContent.includes("帧 4")');
+        await click(control('metadata')+' > summary');
+        await change('map-step',-1);
+        await change('map-time',-1);
+        await click(control('apply-metadata'));
+        assert.equal(await cdp.eval(controlExpr('segment')+'.options.length'),1);
+        assert.equal(await cdp.eval(controlExpr('record')+'.value'),'4');
+        assert.equal(await cdp.eval(controlExpr('structure-segment')+'.value'),'');
         await associate('sample.data');
         await wait('static structure is shown as a reference',controlExpr('open-reference')+'?.disabled===false');
         await click(control('open-reference'));
@@ -4997,7 +5099,8 @@ async function exercise(cdp, f) {
     assert.equal(await cdp.eval(cp2kField('定位数据记录')+'.value'),'0');
     const readCalls=f.calls.slice(scanCalls).filter(call=>call.action==='structureChunk' && call.args.path===cp2kLog);
     assert.ok(readCalls.some(call=>call.args.offset===Buffer.byteLength(initialCp2kLog)),'refresh reads the appended suffix');
-    assert.ok(readCalls.reduce((sum,call)=>sum+call.args.length,0)<32000,'refresh only checks short anchors and reads the suffix');
+    assert.ok(f.calls.slice(scanCalls).some(c=>c.action==='structureDigest' && c.args.length===Buffer.byteLength(initialCp2kLog)),'verify every byte of old CP2K prefix on host');
+    assert.ok(readCalls.reduce((sum,call)=>sum+call.args.length,0)<32000,'only the suffix crosses the connection');
     await cp2kButton('关闭分析');await listing();await openCp2kMenu('custom-run-note');await click('#cp2kFile');
     await wait('the saved view flags a changed source','document.querySelector(".cp2k-output .vout-status")?.textContent.includes("需重新核对")');
     await cp2kButton('续跑与算例对比');
@@ -5093,6 +5196,8 @@ async function exercise(cdp, f) {
     await wait('input preview updates for MD with a linked structure',
         'document.querySelector(".cp2k-builder-preview").value.includes("TIMESTEP [fs] 0.25")');
     await clickText('.cp2k-builder [role=tab]','输出');
+    assert.equal(await cdp.eval(builderField('位置轨迹间隔（步）')+'.value'),'1','the linked trajectory cadence is loaded before editing');
+    assert.match(await cdp.eval('document.querySelector(".cp2k-builder-preview").value'),/&TRAJECTORY\s+ADD_LAST NUMERIC\s+&EACH\s+MD 1\b/);
     await builderSet('位置轨迹间隔（步）',7);
     await builderSet('逐帧晶胞间隔（步）',14);
     await wait('independent CP2K file cadences are exported',`/TRAJECTORY ON[\\s\\S]*?MD 7/.test(document.querySelector(".cp2k-builder-preview").value)
@@ -5240,7 +5345,7 @@ async function exercise(cdp, f) {
     await screenshot('181-remote-capacity-en','#fileSystemCapacity',true);
     await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
     await wait('the sidebar uses the running package version',
-        'document.querySelector("#sidebar .foot")?.textContent.startsWith("v91.2.3 · ")');
+        'document.querySelector("#sidebar .foot")?.textContent.startsWith("v'+fixtureVersion+' · ")');
     await nav('设置');
     await click('#disconnect');
     await wait('disconnect finishes','document.querySelector("#messages")?.textContent.includes("已断开连接")');
@@ -5296,6 +5401,45 @@ async function exercise(cdp, f) {
     await wait('edited input archive saved','window.fixture.archives.at(-1)?.name.endsWith("-edited.zip")');
     assert.match(await cdp.eval('window.fixture.archives.at(-1).text'), /RUN_TYPE GEO_OPT/);
     await clickText('.cp2k-project-editor button','关闭');
+    await wait('custom silicon input is listed','[...document.querySelectorAll("#fileList .fileName")].some(node=>node.textContent==="silicon.inp")');
+    await openCp2kMenu('silicon.inp');await click('#cp2kGeometry');
+    await wait('CP2K geometry opens from the file menu','!!document.querySelector(".swb-frame-label")');
+    await button('生成 CP2K 输入');
+    await wait('CELL_OPT is rebuilt from its own parameters','document.querySelector("dialog.cp2k-builder .cp2k-builder-preview")?.value.includes("EXTERNAL_PRESSURE [bar] 50000")');
+    await clickText('.cp2k-builder [role=tab]','计算参数');
+    for (const [label,value] of [['外压（bar）',50000],['压力容差（bar）',50],['最大梯度阈值',1e-5]]) {
+        assert.equal(await cdp.eval(builderField(label)+'.valueAsNumber'),value,label);
+    }
+    assert.equal(await cdp.eval(builderField('约束晶胞分量')+'.value'),'XY');
+    assert.equal(await cdp.eval(builderField('保持晶胞夹角')+'.checked'),true);
+    await clickText('.cp2k-builder [role=tab]','电子结构');
+    assert.equal(await cdp.eval(builderField('CUTOFF（Ry）')+'.valueAsNumber'),600);
+    assert.equal(await cdp.eval(builderField('KIND 专属赝势库')+'.value'),'data/Si_POTENTIALS');
+    const showKindSource=()=>cdp.eval(`(() => {
+        const input=document.querySelector('.cp2k-builder .cp2k-builder-kinds > label input');
+        input.focus();input.scrollIntoView({block:'center'});
+        const preview=document.querySelector('.cp2k-builder-preview');
+        const line=preview.value.split('\\n').findIndex(row=>row.includes('&KIND Si'));
+        preview.scrollTop=Math.max(0,line)*parseFloat(getComputedStyle(preview).lineHeight);
+    })()`);
+    await showKindSource();
+    await screenshot('188-cp2k-kind-source','.cp2k-builder-kinds',true);
+    await cdp.eval('window.rdtLocale.setLanguage("en")');
+    await wait('English KIND source field','document.querySelector(".cp2k-builder-kinds")?.innerText.includes("KIND-specific potential file")');
+    assert.doesNotMatch(await cdp.eval('document.querySelector(".cp2k-builder-kinds").innerText'),/[\u3400-\u9fff]/u);
+    await showKindSource();
+    await screenshot('189-cp2k-kind-source-en','.cp2k-builder-kinds',true);
+    await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+    await builderSet('KIND 专属赝势库','data/Si_v2');
+    await wait('an edited specific potential path is in the preview','document.querySelector(".cp2k-builder-preview")?.value.includes("data/Si_v2")');
+    await clickText('.cp2k-builder button','导出 .inp');
+    await wait('the saved cell optimization uses the edited potential','window.fixture.saves.at(-1)?.text.includes("data/Si_v2")');
+    const siliconText=(await saves()).at(-1).text;
+    assert.match(siliconText,/CONSTRAINT XY\s+KEEP_ANGLES TRUE/);
+    assert.match(siliconText,/EXTERNAL_PRESSURE \[bar\] 50000/);
+    assert.match(siliconText,/POTENTIAL_FILE_NAME "GTH_POTENTIALS"[\s\S]*&KIND Si[\s\S]*POTENTIAL_FILE_NAME "data\/Si_v2"/);
+    await clickText('.cp2k-builder button','关闭');await button('关闭工作台');await listing();
+    console.log('PASS: CP2K CELL_OPT field inheritance, unit conversion, custom KIND library editing and export');
     await openCp2kMenu('scan.json');await click('#cp2kFile');
     await wait('scan manifest compares both case logs','document.querySelector(".cp2k-scan-table tbody")?.rows.length===2');
     assert.match(await cdp.eval('document.querySelector(".cp2k-scan-table").textContent'),/0\.272113862/);

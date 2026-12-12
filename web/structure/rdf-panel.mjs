@@ -3,7 +3,7 @@ import {mountFigureExport} from './analysis-figure.mjs';
 import {mountAnalysisLayout} from './analysis-layout.mjs';
 import {mountAnalysisPresets,captureFields,applyFields} from './analysis-presets.mjs';
 import {advancedControls,cardStatus,resultContext} from './panel-controls.mjs';
-import {rdfData,rdfFirstShell,rdfRadiusLimit} from './rdf.mjs';
+import {rdfData,rdfFirstShell,rdfRadiusLimit,rdfRadiusSettings} from './rdf.mjs';
 import {lammpsAtomGroup} from './lammps-columns.mjs';
 
 const modes={bulk:'三维周期 RDF',plane:'二维平面投影 RDF',counts:'每个中心的距离计数'};
@@ -43,8 +43,9 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
     const useRadius = button('采用当前帧半径上限',() => {
         const limit = currentLimit();
         if (!limit) return;
-        range.value = String(limit*(1-1e-8));
-        if (cutoff.valueAsNumber > limit) cutoff.value = range.value;
+        const adjusted = rdfRadiusSettings(limit,cutoff.valueAsNumber);
+        range.value = String(adjusted.range);
+        if (Number.isFinite(adjusted.cutoff)) cutoff.value = String(adjusted.cutoff);
         refreshRadius(); context.update();
     });
     const calculate = el('button','swb-primary','计算 RDF'); calculate.type = 'submit';
@@ -92,6 +93,7 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
     const contextStatus = el('p','swb-result-context'), chartContext = el('p','swb-result-context');
     const summary = el('div','swb-fit-result');
     const graph = choices([['rdf','径向分布'],['integral','累计配位数']]);
+    const chartRadii = () => graph.value === 'integral' ? result.coordinationRadii : result.radii;
     graph.addEventListener('change',repaint);
     const shellCurve = choices([]);
     shellCurve.addEventListener('change',repaint);
@@ -118,7 +120,7 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
             note:conditions.textContent,guides:[{x:result.cutoff,color:'#92a0b5'},
                 {x:shell?.peak,color:'#de8134'},{x:shell?.valley,color:'#39b79e'}],
             curves:result.series.flatMap((item,i)=>selected.has(item.label) ? [{label:item.label,color:seriesColor(i),
-                x:result.radii,y:integral ? item.integral : item.values}] : [])};
+                x:chartRadii(),y:integral ? item.integral : item.values}] : [])};
     },saveChart);
     mountAnalysisLayout(dialog,{heading,chart:[field('图表内容',graph),plot,readings,legend,conditions,chartContext],
         sidebar:[summary,cutoffStatus,shellStatus],footer:[dataActions,figure,exportStatus],
@@ -137,7 +139,7 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
     syncBasis();
     form.addEventListener('input',context.update);
     form.addEventListener('change',context.update);
-    bindCurveReadout(plot,readings,()=>result && ({geometry,x:result.radii,xUnit:result.units,
+    bindCurveReadout(plot,readings,()=>result && ({geometry,x:chartRadii(),xUnit:result.units,
         yUnit:graph.value === 'integral' ? '个' : result.mode === 'counts' ? '个/箱' : '',series:chartSeries,selected}));
     end.addEventListener('input',() => { manualEnd = true; });
     const number = value => Number(value.toPrecision(5));
@@ -181,7 +183,7 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
         if (shell && !integral) guides.push({value:shell.peak,color:'#de8134'});
         if (shell?.valley != null && !integral) guides.push({value:shell.valley,color:'#39b79e'});
         chartSeries = result.series.map(row=>({key:row.label,label:row.label,values:integral ? row.integral : row.values}));
-        geometry = paintChart(plot,{times:result.radii,xMax:result.range,xLabel:'距离 ('+result.units+')',guides,
+        geometry = paintChart(plot,{times:chartRadii(),xMax:result.range,xLabel:'距离 ('+result.units+')',guides,
             yLabel:integral ? '累计配位数' : result.mode === 'counts' ? '每中心的邻居数 / 箱' : 'g(r)',channels:chartSeries},selected,win);
     }
     function openChart() {

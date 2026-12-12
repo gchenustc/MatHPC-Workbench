@@ -25,7 +25,7 @@ export function makeRemoteRangeReader(rpc,source,snapshot,owner,signal,{allowGro
             return request();
         }
     }
-    return async (offset,length) => {
+    const read=async (offset,length) => {
         signal.throwIfAborted();
         const hit = cached(offset,length);
         if (hit) return hit;
@@ -47,4 +47,13 @@ export function makeRemoteRangeReader(rpc,source,snapshot,owner,signal,{allowGro
         queue = task.catch(()=>{});
         return task;
     };
+    read.prefixDigest=async length=>{
+        signal.throwIfAborted();
+        const result=await rpc('structureDigest',{...source,source:owner.sourceToken,
+            size:snapshot.size,mtime:snapshot.mtime,length,allowGrowth},signal).catch(()=>null);
+        signal.throwIfAborted();
+        if (!/^[a-f0-9]{64}$/.test(result?.hash ?? '')) return new ArrayBuffer(0);
+        return Uint8Array.from(result.hash.match(/../g),pair=>parseInt(pair,16)).buffer;
+    };
+    return read;
 }

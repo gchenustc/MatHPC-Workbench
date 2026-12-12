@@ -1,7 +1,23 @@
 {
+  "strings": {
     "无需外部库条目": "No external library entry required",
     "定义在输入文件内": "Defined inline in the input",
-  "strings": {
+    "MSD 筛选中未匹配的元素": "MSD elements missing after filtering",
+    "参与 MSD 计算的原子": "Atoms used for MSD",
+    "KIND 专属赝势库": "KIND-specific potential file",
+    "留空时沿用全局赝势数据文件。": "Leave blank to use the global potential file.",
+    "部分原始参数无法换算为单个数值。请手动填写空缺项，或用项目编辑器保留原值。": "Some original parameters cannot be converted to a single value. Fill in the missing fields or preserve the original values in the project editor.",
+    "主日志原子力": "Main log forces",
+    "主日志应力张量": "Main log stress tensor",
+    "原文件分别设置了主日志与轨迹的输出。": "The source sets main log and trajectory output separately.",
+    "部分输出选项未导入，请在项目编辑器中核对原始 PRINT 设置。": "Some output options were not imported. Check the original PRINT settings in the project editor.",
+    "CP2K 在运行目录或 data 目录查找 GTH 赝势。单独指定赝势库的 KIND 优先使用该库。": "CP2K looks for GTH potentials in the run or data directory. A KIND-specific file takes precedence for that KIND.",
+    "无法保存到本机，请通过另存为选择有效的文件名": "Choose Save As to enter a valid local filename.",
+    "无法分配不重复的下载文件名": "No unused download filename could be found.",
+    "跨日作业按服务器日期和各日运行时长分摊核时，总作业数只计一次。": "Core-hours are split across server dates in proportion to run time. Each job counts once in the total.",
+    "申请资源": "Requested resources",
+    "排队中": "Pending",
+    "· 申请资源未计入占用": "· Requested resources excluded from allocation",
     "KIND 库条目核对": "KIND library verification",
     "目标程序的编译标记包含 Libint。": "The target CP2K build reports Libint.",
     "目标程序的编译标记缺少 Libint，请核对精确交换支持。": "The target CP2K build does not report Libint. Check exact-exchange support.",
@@ -674,7 +690,7 @@
     "OUTCAR 记录的元素组成不同": "The elements recorded in OUTCAR are different in composition",
     "OUTCAR 读取进度": "OUTCAR Read progress",
     "OUTCAR 超过当前可索引的 300,000 个离子步。": "OUTCAR exceeds the current indexable 300,000 ion steps.",
-    "PBS 没有稳定的核时汇总字段，请在下方原始输出中查看。": "If PBS has no stable nuclei, summarize the fields. See the original output below.",
+    "PBS 没有稳定的核时汇总字段，请在下方原始输出中查看。": "PBS reports vary by server. Check the raw accounting output below.",
     "PDB CRYST1 无法逐轴记录周期边界，读回时按三维晶胞解释。": "PDB CRYST1 cannot record the time boundary by axle and is interpreted as a 3D crystal.",
     "PDB CRYST1 缺少有效的晶胞长度或夹角。": "PDB CRYST1 lacks a valid crystal length or a clamp.",
     "PDB MODEL 编号不递增，工作台仍按文件顺序显示。": "The PDB MODEL number is not increased and the desk is still displayed in file order.",
@@ -1069,7 +1085,7 @@
     "· 偏移": ":: Offset",
     "· 分子动力学": "• Molecular dynamics",
     "· 分段样本": "• Samples of subparagraphs",
-    "· 初始磁化与 DFT+U": "Initial Magnetization and DFT+U",
+    "· 初始磁化与 DFT+U": "· Initial magnetization and DFT+U",
     "· 力单位与当前曲线不同，请在独立的数据组查看。": "• The force units are different from the current curve and can be viewed in a separate data set.",
     "· 动画振幅仅用于显示。": ":: Animated amplitudes are for display only.",
     "· 占据": ":: Occupation",
@@ -1367,7 +1383,7 @@
     "临界点": "Critical points",
     "临界点 CPprop / CPs / 日志": "Threshold CPprop / CPs / Log",
     "临界点类型": "Critical point type",
-    "为选中的位点分配 KIND": "Allocation of KIND to selected bits",
+    "为选中的位点分配 KIND": "Assign a KIND to selected sites",
     "为选中的原子组添加固定、KIND 或几何约束。": "Adds a fixed, KIND or geometric constraint to the selected atomic group.",
     "主": "Lord",
     "主 DOSCAR 对应高对称路径。联图建议选用自洽 k 点网格的费米能。": "The main DOSCAR corresponds to the high symmetric path. The joint chart suggests that you select the phinan of the k point grid.",
@@ -2072,7 +2088,7 @@
     "各算例费米能": "Count all the fermeines.",
     "各自的 E−EF": "- E-EF.",
     "合并": "Merge",
-    "合计占用": "Total occupation",
+    "合计占用": "Allocated resources",
     "合计输入超过 3200 万字符，请缩小范围。": "Totals more than 32 million characters, downscale.",
     "同一个 LAMMPS 原子类型有不同质量，请分配为不同类型。": "The same LAMMPS atom type has different mass and is assigned to different types.",
     "同一文件": "Same document",
@@ -2513,7 +2529,7 @@
     "已删除保存的选择集「": "Removed Saved Select Set",
     "已删除模板。": "Template deleted.",
     "已加入": "Yes.",
-    "已加入下载：": "_Other Organiser",
+    "已加入下载：": "Queued download",
     "已加入收藏": "Add Collection",
     "已加密导出到": "Encrypted Export To",
     "已匹配": "Matched",
@@ -3180,7 +3196,7 @@
     "文件声明：": "Document statement:",
     "文件头不完整。": "Synchronising folder failed: %s: %s",
     "文件夹": "Folder",
-    "文件完整保存后会出现在这里；取消或失败不会留下下载记录。": "The file will appear here after it is fully saved; no downloads will be left after cancellation or failure.",
+    "默认下载和批量下载遇到同名文件时自动编号。这里只记录成功保存的文件。": "Default and batch downloads add a number if the name is taken. Only completed downloads appear here.",
     "文件尚未写完，或记录数量与文件头不符。": "The documents are not finished or the number of records does not match the header.",
     "文件已修改。当前图来自": "The file has been modified. The current figure is from",
     "文件已修改，请重新读取。": "The document has been modified, please read it again.",
@@ -3612,11 +3628,11 @@
     "核对本次导出能保存的内容。确认后才会写出文件。": "Checks the contents of this export that can be saved. The document will be written only after confirmation.",
     "核对结果": "Check results",
     "核时": "Core-hours",
-    "核时 = 分配核数 × 已运行时间。Slurm 查询最近 7 天；PBS 尝试 qstat -x，能否查询取决于调度器版本和权限。": "= Allotment of number x run time. Slurm query for the last 7 days; PBS tries qstat-x, whether or not to search depends on the scheduler version and permission.",
-    "核时 ·": "Nuclear Time.",
-    "核时取调度器的 CPUTime；只统计作业本身（不含 .batch 等步骤），避免重复计算。": "CPUTime for nuclear time pickers; only the statistical operation itself (excluding steps such as ...batch) to avoid double counting.",
+    "核时 = 分配核数 × 已运行时间。Slurm 查询最近 7 天；PBS 尝试 qstat -x，能否查询取决于调度器版本和权限。": "Core-hours equal allocated cores × elapsed hours. Slurm history covers seven days. PBS history requires access to qstat -x.",
+    "核时 ·": "core-hours ·",
+    "核时取调度器的 CPUTime；只统计作业本身（不含 .batch 等步骤），避免重复计算。": "Core-hours use the scheduler’s CPUTime. Job steps such as .batch are excluded to avoid double counting.",
     "核时统计": "Core-hour statistics",
-    "核时）": "nuclear time)",
+    "核时）": "core-hours)",
     "核点不足以核对全体原子，请确认结构帧、顺序和坐标系。": "The nuclear point is not sufficient to check all atoms, please confirm the structure frame, sequence and coordinates.",
     "核点不足时确认结构和坐标系": "Identification of structures and coordinates when nuclear sites are inadequate",
     "根目录": "Root Directory",
@@ -4480,7 +4496,7 @@
     "计算位移曲线并检查扩散系数的拟合区间。": "Computes the shift curve and checks the proposed spread coefficients.",
     "计算包含结束帧。可先选一小段已索引的轨迹。": "Calculates the end frame. You can select a small indexed track first.",
     "计算原子属性": "Calculating Atomic Properties",
-    "计算参数": "Calculating parameters",
+    "计算参数": "Calculation settings",
     "计算均方位移时溢出。": "Calculates the spill when the field is moved.",
     "计算差分": "Calculating Difference",
     "计算晶面与晶层": "Calculating Crystal and Crystal Layers",
@@ -4943,10 +4959,10 @@
     "运行参数": "Run settings",
     "运行尚未完成或未记录 SCF 收敛": "Run incomplete or unrecorded SCF capture",
     "运行段": "Run segment",
-    "近 3 天": "Almost 3 days",
-    "近 30 天": "Almost 30 days",
-    "近 7 天": "Almost 7 days",
-    "近一月": "Last month.",
+    "近 3 天": "Past 3 days",
+    "近 30 天": "Past 30 days",
+    "近 7 天": "Past 7 days",
+    "近一月": "Past month",
     "返回": "Back",
     "返回供体": "Return to supplier",
     "返回文件": "Return File",
@@ -5269,7 +5285,7 @@
     "项（最多 100 项）": "Item (up to 100 items)",
     "项？目录仅支持删除空目录。": "entry? The directory only supports the deletion of empty directories.",
     "预检": "Pre-screening",
-    "预检与扫描": "Pre-screen and scan",
+    "预检与扫描": "Preflight and scans",
     "预览 slab": "Preview slab",
     "预览原子修改": "Preview atom edits",
     "预览周期回卷": "Preview cycle return",
@@ -5354,6 +5370,19 @@
     "？已传输的文件不会被删除。": "? The transferred file will not be deleted."
   },
   "templates": [
+    ["已加入下载：QZ0ZQ，可在「传输」查看进度","Queued {0}. Check progress in Transfers."],
+    ["QZ0ZQ 个作业 · 覆盖 QZ1ZQ 天 · 最高 QZ2ZQ（QZ3ZQ 核时）","Jobs: {0} · Days: {1} · Peak on {2} ({3} core-hours)"],
+    ["QZ0ZQ 个作业 · 覆盖 QZ1ZQ 天","Jobs: {0} · Days: {1}"],
+    ["每节点 QZ0ZQ 核", "{0} cores per node"],
+    ["共 QZ0ZQ 核", "{0} cores total"],
+    ["QZ0ZQ 节点", "Nodes: {0}"],
+    ["核时 QZ0ZQ", "Core-hours: {0}"],
+    ["分区 QZ0ZQ", "Partition: {0}"],
+    ["退出码 QZ0ZQ", "Exit code: {0}"],
+    ["节点：QZ0ZQ", "Nodes: {0}"],
+    ["已运行 QZ0ZQ 时 QZ1ZQ 分 QZ2ZQ 秒", "Elapsed: {0}h {1}m {2}s"],
+    ["已运行 QZ0ZQ 分 QZ1ZQ 秒", "Elapsed: {0}m {1}s"],
+    ["已运行 QZ0ZQ 秒", "Elapsed: {0}s"],
     ["库中名称：QZ0ZQ", "Library name: {0}"],
     ["价电子数：QZ0ZQ", "Valence electrons: {0}"],
     ["CUTOFF / REL_CUTOFF 经验初值：QZ0ZQ / QZ1ZQ Ry", "CUTOFF / REL_CUTOFF starting values: {0} / {1} Ry"],
@@ -5503,7 +5532,7 @@
     ],
     [
       "QZ0ZQ 个作业 · QZ1ZQ 节点 · QZ2ZQ 核 · 核时合计",
-      "{0} jobs · {1} nodes · {2} cores · Total core-hours"
+      "Jobs: {0} · Nodes: {1} · Cores: {2} · Total core-hours"
     ],
     [
       "找不到原始步号 QZ0ZQ 。请核对步号或使用帧序号。",
@@ -5699,7 +5728,7 @@
     ],
     [
       "QZ0ZQ 个作业 · 核时合计",
-      "{0} Total at the time of verification"
+      "Jobs: {0} · Total core-hours"
     ],
     [
       "QZ0ZQ 已选择 QZ1ZQ / QZ2ZQ 个点",
@@ -5735,7 +5764,7 @@
     ],
     [
       "QZ1ZQ 核时 · QZ2ZQ 个作业",
-      "{1} Nuclear time {2} Operations"
+      "{1} core-hours · Jobs: {2}"
     ],
     [
       "原子 # QZ0ZQ ： QZ1ZQ 。",
@@ -5895,7 +5924,7 @@
     ],
     [
       "合计 QZ0ZQ 核时",
-      "Total {0}"
+      "Total: {0} core-hours"
     ],
     [
       "导出失败： QZ0ZQ",

@@ -85,6 +85,17 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
             shell.write('demo prompt\r\n');
           });
           session.on('exec',(acceptExec,_,{command})=>{
+            if (command.includes('rdt-digest')) {
+              assert.equal(command,'bash -o pipefail -c \'head -c "$1" < "$2" | sha256sum\' rdt-digest 17 \'/case/download.dat\'');
+              const digest=require('node:crypto').createHash('sha256').update(files.get('/case/download.dat').bytes.subarray(0,17)).digest('hex');
+              const stream=acceptExec();stream.write(digest+'  -\n');stream.exit(0);stream.end();return;
+            }
+            if (command.includes('sacct -X')) {
+              assert.ok(command.includes('sacct -X -T -n -P'));
+              assert.ok(command.includes("-S '2026-12-10' -E '2026-12-12T00:00:00'"));
+              const stream=acceptExec();stream.write('1|job|part|COMPLETED|2026-12-10T23:00:00|2026-12-11T01:00:00|02:00:00|1|8|16:00:00\n');
+              stream.exit(0);stream.end();return;
+            }
             if (command.includes("'cp2k.ssmp' --check -i '/case/existing.inp'")) {
               assert.ok(command.includes("rdt_probe_library 0 basis H 'test-basis' 'my library'"),'literal KIND lookup request');
               const stream=acceptExec();
@@ -230,6 +241,13 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
     assert.ok((await rpc('setPassword',{password:secret})).value);
     assert.deepEqual((await rpc('fileSystemCapacity',{path:"/case/space and 'quote"})).value,{used:2097152,total:8388608});
     assert.match((await rpc('fileSystemCapacity',{path:'relative'})).error,/绝对目录/);
+    assert.match((await rpc('jobUsage',{scheduler:'slurm',start:'2026-12-10',end:'2026-12-12T00:00:00'})).value.text,/16:00:00/);
+    const snap=(await rpc('structureStat',{path:'/case/download.dat'})).value;
+    const check={...snap,path:'/case/download.dat',length:17};
+    assert.equal((await rpc('structureDigest',check)).value.hash,require('node:crypto').createHash('sha256').update(Buffer.alloc(17,0x62)).digest('hex'));
+    assert.match((await rpc('structureDigest',{...check,path:'/case/existing.inp'})).error,/不匹配/);
+    assert.match((await rpc('structureDigest',{...check,length:snap.size+1})).error,/无效/);
+    await rpc('structureClose',snap);
     const libraryLookup={directory:'/case',existingInput:'/case/existing.inp',executable:'cp2k.ssmp',
       libraryChecks:[{type:'basis',element:'H',name:'test-basis',files:['my library']}]};
     assert.match((await rpc('cp2kCheck',libraryLookup)).value.text,/^RDT_LIB_0=ok\t8\ttest-basis\t1\t\/case\/my library$/m);
@@ -302,9 +320,9 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
     assert.equal(get(renamed),'修改 🧪');
     assert.equal(get('colon?.txt'),undefined);
 
-    const original=await read('last.txt');
+    const originalText=await read('last.txt');
     editDuringStage=true;
-    assert.match((await save('last.txt','late editor',original.value.hash)).error,/其他人修改/);
+    assert.match((await save('last.txt','late editor',originalText.value.hash)).error,/其他人修改/);
     assert.equal(get('last.txt'),'another writer');clean();
     failReplace=true;
     assert.ok((await save('last.txt','replace rejected',(await read('last.txt')).value.hash)).error);
@@ -333,6 +351,24 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
     assert.equal((await rpc('batchDownload',{paths:['/case/download.dat']})).value.done,1);
     await wait(async()=>fs.stat(path.join(custom,'download.dat')).then(()=>true,()=>false));
     assert.equal((await fs.stat(path.join(custom,'download.dat'))).size,512*1024);
+    // Two concurrent downloads to an existing local file must both survive.
+    const original=path.join(custom,'download.dat');
+    await fs.writeFile(original,'keep this copy');
+    await Promise.all([rpc('download',{path:'/case/download.dat'}),rpc('batchDownload',{paths:['/case/download.dat']})]);
+    await wait(async()=>!(await rpc('transferSnapshot')).value.live.length);
+    assert.equal(await fs.readFile(original,'utf8'),'keep this copy');
+    const records=(await rpc('transferHistorySnapshot')).value.downloadHistory;
+    for (const name of ['download (1).dat','download (2).dat']) {
+        const local=path.join(custom,name);
+        assert.equal((await fs.stat(local)).size,512*1024);
+        assert.ok(records.some(r=>r.path===local && r.name===name));
+    }
+    assert.match((await rpc('download',{path:'/case/colon?.txt'})).error,/另存为/);
+    assert.match((await rpc('batchDownload',{paths:['/case/..\\escape']})).error,/无效/);
+    assert.ok((await rpc('download',{path:'/case/download.dat',target:original,replaceConfirmed:true})).value.background);
+    await wait(async()=>!(await rpc('transferSnapshot')).value.live.length);
+    assert.equal((await fs.stat(original)).size,512*1024);
+    assert.ok(!(await fs.readdir(custom)).some(name=>name.startsWith('.rdt-download-')));
 
     assert.match((await rpc('ptyOpen',{directory:'/'})).value.data,/demo prompt/);
     await wait(()=>terminalInput.includes("cd -- '/'"));

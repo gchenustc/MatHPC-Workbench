@@ -23,7 +23,7 @@ function sameCell(a, b) {
 }
 
 function channelsFor(frame, settings, length, drift) {
-    const requestedElements = new Set(settings.elements.map(e => e.toLowerCase()));
+    const requestedElements = new Map(settings.elements.map(e => [e.toLowerCase(),e]));
     const requestedIds = new Set(settings.ids.map(String));
     const requestedTypes = new Set(settings.types?.map(String));
     const requestedMolecules = new Set(settings.molecules?.map(String));
@@ -55,20 +55,34 @@ function channelsFor(frame, settings, length, drift) {
             checkType:checkType && memberOf.length>0,checkMolecule:checkMolecule && memberOf.length>0,groups:memberOf});
     }
     const members=tracked.filter(atom=>atom.groups.length);
+    const elementCounts = new Map();
+    for (const atom of members) elementCounts.set(atom.element,(elementCounts.get(atom.element) ?? 0)+1);
+    for (const label of elementCounts.keys()) requestedElements.delete(label.toLowerCase());
+    if (requestedElements.size) {
+        throw new Error('MSD 筛选中未匹配的元素 · '+[...requestedElements.values()].join(', '));
+    }
     if (!groups.size || [[requestedIds,'id'],[requestedTypes,'type'],[requestedMolecules,'molecule']].some(([requested,field])=>
         requested.size && new Set(members.map(atom=>atom[field])).size<requested.size))
         throw new Error('选定范围内没有匹配原子，或部分原子 ID、类型、分子与筛选条件不匹配。');
     if (groups.size * settings.directions.length > 64 || groups.size * settings.directions.length * length > 1_000_000) {
         throw new RangeError('MSD 数据过多，请缩小帧范围、选择更少的原子或方向。');
     }
+    const selection = {atoms:members.length,elements:[...elementCounts],ids:[...requestedIds],
+        types:[...requestedTypes],molecules:[...requestedMolecules]};
+    // Keep the actual population of each exported group, independent of which
+    // other groups are selected and whether unselected atoms correct drift.
+    for (const group of groups.values()) group.elements = new Map();
+    for (const {element,groups:membership} of members) for (const group of membership) {
+        group.elements.set(element,(group.elements.get(element) ?? 0)+1);
+    }
     const channels = [];
     for (const group of groups.values()) for (const direction of settings.directions) {
         const channel = {key:`${group.key}:${direction}`,label:`${group.label} · ${MSD_DIRECTIONS[direction]}`,direction,
-            atoms:group.count,values:new Float64Array(length)};
+            atoms:group.count,elements:[...group.elements],values:new Float64Array(length)};
         group.channels.push(channel);
         channels.push(channel);
     }
-    return {tracked,groups,channels};
+    return {tracked,groups,channels,selection,selectedAtoms:members};
 }
 
 /** MSD relative to one reference frame, accumulated in Cartesian laboratory coordinates. */
@@ -118,8 +132,7 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
     if (!hasIds && source.format !== 'xdatcar' && !settings.assumeOrder) {
         throw new Error('轨迹缺少显式原子 ID。若确认各帧的原子顺序一致，请勾选后再计算。');
     }
-    const {tracked,groups,channels} = channelsFor(reference,settings,length,drift);
-    const selectedAtoms = tracked.filter(atom => atom.groups.length);
+    const {tracked,groups,channels,selection,selectedAtoms} = channelsFor(reference,settings,length,drift);
     if (averageOrigins && (length*selectedAtoms.length > 9_000_000 ||
         length*selectedAtoms.length*Math.ceil(Math.log2(2*length)) > 150_000_000))
         throw new Error('多时间起点计算量较大，请缩短帧范围或减少选中的原子。');
@@ -250,7 +263,7 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
     }
     signal?.throwIfAborted();
     const unit = reference.units === 'angstrom' ? 'Å²' : reference.sourceUnits==='lj' ? 'σ²' : `${reference.sourceUnits || '原始长度单位'}²`;
-    return {times,channels,unit,start,end,dt,stepsPerFrame,withSteps,timeSource,timeStyle,timeUnit,defaultDt:!clock && Boolean(settings.defaultDt),drift,averageOrigins,
+    return {times,channels,selection,unit,start,end,dt,stepsPerFrame,withSteps,timeSource,timeStyle,timeUnit,defaultDt:!clock && Boolean(settings.defaultDt),drift,averageOrigins,
         positions:periodic ? 'mic' : positions === 'mic' ? 'raw' : positions};
 }
 
@@ -340,6 +353,16 @@ export function msdData(result, selected, fit) {
         rows.splice(2,0,...notes);
     }
     if (!result.averageOrigins && Number.isSafeInteger(result.end)) rows[0] += '; frames '+(result.start+1)+'–'+(result.end+1);
+    if (result.selection) {
+        const describe = row => row.atoms+' ('+row.elements.map(([label,count])=>label+'='+count).join(', ')+')';
+        const population = result.selection;
+        rows[0] += '; matched atoms: '+describe(population);
+        for (const filter of ['ids','types','molecules']) if (population[filter].length) {
+            rows[0] += '; '+filter+'='+population[filter].join(',');
+        }
+        const groups = new Map(channels.map(channel=>[channel.key.slice(0,channel.key.lastIndexOf(':')),channel]));
+        rows[1] += '; exported groups: '+[...groups].map(([key,row])=>key+'='+describe(row)).join(', ');
+    }
     for (const [i,t] of result.times.entries()) rows.push([t,...channels.map(c => c.values[i]),
         ...(result.averageOrigins ? [result.times.length-i] : [])].join('\t'));
     return rows.join('\n')+'\n';

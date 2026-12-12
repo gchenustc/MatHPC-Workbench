@@ -4,13 +4,14 @@ import {compareSnapshot,collectAnchorHashes} from './range-index-cache.mjs';
 const pending=new Map(), blocks=new Map();
 const blockLength=1024*1024;
 let serial=0,size=0,indexer,known,lastData,opening=false;
-function fetchBytes(offset,length) {
+function fetchBytes(offset,length,digestOnly=false) {
   return new Promise((resolve,reject)=>{
     const chunk=++serial;
     pending.set(chunk,{resolve,reject});
-    self.postMessage({chunk,offset,length});
+    self.postMessage({chunk,offset,length,digestOnly});
   });
 }
+fetchBytes.prefixDigest=length=>fetchBytes(0,length,true);
 function fetchBlock(block) {
   let reply=blocks.get(block);
   if (reply) { blocks.delete(block);blocks.set(block,reply);return reply; }

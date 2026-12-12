@@ -15,6 +15,14 @@ export function cp2kMotionOutputs(options) {
   return cp2kMotionPrintKeys.filter(([,key])=>key!=='ENERGY' || options.run==='MD')
     .map(([flag,key,label,pattern])=>{
       const interval=options.printIntervals?.[flag];
+      const source=options.sourceRun===options.run && options.sourceOutputs?.motion[key];
+      if (source) {
+        const value=name=>source.rows.findLast(row=>row[0].toUpperCase()===name)?.[1];
+        const filename=value('FILENAME'), format=value('FORMAT')?.toUpperCase();
+        if (filename) pattern='FILENAME '+filename;
+        else if (format==='PDB') pattern=pattern.replace(/\.xyz$/,'.pdb');
+        else if (format && !['XMOL','XYZ'].includes(format)) pattern='FORMAT '+format;
+      }
       return {flag,key,label,pattern,enabled:Boolean(options[flag]),
         interval:interval===undefined || interval==='' ? options.stride : interval,iteration:options.run};
     });

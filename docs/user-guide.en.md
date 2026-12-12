@@ -127,6 +127,8 @@ Choose the default location or a specific folder for a batch download. Close the
 
 The default uses the save location in Transfers. If two selected files resolve to the same local name, download them separately. Multi-select accepts up to 100 entries per batch.
 
+Downloads to the default location, batch downloads, and repeat downloads keep existing files. If `OUTCAR` already exists, the next copy becomes `OUTCAR (1)`. Check the final name in the download history under Transfers. To replace an existing copy, use **Save As** and confirm the replacement in Windows.
+
 ![Upload conflict choices](images/87-upload-conflict.png)
 
 ![Batch download destination](images/88-batch-download.png)
@@ -178,6 +180,10 @@ The text editor preserves a file's line endings when the file consistently uses 
 <a name="jobs"></a>
 
 ### 1.8 Slurm/PBS queries, watched jobs, and core-hours
+
+Slurm shows pending requests separately from allocated resources. Job names can contain vertical bars. The custom range includes both dates. Daily totals divide CPUTime in proportion to the run time on each server date. An eight-core job from 11 pm to 1 am contributes eight core-hours to each date and counts as one job overall. Daily shares are estimates if a job pauses or its allocation changes.
+
+![Daily core-hours and pending requests](images/187-job-accounting-en.png)
 
 1. Choose a server and scheduler, then query current jobs or history.
 2. Open details for state, elapsed time, core count, path, and raw scheduler output.
@@ -601,6 +607,8 @@ Open **Analysis** and use **Choose analysis by purpose** to jump to a group. Che
 
 ### 3.1 MSD, unwrapping, drift correction, and diffusion
 
+Element, atom ID, type, and molecule filters apply together. If an element has no matching atoms, the message identifies it. Adjust the filters and recalculate. Check the actual elements and counts on the chart. The DAT comments record the selection and the composition of each exported group.
+
 The calculation controls show the source, frame range, filters, and length unit. MSD reads the original trajectory. Its chart shows the unwrapping method, drift correction, time basis, and units used for the calculation. Single-frame tools identify the active frame or working copy.
 
 1. Set frame range, stride, time step, atom or element groups, and XYZ combinations in Analysis.
@@ -618,6 +626,8 @@ The calculation controls show the source, frame range, filters, and length unit.
 <a name="rdf"></a>
 
 ### 3.2 RDF, coordination statistics, and presets
+
+Applying the current frame’s radius limit also lowers any cutoff above that limit. Cumulative coordination counts neighbors at distances up to and including the labeled radius. Extra DAT rows give the exact cutoff and maximum radius when these fall outside the bin centers. Histogram entries are blank on those rows. Compare coordination statistics at the exact cutoff.
 
 Check the frame range, atom pairs, and length unit beside the calculation button. RDF reads the source structure or trajectory, which also supplies atom-pair suggestions and the radius hint. Use local coordination to inspect neighbors in the current working copy.
 
@@ -710,6 +720,8 @@ For a CP2K PDB trajectory, select the CP2K time axis to use the times recorded i
 <a name="outcar"></a>
 
 ### 4.1 Incremental indexing, run settings, and source audit
+
+When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic step after an ionic energy, a new segment starts even if the preceding segment lacks `LOOP+`. Inspect forces, pressure, and SCF convergence within the selected segment. Missing values stay separate from earlier results.
 
 1. Open OUTCAR and check indexing, update, and follow controls.
 2. Use ionic step for static/relaxation runs and physical time for MD when POTIM and step association are known.
@@ -843,6 +855,8 @@ For a CP2K PDB trajectory, select the CP2K time axis to use the times recorded i
 <a name="cp2k-open"></a>
 
 ### 5.1 Custom log names, data sources, and incremental plotting
+
+Before reusing an index, the reader checks the previous content of CP2K logs, OUTCAR, LAMMPS logs, and XDATCAR. For large files it first requests a SHA-256 digest of the old prefix on the server over SSH. If unavailable, it checks blocks over SFTP, which may take longer. Refresh manually after editing earlier records. If XDATCAR reports a replacement, save any working copy before reopening the trajectory.
 
 1. Right-click the actual log and choose CP2K analysis.
 2. Verify the case.
@@ -1019,17 +1033,23 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 
 ### 6.3 Build CP2K inputs and configure printing
 
+**When rebuilding from an existing input**, check external pressure, cell constraints, fixed angles, and force and displacement thresholds in Calculation settings. For MD, review each output switch and interval. Separate controls appear when the main log and trajectory differ for forces or stress. For pressure tensors, unsupported units, or print options that could not be imported, follow the prompt or preserve the original text in the project editor.
+
+Set **KIND-specific potential file** under the relevant KIND. Leave it blank to use the global file. Check `POTENTIAL_FILE_NAME` in the preview, then verify the entry on the target system under **Preflight and scans**. Exporting a new input leaves the source unchanged.
+
+![KIND-specific potential file and input preview](images/189-cp2k-kind-source-en.png)
+
 1. Use Generate CP2K input from the workbench and review the linked structure, elements and constraints.
 2. Choose the required run type, such as static, optimization, cell optimization, MD, or vibration.
 3. Set the project, cell, basis/potentials, functional, charge/spin, grids, SCF, boundaries and dispersion in their cards.
 4. Check ensemble, temperature, time step, and length for MD.
 5. Choose PRINT_LEVEL and trajectory, energy, force or restart print intervals suited to downstream analysis.
-6. Expand **Parameter value guide** in Electronic structure or Calculation parameters. Hover or focus a control to see what it changes, its units, and trial values. For an existing input, open the project editor's parameter tree to see the same help and the CP2K 9.1 defaults.
+6. Expand **Parameter value guide** in Electronic structure or Calculation settings. Hover or focus a control to see what it changes, its units, and trial values. For an existing input, open the project editor's parameter tree to see the same help and the CP2K 9.1 defaults.
 7. For grid convergence, first test different CUTOFF values at REL_CUTOFF 60 Ry, then test REL_CUTOFF with CUTOFF fixed. Check forces and stress as well as energy when optimizing. Validate final settings on your own system. [CP2K grid convergence tutorial](https://manual.cp2k.org/trunk/methods/dft/cutoff.html)
 8. Under Electronic structure, review suggested CUTOFF and REL_CUTOFF values for each KIND. The standard MOLOPT/GTH starting point follows Multiwfn at 350 / 50 Ry. Compact valence shells, transition metals, semicore electrons, and larger basis sets use more conservative values. Select **Use suggested starting values** to fill the form. For unmatched custom combinations, enter values appropriate for your basis set and potential.
 9. Check the periodic directions, Poisson solver, and remaining box length on nonperiodic axes under System. Three-dimensional cell optimization supports constraining cell components, keeping cell angles, and setting the pressure tolerance. For MD, choose isotropic `NPT_I` or flexible-cell `NPT_F`.
 10. Choose independent intervals for positions, cells, forces, stress, thermodynamics, and restart records under Output. Blank intervals follow the shared setting. Restart intervals start at 20 and 100 steps. The variable-cell preset aligns position and cell intervals. To print bands, enter a label and three fractional reciprocal coordinates on each line and use blank lines to split disconnected paths. Charge and real-space output controls include populations, electron density CUBE, electrostatic potential CUBE, and grid stride.
-11. Under Calculation parameters, choose a fresh run, an MD continuation, or manual restart inheritance. Read the `.restart` file to review atom order, coordinates, cell, velocities, and counters. A `.wfn` supplies the electronic guess. Check compatibility with the calculation and target computer.
+11. Under Calculation settings, choose a fresh run, an MD continuation, or manual restart inheritance. Read the `.restart` file to review atom order, coordinates, cell, velocities, and counters. A `.wfn` supplies the electronic guess. Check compatibility with the calculation and target computer.
 12. Choose PBE0 or HSE06 in Electronic structure and review **Hybrid functionals and ADMM**. The presets cover CP2K 9.1 Gamma-point single points for molecules and 3D periodic systems. For periodic PBE0, check the cutoff radius and `t_c_g.dat`. HSE06 uses a fixed screening parameter of 0.11 bohr⁻¹.
 13. For a closed-shell single point, optionally enable ADMM. Set the auxiliary library and choose an AUX_FIT basis for each KIND. Suggestions for common elements come from the CP2K 9.1 data files. Use preflight to verify what is available on the target computer.
 
@@ -1159,6 +1179,8 @@ When the WSL check cannot enter the directory or find CP2K, correct that field a
 ## 8. LAMMPS logs and linked structures
 
 ### 8.1 Open and plot a transcript
+
+Valid thermo rows remain available after a parallel warning or a first record containing `*****`. When mapping custom columns, repeated or decreasing steps and decreasing times start a new segment. Check the selected run and its dump association for each segment before exporting DAT or using log times for MSD.
 
 1. In Files, open `log.lammps` or right-click any file containing LAMMPS thermodynamic output and choose **LAMMPS analysis**. A scheduler transcript such as `production.stdout` works through the same menu. Analysis runs locally and uses the active connection to read the file.
 2. Use **Run segment** to switch between equilibration, production, minimization, and restart logs. The summary shows the output style, unit system, and extensive normalization. Single-line tables, multi-line records, and LAMMPS compact YAML are supported. Log files can be up to 64 MiB.

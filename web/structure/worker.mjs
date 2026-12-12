@@ -13,13 +13,14 @@ function describe(source, format) {
         ...(source.dumpColumns && {dumpColumns:source.dumpColumns,unmappedDumpColumns:source.unmappedDumpColumns,
             indexError:source.indexError,validatedPrefix:Boolean(source.indexError)})};
 }
-function readChunk(offset, length, generation) {
+function readChunk(offset, length, generation, digestOnly=false) {
     return new Promise((resolve, reject) => {
         const chunk = ++nextChunk;
         chunks.set(chunk, {resolve, reject});
-        self.postMessage({chunk, offset, length, generation});
+        self.postMessage({chunk, offset, length, generation, digestOnly});
     });
 }
+readChunk.prefixDigest=length=>readChunk(0,length,undefined,true);
 async function saveXdatcarIndex(snapshot,scan,read,key) {
     const anchors=await collectAnchorHashes(read,snapshot.size,scan.checkpoint?.offset).catch(()=>[]);
     const entry={...snapshot,scan,anchors};
@@ -90,6 +91,7 @@ self.onmessage = async ({data}) => {
             if (opened) { self.postMessage({indexing:{...value, indexing:false}}); return; }
         } else if (action==='refreshXdatcar' && xdatcarIndex && source) {
             const read=(offset,length)=>readChunk(offset,length,data.generation);
+            read.prefixDigest=length=>readChunk(0,length,data.generation,true);
             const previous=await xdatcarIndex;
             const snapshot={size,mtime:data.mtime};
             const mode=await compareSnapshot(previous,snapshot,read);

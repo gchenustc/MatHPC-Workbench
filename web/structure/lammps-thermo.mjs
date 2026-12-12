@@ -42,6 +42,13 @@ export function thermoColumnUnit(key, unitStyle, normalization=null, dimension=n
 }
 
 const numeric = /^[+-]?(?:(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?|\.?inf(?:inity)?|\.?nan)$/i;
+const valueToken = token => numeric.test(token) || /^\*+$/.test(token);
+const warning = /^WARNING(?:\s+on\s+proc\s+\d+)?\s*:/i;
+const error = /^ERROR(?:\s+on\s+proc\s+\d+)?\s*:/i;
+const startsNewRun = (prior,step,time) => prior && (
+    Number.isSafeInteger(step) && Number.isSafeInteger(prior.step) && step<=prior.step ||
+    Number.isFinite(time) && Number.isFinite(prior.time) && time<prior.time);
+const restartMessage = 'Non-increasing step or reversed simulation time; opened a separate segment.';
 function number(token) {
     if (!numeric.test(token)) return null;
     const value = Number(token.replace(/[dD]/,'e'));
@@ -224,13 +231,12 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
         });
         if (bad.length) warn(line,'Missing or invalid numeric value: '+bad.join(', '));
         const prior=segment.rows.at(-1);
-        if (prior && ((step !== null && prior.step !== null && step <= prior.step) ||
-                (time !== null && prior.time !== null && time < prior.time))) {
+        if (startsNewRun(prior,step,time)) {
             const previous = segment;
             close();
             start(previous.style,null,line,previous.columns);
             yamlData = previous.style === 'yaml';
-            warn(line,'Non-increasing step or reversed simulation time; opened a separate segment.');
+            warn(line,restartMessage);
         }
         segment.rows.push({values,line,step,time,timeTolerance:timeRounding,...(timeFormatOverrides && {timeFormatOverrides}),
             ...(breakNext && {breakBefore:true})});
@@ -275,9 +281,9 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
     for (let i=0;i<lines.length;i++) {
         const line=i+1, s=lines[i].trim();
         if (!s || s.startsWith('#')) continue;
-        if (/^(?:WARNING|ERROR)(?:\s+on\s+proc\s+\d+)?\s*:/i.test(s)) {
+        if (warning.test(s) || error.test(s)) {
             warn(line,s);
-            if (/^ERROR/i.test(s)) { finish(); ctx.running=false; }
+            if (error.test(s)) { finish(); ctx.running=false; }
             continue;
         }
         if (/^LAMMPS\s*\(/.test(s) || /^clear\s*(?:#.*)?$/.test(s)) {
@@ -390,13 +396,13 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
         if (pending) {
             const pairs=[...s.matchAll(/([^=]+?)\s*=\s*([^\s=]+)(?:\s+|$)/g)];
             if (pairs.length && pairs.map(pair=>pair[0]).join('')===s &&
-                pairs.every(pair=>numeric.test(pair[2]) || /^\*+$/.test(pair[2]))) {
+                pairs.every(pair=>valueToken(pair[2]))) {
                 pending.pairs.push(...pairs.map(p=>[p[1],p[2]])); pending.lastLine=line; continue;
             }
             flushMulti(true);
         }
         const layoutValues=rowLayout?.exec(s)?.slice(1);
-        if (segment?.style==='one' && (layoutValues || numeric.test(tokens[0]) || tokens.every(t=>numeric.test(t) || /^\*+$/.test(t)))) {
+        if (segment?.style==='one' && (layoutValues || numeric.test(tokens[0]) || tokens.every(valueToken))) {
             const values=layoutValues || tokens;
             if (values.length===segment.columns.length) row(values,line);
             else skipRecord(line,'Incomplete or mismatched thermo row omitted.');
@@ -406,15 +412,19 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
         if (tryHeader(fields)) {
             // A nearby numeric row distinguishes headers from ordinary log messages.
             let j=i+1;
-            while (j<lines.length && (!lines[j].trim() || /^\s*(?:#|WARNING\s*:)/i.test(lines[j]))) j++;
+            while (j<lines.length) {
+                const next=lines[j].trim();
+                if (next && !next.startsWith('#') && !warning.test(next)) break;
+                j++;
+            }
             if (j>=lines.length) continue;
             const formatter=printedLayout(ctx.lineFormat);
             const first=formatter?.exec(lines[j].trim())?.slice(1) || lines[j].trim().split(/\s+/);
-            if (numeric.test(first[0])) {
+            if (numeric.test(first[0]) || first.every(valueToken) && (first.length===fields.length || first.length>1)) {
                 close();
                 const second=lines[j+1]?.trim().split(/\s+/);
                 const ambiguous=fields.length>first.length && !ctx.fields && !formatter &&
-                    first.length===second?.length && first.every(value=>numeric.test(value)) && second.every(value=>numeric.test(value));
+                    first.length===second?.length && first.every(valueToken) && second.every(valueToken);
                 if (ambiguous) {
                     start('one',Array.from({length:first.length},(_,n)=>'Column '+(n+1)),line);
                     segment.rawHeader=s;
@@ -429,7 +439,11 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
 }
 
 export function lammpsThermoRunKey(segment) {
-    return JSON.stringify([segment.startLine,segment.columns.map(column=>column.name),segment.rows[0]?.values]);
+    const identity=[segment.startLine,segment.columns.map(column=>column.name),segment.rows[0]?.values];
+    // An old, unpartitioned dump association cannot identify either side of a restart.
+    if (segment.splitByMapping) identity.push(segment.mappingSource.startLine,
+        segment.columns.findIndex(c=>c.key==='step'),segment.columns.findIndex(c=>c.key==='time'));
+    return JSON.stringify(identity);
 }
 
 export function mapLammpsThermoSegment(segment,mapping) {
@@ -447,6 +461,36 @@ export function mapLammpsThermoSegment(segment,mapping) {
                 ? row.timeFormatOverrides?.[mapping.time] ?? timeTolerance(String(time),time,segment.style,columns[mapping.time]?.format)
                 : row.timeTolerance};
     })};
+}
+
+// Column choices belong to the source table. Selections, exports and trajectory
+// links belong to individual runs, including those revealed only by the choices.
+export function mappedLammpsThermoReport(report,mappings) {
+    if (!report || !mappings?.size) return report;
+    const segments=[], diagnostics=[...report.diagnostics];
+    for (const source of report.segments) {
+        const mapping=mappings.get(lammpsThermoRunKey(source));
+        if (!mapping) {
+            const id=segments.length+1;
+            segments.push(source.id===id ? source : {...source,id});
+            continue;
+        }
+        const mapped=mapLammpsThermoSegment(source,mapping);
+        let start=0;
+        for (let i=1;i<=mapped.rows.length;i++) {
+            const next=mapped.rows[i];
+            if (next && !startsNewRun(mapped.rows[i-1],next.step,next.time)) continue;
+            const splitByMapping=start>0 || !!next;
+            const rows=splitByMapping ? mapped.rows.slice(start,i) : mapped.rows;
+            segments.push({...mapped,id:segments.length+1,mappingSource:source,splitByMapping,rows,
+                startLine:start ? rows[0].line : source.startLine,
+                endLine:rows.at(-1).endLine ?? rows.at(-1).line,
+                complete:!next && source.complete,summary:next ? [] : source.summary});
+            if (next) diagnostics.push({line:next.line,message:restartMessage,mappedRestart:true});
+            start=i;
+        }
+    }
+    return {...report,segments,diagnostics};
 }
 
 function flat(value) {return String(value).replace(/[\t\r\n]/g,' ');}

@@ -166,6 +166,7 @@ public final class Bridge {
             case "structureRead": return structureRead(p);
             case "structureStat": return structureStat(p);
             case "structureChunk": return structureChunk(p);
+            case "structureDigest": return structureDigest(p);
             case "structureClose": return structureClose(p);
             case "structureExport": return structureExport(p);
             case "cp2kCheck": return cp2kCheck(p);
@@ -786,6 +787,36 @@ public final class Bridge {
         return Json.object().put("base64",Base64.getEncoder().encodeToString(bytes));
     }
 
+    // Hash just the requested, already indexed prefix on the host. A shell or
+    // utility unavailable on an SFTP-only system triggers block verification.
+    private Object structureDigest(LinkedHashMap<String,Object> p) throws Exception {
+        String token=Json.opt(p,"source"), server=Json.opt(p,"server"), path=Json.opt(p,"path");
+        validateRemoteRead(server,path);
+        long size=Long.parseLong(Json.opt(p,"size")), length=Long.parseLong(Json.opt(p,"length"));
+        int mtime=Integer.parseInt(Json.opt(p,"mtime"));
+        if (length<1 || length>size) throw new IOException("无效的结构文件读取区间");
+        StructureSource src=acquireStructureSource(token,server,path,size,mtime);
+        try {
+            boolean appendable=Json.bool(p.get("allowGrowth")) && (src.allowLiveRead ||
+                    basename(path).matches("(?i)(?:OUTCAR|XDATCAR)(?:[._-].*)?|.*\\.xdatcar"));
+            String literal=sftpLiteral(path);
+            synchronized (src) {
+                assertStructureVersion(src.channel.stat(literal),size,mtime,appendable);
+            }
+            // Use positional parameters even for paths containing quotes and newlines.
+            String cmd="bash -o pipefail -c 'head -c \"$1\" < \"$2\" | sha256sum' rdt-digest " +
+                    length + " " + Ssh.shellQuote(path);
+            String report=ssh.exec(server,cmd,45000);
+            synchronized (src) {
+                assertStructureVersion(src.channel.stat(literal),size,mtime,appendable);
+            }
+            Matcher hash=Pattern.compile("(?m)^([a-f0-9]{64})  -\\r?$").matcher(report);
+            return hash.find() ? Json.object().put("hash",hash.group(1)) : Json.object();
+        } finally {
+            releaseStructureSource(src);
+        }
+    }
+
     private Object structureClose(LinkedHashMap<String,Object> p) {
         closeStructureSource(Json.opt(p,"source"));
         return Json.object().put("closed",true);
@@ -1207,7 +1238,7 @@ public final class Bridge {
      */
     private String jobUsageCmd(String srv, String scheduler, String start, String end) throws Exception {
         if ("pbs".equals(scheduler)) return ssh.exec(srv, "qstat -x -u \"$(id -un)\"");
-        StringBuilder cmd = new StringBuilder("sacct -X -n -P -u \"$(id -un)\"");
+        StringBuilder cmd = new StringBuilder("SLURM_TIME_FORMAT='%Y-%m-%dT%H:%M:%S' sacct -X -T -n -P -u \"$(id -un)\"");
         if (!start.isEmpty()) cmd.append(" -S ").append(Ssh.shellQuote(start));
         if (!end.isEmpty()) cmd.append(" -E ").append(Ssh.shellQuote(end));
         cmd.append(" -o JobID,JobName,State,Start,End,Elapsed,AllocNodes,AllocCPUS,CPUTime");
@@ -1297,7 +1328,8 @@ public final class Bridge {
         void complete(boolean saveHistory) {
             if (saveHistory) store.addTransferHistory(direction + "History", Json.object().put("id", id)
                     .put("method", "regular").put("status", "completed").put("server", server)
-                    .put("remote", remote).put("path", path).put("name", name).put("size", done)
+                    .put("remote", remote).put("path", path)
+                    .put("name", "download".equals(direction) ? Paths.get(path).getFileName().toString() : name).put("size", done)
                     .put("time", started).put("elapsed", System.currentTimeMillis() - started));
             publish("completed", null);
         }
@@ -1493,16 +1525,23 @@ public final class Bridge {
         }
     }
 
+    private static boolean validDownloadName(String name) {
+        return !name.isEmpty() && !name.endsWith(".") && !name.endsWith(" ") &&
+                !name.matches("(?s).*[\\\\/:*?\"<>|\\p{Cntrl}].*") &&
+                !name.matches("(?i)^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\\..*)?$");
+    }
     private Object download(LinkedHashMap<String,Object> p) throws Exception {
         String srv = Json.opt(p, "server"), path = Json.opt(p, "path");
         String target = Json.opt(p, "target"), dropDir = Json.opt(p, "desktopDir");
         boolean desktopDrop = !dropDir.isEmpty();
+        // Only the native Save As dialog can explicitly authorize replacement.
+        boolean replace = !desktopDrop && !target.isEmpty() && Json.bool(p.get("replaceConfirmed"));
+        if ((desktopDrop || target.isEmpty()) && !validDownloadName(basename(path)))
+            throw new IOException("无法保存到本机，请通过另存为选择有效的文件名");
         if (desktopDrop) {
             String name = basename(path);
             Path folder = Paths.get(dropDir);
-            if (!folder.isAbsolute() || !Files.isDirectory(folder) || name.isEmpty() || name.equals(".") || name.equals("..") ||
-                    name.endsWith(".") || name.endsWith(" ") || name.indexOf('\\') >= 0 || name.indexOf(':') >= 0 ||
-                    name.matches("(?i)^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\\..*)?$"))
+            if (!folder.isAbsolute() || !Files.isDirectory(folder))
                 throw new IOException("无法保存到桌面：目录不可用或文件名无效");
             target = folder.resolve(name).toString();
         } else if (target.isEmpty()) {
@@ -1516,14 +1555,14 @@ public final class Bridge {
         // and the cancel button.
         RegularTransfer t = new RegularTransfer("download", srv, path, basename(path), dest.toString());
         t.publish("queued", null);
-        transfers.submit(() -> runDownload(t, srv, path, dest, saveHistory, desktopDrop));
+        transfers.submit(() -> runDownload(t, srv, path, dest, saveHistory, replace));
         // state() is deliberately not called here: it takes the store lock that the worker
         // also needs when recording history, and the page refreshes state on its own.
         return Json.object().put("id", t.id).put("path", dest.toString())
                 .put("size", -1).put("background", true);
     }
 
-    private void runDownload(RegularTransfer t, String srv, String path, Path dest, boolean saveHistory, boolean desktopDrop) {
+    private void runDownload(RegularTransfer t, String srv, String path, Path dest, boolean saveHistory, boolean replace) {
         ChannelSftp sftp = null;
         Path tmp = null;
         try {
@@ -1542,8 +1581,8 @@ public final class Bridge {
             }
             t.checkCancelled();
             if (t.done != t.total) throw new IOException("文件大小在下载期间发生变化，请刷新后重试");
-            if (desktopDrop) {
-                dest = commitDesktopDownload(tmp, dest, t);
+            if (!replace) {
+                dest = commitUniqueDownload(tmp, dest, t);
                 t.path = dest.toString();
             } else {
                 Files.move(tmp, dest, StandardCopyOption.REPLACE_EXISTING);
@@ -1559,7 +1598,7 @@ public final class Bridge {
         }
     }
 
-    private Path commitDesktopDownload(Path tmp, Path dest, RegularTransfer t) throws IOException {
+    private Path commitUniqueDownload(Path tmp, Path dest, RegularTransfer t) throws IOException {
         String name = dest.getFileName().toString();
         int dot = name.lastIndexOf('.');
         String stem = dot > 0 ? name.substring(0, dot) : name;
@@ -1570,7 +1609,7 @@ public final class Bridge {
             try { return Files.move(tmp, candidate); }
             catch (FileAlreadyExistsException ignored) { /* Try the next name without replacing anyone's file. */ }
         }
-        throw new IOException("无法分配不重复的桌面文件名");
+        throw new IOException("无法分配不重复的下载文件名");
     }
 
     /** Pick a folder / file with the desktop shell's native dialog. */
@@ -1606,6 +1645,7 @@ public final class Bridge {
         List<LinkedHashMap<String,Object>> requests = new ArrayList<>();
         for (Object o : paths) {
             String remote = Json.str(o), name = basename(remote);
+            if (!validDownloadName(name)) throw new IOException("批量下载含无效的本机文件名");
             Path target = folder.resolve(name).normalize();
             if (name.isEmpty() || !folder.equals(target.getParent())) throw new IOException("批量下载含无效的本机文件名");
             if (!destinations.add(target)) throw new IOException("所选文件在本机使用同一文件名，请分开下载");

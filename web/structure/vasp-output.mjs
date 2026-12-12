@@ -197,7 +197,11 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
             const n = Number(match[1]), sub = Number(match[2]);
             if (!Number.isSafeInteger(n) || !Number.isSafeInteger(sub) || n < 1 || sub < 1) return;
             recognized = true;
-            if (step && (n < step.step || n===step.step && sub===1 && (step.loopComplete || run.finished))) {
+            // A clipped OUTCAR can end after the ionic summary but before LOOP+.
+            // A new electronic cycle here must not inherit the previous step's fields.
+            if (step && (n < step.step || n===step.step && sub===1 &&
+                (step.scfEnd!==undefined || step.loopComplete || run.finished))) {
+                if (!step.loopComplete && !run.finished) run.partial = true;
                 saveStep(false);
                 const previous = run;
                 startRun(previous.version);

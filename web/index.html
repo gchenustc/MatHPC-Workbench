@@ -1621,11 +1621,12 @@ function download(p, askWhere, srv = serverId) {
         }
         // The download now runs in the background and returns at once, so the window stays
         // responsive; progress and the cancel button live in 传输 → 进行中.
-        await enqueueDownload(srv, p, target);
+        await enqueueDownload(srv, p, target, '', askWhere && Boolean(target));
     });
 }
-async function enqueueDownload(server, path, target, desktopDir = '') {
-    const res = await rpc('download', {server, path, target, ...(desktopDir ? {desktopDir} : {})});
+async function enqueueDownload(server, path, target, desktopDir = '', replaceConfirmed=false) {
+    const res = await rpc('download', {server, path, target, ...(desktopDir ? {desktopDir} : {}),
+        ...(replaceConfirmed ? {replaceConfirmed:true} : {})});
     toast('已加入下载：' + res.path + '，可在「传输」查看进度');
     if (page === 'transfers') refreshTransferSnapshot();
     return res;
@@ -1669,7 +1670,7 @@ function disposeStructurePage() {
     old?.unmount?.();
     old?.stop?.();
 }
-function structureWorker({read, progress, indexing, module = '/structure/worker.mjs'} = {}) {
+function structureWorker({read, prefixDigest, progress, indexing, module = '/structure/worker.mjs'} = {}) {
     const worker = new Worker(module, {type: 'module'});
     const jobs = new Map();
     let serial = 0, stopped;
@@ -1686,7 +1687,8 @@ function structureWorker({read, progress, indexing, module = '/structure/worker.
         if (data.indexing) { indexing?.(data.indexing); return; }
         if (data.chunk != null) {
             try {
-                const buffer = await read(data.offset, data.length, data.generation);
+                const buffer = data.digestOnly ? await (prefixDigest ?? read.prefixDigest)?.(data.length,data.generation) ?? new ArrayBuffer(0)
+                    : await read(data.offset, data.length, data.generation);
                 if (!stopped) worker.postMessage({chunk: data.chunk, buffer}, [buffer]);
             } catch (e) {
                 if (!stopped) worker.postMessage({chunk: data.chunk, error: String(e.message || e)});
@@ -2081,6 +2083,7 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
         signal.throwIfAborted();
         const parser = structureWorker({
             read:streaming ? (offset,length,version)=>(staged && version===staged.generation ? staged : current).read(offset,length) : undefined,
+            prefixDigest:(length,version)=>(staged && version===staged.generation ? staged : current).read.prefixDigest(length),
             progress({loaded, total}) {
                 const status = isActive() && $('#structureStatus');
                 latestProgress = {loaded, total};
@@ -2114,19 +2117,20 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
         }
         if (followable) {
             let updating=false,enabled=false,updateFeedback;
-            async function refresh() {
+            async function refresh(automatic=false) {
                 if (!isActive()) return {mode:'unchanged'};
                 if (updating || (latestIndex?.indexing ?? source.indexing)) return {mode:'busy'};
                 updating=true;
                 try {
                     const next=await rpc('structureStat',payload,signal);
                     if (signal.aborted) {releaseScientificSource(next.source);signal.throwIfAborted();}
-                    if (next.size===current.snapshot.size && next.mtime===current.snapshot.mtime) {
+                    if (automatic && next.size===current.snapshot.size && next.mtime===current.snapshot.mtime) {
                         releaseScientificSource(next.source);return {mode:'unchanged'};
                     }
                     staged={...snapshotOf(next),generation:++generation};
                     const result=await parser.request('refreshXdatcar',{size:next.size,mtime:next.mtime,
                         generation:staged.generation,cacheKey});
+                    if (result.mode==='cached') return {mode:'unchanged'};
                     if (result.mode==='append') {
                         releaseScientificSource(current.owner.sourceToken);current=staged;staged=null;
                         source.fingerprint=fingerprint(next);latestIndex=result.info;
@@ -2142,7 +2146,7 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
                 if (!enabled || !isActive()) return;
                 timer=setTimeout(async()=>{
                     try {
-                        const result=await refresh();
+                        const result=await refresh(true);
                         if (isActive() && result.mode==='replace') enabled=false;
                         if (isActive() && ['append','replace'].includes(result.mode)) updateFeedback?.(result);
                     } catch (error) {if (isActive()) updateFeedback?.({error:error.message});}
@@ -2558,7 +2562,7 @@ async function readLammpsAnalysisSnapshot(server,path,signal,progress,previous) 
     } finally {signal.removeEventListener('abort',stop);stop();}
 }
 async function lammpsLogClock(session,link,signal) {
-    const [{readLammpsPreference},{lammpsThermoRunKey,mapLammpsThermoSegment}]=await Promise.all([
+    const [{readLammpsPreference},{lammpsThermoRunKey,mappedLammpsThermoReport}]=await Promise.all([
         import('/structure/lammps-session.mjs'),import('/structure/lammps-thermo.mjs')]);
     const state=readLammpsPreference(localStorage,'analysis',session.server,link.path);
     const association=new Map(state?.associations || []).get(link.runKey);
@@ -2566,9 +2570,9 @@ async function lammpsLogClock(session,link,signal) {
     const prior=session.lammpsLogSnapshot?.path===link.path ? session.lammpsLogSnapshot.snapshot : undefined;
     const snapshot=await readLammpsAnalysisSnapshot(session.server,link.path,signal,undefined,prior);
     session.lammpsLogSnapshot={path:link.path,snapshot};
-    const original=snapshot.report.segments.find(item=>lammpsThermoRunKey(item)===link.runKey);
-    if (!original) return null;
-    const segment=mapLammpsThermoSegment(original,new Map(state.mappings || []).get(link.runKey));
+    const report=mappedLammpsThermoReport(snapshot.report,new Map(state.mappings || []));
+    const segment=report.segments.find(item=>lammpsThermoRunKey(item)===link.runKey);
+    if (!segment) return null;
     return {runKey:link.dumpRun,units:segment.units,trajectoryUnits:association.trajectoryUnits,
         rows:segment.rows.map(({step,time,timeTolerance})=>({step,time,timeTolerance}))};
 }
@@ -2687,6 +2691,7 @@ async function openCp2kOutput(server,path) {
             try {
                 signal.throwIfAborted();signal.addEventListener('abort',cleanup,{once:true});
                 parser=structureWorker({module:'/structure/cp2k-output-worker.mjs',
+                    prefixDigest:length=>(staged ?? current).read.prefixDigest(length),
                     read:(offset,length)=>(staged ?? current).read(offset,length),progress,indexing:report=>indexing?.(report,item)});
                 item.refresh=update;
                 return await update();
@@ -2908,7 +2913,8 @@ async function makeVaspDataset(server,path,signal,{progress,indexing,reading}={}
     signal.throwIfAborted();
     const scope={server,path}, cacheKey=JSON.stringify(['outcar',server,path]);
     let owner,reader,complete,scanning=false,queries=0;
-    const parser=structureWorker({module:'/structure/vasp-output-worker.mjs',read:(...args)=>reader(...args),progress,indexing});
+    const parser=structureWorker({module:'/structure/vasp-output-worker.mjs',read:(...args)=>reader(...args),
+        prefixDigest:length=>reader.prefixDigest(length),progress,indexing});
     function close() {
         signal.removeEventListener('abort',close);
         parser.stop();
@@ -3843,7 +3849,7 @@ function transfersPage() {
 
     const rows = tab === 'download' ? downloads : uploads;
     const hint = tab === 'download'
-        ? '文件完整保存后会出现在这里；取消或失败不会留下下载记录。'
+        ? '默认下载和批量下载遇到同名文件时自动编号。这里只记录成功保存的文件。'
         : '上传完成后记录会保留；重名文件按你选择的策略处理。';
     body.innerHTML = `<div class="card"><div class="row between"><div><h3>默认下载位置</h3>
         <p class="path">${esc(dir || '未指定（默认保存到系统「下载」文件夹）')}</p></div>
@@ -3937,6 +3943,39 @@ function jobCoreHours(cpuTime,cpus,elapsed) {
     if (seconds!==null) return seconds/3600;
     return Number.isSafeInteger(cores) && cores>0 ? cores*hoursFromElapsed(elapsed) : 0;
 }
+// JobName can itself contain delimiters. The other fields in these three
+// scheduler formats have fixed positions relative to the end of the row.
+function slurmFields(line,width) {
+    const fields=line.split('|');
+    if (fields.length<width || !/^\s*\d/.test(fields[0])) return null;
+    return [fields[0].trim(),fields.slice(1,fields.length-width+2).join('|').trim(),
+        ...fields.slice(2-width).map(v=>v.trim())];
+}
+function slurmDate(value) {
+    // Treat the server's wall clock as a calendar, independent of desktop time zone.
+    if (!/^\d{4}-\d\d-\d\d(?:T\d\d:\d\d(?::\d\d)?)?$/.test(value)) return NaN;
+    return Date.parse(value+(value.length===10 ? 'T00:00:00Z' : 'Z'));
+}
+function splitJobHours(byDay,start,end,elapsed,hours) {
+    const add=(day,h)=>{
+        const cur=byDay.get(day) ?? {hours:0,jobs:0};
+        cur.hours+=h;cur.jobs++;
+        byDay.set(day,cur);
+    };
+    const first=slurmDate(start), last=slurmDate(end);
+    if (!Number.isFinite(first)) return add('未知',hours);
+    const until=last>first ? last : first+(parseElapsedSeconds(elapsed) ?? 0)*1000;
+    const day=86400000;
+    if (until-first>day*36600) return add('未知',hours);
+    if (until<=first) return add(start.slice(0,10),hours);
+    // sacct -T clips start/end to the requested window. Prorate its CPUTime
+    // across midnights without double-counting the job in the overall total.
+    for (let at=first;at<until;) {
+        const next=Math.min(until,(Math.floor(at/day)+1)*day);
+        add(new Date(at).toISOString().slice(0,10),hours*((next-at)/(until-first)));
+        at=next;
+    }
+}
 function fmtNum(n, digits) {
     if (!isFinite(n) || n <= 0) return '0';
     const f = Math.pow(10, digits === undefined ? 1 : digits);
@@ -3984,15 +4023,12 @@ async function jobUsage(srvId, kind, start, end) {
     const byDay = new Map();
     rows.forEach(line => {
         // JobID|JobName|State|Start|End|Elapsed|AllocNodes|AllocCPUS|CPUTime
-        const a = line.split('|').map(s => s.trim());
-        if (!a[0] || a[0]==='JobID' || a.length<9) return;
-        const [,start,,elapsed,,cpus,cpuTime]=a.slice(-7);
+        const a=slurmFields(line,9);
+        if (!a || a[2]==='PENDING') return;
+        const [,,,start,end,elapsed,,cpus,cpuTime]=a;
         const h=jobCoreHours(cpuTime,cpus,elapsed);
-        const day = /^\d{4}-\d{2}-\d{2}/.test(start) ? start.slice(0, 10) : '未知';
         total += h; counted++;
-        const cur = byDay.get(day) || {hours: 0, jobs: 0};
-        cur.hours += h; cur.jobs += 1;
-        byDay.set(day, cur);
+        splitJobHours(byDay,start,end,elapsed,h);
     });
     if (!counted) {
         target.textContent='该时间段内没有作业记录。';
@@ -4005,6 +4041,7 @@ async function jobUsage(srvId, kind, start, end) {
     const peak = days.length ? days.reduce((a, b) => b[1].hours > a[1].hours ? b : a) : null;
     let html = `<div class="card"><h3>合计 ${fmtNum(total, 1)} 核时</h3>
       <p>${counted} 个作业 · 覆盖 ${days.length} 天${peak ? ' · 最高 ' + esc(peak[0]) + '（' + fmtNum(peak[1].hours, 1) + ' 核时）' : ''}</p>
+      <p class="muted">跨日作业按服务器日期和各日运行时长分摊核时，总作业数只计一次。</p>
       ${unknown ? '<p class="muted">另有 ' + unknown.jobs + ' 条记录开始时间未知，已计入合计。</p>' : ''}</div>`;
     html += days.map(([d, v]) => `<div class="card"><div class="row between"><h3>${esc(d)}</h3>
       <span class="muted">${fmtNum(v.hours, 1)} 核时 · ${v.jobs} 个作业</span></div>
@@ -4045,7 +4082,8 @@ function jobsPage() {
         const s = $('#usageStart').value, e = $('#usageEnd').value;
         if (!s) { toast('请先选择开始日期'); return; }
         if (e && e<s) { toast('结束日期不能早于开始日期。'); return; }
-        void jobUsage($('#jobServer').value, $('#scheduler').value, s, e ? e + 'T23:59:59' : '');
+        const until=e ? new Date(slurmDate(e)+86400000).toISOString().slice(0,10)+'T00:00:00' : '';
+        void jobUsage($('#jobServer').value, $('#scheduler').value, s, until);
     };
     let jobsRequest=0;
     const resetResults=()=>{
@@ -4074,8 +4112,8 @@ function jobsPage() {
         let totalCh = 0, rows = 0;
         r.text.trim().split('\n').forEach(line => {
             // JobID|JobName|State|ExitCode|Elapsed|Partition|AllocNodes|AllocCPUS|NodeList|CPUTime
-            let a = line.split('|').map(s => s.trim());
-            if (!a[0] || a[0] === 'JobID') return;
+            const a=slurmFields(line,10);
+            if (!a) return;
             let nodes = a[6], cpus = a[7], nodeList = a[8], cpuTime = a[9];
             const ch=jobCoreHours(cpuTime,cpus,a[4]);
             totalCh += ch; rows++;
@@ -4121,24 +4159,26 @@ function jobsPage() {
             if (!matched) { let pre = document.createElement('pre'); pre.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere'; pre.textContent = r.text; target.appendChild(pre); }
             return;
         }
-        let totNodes = 0, totCpus = 0, totCh = 0, count = 0;
+        let totNodes = 0, totCpus = 0, totCh = 0, count = 0, pending = 0;
         r.text.trim().split('\n').forEach(line => {
             // %i|%.60j|%T|%.24P|%D|%.80N|%C|%M|%b
-            let a = line.split('|').map(s => s.trim());
-            if (!a[0]) return;
+            const a=slurmFields(line,9);
+            if (!a) return;
             let nodeList = a[5] || '', elapsed = a[7] || '';
             let n = Number(a[4]) || 0;
             let c = Number(a[6]) || Number((String(a[8] || '').match(/cpu=(\d+)/) || [])[1]) || 0;
             let per = n > 0 ? Math.round(c / n) : c;
-            let ch = c * hoursFromElapsed(elapsed);
-            totNodes += n; totCpus += c; totCh += ch; count++;
+            const queued=a[2]==='PENDING';
+            let ch = queued ? 0 : c * hoursFromElapsed(elapsed);
+            if (queued) pending++;
+            else {totNodes += n; totCpus += c; totCh += ch; count++;}
             let d = document.createElement('div'); d.className = 'card';
             let h = document.createElement('h3'); h.textContent = (a[1] || '作业') + ' · ' + (a[0] || '');
             let x = document.createElement('p');
             x.textContent = [a[2], a[3] ? '分区 ' + a[3] : '',
-                n ? n + ' 节点' : '', per ? '每节点 ' + per + ' 核' : '',
-                c ? '共 ' + c + ' 核' : '', '已运行 ' + elapsedLabel(elapsed),
-                '核时 ' + fmtNum(ch, 1)].filter(Boolean).join(' · ');
+                queued ? '申请资源' : '',n ? n + ' 节点' : '', per ? '每节点 ' + per + ' 核' : '',
+                c ? '共 ' + c + ' 核' : '', queued ? '' : '已运行 ' + elapsedLabel(elapsed),
+                queued ? '' : '核时 ' + fmtNum(ch, 1)].filter(Boolean).join(' · ');
             d.appendChild(h); d.appendChild(x);
             if (nodeList && nodeList !== 'None' && nodeList !== '(null)') {
                 let nl = document.createElement('p'); nl.className = 'muted'; nl.textContent = '节点：' + nodeList; d.appendChild(nl);
@@ -4147,7 +4187,8 @@ function jobsPage() {
             b.onclick = () => jobDetail(id, kind, a[0], a[1]);
             d.appendChild(b); target.appendChild(d);
         });
-        if (count) $('#jobsSummary').innerHTML = `<div class="card"><h3>合计占用</h3><p>${count} 个作业 · ${totNodes} 节点 · ${totCpus} 核 · 核时合计 <strong>${fmtNum(totCh, 1)}</strong></p></div>`;
+        if (count || pending) $('#jobsSummary').innerHTML = `<div class="card"><h3>合计占用</h3><p>${count} 个作业 · ${totNodes} 节点 · ${totCpus} 核 · 核时合计 <strong>${fmtNum(totCh, 1)}</strong></p>
+            ${pending ? '<p class="muted">排队中 <strong>'+pending+'</strong> · 申请资源未计入占用</p>' : ''}</div>`;
     };
 }
 

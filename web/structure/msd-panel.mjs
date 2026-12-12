@@ -312,7 +312,9 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
             const clock=result.timeStyle ? result.timeUnit : `${result.defaultDt ? '默认 ' : ''}${result.dt} fs/step`;
             const reference = result.averageOrigins ? '多时间起点平均' : `参考第 ${result.start+1} 帧`;
             result.xLabel=`时间 (${result.timeUnit})`;
-            summary.textContent = `原始轨迹 · 第 ${result.start+1}–${result.end+1} 帧 · ${reference} · ${clock} · ${time} · ${MODES[result.positions]} · ${DRIFT[result.drift]} · ${result.unit}`;
+            const population = result.selection.elements.map(([label,count])=>label+' × '+count).join(', ');
+            summary.textContent = `原始轨迹 · 第 ${result.start+1}–${result.end+1} 帧 · ${reference} · ${clock} · ${time} · ${MODES[result.positions]} · ${DRIFT[result.drift]} · ${result.unit}`+
+                ` · 参与 MSD 计算的原子 · ${result.selection.atoms} (${population})`;
             fitFrom.firstElementChild.textContent=`拟合起点 (${result.timeUnit})`;
             fitTo.firstElementChild.textContent=`拟合终点 (${result.timeUnit})`;
             lower.value = template?.lower || '0'; upper.value = template?.upper || String(result.times.at(-1));
@@ -327,7 +329,7 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
             refreshPlot();
         } catch (error) {
             if (!disposed) status.textContent = (stop.disabled ? '已取消计算。' : error.message || String(error))+
-                (result ? ' 保留上一次 MSD 结果。' : '');
+                (result ? ' · 保留上一次 MSD 结果。' : '');
         } finally {
             running = false; progress.hidden = true; stop.hidden = true; submit.disabled = count<2 || !run;
         }

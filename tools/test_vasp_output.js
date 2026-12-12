@@ -116,6 +116,30 @@ test('incremental scan releases completed steps, keeps static and restarted MD r
     assert.equal(output.records.length,2);
 });
 
+test('a clipped OUTCAR restarted at the same ionic step cannot reuse force, pressure or SCF data',async()=>{
+    const {parseOutcar,readOutcarScf,matchOszicar}=await parser();
+    const initial=header(2)+step(1,{md:false}).replace(' LOOP+: cpu time 1.0\n','')
+        .replace(' volume of cell',' aborting loop because EDIFF is reached\n volume of cell');
+    const restarted=['--- Iteration 1( 1) ---',' free energy TOTEN = -2.4 eV',
+        ' FREE ENERGIE OF THE ION-ELECTRON SYSTEM (eV)',' free energy TOTEN = -2.5 eV',
+        ' energy without entropy = -2.5 energy(sigma->0) = -2.5',' LOOP+: cpu time 1.0',''].join('\n');
+    const sample=source(initial+restarted+timing);
+    const output=await parseOutcar(sample);
+    assert.deepEqual(output.records.map(r=>[r.run,r.step,r.data.toten,r.data.pressure,r.data.forceMax,r.scfConverged]),
+        [[1,1,-101,6,4,true],[2,1,-2.5,undefined,undefined,false]]);
+    const [a,b]=output.records;
+    assert.equal(output.runs[0].partial,true);
+    assert.equal(b.geometryCell,undefined);
+    assert.equal(b.data.magTotal,undefined);
+    assert.deepEqual(b.tables,{});
+    assert.deepEqual((await readOutcarScf(sample.read,a)).iterations.map(i=>i.iteration),[1,2]);
+    assert.deepEqual((await readOutcarScf(sample.read,b)).iterations.map(i=>i.energy),[-2.4]);
+    const resumed=await parseOutcar({...sample,resume:await parseOutcar(source(initial))});
+    assert.deepEqual(resumed.records,output.records);
+    assert.deepEqual(resumed.runs,output.runs);
+    assert.equal(matchOszicar(output,'1 F= -101\n1 F= -2.5\n').verified,2);
+});
+
 test('ISIF=1 ignores tensor columns, and matching OSZICAR fills only verified missing fields',async()=>{
     const {parseOutcar,matchOszicar}=await parser();
     const output=await parseOutcar(source(header().replace('ISIF = 2','ISIF = 1')+

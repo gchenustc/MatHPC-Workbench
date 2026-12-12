@@ -133,6 +133,23 @@ function fixedRules(root,warnings) {
   }
   return result;
 }
+
+// Keep the two FORCES print keys separate: one is a trajectory and one is
+// FORCE_EVAL output. The energy print key lives under MOTION/MD instead.
+function generatorOutputs(motion,force,dft) {
+  const read=(parent,names)=>Object.fromEntries(names.flatMap(name=>{
+    const block=section(section(parent,'PRINT'),name);
+    if (!block) return [];
+    return [[name,{level:block.args[0]?.toUpperCase(),rows:block.rows,each:section(block,'EACH')?.rows ?? []}]];
+  }));
+  return {
+    motion:{...read(motion,['TRAJECTORY','CELL','FORCES','STRESS','RESTART','RESTART_HISTORY']),
+      ...read(section(motion,'MD'),['ENERGY'])},
+    main:read(force,['FORCES','STRESS_TENSOR']),
+    population:read(dft,['MULLIKEN','HIRSHFELD'])
+  };
+}
+
 export function readCp2kInput(text,{allowBare=false}={}) {
   const {root,warnings}=parseCp2kInputTree(text);
   const force=sections(root,'FORCE_EVAL');
@@ -152,7 +169,7 @@ export function readCp2kInput(text,{allowBare=false}={}) {
     allowBare && root.sections.length===0 && !warnings.length ? atomRows(root,kinds,cell,true) : [];
   const coordinate=keyword(topology,'COORD_FILE_NAME')[0];
   const format=(keyword(topology,'COORD_FILE_FORMAT')[0] || '').toUpperCase();
-  const global=section(root,'GLOBAL'), md=section(section(root,'MOTION'),'MD');
+  const global=section(root,'GLOBAL'), motion=section(root,'MOTION'), md=section(motion,'MD');
   const dft=section(force[0],'DFT'), grid=section(dft,'MGRID'), scf=section(dft,'SCF');
   const smear=section(scf,'SMEAR'), mixing=section(scf,'MIXING'), thermostat=section(md,'THERMOSTAT'), barostat=section(md,'BAROSTAT');
   const xc=section(dft,'XC'), pair=section(section(xc,'VDW_POTENTIAL'),'PAIR_POTENTIAL');
@@ -172,14 +189,17 @@ export function readCp2kInput(text,{allowBare=false}={}) {
     (knownHse ? 'HSE06' : knownPbe0 ? 'PBE0' : undefined);
   const basisFiles=repeated(dft,'BASIS_SET_FILE_NAME');
   const on=value=>/^(?:T|TRUE|YES|ON|1|\.TRUE\.)$/i.test(value ?? '');
-  const optimization=section(section(root,'MOTION'),keyword(global,'RUN_TYPE')[0]?.toUpperCase());
+  const runType=keyword(global,'RUN_TYPE')[0]?.toUpperCase();
+  const optimization=['CELL_OPT','GEO_OPT'].includes(runType) ? section(motion,runType) : undefined;
+  const cellOpt=runType==='CELL_OPT' ? optimization : undefined;
+  const keepAngles=cellOpt?.rows.findLast(row=>row[0].toUpperCase()==='KEEP_ANGLES');
   const stepStart=num(keyword(md,'STEP_START_VAL')[0]), startTime=keyword(md,'TIME_START_VAL');
   const scale={'[fs]':1,'[ps]':1000,'[as]':.001};
   const timeStart=startTime[0]?.startsWith('[') ? num(startTime[1])*scale[startTime[0].toLowerCase()] : num(startTime[0]);
   const settings={runType:keyword(global,'RUN_TYPE')[0],ensemble:keyword(md,'ENSEMBLE')[0],
     stepStart:Number.isSafeInteger(stepStart) ? stepStart : undefined,timeStart:Number.isFinite(timeStart) ? timeStart : undefined,
     project:keyword(global,'PROJECT_NAME')[0] ?? keyword(global,'PROJECT')[0],
-    cutoff:keyword(grid,'CUTOFF').join(' '),relativeCutoff:keyword(grid,'REL_CUTOFF').join(' '),
+    cutoff:keyword(grid,'CUTOFF').join(' '),relativeCutoff:keyword(grid,'REL_CUTOFF','RELATIVE_CUTOFF').join(' '),
     epsScf:keyword(scf,'EPS_SCF').join(' '),kpoints:keyword(section(dft,'KPOINTS'),'SCHEME').join(' '),
     functional:hybrid || xcFunctional?.args.join(' '),customHybrid:Boolean(hf && !hybrid),print:keyword(global,'PRINT_LEVEL')[0],
     charge:keyword(dft,'CHARGE')[0],multiplicity:keyword(dft,'MULTIPLICITY')[0],
@@ -190,7 +210,10 @@ export function readCp2kInput(text,{allowBare=false}={}) {
     solver:section(scf,'OT') && !/^(?:OFF|FALSE|F|NO)$/i.test(section(scf,'OT').args[0] ?? '') ? 'ot' : 'diagonalization',
     maxScf:keyword(scf,'MAX_SCF')[0],steps:keyword(md,'STEPS')[0],
     timestep:keyword(md,'TIMESTEP').join(' '),temperature:keyword(md,'TEMPERATURE').join(' '),
-    pressure:keyword(barostat,'PRESSURE').join(' '),thermostatTime:keyword(section(thermostat,'CSVR'),'TIMECON').join(' '),
+    pressure:(runType==='CELL_OPT' ? keyword(cellOpt,'EXTERNAL_PRESSURE') : keyword(barostat,'PRESSURE')).join(' '),
+    pressureTolerance:keyword(cellOpt,'PRESSURE_TOLERANCE').join(' '),cellConstraint:keyword(cellOpt,'CONSTRAINT')[0],
+    keepAngles:keepAngles && on(keepAngles[1] ?? 'TRUE'),
+    thermostatTime:keyword(section(thermostat,'CSVR'),'TIMECON').join(' '),
     barostatTime:keyword(barostat,'TIMECON').join(' '),thermostatType:keyword(thermostat,'TYPE')[0],
     thermostatState:Boolean(section(section(thermostat,'CSVR'),'THERMOSTAT_ENERGY')),
     barostatState:Boolean(section(barostat,'VELOCITY') || keyword(barostat,'VELOCITY').length),
@@ -198,13 +221,16 @@ export function readCp2kInput(text,{allowBare=false}={}) {
       !/^(?:OFF|FALSE|F|NO)$/i.test(smear.args[0] ?? '')),electronicTemperature:keyword(smear,'ELECTRONIC_TEMPERATURE').join(' '),
     addedMos:keyword(scf,'ADDED_MOS')[0],mixingAlpha:keyword(mixing,'ALPHA')[0],broydenHistory:keyword(mixing,'NBROYDEN')[0],
     dispersion:keyword(pair,'TYPE')[0]?.toUpperCase()==='DFTD3(BJ)',dispersionFile:keyword(pair,'PARAMETER_FILE_NAME')[0],
-    optimizer:keyword(optimization,'OPTIMIZER')[0],iterations:keyword(optimization,'MAX_ITER')[0],
-    kinds:kindSettings.map(({node,elementName,bases,potentialName})=>{
+    optimizer:keyword(optimization,'OPTIMIZER','MINIMIZER')[0],iterations:keyword(optimization,'MAX_ITER')[0],
+    maxDr:keyword(optimization,'MAX_DR').join(' '),rmsDr:keyword(optimization,'RMS_DR').join(' '),
+    maxForce:keyword(optimization,'MAX_FORCE').join(' '),rmsForce:keyword(optimization,'RMS_FORCE').join(' '),
+    outputs:generatorOutputs(motion,force[0],dft),
+    kinds:kindSettings.map(({node,elementName,bases,potentialName,potentialFile})=>{
       const plusU=section(node,'DFT_PLUS_U');
-      const basis=bases.findLast(row=>row.type==='ORB')?.name;
+      const basis=bases.findLast(row=>['ORB','ORBITAL'].includes(row.type))?.name;
       const auxBasis=bases.findLast(row=>row.type==='AUX_FIT')?.name;
       return [node.args[0],elementName,basis ? [basis] : [],potentialName ? [potentialName] : [],
-        {auxBasis,magnetization:keyword(node,'MAGNETIZATION')[0],orbital:keyword(plusU,'L')[0],u:keyword(plusU,'U_MINUS_J').join(' ')}];
+        {auxBasis,potentialFile,magnetization:keyword(node,'MAGNETIZATION')[0],orbital:keyword(plusU,'L')[0],u:keyword(plusU,'U_MINUS_J').join(' ')}];
     })};
   const dynamicCell=/CELL_OPT/i.test(settings.runType ?? '') || /NPT|NPH/i.test(settings.ensemble ?? '');
   const velocities=section(subsys,'VELOCITY');

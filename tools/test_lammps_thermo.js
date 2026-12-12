@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {parseLammpsThermo,exportLammpsDat,mapLammpsThermoSegment} from '../web/structure/lammps-thermo.mjs';
+import {parseLammpsThermo,exportLammpsDat,mapLammpsThermoSegment,mappedLammpsThermoReport,lammpsThermoRunKey} from '../web/structure/lammps-thermo.mjs';
 import {parseLammps} from '../web/structure/md.mjs';
 import {openMdStream} from '../web/structure/md-stream.mjs';
 import {dumpColumnKey} from '../web/structure/lammps-columns.mjs';
@@ -8,6 +8,51 @@ import {readLammpsLog} from '../web/structure/lammps-source.mjs';
 import {lammpsDumpRunKey,verifiedLammpsClock} from '../web/structure/lammps-session.mjs';
 
 const parse = lines => parseLammpsThermo(lines.join('\n'),{incompleteTail:true});
+
+test('LAMMPS header lookahead keeps parallel warnings and a missing first value without losing the run',()=>{
+    const prefix=['units metal','thermo_style custom step time temp','run 200','Step Time Temp'];
+    const tail=['100 0.1 299','200 0.2 300','Loop time of 1 on 1 procs',''];
+    for (const warning of ['WARNING on proc 0: test','WARNING: other','WARNING on proc 31 : sample']) {
+        const {segments:[run],diagnostics}=parse([...prefix,warning,'# comment','',...tail]);
+        assert.deepEqual(run.rows.map(row=>[row.line,row.step]),[[8,100],[9,200]]);
+        assert.equal(run.complete,true);
+        assert.deepEqual(diagnostics,[{line:5,message:warning}]);
+    }
+    const {segments:[run],diagnostics}=parse([...prefix,'WARNING on proc 7: test','***** 0 300',...tail]);
+    assert.deepEqual(run.rows.map(row=>row.step),[null,100,200]);
+    assert.equal(run.rows[0].values[2],300);
+    assert.match(diagnostics[1].message,/invalid numeric value: Step/);
+    assert.match(exportLammpsDat(run,[0,2]),/^1\t6\tNaN\t300$/m);
+    assert.equal(parse([...prefix,'ERROR on proc 0: stopped',...tail]).segments.length,0);
+});
+
+test('LAMMPS manual roles separate restarts with stable source, export and trajectory identities',()=>{
+    const lines=['units metal','run 200','Cycle Clock Temp','10 .01 310','20 .02 320','0 0 300','5 .005 305',
+        '5 .006 306','6 .002 302','Loop time of 1 on 1 procs','run 10','Step Temp','0 301',''];
+    const report=parse(lines);
+    const [table,other]=report.segments;
+    const rawKey=lammpsThermoRunKey(table);
+    const mappings=new Map([[rawKey,{step:0,time:1}]]);
+    const {segments,diagnostics}=mappedLammpsThermoReport(report,mappings);
+    assert.deepEqual(segments.map(run=>[run.id,run.startLine,run.endLine,run.complete,run.rows.map(r=>r.step)]),[
+        [1,3,5,false,[10,20]],[2,6,7,false,[0,5]],[3,8,8,false,[5]],[4,9,9,true,[6]],[5,12,13,false,[0]]
+    ]);
+    assert.deepEqual(diagnostics.map(warn=>warn.line),[6,8,9]);
+    const keys=segments.map(lammpsThermoRunKey);
+    assert.equal(new Set(keys).size,5);
+    assert.equal(keys.includes(rawKey),false);
+    assert.equal(keys[4],lammpsThermoRunKey(other));
+    assert.ok(segments.slice(0,4).every(segment=>segment.mappingSource===table));
+    assert.equal(table.rows[0].step,null,'the original table can be restored by clearing the mapping');
+    assert.equal(mappedLammpsThermoReport(report,new Map()),report);
+    const appended=mappedLammpsThermoReport(parse([...lines,'10 310','']),mappings);
+    assert.deepEqual(appended.segments.map(lammpsThermoRunKey),keys);
+    const dat=exportLammpsDat(segments[1],[0,1,2]);
+    assert.match(dat,/^2\t7\t5\t0\.005\t305$/m);
+    assert.doesNotMatch(dat,/310|320|306/);
+    const onlyClock=mappedLammpsThermoReport(report,new Map([[rawKey,{step:-1,time:1}]]));
+    assert.deepEqual(onlyClock.segments.map(item=>item.startLine),[3,6,9,12]);
+});
 
 test('LAMMPS log preserves restarts, custom aliases, missing values and original line numbers',()=>{
     const {segments,diagnostics}=parse([

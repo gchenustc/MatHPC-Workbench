@@ -54,6 +54,10 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）集成 SSH 
 | 追踪结构演化 | **结构工作台 → 分析 → 结构 → 结构网络与演化**，或从轨迹分类选**扫描结构演化**。沿用显示的成键截断或输入统一距离，选择当前结构或扫描区间。 | 按[周期平移的秩](https://doi.org/10.1103/PhysRevMaterials.3.034003)区分分子、链、层与三维网。统计 [Franzblau 最短路径环](https://mushroomfire.github.io/mdapy/2.2/user-guide/analysis/rings/)，点选组分、环或事件着色。隐藏与可见镜像只影响画面，几何连接不代表键级。 |
 | 查看键变化与同步曲线 | 核对原子 ID 或确认行序，设置持续采样数。可选同目录 OUTCAR、CP2K 主日志或 `.ener`、LAMMPS 日志，核对运行段和步号。匹配缺失留空。 | 最多同时显示 6 条曲线，拖动定位结构。寿命取首次缺失与首次出现之差，两端不完整区间不纳入均值。自身像与多重周期连接保留瞬时计数，不追踪寿命。逐帧、组分、原子、键及事件可导出 DAT。 |
 | 检查 MD 统计区间 | 在扫描结果或三种输出分析中打开**MD 平衡性检查**，比较滑动均值、线性漂移、分块标准误和自相关，可返回起始帧或记录。 | 参考[有效样本数思路](https://pymbar.readthedocs.io/en/master/timeseries.html)，另查漂移和前后均值。建议仅供筛选，需用多个物理量复核。短序列、缺失、采样不均或明显漂移时可能没有候选区间。 |
+| 比较高压物相 | 文件或本地工作区 → 多算例汇总 → **高压相稳定性** | 读取静态或优化算例，也可粘贴相名、压力、体积和能量。核实每原子或每晶胞单位、组成、能量口径与 [PSTRESS](https://vasp.at/wiki/PSTRESS) 用途。对比 E–V、H–P、ΔH 和体积，拟合三阶 Birch–Murnaghan，点击交点查看附近算例并导出 DAT。只在共用压力范围内找静态焓交点。 |
+| 准备 VASP 输入 | 结构工作台 → 导出 → **生成 VASP 输入** | 从当前工作副本预览静态自洽、原子优化、变胞与外压、NVT、NVE、DOS、非自洽能带或 Γ 点声子。检查 [k 点网格和路径](https://vasp.at/wiki/KPOINTS)、约束、磁矩和势顺序，保存本机 ZIP。仅含 INCAR、KPOINTS、POSCAR、POTCAR.spec 与检查清单。请自行提供已获授权的 [POTCAR](https://vasp.at/wiki/POTCAR)，另行核对收敛性与所需 CHGCAR。 |
+| 查找虚频与播放振动 | 打开 [Phonopy 输出](https://phonopy.github.io/phonopy/output-files.html) `band.yaml`、`mesh.yaml`、`qpoints.yaml`、`total_dos.dat`、`projected_dos.dat`，或从 VASP 计算分析进入 **声子与动力学稳定性** | 在采样点内定位虚频、查看振动态密度，导出频率或位移 DAT。播放需要本征矢、原胞与相应质量信息。缺少结构时可手动核对并关联同算例原胞。OUTCAR 仅代表所用晶胞 Γ 点，虚频播放是位移示意。 |
+| 对比轨道与拟合有效质量 | 打开 [PROCAR](https://vasp.at/wiki/PROCAR)、EIGENVAL 或 DOSCAR → **轨道着色** 或 **方向有效质量** | 按元素、编号、范围和轨道分组。点选能带读取同能量 DOS，反向点击 DOS 查看交点。从 VBM、CBM 或选点进入拟合，使用线模式 KPOINTS 与匹配结构限制在一条路径段。核对方向、带序、曲率和残差。DAT 保留投影权重或拟合明细。 |
 | 查看和编辑结构 | 打开受支持的结构文件 | 轨迹播放、超胞、批量原子操作、工作副本、前后对照和 Ctrl+K 功能搜索。XYZ、LAMMPS 和 VASP 读取提示会说明身份、单位或缺帧问题。遇到中断，展开提示可核对原始原因。 |
 | 控制周期镜像 | 结构工作台 → 显示 → 周期镜像 | 边缘阈值、保留原子后自动成键，以及包含可见镜像的等价选择 |
 | 查看原子约束 | 结构工作台 → 显示 → 约束圈 | 可调约束圈、自动液面，可选是否给部分固定原子和相连的键着色 |
@@ -124,6 +128,15 @@ Multiwfn 官方网站 [www.umsyar.com/multiwfn/](https://www.umsyar.com/multiwfn
 - G. Kresse 和 J. Furthmüller，*Phys. Rev. B* **54**，11169–11186（1996）。[DOI](https://doi.org/10.1103/PhysRevB.54.11169)
 - G. Kresse 和 J. Furthmüller，*Comput. Mater. Sci.* **6**，15–50（1996）。[DOI](https://doi.org/10.1016/0927-0256(96)00008-0)
 - 使用 PAW 时，G. Kresse 和 D. Joubert，*Phys. Rev. B* **59**，1758–1775（1999）。[DOI](https://doi.org/10.1103/PhysRevB.59.1758)
+
+### Phonopy 与数值分析
+
+感谢 [Phonopy](https://phonopy.github.io/phonopy/) 项目公开输出格式和[振动模态的相位与质量约定](https://phonopy.github.io/phonopy/setting-tags.html)。工作台也使用 Phonopy 生成独立验收数据。研究中使用其计算结果时，请参考[官方引用说明](https://phonopy.github.io/phonopy/citation.html)。
+
+- A. Togo, L. Chaput, T. Tadano, I. Tanaka. *J. Phys. Condens. Matter* **35**, 353001 (2023). [DOI 10.1088/1361-648X/acd831](https://doi.org/10.1088/1361-648X/acd831)
+- A. Togo. *J. Phys. Soc. Jpn.* **92**, 012001 (2023). [DOI 10.7566/JPSJ.92.012001](https://doi.org/10.7566/JPSJ.92.012001)
+
+振动表的读取参考 [VASP 有限差分说明](https://vasp.at/wiki/Phonons_from_finite_differences)和[质量修正位移示例](https://vasp.at/wiki/Improved_dimer_method)。方向有效质量参考 [effmass 对抛物线拟合的讨论](https://effmass.readthedocs.io/en/latest/Implementation.html)，工作台的局部二次拟合保留一次项。感谢 [ASE](https://docs.ase-lib.org/_modules/ase/eos.html)、[NumPy](https://numpy.org/) 和 [SciPy](https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.minimize_scalar.html) 提供独立核对状态方程的数值工具。桌面端在本机计算，无需安装 Python。
 
 ### CP2K 与 Moyo
 

@@ -2,6 +2,16 @@
 
 ## 当前迭代 · 2026-12-13
 
+- 材料分析第二阶段，延续桌面版 2.2.0。第一阶段已安装的开发提交为 `9a9838c`。独立源码在 `lammps-work`，桌面安装仍用 `RemoteDrive/RemoteDrive-Term-App` 的原快捷方式。构建和安装以 `LOCAL-SOURCE-COMMIT.txt` 为准。GitHub、标签、版本号、CHANGELOG 均等明确发布指令，用户暂停双语操作手册与配套截图更新。
+
+- 多算例汇总 → 高压相稳定性。`phase-data` 从末步证据区分原始能量、目标压力和输出压力。`equation-state` 在共同压力范围内求分段直线或三阶 Birch–Murnaghan 交点，用等体积驻点区分同一绘图区间内的两次变号。`phase-view / phase-detail` 保留手填压力、标出更低焓的竞争相，仅关联最近实际算例。已用 ASE 生成 72 组数据并用 SciPy 独立求焓。只比较静态量，不能代替声子和有限温度自由能。
+
+- 结构工作台 → 导出 → 生成 VASP 输入。`vasp-project / vasp-project-view` 以 5.4.4 为目标整理八类计算，按导出 POSCAR 次序核对约束、磁矩和势文件元数据。仅在本机保存五文件 ZIP。不要将 POTCAR 正文、CHGCAR、WAVECAR 或登录信息放入示例和包。未运行授权版 VASP，运行前仍需用户复核参数与势。
+
+- `phonon-data / phonon-view / science-worker` 读取 Phonopy 文本 YAML、DOS 数据和 VASP 动力学矩阵，区分质量修正表。复本相位用分数原子位置和晶胞平移。无本征矢时仅分析频率。真实 Phonopy 4.14.0 生成的合成双原子数据验证了 75 个路径点、64 个网格点和 2 个独立 q 点。图形与 DAT 测试通过。虚频仅展示位移方向。
+
+- VASP 电子结构。`vasp-electronic* / orbital-map` 支持独立 PROCAR、双组权重、能带与 DOS 联动。`band-mass / band-mass-view` 要求线模式路径与晶胞匹配，按不同方向拟合，不跨段。核对过公开 VASP 5.4.4 PROCAR 和自旋 EIGENVAL 样本。新增数值测试见 `test_phase_analysis / test_vasp_project / test_phonon / test_band_mass`。界面专项在 `tools/test_structure_live.js` 设置 `RDT_PHASE3_ONLY=1`，分别运行 `RDT_FLOWS_ONLY=phase`、`vg`、`ph`、`em`、`evolution`，可用 `RDT_PHONOPY_REFERENCE` 指定 Phonopy 验收目录。单元测试 407 项通过，需外部算例的 10 项跳过。全量界面、12 组窗口尺寸和缩放、CP2K、LAMMPS、科研绘图专项通过。
+
 - 结构演化第一阶段。`network-graph / network-rings / network-series` 枚举周期连接，按整数平移的秩、最短路径环及稳定 ID 统计分子、网络、成断键和删失寿命。`evolution-worker` 逐帧执行并复核帧摘要。`network-panel` 复用成键阈值，侧栏联动图、临时着色、成键事件和 DAT。`evolution-thermo` 只按确认段的精确步号关联，支持用首个采样步及原始帧步距手动校准。`md-study / log-study` 提供扫描或独立日志的分块、自相关和漂移筛查，禁止缺失、非均匀或无效数据产生区间建议。测试 `tools/test_structure_evolution.js` 和 `RDT_PHASE3_ONLY=1 RDT_FLOWS_ONLY=evolution`，合成 150 帧、跨胞四元环、事件回跳、日志匹配及中英布局通过。全量单元 384 通过、10 个需额外样本的用例跳过。安装沿用原桌面快捷方式及运行目录。2.2.0 版本号保持不变，本轮未发布。
 
 - `structure-notices.mjs` 在显示层翻译结构读取告警，保留解析器原文供元数据过滤与导出核对。连续帧若告警未变，保持展开状态。`tools/environment-live.cjs` 验证 XYZ 行号提示与截断末帧原始原因在切换语言后保留。最新常规检查使用 Git sh、VASP 公开电子结构样本和 WSL CP2K 2026.2，375 项中 365 项通过，10 项需要其他外部样本。全流程、独立窗口尺寸、语言和结构侧栏验收运行于独立演示配置。

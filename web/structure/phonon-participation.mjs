@@ -38,6 +38,13 @@ function summarize(w){
     const effective=Math.max(1,Math.min(n,1/ipr));
     return {sum,axes:axes.map(x=>x/sum),site,peak:max/sum,ipr,pr:effective/n,effective};
 }
+// One reusable scratch buffer keeps a path scan independent of animation images.
+export function contributionSummary(vector,model,sites,temp){
+    const w=weights(vector,model,temp.fill(0)),summary=summarize(w);
+    const axes=[0,0,0];
+    if(sites)for(const k of sites)for(let d=0;d<3;d++)axes[d]+=w[3*k+d]/summary.sum;
+    return {...summary,selectedAxes:sites?axes:summary.axes,share:sites?axes[0]+axes[1]+axes[2]:1};
+}
 export function qParticipation(data,qi,basis){
     const model=participationBasis(data,basis),temp=new Float64Array(3*model.n);
     return data.qs[qi].modes.map(({vector})=>summarize(weights(vector,model,temp.fill(0))));

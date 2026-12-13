@@ -2,6 +2,15 @@
 
 ## 当前迭代 · 2026-12-13
 
+### 材料分析 · 三维弹性方向图、振动分支追踪和 COHP 双组比较
+
+- 在 `458237b` 基础上继续本地迭代。版本保持 2.2.0，GitHub 主分支与 Release 未变。桌面路径为 `RemoteDrive/RemoteDrive-Term-App/MatHPC-Workbench.exe`，以同目录 `LOCAL-SOURCE-COMMIT.txt` 核对安装提交。更新中英文界面和 README，手册、配图和 CHANGELOG 等下次指令。现有 Electron、Web 与 Worker 架构不变，不动 Java 和 RPC，不调用外部科学程序。结构联动与输入只读，另存输出写入用户选择的本机路径。
+- 弹性性质 → 三维方向图。`elastic-space / elastic-space-worker / elastic-map-view / elastic-globe` 仅对通过原校验且可求柔度的三维正定刚度启用。投影立方体网格取 866、3458、9602 个方向。每个笛卡尔加载方向 n 在横向正交平面分别对 1/G 和 ν 求二次型主值，给出独立 m。支持前表面点选、指定方向、带符号着色、PNG 及 4 类 DAT。粗细嵌套网格比较的是采样极值变化，无法据此保证全局极值或给出误差界。沿用零初应力、无真空的体相范围。
+- 声子与动力学稳定性 → 分支追踪。`phonon-branch / phonon-branch-view` 从所选模态沿当前连续段双向搜索，以归一化复内积模平方选最佳候选。遇分段或重复距离停止。仅支持有本征矢的路径。默认近简并 ≤ 0.0001 THz、重叠度 < 0.7、领先差 ≤ 0.1，另查反向匹配和重叠度总和。疑点会影响同方向后续点。可查看最佳和次选曲线、跳转复核、联动动画、按全胞权重比较选组 XYZ，导出 33 列分支 DAT。阈值只影响复核提示，不保证简并向量的唯一性。
+- 化学键与 COHP → A/B 比较。`cohp-compare / cohp-group / cohp-compare-view / cohp-bins-view` 用同一份总键曲线、同一能窗和自旋，独立按元素对、端点、编号、半开长度区间筛选。示例分组可改，关联结构可连续点选两组。先处理反向平移等价，再保留或同时排除交集。只按记录时不展开旧版重数。共享读取和核验，保留组内总和、每键均值和 A − B，反键占比差用百分点。分段按逐键正负积分汇总，同时支持单组。缺失组不作差，单键不算样本标准差。分段图仅当前页，DAT 导出全部非空段。
+- 新增 `tools/test_elastic_space.js`、`tools/test_phonon_branch.js`、`tools/test_cohp_compare.js` 共 21 项。Node 共 535 项，525 项通过，10 项依赖额外 CP2K、Multiwfn 或拼接 VASP 样本而跳过。Edge 专项 `materials / ph / spectra / em / plot`、12 种窗口与缩放、全量 40 组通过。原能带框选在一次全量测试超时，测试改为每次手势前等待绘制并取当前图框，能量容差未变，后续两轮全量通过。压缩合成用例含 500 根键、6000 个能量点。用隔离演示配置验收桌面包，保留用户运行数据。
+- 本机使用 NumPy 单独复算公开文件。pymatgen 的 Li₂O OUTCAR 三张刚度表各 3458 个方向，E 和 G 最大绝对误差分别低于 7 × 10⁻¹³ 和 2 × 10⁻¹³ GPa。Phonopy 硅 36 个起点、720 次相邻匹配，复核正反候选、简并、继承提示、PR 和组分方向，最佳重叠度与 PR 最大绝对误差低于 1.4 × 10⁻¹⁵。LobsterPy 的 NaCl、NaCl_spin、AlN_v51、C、NaCl_comp_range 共 11 组自旋设置与 124 个非空分段，独立插入过零点复算，积分误差低于 10⁻¹² eV。公开文件和本地验收截图不入库。
+
 ### 材料分析 · 弹性、模态参与率与键组统计
 
 - 继续使用现有 Electron、Web、Worker 和 Java 接口。用户已决定停止 Rust 迁移，保留历史测量记录。上一桌面源码为 `0e5bcba`。桌面版本仍为 2.2.0，安装目标为 `RemoteDrive/RemoteDrive-Term-App/MatHPC-Workbench.exe`，实际源码以同目录 `LOCAL-SOURCE-COMMIT.txt` 为准。未发布、不改 `CHANGELOG.md`，继续暂停中英文操作手册与截图。中英文 README、界面和合成测试随本次提交更新。

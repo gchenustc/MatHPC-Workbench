@@ -2,10 +2,13 @@ import {groupedBonds,groupOrder,groupDat,scaledAreas} from './cohp-group.mjs';
 import {bondLabel} from './cohp-data.mjs';
 import {dataTable,fmt,infoFold} from './spectra-ui.mjs';
 import {setNote} from './research-ui.mjs';
+import {comparisonPanel} from './cohp-compare-view.mjs';
+import {binsPanel} from './cohp-bins-view.mjs';
+import {maskName} from './cohp-compare.mjs';
 
 // The analysis always uses the whole filter, independent of pagination,
 // reference pins and the 3D preview limit.
-export function bondGroupPanel(ctx,{data,translated,labelType,selectBond,reapply}){
+export function bondGroupPanel(ctx,{data,items,translated,labelType,selectBond,reapply,stale}){
     const {ui,tools,signal,status,errorOf}=ctx;
     const {el,btn,row,field,select,input,tr,ref}=ui;
     const card=ref(el('section','rs-card sp-chart'),'co-collection');
@@ -42,24 +45,40 @@ export function bondGroupPanel(ctx,{data,translated,labelType,selectBond,reapply
     const buttons=row(pageLabel,field(tr('逐键排名','Rank individual bonds'),order),back,next);buttons.classList.add('sp-pages');
     const content=el('div','sp-co-results');
     const settings=ref(el('details','sp-settings'),'co-settings');
-    const detailsTitle=el('summary','',tr('筛选、计数与能窗','Filters, counting and energy window'));
-    settings.append(detailsTitle,head,form,energy);
+    const ab=comparisonPanel(ctx,{data,items,translated,invalidate,refreshDraft,draw,reapply,selectBond});
+    const bins=binsPanel(ctx,{selectBond,publish});
+    const detailsTitle=el('summary');
+    settings.append(detailsTitle,head,ab.box,form,energy);
     const scope=el('nav','sp-tabs');
     scope.setAttribute('aria-label',tr('批量结果','Group result'));
-    const spectrum=btn(tr('能量曲线','Spectrum'),'co-spectra',()=>switchView(false),'plain');
-    const list=btn(tr('逐键排名','Ranking'),'co-ranks',()=>switchView(true),'plain');
+    const spectrum=btn(tr('能量曲线','Spectrum'),'co-spectra',()=>switchView('spectrum'),'plain');
+    const list=btn(tr('逐键排名','Ranking'),'co-ranks',()=>switchView('ranking'),'plain');
+    const intervals=btn(tr('分段统计','Binned statistics'),'co-bins',()=>switchView('bins'),'plain');
     const plotted=field(tr('显示','Plot'),plotType);
-    scope.append(spectrum,list);
-    const control=row(scope,field(tr('组内处理','Aggregation'),operation),plotted);
+    scope.append(spectrum,list,intervals);
+    const aggregation=field(tr('组内处理','Aggregation'),operation);
+    const control=row(scope,aggregation,plotted);
     control.classList.add('sp-co-controls');
-    function switchView(ranked){
-        spectrum.setAttribute('aria-pressed',String(!ranked));list.setAttribute('aria-pressed',String(ranked));
-        rankBox.hidden=buttons.hidden=!ranked;
-        chart.box.hidden=plotted.hidden=ranked;
-        if(!ranked)chart.redraw();
+    let compare=false,view='spectrum';
+    function switchView(key){
+        view=key;
+        spectrum.setAttribute('aria-pressed',String(key==='spectrum'));
+        list.setAttribute('aria-pressed',String(key==='ranking'));
+        intervals.setAttribute('aria-pressed',String(key==='bins'));
+        rankBox.hidden=buttons.hidden=key!=='ranking';
+        chart.box.hidden=plotted.hidden=key!=='spectrum';
+        summary.hidden=aggregation.hidden=key==='bins';
+        ab.settings.hidden=!compare||key==='bins';
+        ab.note.hidden=!compare;
+        if(compare&&model){
+            report.textContent=key==='bins'?ab.windowLabel(group)+'  ·  '+tr('逐键积分','Per-bond integration')+spinLabel():model.note;
+        }
+        ab.settings.firstChild.hidden=key!=='spectrum';
+        bins.open(key==='bins',group,byId,compare?ab.plan:null);
+        if(key==='spectrum')chart.redraw();
+        publish();
     }
-    switchView(false);
-    content.append(control,summary,chart.box,buttons,rankBox,guide);
+    content.append(ab.legend,control,ab.settings,summary,ab.note,chart.box,buttons,rankBox,bins.box,guide);
     card.append(settings,report,content);
     if(!translated)settings.insertBefore(el('p','sp-caution',tr('没有平移向量，仅按记录统计，不合并反向记录或展开旧表重数。','No translations. Count records without deduplication or expanding legacy multiplicities.')),form);
     let group,rows,byId,source,ordered=[],page=0,chosen,model,dirty=false,byRecord;
@@ -73,7 +92,7 @@ export function bondGroupPanel(ctx,{data,translated,labelType,selectBond,reapply
         const end=Math.min(ordered.length,(page+1)*count);
         for(let i=page*count;i<end;i++){
             const r=ordered[i],bond=byId.get(r.id),item=el('tr');
-            const link=btn(bondLabel(bond),'co-rank-'+r.id,()=>selectBond(bond),'plain');
+            const link=btn((r.mask?maskName(r.mask)+' · ':'')+bondLabel(bond),'co-rank-'+r.id,()=>selectBond(bond),'plain');
             const selected=r.ids.includes(chosen.id);
             link.setAttribute('aria-pressed',String(selected));
             link.title=r.ids.length>1?tr('合并记录 ','Merged IDs ')+r.ids.join(', '):bondLabel(bond);
@@ -89,48 +108,58 @@ export function bondGroupPanel(ctx,{data,translated,labelType,selectBond,reapply
         back.hidden=next.hidden=ordered.length<=count;
     }
     function publish(){
+        if(!group||!source)return;
         const mean=operation.value==='mean';
-        const exports=[['ranking',tr('能窗逐键排名','Window ranking')],['summary',tr('能窗分组统计','Window summary')],['spectra',tr('整组曲线','Group curves')]]
+        const exports=compare?ab.exports(group,source.notes,mean):[['ranking',tr('能窗逐键排名','Window ranking')],['summary',tr('能窗分组统计','Window summary')],['spectra',tr('整组曲线','Group curves')]]
             .map(([type,label])=>({filename:'cohp-batch-'+type,label,make:()=>groupDat(type,group,data,rows,source.notes,mean,order.value)}));
-        tools([...exports,...source.exports],()=>model);
+        const files=view==='bins'?bins.datasets(source.notes):[...exports,...(compare?[]:source.exports)];
+        const active=view==='bins'?bins.model:model;
+        tools(files,active?()=>active:undefined);
     }
+    function spinLabel(){return data.spins===2?' · '+(channel.value==='sum'?'↑+↓':channel.selectedOptions[0].textContent):'';}
     function draw(){
         if(!group)return;
         const mean=operation.value==='mean',divisor=mean?group.size:1;
-        const labels=[tr('合并曲线后积分','Combine first'),tr('逐键积分后汇总','Split first')];
-        const stats=[group.total,group.independent].map((v,i)=>{
-            const r=scaledAreas(v,divisor);
-            return [labels[i],fmt(r.negative),fmt(r.positive),fmt(r.net),pct(r.anti==null?null:100-r.anti),pct(r.anti)];
-        });
-        const mode=operation.selectedOptions[0].textContent;
-        summary.replaceChildren(dataTable(ui,'co-areas',[mode+' (eV)',tr('成键','Bonding'),tr('反键','Antibonding'),tr('净值','Net'),tr('成键占比','Bond %'),tr('反键占比','Anti %')],stats));
-        report.textContent=tr('匹配记录 ','Matched records ')+group.records+'  ·  '+
-            (group.count==='unique'?tr('独立周期键 ','Unique periodic bonds '):tr('按记录 ','Per record '))+group.size+
-            '    ·    E − EF   ['+fmt(group.low)+', '+fmt(group.high)+'] eV';
+        if(!compare){
+            const labels=[tr('合并曲线后积分','Combine first'),tr('逐键积分后汇总','Split first')];
+            const stats=[group.total,group.independent].map((v,i)=>{
+                const r=scaledAreas(v,divisor);
+                return [labels[i],fmt(r.negative),fmt(r.positive),fmt(r.net),pct(r.anti==null?null:100-r.anti),pct(r.anti)];
+            });
+            const mode=operation.selectedOptions[0].textContent;
+            summary.replaceChildren(dataTable(ui,'co-areas',[mode+' (eV)',tr('成键','Bonding'),tr('反键','Antibonding'),tr('净值','Net'),tr('成键占比','Bond %'),tr('反键占比','Anti %')],stats));
+            report.textContent=tr('匹配记录 ','Matched records ')+group.records+'  ·  '+
+                (group.count==='unique'?tr('独立周期键 ','Unique periodic bonds '):tr('按记录 ','Per record '))+group.size+
+                '    ·    E − EF   ['+fmt(group.low)+', '+fmt(group.high)+'] eV';
+        }
         report.className='sp-readout';
         const value=plotType.value,scale=(value==='minus'?-1:1)/divisor;
-        const channelName=data.spins===2?' · '+(channel.value==='sum'?'↑+↓':channel.selectedOptions[0].textContent):'';
-        const label=mode+' · '+group.size+(group.count==='unique'?tr(' 根键',' bonds'):tr(' 条记录',' records'))+channelName;
-        const y=Float64Array.from(value==='integral'?group.integral:group.raw,v=>v*scale);
+        const channelName=spinLabel();
+        const label=operation.selectedOptions[0].textContent+' · '+group.size+(group.count==='unique'?tr(' 根键',' bonds'):tr(' 条记录',' records'))+channelName;
+        const curves=compare?ab.display(group,mean,value,summary,report):[
+            {label,x:data.x,y:Float64Array.from(value==='integral'?group.integral:group.raw,v=>v*scale)}];
+        if(compare)report.textContent+=channelName;
         const vlines=[...new Set([0,group.low,group.high])].map(value=>({value}));
-        model={title:label+' · '+plotType.selectedOptions[0].textContent,note:report.textContent,
+        model={title:(compare?'A / B · '+operation.selectedOptions[0].textContent+channelName:label)+' · '+plotType.selectedOptions[0].textContent,note:report.textContent,
             xLabel:'E − EF (eV)',yLabel:plotType.selectedOptions[0].textContent+(value==='integral'?' (eV)':''),
-            vlines,hlines:[{value:0}],shade:[{a:group.low,b:group.high}],curves:[{label,x:data.x,y}],
+            vlines,hlines:[{value:0}],shade:[{a:group.low,b:group.high}],curves,
             hint:tr('阴影为积分能窗。点击排名可在右侧查看对应的单键。','Shading marks the integration window. Select a ranking row to locate the bond.')};
-        chart.set(model);switchView(list.getAttribute('aria-pressed')==='true');
-        content.hidden=false;publish();
+        chart.set(model);content.hidden=false;switchView(view);
     }
     function clear(message='',error=false){
         group=model=null;ordered=[];rows=byId=byRecord=undefined;page=0;dirty=false;
-        chart.set(null);content.hidden=true;tools();setNote(report,message,error);
+        bins.open(false,null,null,null);chart.set(null);content.hidden=true;tools();setNote(report,message,error);
         if(error)settings.open=true;
+    }
+    function refreshDraft(){
+        if(dirty)stale(compare?ab.draft():null);
     }
     function invalidate(){
         clear(tr('条件已更改。请点击「更新筛选与能窗」。','Settings changed. Select Apply and integrate to update.'));
-        dirty=true;
+        dirty=true;refreshDraft();
     }
     async function show(visible,b,base){
-        chosen=b;source=base;
+        chosen=b;source=base;ab.selected(b);
         if(dirty)return;
         if(group&&rows===visible){
             const i=byRecord.get(b.id);
@@ -140,7 +169,7 @@ export function bondGroupPanel(ctx,{data,translated,labelType,selectBond,reapply
         clear(tr('正在处理匹配的键…','Processing matching bonds…'));
         rows=visible;
         try{
-            const settings={low:low.valueAsNumber,high:high.valueAsNumber,spin:channel.value,count:unit.value};
+            const settings={low:low.valueAsNumber,high:high.valueAsNumber,spin:channel.value,count:unit.value,membership:compare?ab.plan.membership:undefined};
             const result=await groupedBonds(data,visible,settings,{signal,progress:p=>{
                 report.textContent=tr('汇总中 ','Summing ')+Math.floor(p*100)+'%';
             }});
@@ -164,5 +193,14 @@ export function bondGroupPanel(ctx,{data,translated,labelType,selectBond,reapply
     order.onchange=sortRows;
     unit.onchange=channel.onchange=reapply;
     operation.onchange=plotType.onchange=draw;
-    return {card,head,clear,show,invalidate};
+    function mode(value){
+        compare=value;view='spectrum';ab.show(value);head.hidden=value;
+        settings.open=false;
+        detailsTitle.textContent=compare?tr('编辑 A / B 分组、计数与能窗','Edit A / B groups, counts and window'):
+            tr('筛选、计数与能窗','Filters, counting and energy window');
+    }
+    return {card,head,clear,show,invalidate,mode,selectSite:ab.selectSite,
+        comparisonRows:()=>ab.prepare(unit.value),
+        membership:id=>compare?maskName(ab.plan?.membership.get(id)):''
+    };
 }

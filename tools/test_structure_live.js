@@ -4401,19 +4401,28 @@ async function exercise(cdp, f) {
     assert.match(dosData,/\/fixture\/scf\/DOSCAR\tscf\/DOSCAR O · p ↓\tdown/);
     assert.match(dosData,/\tatom\t2\t态 \/ eV \/ 原子\t/);
     await cdp.eval('document.querySelector(".electronic-plot").scrollIntoView({block:"center"})');
-    const box=await cdp.eval('(()=>{const r=document.querySelector(".electronic-overlay").getBoundingClientRect();return {left:r.left,top:r.top,width:r.width,height:r.height};})()');
-    const ratio=1100/1050, inset=95*ratio,usable=700-inset-88*ratio;
-    const x=box.left+(103*ratio+2)*box.width/1100;
-    const y=energy=>box.top+(inset+usable*(3.05-energy)/8)*box.height/700;
+    // Measure each gesture after painting. The first pick expands the sample
+    // details and the plotted image may finish sizing during the scroll.
+    const electronicPoints=async()=>{
+        const box=await cdp.eval(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+            const r=document.querySelector(".electronic-overlay").getBoundingClientRect();
+            resolve({left:r.left,top:r.top,width:r.width,height:r.height});
+        })))`);
+        const ratio=1100/1050,inset=95*ratio,usable=700-inset-88*ratio;
+        return {x:box.left+(103*ratio+2)*box.width/1100,
+            y:energy=>box.top+(inset+usable*(3.05-energy)/8)*box.height/700};
+    };
+    const {x,y}=await electronicPoints();
     const mouse=(type,x,y,extra={})=>cdp.send('Input.dispatchMouseEvent',{type,x,y,...extra});
     await mouse('mouseMoved',x,y(-2.95));
     await wait('crosshair reads one common energy in both plots','document.querySelector(".electronic-crosshair").getAttribute("visibility")==="visible" && document.querySelector(".electronic-hover").textContent.includes("Si · d") && document.querySelector(".electronic-hover").textContent.includes("O · p")');
     await mouse('mousePressed',x,y(-2.95),{button:'left',buttons:1,clickCount:1});
     await mouse('mouseReleased',x,y(-2.95),{button:'left',clickCount:1});
     await wait('band click reports raw k point and projection values','document.querySelector(".electronic-sample").textContent.includes("第 1 个 k 点") && document.querySelector(".electronic-sample").textContent.includes("投影权重")');
-    await mouse('mousePressed',x+40,y(1),{button:'left',buttons:1,clickCount:1});
-    await mouse('mouseMoved',x+40,y(-3.2),{buttons:1});
-    await mouse('mouseReleased',x+40,y(-3.2),{button:'left',clickCount:1});
+    const brush=await electronicPoints();
+    await mouse('mousePressed',brush.x+40,brush.y(1),{button:'left',buttons:1,clickCount:1});
+    await mouse('mouseMoved',brush.x+40,brush.y(-3.2),{buttons:1});
+    await mouse('mouseReleased',brush.x+40,brush.y(-3.2),{button:'left',clickCount:1});
     await wait('energy brush commits both bounds',`Math.abs(${efield('起始能量 (eV)')}.valueAsNumber+3.2)<.08 &&
         Math.abs(${efield('结束能量 (eV)')}.valueAsNumber-1)<.08`);
     await cdp.eval('document.querySelector(".electronic .rdt-figure-export").open=true;document.querySelector(".electronic .rdt-figure-export select").value="svg"');

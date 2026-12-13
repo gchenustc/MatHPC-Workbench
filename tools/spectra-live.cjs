@@ -62,6 +62,11 @@ module.exports=async function testSpectra(ctx){
     const y=data=>Number(data.split('\n').find(v=>v.startsWith('-1\t')).split('\t')[1]);
     assert.ok(Math.abs(y(sum)-3*y(mean))<1e-12);
     const settings=async()=>{if(!await exec(()=>document.querySelector('[data-rs=co-settings]').open))await click('[data-rs=co-settings]>summary');};
+    await press('co-bins');await ready('co-bin-table');await save('cohp-bins',/mean_net_eV/);
+    await field('co-bin-by','element');assert.equal(await exec(()=>document.querySelectorAll('[data-rs=co-bin-table] tbody tr').length),1);
+    await field('co-bin-by','both');await field('co-bin-width',0);await seen('[data-rs=co-bin-status].rs-problem');
+    assert.equal(await exec(()=>document.querySelector('[data-rs=sp-save]').hidden),true);
+    await field('co-bin-width',.25);await ready('co-bin-table');
     await press('co-spectra');await settings();
     await field('co-end',.35);assert.equal(await exec(()=>document.querySelector('[data-rs=sp-save]').hidden),true);
     await press('co-run');await ready('co-group-plot');await settings();await field('co-channel','down');await ready('co-group-plot');
@@ -78,6 +83,74 @@ module.exports=async function testSpectra(ctx){
     assert.equal((await save('cohp-bonds',/Raw signed/)).split('\n').filter(x=>/^\d/.test(x)).length,3);
     await field('co-sites','1');await field('co-max',1.8);await press('co-apply');
     assert.equal(await exec(()=>document.querySelectorAll('[data-rs=co-table] tbody tr').length),2);
+    await press('co-ab');await ready('co-group-plot');await seen('[data-rs=co-ab-areas]');await fit(root);
+    const groups=async(a,b)=>{
+        await settings();await press('co-a-clear');await press('co-b-clear');
+        await field('co-a-ids',a);await field('co-b-ids',b);await press('co-run');
+    };
+    await screenshot('cohp-ab-zh',root);await compact('cohp-ab-small');
+    await save('cohp-ab-summary',/A = 2, B = 1/);
+    await press('co-bins');await field('co-bin-view','paired');await ready('co-bin-paired');
+    const unmatched=await save('cohp-ab-paired',/mean_diff_eV/);
+    assert.ok(unmatched.split('\n').filter(s=>s.startsWith('N')).every(s=>s.split('\t')[10]==='NaN'));
+    await field('co-bin-view','table');await press('co-spectra');
+    await press('co-target-b');assert.match(await inspect('[data-rs=co-selection]'),/\bB\b/);
+    // Pick the centre of the bluest column of the synthetic N atoms. Editing
+    // the membership must keep a pickable scene but hide stale exports.
+    await settings();await press('co-a-clear');await press('co-b-clear');await settle();
+    const pickSite=async()=>{
+        const {x,y}=await exec(()=>{
+            const c=document.querySelector('[data-rs=sp-canvas]'),box=c.getBoundingClientRect();
+            const w=c.width,h=c.height,p=c.getContext('2d').getImageData(0,0,w,h).data;
+            let best=0,x=0,y=0;
+            for(let i=Math.ceil(w*.25);i<w*.75;i++){
+                let n=0,sy=0;
+                for(let j=Math.ceil(h*.3);j<h*.7;j++){
+                    const k=4*(w*j+i);
+                    if(p[k+2]>110&&p[k+2]>p[k]*1.7&&p[k+2]>p[k+1]*1.4){n++;sy+=j;}
+                }
+                if(n>best){best=n;x=i;y=sy/n;}
+            }
+            if(!best)throw Error('No N sites visible');
+            return {x:box.x+box.width*x/w,y:box.y+box.height*y/h};
+        });
+        await cdp.send('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',buttons:1,clickCount:1});
+        await cdp.send('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1});
+        await settle();
+    };
+    await pickSite();const firstSite=await value('co-a-atoms');assert.match(firstSite,/^[12]$/);
+    await field('co-ab-target','B');await pickSite();
+    assert.match(await value('co-b-atoms'),/^[12]$/);assert.equal(await value('co-a-atoms'),firstSite);
+    assert.equal(await exec(()=>document.querySelector('[data-rs=sp-save]').hidden),true);
+    await press('co-run');await ready('co-group-plot');await settings();await field('co-ab-target','A');
+    await groups('11,20','17,20');await ready('co-group-plot');
+    assert.match(await inspect('[data-rs=co-ab-note]'),/共同周期键 1/);
+    await field('co-ab-method','independent');await field('co-ab-layer','diff');await field('co-display','raw');
+    const diff=await save('cohp-ab-curves',/COHP_A-B/);
+    assert.match(await save('cohp-ab-members',/source_match/),/20\tA\+B\tA\+B/);
+    await press('co-ranks');await press('co-rank-20');await seen('[data-rs=co-rank-20][aria-pressed=true]');
+    await settings();await press('co-ab-swap');await press('co-run');await ready('co-ranking');await press('co-spectra');
+    const rev=await save('cohp-ab-curves',/COHP_A-B/);
+    const delta=dat=>Number(dat.split('\n').find(s=>s.startsWith('-1\t')).split('\t')[3]);
+    assert.ok(delta(diff)!==0&&delta(diff)===-delta(rev));
+    await press('co-bins');await ready('co-bin-table');await field('co-bin-by','length');await field('co-bin-width',1.5);
+    await fit(root);await screenshot('cohp-ab-bins-zh',root);
+    assert.equal((await save('cohp-ab-bins',/mean_net_eV/)).split('\n').filter(s=>/^[AB]\t/.test(s)).length,4);
+    await press('co-bin-bond-1');assert.match(await inspect('[data-rs=co-selection]'),/-1, 0, 0/);
+    await field('co-bin-view','paired');await ready('co-bin-paired');await press('co-bin-bond-B-1');
+    assert.match(await inspect('[data-rs=co-selection]'),/#11/);await save('cohp-ab-paired',/anti_diff_pp/);
+    await field('co-bin-view','mean');await ready('co-bin-chart');
+    await fit(root);await screenshot('cohp-ab-chart-zh',root);await compact('cohp-ab-chart-small');
+    await exec(()=>{const c=document.querySelector('[data-rs=co-bin-chart]');c.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));});
+    assert.match(await inspect('[data-rs=co-selection]'),/-1, 0, 0/);
+    await press('sp-studio');await seen('.rs-studio');await press('close','.rs-studio');await no('.rs-studio');
+    await settings();await field('co-overlap','drop');await press('co-run');await ready('co-bin-chart');
+    await save('cohp-ab-bins',/A = 1, B = 1/);
+    await groups('11','11');await seen('[data-rs=co-stat].rs-problem');
+    assert.equal(await exec(()=>document.querySelector('[data-rs=sp-save]').hidden),true);
+    await field('co-overlap','keep');await press('co-run');await ready('co-bin-chart');
+    assert.match(await inspect('[data-rs=co-ab-note]'),/两组相同/);
+    await press('co-single');await ready();
     await click('.sp-source summary');await field('sp-file-geometry','POSCAR.wrong');await press('sp-read');await ready();
     assert.match(await inspect('[data-rs=sp-warning]'),/键长/);
     assert.equal(await exec(()=>document.querySelector('[data-rs=sp-canvas]')?.offsetWidth||0),0);
@@ -97,6 +170,11 @@ module.exports=async function testSpectra(ctx){
     await press('close','.sc-phonon');await no('.sc-phonon');
     await lang('en');await open('COHPCAR.lobster');await ready();await press('co-batch');await ready('co-group-plot');
     await fit(root);await screenshot('cohp-groups-en',root);assert.doesNotMatch(await inspect(),/[\u4e00-\u9fff]/);
+    await press('co-ab');await ready('co-group-plot');await fit(root);await screenshot('cohp-ab-en',root);
+    await settings();await screenshot('cohp-ab-filters-en',root);await compact('cohp-ab-filters-small');
+    assert.doesNotMatch(await inspect(),/[\u4e00-\u9fff]/);
+    await field('co-a-atoms','1');await field('co-a-rule','cross');await press('co-run');await ready('co-group-plot');
+    await press('co-bins');await ready('co-bin-table');assert.doesNotMatch(await inspect(),/[\u4e00-\u9fff]/);
     await close();
     await open('COHPCAR.lobster');await ready();
     await click('.sp-source summary');await field('sp-file-geometry','');await field('sp-file-list','');
@@ -112,6 +190,12 @@ module.exports=async function testSpectra(ctx){
     const valueAt=key=>Number(aggregate.split('\n').find(s=>s.startsWith(key+'\tsum\t')).split('\t')[2]);
     assert.ok(Math.abs(valueAt('combined_spectrum')+1500)<1e-9);
     assert.ok(Math.abs(valueAt('individual_spectra')+1500)<1e-9);
+    await press('co-ab');await ready('co-group-plot');
+    await groups('1-240','230-500');await ready('co-group-plot');
+    const ab=await save('cohp-ab-summary',/A = 240, B = 271/);
+    assert.match(ab,/Shared before exclusion = 11/);
+    assert.ok(Math.abs(Number(ab.split('\n').find(x=>x.startsWith('total\tsum\tA-B')).split('\t')[6])-93)<1e-8);
+    await press('co-bins');await ready('co-bin-table');await save('cohp-ab-bins',/sd_net_eV/);
     await press('co-single');await ready();await press('co-bond-2');await ready();await close();
     await lang('en');await open('PBAND_A2.dat');await ready('vk-plot');
     await seen('[data-rs=vk-dos]');assert.match(await inspect('[data-rs=vk-map]'),/1 site/);

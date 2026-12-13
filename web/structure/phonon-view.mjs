@@ -1,5 +1,6 @@
 import {spectraFigure} from './spectra-figure.mjs';
 import {participationPanel} from './phonon-participation-view.mjs';
+import {branchPanel} from './phonon-branch-view.mjs';
 import {researchUI,prettyNumber as fmt,setNote} from './research-ui.mjs';
 import {parseScienceFile,scienceEntries} from './science-file.mjs';
 import {sciencePlot,seriesColor} from './science-plot.mjs';
@@ -80,7 +81,8 @@ export function showPhonons(doc,api,initial,direct){
     const columns=select('ph-columns',[]);
     const cols=field(tr('数据列','Columns'),columns);
     const prButton=btn(tr('模态参与率','Participation'),'ph-participation',()=>switchTo(false,true),'plain');
-    menu.append(bandButton,prButton,dosButton,btn(tr('热力学与内置计算','Thermal & compute'),'ph-thermal',async()=>{
+    const trackButton=btn(tr('分支追踪','Trace branch'),'ph-track',()=>switchTo(false,false,true),'plain');
+    menu.append(bandButton,prButton,trackButton,dosButton,btn(tr('热力学与内置计算','Thermal & compute'),'ph-thermal',async()=>{
         setPlaying(false);
         try{
             const {showSpectra}=await import('./spectra-view.mjs');
@@ -133,11 +135,19 @@ export function showPhonons(doc,api,initial,direct){
             catch(e){setNote(notice,nameOf(e),true);}
         }:null});
     plot.box.before(participation.head);plot.box.after(participation.ranking);
+    const branch=branchPanel(ui,{signal,plot,selectMode,nameOf,
+        state:()=>({data,qi,mi,scale,name:primaryName,unit:unit.value}),
+        changed:()=>{
+            updateTint();paint();exportsForView();
+            if(showTrack)studio.disabled=!branch.result;
+        }});
+    plot.box.before(branch.top);plot.box.after(branch.bottom);
     const grid=el('div','sc-ph-grid');grid.append(left,right);
     main.append(sourceBody,grid);
     const exportType=select('ph-export-type',[
         ['modes',tr('全部模态','All modes')],['negative',tr('标记的虚频','Flagged modes')],
         ['pr',tr('全部模态的参与率','PR for individual modes')],
+        ['branch',tr('当前分支与置信提示','Branch and review flags')],
         ['sites',tr('当前原子贡献','Site contributions')],['elements',tr('当前元素贡献','Element contributions')],
         ['vector',tr('当前位移','Current motion')],['dos',tr('态密度','DOS')]]);
     const save=btn(tr('导出 DAT','Export DAT'),'ph-save',saveDat);
@@ -145,7 +155,7 @@ export function showPhonons(doc,api,initial,direct){
         const m=plot.model();
         if(!m)return;
         try{
-            const curves=onlyDos||showPR?m.curves:m.curves.map((c,i)=>data.kind==='gamma'?c:
+            const curves=showTrack?branch.studioCurves(m.curves):onlyDos||showPR?m.curves:m.curves.map((c,i)=>data.kind==='gamma'?c:
                 {...c,label:i===mi?'#'+(mi+1):tr('其他模态','Other modes'),band:true});
             const fig=spectraFigure({...m,curves});
             if(fig.curves.length>64)throw Error('plotLimit');
@@ -157,9 +167,9 @@ export function showPhonons(doc,api,initial,direct){
     let data,dos,stats,dosName='',unitScale=1,scale=1,threshold=.1,onlyDos=false,job;
     let qi=0,mi=0,mode,viewport,raf,playing=false,angle=0,time=0,selected=-1,bonds=[],shown=false;
     let files=[],primaryName='';
-    let showPR=false,highlight,tint,saving;
+    let showPR=false,showTrack=false,highlight,tint,saving;
     function updateTint(){
-        highlight=mode&&participation.highlights(mode.sites);
+        highlight=mode&&(showTrack?branch.highlights(mode.sites):participation.highlights(mode.sites));
         tint=participation.tint();
     }
     function participationView(keep=false,follow=false){
@@ -227,8 +237,10 @@ export function showPhonons(doc,api,initial,direct){
     function exportsForView(){
         const pr=participation.result;
         for(const o of exportType.options)o.disabled=({modes:!data,negative:!stats?.imaginary.length,
-            pr:!pr,sites:!pr,elements:!pr?.elements.length,vector:!mode,dos:!dos})[o.value];
-        if(exportType.selectedOptions[0]?.disabled)exportType.value=data?'modes':'dos';
+            branch:!showTrack||!branch.result,pr:!pr,sites:!pr,elements:!pr?.elements.length,vector:!mode,dos:!dos})[o.value];
+        if(showTrack&&!branch.result)exportType.value='branch';
+        else if(exportType.selectedOptions[0]?.disabled)exportType.value=data?'modes':'dos';
+        if(!saving)save.disabled=showTrack&&!branch.result;
     }
     function readout(i,j){
         const f=data.qs[i].modes[j].frequency*scale;
@@ -248,6 +260,7 @@ export function showPhonons(doc,api,initial,direct){
         graph();
     }
     function pick({i,j,x}){
+        if(showTrack){branch.chartPick(j);return;}
         if(showPR){participation.chartPick(j);return;}
         if(!data)return;
         if(!onlyDos){
@@ -263,6 +276,7 @@ export function showPhonons(doc,api,initial,direct){
         }
     }
     function graph(){
+        if(showTrack){branch.sync();return;}
         if(showPR){participationView();return;}
         const u=unit.value;
         if(onlyDos){
@@ -313,21 +327,24 @@ export function showPhonons(doc,api,initial,direct){
             (data.companion?tr(' 已关联外部原胞。',' External primitive attached.'):'');
         const {i,j}=reset?stats.minimum:{i:qi,j:mi};selectMode(i,j,reset);
     }
-    function switchTo(v,pr=false){
+    function switchTo(v,pr=false,trace=false){
+        branch.leave();
+        showTrack=!!trace&&!!data;
         showPR=!!pr&&!!data;
+        trackButton.disabled=!data;trackButton.setAttribute('aria-pressed',String(showTrack));
         prButton.disabled=!data;prButton.setAttribute('aria-pressed',String(showPR));
-        guide.hidden=showPR;
-        axisOptions.hidden=showPR;
-        (showPR?participation.settings:axisOptions).prepend(displayUnit);
+        guide.hidden=axisOptions.hidden=showPR||showTrack;
+        (showPR?participation.settings:showTrack?branch.view:axisOptions).prepend(displayUnit);
         onlyDos=!!v;
-        bandButton.setAttribute('aria-pressed',String(!onlyDos&&!showPR));
+        bandButton.setAttribute('aria-pressed',String(!onlyDos&&!showPR&&!showTrack));
         dosButton.setAttribute('aria-pressed',String(onlyDos));
         bandButton.disabled=!data;dosButton.disabled=!dos;
-        limitField.hidden=markers.hidden=alert.hidden=headline.hidden=scope.hidden=onlyDos||showPR;
+        limitField.hidden=markers.hidden=alert.hidden=headline.hidden=scope.hidden=onlyDos||showPR||showTrack;
         cols.hidden=!onlyDos||dos.curves.length===1;
         kind.textContent=onlyDos?dosName:({gamma:'Γ',band:tr('路径','Path'),mesh:tr('网格','Mesh'),qpoints:'q'})[data.kind]+
             '  ·  '+data.qs.length+' q × '+data.qs[0].modes.length;
         if(!showPR)participationView();
+        if(showTrack){branch.enter();return;}
         exportType.value=onlyDos?'dos':showPR?'sites':'modes';graph();exportsForView();
         if(showPR&&participation.result)exportType.value=participation.exportType;
     }
@@ -336,7 +353,7 @@ export function showPhonons(doc,api,initial,direct){
         const ac=saving=new AbortController(),stop=AbortSignal.any([signal,ac.signal]);
         try{
             const type=exportType.value;
-            const body=['pr','sites','elements'].includes(type)?await participation.dat(type,stop,f=>
+            const body=type==='branch'?branch.dat():['pr','sites','elements'].includes(type)?await participation.dat(type,stop,f=>
                 setNote(notice,tr('正在汇总模态 ','Collecting modes ')+Math.round(100*f)+'%')):
                 type==='dos'?phononDosDat(dos,unit.value,unitScale):type==='vector'?mode.dat():
                 phononModesDat(data,{threshold,scale,onlyFlagged:type==='negative'});
@@ -344,12 +361,12 @@ export function showPhonons(doc,api,initial,direct){
             const result=await api.save('phonon-'+type+'.dat','# '+(type==='dos'?dosName:primaryName).replace(/[\r\n]/g,' ')+'\n'+body);
             if(!stop.aborted)setNote(notice,result?.cancelled?tr('已取消保存。','Save cancelled.'):tr('已导出到本机。','Saved locally.'));
         }catch(e){if(!stop.aborted)setNote(notice,nameOf(e),true);}
-        finally{if(saving===ac){save.disabled=false;saving=null;}}
+        finally{if(saving===ac){save.disabled=showTrack&&!branch.result;saving=null;}}
     }
     async function load(){
         job?.abort();const local=job=new AbortController();
         const stop=AbortSignal.any([signal,local.signal]);
-        saving?.abort();showPR=false;highlight=tint=undefined;
+        saving?.abort();branch.leave(true);showTrack=showPR=false;highlight=tint=undefined;
         participation.update({data:undefined,active:false});
         toggle(false);setPlaying(false);shown=false;mode=null;stats=null;data=dos=undefined;
         const name=disp.value.trim(),side=dosFile.value.trim(),extra=primitive.value.trim();
@@ -423,13 +440,14 @@ export function showPhonons(doc,api,initial,direct){
     arrows.onchange=paint;
     limit.onchange=()=>summary();
     flags.onchange=()=>{if(flags.value)selectMode(...flags.value.split('-').map(Number));};
-    iq.onchange=im.onchange=()=>selectMode(iq.valueAsNumber-1,im.valueAsNumber-1);
+    iq.onchange=()=>{if(!showTrack||!branch.jump(iq.valueAsNumber-1))selectMode(iq.valueAsNumber-1,mi);};
+    im.onchange=()=>selectMode(qi,im.valueAsNumber-1);
     for(const n of repeats)n.onchange=()=>{selected=-1;motionData(true);};
     amplitude.onchange=speed.onchange=()=>motionData();
     for(const n of [speed,amplitude])n.oninput=()=>{if(!n.value||!n.checkValidity())setPlaying(false);};
     for(const n of [disp,dosFile,primitive,rawUnit,verify])n.addEventListener('input',()=>{
         if(n===disp || n===primitive)verify.checked=false;
-        job?.abort();saving?.abort();setPlaying(false);toggle(false);
+        job?.abort();saving?.abort();branch.leave(true);setPlaying(false);toggle(false);
         setNote(notice,tr('来源已更改，请载入数据。','Sources changed. Load data to apply.'));
     });
     signal.addEventListener('abort',()=>{setPlaying(false);viewport?.dispose();},{once:true});

@@ -94,10 +94,13 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）集成 SSH 
 | 能带与态密度 | 读取 BAND、PBAND、宽表能带、KLABELS 或态密度表。也可从 EIGENVAL 或 PROCAR 配合 KPOINTS 和能量参考分析，或直接读取 DOSCAR。 | 比较轨道和原子投影，查看采样带边，做区间积分并导出 DAT。高斯态密度需要带权网格。单条路径的带隙只代表已采样范围。 |
 | 倒易空间 | 从晶胞和 KPATH.in 或手动输入的分数坐标构建第一布里渊区，预览路径。 | 导出路径，可附静态自洽和能带输入模板。请核对基矢、收敛性与赝势顺序。包内不含赝势。 |
 | 体材料弹性 | 选「VASP 计算分析 → 弹性性质」或「电子结构与弹性 → 内置计算 → 弹性张量与方向模量」。读取 OUTCAR、[VASPKIT](https://vaspkit.com/tutorials.html) 的 `ELASTIC_TENSOR.in` 或粘贴六行矩阵。确认单位为 GPa 或 kbar，并核对剪切分量顺序。 | 先核对 [VASP 张量类型](https://vasp.at/wiki/Phonons_from_finite_differences)和正定性，再查看 [Voigt、Reuss 和 Hill 平均值](https://docs.materialsproject.org/methodology/materials-methodology/elasticity)。绘制杨氏模量、剪切模量、泊松比、线压缩率随方向的变化，导出矩阵、汇总和方向数据。稳定性判据适用于零初应力的三维体材料。 |
+| 三维弹性方向图 | 刚度正定时打开「三维方向图」。旋转并点选可见表面，或输入笛卡尔加载方向 n，查看杨氏模量 E、线压缩率 β 和[剪切模量 G、泊松比 ν 的横向极值](https://arxiv.org/abs/cond-mat/0606810)。 | G 和 ν 分别给出与 n 垂直的极值方向 m。跨零时固定球面半径，用颜色区分正负。可选 866、3,458 或 9,602 个方向，与较粗网格对照。全局极值可能落在采样点之间。可保存 PNG，或导出球面、当前方向、采样极值和加密对照 DAT。 |
 | 化学键 | 可读取 ICOHPLIST.lobster、COHPCAR.lobster 和可选的 lobsterout。自行计算需正交 Wannier 哈密顿量（`*_hr.dat`）、匹配的结构、轨道与原子的映射和费米能。若有配套 `*_wsvec.dat` 请放在同目录。 | 核对轨道中心归属、自旋计数与跨胞平移，选择键或轨道对，切换 COHP 显示符号并导出积分。结果取决于局域基组，工作台没有从 WAVECAR 重建 LOBSTER 的 PAW 投影。 |
 | 多键比较 | 在「化学键与 COHP → 批量比较」按原子、元素对或键长筛选总键曲线，选择自旋通道和相对费米能的能窗。 | 对照合并曲线前后的[成键与反键贡献](https://digimatchem.github.io/LobsterPy/fundamentals/index.html)，查看相互抵消的影响。按贡献排名、定位跨胞键，导出整组曲线、能窗积分或逐键排名。平移及谱线一致的反向记录可计一次。缺少平移向量时只能按记录统计。 |
+| A/B 分组比较 | 在「化学键与 COHP → A/B 比较」修改示例分组。用同一份数据，按元素对、记录编号、原子组、端点条件和键长分别筛选。两组使用相同的自旋和能窗，共同键可各计一次或两边都排除。 | 比较组内总和、每键均值和 A − B。「分段统计」先逐键积分，可按元素对、键长或两者组合分组，区间含左端、不含右端。某组缺失时不作差，只有一根键时不计算样本标准差。可导出曲线、分组明细、积分、分段及对齐差值 DAT。 |
 | 声子与振动 | 可生成有限位移超胞。用 phonopy_disp.yaml 配对每个位移的静态 vasprun.xml、第一类 FORCE_SETS 或文本 FORCE_CONSTANTS。已有网格可读 mesh.yaml。 | 查看受力残差、色散、模态动画、振动态密度、自由能、熵和热容。完整原胞 BORN 张量只用于 Γ 点方向极限修正。解释热力学结果前请核对虚频和被排除的频率范围。 |
 | 模态参与率 | 在「声子与动力学稳定性 → 模态参与率」读取包含本征矢的 band.yaml、mesh.yaml、qpoints.yaml 或振动 OUTCAR。内置计算后可选「振动与参与率」。 | 按[质量修正后的位移](https://phonopy.github.io/phonopy/formulation.html)平方或本征矢模平方，比较各原子、元素和 X、Y、Z 分量的贡献。可合并同一 q 点的近简并模态，联动结构高亮，导出贡献与逐模态[参与率](https://alamode.readthedocs.io/en/latest/anphondir/formalism_anphon.html)。所有原子贡献相等时 PR = 1。 |
+| 追踪振动分支 | 在「声子与动力学稳定性 → 分支追踪」选择含本征矢的 band.yaml 或内置计算的色散路径。从当前 q 点和模态出发，按[相邻本征矢的相似性](https://phonopy.github.io/phonopy/setting-tags.html#band-connection)在同一连续段内向两侧追踪一个分支。 | 比较最佳与次选重叠度、频率、全胞 PR 和所选元素或原子组的 X、Y、Z 贡献。点选路径联动振动动画。近简并、低重叠或匹配有歧义时需复核，后续点会继承提示。可导出分支与复核标记 DAT。网格、独立 q 点和单 Γ 文件不参与追踪。 |
 | 热膨胀 | 可直接读取 thermal_properties.yaml 或 QHA 表。本机拟合需 e-v.dat 和至少五组同编号的 POSCAR 与 thermal_properties.yaml，例如 POSCAR-1 和 thermal_properties.yaml-1。 | 先核对晶胞口径与温度网格。按外压比较 Vinet 和三阶 Birch–Murnaghan 拟合，在使用导数前核对平衡体积是否落在采样范围内。 |
 
 ## 运行与构建

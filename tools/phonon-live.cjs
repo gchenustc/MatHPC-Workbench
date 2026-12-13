@@ -3,7 +3,7 @@ const fx=require('./phonon-fixtures.cjs');
 module.exports=async ctx=>{
     const {fs,path,demo,assert,click,open,lang,field,press,seen,settle,exec,screenshot,fit,wait,no}=ctx;
     const ref=process.env.RDT_PHONOPY_REFERENCE;
-    const inputs={'band.yaml':fx.data(),'mesh.yaml':fx.data({bands:false,vectors:false}),
+    const inputs={'band.yaml':fx.data(),'band.follow.yaml':fx.data({turn:true}),'mesh.yaml':fx.data({bands:false,vectors:false}),
         'qpoints.yaml':fx.data({bands:false,points:false}),'total_dos.dat':fx.dos(),'OUTCAR.vib':fx.outcar(true)};
     if(ref)for(const name of ['band.yaml','qpoints.yaml','total_dos.dat'])inputs[name]=await fs.readFile(path.join(ref,name),'utf8');
     for(const [name,data] of Object.entries(inputs))await fs.writeFile(path.join(demo,name),data);
@@ -53,6 +53,32 @@ module.exports=async ctx=>{
     assert.notEqual(await exec(()=>+document.querySelector('[data-rs=ph-q]').value),ref?25:17);
     await field('ph-limit',10);assert.match(await info('result'),/未发现/);
     await close();
+    await open('band.follow.yaml');await ready();await press('ph-track');await seen('[data-rs=ph-track-stats]');
+    assert.match(await info('track-stats'),/18–34/);
+    assert.equal(await exec(()=>document.querySelector('[data-rs=ph-export-type]').value),'branch');
+    await field('ph-track-group','element');await field('ph-track-element','He');await press('ph-track-run');
+    await seen('[data-rs=ph-track-slider]');await fit('.sc-phonon');await screenshot('phonon-branch-zh','.sc-phonon',true);
+    await field('ph-track-curve','axes');await press('ph-track-peak');await save('branch','review_to_seed');
+    assert.match(await exec(()=>window.fixture.saves.at(-1).text),/# Sites 2\n/);
+    assert.match(await info('frequency'),/q 34/);
+    await field('ph-track-slider',21);assert.match(await info('frequency'),/q 21/);
+    await field('ph-track-curve','match');await press('ph-track-weak');
+    assert.match(await info('track-current'),/领先差/);
+    await click('.sc-track details summary');
+    await field('ph-track-cut',1);await press('ph-track-run');await seen('[data-rs=ph-track-review]');
+    const seed=await info('frequency');await press('ph-track-review');assert.notEqual(await info('frequency'),seed);
+    assert.match(await info('track-flags'),/低重叠度/);await save('branch','reverse_overlap2_sum');
+    await fit('.sc-phonon');await screenshot('phonon-review-zh','.sc-phonon',true);
+    await press('ph-studio');await seen('.rs-studio');
+    assert.deepEqual(await exec(()=>[...document.querySelectorAll('.rs-studio [data-rs=series-name]')].map(c=>c.value)),['最佳重叠度','次选重叠度','需核对']);
+    await press('close','.rs-studio');await no('.rs-studio');
+    await field('ph-track-group','sites');await field('ph-track-sites','3');await press('ph-track-run');
+    await seen('[data-rs=ph-track-status]');assert.match(await info('track-status'),/编号/);
+    assert.ok(await exec(()=>document.querySelector('[data-rs=ph-save]').disabled));
+    await field('ph-track-sites','1-2');await press('ph-track-run');await seen('[data-rs=ph-track-stats]');
+    await field('ph-q',2);assert.match(await info('track-status'),/条件/);
+    await press('ph-track-run');await seen('[data-rs=ph-track-stats]');assert.match(await info('track-stats'),/1–17/);
+    await press('ph-bands');await seen('[data-rs=ph-plot]');await close();
     await open('qpoints.yaml');await ready();await seen('[data-rs=ph-unavailable]');
     await click('.sc-phonon .sc-fold summary');
     await field('ph-primitive','band.yaml');await press('ph-load');
@@ -66,11 +92,13 @@ module.exports=async ctx=>{
         const row=document.querySelector('.local-name[title="OUTCAR.vib"]').parentElement;
         const n=row.querySelector('select');n.value='phonon';n.dispatchEvent(new Event('change'));
     });
-    await open('OUTCAR.vib');await ready();assert.match(await info('min'),/-1 THz/);await close();
+    await open('OUTCAR.vib');await ready();assert.match(await info('min'),/-1 THz/);await press('ph-track');
+    assert.match(await info('track-status'),/无序网格/);await close();
     await lang('en');await open('band.yaml');await ready();await fit('.sc-phonon');
     await screenshot('phonon-en','.sc-phonon',true);
     await press('ph-participation');await fit('.sc-phonon');await press('ph-rank-1');
     await screenshot('participation-en','.sc-phonon',true);
+    await press('ph-track');await seen('[data-rs=ph-track-stats]');await fit('.sc-phonon');await screenshot('phonon-branch-en','.sc-phonon',true);
     assert.doesNotMatch(await exec(()=>document.querySelector('.sc-phonon').innerText),/[\u4e00-\u9fff]/);
     await press('ph-play');await close();
     console.log('Phonon DOS, sorted flags, mass-aware playback, companion checks, exports and OUTCAR passed',!!ref);

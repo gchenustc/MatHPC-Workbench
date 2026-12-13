@@ -9,7 +9,7 @@ export function bondToken(b){
 
 // Indices refer to total columns only. Never include the header average or
 // orbital decompositions, or assume that two equal distances are one bond.
-export function bondPlan(rows,{low,high,spin='sum',count='unique'}){
+export function bondPlan(rows,{low,high,spin='sum',count='unique',membership}){
     if(!rows.length)fail('noRows');
     if(!Number.isFinite(low)||!Number.isFinite(high)||!(low<high))fail('limits');
     if(!['sum','up','down'].includes(spin))fail('spin');
@@ -26,9 +26,14 @@ export function bondPlan(rows,{low,high,spin='sum',count='unique'}){
             const reverse=r.i===prev.j&&r.j===prev.i&&r.a===prev.b&&r.b===prev.a;
             if(!(same||reverse)||Math.abs(r.length-prev.length)>5.1e-4)fail('cohpRepeat',r.id);
         }else byKey.set(key,r);
-        members.push({id:r.id,index:r.index,first:prev?.id??r.id,values:r.values});
+        const member={id:r.id,index:r.index,first:prev?.id??r.id,values:r.values};
+        if(membership){
+            member.mask=membership.get(r.id);
+            if(![1,2,3].includes(member.mask)||prev&&membership.get(prev.id)!==member.mask)fail('cohpGroup',r.id);
+        }
+        members.push(member);
     }
-    return {members,low,high,spin,count};
+    return {members,low,high,spin,count,...(membership?{compare:true}:{})};
 }
 const close=(x,y)=>Math.abs(x-y)<=1e-8*Math.max(1,Math.abs(x),Math.abs(y));
 function split(a,b,x,y,negative,positive,i){
@@ -63,6 +68,10 @@ export function bondReducer(plan,spins,n){
     const buffer=new Float64Array(rows*width),previous=new Float64Array(rows);
     const negative=new Float64Array(rows),positive=new Float64Array(rows);
     const raw=new Float64Array(n),integral=new Float64Array(n);
+    // Both masks use the same energy row and the same verification pass,
+    // even for compressed files whose total curves do not fit in memory.
+    const pair=plan.compare?[1,2].map(mask=>({mask,raw:new Float64Array(n),integral:new Float64Array(n)})):null;
+    const masks=pair?Uint8Array.from(members,r=>r.mask):null;
     const firstSpin=spin==='down'?2:0,second=spins===2&&spin==='sum';
     let last=0;
     function push(row,energy){
@@ -83,7 +92,12 @@ export function bondReducer(plan,spins,n){
             }
             const y=buffer[p+firstSpin]+(second?buffer[p+2]:0);
             sum+=y;
-            ico+=buffer[p+firstSpin+1]+(second?buffer[p+3]:0);
+            const w=buffer[p+firstSpin+1]+(second?buffer[p+3]:0);
+            ico+=w;
+            if(pair){
+                if(masks[i]&1){pair[0].raw[row]+=y;pair[0].integral[row]+=w;}
+                if(masks[i]&2){pair[1].raw[row]+=y;pair[1].integral[row]+=w;}
+            }
             if(include){
                 const y0=previous[i],delta=y-y0;
                 split(left,right,y0+l*delta,y0+r*delta,negative,positive,i);
@@ -91,17 +105,25 @@ export function bondReducer(plan,spins,n){
             previous[i]=y;
         }
         if(!Number.isFinite(sum)||!Number.isFinite(ico))fail('numeric',row+1);
+        if(pair&&pair.some(p=>!Number.isFinite(p.raw[row])||!Number.isFinite(p.integral[row])))fail('numeric',row+1);
         raw[row]=sum;integral[row]=ico;last=energy;
     }
     function finish(x){
-        const t=windowIntegral(x,raw,low,high);
-        const entries=leaders.map(i=>({id:members[i].id,ids:aliases.get(i),...areas(negative[i],positive[i])}));
-        const total=areas(t.negative,t.positive);
-        const independent=areas(negative.reduce((a,b)=>a+b),positive.reduce((a,b)=>a+b));
-        // Exact cancellation can leave a few floating-point ulps after
-        // summing opposite spectra. A percentage of that residue is meaningless.
-        if(total.positive-total.negative<=1e-12*(independent.positive-independent.negative))total.anti=null;
-        return {entries,total,independent,raw,integral,low,high,count,spin,records:rows,size:entries.length};
+        const entries=leaders.map(i=>({id:members[i].id,ids:aliases.get(i),...areas(negative[i],positive[i]),...(pair?{mask:masks[i]}:{})}));
+        const combine=(y,rows)=>{
+            const t=windowIntegral(x,y,low,high);
+            const total=areas(t.negative,t.positive);
+            const independent=areas(rows.reduce((s,r)=>s+r.negative,0),rows.reduce((s,r)=>s+r.positive,0));
+            // Opposite spectra may leave only roundoff after summation.
+            if(total.positive-total.negative<=1e-12*(independent.positive-independent.negative))total.anti=null;
+            return {total,independent,size:rows.length};
+        };
+        if(pair)for(const p of pair){
+            const subset=entries.filter(r=>p.mask&r.mask);
+            if(!subset.length)fail('noRows');
+            Object.assign(p,combine(p.raw,subset));
+        }
+        return {entries,...combine(raw,entries),raw,integral,low,high,count,spin,records:rows,...(pair?{pair}:{})};
     }
     return {buffer,push,finish};
 }

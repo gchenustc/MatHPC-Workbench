@@ -7,6 +7,12 @@ export function resultMessage(ui,error){
     const {tr,text}=ui;
     const msg={
         cohpGroup:tr('只可对唯一编号的总键曲线做批量统计。','Group analysis requires distinct total bond records.'),
+        cohpIds:tr('请填写存在的总键编号，支持列表或范围。','Use existing total bond IDs, as lists or ranges.'),
+        cohpEmpty:tr('筛选后没有键，请调整组','No bonds match group'),
+        cohpExclusive:tr('排除交集后组内无键，请调整组','No bonds remain after excluding shared bonds from group'),
+        cohpSiteRule:tr('指定两端或单端条件时，请填写原子编号。','Supply sites for the both or exactly-one endpoint test.'),
+        cohpSiteLimit:tr('选区过长，请使用连续编号范围。字符上限','Selection too long. Use ranges. Character limit'),
+        cohpBin:tr('键长分段宽度应在 0.00001–10000 Å 之间。','Use a bin width between 0.00001 and 10000 Å.'),
         cohpRepeat:tr('相同周期键的记录在几何或曲线上不一致。请核对文件，或明确选择按记录统计。键号','Records for the same periodic bond disagree. Check geometry and spectra or count records explicitly. Bond'),
         elasticMissing:tr('未找到完整的三维弹性表。请检查 OUTCAR 中的 TOTAL ELASTIC MODULI，或改用 6 × 6 刚度矩阵。','No 3D elastic block. Check OUTCAR for TOTAL ELASTIC MODULI or provide a 6 × 6 stiffness matrix.'),
         elasticOrder:tr('方向标签缺失或重复。请提供 XX、YY、ZZ、YZ、XZ、XY 各一次。','Missing or duplicate direction. Supply XX, YY, ZZ, YZ, XZ and XY once each.'),

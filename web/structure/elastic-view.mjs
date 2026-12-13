@@ -2,10 +2,11 @@ import {fmt,infoFold,valuesTable,dataTable} from './spectra-ui.mjs';
 import {directionElastic,elasticSections,elasticDat,sectionPlanes} from './elastic-tensor.mjs';
 import {number,fail} from './spectra-core.mjs';
 import {seriesColor} from './science-plot.mjs';
+import {elasticMap} from './elastic-map-view.mjs';
 
 export function showElastic(ctx,out){
     const {primary,side,tools,ui,errorOf}=ctx;
-    const {tr,el,row,ref,field,select,input}=ui;
+    const {tr,el,row,ref,field,select,input,btn}=ui;
     const kind={
         total:tr('总刚度 · 含离子弛豫','Total · relaxed ions'),
         symmetrized:tr('固定离子 · 已对称化','Clamped ions · symmetrized'),
@@ -41,7 +42,28 @@ export function showElastic(ctx,out){
             tr('K 为体模量，G 为剪切模量。Voigt 假定均匀应变，Reuss 假定均匀应力。Hill 先平均 K 和 G，再算 E 和 ν。通用各向异性指数 Aᵁ 越接近零，越接近各向同性。','K is bulk modulus and G is shear modulus. Voigt assumes uniform strain and Reuss uniform stress. Hill averages K and G before deriving E and ν. An isotropic solid has zero universal anisotropy Aᵁ.'),
             tr('最大非对称差除以最大分量超过 1% 时停止。其余使用对称部分。Kelvin 最小特征值在谱半径的 ±10⁻⁹ 内时视为临界。仅为数值筛查，不能证明动力学稳定。','Skew above 1% of the largest entry blocks analysis. Otherwise the symmetric part is used. Kelvin minima within ±10⁻⁹ of the spectral radius count as marginal. This numerical screen cannot establish dynamical stability.')));
     let block,result,sections,point,model;
+    let spatial=false;
+    const tabs=el('nav','sp-tabs sp-el-tabs');
+    const flat=btn(tr('平面截面','Plane sections'),'el-planes',()=>mode(false),'plain');
+    const map=btn(tr('三维方向图','3D response'),'el-3d',()=>mode(true),'plain');
+    tabs.setAttribute('aria-label',tr('弹性视图','Elastic view'));tabs.append(flat,map);
+    const selector=row(tabs,note);selector.classList.add('sp-el-selector');head.append(selector);
+    const globe=elasticMap(ctx,{refresh:exports,readAxis:()=>vector(axis),apply:(n,m)=>{
+        axis.value=n.join(' ');cross.value=m.join(' ');pointValues();
+        probe.scrollIntoView({block:'nearest'});
+    }});
+    middle.after(globe.box);constants.before(globe.info);
+    function visibility(){
+        tabs.hidden=!result?.S;middle.hidden=spatial||!result?.S;
+        flat.setAttribute('aria-pressed',String(!spatial));map.setAttribute('aria-pressed',String(spatial));
+        globe.show(spatial,block,out.source);
+    }
+    function mode(value){
+        spatial=value;visibility();exports();
+        if(!value)plot.redraw();
+    }
     function exports(){
+        if(spatial&&result?.S){tools(globe.datasets());return;}
         const names=[['raw',tr('原始刚度 · 标准顺序','Input C · standard order')]];
         if(result.state!=='asymmetric')names.push(['stiffness',tr('对称刚度矩阵','Symmetric stiffness')]);
         if(result.S){
@@ -52,13 +74,13 @@ export function showElastic(ctx,out){
         tools(names.map(([type,label])=>({filename:'elastic-'+type,label,
             make:()=>elasticDat(out.source,block,type,sections,point)})),model?()=>model:undefined);
     }
+    function vector(n){
+        const tokens=n.value.trim().split(/[\s,，]+/);
+        if(tokens.length!==3)fail('elasticVector');
+        return tokens.map(x=>number(x));
+    }
     function pointValues(){
         if(!result?.S)return;
-        const vector=n=>{
-            const tokens=n.value.trim().split(/[\s,，]+/);
-            if(tokens.length!==3)fail('elasticVector');
-            return tokens.map(x=>number(x));
-        };
         try{
             point=directionElastic(result.S,vector(axis),vector(cross));
             custom.textContent=['E '+fmt(point.E)+' GPa','G '+fmt(point.G)+' GPa','ν '+fmt(point.nu),'β '+fmt(point.beta)+' TPa⁻¹'].join('  ·  ');
@@ -93,7 +115,8 @@ export function showElastic(ctx,out){
         block=out.blocks[Number(source.value)];result=block.result;
         model=sections=point=undefined;
         tools();plot.set(null);matrix.replaceChildren();constants.replaceChildren();
-        middle.hidden=constants.hidden=probe.hidden=!result?.S;
+        constants.hidden=probe.hidden=!result?.S;
+        visibility();
         matrix.hidden=!!block.problem;
         note.className='sp-caution';
         if(block.problem){

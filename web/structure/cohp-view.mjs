@@ -85,19 +85,29 @@ export async function showCohpResults(ctx){
     tabs.setAttribute('aria-label',tr('成键分析范围','Bond analysis scope'));
     const single=btn(tr('单键与对照','Individual bonds'),'co-single',()=>mode(false),'plain');
     const multiple=btn(tr('批量比较','Group analysis'),'co-batch',()=>mode(true),'plain');
-    tabs.append(single,multiple);
+    const comparison=btn(tr('A/B 比较','A/B comparison'),'co-ab',()=>mode('compare'),'plain');
+    tabs.append(single,multiple,comparison);comparison.setAttribute('aria-pressed','false');
     single.setAttribute('aria-pressed','true');multiple.setAttribute('aria-pressed','false');
-    const group=data&&data.x.length>1?bondGroupPanel(ctx,{data,labelType,translated:!!list&&!list.legacy,
-        selectBond:b=>choose(b,true),reapply:filter}):null;
+    const group=data&&data.x.length>1?bondGroupPanel(linked?ctx:{...ctx,frame:null},{data,items,labelType,translated:!!list&&!list.legacy,
+        selectBond:b=>choose(b,true),reapply:filter,
+        stale:draft=>{
+            listCard.hidden=identity.hidden=true;
+            if(!draft){scene.clear();return;}
+            scene.show({scene:{frame,options:{bonds:[]}},indices:draft.indices,onPick:i=>group.selectSite(i),
+                note:tr('正编辑组 ','Editing group ')+draft.name+' · '+draft.indices.size+
+                    tr(' 个原子。点选可添加或移除，空白表示不限。更新后重新显示匹配的键。',' sites. Pick to add or remove. Blank allows all. Apply to show matching bonds.')});
+        }}):null;
     if(group){group.card.hidden=true;primary.append(tabs,group.card);}
     else if(!data)note(tr('批量比较需要 COHPCAR 能量曲线。仅有积分键表时可筛选或导出。','Group spectra need COHPCAR curves. A bond list alone supports filtering and export.'));
     primary.append(chart,listCard);
     function mode(value){
         if(updating||batch===value)return;
         batch=value;
-        single.setAttribute('aria-pressed',String(!batch));multiple.setAttribute('aria-pressed',String(batch));
-        chart.hidden=batch;group.card.hidden=!batch;
-        apply.hidden=sort.parentElement.hidden=batch;
+        single.setAttribute('aria-pressed',String(!batch));multiple.setAttribute('aria-pressed',String(batch===true));
+        comparison.setAttribute('aria-pressed',String(batch==='compare'));
+        group.mode(batch==='compare');
+        chart.hidden=!!batch;group.card.hidden=!batch;
+        apply.hidden=sort.parentElement.hidden=!!batch;
         if(batch)group.head.append(filters,extra);
         else{group.clear();listCard.prepend(filters,extra);}
         filter();
@@ -112,19 +122,21 @@ export async function showCohpResults(ctx){
         if(showAll.checked)for(const b of visible.slice(0,80))set.add(b);
         const m=cohpScene(frame,[...set],selected.id);
         scene.show({scene:m,focus:{indices:[selected.i,selected.j],bond:selected},fit:true,
-            onPick:i=>{sites.value=String(i+1);filter();},
+            onPick:i=>{if(batch==='compare')return group.selectSite(i);sites.value=String(i+1);filter();},
             onBondPick:id=>{const b=ids.get(id);if(visible.includes(b))choose(b,true);else{
                 sites.value=type.value=min.value=max.value=threshold.value='';selected=b;filter();
             }},
-            note:tr('点原子筛选，点键看谱。蓝色为负 ICOHP，橙色为正，线宽表示绝对值。','Pick a site to filter or a bond to inspect. Blue is negative, orange positive. Width encodes |ICOHP|.')+
+            note:(batch==='compare'?tr('点选原子可在指定组添加或移除编号。点键查看记录。','Pick sites to add or remove from the chosen group. Pick a bond to inspect.'):tr('点原子筛选，点键看谱。蓝色为负 ICOHP，橙色为正，线宽表示绝对值。','Pick a site to filter or a bond to inspect. Blue is negative, orange positive. Width encodes |ICOHP|.'))+
                 (showAll.checked&&visible.length>80?tr(' 预览前 80 根及对照键。',' First 80 plus pinned bonds shown.'):'')});
     };
     showAll.onchange=renderView;
     function renderSelection(){
         const b=selected;
         pin.disabled=false;
+        listCard.hidden=identity.hidden=false;
         const values=[[tr('键长','Length'),fmt(b.length)+' Å'],[tr('晶胞平移','Cell shift'),b.shift?'['+b.shift.join(', ')+']':'—'],
             ['ICOHP(EF)',Number.isFinite(b.ico)?fmt(b.ico)+' eV':'—']];
+        if(batch==='compare')values.unshift([tr('所属组','Group'),group.membership(b.id)]);
         if(spins===2&&b.values)values.push(['↑ / ↓  (eV)',b.values.map(fmt).join(' / ')]);
         if(list?.legacy)values.push([tr('重数','Multiplicity'),b.multiplicity]);
         identity.replaceChildren(el('h3','',bondLabel(b)),valuesTable(ui,values,'co-values'));
@@ -145,7 +157,7 @@ export async function showCohpResults(ctx){
         for(const b of visible.slice(page*size,page*size+size)){
             const item=ref(el('tr'),'co-row-'+b.id),first=el('td');
             item.classList.toggle('is-picked',b===selected);
-            const link=btn('#'+b.id,'co-bond-'+b.id,()=>choose(b),'plain');
+            const link=btn((batch==='compare'?group.membership(b.id)+' · ':'')+'#'+b.id,'co-bond-'+b.id,()=>choose(b),'plain');
             link.setAttribute('aria-label',bondLabel(b));link.setAttribute('aria-pressed',String(b===selected));
             first.append(link);
             item.onclick=e=>{if(!e.target.closest('button'))choose(b);};
@@ -170,7 +182,7 @@ export async function showCohpResults(ctx){
         if(updating)return;
         try{
             const optional=(node,def)=>node.validity.badInput?NaN:node.value===''?def:node.valueAsNumber;
-            visible=filterCohp(items,{kind:type.value,atoms:atomSpec(sites.value,frame?.atoms.length),
+            visible=batch==='compare'?group.comparisonRows():filterCohp(items,{kind:type.value,atoms:atomSpec(sites.value,linked?frame.atoms.length:undefined),
                 min:optional(min,0),max:optional(max,Infinity),maxIco:optional(threshold,Infinity),order:sort.value});
             pins.clear();
             if(!visible.includes(selected))selected=visible[0];
@@ -180,6 +192,7 @@ export async function showCohpResults(ctx){
             renderSelection();
         }catch(e){
             if(batch)group.clear(errorOf(e),true);
+            listCard.hidden=identity.hidden=!!batch;
             pin.disabled=true;visible=[];integral.box.hidden=true;tools();scene.clear();renderRows();plot.set(null);pinned.replaceChildren();
             identity.replaceChildren();status(errorOf(e),true);
         }

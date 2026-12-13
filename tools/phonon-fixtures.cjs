@@ -2,7 +2,7 @@
 // Synthetic diatomic lattice for independent checks of reduced coordinates, phase, and mass.
 const lattice='lattice:\n- [4,0,0]\n- [0,4,0]\n- [0,0,4]\npoints:\n- symbol: H\n  coordinates: [0,0,0]\n  mass: 1\n- symbol: He\n  coordinates: [0.5,0.5,0.5]\n  mass: 4\n';
 const recip='reciprocal_lattice:\n- [0.25,0,0]\n- [0,0.25,0]\n- [0,0,0.25]\n';
-function data({bands=true,n=17,vectors=true,points=true}={}){
+function data({bands=true,n=17,vectors=true,points=true,turn=false}={}){
     const lines=['nqpoint: '+3*n,'natom: 2'];
     if(bands)lines.push('npath: 3','segment_nqpoint:','- '+n,'- '+n,'- '+n,'labels:',
         "- [ '$\\Gamma$', 'X' ]","- [ 'X', 'M' ]","- [ 'R', '$\\Gamma$' ]");
@@ -18,7 +18,12 @@ function data({bands=true,n=17,vectors=true,points=true}={}){
                 lines.push('    eigenvector:');
                 for(const a of [0,1]){
                     lines.push('    - # atom '+a);
-                    for(let k=0;k<3;k++)lines.push('      - '+(j%3===k?(a && j>=3?'[0, 1]':'[1, 0]'):'[0, 0]'));
+                    const angle=Math.PI*(.16+.28*x);
+                    const h=j<3?Math.cos(angle):-Math.sin(angle),he=j<3?Math.sin(angle):Math.cos(angle);
+                    for(let k=0;k<3;k++){
+                        const value=turn?(a?'[0,'+he+']':'['+h+',0]'):(a&&j>=3?'[0, 1]':'[1, 0]');
+                        lines.push('      - '+(j%3===k?value:'[0, 0]'));
+                    }
                 }
             }
         }

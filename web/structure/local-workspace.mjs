@@ -93,6 +93,8 @@ export function mountLocalWorkspace(container,api) {
             guide.append(raw('small',format),node('strong',title),node('p',body,'muted'));
             const arrow=node('i');arrow.dataset.glyph='right';arrow.setAttribute('aria-hidden','true');
             card.dataset.action=icon;
+            const art=window.rdtDesk?.illustration?.(({cube:'files',pulse:'folder',folderOpen:'input',chart:'plot'})[icon]);
+            if(art)guide.insertAdjacentHTML('afterbegin',art);
             card.append(mark,guide,arrow);intro.append(card);
         }
         desk.replaceChildren(intro);

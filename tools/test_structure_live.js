@@ -1785,6 +1785,7 @@ async function exercise(cdp, f) {
         await cdp.eval(`(() => {const node=document.querySelector('#scheduler');for (const type of ['pbs','slurm']) {node.value=type;node.dispatchEvent(new Event('change'));}releaseDebugJobs();rpc=savedDebugRpc;})()`);
         assert.equal(await cdp.eval('document.querySelector("#jobsResult").textContent'),'');
         console.log('PASS changing scheduler invalidates both displayed results and in-flight results');
+        await require("./desktop-failures.cjs")({cdp,wait,click,nav,assert,f});
         assert.deepEqual(cdp.errors,[]);assert.deepEqual(f.unexpected,[]);
         return;
     }

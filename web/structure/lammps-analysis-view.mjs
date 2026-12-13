@@ -30,14 +30,14 @@ export function mountLammpsAnalysis(root, options) {
         const element = doc.createElement(tag);
         if (className) element.className = className;
         if (label !== undefined) element.textContent = label;
-        return actionIcon(element,name);
+        return element;
     };
     const role = (element, name) => { element.dataset.la = name; return element; };
     const button = (label, name, handler) => {
         const element = role(node('button', '', label), name);
         element.type = 'button';
         element.onclick = handler;
-        return element;
+        return actionIcon(element,name);
     };
     function select(name, entries, value, handler) {
         const element = role(node('select'), name);
@@ -222,6 +222,7 @@ export function mountLammpsAnalysis(root, options) {
         plotWidthControl(body,axes,tr);
         chart.append(axes, controls.canvas);
         left.append(chart, recordCard());
+        if(controls.caseLink)chart.append(controls.caseLink.bar);
         if (segment.summary?.length) {
             const detail = node('details', 'la-card');
             detail.append(node('summary', '', tr('最小化结果', 'Minimization summary')));
@@ -277,7 +278,6 @@ export function mountLammpsAnalysis(root, options) {
         container.append(nav, controls.values, detail);
         controls.caseLink=options.caseLink?.controls(doc,()=>rowPoint('LAMMPS',segmentIndex+1,selected,segment?.rows[selected],
             {...options.caseVersion?.(),columns:segment?.columns}));
-        if(controls.caseLink)container.append(controls.caseLink.bar);
         return container;
     }
     function updateRecord() {

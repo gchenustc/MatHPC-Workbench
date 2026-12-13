@@ -467,23 +467,20 @@ public final class Bridge {
                 ssh.resizePty((int) Json.num(p.get("cols")), (int) Json.num(p.get("rows")));
                 return Json.object();
             }
-            case "ptyCwd": {
-                return Json.object().put("cwd", ssh.ptyCwd())
-                        .put("alive", ssh.ptyAlive()).put("server", ssh.ptyServerId());
-            }
+            case "ptyCwd":
             case "ptySetCwd": {
-                String cwd = Json.opt(p, "cwd");
-                if (!cwd.isEmpty()) {
-                    ssh.setPtyCwd(cwd);
-                } else if (ssh.ptyAlive()) {
-                    // Empty means "we changed dir in a way the UI cannot model" (cd ~, cd -,
-                    // a script…). Ask the shell itself via a separate exec channel.
-                    try {
-                        String real = ssh.exec(ssh.ptyServerId(), "pwd", 15000).trim();
-                        ssh.setPtyCwd(real);
-                    } catch (Exception ignored) {}
+                synchronized (ssh) {
+                    if ("ptySetCwd".equals(a)) {
+                        String server=Json.opt(p, "server");
+                        if (ssh.ptyAlive() && !server.isEmpty() && server.equals(ssh.ptyServerId())) {
+                            // An independent exec("pwd") returns a different shell's
+                            // initial directory. Leave unresolved paths unknown.
+                            ssh.setPtyCwd(Json.opt(p, "cwd"));
+                        }
+                    }
+                    return Json.object().put("cwd", ssh.ptyCwd()).put("reported", ssh.ptyReportsCwd())
+                            .put("alive", ssh.ptyAlive()).put("server", ssh.ptyServerId());
                 }
-                return Json.object().put("cwd", ssh.ptyCwd());
             }
             case "ptyClose": {
                 ssh.closePty();
@@ -1234,7 +1231,7 @@ public final class Bridge {
             // Widths are widened so long job names and partitions are not truncated.
             cmd = pbs
                 ? "qstat -u \"$(id -un)\""
-                : "squeue -h -u \"$(id -un)\" -o '%i|%.60j|%T|%.24P|%D|%.80N|%C|%M|%b'";
+                : "squeue -h --array -u \"$(id -un)\" -o '%i|%.60j|%T|%.24P|%D|%.80N|%C|%M|%b'";
         }
         return ssh.exec(srv, cmd);
     }
@@ -1264,7 +1261,13 @@ public final class Bridge {
     }
 
     private JsonObject jobDetail(String srv, String scheduler, String id) throws Exception {
-        String text = jobCmd(srv, scheduler, "detail", id);
+        String text;
+        try { text = jobCmd(srv, scheduler, "detail", id); }
+        catch (Exception e) {
+            if (!"pbs".equals(scheduler) || !validJobId(id, scheduler)) throw e;
+            try { text = ssh.exec(srv, "qstat -xf " + Ssh.shellQuote(id)); }
+            catch (Exception noHistory) { throw e; }
+        }
         JsonObject result = Json.object().put("text", text);
         String local = schedulerStart(scheduler, text);
         if (!local.isEmpty()) {
@@ -1295,7 +1298,12 @@ public final class Bridge {
             Matcher m = Pattern.compile("(?m)^\\s*job_state\\s*=\\s*(\\S+)").matcher(text);
             return m.find() ? m.group(1) : "";
         }
-        text = ssh.exec(srv, "squeue -h -j " + Ssh.shellQuote(id) + " -o %T");
+        // squeue can report "invalid job id" after the job leaves the live queue.
+        try { text = ssh.exec(srv, "squeue -h -j " + Ssh.shellQuote(id) + " -o %T"); }
+        catch (Exception expired) {
+            if (!String.valueOf(expired.getMessage()).toLowerCase(Locale.ROOT).contains("invalid job id")) throw expired;
+            text = "";
+        }
         if (text.trim().isEmpty()) text = ssh.exec(srv, "sacct -X -n -P -j " + Ssh.shellQuote(id) + " -o State");
         return text.split("[\\r\\n|]")[0].trim();
     }

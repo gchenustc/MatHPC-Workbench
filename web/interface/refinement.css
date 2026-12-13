@@ -1,0 +1,446 @@
+
+/* Desktop surfaces use the same color roles as the workbench. Keep chart
+   colors, the terminal palette and user-selected canvas colors independent. */
+:root,:root[data-theme=light] {
+  --bg:#f1f4f9; --ink:#14233b; --muted:#56687e; --line:#dce4ef;
+  --green:#2357cc; --soft:#edf3ff; --rdt-primary:var(--green);
+  --rdt-primary-hover:#1647b3; --rdt-focus:#2862df; --rdt-field-line:#c5d1e2;
+  --rdt-teal:#00796e; --rdt-secondary:#f6f8fc; --rdt-hover:#ecf3ff; --rdt-active:#dceaff;
+  --rdt-rail:#101c31; --rdt-rail-line:#ffffff19; --rdt-rail-accent:#80ebdf;
+  --rdt-rail-muted:#abbdd4; --rdt-rail-active:#283e61;
+  --rdt-shadow:0 1px 2px #12264507,0 6px 15px -9px #23355420,inset 0 1px #fff;
+  --rdt-deep:0 8px 30px -12px #20365522,0 2px 6px #18255708;
+  --rdt-float:0 24px 64px -19px #102a55a1,0 4px 13px #08193212;
+  --rdt-surface:var(--card); --rdt-gloss:#ffffffa1; --rdt-page-halo:#e5ecf94a;
+  --rdt-speed:cubic-bezier(.21,.64,.23,1);
+}
+:root[data-theme=dark] {
+  --bg:#0d1420; --card:#172236; --ink:#eef3fb; --muted:#acbdd2; --line:#2c3c52;
+  --green:#9cbdff; --soft:#25385a; --rdt-primary:var(--green);
+  --rdt-focus:#aaceff; --rdt-teal:#75ded0; --rdt-field:#101b2b;
+  --rdt-field-line:#455c79; --rdt-secondary:#1c2a40; --rdt-hover:#223752; --rdt-active:#2d4467;
+  --rdt-primary-hover:#bad3ff; --rdt-rail:#091424; --rdt-rail-line:#ffffff17;
+  --rdt-rail-active:#213854; --rdt-rail-accent:#76e9d7;
+  --rdt-gloss:#ffffff0b; --rdt-page-halo:#1932601c;
+  --rdt-shadow:0 2px 5px #0002,0 4px 17px -12px #010a19aa,inset 0 1px #ffffff05;
+  --rdt-deep:0 7px 26px -12px #020819a1;
+  --rdt-float:0 26px 72px -16px #040814bd,0 2px 10px #02081635;
+}
+body:not(.rdt-structure-window) {background:radial-gradient(100% 470px at 67% -90px,var(--rdt-page-halo),transparent),var(--bg)}
+:root body :where(button,input,select,textarea):not(.xterm-helper-textarea) {text-rendering:optimizeLegibility}
+:root body :is(.card,.sheet,.rdt-preference,.rdt-launch,.rs-card) {background-clip:padding-box}
+:root body :is(dialog[open].rs-dialog, .sheetback>.sheet, .cp2k-builder[open], .toast) {box-shadow:var(--rdt-float)}
+:root body .sheetback {background-color:#0e20395c}
+:root body :is(.rs-dialog,.cp2k-builder,.rdt-quick)::backdrop {background:#0e203963}
+:root body :is(button.primary,button.swb-primary):not(:disabled,.is-muted),
+:root body .rdt-home-actions button.primary {
+  box-shadow:0 2px 4px #13295416,0 4px 10px -6px #2248a744,inset 0 1px 0 #ffffff35,inset 0 -1px 0 #112b5e20;
+}
+:root body:not(.rdt-structure-window) :where(#app>.row.between h1,.rdt-home-title h1) {letter-spacing:-.025em;font-weight:670}
+:root body :is(#app > .eyebrow,.rdt-app-edition) {font-weight:550;overflow-wrap:anywhere;letter-spacing:.02em}
+:root body #app>.eyebrow {color:var(--rdt-teal)}
+:root body :is(.rdt-page-body, #fileList, #jobsResult, .local-desk,.rs-main,.rdt-quick-list) {font-variant-numeric:tabular-nums}
+:root body :is(.rdt-home-group-items,.local-preview,.rs-main,.rs-plot-controls,dialog[open],.sheet,.rdt-quick-list,.swb-inspector-body) {
+  scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--muted) 36%,transparent) transparent;
+}
+
+/* Navigation and task search */
+:root body #sidebar {
+  background:radial-gradient(140% 420px at -16% -90px,#35578d59,transparent),linear-gradient(180deg,var(--rdt-rail),color-mix(in srgb,var(--rdt-rail) 85%,#000));
+  box-shadow:inset -1px 0 0 #ffffff09;
+}
+:root body #sidebar .brand {padding-block:23px 19px;border-color:transparent}
+#sidebar .brand img {filter:drop-shadow(0 2px 7px #1018376e)}
+#sidebar .brand span {font-weight:650;letter-spacing:-.022em}
+#sidebar .brand small {color:#adbed5}
+:root body #sidebar .rdt-rail-pages {gap:5px;padding-block:15px}
+:root body #sidebar .rdt-rail-pages button {font-weight:480;gap:12px}
+:root body #sidebar .rdt-rail-pages button.active {
+  background:linear-gradient(100deg,#3068bc6e,var(--rdt-rail-active));
+  border-color:#8eb8ff2a;box-shadow:0 1px 4px #09172f24,inset 0 1px #ffffff08;color:white;font-weight:620;
+}
+:root body #sidebar .rdt-rail-pages button.active::after {box-shadow:0 0 12px #84e5e98a}
+:root body #sidebar #quickAccess {
+  display:flex;align-items:center;justify-content:flex-start;font-size:12px;min-height:36px;gap:9px;
+  background:#ffffff09;color:#c8d6ec;border:1px solid #bcd5ff2a;border-radius:9px;
+  padding:7px 11px;--symbol-size:16px;
+}
+:root body #sidebar #quickAccess[hidden] {display:none}
+:root body #sidebar #quickAccess:hover {color:white;background:#ffffff15;border-color:#bcd5ff50}
+#sidebar #quickAccess kbd,.rdt-quick-item kbd {font:11px/1.25 var(--rdt-mono);padding:2px 5px;border-radius:5px;border:1px solid #c6daff39;color:var(--rdt-rail-muted);margin-left:auto}
+:root body.rdt-rail-compact #sidebar #quickAccess {padding-inline:0;justify-content:center;--symbol-size:18px}
+:root .rdt-rail-compact #sidebar #quickAccess kbd {display:none}
+.rdt-motion-pref {display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0 4px;padding-top:12px;border-top:1px solid var(--line);cursor:pointer;color:var(--ink)}
+.rdt-motion-pref input {width:17px;min-width:17px;height:17px;min-height:0;cursor:pointer}
+:root body dialog.rdt-quick {
+  width:min(575px,93vw);margin:min(13vh,115px) auto 0;max-width:94vw;max-height:80dvh;
+  padding:0;overflow:hidden;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:17px;
+  box-shadow:var(--rdt-float);
+}
+dialog.rdt-quick[open] {display:flex;flex-direction:column}
+.rdt-quick-search {flex:none;display:flex;gap:12px;align-items:center;border-bottom:1px solid var(--line);padding:12px 17px;color:var(--green);--symbol-size:21px}
+:root body dialog.rdt-quick input {border:0;min-width:0;flex:1;font-weight:500;font-size:16px;box-shadow:none;outline:none;background:transparent;color:var(--ink);padding:6px 0}
+:root body dialog.rdt-quick .plain {background:var(--rdt-secondary);color:var(--muted);border:1px solid var(--line);font:12px var(--rdt-mono);padding:5px 8px;min-height:26px}
+.rdt-quick-list {min-height:0;overflow-y:auto;max-height:50vh;padding:6px;overscroll-behavior:contain}
+.rdt-quick-section {font-size:12px;letter-spacing:.02em;padding:10px 13px 6px;font-weight:600;color:var(--muted)}
+:root body .rdt-quick-list button.rdt-quick-item {
+  display:flex;align-items:center;text-align:left;width:100%;padding:9px 13px;gap:13px;
+  background:transparent;border:1px solid transparent;border-radius:10px;color:var(--ink);--symbol-size:19px;
+}
+:root body .rdt-quick-list button.rdt-quick-item[aria-selected=true] {
+  background:var(--soft);border-color:color-mix(in srgb,var(--green) 23%,var(--line));color:var(--green);
+}
+.rdt-quick-item span {display:grid;gap:1px;min-width:0}
+.rdt-quick-item strong {font-size:14px;font-weight:600}
+.rdt-quick-item small {font-size:12px;color:var(--muted);font-weight:400;white-space:normal}
+.rdt-quick-item .rdt-symbol {color:var(--muted)}
+.rdt-quick-item[aria-selected=true] .rdt-symbol {color:currentColor}
+.rdt-quick-item kbd {color:var(--green);border-color:var(--line);background:var(--card)}
+.rdt-quick-item[aria-selected=false] kbd {display:none}
+.rdt-quick-hint,.rdt-quick-empty {padding:12px 18px;white-space:pre-wrap;font-size:12px;line-height:1.5;color:var(--muted)}
+.rdt-quick-hint {border-top:1px solid var(--line);background:var(--rdt-secondary)}
+@media(max-height:680px) {
+  :root body #sidebar .brand {padding-block:11px}
+  :root body #sidebar .rdt-rail-pages {padding-block:10px;gap:3px}
+}
+@media (min-width:540px) and (max-width:680px) and (orientation:landscape) {
+  #sidebar #quickAccess kbd {display:none}
+  :root body #sidebar #quickAccess {justify-content:center;padding:6px}
+}
+@media (max-width:539px),(max-width:900px) and (orientation:portrait) {
+  :root body #sidebar {grid-template-columns:minmax(0,1fr) auto auto;grid-template-rows:auto auto}
+  :root body #sidebar .brand {grid-area:1/1;padding:3px 6px}
+  :root body #sidebar #quickAccess {grid-area:1/2;min-height:29px;width:32px;border:0;padding:0;justify-content:center;background:transparent}
+  #sidebar #quickAccess :is(kbd,span) {display:none}
+  :root body #sidebar .rdt-rail-tools {grid-area:1/3}
+  :root body #sidebar .rdt-rail-pages {grid-area:2/1/3/-1;gap:2px;padding:5px 0 0}
+  :root body #sidebar .rdt-rail-pages button {gap:2px;font-size:11px;min-height:40px}
+}
+@media(prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=reduce]) .rdt-quick[open] {animation:rdt-rise .16s var(--rdt-speed)}
+  :root:not([data-motion=reduce]) #sidebar button .rdt-symbol {transition:scale .18s var(--rdt-speed),color .18s}
+  :root:not([data-motion=reduce]) .rdt-quick-item[aria-selected=true] kbd {animation:rdt-hot .15s var(--rdt-speed)}
+}
+:root[data-motion=reduce] body :is(#app *,#sidebar *,#modal *,dialog,dialog *):not(.xterm-cursor) {
+  transition:none!important;animation:none!important;scroll-behavior:auto!important;
+}
+@media(forced-colors:active) {
+  :root body #sidebar :is(#quickAccess,.rdt-rail-pages button.active),:root body .rdt-quick-item[aria-selected=true] {outline:1px solid Highlight}
+}
+
+/* The crystal remains a local example, independent of the research cases. */
+:root body .rdt-welcome {
+  background:radial-gradient(ellipse 29% 93% at 77% 60%,#1b848980,transparent),
+    radial-gradient(ellipse 47% 163% at 63% 100%,#2355b8b0,transparent),
+    linear-gradient(118deg,#102343 0%,#122d5a 47%,#0a3050);
+  box-shadow:0 12px 25px -14px #0d255363,inset 0 1px #d0fbff22;
+}
+.rdt-welcome::before {background-size:32px 32px;mask-image:linear-gradient(90deg,transparent 30%,#000 85%)}
+.rdt-welcome::after {background-size:64px 64px;opacity:.66}
+.rdt-model::before,.rdt-model::after {height:68%;border-color:#a0f6ff28;transform:translate(-50%,-50%) rotate(-16deg)}
+.rdt-model::after {height:81%;width:117%;border-style:dashed;border-color:#d2edff22}
+:root body .rdt-model #modelSwitch {
+  position:absolute;right:-1cqi;top:14px;z-index:2;
+  color:#e7f6ff;border:1px solid #c8ecff4d;background:#0c2c50ab;
+  border-radius:9px;gap:7px;min-height:29px;min-width:72px;justify-content:center;
+  font:600 12px/1.2 var(--rdt-mono);padding:6px 8px;--symbol-size:13px;
+}
+:root body .rdt-model #modelSwitch:hover {background:#205584;color:white;border-color:#79dfe9}
+:root body .rdt-model #modelSwitch:focus-visible {outline:2px solid #9bffef;outline-offset:2px}
+:root body #modelSwitch i {color:#8de8e4}
+:root body .rdt-model-hint {color:#d4ecfd}
+:root body .rdt-launch {position:relative;overflow:hidden;isolation:isolate}
+.rdt-launch-art {position:absolute;pointer-events:none;top:13px;right:12px;width:38%;height:54px;color:var(--tile);opacity:.53;z-index:-1}
+:root body .rdt-launch::after {
+  content:"";pointer-events:none;position:absolute;inset:0;
+  background:radial-gradient(ellipse 64% 61% at 95% -5%,color-mix(in srgb,var(--tile) 10%,transparent),transparent);
+  z-index:-2;
+}
+:root body .rdt-launch-go {align-self:end}
+@container home-dashboard (max-width:690px) {
+  .rdt-launch-art {display:none}
+  :root body .rdt-model #modelSwitch {right:7px;min-width:63px;top:10px}
+}
+@container home-dashboard (max-width:870px) {
+  .rdt-model-hint {font-size:10px;bottom:10px}
+  .rdt-model:has(.is-turning) #modelSwitch,.rdt-model:has(.is-turning) .rdt-model-hint {opacity:.09;pointer-events:none}
+}
+@media(prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=reduce]) :is(.rdt-model-hint,#modelSwitch,#modelSwitch i,.rdt-launch-art) {
+    transition:opacity .19s var(--rdt-speed),translate .33s var(--rdt-speed),rotate .35s var(--rdt-speed);
+  }
+  :root:not([data-motion=reduce]) #modelSwitch:hover i {rotate:80deg}
+  :root:not([data-motion=reduce]) .rdt-launch:is(:hover,:focus-visible) .rdt-launch-art {opacity:.89;translate:-3px 0}
+}
+
+/* Files: paths and commands, local filter, case actions and sortable rows. */
+:root body #fileTools {padding:7px 9px;box-shadow:var(--rdt-shadow)}
+:root body #fileTools .fgrp button:not(.primary,[aria-pressed=true]):is(:hover,:focus-visible) {
+  color:var(--green);background:var(--rdt-hover);filter:none;
+}
+:root body #fileTools .fsize button.on:not(:focus-visible) {outline:0;color:var(--green);border-color:var(--rdt-field-line)}
+:root body #fileTools .fsize {padding:3px}
+.rdt-file-query {gap:8px 12px;align-items:stretch;margin:12px 0}
+:root body .rdt-file-query .rdt-search input {height:100%;min-height:36px;border-radius:10px}
+:root body #logs {gap:3px;min-width:0}
+:root body #logs button {
+  min-height:34px;padding:7px 10px;border-radius:8px;--symbol-size:16px;gap:7px;
+  color:var(--ink);font-weight:550;
+}
+:root body #logs button::before {color:var(--green)}
+:root body #logs .rdt-case-open {background:var(--soft);color:var(--green);border-color:color-mix(in srgb,var(--green) 19%,var(--line))}
+:root body #logs .rdt-logs-open {background:var(--card);color:var(--rdt-teal);border-color:var(--line);box-shadow:var(--rdt-shadow)}
+:root body #logs .rdt-logs-open::before {color:inherit}
+:root body #logs button:is(:hover,:focus-visible) {color:var(--green);background:var(--rdt-active);border-color:color-mix(in srgb,var(--green) 24%,var(--line))}
+#logChoices {display:grid;gap:6px}
+:root body #logChoices button.card {margin:0;min-height:40px;padding:9px 11px;justify-content:flex-start;text-align:left;overflow-wrap:anywhere}
+body[data-workspace=files] #app {--rdt-sizes:94px 115px}
+.rdt-file-head {
+  display:grid;grid-template-columns:minmax(0,1fr) var(--rdt-sizes);gap:12px;align-items:center;
+  padding:3px 54px 3px 15px;min-height:35px;
+  background:var(--rdt-secondary);border:1px solid var(--line);border-radius:11px 11px 0 0;
+}
+.rdt-file-head>div {display:flex;align-items:center;gap:9px;min-width:0;flex-wrap:wrap}
+:root body .rdt-file-head button {
+  padding:3px 0;min-height:25px;border:none;background:transparent;font-size:12px;line-height:1.35;
+  font-weight:550;color:var(--muted);border-radius:4px;gap:4px;justify-content:flex-end;
+}
+:root body .rdt-file-head button:is(:hover,:focus-visible,[aria-pressed=true]) {color:var(--green)}
+.rdt-file-head button[data-direction]::after {font-size:14px;font-weight:500;content:"↑"}
+.rdt-file-head button[data-direction=desc]::after {content:"↓"}
+#fileCount {color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+:root body #fileList {border-top:0;border-radius:0 0 11px 11px}
+:root body #fileList .file.row:first-child {border-start-start-radius:0;border-start-end-radius:0}
+:root body #fileList .open {grid-template-columns:minmax(0,1fr) auto}
+:root body #fileList .meta {font-size:12px;display:grid;grid-template-columns:var(--rdt-sizes);gap:12px;color:var(--muted)}
+:root body #fileList .file.row {box-shadow:inset 3px 0 transparent}
+:root body #fileList .file.row:has(> input:checked) {box-shadow:inset 3px 0 var(--green);background:var(--rdt-active)}
+:root body #fileList .file.row:last-child {border-end-start-radius:11px;border-end-end-radius:11px}
+:root body #fileList .file.row:is(:hover,:focus-within) .symbol {background:var(--card);box-shadow:var(--rdt-shadow)}
+:root body #fileList .fileName {text-align:left;font-weight:510;overflow-wrap:anywhere}
+@container explorer (max-width:840px) {
+  .rdt-file-query {gap:6px;margin:9px 0}
+  :root body #logs button {min-height:31px;padding:5px 7px;gap:4px}
+}
+@container explorer (max-width:570px) {
+  .rdt-file-head {padding-inline:10px;grid-template-columns:minmax(0,1fr) auto auto;gap:12px}
+  .rdt-file-head>div {gap:4px}
+  :root body #fileList .open {grid-template-columns:minmax(0,1fr);gap:4px}
+  :root body #fileList .meta {display:flex;gap:4px;flex-wrap:wrap;font-size:11px;text-align:left}
+  #fileList .meta span+span::before {content:'· ';padding-right:2px}
+  :root body #fileTools .fgrp {flex-wrap:wrap}
+  :root body #logs button {flex:1 1 auto}
+  #logs {width:100%}
+}
+@media(prefers-reduced-motion:no-preference) {
+  :root:not([data-motion=reduce]) #fileList .file.row {transition:background-color .12s,box-shadow .12s}
+  :root:not([data-motion=reduce]) #fileList .symbol {transition:background .14s,box-shadow .14s}
+}
+
+/* Reuse the same action hierarchy and state colors in the local workspace,
+   terminal, settings, job list and transfer center. */
+:root body .rdt-quick-list button.rdt-quick-item {justify-content:flex-start}
+:root body .rdt-quick-item[aria-selected=true] {border-inline-start:3px solid var(--green)}
+.rdt-quick-item>span {flex:1}
+.rdt-quick-item strong {line-height:1.45}
+.rdt-quick-item small {line-height:1.5}
+:root body .rdt-quick-search button:focus-visible {outline:2px solid var(--rdt-focus)}
+:root body button.local-launch {position:relative;isolation:isolate;overflow:hidden}
+:root body button.local-launch::after {
+  content:"";position:absolute;z-index:-2;inset:0;pointer-events:none;
+  background:linear-gradient(110deg,color-mix(in srgb,var(--tile) 5%,transparent),transparent 45%),
+    radial-gradient(55% 86% at 98% 105%,color-mix(in srgb,var(--tile) 8%,transparent),transparent)
+}
+.local-launch i:first-child {
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tile) 11%,transparent),inset 0 2px var(--rdt-gloss);
+}
+.local-launch small {font-size:12px}
+:root body button.local-launch:is(:hover,:focus-visible) {box-shadow:var(--rdt-deep)}
+.local-launch p {line-height:1.65;text-wrap:pretty}
+:root body button.local-launch i:last-child {align-self:start;margin-top:3px}
+.local-launch .rdt-launch-art {height:38px;width:100px;right:24px;top:17px;opacity:.42}
+.local-space .local-toolbar {flex-wrap:wrap}
+:root body .local-controls button {color:var(--green);min-height:33px;font-weight:560}
+:root body .local-controls button[data-glyph=history]{background:var(--soft);border-color:color-mix(in srgb,var(--green) 20%,var(--line))}
+:root body .local-row .local-name {padding-block:7px}
+@container local-files (max-width:1060px) {
+ .local-launch .rdt-launch-art {display:none}
+}
+@container local-files (min-width:1061px) {
+ :root body button.local-launch {min-height:172px;padding:23px 25px 22px;align-items:start}
+ .local-launch .rdt-launch-art {right:52px;top:15px}
+ .local-launch small {padding-right:105px;display:block}
+ .local-launch strong {margin-block:13px 9px}
+ .local-launch i:first-child {margin-top:2px}
+}
+:root body #termWrap [hidden] {display:none!important}
+:root body .rdt-term-session #termState,#termCwdKind {
+  font-weight:560;font-size:12px;padding:5px 10px;line-height:1.3;border-radius:8px;
+  background:color-mix(in srgb,currentColor 9%,var(--card));
+}
+:root body #termCwdKind {color:var(--rdt-gold);cursor:help}
+#termCard .rdt-term-actions {background:var(--rdt-secondary);border-radius:13px 13px 0 0}
+#termCard .rdt-term-zoom {background:var(--card);border:1px solid var(--line)}
+:root body #termWrap .rdt-term-actions button:not([aria-pressed=true]):hover {color:var(--green);background:var(--rdt-hover)}
+:root body #termWrap #termToFiles:not(:disabled) {background:var(--soft);color:var(--green)}
+#termCard #termHolder {min-width:0}
+:root body .rdt-preference h2 {margin-block:1px 16px;letter-spacing:-.015em}
+:root body .rdt-preference {border-radius:15px;padding:clamp(15px,1.55vw,24px);box-shadow:var(--rdt-shadow)}
+:root body .rdt-motion-pref input {
+  appearance:none;position:relative;width:36px;height:21px;padding:0;flex:none;margin:0;border:1px solid var(--rdt-field-line);
+  outline-offset:3px;border-radius:13px;background:var(--rdt-field-line);
+}
+:root body .rdt-motion-pref input::after {
+  content:"";display:block;height:15px;width:15px;position:absolute;top:2px;left:2px;
+  background:white;box-shadow:0 1px 3px #10234355;border-radius:50%;
+}
+:root body .rdt-motion-pref input:checked {background:var(--green);border-color:var(--green)}
+:root body .rdt-motion-pref input:checked::after {translate:15px 0}
+:root[data-theme=dark] body .rdt-motion-pref input:checked::after {background:#15223b}
+:root body .rdt-switchbar button[aria-pressed=true] {box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--green) 17%,transparent)}
+:root body .rdt-switchbar button small {font-size:12px;font-variant-numeric:tabular-nums}
+#trBody .rdt-quiet {background:radial-gradient(ellipse 40% 94% at 50% 0,var(--soft),transparent),var(--card)}
+.rdt-quiet>i {position:relative;isolation:isolate;border:1px solid var(--line);box-shadow:var(--rdt-deep);background:var(--card)}
+.rdt-quiet>i::after {
+  content:"";position:absolute;pointer-events:none;inset:-11px;border:1px dashed color-mix(in srgb,var(--green) 34%,transparent);
+  z-index:-1;border-radius:34px;
+}
+.rdt-quiet>h2 {margin-top:10px;font-size:18px}
+#trBody button.small:is([data-glyph=refresh],[data-glyph=right]) {background:var(--soft);color:var(--green)}
+#trList .card {border-radius:13px}
+#trList .card:focus-within {border-color:var(--green)}
+
+:root body .rdt-job-forms .card {padding:clamp(14px,1.45vw,22px);box-shadow:var(--rdt-shadow)}
+.rdt-job-forms h2 {gap:10px;margin-bottom:14px}
+:root body .rdt-job-forms h2::before {--symbol-size:20px}
+.rdt-job-forms .toolbar {gap:7px}
+.rdt-job-forms .muted {text-wrap:pretty}
+#jobsSummary .card {padding:13px 17px;gap:6px 18px;box-shadow:var(--rdt-shadow)}
+#jobsResult {font-variant-numeric:tabular-nums}
+#jobsResult .card[data-state=closed] {--job-color:var(--muted)}
+#jobsResult .card[data-state=unknown] {--job-color:var(--muted)}
+#jobsResult .card {
+  position:relative;isolation:isolate;padding:15px 17px;gap:6px 12px;
+  border-radius:13px;box-shadow:var(--rdt-shadow);margin:9px 0;
+  background:linear-gradient(103deg,color-mix(in srgb,var(--job-color) 5%,transparent),transparent 39%),var(--card);
+  content-visibility:auto;contain-intrinsic-block-size:auto 100px;
+}
+#jobsResult .card :is(h3,p) {overflow-wrap:anywhere}
+#jobsResult .card h3 {font-weight:660}
+#jobsResult .card h3::before {width:8px;height:8px}
+#jobsResult .card p {line-height:1.55;font-size:13px;letter-spacing:.005em}
+:root body #jobsResult .card button {min-height:33px;padding:6px 10px;font-weight:550}
+:root body #jobsResult .card button:hover {background:var(--rdt-active);border-color:transparent}
+#jobsResult .rdt-jobs-more {width:100%}
+.rdt-scheduler-notes {
+  margin:10px 0;padding:11px 14px;background:color-mix(in srgb,var(--rdt-gold) 7%,var(--card));
+  border-radius:10px;border:1px solid color-mix(in srgb,var(--rdt-gold) 36%,var(--line));font-size:13px
+}
+.rdt-scheduler-notes summary {font-weight:570;color:var(--rdt-gold);cursor:pointer}
+.rdt-scheduler-notes pre {max-height:170px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 var(--rdt-mono);margin-bottom:0}
+#usageResult .card:not(:first-of-type) {padding:10px 15px;margin-block:6px}
+#usageResult .pbar {height:6px;border-radius:6px;overflow:hidden;margin-top:7px;background:var(--line)}
+#usageResult .pfill {background:linear-gradient(90deg,var(--green),var(--rdt-teal));border-radius:6px}
+#jobGrouped .card:first-child {background:linear-gradient(114deg,var(--soft),var(--rdt-secondary));border:1px solid var(--line)}
+#jobGrouped .card {border-radius:12px}
+#jobGrouped .card h3 {font-size:14px;margin-block:1px 9px}
+#jobGrouped .card p {line-height:1.55;overflow-wrap:anywhere}
+#jobGrouped .card p span.muted {font:12px/1.5 var(--rdt-mono)}
+#jobActions .danger {margin-inline-start:auto}
+:root body #jobActions button {font-size:13px}
+#jobActions button[data-glyph=folderOpen] {background:var(--soft);color:var(--green)}
+#jobActions button[data-glyph=history] {color:var(--rdt-teal)}
+@container jobs (max-width:520px) {
+ #jobsResult .card {padding:13px}
+ #jobsResult .card p {font-size:12px}
+ #jobsSummary .card {padding:11px 13px}
+ #jobsSummary .card p {line-height:1.5}
+}
+@media(prefers-reduced-motion:no-preference) {
+ :root:not([data-motion=reduce]) .rdt-motion-pref input::after {transition:translate .16s var(--rdt-speed)}
+ :root:not([data-motion=reduce]) :is(.rdt-job-forms button[aria-busy=true],#termState[data-status=connecting])::before {
+   animation:rdt-pulse 1s ease-in-out infinite alternate;
+ }
+ :root:not([data-motion=reduce]) #app :is(.rdt-scheduler-notes,.rdt-jobs-more,.rdt-quiet>i) {animation:rdt-rise .16s var(--rdt-speed)}
+ :root:not([data-motion=reduce]) #app :is(.rdt-switchbar,.rdt-term-actions) button {transition:background .16s,color .16s,box-shadow .16s}
+ :root:not([data-motion=reduce]) #app .local-launch .rdt-launch-art {transition:opacity .18s,translate .25s var(--rdt-speed)}
+ :root:not([data-motion=reduce]) .local-launch:hover .rdt-launch-art {opacity:.75;translate:3px -1px}
+}
+@keyframes rdt-pulse {from {opacity:.53} to {opacity:1}}
+@media(forced-colors:active) {
+  :root body .rdt-motion-pref input {appearance:auto}
+  :root body .rdt-motion-pref input::after {display:none}
+}
+
+/* Analysis. The cursor position and case actions share a single row directly
+   under the graph. The graph and its export retain the user's palette. */
+#app :is(.vout,.lammps-analysis) {
+  --record-bg:color-mix(in srgb,var(--identity) 6%,var(--card));
+  --record-edge:color-mix(in srgb,var(--identity) 15%,var(--line));
+}
+#app :is(.vout-top,.vout>.vout-header,.la-header) {
+  background:linear-gradient(109deg,var(--record-bg),var(--card) 41%);
+  border-color:var(--record-edge);
+}
+#app :is(.vout-header,.la-header) :is(h1,h2)::before {width:4px}
+#app :is(.vout,.lammps-analysis) .rs-record-link {
+  background:var(--record-bg);border:1px solid var(--record-edge);border-radius:10px;
+  padding:5px 7px 5px 12px;margin:1px 0 2px;gap:5px 7px;display:flex;flex-wrap:wrap;min-width:0;
+}
+#app .lammps-analysis .rs-record-link {margin-top:9px}
+#app .rs-record-link .rs-point-locator {
+  min-width:0;display:flex;align-items:center;gap:8px;color:var(--ink);margin-right:auto;
+  font-size:12px;font-weight:560;font-variant-numeric:tabular-nums;line-height:1.6;overflow-wrap:anywhere;
+}
+#app .rs-point-locator::before {--symbol-size:17px;color:var(--identity)}
+#app :is(.vout,.lammps-analysis) .rs-record-link button {
+  padding:5px 9px;border-radius:7px;font-size:12px;color:var(--identity);gap:6px;
+  min-height:30px;background:transparent;border-color:transparent;--symbol-size:15px;font-weight:550;min-width:0
+}
+#app :is(.vout,.lammps-analysis) .rs-record-link button[data-rs=case-pin] {
+  background:var(--card);border-color:var(--record-edge);box-shadow:var(--rdt-shadow);
+}
+#app :is(.vout,.lammps-analysis) .rs-record-link button:not(:disabled):is(:hover,:focus-visible) {
+  background:var(--identity-bg);border-color:var(--identity)
+}
+.rs-point-feedback:empty {display:none}
+.rs-point-feedback:not(:empty) {flex:1 0 100%;padding:0 4px 2px;text-align:right;font-weight:550}
+#app .vout-header .vout-actions button:is([data-glyph=refresh],[data-glyph=link]) {color:var(--identity)}
+#app .vout-chart .vout-curve:has(input:checked) {background:var(--card);border-color:var(--line);box-shadow:var(--rdt-shadow)}
+#app .vout-chart .vout-curve:has(input:checked):hover {background:var(--record-bg)}
+#app .vout-chart .vout-curve i {border-radius:4px}
+#app :is(.vout-panel,.la-card,.vout-chart) {border-radius:14px;box-shadow:var(--rdt-shadow)}
+#app .vout-aside .vout-readings dt {color:var(--muted)}
+#app .vout-aside .vout-readings dd {font-variant-numeric:tabular-nums}
+#app .vout-aside .vout-readings dd:last-child,#app .vout-aside .vout-readings dt:last-of-type {border-bottom:0}
+#app .la-card .la-values {gap:8px}
+#app .la-card .la-values>div {padding:9px 11px;line-height:1.55}
+#app .rs-raw-record {background:var(--rdt-secondary);border-radius:9px}
+#app .rs-raw-record summary {font-weight:540;color:var(--identity);padding:7px 9px;font-size:12px}
+#app .rs-raw-record[open] {background:var(--card);border-color:var(--rdt-field-line)}
+.rs-space .rs-event {transition:background-color .12s,border-color .12s}
+.rs-space .rs-event-list .rs-event[aria-pressed=true] {box-shadow:inset 3px 0 var(--green)}
+@media(max-width:630px) {
+ #app :is(.vout,.lammps-analysis) .rs-record-link {padding:7px;gap:5px}
+ #app .rs-record-link .rs-point-locator {flex-basis:100%}
+ #app :is(.vout,.lammps-analysis) .rs-record-link button {flex:1 1 auto;padding-inline:3px;gap:4px}
+}
+@media(prefers-reduced-motion:no-preference) {
+ :root:not([data-motion=reduce]) .rs-point-feedback:not(:empty) {animation:rdt-rise .15s var(--rdt-speed)}
+}
+@media(prefers-reduced-motion:reduce) {
+ .rs-space .rs-event {transition:none}
+}
+
+/* Leave room for the point toolbar and export row at typical notebook heights. */
+@container vasp-analysis (min-width:741px) {
+  #app .vout .vout-columns:not(.rdt-plot-wide) .vout-chart:has(.rs-record-link) > .vout-plot {
+    height:clamp(228px,min(43dvh,100dvh - 536px),610px);
+  }
+  #app .vout .vout-chart:has(.rs-record-link) > :is(.vout-caption,.vout-reading):empty {display:none}
+}
+#app .la-nav [data-la=previous],#app .la-nav [data-la=next] {min-width:32px;--symbol-size:17px}
+:root[data-motion=reduce] :is(body .busy::after,body #app *::before,body #app *::after,body #sidebar *::after) {
+  animation:none!important;transition:none!important;
+}
+:root[data-motion=reduce] body .busy::after {width:100%}

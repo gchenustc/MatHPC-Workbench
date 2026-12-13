@@ -12,11 +12,15 @@ MatHPC Workbench, formerly RemoteDrive-Term, is a local Windows workbench for re
 
 ## Start from your data
 
-Choose **Open local workspace** to work with files on this PC. You can also add an SSH connection to browse a remote folder, check a job or open a terminal. The overview model responds to dragging and the arrow keys. Double-click it to reset the view.
+Choose **Open local workspace** to work with files on this PC. You can also add an SSH connection to browse a remote folder, check a job or open a terminal. Click the chemical formula on Overview to cycle through ZnS, NaCl and CsCl example cells. Drag or use the arrow keys to rotate. Double-click or press Home to reset. Reduce motion in **Settings → Appearance & language**.
 
 ![Welcome screen with local and remote entry points and an interactive crystal](docs/images/231-welcome-en.png)
 
 The overview keeps your recent cases, watched jobs, folders and downloads together. Collapse the sidebar for more space. **Ctrl+F** focuses the filter in a file listing or finds text in the reader and editor.
+
+Choose **Quick access** in the sidebar or press **Ctrl+K** to search for pages and available tools. Text fields and the terminal keep their own shortcuts. In Files, click Name, Size or Modified to reverse the sort order. Case tools sit beside the filter. Below a VASP, CP2K or LAMMPS plot, check the selected record and bookmark it to revisit from the case timeline.
+
+Jobs shows unrecognized scheduler lines and flags incomplete totals after truncation. Terminal uses the directory reported by the remote shell when available. It labels paths inferred from simple `cd` commands as estimated. After disconnecting by hand, choose Connect to reopen a session.
 
 ![Dark overview with synthetic data and quick links to cases and remote folders](docs/images/293-dashboard-dark-en.png)
 

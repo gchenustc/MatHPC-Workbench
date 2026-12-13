@@ -242,8 +242,15 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
             const exited=once(java,'exit');
             if(process.platform==='win32') {
                 // The Windows JDK shim launches a child JVM.
-                const kill=spawn('taskkill.exe',['/PID',String(java.pid),'/T','/F'],{stdio:'ignore',windowsHide:true});
-                await once(kill,'exit');
+                // Prefer the child we own when the executable is a JVM (not a JDK shim).
+                const pid=await fetch(origin+'/health',{signal:AbortSignal.timeout(900)})
+                    .then(r=>r.json()).then(r=>r.pid).catch(()=>undefined);
+                if(pid===java.pid)java.kill();
+                else {
+                    const kill=spawn('taskkill.exe',['/PID',String(java.pid),'/T','/F'],{stdio:'ignore',windowsHide:true});
+                    const [code]=await once(kill,'exit');
+                    if(code && java.exitCode===null)java.kill();
+                }
             } else java.kill();
             await exited;
         }
@@ -442,6 +449,10 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
 
     assert.match((await rpc('ptyOpen',{directory:'/'})).value.data,/demo prompt/);
     await wait(()=>terminalInput.includes("cd -- '/'"));
+    assert.equal((await rpc('ptyCwd')).value.reported,false);
+    assert.equal((await rpc('ptySetCwd',{cwd:'/case'})).value.cwd,'/case');
+    assert.equal((await rpc('ptySetCwd',{server:'wrong',cwd:'/other'})).value.cwd,'/case');
+    assert.equal((await rpc('ptySetCwd',{cwd:''})).value.cwd,'');
     const multibyte=Buffer.from('汉🧪');
     shell.write(Buffer.concat([Buffer.from('start '),multibyte.subarray(0,1)]));
     assert.equal(await wait(async()=> (await rpc('ptyRead')).value?.data),'start ');
@@ -452,6 +463,9 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
     shell.write('\\');
     await wait(async()=> (await rpc('ptyRead')).value?.data);
     assert.equal((await rpc('ptyCwd')).value.cwd,'/case/a+b c');
+    assert.equal((await rpc('ptyCwd')).value.reported,true);
+    assert.equal((await rpc('ptySetCwd',{cwd:'/wrong'})).value.cwd,'/case/a+b c');
+    assert.equal((await rpc('ptySetCwd',{cwd:''})).value.cwd,'/case/a+b c');
     await rpc('ptyClose');
     const {testResume}=await import('./transfers-loopback.mjs');
     await testResume({temp,rpc,wait,server,files,leaf,clients,directories,streamChecks,reboot:async()=>{

@@ -22,8 +22,24 @@ export function createCaseLink({session,storage,engine,open,showError}){
                 tr('本机记录不可写','Cannot save to this profile');
         },'plain small');
         const browse=btn(tr('算例时间线','Case timeline'),'case-timeline',()=>open(session.server,folder,{name,engine,point:current()}),'plain small');
-        const bar=row(pin,browse,status);bar.classList.add('rs-record-link');
-        return {bar,reset(){status.textContent='';pin.disabled=!current();}};
+        const locator=el('span','rs-point-locator');
+        pin.dataset.glyph='pin';browse.dataset.glyph='history';locator.dataset.glyph='target';
+        const bar=row(locator,pin,browse,status);
+        bar.classList.add('rs-record-link');bar.setAttribute('role','group');
+        bar.setAttribute('aria-label',tr('当前记录与时间线','Selected record and timeline'));
+        let lastId;
+        return {bar,reset(){
+            const point=current();
+            pin.disabled=!point;
+            const id=JSON.stringify(point);
+            if(id===lastId && locator.textContent)return;
+            lastId=id;status.textContent='';
+            locator.textContent=point ? [tr('第 ','Run ')+point.run+tr(' 段',''),
+                point.step==null ? tr('记录 ','Record ')+(point.index+1) : tr('步 ','Step ')+point.step,
+                point.line>0 ? tr('原文行 ','Line ')+point.line:''].filter(Boolean).join(' · ') :
+                tr('当前记录无原始日志位置','No log position for this record');
+            locator.title=tr('标记会记录当前计算段、记录位置与文件版本。','Bookmarks retain the run, record position and file version.');
+        }};
     }
     const missing=()=>showError('算例记录与当前文件或运行段不一致，请重新核对来源。');
     return {controls,remember,save,current,missing,name,folder,engine};

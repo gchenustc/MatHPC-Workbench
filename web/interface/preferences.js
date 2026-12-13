@@ -23,7 +23,10 @@
               <button id="themeDark" data-glyph="moon">深色</button>
               <button id="themeAuto" data-glyph="local">跟随系统</button>
             </div>
-            <p class="muted">界面配色。选择会记住，下次打开沿用。</p>`);
+            <p class="muted">界面配色。选择会记住，下次打开沿用。</p>
+            <label class="rdt-motion-pref" for="rdtReduceMotion">
+              <span>减少界面动效</span><input id="rdtReduceMotion" type="checkbox"></label>
+            <p class="muted">取消勾选时遵循系统设置。轨迹播放和手动旋转不受影响。</p>`);
         const reminders=panel('clock','提醒与后台检查',`<section>
             <h3>密钥提醒</h3>
             <p class="muted">默认在到期前 7 天、1 天和当天提醒，可在连接设置中修改。提醒使用本机时间，系统省电模式可能延后通知。</p>

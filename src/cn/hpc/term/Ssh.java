@@ -252,16 +252,21 @@ public final class Ssh implements AutoCloseable {
         // echoed into the terminal. `~` expands in the shell's own environment.
         try {
             String home = exec(id, "pwd", 15000).trim();
-            if (home.startsWith("/")) ptyCwd = home;
+            if (home.startsWith("/")) setPtyCwd(home);
         } catch (Exception ignored) {}
         if (startDir != null && !startDir.isEmpty()) {
             writePty("cd -- " + shellQuote(startDir) + "\n");
-            ptyCwd = startDir;
+            setPtyCwd(startDir);
         }
     }
 
     /** Record the cwd after an explicit directory change initiated by the UI. */
-    public void setPtyCwd(String dir) { if (dir != null && dir.startsWith("/")) ptyCwd = dir; }
+    public synchronized void setPtyCwd(String dir) {
+        // Once this shell publishes OSC 7, never replace its report with a
+        // speculative directory derived from command input.
+        if (!ptyReportsCwd && dir != null && (dir.isEmpty() || dir.startsWith("/"))) ptyCwd = dir;
+    }
+    public synchronized boolean ptyReportsCwd() { return ptyReportsCwd; }
 
     private void connectPtyChannel(String id) throws Exception {
         Session s = session(id);
@@ -285,7 +290,7 @@ public final class Ssh implements AutoCloseable {
         pty = null; ptyIn = null; ptyOut = null; ptyServer = "";
         ptyBacklog.setLength(0); ptyBacklogSeq = 0;
         ptyDecoder.reset(); ptyBytes.clear(); ptyEof = false;
-        ptyCwd = ""; pendingOsc = "";
+        ptyCwd = ""; ptyReportsCwd = false; pendingOsc = "";
     }
 
     public synchronized void writePty(String data) throws Exception {
@@ -343,6 +348,7 @@ public final class Ssh implements AutoCloseable {
 
     /** Working directory last advertised by the remote shell via OSC 7. */
     private volatile String ptyCwd = "";
+    private boolean ptyReportsCwd;
     private String pendingOsc = "";
     private static final String CWD_OSC = "\u001b]7;";
 
@@ -383,7 +389,10 @@ public final class Ssh implements AutoCloseable {
             String path = uri.substring(p);
             try { path = java.net.URLDecoder.decode(path.replace("+", "%2B"), StandardCharsets.UTF_8); }
             catch (IllegalArgumentException ignored) {}
-            if (path.startsWith("/")) ptyCwd = path;
+            if (path.startsWith("/") && path.indexOf('\0') < 0 && path.indexOf('\n') < 0 && path.indexOf('\r') < 0) {
+                ptyCwd = path;
+                ptyReportsCwd = true;
+            }
         }
     }
 

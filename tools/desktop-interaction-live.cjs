@@ -44,6 +44,12 @@ module.exports=async({cdp,size,lang,settle,wait,pair,capture,assert,sid,root,sou
         assert.ok(await cdp.eval(view)===initial,'Home resets pose');
         await key('ArrowRight');
         assert.ok(await cdp.eval(view)!==initial,'arrow rotates');
+        for (const name of ['NaCl','CsCl','ZnS']){
+            await hit('#modelSwitch');
+            assert.equal(await cdp.eval(get('#modelName')+'.innerText'),name);
+            assert.equal((await cdp.eval(view))===initial,name==='ZnS','preview '+name);
+            await capture('example-'+name);
+        }
         await hit('#homeLanguage');await wait('English shortcut','document.documentElement.lang==="en"');
         await hit('#homeLanguage');await wait('Chinese shortcut','document.documentElement.lang==="zh-CN"');
         for(const kind of ['files','folder']){

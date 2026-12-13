@@ -132,7 +132,6 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
         const index=active?.id-rows()[0]?.id;
         return rowPoint('VASP',activeRun,index,active,caseVersion?.());
     });
-    if(caseControls)recordCard.append(caseControls.bar);
     const statsCard=el('section','vout-panel'),statsText=el('p','vout-caption'),histogram=el('canvas','vout-histogram');
     histogram.setAttribute('aria-label','所选时间范围的瞬时温度分布');
     const rangeStats=el('dl','vout-readings');
@@ -152,6 +151,7 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
     const compactRecord=el('p','vout-compact-record');
     compactRecord.setAttribute('aria-live','polite');
     chart.append(tabs,chartHeader,atomControls,legend,compactRecord,canvas,reading,chartTip,range,exportCard);
+    if(caseControls)canvas.after(caseControls.bar);
     const columns=el('div','vout-columns'); columns.append(chart,aside);
     plotWidthControl(columns,chartHeader);
     const top=el('div','vout-top');top.append(heading,metadata,scan);

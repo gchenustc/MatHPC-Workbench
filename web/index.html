@@ -126,11 +126,14 @@ body.term-fs main{margin-left:0;padding:0}
 <link rel="stylesheet" href="interface/science.css">
 <link rel="stylesheet" href="structure/inspector.css">
 <link rel="stylesheet" href="structure/workflows.css">
+<link rel="stylesheet" href="interface/refinement.css">
 <script src="interface/symbols.js"></script>
+<script src="interface/quick-access.js"></script>
 <script src="interface/crystal.js"></script>
 <script src="interface/shell.js"></script>
 <script src="interface/preferences.js"></script>
 <script src="interface/reader.js"></script>
+<script src="interface/scheduler.js"></script>
 <main id="app"></main><nav class="nav" id="nav"></nav><div id="modal"></div><div id="messages"></div><script src="i18n/locale.js"></script><script src="vendor/xterm.js"></script><script src="vendor/addon-fit.js"></script><script>
 'use strict';
 // Theme: follow the OS by default, but let the user pin light/dark in the sidebar.
@@ -208,6 +211,7 @@ let db = {
     pending = new Map(),
     filter = '',
     sort = 'name',
+    descending = false,
     hidden = false,
     limit = 100,
     imported = false,
@@ -1225,9 +1229,16 @@ function renderFiles() {
       </div>
       <div class="rdt-file-query">
         <div class="rdt-search" data-glyph="search"><input type="search" id="filter" aria-label="筛选当前目录" title="筛选当前目录 (Ctrl+F)" placeholder="筛选当前目录，例如 GPa、OUTCAR" value="${esc(filter)}"></div>
-        <div id="logs"></div>
+        <div id="logs" role="group" aria-label="算例与分析"></div>
       </div>
-      <div id="selectionTools"></div><div id="fileList"></div><button id="more" data-glyph="down" style="width:100%;margin-top:14px">加载更多</button>`;
+      <div id="selectionTools"></div>
+      <div class="rdt-file-head">
+        <div><button type="button" data-order="name">名称</button>
+          <span id="fileCount" role="status" data-rdt-verbatim title="匹配项 / 已读取项"></span></div>
+        <button type="button" data-order="size">大小</button>
+        <button type="button" data-order="time">修改时间</button>
+      </div>
+      <div id="fileList"></div><button id="more" data-glyph="down" style="width:100%;margin-top:14px">加载更多</button>`;
     $('#currentStar').onclick = () => toggleFav(path);
     $('#home').onclick = () => task(async () => {
         const server = serverId;
@@ -1287,10 +1298,16 @@ function renderFiles() {
         limit = 100;
         drawFiles();
     };
-    $('#sort').onclick = () => {
-        sort = sort === 'name' ? 'time' : sort === 'time' ? 'size' : 'name';
-        renderFiles();$('#sort')?.focus({preventScroll:true});
+    const setOrder=(key,direction=key!=='name')=>{
+        sort=key;descending=direction;
+        $('#sort span').textContent=sort==='name'?'名称':sort==='size'?'大小':'时间';
+        drawFiles();
     };
+    for(const control of document.querySelectorAll('.rdt-file-head [data-order]')){
+        const key=control.dataset.order;
+        control.onclick=()=>setOrder(key,sort===key?!descending:key!=='name');
+    }
+    $('#sort').onclick=()=>setOrder(sort==='name'?'time':sort==='time'?'size':'name');
     $('#hidden').onclick = () => {
         hidden = !hidden;
         renderFiles();$('#hidden')?.focus({preventScroll:true});
@@ -1305,7 +1322,7 @@ function renderFiles() {
     summary.onclick=()=>openCaseSummary(serverId,path,entries,directoryTruncated,new Set(selectedPaths));
     $('#logs').append(summary);
     const events=document.createElement('button');
-    events.dataset.glyph='history';events.textContent='算例时间线';
+    events.className='rs-open-timeline';events.dataset.glyph='history';events.textContent='算例时间线';
     events.onclick=()=>openCaseTimeline(serverId,path);
     $('#logs').append(events);
     if(entries.some(e=>!e.dir && !e.link && e.name==='mathpc-batch.json')){
@@ -1316,14 +1333,15 @@ function renderFiles() {
     let logs = entries.filter(e => !e.dir && (isVaspOutput(e.name) || /^(OSZICAR|log\.lammps)$/.test(e.name) || /^slurm-.*\.out$/.test(e.name)));
     if (entries.some(entry=>!entry.dir && /^(?:OUTCAR|OSZICAR|INCAR|XDATCAR|CONTCAR|POSCAR|cp2k|log\.lammps|in)(?:[._-]|$)|\.(?:inp|log|out|xyz|lammpstrj)$/i.test(entry.name))) {
         const caseHome=document.createElement('button');
-        caseHome.dataset.glyph='cube';caseHome.textContent='打开算例主页';
+        caseHome.className='rdt-case-open';caseHome.dataset.glyph='cube';caseHome.textContent='打开算例主页';
         caseHome.onclick=()=>void openCase(serverId,path);
-        $('#logs').append(caseHome);
+        $('#logs').prepend(caseHome);
     }
     if (logs.length) {
         let b = document.createElement('button');
         b.textContent = '查看计算输出 · ' + logs.length + ' 个文件 ↗';
         b.dataset.glyph='chart';
+        b.className='rdt-logs-open';
         b.onclick = () => {
             sheet('<div id="logChoices"></div>');
             $('#sheetTitle').textContent = '选择计算输出';
@@ -1345,21 +1363,42 @@ function renderFiles() {
     showFileSystemCapacity($('#fileSystemCapacity'),serverId,path);
 }
 
+const fileNames=new Intl.Collator('zh-CN',{numeric:true});
+
 function drawFiles() {
-    let list = entries.filter(e => (hidden || !e.name.startsWith('.')) && e.name.toLowerCase().includes(filter.toLowerCase())).sort((a, b) => Number(b.dir) - Number(a.dir) || (sort === 'time' ? b.modified - a.modified : sort === 'size' ? b.size - a.size : a.name.localeCompare(b.name, 'zh-CN', {
-        numeric: true
-    })));
+    const query=filter.toLowerCase();
+    const list=entries.filter(e=>(hidden || !e.name.startsWith('.')) && (!query || e.name.toLowerCase().includes(query)));
+    list.sort((a,b)=>{
+        if(!!a.dir!==!!b.dir)return a.dir?-1:1;
+        const cmp=sort==='time'?a.modified-b.modified:sort==='size'?a.size-b.size:0;
+        return (cmp || fileNames.compare(a.name,b.name))*(descending?-1:1);
+    });
+    $('#fileCount').textContent=list.length+' / '+entries.length+(directoryTruncated?'+':'');
+    for(const control of document.querySelectorAll('.rdt-file-head [data-order]')){
+        const active=control.dataset.order===sort;
+        control.setAttribute('aria-pressed',String(active));
+        if(active)control.dataset.direction=descending?'desc':'asc';
+        else delete control.dataset.direction;
+        control.title=window.rdtLocale.text(active && !descending?'按降序排列':'按升序排列');
+        if(!active && control.dataset.order!=='name')control.title=window.rdtLocale.text('按降序排列');
+    }
     $('#fileList').innerHTML = '';
     if (!list.length) $('#fileList').innerHTML = '<div class="empty">' + (filter ? '没有匹配的文件' : '此目录没有可显示的文件') + '</div>';
+    const rows=document.createDocumentFragment();
     list.slice(0, limit).forEach(e => {
         let p = join(path, e.name),
             r = document.createElement('div');
         r.className = 'file row';
         const saved=e.dir && favorite(p),action=e.dir?'收藏目录':'文件操作';
-        r.innerHTML = `<div class="symbol" aria-hidden="true" data-glyph="${rdtDesk.fileIcon(e.name,e.dir,e.link)}"></div><button class="open"><div class="fileName" data-rdt-verbatim>${esc(middleName(e.name))}</div><div class="meta">${e.dir?'文件夹':size(e.size)} · ${date(e.modified)}</div></button><button class="star" data-glyph="${e.dir?(saved?'saved':'star'):'dots'}" aria-label="${action}" title="${action}"></button>`;
+        r.innerHTML = `<div class="symbol" aria-hidden="true" data-glyph="${rdtDesk.fileIcon(e.name,e.dir,e.link)}"></div><button class="open"><div class="fileName" data-rdt-verbatim>${esc(middleName(e.name))}</div><div class="meta"><span>${e.dir?'文件夹':size(e.size)}</span><span data-rdt-verbatim>${date(e.modified)}</span></div></button><button class="star" data-glyph="${e.dir?(saved?'saved':'star'):'dots'}" aria-label="${action}" title="${action}"></button>`;
         if(e.dir)r.querySelector('.star').setAttribute('aria-pressed',String(!!saved));
         const openEntry=()=>e.dir || e.link ? openDir(serverId, p) : openFile(serverId, p);
         const openButton=r.querySelector('.open');
+        if(middleName(e.name)!==e.name){
+            const label=r.querySelector('.fileName');
+            label.title=e.name;
+            label.setAttribute('aria-label',e.name);
+        }
         if (multiMode) {
             const check=document.createElement('input');
             const syncSelection=()=>{
@@ -1397,8 +1436,9 @@ function drawFiles() {
         };
         r.querySelector('.star').onclick = () => e.dir ? toggleFav(p) : fileMenu(p);
         r.draggable = false;
-        $('#fileList').append(r);
+        rows.append(r);
     });
+    $('#fileList').append(rows);
     $('#more').classList.toggle('hidden', list.length <= limit);
 }
 
@@ -4279,18 +4319,23 @@ function jobCoreHours(cpuTime,cpus,elapsed) {
     if (seconds!==null) return seconds/3600;
     return Number.isSafeInteger(cores) && cores>0 ? cores*hoursFromElapsed(elapsed) : 0;
 }
-// JobName can itself contain delimiters. The other fields in these three
-// scheduler formats have fixed positions relative to the end of the row.
-function slurmFields(line,width) {
-    const fields=line.split('|');
-    if (fields.length<width || !/^\s*\d/.test(fields[0])) return null;
-    return [fields[0].trim(),fields.slice(1,fields.length-width+2).join('|').trim(),
-        ...fields.slice(2-width).map(v=>v.trim())];
+function schedulerNotes(target,parsed){
+    if(!parsed.notes.length)return;
+    const box=document.createElement('details');
+    box.className='rdt-scheduler-notes';
+    const summary=document.createElement('summary');
+    summary.textContent=parsed.truncated?'调度器输出已截断，统计不完整。查看原文':
+        parsed.rows.length?'部分输出未计入统计。查看调度器原文':'未识别到有效作业行。查看调度器原文';
+    const pre=document.createElement('pre');
+    pre.dataset.rdtVerbatim='';pre.textContent=parsed.notes.join('\n');
+    box.append(summary,pre);box.open=!parsed.rows.length;
+    target.prepend(box);
 }
 function slurmDate(value) {
     // Treat the server's wall clock as a calendar, independent of desktop time zone.
     if (!/^\d{4}-\d\d-\d\d(?:T\d\d:\d\d(?::\d\d)?)?$/.test(value)) return NaN;
-    return Date.parse(value+(value.length===10 ? 'T00:00:00Z' : 'Z'));
+    const date=Date.parse(value+(value.length===10 ? 'T00:00:00Z' : 'Z'));
+    return Number.isFinite(date) && new Date(date).toISOString().startsWith(value)?date:NaN;
 }
 function splitJobHours(byDay,start,end,elapsed,hours) {
     const add=(day,h)=>{
@@ -4350,17 +4395,18 @@ async function jobUsage(srvId, kind, start, end) {
             '<pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto">' + esc((r && r.text) || '') + '</pre></div>';
         return;
     }
-    const rows = String((r && r.text) || '').trim().split('\n').filter(Boolean);
+    const parsed=rdtScheduler.parse(r?.text,'slurm');
+    const rows=parsed.rows;
+    if(!rows.length && parsed.notes.length){target.replaceChildren();schedulerNotes(target,parsed);return;}
     if (!rows.length) {
         target.innerHTML = '<div class="card"><p>该时间段内没有作业记录。</p></div>';
         return;
     }
     let total = 0, counted = 0;
     const byDay = new Map();
-    rows.forEach(line => {
+    rows.forEach(a=>{
         // JobID|JobName|State|Start|End|Elapsed|AllocNodes|AllocCPUS|CPUTime
-        const a=slurmFields(line,9);
-        if (!a || a[2]==='PENDING') return;
+        if(rdtScheduler.status('slurm',a[2]).queued)return;
         const [,,,start,end,elapsed,,cpus,cpuTime]=a;
         const h=jobCoreHours(cpuTime,cpus,elapsed);
         total += h; counted++;
@@ -4368,6 +4414,7 @@ async function jobUsage(srvId, kind, start, end) {
     });
     if (!counted) {
         target.textContent='该时间段内没有作业记录。';
+        schedulerNotes(target,parsed);
         return;
     }
     const days = Array.from(byDay.entries()).filter(e => e[0] !== '未知')
@@ -4383,6 +4430,7 @@ async function jobUsage(srvId, kind, start, end) {
       <span class="muted">${fmtNum(v.hours, 1)} 核时 · ${v.jobs} 个作业</span></div>
       <div class="pbar"><div class="pfill" style="width:${Math.round(v.hours / maxH * 100)}%"></div></div></div>`).join('');
     target.innerHTML = html;
+    schedulerNotes(target,parsed);
 }
 
 function jobsPage() {
@@ -4428,12 +4476,32 @@ function jobsPage() {
         for(const b of document.querySelectorAll('[data-usage],#usageCustom'))
             b.setAttribute('aria-pressed',String(b===choice));
     }
-    function jobCard(status){
+    function jobCard(kind,status){
         const card=document.createElement('div');card.className='card';
-        const state=String(status).toUpperCase();
-        card.dataset.state=/^(R|RUNNING|COMPLETED|C)$/.test(state)?'ok':
-            /^(Q|PENDING|HELD|H|SUSPENDED)$/.test(state)?'waiting':
-            /^(FAILED|TIMEOUT|CANCELLED|NODE_FAIL|OUT_OF_MEMORY)/.test(state)?'issue':'unknown';
+        card.dataset.state=rdtScheduler.status(kind,status).color;
+        return card;
+    }
+    function showCards(target,parsed,create){
+        let offset=0;
+        const more=document.createElement('button');
+        more.className='rdt-jobs-more';more.dataset.glyph='down';more.textContent='显示更多';
+        const batch=()=>{
+            const list=document.createDocumentFragment();
+            for(const row of parsed.rows.slice(offset,offset+100))list.append(create(row));
+            offset+=100;
+            if(offset<parsed.rows.length)list.append(more);
+            else more.remove();
+            target.append(list);
+        };
+        more.onclick=batch;
+        batch();schedulerNotes(target,parsed);
+    }
+    function addDetail(card,server,kind,job,name){
+        const b=document.createElement('button');
+        b.dataset.glyph='right';b.textContent='详情 / 操作';
+        if(rdtScheduler.actionable(kind,job))b.onclick=()=>jobDetail(server,kind,job,name);
+        else {b.disabled=true;b.textContent='组合任务';b.title='请使用单个作业号查看详情。';}
+        card.append(b);
         return card;
     }
     db.servers.forEach(s => {
@@ -4485,13 +4553,16 @@ function jobsPage() {
         const target=$('#jobsResult'), request=++jobsRequest;
         const current=()=>target.isConnected && page==='jobs' && request===jobsRequest &&
             $('#jobServer').value===id && $('#scheduler').value===kind;
+        delete target.dataset.rdtVerbatim;
+        target.textContent=action==='jobs'?'正在查询队列…':'正在查询历史作业…';
+        $('#jobsSummary').replaceChildren();
         target.setAttribute('aria-busy','true');
         for (const btn of [$('#loadJobs'),$('#historyJobs')])
             btn.setAttribute('aria-busy',String((btn.id==='loadJobs')===(action==='jobs')));
         try {
             const r=await rpc(action,{server:id,scheduler:kind});
             if (current()) return {target,r};
-        } catch (error) {if (current()) toast(error.message);} finally {
+        } catch (error) {if(current()){target.textContent=error.message;target.dataset.rdtVerbatim="";}} finally {
             if (current()) {
                 target.removeAttribute('aria-busy');
                 for(const btn of [$('#loadJobs'),$('#historyJobs')])btn.removeAttribute('aria-busy');
@@ -4506,17 +4577,16 @@ function jobsPage() {
         if (!result) return;
         const {target,r}=result; target.innerHTML = ''; $('#jobsSummary').innerHTML = '';
         if (!r.text.trim()) { target.textContent = '没有查询到历史作业'; return; }
-        if (kind === 'pbs') { let pre = document.createElement('pre'); pre.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere'; pre.textContent = r.text; target.appendChild(pre); return; }
-        let totalCh = 0, rows = 0;
-        r.text.trim().split('\n').forEach(line => {
-            // JobID|JobName|State|ExitCode|Elapsed|Partition|AllocNodes|AllocCPUS|NodeList|CPUTime
-            const a=slurmFields(line,10);
-            if (!a) return;
-            let nodes = a[6], cpus = a[7], nodeList = a[8], cpuTime = a[9];
-            const ch=jobCoreHours(cpuTime,cpus,a[4]);
-            totalCh += ch; rows++;
-            let per = (Number(nodes) || 0) > 0 ? Math.round((Number(cpus) || 0) / Number(nodes)) : (Number(cpus) || 0);
-            const d=jobCard(a[2]);
+        if(kind==='pbs')return showPbsJobs(target,r.text,id,'没有查询到历史作业');
+        const parsed=rdtScheduler.parse(r.text,kind,10);
+        const rows=parsed.rows.length;
+        const hours=a=>rdtScheduler.status('slurm',a[2]).queued ? 0 : jobCoreHours(a[9],a[7],a[4]);
+        const totalCh=parsed.rows.reduce((sum,a)=>sum+hours(a),0);
+        showCards(target,parsed,a=>{
+            const [,,,,,,nodes,cpus,nodeList]=a;
+            const ch=hours(a);
+            const per=Number(nodes)>0 ? fmtNum(Number(cpus)/Number(nodes),2) : (Number(cpus)||0);
+            const d=jobCard(kind,a[2]);
             let h = document.createElement('h3'); h.dataset.rdtVerbatim=''; h.textContent = (a[1] || '作业') + ' · ' + (a[0] || '');
             let x = document.createElement('p');
             x.textContent = [a[2], a[3] ? '退出码 ' + a[3] : '', a[5] ? '分区 ' + a[5] : '',
@@ -4527,13 +4597,30 @@ function jobsPage() {
             if (nodeList && nodeList !== 'None' && nodeList !== '(null)') {
                 let nl = document.createElement('p'); nl.className = 'muted'; nl.textContent = '节点：' + nodeList; d.appendChild(nl);
             }
-            let b = document.createElement('button'); b.dataset.glyph='right'; b.textContent = '详情 / 操作';
-            b.onclick = () => jobDetail(id, kind, a[0], a[1]);
-            d.appendChild(b); target.appendChild(d);
+            return addDetail(d,id,kind,a[0],a[1]);
         });
-        if (rows) $('#jobsSummary').innerHTML = `<div class="card"><h3>本页合计</h3><p>${rows} 个作业 · 核时合计 <strong>${fmtNum(totalCh, 1)}</strong></p></div>`;
+        if (rows) $('#jobsSummary').innerHTML = `<div class="card"><h3>历史合计</h3><p>${rows} 个作业 · 核时合计 <strong>${fmtNum(totalCh, 1)}</strong></p></div>`;
     };
 
+    function showPbsJobs(target,text,server,empty){
+        const parsed=rdtScheduler.parse(text,'pbs');
+        if(!parsed.rows.length && !parsed.notes.length){target.textContent=empty;return;}
+        showCards(target,parsed,([id,name,user,elapsed,state,queue])=>{
+            const d=jobCard('pbs',state);
+            const h=document.createElement('h3');h.dataset.rdtVerbatim='';h.textContent=name+' · '+id;
+            const x=document.createElement('p');
+            // Some PBS installations display hours:minutes, others minutes:seconds.
+            // Preserve the original two-part notation.
+            for(const [label,value] of [['状态',state],['队列',queue],['用时',elapsed]]){
+                if(x.childNodes.length)x.append(' · ');
+                const key=document.createElement('span'),valueBox=document.createElement('span');
+                key.textContent=label;valueBox.dataset.rdtVerbatim='';valueBox.textContent=value;
+                x.append(key,' ',valueBox);
+            }
+            d.append(h,x);
+            return addDetail(d,server,'pbs',id,name);
+        });
+    }
     $('#loadJobs').onclick = async () => {
         let id = $('#jobServer').value;
         if (!id) {toast('请先添加服务器');return;}
@@ -4542,35 +4629,24 @@ function jobsPage() {
         if (!result) return;
         const {target,r}=result; target.innerHTML=''; $('#jobsSummary').innerHTML='';
         if (!r.text.trim()) { target.textContent = '没有查询到排队或运行中的作业'; return; }
-        if (kind === 'pbs') {
-            let matched = 0;
-            r.text.split('\n').forEach(line => {
-                let m = line.trim().match(/^(\d+(?:\[\d*\])?(?:\.[\w-]+)*)\s+(\S+)\s+(\S+)\s+(\S+)\s+([A-Za-z])\s+(\S+)/);
-                if (!m) return; matched++;
-                const d=jobCard(m[5]);
-                let h = document.createElement('h3'); h.dataset.rdtVerbatim=''; h.textContent = m[2] + ' · ' + m[1];
-                let x = document.createElement('p'); x.textContent = '状态 ' + m[5] + ' · 队列 ' + m[6] + ' · 用时 ' + elapsedLabel(m[4]);
-                let b = document.createElement('button'); b.dataset.glyph='right'; b.textContent = '详情 / 操作';
-                b.onclick = () => jobDetail(id, kind, m[1], m[2]);
-                d.appendChild(h); d.appendChild(x); d.appendChild(b); target.appendChild(d);
-            });
-            if (!matched) { let pre = document.createElement('pre'); pre.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere'; pre.textContent = r.text; target.appendChild(pre); }
-            return;
+        if(kind==='pbs')return showPbsJobs(target,r.text,id,'没有查询到排队或运行中的作业');
+        const parsed=rdtScheduler.parse(r.text,kind);
+        const tasks=parsed.rows.map(a=>{
+            const {queued,occupied}=rdtScheduler.status(kind,a[2]);
+            const n=Number(a[4])||0,c=Number(a[6])||0;
+            const ch=queued ? 0 : c*hoursFromElapsed(a[7]);
+            return {a,n,c,ch,queued,occupied};
+        });
+        let totNodes=0,totCpus=0,totCh=0,count=0,pending=0;
+        for(const {queued,occupied,n,c,ch} of tasks){
+            if(queued)pending++;
+            else if(occupied){totNodes+=n;totCpus+=c;totCh+=ch;count++;}
         }
-        let totNodes = 0, totCpus = 0, totCh = 0, count = 0, pending = 0;
-        r.text.trim().split('\n').forEach(line => {
-            // %i|%.60j|%T|%.24P|%D|%.80N|%C|%M|%b
-            const a=slurmFields(line,9);
-            if (!a) return;
-            let nodeList = a[5] || '', elapsed = a[7] || '';
-            let n = Number(a[4]) || 0;
-            let c = Number(a[6]) || Number((String(a[8] || '').match(/cpu=(\d+)/) || [])[1]) || 0;
-            let per = n > 0 ? Math.round(c / n) : c;
-            const queued=a[2]==='PENDING';
-            let ch = queued ? 0 : c * hoursFromElapsed(elapsed);
-            if (queued) pending++;
-            else {totNodes += n; totCpus += c; totCh += ch; count++;}
-            const d=jobCard(a[2]);
+        const excluded=tasks.length-count-pending;
+        showCards(target,{...parsed,rows:tasks},({a,n,c,ch,queued})=>{
+            const nodeList=a[5],elapsed=a[7];
+            const per=n && c?fmtNum(c/n,2):0;
+            const d=jobCard(kind,a[2]);
             let h = document.createElement('h3'); h.dataset.rdtVerbatim=''; h.textContent = (a[1] || '作业') + ' · ' + (a[0] || '');
             let x = document.createElement('p');
             x.textContent = [a[2], a[3] ? '分区 ' + a[3] : '',
@@ -4581,12 +4657,11 @@ function jobsPage() {
             if (nodeList && nodeList !== 'None' && nodeList !== '(null)') {
                 let nl = document.createElement('p'); nl.className = 'muted'; nl.textContent = '节点：' + nodeList; d.appendChild(nl);
             }
-            let b = document.createElement('button'); b.dataset.glyph='right'; b.textContent = '详情 / 操作';
-            b.onclick = () => jobDetail(id, kind, a[0], a[1]);
-            d.appendChild(b); target.appendChild(d);
+            return addDetail(d,id,kind,a[0],a[1]);
         });
-        if (count || pending) $('#jobsSummary').innerHTML = `<div class="card"><h3>合计占用</h3><p>${count} 个作业 · ${totNodes} 节点 · ${totCpus} 核 · 核时合计 <strong>${fmtNum(totCh, 1)}</strong></p>
-            ${pending ? '<p class="muted">排队中 <strong>'+pending+'</strong> · 申请资源未计入占用</p>' : ''}</div>`;
+        if (tasks.length) $('#jobsSummary').innerHTML = `<div class="card"><h3>合计占用</h3><p>${count} 个作业 · ${totNodes} 节点 · ${totCpus} 核 · 核时合计 <strong>${fmtNum(totCh, 1)}</strong></p>
+            ${pending ? '<p class="muted">排队中 <strong>'+pending+'</strong> · 申请资源未计入占用</p>' : ''}
+            ${excluded ? '<p class="muted">其他状态未计入占用 · <strong>'+excluded+'</strong></p>' : ''}</div>`;
     };
 }
 
@@ -4706,7 +4781,7 @@ function jobDetail(id, kind, job, name) {
             function add(label,fn) {
                 const b=document.createElement('button');
                 b.textContent=label;b.onclick=fn;
-                b.dataset.glyph=({'关注作业':'star','取消关注':'saved','打开工作目录':'folderOpen','查看输出':'chart','取消作业':'stop'})[label];
+                b.dataset.glyph=({'关注作业':'star','取消关注':'saved','打开工作目录':'folderOpen','查看输出':'chart','算例时间线':'history','取消作业':'stop'})[label];
                 if (label==='取消作业')b.className='danger';
                 $('#jobActions').appendChild(b);
             }
@@ -4716,7 +4791,7 @@ function jobDetail(id, kind, job, name) {
                 const result = await rpc(watched ? 'unwatchJob' : 'watchJob', {server: id, id: job, name, scheduler: kind, watch: true});
                 ++watchGeneration;
                 db.watched = result.watched || [];
-                closeSheet(); if (page === 'home') renderWatchedHome();
+                if(host.isConnected)closeSheet(); if (page === 'home') renderWatchedHome();
                 toast('关注设置已更新'); scheduleWatch(true);
             }));
             if (work && work.startsWith('/')) add('打开工作目录', () => { closeSheet(); openDir(id, work); });
@@ -4728,7 +4803,18 @@ function jobDetail(id, kind, job, name) {
                 add('算例时间线',()=>{closeSheet();openCaseTimeline(id,folder,event);});
             }
             if (out && out.startsWith('/') && !out.includes('%')) add('查看输出', () => { closeSheet(); openFile(id, out); });
-            add('取消作业', () => { if (!confirm('确认取消作业 ' + job + ' · ' + name + '？')) return; task(async () => { await rpc('jobCancel', { server: id, scheduler: kind, id: job }); closeSheet(); toast('取消请求已发送，请刷新状态'); }); });
+            if(rdtScheduler.status(kind,state).cancel)add('取消作业',event=>{
+                if(!confirm('确认取消作业 '+job+' · '+name+'？'))return;
+                const control=event.currentTarget;
+                control.disabled=true;
+                task(async()=>{
+                    try{
+                        await rpc('jobCancel',{server:id,scheduler:kind,id:job});
+                        if(host.isConnected)closeSheet();
+                        toast('取消请求已发送，请刷新状态');
+                    }finally{if(control.isConnected)control.disabled=false;}
+                });
+            });
         }
     });
 }
@@ -4836,6 +4922,7 @@ function editorSheet(id,p,r){
 }
 function settings() {
     $('#app').innerHTML = title('MatHPC Workbench', '设置', '<button id="addSettings" data-glyph="plus" class="primary">添加服务器</button>') + rdtPreferences.settings(db);
+    window.rdtQuick.settings($('#rdtReduceMotion'));
     if (window.rdtNative?.setUiScale) {
         const row=document.createElement('div');
         row.className='row rdt-ui-scale';
@@ -5109,6 +5196,7 @@ let termReady = false;
 let termGeneration = 0;
 let termConnecting = false;
 let termRead, termCwdRead;
+let termReadFailures=0,termDeferredUntil=0,termPausedByUser=false,termDirGeneration=0;
 let termQueue=Promise.resolve();
 
 function queueTerminal(run) {
@@ -5159,8 +5247,8 @@ function termEnsure() {
         queueTerminal(async()=>{
             if (generation!==termGeneration || !termReady) return;
             await rpc('ptyInput',{server,data:d});
-            if (generation===termGeneration) await termTrackTyped(d);
-        }).catch(()=>{});
+            if (generation===termGeneration) await termTrackTyped(d,generation);
+        }).catch(()=>{if(generation===termGeneration && termReady)toast('终端输入发送失败，请检查连接。');});
     });
     // Keep the PTY's idea of the window size in sync with the rendered grid.
     term.onResize(({cols, rows}) => {
@@ -5217,10 +5305,11 @@ function termStartPolling() {
 function termStopPolling() { clearInterval(termPollTimer); termPollTimer = null; }
 
 function termPull() {
-    if (!termReady || !term || termRead) return;
+    if (!termReady || !term || termRead || performance.now()<termDeferredUntil) return;
     const generation=termGeneration;
     termRead=rpc('ptyRead',{}).then(r=>{
         if (generation!==termGeneration) return;
+        termReadFailures=0;
         if (r.data) term.write(r.data);
         if (r.alive) termCwdTick();
         else {
@@ -5228,7 +5317,12 @@ function termPull() {
             termStopPolling();
             term.write('\r\n\x1b[33m['+rdtLocale.text('终端会话已结束，点击「重新连接」可重开')+']\x1b[0m\r\n');
         }
-    }).catch(()=>{}).finally(()=>{termRead=null;});
+    }).catch(()=>{
+        if(generation!==termGeneration || !termReady)return;
+        if(++termReadFailures<3){termDeferredUntil=performance.now()+400*termReadFailures;return;}
+        termReady=false;termStopPolling();termShowState();
+        term.write('\r\n\x1b[33m['+rdtLocale.text('终端读取连续失败，请检查连接并重新连接。')+']\x1b[0m\r\n');
+    }).finally(()=>{termRead=null;});
 }
 
 function termShowState(){
@@ -5236,6 +5330,17 @@ function termShowState(){
     if(!state)return;
     state.dataset.status=termReady?'ready':termConnecting?'connecting':'idle';
     state.textContent=termReady?'已连接':termConnecting?'正在连接…':'未连接';
+    const server=$('#termServer').value;
+    $('#termConnect').hidden=termReady || termConnecting || termReadFailures>=3;
+    $('#termConnect').disabled=!server;
+    $('#termReconnect').hidden=!termReady && !termConnecting && termReadFailures<3;
+    $('#termReconnect').disabled=termConnecting || !server;
+    $('#termClose').disabled=!termReady && !termConnecting;
+    $('#termToFiles').disabled=$('#termPasteBtn').disabled=!termReady;
+    if(!termReady){
+        $('#termCwd').value='';
+        $('#termCwdKind').hidden=true;
+    }
 }
 async function terminalPage() {
     const selected=termReady || termConnecting ? termServerId : serverId;
@@ -5253,6 +5358,7 @@ async function terminalPage() {
           <div class="rdt-term-path">
             <label for="termCwd" class="muted" data-glyph="folder">当前目录</label>
             <input id="termCwd" readonly placeholder="(等待终端上报)" title="终端当前工作目录">
+            <span id="termCwdKind" class="muted" title="此路径由终端输入推测。进入目录失败或运行脚本时可能有误。" hidden>推测路径</span>
             <button id="termToFiles" data-glyph="folderOpen" class="small" title="在文件页打开这个目录">在文件打开</button>
           </div>
         </div>
@@ -5277,7 +5383,7 @@ async function terminalPage() {
     if($('#termAdd'))$('#termAdd').onclick=()=>editServer();
     termShowState();
     $('#termConnect').onclick = () => termConnect($('#termServer').value);
-    $('#termServer').onchange = () => { if (termReady || termConnecting) termConnect($('#termServer').value); };
+    $('#termServer').onchange = () => { if (termReady || termConnecting) termConnect($('#termServer').value); else termShowState(); };
     $('#termReconnect').onclick = () => termConnect($('#termServer').value);
     $('#termFitBtn').onclick = termDoFit;
     $('#termFull').onclick = termToggleFull;
@@ -5292,6 +5398,7 @@ async function terminalPage() {
         const generation=++termGeneration;
         termStopPolling();
         termReady = false;
+        termPausedByUser=true;termLastCwd='';
         termConnecting=false;termShowState();
         task(()=>queueTerminal(async()=>{
             await termRead;
@@ -5333,7 +5440,7 @@ async function terminalPage() {
     // Resume streaming. The PTY (and its cwd) stayed alive while we were away, so we must
     // restart polling and drain whatever the remote produced in the meantime.
     if (termReady) termStartPolling();
-    else if (!termConnecting && $('#termServer').value) {
+    else if (!termPausedByUser && !termConnecting && $('#termServer').value) {
         termConnect($('#termServer').value);
     }
 }
@@ -5397,11 +5504,9 @@ function termZoom(dir) {
 /** Display the shell's working directory in the terminal toolbar. */
 async function termRefreshCwd() {
     if (!termReady || termCwdRead) return;
-    const generation=termGeneration;
-    termCwdRead=termCurrentDir().then(cwd=>{
-        if (generation!==termGeneration || !cwd) return;
-        termLastCwd=cwd;
-        if ($('#termCwd')) $('#termCwd').value=cwd;
+    const generation=termGeneration,revision=termDirGeneration;
+    termCwdRead=termDirectorySnapshot().then(r=>{
+        if(generation===termGeneration && revision===termDirGeneration && r)termPaintDir(r);
     }).finally(()=>{termCwdRead=null;});
     return termCwdRead;
 }
@@ -5419,6 +5524,7 @@ async function termConnect(srv, startDir) {
     if (!srv) { toast('请先添加服务器'); return; }
     const t = termEnsure();
     const generation=++termGeneration;
+    termPausedByUser=false;termReadFailures=termDeferredUntil=0;
     termStopPolling();
     termReady = false;
     termConnecting=true;termShowState();
@@ -5461,10 +5567,7 @@ async function termGotoDir(srv, dir) {
             if (generation!==termGeneration) return;
             await rpc('ptyInput',{server:srv,data:'cd -- '+shellQuoteJs(dir)+'\n'});
             if (generation!==termGeneration) return;
-            await rpc('ptySetCwd',{cwd:dir});
-            if (generation!==termGeneration) return;
-            termLastCwd=dir;
-            if ($('#termCwd')) $('#termCwd').value=dir;
+            await termSuggestCwd(dir,generation);
         });
     } catch (e) { /* ignore: the caller may still reconnect */ }
 }
@@ -5475,16 +5578,23 @@ function shellQuoteJs(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; 
 // subshells, scripts) leave the field untouched rather than showing a wrong path.
 let termTypeBuf = '';
 let termLastCwd = '';
-async function termTrackTyped(chunk) {
-    for (const ch of String(chunk || '')) {
-        if (ch === '\r' || ch === '\n') {
-            const line = termTypeBuf.trim();
-            termTypeBuf = '';
-            if (line) await termApplyCd(line);
-        } else if (ch === '\u007f' || ch === '\b') {
-            termTypeBuf = termTypeBuf.slice(0, -1);
-        } else if (ch >= ' ') {
-            termTypeBuf += ch;
+async function termTrackTyped(chunk,generation=termGeneration) {
+    // Track only short, simple "cd" lines. Never keep arbitrary pasted
+    // commands, passwords, history navigation or escape/control sequences.
+    for(const ch of String(chunk || '')){
+        if(generation!==termGeneration)return;
+        if(ch==='\r' || ch==='\n'){
+            const line=termTypeBuf;
+            termTypeBuf='';
+            if(line)await termApplyCd(line.trim(),generation);
+        }else if(ch==='\x03' || ch==='\x15')termTypeBuf='';
+        else if(termTypeBuf===null)continue;
+        else if(ch==='\x7f' || ch==='\b')termTypeBuf=termTypeBuf.slice(0,-1);
+        else if(ch<' ' || termTypeBuf.length>=4096)termTypeBuf=null;
+        else{
+            termTypeBuf+=ch;
+            const trimmed=termTypeBuf.trimStart();
+            if(trimmed && trimmed!=='c' && !/^cd(?: |$)/.test(trimmed))termTypeBuf=null;
         }
     }
 }
@@ -5498,53 +5608,48 @@ function termNormPath(p) {
     }
     return (abs ? '/' : '') + out.join('/');
 }
-async function termApplyCd(line) {
-    // Only a bare `cd ...` is safe to model; anything else may change dirs invisibly.
-    const m = /^cd(?:\s+(.*))?$/.exec(line);
-    if (!m) return;
-    let arg = (m[1] || '').trim();
-    if ((arg.startsWith('"') && arg.endsWith('"')) || (arg.startsWith("'") && arg.endsWith("'"))) {
-        arg = arg.slice(1, -1);
+async function termApplyCd(line,generation=termGeneration){
+    const m=/^cd(?:\s+(.*))?$/.exec(line);
+    if(!m)return;
+    let arg=(m[1] || '').trim().replace(/^--\s+/,'');
+    const literal=/^'[^']+'$/.test(arg);
+    if(literal || /^"[^"]+"$/.test(arg))arg=arg.slice(1,-1);
+    if(!arg || arg.startsWith('-') || (!literal && /[~$`*?[\]{}&|;<>\\()'"]/.test(arg)) ||
+        (!arg.startsWith('/') && !termLastCwd))return termSuggestCwd('',generation);
+    await termSuggestCwd(termNormPath(arg.startsWith('/')?arg:termLastCwd+'/'+arg),generation);
+}
+function termPaintDir(result){
+    termLastCwd=result.cwd || '';
+    if($('#termCwd')){
+        $('#termCwd').value=termLastCwd;
+        $('#termCwdKind').hidden=!termLastCwd || result.reported!==false;
     }
-    // `cd`, `cd ~`, `cd -`: the shell decides the target, so ask it.
-    if (!arg || arg === '~' || arg === '-' || arg.includes('$')) {
-        try { await rpc('ptySetCwd', {cwd: ''}); } catch (e) {}
-        termRefreshCwdNow();
-        return;
-    }
-    const base = termLastCwd || (($('#termCwd') && $('#termCwd').value) || '');
-    const target = termNormPath(arg.startsWith('/') ? arg : (base ? base + '/' + arg : '/'));
-    if (!target) return;
-    termLastCwd = target;
-    try {
-        await rpc('ptySetCwd', {cwd: target});
-        const el = $('#termCwd'); if (el) el.value = target;
-    } catch (e) {}
 }
-async function termRefreshCwdNow() {
-    try {
-        const r = await rpc('ptyCwd', {});
-        const el = $('#termCwd');
-        if (el && r && r.cwd) { el.value = r.cwd; termLastCwd = r.cwd; }
-    } catch (e) {}
+async function termSuggestCwd(dir,generation){
+    if(!termReady || generation!==termGeneration)return;
+    const server=termServerId,revision=++termDirGeneration;
+    try{
+        const reply=await rpc('ptySetCwd',{server,cwd:dir});
+        if(generation===termGeneration && revision===termDirGeneration && termReady && reply?.alive!==false &&
+           (!reply?.server || reply.server===server))termPaintDir(reply?.cwd==null?{cwd:dir,reported:false}:reply);
+    }catch{}
 }
-
-/** Working directory as reported by the shell (OSC 7), falling back to the last known. */
-async function termCurrentDir() {
-    if (!termReady) return '';
-    const generation=termGeneration, server=termServerId;
-    try {
-        const r = await rpc('ptyCwd', {});
-        if (generation===termGeneration && termReady && r?.cwd && (!r.server || r.server===server) && r.alive!==false) return r.cwd;
-    } catch (e) {}
-    return '';
+async function termDirectorySnapshot(){
+    if(!termReady)return;
+    const generation=termGeneration,server=termServerId;
+    try{
+        const r=await rpc('ptyCwd',{});
+        if(generation===termGeneration && termReady && typeof r?.cwd==='string' &&
+           (!r.server || r.server===server) && r.alive!==false)return r;
+    }catch{}
 }
+async function termCurrentDir(){return (await termDirectorySnapshot())?.cwd || '';}
 
 /** Terminal -> file browser: open the folder the terminal is currently sitting in. */
 async function termOpenInFiles() {
-    const generation=termGeneration, owner=termServerId, origin=$('#termCwd');
+    const revision=termDirGeneration,generation=termGeneration, owner=termServerId, origin=$('#termCwd');
     const dir = await termCurrentDir();
-    if (generation!==termGeneration || !origin?.isConnected) return;
+    if (revision!==termDirGeneration || generation!==termGeneration || !origin?.isConnected) return;
     if (!dir) { toast('终端还没有上报当前目录'); return; }
     await openDir(owner,dir,true);
 }

@@ -2,6 +2,8 @@
 
 ## 当前迭代 · 2026-12-13
 
+- 桌面界面由 `web/interface/refinement.css`、`quick-access.js`、`crystal.js` 控制。`Ctrl+K` 保留编辑框、终端和工作台各自的按键。`scheduler.js` 区分 Slurm/PBS 队列和历史，显示未解析行及截断提示，按 100 条渲染。`Ssh.java` 优先使用 OSC 7 目录，手动断开不再随页面切换自动重连。`TransferChecks` 在 Windows 父目录无列举权、`toRealPath()` 抛出 AccessDeniedException 时，以已规范化的绝对路径参与身份校验，保留标记、文件属性与内容校验。受限和普通用户环境本地 SSH/SFTP 测试通过。界面验收见 `RDT_DESIGN_PAGE=interaction`、`quality`（搭配 `RDT_DESIGN_ONLY=1`）、`RDT_DEBUG_ONLY=1`。VASP 公开电子结构样本支持 `RDT_ELECTRONIC_SAMPLES`。
+
 - 科研绘图的 `plot-uncertainty.mjs`、`plot-error-controls.mjs` 支持横纵误差棒和重复样本统计。`plot-package.mjs` 按勾选曲线生成和校验 `.mathpc.zip`，仅识别本工具的未压缩 ZIP 结构，从数值表重绘，不执行包内代码或解析 SVG。`node --test tools/test_plot_archive.js` 和 `RDT_PHASE3_ONLY=1 RDT_FLOWS_ONLY=plot` 测了上下界、缺失值、SD/SEM、双语布局、SHA-256 异常、SVG 字节一致和 PNG。
 
 - `local-order.mjs` 用实际周期近邻、常规 CNA 和全邻居等权 Q₄/Q₆。`local-strain.mjs` 以参考近邻拟合形变梯度，输出 Green–Lagrange 分量、剪切、体积变化率和残差平方和。`local-environment*.mjs` 在独立线程逐帧统计，候选按相邻采样间标签的变化比例，逐原子对比固定参考帧。无效值为 NaN，须按元素、边界、ID 或确认行序核对。`node --test tools/test_local_environment.js` 与 `RDT_PHASE3_ONLY=1 RDT_FLOWS_ONLY=environment` 覆盖原胞、变胞、解缠、已知仿射变化、跳帧、着色与中英文。

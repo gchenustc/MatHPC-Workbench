@@ -283,8 +283,9 @@ test('manual vacuum measurement exports the selected interval and rejects potent
     assert.ok(Math.abs(slope.slope-.1)<1e-10);
     assert.match(slope.reason,/峰谷差/);
 });
+const publicData=process.env.RDT_ELECTRONIC_SAMPLES || path.resolve(__dirname,'../test-run/electronic-public');
 test('public spin EIGENVAL parses independently',async t=>{
-    const file=path.resolve(__dirname,'../test-run/electronic-public/EIGENVAL.ispin2.gz');
+    const file=path.resolve(publicData,'EIGENVAL.ispin2.gz');
     if (!fs.existsSync(file)) {t.skip('Public EIGENVAL fixture is optional.');return;}
     const data=zlib.gunzipSync(fs.readFileSync(file));
     const band=await read('band',data);
@@ -295,7 +296,7 @@ test('public spin EIGENVAL parses independently',async t=>{
 });
 
 test('public VASP 5.4.4 PROCAR keeps the projection table and ignores phase tables',async t=>{
-    const file=path.resolve(__dirname,'../test-run/electronic-public/PROCAR.new_format_5.4.4.gz');
+    const file=path.resolve(publicData,'PROCAR.new_format_5.4.4.gz');
     if (!fs.existsSync(file)) {t.skip('Public PROCAR fixture is optional.');return;}
     const text=zlib.gunzipSync(fs.readFileSync(file)).toString('utf8');
     const head=/# of k-points:\s*(\d+)\s*# of bands:\s*(\d+)/.exec(text);

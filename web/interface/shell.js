@@ -6,7 +6,6 @@
         ['terminal','终端'],['transfers','传输'],['settings','设置']];
     const railKey='rdt.sidebar.density';
     const narrow=matchMedia('(max-width: 1060px)');
-    const motion=matchMedia('(prefers-reduced-motion: reduce)');
     let disposeCrystal,active,previous;
     function releaseHome(){
         disposeCrystal?.();disposeCrystal=undefined;
@@ -17,10 +16,12 @@
         sidebar.setAttribute('aria-label','主导航');
         sidebar.innerHTML='<div class="brand"><img alt="" width="35" height="35" src="'+logo+'">'+
             '<span>MatHPC Workbench<small>SSH · 结构 · 作业 · 分析</small></span></div>'+
+            '<button id="quickAccess" type="button" aria-label="快速前往" title="快速前往">'+glyph('search')+'<span>快速前往</span><kbd>Ctrl K</kbd></button>'+
             '<div class="rdt-rail-pages"></div><div class="rdt-rail-tools">'+
             '<button type="button" class="theme-toggle"></button>'+
             '<button type="button" id="railToggle"></button></div>'+
             '<div class="foot">'+glyph('shield')+'<div><span data-rdt-verbatim></span><span>本地运行 · 数据仅存本机</span></div></div>';
+        sidebar.querySelector('#quickAccess').onclick=window.rdtQuick.open;
         const list=sidebar.querySelector('.rdt-rail-pages');
         for (const [id,label] of pages) {
             const entry=document.createElement('button');
@@ -53,11 +54,15 @@
     }
     function navigate(config){
         active=config;
+        window.rdtQuick.update(config);
         const {page,version,dark,toggleTheme}=config;
         if(page!=='home')releaseHome();
         const sidebar=document.getElementById('sidebar') || rail();
         const screen=document.getElementById('app');
         document.body.dataset.workspace=page;
+        const quick=sidebar.querySelector('#quickAccess');
+        quick.hidden=page==='structure';
+        quick.querySelector('kbd').hidden=page==='terminal';
         const selected=page==='downloads'?'transfers':page;
         for(const b of sidebar.querySelectorAll('[data-nav]')){
             const chosen=b.dataset.nav===selected;
@@ -72,11 +77,30 @@
         }
         theme.onclick=toggleTheme;
         sidebar.querySelector('.foot [data-rdt-verbatim]').textContent=version ? 'v'+version+' · ' : '';
-        if(page!==previous && !motion.matches && !['structure','reader','terminal'].includes(page))
+        if(page!==previous && !window.rdtQuick.limited() && !['structure','reader','terminal'].includes(page))
             screen.animate([{opacity:.68},{opacity:1}],{duration:155,easing:'ease-out'});
         previous=page;
     }
-    const tile=(key,icon,name,hint,action)=>'<button type="button" class="rdt-launch" data-start="'+key+'">'+
+    // Decorative sketches, never populated with a user's measurements.
+    const diagrams={
+        files:'<path d="M8 31 30 18 51 30 73 17 95 29 117 16M30 18V4M51 30V45L72 57M73 17V3M95 29V44L117 56M8 31V46L29 57"/>'+
+            '<g fill="currentColor"><circle cx="8" cy="31" r="3"/><circle cx="30" cy="18" r="4"/><circle cx="51" cy="30" r="5"/><circle cx="73" cy="17" r="3.5"/><circle cx="95" cy="29" r="3"/><circle cx="117" cy="16" r="3"/></g>',
+        folder:'<path opacity=".3" d="M12 10H122M12 26H122M12 42H122M23 8V48M51 8V48M79 8V48M107 8V48"/>'+
+            '<path opacity=".53" d="M4 39C14 39 25 16 35 27S43 34 51 30C70 20 71 41 83 40S97 25 104 32 115 40 127 40"/>'+
+            '<path d="M4 44C18 44 16 40 23 40S30 25 36 25 42 40 48 40C55 40 57 6 64 6S73 39 80 39 87 18 94 18 98 43 126 43"/><circle cx="64" cy="6" r="2.6" fill="currentColor"/>',
+        input:'<path d="M9 17H34L41 8H105L115 18V52H9Z M9 25H115 M21 34H44M21 42H51 M64 35H88M64 42H100"/>'+
+            '<path d="M54 17H92" stroke-width="3" opacity=".53"/>',
+        plot:'<path opacity=".34" d="M8 11H123 M8 28H123 M8 45H123 M22 8V51 M57 8V51 M93 8V51"/>'+
+            '<path d="M9 41C23 40 22 18 36 21S56 44 67 37 77 12 92 12 105 34 123 37"/>'+
+            '<g fill="currentColor"><circle cx="21" cy="33" r="2.5"/><circle cx="36" cy="21" r="2.5"/><circle cx="67" cy="37" r="2.5"/><circle cx="92" cy="12" r="2.5"/><circle cx="115" cy="34" r="2.5"/></g>',
+        settings:'<path d="M4 18H21L35 32H53M19 45H29L42 32M35 10H65L80 25H101M67 32H82L95 45H121M101 25H122"/>'+
+            '<g fill="currentColor"><rect x="5" y="15" width="13" height="6" rx="2"/><rect x="35" y="7" width="23" height="6" rx="2"/>'+
+            '<rect x="50" y="26" width="22" height="12" rx="3"/><rect x="103" y="22" width="19" height="6" rx="2"/><circle cx="17" cy="45" r="3"/></g>'
+    };
+    function illustration(key){
+        return '<svg aria-hidden="true" class="rdt-launch-art" viewBox="0 0 130 60" fill="none" stroke-linejoin="round" stroke="currentColor" stroke-width="1.4">'+diagrams[key]+'</svg>';
+    }
+    const tile=(key,icon,name,hint,action)=>'<button type="button" class="rdt-launch" data-start="'+key+'">'+illustration(key)+
         '<span class="rdt-launch-mark">'+glyph(icon)+'</span><strong>'+name+'</strong><span class="rdt-launch-hint">'+hint+'</span>'+
         '<span class="rdt-launch-go">'+action+glyph('right')+'</span></button>';
     function overview(ready){
@@ -94,6 +118,8 @@
             '<div class="rdt-hero-copy"><h2>'+lead+'</h2><p>'+desc+'</p><div class="rdt-hero-actions">'+
             (ready ? remote+local : local+remote)+'</div></div>'+
             '<div class="rdt-model"><canvas id="welcomeCrystal" tabindex="0" aria-label="晶体示意图。拖动或用方向键旋转，双击或按 Home 复位。" title="拖动旋转，双击复位"></canvas>'+
+            '<button type="button" id="modelSwitch" title="切换示意晶胞" aria-label="切换示意晶胞" aria-describedby="modelName">'+
+            '<span id="modelName" data-rdt-verbatim aria-live="polite">ZnS</span>'+glyph('refresh')+'</button>'+
             '<span class="rdt-model-hint">'+glyph('rotate')+'拖动旋转</span></div></section>'+
             (ready?'':'<section class="rdt-starters"><h2>快速开始</h2><div class="rdt-launch-grid">'+
                 tile('files','cube','结构与轨迹','旋转晶胞、检查原子，或从轨迹中选择一帧。','选择本地文件')+
@@ -119,7 +145,7 @@
     function fileIcon(name,folder,linked){
         if(linked)return 'link';
         if(folder)return 'folder';
-        if(/^(?:POSCAR|CONTCAR|XDATCAR)(?:$|[._-])|\.(?:ext?xyz|xyz|cif|pdb|vasp|xdatcar|lammpstrj|data|cube)$/i.test(name))return 'cube';
+        if(/^(?:POSCAR|CONTCAR|XDATCAR|CHGCAR|CHG)(?:$|[._-])|\.(?:ext?xyz|xyz|cif|pdb|vasp|xdatcar|lammpstrj|data|cube|cub)$/i.test(name))return 'cube';
         if(/^(?:DOSCAR|EIGENVAL|PROCAR|OUTCAR|OSZICAR|vasprun\.xml|log\.lammps)(?:$|[._-])|\.(?:log|out|ener|dos|pdos)$/i.test(name))return 'chart';
         if(/^(?:INCAR|KPOINTS)(?:$|[._-])|\.(?:inp|inc|sh|py|json|xml|pbs|slurm|in|job)$/i.test(name))return 'fileCode';
         if(/\.(?:txt|csv|tsv|dat|xlsx?)$/i.test(name))return 'table';
@@ -159,5 +185,5 @@
         input.addEventListener('keyup',update);input.addEventListener('keydown',update);
         input.addEventListener('blur',()=>{note.hidden=true;});
     }
-    window.rdtDesk=Object.freeze({navigate,overview,connectHome,releaseHome,fileIcon,focusDialog,capsHint});
+    window.rdtDesk=Object.freeze({navigate,overview,illustration,connectHome,releaseHome,fileIcon,focusDialog,capsHint});
 })();

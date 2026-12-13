@@ -37,7 +37,16 @@ final class TransferChecks {
     static String identity(Path file) throws IOException {
         BasicFileAttributes stat=Files.readAttributes(file,BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
         if (!stat.isRegularFile() || stat.isSymbolicLink()) throw new IOException(UNSAFE);
-        String key=file.toRealPath()+"\0"+stat.fileKey()+"\0"+stat.creationTime();
+        Path origin;
+        try { origin=file.toRealPath(); }
+        catch (AccessDeniedException restrictedParent) {
+            // Windows permits opening a file without listing all its ancestors.
+            // Use only the already absolute, normalized source or staging path.
+            // The marker/file key and full content checks remain mandatory.
+            if (!file.isAbsolute() || !file.normalize().equals(file)) throw restrictedParent;
+            origin=file;
+        }
+        String key=origin+"\0"+stat.fileKey()+"\0"+stat.creationTime();
         return hex(sha256().digest(key.getBytes(StandardCharsets.UTF_8)));
     }
     static String peer(ChannelSftp channel) throws JSchException {

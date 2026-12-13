@@ -210,7 +210,6 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
   }
   rawRecord.addEventListener('toggle',updateExcerpt);
   stepCard.append(rawRecord);
-  if(caseControls)stepCard.append(caseControls.bar);
   function focusRecord(target){
     if(!target || disposed)return;
     if(busy || !main){pendingCase=target;return;}
@@ -234,6 +233,7 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
   sidebar.append(sources,geometry,...(openNext ? [nextSection] : []));
   details.append(stepCard,inspector.structure,inspector.science);
   content.append(header,metadata,matchNotes,legend,canvas,empty,cursorLabel,rangeInfo,exports);
+  if(caseControls)canvas.after(caseControls.bar);
   const layout=el('div','cp2k-analysis-grid');layout.append(content,sidebar,details);
   plotWidthControl(layout,header);
   root.append(head,progressPanel,layout);

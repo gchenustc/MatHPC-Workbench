@@ -118,6 +118,7 @@ module.exports=async({cdp,f,wait,click,button,clickText,field,set,screenshot,ass
     await size();
     if(process.env.RDT_RENDER_BRAND==='1')await require('./render-brand.cjs')(cdp);
     if(mode==='interaction')return require('./desktop-interaction-live.cjs')({cdp,size,lang,settle,wait,pair,capture,assert,sid,root,source,f});
+    if(mode==='quality')return require('./quick-access-live.cjs')({cdp,size,lang,settle,wait,pair,capture,assert,sid,root,source,f});
     await cdp.eval('window.demoServers=db.servers;db.servers=[];home()');
     await pair(230,'welcome');
     await cdp.eval('setDarkMode(true)');await capture('welcome-dark');
@@ -204,6 +205,15 @@ module.exports=async({cdp,f,wait,click,button,clickText,field,set,screenshot,ass
         const width=await cdp.eval('document.querySelector('+q(selector)+').getBoundingClientRect().width');
         await click('.rdt-plot-width');
         await wait(key+' side panels collapse','document.querySelector(".rdt-plot-wide") && document.querySelector('+q(selector)+').getBoundingClientRect().width>'+width);
+        if(key!=='bands-dos'){
+            await wait(key+' cursor toolbar below expanded graph',
+                'document.querySelector(".rdt-plot-wide .rs-record-link [data-rs=case-pin]")?.offsetWidth>0');
+            assert.ok(await cdp.eval('document.querySelector(".rdt-plot-wide .rs-point-locator").innerText.length>3'));
+        }
+        if(key==='lammps'){
+            const arrows=await cdp.eval('["previous","next"].map(k=>{const b=document.querySelector("[data-la="+k+"]");return [b.dataset.glyph,b.offsetWidth,getComputedStyle(b,"::before").maskImage!=="none"]})');
+            assert.ok(arrows.every(([icon,w,drawn],i)=>icon===(i?'right':'left')&&w>=25&&drawn),JSON.stringify(arrows));
+        }
         if(key==='cp2k')await pair(262,'wide-plot');
         await cdp.eval('document.querySelector(".rdt-plot-width").focus()');
         for(const type of ['keyDown','keyUp'])await cdp.send('Input.dispatchKeyEvent',{type,key:'Escape',windowsVirtualKeyCode:27});

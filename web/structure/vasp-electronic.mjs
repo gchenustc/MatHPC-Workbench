@@ -118,6 +118,61 @@ function* outcarFermi() {
     return {fermi,mode,line:lastLine};
 }
 
+const normalizedOrbital=name=>({'x2-y2':'dx2-y2','dx2':'dx2-y2','x2':'dx2-y2','z2':'dz2','d3z2-r2':'dz2'})[name.toLowerCase()]||name.toLowerCase();
+
+// A PROCAR can stand on its own when EIGENVAL was not retained. Only the
+// charge table is used. The projection pass still checks every band and ion.
+function procarSpectrum(){
+    let header,step=-1,band=-1,nions,nk,nb,ion=0,rows=false;
+    const points=[],energies=[],occupations=[];
+    const complete='PROCAR 的能带、占据数或原子表不完整。';
+    function finishBand(){
+        if(band>=0)check(ion===nions,complete);
+    }
+    function finishPoint(){
+        finishBand();
+        if(step>=0)check(band===nb-1,complete);
+    }
+    return {
+        accept(line){
+            const h=/# of k-points:\s*(\d+)\s*# of bands:\s*(\d+)\s*# of ions:\s*(\d+)/i.exec(line);
+            if(h){
+                const [a,b,c]=h.slice(1).map(Number);
+                check(positive(a)&&positive(b)&&positive(c)&&a*b<=3000000,'PROCAR 的文件头或记录数无效。');
+                if(header)check(a===nk&&b===nb&&c===nions&&step===nk-1,complete);
+                nk=a;nb=b;nions=c;header=true;return;
+            }
+            if(!header)return;
+            const k=/^\s*k-point\s+(\d+)\s*:\s*(.*?)\s+weight\s*=\s*(\S+)/i.exec(line);
+            if(k){
+                finishPoint();step++;band=-1;ion=0;rows=false;
+                const point=[...numbers(k[2].replace(/(\d)-(?=\d)/g,'$1 -')),token(k[3])];
+                const idx=step%nk;
+                check(step<nk*2 && +k[1]===idx+1 && point.length===4 && finite(point),complete);
+                if(step<nk)points.push(point);
+                else check(point.every((v,j)=>close(v,points[idx][j],3e-5)),'PROCAR 的两个自旋通道使用了不同的 k 点。');
+                if(idx===0){energies.push(new Float64Array(nk*nb));occupations.push(new Float32Array(nk*nb));}
+                return;
+            }
+            if(/^\s*band\s+\d+/i.test(line)){
+                finishBand();
+                const b=/^\s*band\s+(\d+)\s*#\s*energy\s+(\S+)\s*#\s*occ\.?\s+(\S+)/i.exec(line);
+                band++;rows=false;ion=0;
+                check(step>=0 && b && +b[1]===band+1 && band<nb && [token(b[2]),token(b[3])].every(Number.isFinite),complete);
+                const i=(step%nk)*nb+band;
+                energies.at(-1)[i]=token(b[2]);occupations.at(-1)[i]=token(b[3]);return;
+            }
+            if(ion===nions || band<0)return;
+            if(/^\s*ion\s+/i.test(line)){rows=true;return;}
+            if(rows && /^\s*\d+\s/.test(line))check(+line.trim().split(/\s+/,1)[0]===++ion,complete);
+        },
+        finish(){
+            finishPoint();check(header&&(step===nk-1||step===2*nk-1),complete);
+            return {source:'procar',nions,nk,nb,spin:energies.length,points,energies,occupations};
+        }
+    };
+}
+
 function projectionColumns(names,orbital) {
     const columns=names.flatMap((name,i)=>(orbital==='tot' ? name==='tot' : name!=='tot' && matchOrbital(name,orbital)) ? [i] : []);
     check(columns.length,'PROCAR 未输出所选轨道。');
@@ -166,7 +221,7 @@ function projectionParser({bands,ions,orbital,indexed=false,compactLimit=32*1048
             const row=line.trim().split(/\s+/);
             if (!columns && row[0]==='ion') {
                 columns=row.length;expected=1;
-                const names=row.slice(1);
+                const names=row.slice(1).map(normalizedOrbital);
                 indices=projectionColumns(names,orbital);
                 if (indexed && !record) {
                     const length=spin*nk*nb, count=length*nions*names.length;
@@ -287,7 +342,8 @@ export async function parseElectronicSource(format,{size,read,progress,config={}
     const plain=['structure','kpoints','incar'].includes(format), lines=[];
     const iterator=({dos:doscar,band:eigenval,fermi:outcarFermi})[format]?.(config);
     iterator?.next();
-    const project=['procar','procar-index'].includes(format) ? projectionParser({...config,indexed:format==='procar-index'}) : null;
+    const project=format==='procar-band'?procarSpectrum():
+        ['procar','procar-index'].includes(format) ? projectionParser({...config,indexed:format==='procar-index'}) : null;
     if (!plain && !iterator && !project) throw Error('未知电子结构文件类型。');
     function feed(line,start,end) {
         if (done) return;
@@ -313,7 +369,7 @@ export async function parseElectronicSource(format,{size,read,progress,config={}
     if (format==='incar') {
         const input=lines.map(line=>line.split(/[!#]/)[0]).join('\n');
         const setting=name=>token([...input.matchAll(new RegExp('\\b'+name+'\\s*=\\s*([^\\s;]+)','gi'))].at(-1)?.[1]);
-        const enabled=name=>new RegExp('\\b'+name+'\\s*=\\s*\\.?T','i').test(input);
+        const enabled=name=>/^\.?T(?:RUE)?\.?$/i.test([...input.matchAll(new RegExp('\\b'+name+'\\s*=\\s*([^\\s;]+)','gi'))].at(-1)?.[1]||'');
         const soc=enabled('LSORBIT');
         return {mode:setting('IBRION'),spin:setting('ISPIN') || 1,icharg:setting('ICHARG'),
             smear:setting('ISMEAR'),sigma:setting('SIGMA'),idipol:setting('IDIPOL'),lvhar:enabled('LVHAR'),lvtot:enabled('LVTOT'),soc,
@@ -368,6 +424,10 @@ export function bandPath(bands,path,structure) {
     const base={positions:Float64Array.from(bands.points,(_,i)=>i+1),gaps:bands.points.map(()=>true),ticks:[],
         axis:'k 点序号',kind:path?.kind==='grid' ? 'grid' : 'unknown',warning:'显示采样点，不连接未核对的路径。'};
     if (path?.kind!=='line') return base;
+    if (!Number.isSafeInteger(path.count) || path.count<2 || !Array.isArray(path.ends) ||
+        path.ends.length%2 || path.count*path.ends.length/2!==bands.points.length ||
+        bands.nions && structure?.elements && structure.elements.length!==bands.nions)
+        return {...base,warning:'KPOINTS、结构与 EIGENVAL 的记录数不匹配，已按采样点显示。'};
     const basis=reciprocal(structure?.cell);
     if (!basis) return {...base,warning:'需要可核对的 POSCAR 或 CONTCAR 来计算倒空间距离。'};
     const scale=2*Math.PI/structure?.scale;
@@ -393,7 +453,14 @@ export function bandPath(bands,path,structure) {
             if (!last.label.split('|').includes(item.label)) last.label+='|'+item.label;
         } else ticks.push({x:positions[i],label:item.label});
     }
-    return {positions,ticks,gaps:expected.map(row=>row.split),axis:'k 路径 (Å⁻¹)',kind:'line',warning:''};
+    const directions=[];
+    for(let k=0;k<actual.length;k+=path.count){
+        const last=k+path.count-1,delta=actual[last].map((v,i)=>v-actual[k][i]);
+        const length=Math.hypot(...delta);
+        directions.push({first:k+1,last:last+1,unit:length>1e-12?delta.map(x=>x/length):null,
+            labels:[expected[k].label,expected[last].label]});
+    }
+    return {positions,ticks,directions,gaps:expected.map(row=>row.split),axis:'k 路径 (Å⁻¹)',kind:'line',warning:''};
 }
 
 export function observedGap(bands,path,{noncollinear=false}={}) {

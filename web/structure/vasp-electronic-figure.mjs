@@ -1,4 +1,5 @@
 import {dosValue,dosOffset} from './vasp-electronic-series.mjs';
+import {orbitalLabel,projectionInk} from './orbital-map.mjs';
 
 const esc=value=>String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'})[c]);
 const fmt=n=>Number.isFinite(n) ? String(Number(n.toPrecision(9))) : '';
@@ -77,9 +78,10 @@ export function electronicFigure(model,{width=1600,height=940,transparent=false}
     const rect=(x,y,w,h,c)=>'<rect x="'+xml(x)+'" y="'+xml(y)+'" width="'+xml(w)+'" height="'+xml(h)+'" fill="'+c+'"/>';
     const comparisonZero=model.bandOverlay?.reference;
     const tr=value=>globalThis.rdtLocale?.text?.(value) ?? value;
+    const projected=activeBand && projectionInk(projection,style);
     const zeroText=(model.alignmentLabel || (reference.source ? tr('零点')+' '+fmt(reference.offset)+' eV · '+reference.source : tr('原始能量 (eV)')))+
         (comparisonZero?.source ? ' · '+tr('对比零点')+' '+fmt(comparisonZero.offset)+' eV · '+comparisonZero.source : '')+
-        (projection && activeBand ? ' · PROCAR '+projection.orbital+' · '+(projection.ions.length ? tr('原子')+' '+projection.ions.join(',') : tr('全部原子')) : '');
+        (projection && activeBand ? ' · PROCAR '+orbitalLabel(projection)+(projection.other?'  /  '+orbitalLabel(projection.other):'') : '');
     const referenceDetails=[...(model.alignmentLabel && activeBand ? [tr('能带')+' '+fmt(reference.offset)+' eV · '+reference.source] : []),
         ...dos.filter(row=>row.reference).map(row=>row.label+' '+fmt(row.reference.offset)+' eV · '+row.reference.source)];
     const description=[zeroText,...referenceDetails].join('\n');
@@ -88,8 +90,17 @@ export function electronicFigure(model,{width=1600,height=940,transparent=false}
         transparent ? '' : rect(0,0,width,height,'#ffffff'),
         '<defs><clipPath id="eb">'+rect(left,top,bandWidth,h,'#fff')+'</clipPath><clipPath id="ed">'+rect(dosX,top,dosWidth,h,'#fff')+'</clipPath></defs>',
         '<g font-family="Arial,Microsoft YaHei,sans-serif" fill="'+ink+'">',
-        text(tidy(style.title,Math.floor(width/(font*1.5))),24*ratio,34*ratio,'start',font*1.55,'font-weight="bold"'),
+        text(fitLegend(style.title,(projected?width*.5:width)-36*ratio,font*1.55),24*ratio,34*ratio,'start',font*1.55,'font-weight="bold"'),
         text(tidy(zeroText,Math.floor(width/(font*.75))),24*ratio,61*ratio,'start',font*.81,'fill="'+muted+'"')];
+    if(projected){
+        const span=Math.min(width*.15,177*ratio),mid=width*.735,barY=31*ratio;
+        const a=orbitalLabel(projection),b=projected.pair?orbitalLabel(projection.other):'0';
+        const room=(width*.42-span)/2-9*ratio;
+        items.push('<defs><linearGradient id="ew"><stop offset="0" stop-color="'+projected.low+'"/><stop offset="1" stop-color="'+projected.high+'"/></linearGradient></defs>',
+            rect(mid-span/2,barY-8*ratio,span,9*ratio,'url(#ew)'),
+            text(fitLegend(b,room,font*.82),mid-span/2-8*ratio,barY,'end',font*.82),
+            text(fitLegend(a+(projected.pair?'':'  1'),room,font*.82),mid+span/2+8*ratio,barY,'start',font*.82));
+    }
     const panels=[...(activeBand ? [[left,bandWidth,tr('能带')]] : []),...(activeDos ? [[dosX,dosWidth,model.dosKind==='integral' ? tr('积分 DOS') : tr('态密度')]] : [])];
     const tickCount=Math.max(3,Math.min(9,style.ticks || 5));
     for (let i=0;i<tickCount;i++) {
@@ -133,16 +144,17 @@ export function electronicFigure(model,{width=1600,height=940,transparent=false}
                     const current={x:x(path.positions[k]),energy};
                     if (preceding && !path.gaps[k] && Math.max(energy,preceding.energy)>=lo && Math.min(energy,preceding.energy)<=hi)
                         fragments.push('M'+xml(preceding.x)+' '+xml(y(preceding.energy))+'L'+xml(current.x)+' '+xml(y(energy)));
-                    const weight=projection?.weights[s][i];
+                    const a=projection?.weights[s][i]||0,bWeight=projection?.other?.weights[s][i]||0;
+                    const weight=a+(projected?.pair?bWeight:0);
                     if ((path.kind==='line' || k%stride===0) && energy>=lo && energy<=hi && (weight>0.001 || path.kind!=='line')) {
                         const r=weight>0.001 ? (1.0+3.1*Math.sqrt(Math.min(1,weight)))*ratio : 1.7*ratio;
-                        dots.push('<circle cx="'+xml(current.x)+'" cy="'+xml(y(energy))+'" r="'+xml(r)+'"/>');
+                        dots.push('<circle cx="'+xml(current.x)+'" cy="'+xml(y(energy))+'" r="'+xml(r)+'"'+(projected?' fill="'+projected.shade(a,bWeight)+'"':'')+'/>');
                     }
                     preceding=current;
                 }
             }
             items.push('<path d="'+fragments.join('')+'" fill="none" stroke="'+shade+'" stroke-width="'+xml(stroke)+'"'+(s ? ' stroke-dasharray="5 3"' : '')+'/>',
-                '<g fill="'+shade+'" fill-opacity=".65">'+dots.join('')+'</g>');
+                '<g fill="'+shade+'" fill-opacity="'+(projected?'.95':'.65')+'">'+dots.join('')+'</g>');
         }
         if (model.bandOverlay) {
             const peer=model.bandOverlay;
@@ -253,8 +265,9 @@ export function electronicDat(type,model) {
         if (edges?.gap) lines.push('# gap_eV='+decimal(edges.gap)+'; gap_type='+edges.kind+
             '; direct_gap_eV='+decimal(edges.direct?.gap)+'; VBM_k='+edges.vIndex.k+'; CBM_k='+edges.cIndex.k);
         lines.push('# path_kind='+path.kind+'; projection_source='+clean(projection ? sources.procar : '')+
-            '; projection_orbital='+clean(projection?.orbital || '')+'; projection_ions='+clean(projection?.ions.join(',') || ''),
-            'k_index\tpath_x\tsegment_start\tkx\tky\tkz\tspin\tband\tenergy_raw_eV\tenergy_aligned_eV\toccupation\tweight');
+            '; projection_orbital='+clean(projection?.orbital || '')+'; projection_ions='+clean(projection?.ions.join(',') || '')+
+            (projection?.other?' | B_orbital='+clean(projection.other.orbital)+' B_ions='+clean(projection.other.ions.join(',')):''),
+            'k_index\tpath_x\tsegment_start\tkx\tky\tkz\tspin\tband\tenergy_raw_eV\tenergy_aligned_eV\toccupation\tweight'+(projection?.other?'\tweight_B\tA_fraction':''));
         for (let s=0;s<band.spin;s++) {
             const spin=spinName(s,band.spin);
             if (band.spin===2 && style.spin!=='all' && style.spin!==spin) continue;
@@ -263,7 +276,9 @@ export function electronicDat(type,model) {
                 const aligned=e-reference.offset;
                 if (aligned<lo || aligned>hi) continue;
                 append([k+1,decimal(path.positions[k]),path.gaps[k] ? 1 : 0,...band.points[k].slice(0,3).map(decimal),spin,b+1,
-                    decimal(e),decimal(aligned),decimal(band.occupations[s][i]),decimal(projection?.weights[s][i])]);
+                    decimal(e),decimal(aligned),decimal(band.occupations[s][i]),decimal(projection?.weights[s][i]),
+                    ...(projection?.other?[decimal(projection.other.weights[s][i]),
+                        decimal(projection.weights[s][i]/(projection.weights[s][i]+projection.other.weights[s][i]))]:[])]);
             }
         }
     }

@@ -118,3 +118,20 @@ dialog.rs-space:is(.sc-phonon,.sc-electrons){width:min(1430px,97vw);height:min(8
     .sc-ph-grid .sc-plot .sc-graph{flex:none;height:clamp(230px,42dvh,340px)}
     .sc-ph-grid .sc-ph-mode .sc-ph-canvas{flex:none;height:clamp(240px,48dvh,430px)}
 }
+
+dialog.rs-space.sc-mass{width:min(1160px,96vw);height:min(760px,93dvh)}
+.sc-mass .rs-main{display:grid;grid-template-columns:minmax(292px,.8fr) minmax(0,1.45fr);align-items:stretch;overflow:hidden}
+.sc-mass .rs-main .sc-box>.rs-row .rs-field{flex:1 1 72px}
+.sc-mass .rs-main .sc-box>.rs-row button{align-self:end}
+.sc-mass .sc-box>.sc-alert{flex:none;min-height:auto}
+.sc-em-number{font-size:clamp(17px,2vw,23px);font-weight:640;color:var(--rdt-teal);letter-spacing:-.018em;overflow-wrap:anywhere}
+.sc-em-number.is-warning{color:var(--rdt-gold)}
+.sc-mass .rs-sub{margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.sc-mass .sc-em-data .sc-plot{flex:1 0 280px}
+.sc-em-data .sc-tips{padding:9px 10px 9px 25px;margin:0;color:var(--rdt-gold);background:color-mix(in srgb,var(--rdt-gold) 6%,var(--card));border-radius:9px;font-size:12px;line-height:1.65}
+@media(max-width:740px),(max-height:480px){
+    .sc-mass .rs-main{display:flex;overflow:auto}
+    .sc-mass .rs-main>.sc-box{flex:none;overflow:visible}
+    .sc-mass .sc-em-data .sc-plot{flex:none}
+    .sc-mass .sc-em-data .sc-graph{height:42dvh;flex:none}
+}

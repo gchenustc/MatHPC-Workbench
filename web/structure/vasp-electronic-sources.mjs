@@ -30,6 +30,7 @@ export function mountElectronicSources({el,button,field,initial,discover,load,on
                 const actions=el('div','vout-actions');
                 if (file.kind==='band') actions.append(button('用作能带',()=>onPick(file,'band')),button('加入能带对比',()=>onPick(file,'peer')));
                 if (file.kind==='dos') actions.append(button('添加 DOS',()=>onPick(file,'dos')));
+                if(file.kind==='procar')actions.append(button('用作能带与投影',()=>onPick(file,'procar')));
                 if (file.kind==='locpot') actions.append(button('查看真空势',()=>onPick(file,'locpot')));
                 const separate=/^(?:OUTCAR|DOSCAR)[._-]/i.test(file.name);
                 if (['dos','ref'].includes(file.kind) && (separate || group.sampling?.kind!=='line' && group.settings?.mode!==0)) {

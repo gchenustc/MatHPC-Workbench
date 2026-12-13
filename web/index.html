@@ -1566,15 +1566,15 @@ function fileMenu(p) {
         edit.onclick=()=>{closeSheet();task(()=>openCp2kProjectFromFiles(owner,p));};
         $('#cp2kGeometry').after(edit);
     }
-    const fmt = structureFormat(p), lammpsLog=isLammpsLog(p);
+    const fmt = structureFormat(p), lammpsLog=isLammpsLog(p),electronic=electronicSource(p);
     if(isVaspOutput(p)){
         const phonon=document.createElement('button');
         phonon.textContent='声子与动力学稳定性';phonon.dataset.glyph='pulse';
         phonon.onclick=()=>{closeSheet();task(()=>openPhonons(owner,p));};
         $('#previewFile').after(phonon);
     }
-    if (lammpsLog || fmt || phononSource(p) || isVaspOutput(p)) {
-        $('#previewFile').textContent = lammpsLog ? 'LAMMPS 计算分析' : fmt ? '打开结构工作台' : phononSource(p) ? '声子与动力学稳定性' : '打开 VASP 计算分析';
+    if (lammpsLog || fmt || electronic || phononSource(p) || isVaspOutput(p)) {
+        $('#previewFile').textContent = lammpsLog ? 'LAMMPS 计算分析' : fmt ? '打开结构工作台' : electronic ? 'VASP 电子结构' : phononSource(p) ? '声子与动力学稳定性' : '打开 VASP 计算分析';
         $('#previewFile').dataset.glyph=fmt?'cube':'chart';
         if (lammpsLog) lammpsButton.remove();
         const raw = document.createElement('button');
@@ -3362,6 +3362,7 @@ function electronicSource(path) {
     if (/\.(?:gz|bz2|xz|zip|zst)$/i.test(name)) return '';
     if (/^DOSCAR(?:[._-].+)?$/i.test(name)) return 'dos';
     if (/^EIGENVAL(?:[._-].+)?$/i.test(name)) return 'band';
+    if (/^PROCAR(?:[._-].+)?$/i.test(name)) return 'procar';
     if (/^LOCPOT(?:[._-].+)?$/i.test(name)) return 'locpot';
     return '';
 }
@@ -3402,7 +3403,7 @@ async function readElectronic(session,format,path,request,progress,config) {
         const {bands,ions,orbital}=config, filters=JSON.stringify([ions,orbital]);
         let cached=session.procar;
         if (cached?.path!==path || cached.key!==key || cached.bands!==bands) cached=null;
-        if (cached?.projections.has(filters)) return {...cached.projections.get(filters),readMode:'cached'};
+        if (cached?.projections.has(filters)) return {...cached.projections.get(filters),readMode:'cached',snapshot:key};
         worker=structureWorker({read,progress:value=>progress?.({...value,phase:cached ? 'ranges' : 'index'}),
             module:'/structure/vasp-electronic-worker.mjs'});
         let value,readMode;
@@ -3417,7 +3418,7 @@ async function readElectronic(session,format,path,request,progress,config) {
         }
         cached.projections.set(filters,value);
         if (cached.projections.size>4) cached.projections.delete(cached.projections.keys().next().value);
-        return {...value,readMode};
+        return {...value,readMode,snapshot:key};
     } finally {
         signal.removeEventListener('abort',cancel);worker?.stop();
         releaseScientificSource(owner.sourceToken);
@@ -3476,12 +3477,17 @@ async function openElectronic(server,path) {
         if (signal.aborted || structureSession!==session) return;
         const entries=(listing.entries || []).filter(row=>!row.dir);
         const initial={};
+        const primary=electronicSource(path);
+        const suffix=/^(?:EIGENVAL|DOSCAR|PROCAR|LOCPOT|OUTCAR)([._-].+)$/i.exec(basename(path))?.[1]||'';
+        if(primary==='procar')initial.procar=path;
         if (electronicSource(path)==='locpot') initial.openPotential=path;
         for (const [kind,name] of [['dos','DOSCAR'],['band','EIGENVAL'],['locpot','LOCPOT']]) {
-            const match=entries.find(row=>row.name.toUpperCase()===name) || entries.find(row=>electronicSource(row.name)===kind);
+            const exact=entries.find(row=>row.name.toUpperCase()===(name+suffix).toUpperCase());
+            const match=exact || (primary==='procar'||suffix ? undefined : entries.find(row=>electronicSource(row.name)===kind));
             if (electronicSource(path)===kind) initial[kind]=path;
             else if (match) initial[kind]=resolve(match.name);
         }
+        if(initial.procar && !initial.band)initial.band=path;
         session.unmount=mountElectronic(app,{folder,initial,resolve,close:leaveStructure,sessionIdentity:[server,folder],
             candidates:electronicDirectoryFiles(folder,listing.entries),discover:request=>discoverElectronic(session,folder,listing,request),
             load:(format,path,request,progress,config)=>readElectronic(session,format,path,request,progress,config),

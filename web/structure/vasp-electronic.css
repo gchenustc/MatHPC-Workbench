@@ -103,3 +103,13 @@
 @container vasp-analysis (max-width:710px) {
   .electronic .electronic-columns { grid-template-columns:minmax(0,1fr); }
 }
+
+.electronic .electronic-settings>.vout-field[hidden]{display:none}
+.electronic .electronic-settings>.vout-field:has([data-rs=ep-path], [data-rs=ep-style]){grid-column:1/-1}
+.electronic .electronic-settings>.vout-field:has([data-rs=ep-a], [data-rs=ep-b]){display:flex;align-items:center;gap:12px;grid-column:1/-1}
+.electronic .electronic-settings>.vout-field:has([data-rs=ep-a], [data-rs=ep-b])[hidden]{display:none}
+.electronic .electronic-settings :is([data-rs=ep-a],[data-rs=ep-b]){height:29px;width:56px;padding:2px 4px}
+.electronic .electronic-settings>.vout-field:has([data-rs=ep-atoms2]),.electronic .electronic-settings>.vout-field:has([data-rs=ep-orbital2]){border-top:1px solid var(--vout-border);padding-top:10px}
+.electronic .electronic-settings .vout-caption{font-size:.79rem;margin:0;line-height:1.56}
+.electronic .electronic-linked{pointer-events:none}
+.electronic .electronic-toolbar [data-rs]{font-weight:600}

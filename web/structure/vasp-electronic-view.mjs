@@ -3,7 +3,9 @@ import {mountFigureExport} from './analysis-figure.mjs';
 import {mountAnalysisPresets,captureFields,applyFields,readAnalysisState,writeAnalysisState} from './analysis-presets.mjs';
 import {mountContextHelp} from './context-help.mjs';
 import {bandPath,observedGap} from './vasp-electronic.mjs';
-import {atomicSelection,buildDosSeries,samplingName,sourceCheck} from './vasp-electronic-series.mjs';
+import {buildDosSeries,samplingName,sourceCheck} from './vasp-electronic-series.mjs';
+import {projectionSites,projectionsOverlap} from './orbital-map.mjs';
+import {showBandMass} from './band-mass-view.mjs';
 import {mountDosRows} from './vasp-electronic-dos.mjs';
 import {electronicPreviewSize,mountElectronicInteraction} from './vasp-electronic-interaction.mjs';
 import {mountElectronicSources} from './vasp-electronic-sources.mjs';
@@ -77,6 +79,19 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     const chartTools=el('div','vout-actions electronic-toolbar');
     chartTools.append(field('图表',mode),field('起始能量 (eV)',lower),field('结束能量 (eV)',upper),field('能带自旋',spin),
         button('重置能量范围',()=>{lower.value='';upper.value='';render();}));
+    let massDialog;
+    const massButton=button('方向有效质量',()=>{
+        if(!model?.band || active || disposed)return;
+        massDialog?.close();
+        massDialog=showBandMass(doc,{model,incar,picked:interaction.picked(),locate:locateBandEdge,saveData,saveChart});
+    });
+    massButton.dataset.rs='em-open';massButton.disabled=true;
+    const quickProject=button('轨道着色',()=>{
+        projectPanel.open=true;projectPanel.scrollIntoView({block:'nearest'});
+        projectAtoms.focus({preventScroll:true});
+    });
+    quickProject.dataset.rs='ep-open';
+    chartTools.append(quickProject,massButton);
     const bandDat=button('导出能带 DAT',()=>void exportDat('band'));
     const dosDat=button('导出 DOS DAT',()=>void exportDat('dos'));
     const originGrid=select([['native','原始采样点'],['first','插值到首条曲线网格']],'native');
@@ -95,7 +110,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     plotWidthControl(main,chartTools);
     plotSide.append(chartTools,plot,hoverStatus,selectionStatus,readout,bandEdges.panel,flags,resultTools,comparison.panel,integral.view,vacuum.panel);
 
-    const bandFile=input('text',{value:initial.band || '',placeholder:'EIGENVAL 路径',maxLength:4096});
+    const bandFile=input('text',{value:initial.band || '',placeholder:'EIGENVAL / PROCAR',maxLength:4096});
     const dosFile=input('text',{value:initial.dos || '',placeholder:'DOSCAR 路径',maxLength:4096});
     const otherDos=el('textarea');otherDos.rows=2;otherDos.placeholder='每行一个 DOSCAR 路径，最多三个';
     const pathSource=el('div','electronic-files');
@@ -116,8 +131,10 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
 
     const sourcePicker=mountElectronicSources({el,button,field,initial:candidates,discover,load,onPick:(file,role)=>{
         if (role==='locpot') {vacuum.path.value=file.path;vacuum.panel.open=true;void vacuum.refresh();return;}
-        if (role==='peer') {comparison.path.value=file.path;comparison.panel.open=true;}
-        else if (role==='band') bandFile.value=file.path;
+        if(role==='procar'){
+            bandFile.value=projectPath.value=file.path;pendingProjection=true;projectPanel.open=true;
+        }else if (role==='peer') {comparison.path.value=file.path;comparison.panel.open=true;}
+        else if (role==='band') {bandFile.value=file.path;pendingProjection=false;}
         else if (role==='ref') {
             referencePath.value=file.path;referenceType.value='file';pendingReference=true;
             loadRef.hidden=referencePath.parentElement.hidden=false;
@@ -136,15 +153,43 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     const dosRows=mountDosRows({el,button,field,select,onChange:()=>render()});
     controls.append(dosRows.panel);
 
-    const projectPath=input('text',{placeholder:'默认用能带目录的 PROCAR',maxLength:4096});
-    const projectAtoms=input('text',{placeholder:'全部原子',maxLength:140});
+    const projectPath=input('text',{value:initial.procar||'',placeholder:'默认用能带目录的 PROCAR',maxLength:4096});
+    const projectAtoms=input('text',{placeholder:'全部原子',maxLength:512});
     const projectOrbital=select(choices.map(value=>[value,value==='tot' ? '全部轨道' : value]),'tot');
     const projectButton=button('读取 PROCAR 投影',()=>void project());
     const projectNote=el('p','vout-caption');
+    const projectStyle=select([['color','单组权重着色'],['compare','两组贡献对比'],['dots','按权重调圆点大小']],'color');
+    const projA=input('color',{value:'#176dd5'}),projB=input('color',{value:'#e07122'});
+    const compareAtoms=input('text',{placeholder:'全部原子',maxLength:512});
+    const compareOrbital=select(choices.map(value=>[value,value==='tot'?'全部轨道':value]),'p');
+    const elementList=el('datalist');elementList.id='ep-elements';
+    for(const a of [projectAtoms,compareAtoms])a.setAttribute('list',elementList.id);
+    for(const [k,node] of Object.entries({style:projectStyle,atoms:projectAtoms,orbital:projectOrbital,read:projectButton,
+        atoms2:compareAtoms,orbital2:compareOrbital,a:projA,b:projB,path:projectPath}))node.dataset.rs='ep-'+k;
+    const bFields=[field('B · 元素或编号',compareAtoms),field('B · 轨道',compareOrbital),field('B · 颜色',projB)];
+    const aColor=field('A · 颜色',projA);
+    const overlayInfo=el('p','vout-caption');
+    const filterHelp='留空选择全部，可输入 Fe、1-6 或逗号分隔的元素和原子编号。按 POSCAR 顺序从 1 开始。';
+    projectAtoms.placeholder='元素、编号或范围';
+    compareAtoms.placeholder=projectAtoms.placeholder;
+    function layoutProjection(){
+        for(const n of bFields)n.hidden=projectStyle.value!=='compare';
+        if(projectAtoms.parentElement){
+            projectAtoms.parentElement.firstElementChild.textContent=projectStyle.value==='compare'?'A · 元素或编号':'原子编号';
+            projectOrbital.parentElement.firstElementChild.textContent=projectStyle.value==='compare'?'A · 轨道':'轨道';
+        }
+        aColor.hidden=projectStyle.value==='dots';
+        overlayInfo.textContent=projectStyle.value==='compare'?
+            '圆点大小表示 A 与 B 权重之和，颜色表示 A 占两组之和的比例。两组不能重复计数。':
+            projectStyle.value==='color'?'颜色由浅到深表示投影权重从 0 到 1。原始值保留在 DAT 中。':'圆点大小表示投影权重。';
+    }
     const projectionControls=el('div','electronic-settings');
-    projectionControls.append(field('PROCAR 路径',projectPath),field('原子编号',projectAtoms),field('轨道',projectOrbital),
-        projectButton,button('清除能带投影',()=>{clearTimeout(projectionTimer);projection=null;projectDirty=false;projectNote.textContent='';render();}),projectNote);
-    controls.append(details('能带轨道投影',[projectionControls]));
+    projectionControls.append(field('PROCAR 路径',projectPath),field('轨道显示',projectStyle),
+        field('原子编号',projectAtoms,filterHelp),field('轨道',projectOrbital),aColor,...bFields,elementList,overlayInfo,
+        el('p','vout-caption',filterHelp),
+        projectButton,button('清除能带投影',()=>{if(active)return;clearTimeout(projectionTimer);projection=null;projectDirty=false;projectNote.textContent='';render();}),projectNote);
+    const projectPanel=details('能带轨道投影',[projectionControls],!!initial.procar);
+    controls.append(projectPanel);layoutProjection();
 
     const defaultTitle='VASP 能带与态密度';
     const title=input('text',{placeholder:defaultTitle,maxLength:100}),font=input('number',{value:'15',min:10,max:24,step:1});
@@ -153,9 +198,9 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     const visual=el('div','electronic-settings');
     visual.append(field('图标题',title),field('字号',font),field('线宽',line),field('能量刻度数',ticks),
         field('主色',primary),field('第二颜色',secondary),field('标记价带顶与导带底',showEdges));
-    const templateFields={mode,spin,lower,upper,title,font,line,ticks,primary,secondary,showEdges};
+    const templateFields={mode,spin,lower,upper,title,font,line,ticks,primary,secondary,showEdges,projA,projB};
     const sessionFields={...templateFields,bandFile,dosFile,otherDos,referenceType,referencePath,offset,
-        projectPath,projectAtoms,projectOrbital,originGrid,peerPath:comparison.path,peerLayout:comparison.mode,
+        projectPath,projectAtoms,projectOrbital,projectStyle,compareAtoms,compareOrbital,originGrid,peerPath:comparison.path,peerLayout:comparison.mode,
         potentialFile:vacuum.path,potentialOutcar:vacuum.outcar,potentialAxis:vacuum.direction,
         potentialTolerance:vacuum.threshold,potentialMinWidth:vacuum.width};
     const sessionKey='rdt.vasp-electronic-session.v1:'+JSON.stringify(sessionIdentity || [folder]);
@@ -172,10 +217,13 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     let active,bands,dosCases=[],structure,kpoints,incar,projection,reference,model,previewUrl,existingPaths={};
     let bandPathInfo,bandRange,gapInfo,bandSource,peerBand,stagedSession,projectDirty=false,projectionTimer;
     let warnings=[],disposed=false,renderTimer,initialRead=true,pendingReference=false;
+    let pendingProjection=!!initial.procar;
     const dosCache=new WeakMap();
     function setPending(controller) {
         active=controller;reload.disabled=Boolean(active);stop.hidden=!active;
         projectButton.disabled=!bands || Boolean(active);loadRef.disabled=Boolean(active);
+        projectStyle.disabled=compareAtoms.disabled=compareOrbital.disabled=Boolean(active);
+        massButton.disabled=Boolean(active)||!model?.band;
         projectPath.disabled=projectAtoms.disabled=projectOrbital.disabled=referenceType.disabled=comparison.path.disabled=Boolean(active);
         alignment.setPending(Boolean(active));
         saveButton.disabled=Boolean(active) || !bands && !dosCases.length;
@@ -197,6 +245,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     }
     function stageSession(state) {
         applyFields(sessionFields,state.fields);alignment.restore(state.alignment);vacuum.restore(state.vacuum);
+        layoutProjection();
         stagedSession=state;initialRead=false;
     }
     async function restoreSession() {
@@ -238,7 +287,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         const wantedDos=[...new Set([dosFile.value,...otherDos.value.split(/\r?\n/)].map(value=>value.trim()).filter(Boolean).map(resolve))];
         if (!wantedBand && !wantedDos.length) {
             if (vacuum.path.value.trim()) {vacuum.panel.open=true;await vacuum.refresh();}
-            else notice('请指定 EIGENVAL 或 DOSCAR 文件。');
+            else notice('请指定 EIGENVAL、PROCAR 或 DOSCAR 文件。');
             return;
         }
         if (wantedDos.length>4) {notice('每张图最多叠加四个 DOSCAR。');return;}
@@ -248,8 +297,9 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         stagedSession=undefined;
         let loaded=false;
         try {
+            const direct=/^PROCAR(?:[._-].+)?$/i.test(base(wantedBand));
             const bandWork=wantedBand ? Promise.all([
-                load('band',wantedBand,signal,value=>setProgress('EIGENVAL',value)),
+                load(direct?'procar-band':'band',wantedBand,signal,value=>setProgress(direct?'PROCAR':'EIGENVAL',value)),
                 metadata(wantedBand,signal)
             ]) : Promise.resolve([]);
             const densities=async path=>{
@@ -271,6 +321,13 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
             const notes=[];
             if (bandResult.status==='fulfilled') [nextBands,nextBandInfo]=bandResult.value;
             else notes.push(base(wantedBand)+' · '+bandResult.reason.message);
+            if(nextBands?.source==='procar'){
+                if(nextBandInfo?.settings && nextBands.spin!==(nextBandInfo.settings.noncollinear?1:nextBandInfo.settings.spin)){
+                    notes.push('PROCAR 与 INCAR 的自旋通道不一致。请核对是否拼接。');nextBands=undefined;
+                }else if(nextBands.spin===2 && !nextBandInfo?.settings){
+                    notes.push('PROCAR 含两套采样，缺少 INCAR。请核对共线自旋设置和拼接情况。');
+                }
+            }
             const nextDensities=results.flatMap((result,i)=>{
                 if (result.status==='fulfilled') return [result.value];
                 notes.push(base(wantedDos[i])+' · '+result.reason.message);return [];
@@ -286,6 +343,11 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
             warnings=notes;
             if (!keptBand) {projection=null;projectDirty=false;projectNote.textContent='';}
             bandSource=bands ? {path:wantedBand,...nextBandInfo,nions:bands.nions,spin:bands.spin} : null;
+            if(!keptBand){
+                elementList.replaceChildren(...[...new Set(structure?.elements||[])].filter(name=>name!=='X')
+                    .map(name=>new doc.defaultView.Option(name,name)));
+            }
+            if(bands?.source==='procar' && !restored)projectPath.value=wantedBand;
             bandPathInfo=bands ? bandPath(bands,kpoints,structure) : undefined;
             bandRange=bands ? bandEnergyRange(bands) : undefined;
             gapInfo=bands && incar?.mode!==0 ? observedGap(bands,bandPathInfo,incar) : undefined;
@@ -314,7 +376,9 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         if (!loaded || disposed || signal.aborted) return;
         if (referenceType.value==='file' && referencePath.value.trim()) await referenceFromFile();
         else if (referenceType.value==='case') await refreshAlignment();
-        if (restored?.projected && bands && !disposed) await project();
+        if((restored?.projected || pendingProjection || !restored && bands?.source==='procar') && bands && !disposed){
+            pendingProjection=false;projectPanel.open=true;await project();
+        }
     }
 
     async function fermiReference(path,signal,progress) {
@@ -329,6 +393,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     }
     async function refreshAlignment() {
         if (active || disposed || referenceType.value!=='case') return;
+        clearTimeout(projectionTimer);
         const job=new AbortController(),{signal}=job;
         const groups=alignment.groups();
         if (!groups.length) return;
@@ -470,15 +535,27 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         const path=projectPath.value.trim() ? resolve(projectPath.value.trim()) : companionPath(existingPaths.band,'PROCAR');
         setPending(job);notice('正在核验 PROCAR 文件版本…');
         try {
-            const data=await load('procar',path,signal,value=>setProgress('PROCAR',value),
-                {bands,ions:atomicSelection(projectAtoms.value),orbital:projectOrbital.value});
+            const channel=(site,orb)=>({ions:projectionSites(site.value,structure?.elements,bands.nions),
+                orbital:orb.value,siteLabel:site.value.trim()});
+            const a=channel(projectAtoms,projectOrbital),b=projectStyle.value==='compare'?channel(compareAtoms,compareOrbital):null;
+            if(b && projectionsOverlap(a,b))throw Error('两组选择的原子和轨道重叠。请调整其中一组。');
+            const read=async c=>({...await load('procar',path,signal,value=>setProgress('PROCAR',value),
+                {bands,ions:c.ions,orbital:c.orbital}),siteLabel:c.siteLabel});
+            const data=await read(a);
+            if(b){
+                signal.throwIfAborted();
+                const other=await read(b);
+                if(other.snapshot!==data.snapshot)throw Error('读取期间 PROCAR 已变化。请重新读取两组投影。');
+                data.other=other;
+            }
             signal.throwIfAborted();
             projection=data;projectDirty=false;existingPaths.procar=path;
             const sourceInfo={cached:'命中所选投影缓存。',memory:'已从本地投影索引读取。',ranges:'已按索引读取远程区间。',index:'已核对 k 点与能带能量并建立索引。'};
-            projectNote.textContent=(sourceInfo[data.readMode] || '已核对 k 点与能带能量。')+' 圆点大小表示投影权重。';
+            projectNote.textContent=(sourceInfo[data.readMode] || '已核对 k 点与能带能量。')+
+                (incar?.noncollinear?'非共线计算仅显示电荷投影。':'');
             render();notice('PROCAR 投影已读取。');
         } catch (error) {
-            if (!disposed) {projectNote.textContent=signal.aborted ? '已取消读取。' : error.message;notice(projectNote.textContent);}
+            if (!disposed) {projection=null;render();projectNote.textContent=signal.aborted ? '已取消读取。' : error.message;notice(projectNote.textContent);}
         } finally {if (!disposed) setPending(null);}
     }
 
@@ -568,7 +645,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         let hi=Number.isFinite(upper.valueAsNumber) ? upper.valueAsNumber : Number.isFinite(auto[1]) ? auto[1] : 1;
         if (!lower.value && !upper.value && hi===lo) {lo-=1;hi+=1;}
         const style={title:title.value.trim()||(doc.defaultView.rdtLocale?.text(defaultTitle) ?? defaultTitle),font:bounded(font,15,10,24),line:bounded(line,1.5,.5,5),
-            ticks:Math.round(bounded(ticks,5,3,9)),primary:primary.value,secondary:secondary.value,spin:spin.value,mirror:dosRows.mirror.checked,showEdges:showEdges.checked};
+            ticks:Math.round(bounded(ticks,5,3,9)),primary:primary.value,secondary:secondary.value,spin:spin.value,projectStyle:projectStyle.value,projA:projA.value,projB:projB.value,mirror:dosRows.mirror.checked,showEdges:showEdges.checked};
         model=hi>lo && (showBand || curves.length) ? {mode:mode.value,band:showBand ? bands : undefined,path,dos:curves,
             reference:baseline,alignmentLabel,energy:[lo,hi],style,projection,edges,sources:{...existingPaths},
             dosKind:curves.every(row=>row.kind===curves[0]?.kind) ? curves[0]?.kind ?? dosResult.dimension : 'mixed',
@@ -583,6 +660,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         } catch (error) {plot.hidden=preview.hidden=true;notes.push(error.message);}
         interaction.set(plot.hidden ? undefined : model);
         bandDat.disabled=!model?.band;dosDat.disabled=originDat.disabled=!model?.dos.length;
+        massButton.disabled=!!active||!model?.band;
         bandEdges.render(edges,bands,path,baseline.offset,incar);
         integral.setModel(model);
         const compareMain=bands && (!alignCases || ownBandReference) ?
@@ -616,9 +694,10 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
             notice(result?.cancelled ? '已取消保存。' : '数据已保存。');
         } catch (error) {notice(error.message);}
     }
-    for (const node of [mode,lower,upper,spin,referenceType,referencePath,offset,title,font,line,ticks,primary,secondary,showEdges])
+    for (const node of [mode,lower,upper,spin,referenceType,referencePath,offset,title,font,line,ticks,primary,secondary,showEdges,projA,projB])
         node.addEventListener('change',()=>{clearTimeout(renderTimer);renderTimer=setTimeout(render,75);});
-    for (const node of [projectPath,projectAtoms,projectOrbital]) node.addEventListener('change',()=>{
+    for (const node of [projectPath,projectAtoms,projectOrbital,projectStyle,compareAtoms,compareOrbital]) node.addEventListener('change',()=>{
+        layoutProjection();
         if (!projection && !projectDirty) return;
         projectDirty=true;projection=null;projectNote.textContent='正在更新投影…';render();
         clearTimeout(projectionTimer);
@@ -628,7 +707,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     loadRef.hidden=referencePath.parentElement.hidden=offset.parentElement.hidden=true;
     bandDat.disabled=dosDat.disabled=originDat.disabled=true;
     const saved=readSavedSession();
-    if (saved) stageSession(saved);
+    if (saved && !initial.procar) stageSession(saved);
     if (initial.openPotential) {vacuum.path.value=initial.openPotential;vacuum.panel.open=true;}
     doc.defaultView.addEventListener('rdt-language-change',render);
     void (async()=>{
@@ -639,6 +718,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     return ()=>{
         doc.defaultView.removeEventListener('rdt-language-change',render);
         disposed=true;active?.abort();clearTimeout(renderTimer);clearTimeout(projectionTimer);help.dispose();sourcePicker.dispose();comparison.dispose();vacuum.dispose();
+        massDialog?.close();
         if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
 }

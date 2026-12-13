@@ -307,6 +307,9 @@ test('public VASP 5.4.4 PROCAR keeps the projection table and ignores phase tabl
     assert.equal(points.length,2*nk);
     assert.equal(energies.length,2*nk*nb);
     const band={nk,nb,points:points.slice(0,nk),spin:2,energies:[energies.slice(0,nk*nb),energies.slice(nk*nb)]};
+    const standalone=await read('procar-band',text);
+    assert.equal(standalone.nk,nk);assert.equal(standalone.spin,2);
+    assert.deepEqual(Array.from(standalone.energies[1]),band.energies[1]);
     const selected=await read('procar',text,{bands:band,ions:[3],orbital:'s'});
     assert.ok(Math.abs(selected.weights[0][0]-.339)<1e-7);
     const indexed=await read('procar-index',text,{bands:band,ions:[3],orbital:'s'});

@@ -1,3 +1,4 @@
+import {paintNotes,noteTargets} from './illustration.mjs';
 import {add, sub, norm, dot} from './bonds.mjs';
 import {elementStyle, displayRadius, hasFixedAxis, FIXED_OUTLINE_COLOR} from './elements.mjs';
 import {encodeTiff} from './image-export.mjs';
@@ -88,7 +89,7 @@ export function bondImagePlacement(frame,bond,image,scene,imageAt) {
   return {start,finish,targetShift,targetShown,implicitEndpoint};
 }
 
-export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,onBoxPick,onBoxRect,onBlockedPick,onUnavailable,onCamera,onCameraChange}) {
+export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onPathPick,onBoxPick,onBoxRect,onBlockedPick,onUnavailable,onCamera,onCameraChange}) {
   const win = canvas.ownerDocument.defaultView;
   let ctx;
   try { ctx = canvas.getContext('2d'); } catch { /* Keep the form controls usable without a canvas context. */ }
@@ -118,7 +119,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       for (const i of boundary) if (!options.visible || options.visible.has(i)) yield i;
       for (const i of options.requiredMirrorAtoms || []) if (!boundary.has(i) && (!options.visible || options.visible.has(i))) yield i;
       return;
-    }
+      }
     const indices = (ghost && options.mirrorSample) || options.visible;
     if (indices) {
       yield* indices;
@@ -276,6 +277,8 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     if (!mirrorSample) drawCells();
 
     const atoms=frame?.atoms || [],objects=[],surfaces=[];
+    const notes=options.notes||[],pending=live?options.pendingNotes||[]:[];
+    const targets=notes.length||pending.length?noteTargets(notes,pending,atoms):null;
     let useDepth=false, compositedBase=false;
     const addFace=(points,color,opacity)=>{
       for (let i=1;i<points.length-1;i++) surfaces.push({kind:'face',points:[points[0],points[i],points[i+1]],color,opacity});
@@ -368,6 +371,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       styleOutside(p,ghost || options.isOutsideAtom?.(i,image.shift),override);
       if (!ghost && options.previewSites?.has(i)) previewMarkers.push(p);
       if (p.opacity<=0) continue;
+      targets?.register?.(p,point);
       p.depthRadius=p.r/(scale*p.depth);
       applyImmersion(p,atom);
       if (showBonds) visitTiles(p.x-p.r,p.y-p.r,p.x+p.r,p.y+p.r,key => {
@@ -421,6 +425,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
           styleOutside(point,true,options.atomOpacityFor?.(b,bond.j));
           point.depthRadius=point.r/(scale*point.depth);
           if (point.opacity>0) {
+            targets?.register?.(point,finish);
             applyImmersion(point,b);
             addAtomBody(point,atomColor(b,bond.j));
             addFixedOutline(point,b,true);
@@ -572,22 +577,24 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     const shellPoint = i => project(coordination.neighbors[i].position);
     const projectable = p => [p.x, p.y, p.z].every(Number.isFinite);
     if (fixedLayer?.polygon.length===4) drawWaterVolume();
-    const plane = options.plane?.map(project);
-    if (plane?.length && plane.every(projectable)) {
-      const faceColor=options.cutPlane ? '#2dd4bf' : '#a78bfa';
-      const lineColor=options.cutPlane ? (light ? '#087b75' : '#5eead4') : '#b8a8fa';
-      if (plane.length>2) addFace(plane,faceColor,.22);
-      objects.push({z:plane.reduce((sum, p) => sum + p.z, 0) / plane.length, draw:() => {
-        ctx.save();ctx.beginPath(); ctx.strokeStyle = lineColor; ctx.lineWidth = 1.6;
-        if (options.cutPlane) ctx.setLineDash([6,3]);
-        if (plane.length === 1) ctx.arc(plane[0].x, plane[0].y, 4, 0, 2 * Math.PI);
-        else {
-          ctx.moveTo(plane[0].x, plane[0].y);
-          for (const p of plane.slice(1)) ctx.lineTo(p.x, p.y);
-          if (plane.length > 2) {ctx.closePath();if (!useDepth) {ctx.fillStyle=faceColor+'39';ctx.fill();}}
-        }
-        ctx.stroke();ctx.restore();
-      }});
+    for(const guide of [options.plane,...(options.sectionGuides||[])]){
+      const slice=guide!==options.plane,plane=guide?.map(project);
+      if (plane?.length && plane.every(projectable)) {
+        const faceColor=slice?'#28bbd0':options.cutPlane ? '#2dd4bf' : '#a78bfa';
+        const lineColor=slice?(light?'#0c748b':'#86eaff'):options.cutPlane ? (light ? '#087b75' : '#5eead4') : '#b8a8fa';
+        if (plane.length>2) addFace(plane,faceColor,.22);
+        objects.push({z:plane.reduce((sum, p) => sum + p.z, 0) / plane.length, draw:() => {
+          ctx.save();ctx.beginPath(); ctx.strokeStyle = lineColor; ctx.lineWidth = 1.6;
+          if (slice || options.cutPlane) ctx.setLineDash([6,3]);
+          if (plane.length === 1) ctx.arc(plane[0].x, plane[0].y, 4, 0, 2 * Math.PI);
+          else {
+            ctx.moveTo(plane[0].x, plane[0].y);
+            for (const p of plane.slice(1)) ctx.lineTo(p.x, p.y);
+            if (plane.length > 2) {ctx.closePath();if (!useDepth) {ctx.fillStyle=faceColor+'39';ctx.fill();}}
+          }
+          ctx.stroke();ctx.restore();
+        }});
+    }
     }
     if (coordination) {
       const {faces, edges, neighbors} = coordination;
@@ -1044,6 +1051,8 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       ctx.closePath(); ctx.fill();
       ctx.fillText(axis, end.x + 7*dx - 3, end.y + 7*dy + 4);
     }
+    if(targets)paintNotes(ctx,{items:notes,preview:pending,targets,w,h,project,pxPerUnit:scale/extent,
+      unitName:options.units,angstrom:options.angstrom,live,projection:options.projection});
     if (!atoms.length) {
       ctx.fillStyle = '#bccbdf'; ctx.font = '14px system-ui'; ctx.textAlign = 'center';
       ctx.fillText(frame ? '此帧没有原子' : '暂无可显示的结构', w / 2, h / 2); ctx.textAlign = 'start';
@@ -1070,7 +1079,7 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
     if (boxMode && event.button===0 && options.interactive===false) {onBlockedPick?.();return;}
     canvas.setPointerCapture?.(event.pointerId);
     canvas.focus({preventScroll:true});
-    const box=boxMode && event.button===0 && options.interactive!==false;
+    const box=boxMode && !options.placingNote && event.button===0 && options.interactive!==false;
     drag={id:event.pointerId,x:event.clientX,y:event.clientY,startX:event.clientX,startY:event.clientY,
       moved:false,box,before:!box && onCameraChange && camera(),additive:event.shiftKey,pan:panMode || event.button!==0 || event.shiftKey,pick:event.button===0};
     canvas.classList.add('is-dragging');
@@ -1168,6 +1177,10 @@ export function mountViewport(canvas, {onPick,onBondPick,onImagePick,onPathPick,
       consider(hit,depth,between && distance<=radius);
     }
     const chosen=(exact || nearby)?.target;
+    if (options.placingNote && onPlace) {
+      onPlace({x,y,w:canvas.clientWidth,h:canvas.clientHeight,atom:chosen&&!chosen.bond?frame?.atoms[chosen.index]:null,shift:chosen?.shift});
+      return;
+    }
     if (chosen) {
       if (chosen.bond) onBondPick?.(chosen.bond,chosen.shift,additive);
       else if (chosen.shift) onImagePick?.(chosen.index,chosen.shift,additive);

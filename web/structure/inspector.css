@@ -322,3 +322,9 @@ button:where(:not(.swb-task-option,.swb-swatch,.swb-section-choice,.swb-history-
     flex:1 1 calc(33.33% - 2px); padding-block:5px;
   }
 }
+.swb .swb-inspector-shell[data-tab=display] .swb-task-options .swb-task-option{flex-basis:calc(15.8% - 4px)}
+.swb .swb-inspector-shell[data-tab=display] [data-work-tool=periodic]{flex-grow:1.6;min-width:4.3em}
+html[lang^=en] .swb .swb-inspector-shell[data-tab=display] .swb-task-options .swb-task-option{flex-basis:calc(25% - 4px)}
+@media(max-width:720px){
+  .swb .swb-inspector-shell[data-tab=display] .swb-task-options .swb-task-option{flex-basis:calc(24% - 4px)}
+}

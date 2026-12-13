@@ -558,3 +558,17 @@ html[data-theme="dark"] .swb input, html[data-theme="dark"] .swb select { backgr
   padding:5px 8px; border-radius:6px; font-size:.83rem; font-variant-numeric:tabular-nums;
 }
 /* Layout, task navigation and surface controls live in workspace.css. */
+.swb .swb-ink-row{display:flex;align-items:end;gap:7px;flex-wrap:wrap;margin:8px 0;min-width:0}
+.swb .swb-ink-row .swb-field{flex:1 1 75px;min-width:0}
+.swb .swb-ink-row .swb-field:has(input[type=checkbox]){flex:1 1 auto;align-self:center;justify-content:flex-end}
+.swb .swb-ink-row .swb-field :is(select,input:not([type=checkbox])){width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+.swb .swb-ink-row .swb-field:has(input[type=color]){flex:0 0 62px}
+.swb .swb-ink-row .swb-field input[type=color]{height:32px;padding:3px;cursor:pointer}
+.swb .swb-ink input[type=range]{box-sizing:border-box;width:100%;margin:4px 0;min-width:0;accent-color:var(--green)}
+.swb .swb-ink .swb-ink-status{font-size:.79rem;font-variant-numeric:tabular-nums;line-height:1.55;padding:7px 10px;border-left:3px solid var(--green);background:var(--soft);margin:8px 0}
+.swb .swb-ink .swb-ink-status.is-warning{border-color:#df8a4c}
+.swb .swb-ink-list .swb-ink-row{align-items:center;margin:4px 0}
+.swb .swb-ink-list button{flex:1 1 100px;border-left:4px solid var(--ink-mark);text-align:left;overflow-wrap:anywhere}
+.swb .swb-ink-list button[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--green)}
+.swb canvas.is-annotating{cursor:crosshair!important}
+.swb .swb-ink [hidden]{display:none!important}

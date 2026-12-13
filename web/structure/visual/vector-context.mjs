@@ -74,6 +74,14 @@ export function createVectorContext({width,height,crop},measure,maxBytes=60*1024
     createRadialGradient(fx,fy,fr,cx,cy,r) {
       return gradient('radial','gradientUnits="userSpaceOnUse" cx="'+n(cx)+'" cy="'+n(cy)+'" fx="'+n(fx)+'" fy="'+n(fy)+'" r="'+n(r)+'"');
     },
+    startLenses(){this.lensEnd=parts.length;},
+    lens(a,b,r,zoom){
+      const id='lens'+defs.length;
+      emit('<clipPath id="'+id+'">'+circle(b.x,b.y,r)+'/></clipPath>',true);
+      emit('<g clip-path="url(#'+id+')"><g transform="translate('+point(b.x,b.y)+') scale('+n(zoom)+') translate('+point(-a.x,-a.y)+')">');
+      for(let i=0;i<this.lensEnd;i++)emit(parts[i]);
+      emit('</g></g>');
+    },
     beginLiquid(excluded) {
       const id='liquid'+defs.length;
       emit('<mask id="'+id+'" maskUnits="userSpaceOnUse" x="'+n(crop.x)+'" y="'+n(crop.y)+'" width="'+n(crop.width)+'" height="'+n(crop.height)+'">'+

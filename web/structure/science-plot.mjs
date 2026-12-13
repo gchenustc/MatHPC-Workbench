@@ -33,7 +33,10 @@ export function sciencePlot(ui,{onPick,onHover,key='science-chart',signal}={}){
         if(!(xmax>xmin && ymax>ymin && r>l && b>t))return;
         const px=x=>l+(x-xmin)/(xmax-xmin)*(r-l),py=y=>b-(y-ymin)/(ymax-ymin)*(b-t);
         const xx=x=>xmin+(x-l)/(r-l)*(xmax-xmin),yy=y=>ymin+(b-y)/(b-t)*(ymax-ymin);
-        geom={l,r,t,b,px,py,xx,yy,xmin,xmax,ymin,ymax,w,h};
+        // Display grouped columns at integer ticks without shifting the exported x values.
+        const step=model.groupedBars?Math.min(32,.78*(r-l)/((xmax-xmin)*curves.length)):0;
+        const barWidth=step>=2.5?step:0,offset=i=>barWidth*(i-(curves.length-1)/2);
+        geom={l,r,t,b,px,py,xx,yy,xmin,xmax,ymin,ymax,w,h,barWidth,offset};
         ctx.font='12px "Segoe UI","Microsoft YaHei UI",sans-serif';
         ctx.fillStyle=ink;ctx.fillText(yLabel,6,10,w-12);
         ctx.textAlign='center';ctx.fillText(xLabel,(l+r)/2,h-10,r-l);
@@ -71,6 +74,11 @@ export function sciencePlot(ui,{onPick,onHover,key='science-chart',signal}={}){
             if(c.markers || c.pointsOnly){
                 ctx.fillStyle=color;
                 for(let j=0;j<c.x.length;j++)if(Number.isFinite(c.x[j]) && Number.isFinite(c.y[j])){
+                    if(barWidth){
+                        const zero=py(0),top=py(c.y[j]);
+                        ctx.fillRect(px(c.x[j])+offset(i)-.43*barWidth,zero,.86*barWidth,top-zero);
+                        continue;
+                    }
                     const size=c.radii?c.radii[j]:3.2;
                     if(!(size>0))continue;
                     ctx.beginPath();ctx.arc(px(c.x[j]),py(c.y[j]),size,0,Math.PI*2);ctx.fill();
@@ -83,7 +91,7 @@ export function sciencePlot(ui,{onPick,onHover,key='science-chart',signal}={}){
             const c=curves[mark.i];
             if(Number.isFinite(c.x[mark.j]) && Number.isFinite(c.y[mark.j])){
                 vert(c.x[mark.j],ink,.5,[3,4]);ctx.fillStyle=c.color||seriesColor(mark.i);
-                ctx.beginPath();ctx.arc(px(c.x[mark.j]),py(c.y[mark.j]),4.8,0,2*Math.PI);ctx.fill();
+                ctx.beginPath();ctx.arc(px(c.x[mark.j])+offset(mark.i),py(c.y[mark.j]),4.8,0,2*Math.PI);ctx.fill();
                 ctx.lineWidth=1.7;ctx.strokeStyle='#fff';ctx.stroke();
             }
         }
@@ -102,15 +110,16 @@ export function sciencePlot(ui,{onPick,onHover,key='science-chart',signal}={}){
             if(!geom)return;
         }
         const rect=canvas.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;
-        const {l,r,t,b,px,py}=geom;
+        const {l,r,t,b,px,py,offset,barWidth}=geom;
         if(x<l-6 || x>r+6 || y<t-6 || y>b+6)return;
         let d=Infinity,hit;
         model.curves.forEach((c,i)=>{
             if(c.ignorePick)return;
             for(let j=0;j<c.x.length;j++){
-                const a=px(c.x[j]),v=py(c.y[j]);
+                const a=px(c.x[j])+offset(i),v=py(c.y[j]);
                 if(a<l || a>r || v<t || v>b)continue;
-                const dist=(a-x)**2+(v-y)**2;
+                const dy=barWidth?Math.max(0,Math.min(v,py(0))-y,y-Math.max(v,py(0))):v-y;
+                const dist=(a-x)**2+dy**2;
                 if(dist<d){d=dist;hit={i,j,x:c.x[j],y:c.y[j],c};}
             }
         });
@@ -163,5 +172,5 @@ export function sciencePlot(ui,{onPick,onHover,key='science-chart',signal}={}){
         canvas.setAttribute('aria-label',(model.title||model.yLabel||'')+' · '+tr('单击或使用方向键定位','Click or use arrow keys to inspect'));
         describe(null);
     }
-    return {box,canvas,set,redraw,dispose,model:()=>model};
+    return {box,canvas,set,redraw,dispose,clearPick(){hover=focus=undefined;describe(null);},model:()=>model};
 }

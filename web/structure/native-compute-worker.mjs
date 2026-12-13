@@ -24,6 +24,7 @@ async function run({names,folders,p,frame}){
     };
     if(p.family==='thermal')return (await import('./native-phonon.mjs')).nativePhonon(p,io);
     if(p.family==='cohp')return (await import('./native-cohp.mjs')).nativeCohp(p,io);
+    if(p.family==='vaspkit'&&p.task==='elastic')return (await import('./elastic-input.mjs')).nativeElastic(p,io);
     if(p.family==='vaspkit')return (await import('./native-electronic.mjs')).nativeElectronic(p,io);
     fail('selectFile');
 }

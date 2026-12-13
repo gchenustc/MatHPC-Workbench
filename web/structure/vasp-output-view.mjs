@@ -21,7 +21,7 @@ const atomGroups={atomForce:'force',atomMag:'moment'};
 const fmt=value=>Number.isFinite(value) ? String(Number(value.toPrecision(9))) : '—';
 
 export function mountVaspOutput(container,{path,sessionKey,close,reload,exportData,loadOszicar,request,follow,
-    caseLink,caseVersion,remember,compare,findCases,browseCases,openLinked,openElectronic,openPhonons,saveChart,readConvergenceInputs,scanConvergenceCases}) {
+    caseLink,caseVersion,remember,compare,findCases,browseCases,openLinked,openElectronic,openPhonons,openElastic,saveChart,readConvergenceInputs,scanConvergenceCases}) {
     const doc=container.ownerDocument,win=doc.defaultView;
     const el=(tag,cls,text)=>{
         const node=doc.createElement(tag);
@@ -63,6 +63,7 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
     followLabel.classList.add('vout-check');
     if (openElectronic) headActions.append(button('能带与态密度',openElectronic));
     if (openPhonons) headActions.append(button('声子与动力学稳定性',openPhonons));
+    if (openElastic) headActions.append(button('弹性性质',openElastic));
     const review=button('结果可信度检查',()=>{
         const current=run() || [...runs.values()].at(-1);
         const previous=runs.get(current?.id-1);

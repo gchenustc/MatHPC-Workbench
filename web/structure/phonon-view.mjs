@@ -1,4 +1,5 @@
 import {spectraFigure} from './spectra-figure.mjs';
+import {participationPanel} from './phonon-participation-view.mjs';
 import {researchUI,prettyNumber as fmt,setNote} from './research-ui.mjs';
 import {parseScienceFile,scienceEntries} from './science-file.mjs';
 import {sciencePlot,seriesColor} from './science-plot.mjs';
@@ -29,6 +30,9 @@ function messages(tr){
         mass:tr('缺少有效质量。请检查 Phonopy 的 mass 或 OUTCAR 的 POMASS。','Missing atomic masses. Check mass in Phonopy or POMASS in OUTCAR.'),
         dos:tr('态密度应按频率递增，各行列数相同。','DOS rows need increasing frequencies and a consistent column count.'),
         replicas:tr('每个方向可设 1–6，预览上限为 3000 个原子。','Use 1–6 along each axis and up to 3,000 atoms.'),
+        degenerate:tr('请输入非负的最大频差，单位 THz。','Enter a nonnegative span in THz.'),
+        groupLimit:tr('这组模态过大。请降低最大频差，或改为单个模态。','The group is too large. Reduce the span or select an individual mode.'),
+        nonorthogonal:tr('本征矢不满足正交性检查。请核对数据或切换为单个模态。','Eigenvectors failed the orthogonality check. Review the data or inspect a single mode.'),
         threshold:tr('请输入非负虚频容差。','Enter a nonnegative tolerance.'),
         amplitude:tr('请核对振幅和播放速度。','Check amplitude and playback speed.')
     };
@@ -39,6 +43,8 @@ const dosNames=/^(?:(?:total|projected|partial)_dos|dos)(?:[._-].*)?\.dat$/i;
 export function showPhonons(doc,api,initial,direct){
     const ui=researchUI(doc),{win,tr,text,el,btn,row,select,field,ref,input,dialog}=ui;
     const msg=messages(tr);
+    if(direct?.data?.source==='MatHPC'&&!direct.data.vectors)
+        msg.noVectors=tr('此网格未计算本征矢。在热力学设置勾选「分原子振动态密度」后重新计算，即可查看位移和参与率。','This mesh has no eigenvectors. Enable Site-resolved DOS in thermodynamics and recalculate to inspect motion and participation.');
     const {panel,actions,main,signal}=dialog('sc-phonon',tr('声子与动力学稳定性','Phonons and dynamical stability'),
         (api.local?tr('本机','Local'):api.title)+'   ·   '+initial,direct?.parent);
     const tip=s=>el('p','rs-sub',s);
@@ -73,7 +79,8 @@ export function showPhonons(doc,api,initial,direct){
     const dosButton=btn(tr('振动态密度','Vibrational DOS'),'ph-density',()=>switchTo(true),'plain');
     const columns=select('ph-columns',[]);
     const cols=field(tr('数据列','Columns'),columns);
-    menu.append(bandButton,dosButton,btn(tr('热力学与内置计算','Thermal & compute'),'ph-thermal',async()=>{
+    const prButton=btn(tr('模态参与率','Participation'),'ph-participation',()=>switchTo(false,true),'plain');
+    menu.append(bandButton,prButton,dosButton,btn(tr('热力学与内置计算','Thermal & compute'),'ph-thermal',async()=>{
         setPlaying(false);
         try{
             const {showSpectra}=await import('./spectra-view.mjs');
@@ -88,7 +95,9 @@ export function showPhonons(doc,api,initial,direct){
     const flags=select('ph-flags',[]);
     const jump=btn(tr('最小频率','Minimum'),'ph-minimum',()=>selectMode(stats.minimum.i,stats.minimum.j),'plain');
     const markers=row(field(tr('超出容差的模态','Flagged modes'),flags),jump);
-    const left=card('sc-ph-data',menu,row(field(tr('显示单位','Display unit'),unit),limitField,cols,headline),alert,plot.box,markers,scope,guide);
+    const displayUnit=field(tr('显示单位','Display unit'),unit);
+    const axisOptions=row(displayUnit,limitField,cols,headline);
+    const left=card('sc-ph-data',menu,axisOptions,alert,plot.box,markers,scope,guide);
     const iq=input('number','ph-q',{min:1,step:1}),im=input('number','ph-mode',{min:1,step:1});
     const caption=ref(el('strong','sc-ph-result'),'ph-frequency'),position=ref(tip(''),'ph-position');
     const canvas=ref(el('canvas','swb-canvas sc-ph-canvas'),'ph-canvas');canvas.tabIndex=0;
@@ -114,17 +123,29 @@ export function showPhonons(doc,api,initial,direct){
     motion.append(canvas,controls,picked,repeatNote,detail);
     const right=card('sc-ph-mode',row(field(tr('q 点编号','q index'),iq),field(tr('模态编号','Mode index'),im)),
         caption,position,disabled,motion);
+    const participation=participationPanel(ui,{nameOf,change:participationView,pickMode:selectMode,
+        pickSite:i=>{
+            if(!mode)return;
+            selected=mode.sites.findIndex(s=>s.k===i);updateTint();paint();
+        },
+        mark:direct?.mark?indices=>{
+            try{direct.mark(indices);panel.close();}
+            catch(e){setNote(notice,nameOf(e),true);}
+        }:null});
+    plot.box.before(participation.head);plot.box.after(participation.ranking);
     const grid=el('div','sc-ph-grid');grid.append(left,right);
     main.append(sourceBody,grid);
     const exportType=select('ph-export-type',[
         ['modes',tr('全部模态','All modes')],['negative',tr('标记的虚频','Flagged modes')],
+        ['pr',tr('全部模态的参与率','PR for individual modes')],
+        ['sites',tr('当前原子贡献','Site contributions')],['elements',tr('当前元素贡献','Element contributions')],
         ['vector',tr('当前位移','Current motion')],['dos',tr('态密度','DOS')]]);
     const save=btn(tr('导出 DAT','Export DAT'),'ph-save',saveDat);
     const studio=btn(tr('科研绘图','Plot studio'),'ph-studio',()=>{
         const m=plot.model();
         if(!m)return;
         try{
-            const curves=onlyDos?m.curves:m.curves.map((c,i)=>data.kind==='gamma'?c:
+            const curves=onlyDos||showPR?m.curves:m.curves.map((c,i)=>data.kind==='gamma'?c:
                 {...c,label:i===mi?'#'+(mi+1):tr('其他模态','Other modes'),band:true});
             const fig=spectraFigure({...m,curves});
             if(fig.curves.length>64)throw Error('plotLimit');
@@ -136,6 +157,19 @@ export function showPhonons(doc,api,initial,direct){
     let data,dos,stats,dosName='',unitScale=1,scale=1,threshold=.1,onlyDos=false,job;
     let qi=0,mi=0,mode,viewport,raf,playing=false,angle=0,time=0,selected=-1,bonds=[],shown=false;
     let files=[],primaryName='';
+    let showPR=false,highlight,tint,saving;
+    function updateTint(){
+        highlight=mode&&participation.highlights(mode.sites);
+        tint=participation.tint();
+    }
+    function participationView(keep=false,follow=false){
+        participation.update({data,qi,mi,scale,unit:unit.value,name:primaryName,active:showPR,keep});
+        updateTint();paint();
+        if(showPR)plot.set(participation.chart);
+        studio.disabled=showPR&&!participation.chart;
+        if(follow&&participation.result&&['pr','sites','elements'].includes(exportType.value))exportType.value=participation.exportType;
+        exportsForView();
+    }
     function toggle(visible){
         grid.hidden=save.hidden=studio.hidden=exportType.hidden=!visible;
     }
@@ -164,6 +198,7 @@ export function showPhonons(doc,api,initial,direct){
         picked.hidden=!atom;
         const vectors=arrows.checked?frame.atoms.map((a,index)=>({from:mode.sites[index].origin,to:a.position})):undefined;
         viewport.update(frame,selected,[],{angstrom:true,vectors,
+            selectionHighlight:highlight,atomColor:tint?(_,i)=>tint[mode?.sites[i]?.k]:undefined,
             bonds,renderMode:'ball-stick',lighting:{material:'satin',intensity:.85,direction:'left'},projection:'orthographic'});
     }
     function motionData(fit=false){
@@ -176,8 +211,8 @@ export function showPhonons(doc,api,initial,direct){
             canvas.hidden=motion.hidden=controls.hidden=false;
             setNote(disabled,'');
             setNote(repeatNote,mode.commensurate?'':tr('当前复制范围不满一个波长。可按 q 分量的分母设置各方向倍数。','The preview does not repeat periodically. Try the denominators of the q components for the repeat counts.'));
-            if(!viewport)viewport=mountViewport(canvas,{onPick:i=>{selected=i;paint();},onUnavailable:()=>{canvas.hidden=true;setNote(disabled,tr('三维预览不可用。','3D preview unavailable.'),true);}});
-            paint();if(fit || !shown)viewport.fit();
+            if(!viewport)viewport=mountViewport(canvas,{onPick:i=>{selected=i;if(i>=0&&mode){participation.picked(mode.sites[i].k);updateTint();}paint();},onUnavailable:()=>{canvas.hidden=true;setNote(disabled,tr('三维预览不可用。','3D preview unavailable.'),true);}});
+            updateTint();paint();if(fit || !shown)viewport.fit();
             shown=true;if(resume)setPlaying(true);
         }catch(e){
             mode=null;
@@ -190,7 +225,9 @@ export function showPhonons(doc,api,initial,direct){
         exportsForView();
     }
     function exportsForView(){
-        for(const o of exportType.options)o.disabled=({modes:!data,negative:!stats?.imaginary.length,vector:!mode,dos:!dos})[o.value];
+        const pr=participation.result;
+        for(const o of exportType.options)o.disabled=({modes:!data,negative:!stats?.imaginary.length,
+            pr:!pr,sites:!pr,elements:!pr?.elements.length,vector:!mode,dos:!dos})[o.value];
         if(exportType.selectedOptions[0]?.disabled)exportType.value=data?'modes':'dos';
     }
     function readout(i,j){
@@ -211,6 +248,7 @@ export function showPhonons(doc,api,initial,direct){
         graph();
     }
     function pick({i,j,x}){
+        if(showPR){participation.chartPick(j);return;}
         if(!data)return;
         if(!onlyDos){
             if(data.kind==='gamma')selectMode(0,j);
@@ -225,6 +263,7 @@ export function showPhonons(doc,api,initial,direct){
         }
     }
     function graph(){
+        if(showPR){participationView();return;}
         const u=unit.value;
         if(onlyDos){
             const r=unitScale*phononFactor[u];
@@ -274,31 +313,44 @@ export function showPhonons(doc,api,initial,direct){
             (data.companion?tr(' 已关联外部原胞。',' External primitive attached.'):'');
         const {i,j}=reset?stats.minimum:{i:qi,j:mi};selectMode(i,j,reset);
     }
-    function switchTo(v){
+    function switchTo(v,pr=false){
+        showPR=!!pr&&!!data;
+        prButton.disabled=!data;prButton.setAttribute('aria-pressed',String(showPR));
+        guide.hidden=showPR;
+        axisOptions.hidden=showPR;
+        (showPR?participation.settings:axisOptions).prepend(displayUnit);
         onlyDos=!!v;
-        bandButton.setAttribute('aria-pressed',String(!onlyDos));
+        bandButton.setAttribute('aria-pressed',String(!onlyDos&&!showPR));
         dosButton.setAttribute('aria-pressed',String(onlyDos));
         bandButton.disabled=!data;dosButton.disabled=!dos;
-        limitField.hidden=markers.hidden=alert.hidden=headline.hidden=scope.hidden=onlyDos;
+        limitField.hidden=markers.hidden=alert.hidden=headline.hidden=scope.hidden=onlyDos||showPR;
         cols.hidden=!onlyDos||dos.curves.length===1;
         kind.textContent=onlyDos?dosName:({gamma:'Γ',band:tr('路径','Path'),mesh:tr('网格','Mesh'),qpoints:'q'})[data.kind]+
             '  ·  '+data.qs.length+' q × '+data.qs[0].modes.length;
-        exportType.value=onlyDos?'dos':'modes';exportsForView();graph();
+        if(!showPR)participationView();
+        exportType.value=onlyDos?'dos':showPR?'sites':'modes';graph();exportsForView();
+        if(showPR&&participation.result)exportType.value=participation.exportType;
     }
     async function saveDat(){
         save.disabled=true;
+        const ac=saving=new AbortController(),stop=AbortSignal.any([signal,ac.signal]);
         try{
             const type=exportType.value;
-            const body=type==='dos'?phononDosDat(dos,unit.value,unitScale):type==='vector'?mode.dat():
+            const body=['pr','sites','elements'].includes(type)?await participation.dat(type,stop,f=>
+                setNote(notice,tr('正在汇总模态 ','Collecting modes ')+Math.round(100*f)+'%')):
+                type==='dos'?phononDosDat(dos,unit.value,unitScale):type==='vector'?mode.dat():
                 phononModesDat(data,{threshold,scale,onlyFlagged:type==='negative'});
+            stop.throwIfAborted();
             const result=await api.save('phonon-'+type+'.dat','# '+(type==='dos'?dosName:primaryName).replace(/[\r\n]/g,' ')+'\n'+body);
-            if(!signal.aborted)setNote(notice,result?.cancelled?tr('已取消保存。','Save cancelled.'):tr('已导出到本机。','Saved locally.'));
-        }catch(e){setNote(notice,nameOf(e),true);}
-        finally{save.disabled=false;}
+            if(!stop.aborted)setNote(notice,result?.cancelled?tr('已取消保存。','Save cancelled.'):tr('已导出到本机。','Saved locally.'));
+        }catch(e){if(!stop.aborted)setNote(notice,nameOf(e),true);}
+        finally{if(saving===ac){save.disabled=false;saving=null;}}
     }
     async function load(){
         job?.abort();const local=job=new AbortController();
         const stop=AbortSignal.any([signal,local.signal]);
+        saving?.abort();showPR=false;highlight=tint=undefined;
+        participation.update({data:undefined,active:false});
         toggle(false);setPlaying(false);shown=false;mode=null;stats=null;data=dos=undefined;
         const name=disp.value.trim(),side=dosFile.value.trim(),extra=primitive.value.trim();
         const read=(file,kind)=>parseScienceFile(api,file,kind,stop,{parse:{outcar:/^OUTCAR/i.test(file)},
@@ -377,7 +429,7 @@ export function showPhonons(doc,api,initial,direct){
     for(const n of [speed,amplitude])n.oninput=()=>{if(!n.value||!n.checkValidity())setPlaying(false);};
     for(const n of [disp,dosFile,primitive,rawUnit,verify])n.addEventListener('input',()=>{
         if(n===disp || n===primitive)verify.checked=false;
-        job?.abort();setPlaying(false);toggle(false);
+        job?.abort();saving?.abort();setPlaying(false);toggle(false);
         setNote(notice,tr('来源已更改，请载入数据。','Sources changed. Load data to apply.'));
     });
     signal.addEventListener('abort',()=>{setPlaying(false);viewport?.dispose();},{once:true});

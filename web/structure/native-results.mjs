@@ -2,6 +2,7 @@ import {valuesTable,fmt} from './spectra-ui.mjs';
 import {displacedFrame} from './harmonic-displacements.mjs';
 import {inspectModes,phononSpectrum,phononModesDat,phononDosDat} from './phonon-data.mjs';
 import {assignmentTable,siteCode} from './wannier-centers.mjs';
+import {sameGeometry} from './spectra-geometry.mjs';
 import {showThermalResults} from './thermal-view.mjs';
 import {datFile} from './spectra-core.mjs';
 import {findBonds} from './visual/bonds.mjs';
@@ -163,6 +164,11 @@ export async function showComputed(ctx,out){
         tools([{label:tr('轨道中心配对','Center assignments'),filename:'center-assignments',make:()=>assignmentTable(check)}]);
         return;
     }
+    if(out.type==='elastic'){
+        const {showElastic}=await import('./elastic-view.mjs');
+        if(!ctx.signal.aborted)showElastic(ctx,out);
+        return;
+    }
     if(out.type==='electronic'){
         const {showVaspkitResults}=await import('./vaspkit-view.mjs');
         if(!ctx.signal.aborted)return showVaspkitResults({...ctx,sources:{layout:out.data.type,file:out.source,dos:out.dosName}});
@@ -184,7 +190,12 @@ export async function showComputed(ctx,out){
     const open=async(showDos=false,focus)=>{
         try{
             const {showPhonons}=await import('./phonon-view.mjs');
-            if(!ctx.signal.aborted)showPhonons(ctx.doc,ctx.api,out.source,{data,dos:out.dos,showDos,parent:ctx.panel,focus});
+            const matches=()=>ctx.host&&sameGeometry(ctx.host.frame(),ctx.frame);
+            const mark=matches()?indices=>{
+                if(ctx.signal.aborted||!matches())throw Error(tr('工作副本已变化，请重新计算。','Working copy changed. Calculate again.'));
+                ctx.host.mark({indices});ctx.panel.close();
+            }:null;
+            if(!ctx.signal.aborted)showPhonons(ctx.doc,ctx.api,out.source,{data,dos:out.dos,showDos,parent:ctx.panel,focus,mark});
         }catch(e){status(ctx.errorOf(e),true);}
     };
     if(out.type==='thermal'){
@@ -207,7 +218,7 @@ export async function showComputed(ctx,out){
         let current=[inspect.minimum.i,inspect.minimum.j];
         const plot=ctx.plot('calc-dispersion',hit=>{current=[hit.j,hit.i];draw();});
         const card=el('section','rs-card sp-chart');
-        const launch=btn(tr('查看选中振动','Animate mode'),'calc-modes',()=>open(false,current),'primary');
+        const launch=btn(tr('振动与参与率','Motion and participation'),'calc-modes',()=>open(false,current),'primary');
         card.append(panel,plot.box,row(launch,value));primary.append(card);
         const details=el('section','rs-card sp-inspect');
         details.append(el('h3','',tr('路径采样','Path sampling')),valuesTable(ui,[

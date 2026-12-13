@@ -13,7 +13,7 @@ const descriptions = {
   hbond:'显示氢键，统计轨迹占据率',
   electronic:'导入 Multiwfn 电荷、键级和弱相互作用',
   density:'对齐密度网格，查看差分和积分',
-  spectra:'计算电子结构、局域成键和声子，联动原子与周期键',
+  spectra:'计算电子结构、弹性、声子和成键，联动原子与周期键',
   environment:'识别局部环境，比较参考帧并定位候选变化帧。',
   network:'识别分子、团簇和环，跟踪成断键，同步观察日志曲线并检查 MD 平衡性。',
   compare:'对齐帧或时间，比较两组原子位置'

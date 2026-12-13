@@ -34,7 +34,7 @@ export async function readResult(api,name,type,signal,{progress,layout}={}){
         signal.removeEventListener('abort',close);
     }
     signal.addEventListener('abort',close,{once:true});
-    const dispatch=only=>new Promise((resolve,reject)=>{
+    const dispatch=(only,batch)=>new Promise((resolve,reject)=>{
         if(closed||rejectCurrent)fail('busy');
         rejectCurrent=reject;
         worker.onerror=worker.onmessageerror=()=>{rejectCurrent=null;reject(Object.assign(Error('worker'),{problem:'worker'}));};
@@ -44,7 +44,7 @@ export async function readResult(api,name,type,signal,{progress,layout}={}){
             if(data.error)reject(Object.assign(Error(data.error),{problem:data.problem,detail:data.detail}));
             else resolve(data.result);
         };
-        worker.postMessage({type,name,layout,only,bytes:only?null:bytes},only?[]:[bytes.buffer]);
+        worker.postMessage({type,name,layout,only,batch,bytes:only||batch?null:bytes},only||batch?[]:[bytes.buffer]);
     });
     try{
         progress?.(name,1);
@@ -52,6 +52,7 @@ export async function readResult(api,name,type,signal,{progress,layout}={}){
         signal.throwIfAborted();
         if(type==='cohp'&&result.arrays.length!==result.columns){
             const fixed=result.arrays.length;
+            result.groupColumns=batch=>dispatch(null,batch);
             result.loadColumns=async indices=>{
                 const extra=[...new Set(indices)].filter(i=>!result.arrays.slice(0,fixed).some(a=>a.index===i));
                 if(extra.every(i=>result.arrays.some(a=>a.index===i)))return;

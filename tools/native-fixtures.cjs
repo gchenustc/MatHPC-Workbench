@@ -58,3 +58,17 @@ const kMesh='Two points\n0\nGamma\n2 1 1\n0 0 0\n';
 const electrons={EIGENVAL:e.eigenval,KPOINTS:e.kpoints,PROCAR:e.procar,INCAR:e.incar,DOSCAR:e.dos,
     'POSCAR.elec':e.poscar,'KPATH.in':e.kpoints,'EIGENVAL.grid':eigMesh,'KPOINTS.grid':kMesh,'INCAR.grid':'ISPIN = 1\nIBRION = -1\n'};
 Object.assign(module.exports,{electrons,eigMesh,kMesh});
+
+const stiffness=[[180,60,60,0,0,0],[60,160,60,0,0,0],[60,60,170,0,0,0],[0,0,0,45,0,0],[0,0,0,0,50,0],[0,0,0,0,0,65]];
+const elasticText=(C=stiffness,kind='TOTAL',P=[0,1,2,5,3,4])=>{
+    const axes=['XX','YY','ZZ','YZ','ZX','XY'];
+    return [' '+kind+' ELASTIC MODULI (kBar)',' Direction '+P.map(i=>axes[i]).join('   '),'---------',
+        ...P.map(i=>' '+axes[i]+'   '+P.map(j=>(C[i][j]*10).toFixed(4)).join('   ')),'---------'].join('\n')+'\n';
+};
+const elastic={
+    'ELASTIC_TENSOR.in':'# stiffness in GPa\n'+stiffness.map(r=>r.join(' ')).join('\n')+'\n',
+    'OUTCAR.elastic':' vasp.5.4.4 18Apr17\n'+elasticText(stiffness,'SYMMETRIZED')+
+        elasticText().replace('TOTAL ELASTIC MODULI','ELASTIC MODULI CONTR FROM IONIC RELAXATION')+
+        elasticText()+' vasp.5.4.4 18Apr17\n'+elasticText().split('\n').slice(0,6).join('\n')
+};
+Object.assign(module.exports,{elastic,stiffness,elasticText});

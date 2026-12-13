@@ -1,5 +1,7 @@
 import {number,count,fail,groupPair,lines,datFile} from './spectra-core.mjs';
 import {textLines} from './spectra-text.mjs';
+import {bondToken,streamedBonds} from './cohp-group.mjs';
+export {bondToken};
 import {imagePosition,norm,sub,isAngstrom} from './visual/bonds.mjs';
 
 const spinTotal=values=>values?.reduce((s,x)=>s+x,0);
@@ -107,9 +109,9 @@ function makeMatrix(defs,spins,n,only){
         const k=1+2*(s*defs.length+index);
         columns.set(k,y);columns.set(k+1,integral);
     });
-    return {columns,arrays};
+    return {columns,arrays,readFermi:!totals||!!selected};
 }
-function readEnergy(s,line,ncols,columns,row){
+function readEnergy(s,line,ncols,columns,row,buffer){
     let col=0,energy;
     // One pass over the line. Avoid a split array with thousands of
     // intermediate strings when only a small subset of columns is requested.
@@ -117,14 +119,15 @@ function readEnergy(s,line,ncols,columns,row){
     for(let m;(m=re.exec(s));){
         const target=columns.get(col);
         if(!col)energy=number(m[0],line);
+        else if(buffer&&target!==undefined)buffer[target]=number(m[0],line);
         else if(target)target[row]=number(m[0],line);
-        else if(!Number.isFinite(+m[0]))number(m[0],line);
+        else if(!Number.isFinite(+m[0])||/^[-+]?0[xob]/i.test(m[0]))number(m[0],line);
         col++;
     }
     if(col!==ncols)fail('width',line);
     return energy;
 }
-export async function parseCohp(data,{only,progress}={}){
+export async function parseCohp(data,{only,progress,batch}={}){
     const stream=typeof data==='string'?lines(data,8388608):textLines(data,{progress});
     let stage=0,n=0,spins=0,points=0,fermi,row=0,matrix,x,zero=-1;
     const defs=[],totals=new Map(),labels=new Set();
@@ -160,16 +163,32 @@ export async function parseCohp(data,{only,progress}={}){
                 parent.orbitals.push({index:item.index,orbital:item.orbital});
             }
             defs.push(item);
-            if(defs.length===n)matrix=makeMatrix(defs,spins,points,only);
+            if(defs.length===n)matrix=batch?streamedBonds(batch,defs,spins,points):makeMatrix(defs,spins,points,only);
             continue;
         }
         if(row>=points)fail('trailing',line);
-        x[row]=readEnergy(s,line,1+n*spins*2,matrix.columns,row);
+        x[row]=readEnergy(s,line,1+n*spins*2,matrix.columns,row,matrix.buffer);
         if(row&&x[row]<=x[row-1])fail('energyGrid',line);
-        if(Math.abs(x[row])<1e-8)zero=row;
+        if(Math.abs(x[row])<1e-8){
+            zero=row;
+            // Keep just the total ICOHP values at EF even if the full curves
+            // are deferred. This also validates the entire companion list.
+            if(matrix.readFermi){
+                let k=0;
+                for(const [value] of s.matchAll(/\S+/g)){
+                    if(k>=2&&k%2===0){
+                        const slot=k/2-1,item=defs[slot%n];
+                        if(item.index&&!item.orbital)(item.efValues??=[])[Math.floor(slot/n)]=number(value,line);
+                    }
+                    k++;
+                }
+            }
+        }
+        if(batch)matrix.push(row,x[row]);
         row++;
     }
     if(!totals.size||row!==points||!matrix)fail('truncated',row);
+    if(batch)return matrix.finish(x);
     // LOBSTER stores E-E_F as column one. Header E_F is metadata only.
     return {items:[...totals.values()],x,spins,fermi,zero,arrays:matrix.arrays,columns:n};
 }
@@ -211,7 +230,7 @@ export function combineCohp(list,curves){
         const def=lookup.get(row.id);
         if(!def||!samePair(row,def))fail('pairFiles',row.id);
         const channels=arrays.get(def.index),reference=curves.zero;
-        const values=channels&&reference>=0?channels.map(s=>s.integral[reference]):undefined;
+        const values=channels&&reference>=0?channels.map(s=>s.integral[reference]):def.efValues;
         if(values&&list)for(const [i,v] of values.entries()){
             const diff=Math.abs(v-row.values[i]);residual=Math.max(residual,diff);compared++;
             if(diff>.002)fail('fermiMismatch',row.id);
@@ -221,11 +240,6 @@ export function combineCohp(list,curves){
         return {...row,values:row.values??values,ico:row.ico??spinTotal(values),index:def.index,orbitals};
     });
     return {items,spins:curves.spins,legacy:list?.legacy,residual,compared};
-}
-export function bondToken(b){
-    if(!b?.shift)return null;
-    const a=[b.i,b.j,...b.shift].join(','),rev=[b.j,b.i,...b.shift.map(v=>-v)].join(',');
-    return a<rev?a:rev;
 }
 export function checkBondGeometry(frame,items,tolerance=.002){
     if(!isAngstrom(frame)||!frame.cell||!items.length)fail('geometry');

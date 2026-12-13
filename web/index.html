@@ -3378,6 +3378,7 @@ async function openVaspOutput(id,p,focus) {
             saveChart:payload=>saveAnalysisGraphic(session,payload),
             openElectronic:()=>void openElectronicFromFiles(id,p),
             openPhonons:()=>task(()=>openPhonons(id,p)),
+            openElastic:()=>task(()=>openSpectra(id,p,'vaspkit',true)),
             remember:isLocalWorkspace(id) ? undefined : summary=>void caseStore(id,parent(p),{lastPath:p,summary}),
             compare:(paths,signal)=>loadCaseComparisons(session,paths,signal),
             scanConvergenceCases:(path,signal)=>scanConvergenceCases(session,path,signal),

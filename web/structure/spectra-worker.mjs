@@ -6,14 +6,15 @@ import {decodeText} from './spectra-text.mjs';
 import {fail} from './spectra-core.mjs';
 
 let snapshot;
-async function read({type,name,bytes,layout,only}){
+async function read({type,name,bytes,layout,only,batch}){
     if(type==='cohp'){
         if(bytes)snapshot=bytes;
         if(!snapshot)fail('text');
         let last=0;
-        const result=await parseCohp(snapshot,{only,progress:total=>{
+        const result=await parseCohp(snapshot,{only,batch,progress:total=>{
             if(total-last>=8*1048576){postMessage({progress:total});last=total;}
         }});
+        if(batch)return result;
         if(!only&&result.arrays.length===result.columns)snapshot=null;
         return only?result.arrays:result;
     }

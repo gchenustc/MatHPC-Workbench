@@ -10,7 +10,7 @@ export function mountSpectraLink({doc,root,api,el,button,active,getPick,prepare,
     const controls=el('div','swb-spectra-actions');
     let mark,dialog,disposed=false;
     clear.hidden=true;tag.setAttribute('role','status');
-    const families=[['cohp','COHP 成键分析'],['vaspkit','能带与态密度'],['thermal','声子与热力学']];
+    const families=[['cohp','COHP 成键分析'],['vaspkit','电子结构与弹性'],['thermal','声子与热力学']];
     for(const [family,label] of families){
         const b=button(label,async()=>{
             if(!prepare()||disposed)return;

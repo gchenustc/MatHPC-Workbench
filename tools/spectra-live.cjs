@@ -7,9 +7,10 @@ module.exports=async function testSpectra(ctx){
         'POSCAR.wrong':fx.atoms.replace('0.5 0 0','0.4 0 0'),'bad.lobster':'not a spectrum',
         'band.yaml':require('./phonon-fixtures.cjs').data(),'ICOHPLIST.lobster.gz':gzipSync(fx.list)};
     const native=process.env.RDT_FLOWS_ONLY==='materials';
+    if(!native)inputs['large-spectrum.dat.gz']=gzipSync(fx.largeCohp());
     if(native){
         const extra=require('./native-fixtures.cjs'),spring=await extra.springs();
-        Object.assign(inputs,spring.files,extra.volumes(),extra.electrons||{},extra.wannier||{});
+        Object.assign(inputs,spring.files,extra.volumes(),extra.elastic,{'POSCAR.pr':extra.mono},extra.electrons||{},extra.wannier||{});
         for(const [j,bytes] of Object.values(spring.xml).entries()){
             const dir=path.join(demo,'disp-'+String(j+1).padStart(3,'0'));
             await fs.mkdir(dir,{recursive:true});await fs.writeFile(path.join(dir,'vasprun.xml'),bytes);
@@ -50,6 +51,30 @@ module.exports=async function testSpectra(ctx){
     await field('co-spin','both');
     await fit(root);await screenshot('cohp-zh',root,true);await compact('cohp-compact');
     await save('cohp-curves',/E relative to EF/);
+    await press('co-batch');await ready('co-group-plot');await fit(root);
+    assert.match(await inspect('[data-rs=co-stat]'),/独立周期键 3/);
+    await screenshot('cohp-groups-zh',root);await compact('cohp-groups-small');
+    await press('co-ranks');await fit(root);await compact('cohp-rank-small');
+    await press('co-rank-17');await seen('[data-rs=co-rank-17][aria-pressed=true]');
+    assert.match(await inspect('[data-rs=co-selection]'),/-1, 0, 0/);
+    const sum=await save('cohp-batch-spectra',/normalization = sum/);
+    await field('co-reduce','mean');const mean=await save('cohp-batch-spectra',/normalization = mean/);
+    const y=data=>Number(data.split('\n').find(v=>v.startsWith('-1\t')).split('\t')[1]);
+    assert.ok(Math.abs(y(sum)-3*y(mean))<1e-12);
+    const settings=async()=>{if(!await exec(()=>document.querySelector('[data-rs=co-settings]').open))await click('[data-rs=co-settings]>summary');};
+    await press('co-spectra');await settings();
+    await field('co-end',.35);assert.equal(await exec(()=>document.querySelector('[data-rs=sp-save]').hidden),true);
+    await press('co-run');await ready('co-group-plot');await settings();await field('co-channel','down');await ready('co-group-plot');
+    await press('co-ranks');
+    await field('co-rank-sort','share');
+    await save('cohp-batch-ranking',/0.35 .*spin down/);await save('cohp-batch-summary',/combined_spectrum/);
+    await press('co-spectra');await settings();
+    await field('co-max',1.8);await press('co-run');await ready('co-group-plot');
+    assert.match(await inspect('[data-rs=co-stat]'),/独立周期键 2/);
+    await settings();
+    await field('co-start',-9);await press('co-run');await seen('[data-rs=co-stat].rs-problem');
+    await press('co-ef');await ready('co-group-plot');
+    await field('co-max','');await press('co-single');await ready('co-plot');
     assert.equal((await save('cohp-bonds',/Raw signed/)).split('\n').filter(x=>/^\d/.test(x)).length,3);
     await field('co-sites','1');await field('co-max',1.8);await press('co-apply');
     assert.equal(await exec(()=>document.querySelectorAll('[data-rs=co-table] tbody tr').length),2);
@@ -70,6 +95,24 @@ module.exports=async function testSpectra(ctx){
     await open('gibbs-temperature.dat');await ready('th-plot');await save('phonopy-thermal',/G/);await close();
     await open('band.yaml');await seen('.sc-phonon');await press('ph-thermal');await ready('th-plot');await close();
     await press('close','.sc-phonon');await no('.sc-phonon');
+    await lang('en');await open('COHPCAR.lobster');await ready();await press('co-batch');await ready('co-group-plot');
+    await fit(root);await screenshot('cohp-groups-en',root);assert.doesNotMatch(await inspect(),/[\u4e00-\u9fff]/);
+    await close();
+    await open('COHPCAR.lobster');await ready();
+    await click('.sp-source summary');await field('sp-file-geometry','');await field('sp-file-list','');
+    await field('sp-file-curve','large-spectrum.dat.gz');await field('sp-file-quality','');await press('sp-read');await ready();
+    await wait('initial lazy spectrum','!document.querySelector(".sp-primary").inert');
+    assert.match(await inspect('[data-rs=co-row-2]'),/-3\b/);
+    await press('co-batch');await seen('[data-rs=sp-stop]');await press('sp-stop');
+    await wait('worker stopped','/Stopped/.test(document.querySelector("[data-rs=sp-status]").innerText)');
+    await press('sp-read');await ready();await wait('lazy spectrum reloaded','!document.querySelector(".sp-primary").inert');
+    await press('co-batch');await ready('co-group-plot');
+    const aggregate=await save('cohp-batch-summary',/500 records/);
+    assert.equal(aggregate.split('\n').filter(v=>v.startsWith('# Record IDs ')).flatMap(v=>v.slice(13).split(',')).join(','),Array.from({length:500},(_,i)=>i+1).join(','));
+    const valueAt=key=>Number(aggregate.split('\n').find(s=>s.startsWith(key+'\tsum\t')).split('\t')[2]);
+    assert.ok(Math.abs(valueAt('combined_spectrum')+1500)<1e-9);
+    assert.ok(Math.abs(valueAt('individual_spectra')+1500)<1e-9);
+    await press('co-single');await ready();await press('co-bond-2');await ready();await close();
     await lang('en');await open('PBAND_A2.dat');await ready('vk-plot');
     await seen('[data-rs=vk-dos]');assert.match(await inspect('[data-rs=vk-map]'),/1 site/);
     await fit(root);await screenshot('vk-en',root,true);await compact('vk-compact');
@@ -90,7 +133,7 @@ module.exports=async function testSpectra(ctx){
     await lang('zh-CN');await open('POSCAR');await seen('.swb-canvas');
     await clickText('.swb [role=tab]','分析');await click('.swb-section-choice[data-section=interaction]');
     await click('.swb-spectra>summary');await click('[data-spectrum=cohp]');await ready();
-    await press('co-bond-17');await press('sp-mark');await no(root);
+    await press('co-batch');await ready('co-group-plot');await press('co-ranks');await press('co-rank-17');await press('sp-mark');await no(root);
     assert.match(await inspect('.swb-spectra'),/ICOHP = -2.6/);
     await screenshot('cohp-workbench','.swb',true);
     await clickText('.swb-spectra button','清除分析标记');assert.doesNotMatch(await inspect('.swb-spectra'),/ICOHP =/);

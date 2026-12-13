@@ -2,6 +2,15 @@
 
 ## 当前迭代 · 2026-12-13
 
+### 材料分析 · 弹性、模态参与率与键组统计
+
+- 继续使用现有 Electron、Web、Worker 和 Java 接口。用户已决定停止 Rust 迁移，保留历史测量记录。上一桌面源码为 `0e5bcba`。桌面版本仍为 2.2.0，安装目标为 `RemoteDrive/RemoteDrive-Term-App/MatHPC-Workbench.exe`，实际源码以同目录 `LOCAL-SOURCE-COMMIT.txt` 为准。未发布、不改 `CHANGELOG.md`，继续暂停中英文操作手册与截图。中英文 README、界面和合成测试随本次提交更新。
+- 电子结构与弹性 → 内置计算，或 VASP 计算分析 → 弹性性质。`elastic-input` 在 Worker 中区分 OUTCAR 计算段、离子修正与总刚度，末段不完整时保留诊断。矩阵支持输入文件、粘贴、方向标签和单位核验。`elastic-tensor / elastic-view` 以 XX YY ZZ YZ XZ XY 和工程剪切应变为约定，用 Kelvin 特征值筛查零初应力下体相刚度。负值、临界或非对称偏差超过最大分量 1% 时停算模量。支持多晶平均、笛卡尔方向曲线、正交向量和 DAT。
+- 声子与动力学稳定性 → 模态参与率。`phonon-participation / phonon-participation-view` 处理复本征矢及 VASP 已做质量修正的表，区分位移和本征矢权重。按输入晶胞统计 PR、IPR、有效原子数，支持按原子、元素和分量查看。近简并模态在同一个 q 点按组内最大频差划分，并基于正交投影汇总。动画与整谱 DAT 仍逐模态。结构标记要求晶胞及原子顺序匹配，不写回源文件。
+- 化学键与 COHP → 批量比较。`cohp-group / cohp-group-view` 处理筛选后所有分页的总键，排除平均及轨道拆分。反向周期键可去重，逐自旋核对谱线和累计积分。没有平移向量时仅按记录统计。区分先合并再积分与逐键积分后汇总，DAT 带原记录编号与合并关系。超大文件在 Worker 内按原快照二次扫描，首遍也会保留精确 EF 采样点的各键 ICOHP。
+- 单元测试入口为 `tools/test_elastic.js`、`tools/test_phonon_participation.js`、`tools/test_cohp_groups.js`，23 项通过。Node 共 514 项，504 项通过，10 项依赖另外的外部样本或环境，涉及 CP2K、Multiwfn 与 VASP 拼接。Edge 全量 40 组，12 种窗口和显示缩放，另测 `materials / spectra / ph / em / plot`。能量框选一次超时，后续两次全量通过，保留原始断言。返回本地文件夹的测试等待文件列表就绪再打开结构。包验收使用隔离配置，合成算例和截图仅留在本机忽略目录。
+- 公开数据单独用 NumPy 复算，无生产依赖。Li₂O 的三张刚度表各取 543 个方向，E 最大绝对误差约 4.83 × 10⁻¹³ GPa。Phonopy 硅 252 个模态，含 98 个近简并组成员，PR 最大绝对误差约 6.66 × 10⁻¹⁶。LobsterPy 的 NaCl、NaCl_spin、AlN_v51、C、NaCl_comp_range 共 620 条总键记录，去重得 436 根周期键，分批与整表统计一致，独立复算能窗积分最大绝对误差约 8.88 × 10⁻¹⁵ eV。实测数据不进仓库。
+
 ### 内置材料分析与局部迁移验收
 
 - 沿用 2.2.0，上一桌面源码为 `adef96e`。当前安装以 `RemoteDrive/RemoteDrive-Term-App/LOCAL-SOURCE-COMMIT.txt` 为准，GitHub 发布记录未改。中英文 README、界面及测试随源码更新。用户暂停的手册与配图继续保留，等明确发布指令再合并发布说明和改版本。

@@ -20,6 +20,20 @@ module.exports=async ctx=>{
     assert.match(await info('result'),/超限/);
     const save=async(v,name)=>{await field('ph-export-type',v);await press('ph-save');await wait('save '+name,'window.fixture.saves.at(-1)?.text.includes('+JSON.stringify(name)+')');};
     await fit('.sc-phonon');await screenshot('phonon-zh','.sc-phonon',true);
+    await press('ph-participation');await seen('[data-rs=ph-rank-1]');
+    if(!ref)assert.match(await info('pr-value'),/0\.735294/);
+    await press('ph-rank-2');await seen('[data-rs=ph-picked]');
+    await field('ph-by','element');await field('ph-basis','eigen');
+    assert.equal(await exec(()=>document.querySelector('[data-rs=ph-export-type]').value),'elements');
+    if(!ref)assert.match(await info('pr-value'),/IPR\s*0\.5/);
+    await fit('.sc-phonon');await screenshot('participation-zh','.sc-phonon',true);
+    await save('elements','element\tcount\tweight');await save('sites','IPR_site');
+    await field('ph-pr-chart','modes');await field('ph-group','group');
+    assert.equal(await exec(()=>document.querySelector('[data-rs=ph-export-type]').value),'pr');
+    await field('ph-tol',.0001);await save('pr','N_eff\ttop_site');
+    await press('ph-studio');await seen('.rs-studio');await press('close','.rs-studio');await no('.rs-studio');
+    await field('ph-tol',-1);assert.match(await info('pr-note'),/频差/);
+    await field('ph-group','single');await press('ph-bands');
     await press('ph-play');
     await wait('phase advanced','+document.querySelector("[data-rs=ph-phase]").value>15');
     await press('ph-play');await field('ph-phase',90);
@@ -44,7 +58,8 @@ module.exports=async ctx=>{
     await field('ph-primitive','band.yaml');await press('ph-load');
     await wait('check order','document.querySelector("[data-rs=ph-status]").innerText.includes("原子顺序")');
     await field('ph-verify',true);await press('ph-load');await ready();await seen('[data-rs=ph-canvas]');
-    await close();await open('mesh.yaml');await ready();assert.match(await info('unavailable'),/EIGENVECTORS/);await close();
+    await close();await open('mesh.yaml');await ready();assert.match(await info('unavailable'),/EIGENVECTORS/);await press('ph-participation');
+    assert.match(await info('pr-note'),/EIGENVECTORS/);await close();
     await open('total_dos.dat');await ready();assert.equal(await exec(()=>document.querySelector('.sc-ph-mode').hidden),true);
     await close();
     await exec(()=>{
@@ -54,6 +69,8 @@ module.exports=async ctx=>{
     await open('OUTCAR.vib');await ready();assert.match(await info('min'),/-1 THz/);await close();
     await lang('en');await open('band.yaml');await ready();await fit('.sc-phonon');
     await screenshot('phonon-en','.sc-phonon',true);
+    await press('ph-participation');await fit('.sc-phonon');await press('ph-rank-1');
+    await screenshot('participation-en','.sc-phonon',true);
     assert.doesNotMatch(await exec(()=>document.querySelector('.sc-phonon').innerText),/[\u4e00-\u9fff]/);
     await press('ph-play');await close();
     console.log('Phonon DOS, sorted flags, mass-aware playback, companion checks, exports and OUTCAR passed',!!ref);

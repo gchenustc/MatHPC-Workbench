@@ -62,6 +62,7 @@ export function nativeControls({ui,kind,initial,names,host,fields,dataList,help,
             ['bands',tr('能带、带边与轨道投影','Bands, band edges and projections')],
             ['doscar',tr('态密度、轨道中心与积分','DOS, orbital centers and integrals')],
             ['gaussian',tr('从带权网格计算态密度','Calculate DOS from a weighted mesh')],
+            ['elastic',tr('弹性张量与方向模量','Elastic tensor and directional moduli')],
             ['kpath',tr('布里渊区、路径与输入','Brillouin zone, paths and inputs')]
         ],
         cohp:[['bonding',tr('局域轨道 COHP 与积分','Localized COHP and integrals')]],
@@ -77,11 +78,33 @@ export function nativeControls({ui,kind,initial,names,host,fields,dataList,help,
     const defaultKey=kind==='thermal'?(/^e-v\.dat$/i.test(name)?'qha':/^mesh\.ya?ml$/i.test(name)?'mesh-file':
         first(/^FORCE_(?:SETS|CONSTANTS)$/i)?'path':first(/^mesh\.ya?ml$/i)?'mesh-file':first(/^e-v\.dat$/i)?'qha':
         first(/^phonopy_disp\.ya?ml$/i)?'collect':'displace'):
-        kind==='vaspkit'?(/^KPATH\.in$/i.test(name)?'kpath':/^DOSCAR/i.test(name)?'doscar':/^(?:PROCAR|EIGENVAL)/i.test(name)?'bands':first(/^EIGENVAL$/i,/^PROCAR$/i)?'bands':
-            first(/^DOSCAR$/i)?'doscar':first(/^KPATH\.in$/i)||host?'kpath':'bands'):undefined;
+        kind==='vaspkit'?(/^(?:ELASTIC_TENSOR(?:\.in)?|OUTCAR(?:[._-].+)?)$/i.test(name)?'elastic':/^KPATH\.in$/i.test(name)?'kpath':/^DOSCAR/i.test(name)?'doscar':/^(?:PROCAR|EIGENVAL)/i.test(name)?'bands':first(/^EIGENVAL$/i,/^PROCAR$/i)?'bands':
+            first(/^DOSCAR$/i)?'doscar':first(/^ELASTIC_TENSOR(?:\.in)?$/i)?'elastic':first(/^KPATH\.in$/i)||host?'kpath':'bands'):undefined;
     const task=menu('task',tr('计算内容','Calculation'),choose[kind],defaultKey,{parent:top,refresh:true});
     top.append(caution);
+    function elasticity(){
+        const formatted=/^ELASTIC_TENSOR(?:\.in)?$/i;
+        const outcar=/^OUTCAR(?:[._-].+)?$/i;
+        const matrix=formatted.test(name)?initial:first(formatted);
+        const source=menu('elasticSource',tr('刚度矩阵来源','Stiffness source'),[
+            ['outcar','VASP OUTCAR'],['matrix',tr('矩阵文件','Matrix file')],['paste',tr('粘贴 6 × 6 矩阵','Paste a 6 × 6 matrix')]
+        ],matrix&&!outcar.test(name)?'matrix':'outcar',{refresh:true}).value;
+        if(source==='outcar'){
+            file('elasticOutcar',tr('弹性计算输出','Elastic output'),outcar.test(name)?initial:first(/^OUTCAR$/i,outcar),'OUTCAR');
+            help.textContent=tr('读取标有单位和方向的弹性表。常见设置为 IBRION = 6、ISIF ≥ 3。请核对结构弛豫、截断能及应力收敛。','Reads labeled elastic blocks with units. Typical settings include IBRION = 6 and ISIF ≥ 3. Check relaxation, cutoff and stress convergence.');
+        }else{
+            if(source==='matrix')file('elasticMatrix',tr('矩阵文件','Matrix file'),matrix,'ELASTIC_TENSOR.in');
+            menu('elasticUnit',tr('输入单位','Input units'),[['GPa','GPa'],['kbar','kbar']]);
+            menu('elasticOrder',tr('无标签时的行列顺序','Order without labels'),[
+                ['voigt','XX YY ZZ YZ XZ XY'],['vasp','XX YY ZZ XY YZ ZX']
+            ]);
+            if(source==='paste')multi('stiffness',tr('每行六个数值，换行分隔','Six numbers per row, one row per line'),'',tr('粘贴应力与工程应变之间的刚度矩阵，使用空格或制表符分列。','Paste the stiffness matrix for engineering strains. Separate entries with spaces or tabs.'),6);
+            help.textContent=tr('支持三维工程应变刚度矩阵。行列标签优先。请核对单位与剪切顺序，二维 N/m 数据不适用。','Use 3D stiffness for engineering strains. Explicit labels take priority. Check units and shear order. 2D data in N/m are unsupported.');
+        }
+        caution.textContent=tr('检查零初应力下的正定性，比较多晶平均与单晶方向模量。','Check positive definiteness at zero initial stress and compare polycrystal estimates with directional moduli.');
+    }
     function electronic(k){
+        if(k==='elastic')return elasticity();
         poscar();
         if(k==='kpath'){
             pathInput(false);

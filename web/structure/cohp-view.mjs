@@ -1,4 +1,5 @@
 import {energyWindow} from './spectral-window.mjs';
+import {bondGroupPanel} from './cohp-group-view.mjs';
 import {combineCohp,filterCohp,cohpSeries,bondDat,bondSummary,bondLabel,curveDat,checkBondGeometry} from './cohp-data.mjs';
 import {cohpScene,matchBond,sameGeometry} from './spectra-geometry.mjs';
 import {atomSpec,fail} from './spectra-core.mjs';
@@ -34,7 +35,7 @@ export async function showCohpResults(ctx){
     const initial=linked&&host?.bond&&sameGeometry(host.frame(),frame)&&matchBond(items,host.bond);
     const pins=new Set();
     let selected=initial||items.reduce((a,b)=>b.length<a.length?b:a);
-    let visible=[],page=0,updating=false;
+    let visible=[],page=0,updating=false,batch=false;
     const qualityBox=el('section','rs-card sp-inspect');
     const identity=ref(el('section','rs-card sp-inspect'),'co-selection');
     const listCard=el('section','rs-card sp-list');
@@ -80,12 +81,34 @@ export async function showCohpResults(ctx){
     const header=row(el('h3','',tr('键分辨谱','Bond-resolved spectra')),pin);
     const integral=energyWindow(ctx,'co',()=>void draw());
     chart.append(header,top,pinned,plot.box,integral.box);
+    const tabs=el('nav','sp-tabs sp-co-tabs');
+    tabs.setAttribute('aria-label',tr('成键分析范围','Bond analysis scope'));
+    const single=btn(tr('单键与对照','Individual bonds'),'co-single',()=>mode(false),'plain');
+    const multiple=btn(tr('批量比较','Group analysis'),'co-batch',()=>mode(true),'plain');
+    tabs.append(single,multiple);
+    single.setAttribute('aria-pressed','true');multiple.setAttribute('aria-pressed','false');
+    const group=data&&data.x.length>1?bondGroupPanel(ctx,{data,labelType,translated:!!list&&!list.legacy,
+        selectBond:b=>choose(b,true),reapply:filter}):null;
+    if(group){group.card.hidden=true;primary.append(tabs,group.card);}
+    else if(!data)note(tr('批量比较需要 COHPCAR 能量曲线。仅有积分键表时可筛选或导出。','Group spectra need COHPCAR curves. A bond list alone supports filtering and export.'));
     primary.append(chart,listCard);
+    function mode(value){
+        if(updating||batch===value)return;
+        batch=value;
+        single.setAttribute('aria-pressed',String(!batch));multiple.setAttribute('aria-pressed',String(batch));
+        chart.hidden=batch;group.card.hidden=!batch;
+        apply.hidden=sort.parentElement.hidden=batch;
+        if(batch)group.head.append(filters,extra);
+        else{group.clear();listCard.prepend(filters,extra);}
+        filter();
+        primary.scrollTop=0;
+    }
+    for(const n of [sites,min,max,threshold])n.addEventListener('input',()=>{if(batch)group.invalidate();});
     side.append(identity,qualityBox);
     const showAll=input('checkbox','co-all');
     const renderView=()=>{
         if(!linked||!selected||!visible.length){scene.clear();return;}
-        const set=new Set([selected,...[...pins].map(id=>ids.get(id))]);
+        const set=new Set(batch?[selected]:[selected,...[...pins].map(id=>ids.get(id))]);
         if(showAll.checked)for(const b of visible.slice(0,80))set.add(b);
         const m=cohpScene(frame,[...set],selected.id);
         scene.show({scene:m,focus:{indices:[selected.i,selected.j],bond:selected},fit:true,
@@ -143,6 +166,7 @@ export async function showCohpResults(ctx){
     }
 
     function filter(){
+        if(batch&&!updating)group.clear();
         if(updating)return;
         try{
             const optional=(node,def)=>node.validity.badInput?NaN:node.value===''?def:node.valueAsNumber;
@@ -155,6 +179,7 @@ export async function showCohpResults(ctx){
             if(!selected)fail('noRows');
             renderSelection();
         }catch(e){
+            if(batch)group.clear(errorOf(e),true);
             pin.disabled=true;visible=[];integral.box.hidden=true;tools();scene.clear();renderRows();plot.set(null);pinned.replaceChildren();
             identity.replaceChildren();status(errorOf(e),true);
         }
@@ -201,8 +226,14 @@ export async function showCohpResults(ctx){
         const notes=built?.provenance||[list?sources.list:'',data?sources.curve:'',quality?sources.quality:''];
         const exports=[];
         if(list||data?.zero>=0)exports.push({filename:'cohp-bonds',label:tr('筛选后的键表','Filtered bonds'),make:()=>bondDat(visible,notes)});
-        if(list&&!list.legacy)exports.push({filename:'cohp-groups',label:tr('按元素对和原子汇总','Pair and site totals'),make:()=>bondSummary(visible,notes)});
+        if(list&&!list.legacy)exports.push({filename:'cohp-groups',label:tr('按记录汇总元素对和原子','Pair and site totals by record'),make:()=>bondSummary(visible,notes)});
         status();integral.box.hidden=true;plot.set(null);
+        if(batch){
+            updating=true;ctx.busy(true);primary.inert=side.inert=true;
+            try{await group.show(visible,selected,{notes,exports});}
+            finally{updating=false;primary.inert=side.inert=false;if(!signal.aborted)ctx.busy(false);}
+            return;
+        }
         try{
             let model;
             if(distance){

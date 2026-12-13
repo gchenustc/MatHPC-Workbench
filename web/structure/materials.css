@@ -184,3 +184,24 @@ dialog.rs-space.sc-mass{width:min(1160px,96vw);height:min(760px,93dvh)}
   .sc-board .rs-head{max-height:35dvh;overflow:auto;padding:8px}
   .sc-board .rs-head>.rs-row{gap:5px}
 }
+
+/* Vibrational participation shares the same q point and canvas as playback. */
+.sc-ph-grid :is(.sc-pr-head,.sc-pr-rank){display:flex;flex-direction:column;gap:9px;min-width:0;flex:none}
+.sc-pr-head .rs-row>.rs-field{margin:0}
+.sc-pr-head .rs-check{align-self:center}
+.sc-pr-head .rs-problem{border-left-color:var(--rdt-gold)!important;color:var(--rdt-gold)!important}
+.sc-pr-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.sc-pr-summary:empty{display:none}
+.sc-pr-summary>span{padding:7px 10px;line-height:1.4;font-size:12px;color:var(--muted);border-radius:8px;background:var(--soft);overflow-wrap:anywhere}
+.sc-pr-summary strong{display:block;margin-top:2px;font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums}
+.sc-pr-rank>.rs-row{align-items:center;gap:6px}
+.sc-pr-rank>.rs-row span{margin-right:auto;font-weight:600}
+.sc-pr-rank>.rs-row button{font-size:12px;padding:3px 8px}
+.sc-pr-bands{display:grid;gap:5px;min-width:0}
+.sc-pr-bands button.plain{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;white-space:normal;gap:5px 14px;text-align:left;position:relative;background:var(--soft);border:1px solid transparent;padding:6px 10px 8px;color:var(--ink);font-size:12px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.sc-pr-bands button.plain:is(:hover,[aria-pressed=true]){border-color:var(--rdt-primary);background:var(--rdt-hover)}
+.sc-pr-bands button.plain::after{content:"";position:absolute;bottom:1px;left:4px;height:3px;border-radius:3px;background:var(--rdt-teal);width:min(var(--pr),calc(100% - 8px))}
+.sc-pr-pct{font-weight:650;color:var(--rdt-primary)}
+.sc-pr-axes{margin-left:auto;color:var(--muted);white-space:pre-wrap}
+.sc-ph-grid:has(.sc-pr-head:not([hidden])) .sc-ph-data>.sc-plot{flex:0 0 auto}
+.sc-ph-grid:has(.sc-pr-head:not([hidden])) .sc-ph-data .sc-graph{height:clamp(170px,26dvh,256px);flex:none}

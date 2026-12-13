@@ -21,7 +21,7 @@ export async function showSpectra(doc,api,{name='',family,compute=false,host,par
         (api.local?tr('本机','Local'):api.title)+' · '+api.folder,parent);
     const notice=ref(el('p','rs-note sp-status'),'sp-status');notice.setAttribute('role','status');
     const tabs=el('nav','sp-tabs');tabs.setAttribute('aria-label',tr('结果类型','Result type'));
-    const families=[['cohp',tr('化学键与 COHP','Bonds and COHP')],['thermal',tr('声子与热力学','Phonons and thermal')],['vaspkit',tr('电子结构','Electronic structure')]];
+    const families=[['cohp',tr('化学键与 COHP','Bonds and COHP')],['thermal',tr('声子与热力学','Phonons and thermal')],['vaspkit',tr('电子结构与弹性','Electrons and elasticity')]];
     const contextual=explicit=>/^(?:EIGENVAL|DOSCAR|PROCAR)(?:[._-].+)?$/i.test(bare(explicit))?'vaspkit':
         /^mesh\.ya?ml$/i.test(bare(explicit))?'thermal':computeFamily(explicit);
     const inferred=(!family||family===contextual(name))?contextual(name):'';
@@ -167,7 +167,7 @@ export async function showSpectra(doc,api,{name='',family,compute=false,host,par
             if(stop.aborted)return;
             names=listing.files.map(f=>f.name).sort((a,b)=>a.localeCompare(b,'en',{numeric:true}));
             folders=listing.directories||[];
-            const priority=x=>resultType(x)||computeFamily(x)||/^(?:POSCAR|CONTCAR|phonopy|KPOINTS|PROCAR|DOSCAR|EIGENVAL|BORN|mesh)/i.test(x);
+            const priority=x=>resultType(x)||computeFamily(x)||/^(?:POSCAR|CONTCAR|phonopy|KPOINTS|PROCAR|DOSCAR|EIGENVAL|OUTCAR|BORN|mesh)/i.test(x);
             const options=[...names.filter(priority),...names.filter(x=>!priority(x))];
             dataList.replaceChildren(...options.slice(0,1000).map(v=>new win.Option('',v)));
             incomplete=!!listing.truncated;

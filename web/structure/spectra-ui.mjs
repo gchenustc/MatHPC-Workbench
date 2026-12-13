@@ -6,6 +6,15 @@ import {sameGeometry} from './spectra-geometry.mjs';
 export function resultMessage(ui,error){
     const {tr,text}=ui;
     const msg={
+        cohpGroup:tr('只可对唯一编号的总键曲线做批量统计。','Group analysis requires distinct total bond records.'),
+        cohpRepeat:tr('相同周期键的记录在几何或曲线上不一致。请核对文件，或明确选择按记录统计。键号','Records for the same periodic bond disagree. Check geometry and spectra or count records explicitly. Bond'),
+        elasticMissing:tr('未找到完整的三维弹性表。请检查 OUTCAR 中的 TOTAL ELASTIC MODULI，或改用 6 × 6 刚度矩阵。','No 3D elastic block. Check OUTCAR for TOTAL ELASTIC MODULI or provide a 6 × 6 stiffness matrix.'),
+        elasticOrder:tr('方向标签缺失或重复。请提供 XX、YY、ZZ、YZ、XZ、XY 各一次。','Missing or duplicate direction. Supply XX, YY, ZZ, YZ, XZ and XY once each.'),
+        elasticRow:tr('刚度表不完整。每行需六个有限数值，共六行。','Incomplete stiffness table. Supply six rows of six finite numbers.'),
+        elasticUnit:tr('单位缺失、冲突或不适用。请核对 GPa 或 kbar。','Missing, inconsistent or unsupported units. Check GPa or kbar.'),
+        elasticLimit:tr('弹性表超过 1000 张，请按运行段拆分。','More than 1,000 elastic blocks. Split the runs.'),
+        elasticScale:tr('无法可靠求逆，请核对刚度矩阵和单位。','Cannot invert reliably. Check the stiffness and units.'),
+        elasticVector:tr('请填写两个非零且相互垂直的三分量笛卡尔方向。','Enter two perpendicular, nonzero Cartesian vectors with three components each.'),
         partialFolder:tr('目录列表不完整，无法检查重复文件或轨道中心修正。请将同次计算所需的文件放入较小的目录。','Incomplete folder listing. Group the inputs of this run in a smaller folder to check duplicates and orbital shifts.'),
         matrixSize:tr('矩阵或网格过大。请缩小网格、路径点数或超胞。','Matrix or mesh too large. Reduce grid, path samples or supercell.'),
         mesh:tr('请输三个正整数。','Enter three positive integers.'),
@@ -174,3 +183,17 @@ export function referenceNote(ui,frame){
     return frame?ui.tr('显示参考晶胞。','Reference cell shown.'):ui.tr('如需查看结构，请在数据来源中选择对应的 POSCAR。','Select the matching POSCAR in Sources for a structure preview.');
 }
 export const fmt=v=>prettyNumber(v,7);
+
+export function dataTable(ui,key,headings,rows){
+    const {el,ref}=ui,box=ref(el('div','sp-table sp-data'),key);
+    const table=el('table'),head=el('thead'),tr=el('tr'),body=el('tbody');
+    for(const heading of headings)tr.append(el('th','',heading));
+    head.append(tr);
+    for(const values of rows){
+        const row=el('tr');
+        for(const value of values)row.append(el('td','',value));
+        body.append(row);
+    }
+    table.append(head,body);box.append(table);
+    return box;
+}

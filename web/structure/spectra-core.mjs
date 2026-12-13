@@ -58,7 +58,7 @@ export function computeFamily(file){
     const n=bare(file);
     if(/^(?:FORCE_CONSTANTS|FORCE_SETS|phonopy_disp\.ya?ml|e-v\.dat)$/i.test(n))return 'thermal';
     if(/^.+_hr\.dat$/i.test(n))return 'cohp';
-    if(/^KPATH\.in$/i.test(n))return 'vaspkit';
+    if(/^(?:KPATH\.in|ELASTIC_TENSOR(?:\.in)?)$/i.test(n))return 'vaspkit';
     return '';
 }
 export function resultFamily(file){

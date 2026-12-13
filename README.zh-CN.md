@@ -87,14 +87,17 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）集成 SSH 
 
 在「本地」或「文件」中选择算例目录，点击「材料分析」。也可从「结构工作台 → 分析 → 相互作用 → 成键、能带与热力学」进入。先选原子或键可定位对应投影或周期键。关联结果前请核对参考晶胞和原子顺序。分析标记只改变显示，工作副本与源文件保持原样。
 
-已有曲线选「读取结果」，从原始数据计算选「内置计算」。工作台在本机后台线程计算，无需启动外部分析程序。读取远程输入使用当前连接。DAT、图片和 ZIP 保存到用户选择的本机位置。生成输入文件不会自动执行电子结构求解、上传或提交作业。
+已有曲线选「读取结果」，从原始数据计算选「内置计算」。工作台在本机处理选定的输入，将耗时计算交给后台线程，无需启动外部分析程序。读取远程输入使用当前连接。DAT、图片和 ZIP 保存到用户选择的本机位置。生成输入文件不会自动执行电子结构求解、上传或提交作业。
 
 | 目标 | 输入与操作 | 核对与输出 |
 | --- | --- | --- |
 | 能带与态密度 | 读取 BAND、PBAND、宽表能带、KLABELS 或态密度表。也可从 EIGENVAL 或 PROCAR 配合 KPOINTS 和能量参考分析，或直接读取 DOSCAR。 | 比较轨道和原子投影，查看采样带边，做区间积分并导出 DAT。高斯态密度需要带权网格。单条路径的带隙只代表已采样范围。 |
 | 倒易空间 | 从晶胞和 KPATH.in 或手动输入的分数坐标构建第一布里渊区，预览路径。 | 导出路径，可附静态自洽和能带输入模板。请核对基矢、收敛性与赝势顺序。包内不含赝势。 |
+| 体材料弹性 | 选「VASP 计算分析 → 弹性性质」或「电子结构与弹性 → 内置计算 → 弹性张量与方向模量」。读取 OUTCAR、[VASPKIT](https://vaspkit.com/tutorials.html) 的 `ELASTIC_TENSOR.in` 或粘贴六行矩阵。确认单位为 GPa 或 kbar，并核对剪切分量顺序。 | 先核对 [VASP 张量类型](https://vasp.at/wiki/Phonons_from_finite_differences)和正定性，再查看 [Voigt、Reuss 和 Hill 平均值](https://docs.materialsproject.org/methodology/materials-methodology/elasticity)。绘制杨氏模量、剪切模量、泊松比、线压缩率随方向的变化，导出矩阵、汇总和方向数据。稳定性判据适用于零初应力的三维体材料。 |
 | 化学键 | 可读取 ICOHPLIST.lobster、COHPCAR.lobster 和可选的 lobsterout。自行计算需正交 Wannier 哈密顿量（`*_hr.dat`）、匹配的结构、轨道与原子的映射和费米能。若有配套 `*_wsvec.dat` 请放在同目录。 | 核对轨道中心归属、自旋计数与跨胞平移，选择键或轨道对，切换 COHP 显示符号并导出积分。结果取决于局域基组，工作台没有从 WAVECAR 重建 LOBSTER 的 PAW 投影。 |
+| 多键比较 | 在「化学键与 COHP → 批量比较」按原子、元素对或键长筛选总键曲线，选择自旋通道和相对费米能的能窗。 | 对照合并曲线前后的[成键与反键贡献](https://digimatchem.github.io/LobsterPy/fundamentals/index.html)，查看相互抵消的影响。按贡献排名、定位跨胞键，导出整组曲线、能窗积分或逐键排名。平移及谱线一致的反向记录可计一次。缺少平移向量时只能按记录统计。 |
 | 声子与振动 | 可生成有限位移超胞。用 phonopy_disp.yaml 配对每个位移的静态 vasprun.xml、第一类 FORCE_SETS 或文本 FORCE_CONSTANTS。已有网格可读 mesh.yaml。 | 查看受力残差、色散、模态动画、振动态密度、自由能、熵和热容。完整原胞 BORN 张量只用于 Γ 点方向极限修正。解释热力学结果前请核对虚频和被排除的频率范围。 |
+| 模态参与率 | 在「声子与动力学稳定性 → 模态参与率」读取包含本征矢的 band.yaml、mesh.yaml、qpoints.yaml 或振动 OUTCAR。内置计算后可选「振动与参与率」。 | 按[质量修正后的位移](https://phonopy.github.io/phonopy/formulation.html)平方或本征矢模平方，比较各原子、元素和 X、Y、Z 分量的贡献。可合并同一 q 点的近简并模态，联动结构高亮，导出贡献与逐模态[参与率](https://alamode.readthedocs.io/en/latest/anphondir/formalism_anphon.html)。所有原子贡献相等时 PR = 1。 |
 | 热膨胀 | 可直接读取 thermal_properties.yaml 或 QHA 表。本机拟合需 e-v.dat 和至少五组同编号的 POSCAR 与 thermal_properties.yaml，例如 POSCAR-1 和 thermal_properties.yaml-1。 | 先核对晶胞口径与温度网格。按外压比较 Vinet 和三阶 Birch–Murnaghan 拟合，在使用导数前核对平衡体积是否落在采样范围内。 |
 
 ## 运行与构建

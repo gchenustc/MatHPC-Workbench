@@ -37,3 +37,13 @@ const files={'POSCAR':atoms,'ICOHPLIST.lobster':list,'COHPCAR.lobster':cohp, 'lo
  'PBAND_A1.dat':projected,'PBAND_A2.dat':projected,'KLABELS':klabels,'BAND_REFORMATTED.dat':wide,'BAND.dat':spinBand,'TDOS.dat':dos,
  'gibbs-temperature.dat':'0 -14\n200 -14.1\n400 -14.3\n800 -14.8\n'};
 module.exports={atoms,list,cohp,log,thermal,klabels,ks,projected,wide,spinBand,dos,files};
+
+// More than six million COHP numbers. The initial worker can keep only the
+// average, forcing an actual second pass for each requested total/group.
+module.exports.largeCohp=()=>{
+    const n=500,points=6000;
+    const payload=' -1 -3'.repeat(n+1);
+    return ['ESCALE ; pCOHP energy relative to EF',(n+1)+' 1 '+points+' -3 3 0','Average',
+        ...Array.from({length:n},(_,i)=>'No.'+(i+1)+':N1->N'+(i+2)+'(1.5)'),
+        ...Array.from({length:points},(_,i)=>(i/1000-3).toFixed(3)+payload)].join('\n');
+};

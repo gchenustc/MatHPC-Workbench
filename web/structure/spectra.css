@@ -117,3 +117,52 @@
 .sp-dialog .sp-bz [data-segment]{cursor:pointer}
 .sp-dialog .sp-bz:active{cursor:grabbing}
 .sp-dialog .sp-bz:focus-visible{outline:2px solid var(--green);outline-offset:1px}
+
+.sp-dialog .sp-data table tr{cursor:auto}
+.sp-dialog .sp-data table :is(td,th):not(:first-child){text-align:right}
+.sp-dialog .sp-data table td:first-child{font-weight:600}
+.sp-dialog .sp-data table td:first-child,.sp-dialog .sp-data table thead th:first-child{position:sticky;left:0;background:var(--soft)}
+.sp-dialog .sp-data table thead th:first-child{z-index:2}
+.sp-dialog .sp-data table :is(td,th){padding-inline:6px}
+.sp-dialog .sp-guide .sp-data{margin-top:8px}
+.sp-dialog [data-rs=el-readout]{font-variant-numeric:tabular-nums}
+.sp-dialog [data-rs=el-state]:empty{display:none}
+
+.sp-primary .sp-co-tabs{flex:none;align-self:flex-start}
+.sp-co-source,.sp-co-results{display:flex;flex-direction:column;gap:8px;min-width:0}
+.sp-co-source{border-bottom:1px solid var(--line);padding-bottom:9px}
+.sp-dialog [data-rs=co-settings]>.sp-window{margin-block:0}
+.sp-dialog .sp-co-results>.sp-pages{gap:6px;align-items:end}
+.sp-dialog .sp-co-results>.sp-pages strong{align-self:center}
+.sp-dialog .sp-co-results>.sp-pages>.rs-field{max-width:190px}
+.sp-dialog .sp-co-results>.sp-table{max-height:clamp(240px,46dvh,490px)}
+.sp-dialog .sp-co-results .sp-data td:first-child{white-space:normal;min-width:96px}
+.sp-dialog [data-rs=el-averages] :is(td,th){padding-inline:3px}
+.sp-dialog .sp-elastic .sp-cursor .sp-readout{flex:0 1 auto;margin:0;font-size:12px}
+.sp-dialog .sp-elastic .sp-cursor input[type=range]{min-width:92px}
+@media(max-height:760px){
+    .sp-dialog .sp-elastic .sc-graph{min-height:clamp(158px,25dvh,190px)}
+    .sp-dialog .sp-elastic{gap:6px}
+}
+
+.sp-dialog .sp-settings{border:1px solid var(--line);border-radius:7px;background:var(--soft)}
+.sp-dialog .sp-settings>summary{padding:7px 10px;color:var(--rdt-primary);font-size:13px;font-weight:650;cursor:pointer}
+.sp-dialog .sp-settings[open]{padding:0 10px 10px}
+.sp-dialog .sp-settings[open]>summary{padding-inline:0}
+.sp-dialog .sp-settings .sp-window{margin-bottom:0}
+.sp-dialog .sp-co-options{display:flex;gap:8px;flex-wrap:wrap;padding-top:7px}
+.sp-dialog .sp-co-options>.rs-field{flex:2 1 170px;min-width:0}
+.sp-dialog .sp-co-options>.rs-field:last-child{flex:1 1 77px}
+.sp-dialog .sp-co-options select{width:100%}
+.sp-dialog .sp-co-controls{align-items:flex-end;gap:6px}
+.sp-dialog .sp-co-controls>.rs-field:has(select){flex:1 1 92px}
+.sp-dialog .sp-co-controls select{width:100%}
+.sp-dialog .sp-co-results>.sc-plot{margin-top:0}
+.sp-dialog .sp-co-results .sc-graph{min-height:clamp(154px,26dvh,350px)}
+.sp-dialog .sp-co-results [data-rs=co-areas] :is(th,td){padding:4px 7px}
+@media(max-height:760px){
+    .sp-dialog .sp-co-results,.sp-dialog [data-rs=co-collection]{gap:6px}
+    .sp-dialog .sp-co-controls>.rs-field span{font-size:11px}
+    .sp-dialog [data-rs=co-stat]{font-size:12px;padding-block:4px}
+    .sp-dialog .sp-co-results [data-rs=co-areas] :is(th,td){padding-block:3px}
+}

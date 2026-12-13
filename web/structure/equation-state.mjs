@@ -105,6 +105,22 @@ function measured(points){
 }
 const grid=(lo,hi,n)=>Array.from({length:n+1},(_,i)=>i===n?hi:lo+(hi-lo)*i/n);
 const distinct=xs=>[...new Set(xs)].sort((a,b)=>a-b);
+// d(H_A - H_B)/dP vanishes when V_A = V_B. For two BM3 fits,
+// (P_A - P_B) V^(5/3) is quadratic in V^(-2/3). Partition at those
+// shared volumes so two transitions inside one plot bin stay distinct.
+function stationaryPressures(a,b,lo,hi){
+    const left=Math.max(a.state(hi).v,b.state(hi).v),right=Math.min(a.state(lo).v,b.state(lo).v);
+    if(!(right>left))return [];
+    const xmin=(left/right)**(2/3),mid=(1+xmin)/2,scale=(1-xmin)/2;
+    const vol=t=>Math.max(left,Math.min(right,left/(mid+t*scale)**1.5));
+    const y=t=>(a.pressure(vol(t))-b.pressure(vol(t)))/(mid+t*scale)**2.5;
+    const low=y(-1),high=y(1),r=y(0),q=(high-low)/2,p=(low+high)/2-r;
+    const d=q*q-4*p*r;
+    if(!(d>=0))return [];
+    const u=-.5*(q+(q<0?-1:1)*Math.sqrt(d));
+    const roots=p===0?[-r/q]:u===0?[0]:[u/p,r/u];
+    return roots.filter(t=>t>=-1&&t<=1).map(t=>a.pressure(vol(t))).filter(x=>x>lo&&x<hi);
+}
 function pairCrossings(models,keys,pressures){
     const crossings=[];
     for(let i=0;i<keys.length;i++)for(let j=i+1;j<keys.length;j++){
@@ -152,7 +168,16 @@ export function phaseCurves(rows,{method='measured',reference,min,max}={}){
     const low=Math.max(...all.map(m=>m.pmin)),high=Math.min(...all.map(m=>m.pmax));
     const lo=Math.max(min??low,low),hi=Math.min(max??high,high);
     if(![lo,hi].every(finite) || hi<=lo)fail('overlap');
-    const ps=method==='measured'?distinct([lo,hi,...rows.filter(r=>r.p>=lo && r.p<=hi).map(r=>r.p)]):grid(lo,hi,320);
+    let ps=method==='measured'?distinct([lo,hi,...rows.filter(r=>r.p>=lo && r.p<=hi).map(r=>r.p)]):grid(lo,hi,320);
+    if(method==='eos'){
+        for(let i=0;i<all.length;i++)for(let j=i+1;j<all.length;j++)
+            ps.push(...stationaryPressures(all[i],all[j],lo,hi));
+        ps=distinct(ps);
+        for(const model of all){
+            const compute=model.state,cache=new Map(ps.map(p=>[p,compute(p)]));
+            model.state=p=>cache.get(p)??compute(p);
+        }
+    }
     const crossings=pairCrossings(models,keys,ps);
     const samples=distinct([...ps,...crossings.map(c=>c.p)]).map(p=>{
         const states=keys.map(k=>models.get(k).state(p));

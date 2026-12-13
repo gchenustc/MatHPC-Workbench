@@ -29,6 +29,11 @@ module.exports=async ctx=>{
         await press('phases');await seen('.sc-phase .sc-table tbody');
         assert.equal(await exec(()=>document.querySelectorAll('[data-rs=phase-check]:checked').length),6);
         await screenshot('phase-table-zh','.sc-phase',true);
+        await field('phase-p',17.3);await field('phase-pressure','pressure');
+        assert.equal(await exec(()=>document.querySelector('[data-rs=phase-p]').valueAsNumber),17.3);
+        await press('phase-restore-pressure');
+        assert.ok(Math.abs((await exec(()=>document.querySelector('[data-rs=phase-p]').valueAsNumber))-.035)<1e-6);
+        await field('phase-pressure','auto');
         await press('phase-run');await seen('[data-rs=phase-notice]');
         await field('phase-accept',true);await press('phase-run');await seen('[data-rs=phase-crossing]');
         assert.match(await exec(()=>document.querySelector('.sc-cross').textContent),/14\.419/);
@@ -40,7 +45,9 @@ module.exports=async ctx=>{
         await fit('.sc-details');await press('close','.sc-details');await no('.sc-details');
         await press('phase-dat');await wait('case table data','window.fixture.saves.at(-1)?.text.includes("14.419")');
         await press('phase-edit');await exec(()=>{document.querySelector('[data-rs=phase-text]').closest('details').open=true;});
-        await field('phase-text',lines.join('\n'));await press('phase-use');await field('phase-accept',true);
+        await field('phase-text',lines.join('\n'));await press('phase-use');await field('phase-v-unit','bohr3');
+        assert.equal(await exec(()=>document.querySelector('[data-rs=phase-run]').disabled),true);
+        await field('phase-v-unit','A3');await press('phase-use');await field('phase-accept',true);
         await press('phase-run');await seen('.sc-fit');
         assert.match(await exec(()=>document.querySelector('.sc-fit').innerText),/260 GPa/);
         await field('phase-view','ev');await settle();await screenshot('phase-eos-zh','.sc-phase',true);

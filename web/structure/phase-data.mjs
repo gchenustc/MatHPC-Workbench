@@ -37,13 +37,25 @@ export function phaseEvidence(engine,run,last){
     }
 }
 
+export function defaultPressure(s){
+    if(finite(s?.target) && (s.target!==0 || !finite(s?.pressure)))return 'target';
+    return finite(s?.pressure)?'pressure':'';
+}
+function compositionOf(input){
+    if(!input)return '';
+    const parts=[...input.matchAll(/([A-Z][a-z]?)([1-9]\d*)?/g)];
+    if(!parts.length||parts.map(p=>p[0]).join('')!==input)return input;
+    const reduced=composition(parts.map(([,element,n])=>({element,count:n?Number(n):1})));
+    return reduced||input;
+}
+
 export function pointFromCase(result,k){
     const {name,folder,label,engine,atoms,phaseData:s,segment}=result;
     const raw=(label&&label!=='.'?label:folder?.split('/').at(-1))||name||'';
     const parts=raw.split('/').filter(Boolean);
     const last=parts.at(-1)||'';
     const phase=last.replace(/(?:^|[\s._-])(?:P|V|vol|press|scale)?[=_-]?[+-]?\d+(?:\.\d+)?(?:GPa|kbar|A3|Å³)?$/i,'').trim() || parts.at(-2)||last;
-    const pressureField=s?.target?'target':finite(s?.pressure)?'pressure':'';
+    const pressureField=defaultPressure(s);
     const faults=[];
     if(result.failed || result.error || !result.count || result.partial || result.pending || result.conflictingHeader)faults.push('incomplete');
     if(!s || !(engine==='VASP'?['static','relaxation']:['GEO_OPT','CELL_OPT','ENERGY','ENERGY_FORCE']).includes(result.mode))
@@ -70,8 +82,9 @@ export function pastePoints(text,{basis='atom',energyUnit='eV',pressureUnit='GPa
         line++;
         const value=raw.replace(/#.*/,'').trim();
         if(!value)continue;
+        if(/(?:[,;]\s*[,;]|^[,;]|[,;]$)/.test(value))throw Object.assign(Error('line'),{line});
         const fields=value.split(/[\t ,;]+/),[phase,p,v,e,n,formula]=fields;
-        if(!parsed.length && /^(?:phase|相名|相)$/i.test(phase) && /^(?:p|压力)\b/i.test(p))continue;
+        if(!parsed.length && /^(?:phase|相名|相)$/i.test(phase) && /^(?:(?:p|pressure)(?:$|\b|_)|压力)/i.test(p))continue;
         const atoms=basis==='cell'?number(n):1,pressure=/^(?:-|na|nan)$/i.test(p)?undefined:number(p)*pScale;
         const volume=number(v)*vScale,energy=number(e)*energyScale;
         const extra=basis==='cell'?formula:n;
@@ -107,7 +120,8 @@ export function assessPoints(rows,{method='measured',quantity='sigma0'}={}){
         if(!finite(r.e))block.add('energy');
         if(!(r.v>0 && finite(r.v)))block.add('missing');
         if(method==='measured' && !finite(r.h))block.add('needPressure');
-        key('engine',r.engine);key('formula',r.formula);
+        key('engine',r.engine);key('formula',compositionOf(r.formula));
+        if(r.pressureField==='manual' && method==='measured')review.add('manual');
         const src=r.sourceRow,meta=src?.phaseData;
         if(!src)continue;
         key('version',src.version);key('cutoff',src.cutoff);key('relativeCutoff',src.relativeCutoff);

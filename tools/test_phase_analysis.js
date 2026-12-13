@@ -87,3 +87,25 @@ test('CP2K potential and pressure use Hartree and bar; unavailable volume never 
     close(p.energies.potential,-54.422772491976);close(p.pressure,4);close(p.target,3.8);
     assert.equal(phaseEvidence('CP2K',{meta:{initialCell:[]}},{}).volume,undefined);
 });
+
+test('Stationary volumes separate two enthalpy crossings within one plot interval',async()=>{
+    const {phaseCurves}=await model;
+    const z=phaseCurves([...volumes('A',-4+1e-8,6,120,4),...volumes('B',-4,6,300,4)],
+        {method:'eos',min:-10.04,max:29.96});
+    assert.equal(z.crossings.length,2);
+    const [a,b]=z.crossings;
+    assert.ok(a.p<0 && a.p>-.02 && b.p>0 && b.p<.02);
+    for(const x of [a,b])close(z.models.get('A').state(x.p).h,z.models.get('B').state(x.p).h,1e-10);
+    assert.equal(a.before,b.after);
+    assert.equal(phaseCurves([...volumes('A',-4,6,120,4),...volumes('B',-4,6,300,4)],{method:'eos'}).crossings.length,0);
+});
+test('Stoichiometric formulae reduce consistently and a zero target is used if pressure is absent',async()=>{
+    const {defaultPressure,pastePoints,assessPoints}=await data;
+    assert.equal(defaultPressure({target:0}),'target');
+    assert.equal(defaultPressure({target:0,pressure:.3}),'pressure');
+    assert.equal(defaultPressure({target:4,pressure:.3}),'target');
+    const table=pastePoints('相名 压力 体积 能量 组成\nA,0,1,-2,Si2O4\nB 0 2 -3 O2Si');
+    assert.equal(assessPoints(table).block.length,0);
+    assert.throws(()=>pastePoints('A 0, ,4,12'),/line/);
+    assert.throws(()=>pastePoints('A,0,1,12,'),/line/);
+});

@@ -135,3 +135,4 @@ dialog.rs-space.sc-mass{width:min(1160px,96vw);height:min(760px,93dvh)}
     .sc-mass .sc-em-data .sc-plot{flex:none}
     .sc-mass .sc-em-data .sc-graph{height:42dvh;flex:none}
 }
+.sc-phase input.sc-manual-p{border-color:var(--rdt-primary);background:color-mix(in srgb,var(--rdt-primary) 9%,var(--card))}

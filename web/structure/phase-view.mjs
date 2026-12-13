@@ -1,5 +1,5 @@
 import {researchUI,prettyNumber as fmt,setNote} from './research-ui.mjs';
-import {pointFromCase,pastePoints,normalized,assessPoints,phaseChart,phaseDat} from './phase-data.mjs';
+import {pointFromCase,defaultPressure,pastePoints,normalized,assessPoints,phaseChart,phaseDat} from './phase-data.mjs';
 import {phaseCurves} from './equation-state.mjs';
 import {showPhaseDetails,nearestCases} from './phase-detail.mjs';
 import {sciencePlot,seriesColor} from './science-plot.mjs';
@@ -44,7 +44,7 @@ export function showPhaseStudy(doc,api,selected,parent){
     const notice=ref(el('p','rs-note'),'phase-notice'),hint=ref(el('p','sc-alert'),'phase-review');
     notice.setAttribute('role','status');
     const samples=selected.map(pointFromCase);
-    let rows=samples,info,result,offset=0;
+    let rows=samples,info,result,offset=0,dirty=false;
     const checked=input('checkbox','phase-accept');
     const accept=field(tr('我已核对物相、计算参数、收敛与压力来源','I verified phase, settings, convergence and pressure sources'),checked);
     const method=select('phase-method',[['measured',tr('按压力点比较焓','Measured pressure · H(P)')],['eos',tr('三阶 Birch–Murnaghan','Birch–Murnaghan (3rd order)')],['ev',tr('仅查看 E–V 数据','E–V points only')]]);
@@ -54,6 +54,7 @@ export function showPhaseStudy(doc,api,selected,parent){
     const low=input('number','phase-min',{step:'any',placeholder:tr('自动','Auto')});
     const high=input('number','phase-max',{step:'any',placeholder:tr('自动','Auto')});
     const shared=field(tr('压力来源','Pressure source'),source);
+    const restorePressure=btn(tr('清除手填压力','Reset manual pressures'),'phase-restore-pressure',()=>setPressures(true),'plain');
     const refName=select('phase-reference',[]);
     const bounds=row(field('P min (GPa)',low),field('P max (GPa)',high));
     const sourceCard=el('details','sc-fold');
@@ -65,7 +66,7 @@ export function showPhaseStudy(doc,api,selected,parent){
     const eUnit=select('phase-e-unit',['eV','Ha','Ry'].map(t=>[t,t]));
     sourceCard.append(el('summary','',tr('粘贴一组 E–V 或 P–V–E 数据','Paste E–V or P–V–E data')),
         tip(tr('每行依次为相名、压力、体积、能量。每晶胞模式还须在末尾填原子数。可再附组成。缺少压力用 -。相名不要含空格。只在本窗口切换数据源。','Each row has a phase name, pressure, volume and energy. Append atom count for cell totals. Optionally add composition. Use - for missing pressure and avoid spaces in names. Only this view changes.')),
-        row(basis,pUnit,vUnit,eUnit),manual,row(btn(tr('使用表格','Use table'),'phase-use',loadTable),btn(tr('返回算例数据','Use scanned cases'),'phase-cases',()=>{rows=samples;sourceCard.open=false;offset=0;update(true);})));
+        row(basis,pUnit,vUnit,eUnit),manual,row(btn(tr('使用表格','Use table'),'phase-use',loadTable),btn(tr('返回算例数据','Use scanned cases'),'phase-cases',()=>{rows=samples;dirty=false;sourceCard.open=false;offset=0;update(true);})));
     const help=el('details','sc-fold');
     help.append(el('summary','',tr('压力和能量怎么选？','Which energy and pressure?')),
         tip(tr('只比较同一组成、相同计算口径的静态点。检查势、泛函、磁态、截断、k 点密度和收敛。相名相同的点归入一条曲线。','Use the same composition and energy convention. Compare potentials, functional, spin, cutoff, k density and convergence. A shared phase name groups points on one curve.')),
@@ -86,7 +87,7 @@ export function showPhaseStudy(doc,api,selected,parent){
     const next=btn(tr('下一页','Next'),'phase-next',()=>{offset+=60;render();},'plain');
     const page=el('span','rs-sub');
     const inputs=card(row(count,pick,none,target,group),host,row(previous,page,next),hint,accept);
-    const parameters=card(field(tr('计算方法','Method'),method),energyField,shared,bounds,field(tr('相对焓基准相','Reference phase'),refName),start,sourceCard,help);
+    const parameters=card(field(tr('计算方法','Method'),method),energyField,shared,restorePressure,bounds,field(tr('相对焓基准相','Reference phase'),refName),start,sourceCard,help);
     const setup=el('div','sc-phase-grid');setup.append(inputs,parameters);
     const view=select('phase-view',[['delta',tr('相对焓 ΔH–P','Relative enthalpy ΔH–P')],['h',tr('静态焓 H–P','Static enthalpy H–P')],['ev',tr('能量 E–V','Energy E–V')],['v',tr('体积 V–P','Volume V–P')]]);
     const edit=btn(tr('返回数据与设置','Data and settings'),'phase-edit',()=>{display(false);start.focus();},'plain');
@@ -116,7 +117,7 @@ export function showPhaseStudy(doc,api,selected,parent){
     function loadTable(){
         try{
             rows=pastePoints(manual.value,{basis:basis.value,energyUnit:eUnit.value,volumeUnit:vUnit.value,pressureUnit:pUnit.value});
-            offset=0;sourceCard.open=false;
+            offset=0;dirty=false;sourceCard.open=false;
             if(rows.some(r=>r.p==null))method.value='eos';
             update(true);
         }catch(e){setNote(notice,e.line?tr('表格格式或数值错误，行 ','Invalid table value on line ')+e.line:message(e.message),true);}
@@ -126,6 +127,8 @@ export function showPhaseStudy(doc,api,selected,parent){
         info=assessPoints(rows,{method:method.value,quantity:energy.value});
         energyField.hidden=!rows.some(r=>r.engine==='VASP');
         shared.hidden=rows!==samples;
+        restorePressure.hidden=rows!==samples||!rows.some(r=>r.pressureField==='manual');
+        if(dirty) setNote(notice,tr('表格或单位已修改。请点击「使用表格」重新载入，或返回算例数据。','Table or units changed. Choose Use table to reload or return to scanned cases.'),true);
         bounds.hidden=method.value==='ev';
         count.textContent=info.points.length+' / '+rows.length+tr(' 条记录',' records');
         const before=refName.value;
@@ -135,7 +138,7 @@ export function showPhaseStudy(doc,api,selected,parent){
         hint.textContent=[...info.block,...info.review].map(message).join(' · ')+(info.mismatches.length?' ('+info.mismatches.join(', ')+')':'');
         hint.classList.toggle('is-error',!!info.block.length);hint.hidden=!hint.textContent;
         accept.hidden=!info.review.length;
-        start.disabled=!!info.block.length;
+        start.disabled=dirty||!!info.block.length;
         if(full)render();
     }
     function render(){
@@ -149,7 +152,7 @@ export function showPhaseStudy(doc,api,selected,parent){
             const line=body.insertRow();
             const use=input('checkbox','phase-check',{checked:r.use,disabled:!!r.faults.length});
             const title=input('text','phase-label',{value:r.phase,maxLength:64});
-            const pressure=input('number','phase-p',{step:'any',value:r.p??''});
+            const pressure=input('number','phase-p',{step:'any',value:Number.isFinite(r.p)?r.p:''});
             for(const [k,ctrl] of [use,title,pressure].entries()){
                 ctrl.setAttribute('aria-label',head.cells[k].textContent+' '+(i+offset+1));line.insertCell().append(ctrl);
             }
@@ -176,6 +179,7 @@ export function showPhaseStudy(doc,api,selected,parent){
                 pressure.title=(r.pressureField==='target'?d?.targetSource:r.pressureField==='pressure'?tr('输出压力','Reported pressure'):
                     r.pressureField==='input'?tr('表格压力','Table input'):tr('手动压力','Manual pressure'))||'—';
                 pressure.dataset.pressureSource=r.pressureField||'';
+                pressure.classList.toggle('sc-manual-p',r.pressureField==='manual');
             };
             use.onchange=()=>{r.use=use.checked;update();refresh();};
             title.oninput=()=>{r.phase=title.value;update();};
@@ -189,7 +193,7 @@ export function showPhaseStudy(doc,api,selected,parent){
             tr('V、E、H 均按每原子显示。横向滚动核对输出、收敛与计算设置。','V, E and H are per atom. Scroll horizontally to review sources and calculation settings.');
     }
     function calculate(){
-        if(info.block.length)return;
+        if(dirty||info.block.length)return;
         if(info.review.length && !checked.checked){
             setNote(notice,tr('请先核对并勾选表格下方的确认项。','Review the rows and confirm below the table first.'),true);
             checked.focus();return;
@@ -239,14 +243,22 @@ export function showPhaseStudy(doc,api,selected,parent){
             vlines:ev?[]:result.crossings.filter(c=>c.stable).slice(0,25).map(c=>({value:c.p,color:'#1b9b7a'})),
             describe:({x,y,c})=>c.key+' · '+fmt(x,8)+(ev?' Å³':' GPa')+' · '+fmt(y,9)+(view.value==='delta'?' meV':view.value==='v'?' Å³':' eV')});
     }
-    source.onchange=()=>{
+    function setPressures(clear){
+        if(rows!==samples)return;
         for(const r of rows){
+            if(!clear && r.pressureField==='manual')continue;
             const d=r.sourceRow?.phaseData;
-            r.pressureField=source.value==='auto'?(d?.target?'target':'pressure'):source.value;
+            r.pressureField=source.value==='auto'?defaultPressure(d):source.value;
             r.p=d?.[r.pressureField];
         }
         update(true);
-    };
+        if(!clear && !restorePressure.hidden)setNote(notice,tr('已保留高亮显示的手填压力。','Highlighted manual pressures were kept.'));
+    }
+    source.onchange=()=>setPressures(false);
+    for(const control of [manual,basis,eUnit,pUnit,vUnit])control.addEventListener('input',()=>{
+        if(rows===samples && !manual.value.trim())return;
+        dirty=true;update();
+    });
     method.onchange=()=>update();energy.onchange=()=>update(true);view.onchange=draw;
     checked.onchange=()=>setNote(notice,'');
     display(false);update(true);

@@ -571,3 +571,23 @@ test('a real NVT continuation reads the selected wavefunction and advances the s
       await fs.rm(scratch,{recursive:true,force:true});
   }
 });
+
+test('scan lines keep independent k-mesh and cutoff groups separate and reject conflicting evidence',async()=>{
+  const {cp2kScanSeries,cp2kScanRun,compareCp2kScan}=await import('../web/structure/cp2k-scan-view.mjs');
+  const row={project:'grid',relativeCutoff:50,cutoff:350,kpoints:[1,1,1],epsScf:1e-6};
+  const group=cp2kScanSeries([row,{...row,relativeCutoff:60},{...row,cutoff:410},{...row,kpoints:[2,1,1]}],'cutoff');
+  assert.equal(group.length,3);
+  assert.deepEqual(group[0].rows.map(r=>r.cutoff),[350,410]);
+  assert.equal(group[0].breakBefore(group[0].rows[1],group[0].rows[0]),false);
+  const repeat=cp2kScanSeries([row,{...row}],'cutoff')[0];
+  assert.equal(repeat.breakBefore(...repeat.rows),true);
+  const good={meta:{project:'grid',type:'ENERGY',cutoff:350,relativeCutoff:50,completed:true},
+    evaluations:[{potential:-10,scfOK:true}]};
+  for(const runs of [[good,{...good,meta:{project:'other'}}],[{...good,failed:true}],[{...good,scfFailures:1}],
+      [{...good,meta:{...good.meta,relativeCutoff:55}}],[{...good,meta:{...good.meta,conflictingHeader:true}}]])
+    assert.equal((await cp2kScanRun(row,{data:{kind:'log',runs}})).ok,undefined);
+  const complete=await cp2kScanRun(row,{data:{kind:'log',runs:[good]}});
+  assert.equal(complete.ok,true);
+  const force={values:[1,0,0],elements:'H'};
+  assert.equal(compareCp2kScan([{ok:false,force}],{ok:true,force})[0].deltaForce,undefined);
+});

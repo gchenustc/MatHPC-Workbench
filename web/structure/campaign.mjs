@@ -1,6 +1,7 @@
 // Planning never writes or submits jobs. The manifest describes text inputs
 // by digest. It is deliberately insufficient to launch a job on its own.
 import {buildCp2kInput,defaultCp2kOptions} from './cp2k-builder.mjs';
+import {reportedGridIssues} from './reported-cutoff.mjs';
 import {writePoscar} from './vasp.mjs';
 import {caseName,runWarnings} from './case-ledger.mjs';
 
@@ -68,7 +69,15 @@ export function taskScript(name,res,command){
     return ['#!/bin/bash',...headers,'set -e',res.scheduler==='pbs' && 'cd -- "$PBS_O_WORKDIR"',
         'export OMP_NUM_THREADS='+threads,command.trim()].filter(Boolean).join('\n')+'\n';
 }
+function validSpacing(incar){
+    const active=incar.replace(/[#!].*/g,'').split(/[;\n]/).filter(s=>/^\s*KSPACING\b/i.test(s));
+    if(active.length!==1)return false;
+    const raw=/^\s*KSPACING\s*=\s*([+]?(?:\d+\.?\d*|\.\d+)(?:[EeDd][-+]?\d+)?)\s*$/i.exec(active[0])?.[1];
+    const value=Number(raw?.replace(/[Dd]/,'e'));
+    return Number.isFinite(value) && value>0;
+}
 export function setEncut(input,cutoff){
+    if(typeof input!=='string')fail('incar');
     const text=String(input).replace(/\r\n?/g,'\n');
     if(!text.trim() || text.length>131072 || text.includes('\0') || !Number.isFinite(cutoff) || cutoff<=0)fail('incar');
     let seen=0;
@@ -160,7 +169,7 @@ export async function buildCampaign(source,config,{signal,progress}={}){
                 if(config.kpoints?.trim()){
                     if(config.kpoints.includes('\0') || config.kpoints.length>131072)fail('kpoints');
                     content.KPOINTS=config.kpoints.trimEnd()+'\n';
-                }else if(!/^\s*KSPACING\s*=\s*[\d.]+/im.test(content.INCAR.replace(/[#!].*/g,'').replace(/;/g,'\n')))fail('kpoints');
+                }else if(!validSpacing(content.INCAR))fail('kpoints');
                 task.output='OUTCAR';
             }else{
                 const opts=source.options || defaultCp2kOptions(frame,name,source.settings);
@@ -232,7 +241,24 @@ export function recognizeSubmission(text,scheduler){
         Array.from(value.matchAll(/^(\d+(?:\.[A-Za-z0-9_-]+)*)\s*$/gm));
     return matches.length===1 ? matches[0][1]:undefined;
 }
-export function plannedIssues(task,output,{changed=false,stale=false,spliced=false}={}){
+// The builder emits explicit Ry values. Re-read BOTH from the digest-checked
+// input instead of trusting the axis alone, including for old manifests.
+export function plannedSettings(manifest,task,raw){
+    if(manifest.engine==='VASP')return {cutoff:task.value};
+    const one=re=>{
+        const matches=[...raw.matchAll(re)];
+        if(matches.length!==1)fail('changed');
+        return matches[0][1];
+    };
+    const project=one(/^[ \t]*PROJECT[ \t]+(\S+)[ \t]*$/gm);
+    const mode=one(/^[ \t]*RUN_TYPE[ \t]+(\S+)[ \t]*$/gm);
+    const cutoff=+one(/^[ \t]*CUTOFF[ \t]+\[Ry\][ \t]+(\S+)[ \t]*$/gm);
+    const relativeCutoff=+one(/^[ \t]*REL_CUTOFF[ \t]+\[Ry\][ \t]+(\S+)[ \t]*$/gm);
+    if(project!==manifest.name || ![cutoff,relativeCutoff].every(v=>Number.isFinite(v) && v>0)
+        || task.value!==(manifest.axis==='CUTOFF'?cutoff:relativeCutoff))fail('changed');
+    return {project,mode,cutoff,relativeCutoff};
+}
+export function plannedIssues(task,output,{changed=false,stale=false,spliced=false,expected,peers,axis}={}){
     const issues=[];
     if(changed)issues.push('changed');
     if(stale)issues.push('stale');
@@ -243,8 +269,13 @@ export function plannedIssues(task,output,{changed=false,stale=false,spliced=fal
     if(!Number.isFinite(m?.value) || (output.engine==='CP2K'?m.unit!=='Ha'||m.quantity!=='Epot':
         output.engine!=='VASP'||m.unit!=='eV'||m.quantity!=='TOTEN'))issues.push('energy');
     if(output.scf!=='converged' && !issues.includes('scf'))issues.push('scf');
-    if((output.atoms!=null || output.engine==='VASP') && output.atoms!==task.atoms)issues.push('atoms');
-    if(output.engine==='VASP' && (!Number.isFinite(output.cutoff) || Math.abs(output.cutoff-task.value)>1e-5))issues.push('cutoff');
+    if(output.atoms!==task.atoms)issues.push('atoms');
+    if(output.engine==='CP2K'){
+        if(!expected || output.project!==expected.project)issues.push('project');
+        if(expected && output.mode!==expected.mode)issues.push('mode');
+    }
+    issues.push(...reportedGridIssues(expected || {cutoff:task.value},output,
+        {axis:axis==='REL_CUTOFF'?'relativeCutoff':'cutoff',peers}));
     if(!/^(?:static|ENERGY|ENERGY_FORCE)$/i.test(output.mode))issues.push('nonstatic');
     if(output.count>1)issues.push('evaluations');
     return [...new Set(issues)];
@@ -271,7 +302,7 @@ export function assessCampaign(rows,tolerance){
     for(const group of buckets.values()){
         group.sort((a,b)=>a.task.value-b.task.value);
         const refs=new Set(group.filter(r=>!r.issues.length).map(({task,output,external})=>
-            JSON.stringify([task.group,task.atoms,output.engine,output.mode,output.metrics.energy.unit,output.metrics.energy.quantity,external])));
+            JSON.stringify([task.group,task.atoms,output.engine,output.version,output.mode,output.metrics.energy.unit,output.metrics.energy.quantity,external])));
         if(refs.size>1){for(const row of group)row.issues.push('mismatch');continue;}
         const last=group.at(-1);
         let choice;

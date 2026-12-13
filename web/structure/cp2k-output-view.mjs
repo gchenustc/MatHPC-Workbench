@@ -593,7 +593,7 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
       if (info.type==='MD') expected.push(['temperature','温度'],['pressure','压力']);
       if (info.type==='CELL_OPT') expected.push(['volume','晶胞体积']);
       const absent=expected.filter(([key])=>!rows.some(row=>finite(row[key]) ||
-        key==='maxForce' && finite(row.maxFileForce))).map(([,label])=>label);
+        key==='maxForce' && finite(row.maxFileForce) || key==='sxx' && finite(row.fileSxx))).map(([,label])=>label);
       if (absent.length) notes.push('此序列未读到 '+absent.join('、'));
     }
     matchNotes.textContent=notes.join(' · ');matchNotes.hidden=!notes.length;
@@ -622,6 +622,8 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
   function makeLegend(keys) {
     const group=curveGroups.find(item=>item.key===quantity.value);
     legend.replaceChildren();
+    const stress=['stress','fileStress'].includes(quantity.value);
+    quantity.title=stress?'MD 中，.stress 可包含动能和约束贡献。与主日志的应力分开绘制，导出列分别以 fileS 和 s 开头。':'';
     activeCurves=[];
     for (const [i,curve] of (group?.curves ?? []).entries()) {
       const control=Object.assign(el('input'),{type:'checkbox',checked:keys ? keys.includes(curve.key) : i<5});

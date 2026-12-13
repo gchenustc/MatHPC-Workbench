@@ -46,7 +46,7 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）集成 SSH 
 | 管理概览条目 | 概览 → 科研算例、最近访问或最近下载 | 各分组默认预览两条。逐条从概览移除时保留文件、算例设置和传输记录。 |
 | 管理远程计算 | 文件、终端、作业、传输 | 文件系统容量、重名下载自动编号、文本查看、作业关注、排队与已占用资源区分、按日核时统计 |
 | 回溯算例与续算 | 本地或远程目录、作业详情、分析面板 → 算例时间线 | 按运行段从曲线选点回查原文与可匹配的结构，比较输入设置，检查异常和重启候选。时间线保存在本机，记录导出文件名和来源。 |
-| 批量计算与收敛 | 结构工作台 → 导出当前帧、替位掺杂、终止层或 CP2K 输入生成器 | 选择候选及 [VASP ENCUT](https://vasp.at/wiki/ENCUT) 或 [CP2K 网格截断能](https://manual.cp2k.org/cp2k-9_1-branch/CP2K_INPUT/FORCE_EVAL/DFT/MGRID.html)，预览输入和核时。ZIP 在本机保存，远程新建目录和提交作业分别确认。VASP 需按元素顺序提供 [POTCAR](https://www.vasp.at/wiki/POTCAR)。在含 `mathpc-batch.json` 的目录打开「批量结果」，按同一结构核对静态能量、查看未纳入判定的原因并导出 DAT。 |
+| 批量计算与收敛 | 结构工作台 → 导出当前帧、替位掺杂、终止层或 CP2K 输入生成器 | 选择候选及 [VASP ENCUT](https://vasp.at/wiki/ENCUT) 或 [CP2K 网格截断能](https://manual.cp2k.org/cp2k-9_1-branch/CP2K_INPUT/FORCE_EVAL/DFT/MGRID.html)，预览输入和核时。ZIP 在本机保存，远程新建目录和提交作业分别确认。VASP 需按元素顺序提供 [POTCAR](https://www.vasp.at/wiki/POTCAR)。在含 `mathpc-batch.json` 的目录打开「批量结果」，按同一结构核对静态能量、查看未纳入判定的原因并导出 DAT。 CP2K 建议使用 PRINT_LEVEL MEDIUM 或更高。截断能缺失、相互冲突或受打印精度影响无法区分的点不参与推荐。 |
 | 大文件暂停与续传 | 传输 → 进行中 | 桌面端用磁盘文件上传、普通文件下载，达到 8 MiB 时自动校验。暂停后可继续，断线或重启后也可核对源文件和已传部分的 SHA-256。恢复时遇到重名会自动编号。取消或清理仅删除临时副本。服务器仅提供 SFTP 时，校验会额外读取数据。 |
 | 比较电子密度 | 打开 CHGCAR、CHG、CUBE，或在结构工作台选择 **分析 → 相互作用 → 差分电荷密度**。按相同晶胞、网格、原点计算 A − B 或 A − B − C，查看正负等值面和法向平面平均，导出 DAT、CUBE 和图。 | [VASP CHGCAR](https://vasp.at/wiki/CHGCAR) 只读首个总密度网格。[CUBE](https://h5cube-spec.readthedocs.io/en/latest/cubeformat.html) 请确认密度单位与物理含义。正值表示电子积累。核对片段位置、赝势和电荷。最多 2400 万点，差分 CUBE 最多 64 MiB。 |
 | 查找局部环境变化 | 在 **分析 → 结构 → 局部晶型与应变** 选择当前结构、参考帧或轨迹扫描。设置近邻距离，按晶型、Q₄/Q₆、应变或 D²min 着色。定位变化帧并导出逐原子和逐帧 DAT。 | [常规 CNA](https://docs.lammps.org/compute_cna_atom.html) 匹配 FCC、HCP、BCC、ICO。热振动或截断改变也会影响标签，候选变化需另行核实。[局部应变](https://www.ovito.org/docs/current/reference/pipelines/modifiers/atomic_strain.html) 要求可跟踪的原子、三个以上不共面近邻向量。若无原子 ID 须确认顺序。 |
@@ -60,6 +60,7 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）集成 SSH 
 | 分析结构和轨迹 | 结构工作台 → 分析 | 结构对照、位移与扩散、局部相互作用。MSD 会列出实际参与的元素及原子数，RDF 累计配位数按标注半径计算 |
 | 查看 VASP 输出 | 打开 OUTCAR 或算例的电子结构入口 | 能量、温度、力、磁矩、能带、态密度、功函数和 DAT |
 | 查看 CP2K 输出 | 右键文件 → CP2K 计算分析 | 日志与配套文件对齐、PDB/XYZ 当前步、NEB、振动和自由能 |
+| 比较 CP2K 应力 | CP2K 计算分析 → 数据来源 → 关联 .stress 文件 | 分别查看 FORCE_EVAL 和 MOTION 应力。MD 中的 [MOTION 应力](https://lists.cp2k.org/archives/cp2k-user/2022-August/017335.html) 可包含动能和约束贡献。DAT 中 `sxx` 来自主日志，`fileSxx` 来自 .stress，均为 GPa。 |
 | 查看 LAMMPS 输出 | 打开 log.lammps，或右键任意输出文件 → LAMMPS 计算分析 | 超过 64 MiB 的日志可增量读取、完整重读和按需查看原文，支持分段曲线、列含义确认、DAT 导出及结构关联 |
 | 绘制 LAMMPS 原子属性 | 打开文本 dump → 结构工作台 → 分析 → LAMMPS 原子属性历史 | 有符号分量和自定义列、力的大小和速率、按选中组或类型或分子统计、勾选曲线导出 DAT |
 | 制作 CP2K 输入 | 结构工作台 → 导出 | 回填晶胞优化与 MD 输出参数、网格初值、逐 KIND 设置赝势库并核对目标机条目、PBE0／HSE06 与 ADMM 预设、模块化 ZIP、本机模板和续跑核对 |

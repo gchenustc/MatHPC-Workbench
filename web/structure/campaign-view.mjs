@@ -133,6 +133,9 @@ export function showCampaign(doc,api,source){
         const checks=m.engine==='VASP'?[tr('按每行元素顺序准备 POTCAR。POSCAR 已按元素重排，请同步核对逐原子参数。',
             'Supply POTCAR in each row’s species order. POSCAR groups elements. Check any per-atom settings.')]:
             [tr('核对外部基组和赝势文件。确保命令将主输出写入 cp2k.out。','Check external basis and potential files. Direct the main output to cp2k.out.')];
+        if(m.engine==='CP2K' && files.some(f=>f.name.endsWith('/calc.inp') && /PRINT_LEVEL\s+(SILENT|LOW)\b/i.test(f.text)))
+            checks.push(tr('当前打印级别可能不报告网格截断能。需要自动判定时，请在生成器中将 PRINT_LEVEL 设为 MEDIUM 或更高。',
+                'This print level may omit grid cutoffs. For automatic checks, set PRINT_LEVEL to MEDIUM or higher in the builder.'));
         if(!m.tasks[0].files.some(f=>f.name==='run.sh'))checks.push(tr('未填写启动命令，本批没有 run.sh。','No launch command. This batch has no run.sh.'));
         checks.push(...warnings.map(text));
         warn.append(el('summary','',tr('运行前核对','Checks before running')+' · '+checks.length),...checks.map(info));warn.open=true;

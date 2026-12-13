@@ -2,7 +2,7 @@ import {calculationSource} from './calculation-source.mjs';
 import {readEvidence} from './case-evidence.mjs';
 import {caseName,recordCase} from './case-ledger.mjs';
 import {makeRemoteRangeReader} from './input-reader.mjs';
-import {digest,groupDigest,manifestName,plannedIssues,recognizeSubmission,taskScript,validateCampaign} from './campaign.mjs';
+import {digest,groupDigest,manifestName,plannedIssues,plannedSettings,recognizeSubmission,taskScript,validateCampaign} from './campaign.mjs';
 const binary=data=>{
     let s='';
     for(let i=0;i<data.length;i+=16384)s+=String.fromCharCode(...data.subarray(i,i+16384));
@@ -93,6 +93,11 @@ async function inspectTask(api,manifest,task,signal,submit=false){
     };
     if(submit && [task.output,'scheduler.out','scheduler.err'].some(name=>files.has(name)))issue('existing');
     let script,scanInput,latest=0,external;
+    let unknownTime=false;
+    const observe=entry=>{
+        if(!Number.isFinite(entry.modified) || entry.modified<=0)unknownTime=true;
+        else latest=Math.max(latest,entry.modified);
+    };
     for(const f of task.files){
         const source=regular(f.name);
         if(!source || source.size!==f.size)issue('changed');
@@ -101,17 +106,18 @@ async function inspectTask(api,manifest,task,signal,submit=false){
         if(scan)scanInput=text;
         if(hash!==f.sha256)issue('changed');
         if(f.name==='run.sh')script=text;
-        latest=Math.max(latest,source.modified || 0);
+        observe(source);
     }
     if(await groupDigest(manifest.axis,task.value,scanInput,task.files)!==task.group)issue('mismatch');
     if(manifest.engine==='VASP'){
         const pot=regular('POTCAR');
         if(!pot)issue('potential');
         external=(await fileDigest(sub,'POTCAR',signal)).hash;
-        latest=Math.max(latest,pot.modified || 0);
+        observe(pot);
     }
     if(submit && !script)issue('script');
-    return {folder,output:regular(task.output),latest,script,external};
+    const expected=plannedSettings(manifest,task,scanInput);
+    return {folder,output:regular(task.output),latest,script,external,expected,unknownTime};
 }
 export async function prepareDispatch(api,manifest,tasks,signal,progress){
     destination(api);validateCampaign(manifest);
@@ -186,7 +192,7 @@ export async function collectCampaign(api,manifest,{signal,onResult,automatic=fa
         const row={task,folder:api.join(api.folder,task.id),issues:[]};
         try{
             if(!allowed.has(task.id))issue('folder');
-            const {output,latest,external}=await inspectTask(api,m,task,signal);
+            const {output,latest,external,expected,unknownTime}=await inspectTask(api,m,task,signal);
             row.external=external;
             if(!output)issue('missing');
             if(output.size>remaining)issue('budget');
@@ -195,7 +201,11 @@ export async function collectCampaign(api,manifest,{signal,onResult,automatic=fa
                 {autoLimit:automatic?Math.min(32*1024*1024,output.size):0});
             row.output=runs.at(-1);
             if(row.output && row.output.size!==output.size)issue('partial');
-            row.issues=plannedIssues(task,row.output,{stale:output.modified>0 && output.modified+1000<latest,spliced:runs.length>1});
+            const peers=m.tasks.filter(t=>t.variant===task.variant).map(t=>t.value);
+            row.issues=plannedIssues(task,row.output,{expected,peers,axis:m.axis,
+                stale:output.modified>0 && output.modified<latest,spliced:runs.length>1});
+            if(unknownTime || !(output.modified>0))row.issues.push('unknownTime');
+            else if(row.output?.mtime>0 && row.output.mtime*(api.local?1:1000)!==output.modified)row.issues.push('replaced');
         }catch(e){
             signal.throwIfAborted();
             row.issues=[e.campaign || (e.large?'budget':'unreadable')];

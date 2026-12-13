@@ -150,7 +150,10 @@ function summary(engine,run,rows,segment,trace) {
             curve.locator={lines,offsets,times,steps,metric:engine==='LAMMPS'?run.columns[key].key:key};
         }
     }
-    return {engine,segment,atoms:run.settings?.NIONS ?? run.meta?.atoms,cutoff:run.settings?.ENCUT,firstStep:rows[0]?.step,mode:run.meta?.type || run.kind || last?.type || 'unknown',step:last?.step,
+    return {engine,segment,atoms:run.settings?.NIONS ?? run.meta?.atoms,cutoff:run.settings?.ENCUT ?? run.meta?.cutoff,
+        cutoffRadius:run.cutoffRadius ?? run.meta?.cutoffRadius,relativeCutoff:run.meta?.relativeCutoff,
+        relativeCutoffRadius:run.meta?.relativeCutoffRadius,project:run.meta?.project,version:run.meta?.version ?? run.version,
+        conflictingHeader:run.conflictingHeader || run.meta?.conflictingHeader,firstStep:rows[0]?.step,mode:run.meta?.type || run.kind || last?.type || 'unknown',step:last?.step,
         count:rows.length,metrics,curve,failed:Boolean(run.failed),failureLine:run.failureLine,
         ended:Boolean(run.ended || run.finished || run.complete),
         partial:Boolean(run.partial || run.meta?.incompleteSummaries || last?.partial),

@@ -5,7 +5,7 @@ export const cp2kRoleNames={log:'日志',ener:'热力学',trajectory:'坐标',ce
 const timed=row=>Number.isFinite(row.time);
 const previousEnergy=row=>row.potential ?? row.trajectoryEnergy;
 const metadata=new Set(['time','rawTime','step','source','sourceKey','segment','caseName','role','ordinal','refs','alsoIn','overlap',
-  'trajectorySource','trajectoryIndex','trajectoryRef','scfSource','scfTrace','lineOffset','forceUnit','initialCell']);
+  'trajectorySource','trajectoryIndex','trajectoryRef','scfSource','scfTrace','lineOffset','logRef','evalRef','forceUnit','initialCell']);
 
 export function cp2kCoverage(rows) {
   const spacing=new Map();
@@ -111,7 +111,7 @@ export function cp2kTimeline(segments) {
     const candidates=(sameChannel.get(key) ?? []).filter(item=>cp2kClose(item.time,row.time,cp2kTimeTolerance));
     const earlier=candidates.filter(item=>item.segment!==row.segment);
     const identical=['log','ener'].includes(row.role) ? earlier.filter(item=>identicalScalars(item,row) && identicalScalars(row,item)) : [];
-    if (identical.length===1) {
+    if (identical.length===1 && !identical[0].alsoIn?.some(item=>item.segment===row.segment)) {
       duplicates++;
       const [prior]=identical;
       (prior.alsoIn ??= []).push({segment:row.segment,source:row.source,rawTime:row.rawTime,step:row.step});

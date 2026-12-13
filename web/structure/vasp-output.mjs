@@ -1,3 +1,4 @@
+import {printedRadius,withinPrint} from './reported-cutoff.mjs';
 import {scanLines} from './md-stream.mjs';
 
 const NUM = '[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eEdD][+-]?\\d+)?';
@@ -38,6 +39,7 @@ function kind(settings) {
 }
 const location = (line,start,end) => ({line,start,end});
 const runInfo = run => ({id:run.id,version:run.version,settings:run.settings,species:run.species,saxis:run.saxis,
+    cutoffRadius:run.cutoffRadius,conflictingHeader:run.conflictingHeader,
     kind:run.kind,count:run.count,kmesh:run.kmesh,finished:run.finished,ionicConverged:run.ionicConverged,
     partial:run.partial,missingSteps:run.missingSteps,failed:run.failed,failureLine:run.failureLine});
 
@@ -242,7 +244,17 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
         if (completeTiming.test(line)) { run.finished=true; return; }
         if (/reached required accuracy.*stopping structural energy minimisation/i.test(line)) { run.ionicConverged=true; return; }
         if (!run.headerReady) {
-            for (const tag of line.matchAll(setting)) run.settings[tag[1]] = number(tag[2]);
+            for (const [,key,raw] of line.matchAll(setting)) {
+                const value=number(raw);
+                if(key==='ENCUT'){
+                    const radius=printedRadius(raw);
+                    if(run.settings.ENCUT!=null && !withinPrint(value,run.settings.ENCUT,radius+run.cutoffRadius))
+                        run.conflictingHeader=true;
+                    run.cutoffRadius=radius;
+                }
+                if(key==='NIONS' && run.settings.NIONS!=null && value!==run.settings.NIONS)run.conflictingHeader=true;
+                run.settings[key]=value;
+            }
             const noncollinear = /\bLNONCOLLINEAR\s*=\s*\.?(T|F)\b/i.exec(line);
             if (noncollinear) run.settings.noncollinear = noncollinear[1].toUpperCase()==='T';
             const saxis = /^SAXIS\s*=\s*(.+)/i.exec(line);

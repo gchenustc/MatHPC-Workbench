@@ -108,7 +108,7 @@ async function memoryDirectory(configs=cp){
             text.set(dest,Buffer.from(data,'base64').toString());return {done:1};
         }
         case 'list':return list(path);
-        case 'structureStat':return {size:data.length,mtime:5,source:path};
+        case 'structureStat':return {size:data.length,mtime:(times.get(path) || 5000)/1000,source:path};
         case 'structureChunk':return {bytes:data.subarray(offset,offset+length)};
         case 'structureClose':return {};
         case 'structureDigest':return {hash:await digest(data)};
@@ -173,14 +173,16 @@ test('remote collection parses real static outputs and rejects altered, older, s
                     ' free energy TOTEN = -21 eV','--- aborting loop because EDIFF is reached ---',' FREE ENERGIE OF THE ION-ELECTRON SYSTEM (eV)',
                     ' free energy TOTEN = -21 eV',' energy without entropy = -21 energy(sigma->0) = -21',
                     ' General timing and accounting informations for this job:']:
-                ['CP2K| version string: CP2K version 9.1',' GLOBAL| Run type ENERGY_FORCE',' SCF run converged in 5 steps',
+                ['CP2K| version string: CP2K version 9.1',' GLOBAL| Run type ENERGY_FORCE',' GLOBAL| Project name '+m.name,
+                    ' QS| Density cutoff [a.u.]: '+(t.value/2).toFixed(1),' QS| Relative density cutoff [a.u.]: 25.0',
+                    ' - Atoms: 2',' SCF run converged in 5 steps',
                     ' ENERGY| Total FORCE_EVAL ( QS ) energy [a.u.]: -21.123',' PROGRAM ENDED AT 2026-12-01'];
             text.set(d+'/'+t.output,log.join('\r\n')+'\r\n');
         }
         const values=await collect();
         assert.deepEqual(values.map(t=>t.issues),[[],[],[]],values[0].error);
         assert.ok(assessCampaign(values,1)[0].recommended);
-        times.set(firstOutput,1000);
+        times.set(firstOutput,4000);
         assert.deepEqual((await collect())[0].issues,['stale']);times.clear();
         text.set(firstOutput,text.get(firstOutput).repeat(2));
         assert.ok((await collect())[0].issues.includes('spliced'));
@@ -208,4 +210,59 @@ test('subset keeps original candidate numbers and POSCAR conversion never mutate
     assert.deepEqual(m.tasks.map(t=>t.variant),[1,151]);
     assert.match(files.find(f=>f.name.endsWith('POSCAR')).text,/-0\.050000/);
     assert.deepEqual(frame,original);
+});
+
+test('reject partial and repeated KSPACING values, including malformed exponents and hidden comments',async()=>{
+    const [{buildCampaign}]=await load;
+    const plan=raw=>buildCampaign(source,{...config,kpoints:'',incar:'ENCUT = 900; '+raw});
+    for(const bad of ['KSPACING=0','KSPACING=1foo','KSPACING=.','! KSPACING=1','KSPACING=1.2.3',
+        'KSPACING=1e9999','KSPACING=1; kspacing=2','KSPACING=1\nKSPACING=2'])
+        await assert.rejects(plan(bad),matchCode('kpoints'));
+    for(const good of ['KSPACING=+.3d0 # original','kspacing = 1E-2;ISPIN=1'])assert.equal((await plan(good)).manifest.tasks.length,3);
+});
+
+test('resolve printed precision without accepting absent or ambiguous CP2K or VASP grid evidence',async()=>{
+    const [{plannedIssues,assessCampaign}]=await load;
+    const spec={expected:{project:'set',mode:'ENERGY_FORCE',cutoff:321.1234,relativeCutoff:42.5},axis:'CUTOFF',peers:[300,321.1234,350]};
+    const task={value:321.1234,atoms:2};
+    const result={...energy('CP2K',-7),project:'set',mode:'ENERGY_FORCE',cutoff:321.2,cutoffRadius:.1,relativeCutoff:42.4,relativeCutoffRadius:.1};
+    assert.deepEqual(plannedIssues(task,result,spec),[]);
+    const cases=[[{atoms:undefined},'atoms'],[{atoms:3},'atoms'],[{project:'other'},'project'],[{mode:'ENERGY'},'mode'],
+        [{cutoff:321.4},'cutoff'],[{cutoff:undefined},'cutoff'],[{relativeCutoff:43},'relativeCutoff'],[{conflictingHeader:true},'conflict']];
+    for(const [change,key] of cases)assert.deepEqual(plannedIssues(task,{...result,...change},spec),[key]);
+    assert.deepEqual(plannedIssues(task,result,{...spec,peers:[321.1234,321.23]}),['rounded']);
+    assert.deepEqual(plannedIssues(task,result,{...spec,axis:'REL_CUTOFF',peers:[42.5,42.4]}),['rounded']);
+    const vasp={...energy('VASP',-10),cutoff:321.1,cutoffRadius:.05};
+    assert.deepEqual(plannedIssues(task,vasp),[]);
+    assert.deepEqual(plannedIssues(task,vasp,{peers:[321.1234,321.11]}),['rounded']);
+    const rows=['9.1','2026.2','9.1'].map((version,i)=>({task:{...task,value:350+10*i},output:{...result,version}}));
+    assert.ok(assessCampaign(rows,1).every(r=>r.issues.includes('mismatch') && !r.recommended));
+});
+
+test('recheck both cutoffs for a relative sweep and keep excluded outputs inspectable',async()=>{
+    const [{assessCampaign,campaignTable}]=await load;
+    const {api,folder,io,text,m}=await memoryDirectory({...cp,axis:'REL_CUTOFF',values:'40 50 60',cutoff:430});
+    const read=()=>io.collectCampaign(api,m,{signal,automatic:false});
+    const path=t=>folder+'/'+t.id+'/'+t.output;
+    for(const t of m.tasks) text.set(path(t),['CP2K| version string: CP2K version 2026.2','GLOBAL| Run type ENERGY_FORCE',
+        'GLOBAL| Project name set','QS| Density cutoff [a.u.]: 215.0','QS| Multi grid cutoff [a.u.]: 1) grid level 550.0',
+        'QS| Relative density cutoff [a.u.]: '+(t.value/2).toFixed(1),'- Atoms: 2','SCF run converged in 5 steps',
+        'ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]    -1.0123','PROGRAM ENDED AT 2026-12-01',''].join('\r\n'));
+    assert.ok(assessCampaign(await read(),1)[0].recommended);
+    const log=path(m.tasks[2]),correct=text.get(log);
+    for(const [from,to,key] of [['215.0','200.0','cutoff'],['30.0','20.0','relativeCutoff'],['name set','name other','project'],
+        ['- Atoms: 2','- Atoms: 9','atoms'],['215.0','215.0\nQS| Density cutoff [a.u.]: 230.0','conflict']]){
+        text.set(log,correct.replace(from,to));
+        const rows=assessCampaign(await read(),1);
+        assert.ok(rows[2].issues.includes(key),key);
+        assert.equal(rows[2].output.metrics.energy.value,-1.0123);
+        assert.equal(rows[0].status,'blocked');
+        assert.match(campaignTable(m,rows,1),new RegExp(key));
+    }
+    text.set(log,correct);
+    const replaced={...api,rpc:async(action,params,sig)=>{
+        const out=await api.rpc(action,params,sig);
+        return action==='structureStat' && params.path===log ? {...out,mtime:6}:out;
+    }};
+    assert.deepEqual((await io.collectCampaign(replaced,m,{signal}))[2].issues,['replaced']);
 });

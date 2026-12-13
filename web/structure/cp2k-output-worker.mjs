@@ -68,9 +68,10 @@ self.onmessage=async({data})=>{
     else if (action==='geometry') value=await readCp2kGeometry(read,data.ref);
     else if (action==='scf') value=await readCp2kScf(read,data.refs);
     else if (action==='atom-series') {
+      const orderCache=new Map();
       value=[];
       for (const [index,ref] of data.refs.entries()) {
-        value.push(ref && (await readCp2kAtoms(read,ref,data.atom))[0]);
+        value.push(ref && (await readCp2kAtoms(read,ref,data.atom,{orderCache}))[0]);
         if (index%30===0) self.postMessage({analysis:{id,loaded:index+1,total:data.refs.length}});
       }
     } else throw Error('未知的 CP2K 分析请求。');

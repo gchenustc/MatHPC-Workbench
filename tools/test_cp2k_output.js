@@ -317,3 +317,130 @@ test('real CP2K 9.1 outputs from the print matrix and common calculation modes',
     const {runs:[npt]}=await read('npt/barostat-1.ener');
     assert.notEqual(npt.rows[0].mechanical,npt.rows[0].conserved);
 });
+
+test('CP2K can report hartree without colon and omit element names from FORCES columns',async()=>{
+    const [{parseCp2k,readCp2kAtoms}]=await modules;
+    const lines=['CP2K| version string: CP2K version 2026.2','GLOBAL| Project name H2','GLOBAL| Run type ENERGY_FORCE',
+        'GLOBAL| Global print level HIGH','QS| Density cutoff [a.u.]: 160.6','QS| Multi grid cutoff [a.u.]: 1) grid level 613.9',
+        'QS| Relative density cutoff [a.u.]: 21.2','- Atoms: 2','MODULE QUICKSTEP: ATOMIC COORDINATES IN ANGSTROM',
+        '  Atom Kind Element      X    Y    Z    Z(eff)  Mass','  1 1 H 1 2.50 2.50 2.50 1.0 1.0079','  2 1 H 1 2.50 2.50 3.24 1.0 1.0079',
+        ' *** SCF run converged in 8 steps ***',' ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]    -1.164296826125747',
+        ' FORCES| Atomic forces [hartree/bohr]',' FORCES|   Atom    x     y      z      |f|',
+        ' FORCES|      1 -3.61E-12 -3.61E-12  1.39E-02 1.39E-02',
+        ' FORCES|      2 -3.07E-12 -3.07E-12 -1.40E-02 1.40E-02',
+        ' FORCES| Sum   -6.68E-12 -6.68E-12 -1.0E-4',' FORCES| Total atomic force 1.0E-4',' PROGRAM ENDED AT 2026-12-13',''];
+    const run=async input=>{
+        const bytes=Buffer.from(input.join('\r\n')),read=async (a,n)=>bytes.subarray(a,a+n);
+        const {runs:[{meta,evaluations,rows}]}=await parseCp2k({size:bytes.length,read});
+        return {meta,evaluations,record:rows[0],read};
+    };
+    const {meta,record,read}=await run(lines);
+    assert.equal(meta.atoms,2);
+    assert.equal(meta.cutoff,321.2);
+    assert.equal(meta.cutoffRadius,.1);
+    assert.equal(meta.relativeCutoff,42.4);
+    assert.equal(record.potential,-1.164296826125747);
+    assert.equal(record.scfOK,true);
+    assert.equal(record.maxForce,.014);
+    assert.equal(record.evalRef.line,14);
+    const atom=(await readCp2kAtoms(read,record.refs.force,2))[0];
+    assert.deepEqual(atom,{element:'H',id:2,vector:[-3.07e-12,-3.07e-12,-.014]});
+    for(const bad of [lines.filter(s=>!s.includes('2 -3.07E')),lines.map(s=>s.replace('1.40E-02','*****'))])
+        assert.equal((await run(bad)).record.refs?.force,undefined);
+    assert.equal((await run(lines.map(s=>s.replace('[hartree]','[eV]')))).evaluations.length,0);
+    const unlabelled=await run(lines.filter(s=>!s.includes('Atom Kind Element')));
+    assert.equal((await readCp2kAtoms(unlabelled.read,unlabelled.record.refs.force,2))[0].element,'?');
+});
+
+test('a fresh CP2K launch resets grid and atom evidence even if the next print level omits them',async()=>{
+    const [{parseCp2k}]=await modules;
+    const header='CP2K| version string: CP2K version 9.1\nGLOBAL| Run type ENERGY\n';
+    const result='SCF run converged in 4 steps\nENERGY| Total FORCE_EVAL ( QS ) energy [a.u.]: -3D0\nPROGRAM ENDED AT 12\n';
+    const data=Buffer.from(header+'QS| Density cutoff [a.u.]: 1.600D+02\n- Atoms: 20\n'+result+header+result);
+    const {runs}=await parseCp2k({size:data.length,read:async (a,n)=>data.subarray(a,a+n)});
+    assert.equal(runs.length,2);
+    assert.equal(runs[0].meta.cutoff,320);
+    assert.equal(runs[0].meta.cutoffRadius,.1);
+    assert.equal(runs[1].meta.atoms,undefined);
+    assert.equal(runs[1].meta.cutoff,undefined);
+    assert.equal(runs[1].rows[0].potential,-3);
+});
+
+test('OPT pipe records use accepted steps, stress units and independent box evidence for time-free optimization',async()=>{
+    const [{parseCp2k},{cp2kView}]=await modules;
+    const lines=[...header('CELL_OPT'),'- Atoms: 2','CELL| Volume [angstrom^3]: 100.000000',
+        'CELL| Vector a [angstrom]: 4.000 0 0 |a| = 4.000000','CELL| Vector b [angstrom]: 0 5.000 0 |b| = 5.000000',
+        'CELL| Vector c [angstrom]: 0 0 5.000 |c| = 5.000000','SCF run converged in 5 steps',
+        'ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]    -21.214','STRESS| Analytical stress tensor [bar]',
+        'STRESS|   x   y   z','STRESS| x  10000 0 0','STRESS| y 0 2000 0','STRESS| z 0 0 1500',
+        'OPT| Step number   1','OPT| Total energy [hartree]  -21.214','OPT| Internal pressure [bar]   4500',
+        'OPT| Effective energy change [hartree]  -.21','OPT| Predicted energy change [hartree]  -.38',
+        'OPT| Maximum gradient  .001','OPT| Convergence limit for maximum gradient   .00045',
+        'OPT| RMS gradient   .00061','OPT| RMS step size   .0003','OPT| Pressure deviation [bar]   4499',
+        'OPT| Used time [s]  2.1','OPT| **************',
+        'OPT| Step number    2','OPT| Total energy [hartree]   -99',end,''];
+    const main={key:'main',data:await parseCp2k(input(lines.join('\n')))};
+    const r=main.data.runs[0];
+    assert.equal(r.meta.incompleteSummaries,1);
+    assert.equal(r.rows.length,1);
+    const row=r.rows[0];
+    assert.equal(row.maxGradient,.001);
+    assert.equal(row.maxGradientLimit,.00045);
+    assert.equal(row.energyChange,-.21);
+    assert.equal(row.rmsDisplacement,.0003);
+    assert.equal(row.targetPressure,1);
+    assert.equal(row.sxx,1);
+    assert.equal(row.syy,.2);
+    assert.equal(row.szz,.15);
+    assert.equal(row.cpu,2.1);
+    assert.equal(row.logRef.line,lines.indexOf('OPT| Step number   1')+1);
+    const external=(kind,fields)=>({name:kind,key:kind,run:0,data:{kind,runs:[{rows:[{step:1,time:0,...fields}]}]}});
+    const box={a:4,b:5,c:5,volume:100,cellVectors:[[4,0,0],[0,5,0],[0,0,5]]};
+    const tensor={sxx:1,sxy:0,sxz:0,syx:0,syy:.2,syz:0,szx:0,szy:0,szz:.15};
+    const result=cp2kView(main,[external('cell',box),external('stress',tensor)],0);
+    assert.deepEqual(result.rows[0].cellVectors,box.cellVectors);
+    assert.equal(result.rows[0].time,undefined);
+    assert.equal(result.matches.get('stress').matched,1);
+    for(const bad of [{...box,volume:110},{...box,cellVectors:[[0,4,0],[-5,0,0],[0,0,5]]}])
+        assert.equal(cp2kView(main,[external('cell',bad)],0).matches.get('cell').matched,0);
+    assert.equal(cp2kView(main,[external('stress',{...tensor,sxy:.2})],0).matches.get('stress').matched,0);
+    const wrongAtoms=external('trajectory',{trajectoryIndex:0,atomCount:3,trajectoryEnergy:-21.214,time:undefined});
+    assert.equal(cp2kView(main,[wrongAtoms],0).matches.get('trajectory').issues.atoms,1);
+});
+
+test('different byte offsets do not stop equal scalar MD records from joining at a restart',async()=>{
+    const [{parseCp2k}]=await modules;
+    const {cp2kTimeline}=await import('../web/structure/cp2k-timeline.mjs');
+    const get=async (name,offset,n)=>({name,key:name,data:await parseCp2k(input([...header(),' '.repeat(offset),
+        energy(n),...md(1,.5,n),end,''].join('\n')))});
+    const segments=await Promise.all([-2,-2,-2.1].map(async (n,index)=>({caseName:'check',files:[await get('m'+index,index+3,n)]})));
+    const result=cp2kTimeline(segments);
+    assert.equal(result.rows.length,2);
+    assert.equal(result.duplicates,1);
+    assert.equal(result.overlaps,1);
+    assert.equal(result.rows[0].alsoIn[0].source,'m1');
+});
+
+test('MD keeps the FORCE_EVAL stress separate from MOTION even when only one file reports step zero',async()=>{
+    const [{parseCp2k},{cp2kView,foundCurves,cp2kDat}]=await modules;
+    const main={name:'log',key:'log',data:await parseCp2k(input([...header(),energy(-3),
+        'STRESS| Analytical stress tensor [GPa]','STRESS|   x   y   z','STRESS| x  -1 0 0','STRESS| y 0 -1 0','STRESS| z 0 0 -1',
+        ...md(1,.5,-3),energy(-2),...md(2,1,-2),end,''].join('\n')))};
+    const stress={name:'series.stress',key:'file',run:0,data:await parseCp2k(input([
+        '# Step Time [fs] xx [bar] xy [bar] xz [bar] yx [bar] yy [bar] yz [bar] zx [bar] zy [bar] zz [bar]',
+        '0 0 11000 0 0 0 11000 0 0 0 11000','1 .5 12000 0 0 0 12000 0 0 0 12000','2 1 14000 0 0 0 14000 0 0 0 14000',''].join('\n')))};
+    const view=cp2kView(main,[stress],0),rows=view.rows;
+    assert.deepEqual(rows.map(row=>row.sxx),[-1,undefined]);
+    assert.deepEqual(rows.map(row=>row.fileSxx),[1.2,1.4]);
+    assert.equal(view.columnSource(rows[0],'sxx'),'log');
+    assert.equal(view.columnSource(rows[0],'fileSxx'),'series.stress');
+    const selection=foundCurves(rows).filter(group=>group.key==='stress'||group.key==='fileStress').map(g=>g.curves[0]);
+    const dat=cp2kDat(rows,selection,{segment:1,mode:'steps'});
+    assert.match(dat,/sxx \[GPa\]\tfileSxx \[GPa\]/);
+    assert.match(dat,/\t-1\t1\.2\n/);
+    assert.match(dat,/\t\t1\.4\n/);
+    const malformed={data:await parseCp2k(input([...header(),energy(-3),
+        'STRESS| Analytical stress tensor [GPa]','STRESS| x 1 2 3','STRESS| Eigenvectors and eigenvalues [GPa]',
+        'STRESS| y 4 5 6','STRESS| z 7 8 9',...md(1,.5,-3),end,''].join('\n')))};
+    assert.equal(malformed.data.runs[0].rows[0].sxx,undefined);
+});

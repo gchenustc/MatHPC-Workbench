@@ -202,3 +202,17 @@ dialog.cp2k-diff {width:min(1240px,96vw);max-width:none;max-height:94vh;padding:
 .cp2k-diff-line.is-current {background:var(--rdt-active);color:var(--green);font-weight:bold}
 .cp2k-diff-line span {display:inline-block;width:4em;text-align:right;padding-right:1em;color:var(--muted)}
 @media(max-width:740px) {.cp2k-diff-texts {grid-template-columns:minmax(0,1fr)}}
+
+/* Keep sweep controls and a compact keyed legend usable on small screens. */
+.cp2k-scan-legend:not([hidden]) {
+  display:flex;flex-wrap:wrap;gap:4px 15px;padding:4px 2px;max-height:6em;overflow:auto;
+  color:var(--ink);font-size:12px;font-variant-numeric:tabular-nums;
+}
+.cp2k-scan-legend span {display:flex;align-items:center;gap:6px;overflow-wrap:anywhere}
+.cp2k-scan-legend span::before {
+  content:"";display:block;flex:0 0 14px;height:3px;border-radius:2px;background:var(--scan-series);
+}
+.vout-chart:has(.cp2k-scan-legend) .vout-field {min-width:0;max-width:100%}
+.vout-chart:has(.cp2k-scan-legend) .vout-field select {max-width:min(100%,360px)}
+.vout-chart:has(.cp2k-scan-legend) [hidden] {display:none!important}
+.cp2k-scan-table thead th {position:sticky;top:0;z-index:1;background:var(--panel,var(--surface,#f7fafc))}

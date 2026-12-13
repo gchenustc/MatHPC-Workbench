@@ -1,3 +1,4 @@
+import {printedRadius} from './reported-cutoff.mjs';
 import {scanLines} from './md-stream.mjs';
 import {createCp2kPdbFramer,pdbTrajectoryHeader,readCp2kPdbFrame} from './cp2k-pdb.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
@@ -19,6 +20,15 @@ const optFields=new Map([
   ['Conv. limit for gradients','maxGradientLimit'],['Conv. limit for RMS grad.','rmsGradientLimit'],
   ['Internal Pressure [bar]','pressure'],['Pressure Deviation [bar]','pressureDeviation'],
   ['Pressure Tolerance [bar]','pressureTolerance'],['Used time','cpu']
+]);
+const optColumns=new Map([
+  ['Total energy [hartree]','potential'],['Effective energy change [hartree]','energyChange'],
+  ['Used time [s]','cpu'],['Internal pressure [bar]','pressure'],['Pressure deviation [bar]','pressureDeviation'],
+  ['Pressure tolerance [bar]','pressureTolerance'],
+  ...[['Maximum step size','maxDisplacement'],['RMS step size','rmsDisplacement'],
+    ['Maximum gradient','maxGradient'],['RMS gradient','rmsGradient']].flatMap(([field,key])=>[
+      [field,key],['Convergence limit for '+field.replace(/^Maximum/,'maximum'),key+'Limit']
+    ])
 ]);
 const mdFields=new Map([
   ['Potential energy [hartree]','potential'],['Kinetic energy [hartree]','kinetic'],
@@ -44,6 +54,12 @@ function scfIteration(line) {
   if (![seconds,residual,energy,change].every(finite) || seconds<0 || residual<0) return;
   return {iteration:Number(fields[0]),method:fields.slice(1,-4).join(' '),seconds,residual,energy,change};
 }
+function recordHeader(meta,key,value,radius) {
+  if (Object.hasOwn(meta,key) && meta[key]!==value) meta.conflictingHeader=true;
+  if (value==null || typeof value==='number' && (!finite(value) || value<=0)) {meta.conflictingHeader=true;return;}
+  meta[key]=value;
+  if (radius!=null) meta[key+'Radius']=Math.min(radius,meta[key+'Radius'] ?? Infinity);
+}
 function newRun() {
   return {meta:{files:{}},rows:[],evaluations:[],unmatched:[],bands:[],ended:false,failed:false,optimization:''};
 }
@@ -55,13 +71,20 @@ function hasRunEvidence(run) {
 }
 function tableType(line) {
   if (/^ATOMIC FORCES\s+in\s+\[a\.u\.\]/i.test(line)) return 'force';
+  if (/^FORCES\|\s+Atomic forces \[hartree\/bohr\]$/i.test(line)) return 'force';
   if (/^Mulliken Population Analysis\b/i.test(line)) return 'mulliken';
   if (/^Hirshfeld Charges\b/i.test(line)) return 'hirshfeld';
-  if (/^STRESS\|\s+(?:Analytical|Numerical)\s+stress tensor\s+\[GPa\]/i.test(line)) return 'tensor';
+  if (/^STRESS\|\s+(?:Analytical|Numerical)\s+stress tensor\s+\[(?:GPa|bar)\]/i.test(line)) return 'tensor';
 }
+const orderLine=/^(\d+)\s+\d+\s+([A-Za-z][A-Za-z0-9_+-]*)\s+\d+\s+/;
 function atomicRow(line,kind,spinIndex) {
   const row=parts(line);
   if (kind==='force') {
+    if (row[0]==='FORCES|' && row.length===6 && /^\d+$/.test(row[1]) && finite(number(row[5]))) {
+      const vector=row.slice(2,5).map(number);
+      if (vector.every(finite)) return {id:Number(row[1]),element:'?',vector};
+      return;
+    }
     if (row.length!==6 || !/^\d+$/.test(row[0]) || !/^\d+$/.test(row[1]) || !/^[a-z][a-z0-9_+-]*$/i.test(row[2])) return;
     const vector=row.slice(3).map(number);
     if (vector.every(finite)) return {id:Number(row[0]),element:row[2],vector};
@@ -78,7 +101,7 @@ function tableHeader(line,kind) {
   return null;
 }
 function isAtomicFooter(line,kind) {
-  if (kind==='force') return /^SUM OF ATOMIC FORCES\b/i.test(line);
+  if (kind==='force') return /^(?:SUM OF ATOMIC FORCES\b|FORCES\|\s+Sum\s)/i.test(line);
   if (kind==='mulliken') return /^#?\s*Total charge (?:and spin)?/i.test(line);
   return /^Total Charge\b/i.test(line);
 }
@@ -88,9 +111,13 @@ function startTable(kind,start) {
 function readTableLine(table,line) {
   if (table.kind==='tensor') {
     const fields=parts(line);
-    if (fields[0]!=='STRESS|' || fields[1]!==['x','y','z'][table.tensor.length] || fields.length!==5) return false;
+    if (!table.tensor.length && /^STRESS\|\s+x\s+y\s+z\s*$/i.test(line))return false;
+    if (fields[0]!=='STRESS|' || fields[1]!==['x','y','z'][table.tensor.length] || fields.length!==5) {
+      table.invalid=true;return false;
+    }
     const values=fields.slice(2).map(number);
-    if (values.every(finite)) table.tensor.push(values);
+    if (values.every(finite)) table.tensor.push(table.bar?values.map(n=>n/1e4):values);
+    else table.invalid=true;
     return table.tensor.length===3;
   }
   if (table.kind!=='force' && /Spin moment/i.test(line) && /^#/i.test(line)) {
@@ -99,6 +126,7 @@ function readTableLine(table,line) {
   if (isAtomicFooter(line,table.kind)) return true;
   if (table.kind!=='force' && !table.spin) return false;
   const atom=atomicRow(line,table.kind,table.spinIndex);
+  if (!atom && table.kind==='force' && /^(?:FORCES\|\s+)?\d+\s/.test(line)) table.invalid=true;
   if (!atom) return false;
   if (atom.id!==table.count+1) table.invalid=true;
   table.count++;
@@ -144,6 +172,7 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
   });
   let recognized=false, cursor=0, trailingCr=false, physicalLine=0;
   let scfTables=[], scfTable, band;
+  let order,orderRef;
   function addEvaluation(values={}) {
     const next={ordinal:run.evaluations.length+1,...values};
     run.evaluations.push(next);evaluations.push(next);
@@ -173,6 +202,7 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
     if (pendingSpin) addUnmatched(pendingSpin);
     pendingSpin=undefined;block=undefined;blockOwner=undefined;scf=undefined;scfTables=[];scfTable=undefined;band=undefined;evaluation=undefined;evaluations=[];initial=false;cell=firstVectors=undefined;
     if (hasRunEvidence(run)) runs.push(run);
+    order=orderRef=undefined;
     run=newRun();
   }
   function logLine(line,at,end,lineNumber,raw) {
@@ -190,8 +220,19 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
     match=/^GLOBAL\|\s*(Run type|Project name|(?:Global )?Print level)\s+(.+)$/i.exec(line);
     if (match) {
       const key={'run type':'type','project name':'project','print level':'printLevel','global print level':'printLevel'}[match[1].toLowerCase()];
-      run.meta[key]=match[2].trim();return;
+      recordHeader(run.meta,key,match[2].trim());return;
     }
+    if (line.startsWith('QS|')) {
+      // Do not take the per-level or adjusted FFT grid for the user's CUTOFF.
+      match=/^QS\|\s+(Relative\s+)?density cutoff\s+\[(a\.u\.|hartree|Ry)\]\s*:?\s+(\S+)$/i.exec(line);
+      if (match) {
+        const scale=match[2].toLowerCase()==='ry' ? 1 : 2;
+        recordHeader(run.meta,match[1]?'relativeCutoff':'cutoff',number(match[3])*scale,printedRadius(match[3],scale));
+        return;
+      }
+    }
+    match=/^-\s+Atoms:\s*(\d+)$/.exec(line);
+    if (match) {recordHeader(run.meta,'atoms',Number(match[1]));return;}
     match=/^BAND TYPE\s*=\s*(\S+)$/i.exec(line);
     if (match) {band={method:match[1]};return;}
     if (band) {
@@ -235,11 +276,17 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
       if (vector) {
         const axis=vector[1].toLowerCase();
         cell ??= {};assign(cell,axis,number(vector[5]));
-        if (!run.meta.initialCell && !run.rows.length) {
+        if (run.meta.type==='CELL_OPT' || (!run.meta.initialCell && !run.rows.length)) {
           if (axis==='a') firstVectors=[];
           if (firstVectors?.length==='abc'.indexOf(axis)) firstVectors.push(vector.slice(2,5).map(number));
           if (firstVectors?.length===3) {
-            try {coordinateTransform(firstVectors);run.meta.initialCell=firstVectors;}
+            try {
+              coordinateTransform(firstVectors);
+              if(!run.rows.length) run.meta.initialCell??=firstVectors;
+              // CELL| vectors have lower precision than .cell. Keep these for
+              // matching, not for replacing a measured box in the workbench.
+              if(['CELL_OPT','GEO_OPT'].includes(run.meta.type))cell.reportedCell=firstVectors;
+            }
             catch (_) { /* An incomplete or degenerate box cannot serve as a reference. */ }
             firstVectors=undefined;
           }
@@ -248,15 +295,35 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
       }
       if (cell && angle) {const [,key,value]=angle;assign(cell,key.toLowerCase(),number(value));return;}
     }
+    // Newer force tables omit symbols. Keep just a byte range for a complete
+    // coordinate order in this run and resolve labels on demand.
+    if (/^Atom\s+Kind\s+Element\s+X\s+Y\s+Z\b/.test(line) && run.meta.atoms>0) {
+      order={count:0};orderRef=undefined;return;
+    }
+    if (order && line) {
+      const atom=orderLine.exec(line);
+      if (!atom || +atom[1]!==order.count+1) order=undefined;
+      else {
+        order.start??=at;
+        if (++order.count===run.meta.atoms) {orderRef={...order,end};order=undefined;}
+        return;
+      }
+    }
     const next=tableType(line);
     if (next) {
       block=startTable(next,at);
+      if (next==='force' && line.startsWith('FORCES|')) block.modern=true;
+      if (next==='tensor') block.bar=/\[bar\]/i.test(line);
       blockOwner=next==='mulliken' || next==='hirshfeld' ? (pendingSpin ??= {}) : evaluation;
       return;
     }
     if (block) {
       if (readTableLine(block,line)) {
         const data=tableData(block,end);
+        if (data?.refs?.force) {
+          if (run.meta.atoms && block.count!==run.meta.atoms) {block=blockOwner=undefined;return;}
+          if (block.modern && orderRef && orderRef.count===block.count) data.refs.force.order=orderRef;
+        }
         if (data) {
           if (blockOwner && !Object.keys(data.refs ?? data).some(key=>key in (data.refs ? blockOwner.refs ?? {} : blockOwner)))
             appendValues(blockOwner,data);
@@ -264,7 +331,7 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
         }
         block=undefined;blockOwner=undefined;return;
       }
-      if (line && !/^(?:#|STRESS\||\d+\s|SUM |Total)/i.test(line)) block=undefined;
+      if (block.invalid || line && !/^(?:#|FORCES\||STRESS\||\d+\s|SUM |Total)/i.test(line)) block=undefined;
     }
     if (/^SCF WAVEFUNCTION OPTIMIZATION\b/i.test(line)) {
       if (pendingSpin) addUnmatched(pendingSpin);
@@ -284,23 +351,24 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
       run.initial={};initial=true;evaluations=[];evaluation=undefined;
       return;
     }
-    match=/\bSCF run (NOT converged|converged in\s+(\d+)\s+steps)/i.exec(line);
+    match=/\bSCF run (NOT converged|converged in\s+(\d+)\s+steps?\b)/i.exec(line);
     if (match) {
       scf={scfOK:match[2]!==undefined,...(match[2] && {scfSteps:Number(match[2])})};
       run.scfReports=(run.scfReports ?? 0)+1;
       if (!scf.scfOK) run.scfFailures=(run.scfFailures ?? 0)+1;
       return;
     }
-    match=/^ENERGY\|\s+Total FORCE_EVAL\s*\(\s*([^)]+?)\s*\)\s+energy\s+\[a\.u\.\]:\s*(\S+)/i.exec(line);
+    match=/^ENERGY\|\s+Total FORCE_EVAL\s*\(\s*([^)]+?)\s*\)\s+energy\s+\[(?:a\.u\.|hartree)\](?:\s*:\s*|\s+)(\S+)\s*$/i.exec(line);
     if (match) {
       discardPendingSummary();
-      evaluation=addEvaluation({...(/^CELL_OPT|^ENERGY/.test(run.meta.type ?? '') ? cell : {}),...scf,method:match[1],lineOffset:at,evalRef:{start:at,end:at+new TextEncoder().encode(raw).length,line:lineNumber},
+      evaluation=addEvaluation({...(/^CELL_OPT|^GEO_OPT|^ENERGY/.test(run.meta.type ?? '') ? cell : {}),...scf,method:match[1],lineOffset:at,evalRef:{start:at,end:at+new TextEncoder().encode(raw).length,line:lineNumber},
         ...(scfTables.length && {scfTrace:scfTables})});
+      if (run.meta.type==='CELL_OPT')cell=firstVectors=undefined;
       if (pendingSpin) appendValues(evaluation,pendingSpin);
       pendingSpin=undefined;
       assign(evaluation,'potential',number(match[2]));scf=undefined;scfTables=[];scfTable=undefined;return;
     }
-    match=/^-+\s+Informations at step\s*=\s*(\d+)/i.exec(line);
+    match=/^(?:-+\s+Informations at step\s*=|OPT\|\s+Step number)\s*(\d+)/i.exec(line);
     if (match) { discardPendingSummary();row={logRef:{start:at,end,line:lineNumber},step:Number(match[1]),type:'optimization'};return; }
     match=/^MD\|\s+Step number\s+(\d+)/i.exec(line);
     if (match) { discardPendingSummary();row={logRef:{start:at,end,line:lineNumber},step:Number(match[1]),type:'md'};return; }
@@ -326,6 +394,13 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
     }
     if (row?.type==='md' && /^MD\|\s+\*+/.test(line)) {flushRow(at);return;}
     if (row?.type==='optimization') {
+      if (line.startsWith('OPT|')) {
+        if (/^OPT\|\s+\*{6,}$/.test(line)) {flushRow(at);return;}
+        match=/^OPT\|\s+(.+?)\s+(\S+)$/.exec(line);
+        const key=match && optColumns.get(match[1]);
+        if (key)assign(row,key,number(match[2]));
+        return;
+      }
       match=/^([^=]+?)\s+=\s*(\S+)/.exec(line);
       const key=match && optFields.get(match[1].trim());
       if (key) assign(row,key,number(match[2]));
@@ -465,7 +540,7 @@ export function parseCp2k({format,forceUnit,...source}) {
   return createCp2kIndexer({format,forceUnit}).scan(source);
 }
 
-export async function readCp2kAtoms(read,ref,atomId,{all=false}={}) {
+export async function readCp2kAtoms(read,ref,atomId,{all=false,orderCache}={}) {
   if (ref.kind==='pdb-trajectory') {
     const {atoms}=await readCp2kPdbFrame(read,ref);
     const selected=atomId ? atoms.filter(atom=>atom.id===atomId) : all ? atoms : atoms.slice(0,100);
@@ -488,6 +563,19 @@ export async function readCp2kAtoms(read,ref,atomId,{all=false}={}) {
     }
     if (atom && (atomId ? atom.id===atomId : all || output.length<100)) output.push(atom);
   });
+  if (ref.kind==='force' && ref.order && output.length && output[0].element==='?') {
+    const {start,end,count}=ref.order;
+    if (count===ref.count && start>=0 && end>start && end<=ref.start) {
+      const cacheKey=orderCache && atomId ? [start,end,atomId].join(':') : undefined;
+      if(cacheKey && orderCache.has(cacheKey)) {output[0].element=orderCache.get(cacheKey);return output;}
+      const wanted=new Map(output.map(atom=>[atom.id,atom]));
+      await scanLines(end-start,(offset,length)=>read(start+offset,length),raw=>{
+        const match=orderLine.exec(raw.trim()),atom=match && wanted.get(+match[1]);
+        if (atom) atom.element=match[2];
+      });
+      if(cacheKey && output[0].element!=='?')orderCache.set(cacheKey,output[0].element);
+    }
+  }
   return output;
 }
 

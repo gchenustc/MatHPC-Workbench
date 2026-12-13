@@ -2,6 +2,8 @@ import {cp2kClose} from './cp2k-output.mjs';
 
 const finite=Number.isFinite;
 export const cp2kTimeTolerance=.000501;
+const tensorFields=['sxx','syy','szz','sxy','sxz','syx','syz','szx','szy'];
+const fileField=key=>'fileS'+key.slice(1);
 const groups={
   energy:['能量','Ha',{potential:'势能 / 计算能量',kinetic:'动能',mechanical:'动能 + 势能',conserved:'守恒量',
     energyChange:'优化能量变化',trajectoryEnergy:'轨迹注释能量',potentialAverage:'势能（运行平均）',kineticAverage:'动能（运行平均）'}],
@@ -11,7 +13,8 @@ const groups={
   cell:['晶胞长度','Å',{a:'a',b:'b',c:'c'}],
   angles:['晶胞角度','°',{alpha:'α',beta:'β',gamma:'γ'}],
   volume:['晶胞体积','Å³',{volume:'体积',volumeAverage:'体积（运行平均）'}],
-  stress:['应力张量','GPa',{sxx:'xx',syy:'yy',szz:'zz',sxy:'xy',sxz:'xz',syx:'yx',syz:'yz',szx:'zx',szy:'zy'}],
+  stress:['主日志应力张量','GPa',Object.fromEntries(tensorFields.map(k=>[k,'FORCE_EVAL '+k.slice(1)]))],
+  fileStress:['应力轨迹（.stress）','GPa',Object.fromEntries(tensorFields.map(k=>[fileField(k),'MOTION '+k.slice(1)]))],
   force:['原子力','Ha/bohr',{maxForce:'最大原子力',rmsForce:'RMS 原子力',atomFx:'Fx',atomFy:'Fy',atomFz:'Fz',atomF:'|F|'}],
   fileForce:['配套文件中的力','',{maxFileForce:'最大原子力',rmsFileForce:'RMS 原子力',
     fileAtomFx:'Fx',fileAtomFy:'Fy',fileAtomFz:'Fz',fileAtomF:'|F|'}],
@@ -45,6 +48,13 @@ export function cp2kSourceRows(source) {
   const initialCell=initialCellInfo(segment?.meta);
   return (segment?.rows ?? []).map(row=>{
     const {refs,...values}=row;
+    if (source.data.kind==='log' && Number.isSafeInteger(segment.meta?.atoms) && !segment.meta.conflictingHeader)
+      values.atomCount??=segment.meta.atoms;
+    // A MOTION tensor can include kinetic and constraint contributions. It
+    // must never fill a missing FORCE_EVAL point, or be overwritten by it.
+    if (source.data.kind==='stress')for(const key of tensorFields)if(Object.hasOwn(values,key)) {
+      values[fileField(key)]=values[key];delete values[key];
+    }
     if (source.data.kind==='force-xyz') {
       const {maxForce,rmsForce,...other}=values;
       return {...other,maxFileForce:maxForce,rmsFileForce:rmsForce,
@@ -62,6 +72,17 @@ function merge(target,row,mark) {
   }
   if (refs) target.refs={...refs,...target.refs};
 }
+// CELL_OPT writes zero time in its .cell rows. Require independent lengths,
+// volume and all nine components within the log's printed precision.
+function sameOptimizedTensor(log,measured) {
+  return log.type==='optimization' && !measured.type &&
+    tensorFields.every(k=>cp2kClose(log[k],measured[fileField(k)],1e-8));
+}
+function sameOptimizedCell(log,measured) {
+  if(log.type!=='optimization' || !log.reportedCell || !measured.cellVectors)return false;
+  return ['a','b','c','volume'].every(k=>cp2kClose(log[k],measured[k],.000001)) &&
+    log.reportedCell.every((v,i)=>v.every((x,j)=>cp2kClose(x,measured.cellVectors[i]?.[j],.000501)));
+}
 export function cp2kSameObservation(a,b) {
   if (!Number.isSafeInteger(a.step) || a.step!==b.step) return false;
   if (Number.isSafeInteger(a.atomCount) && Number.isSafeInteger(b.atomCount) && a.atomCount!==b.atomCount) return false;
@@ -70,7 +91,8 @@ export function cp2kSameObservation(a,b) {
   const energy=a.potential ?? a.trajectoryEnergy, other=b.potential ?? b.trajectoryEnergy;
   const energyKnown=finite(energy) && finite(other);
   if (energyKnown && !cp2kClose(energy,other,2e-7)) return false;
-  return timeKnown || energyKnown;
+  return timeKnown || energyKnown || sameOptimizedTensor(a,b) || sameOptimizedTensor(b,a) ||
+    sameOptimizedCell(a,b) || sameOptimizedCell(b,a);
 }
 
 export function cp2kView(main,attached,runIndex,mode='steps') {
@@ -92,11 +114,13 @@ export function cp2kView(main,attached,runIndex,mode='steps') {
   const files=attached.filter(source=>source.run===runIndex && source.data.runs.length===1);
   files.sort((a,b)=>Number(b.data.kind==='ener')-Number(a.data.kind==='ener'));
   const initialCell=initialCellInfo(run.meta);
+  const atomCount=Number.isSafeInteger(run.meta?.atoms) && !run.meta.conflictingHeader?run.meta.atoms:undefined;
   if (!rows.length) {
     const series=files.find(file=>file.data.kind==='ener');
     if (series) {
       rows=cp2kSourceRows(series);
       if (initialCell) rows.forEach(row=>{row.initialCell=initialCell;});
+      if (atomCount) rows.forEach(row=>{row.atomCount=atomCount;});
       defaultSource=series.path ?? series.name;
     }
     if (!series) {detached.push(...files);return withSources();}
@@ -140,6 +164,7 @@ export function cp2kView(main,attached,runIndex,mode='steps') {
     for (const item of items) {
       const previous=assignments.get(item);
       if (previous && counts.get(previous)===1) {
+        if (previous.type==='optimization' && ['stress','cell'].includes(file.data.kind))delete item.time;
         merge(previous,item,key=>from(previous,key,fileName));matched++;
       } else {
         if (previous) issues.ambiguous++;
@@ -157,6 +182,7 @@ export function cp2kView(main,attached,runIndex,mode='steps') {
         for (const key of Object.keys(row)) from(row,key,fileName);
         merge(row,initial,key=>from(row,key,main.path ?? main.name));
         if (initialCell) row.initialCell=initialCell;
+        if (atomCount) row.atomCount=atomCount;
         rows.unshift(row);unmatched.splice(unmatched.indexOf(row),1);matched++;issues.noStep--;
       }
     }
@@ -172,6 +198,8 @@ export function cp2kDat(rows,curves,{segment,mode,metadata=[],sources=[]}={}) {
   const label=curve=>curve.key+(curve.unit ? ' ['+safe(curve.unit)+']' : '');
   const fields=['run_segment','mode','step','time_fs','evaluation','scf_converged',...curves.map(label)];
   const prefix=['# CP2K',...metadata.map(item=>'# '+safe(item)),...sources.map(source=>'# source '+safe(source))];
+  if(curves.some(c=>tensorFields.some(key=>c.key===fileField(key))))prefix.push(
+    '# fileSxx etc. are MOTION .stress components. sxx etc. refer to FORCE_EVAL. Both in GPa.');
   const lines=rows.map(row=>[segment,mode,row.step,row.time,row.ordinal,row.scfOK===undefined ? '' : Number(row.scfOK),
     ...curves.map(curve=>row[curve.key])].map(value=>typeof value==='number' && !finite(value) ? '' : safe(value)).join('\t'));
   return [...prefix,fields.join('\t'),...lines,''].join('\n');

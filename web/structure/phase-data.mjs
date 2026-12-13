@@ -80,17 +80,27 @@ export function pastePoints(text,{basis='atom',energyUnit='eV',pressureUnit='GPa
     let line=0;
     for(const raw of text.split(/\r?\n/)){
         line++;
-        const value=raw.replace(/#.*/,'').trim();
+        const content=raw.replace(/#.*/,'');
+        const value=content.trim();
         if(!value)continue;
-        if(/(?:[,;]\s*[,;]|^[,;]|[,;]$)/.test(value))throw Object.assign(Error('line'),{line});
-        const fields=value.split(/[\t ,;]+/),[phase,p,v,e,n,formula]=fields;
+        const invalid=detail=>{throw Object.assign(Error('line'),{line,detail});};
+        // A tab is a column boundary on the clipboard. In particular, an empty
+        // energy cell must not promote the next column (atom count) to energy.
+        const tabular=content.includes('\t')&&!/[,;]/.test(content);
+        if(!tabular && (/(?:[,;]\s*[,;]|^[,;]|[,;]$)/.test(value)||/\t *\t/.test(content)))invalid('missing');
+        const fields=tabular?content.split('\t').map(s=>s.trim()):value.split(/[\t ,;]+/);
+        const [phase,p,v,e,n,formula]=fields;
         if(!parsed.length && /^(?:phase|相名|相)$/i.test(phase) && /^(?:(?:p|pressure)(?:$|\b|_)|压力)/i.test(p))continue;
-        const atoms=basis==='cell'?number(n):1,pressure=/^(?:-|na|nan)$/i.test(p)?undefined:number(p)*pScale;
+        if(!phase || !v || !e || basis==='cell' && !n)invalid('missing');
+        const atoms=basis==='cell'?number(n):1;
+        const noPressure=(tabular && p==='') || /^(?:-|na|nan)$/i.test(p);
+        const pressure=noPressure?undefined:number(p)*pScale;
         const volume=number(v)*vScale,energy=number(e)*energyScale;
         const extra=basis==='cell'?formula:n;
-        if(fields.length>(basis==='cell'?6:5)||!phase||phase.length>64||extra && !/^[A-Za-z0-9]{1,80}$/.test(extra) ||
+        if(basis==='atom' && Number.isSafeInteger(number(n)) && number(n)>0)invalid('cellCount');
+        if(fields.length>(basis==='cell'?6:5)||phase.length>64||/\s/.test(phase)||extra && !/^[A-Za-z][A-Za-z0-9]{0,79}$/.test(extra) ||
             !Number.isSafeInteger(atoms)||atoms<1||!finite(volume)||!(volume>0)||!finite(energy)||pressure!==undefined && !finite(pressure))
-            throw Object.assign(Error('line'),{line});
+            invalid('value');
         parsed.push({source:'L'+line+' · '+basis+' '+pressureUnit+' '+volumeUnit+' '+energyUnit,phase,p:pressure,
             atoms,volume,energies:{manual:energy},formula:extra||'',engine:'Table',pressureField:'input',faults:[],review:['manual'],use:true});
         if(parsed.length>3000)throw Error('tooMany');

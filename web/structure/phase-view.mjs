@@ -59,14 +59,17 @@ export function showPhaseStudy(doc,api,selected,parent){
     const bounds=row(field('P min (GPa)',low),field('P max (GPa)',high));
     const sourceCard=el('details','sc-fold');
     const manual=ref(el('textarea','sc-paste'),'phase-text');
+    const tableError=ref(el('p','rs-note'),'phase-table-error');
+    tableError.hidden=true;tableError.setAttribute('role','alert');
+    manual.setAttribute('aria-label',tr('粘贴物相数据','Paste phase data'));
     manual.spellcheck=false;manual.placeholder='A   10   7.18   -8.142\nA   20   6.70   -8.005\nB   10   6.62   -8.093\nB   20   6.25   -7.997';
     const basis=select('phase-basis',[['atom',tr('每原子','Per atom')],['cell',tr('每晶胞','Per cell')]]);
     const pUnit=select('phase-p-unit',['GPa','kbar','bar'].map(t=>[t,t]));
     const vUnit=select('phase-v-unit',[['A3','Å³'],['bohr3','bohr³']]);
     const eUnit=select('phase-e-unit',['eV','Ha','Ry'].map(t=>[t,t]));
     sourceCard.append(el('summary','',tr('粘贴一组 E–V 或 P–V–E 数据','Paste E–V or P–V–E data')),
-        tip(tr('每行依次为相名、压力、体积、能量。每晶胞模式还须在末尾填原子数。可再附组成。缺少压力用 -。相名不要含空格。只在本窗口切换数据源。','Each row has a phase name, pressure, volume and energy. Append atom count for cell totals. Optionally add composition. Use - for missing pressure and avoid spaces in names. Only this view changes.')),
-        row(basis,pUnit,vUnit,eUnit),manual,row(btn(tr('使用表格','Use table'),'phase-use',loadTable),btn(tr('返回算例数据','Use scanned cases'),'phase-cases',()=>{rows=samples;dirty=false;sourceCard.open=false;offset=0;update(true);})));
+        tip(tr('每行填写相名、压力、体积、能量。按晶胞输入时，第五列填原子数。末列可附化学式。相名不含空格。缺少压力用 -，从电子表格复制时也可留空压力列。','Enter phase, pressure, volume and energy. For cell totals add the atom count in column 5. An optional formula goes last. Avoid spaces in names. Use - for missing pressure or leave its spreadsheet cell empty.')),
+        row(basis,pUnit,vUnit,eUnit),manual,tableError,row(btn(tr('使用表格','Use table'),'phase-use',loadTable),btn(tr('返回算例数据','Use scanned cases'),'phase-cases',()=>{rows=samples;dirty=false;sourceCard.open=false;offset=0;update(true);})));
     const help=el('details','sc-fold');
     help.append(el('summary','',tr('压力和能量怎么选？','Which energy and pressure?')),
         tip(tr('只比较同一组成、相同计算口径的静态点。检查势、泛函、磁态、截断、k 点密度和收敛。相名相同的点归入一条曲线。','Use the same composition and energy convention. Compare potentials, functional, spin, cutoff, k density and convergence. A shared phase name groups points on one curve.')),
@@ -120,10 +123,28 @@ export function showPhaseStudy(doc,api,selected,parent){
             offset=0;dirty=false;sourceCard.open=false;
             if(rows.some(r=>r.p==null))method.value='eos';
             update(true);
-        }catch(e){setNote(notice,e.line?tr('表格格式或数值错误，行 ','Invalid table value on line ')+e.line:message(e.message),true);}
+        }catch(e){
+            dirty=true;update();
+            const detail=e.detail==='cellCount'?
+                tr('第 5 列像是原子数。若体积和能量是整胞值，请选择「每晶胞」。','Column 5 looks like an atom count. Choose Per cell for whole-cell volumes and energies.'):
+                e.detail==='missing'?tr('缺少必填列，请核对相名、体积、能量及每晶胞模式的原子数。','Check for missing phase, volume, energy or atom count for cell totals.'):
+                tr('请检查数值、列顺序和化学式。','Check numbers, column order and the formula.');
+            const note=e.line?tr('第 '+e.line+' 行 · ','Line '+e.line+' · ')+detail:message(e.message);
+            setNote(tableError,note,true);setNote(notice,'');
+            sourceCard.open=true;
+            manual.setAttribute('aria-invalid','true');
+            manual.focus();
+            if(e.line){
+                let begin=0;
+                for(let i=1;i<e.line;i++)begin=manual.value.indexOf('\n',begin)+1;
+                const end=manual.value.indexOf('\n',begin);
+                manual.setSelectionRange(begin,end<0?manual.value.length:end);
+            }
+        }
     }
     function update(full=false){
         setNote(notice,'');result=null;checked.checked=false;
+        setNote(tableError,'');manual.removeAttribute('aria-invalid');
         info=assessPoints(rows,{method:method.value,quantity:energy.value});
         energyField.hidden=!rows.some(r=>r.engine==='VASP');
         shared.hidden=rows!==samples;

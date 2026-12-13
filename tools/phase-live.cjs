@@ -45,6 +45,15 @@ module.exports=async ctx=>{
         await fit('.sc-details');await press('close','.sc-details');await no('.sc-details');
         await press('phase-dat');await wait('case table data','window.fixture.saves.at(-1)?.text.includes("14.419")');
         await press('phase-edit');await exec(()=>{document.querySelector('[data-rs=phase-text]').closest('details').open=true;});
+        await field('phase-text','A\t0\t12\t-6\tN\nB\t20\t48\t\t8');await press('phase-use');
+        assert.match(await exec(()=>document.querySelector('[data-rs=phase-table-error]').textContent),/第 2 行.*必填/);
+        assert.equal(await exec(()=>{const n=document.querySelector('[data-rs=phase-text]');return n.value.slice(n.selectionStart,n.selectionEnd);}), 'B\t20\t48\t\t8');
+        assert.equal(await exec(()=>document.querySelector('[data-rs=phase-run]').disabled),true);
+        await field('phase-text','A\t20\t48\t-32\t8');await press('phase-use');
+        assert.match(await exec(()=>document.querySelector('[data-rs=phase-table-error]').textContent),/每晶胞/);
+        await field('phase-basis','cell');await field('phase-text','A\t\t48\t-32\t8');await press('phase-use');
+        assert.deepEqual(await exec(()=>{const r=document.querySelector('[data-rs=phase-table] tbody tr');return [r.cells[3].textContent,r.cells[4].textContent,document.querySelector('[data-rs=phase-method]').value];}),['6','-4','eos']);
+        await field('phase-basis','atom');
         await field('phase-text',lines.join('\n'));await press('phase-use');await field('phase-v-unit','bohr3');
         assert.equal(await exec(()=>document.querySelector('[data-rs=phase-run]').disabled),true);
         await field('phase-v-unit','A3');await press('phase-use');await field('phase-accept',true);
@@ -54,7 +63,9 @@ module.exports=async ctx=>{
         await press('phase-studio');await seen('.rs-studio img');await press('close','.rs-studio');await no('.rs-studio');
         await press('close','.sc-phase');await no('.sc-phase');await press('close','.rs-cases');await no('.rs-cases');
         await lang('en');await click('.local-controls .case-summary-open');await seen('.rs-cases[open]');await press('phases');
-        await seen('[data-rs=phase-text]');await field('phase-text',lines.join('\n'));await press('phase-use');
+        await seen('[data-rs=phase-text]');await field('phase-text','B 10 24 -12 4');await press('phase-use');
+        assert.match(await exec(()=>document.querySelector('[data-rs=phase-table-error]').textContent),/Line 1.*Per cell/);
+        await field('phase-text',lines.join('\n'));await press('phase-use');
         await fit('.sc-phase');await field('phase-accept',true);await press('phase-run');
         await seen('.sc-fit');await fit('.sc-phase');await settle();await screenshot('phase-eos-en','.sc-phase',true);
         assert.ok(!/[\u4e00-\u9fff]/.test(await exec(()=>document.querySelector('.sc-phase').innerText)));

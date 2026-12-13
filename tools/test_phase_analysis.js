@@ -109,3 +109,22 @@ test('Stoichiometric formulae reduce consistently and a zero target is used if p
     assert.throws(()=>pastePoints('A 0, ,4,12'),/line/);
     assert.throws(()=>pastePoints('A,0,1,12,'),/line/);
 });
+
+test('Spreadsheet paste preserves empty tab fields and never shifts an atom count into the energy column',async()=>{
+    const {pastePoints,normalized}=await data;
+    const cell={basis:'cell'};
+    const source='Phase\tP\tV\tE\tN\tFormula\r\nA\t\t48\t-32\t8\tN\r\nB\t0\t40\t0.5\t8\t';
+    const [a,b]=pastePoints(source,cell).map(row=>normalized(row));
+    assert.equal(a.p,undefined);
+    assert.deepEqual([a.v,a.e,a.formula,b.p,b.v,b.e],[6,-4,'N',0,5,.0625]);
+    for(const row of ['A\t20\t48\t\t8','A\t20\t  \t2\t8','\t20\t48\t-32\t8','A\t20\t48\t-32\t\tN']){
+        assert.throws(()=>pastePoints('# ignore\r\n'+row,cell),e=>e.line===2 && e.message==='line');
+    }
+    assert.throws(()=>pastePoints('A\t20\t48\t\t8'),e=>e.line===1 && e.detail==='missing');
+    assert.throws(()=>pastePoints('A\t\t6\t0.5\t8'),e=>e.line===1 && e.detail==='cellCount');
+    assert.throws(()=>pastePoints('A 20 48 -32 8'),e=>e.detail==='cellCount');
+    assert.equal(pastePoints('A\t 0 \t 6\t -4 \tN2')[0].formula,'N2');
+    assert.equal(pastePoints('A   0    6   -4    N2')[0].energies.manual,-4);
+    assert.equal(pastePoints('A,\t0,\t6,\t-4,\tN2')[0].energies.manual,-4);
+    assert.throws(()=>pastePoints('A\t20\t48\t\t8, N'),e=>e.detail==='missing');
+});

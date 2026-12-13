@@ -34,6 +34,7 @@ module.exports=async function workflows(ctx){
     if(test==='density')return require('./density-live.cjs')(ctx);
     if(test==='environment')return require('./environment-live.cjs')(ctx);
     if(test==='evolution')return require('./evolution-live.cjs')(ctx);
+    if(test==='phase')return require('./phase-live.cjs')(ctx);
     if(test==='plot')return require('./plot-package-live.cjs')(ctx);
     if(test!=='timeline')throw Error('Unknown workflow');
     const start=f.calls.length;

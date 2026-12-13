@@ -1,0 +1,89 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const model=import('../web/structure/equation-state.mjs'),data=import('../web/structure/phase-data.mjs');
+const close=(a,b,tol=1e-6)=>assert.ok(Math.abs(a-b)<tol,String(a)+' ≠ '+b);
+const volumes=(label,e0,v0,b0,bp,values=[.83,.89,.94,1,1.06,1.13,1.18])=>values.map(r=>{
+    const a=r**(-2/3)-1;
+    return {phase:label,v:r*v0,e:e0+9/16*v0*b0/160.2176634*(bp*a**3+(2-4*a)*a**2)};
+});
+
+test('BM3 centered fit recovers an independently generated energy minimum, B0, derivative, pressure and enthalpy',async()=>{
+    const {fitBirchMurnaghan}=await model;
+    const m=fitBirchMurnaghan(volumes('cg',-543.21,6.32,212,4.67));
+    close(m.eq.e0,-543.21);close(m.eq.v0,6.32);close(m.eq.b0,212);close(m.eq.derivative,4.67);
+    const v=6.32*.87,r=6.32/v,p=1.5*212*(r**(7/3)-r**(5/3))*(1+.75*.67*(r**(2/3)-1));
+    close(m.pressure(v),p);close(m.state(p).v,v);
+    close(m.state(p).h,m.energy(v)+p*v/160.2176634);close(m.rms,0,1e-10);
+    assert.equal(m.state(m.pmax+.1),undefined);assert.equal(m.state(m.pmin-.1),undefined);
+    const comp=fitBirchMurnaghan(volumes('cg',-1e4,5,100,3.2,[.79,.82,.86,.89,.93]));
+    assert.equal(comp.eq,null);assert.ok(comp.pmin>0);
+});
+test('unstable, sparse, duplicated and nonoverlapping samples fail closed',async()=>{
+    const {fitBirchMurnaghan,phaseCurves}=await model;
+    const a=volumes('A',-5,5,310,4.1);
+    assert.throws(()=>fitBirchMurnaghan(a.slice(0,4)),/fewVolumes/);
+    assert.throws(()=>fitBirchMurnaghan([...a,a[1]]),/equalVolumes/);
+    assert.throws(()=>fitBirchMurnaghan(volumes('A',-5,5,-310,4)),/unstableFit/);
+    const row=(phase,p)=>({phase,p,v:3,e:-4});
+    assert.throws(()=>phaseCurves([row('A',0),row('A',0)]),/equalPressures/);
+    assert.throws(()=>phaseCurves([row('A',0),row('A',5),row('B',6),row('B',7)]),/overlap/);
+});
+test('relative enthalpies use the common domain. Crossings behind a lower phase remain explicitly metastable',async()=>{
+    const {phaseCurves,pressureFactor}=await model;
+    const make=(phase,e,v,ps)=>ps.map(p=>({phase,p,e,v}));
+    const r=phaseCurves([...make('A',-5,10,[0,16.02176634,60]),...make('B',-4.9,9,[10,20,40])],{reference:'B'});
+    close(r.lo,10);close(r.hi,40);assert.equal(r.crossings.length,1);close(r.crossings[0].p,pressureFactor/10);
+    assert.ok(r.crossings[0].stable);assert.equal(r.crossings[0].before,'A');close(r.crossings[0].deltaV,-1);
+    close(r.grid.at(-1).states[1].delta,0);assert.ok(r.grid[0].states[0].delta<0);
+    const hidden=phaseCurves([...make('A',-5,10,[0,40]),...make('B',-4.9,9,[0,40]),...make('C',-6,8,[0,40])]);
+    assert.equal(hidden.crossings[0].stable,false);
+    const f=phaseCurves([...volumes('A',-4,6,240,4),...volumes('B',-3.91,5,260,4)],{method:'eos',min:0,max:40});
+    assert.equal(f.crossings.length,1);
+    const p=f.crossings[0].p;
+    close(f.models.get('A').state(p).h,f.models.get('B').state(p).h);
+});
+test('table import keeps explicit units, cell normalization and missing pressure; pressure is never added to a reported H',async()=>{
+    const {pastePoints,assessPoints,phaseDat,composition}=await data;
+    const rows=pastePoints('A 100 24 -2D0 4 N\nA 200 20 -1.8 4 N',{pressureUnit:'kbar',energyUnit:'Ha',basis:'cell'});
+    const m=assessPoints(rows);
+    close(m.points[0].p,10);close(m.points[0].e,-13.605693122994);close(m.points[0].v,6);
+    assert.match(phaseDat((await model).phaseCurves(m.points),m),/dH_meV_A/);
+    assert.throws(()=>pastePoints('A 3.4 NaN 0'),/line/);
+    assert.ok(assessPoints(pastePoints('A - 6 -2')).block.includes('needPressure'));
+    assert.ok(!assessPoints(pastePoints('A - 6 -2'),{method:'eos'}).block.length);
+    assert.equal(composition([{element:'O',count:8},{element:'Si',count:4}]),'O2Si');
+    assert.ok(assessPoints(pastePoints('B 40 4.9 -2 N\nB 50 4.8 -1 C')).block.includes('formula'));
+});
+async function read(engine,text){
+    const {summarizeCalculation}=await import('../web/structure/calculation-summary.mjs');
+    const buf=Buffer.from(text);
+    const rows=await summarizeCalculation(engine,{size:buf.length,read:async(a,b)=>buf.subarray(a,a+b)});
+    return {...rows.at(-1),folder:'root/alpha/P_40',name:'OUTCAR',label:'alpha/P_40'};
+}
+test('VASP 5.4.4 separates applied pressure, printed residual stress, raw E variants, and enthalpy line',async()=>{
+    const text=['vasp.5.4.4','VRHFIN =N: s2p3','TITEL = PAW_PBE N 08Apr2002','GGA = PE',
+        'ions per type = 2','NIONS = 2 NSW = 0 NELM = 80 ISIF = 3 ISPIN = 1 ENCUT = 600.0 PSTRESS = 400',
+        'volume of cell : 12.65','--- Iteration 1( 1) ---','aborting loop because EDIFF is reached',
+        'external pressure = 0.35 kB Pullay stress = 400.00 kB','FREE ENERGIE OF THE ION-ELECTRON SYSTEM (eV)',
+        'free energy TOTEN = -24.2 eV','energy without entropy= -24.11 energy(sigma->0) = -24.1',
+        'enthalpy is TOTEN = -21.04 eV P V= 3.16','LOOP+: cpu time 1','General timing and accounting informations for this job:',''].join('\n');
+    const r=await read('VASP',text);
+    assert.equal(r.phaseData.formula,'N');assert.equal(r.phaseData.method,'PE');
+    const {pointFromCase,assessPoints}=await data;
+    const row=pointFromCase(r,0);
+    assert.equal(row.phase,'alpha');close(row.p,40);close(r.phaseData.pressure,.035);
+    assert.ok(row.use);const info=assessPoints([row]);
+    close(info.points[0].h,-12.05+40*6.325/160.2176634);
+    close(assessPoints([row],{quantity:'toten'}).points[0].e,-12.1);
+    assert.ok(!pointFromCase({...r,mode:'md'},0).use);
+    assert.ok(!pointFromCase({...r,scf:'limit'},0).use);
+    const diff=pointFromCase({...r,phaseData:{...r.phaseData,potentials:'different'}},1);
+    assert.ok(assessPoints([row,diff]).block.includes('hamiltonian'));
+});
+test('CP2K potential and pressure use Hartree and bar; unavailable volume never defaults to an old frame',async()=>{
+    const {phaseEvidence}=await data;
+    const p=phaseEvidence('CP2K',{}, {potential:-2,pressure:40000,targetPressure:38000,volume:40});
+    close(p.energies.potential,-54.422772491976);close(p.pressure,4);close(p.target,3.8);
+    assert.equal(phaseEvidence('CP2K',{meta:{initialCell:[]}},{}).volume,undefined);
+});

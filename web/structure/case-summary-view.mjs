@@ -43,9 +43,17 @@ export function showCaseSummary(doc,api) {
     const unitsLabel=field(tr('量与单位','Quantity and unit'),units);
     const overlay=btn(tr('叠加曲线','Overlay curves'),'plot',plot,'primary');
     const count=el('strong','rs-count');
+    const phases=btn(tr('高压相稳定性','Phase stability'),'phases',async()=>{
+        try{
+            const {showPhaseStudy}=await import('./phase-view.mjs');
+            if(!signal.aborted)showPhaseStudy(doc,{...api,navigate:(r,detail,study)=>{
+                detail.close();study.close();panel.close();api.open(r.engine,r.path);
+            }},selection(),panel);
+        }catch(e){note(text(e.message),true);}
+    });
     const options=el('div','rs-case-actions');
     options.append(row(count,field(tr('所有运行段','All runs'),allRuns),filter,exportData),
-        row(field(tr('对比量','Compare'),metric),unitsLabel,overlay));
+        row(field(tr('对比量','Compare'),metric),unitsLabel,overlay,phases));
     const tableHost=el('div','rs-table-box'),empty=el('div','rs-case-empty');
     const hint=el('p','rs-sub',tr('每个文件默认取最后一段的最后一条记录。缺值用 — 表示。同一物理量和单位内排序。点击文件名打开详细分析。',
         'The last record of the last run in each file is shown by default. Missing values appear as —. Values sort within matching quantities and units. Click a file to open its analysis.'));
@@ -143,6 +151,7 @@ export function showCaseSummary(doc,api) {
         const visible=visibleRows(),selected=visible.filter(r=>picked.has(r));
         count.textContent=selected.length+' / '+visible.length+tr(' 条',' rows');
         exportData.disabled=Boolean(job) || !selected.length;
+        phases.disabled=Boolean(job);
         overlay.disabled=Boolean(job) || !selected.some(r=>r.metrics?.[metric.value]);
         tableHost.querySelectorAll('button.rs-file').forEach(b=>b.disabled=Boolean(job));
     }

@@ -1,5 +1,10 @@
 {
   "strings": {
+    "文件名无效。": "Invalid file name.",
+    "源文件为空或大小无效。": "The source is empty or has an invalid size.",
+    "文件超出读取上限。": "File exceeds the read limit.",
+    "文件未读完整，请刷新后重试。": "Incomplete read. Refresh and retry.",
+    "请选择纯文本文件。": "Choose a plain text file.",
     "扫描结构演化": "Scan structure evolution",
     "元素种类过多，请先核对元素映射。": "Too many species. Check the element mapping first.",
     "成键截断无效，请检查距离和单位。": "Invalid bond cutoff. Check the distance and units.",

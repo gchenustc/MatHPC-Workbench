@@ -1,0 +1,56 @@
+/* Materials tools share the scientific dialog and theme, including detached views. */
+.rs-space [hidden]{display:none!important}
+.rs-space :is(.sc-plot,.sc-phase-grid,.sc-box,.sc-side-by-side,.sc-list,.sc-fit,.sc-alert){min-width:0;min-height:0}
+.rs-space .sc-box,.sc-list,.sc-fit{display:flex;flex-direction:column;gap:10px}
+.rs-space .sc-box{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.sc-box>.rs-row{flex-shrink:0}
+.sc-box .rs-row>*{min-width:0}
+.sc-box :is(select,textarea,input){max-width:100%;box-sizing:border-box}
+.rs-space .sc-box .rs-field:not(.rs-check) :is(select,input){width:100%}
+.rs-space .sc-box .rs-row>.rs-field{flex:1 1 100px}
+.sc-box .sc-alert{color:var(--rdt-gold);font-size:12.5px;line-height:1.56;border-left:3px solid currentColor;padding:7px 10px;
+    border-radius:5px;background:color-mix(in srgb,currentColor 6%,var(--card));overflow-wrap:anywhere;flex-shrink:0}
+.sc-box .sc-alert.is-error{color:var(--rdt-danger)}
+.sc-box .sc-count{color:var(--rdt-primary);font-size:14px;margin-right:auto}
+.sc-box .sc-fold{border:1px solid var(--line);padding:9px 11px;border-radius:10px;font-size:13px;line-height:1.55;min-width:0}
+.sc-fold summary{color:var(--rdt-primary);font-weight:620;cursor:pointer}
+.sc-fold[open]>*+*{margin-top:8px}
+.sc-box .sc-paste{width:100%;height:142px;min-height:102px;resize:vertical;background:var(--soft);color:var(--ink);border:1px solid var(--line);border-radius:8px;
+    padding:10px;font:12.5px/1.5 Consolas,monospace;white-space:pre}
+.sc-plot{display:flex;flex-direction:column;gap:8px;flex:1}
+.rs-space .sc-plot .sc-graph{display:block;width:100%;min-width:0;min-height:224px;height:0;flex:1;cursor:crosshair;color:var(--ink);background:var(--card);border-radius:7px}
+.sc-caption{color:var(--muted);font-size:12px;line-height:1.52;min-height:20px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.sc-plot .ne-legend{row-gap:6px}
+.rs-space .sc-table{flex:1;min-width:0;min-height:162px;overflow:auto;max-width:100%;scrollbar-width:thin}
+.rs-space .sc-table .rs-table :is(th,td){padding:6px 9px;font-size:12.5px;max-width:264px;overflow:hidden;text-overflow:ellipsis}
+.rs-space .sc-table .rs-table input[type=text]{width:102px}
+.rs-space .sc-table .rs-table input[type=number]{width:95px}
+.rs-space .sc-table button.plain{max-width:205px;padding:4px;min-height:25px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.rs-space .sc-table .sc-unselected td:not(.rs-problem){color:var(--muted)}
+.sc-table .sc-valid{color:var(--rdt-teal)}
+.sc-table .sc-caution{color:var(--rdt-gold)}
+dialog.rs-space.sc-phase{width:min(1390px,97vw);height:min(858px,94dvh)}
+.sc-phase .rs-main{overflow:hidden}
+.sc-phase-grid{display:grid;grid-template-columns:minmax(0,1fr) clamp(270px,26vw,340px);gap:11px;flex:1;grid-template-rows:minmax(0,1fr)}
+.sc-phase-grid .sc-box>.rs-field,.sc-phase-grid .sc-box>.rs-sub,.sc-phase-grid .sc-box>button,.sc-phase-grid .sc-list{flex-shrink:0}
+.sc-phase-grid input[data-rs=phase-group]{flex:0 1 134px}
+.rs-space .sc-phase-grid .sc-cross,.sc-phase-grid .sc-fit{background:var(--soft);border-radius:8px;padding:10px 12px;box-shadow:none;
+    display:grid;grid-template-columns:minmax(0,1fr);gap:6px;text-align:left;border:1px solid var(--line);font-variant-numeric:tabular-nums;flex-shrink:0}
+.sc-phase-grid .sc-fit{overflow-wrap:anywhere}
+.rs-space .sc-phase-grid .sc-cross{color:var(--rdt-primary)}
+.rs-space .sc-phase-grid .sc-cross:hover{border-color:var(--rdt-focus);background:var(--rdt-hover)}
+.sc-cross small{color:var(--muted);font-size:12px}
+.sc-side-by-side{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,335px),1fr));gap:10px;flex:1}
+.sc-side-by-side .sc-structure{display:flex;flex-direction:column;gap:8px}
+.sc-side-by-side .sc-structure .sc-small-structure{display:block;flex:1;min-height:212px;width:100%;height:0;background:#142234;touch-action:none;border-radius:8px}
+dialog.rs-space.sc-details{width:min(1150px,96vw);height:min(778px,94dvh)}
+.sc-details .sc-structure h3{overflow-wrap:anywhere}
+@media(max-width:820px),(max-height:515px){
+    .sc-phase .rs-main{overflow:auto}
+    .sc-phase-grid{display:flex;flex-direction:column;flex:none}
+    .sc-phase-grid>.sc-box{flex:none;overflow:visible}
+    .sc-phase-grid .sc-table{max-height:44dvh;flex:none}
+    .sc-plot .sc-graph{min-height:270px}
+    .sc-side-by-side{flex:none}
+    .sc-side-by-side .sc-structure .sc-small-structure{height:250px;flex:none}
+}

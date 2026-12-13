@@ -1,4 +1,5 @@
 import {thermoTable,metricsFor} from './evolution-thermo.mjs';
+import {phaseEvidence} from './phase-data.mjs';
 import {parseOutcar} from './vasp-output.mjs';
 import {getAxis} from './vasp-output-series.mjs';
 import {parseCp2k} from './cp2k-output.mjs';
@@ -143,6 +144,7 @@ function summary(engine,run,rows,segment,trace) {
         relativeCutoffRadius:run.meta?.relativeCutoffRadius,project:run.meta?.project,version:run.meta?.version ?? run.version,
         conflictingHeader:run.conflictingHeader || run.meta?.conflictingHeader,firstStep:rows[0]?.step,mode:run.meta?.type || run.kind || last?.type || 'unknown',step:last?.step,
         count:rows.length,metrics,curve,failed:Boolean(run.failed),failureLine:run.failureLine,
+        phaseData:phaseEvidence(engine,run,last),
         ended:Boolean(run.ended || run.finished || run.complete),
         partial:Boolean(run.partial || run.meta?.incompleteSummaries || last?.partial),
         ...convergence(engine,run,rows),timing:timing(engine,run,rows)};

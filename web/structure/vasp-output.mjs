@@ -231,6 +231,11 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
                 lattice.rows.push(v.slice(0,3));
                 if (lattice.rows.length===3) {
                     const {volume:calculated,...metrics} = cellMetrics(lattice.rows);
+                    if(!step){
+                        if(calculated>0)run.headerCell={...lattice.ref,end};
+                        lattice=null;
+                        return;
+                    }
                     if (!Object.hasOwn(step.data,'volume') && Number.isFinite(calculated)) step.data.volume = calculated;
                     Object.assign(step.data,metrics);
                     if (calculated>0) step.geometryCell={...lattice.ref,end};
@@ -244,6 +249,15 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
         if (completeTiming.test(line)) { run.finished=true; return; }
         if (/reached required accuracy.*stopping structural energy minimisation/i.test(line)) { run.ionicConverged=true; return; }
         if (!run.headerReady) {
+            const title=/^TITEL\s*=\s*(.{1,180})$/i.exec(line);
+            if(title && (run.potentials?.length||0)<256)(run.potentials??=[]).push(title[1].trim().replace(/\s+/g,' '));
+            const xc=/^(?:GGA|LEXCH)\s*=\s*(\S+)/i.exec(line);
+            if(xc)run.functional=xc[1];
+            const initialVolume=volume.exec(line);
+            if(!step && /^direct lattice vectors\s+reciprocal lattice/i.test(line)){
+                lattice={rows:[],ref};return;
+            }
+            if(initialVolume)run.headerVolume=number(initialVolume[1]);
             for (const [,key,raw] of line.matchAll(setting)) {
                 const value=number(raw);
                 if(key==='ENCUT'){
@@ -289,7 +303,12 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
         if (axis) { startTable('m'+axis[1].toLowerCase(),ref); return; }
         if (/^direct lattice vectors\s+reciprocal lattice/i.test(line)) { lattice = {rows:[],ref}; return; }
         let saved = pressure.exec(line);
-        if (saved && run.settings.ISIF !== 0) { step.data.pressure = number(saved[1]); step.refs.pressure = ref; return; }
+        if (saved) {
+            if(run.settings.ISIF!==0){step.data.pressure = number(saved[1]);step.refs.pressure = ref;}
+            const bias=/\bPul+ay\s+stress\s*=\s*(\S+)\s*kB\b/i.exec(line);
+            if(bias)step.pulay=number(bias[1]);
+            return;
+        }
         if (/^in kB\s/i.test(line) && run.settings.ISIF >= 2) {
             const v = numbers(line.slice(5));
             if (v?.length===6) {

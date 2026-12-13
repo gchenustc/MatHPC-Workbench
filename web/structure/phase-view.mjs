@@ -1,3 +1,4 @@
+import {calculationSource as phaseBoardSource} from './calculation-source.mjs';
 import {researchUI,prettyNumber as fmt,setNote} from './research-ui.mjs';
 import {pointFromCase,defaultPressure,pastePoints,normalized,assessPoints,phaseChart,phaseDat} from './phase-data.mjs';
 import {phaseCurves} from './equation-state.mjs';
@@ -110,7 +111,21 @@ export function showPhaseStudy(doc,api,selected,parent){
     });
     const studio=btn(tr('科研绘图','Plot studio'),'phase-studio',()=>{
         const m=plot.model();
-        if(m)showFigureStudio(doc,{...m,kind:'phase-stability'},api.saveChart,panel);
+        if(!m)return;
+        const dataset=result,mode=view.value;
+        const boardFrame=async(ci,i,signal)=>{
+            const c=m.curves[ci];if(!c)return;
+            const sample=nearestCases(dataset,c.key,c.x[i],mode)[0],src=sample?.sourceRow;
+            if(src?.engine!=='VASP'||!src.phaseData?.positions)return;
+            const reader=phaseBoardSource(api);
+            try{
+                const runs=await reader.read(src,signal,{trace:{phaseFrame:src.segment}});
+                const frame=runs.find(r=>r.segment===src.segment)?.phaseFrame;
+                const actual=mode==='ev'?'V = '+fmt(sample.v,6)+' Å³':Number.isFinite(sample.p)?'P = '+fmt(sample.p,6)+' GPa':'V = '+fmt(sample.v,6)+' Å³';
+                return {frame,label:c.key+tr(' · 实测 ',' · sampled ')+actual};
+            }finally{reader.stop();}
+        };
+        showFigureStudio(doc,{...m,boardFrame,kind:'phase-stability'},api.saveChart,panel);
     });
     actions.prepend(studio,save);main.append(notice,setup,results);
     function display(on){

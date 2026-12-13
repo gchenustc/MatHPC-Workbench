@@ -349,7 +349,14 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
     function chartModel() {
         if (!axis || !visibleRows.length || !curves.length) return;
         const x=visibleRows.map(axis.value),gaps=visibleRows.map((row,i)=>i>0 && row.step!==visibleRows[i-1].step+1);
-        return {title:Groups[group][0],kind:'vasp-'+group,xLabel:axis.label,yLabel:curves[0].unit,
+        const sourceRows=visibleRows.slice(),seriesCount=curves.length;
+        const boardFrame=async(ci,i,signal)=>{
+            const row=sourceRows[i];
+            if(ci>=seriesCount||disposed||signal.aborted||!row?.tables.includes('force'))return;
+            const {frame,line}=await request('geometry',{index:row.id});
+            if(!signal.aborted&&!disposed)return {frame,label:'OUTCAR · '+row.step+' · L'+line};
+        };
+        return {boardFrame,title:Groups[group][0],kind:'vasp-'+group,xLabel:axis.label,yLabel:curves[0].unit,
             note:'运行段 '+activeRun+' · '+path.split('/').at(-1)+(axis.time ? ' · POTIM '+axis.dt+' fs/step' : ''),
             curves:curves.map(curve=>({label:curve.label,color:curve.color,x,gaps,y:visibleRows.map(curve.value)}))};
     }

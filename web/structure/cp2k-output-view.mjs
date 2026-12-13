@@ -162,7 +162,13 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
   equil.dataset.mdLog='cp2k';
   const studio=figureStudioButton(doc,()=>{
     const group=curveGroups.find(item=>item.key===quantity.value);
-    return {title:group?.name,kind:'cp2k',xLabel:activeAxis?.label,yLabel:group?.unit,
+    const rows=projection.visible.slice(),count=activeCurves.filter(c=>c.control.checked).length;
+    const boardFrame=async(ci,i,signal)=>{
+      const row=rows[i];if(ci>=count||!row||disposed)return;
+      const frame=await inspector.linkedFrame(row,signal);
+      if(frame&&!disposed)return {frame,label:'CP2K · '+(row.step??'#'+(i+1))};
+    };
+    return {boardFrame,title:group?.name,kind:'cp2k',xLabel:activeAxis?.label,yLabel:group?.unit,
       curves:activeCurves.filter(c=>c.control.checked).map(c=>tabularCurve(projection.visible,plotNumber,c.value,{...c,breakEqual:true}))};
   },saveChart);
   exports.append(save,saveAll,visibleDat,image,studio,equil,resetRange,goTrajectory);

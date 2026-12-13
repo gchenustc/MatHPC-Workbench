@@ -1,3 +1,4 @@
+import {isAngstrom} from './visual/bonds.mjs';
 import {openLogStudy} from './log-study.mjs';
 import {rowPoint,matchesPoint} from './case-ledger.mjs';
 import {actionIcon,plotWidthControl} from './analysis-ui.mjs';
@@ -363,7 +364,18 @@ export function mountLammpsAnalysis(root, options) {
         save.disabled = saving || !onSaveDat;
         const studio=figureStudioButton(doc,()=>{
             const column=segment.columns[y];
-            return {title:'LAMMPS · '+column.name,kind:'lammps-'+segment.id,xLabel:axisLabel(),yLabel:colLabel(column),
+            const run=segment,trajectory=source,id=trajectoryId,units=trajectoryUnits;
+            const boardFrame=trajectory&&id!==null&&trajectory.format!=='lammps-data'?async(ci,i,signal)=>{
+                const row=run.rows[i];
+                if(ci!==0||!row||trajectory!==source||disposed||signal.aborted||!Number.isSafeInteger(row.step)||
+                    run.rows.some((r,k)=>k!==i&&r.step===row.step))return;
+                const match=await trajectory.matchLammpsRecord(id,{step:row.step,time:row.time,units:run.units,
+                    timeTolerance:row.timeTolerance,trajectoryUnits:units});
+                if(match.status!=='matched'||trajectory!==source||signal.aborted)return;
+                const frame=await trajectory.getFrame(match.index);
+                if(!disposed&&trajectory===source&&!signal.aborted)return {frame,angstrom:isAngstrom(frame),label:'LAMMPS · '+row.step};
+            }:undefined;
+            return {boardFrame,title:'LAMMPS · '+column.name,kind:'lammps-'+segment.id,xLabel:axisLabel(),yLabel:colLabel(column),
                 curves:[tabularCurve(segment.rows,rowX,row=>row.values[y],{label:column.name,color:plotColors[0]})]};
         },options.onSaveChart);
         const equil=button(tr('MD 平衡性检查','MD equilibration checks'),'equilibration',()=>{

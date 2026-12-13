@@ -264,7 +264,14 @@ export function showFigureStudio(doc,model,save,parent=doc.body,restored) {
         errors.box.open=true;errors.box.scrollIntoView({block:'nearest'});
         errors.box.querySelector('select').focus({preventScroll:true});
     },'plain');
-    preview.append(row(jumpErrors,jump,btn(tr('重置并移除叠加数据','Reset and clear imports'),'reset-plot',reset,'plain')));
+    const board=btn(tr('科研组图','Figure layout'),'board',async()=>{
+        const state=render();if(!state)return;
+        try{
+            const {openBoard}=await import('./board-view.mjs');
+            if(panel.open)openBoard(doc,panel,state,save);
+        }catch(e){setNote(status,text(e.message),true);}
+    });
+    preview.append(row(board,jumpErrors,jump,btn(tr('重置并移除叠加数据','Reset and clear imports'),'reset-plot',reset,'plain')));
     controls.addEventListener('input',e=>{
         if (library.contains(e.target) || errors.box.contains(e.target) || e.target===file || e.target===agree) return;
         win.clearTimeout(timer);notes('');timer=win.setTimeout(render,90);

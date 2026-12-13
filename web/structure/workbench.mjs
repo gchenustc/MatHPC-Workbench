@@ -1046,7 +1046,16 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   imageExportOptions.append(field('图片格式',imageFormat),field('图片分辨率',imageScale),
     field('透明背景',imageTransparent));
   const imageActionsRow=el('div','swb-toolbar swb-save-actions');
-  imageActionsRow.append(previewVector,imageExportButton);
+  let boardDialog;
+  const layoutButton=button('科研组图',async()=>{
+    if(loading||!active()||boardDialog?.open||canvasUnavailable)return;
+    try{
+      const {openBoard}=await import('./board-view.mjs');
+      if(!disposed)boardDialog=openBoard(doc,root,{view:viewport.publicationView(),label:path.split(/[\\/]/).pop()},onChart);
+    }catch(e){if(!disposed)message(errorText(e),true);}
+  });
+  layoutButton.dataset.rs='board-structure';
+  imageActionsRow.append(previewVector,imageExportButton,layoutButton);
   imageExportPanel.append(el('summary','','导出结构图片'),imageExportOptions,imageDimensions,imageSize,vectorNote,imageActionsRow);
   const viewInfo = el('div','swb-view-info');
   const selectionBar = el('div','swb-toolbar swb-selection-status');
@@ -4609,6 +4618,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     batchJob?.abort();
     win.removeEventListener('storage',refreshTaskStorage); win.removeEventListener(jobEvent,showTaskProgress);
     movieDialog?.close();
+    boardDialog?.close();
     illustrations.dispose();
     selectionTools.dispose(); paths.dispose(); modeling.dispose();trajectoryEventPanel.dispose();hydrogen.dispose();electronic.dispose();environment.dispose();network.dispose();
     stopPlayback(); help.dispose(); msd.dispose(); rdf.dispose(); lammpsProperties?.dispose(); doping?.dispose(); modeling.dispose();

@@ -76,6 +76,14 @@ module.exports=async ctx=>{
         assert.equal(await exec(()=>document.querySelector('[data-ink=basis]').value),'normal');
         await lang('en');await shot('slice-en');
         await tool('annotations');await shot('annotation-en');
+        await clickText('.swb [role=tab]','Export');await tool('image');await click('.swb [data-rs=board-structure]');
+        await wait('current structure as panel','document.querySelector(".sc-board img")?.naturalWidth>0 && !document.querySelector("[data-rs=board-export]").disabled');
+        await ctx.press('board-add');await ctx.press('board-prev');
+        await ctx.field('board-title','Framework · A');await ctx.field('board-layout','2x1');
+        await wait('board updated','document.querySelector(".sc-board img")?.naturalHeight>1400');
+        await ctx.fit('.sc-board');await screenshot('layout-en','.sc-board',true);
+        assert.doesNotMatch(await exec(()=>document.querySelector('.sc-board').innerText),/[\u4e00-\u9fff]/);
+        await ctx.press('close','.sc-board');await ctx.no('.sc-board');await clickText('.swb [role=tab]','Display');await tool('annotations');
         assert.doesNotMatch(await exec(()=>document.querySelector('[data-work-panel=annotations]').innerText),/[\u4e00-\u9fff]/);
         await tool('section');await settle();
         assert.doesNotMatch(await exec(()=>document.querySelector('[data-work-panel=section]').innerText),/[\u4e00-\u9fff]/);

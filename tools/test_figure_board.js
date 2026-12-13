@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {composeBoard,blankBoard,plotPanel,nearestSample,gridCount} from '../web/structure/figure-board.mjs';
+
+const curve={x:[0,1,2],y:[-1,3,5],label:'energy · a',color:'#112233',markers:true};
+const chart=(patch={})=>plotPanel({xLabel:'Time (ps)',yLabel:'E (eV)',curves:[curve],...patch},{}).panel;
+const png='data:image/png;base64,iVBORw0KGgo=';
+const build=(panels,settings)=>({panels,settings:{...blankBoard().settings,...settings}});
+test('publication layout shares only like axes, preserves actual samples and disambiguates plot clips',()=>{
+    const first=chart(),second=chart({curves:[{...curve,x:[0,3,4],y:[0,5,18]}]});
+    const b=build([first,second],{shareX:true,shareY:true});
+    const {svg,positions:[a,z]}=composeBoard(b);
+    assert.deepEqual([a.plot.xmax,z.plot.xmax],[4,4]);
+    assert.equal(a.plot.ymax,z.plot.ymax);
+    assert.ok(a.plot.ymax>18);
+    assert.match(svg,/id="plot-1"/);assert.match(svg,/url\(#plot-0\)/);assert.doesNotMatch(svg,/url\(#plot\)/);
+    assert.deepEqual(nearestSample(first,a.plot,a.plot.px(1.04),a.plot.py(2.92)),{curve:0,index:1});
+    second.model.xLabel='Time (fs)';
+    assert.throws(()=>composeBoard(b),/xLabel/);
+    b.settings.shareX=false;
+    assert.equal(composeBoard(b).positions[0].plot.xmax,2);
+    first.model.yLabel='';assert.throws(()=>composeBoard(b),/yLabel/);
+});
+test('point leader follows the real transform after panel resizing and rejects missing or clipped rows',()=>{
+    const p=chart(),inset={curve:0,index:1,x:12,y:5,size:40,shot:{png},label:'α · sampled P = 22.55 GPa'};
+    p.insets.push(inset);
+    for(const width of [610,1024,1324]){
+        const {svg,positions:[{plot}]}=composeBoard(build([p],{width}));
+        assert.ok(svg.includes('d="M'+plot.px(1)+' '+plot.py(3)+'L'));
+        assert.match(svg,/22.55 GPa/);
+    }
+    p.config.xmax=.9;assert.throws(()=>composeBoard(build([p])),/point/);
+    p.config.xmax='';p.model.curves[0].y[1]=NaN;assert.throws(()=>composeBoard(build([p])),/point/);
+});
+test('board copies only the visible source arrays and never resolves an imported curve by row number',()=>{
+    const data={curves:[{...curve,visible:false},curve,{...curve,imported:true}],path:'/not/retained',boardFrame:(i,j)=>[i,j]};
+    const result=plotPanel(data,{});
+    assert.deepEqual(result.getFrame(0,2),[1,2]);assert.equal(result.getFrame(1,2),undefined);
+    const safe=structuredClone(result.panel);
+    assert.equal(safe.model.path,undefined);assert.equal(safe.model.boardFrame,undefined);
+    assert.equal(safe.model.curves.length,2);
+    result.panel.model.curves[0].x[0]=100;assert.equal(curve.x[0],0);
+});
+test('data stays inert in SVG and saved structures use PNG only',()=>{
+    const s={kind:'structure',shot:{png,label:'<svg onload="bad()"/>'}};
+    const b=build([s,chart({title:'<img>'})]);
+    const {svg}=composeBoard(b);
+    assert.match(svg,/&lt;/);assert.doesNotMatch(svg,/<img|<svg onload/);
+    for(const url of [png+'" onload="bad()','data:image/svg+xml,<svg>','https://example.org/']){
+        s.shot.png=url;assert.throws(()=>composeBoard(b),/image/);
+    }
+});
+test('empty slots are preview-only and oversized layouts are refused',()=>{
+    assert.equal(gridCount('3x2'),6);
+    const board=build([chart()],{layout:'2x2'});
+    assert.match(composeBoard(board,{preview:true}).svg,/#f4f7f9/);assert.doesNotMatch(composeBoard(board).svg,/#f4f7f9/);
+    assert.throws(()=>composeBoard(build([chart(),chart()],{layout:'1x1'})),/capacity/);
+    assert.throws(()=>composeBoard(build([chart()],{layout:'3x2',height:2000})),/dimensions/);
+});

@@ -69,10 +69,9 @@ function fit(s,space,size) {
     while (chars.length && measure(chars.join('')+'…',size)>space) chars.pop();
     return chars.join('')+'…';
 }
-export function publicationSvg(model,raw={}) {
+export function publicationRange(model,raw={}) {
     const cfg=plotSettings(raw);
-    const {width,height,size:f,font,lineWidth,legend}=cfg;
-    const {title='',note='',xLabel='',yLabel='',guides=[],regions=[]}=model;
+    const {guides=[]}=model;
     const curves=model.curves.filter(c=>c.visible!==false);
     if (!curves.length) fail('empty');
     if(curves.reduce((n,c)=>n+validateErrors(c),0)>50000)fail('errorLimit');
@@ -91,6 +90,13 @@ export function publicationSvg(model,raw={}) {
     const xmin=optional(cfg.xmin) ?? lowX-xpad,xmax=optional(cfg.xmax) ?? highX+xpad;
     const ymin=optional(cfg.ymin) ?? lowY-ypad,ymax=optional(cfg.ymax) ?? highY+ypad;
     if (xmin>highX || xmax<lowX || ymin>highY || ymax<lowY) fail('outside');
+    return {curves,xmin,xmax,ymin,ymax};
+}
+export function publicationSvg(model,raw={},onGeometry) {
+    const cfg=plotSettings(raw);
+    const {width,height,size:f,font,lineWidth,legend}=cfg;
+    const {title='',note='',xLabel='',yLabel='',guides=[],regions=[]}=model;
+    const {curves,xmin,xmax,ymin,ymax}=publicationRange(model,cfg);
     const yt=ticks(ymin,ymax,cfg.ystep,Math.min(10,Math.max(2,Math.floor(height/(f*5)))),cfg.ymin!=='');
     const left=(yLabel ? 2.7 : 1.1)*f+Math.max(...yt.map(t=>measure(t.label,f)));
     const xt=ticks(xmin,xmax,cfg.xstep,Math.min(10,Math.max(2,Math.floor((width-left)/(f*6)))),cfg.xmin!=='');
@@ -106,6 +112,7 @@ export function publicationSvg(model,raw={}) {
     const h=height-top-bottom;
     if (w<Math.max(100,5*f) || h<Math.max(110,4*f) || inside && legendH>h-.5*f) fail('space');
     const px=x=>left+(x-xmin)/(xmax-xmin)*w,py=y=>top+(ymax-y)/(ymax-ymin)*h;
+    onGeometry?.({left,top,w,h,xmin,xmax,ymin,ymax,px,py});
     if (yt.length>1 && py(yt[0].value)-py(yt[1].value)<1.15*f ||
         xt.some((t,i)=>i && px(t.value)-px(xt[i-1].value)<(measure(t.label,f)+measure(xt[i-1].label,f))/2+f*.36)) fail('ticks');
     const label=(s,x,y,a='middle',attr='')=>'<text x="'+x+'" y="'+y+'" text-anchor="'+a+'" '+attr+'>'+escapeXml(s)+'</text>';

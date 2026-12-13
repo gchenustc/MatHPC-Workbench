@@ -43,6 +43,7 @@ module.exports=async ctx=>{
         assert.equal(await exec(()=>[...document.querySelectorAll('.sc-structure')].filter(n=>n.innerText.includes('晶胞矢量')).length),2);
         await screenshot('phase-atoms-zh','.sc-details',true);
         await fit('.sc-details');await press('close','.sc-details');await no('.sc-details');
+        await require('./board-live.cjs')(ctx);
         await press('phase-dat');await wait('case table data','window.fixture.saves.at(-1)?.text.includes("14.419")');
         await press('phase-edit');await exec(()=>{document.querySelector('[data-rs=phase-text]').closest('details').open=true;});
         await field('phase-text','A\t0\t12\t-6\tN\nB\t20\t48\t\t8');await press('phase-use');

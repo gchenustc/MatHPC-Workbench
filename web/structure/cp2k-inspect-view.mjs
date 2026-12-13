@@ -207,6 +207,17 @@ export function mountCp2kInspector({el,btn,field,doc,sourceMap,chooseAtom,traceA
   structure.addEventListener('toggle',()=>{if (structure.open) queueGeometry(current);else geometryProbe.clear();});
   science.addEventListener('toggle',()=>{if (science.open) queueScf(current);else scfProbe.clear();});
   return {structure,science,coordinateUnit:row=>sourceUnits.get(row?.trajectorySource) ?? 'angstrom',
+    async linkedFrame(row,signal){
+      if(!row?.trajectoryRef||!row.trajectorySource||signal.aborted)return;
+      const source=sourceMap().get(row.trajectorySource);if(!source)return;
+      const frame=await source.request('geometry',{ref:row.trajectoryRef});
+      const xyz=row.trajectoryRef.kind==='trajectory';
+      const initial=xyz&&!row.cellVectors&&!frame.cell?row.initialCell??await readInitialCell?.():undefined;
+      if(signal.aborted||sourceMap().get(row.trajectorySource)!==source)return;
+      const cell=row.cellVectors??frame.cell??(!initial?.referenceOnly?initial?.vectors:undefined);
+      return cp2kCoordinatesInAngstrom({...frame,cell},sourceUnits.get(row.trajectorySource)??'angstrom',
+        {scaleCell:!row.cellVectors&&Boolean(frame.cell)});
+    },
     refreshGeometry(){if (structure.open) queueGeometry(current);},update(row,id) {
     current=row;atom=id;
     if (structure.open && watched!==row) queueGeometry(row);

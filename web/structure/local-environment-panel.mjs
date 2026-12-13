@@ -5,7 +5,7 @@ import {environmentChart,propertyInfo,propertyMap,palette} from './local-environ
 import {showFigureStudio} from './figure-studio.mjs';
 
 export function mountEnvironment({doc,el,field,button,input,choices,frame,original,current,trajectory,available,read,
-    seek,stop,selected,selectMany,redraw,save,saveChart}){
+    seek,stop,selected,selectMany,redraw,claim,save,saveChart}){
     const {tr,text,win}=researchUI(doc);
     const id=(k,n)=>{n.dataset.local=k;return n;};
     const group=(cls,...items)=>{const box=el('div',cls);box.append(...items);return box;};
@@ -202,6 +202,7 @@ export function mountEnvironment({doc,el,field,button,input,choices,frame,origin
             }
             if(map.invalid)legend.append(caption(tr('灰色 · 无有效值 ','Gray · Unavailable ')+map.invalid));
         }
+        if(paint.checked && active())claim?.();
         syncMap();redraw();
     }
     function fillSamples(){
@@ -288,6 +289,7 @@ export function mountEnvironment({doc,el,field,button,input,choices,frame,origin
     notify();
     return {panel,badge,update,invalidate,
         visual:()=>paint.checked && active()?map?.color:undefined,
+        pause:()=>{if(detail && paint.checked){paint.checked=false;syncMap();}},
         pick:()=>{if(detail)syncMap();},
         dispose(){disposed=true;task?.abort();win.removeEventListener('rdt-language-change',updateLanguage);}
     };

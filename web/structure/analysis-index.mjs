@@ -14,6 +14,7 @@ const descriptions = {
   electronic:'导入 Multiwfn 电荷、键级和弱相互作用',
   density:'对齐密度网格，查看差分和积分',
   environment:'识别局部环境，比较参考帧并定位候选变化帧。',
+  network:'识别分子、团簇和环，跟踪成断键，同步观察日志曲线并检查 MD 平衡性。',
   compare:'对齐帧或时间，比较两组原子位置'
 };
 
@@ -31,6 +32,7 @@ const shapes = {
   electronic:'M7 12C1 5 6 0 13 6S24 20 16 19S10 15 7 12 M17 12C23 5 18 0 11 6S0 20 8 19S14 15 17 12 M11.5 12H12.5',
   density:'M12 2L2 8L12 14L22 8Z M2 12L12 18L22 12 M2 16L12 22L22 16 M8 8H16 M12 6V10',
   environment:'M4 8L12 3L20 8L20 16L12 21L4 16Z M12 3L12 21 M4 8L20 16 M4 16L20 8 M8 12A4 4 0 1 0 16 12A4 4 0 1 0 8 12',
+  network:'M3 8L9 4L15 8L15 16L9 20L3 16Z M15 8L21 5 M15 16L21 19 M3 8L9 12L3 16 M9 12L15 8',
   compare:'M9 4H3V20H9Z M15 4H21V20H15Z M12 3V21'
 };
 
@@ -46,7 +48,7 @@ export function mountAnalysisIndex({el,button,overview,sections,rows,inspector})
   const nav=overview.querySelector('.swb-analysis-navigation');
   const entries=[];
   const tabs=new Map();
-  let selected,offset=0;
+  let selected,offset=0,shortcut,fromMotion=false;
   for(const section of sections){
     const name=section.dataset.section;
     const items=rows.filter(row=>row.group===section);
@@ -63,13 +65,24 @@ export function mountAnalysisIndex({el,button,overview,sections,rows,inspector})
     tabs.set(name,{control,section});
     nav.append(control);
     const list=el('div','swb-analysis-links');
+    const network=name==='motion' && items.length && rows.find(r=>r.id==='network');
+    if(network){
+      shortcut=button('扫描结构演化',()=>{
+        network.panel.networkTrajectory?.();
+        fromMotion=true;
+        try{network.control.click();}finally{fromMotion=false;}
+      },'swb-task-option');
+      shortcut.dataset.workTool='network-trajectory';
+      shortcut.setAttribute('aria-controls',network.panel.id);
+      items.push({...network,label:'扫描结构演化',control:shortcut});
+    }
     for (const row of items) {
       const link=row.control;
       const copy=el('span','swb-analysis-copy');
       const title=el('strong','',row.label);
-      title.id=row.panel.id+'-title';
+      title.id=row.panel.id+(link===shortcut?'-scan':'')+'-title';
       const help=el('span','swb-analysis-purpose',descriptions[row.id]);
-      help.id=row.panel.id+'-purpose';
+      help.id=row.panel.id+(link===shortcut?'-scan':'')+'-purpose';
       copy.append(title,help);
       link.replaceChildren(pictogram(el,row.id),copy);
       link.removeAttribute('title');
@@ -104,9 +117,10 @@ export function mountAnalysisIndex({el,button,overview,sections,rows,inspector})
     enter(section){
       if(!section)return;
       if(overview.classList.contains('is-browsing'))offset=inspector.scrollTop;
-      if(selected!==section.dataset.section){choose(section.dataset.section,false);offset=0;}
+      if(!fromMotion && selected!==section.dataset.section){choose(section.dataset.section,false);offset=0;}
     },
     resume(){inspector.scrollTop=offset;},
+    backTarget:id=>id==='network' && selected==='motion'?shortcut:null,
     current:()=>selected,
     restore(name){choose(name,false);offset=0;}
   };

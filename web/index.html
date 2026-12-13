@@ -126,6 +126,7 @@ body.term-fs main{margin-left:0;padding:0}
 <link rel="stylesheet" href="interface/science.css">
 <link rel="stylesheet" href="structure/inspector.css">
 <link rel="stylesheet" href="structure/workflows.css">
+<link rel="stylesheet" href="structure/evolution.css">
 <link rel="stylesheet" href="interface/refinement.css">
 <script src="interface/symbols.js"></script>
 <script src="interface/quick-access.js"></script>
@@ -2452,6 +2453,8 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
         };
         if (reference?.cp2k?.model?.settings) source.cp2kSettings=reference.cp2k.model.settings;
         const events=await attachCase(session);
+        source.networkApi=workspaceCaseApi(id,parent(p));
+        source.trackNetwork=run=>trackStructureTask(session,'结构网络与演化',run);
         events.remember({type:'structure'});
         session.unmount = mountWorkbench(workbench, {path:p,source,offline:isLocalWorkspace(id),sessionKey:JSON.stringify([id,p]),onClose:leaveStructure,
             onCaseTimeline:()=>openCaseTimeline(id,parent(p),{name:basename(p)}),

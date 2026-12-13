@@ -99,7 +99,7 @@ export function mountTaskDeck({el,button,shell,inspector,tabs,pages,tools,appear
     if (refresh && currentTab()===tab) {
       sync();
       if (tab==='analysis') {
-        const target=selected ? returnToAnalysis : rows.find(t=>t.id===previous)?.control;
+        const target=selected ? returnToAnalysis : catalogue.backTarget(previous) || rows.find(t=>t.id===previous)?.control;
         if(!selected)catalogue.resume();
         target?.focus({preventScroll:true});
         if (!selected) target?.scrollIntoView({block:'nearest'});

@@ -1,3 +1,4 @@
+import {openLogStudy} from './log-study.mjs';
 import {readLogExcerpt} from './case-links.mjs';
 import {rowPoint,matchesPoint} from './case-ledger.mjs';
 import {actionIcon,plotWidthControl} from './analysis-ui.mjs';
@@ -145,12 +146,26 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
   const resetRange=btn('显示全范围',()=>{chartRange=undefined;paint();statusRow();});
   const rangeInfo=el('p','vout-caption','在图上横向拖动可缩放，单击可定位数据记录。');
   const goTrajectory=btn('在结构工作台查看此步',()=>void showTrajectory());
+  let mdStudy;
+  const equil=btn('MD 平衡性检查',()=>{
+    const series=rows;
+    const [,key,index]=dataset.value.split(':');
+    const origin=key?sourceMap().get(key):main;
+    const runIndex=key?+index:+runSelect.value;
+    mdStudy=openLogStudy(doc,{engine:'CP2K',path:origin?.path||path,run:origin.data.runs[runIndex],
+      segment:runIndex+1,format:origin.data.kind,rows:series,note:message=>{note.textContent=message;},
+      save:saveDat,saveChart,locate:i=>{
+        if(disposed || rows!==series || !rows[i])return;
+        cursor.value=String(i);chartRange=undefined;paint();statusRow();
+      }});
+  });
+  equil.dataset.mdLog='cp2k';
   const studio=figureStudioButton(doc,()=>{
     const group=curveGroups.find(item=>item.key===quantity.value);
     return {title:group?.name,kind:'cp2k',xLabel:activeAxis?.label,yLabel:group?.unit,
       curves:activeCurves.filter(c=>c.control.checked).map(c=>tabularCurve(projection.visible,plotNumber,c.value,{...c,breakEqual:true}))};
   },saveChart);
-  exports.append(save,saveAll,visibleDat,image,studio,resetRange,goTrajectory);
+  exports.append(save,saveAll,visibleDat,image,studio,equil,resetRange,goTrajectory);
   const atomic=el('div','vout-atomic vout-actions');
   const atomNumber=Object.assign(el('input'),{type:'number',step:'1',min:'1',value:'1'});
   const atomicKind=el('select');
@@ -254,11 +269,12 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
   function setBusy(value) {
     busy=value;review.disabled=value || !main;refresh.disabled=runSelect.disabled=dataset.disabled=value;attach.disabled=value || !files.value;
     declared.disabled=value || !main;
-    [save,saveAll,visibleDat,image,studio,showAtom,traceAtom,goTrajectory,saveSession].forEach(node=>{node.disabled=value;});
+    [save,saveAll,visibleDat,image,studio,equil,showAtom,traceAtom,goTrajectory,saveSession].forEach(node=>{node.disabled=value;});
     timeline.disabled=value;firstStructure.disabled=value || !openInitial || !inputPath.value.trim();
     if (!value) {progress.hidden=true;statusRow();}
   }
   function reset() {
+    mdStudy?.close();
     atomTraces.clear();seriesNumber++;
     for (const item of [main,...storage]) item?.close();
     main=undefined;storage=[];rows=[];curveGroups=[];content.hidden=true;neb.hidden=true;
@@ -269,6 +285,10 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
   }
   function viewSelection() {
     const row=rows[+cursor.value];
+    const sourceKind=dataset.value.startsWith('file:')?sourceMap().get(dataset.value.split(':')[1])?.data.kind:main?.data.kind;
+    equil.hidden=sourceKind!=='ener' && !(dataset.value==='steps' && sourceKind==='log' &&
+      (main.data.runs[+runSelect.value]?.meta?.type==='MD' || rows[0]?.type==='md'));
+    equil.disabled=busy || rows.length<3;
     const [,key,fileRun]=dataset.value.startsWith('file:') ? dataset.value.split(':') : [];
     return {run:runSelect.value,mode:key ? 'file' : dataset.value,file:sourceMap().get(key)?.path,fileRun,
       axis:axisChoice.value,group:quantity.value,keys:activeCurves.filter(curve=>curve.control.checked).map(curve=>curve.key),

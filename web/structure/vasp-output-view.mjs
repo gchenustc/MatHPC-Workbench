@@ -1,3 +1,4 @@
+import {openLogStudy} from './log-study.mjs';
 import {rowPoint,matchesPoint} from './case-ledger.mjs';
 import {actionIcon,plotWidthControl} from './analysis-ui.mjs';
 import {showReview} from './result-review.mjs';
@@ -91,13 +92,23 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
     const from=input('number',{step:'any',placeholder:'起点'}), to=input('number',{step:'any',placeholder:'终点'});
     const range=el('div','vout-actions vout-range');
     const mdTool=button('区间对比与漂移',()=>diagnostics.open());
+    let mdStudy;
+    const equil=button('MD 平衡性检查',()=>{
+        const current=run(),series=rows();
+        mdStudy=openLogStudy(doc,{engine:'VASP',path,run:current,rows:series,segment:current.id,
+            note:notice,save:exportData,saveChart,locate:i=>{
+                if(disposed || run()!==current || rows()!==series || !series[i])return;
+                from.value=to.value='';refreshChart();selectRow(series[i]);
+            }});
+    });
+    equil.dataset.mdLog='vasp';
     const peak=button('定位区间力峰',()=>{
         const largest=visibleRows.reduce((found,row)=>Number.isFinite(row.data.forceMax) &&
             (!found || row.data.forceMax>found.data.forceMax) ? row : found,null);
         if (largest) selectRow(largest);
     });
-    mdTool.hidden=peak.hidden=true;
-    range.append(field('范围起点',from),field('范围终点',to),button('显示全部',()=>{from.value=to.value='';refreshChart();saveProfile();}),peak,mdTool);
+    equil.hidden=mdTool.hidden=peak.hidden=true;
+    range.append(field('范围起点',from),field('范围终点',to),button('显示全部',()=>{from.value=to.value='';refreshChart();saveProfile();}),peak,mdTool,equil);
     const atomControls=el('div','vout-actions vout-atomic');
     const atomSource=el('select'),atom=input('number',{min:1,step:1,value:'1'}),element=el('select');
     options(atomSource,[['atom','单个原子'],['element','按元素平均']],'atom');
@@ -315,7 +326,8 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
         studio.disabled=!visibleRows.length || !curves.length;
         peak.hidden=group!=='force';
         peak.disabled=peak.hidden || !visibleRows.some(row=>Number.isFinite(row.data.forceMax));
-        mdTool.hidden=current.kind!=='md';
+        equil.hidden=mdTool.hidden=current.kind!=='md';
+        equil.disabled=all.length<3;
         mdTool.disabled=!all.length || !physicalAxis().dt;
         temperatureValues=group==='temperature' ? visibleRows.map(row=>readValue(row,'temperature')) : [];
         stats=summarize(temperatureValues);
@@ -736,7 +748,7 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
             win.removeEventListener('rdt-language-change',draw);
             clearBrush();
             saveProfile();disposed=true;win.clearTimeout(renderTimer);stopCanvasResize();help.dispose();
-            diagnostics.dispose();geometryView.dispose();comparison.dispose();if (dialog.open) dialog.close();
+            mdStudy?.close();diagnostics.dispose();geometryView.dispose();comparison.dispose();if (dialog.open) dialog.close();
         }
     };
 }

@@ -1,5 +1,5 @@
 // FFT autocorrelation of a zero-padded Cartesian displacement series.
-export function makeLagAccumulator(length) {
+export function makeLagAccumulator(length,{correlation=false}={}) {
     let size = 1;
     while (size < 2*length) size *= 2;
     const bitReverse = new Uint32Array(size);
@@ -29,18 +29,26 @@ export function makeLagAccumulator(length) {
         }
     }
     return (history,axis,output) => {
+        const stride=correlation ? 1 : 3;
         const origin = history[axis];
         let mean = 0;
-        for (let i=0;i<length;i++) mean += (history[i*3+axis]-origin)/length;
+        for (let i=0;i<length;i++) mean += (history[i*stride+axis]-origin)/length;
         real.fill(0); imaginary.fill(0);
         for (let i=0;i<length;i++) {
-            const value = history[i*3+axis]-origin-mean;
+            const value = history[i*stride+axis]-origin-mean;
             real[i] = value;
             squares[i+1] = squares[i]+value*value;
         }
         transform(false);
         for (let i=0;i<size;i++) real[i] = real[i]*real[i]+imaginary[i]*imaginary[i];
         imaginary.fill(0); transform(true);
+        if(correlation){
+            // The padded transform gives linear, not circular, lag sums.
+            // Normalize by lag-zero energy, including the finite-window taper.
+            if(!(real[0]>0) || !Number.isFinite(real[0]))return output.fill(NaN);
+            for(let lag=0;lag<output.length;lag++)output[lag]=real[lag]/real[0];
+            return output;
+        }
         output[0] = 0;
         for (let lag=1;lag<length;lag++) {
             const energy = squares[length-lag]+squares[length]-squares[lag]-2*real[lag]/size;

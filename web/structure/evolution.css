@@ -1,0 +1,82 @@
+/* Linked structural analysis. Keep the graphs and controls within the inspector rail. */
+.swb .swb-network [hidden],.ne-study [hidden]{display:none!important}
+.swb .swb-network :is(.ne-section,.ne-inspect,.ne-result,.ne-overview,.ne-setup[open],.ne-fold[open]){
+    display:grid;grid-template-columns:minmax(0,1fr);min-width:0;align-items:start;gap:9px
+}
+.swb .swb-network .ne-row{display:flex;align-items:end;flex-wrap:wrap;min-width:0;gap:7px}
+.swb .swb-network .ne-row>label{flex:1 1 106px;min-width:0;max-width:100%}
+.swb .swb-network .ne-row>button{flex:1 1 auto;max-width:100%;white-space:normal;line-height:1.35}
+.swb .swb-network :is(input[type=number],input[type=search],input[type=range],select,progress){width:100%;min-width:0;max-width:100%}
+.swb .swb-network input[type=search]{flex:1 1 110px}
+.swb .swb-network progress{height:7px;accent-color:var(--rdt-teal)}
+.swb .swb-inspector .swb-network .ne-note{margin:0;overflow-wrap:anywhere;line-height:1.52;font-size:12px}
+.swb .swb-network .ne-note:empty{display:none}
+.swb .swb-network .ne-fold{padding:8px 9px;border:1px solid var(--ui-border);border-radius:9px;background:var(--ui-face);min-width:0}
+.swb .swb-network .ne-fold>summary,.ne-study .ne-method>summary{color:var(--ui-link,var(--rdt-primary));font-size:13px;line-height:1.48;font-weight:610;cursor:pointer}
+.swb .swb-network .ne-setup>summary{color:var(--ui-title)}
+.swb .swb-network .ne-section .ne-fold{background:transparent}
+.swb .swb-network .ne-overview{gap:4px}
+.swb .swb-inspector .swb-network [data-net=samples],.swb .swb-network .ne-title{color:var(--ui-data);font-size:13px;font-weight:630}
+.swb .swb-network .ne-title{border-top:1px solid var(--ui-border);padding-top:9px;overflow-wrap:anywhere}
+.swb .swb-inspector .swb-network .ne-error{color:var(--rdt-danger)}
+.swb .swb-inspector .swb-network [data-net=warning]{color:var(--rdt-gold)}
+.swb .ne-stats,.ne-study .ne-stats{display:grid;gap:6px;grid-template-columns:repeat(2,minmax(0,1fr));min-width:0}
+.swb .ne-stats>div,.ne-study .ne-stats>div{
+    display:grid;gap:4px;align-content:space-between;padding:7px 9px;border-radius:8px;overflow-wrap:anywhere;
+    color:var(--ui-label,var(--muted));font-size:12px;background:var(--ui-face,var(--rdt-hover))
+}
+.swb .ne-stats strong,.ne-study .ne-stats strong{font-size:14px;line-height:1.35;color:var(--ui-data,var(--ink));font-weight:620;font-variant-numeric:tabular-nums}
+.ne-legend{display:flex;flex-wrap:wrap;gap:4px 11px;align-items:center}
+.ne-legend .ne-key{display:flex;align-items:center;gap:6px;font-size:12px;overflow-wrap:anywhere;color:var(--ui-data,var(--ink))}
+.ne-legend .ne-key i,.swb .swb-network .ne-pick i,.ne-caption span::before{display:inline-block;flex-shrink:0;width:8px;height:8px;border-radius:50%}
+.swb .swb-network .ne-channel-picks{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;max-height:205px;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+.swb .swb-inspector .swb-network .ne-pick{display:flex;flex-direction:row;align-items:center;gap:7px;padding:5px;border-radius:6px;cursor:pointer;overflow-wrap:anywhere}
+.swb .swb-network .ne-pick:hover{background:var(--rdt-hover)}
+.swb .swb-network .ne-pick:has(:checked){background:color-mix(in srgb,var(--rdt-focus) 7%,transparent)}
+.swb .swb-network .ne-chart{
+    --ne-axis:55px;padding:8px 10px 4px 5px;border:1px solid var(--ui-border);border-radius:10px;
+    min-width:0;overflow:hidden;background:var(--ui-face);font-variant-numeric:tabular-nums
+}
+.ne-lanes{position:relative;min-width:0}
+.ne-lane{display:grid;grid-template-columns:var(--ne-axis) minmax(0,1fr);grid-template-rows:auto 46px;row-gap:3px}
+.ne-lane+.ne-lane{padding-top:7px;margin-top:6px;border-top:1px solid var(--ui-border)}
+.ne-lane .ne-caption{grid-column:1/-1;display:flex;align-items:baseline;justify-content:space-between;gap:5px;line-height:1.3;
+    padding-left:5px;min-width:0;font-size:12px;color:var(--ui-data);position:relative;z-index:1;background:var(--ui-face)}
+.ne-caption span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.ne-caption span::before{content:'';margin-right:6px;background:var(--ne-colour)}
+.ne-caption strong{font-weight:660;color:var(--ui-title)}
+.ne-scale{display:flex;flex-direction:column;justify-content:space-between;align-items:end;overflow:hidden;padding-right:5px;color:var(--ui-label)}
+.ne-scale small{font-size:10.5px;line-height:1.05}
+.ne-path{position:relative;cursor:crosshair;touch-action:none}
+.ne-path canvas{position:absolute;display:block;inset:0;width:100%;height:100%}
+.ne-path i{position:absolute;transform:translate(-50%,-50%);width:8px;height:8px;border-radius:50%;
+    z-index:1;pointer-events:none;background:var(--ne-colour);border:1.5px solid var(--ui-face)}
+.ne-guide{position:absolute;pointer-events:none;inset-block:0;border-left:1px dashed color-mix(in srgb,var(--ui-data) 58%,transparent)}
+.ne-axis{display:flex;justify-content:space-between;gap:6px;align-items:baseline;min-width:0;font-size:11px;color:var(--ui-label);margin-top:5px;padding-left:4px;overflow-wrap:anywhere}
+.ne-axis span:nth-child(2){text-align:center;font-size:12px;font-weight:620;color:var(--ui-data)}
+.swb .swb-network .ne-chart input[type=range]{display:block;min-height:21px;height:21px;padding:0;margin:3px 0;accent-color:var(--rdt-teal);cursor:ew-resize}
+
+/* MD statistics are shared by structure and log views. */
+dialog.rs-dialog.ne-study{width:min(1140px,97vw);height:min(792px,94dvh)}
+.ne-study .rs-main{display:grid;grid-template-columns:minmax(0,1fr) clamp(265px,30vw,335px);grid-template-rows:minmax(0,1fr);gap:14px;overflow:hidden}
+.ne-study .ne-sheet,.ne-study .ne-study-form{display:flex;flex-direction:column;min-width:0;min-height:0;gap:10px;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+.ne-study .ne-study-form{padding:1px 7px 3px 12px;border-left:1px solid var(--line)}
+.ne-study .ne-study-form>*{flex-shrink:0;min-width:0}
+.ne-study .ne-study-settings{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
+.ne-study .ne-study-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:end}
+.ne-study .ne-study-form :is(input,select){width:100%;min-width:0}
+.ne-study .ne-sheet>.rs-row{justify-content:space-between;gap:8px}
+.ne-study .ne-study-plot{display:block;flex:1 1 auto;width:100%;height:0;min-height:210px;border-radius:9px;background:var(--card)}
+.ne-study .ne-tooltip{min-height:18px;flex-shrink:0;color:var(--muted);font-variant-numeric:tabular-nums;font-size:12px;line-height:1.42;overflow-wrap:anywhere}
+.ne-study .ne-stats{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));flex-shrink:0}
+.ne-study .ne-stats>div{background:var(--rdt-hover)}
+.ne-study .ne-decision{font-size:13px;line-height:1.63;overflow-wrap:anywhere;padding:10px 11px;border-radius:9px;color:var(--ink);background:var(--rdt-hover)}
+.ne-study .ne-decision.is-candidate{background:color-mix(in srgb,var(--rdt-teal) 10%,var(--card));border-left:3px solid var(--rdt-teal)}
+.ne-study .ne-method{padding:9px;border:1px solid var(--line);border-radius:8px}
+.ne-study .ne-method p{margin-top:8px;font-size:12px;line-height:1.57}
+@media(max-width:760px){
+    .ne-study .rs-main{display:flex;overflow:auto;gap:8px}
+    .ne-study .ne-study-form,.ne-study .ne-sheet{flex:none;overflow:visible;border:none;padding:0}
+    .ne-study .ne-study-plot{height:clamp(225px,38dvh,355px)}
+    .ne-study .ne-stats{grid-template-columns:repeat(auto-fit,minmax(min(112px,100%),1fr))}
+}

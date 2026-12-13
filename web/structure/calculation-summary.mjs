@@ -1,3 +1,4 @@
+import {thermoTable,metricsFor} from './evolution-thermo.mjs';
 import {parseOutcar} from './vasp-output.mjs';
 import {getAxis} from './vasp-output-series.mjs';
 import {parseCp2k} from './cp2k-output.mjs';
@@ -7,27 +8,6 @@ import {cp2kScfEvidence} from './result-review.mjs';
 
 const finite=Number.isFinite;
 const integer=Number.isSafeInteger;
-const metricsFor=(run,engine,last)=>{
-    // Key, source column, exact physical quantity, unit. Never fill a missing
-    // value from an older row, a target pressure or an unrelated SCF cycle.
-    if (engine==='VASP') return [
-        ['energy','toten','TOTEN','eV'],['volume','volume','V','Å³'],['pressure','pressure','Pext','kbar'],
-        ['temperature','temperature','T','K'],['force','forceMax','max |F|','eV/Å'],
-        run.settings.noncollinear || finite(last?.data?.magNorm) ? ['moment','magNorm','|M|','μB'] : ['moment','magTotal','M','μB']];
-    if (engine==='CP2K') return [
-        ['energy','potential','Epot','Ha'],['volume','volume','V','Å³'],['pressure','pressure','P','bar'],
-        ['temperature','temperature','T','K'],['force','maxForce','max |F|','Ha/bohr'],
-        finite(last?.mullikenMax) ? ['moment','mullikenMax','Mulliken max |Mᵢ|','μB'] :
-            ['moment','hirshfeldMax','Hirshfeld max |Mᵢ|','μB']];
-    const column=key=>run.columns.findIndex(c=>c.key===key);
-    const choices=[['energy',column('pe')>=0 ? 'pe':'etotal',column('pe')>=0 ? 'Epot':'Etot'],
-        ['volume','vol',run.dimension===2 ? 'Area':'V'],['pressure','press','P'],['temperature','temp','T'],['force','fmax','max |Fᵢ|']];
-    return choices.flatMap(([name,key,quantity])=>{
-        const i=column(key);
-        if (i<0 || run.columns.filter(c=>c.key===key).length!==1) return [];
-        return [[name,i,quantity,run.columns[i].unit || '?']];
-    });
-};
 
 function median(values) {
     if (!values.length) return;
@@ -113,6 +93,7 @@ function convergence(engine,run,rows) {
 }
 
 function summary(engine,run,rows,segment,trace) {
+    if(trace?.network)return thermoTable(engine,run,rows,segment,metricsFor(run,engine,rows.at(-1)),trace.format);
     const last=rows.at(-1);
     const metrics={};
     const values=row=>engine==='VASP' ? row.data : engine==='LAMMPS' ? row.values : row;
@@ -183,8 +164,9 @@ export async function summarizeCalculation(engine,{size,read,progress,signal,tra
         });
     }
     if (engine==='CP2K') {
-        const data=await parseCp2k({size,read,progress,format:'log'});
+        const data=await parseCp2k({size,read,progress,format:trace?.network && trace.format==='ener'?'ener':'log'});
         return data.runs.map((run,i)=>{
+            if(trace?.network)return summary(engine,run,run.rows,i+1,trace);
             const evaluations=!run.rows.length && run.evaluations.length>0;
             const rows=evaluations ? run.evaluations : run.rows;
             return {...summary(engine,run,rows,i+1,trace),evaluations};

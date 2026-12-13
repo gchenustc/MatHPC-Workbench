@@ -1,3 +1,4 @@
+import {openLogStudy} from './log-study.mjs';
 import {rowPoint,matchesPoint} from './case-ledger.mjs';
 import {actionIcon,plotWidthControl} from './analysis-ui.mjs';
 import {showReview} from './result-review.mjs';
@@ -68,6 +69,7 @@ export function mountLammpsAnalysis(root, options) {
     let segmentIndex = 0, segment, selected = 0, x = 'index', y = 0, exportMode = 'curve';
     let source = null, segments = [], trajectoryId = null;
     let trajectoryUnits = '', reading, opening = false, saving = false, disposed = false;
+    let mdStudy;
     let generation = 0, match = null, matchError = '', pendingMatch = false;
     let controls = {}, plot = null, stopCanvasResize, envelope;
     let status = '';
@@ -364,7 +366,16 @@ export function mountLammpsAnalysis(root, options) {
             return {title:'LAMMPS · '+column.name,kind:'lammps-'+segment.id,xLabel:axisLabel(),yLabel:colLabel(column),
                 curves:[tabularCurve(segment.rows,rowX,row=>row.values[y],{label:column.name,color:plotColors[0]})]};
         },options.onSaveChart);
-        box.append(field(tr('列范围','Columns'), mode), save,studio);
+        const equil=button(tr('MD 平衡性检查','MD equilibration checks'),'equilibration',()=>{
+            const current=segment;
+            mdStudy=openLogStudy(doc,{engine:'LAMMPS',path:sourceName,segment:current.id,run:current,rows:current.rows,
+                column:y,note:notice,unverified:current.kind!=='md',saveChart:options.onSaveChart,
+                save:onSaveDat && ((k,text)=>onSaveDat('lammps-'+current.id+'-'+k+'.dat',text)),
+                locate:i=>{if(current===segment && !disposed)selectRow(i);}});
+        });
+        equil.dataset.mdLog='lammps';
+        equil.hidden=segment.kind==='minimize';equil.disabled=segment.rows.length<3;
+        box.append(field(tr('列范围','Columns'), mode), save,studio,equil);
         return box;
     }
     function metadataCard() {
@@ -675,6 +686,7 @@ export function mountLammpsAnalysis(root, options) {
     }
     function dispose() {
         disposed = true;
+        mdStudy?.close();
         sourceRequest?.abort();
         ++generation;
         reading?.controller.abort();

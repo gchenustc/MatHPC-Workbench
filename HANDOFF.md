@@ -2,6 +2,8 @@
 
 ## 当前迭代 · 2026-12-13
 
+- 结构演化第一阶段。`network-graph / network-rings / network-series` 枚举周期连接，按整数平移的秩、最短路径环及稳定 ID 统计分子、网络、成断键和删失寿命。`evolution-worker` 逐帧执行并复核帧摘要。`network-panel` 复用成键阈值，侧栏联动图、临时着色、成键事件和 DAT。`evolution-thermo` 只按确认段的精确步号关联，支持用首个采样步及原始帧步距手动校准。`md-study / log-study` 提供扫描或独立日志的分块、自相关和漂移筛查，禁止缺失、非均匀或无效数据产生区间建议。测试 `tools/test_structure_evolution.js` 和 `RDT_PHASE3_ONLY=1 RDT_FLOWS_ONLY=evolution`，合成 150 帧、跨胞四元环、事件回跳、日志匹配及中英布局通过。全量单元 384 通过、10 个需额外样本的用例跳过。安装沿用原桌面快捷方式及运行目录。2.2.0 版本号保持不变，本轮未发布。
+
 - `structure-notices.mjs` 在显示层翻译结构读取告警，保留解析器原文供元数据过滤与导出核对。连续帧若告警未变，保持展开状态。`tools/environment-live.cjs` 验证 XYZ 行号提示与截断末帧原始原因在切换语言后保留。最新常规检查使用 Git sh、VASP 公开电子结构样本和 WSL CP2K 2026.2，375 项中 365 项通过，10 项需要其他外部样本。全流程、独立窗口尺寸、语言和结构侧栏验收运行于独立演示配置。
 
 - 科研绘图通过会话内标识跟踪误差列和目标曲线，重开图包或删除来源后保留原值，同名列不会自动替换。支持含逗号、双引号、空格和制表符的带引号表头。图包在 SHA-256 之外校验各项实际 CRC32。验收见 `tools/test_plot_archive.js`、`tools/plot-package-live.cjs`。

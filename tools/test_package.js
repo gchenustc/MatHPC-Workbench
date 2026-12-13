@@ -32,7 +32,7 @@ check('main.js clears ELECTRON_RUN_AS_NODE', /delete process\.env\.ELECTRON_RUN_
 check('main.js starts java backend', /cn\.hpc\.term\.Main/.test(mainSrc));
 check('main.js waits for the port', /waitForServer/.test(mainSrc));
 
-for (const rel of ['electron/main.js', 'electron/preload.js', 'electron/structure-batch.js','electron/cp2k-check.js','electron/local-workspace.js']) {
+for (const rel of ['electron/main.js', 'electron/preload.js', 'electron/structure-batch.js','electron/cp2k-check.js','electron/local-workspace.js', 'electron/job-notices.js']) {
     const packaged = path.join(APP_DIR, rel);
     check(rel + ' matches source', fs.existsSync(packaged) && fs.readFileSync(packaged).equals(fs.readFileSync(path.join(ROOT, rel))));
 }

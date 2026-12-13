@@ -299,8 +299,12 @@ public final class Bridge {
                     boolean ensureWatched = Json.bool(p.get("watch"));
                     if (ensureWatched && current.stream().anyMatch(sameJob)) return state();
                     var updated = new ArrayList<>(current);
-                    if (ensureWatched || !updated.removeIf(sameJob)) updated.add(Json.object().put("server", srv).put("id", id)
-                            .put("name", Json.opt(p, "name")).put("scheduler", scheduler).put("state", ""));
+                    if (ensureWatched || !updated.removeIf(sameJob)) {
+                        String observed=JobObservation.state(Json.opt(p,"observedState"));
+                        if (!JobObservation.active(observed,"pbs".equals(scheduler))) observed="";
+                        updated.add(Json.object().put("server",srv).put("id",id).put("name",Json.opt(p,"name"))
+                            .put("scheduler",scheduler).put("state",observed));
+                    }
                     data.put("watched", updated);
                     try { store.save(); }
                     catch (RuntimeException e) { data.put("watched", current); throw e; }
@@ -324,30 +328,14 @@ public final class Bridge {
                     return Json.object().put("watched", Json.parse(Json.stringify(remaining)));
                 }
             }
-            case "pollWatches": {
-                String connected = ssh.connectedId();
-                ArrayList<Object> watched;
-                synchronized (store) { watched = new ArrayList<>(Json.asArr(store.db().get("watched"))); }
-                if (connected != null && !connected.isEmpty()) for (Object o : watched) {
-                    LinkedHashMap<String,Object> w = Json.asObj(o);
-                    if (!connected.equals(Json.opt(w, "server")) || !connected.equals(ssh.connectedId())) continue;
-                    try {
-                        String st = jobState(connected, Json.opt(w, "scheduler"), Json.opt(w, "id"));
-                        if (!st.isEmpty() && !st.equals(Json.opt(w, "state"))) {
-                            boolean changed = false;
-                            synchronized (store) {
-                                for (Object current : Json.asArr(store.db().get("watched"))) if (current == o) {
-                                    w.put("state", st); store.saveSoon(); changed = true; break;
-                                }
-                            }
-                            if (changed) event("notice", "作业 " + Json.opt(w, "id") + " 状态：" + st);
-                        }
-                    } catch (Exception ignored) {}
-                }
-                synchronized (store) {
-                    return Json.object().put("watched", Json.parse(Json.stringify(store.db().get("watched"))));
+            case "pollWatches": return pollWatches(Json.bool(p.get("background")));
+            case "jobNotifications": {
+                synchronized(store){
+                    store.db().put("jobNotifications",Json.bool(p.get("enabled")));
+                    store.save();return state();
                 }
             }
+            case "jobObservation": return jobObservation(Json.opt(p,"server"),Json.opt(p,"scheduler"),Json.opt(p,"id")).json();
             case "backgroundJobs": store.db().put("backgroundJobs", Json.bool(p.get("enabled"))); store.save(); return state();
 
             case "upload": return upload(p);
@@ -1290,22 +1278,73 @@ public final class Bridge {
         return ssh.exec(srv, cmd);
     }
 
-    private String jobState(String srv, String scheduler, String id) throws Exception {
+    private final java.util.concurrent.atomic.AtomicBoolean pollInFlight = new java.util.concurrent.atomic.AtomicBoolean();
+    private JsonObject pollWatches(boolean background) {
+        ArrayList<Object> alerts=Json.array(),watched;
+        String connected=ssh.connectedId();
+        synchronized(store){
+            if(background&&!Json.bool(store.db().get("backgroundJobs")))return Json.object().put("alerts",alerts);
+            watched=new ArrayList<>(Json.asArr(store.db().get("watched")));
+        }
+        if(connected!=null&&!connected.isEmpty()&&pollInFlight.compareAndSet(false,true))try {
+            for(Object watch:watched) {
+                LinkedHashMap<String,Object> w=Json.asObj(watch);
+                String scheduler=Json.opt(w,"scheduler","slurm"),id=Json.opt(w,"id");
+                if(!connected.equals(Json.opt(w,"server"))||!connected.equals(ssh.connectedId()))continue;
+                synchronized(store){
+                    if(background&&!Json.bool(store.db().get("backgroundJobs")))break;
+                    if(!Json.opt(w,"outcome").isEmpty()&&!"ended".equals(Json.opt(w,"outcome")))continue;
+                }
+                try{
+                    JobObservation observed=jobObservation(connected,scheduler,id);
+                    if(observed.state.isEmpty()||!connected.equals(ssh.connectedId()))continue;
+                    boolean changed=false;
+                    synchronized(store){
+                        for(Object current:Json.asArr(store.db().get("watched")))if(current==watch){
+                            String before=Json.opt(w,"state"),oldOutcome=Json.opt(w,"outcome");
+                            if(before.equals(observed.state)&&oldOutcome.equals(observed.result))break;
+                            w.put("state",observed.state);w.put("outcome",observed.result);w.put("exit",observed.exit);
+                            if(!observed.result.isEmpty()&&oldOutcome.isEmpty()&&JobObservation.active(before,"pbs".equals(scheduler))
+                                &&Json.bool(store.db().get("jobNotifications"))){
+                                alerts.add(Json.object().put("id",id).put("scheduler",scheduler).put("outcome",observed.result));
+                            }
+                            store.saveSoon();changed=true;break;
+                        }
+                    }
+                    if(changed&&!background)event("notice","作业 "+id+" 状态："+observed.state);
+                }catch(Exception ignored){} // No transition on connection loss or a missing history row.
+            }
+        } finally {pollInFlight.set(false);}
+        synchronized(store){
+            JsonObject result=Json.object().put("alerts",alerts);
+            return background?result:result.put("watched",Json.parse(Json.stringify(store.db().get("watched"))));
+        }
+    }
+
+    private JobObservation jobObservation(String srv,String scheduler,String id)throws Exception {
+        if(!("slurm".equals(scheduler)||"pbs".equals(scheduler))||!validJobId(id,scheduler)||id.length()>160)
+            throw new IOException("作业号格式无效");
+        String q=Ssh.shellQuote(id);
+        if("pbs".equals(scheduler)){
+            String text;
+            try{text=ssh.exec(srv,"qstat -f "+q,15000);}
+            catch(Exception e){text=ssh.exec(srv,"qstat -xf "+q,15000);}
+            return JobObservation.pbs(id,text);
+        }
         String text;
-        if ("pbs".equals(scheduler)) {
-            try { text = ssh.exec(srv, "qstat -f " + Ssh.shellQuote(id)); }
-            catch (Exception e) { text = ssh.exec(srv, "qstat -xf " + Ssh.shellQuote(id)); }
-            Matcher m = Pattern.compile("(?m)^\\s*job_state\\s*=\\s*(\\S+)").matcher(text);
-            return m.find() ? m.group(1) : "";
+        try{text=ssh.exec(srv,"squeue -h -r -j "+q+" -o '%i|%T'",15000);}
+        catch(Exception expired){
+            if(!String.valueOf(expired.getMessage()).toLowerCase(Locale.ROOT).contains("invalid job id"))throw expired;
+            text="";
         }
-        // squeue can report "invalid job id" after the job leaves the live queue.
-        try { text = ssh.exec(srv, "squeue -h -j " + Ssh.shellQuote(id) + " -o %T"); }
-        catch (Exception expired) {
-            if (!String.valueOf(expired.getMessage()).toLowerCase(Locale.ROOT).contains("invalid job id")) throw expired;
-            text = "";
-        }
-        if (text.trim().isEmpty()) text = ssh.exec(srv, "sacct -X -n -P -j " + Ssh.shellQuote(id) + " -o State");
-        return text.split("[\\r\\n|]")[0].trim();
+        JobObservation queue=JobObservation.slurmRows(id,text,false);
+        if(!queue.state.isEmpty()&&queue.result.isEmpty())return queue;
+        if(queue.state.isEmpty()&&!text.trim().isEmpty())return JobObservation.UNKNOWN;
+        try{
+            String report=ssh.exec(srv,"sacct -X -n -P -j "+q+" -o JobID,State%40,ExitCode,Start,End",15000);
+            JobObservation accounting=JobObservation.slurmRows(id,report,true);
+            return accounting.state.isEmpty()?queue:accounting;
+        }catch(Exception e){if(!queue.state.isEmpty())return queue;throw e;}
     }
 
     private static boolean validJobId(String id, String scheduler) {

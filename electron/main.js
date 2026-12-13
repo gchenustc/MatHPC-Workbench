@@ -222,6 +222,15 @@ function waitForServer(timeoutMs = 40000) {
 // Declared near the top: createWindow()'s close handler and window-all-closed both read
 // these, and a `let` further down would leave them in the temporal dead zone.
 let tray = null;
+const jobNotices=require('./job-notices.js').jobNotices({
+    port:PORT,language:()=>uiLanguage,hidden:()=>!appExiting && !!mainWindow && !mainWindow.isDestroyed() &&
+        (mainWindow.isMinimized()||!mainWindow.isVisible()),
+    display:options=>{
+        if(!tray||tray.isDestroyed()||process.platform!=='win32')return false;
+        tray.displayBalloon(options);
+        return true;
+    }
+});
 let quitting = false;
 // Close button hides to the tray instead of ending the session; the tray menu can turn
 // this off, and "完全退出" always quits for real.
@@ -520,6 +529,7 @@ function createTray() {
     // Left click restores the window. Windows opens the menu on right click.
     tray.on('click', showWindow);
     tray.on('double-click', showWindow);
+    tray.on('balloon-click', showWindow);
 }
 
 function updateTrayMenu() {
@@ -540,6 +550,12 @@ function updateTrayMenu() {
 }
 app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
+    ipcMain.handle('rdt-watch-options',(ev,settings)=>{
+        if(!isAppFrame(ev))return false;
+        jobNotices.configure(settings);return true;
+    });
+    ipcMain.handle('rdt-job-notices',(ev,alerts)=>isAppFrame(ev)&&jobNotices.announce(alerts));
+    ipcMain.handle('rdt-job-test',ev=>isAppFrame(ev)&&jobNotices.announce([],true));
     ipcMain.handle('rdt-set-language', (ev, locale) => {
         if (!isAppFrame(ev) && !structureContext(ev)) return false;
         if (locale !== 'en' && locale !== 'zh-CN') return false;
@@ -758,6 +774,7 @@ app.whenReady().then(async () => {
 });
 
 function stopBackend() {
+    jobNotices.configure({});
     appExiting = true;
     if (dialogSvc) { try { dialogSvc.close(); } catch (e) {} dialogSvc = null; }
     // Never kill a backend we did not start (it may belong to another instance).

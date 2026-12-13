@@ -834,7 +834,9 @@ function renderWatchedHome() {
         const title = document.createElement('h3'); title.className = 'rdt-overview-line';
         title.textContent = (w.name || w.id) + ' · ' + w.id;
         const meta = document.createElement('div'); meta.className = 'muted rdt-overview-line';
-        meta.textContent = sname(w.server) + ' · ' + (w.state || '等待首次检查');
+        meta.textContent = sname(w.server) + ' · ' + (w.state || '等待首次检查') +
+            (w.exit ? ' · exit '+w.exit : '') + (w.outcome ? ' · '+rdtLocale.text(({completed:'已完成',failed:'失败',timeout:'超时',
+                cancelled:'已取消',memory:'内存不足',stopped:'异常停止',ended:'已结束，退出状态未知'})[w.outcome]||w.outcome):'');
         title.title = title.textContent;
         meta.title = meta.textContent;
         text.append(title, meta);
@@ -4831,7 +4833,7 @@ function jobDetail(id, kind, job, name) {
             const watched = (db.watched || []).some(w => w.server === id && w.id === job && (w.scheduler || 'slurm') === kind);
             add(watched ? '取消关注' : '关注作业', () => task(async () => {
                 ++watchGeneration;
-                const result = await rpc(watched ? 'unwatchJob' : 'watchJob', {server: id, id: job, name, scheduler: kind, watch: true});
+                const result = await rpc(watched ? 'unwatchJob' : 'watchJob', {server: id, id: job, name, scheduler: kind, watch: true, observedState: state});
                 ++watchGeneration;
                 db.watched = result.watched || [];
                 if(host.isConnected)closeSheet(); if (page === 'home') renderWatchedHome();
@@ -4880,6 +4882,9 @@ async function refreshFavoriteStatus(explicit = false) {
     const request = favoriteRefresh = {id, job};
     try { await job; } finally { if (favoriteRefresh === request) favoriteRefresh = null; }
 }
+function configureDesktopWatches(){
+    if(!detachedStructure)window.rdtNative?.configureWatches?.({enabled:!!db.jobNotifications,background:!!db.backgroundJobs}).catch(()=>{});
+}
 function scheduleWatch(immediate = false) {
     clearTimeout(window.watchTimer);
     if (document.hidden) return;
@@ -4893,6 +4898,7 @@ function scheduleWatch(immediate = false) {
             const jobs = (db.watched || []).some(w => w.server === id)
                 ? rpc('pollWatches').then(result => {
                     if (generation !== watchGeneration || connectionForOverview() !== id) return;
+                    if (result.alerts?.length && db.jobNotifications) window.rdtNative?.announceJobs?.(result.alerts).catch(()=>{});
                     db.watched = result.watched || [];
                     if (page === 'home') renderWatchedHome();
                 }) : Promise.resolve();
@@ -4954,7 +4960,16 @@ function settings() {
         }
     };
     $('#addSettings').onclick = () => editServer();
-    $('#bgJobs').onclick=()=>task(async()=>{db=await rpc('backgroundJobs',{enabled:!db.backgroundJobs});settings();toast(db.backgroundJobs?'后台检查已开启':'后台检查已关闭')});
+    $('#bgJobs').onclick=()=>task(async()=>{db=await rpc('backgroundJobs',{enabled:!db.backgroundJobs});configureDesktopWatches();settings();toast(db.backgroundJobs?'后台检查已开启':'后台检查已关闭')});
+    $('#jobNotify').onclick=()=>task(async()=>{
+        db=await rpc('jobNotifications',{enabled:!db.jobNotifications});
+        configureDesktopWatches();settings();
+        toast(db.jobNotifications?'已开启作业通知':'已关闭作业通知');
+    });
+    $('#jobNotifyTest').onclick=()=>task(async()=>{
+        const ok=await window.rdtNative?.testJobNotice?.();
+        toast(ok?'已请求系统显示测试通知':'当前未启用 Windows 托盘，请使用桌面版并检查系统通知设置。');
+    });
     $('#backupExport').onclick=()=>{
         sheet('<div class="stack"><p class="muted">普通备份不含密码和私钥，可直接保存。加密备份会把已保存的凭据一起打包，必须设置口令才能导出；口令遗忘后无法恢复。</p><button id="plainBackup">导出（不含凭据）</button><button id="secureBackup">加密导出（含凭据）</button></div>');
         $('#sheetTitle').textContent='导出备份';
@@ -5706,6 +5721,7 @@ task(async () => {
         throw error;
     }
     appVersion = /^\d+\.\d+\.\d+$/.test(db.appVersion ?? '') ? db.appVersion : '';
+    configureDesktopWatches();
     if (detachedStructure) {
         document.body.classList.add('rdt-structure-window');
         window.addEventListener('pagehide',() => {

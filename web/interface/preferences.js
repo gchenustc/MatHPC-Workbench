@@ -33,9 +33,14 @@
             <div class="rdt-setting-choice"><span class="muted">${db.notifications?'通知已开启':'通知未开启，首页仍显示到期状态'}</span>
               <button id="notify" data-glyph="settings">设置通知权限</button></div></section>
             <section><h3>后台作业提醒</h3>
-            <p class="muted">系统约每 15 分钟或更久检查已关注的 Slurm/PBS 作业，仅使用已保存密码或无需口令的私钥；需验证码、私钥口令、VPN 或系统限制可能导致无法检查。</p>
+            <p class="muted">仅检查当前连接服务器上已关注的 Slurm 和 PBS 作业。前台约每 30 秒检查，开启后台检查后，最小化或隐藏到托盘时约每分钟检查一次。完全退出后停止。</p>
             <div class="rdt-setting-choice"><span class="badge">${db.backgroundJobs?'已开启':'已关闭'}</span>
               <button id="bgJobs" data-glyph="jobs" aria-pressed="${!!db.backgroundJobs}">${db.backgroundJobs?'关闭后台检查':'开启后台检查'}</button>
+            </div></section>
+            <section><h3>Windows 作业通知</h3>
+            <p class="muted">当关注的作业完成、失败、超时、取消或异常停止时，在本机通知。通知只含作业号和状态。系统勿扰设置可能隐藏通知。</p>
+            <div class="rdt-setting-choice"><button id="jobNotify" data-glyph="clock" aria-pressed="${!!db.jobNotifications}">${db.jobNotifications?'关闭作业通知':'开启作业通知'}</button>
+              <button id="jobNotifyTest">测试通知</button>
             </div></section>`);
         const backup=panel('shield','备份与导出',`<section><h3>本软件备份</h3>
             <p class="muted">导出连接与收藏。恢复时只新增条目，不覆盖已有配置。</p>

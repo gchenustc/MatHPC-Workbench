@@ -69,6 +69,7 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
     let holdWrite, holdRead, rejectWrite=false, compete=false, editDuringStage=false, failReplace=false;
     const streamChecks={reads:[],writes:[],hashes:[]};
     let extensionMode='all', shell, terminalInput='';
+    const scheduler={queue:'',history:'',pbs:'',checks:0};
     const ssh=new SSHServer({hostKeys:[generateKeyPairSync('rsa',{modulusLength:2048})
         .privateKey.export({type:'pkcs1',format:'pem'})]},client=>{
         clients.add(client);
@@ -101,6 +102,11 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
               assert.equal(command,'bash -o pipefail -c \'head -c "$1" < "$2" | sha256sum\' rdt-digest 17 \'/case/download.dat\'');
               const digest=require('node:crypto').createHash('sha256').update(files.get('/case/download.dat').bytes.subarray(0,17)).digest('hex');
               const stream=acceptExec();stream.write(digest+'  -\n');stream.exit(0);stream.end();return;
+            }
+            if (command.startsWith('squeue -h -r -j ') || command.startsWith('sacct -X -n -P -j ') || command.startsWith('qstat -f ')) {
+                const stream=acceptExec();scheduler.checks++;
+                const text=command.startsWith('qstat')?scheduler.pbs:command.startsWith('squeue')?scheduler.queue:scheduler.history;
+                if(text)stream.write(text+'\n');stream.exit(0);stream.end();return;
             }
             if (command.includes('sacct -X')) {
               assert.ok(command.includes('sacct -X -T -n -P'));
@@ -291,6 +297,38 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
     assert.deepEqual((await rpc('fileSystemCapacity',{path:"/case/space and 'quote"})).value,{used:2097152,total:8388608});
     assert.match((await rpc('fileSystemCapacity',{path:'relative'})).error,/绝对目录/);
     assert.match((await rpc('jobUsage',{scheduler:'slurm',start:'2026-12-10',end:'2026-12-12T00:00:00'})).value.text,/16:00:00/);
+    // Reject unrelated accounting entries, never infer success from a missing row, deliver transitions once.
+    await rpc('jobNotifications',{enabled:true});
+    scheduler.queue='17012|RUNNING';
+    await rpc('watchJob',{...job,watch:true});
+    let poll=(await rpc('pollWatches')).value;
+    assert.equal(poll.watched[0].state,'RUNNING');assert.deepEqual(poll.alerts,[]);
+    scheduler.queue='';scheduler.history='17012_1|COMPLETED|0:0|yesterday|today';
+    assert.equal((await rpc('pollWatches')).value.watched[0].state,'RUNNING');
+    const checks=scheduler.checks;
+    assert.deepEqual((await rpc('pollWatches',{background:true})).value.alerts,[]);
+    assert.equal(scheduler.checks,checks);
+    await rpc('backgroundJobs',{enabled:true});
+    scheduler.history='17012|TIMEOUT|0:9|2026-03-11T08:00:00|2026-03-11T09:00:00';
+    assert.deepEqual((await rpc('pollWatches',{background:true})).value.alerts,[{id:job.id,scheduler:'slurm',outcome:'timeout'}]);
+    assert.deepEqual((await rpc('pollWatches')).value.alerts,[]);
+    await rpc('unwatchJob',job);
+    for(const [state,code,want] of [['COMPLETED','0:0','completed'],['COMPLETED','2:0','failed'],['FAILED','1:0','failed'],
+            ['CANCELLED by 17','0:15','cancelled'],['OUT_OF_MEMORY','0:9','memory'],['NODE_FAIL','0:9','stopped']]){
+        scheduler.history='17012|'+state+'|'+code+'|start|end';
+        assert.equal((await rpc('jobObservation',job)).value.outcome,want);
+    }
+    const pbsWatch={id:'585.demo',scheduler:'pbs'};
+    for(const [state,extra,want] of [['R','',''],['F','','ended'],['F','Exit_status = 0','completed'],['C','Exit_status = 2','failed'],
+            ['F','Exit_status = -4\n comment = job walltime limit exceeded','timeout']]){
+        scheduler.pbs='Job Id: 585.demo\n    job_state = '+state+'\n    '+extra;
+        assert.equal((await rpc('jobObservation',pbsWatch)).value.outcome,want);
+    }
+    await rpc('watchJob',{...pbsWatch,watch:true,observedState:'R'});
+    await rpc('jobNotifications',{enabled:false});
+    assert.deepEqual((await rpc('pollWatches')).value.alerts,[]);
+    await rpc('unwatchJob',pbsWatch);await rpc('backgroundJobs',{enabled:false});
+    console.log('PASS watched job transitions, terminal exit checks, absent records, foreground and hidden-window deduplication');
     const recentBefore=(await rpc('state')).value.recent;
     assert.deepEqual(recentBefore,[]);
     const position={path:'/case/download.dat',offset:8192,scroll:12};

@@ -2,6 +2,8 @@
 
 ## 当前迭代 · 2026-12-13
 
+- 算例时间线读完后优先展示曲线，来源及末条记录可展开，悬浮读数，VASP 与 CP2K 的 MD 及有显式时间和单位的 LAMMPS 可按时间绘制。通过文件级或分块 SHA-256 摘要核对新书签，`range-index-cache.mjs`、三个解析器、Electron 与 `case-ledger.mjs` 同步。旧书签继续核对已有定位字段。`tools/workflows-live.cjs` 覆盖 2 MiB 以上、保留修改时间和大小但替换其余内容的文件，恢复原文件、切换物理量与三种分析器的记录跳转。
+
 - CP2K 兼容 9.1 的 `[a.u.]:` 和实测 2026.2 的 `[hartree]`、`OPT|`、`FORCES|`、bar 张量。`cp2k-series.mjs` 分开 FORCE_EVAL 与 MOTION 的应力，优化文件时间 0 不作 MD 时间，须核对晶胞与张量。`reported-cutoff.mjs` 用打印精度比对实际参数，批量推荐要求同组版本一致，CP2K 同时检查项目、运行类型、原子数和两个截断能。`cp2k-scan-view.mjs` 按非扫描轴参数分组连线。`node tools/check_cp2k_native.mjs` 需手动指定 RDT_CP2K_BINARY 与 RDT_CP2K_DATA_DIR 的 Linux 路径，在本机或 WSL 运行 6 个合成 H₂ 算例，2026.2 已通过，未在本机运行 9.1 二进制。另有 `test_campaign.js` 与 `test_cp2k_output.js` 等解析器回归。
 
 - 桌面界面由 `web/interface/refinement.css`、`quick-access.js`、`crystal.js` 控制。`Ctrl+K` 保留编辑框、终端和工作台各自的按键。`scheduler.js` 区分 Slurm/PBS 队列和历史，显示未解析行及截断提示，按 100 条渲染。`Ssh.java` 优先使用 OSC 7 目录，手动断开不再随页面切换自动重连。`TransferChecks` 在 Windows 父目录无列举权、`toRealPath()` 抛出 AccessDeniedException 时，以已规范化的绝对路径参与身份校验，保留标记、文件属性与内容校验。受限和普通用户环境本地 SSH/SFTP 测试通过。界面验收见 `RDT_DESIGN_PAGE=interaction`、`quality`（搭配 `RDT_DESIGN_ONLY=1`）、`RDT_DEBUG_ONLY=1`。VASP 公开电子结构样本支持 `RDT_ELECTRONIC_SAMPLES`。

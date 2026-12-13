@@ -63,6 +63,18 @@ export function calculationSource({server,rpc,structureWorker,join}) {
             const data=await worker.request('summarize',{engine,size:snapshot.size,trace});
             signal.throwIfAborted();
             if (signature && signature!==data.signature) throw Object.assign(Error('Source changed'),{sourceChanged:true});
+            // The detailed analyzers use a server prefix digest when it is
+            // available. For smaller or SFTP-only files the worker already
+            // hashed the same 1 MiB blocks while parsing the log.
+            if(trace?.locate){
+                file.caseSignature=data.signature;
+                if(snapshot.size>1048576){
+                    const hash=await reader.prefixDigest(snapshot.size);
+                    if(hash?.byteLength===32)file.caseSignature=Array.from(new Uint8Array(hash),
+                        v=>v.toString(16).padStart(2,'0')).join('');
+                }
+                signal.throwIfAborted();
+            }
             return data.runs.map(run=>({...file,...run,signature:data.signature}));
         } catch(e) {
             stop();signal.throwIfAborted();throw e;

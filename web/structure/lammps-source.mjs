@@ -1,5 +1,5 @@
 import {makeRemoteRangeReader} from './input-reader.mjs';
-import {collectAnchorHashes,compareSnapshot} from './range-index-cache.mjs';
+import {caseSignature,collectAnchorHashes,compareSnapshot} from './range-index-cache.mjs';
 import {createThermoParser} from './lammps-thermo.mjs';
 
 const chunkSize=1024*1024;
@@ -127,7 +127,7 @@ export async function readLammpsLog({rpc,server,path,signal,previous,progress,fo
         // Rewriting identical bytes may only have changed the modification time.
         if (mode==='replace' && previous?.size===size && previous.stamp?.digest===stamp.digest) mode='reread';
         signal.throwIfAborted();
-        return {text,completeBytes,completeChars,size,mtime,anchors,stamp,matchesSaved,mode,report,line,previousCR,parser,pages,
+        return {text,completeBytes,completeChars,size,mtime,anchors,signature:await caseSignature(anchors),stamp,matchesSaved,mode,report,line,previousCR,parser,pages,
             scannedBytes:size-start,readSource:sourceReader(rpc,request,pages)};
     } finally {
         if (owner.sourceToken) void rpc('structureClose',{source:owner.sourceToken}).catch(()=>{});

@@ -2828,7 +2828,7 @@ async function openLammpsAnalysis(server,file,focus) {
         const caseLink=await attachCase(session,'LAMMPS');
         caseLink.remember({type:'output',size:snapshot.size,mtime:snapshot.mtime});
         const view=mountLammpsAnalysis(app,{text:result.text,report:result.report,readSource:result.readSource,sourceName:basename(file),
-            caseLink,caseVersion:()=>({size:snapshot.size,mtime:snapshot.mtime}),
+            caseLink,caseVersion:()=>({size:snapshot.size,mtime:snapshot.mtime,signature:snapshot.signature}),
             onSaveChart:graphic=>saveAnalysisGraphic(session,graphic),
             state:stateChanged ? null : saved,stateChanged,initialFocus:stateChanged && (waitingFocus || focus)?.kind!=='case-record' ? undefined : waitingFocus || focus,
             onStateChange:state=>stateApi.saveLammpsPreference(localStorage,'analysis',server,file,{...state,stamp:snapshot.stamp}),
@@ -2886,10 +2886,10 @@ async function openCp2kOutput(server,path,focus) {
                 const owner={sourceToken:snapshot.source};
                 staged={owner,read:makeRemoteRangeReader(rpc,scope,snapshot,owner,signal,{allowGrowth:true})};
                 try {
-                    const {data,mode,signature}=await parser.request('open',{size:snapshot.size,mtime:snapshot.mtime,format,forceUnit,report:Boolean(indexing)});
+                    const {data,mode,signature,caseSignature}=await parser.request('open',{size:snapshot.size,mtime:snapshot.mtime,format,forceUnit,report:Boolean(indexing)});
                     releaseScientificSource(current?.owner.sourceToken);
                     current=staged;staged=undefined;
-                    item.data=data;item.version={size:snapshot.size,mtime:snapshot.mtime,signature};item.mode=mode;
+                    item.data=data;item.version={size:snapshot.size,mtime:snapshot.mtime,signature,caseSignature};item.mode=mode;
                     return item;
                 } finally {
                     releaseScientificSource(staged?.owner.sourceToken);staged=undefined;
@@ -3174,7 +3174,7 @@ async function makeVaspDataset(server,path,signal,{progress,indexing,reading}={}
                 if (prior?.sourceToken!==owner.sourceToken) releaseScientificSource(prior?.sourceToken);
                 reading?.();
                 const result=await parser.request('open',{size:reply.size,mtime:reply.mtime,cacheKey});
-                complete=reply;
+                complete={...reply,signature:result.signature};
                 return result;
             } finally {scanning=false;}
         },
@@ -3184,7 +3184,7 @@ async function makeVaspDataset(server,path,signal,{progress,indexing,reading}={}
             try {return await parser.request(action,values,onProgress);}
             finally {queries--;}
         },
-        close,token:()=>owner?.sourceToken,version:()=>({size:complete?.size,mtime:complete?.mtime})
+        close,token:()=>owner?.sourceToken,version:()=>({size:complete?.size,mtime:complete?.mtime,signature:complete?.signature})
     };
 }
 async function recentComparisonCases(session) {

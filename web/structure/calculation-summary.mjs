@@ -1,4 +1,5 @@
 import {parseOutcar} from './vasp-output.mjs';
+import {getAxis} from './vasp-output-series.mjs';
 import {parseCp2k} from './cp2k-output.mjs';
 import {createThermoParser,lammpsReviewEvidence} from './lammps-thermo.mjs';
 import {scanLines} from './md-stream.mjs';
@@ -139,12 +140,18 @@ function summary(engine,run,rows,segment,trace) {
         if(trace.locate){
             const lines=new Float64Array(rows.length),offsets=new Float64Array(rows.length),times=new Float64Array(rows.length);
             const steps=new Float64Array(rows.length);
+            const vasp=engine==='VASP'?getAxis(run,'fs',rows[0]?.step):null;
+            const clock=engine==='LAMMPS' && run.columns.filter(c=>c.key==='time').length===1 ?
+                run.columns.findIndex(c=>c.key==='time' && c.unit):-1;
+            if(vasp?.time && vasp.dt)curve.timeUnit='fs';
+            else if(clock>=0)curve.timeUnit=run.columns[clock].unit;
+            else if(engine==='CP2K' && run.meta?.type==='MD')curve.timeUnit='fs';
             for(let i=0;i<rows.length;i++){
                 const row=rows[i],ref=row.refs?.step ?? row.logRef ?? row.evalRef;
                 steps[i]=row.step ?? NaN;
                 lines[i]=ref?.line ?? row.line ?? NaN;
                 offsets[i]=ref?.start ?? NaN;
-                times[i]=engine==='CP2K'?row.time ?? NaN:NaN;
+                times[i]=(engine==='CP2K'?row.time:vasp?.time?vasp.value(row):clock>=0?row.values?.[clock]:NaN) ?? NaN;
             }
             Object.assign(curve,{name,quantity,unit});
             curve.locator={lines,offsets,times,steps,metric:engine==='LAMMPS'?run.columns[key].key:key};

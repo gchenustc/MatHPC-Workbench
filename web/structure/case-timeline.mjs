@@ -1,5 +1,5 @@
 import {researchUI,resultLabels,convergenceText,prettyNumber} from './research-ui.mjs';
-import {caseHistory,recordCase,caseName,clearCaseHistory,timelineRows,inputSummary,changedParameters,runWarnings} from './case-ledger.mjs';
+import {caseHistory,pointQuantity,recordCase,caseName,clearCaseHistory,timelineRows,inputSummary,changedParameters,runWarnings} from './case-ledger.mjs';
 import {readEvidence,engineFor,restartChecks,diagnoseText,diagnosticLabels} from './case-evidence.mjs';
 import {calculationSource} from './calculation-source.mjs';
 import {metricIdentity,metricNames} from './calculation-summary.mjs';
@@ -39,7 +39,17 @@ export function showCaseTimeline(doc,api,initial={}){
     const inspect=btn(tr('检查异常与续算','Check run and restart'),'timeline-evidence',check);
     const tools=el('div','rs-source-form');
     tools.append(field(tr('当前目录中的文件','File in this folder'),file),field(tr('程序','Engine'),engine),scan);
-    const toolbar=row(inspect,open);
+    const sourceTitle=el('strong','rs-source-title');
+    const sourceToggle=btn(tr('更改来源','Change source'),'timeline-change',()=>{
+        const expanding=tools.hidden;
+        tools.hidden=!expanding;
+        sourceToggle.setAttribute('aria-expanded',String(expanding));
+        sourceToggle.textContent=expanding?tr('收起来源','Hide source'):tr('更改来源','Change source');
+        if(expanding)file.focus();
+    },'plain');
+    const toolbar=row(sourceTitle,sourceToggle,inspect,open);toolbar.classList.add('rs-source-actions');
+    sourceTitle.hidden=sourceToggle.hidden=true;
+    sourceToggle.dataset.glyph='edit';
     const preview=el('div','rs-preview');
     const historyLabel=el('p','rs-sub',tr('文件时间为修改时间，作业状态取自查询时刻。两者均不代表提交时间。','File times show modification. Job status is timestamped at query time. Only a submitted event records submission.'));
     const count=el('span','rs-sub'),reset=btn(tr('清除本机记录','Clear local history'),'timeline-clear',clear,'plain');
@@ -60,10 +70,12 @@ export function showCaseTimeline(doc,api,initial={}){
     function resetDetails(){
         selectionSignal.abort();selectionSignal=new AbortController();
         content.replaceChildren();note();
+        sourceTitle.hidden=sourceToggle.hidden=true;tools.hidden=preview.hidden=false;
+        detail.classList.remove('rs-loaded');detail.scrollTop=0;
     }
     function setWorking(working){
         progress.hidden=cancel.hidden=!working;
-        for(const control of [file,engine,scan,open,inspect,refresh,summary,reset,filter,query])control.disabled=working;
+        for(const control of [file,engine,sourceToggle,scan,open,inspect,refresh,summary,reset,filter,query])control.disabled=working;
         list.inert=working;preview.inert=working;
     }
     async function run(task){
@@ -253,11 +265,13 @@ export function showCaseTimeline(doc,api,initial={}){
         scf:tr('SCF 异常或未对齐','SCF issue or unpaired evidence'),relax:tr('结构优化未确认收敛','Relaxation unconfirmed'),
         overlap:tr('步号重叠，分段查看','Overlapping steps. Runs shown separately.')
     };
-    function readRuns(metric,expected,activeRun){
+    function readRuns(metric,expected,activeRun,retained){
         if(!valid())return;
         run(async s=>{
             resetDetails();
             const name=file.value;
+            const wanted=retained ?? (selected?.name===name?selected.point:undefined);
+            metric??=pointQuantity(wanted);
             note(tr('正在核对所选日志…','Checking the selected log…'));
             const runs=await reader.read({folder,name,engine:engine.value,signature:expected},s,
                 {trace:{segment:'all',metric,locate:true},progress:({loaded,total})=>{
@@ -271,13 +285,23 @@ export function showCaseTimeline(doc,api,initial={}){
                     count:r.count,step:r.step,mtime:r.mtime,failed:r.failed,ended:r.ended,incomplete:r.partial || !r.ended});
             }
             redraw();
-            note(runs.length+' '+tr('个运行段，按原文件顺序。仅在已匹配坐标时定位结构。','runs in file order. Structure links require matching coordinates.'));
+            sourceTitle.textContent=sourceTitle.title=engine.value+' · '+name;
+            sourceTitle.hidden=sourceToggle.hidden=false;tools.hidden=preview.hidden=true;
+            sourceToggle.textContent=tr('更改来源','Change source');sourceToggle.setAttribute('aria-expanded','false');
+            detail.classList.add('rs-loaded');detail.scrollTop=0;
+            note();
             const segments=select('timeline-runs',runs.map(r=>[String(r.segment),labels.segment+' '+r.segment+' · '+r.mode+' · '+r.count]),
-                String(activeRun || initial.point?.run || runs.length));
-            if(!segments.value)segments.value=String(runs.length);
+                String(activeRun || wanted?.run || (selected?.name===name && selected.run) || runs.length));
+            if(!segments.value){
+                segments.value=String(runs.length);
+                if(wanted)note(tr('未找到书签记录的运行段，已显示最后一段。','The bookmarked run is unavailable. Showing the final run.'),true);
+            }
             const trace=el('div','rs-trace-wrap');
             const quantity=select('timeline-measure',metricNames.map(k=>[k,labels[k]]));
-            const chart=btn(tr('读取曲线','Read curve'),'timeline-curve',()=>readRuns(quantity.value,runs[0].signature,+segments.value));
+            let currentPoint;
+            const chart=btn(tr('读取曲线','Read curve'),'timeline-curve',
+                ()=>readRuns(quantity.value,runs[0].signature,+segments.value,currentPoint?.()));
+            chart.dataset.glyph='chart';
             const options=row(field(labels.segment,segments),field(tr('物理量','Quantity'),quantity),chart);
             options.classList.add('rs-runs');
             content.append(options,trace);
@@ -286,6 +310,9 @@ export function showCaseTimeline(doc,api,initial={}){
                 const r=runs[+segments.value-1];
                 const warnings=runWarnings(r,runs[+segments.value-2]);
                 quantity.value=r.curve?.name || metric || 'energy';
+                currentPoint=undefined;
+                chart.classList.remove('primary');
+                quantity.onchange=()=>chart.classList.toggle('primary',quantity.value!==r.curve?.name);
                 if(warnings.length)trace.append(el('p','rs-alert',warnings.map(w=>warningText[w]).join(' · ')));
                 const vals=el('dl','rs-meta');
                 for(const [key,value] of [[labels.step,[r.firstStep,r.step].map(n=>n ?? '—').join(' → ')],
@@ -293,9 +320,13 @@ export function showCaseTimeline(doc,api,initial={}){
                     ...(r.scf?[[labels.scf,convergenceText(r,labels)]]:[]),
                     ...Object.values(r.metrics).map(v=>[metricIdentity(v),prettyNumber(v.value)])])
                     vals.append(el('dt','',key),el('dd','',value));
-                trace.append(vals);
+                const metadata=ref(el('details','rs-step-summary'),'timeline-last');
+                const button=el('summary','',tr('末条记录','Final record')+' · '+labels.step+' '+(r.step ?? '—')+
+                    ' · '+(r.failed?labels.error:r.ended?labels.end:labels.open)+(r.scf?' · '+labels.scf+' '+convergenceText(r,labels):''));
+                metadata.append(button,vals);metadata.open=!r.curve;
+                trace.append(metadata);
                 if(!r.curve)trace.append(el('p','rs-sub',tr('本段未报告所选量，可换一个物理量再读取。','The selected quantity was not reported. Choose another one.')));
-                else showCaseTrace(ui,trace,r,{initial:initial.name===r.name?initial.point:null,signal:selectionSignal.signal,
+                else currentPoint=showCaseTrace(ui,trace,r,{initial:wanted,signal:selectionSignal.signal,
                     open:point=>launch(r.engine,point),mark:point=>{
                         const ok=write({name,engine:r.engine,type:'point',point});redraw();return ok;
                     }});

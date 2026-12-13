@@ -93,3 +93,40 @@ test('case evidence reads bounded snapshots, rejects traversal and closes file s
     await assert.rejects(readEvidence(ctx,'log',s,{max:10,full:true}),e=>e.large);
     assert.equal(calls.filter(k=>k==='structureClose').length,2);
 });
+
+test('preserve a marked row across quantities only for the same source, recording VASP time without closing a step gap',async()=>{
+    const [{curvePoint,pointOnCurve,pointQuantity},,{summarizeCalculation}]=await model;
+    const {caseSignature,collectAnchorHashes}=await import('../web/structure/range-index-cache.mjs');
+    const sample=['vasp.5.4.4','NIONS = 2 IBRION = 0 POTIM = 2.5 NSW = 8',...[2,3,6].flatMap(n=>[
+        '--- Iteration '+n+'( 1) ---','free energy TOTEN = -2 eV','FREE ENERGIE OF THE ION-ELECTRON SYSTEM (eV)',
+        'free energy TOTEN = -'+n+' eV','energy without entropy = -'+n+' energy(sigma->0) = -'+n,
+        'ENERGY OF THE ELECTRON-ION-THERMOSTAT SYSTEM (eV)','kin. lattice EKIN_LAT=0.0 (temperature 303 K)',
+        'total energy ETOTAL = -2 eV','LOOP+: cpu time 1']),''].join('\n');
+    const data=Buffer.from(sample),read=async(at,n)=>data.subarray(at,at+n);
+    const signature=await caseSignature(await collectAnchorHashes(read,data.length));
+    const [run]=await summarizeCalculation('VASP',{size:data.length,read,trace:{segment:'all',locate:true}});
+    run.caseSignature=signature;
+    assert.deepEqual([...run.curve.gaps],[0,0,1]);
+    assert.equal(run.curve.timeUnit,'fs');
+    assert.deepEqual([...run.curve.locator.times],[0,2.5,10]);
+    const point=curvePoint(run,1);
+    assert.equal(pointQuantity(point),'energy');
+    assert.equal(pointOnCurve(run,point),1);
+    assert.equal(pointOnCurve(run,{...point,value:-40}),undefined);
+    assert.equal(pointOnCurve(run,{...point,metric:'temperature',value:300}),1);
+    assert.equal(pointOnCurve(run,{...point,metric:'temperature',signature:undefined}),undefined);
+    const edited=Buffer.from(sample.replace('NSW = 8','NSW = 9'));
+    const replacement=await caseSignature(await collectAnchorHashes(async(i,n)=>edited.subarray(i,i+n),edited.length));
+    assert.notEqual(signature,replacement);
+    assert.equal(pointOnCurve({...run,caseSignature:replacement},point),undefined);
+});
+test('multi-block case signatures use a bounded key and preserve block order',async()=>{
+    const {caseSignature,collectAnchorHashes}=await import('../web/structure/range-index-cache.mjs');
+    const bytes=Buffer.alloc(1024*1024+25,17);
+    const read=async(i,n)=>bytes.subarray(i,i+n);
+    const pieces=await collectAnchorHashes(read,bytes.length),stamp=await caseSignature(pieces);
+    assert.equal(pieces.length,2);assert.match(stamp,/^[0-9a-f]{64}$/);
+    assert.notEqual(stamp,await caseSignature([...pieces].reverse()));
+    assert.equal(await caseSignature([pieces[0]]),pieces[0].hash);
+    assert.equal(await caseSignature([]),undefined);
+});

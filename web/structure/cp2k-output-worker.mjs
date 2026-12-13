@@ -1,5 +1,5 @@
 import {createCp2kIndexer,readCp2kAtoms,readCp2kGeometry,readCp2kScf} from './cp2k-output.mjs';
-import {compareSnapshot,collectAnchorHashes} from './range-index-cache.mjs';
+import {caseSignature,compareSnapshot,collectAnchorHashes} from './range-index-cache.mjs';
 
 const pending=new Map(), blocks=new Map();
 const blockLength=1024*1024;
@@ -59,7 +59,7 @@ self.onmessage=async({data})=>{
           const anchors=await collectAnchorHashes(fetchBytes,size,indexer.offset).catch(()=>[]);
           known={...snapshot,anchors};
         }
-        value={data:lastData,mode,signature:known.anchors.map(anchor=>anchor.hash).join(':')};
+        value={data:lastData,mode,caseSignature:await caseSignature(known.anchors),signature:known.anchors.map(anchor=>anchor.hash).join(':')};
       } catch(error) {
         indexer=known=undefined;
         size=oldSize;blocks.clear();throw error;

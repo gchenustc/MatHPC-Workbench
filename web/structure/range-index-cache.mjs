@@ -84,3 +84,13 @@ export async function compareSnapshot(previous,{size,mtime},read) {
     })) return 'replace';
     return size===previous.size ? 'cached' : 'append';
 }
+
+// A bounded token for bookmarks. Large files can have one server-provided
+// SHA-256 or an ordered set of local 1 MiB SHA-256 values. Always use the
+// same representation as the source reader, and never persist the index.
+export async function caseSignature(anchors) {
+    if(!anchors?.length || anchors.some(a=>!/^[0-9a-f]{64}$/.test(a.hash)))return;
+    if(anchors.length===1)return anchors[0].hash;
+    const content=new TextEncoder().encode(anchors.map(a=>a.hash).join(''));
+    return hex(new Uint8Array(await crypto.subtle.digest('SHA-256',content)));
+}

@@ -167,9 +167,29 @@ export function timelineRows(entries,records){
 export function curvePoint(run,index){
     const c=run.curve,loc=c?.locator;
     if(!loc || !integer(index) || index>=c.x.length || !Number.isFinite(c.y[index]))return;
-    return casePoint({engine:run.engine,run:run.segment,index,step:loc.steps[index],time:loc.times[index],
+    return casePoint({engine:run.engine,run:run.segment,index,step:loc.steps[index],time:run.engine==='CP2K'?loc.times[index]:undefined,
         line:loc.lines[index],offset:loc.offsets[index],size:run.size,mtime:run.mtime,
-        metric:loc.metric,value:c.y[index],evaluations:run.evaluations});
+        signature:run.caseSignature,metric:loc.metric,value:c.y[index],evaluations:run.evaluations});
+}
+const metricNamesByKey=new Map(Object.entries({
+    toten:'energy',potential:'energy',pe:'energy',etotal:'energy',volume:'volume',vol:'volume',
+    pressure:'pressure',press:'pressure',temperature:'temperature',temp:'temperature',
+    magTotal:'moment',magNorm:'moment',mullikenMax:'moment',hirshfeldMax:'moment',
+    forceMax:'force',maxForce:'force',fmax:'force'
+}));
+export const pointQuantity=point=>metricNamesByKey.get(point?.metric);
+export function pointOnCurve(run,bookmark){
+    const point=casePoint(bookmark);
+    if(!point || point.run!==run.segment)return;
+    const actual=curvePoint(run,point.index);
+    if(!actual)return;
+    // A deliberate change of plotted quantity can keep the same row if
+    // the source digest and its physical record locator still agree.
+    if(point.metric!==actual.metric){
+        if(!point.signature || (!point.line && point.offset==null && point.step==null))return;
+        delete point.value;
+    }
+    return matchesPoint(point,actual)?point.index:undefined;
 }
 export function runWarnings(row,previous){
     const warnings=[];

@@ -352,6 +352,10 @@ function readScientificFocus(value) {
         for(const key of ['time','step','value'])if(Number.isFinite(value[key]))target[key]=value[key];
         if(target.line==null && target.offset==null && target.step==null && target.value==null)return null;
         if(typeof value.metric==='string' && /^[a-zA-Z][\w.-]{0,40}$/.test(value.metric))target.metric=value.metric;
+        if(value.signature!=null){
+            if(typeof value.signature!=='string' || !/^[0-9a-f]{64}$/.test(value.signature))return null;
+            target.signature=value.signature;
+        }
         if(value.evaluations===true && value.engine==='CP2K')target.evaluations=true;
         if(['frame','raw'].includes(value.action))target.action=value.action;
         return target;

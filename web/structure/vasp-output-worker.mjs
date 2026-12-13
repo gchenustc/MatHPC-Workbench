@@ -1,11 +1,11 @@
 import {parseOutcar,outcarBatch,matchOszicar,readIndexedForceOrMoment,readIndexedCell,readOutcarScf,readOutcarExcerpt} from './vasp-output.mjs';
-import {readIndex,writeIndex,compareSnapshot,collectAnchorHashes} from './range-index-cache.mjs';
+import {caseSignature,readIndex,writeIndex,compareSnapshot,collectAnchorHashes} from './range-index-cache.mjs';
 import {ionicStepCandidates} from './vasp-frame-link.mjs';
 
 const blockSize = 1024*1024;
 // Earlier cached runs did not retain termination evidence. A content hash
 // alone cannot establish whether the old parser captured those lines.
-const outcarIndexRevision=2;
+const outcarIndexRevision=3;
 const chunks = new Map(), blocks = new Map();
 const channels = ['force','mx','my','mz'];
 let serial = 0, size = 0, output, scanning, atomic, memory;
@@ -149,7 +149,7 @@ self.onmessage = async ({data}) => {
                     memory={...snapshot,output,anchors,outcarIndexRevision};
                     if (persistent && anchors.length) void writeIndex(data.cacheKey,memory);
                 }
-                value={scanned:output.records.length,mode};
+                value={scanned:output.records.length,mode,signature:await caseSignature(memory?.anchors)};
             } finally { scanning=null; }
         } else if (action==='cancelOpen') {
             scanning?.abort(Error('已停止索引，保留已读取的数据。')); value=true;

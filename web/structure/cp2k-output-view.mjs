@@ -188,7 +188,7 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
   const caseControls=caseLink?.controls(doc,()=>{
     const pick=caseSource();
     if(pick)return rowPoint('CP2K',+runSelect.value+1,pick.ordinal,pick.source,
-      {size:main.version.size,mtime:main.version.mtime,evaluations:pick.evaluations});
+      {size:main.version.size,mtime:main.version.mtime,signature:main.version.caseSignature,evaluations:pick.evaluations});
   });
   const rawRecord=el('details','rs-raw-record'), rawBody=el('pre','vout-raw'), rawHeading=el('summary','','核对原文');
   rawBody.dataset.rdtVerbatim='';
@@ -198,7 +198,7 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
     const pick=caseSource();
     rawRecord.hidden=!pick || !main?.readRecord;
     if(rawRecord.hidden || !rawRecord.open){rawKey=undefined;rawTicket++;rawBody.textContent='';return;}
-    const key=[main.version.size,main.version.mtime,pick.ref.start].join(':');
+    const key=[main.version.size,main.version.mtime,main.version.caseSignature,pick.ref.start].join(':');
     if(key===rawKey)return;
     const token=++rawTicket;
     rawKey=key;
@@ -216,7 +216,7 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
     const run=main.data.runs[target.run-1];
     const source=(target.evaluations?run?.evaluations:run?.rows)?.[target.index];
     const candidate=rowPoint('CP2K',target.run,target.index,source,{metric:target.metric,
-      size:main.version.size,mtime:main.version.mtime,evaluations:target.evaluations});
+      size:main.version.size,mtime:main.version.mtime,signature:main.version.caseSignature,evaluations:target.evaluations});
     if(!matchesPoint(target,candidate))return caseLink?.missing();
     runSelect.value=String(target.run-1);
     changeDataset({mode:target.evaluations?'evaluations':'steps'});

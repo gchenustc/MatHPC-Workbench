@@ -2,6 +2,7 @@ export const plotColors = ['#417fdb','#d7763e','#228f75','#a364c9','#bb5a75','#7
 const fmt = n => Number(n.toPrecision(6)).toString();
 // Keep distinct, nearly equal time or energy labels distinguishable on screen.
 // Formatting never changes the data range, nearest-record search or DAT export.
+export {labels as distinctTickLabels};
 function labels(values) {
     const count=new Set(values).size;
     for (const precision of [6,8,10,12,15,17]) {

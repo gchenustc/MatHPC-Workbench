@@ -21,6 +21,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 
 const web = path.resolve(__dirname, '../web');
 const fixtureVersion=process.env.RDT_DOC_SCREENSHOTS ? require('node:fs').readFileSync(path.resolve(__dirname,'../VERSION'),'utf8').trim() : '91.2.3';
+const spectralInputs=process.env.RDT_FLOWS_ONLY==='spectra'?Object.keys(require('./spectra-fixtures.cjs').files).map(n=>'/fixture/'+n):[];
 const sid = 'structure-fixture';
 const root = '/fixture';
 const source = `${root}/XDATCAR`;
@@ -421,7 +422,7 @@ function fixture() {
                             reply(res,'application/json',JSON.stringify({error:'文件不存在'}));return;
                         }
                         assert.ok([lammpsLog,lammpsDump,renamedDump,lammpsNoTime,source,slabPath,largePath,crowdedPath,outsidePath,outcarPath,oszicarPath,altOutcar,
-                            linkPath,refOutcar,noCellPath,pdbRoundtrip,recoveryOrdinalPath,pickPath,overlapPath,flaggedPath,crossingPath,...Object.keys(electronicFiles),...Object.keys(cp2kFiles)].includes(args.path),'unexpected structureStat path '+args.path);
+                            linkPath,refOutcar,noCellPath,pdbRoundtrip,recoveryOrdinalPath,pickPath,overlapPath,flaggedPath,crossingPath,...spectralInputs,...Object.keys(electronicFiles),...Object.keys(cp2kFiles)].includes(args.path),'unexpected structureStat path '+args.path);
                         const gate = args.path===holdRead?.path ? holdRead : null;
                         if (gate) await gate.promise;
                         const token = args.path === largePath && ++largeStats > 1 ? 'b' : 'a';
@@ -435,7 +436,7 @@ function fixture() {
                         break;
                     }
                     case 'structureChunk': {
-                        assert.ok([lammpsLog,lammpsDump,renamedDump,lammpsNoTime,source, slabPath, largePath,outcarPath,oszicarPath,altOutcar,linkPath,refOutcar,noCellPath,recoveryOrdinalPath,...Object.keys(electronicFiles),...Object.keys(cp2kFiles)].includes(args.path));
+                        assert.ok([lammpsLog,lammpsDump,renamedDump,lammpsNoTime,source, slabPath, largePath,outcarPath,oszicarPath,altOutcar,linkPath,refOutcar,noCellPath,recoveryOrdinalPath,...spectralInputs,...Object.keys(electronicFiles),...Object.keys(cp2kFiles)].includes(args.path));
                         assert.equal(args.source, (args.path === largePath && largeStats > 1 ? 'b' : 'a').repeat(64));
                         const bytes = Buffer.from(files.get(args.path));
                         assert.equal(args.size, bytes.length);

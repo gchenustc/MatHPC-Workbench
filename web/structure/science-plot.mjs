@@ -33,7 +33,7 @@ export function sciencePlot(ui,{onPick,onHover,key='science-chart',signal}={}){
         if(!(xmax>xmin && ymax>ymin && r>l && b>t))return;
         const px=x=>l+(x-xmin)/(xmax-xmin)*(r-l),py=y=>b-(y-ymin)/(ymax-ymin)*(b-t);
         const xx=x=>xmin+(x-l)/(r-l)*(xmax-xmin),yy=y=>ymin+(b-y)/(b-t)*(ymax-ymin);
-        geom={l,r,t,b,px,py,xx,yy,xmin,xmax,ymin,ymax};
+        geom={l,r,t,b,px,py,xx,yy,xmin,xmax,ymin,ymax,w,h};
         ctx.font='12px "Segoe UI","Microsoft YaHei UI",sans-serif';
         ctx.fillStyle=ink;ctx.fillText(yLabel,6,10,w-12);
         ctx.textAlign='center';ctx.fillText(xLabel,(l+r)/2,h-10,r-l);
@@ -94,7 +94,13 @@ export function sciencePlot(ui,{onPick,onHover,key='science-chart',signal}={}){
         scheduled=win.requestAnimationFrame(()=>{scheduled=0;if(model && canvas.clientWidth)paintCanvas(canvas,paint);});
     }
     function nearest(e){
-        if(!geom || !model)return;
+        if(!model||!canvas.clientWidth||!canvas.clientHeight)return;
+        // Clicking immediately after changing a channel can beat the next animation frame.
+        if(!geom||geom.w!==canvas.clientWidth||geom.h!==canvas.clientHeight){
+            if(scheduled)win.cancelAnimationFrame(scheduled);
+            scheduled=0;paintCanvas(canvas,paint);
+            if(!geom)return;
+        }
         const rect=canvas.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;
         const {l,r,t,b,px,py}=geom;
         if(x<l-6 || x>r+6 || y<t-6 || y>b+6)return;

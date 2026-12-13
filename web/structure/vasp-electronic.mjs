@@ -185,7 +185,8 @@ function projectionValues(row,columns) {
         return weight;
     });
 }
-function projectionParser({bands,ions,orbital,indexed=false,compactLimit=32*1048576}) {
+function projectionParser({bands,ions,orbital,indexed=false,verifyOccupations=false,verifyWeights=false,spinor=false,compactLimit=32*1048576}) {
+    let factors=spinor||bands.spin===2?[1]:[1,2,.5];
     const {nk,nb,spin,points,energies}=bands;
     const weights=Array.from({length:spin},()=>new Float32Array(nk*nb)), selectedIons=new Set(ions);
     let record,allColumns,header,columns,indices,nions,step=-1,band=-1,expected=0,value=0,passed=0,table=0;
@@ -205,6 +206,11 @@ function projectionParser({bands,ions,orbital,indexed=false,compactLimit=32*1048
             if (k) {
                 step++;band=-1;columns=0;
                 const index=step%nk, xyz=numbers(k[2].replace(/(\d)-(?=\d)/g,'$1 -'));
+                if(verifyWeights){
+                    const w=token(/\bweight\s*=\s*(\S+)/i.exec(line)?.[1]);
+                    if(!Number.isFinite(w)||Math.abs(w-points[index][3])>Math.max(1e-6,Math.abs(w)*1e-5))
+                        throw Object.assign(Error('kWeights'),{problem:'kWeights'});
+                }
                 check(step<nk*spin && Number(k[1])===index+1 && xyz.length===3 &&
                     xyz.every((x,j)=>close(x,points[index][j],3e-5)),'PROCAR 的 k 点坐标或自旋顺序与 EIGENVAL 不匹配。');
                 return;
@@ -215,6 +221,14 @@ function projectionParser({bands,ions,orbital,indexed=false,compactLimit=32*1048
                 check(step>=0 && Number(b[1])===band+1 && band<nb &&
                     close(token(b[2]),energies[Math.floor(step/nk)][(step%nk)*nb+band],0.002),
                     'PROCAR 与 EIGENVAL 的能量或能带编号不匹配。');
+                if(verifyOccupations){
+                    const match=/\bocc\.?\s+(\S+)/i.exec(line);
+                    if(match){
+                        const actual=token(match[1]),expected=bands.occupations[Math.floor(step/nk)][(step%nk)*nb+band];
+                        factors=factors.filter(x=>Math.abs(x*expected-actual)<=.005);
+                        if(!factors.length)throw Object.assign(Error('occupationMismatch'),{problem:'occupationMismatch'});
+                    }
+                }
                 return;
             }
             if (band<0 || expected>nions) return;
@@ -346,7 +360,10 @@ export async function parseElectronicSource(format,{size,read,progress,config={}
         ['procar','procar-index'].includes(format) ? projectionParser({...config,indexed:format==='procar-index'}) : null;
     if (!plain && !iterator && !project) throw Error('未知电子结构文件类型。');
     function feed(line,start,end) {
-        if (done) return;
+        if (done) {
+            if(config.strict&&line?.trim())throw Object.assign(Error('trailing'),{problem:'trailing'});
+            return;
+        }
         if (plain) lines.push(line);
         else if (project) project.accept(line,start,end);
         else {
@@ -410,10 +427,10 @@ function parseKpoints(lines) {
     const count=Number(lines[1]?.trim()), coordinates=lines[3]?.trim().toLowerCase()[0];
     check(positive(count) && count>=2 && ['r','c','k'].includes(coordinates),'KPOINTS 的线模式、点数或坐标格式无效。');
     const ends=lines.slice(4).filter(line=>line.trim() && !/^\s*[!#]/.test(line)).map(line=>{
-        const match=/^\s*(\S+)\s+(\S+)\s+([^\s!#]+)\s*(?:[!#]\s*)?(.*?)\s*$/.exec(line);
+        const match=/^\s*(\S+)\s+(\S+)\s+([^\s!#]+)\s*(.*?)\s*$/.exec(line);
         const point=match?.slice(1,4).map(token);
         check(point && finite(point),'KPOINTS 高对称路径坐标无法读取。');
-        const label=match[4].replace(/\\?gamma|Γ|γ/i,'Γ');
+        const label=match[4].replace(/^[+-]?\d+(?:\.\d*)?(?:[eEdD][+-]?\d+)?(?:\s+|$)/,'').replace(/^[!#]\s*/,'').replace(/\\?gamma|Γ|γ/i,'Γ');
         return {point,label:label.slice(0,40)};
     });
     check(ends.length>=2 && ends.length%2===0,'KPOINTS 的线段端点必须成对。');
@@ -463,11 +480,37 @@ export function bandPath(bands,path,structure) {
     return {positions,ticks,directions,gaps:expected.map(row=>row.split),axis:'k 路径 (Å⁻¹)',kind:'line',warning:''};
 }
 
-export function observedGap(bands,path,{noncollinear=false}={}) {
+// Some scalar EIGENVAL writers report occupations per spin state (one
+// instead of two for a filled band). Only adopt that convention when the
+// independently stated electron count agrees with the weighted occupancies.
+export function fullOccupation(bands,noncollinear=false,weightedOnly=false){
+    if(bands.spin===2||noncollinear)return 1;
+    if(!(bands.electrons>0)||bands.source==='procar')return 2;
+    const occ=bands.occupations[0];
+    let total=0,weight=0,unit=0,all=true;
+    for(let k=0;k<bands.nk;k++){
+        const w=bands.points[k][3];
+        if(!Number.isFinite(w)||w<0)return 2;
+        if(weightedOnly&&w===0)continue;
+        let charge=0;
+        for(let i=k*bands.nb;i<(k+1)*bands.nb;i++){
+            if(occ[i]>1.005||occ[i]<-.005)return 2;
+            if(occ[i]>=.995)unit++;
+            charge+=occ[i];
+        }
+        if(Math.abs(2*charge-bands.electrons)>1e-3)all=false;
+        weight+=w;total+=w*charge;
+    }
+    if(!unit)return 2;
+    const verified=weight>0?Math.abs(2*total/weight-bands.electrons)<=Math.max(.0005,2e-6*bands.nb):all;
+    return verified?1:2;
+}
+export function observedGap(bands,path,{noncollinear=false,weightedOnly=false}={}) {
     const scope=path.kind==='line' ? '所绘 k 路径' : path.kind==='grid' ? '所采 k 点网格' : 'EIGENVAL 采样点';
-    const full=bands.spin===2 || noncollinear ? 1 : 2, tolerance=0.005;
+    const full=fullOccupation(bands,noncollinear,weightedOnly), tolerance=0.005;
     let valence,conduction,direct,partial,partialCount=0;
     for (let k=0;k<bands.nk;k++) {
+        if(weightedOnly&&bands.points[k][3]===0)continue;
         let atValence,atConduction;
         for (let spin=0;spin<bands.spin;spin++) for (let b=0;b<bands.nb;b++) {
             const i=k*bands.nb+b, e=bands.energies[spin][i], occupation=bands.occupations[spin][i];

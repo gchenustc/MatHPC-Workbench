@@ -73,12 +73,15 @@ export function curveSvg(curve,px,py,k,{lineWidth=1.65*k,markers:showPoints=fals
     const parts=[],markers=[];
     let bucket=[],col=-1,open=false,segmentCount=0,last;
     function keep(point) {
+        if(!Number.isFinite(px(point.x))||!Number.isFinite(py(point.y))){finish();return;}
         parts.push((open ? 'L' : 'M')+px(point.x).toFixed(2)+' '+py(point.y).toFixed(2));
-        if (showPoints) markers.push(dot(point));
+        if (showPoints && !curve.radii) markers.push(dot(point));
         open=true;segmentCount++;last=point;
     }
     function dot(p) {
-        return '<circle cx="'+px(p.x).toFixed(2)+'" cy="'+py(p.y).toFixed(2)+'" r="'+(2.6*k)+'" fill="'+color+'"/>';
+        const size=curve.radii ? curve.radii[p.i] : 2.6;
+        if(!Number.isFinite(size)||size<=0)return '';
+        return '<circle cx="'+px(p.x).toFixed(2)+'" cy="'+py(p.y).toFixed(2)+'" r="'+(Math.min(32,size)*k).toFixed(3)+'" fill="'+color+'"/>';
     }
     function flush() {
         for (const p of [...new Set(bucket)].sort((a,b)=>a.i-b.i)) keep(p);
@@ -87,6 +90,16 @@ export function curveSvg(curve,px,py,k,{lineWidth=1.65*k,markers:showPoints=fals
     function finish() {
         if (segmentCount===1 && !showPoints) markers.push(dot(last));
         segmentCount=0;open=false;
+    }
+    // Scatter distributions must never gain a connecting line. Weighted points
+    // are sampled per row, even for overlapping x coordinates.
+    if(curve.pointsOnly || showPoints&&curve.radii){
+        for(let i=0;i<x.length;i++){
+            if(!Number.isFinite(x[i])||!Number.isFinite(y[i]))continue;
+            if(clipWidth && (px(x[i]) < -40*k || px(x[i]) > clipWidth+40*k))continue;
+            markers.push(dot({x:x[i],y:y[i],i}));
+        }
+        if(curve.pointsOnly)return markers.join('');
     }
     for (let i=0;i<x.length;i++) {
         if (!Number.isFinite(x[i]) || !Number.isFinite(y[i]) || gaps?.[i]) {

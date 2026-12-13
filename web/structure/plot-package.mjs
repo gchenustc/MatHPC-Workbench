@@ -48,12 +48,33 @@ function endpoints(errors){
     if(!out.x && !out.y)fail();
     return out;
 }
+function annotations(value){
+    const result={};
+    for(const key of ['xTicks','vlines','hlines']){
+        const list=value?.[key];
+        if(list==null)continue;
+        if(!Array.isArray(list)||list.length>1200)fail();
+        if(!list.length)continue;
+        let last=-Infinity;
+        result[key]=list.map(t=>{
+            if(!Number.isFinite(t?.value))fail();
+            if(key==='xTicks'){
+                if(t.value<=last)fail();
+                last=t.value;
+                return {value:t.value,label:label(t.label,80)};
+            }
+            return {value:t.value,...(color(t.color)?{color:t.color}:{})};
+        });
+    }
+    return Object.keys(result).length?{axisAnnotations:result}:{};
+}
 function plotMeta(model){
     const guides=model.guides||[],regions=model.regions||[];
     if(!Array.isArray(guides) || !Array.isArray(regions) || guides.length+regions.length>12000)fail('packageSize');
     const markColor=c=>color(c)?{color:c}:{};
     return {
         title:label(model.title),note:label(model.note),xLabel:label(model.xLabel),yLabel:label(model.yLabel),
+        ...annotations(model.axisAnnotations),
         guides:guides.filter(g=>Number.isFinite(g?.x)).map(g=>({x:g.x,...markColor(g.color)})),
         regions:regions.filter(r=>Number.isFinite(r?.lo) && Number.isFinite(r?.hi) && r.lo<r.hi)
             .map(r=>({lo:r.lo,hi:r.hi,...markColor(r.color)}))
@@ -61,13 +82,15 @@ function plotMeta(model){
 }
 function describe(c,i){
     return {file:dataName(i),label:label(c.label,180),color:color(c.color)?c.color:plotPalette[i%plotPalette.length],
+        ...(c.pointsOnly===true?{pointsOnly:true}:{}),...(c.radii?{radii:true}:{}),
         dash:!!c.dash,markers:!!c.markers,errors:endpoints(c.errors)};
 }
 function datColumns(c){
-    return ['x','y','break_before',...['x','y'].flatMap(a=>c.errors?.[a]?[a+'_minus',a+'_plus']:[])];
+    return ['x','y','break_before',...['x','y'].flatMap(a=>c.errors?.[a]?[a+'_minus',a+'_plus']:[]),...(c.radii?['marker_radius']:[])];
 }
 function makeData(c){
     if(c.x.length!==c.y.length || c.gaps && c.gaps.length!==c.x.length)fail();
+    if(c.radii&&c.radii.length!==c.x.length)fail();
     validateErrors(c);
     const data=['# '+datColumns(c).join('\t')+'\n'];
     const value=n=>Number.isFinite(n)?String(n):'NaN';
@@ -77,6 +100,10 @@ function makeData(c){
         for(const key of ['x','y']){
             const err=c.errors?.[key];
             if(err)chunk+='\t'+value(err.minus[i])+'\t'+value(err.plus[i]);
+        }
+        if(c.radii){
+            if(!Number.isFinite(c.radii[i])||c.radii[i]<0||c.radii[i]>32)fail();
+            chunk+='\t'+value(c.radii[i]);
         }
         chunk+='\n';
         if(chunk.length>65536){data.push(chunk);chunk='';}
@@ -94,7 +121,8 @@ export async function plotArchive(model,settings){
     const plot=plotMeta(model),cfg=plotSettings(settings);
     if(curves.some(c=>!c.x.length))fail('empty');
     const series=curves.map((c,i)=>({...describe(c,i),rows:c.x.length}));
-    const config={format,version:1,settings:cfg,plot,series};
+    const extended=plot.axisAnnotations||series.some(c=>c.pointsOnly||c.radii);
+    const config={format,version:extended?2:1,settings:cfg,plot,series};
     const payload=[];
     let sum=0;
     function put(name,text){
@@ -106,7 +134,7 @@ export async function plotArchive(model,settings){
     }
     put('figure.json',JSON.stringify(config,null,2)+'\n');
     put('figure.svg',publicationSvg({...plot,curves},cfg));
-    put('README.txt',intro);
+    put('README.txt',extended?intro.replace('package v1','package v2')+'\nA marker_radius column preserves projected marker sizes. Axis annotations and scatter modes are stored in figure.json.\n':intro);
     curves.forEach((c,i)=>put(dataName(i),makeData(c)));
     const rows=[];
     for(const file of payload)rows.push(await hash(file.bytes)+'  '+file.name);
@@ -160,6 +188,7 @@ function parseData(bytes,entry,index){
         d.minus=new Float64Array(n);d.plus=new Float64Array(n);
         data.push(d.minus,d.plus);
     }
+    if(c.radii){c.radii=new Float64Array(n);data.push(c.radii);}
     let cursor=header.length;
     for(let i=0;i<n;i++){
         const end=source.indexOf('\n',cursor);
@@ -174,6 +203,7 @@ function parseData(bytes,entry,index){
         cursor=end+1;
     }
     if(cursor!==source.length)fail();
+    if(c.radii&&c.radii.some(v=>!Number.isFinite(v)||v<0||v>32))fail();
     validateErrors(c);
     for(const axis of ['x','y']){
         const d=c.errors?.[axis];
@@ -193,8 +223,9 @@ export async function readPlotArchive(buffer){
         for(const [name,d] of files)if(name!=='SHA256SUMS')lines.push(await hash(d)+'  '+name);
         if(decoder.decode(checks)!==lines.join('\n')+'\n')fail('packageDigest');
         const {format:f,version,plot,series,settings}=JSON.parse(decoder.decode(files.get('figure.json')));
-        if(f!==format || version!==1 || !Array.isArray(series) || series.length+4!==files.size ||
+        if(f!==format || ![1,2].includes(version) || !Array.isArray(series) || series.length+4!==files.size ||
             series.some(e=>!Number.isSafeInteger(e.rows) || e.rows<1) || series.reduce((n,e)=>n+e.rows,0)>maxPoints)fail();
+        if(version===1&&(plot?.axisAnnotations||series.some(c=>c.pointsOnly||c.radii)))fail();
         const curves=series.map((s,i)=>parseData(files.get(dataName(i)),s,i));
         const model={...plotMeta(plot),curves,kind:'figure',restored:true},cfg=plotSettings(settings);
         publicationSvg(model,cfg);

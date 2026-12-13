@@ -13,6 +13,7 @@ const descriptions = {
   hbond:'显示氢键，统计轨迹占据率',
   electronic:'导入 Multiwfn 电荷、键级和弱相互作用',
   density:'对齐密度网格，查看差分和积分',
+  spectra:'计算电子结构、局域成键和声子，联动原子与周期键',
   environment:'识别局部环境，比较参考帧并定位候选变化帧。',
   network:'识别分子、团簇和环，跟踪成断键，同步观察日志曲线并检查 MD 平衡性。',
   compare:'对齐帧或时间，比较两组原子位置'
@@ -31,6 +32,7 @@ const shapes = {
   hbond:'M8 17A3 3 0 1 1 2 17A3 3 0 1 1 8 17 M22 7A3 3 0 1 1 16 7A3 3 0 1 1 22 7 M8 15L9 14 M11 12.5L13 11 M15 9.5L16 9',
   electronic:'M7 12C1 5 6 0 13 6S24 20 16 19S10 15 7 12 M17 12C23 5 18 0 11 6S0 20 8 19S14 15 17 12 M11.5 12H12.5',
   density:'M12 2L2 8L12 14L22 8Z M2 12L12 18L22 12 M2 16L12 22L22 16 M8 8H16 M12 6V10',
+  spectra:'M3 18V6 M4 15C10 15 9 4 12 4S15 15 21 15 M7 20H21 M12 8V19',
   environment:'M4 8L12 3L20 8L20 16L12 21L4 16Z M12 3L12 21 M4 8L20 16 M4 16L20 8 M8 12A4 4 0 1 0 16 12A4 4 0 1 0 8 12',
   network:'M3 8L9 4L15 8L15 16L9 20L3 16Z M15 8L21 5 M15 16L21 19 M3 8L9 12L3 16 M9 12L15 8',
   compare:'M9 4H3V20H9Z M15 4H21V20H15Z M12 3V21'

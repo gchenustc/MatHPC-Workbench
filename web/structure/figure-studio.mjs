@@ -132,6 +132,12 @@ export function showFigureStudio(doc,model,save,parent=doc.body,restored) {
             const dash=input('checkbox','series-dash',{checked:!!c.dash}),points=input('checkbox','series-points',{checked:!!c.markers});
             const line=row(active,picker,name);
             const options=row(field(tr('虚线','Dashed'),dash),field(tr('数据点','Markers'),points));
+            if(c.pointsOnly){
+                points.checked=c.markers=true;
+                points.disabled=dash.disabled=true;
+                dash.checked=c.dash=false;
+                options.replaceChildren(el('span','rs-sub',tr('独立散点，无连线','Scatter points, no connecting line')));
+            }
             const axes=['x','y'].filter(a=>c.errors?.[a]).join(', ').toUpperCase();
             if(axes)options.append(el('span','rs-has-bars','± '+axes));
             for (const [control,label] of [[active,tr('绘制','Plot')],[picker,tr('颜色','Color')],[name,tr('名称','Name')]]) control.setAttribute('aria-label',label+' '+(i+1));
@@ -246,7 +252,7 @@ export function showFigureStudio(doc,model,save,parent=doc.body,restored) {
         } catch {notes(messages.storage,true);}
     },'plain');
     function reset() {
-        fill(restored || defaultPlot);
+        fill(restored || {...defaultPlot,...model?.initialAxes});
         curves=base.map(c=>({...c}));
         for (const [k,n] of Object.entries(labels)) n.value=original[k];
         styleName.value='';include.checked=agree.checked=false;choose.disabled=true;

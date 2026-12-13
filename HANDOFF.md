@@ -2,6 +2,19 @@
 
 ## 当前迭代 · 2026-12-13
 
+### 内置材料分析与局部迁移验收
+
+- 沿用 2.2.0，上一桌面源码为 `adef96e`。当前安装以 `RemoteDrive/RemoteDrive-Term-App/LOCAL-SOURCE-COMMIT.txt` 为准，GitHub 发布记录未改。中英文 README、界面及测试随源码更新。用户暂停的手册与配图继续保留，等明确发布指令再合并发布说明和改版本。
+- 本地或文件 → 材料分析，结构工作台 → 分析 → 相互作用 → 成键、能带与热力学。`spectra-view / spectra-io / spectra-worker` 负责结果导入和图表，`native-controls / native-compute-io / native-compute-worker / native-results` 负责本地计算。通过既有目录、文件范围读取和另存接口传送用户选择的数据，计算 Worker 不接触账户和 RPC。取消任务终止对应线程。结构标记在 `spectra-link`，不改结构、历史与导出。DAT、图包及输入模板只写本机，不上传或提交作业。没有新增 Java、RPC、IPC 通道或外部科学程序调用。
+- 电子结构。可打开 VASPKIT 能带、投影、态密度表或直接处理 EIGENVAL、PROCAR、DOSCAR。支持采样带隙、轨道筛选、积分、带权高斯 DOS、第一布里渊区和路径模板。注意费米能、电子数与自旋占据口径，网格积分及其带隙排除零权重路径。轨道来源、原子顺序和 k 点须可配对。示例路径需用户核对，模板不含赝势。
+- COHP。支持 COHPCAR、ICOHPLIST 和 lobsterout、跨胞键和轨道对。内置计算用正交局域 `*_hr.dat`、可选同名 `*_wsvec.dat`、结构、能量基准和轨道归属。中心只给归属建议。自旋分开需核对两份输入顺序。这不包含从 WAVECAR 重建 PAW 投影。请勿把局域模型的结果当成 LOBSTER 的逐项等价输出。
+- 声子。生成位移结构与静态力模板，读取位移 YAML 与配对的 vasprun.xml、第一类 FORCE_SETS 或文本 FORCE_CONSTANTS。求简谐色散、振动、投影 DOS 和热力学。完整原胞 BORN 张量仅适用于 Γ 点方向修正。外部 mesh.yaml 检查平移等价重复点、统一偏移和总权重。QHA 需至少五组匹配的体积、结构和热力学数据，支持 Vinet 和三阶 Birch–Murnaghan，不在失去有效极小值时外推。
+- 回归。Node 共 491 项，481 通过，10 项外部样本或环境检查跳过。另测隔离 SFTP 回环。Edge 完整 40 组、12 种尺寸及缩放、7 个桌面页面及独立分析视图。使用 `RDT_PHASE3_ONLY=1` 与 `RDT_FLOWS_ONLY=materials`、`spectra`、`ph`、`em`、`plot` 分别验收。公开算例的独立参考包括硅 252 个频率最大误差 2.902e-7 THz、11 体积在 0 和 5 GPa 的 Gibbs 能最大误差 2.424e-6 eV/胞以内，硅局域模型四条 ICOHP 与独立 LAPACK 结果相差不超过 4.928e-10 eV。公开样本与生成结果不进 Git。
+- Rust → WebAssembly 首轮和复测均停止在开发原型。参见 [实验和验收规则](tools/wasm-matrix/README.md)。11 组公开输入，每轮 6897 个复厄米矩阵、110979 个频率，数值通过。两组重色散只节省约 8% 至 14%，网格耗时增加约 22% 至 24%。没有一项重任务达到耗时或峰值内存减少 25% 的门槛。保留正式 JS Worker，产品无 Rust/Wasm 求解模块和相关运行依赖。用户要求收益不明显时停止。没有新证据与明确指令勿扩展迁移。
+- 体积另行评估。独立 Windows x64 Tauri 2.13.1 最小壳及加载器约 3.50 MiB，依赖系统 WebView2。仅验证本机加载及销毁宿主窗口。生产仍是 Electron。维持 Java 与 91 个 RPC 兼容面，未进行整套改写。本机工程根目录的《MatHPC-Rust原型实测.html》与《MatHPC-Rust实测数据.json》包含两次实测和独立体积估算。
+
+### 上一阶段的界面与算例工作
+
 - 材料分析第三、四阶段，延续 2.2.0。安装前的桌面提交为 `ae38c3d`。新安装以 `RemoteDrive/RemoteDrive-Term-App/LOCAL-SOURCE-COMMIT.txt` 为准，桌面入口仍为 MatHPC Workbench。源代码和中英文 README 在 `lammps-work`。不要推送、改版本、写 CHANGELOG 或更新手册和截图，等用户明确要求。
 
 - 结构工作台 → 显示。剖切与局部观察用 `visual/section` 的倒易法向或实空间法向，逐镜像判断原子中心，保留完整可见键。科研图片标注用 `visual/illustration`，六种标注支持画面定位或可追踪的原子锚点，纳入历史、会话和图片。正交比例尺用于定量，透视比例尺是参考值。导出 → 动画在独立场景渲染，见 `movie-view / visual/movie-*`。仅在点击保存时写入本机 WebM 或 APNG，最多 3600 帧、128 MiB。大文件优先降低帧数和尺寸。

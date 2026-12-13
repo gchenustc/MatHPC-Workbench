@@ -7,6 +7,7 @@ import {collectSparseBonds,bondImagePlacement, imageAtomShown, mountViewport, PR
 import {coordinateTransform, crystalLayer, knownPeriodicAxes, MAX_DISPLAY_OFFSET, mirrorAtomSample, moveAtom, periodicBoundaryImages, resizeSupercell,
   periodicDisplayRegion, SINGLE_CELL_RANGE, transformCell, validatePeriodicRange, wrapPeriodic} from './geometry-edit.mjs';
 import {sub, dot, cross, norm, isAngstrom, findBonds, pairKey, pairCutoff, imagePosition, measurementPoints, ATOM_BOND_LIMIT, MAX_BONDS} from './visual/bonds.mjs';
+import {mountSpectraLink} from './spectra-link.mjs';
 import {findNeighbors, coordinationPolyhedron, POLYHEDRON_LIMIT} from './visual/coordination.mjs';
 import {displayRadius, elementStyle, constraintState, matchingAtoms, editConstraints, CONSTRAINTS, hasFixedAxis, FIXED_OUTLINE_COLOR} from './visual/elements.mjs';
 import {DEFAULT_DECIMALS, MAX_DECIMALS} from './precision.mjs';
@@ -1600,6 +1601,10 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       el('p','swb-hint','从同目录选择 CHGCAR、CHG 或 CUBE。比较总电子密度，查看正负等值面、切片与平面平均。'),
       chooseField,feedback);
   }
+  const spectraLink=mountSpectraLink({doc,root,el,button,active,api:source.researchApi,refresh:renderVisual,
+    getPick:()=>({bond:wrapForDisplay(active()).moved ? null : selectedBond,site:selected}),
+    prepare:()=>{stopPlayback();clearScrub();return Boolean(active()&&!loading&&!editReview);}});
+  const spectraPanel=spectraLink?.panel;
   const comparison = mountComparison({...mountControls,offline,available:() => count,current:() => ordinal,
     read:readAdjustedFrame,openExternal:source.openComparison,stepAt:source.stepAt,nearestStep:source.nearestStep,
     adjustExternal:frame => frame.lammps ? applyLammpsSettings(frame,lammpsSettings) : frame,save:onExportAnalysis,
@@ -1666,7 +1671,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const analysisGroups=[
     ['structure','结构','观察当前结构',selectionTools.panel,planePanel,coordinationPanel,symmetry.panel,environment.panel,network.panel],
     ['motion','轨迹','运动、扩散与事件',paths.panel,msd.panel,trajectoryEventPanel.panel,lammpsProperties?.panel],
-    ['interaction','相互作用','配位、氢键与电子结构',rdf.panel,hydrogen.panel,electronic.panel,densityPanel],
+    ['interaction','相互作用','配位、氢键与电子结构',rdf.panel,hydrogen.panel,electronic.panel,spectraPanel,densityPanel],
     ['compare','对比','结构与轨迹对照',comparison.panel]
   ].map(([key,label,title,...panels])=>{
     const region=el('section','swb-analysis-category');
@@ -1732,7 +1737,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         ['paths','原子迁移轨迹线',paths.panel],['msd','MSD 与扩散系数',msd.panel],
         ['events','轨迹事件与局部几何',trajectoryEventPanel.panel],['atom-history','LAMMPS 原子属性历史',lammpsProperties?.panel],
         ['rdf','RDF 与配位统计',rdf.panel],['hbond','氢键分析',hydrogen.panel],
-        ['electronic','电子结构结果',electronic.panel],['density','差分电荷密度',densityPanel],['compare','并排或叠加对比',comparison.panel]],
+        ['electronic','电子结构结果',electronic.panel],['spectra','成键、能带与热力学',spectraPanel],
+        ['density','差分电荷密度',densityPanel],['compare','并排或叠加对比',comparison.panel]],
       export:[['frame','当前帧',exportCard],['image','结构图片',imageExportPanel],['movie','动画',moviePanel],['batch','批量导出',batchPanel]]
     }});
   const viewFields = {
@@ -1842,6 +1848,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     network:{label:'结构网络与演化',hint:'识别分子、团簇和环，跟踪成断键，同步观察日志曲线并检查 MD 平衡性。',
       keywords:'网络 维度 链 层 环 分子 团簇 成断键 寿命 协同 平衡 轨迹 RDF MD ring molecule cluster bond lifetime equilibration',target:network.panel},
     ...(densityPanel && {density:{label:'差分电荷密度',hint:'对齐密度网格，查看差分和积分',keywords:'CHGCAR CHG CUBE',target:densityPanel}}),
+    ...(spectraPanel && {spectra:{label:'成键、能带与热力学',hint:'计算电子结构、局域成键和声子，联动原子与周期键',keywords:'声子 位移 态密度 轨道 积分 带隙 布里渊区 声子谱 力常数 Wannier LOBSTER ICOHP COHP VASPKIT Phonopy QHA DOS BAND BORN KPATH FORCE_SETS',target:spectraPanel}}),
     ...(isTrajectory && {events:{label:'轨迹事件与局部几何',short:'轨迹事件',hint:'跟踪距离、键角、配位，定位成键或质子转移候选。',keywords:'键长 反应 断键 质子',target:trajectoryEventPanel.panel}}),
     msd:{label:'MSD 与扩散系数',hint:'计算位移曲线并检查扩散系数的拟合区间。',target:msd.panel},
     ...(lammpsProperties && {lammpsProperties:{label:'LAMMPS 原子属性历史',hint:'查看力、速度、电荷及 dump 自定义列的历史曲线，可按原子、类型和分子分组。',
@@ -1868,7 +1875,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     quick:[features.appearance,features.selection,features.compare,features.rdf,features.modeling,features.batch,features.sessions,features.tasks],
     groups:[['观察与测量',[features.table,features.surface,features.appearance,features.bondLook,features.marker,features.mirrors,features.wire,features.section,features.notes,features.bonds,features.presets,features.measurement]],
       ['结构与轨迹分析',[features.selection,features.planes,features.neighbors,features.symmetry,features.environment,features.network,
-        ...(densityPanel?[features.density]:[]),...(lammpsProperties ? [features.lammpsProperties] : []),
+        ...(spectraPanel?[features.spectra]:[]),...(densityPanel?[features.density]:[]),...(lammpsProperties ? [features.lammpsProperties] : []),
         ...(isTrajectory ? [features.paths,features.events,features.msd] : []),features.hydrogen,features.electronic,features.compare,features.rdf]],
       ['编辑、导出与恢复',[features.atoms,features.constraints,features.cell,...(doping ? [features.doping] : []),features.modeling,
         ...(lammpsCard.hidden ? [] : [features.metadata]),features.changes,features.frame,...(batchPanel.hidden ? [] : [features.batch]),features.image,features.movie,features.sessions,features.tasks]]]});
@@ -3492,6 +3499,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       filter?.atom(i,shift)!==false && (!layerView?.isolate ||
         (shift.some(Boolean) ? layerView.contains(imagePosition(frame,i,shift)) : layerView.matching.has(i))) &&
       (!edges || !shift.some(Boolean) || imageAtomShown(i,imageAt(shift),scene));
+    const spectraView=spectraLink?.visual({frame,preview,moved:wrapped.moved>0,shownAtom});
     const networkView=preview?undefined:network.visual(frame,shownAtom);
     const hydrogenLines=(preview ? [] : hydrogen.visual(frame) ?? []).filter(line=>
       shownAtom(line.h) && shownAtom(line.d,line.donorShift) && shownAtom(line.a,line.shift));
@@ -3512,12 +3520,12 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       markKeptAtoms:!preview && filter && imagePanel.open && imagePanel.getClientRects().length>0,
       background:appearance.background === 'custom' ? appearance.custom : ({black:'#000000',white:'#ffffff'})[appearance.background],
       size:appearance.size, styles:appearance.styles, bondLabels:bondLabels.checked,
-      selectionHighlight:highlight,previewSites:editReview?.highlighted,atomColor:networkView?.color || (!preview && environment.visual()) || electronicView.color || visualSelection.color,paths:!ink.section && !preview && paths.visual(ordinal),
+      selectionHighlight:spectraView?.indices ? new Set([...(highlight||[]),...spectraView.indices]) : highlight,previewSites:editReview?.highlighted,atomColor:networkView?.color || (!preview && environment.visual()) || electronicView.color || visualSelection.color,paths:!ink.section && !preview && paths.visual(ordinal),
       atomOpacityFor:atomOpacities.size ? atom=>atomOpacities.get(visibilityAtomKey(atom)) : undefined,
       bondOpacityFor:bondOpacities.size ? bond=>bondOpacities.get(primaryBondKey(frame,bond)) : undefined,
-      analysisLines:[...hydrogenLines,...electronicLines,...(networkView?.lines||[])],
+      analysisLines:[...hydrogenLines,...electronicLines,...(spectraView?.lines||[]),...(networkView?.lines||[])],
       analysisPoints:[...(layerView?.isolate ? [] : electronicView.points.filter(point=>point.anchor===undefined || shownAtom(point.anchor))),
-        ...hydrogenEndpoints],
+        ...hydrogenEndpoints,...(spectraView?.points||[])],
       fieldFaces:layerView?.isolate ? undefined : electronicView.faces,
       lighting:lightingFor(appearance),radiusProfile:appearance.radiusProfile,
       bondStyle:appearance.bond,
@@ -4621,6 +4629,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     boardDialog?.close();
     illustrations.dispose();
     selectionTools.dispose(); paths.dispose(); modeling.dispose();trajectoryEventPanel.dispose();hydrogen.dispose();electronic.dispose();environment.dispose();network.dispose();
+    spectraLink?.dispose();
     stopPlayback(); help.dispose(); msd.dispose(); rdf.dispose(); lammpsProperties?.dispose(); doping?.dispose(); modeling.dispose();
     comparison.dispose(); symmetry.dispose(); stylePresets.dispose(); lammpsPanel?.dispose(); viewport.dispose(); root.remove();
   }

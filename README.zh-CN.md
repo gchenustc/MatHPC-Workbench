@@ -83,6 +83,20 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）集成 SSH 
 
 ![CP2K 预检逐个 KIND 核对基组和赝势](docs/images/182-cp2k-kind-library.png)
 
+## 当前分支的材料分析
+
+在「本地」或「文件」中选择算例目录，点击「材料分析」。也可从「结构工作台 → 分析 → 相互作用 → 成键、能带与热力学」进入。先选原子或键可定位对应投影或周期键。关联结果前请核对参考晶胞和原子顺序。分析标记只改变显示，工作副本与源文件保持原样。
+
+已有曲线选「读取结果」，从原始数据计算选「内置计算」。工作台在本机后台线程计算，无需启动外部分析程序。读取远程输入使用当前连接。DAT、图片和 ZIP 保存到用户选择的本机位置。生成输入文件不会自动执行电子结构求解、上传或提交作业。
+
+| 目标 | 输入与操作 | 核对与输出 |
+| --- | --- | --- |
+| 能带与态密度 | 读取 BAND、PBAND、宽表能带、KLABELS 或态密度表。也可从 EIGENVAL 或 PROCAR 配合 KPOINTS 和能量参考分析，或直接读取 DOSCAR。 | 比较轨道和原子投影，查看采样带边，做区间积分并导出 DAT。高斯态密度需要带权网格。单条路径的带隙只代表已采样范围。 |
+| 倒易空间 | 从晶胞和 KPATH.in 或手动输入的分数坐标构建第一布里渊区，预览路径。 | 导出路径，可附静态自洽和能带输入模板。请核对基矢、收敛性与赝势顺序。包内不含赝势。 |
+| 化学键 | 可读取 ICOHPLIST.lobster、COHPCAR.lobster 和可选的 lobsterout。自行计算需正交 Wannier 哈密顿量（`*_hr.dat`）、匹配的结构、轨道与原子的映射和费米能。若有配套 `*_wsvec.dat` 请放在同目录。 | 核对轨道中心归属、自旋计数与跨胞平移，选择键或轨道对，切换 COHP 显示符号并导出积分。结果取决于局域基组，工作台没有从 WAVECAR 重建 LOBSTER 的 PAW 投影。 |
+| 声子与振动 | 可生成有限位移超胞。用 phonopy_disp.yaml 配对每个位移的静态 vasprun.xml、第一类 FORCE_SETS 或文本 FORCE_CONSTANTS。已有网格可读 mesh.yaml。 | 查看受力残差、色散、模态动画、振动态密度、自由能、熵和热容。完整原胞 BORN 张量只用于 Γ 点方向极限修正。解释热力学结果前请核对虚频和被排除的频率范围。 |
+| 热膨胀 | 可直接读取 thermal_properties.yaml 或 QHA 表。本机拟合需 e-v.dat 和至少五组同编号的 POSCAR 与 thermal_properties.yaml，例如 POSCAR-1 和 thermal_properties.yaml-1。 | 先核对晶胞口径与温度网格。按外压比较 Vinet 和三阶 Birch–Murnaghan 拟合，在使用导数前核对平衡体积是否落在采样范围内。 |
+
 ## 运行与构建
 
 下载并解压桌面包，双击 `MatHPC-Workbench.exe` 或同目录的启动脚本。运行需要 Java 11 或更高版本。主程序与配套文件需要放在同一目录。 [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
@@ -135,9 +149,17 @@ Multiwfn 官方网站 [www.umsyar.com/multiwfn/](https://www.umsyar.com/multiwfn
 - G. Kresse 和 J. Furthmüller，*Comput. Mater. Sci.* **6**，15–50（1996）。[DOI](https://doi.org/10.1016/0927-0256(96)00008-0)
 - 使用 PAW 时，G. Kresse 和 D. Joubert，*Phys. Rev. B* **59**，1758–1775（1999）。[DOI](https://doi.org/10.1103/PhysRevB.59.1758)
 
+### 电子结构与化学键
+
+工作台独立实现了相关格式读取和本机计算。发表时请按实际使用的方法及生成数据的软件引用。
+
+- 感谢 [VASPKIT](https://vaspkit.com/) 的[能带与态密度格式示例](https://vaspkit.com/tutorials.html)。V. Wang 等，*Comput. Phys. Commun.* **267**, 108033 (2021)。[论文](https://doi.org/10.1016/j.cpc.2021.108033)
+- COHP 方法由 R. Dronskowski 和 P. E. Blöchl 于 1993 年提出。[原始论文](https://doi.org/10.1021/j100135a014)。使用 [LOBSTER](https://schmeling.ac.rwth-aachen.de/cohp/index.php?menuID=6) 结果时请参考 S. Maintz 等 2016 年的[论文](https://doi.org/10.1002/jcc.24300)。
+- 感谢 [Wannier90](https://wannier.org/) 的[实空间哈密顿量与平移文件说明](https://wannier90.readthedocs.io/en/latest/user_guide/wannier90/files/)。G. Pizzi 等 2020 年的[论文](https://doi.org/10.1088/1361-648X/ab51ff)。
+
 ### Phonopy 与数值分析
 
-感谢 [Phonopy](https://phonopy.github.io/phonopy/) 项目公开输出格式和[振动模态的相位与质量约定](https://phonopy.github.io/phonopy/setting-tags.html)。工作台也使用 Phonopy 生成独立验收数据。研究中使用其计算结果时，请参考[官方引用说明](https://phonopy.github.io/phonopy/citation.html)。
+感谢 [Phonopy](https://phonopy.github.io/phonopy/) 项目公开输出格式和[振动模态的相位与质量约定](https://phonopy.github.io/phonopy/setting-tags.html)。工作台也使用 Phonopy 生成独立验收数据。研究中使用其计算结果时，请参考[官方引用说明](https://phonopy.github.io/phonopy/citation.html)。 动力学矩阵与热力学的定义见[公式说明](https://phonopy.github.io/phonopy/formulation.html)。
 
 - A. Togo, L. Chaput, T. Tadano, I. Tanaka. *J. Phys. Condens. Matter* **35**, 353001 (2023). [DOI 10.1088/1361-648X/acd831](https://doi.org/10.1088/1361-648X/acd831)
 - A. Togo. *J. Phys. Soc. Jpn.* **92**, 012001 (2023). [DOI 10.7566/JPSJ.92.012001](https://doi.org/10.7566/JPSJ.92.012001)

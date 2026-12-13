@@ -22,7 +22,7 @@ const fmt=n=>Number.isFinite(n) ? String(Number(n.toPrecision(8))) : '—';
 const base=path=>path.split('/').at(-1);
 const choices=['tot','s','p','d','f','px','py','pz','dxy','dyz','dz2','dxz','dx2-y2'];
 
-export function mountElectronic(container,{folder,initial,resolve,load,close,candidates,discover,saveData,saveChart,sessionIdentity}) {
+export function mountElectronic(container,{folder,initial,resolve,load,close,candidates,discover,saveData,saveChart,sessionIdentity,materials}) {
     const doc=container.ownerDocument;
     const el=(tag,cls,text)=>{
         const node=doc.createElement(tag);
@@ -61,6 +61,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     const stop=button('取消读取',()=>active?.abort());
     stop.hidden=true;
     const topControls=el('div','vout-actions');
+    if(materials)topControls.append(button('内置电子分析',()=>materials('vaspkit')),button('COHP',()=>materials('cohp')));
     topControls.append(reload,stop,button('关闭电子结构',close));
     top.append(heading,topControls);
     const main=el('div','electronic-columns'), plotSide=el('section','vout-panel electronic-chart'), controls=el('aside','electronic-controls');

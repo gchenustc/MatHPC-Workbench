@@ -1,3 +1,4 @@
+import {spectraFigure} from './spectra-figure.mjs';
 import {researchUI,prettyNumber as fmt,setNote} from './research-ui.mjs';
 import {parseScienceFile,scienceEntries} from './science-file.mjs';
 import {sciencePlot,seriesColor} from './science-plot.mjs';
@@ -35,11 +36,11 @@ function messages(tr){
 const sourceNames=/^(?:band|mesh|qpoints)(?:[._-].*)?\.ya?ml$|^OUTCAR(?:[._-].+)?$/i;
 const dosNames=/^(?:(?:total|projected|partial)_dos|dos)(?:[._-].*)?\.dat$/i;
 
-export function showPhonons(doc,api,initial){
+export function showPhonons(doc,api,initial,direct){
     const ui=researchUI(doc),{win,tr,text,el,btn,row,select,field,ref,input,dialog}=ui;
     const msg=messages(tr);
     const {panel,actions,main,signal}=dialog('sc-phonon',tr('声子与动力学稳定性','Phonons and dynamical stability'),
-        (api.local?tr('本机','Local'):api.title)+'   ·   '+initial);
+        (api.local?tr('本机','Local'):api.title)+'   ·   '+initial,direct?.parent);
     const tip=s=>el('p','rs-sub',s);
     const nameOf=e=>e.issue?(msg[e.issue]||e.issue)+(e.subject?' · '+e.subject:''):text(e.message);
     const notice=ref(el('p','rs-note'),'ph-status');notice.setAttribute('role','status');
@@ -72,7 +73,13 @@ export function showPhonons(doc,api,initial){
     const dosButton=btn(tr('振动态密度','Vibrational DOS'),'ph-density',()=>switchTo(true),'plain');
     const columns=select('ph-columns',[]);
     const cols=field(tr('数据列','Columns'),columns);
-    menu.append(bandButton,dosButton,kind);
+    menu.append(bandButton,dosButton,btn(tr('热力学与内置计算','Thermal & compute'),'ph-thermal',async()=>{
+        setPlaying(false);
+        try{
+            const {showSpectra}=await import('./spectra-view.mjs');
+            if(!signal.aborted)await showSpectra(doc,api,{family:'thermal',parent:panel,name:initial,compute:/^mesh\./i.test(initial)});
+        }catch(e){if(!signal.aborted)setNote(notice,nameOf(e),true);}
+    },'plain'),kind);
     const plot=sciencePlot(ui,{key:'ph-plot',signal,onPick:pick});
     const guide=el('details','sc-fold');
     guide.append(el('summary','',tr('如何判断虚频','Interpreting imaginary frequencies')),
@@ -115,7 +122,14 @@ export function showPhonons(doc,api,initial){
     const save=btn(tr('导出 DAT','Export DAT'),'ph-save',saveDat);
     const studio=btn(tr('科研绘图','Plot studio'),'ph-studio',()=>{
         const m=plot.model();
-        if(m)showFigureStudio(doc,{...m,kind:'phonons'},api.saveChart,panel);
+        if(!m)return;
+        try{
+            const curves=onlyDos?m.curves:m.curves.map((c,i)=>data.kind==='gamma'?c:
+                {...c,label:i===mi?'#'+(mi+1):tr('其他模态','Other modes'),band:true});
+            const fig=spectraFigure({...m,curves});
+            if(fig.curves.length>64)throw Error('plotLimit');
+            showFigureStudio(doc,{...fig,kind:'phonons'},api.saveChart,panel);
+        }catch{setNote(notice,tr('图中数据量过大，请缩小网格或选择单条曲线。','Too much data. Use a smaller mesh or a single series.'),true);}
     });
     exportType.setAttribute('aria-label',tr('导出内容','Data to export'));
     actions.prepend(exportType,save,studio);
@@ -215,7 +229,7 @@ export function showPhonons(doc,api,initial){
         if(onlyDos){
             const r=unitScale*phononFactor[u];
             const curves=dos.curves.flatMap((y,i)=>columns.value==='all'||Number(columns.value)===i?
-                [{x:dos.x.map(x=>x*r),y:y.map(v=>v/r),label:dos.curves.length===1?'DOS':'#'+(i+1),color:seriesColor(i)}]:[]);
+                [{x:dos.x.map(x=>x*r),y:y.map(v=>v/r),label:dos.curves.length===1?'DOS':dos.labels?.[i]||'#'+(i+1),color:seriesColor(i)}]:[]);
             const vlines=[{value:0}];
             if(data)vlines.push({value:data.qs[qi].modes[mi].frequency*scale*phononFactor[u],color:'#dd553c'});
             plot.set({title:dosName,xLabel:tr('频率','Frequency')+' ('+u+')',yLabel:'DOS (1/'+u+')',curves,vlines,
@@ -367,6 +381,21 @@ export function showPhonons(doc,api,initial){
         setNote(notice,tr('来源已更改，请载入数据。','Sources changed. Load data to apply.'));
     });
     signal.addEventListener('abort',()=>{setPlaying(false);viewport?.dispose();},{once:true});
-    panel.showModal();void start();
+    panel.showModal();
+    if(direct){
+        source.hidden=true;
+        menu.querySelector('[data-rs=ph-thermal]').hidden=true;
+        data=direct.data;dos=direct.dos;primaryName=initial;
+        dosName=dos?'DOS · σ '+dos.width+' THz':'';
+        if(dos){
+            if(dos.curves.length<=10)columns.add(new win.Option(tr('全部数据列','All columns'),'all'));
+            dos.curves.forEach((_,i)=>columns.add(new win.Option(dos.labels?.[i]||'#'+(i+1),String(i))));
+        }
+        iq.max=data.qs.length;im.max=data.qs[0].modes.length;
+        toggle(true);summary(true);
+        if(direct.focus)selectMode(...direct.focus,true);
+        switchTo(!!dos&&direct.showDos);
+        setNote(notice,'');
+    }else void start();
     return panel;
 }

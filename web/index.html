@@ -129,6 +129,7 @@ body.term-fs main{margin-left:0;padding:0}
 <link rel="stylesheet" href="structure/workflows.css">
 <link rel="stylesheet" href="structure/evolution.css">
 <link rel="stylesheet" href="structure/materials.css">
+<link rel="stylesheet" href="structure/spectra.css">
 <link rel="stylesheet" href="interface/refinement.css">
 <script src="interface/symbols.js"></script>
 <script src="interface/quick-access.js"></script>
@@ -1351,6 +1352,9 @@ function renderFiles() {
     const pipeline=document.createElement('button');
     pipeline.className='rs-open-flow';pipeline.dataset.glyph='layers';pipeline.textContent='计算流程';
     pipeline.onclick=()=>openWorkflow(serverId,path);$('#logs').append(pipeline);
+    const materials=document.createElement('button');
+    materials.className='rs-open-materials';materials.dataset.glyph='chart';materials.textContent='材料分析';
+    materials.onclick=()=>task(()=>openMaterialsDirectory(serverId,path));$('#logs').append(materials);
     if(entries.some(e=>!e.dir && !e.link && e.name==='mathpc-batch.json')){
         const batch=document.createElement('button');
         batch.dataset.glyph='chart';batch.textContent='批量结果';batch.className='rs-open-batch';
@@ -1590,15 +1594,21 @@ function fileMenu(p) {
         edit.onclick=()=>{closeSheet();task(()=>openCp2kProjectFromFiles(owner,p));};
         $('#cp2kGeometry').after(edit);
     }
-    const fmt = structureFormat(p), lammpsLog=isLammpsLog(p),electronic=electronicSource(p);
+    const fmt = structureFormat(p), lammpsLog=isLammpsLog(p),electronic=electronicSource(p),family=spectraFamily(p);
+    if(!family && (fmt || electronic || phononSource(p) || isVaspOutput(p) || /\.(?:ya?ml|dat|lobster|txt)(?:\.gz)?$/i.test(p))){
+        const materials=document.createElement('button');
+        materials.textContent='材料分析';materials.dataset.glyph='chart';
+        materials.onclick=()=>{closeSheet();task(()=>openSpectra(owner,p));};
+        $('#previewFile').after(materials);
+    }
     if(isVaspOutput(p)){
         const phonon=document.createElement('button');
         phonon.textContent='声子与动力学稳定性';phonon.dataset.glyph='pulse';
         phonon.onclick=()=>{closeSheet();task(()=>openPhonons(owner,p));};
         $('#previewFile').after(phonon);
     }
-    if (lammpsLog || fmt || electronic || phononSource(p) || isVaspOutput(p)) {
-        $('#previewFile').textContent = lammpsLog ? 'LAMMPS 计算分析' : fmt ? '打开结构工作台' : electronic ? 'VASP 电子结构' : phononSource(p) ? '声子与动力学稳定性' : '打开 VASP 计算分析';
+    if (family || lammpsLog || fmt || electronic || phononSource(p) || isVaspOutput(p)) {
+        $('#previewFile').textContent = family ? ({thermal:'声子与热力学',cohp:'COHP 成键分析',vaspkit:'能带与态密度'})[family] : lammpsLog ? 'LAMMPS 计算分析' : fmt ? '打开结构工作台' : electronic ? 'VASP 电子结构' : phononSource(p) ? '声子与动力学稳定性' : '打开 VASP 计算分析';
         $('#previewFile').dataset.glyph=fmt?'cube':'chart';
         if (lammpsLog) lammpsButton.remove();
         const raw = document.createElement('button');
@@ -3395,6 +3405,17 @@ async function openVaspOutput(id,p,focus) {
         if (active()) {placeholder.textContent='无法打开 VASP 分析：'+error.message;app.replaceChildren(placeholder);}
     }
 }
+let spectraFamily=()=>'';
+async function openMaterialsDirectory(server,folder){
+    const api=workspaceCaseApi(server,folder);
+    const {showSpectra}=await import('/structure/spectra-view.mjs');
+    if(api.active())return showSpectra(document,api);
+}
+async function openSpectra(server,file,family,compute=false){
+    const api=workspaceCaseApi(server,parent(file));
+    const {showSpectra}=await import('/structure/spectra-view.mjs');
+    if(api.active())return showSpectra(document,api,{name:basename(file),family,compute});
+}
 function phononSource(path) {
     return /^(?:(?:band|mesh|qpoints)(?:[._-].*)?\.ya?ml|(?:total|projected|partial)_dos(?:[._-].*)?\.dat)$/i.test(basename(path));
 }
@@ -3535,6 +3556,7 @@ async function openElectronic(server,path) {
         }
         if(initial.procar && !initial.band)initial.band=path;
         session.unmount=mountElectronic(app,{folder,initial,resolve,close:leaveStructure,sessionIdentity:[server,folder],
+            materials:kind=>task(()=>openSpectra(server,path,kind,kind==='vaspkit')),
             candidates:electronicDirectoryFiles(folder,listing.entries),discover:request=>discoverElectronic(session,folder,listing,request),
             load:(format,path,request,progress,config)=>readElectronic(session,format,path,request,progress,config),
             saveData:(kind,text)=>saveStructureAnalysis(session,kind,text),
@@ -3553,13 +3575,14 @@ async function renderLocal(pickNow) {
         const {mountLocalWorkspace}=await import('/structure/local-workspace.mjs');
         if (page!=='local' || stamp!==localRender) return;
         mountLocalWorkspace(app,{state:localState,pick:window.rdtNative?.pickLocal,rpc,size,join,summary:openCaseSummary,
-            timeline:openCaseTimeline,campaign:openCampaign,
+            timeline:openCaseTimeline,campaign:openCampaign,spectra:openMaterialsDirectory,
             saveChart:graphic=>saveLocalFigure('table',graphic),
-            structureFormat,electronicSource,phononSource,isVaspOutput,isCp2kInput,cp2kExtraKind,
+            structureFormat,electronicSource,phononSource,spectraFamily,isVaspOutput,isCp2kInput,cp2kExtraKind,
             open:async (kind,server,file)=>{
                 if (kind==='vasp') return openVaspOutputFromFiles(server,file);
                 if (kind==='electronic') return openElectronicFromFiles(server,file);
                 if (kind==='phonon') return openPhonons(server,file);
+                if (kind==='spectra') return openSpectra(server,file);
                 if (kind==='cp2k'||kind==='volume') return openCp2kFromFiles(server,file);
                 if (kind==='project') return openCp2kProjectFromFiles(server,file);
                 if (kind==='lammps') return openLammpsFromFiles(server,file);
@@ -3575,6 +3598,7 @@ async function renderLocal(pickNow) {
 }
 function loadRecognizedFile(id,p,run=action=>action()) {
     setOverviewHidden('recent',overviewLocationKey({server:id,path:p}),false);
+    if (spectraFamily(p)) return task(()=>openSpectra(id,p));
     if (isLammpsLog(p)) return openLammpsFromFiles(id,p);
     if (cp2kExtraKind(p)==='volume') return openCp2kFromFiles(id,p);
     const format = structureFormat(p);
@@ -5754,6 +5778,8 @@ task(async () => {
         }
         throw error;
     }
+    try {spectraFamily=(await import('/structure/spectra-core.mjs')).resultFamily;}
+    catch { /* The text preview remains available in a partial installation. */ }
     appVersion = /^\d+\.\d+\.\d+$/.test(db.appVersion ?? '') ? db.appVersion : '';
     configureDesktopWatches();
     if (detachedStructure) {

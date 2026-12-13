@@ -1,0 +1,104 @@
+'use strict';
+const fx=require('./spectra-fixtures.cjs');
+const {gzipSync}=require('node:zlib');
+module.exports=async function testSpectra(ctx){
+    const {fs,path,demo,assert,click,clickText,open,cdp,lang,field,press,seen,settle,exec,screenshot,fit,wait,no,f,sid}=ctx;
+    const inputs={...fx.files,'thermal_properties.yaml-1':fx.thermal.replace('10.0','10.1'),
+        'POSCAR.wrong':fx.atoms.replace('0.5 0 0','0.4 0 0'),'bad.lobster':'not a spectrum',
+        'band.yaml':require('./phonon-fixtures.cjs').data(),'ICOHPLIST.lobster.gz':gzipSync(fx.list)};
+    const native=process.env.RDT_FLOWS_ONLY==='materials';
+    if(native){
+        const extra=require('./native-fixtures.cjs'),spring=await extra.springs();
+        Object.assign(inputs,spring.files,extra.volumes(),extra.electrons||{},extra.wannier||{});
+        for(const [j,bytes] of Object.values(spring.xml).entries()){
+            const dir=path.join(demo,'disp-'+String(j+1).padStart(3,'0'));
+            await fs.mkdir(dir,{recursive:true});await fs.writeFile(path.join(dir,'vasprun.xml'),bytes);
+        }
+    }
+    for(const [name,data] of Object.entries(inputs))await fs.writeFile(path.join(demo,name),data);
+    await click('#localFolder');await seen('.local-name[title="ICOHPLIST.lobster"]');
+    const root='.sp-dialog';
+    const inspect=(sel='.sp-dialog')=>exec(s=>document.querySelector(s)?.innerText,sel);
+    const value=k=>exec(k=>document.querySelector('[data-rs="'+k+'"]').value,k);
+    const ready=async (key='co-plot')=>{
+        await seen(root);
+        try{
+            await wait('finished '+key,'document.querySelector("[data-rs=sp-status].rs-problem") || document.querySelector("[data-rs='+key+']")?.getBoundingClientRect().width>0 && !document.querySelector("[data-rs=sp-save]").disabled',10000);
+            assert.equal(await exec(()=>document.querySelector('[data-rs=sp-status].rs-problem')?.innerText||''),'');
+            await settle();
+        }catch(e){console.error((await inspect()||'').slice(0,950));throw e;}
+    };
+    const close=async()=>{await press('close',root);await no(root);};
+    const save=async (key,expected)=>{
+        if(key)await field('sp-format',key);
+        const n=await exec(()=>window.fixture.saves.length);
+        await press('sp-save');
+        await wait('local DAT saved','window.fixture.saves.length>'+n);
+        const dat=await exec(()=>window.fixture.saves.at(-1).text);
+        assert.match(dat,expected);
+        return dat;
+    };
+    const compact=async name=>{
+        await cdp.send('Emulation.setDeviceMetricsOverride',{width:960,height:700,deviceScaleFactor:1,mobile:false});
+        try{await settle();await screenshot(name,root);}
+        finally{await cdp.send('Emulation.clearDeviceMetricsOverride');await settle();}
+    };
+    if(native)return require('./native-compute-live.cjs')({...ctx,ready,close,inspect,compact,inputs,save,value});
+    await open('COHPCAR.lobster');await ready();await seen('[data-rs=sp-canvas]');
+    await press('co-pin');await press('co-bond-17');
+    assert.match(await inspect('[data-rs=co-selection]'),/-1, 0, 0/);
+    await field('co-spin','both');
+    await fit(root);await screenshot('cohp-zh',root,true);await compact('cohp-compact');
+    await save('cohp-curves',/E relative to EF/);
+    assert.equal((await save('cohp-bonds',/Raw signed/)).split('\n').filter(x=>/^\d/.test(x)).length,3);
+    await field('co-sites','1');await field('co-max',1.8);await press('co-apply');
+    assert.equal(await exec(()=>document.querySelectorAll('[data-rs=co-table] tbody tr').length),2);
+    await click('.sp-source summary');await field('sp-file-geometry','POSCAR.wrong');await press('sp-read');await ready();
+    assert.match(await inspect('[data-rs=sp-warning]'),/键长/);
+    assert.equal(await exec(()=>document.querySelector('[data-rs=sp-canvas]')?.offsetWidth||0),0);
+    await click('.sp-source summary');await field('sp-file-geometry','POSCAR');await field('sp-file-curve','');await press('sp-read');await ready();
+    assert.equal(await value('sp-format'),'cohp-bonds');
+    await press('sp-studio');await seen('.rs-studio');await settle();
+    await screenshot('cohp-scatter', '.rs-studio',true);await press('close','.rs-studio');await no('.rs-studio');
+    await press('sp-thermal');await ready('th-plot');
+    await field('th-temperature',437);await settle();assert.equal(await value('th-temperature'),'440');
+    await field('th-basis','atom');await field('th-ev',true);
+    await save('phonopy-thermal',/T_K/);await fit(root);
+    await screenshot('thermal-zh',root,true);await compact('thermal-compact');
+    await click('.sp-source summary');await field('sp-file-compare','thermal_properties.yaml-1');await press('sp-read');await ready('th-plot');
+    await field('th-delta',true);await save('phonopy-combined',/T_K/);await close();
+    await open('gibbs-temperature.dat');await ready('th-plot');await save('phonopy-thermal',/G/);await close();
+    await open('band.yaml');await seen('.sc-phonon');await press('ph-thermal');await ready('th-plot');await close();
+    await press('close','.sc-phonon');await no('.sc-phonon');
+    await lang('en');await open('PBAND_A2.dat');await ready('vk-plot');
+    await seen('[data-rs=vk-dos]');assert.match(await inspect('[data-rs=vk-map]'),/1 site/);
+    await fit(root);await screenshot('vk-en',root,true);await compact('vk-compact');
+    assert.doesNotMatch(await inspect(),/[\u4e00-\u9fff]/);
+    await field('vk-reference','absolute');assert.match(await inspect('[data-rs=sp-status]'),/Fermi/);
+    await field('vk-ef',2.5);await ready('vk-plot');
+    await save('vaspkit-bands-1',/E_file - 2\.5/);await save('vaspkit-linked-dos',/E_file - 2\.5/);
+    await field('vk-reference','relative');
+    await exec(()=>{const c=document.querySelector('[data-rs=vk-plot]'),r=c.getBoundingClientRect();
+        c.dispatchEvent(new MouseEvent('click',{clientX:r.x+r.width*.45,clientY:r.y+r.height*.5}));});
+    assert.match(await inspect('[data-rs=vk-picked]'),/eV/);
+    await press('sp-studio');await seen('.rs-studio');await settle();
+    await screenshot('vk-studio', '.rs-studio',true);await press('close','.rs-studio');await no('.rs-studio');await close();
+    await open('TDOS.dat');await ready('vk-plot');await field('vk-sign','mirror');await save('vaspkit-dos-1',/E_file/);await close();
+    for(const [name,key] of [['thermal_properties.yaml','th-plot'],['ICOHPLIST.lobster.gz','co-plot']]){
+        await open(name);await ready(key);assert.doesNotMatch(await inspect(),/[\u4e00-\u9fff]/);await close();
+    }
+    await lang('zh-CN');await open('POSCAR');await seen('.swb-canvas');
+    await clickText('.swb [role=tab]','分析');await click('.swb-section-choice[data-section=interaction]');
+    await click('.swb-spectra>summary');await click('[data-spectrum=cohp]');await ready();
+    await press('co-bond-17');await press('sp-mark');await no(root);
+    assert.match(await inspect('.swb-spectra'),/ICOHP = -2.6/);
+    await screenshot('cohp-workbench','.swb',true);
+    await clickText('.swb-spectra button','清除分析标记');assert.doesNotMatch(await inspect('.swb-spectra'),/ICOHP =/);
+    await cdp.eval('leaveStructure()');await seen('.local-desk');
+    const start=f.calls.length;
+    for(const [name,data] of Object.entries(fx.files))f.files.set('/fixture/'+name,data);
+    await exec(id=>{openFile(id,'/fixture/ICOHPLIST.lobster');},sid);
+    await ready();await seen('[data-rs=sp-canvas]');await close();
+    assert.ok(f.calls.slice(start).some(c=>c.action==='structureStat'));
+    console.log('Materials results desktop tests passed, local and remote, spin, plots, DAT, workbench and bilingual layouts');
+};

@@ -37,7 +37,7 @@ export async function readScienceFile(api,folder,name,signal,{limit=12*1024*1024
 export async function scienceEntries(api,folder,signal){
     const {entries=[],truncated}=await api.rpc('list',{server:api.server,path:folder,noRecent:true,nocache:true},signal);
     signal.throwIfAborted();
-    return {files:entries.filter(e=>!e.dir && !e.link && validBasename(e.name)),truncated};
+    return {files:entries.filter(e=>!e.dir && !e.link && validBasename(e.name)),directories:entries.filter(e=>e.dir&&!e.link&&validBasename(e.name)).map(e=>e.name),truncated};
 }
 
 export async function parseScienceFile(api,name,kind,signal,options={}){

@@ -83,6 +83,20 @@ The guide gives menu paths, steps, screenshots, and expected outputs. [Read the 
 
 ![CP2K basis set and pseudopotential preflight by KIND, with English controls](docs/images/183-cp2k-kind-library-en.png)
 
+## Materials analysis on this branch
+
+Choose a case folder in **Local** or **Files**, then **Materials analysis**. In a structure window use **Analysis → Interactions → Bonding, bands and thermodynamics**. Pick an atom or bond first to find a matching projection or periodic contact. Check the reference cell and site order before attaching results. The highlights leave the working copy and source files unchanged.
+
+Choose **Read results** for existing curves or **Calculate** for the built-in tools. Calculation runs in a local worker with the selected inputs. No external analysis executable is launched. Reading remote inputs uses the existing connection. Saving DAT, images and ZIP bundles writes to a local destination. Generating inputs does not run DFT, upload a file or submit a job.
+
+| Goal | Inputs and actions | Checks and outputs |
+| --- | --- | --- |
+| Bands and DOS | Read BAND, PBAND, reformatted bands, KLABELS or DOS tables. Alternatively, choose EIGENVAL or PROCAR with KPOINTS and an energy reference, or read DOSCAR. | Compare orbital and site contributions, inspect sampled edges, integrate a window and export DAT. Gaussian DOS uses a weighted mesh. A line path cannot establish the full Brillouin-zone gap. |
+| Reciprocal space | Choose a cell and KPATH.in or enter fractional waypoints. Check the first Brillouin zone and path before saving. | Export paths and optional SCF and band input templates. Check the basis, convergence and potential order. No pseudopotentials are included. |
+| Bonding | Read ICOHPLIST.lobster, COHPCAR.lobster and optional lobsterout. To calculate, supply an orthogonal Wannier Hamiltonian (`*_hr.dat`), matching structure, orbital-to-site mapping and Fermi energy. Keep matching `*_wsvec.dat` alongside it when applicable. | Check center assignments, spin multiplicity and lattice translations. Select a bond or orbital pair, switch COHP sign for display and export integrals. Results depend on the localized basis. The workbench does not reconstruct LOBSTER's PAW projections from WAVECAR. |
+| Phonons | Prepare displaced supercells. Load phonopy_disp.yaml with matched static vasprun.xml files, type-1 FORCE_SETS or text FORCE_CONSTANTS. Use mesh.yaml for an existing mesh. | Inspect residuals, dispersion, mode motion, vibrational DOS, free energy, entropy and heat capacity. Full primitive-cell BORN tensors give a directional correction at Γ only. Check imaginary modes and the excluded frequency range before interpreting thermal curves. |
+| Thermal expansion | Read thermal_properties.yaml or QHA tables. For a local fit pair e-v.dat with at least five indexed POSCAR and thermal_properties.yaml files, e.g. POSCAR-1 and thermal_properties.yaml-1. | Match cells and temperature grids. Compare Vinet and third-order Birch–Murnaghan fits at the chosen pressure. Inspect sampled equilibrium volumes before using derivatives. |
+
 ## Run or build
 
 Install Java 11 or newer, extract the desktop package, and launch `MatHPC-Workbench.exe` or its companion launcher from the extracted directory. Keep the executable and runtime files together. [Download a release](https://github.com/gchenustc/MatHPC-Workbench/releases)
@@ -133,9 +147,17 @@ We thank the VASP developers for the Vienna Ab initio Simulation Package and its
 - G. Kresse and J. Furthmüller, *Comput. Mater. Sci.* **6**, 15–50 (1996). [DOI](https://doi.org/10.1016/0927-0256(96)00008-0)
 - For PAW calculations, G. Kresse and D. Joubert, *Phys. Rev. B* **59**, 1758–1775 (1999). [DOI](https://doi.org/10.1103/PhysRevB.59.1758)
 
+### Electronic structure and chemical bonding
+
+The local readers and calculations are independent implementations. Please cite the methods and software that generated your data.
+
+- [VASPKIT](https://vaspkit.com/) documents its [band and DOS tables](https://vaspkit.com/tutorials.html). V. Wang et al., *Comput. Phys. Commun.* **267**, 108033 (2021). [DOI](https://doi.org/10.1016/j.cpc.2021.108033)
+- COHP was introduced by R. Dronskowski and P. E. Blöchl (1993). [Original paper](https://doi.org/10.1021/j100135a014). For [LOBSTER](https://schmeling.ac.rwth-aachen.de/cohp/index.php?menuID=6) results see S. Maintz et al. (2016). [DOI](https://doi.org/10.1002/jcc.24300)
+- [Wannier90](https://wannier.org/) documents [real-space Hamiltonians and translations](https://wannier90.readthedocs.io/en/latest/user_guide/wannier90/files/). G. Pizzi et al. (2020). [DOI](https://doi.org/10.1088/1361-648X/ab51ff)
+
 ### Phonopy and numerical methods
 
-We thank [Phonopy](https://phonopy.github.io/phonopy/) for documenting its output and [mode animation convention](https://phonopy.github.io/phonopy/setting-tags.html). Phonopy also generated independent test spectra. Please follow the [project's citation guidance](https://phonopy.github.io/phonopy/citation.html) when using its results.
+We thank [Phonopy](https://phonopy.github.io/phonopy/) for documenting its output and [mode animation convention](https://phonopy.github.io/phonopy/setting-tags.html). Phonopy also generated independent test spectra. Please follow the [project's citation guidance](https://phonopy.github.io/phonopy/citation.html) when using its results. See the [formulas for the dynamical matrix and thermal properties](https://phonopy.github.io/phonopy/formulation.html).
 
 - A. Togo, L. Chaput, T. Tadano, I. Tanaka. *J. Phys. Condens. Matter* **35**, 353001 (2023). [DOI 10.1088/1361-648X/acd831](https://doi.org/10.1088/1361-648X/acd831)
 - A. Togo. *J. Phys. Soc. Jpn.* **92**, 012001 (2023). [DOI 10.7566/JPSJ.92.012001](https://doi.org/10.7566/JPSJ.92.012001)

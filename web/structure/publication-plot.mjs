@@ -75,6 +75,7 @@ export function publicationRange(model,raw={}) {
     const curves=model.curves.filter(c=>c.visible!==false);
     if (!curves.length) fail('empty');
     if(curves.reduce((n,c)=>n+validateErrors(c),0)>50000)fail('errorLimit');
+    if(curves.reduce((n,c)=>n+(c.pointsOnly||c.radii&&c.markers?c.x.length:0),0)>120000)fail('packageSize');
     let lowX=Infinity,highX=-Infinity,lowY=Infinity,highY=-Infinity;
     for (const c of curves) for (let i=0;i<c.x.length;i++) {
         const x=c.x[i],y=c.y[i];
@@ -85,7 +86,7 @@ export function publicationRange(model,raw={}) {
     }
     if (lowX===Infinity) fail('empty');
     for (const g of guides) if (Number.isFinite(g.x)) {lowX=Math.min(lowX,g.x);highX=Math.max(highX,g.x);}
-    const xpad=highX===lowX ? Math.max(.5,Math.abs(lowX)*.01) : curves.some(c=>c.errors) ? .035*(highX-lowX) : 0;
+    const xpad=highX===lowX ? Math.max(.5,Math.abs(lowX)*.01) : curves.some(c=>c.errors||c.pointsOnly) ? .035*(highX-lowX) : 0;
     const ypad=(highY-lowY)*.07 || Math.max(.01,Math.abs(lowY)*.025);
     const xmin=optional(cfg.xmin) ?? lowX-xpad,xmax=optional(cfg.xmax) ?? highX+xpad;
     const ymin=optional(cfg.ymin) ?? lowY-ypad,ymax=optional(cfg.ymax) ?? highY+ypad;
@@ -99,7 +100,8 @@ export function publicationSvg(model,raw={},onGeometry) {
     const {curves,xmin,xmax,ymin,ymax}=publicationRange(model,cfg);
     const yt=ticks(ymin,ymax,cfg.ystep,Math.min(10,Math.max(2,Math.floor(height/(f*5)))),cfg.ymin!=='');
     const left=(yLabel ? 2.7 : 1.1)*f+Math.max(...yt.map(t=>measure(t.label,f)));
-    const xt=ticks(xmin,xmax,cfg.xstep,Math.min(10,Math.max(2,Math.floor((width-left)/(f*6)))),cfg.xmin!=='');
+    const pathTicks=!cfg.xstep && model.axisAnnotations?.xTicks?.filter(t=>Number.isFinite(t.value)&&t.value>=xmin&&t.value<=xmax);
+    const xt=pathTicks?.length?pathTicks:ticks(xmin,xmax,cfg.xstep,Math.min(10,Math.max(2,Math.floor((width-left)/(f*6)))),cfg.xmin!=='');
     const right=Math.max(f*1.1,measure(xt.at(-1).label,f)/2+.5*f);
     const w=width-left-right;
     const inside=legend.startsWith('upper-');
@@ -144,6 +146,10 @@ export function publicationSvg(model,raw={},onGeometry) {
         svg.push('<rect x="'+px(r.lo)+'" y="'+top+'" width="'+(px(r.hi)-px(r.lo))+'" height="'+h+'" fill="'+(hex(r.color) ? r.color : '#498ba5')+'" fill-opacity=".13"/>');
     }
     for (const g of guides) if (Number.isFinite(g.x)) svg.push('<path d="M'+px(g.x)+' '+top+'v'+h+'" stroke="'+(hex(g.color) ? g.color : '#8195ab')+'" stroke-dasharray="6 5"/>');
+    for(const {value,color} of model.axisAnnotations?.vlines||[])if(Number.isFinite(value)&&value>=xmin&&value<=xmax)
+        svg.push('<path d="M'+px(value)+' '+top+'v'+h+'" stroke="'+(hex(color)?color:'#687b94')+'" stroke-width="1.6" stroke-dasharray="7 6"/>');
+    for(const {value,color} of model.axisAnnotations?.hlines||[])if(Number.isFinite(value)&&value>=ymin&&value<=ymax)
+        svg.push('<path d="M'+left+' '+py(value)+'h'+w+'" stroke="'+(hex(color)?color:'#687b94')+'" stroke-width="1.6" stroke-dasharray="7 6"/>');
     const color=(c,i)=>hex(c.color) ? c.color : plotPalette[i%plotPalette.length];
     curves.forEach((c,i)=>svg.push(uncertaintySvg(c,px,py,color(c,i),lineWidth)));
     curves.forEach((c,i)=>svg.push(curveSvg({...c,color:color(c,i)},px,py,Math.max(.6,f/15),{lineWidth,markers:c.markers,clipWidth:width})));
@@ -153,12 +159,12 @@ export function publicationSvg(model,raw={},onGeometry) {
         if (inside) svg.push('<rect x="'+start+'" y="'+origin+'" width="'+col+'" height="'+legendH+'" fill="white" fill-opacity=".89" rx="4"/>');
         curves.forEach((c,i)=>{
             const x=start+col*(i%columns)+f*.38,y=origin+(1+Math.floor(i/columns)*1.46)*f;
-            svg.push('<path d="M'+x+' '+(y-f*.3)+'h'+f*1.9+'" stroke="'+color(c,i)+'" stroke-width="'+lineWidth+'"'+(c.dash ? ' stroke-dasharray="7 5"' : '')+'/>',
-                label(fit(c.label,col-3.1*f,f),x+f*2.4,y,'start'));
+            if(!c.pointsOnly)svg.push('<path d="M'+x+' '+(y-f*.3)+'h'+f*1.9+'" stroke="'+color(c,i)+'" stroke-width="'+lineWidth+'"'+(c.dash ? ' stroke-dasharray="7 5"' : '')+'/>');
+                svg.push(label(fit(c.label,col-3.1*f,f),x+f*2.4,y,'start'));
             const center=x+.95*f,mid=y-.3*f,r=f*.42;
             if(c.errors?.y)svg.push('<path d="M'+center+' '+(mid-r)+'v'+r*2+' M'+(center-r/2)+' '+(mid-r)+'h'+r+' M'+(center-r/2)+' '+(mid+r)+'h'+r+'" stroke="'+color(c,i)+'" stroke-width="'+Math.max(.7,lineWidth*.7)+'"/>');
             if(c.errors?.x)svg.push('<path d="M'+(center-r)+' '+(mid-r/2)+'v'+r+' M'+(center+r)+' '+(mid-r/2)+'v'+r+'" stroke="'+color(c,i)+'" stroke-width="'+Math.max(.7,lineWidth*.7)+'"/>');
-            if(c.markers)svg.push('<circle cx="'+center+'" cy="'+mid+'" r="'+Math.max(2,f*.16)+'" fill="'+color(c,i)+'"/>');
+            if(c.markers||c.pointsOnly)svg.push('<circle cx="'+center+'" cy="'+mid+'" r="'+Math.max(2,f*.16)+'" fill="'+color(c,i)+'"/>');
         });
     }
     if (note) svg.push(label(fit(note,width-2*f,f*.86),width/2,height-.6*f,'middle','font-size="'+f*.86+'" fill="#50667e"'));

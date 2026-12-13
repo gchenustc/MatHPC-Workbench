@@ -318,7 +318,7 @@ export function phononModesDat(data,{scale=1,threshold=.1,onlyFlagged=false}={})
 }
 export function phononDosDat(data,unit='THz',scale=1){
     const r=phononFactor[unit]*scale;
-    return ['# '+unit+'\t'+data.curves.map((_,j)=>'DOS_'+(j+1)).join('\t'),...data.x.map((v,i)=>
+    return ['# '+unit+'\t'+data.curves.map((_,j)=>data.labels?.[j]?.replace(/\s+/g,'_')||'DOS_'+(j+1)).join('\t'),...data.x.map((v,i)=>
         [v*r,...data.curves.map(c=>c[i]/r)].join('\t'))].join('\n')+'\n';
 }
 export function makePhononMode(data,i,j,repetitions=[1,1,1]){

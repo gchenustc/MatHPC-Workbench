@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {orderedPlan,initialFlow,reviewOutcome,flowStates,storeFlow,loadFlow,flowDirectives,flowJob} from '../web/structure/flow-plan.mjs';
+import {prepareFlow,submitFlow,checkFlow,associateFlow,resetReceipt} from '../web/structure/flow-io.mjs';
+
+const signal=new AbortController().signal;
+function mock(){
+    const db=new Map(),jobs=[],contents=new Map();
+    const storage={setItem:(k,v)=>db.set(k,v),getItem:k=>db.get(k),key:i=>[...db.keys()][i],get length(){return db.size;}};
+    const plan=initialFlow('/qa');
+    for(const n of plan.nodes){
+        n.engine='other';n.gate='marker';n.marker='QA finished';n.inputs='config';n.products='';
+        for(const [name,data] of [['config','one'],[n.script,'#!/bin/sh\n# QA\ntrue\n'],[n.output,'old output\n']])contents.set('/qa/'+n.dir+'/'+name,data);
+    }
+    const api={active:()=>true,server:'s',storage,join:(x,y)=>x+'/'+y,
+        rpc:async(action,{path,offset,length})=>{
+            const source=contents.get(path);
+            if(action==='list')return {path,entries:[...contents.keys()].filter(k=>k.startsWith(path+'/')).map(k=>({name:k.split('/').at(-1),modified:5000,size:contents.get(k).length}))};
+            if(action==='editorRead')return {text:source,hash:'h'+source.length};
+            if(action==='structureStat')return {source:'s',size:source.length,mtime:5};
+            if(action==='structureChunk')return {bytes:Buffer.from(source.slice(offset,offset+length))};
+            if(action==='structureClose'||action==='watchJob')return {};
+            if(action==='submitJob'){jobs.push(path);return {text:api.ambiguous?'response interrupted':'Submitted batch job '+(711+jobs.length)};}
+            if(action==='jobObservation')return {state:'COMPLETED',outcome:'completed'};
+            throw Error(action);
+        }};
+    return {api,plan,contents,jobs};
+}
+test('DAG validates distinct directories, cycles and legal engine gates before network calls',()=>{
+    const p=initialFlow('/qa');
+    assert.deepEqual(orderedPlan(p).map(n=>n.id),['relax','static','bands','dos','phonon']);
+    const n=p.nodes[0];n.needs=['dos'];assert.throws(()=>orderedPlan(p),/cycle/);n.needs=[];
+    for(const dir of ['../test','/other','a//b','dos','x/./b']){n.dir=dir;assert.throws(()=>orderedPlan(p),/folder/);}
+    n.dir='.';n.inputs='POTCAR, OUTCAR';assert.throws(()=>orderedPlan(p),/names/);
+    assert.deepEqual(flowDirectives('#!/bin/bash\n#SBATCH --nodes=4\necho ok\n#SBATCH --nodes=10','slurm'),['#SBATCH --nodes=4']);
+    assert.ok(flowJob('82.site','pbs'));assert.ok(!flowJob('12; echo bad','slurm'));
+});
+test('normal scheduler exit cannot bypass stale or spliced logs, SCF limits, unpaired CP2K reports and incomplete relaxation',()=>{
+    const obs={state:'COMPLETED',outcome:'completed'},n=initialFlow('/qa').nodes[0];
+    const good={engine:'VASP',count:3,scf:'converged',ended:true,optimization:'converged'};
+    const review=(patch={},extra={})=>reviewOutcome(n,obs,{runs:[{...good,...patch}],...extra});
+    assert.equal(review(),'passed');assert.equal(review({partial:true}),'incomplete');assert.equal(review({},{stale:true}),'stale');
+    assert.equal(review({},{runs:[good,good]}),'spliced');assert.equal(review({optimization:'unknown'}),'ionic');
+    assert.equal(review({scf:'limit'}),'electronic');assert.equal(review({},{tail:'[ABORT]'}),'problem');
+    n.engine='CP2K';assert.equal(review({engine:'CP2K',unpaired:1}),'electronic');
+    n.engine='LAMMPS';assert.equal(review({engine:'LAMMPS',scf:undefined}),'passed');
+    assert.equal(reviewOutcome(n,{state:'FAILED',outcome:'failed'}),'failed');
+});
+test('preflight rechecks same-size inputs and scripts and blocks stale windows',async()=>{
+    const {api,plan,contents,jobs}=mock();
+    storeFlow(api.storage,api.server,plan);
+    const stale=loadFlow(api.storage,api.server,plan.root);
+    const pre=await prepareFlow(api,plan,['relax'],signal);
+    contents.set('/qa/relax/config','two');
+    await assert.rejects(submitFlow(api,plan,pre,signal),/changed/);
+    contents.set('/qa/relax/config','one');
+    contents.set('/qa/relax/run.sh',pre.tasks[0].script.replace('QA','QB'));
+    await assert.rejects(submitFlow(api,plan,pre,signal),/changed/);assert.equal(jobs.length,0);
+    contents.set('/qa/relax/run.sh',pre.tasks[0].script);
+    await submitFlow(api,plan,pre,signal);assert.equal(jobs.length,1);
+    assert.throws(()=>storeFlow(api.storage,api.server,stale),/replaced/);
+    await assert.rejects(submitFlow(api,plan,pre,signal),/changed/);assert.equal(jobs.length,1);
+});
+test('unchanged output cannot pass, changed ancestor invalidates reviewed child and independent branches start separately',async()=>{
+    const {api,plan,contents,jobs}=mock();
+    const pre=await prepareFlow(api,plan,['relax'],signal);
+    await submitFlow(api,plan,pre,signal);
+    assert.equal((await checkFlow(api,plan,signal)).relax.state,'stale');
+    contents.set('/qa/relax/OUTCAR','QA finished');
+    const evidence=await checkFlow(api,plan,signal);
+    const states=flowStates(plan,evidence);assert.equal(states.get('static').state,'ready');assert.equal(states.get('phonon').state,'ready');
+    assert.equal(states.get('bands').state,'blocked');
+    const next=await prepareFlow(api,plan,['static','phonon'],signal);
+    contents.set('/qa/relax/OUTCAR','QA finished after new input');
+    await assert.rejects(submitFlow(api,plan,next,signal),/changed/);
+    contents.set('/qa/relax/OUTCAR','QA finished');
+    await submitFlow(api,plan,next,signal);assert.equal(jobs.length,3);
+    assert.throws(()=>resetReceipt(api,plan,plan.nodes[0]),/downstream/);
+});
+test('uncertain receipt survives a restart, requires reconciliation and cannot resubmit on refresh',async()=>{
+    const {api,plan,jobs}=mock();api.ambiguous=true;
+    await assert.rejects(submitFlow(api,plan,await prepareFlow(api,plan,['relax'],signal),signal),/uncertain/);
+    const restored=loadFlow(api.storage,api.server,plan.root);
+    assert.equal(flowStates(restored).get('relax').state,'uncertain');
+    await assert.rejects(prepareFlow(api,restored,['relax'],signal),/blocked/);
+    await associateFlow(api,restored,restored.nodes[0],'988',signal);
+    assert.equal(jobs.length,1);assert.equal(loadFlow(api.storage,api.server,plan.root).receipts.relax.job,'988');
+});

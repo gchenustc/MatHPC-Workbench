@@ -273,7 +273,16 @@ public final class Bridge {
             case "submitJob": {
                 String srv = Json.opt(p, "server"), path = Json.opt(p, "path"), dir = Json.opt(p, "directory");
                 if (!path.startsWith("/") || !dir.startsWith("/")) throw new Exception("脚本路径和工作目录必须是绝对路径");
-                String text = readAll(srv, path, 524288);
+                String text;
+                if (Json.bool(p.get("flow"))) {
+                    String kind=Json.opt(p,"scheduler");
+                    if (!("slurm".equals(kind)||"pbs".equals(kind)) || !path.equals(("/".equals(dir)?"":dir)+"/"+basename(path)) ||
+                            path.matches("(?s).*[\\x00-\\x1f].*")) throw new IOException("请核对流程脚本和工作目录。");
+                    text=ssh.withSftpRead(srv,ch->{
+                        if(!dir.equals(ch.realpath(dir))||!path.equals(ch.realpath(path)))throw new IOException("请核对流程脚本和工作目录。");
+                        return editorText(editorBytes(ch,path,ch.lstat(sftpLiteral(path))));
+                    });
+                } else text = readAll(srv, path, 524288);
                 String hash = sha256Text(text);
                 if (!hash.equals(Json.opt(p, "hash"))) throw new Exception("脚本内容已变化，请重新核对");
                 String cmd = "cd -- " + Ssh.shellQuote(dir) + " && " + ("pbs".equals(Json.opt(p, "scheduler")) ? "qsub " : "sbatch -- ") + Ssh.shellQuote(path);

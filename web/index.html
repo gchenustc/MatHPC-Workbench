@@ -1334,6 +1334,9 @@ function renderFiles() {
     events.className='rs-open-timeline';events.dataset.glyph='history';events.textContent='算例时间线';
     events.onclick=()=>openCaseTimeline(serverId,path);
     $('#logs').append(events);
+    const pipeline=document.createElement('button');
+    pipeline.className='rs-open-flow';pipeline.dataset.glyph='layers';pipeline.textContent='计算流程';
+    pipeline.onclick=()=>openWorkflow(serverId,path);$('#logs').append(pipeline);
     if(entries.some(e=>!e.dir && !e.link && e.name==='mathpc-batch.json')){
         const batch=document.createElement('button');
         batch.dataset.glyph='chart';batch.textContent='批量结果';batch.className='rs-open-batch';
@@ -2122,6 +2125,17 @@ function workspaceCaseApi(server,folder){
             return saveStructureZip(name,batchArchive(files),kind);
         },
         save:saveLocalDat,saveChart:graphic=>saveLocalFigure('summary',graphic)};
+}
+async function openWorkflow(server,folder,scheduler){
+    if(!server||isLocalWorkspace(server))return;
+    try{
+        const {showFlow}=await import('/structure/flow-view.mjs');
+        const api=workspaceCaseApi(server,folder);
+        api.watched=watched=>{
+            if(Array.isArray(watched)){++watchGeneration;db.watched=watched;scheduleWatch(true);}
+        };
+        showFlow(document,api,scheduler);
+    }catch(e){toast(e.message);}
 }
 async function openCampaign(server,folder,source){
     try{
@@ -4491,6 +4505,7 @@ function jobsPage() {
             <div class="toolbar">
               <button class="primary" id="loadJobs" data-glyph="jobs">查询当前作业</button>
               <button id="historyJobs" data-glyph="history">查询历史作业</button>
+              <button id="jobFlow" data-glyph="layers">计算流程</button>
             </div>
             <p class="muted">核时 = 分配核数 × 已运行时间。Slurm 查询最近 7 天；PBS 尝试 qstat -x，能否查询取决于调度器版本和权限。</p>
           </section>
@@ -4517,6 +4532,11 @@ function jobsPage() {
         $('#jobServer').append(new Option('请先添加服务器',''));
         for(const b of document.querySelectorAll('.rdt-job-forms button'))b.disabled=true;
     }
+    $('#jobFlow').onclick=()=>{
+        const id=$('#jobServer').value;
+        const start=id===serverId&&path?path:db.servers.find(s=>s.id===id)?.start;
+        openWorkflow(id,start?.startsWith('/')?start:'',$('#scheduler').value);
+    };
     function showUsageChoice(choice){
         for(const b of document.querySelectorAll('[data-usage],#usageCustom'))
             b.setAttribute('aria-pressed',String(b===choice));

@@ -1,5 +1,7 @@
 {
   "strings": {
+    "计算流程": "Calculation workflow",
+    "请核对流程脚本和工作目录。": "Check the workflow script and working directory.",
     "仅检查当前连接服务器上已关注的 Slurm 和 PBS 作业。前台约每 30 秒检查，开启后台检查后，最小化或隐藏到托盘时约每分钟检查一次。完全退出后停止。": "Checks watched Slurm and PBS jobs on the connected server about every 30 seconds. With background checks on, polls about once a minute when minimized or in the tray. Quitting stops checks.",
     "Windows 作业通知": "Windows job alerts",
     "当关注的作业完成、失败、超时、取消或异常停止时，在本机通知。通知只含作业号和状态。系统勿扰设置可能隐藏通知。": "Show only the job ID and status when a watched job completes, fails, times out, is cancelled or stops unexpectedly. Windows quiet hours may suppress notifications.",

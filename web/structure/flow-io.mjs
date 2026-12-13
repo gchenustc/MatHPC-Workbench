@@ -1,0 +1,216 @@
+import {digest,recognizeSubmission} from './campaign.mjs';
+import {readEvidence,diagnoseText,jobEpoch} from './case-evidence.mjs';
+import {recordCase} from './case-ledger.mjs';
+import {makeRemoteRangeReader} from './input-reader.mjs';
+import {calculationSource} from './calculation-source.mjs';
+import {flowPath,flowNames,flowStates,flowError,flowJob,flowFingerprint,orderedPlan,reviewOutcome,storeFlow,loadFlow,savedFlowKey} from './flow-plan.mjs';
+
+function bind(api,plan,node){
+    if(api.local||!api.server||!api.active())flowError('target');
+    return {...api,folder:flowPath(plan.root,node.dir)};
+}
+async function list(api,signal){
+    const {path,file,truncated,entries}=await api.rpc('list',{server:api.server,path:api.folder,nocache:true,noRecent:true},signal);
+    if(path!==api.folder||file||truncated||!Array.isArray(entries))flowError('folder',api.folder);
+    const files=new Map(entries.map(e=>[e.name,e]));
+    if(files.size!==entries.length)flowError('folder',api.folder);
+    return files;
+}
+function regular(files,name,required){
+    const e=files.get(name);
+    if(!e){if(required)flowError('absent',name);return;}
+    if(e.link||e.dir||!Number.isSafeInteger(e.size)||e.size<0||required&&e.size===0)flowError('regular',name);
+    return e;
+}
+async function fingerprint(api,file,signal){
+    if(!file)return null;
+    const {rpc,server,folder,join}=api,{name,size,modified}=file;
+    if(!size)return {size,modified,hash:''};
+    const scope={server,path:join(folder,name),noRecent:true};
+    const stat=await rpc('structureStat',scope,signal),owner={sourceToken:stat.source};
+    try{
+        if(stat.size!==size||modified>0&&stat.mtime*1000!==modified)flowError('changed',name);
+        const read=makeRemoteRangeReader(rpc,scope,stat,owner,signal);
+        let hash;
+        if(size>1048576){
+            const sha=await read.prefixDigest(size);
+            if(sha.byteLength===32)hash=Array.from(new Uint8Array(sha),v=>v.toString(16).padStart(2,'0')).join('');
+        }
+        if(!hash){
+            if(size>16*1024*1024)flowError('digest',name);
+            const data=new Uint8Array(size);
+            for(let k=0;k<size;k+=1048576)data.set(new Uint8Array(await read(k,Math.min(1048576,size-k))),k);
+            hash=await digest(data);
+        }
+        return {hash,size,modified};
+    }finally{if(stat.source)await rpc('structureClose',{source:stat.source}).catch(()=>{});}
+}
+async function prerequisites(api,node,files,signal){
+    const script=regular(files,node.script,true);
+    if(script.size>524288)flowError('script',node.script);
+    const data=await api.rpc('editorRead',{server:api.server,path:api.join(api.folder,node.script)},signal);
+    if(!data?.text?.trim()||!data.hash||data.text.includes('\0')||data.text.includes('\r')||data.text.startsWith('\ufeff'))flowError('script',node.script);
+    const inputs=[];
+    for(const name of flowNames(node.inputs))inputs.push([name,await fingerprint(api,regular(files,name,true),signal)]);
+    const latest=Math.max(script.modified||0,...inputs.map(([,item])=>item.modified||0));
+    return {before:{hash:data.hash,inputs,latest},script:data.text};
+}
+async function inspectNode(api,plan,node,signal){
+    const sub=bind(api,plan,node),files=await list(sub,signal);
+    const {before,script}=await prerequisites(sub,node,files,signal);
+    if(node.gate!=='job')before.log=await fingerprint(sub,regular(files,node.output,false),signal);
+    before.products=[];
+    for(const name of flowNames(node.products))before.products.push([name,await fingerprint(sub,regular(files,name,false),signal)]);
+    return {id:node.id,folder:sub.folder,before,script};
+}
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const fresh=(now,then,limit)=>now?.size>0&&now.hash!==then?.hash&&now.modified>0&&now.modified+999>=limit;
+const excerpt=s=>s.trim().split(/\r?\n/).slice(-8).map(v=>v.slice(0,320)).join('\n');
+async function observe(api,plan,node,signal){
+    const sub=bind(api,plan,node),receipt=plan.receipts[node.id],{before,job}=receipt;
+    const obs=await api.rpc('jobObservation',{server:api.server,id:job,scheduler:plan.scheduler},signal);
+    const row={obs,state:reviewOutcome(node,obs)};
+    if(!obs.outcome)return row;
+    const files=await list(sub,signal);
+    if(obs.outcome!=='completed'){
+        const e=regular(files,node.output,false);
+        if(e?.size){
+            const report=await readEvidence(sub,node.output,signal,{tail:true});
+            const hits=diagnoseText(report.text,{tail:true});
+            row.excerpt=hits.map(v=>v.text).join('\n')||excerpt(report.text);
+            row.unverified=true;
+        }
+        return row;
+    }
+    const {before:now}=await prerequisites(sub,node,files,signal);
+    if(now.hash!==before.hash||!same(now.inputs,before.inputs))return {...row,state:'changed'};
+    const limit=Math.max(before.latest,jobEpoch(obs.start)||0);
+    const products=[];
+    for(const [name,old] of before.products){
+        const f=await fingerprint(sub,regular(files,name,false),signal);
+        if(!fresh(f,old,limit))return {...row,state:'product',detail:name};
+        products.push([name,f.hash]);
+    }
+    row.proof={products,job};
+    if(node.gate==='job')return row;
+    const log=await fingerprint(sub,regular(files,node.output,false),signal);
+    if(!log?.size)return {...row,state:'missing'};
+    if(!fresh(log,before.log,limit))return {...row,state:'stale'};
+    row.proof.log=log.hash;
+    const report=await readEvidence(sub,node.output,signal,{tail:true});
+    if(report.binary||log.size!==report.size||log.modified!==report.mtime*1000)return {...row,state:'changed'};
+    const hits=diagnoseText(report.text,{tail:true});
+    row.excerpt=hits.length?hits.map(h=>h.text).join('\n'):excerpt(report.text);
+    let runs=[];
+    if(node.gate!=='marker'){
+        const reader=calculationSource(sub);
+        try{
+            runs=await reader.read({folder:sub.folder,name:node.output,engine:node.engine},signal);
+            row.run=runs.at(-1);
+            if(row.run&&(row.run.size!==log.size||row.run.mtime*1000!==log.modified))return {...row,state:'changed'};
+        }finally{reader.stop();}
+    }
+    row.state=reviewOutcome(node,obs,{runs,tail:report.text});
+    if(row.state==='passed'){
+        const end=await fingerprint(sub,regular(await list(sub,signal),node.output,true),signal);
+        if(!same(log,end))return {...row,state:'changed'};
+    }
+    return row;
+}
+export async function checkFlow(api,plan,signal,progress=()=>{},only){
+    const evidence=Object.create(null);
+    for(const n of orderedPlan(plan)){
+        const r=plan.receipts[n.id];if(!r||r.uncertain||only&&!only.has(n.id))continue;
+        signal.throwIfAborted();progress(n);
+        try{evidence[n.id]=await observe(api,plan,n,signal);}
+        catch(e){signal.throwIfAborted();evidence[n.id]={state:e.flow||'unavailable',detail:e.where||e.message};}
+    }
+    return evidence;
+}
+function ancestors(plan,ids){
+    const parents=new Set(),nodes=new Map(orderedPlan(plan).map(n=>[n.id,n]));
+    function walk(id){
+        const node=nodes.get(id);if(!node)flowError('node');
+        for(const p of node.needs)if(!parents.has(p)){parents.add(p);walk(p);}
+    }
+    ids.forEach(walk);return parents;
+}
+function proof(evidence,parents){
+    return [...parents].map(id=>{
+        if(evidence[id]?.state!=='passed')flowError('blocked',id);
+        return [id,evidence[id].proof];
+    });
+}
+export async function prepareFlow(api,plan,ids,signal,progress=()=>{}){
+    if(!ids.length||new Set(ids).size!==ids.length)flowError('selection');
+    const parents=ancestors(plan,ids);
+    const evidence=await checkFlow(api,plan,signal,progress,parents);
+    const statuses=flowStates(plan,evidence),tasks=[];
+    for(const id of ids){
+        if(statuses.get(id)?.state!=='ready')flowError('blocked',id);
+        const n=plan.nodes.find(n=>n.id===id);progress(n);
+        const entry=await inspectNode(api,plan,n,signal);
+        entry.verify=proof(evidence,ancestors(plan,[id]));tasks.push(entry);
+    }
+    return {server:api.server,version:plan.version,graph:flowFingerprint(plan),tasks};
+}
+async function watch(api,plan,node,job){
+    const {scheduler}=plan;
+    const folder=flowPath(plan.root,node.dir);
+    const event={type:'submitted',job,scheduler,engine:node.engine,name:node.output,script:node.script};
+    recordCase(api.storage,api.server,folder,event);
+    if(folder!==plan.root)recordCase(api.storage,api.server,plan.root,{...event,name:node.id});
+    try{
+        const state=await api.rpc('watchJob',{server:api.server,scheduler,id:job,watch:true,name:node.title,observedState:scheduler==='pbs'?'Q':'PENDING'});
+        api.watched?.(state.watched);
+        return true;
+    }catch{return false;}
+}
+export async function submitFlow(api,plan,prepared,signal,report=()=>{}){
+    const start=async()=>{
+        const {storage,server}=api;
+        if(server!==prepared.server||plan.version!==prepared.version||!prepared.tasks?.length)flowError('changed');
+        for(const entry of prepared.tasks){
+            signal.throwIfAborted();
+            if(flowFingerprint(plan)!==prepared.graph||plan.receipts[entry.id])flowError('changed');
+            const [next]=(await prepareFlow(api,plan,[entry.id],signal)).tasks;
+            if(!same(entry,next))flowError('changed',entry.id);
+            signal.throwIfAborted();
+            const node=plan.nodes.find(n=>n.id===entry.id),sub=bind(api,plan,node),{scheduler}=plan;
+            const receipt={before:entry.before,at:Date.now(),uncertain:true};
+            plan.receipts[entry.id]=receipt;
+            try{storeFlow(storage,server,plan);}catch(e){delete plan.receipts[entry.id];throw e;}
+            // Persist the uncertain state before sending. Do not abort a submission in flight.
+            let response;
+            try{
+                response=await api.rpc('submitJob',{server,scheduler,directory:sub.folder,path:api.join(sub.folder,node.script),
+                    hash:entry.before.hash,flow:true});
+            }catch(e){flowError('uncertain',node.title+' · '+e.message);}
+            const job=recognizeSubmission(response?.text,scheduler);
+            if(!flowJob(job,scheduler))flowError('uncertain',node.title);
+            receipt.job=job;delete receipt.uncertain;
+            try{storeFlow(storage,server,plan);}catch{flowError('uncertain',node.title+' · '+job);}
+            const ok=await watch(api,plan,node,job);
+            report(node,job,ok);
+        }
+    };
+    if(globalThis.navigator?.locks)return navigator.locks.request(savedFlowKey(api.server,plan.root),{signal},start);
+    return start();
+}
+export async function associateFlow(api,plan,node,job,signal){
+    const r=plan.receipts[node.id];if(!r?.uncertain||!flowJob(job,plan.scheduler))flowError('receipt');
+    if(Object.values(plan.receipts).some(v=>v.job===job))flowError('receipt');
+    const result=await api.rpc('jobObservation',{server:api.server,scheduler:plan.scheduler,id:job},signal);
+    if(!result?.state)flowError('receipt');
+    signal.throwIfAborted();
+    plan.receipts[node.id]={...r,uncertain:false,job};
+    try{storeFlow(api.storage,api.server,plan);}catch(e){plan.receipts[node.id]=r;throw e;}
+    await watch(api,plan,node,job);
+}
+export function resetReceipt(api,plan,node){
+    const previous=loadFlow(api.storage,api.server,plan.root);
+    if(!previous||previous.version!==plan.version)flowError('replaced');
+    if(plan.nodes.some(n=>plan.receipts[n.id]&&n.needs.includes(node.id)))flowError('downstream');
+    const r=plan.receipts[node.id];delete plan.receipts[node.id];
+    try{storeFlow(api.storage,api.server,plan);}catch(e){plan.receipts[node.id]=r;throw e;}
+}

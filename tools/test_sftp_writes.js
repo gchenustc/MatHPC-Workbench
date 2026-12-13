@@ -69,7 +69,7 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
     let holdWrite, holdRead, rejectWrite=false, compete=false, editDuringStage=false, failReplace=false;
     const streamChecks={reads:[],writes:[],hashes:[]};
     let extensionMode='all', shell, terminalInput='';
-    const scheduler={queue:'',history:'',pbs:'',checks:0};
+    const scheduler={queue:'',history:'',pbs:'',checks:0,submissions:0};
     const ssh=new SSHServer({hostKeys:[generateKeyPairSync('rsa',{modulusLength:2048})
         .privateKey.export({type:'pkcs1',format:'pem'})]},client=>{
         clients.add(client);
@@ -102,6 +102,10 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
               assert.equal(command,'bash -o pipefail -c \'head -c "$1" < "$2" | sha256sum\' rdt-digest 17 \'/case/download.dat\'');
               const digest=require('node:crypto').createHash('sha256').update(files.get('/case/download.dat').bytes.subarray(0,17)).digest('hex');
               const stream=acceptExec();stream.write(digest+'  -\n');stream.exit(0);stream.end();return;
+            }
+            if(command==="cd -- '/case' && sbatch -- '/case/example.sh'"){
+                scheduler.submissions++;
+                const stream=acceptExec();stream.write('Submitted batch job 4401\n');stream.exit(0);stream.end();return;
             }
             if (command.startsWith('squeue -h -r -j ') || command.startsWith('sacct -X -n -P -j ') || command.startsWith('qstat -f ')) {
                 const stream=acceptExec();scheduler.checks++;
@@ -415,6 +419,13 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
     extensionMode='all';
 
     const read=name=>rpc('editorRead',{path:'/case/'+name});
+    files.set('/case/example.sh',leaf('#!/bin/bash\n# sample-only\n'));
+    const flowTask={flow:true,scheduler:'slurm',path:'/case/example.sh',directory:'/case',hash:(await read('example.sh')).value.hash};
+    assert.match((await rpc('submitJob',{...flowTask,directory:'/other'})).error,/脚本/);
+    assert.match((await rpc('submitJob',{...flowTask,hash:'invalid'})).error,/变化/);
+    assert.equal(scheduler.submissions,0);
+    assert.match((await rpc('submitJob',flowTask)).value.text,/Submitted batch job 4401/);
+    assert.equal(scheduler.submissions,1);files.delete('/case/example.sh');
     const save=(name,text,hash)=>rpc('editorSave',{path:'/case/'+name,text,hash});
     assert.match((await read('invalid.txt')).error,/UTF-8/);
     const literal=await read('colon?.txt');

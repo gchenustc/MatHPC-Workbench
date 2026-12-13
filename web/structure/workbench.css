@@ -441,6 +441,10 @@
 .swb .swb-status { padding: 5px 8px; border-inline-start: 2px solid var(--swb-focus); }
 .swb .swb-status.swb-error { color: var(--swb-warning); border-color: var(--swb-warning); }
 .swb .swb-warnings { margin: 0; padding: 7px 10px 7px 27px; border: 1px solid var(--swb-border); border-inline-start: 3px solid var(--swb-warning); border-radius: 6px; color: var(--swb-warning); background: var(--swb-panel); font-size: .81rem; overflow-wrap: anywhere; }
+.swb .swb-warnings li:has(.swb-notice-info) {list-style:none; margin-inline-start:-14px}
+.swb .swb-notice-info > summary {cursor:pointer; color:inherit; min-height:1.45em; line-height:1.45}
+.swb .swb-notice-info > summary:hover {text-decoration:underline; text-underline-offset:.18em}
+.swb .swb-notice-info > div {padding:.3em .8em; color:var(--ink); user-select:text; white-space:pre-wrap; font: .78rem/1.5 Consolas,monospace}
 .swb .swb-edit-review { border-inline-start: 3px solid var(--swb-focus); }
 .swb .swb-review { display: grid; gap: 7px; }
 .swb .swb-review p { margin: 0; font-size: .82rem; }

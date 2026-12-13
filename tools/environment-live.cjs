@@ -6,8 +6,10 @@ module.exports=async function localEnvironment(ctx){
     const same=[...header,...body].join('\n')+'\n';
     const changed=same.replace('Pt 0 0 0','Pt 0.95 0 0');
     await fs.writeFile(path.join(demo,'order.xyz'),same+changed+changed+same);
+    await fs.writeFile(path.join(demo,'short.xyz'),same+same+'4\nMissing end\nPt 0 0 0\n');
     await click('#localFolder');await seen('.local-name[title="order.xyz"]');
     await open('order.xyz');await seen('.swb-canvas');
+    await wait('localized row ID caution','document.querySelector(".swb-warnings").innerText.includes("XYZ 未提供原子 ID")');
     const site=k=>'.swb [data-local="'+k+'"]';
     const tap=k=>click(site(k));
     const set=(k,v)=>exec((s,value)=>{
@@ -47,6 +49,7 @@ module.exports=async function localEnvironment(ctx){
     await exec(()=>document.querySelector('.le-heading').scrollIntoView({block:'start'}));
     await settle();await screenshot('local-order-zh','.swb',true);
     await lang('en');await wait('analysis localized','document.querySelector(".le-heading").innerText.includes("Reference")');
+    await wait('English row ID caution','document.querySelector(".swb-warnings").innerText.includes("Row numbers cannot verify")');
     for(const [width,height,deviceScaleFactor] of [[1360,830,1],[960,700,1.25],[720,540,1],[390,694,1.5]]){
         await cdp.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor,mobile:false});await settle();
         await exec(()=>document.querySelector('.le-heading').scrollIntoView({block:'start'}));await settle();
@@ -58,5 +61,14 @@ module.exports=async function localEnvironment(ctx){
     await set('cutoff',2.4);assert.ok(await exec(()=>document.querySelector('.le-result').hidden));
     await done();assert.match(await txt('warning'),/Failed fits/);
     await tap('clear');assert.ok(await exec(()=>document.querySelector('.le-badge').hidden));
+    await lang('zh-CN');await ctx.button('关闭工作台');await no('.swb-canvas');
+    await wait('local list restored','!!document.querySelector(\'.local-name[title="short.xyz"]\')?.offsetWidth && !document.querySelector(".local-desk").inert');
+    await open('short.xyz');await seen('.swb-canvas');await seen('.swb-notice-info');
+    await click('.swb-notice-info > summary');
+    const warning=await exec(()=>document.querySelector('.swb-notice-info > div').textContent);
+    assert.match(warning,/Only (?:complete frames|the validated prefix)/);
+    await lang('en');
+    assert.equal(await exec(()=>document.querySelector('.swb-notice-info > div').innerText),warning);
+    assert.ok(await exec(()=>document.querySelector('.swb-notice-info > summary').innerText.includes('Expand')));
     console.log('PASS local order, strain, atom selection, progress, cancel, frame search, DAT, plot, bilingual layouts');
 };

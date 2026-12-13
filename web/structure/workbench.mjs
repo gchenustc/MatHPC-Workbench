@@ -1,4 +1,5 @@
 import {exportStructure, exportWorkbenchStructure, canWriteLammps} from './index.mjs';
+import {structureNotice} from './structure-notices.mjs';
 import {mountLammpsSettings, applyLammpsSettings, isLammpsMetadataWarning} from './lammps-settings.mjs';
 import {bondImagePlacement, imageAtomShown, mountViewport, PRIMARY_IMAGE} from './visual/viewport.mjs';
 import {coordinateTransform, crystalLayer, knownPeriodicAxes, MAX_DISPLAY_OFFSET, mirrorAtomSample, moveAtom, periodicBoundaryImages, resizeSupercell,
@@ -193,8 +194,21 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   }
   function readVector(values) { return values.map(value => value.valueAsNumber); }
   function writeVector(values, vector) { values.forEach((node, i) => { node.value = vector[i]; }); }
+  const previousWarnings=new WeakMap();
   function showWarnings(list, messages) {
-    list.replaceChildren(...messages.map(message => el('li', '', message)));
+    const prev=previousWarnings.get(list);
+    if(prev && prev.length===messages.length && prev.every((s,i)=>s===messages[i]))return;
+    previousWarnings.set(list,messages.slice());
+    list.replaceChildren(...messages.map(message=>{
+      const {title,detail}=structureNotice(message);
+      if(!detail)return el('li','',title);
+      const li=el('li'),details=el('details','swb-notice-info');
+      const original=el('div','',detail);
+      original.setAttribute('translate','no');
+      details.append(el('summary','',title),original);
+      li.append(details);
+      return li;
+    }));
     list.hidden = !messages.length;
   }
 

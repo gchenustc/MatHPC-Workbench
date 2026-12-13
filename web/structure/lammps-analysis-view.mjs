@@ -372,8 +372,9 @@ export function mountLammpsAnalysis(root, options) {
                 const match=await trajectory.matchLammpsRecord(id,{step:row.step,time:row.time,units:run.units,
                     timeTolerance:row.timeTolerance,trajectoryUnits:units});
                 if(match.status!=='matched'||trajectory!==source||signal.aborted)return;
-                const frame=await trajectory.getFrame(match.index);
-                if(!disposed&&trajectory===source&&!signal.aborted)return {frame,angstrom:isAngstrom(frame),label:'LAMMPS · '+row.step};
+                const frame=await trajectory.frame(match.index);
+                if(!disposed&&trajectory===source&&!signal.aborted&&frame?.step===row.step)
+                    return {frame,angstrom:isAngstrom(frame),label:'LAMMPS · '+row.step};
             }:undefined;
             return {boardFrame,title:'LAMMPS · '+column.name,kind:'lammps-'+segment.id,xLabel:axisLabel(),yLabel:colLabel(column),
                 curves:[tabularCurve(segment.rows,rowX,row=>row.values[y],{label:column.name,color:plotColors[0]})]};

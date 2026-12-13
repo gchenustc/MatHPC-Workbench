@@ -637,6 +637,24 @@ async function exercise(cdp, f) {
         node.dispatchEvent(new Event('input', { bubbles: true }));
         node.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
+    const checkLinkedInset=async(scope,missing,matched,caption)=>{
+        await click(scope+' .rs-studio-open');
+        await wait('source chart and layout action','document.querySelector(".rs-studio img")?.naturalWidth>0');
+        await click('.rs-studio [data-rs=board]');
+        await wait('linked plot in figure board','document.querySelector(".sc-board img")?.naturalWidth>0 && document.querySelector("[data-rs=board-auto]")?.offsetWidth');
+        const load=async i=>{
+            await cdp.eval(`(()=>{const n=document.querySelector("[data-rs=board-point]");n.value=${i};
+                n.dispatchEvent(new Event('input'));n.dispatchEvent(new Event('change'));})()`);
+            await click('[data-rs=board-auto]');
+        };
+        await load(missing);
+        await wait('unmatched point cannot borrow a neighboring frame','document.querySelector("[data-rs=board-status]")?.textContent.includes("没有可核实")');
+        await load(matched);
+        try{await wait('exact linked point inserts a structure','document.querySelector("[data-rs=board-caption-0]")?.value',3200);}
+        catch(e){throw Error(await cdp.eval('["status","error","values"].map(k=>document.querySelector("[data-rs=board-"+k+"]")?.textContent).join(" / ")')+' '+e.message);}
+        assert.equal(await cdp.eval('document.querySelector("[data-rs=board-caption-0]").value'),caption);
+        await click('.sc-board [data-rs=close]');await click('.rs-studio [data-rs=close]');
+    };
     const chooseAtom = async () => { await set('原子序号（从 1 开始）', 1); await button('选择'); };
     const setRanges=(bounds)=>cdp.eval(`(() => {
         const rows=[...document.querySelectorAll('.swb-periodic-axis')];
@@ -2775,6 +2793,7 @@ async function exercise(cdp, f) {
         await wait('dump indexing finished',controlExpr('structure-segment')+'?.options.length===3');
         assert.equal(await cdp.eval(controlExpr('open-frame')+'.disabled'),true,'restarts require a segment choice');
         await change('structure-segment',0);
+        await checkLinkedInset('.la-card',3,2,'LAMMPS · 100');
         await cdp.eval(`(() => {
             const post=Worker.prototype.postMessage;
             Worker.prototype.postMessage=function(message,...args) {
@@ -5867,6 +5886,7 @@ async function exercise(cdp, f) {
     await wait('next saved PDB frame is matched by the original step',
         'document.querySelector(".cp2k-frame-inspector .vout-caption")?.textContent.includes("步 3 · PDB")');
     await cp2kSet('坐标单位','bohr');
+    await checkLinkedInset('.cp2k-output',2,3,'CP2K · 3');
     await cp2kButton('在结构工作台查看此步');
     await wait('PDB workbench seeks the second frame and retains original step 3',
         'document.querySelector(".swb-status")?.textContent.includes("已匹配 CP2K 轨迹步 3") && '+

@@ -45,9 +45,9 @@ export function mountIllustrations({doc,el,button,field,input,choices,canvas,fra
     }
     function labels(){
         const m=basis.value==='hkl',u=units(frame())||'';
-        vectorFields.forEach((v,i)=>v.firstChild.textContent=(m?'hkl':'XYZ')[i]);
+        vectorFields.forEach((v,i)=>v.firstChild.textContent=(m?tr('剖切','Cut'):tr('法向','Normal'))+' '+(m?'hkl':'XYZ')[i]);
         widthField.hidden=side.value!=='slab';widthField.firstChild.textContent=tr('总厚度','Full thickness')+' ('+u+')';
-        posField.firstChild.textContent=m?'晶面位置 t':tr('法向位置','Offset')+' ('+u+')';
+        posField.firstChild.textContent=m?tr('剖切位置 t','Cut position t'):tr('法向位置','Offset')+' ('+u+')';
         hint.textContent=m?'hu + kv + lw = t。t 为分数坐标平面位置，厚度沿法向取实际长度。':
             '法向自动归一化。位置从晶胞原点沿法向量取有符号距离。';
     }
@@ -98,7 +98,7 @@ export function mountIllustrations({doc,el,button,field,input,choices,canvas,fra
             pos.value=String(d.at(p));enabled.checked=true;update();
         }catch(e){say(status,issues[e.issue]||issues.cell,true);}
     }));
-    const align=tag('align',button('沿法向观察',()=>{if(cache?.section)look(cache.section.normal);}));
+    const align=tag('align',button('正视剖切面',()=>{if(cache?.section)look(cache.section.normal);}));
     const camera=tag('camera',button('平行屏幕',()=>{
         const {orientation,center}=view();
         basis.value='normal';vector.forEach((v,i)=>v.value=rounded(orientation[2][i]));

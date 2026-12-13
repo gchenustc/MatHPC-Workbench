@@ -1396,6 +1396,20 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   }
   const exportSource=el('p','swb-hint swb-export-source');exportSource.setAttribute('role','status');
   const cp2kBuilderButton=button('生成 CP2K 输入',()=>void showCp2kBuilder());
+  let vaspProject;
+  const vaspButton=button('生成 VASP 输入',async()=>{
+    const frame=active();
+    if(!frame || loading || editReview || !source.researchApi?.archive)return;
+    stopPlayback();
+    try{
+      const {showVaspProject}=await import('./vasp-project-view.mjs');
+      if(disposed || frame!==active())return;
+      vaspProject?.close();
+      vaspProject=showVaspProject({doc,frame,basis:latticeConstraints?'lattice':'cartesian',
+        api:source.researchApi,precision:exportPrecision.valueAsNumber,source:path.split('/').at(-1)});
+    }catch(e){if(!disposed)message(errorText(e),true);}
+  });
+  vaspButton.hidden=!source.researchApi?.archive;
   const campaignButton=button('批量计算与收敛测试',()=>{
     const frame=active();
     if(!frame || editReview || loading || !onCampaign)return;
@@ -1438,7 +1452,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   review.append(el('p','','核对本次导出能保存的内容。确认后才会写出文件。'),reviewFields,reviewWarnings,reviewButtons);
   exportPanel.append(exportSource,exportRow,cp2kExportFields,exportActions,review,
     el('p','swb-hint','只导出当前显示的帧或副本，不会直接修改源文件。'),exportCheck,
-    cp2kBuilderButton,campaignButton,...(cp2k?.openProject ? [cp2kProjectRow] : []));
+    cp2kBuilderButton,vaspButton,campaignButton,...(cp2k?.openProject ? [cp2kProjectRow] : []));
   projectPath.addEventListener('input',()=>{updateProject.disabled=loading || !active() || Boolean(editReview) || !projectPath.value.trim();});
   const atomCard = toolCard('原子',[atomsPanel],true);
   const cellCard = toolCard('晶胞',[cellPanel]);
@@ -1491,7 +1505,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       clearSceneSelection();selected=-1;setAtomChecks(indices,true);renderAtom();renderVisual();
     },redraw:()=>{if(active())renderVisual();},save:onExportAnalysis,saveChart:onChart};
   const environment=mountEnvironment({...siteAnalysis,claim:()=>network.pause()});
-  const network=mountNetwork({...siteAnalysis,claim:()=>environment.pause(),api:source.networkApi,track:source.trackNetwork,
+  const network=mountNetwork({...siteAnalysis,claim:()=>environment.pause(),api:source.researchApi,track:source.trackNetwork,
     cutoffs:()=>({uniform:uniformCutoff[unitKey()],overrides:[...cutoffs()]})});
   const particleInfo = el('div','swb-view-particle');
   particleInfo.append(selectionTools.legend,selectionTools.pickedInfo,environment.badge,network.badge);
@@ -2431,6 +2445,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     exportFormat.disabled = destination.disabled = exportPrecision.disabled = exporting || Boolean(batchJob) || batchWriting;
     cp2kExportFields.hidden=exportFormat.value!=='cp2k';
     cp2kBuilderButton.disabled=loading || !active() || Boolean(editReview) || typeof onExport!=='function';
+    vaspButton.disabled=cp2kBuilderButton.disabled;
     campaignButton.disabled=loading || !active() || Boolean(editReview);
     compareDraftButton.disabled=!editable() || Boolean(editReview);
     changeReport.disabled=editReport.disabled=compareDraftButton.disabled;
@@ -4566,6 +4581,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     win.removeEventListener('resize',resizeCanvasToWindow);
     compactCanvasTools.removeEventListener('change',renderCanvasTools);
     closeCp2kBuilder?.();
+    vaspProject?.close();
     closeCp2kProject?.();
     if (disposed) return;
     disposed = true; frameRequest++; clearScrub();

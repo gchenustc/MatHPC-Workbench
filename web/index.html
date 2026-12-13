@@ -2454,7 +2454,7 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
         };
         if (reference?.cp2k?.model?.settings) source.cp2kSettings=reference.cp2k.model.settings;
         const events=await attachCase(session);
-        source.networkApi=workspaceCaseApi(id,parent(p));
+        source.researchApi=workspaceCaseApi(id,parent(p));
         source.trackNetwork=run=>trackStructureTask(session,'结构网络与演化',run);
         events.remember({type:'structure'});
         session.unmount = mountWorkbench(workbench, {path:p,source,offline:isLocalWorkspace(id),sessionKey:JSON.stringify([id,p]),onClose:leaveStructure,

@@ -54,3 +54,27 @@ dialog.rs-space.sc-details{width:min(1150px,96vw);height:min(778px,94dvh)}
     .sc-side-by-side{flex:none}
     .sc-side-by-side .sc-structure .sc-small-structure{height:250px;flex:none}
 }
+
+dialog.rs-space.sc-vasp{width:min(1210px,97vw);height:min(815px,94dvh)}
+.sc-vasp .rs-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);overflow:hidden}
+.sc-form,.sc-code{gap:13px;scrollbar-gutter:stable}
+.sc-form>.sc-box{flex:none;overflow:visible}
+.sc-form .sc-box .sc-box{overflow:visible}
+.sc-tabs{display:flex;align-items:stretch;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:9px;flex-shrink:0}
+.rs-space .sc-tabs button.plain{font-weight:590;color:var(--muted);background:transparent;font-size:12px;padding:6px 9px}
+.rs-space .sc-tabs button:is([aria-pressed=true],:hover){color:var(--rdt-primary);background:var(--rdt-hover)}
+.sc-code .sc-preview{box-sizing:border-box;resize:none;display:block;min-height:180px;flex:1;width:100%;background:#142336;color:#d6efff;
+    font:13px/1.68 Consolas,"Microsoft YaHei UI",monospace;border:0;border-radius:10px;padding:15px 18px;white-space:pre;tab-size:4}
+.sc-code [data-rs=vg-notice]{flex-shrink:0}
+.sc-form [data-rs=vg-pot-name]{flex:1 1 120px}
+.sc-code .sc-tips{list-style:disc;margin:0;padding:8px 10px 8px 26px;color:var(--ink);font-size:12px;line-height:1.6;
+    border-radius:8px;background:color-mix(in srgb,var(--rdt-gold) 8%,var(--card));max-height:28dvh;overflow:auto}
+.sc-tips li::marker{color:var(--rdt-gold)}
+.sc-species{display:flex;flex-wrap:wrap;gap:6px}
+.sc-species span{background:var(--rdt-hover);color:var(--rdt-primary);font-weight:600;border-radius:7px;padding:6px 9px;font-size:12px}
+.sc-form .rs-row:has(>.rs-field[hidden]):not(:has(>.rs-field:not([hidden]))){display:none}
+@media(max-width:760px),(max-height:490px){
+    .sc-vasp .rs-main{display:flex;overflow:auto}
+    .sc-vasp .rs-main>.sc-box{flex:none;overflow:visible}
+    .sc-code .sc-preview{flex:none;height:45dvh}
+}

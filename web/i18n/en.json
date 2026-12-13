@@ -1,5 +1,14 @@
 {
   "strings": {
+    "制作结构动画": "Create movie",
+    "结构动画": "Structure movie",
+    "动画": "Movie",
+    "旋转当前结构，或播放已读取的轨迹。先预览取景，设置时间和相机运动，再保存到本机。": "Spin the current structure or play indexed frames. Preview framing, set timing and motion, and save locally.",
+    "WebM 适合播放。APNG 支持透明背景。剖切和图片标注会一起导出。": "Choose WebM for playback or APNG for transparency. Slices and annotations are included.",
+    "请先确认或取消结构预览。": "Apply or cancel the structure preview first.",
+    "旋转相机或播放轨迹，另存 WebM 或 APNG。": "Rotate the camera or play a trajectory. Save as WebM or APNG.",
+    "保存结构动画": "Save structure movie",
+    "动画名称、格式或大小无效。": "Invalid movie name, format or size.",
     "箭头": "Arrow",
     "局部放大": "Magnifier",
     "米勒指数": "Miller indices",

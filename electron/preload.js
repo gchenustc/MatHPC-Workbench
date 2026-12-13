@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('rdtNative', {
     writeStructureBatchFile: file => ipcRenderer.invoke('rdt-structure-batch-write', file),
     endStructureBatch: () => ipcRenderer.invoke('rdt-structure-batch-end'),
     saveStructureImage: (name, format, bytes) => ipcRenderer.invoke('rdt-save-structure-image', {name, format, bytes}),
+    saveStructureMovie: (name, format, bytes) => ipcRenderer.invoke('rdt-save-structure-movie', {name, format, bytes}),
     saveAnalysisPdf: (name,svg,width,height) => ipcRenderer.invoke('rdt-save-analysis-pdf',{name,svg,width,height}),
     saveCp2kArchive: (name,bytes,kind) => ipcRenderer.invoke('rdt-save-cp2k-archive',{name,bytes,kind}),
     checkCp2kWsl: payload => ipcRenderer.invoke('rdt-cp2k-check-wsl',payload),

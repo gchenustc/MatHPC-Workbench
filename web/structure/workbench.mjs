@@ -3,7 +3,7 @@ import {restrictLayer} from './visual/section.mjs';
 import {exportStructure, exportWorkbenchStructure, canWriteLammps} from './index.mjs';
 import {structureNotice} from './structure-notices.mjs';
 import {mountLammpsSettings, applyLammpsSettings, isLammpsMetadataWarning} from './lammps-settings.mjs';
-import {bondImagePlacement, imageAtomShown, mountViewport, PRIMARY_IMAGE} from './visual/viewport.mjs';
+import {collectSparseBonds,bondImagePlacement, imageAtomShown, mountViewport, PRIMARY_IMAGE} from './visual/viewport.mjs';
 import {coordinateTransform, crystalLayer, knownPeriodicAxes, MAX_DISPLAY_OFFSET, mirrorAtomSample, moveAtom, periodicBoundaryImages, resizeSupercell,
   periodicDisplayRegion, SINGLE_CELL_RANGE, transformCell, validatePeriodicRange, wrapPeriodic} from './geometry-edit.mjs';
 import {sub, dot, cross, norm, isAngstrom, findBonds, pairKey, pairCutoff, imagePosition, measurementPoints, ATOM_BOND_LIMIT, MAX_BONDS} from './visual/bonds.mjs';
@@ -1469,6 +1469,32 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     run:typeof source.computeMsd === 'function' && ((settings,progress) => runAnalysis(source.computeMsd,settings,lammpsSettings,progress)),
     cancel:source.cancelMsd,save:onExportMsd,saveChart:onChart,lengthUnit:()=>sourceFrame && unitsLabel(sourceFrame)});
   const mountControls = {doc,el,button,field,input,choices,onSubmit,help};
+  let movieDialog;
+  const moviePanel=el('details','swb-bond-settings');
+  const launchMovie=button('制作结构动画',openMovie,'swb-primary');
+  moviePanel.append(el('summary','','结构动画'),el('p','swb-hint','旋转当前结构，或播放已读取的轨迹。先预览取景，设置时间和相机运动，再保存到本机。'),launchMovie,
+    el('p','swb-hint','WebM 适合播放。APNG 支持透明背景。剖切和图片标注会一起导出。'));
+  async function openMovie(){
+    if(loading||!active()||movieDialog?.open||!onExportImage||canvasUnavailable)return;
+    if(editReview){message('请先确认或取消结构预览。',true);return;}
+    stopPlayback();clearScrub();launchMovie.disabled=true;
+    const request=frameRequest;
+    try{
+      const {showMovie}=await import('./movie-view.mjs');
+      if(disposed||request!==frameRequest||!active())return;
+      const view=viewport.publicationView(),base=view.settings,plane=activePlane();
+      const config={wrap:appearance.wrap,section:illustrations.capture().section,
+        plane:plane?{indices:plane.indices,level:plane.level,lower:plane.lower,upper:plane.upper,mode:layerMode.value,show:showPlane.checked}:null,
+        wet:{...appearance.fixedLayer},range:periodicRange,keepOnly:outsideMode.value==='kept',
+        edges:boundary.enabled&&outsideMode.value!=='kept'?boundary:null,outside:outside.entries(),
+        cutoffs:new Map(cutoffs()),uniform:uniformCutoff[unitKey()],mic:bondMic.value==='mic',
+        hidden:new Set(hiddenPrimaryBonds),bondKey:primaryBondKey,bondOpacity:new Map(bondOpacities),
+        colors:base.atomColor?view.frame.atoms.map((a,i)=>base.atomColor(a,i)):null};
+      movieDialog=showMovie(doc,{view,config,trace:isTrajectory&&!draftView&&count>=2,available:count,
+        read:readAdjustedFrame,save:onExportImage,parent:root,title:path.split(/[\\/]/).pop()});
+    }catch(e){if(!disposed)message(errorText(e),true);}
+    finally{launchMovie.disabled=false;}
+  }
   const illustrations=mountIllustrations({...mountControls,canvas,frame:displayedFrame,units:unitsLabel,stop:stopPlayback,
     view:viewport.camera,look:n=>cameraAction(()=>viewport.lookAlong(n)),redraw:()=>{if(active())renderVisual();},
     changed:(group,label)=>{if(active()){renderVisual();rememberDisplay(group,undefined,label);}},
@@ -1651,7 +1677,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     ['atoms',atomTablePage],
     ['edit',editTools],
     ['analysis',toolGroup('分析',false,analysisOverview,...analysisGroups)],
-    ['export',toolGroup('导出',false,imageExportPanel,exportCard,batchPanel)]
+    ['export',toolGroup('导出',false,imageExportPanel,moviePanel,exportCard,batchPanel)]
   ];
   const toolPages=toolPageEntries.map(([,pane])=>pane);
   inspector.append(...toolPages);
@@ -1698,7 +1724,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         ['events','轨迹事件与局部几何',trajectoryEventPanel.panel],['atom-history','LAMMPS 原子属性历史',lammpsProperties?.panel],
         ['rdf','RDF 与配位统计',rdf.panel],['hbond','氢键分析',hydrogen.panel],
         ['electronic','电子结构结果',electronic.panel],['density','差分电荷密度',densityPanel],['compare','并排或叠加对比',comparison.panel]],
-      export:[['frame','当前帧',exportCard],['image','结构图片',imageExportPanel],['batch','批量导出',batchPanel]]
+      export:[['frame','当前帧',exportCard],['image','结构图片',imageExportPanel],['movie','动画',moviePanel],['batch','批量导出',batchPanel]]
     }});
   const viewFields = {
     renderMode,projection,overlays,bondMic,bondLabels,measureMode,measureMic,exportFormat,exportPrecision,destination,outsideMode,mirrorStyle,
@@ -1822,6 +1848,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     section:{label:'剖切与局部观察',hint:'按晶面或法向截取薄层，结构文件保持完整。',keywords:'clip slice hkl Miller',target:illustrations.cut},
     notes:{label:'科研图片标注',hint:'标记原子、角度和比例尺，或放大局部。',keywords:'放大镜 箭头 scale bar lens arrow annotation',target:illustrations.notes},
     image:{label:'导出图片',hint:'按当前视角保存 PNG、TIFF 或 SVG。桌面版还支持 PDF。',keywords:'PDF SVG 矢量图 vector',target:imageExportPanel},
+    movie:{label:'结构动画',hint:'旋转相机或播放轨迹，另存 WebM 或 APNG。',keywords:'movie animation WebM APNG',target:moviePanel},
     sessions:{label:'会话与编辑恢复',hint:'打开命名会话，或从多个自动保存的编辑恢复点中选择。',action:openSessions},
     tasks:{label:'任务进度',hint:'集中查看本结构的分析和导出进度。',action:() => {
       if (!taskDialog.open) taskDialog.showModal();
@@ -1835,7 +1862,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         ...(densityPanel?[features.density]:[]),...(lammpsProperties ? [features.lammpsProperties] : []),
         ...(isTrajectory ? [features.paths,features.events,features.msd] : []),features.hydrogen,features.electronic,features.compare,features.rdf]],
       ['编辑、导出与恢复',[features.atoms,features.constraints,features.cell,...(doping ? [features.doping] : []),features.modeling,
-        ...(lammpsCard.hidden ? [] : [features.metadata]),features.changes,features.frame,...(batchPanel.hidden ? [] : [features.batch]),features.image,features.sessions,features.tasks]]]});
+        ...(lammpsCard.hidden ? [] : [features.metadata]),features.changes,features.frame,...(batchPanel.hidden ? [] : [features.batch]),features.image,features.movie,features.sessions,features.tasks]]]});
   featureGuide.append(findTools);
   const editBox = section('预览结构修改');
   editBox.classList.add('swb-edit-review'); editBox.hidden = true;
@@ -3232,31 +3259,6 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     } catch (error) {issue=errorText(error);}
     return imageGeometry={frame,range,edges,region,additions,issue};
   }
-  function collectSparseBonds(images,bonds,imageAt,filter) {
-    const sparse=images.filter(image=>image.bondCandidates);
-    if (!bonds.length || !sparse.length) return false;
-    const byStart=new Map();
-    for (const bond of bonds) {
-      if (!byStart.has(bond.i)) byStart.set(bond.i,[]);
-      byStart.get(bond.i).push(bond);
-    }
-    let count=0,limited=false;
-    const scene={outside:filter};
-    for (const image of sparse) {
-      const starts=new Set([...(image.boundaryAtoms ?? []),...(filter?.required ?? [])]);
-      for (const index of starts) {
-        if (!imageAtomShown(index,image,scene)) continue;
-        for (const bond of byStart.get(index) ?? []) {
-          if (filter?.keptBond(bond,image.shift)) {image.bondCandidates.add(bond);continue;}
-          const targetShift=image.shift.map((n,i)=>n+bond.shift[i]);
-          if (!imageAtomShown(bond.j,imageAt(targetShift),scene) || filter?.bond(bond,image.shift,image.retainedOnly,true)===false) continue;
-          if (count>=12_000) {limited=true;continue;}
-          image.bondCandidates.add(bond);count++;
-        }
-      }
-    }
-    return limited;
-  }
   function renderVisual() {
     const preview = editReview?.showFrame;
     const cutPlane = !preview && modeling.cutFor(active());
@@ -4606,6 +4608,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     disposed = true; frameRequest++; clearScrub();
     batchJob?.abort();
     win.removeEventListener('storage',refreshTaskStorage); win.removeEventListener(jobEvent,showTaskProgress);
+    movieDialog?.close();
     illustrations.dispose();
     selectionTools.dispose(); paths.dispose(); modeling.dispose();trajectoryEventPanel.dispose();hydrogen.dispose();electronic.dispose();environment.dispose();network.dispose();
     stopPlayback(); help.dispose(); msd.dispose(); rdf.dispose(); lammpsProperties?.dispose(); doping?.dispose(); modeling.dispose();

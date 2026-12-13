@@ -40,6 +40,7 @@ module.exports=async function workflows(ctx){
     if(test==='em')return require('./edge-live.cjs')(ctx);
     if(test==='plot')return require('./plot-package-live.cjs')(ctx);
     if(test==='ink')return require('./illustration-live.cjs')(ctx);
+    if(test==='movie')return require('./illustration-live.cjs')(ctx);
     if(test!=='timeline')throw Error('Unknown workflow');
     const start=f.calls.length;
     const show=async()=>{

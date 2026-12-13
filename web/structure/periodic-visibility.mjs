@@ -108,7 +108,7 @@ export function createPeriodicVisibility() {
     return {kind:'bond',atoms:[atomKey(a,shift),atomKey(b,target)],
       label:(a.element || 'X')+' '+a.id+' ['+shift.join(', ')+'] – '+(b.element || 'X')+' '+b.id+' ['+target.join(', ')+']'};
   }
-  function view(only) {
+  function view(only=false) {
     if (viewCache?.only===only) return viewCache.view;
     const retained=new Set(),keptAtoms=new Set(),requested=new Map(),requiredIds=new Set(),periodic=knownPeriodicAxes(frame);
     for (const record of overrides.values()) if (record.state==='keep') for (const key of record.atoms) {

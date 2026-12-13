@@ -112,21 +112,21 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
     ({zoom,panX,panY,extent,center} = {...view,center:[...view.center]});
     schedule();
   };
-  const inLayer = (index, position, ghost) => ghost ? options.layer.contains(position) : options.layer.matching.has(index);
-  function* atomIndices(image) {
+  const inLayer = (index, position, ghost,layer=options.layer) => ghost ? layer.contains(position) : layer.matching.has(index);
+  function* atomIndices(image,scene=options,source=frame) {
     const ghost=image!==PRIMARY_IMAGE, boundary=image.boundaryAtoms;
     if (boundary) {
-      for (const i of boundary) if (!options.visible || options.visible.has(i)) yield i;
-      for (const i of options.requiredMirrorAtoms || []) if (!boundary.has(i) && (!options.visible || options.visible.has(i))) yield i;
+      for (const i of boundary) if (!scene.visible || scene.visible.has(i)) yield i;
+      for (const i of scene.requiredMirrorAtoms || []) if (!boundary.has(i) && (!scene.visible || scene.visible.has(i))) yield i;
       return;
-      }
-    const indices = (ghost && options.mirrorSample) || options.visible;
+    }
+    const indices = (ghost && scene.mirrorSample) || scene.visible;
     if (indices) {
       yield* indices;
-      if (ghost && options.mirrorSample) for (const i of options.requiredMirrorAtoms || [])
-        if (!indices.has(i) && (!options.visible || options.visible.has(i))) yield i;
+      if (ghost && scene.mirrorSample) for (const i of scene.requiredMirrorAtoms || [])
+        if (!indices.has(i) && (!scene.visible || scene.visible.has(i))) yield i;
     }
-    else for (let i = 0; i < (frame?.atoms.length ?? 0); i++) yield i;
+    else for (let i = 0; i < (source?.atoms.length ?? 0); i++) yield i;
   }
   const fitBounds = points => {
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -194,7 +194,9 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
     ctx.setTransform(width / w, 0, 0, height / h, 0, 0);
     paint(ctx, w, h, false, true);
   }
-  function paint(ctx, w, h, transparent, live) {
+  const snapshot=()=>({frame,corners,selected,marks,showCell,options,...camera()});
+  function paint(ctx,w,h,transparent,live,scene=snapshot()) {
+    const {frame,corners,selected,marks,showCell,options,orientation,zoom,panX,panY,center,extent}=scene;
     ctx.clearRect(0, 0, w, h);
     const {background, styles, size = 1, bondLabels} = options;
     const channels = background && /^#[a-f0-9]{6}$/i.test(background)
@@ -353,11 +355,11 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
       }
     }
     const ghostRadius = (p,atom,sampled) => sampled ? Math.min(radius(p,atom),clamp(.7*Math.sqrt(zoom),.7,2)) : radius(p,atom);
-    for (const image of displayed) for (const i of atomIndices(image)) {
+    for (const image of displayed) for (const i of atomIndices(image,options,frame)) {
       const ghost=image!==PRIMARY_IMAGE;
       if (!imageAtomShown(i,image,options)) continue;
       const point=ghost ? add(atoms[i].position, image.delta) : atoms[i].position;
-      const matched = layer && inLayer(i, point, ghost);
+      const matched = layer && inLayer(i, point, ghost,layer);
       if (layer?.isolate && !matched) continue;
       const p = project(point);
       if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
@@ -1236,6 +1238,29 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
   const captureSize=(scale,dimensions)=>imageCaptureGeometry(canvas.clientWidth,canvas.clientHeight,scale,dimensions);
   return {
     captureSize,
+    // Own the output canvas and camera. Never seek or update the interactive viewport.
+    publicationView(){
+      if(!ctx||!frame)throw Error('empty');
+      const state=snapshot(),w=canvas.clientWidth,h=canvas.clientHeight;
+      return {frame,settings:options,w,h,
+        draw(output,{source=state.frame,settings=state.options,axis=1,angle=0,magnification=1,transparent=false,clean=false,contain=false}={}){
+          const {width,height}=output;
+          const {crop,valid}=imageCaptureGeometry(w,h,1,{width,height});
+          const target=output.getContext('2d');
+          if(stopped||!valid||!target)throw Error('size');
+          const factor=Math.min(width/w,height/h);
+          const cw=contain?width/factor:w,ch=contain?height/factor:h;
+          const fitZoom=contain?Math.min(w,h)/Math.min(cw,ch):1;
+          const sx=contain?factor:width/crop.width,sy=contain?factor:height/crop.height;
+          target.save();
+          try{
+            target.setTransform(sx,0,0,sy,contain?0:-crop.x*sx,contain?0:-crop.y*sy);
+            paint(target,cw,ch,transparent,false,{...state,frame:source,corners:cellCorners(source),options:settings,
+              orientation:angle?compose(rotation(IDENTITY[axis],angle),state.orientation):state.orientation,
+              zoom:clamp(state.zoom*magnification,.05,100)*fitZoom,selected:clean?-1:state.selected,marks:clean?[]:state.marks});
+          }finally{target.restore();}
+        }};
+    },
     async capture({format, transparent, scale, dimensions}) {
       if (!ctx || !frame) throw new Error('当前没有可导出的结构画面。');
       const {w,h,width,height,crop,valid}=captureSize(scale,dimensions);
@@ -1300,5 +1325,31 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
       for (const [name, listener] of Object.entries(listeners)) canvas.removeEventListener(name, listener);
     }
   };
+}
+
+export function collectSparseBonds(images,bonds,imageAt,filter) {
+  const sparse=images.filter(image=>image.bondCandidates);
+  if (!bonds.length || !sparse.length) return false;
+  const byStart=new Map();
+  for (const bond of bonds) {
+    if (!byStart.has(bond.i)) byStart.set(bond.i,[]);
+    byStart.get(bond.i).push(bond);
+  }
+  let count=0,limited=false;
+  const scene={outside:filter};
+  for (const image of sparse) {
+    const starts=new Set([...(image.boundaryAtoms ?? []),...(filter?.required ?? [])]);
+    for (const index of starts) {
+      if (!imageAtomShown(index,image,scene)) continue;
+      for (const bond of byStart.get(index) ?? []) {
+        if (filter?.keptBond(bond,image.shift)) {image.bondCandidates.add(bond);continue;}
+        const targetShift=image.shift.map((n,i)=>n+bond.shift[i]);
+        if (!imageAtomShown(bond.j,imageAt(targetShift),scene) || filter?.bond(bond,image.shift,image.retainedOnly,true)===false) continue;
+        if (count>=12_000) {limited=true;continue;}
+        image.bondCandidates.add(bond);count++;
+      }
+    }
+  }
+  return limited;
 }
 

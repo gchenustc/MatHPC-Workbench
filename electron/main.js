@@ -683,6 +683,18 @@ app.whenReady().then(async () => {
         if (!isAppFrame(ev) && !structureContext(ev)) return;
         structureBatches.get(ev.sender.id)?.release();
     });
+    ipcMain.handle('rdt-save-structure-movie',async (ev,payload)=>{
+        const owner=isAppFrame(ev)?mainWindow:structureContext(ev)?.win;
+        if (!owner || !payload) return {cancelled:true};
+        const {name,format,bytes}=payload;
+        const invalid={error:label('动画名称、格式或大小无效。')};
+        if (!validExportName(name) || !['webm','apng'].includes(format) || !name.endsWith('.'+format) ||
+            !(bytes instanceof ArrayBuffer) || bytes.byteLength<64 || bytes.byteLength>128*1024*1024) return invalid;
+        const data=Buffer.from(bytes);
+        if (format==='webm' ? data.readUInt32BE(0)!==0x1a45dfa3 || !data.subarray(0,64).includes('webm') :
+            data.toString('hex',0,8)!=='89504e470d0a1a0a' || data.toString('ascii',37,41)!=='acTL') return invalid;
+        return saveGeneratedFile(owner,name,data,label('保存结构动画'),[{name:format.toUpperCase(),extensions:[format]}]);
+    });
     ipcMain.handle('rdt-save-structure-image', async (ev, payload) => {
         const owner = isAppFrame(ev) ? mainWindow : structureContext(ev)?.win;
         if (!owner || !payload) return {cancelled:true};

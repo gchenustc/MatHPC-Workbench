@@ -1,5 +1,5 @@
 import {researchUI,setNote,prettyNumber as fmt} from './research-ui.mjs';
-import {blankBoard,draftBoard,plotPanel,composeBoard,gridCount,boardGrids,nearestSample} from './figure-board.mjs';
+import {blankBoard,draftBoard,plotPanel,composeBoard,gridCount,boardGrids,nearestSample,suggestInset} from './figure-board.mjs';
 import {plotFonts} from './publication-plot.mjs';
 import {makeFigure} from './analysis-figure.mjs';
 import {mountViewport} from './visual/viewport.mjs';
@@ -29,7 +29,7 @@ function frameShot(doc,host,{frame,label,angstrom=true}){
 export function openBoard(doc,parent,source,save){
     const {win,el,ref,btn,select,input,field,row,tr,text,dialog}=researchUI(doc);
     const {panel,actions,main,signal}=dialog('sc-board',tr('科研组图','Figure layout'),
-        tr('单击曲线选点。将草稿存到本机后，可从其他结构或图表继续组图。','Click a curve to pick a sample. Save a local draft to continue from another structure or plot.'),parent);
+        tr('单击曲线选点，拖动插图调整位置。保存本机草稿后，可从其他结构或图表继续组图。','Click a curve to pick a sample. Drag insets to reposition them. Save a local draft to continue from another structure or plot.'),parent);
     const note=s=>el('p','rs-sub',s),card=(s,...children)=>{
         const c=el('section','rs-card fb-card');c.append(el('h3','',s),...children);return c;
     };
@@ -192,12 +192,67 @@ export function openBoard(doc,parent,source,save){
         updatePoint();
     };
     point.oninput=updatePoint;
-    img.onclick=e=>{
+    function locate(e){
         if(!rendered||frozen)return;
         const r=img.getBoundingClientRect(),x=(e.clientX-r.left)*rendered.width/r.width,y=(e.clientY-r.top)*rendered.height/r.height;
         const i=rendered.positions.findIndex(p=>x>=p.left&&x<p.left+p.w&&y>=p.top&&y<p.top+p.h);
         if(!board.panels[i])return;
         const rec=rendered.positions[i];
+        const k=rec.boxes?.findLastIndex(b=>x>=rec.left+b.x&&x<=rec.left+b.x+b.w&&y>=rec.top+b.y&&y<=rec.top+b.y+b.h)??-1;
+        return {r,x,y,i,rec,k};
+    }
+    let dragging,handled=false;
+    const cancelMove=()=>{
+        if(!dragging)return;
+        const {ghost,id}=dragging;
+        dragging=undefined;ghost.remove();img.style.cursor='';
+        if(img.hasPointerCapture(id))img.releasePointerCapture(id);
+    };
+    img.onpointerdown=e=>{
+        if(e.button!==0||!e.isPrimary||dragging)return;
+        handled=false;
+        const hit=locate(e);if(!hit||hit.k<0)return;
+        const {i,k,rec,r}=hit,box=rec.boxes[k],item=board.panels[i].insets[k];
+        const ghost=el('div','fb-ghost'),preview=el('img');
+        preview.src=item.shot.png;preview.alt='';ghost.hidden=true;ghost.append(preview);view.append(ghost);
+        const area=view.getBoundingClientRect(),sx=r.width/rendered.width,sy=r.height/rendered.height;
+        Object.assign(ghost.style,{width:box.w*sx+'px',height:box.h*sy+'px'});
+        dragging={ghost,item,i,k,id:e.pointerId,layout:rendered,move(evt){
+            const dx=evt.clientX-e.clientX,dy=evt.clientY-e.clientY;
+            const spanX=(rec.plot.w-box.w)*sx,spanY=(rec.plot.h-box.h)*sy;
+            const clamp=n=>Math.max(0,Math.min(100,Math.round(n)));
+            this.x=spanX>0?clamp(item.x+dx*100/spanX):item.x;
+            this.y=spanY>0?clamp(item.y+dy*100/spanY):item.y;
+            if(Math.hypot(dx,dy)>=3)ghost.hidden=false;
+            ghost.style.left=(r.left-area.left-view.clientLeft+(rec.left+rec.plot.left)*sx+spanX*this.x/100)+'px';
+            ghost.style.top=(r.top-area.top-view.clientTop+(rec.top+rec.plot.top)*sy+spanY*this.y/100)+'px';
+        }};
+        handled=true;img.setPointerCapture(e.pointerId);img.style.cursor='grabbing';
+    };
+    img.onpointermove=e=>{
+        if(!dragging){img.style.cursor=locate(e)?.k>=0?'grab':'';return;}
+        if(e.pointerId===dragging.id)dragging.move(e);
+    };
+    img.onpointerup=e=>{
+        const drag=dragging;
+        if(!drag||e.pointerId!==drag.id)return;
+        if(!frozen&&drag.layout===rendered){
+            drag.move(e);
+            if(!drag.ghost.hidden){drag.item.x=drag.x;drag.item.y=drag.y;}
+            if(drag.i!==index)selectPanel(drag.i);else{editInsets();draw();}
+            choose.value=drag.item.curve;point.value=drag.item.index+1;updatePoint();
+            inserts.children[drag.k]?.scrollIntoView({block:'nearest'});
+        }
+        cancelMove();
+    };
+    img.onlostpointercapture=img.onpointercancel=cancelMove;
+    panel.addEventListener('keydown',e=>{
+        if(e.key==='Escape'&&dragging){e.preventDefault();e.stopPropagation();cancelMove();}
+    },true);
+    img.onclick=e=>{
+        if(handled){handled=false;return;}
+        const hit=locate(e);if(!hit||hit.k>=0)return;
+        const {rec,i,x,y}=hit;
         const sample=rec.plot&&nearestSample(board.panels[i],rec.plot,x-rec.left,y-rec.top);
         if(i!==index)selectPanel(i);
         if(sample){choose.value=sample.curve;point.value=sample.index+1;updatePoint();inset.scrollIntoView({block:'nearest'});}
@@ -221,9 +276,9 @@ export function openBoard(doc,parent,source,save){
     }
     function insert(shot,linked){
         try{
-            const {curve,index:i,x,y}=checked(),p=current(),plot=rendered.positions[index].plot;
-            p.insets.push({curve,index:i,shot,label:shot.label||'X = '+fmt(x),linked,
-                x:x<(plot.xmin+plot.xmax)/2?94:6,y:y>(plot.ymin+plot.ymax)/2?93:7,size:34});
+            const {curve,index:i,x}=checked(),p=current(),plot=rendered.positions[index].plot;
+            const item={curve,index:i,shot,label:shot.label||'X = '+fmt(x),linked,size:34};
+            p.insets.push({...item,...suggestInset(p,plot,item,settings.size)});
             editInsets();draw();setNote(status,(linked?tr('已核对来源','Source checked'):tr('手动快照','Manual snapshot'))+' · '+shot.label);
             inserts.lastElementChild?.scrollIntoView({block:'nearest'});
         }catch(e){alert(e);}
@@ -239,7 +294,13 @@ export function openBoard(doc,parent,source,save){
                 n.oninput=()=>{a[key]=n.valueAsNumber;schedule();};coords.append(field(s,n));
             }
             const c=p.model.curves[a.curve];
-            group.append(note((a.linked?tr('来源已核对','Source checked'):tr('手动快照','Manual snapshot'))+' · '+c.label+' · #'+(a.index+1)+' · X = '+fmt(c.x[a.index])),
+            const arrange=btn(tr('避开曲线','Find space'),'board-place-'+k,()=>{
+                if(timer&&!rendered)draw();
+                const plot=rendered?.positions[index]?.plot;
+                if(!plot)return;
+                Object.assign(a,suggestInset(p,plot,a,settings.size));editInsets();draw();
+            },'plain');
+            group.append(row(note((a.linked?tr('来源已核对','Source checked'):tr('手动快照','Manual snapshot'))+' · '+c.label+' · #'+(a.index+1)+' · X = '+fmt(c.x[a.index])),arrange),
                 row(field(tr('图注','Caption'),label),btn(tr('移除','Remove'),'board-detach-'+k,()=>{p.insets.splice(k,1);editInsets();draw();},'plain')),coords);
             inserts.append(group);
         });
@@ -269,7 +330,7 @@ export function openBoard(doc,parent,source,save){
             setNote(status,saved===false||saved?.cancelled?tr('已取消。','Cancelled.'):tr('已导出组图。','Figure exported.'));
         }catch(e){alert(e);}finally{busy(false);}
     }
-    signal.addEventListener('abort',()=>{win.clearTimeout(timer);if(url)URL.revokeObjectURL(url);});
+    signal.addEventListener('abort',()=>{cancelMove();win.clearTimeout(timer);if(url)URL.revokeObjectURL(url);});
     panel.showModal();busy(true);apply();
     (async()=>{
         try{

@@ -161,7 +161,10 @@ dialog.rs-space.sc-mass{width:min(1160px,96vw);height:min(760px,93dvh)}
 .sc-board .fb-rail{overflow:auto;scrollbar-gutter:stable;padding-right:4px;overscroll-behavior:contain}
 .sc-board .fb-paper{display:grid;grid-template: minmax(0,1fr) / minmax(0,1fr);place-items:center;flex:1;min-height:0;overflow:hidden;
   border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:12px}
-.sc-board .fb-paper img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;background:white;cursor:crosshair;box-shadow:0 4px 16px #03162b1f}
+.sc-board .fb-paper{position:relative}
+.sc-board .fb-paper>img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;background:white;cursor:crosshair;box-shadow:0 4px 16px #03162b1f;touch-action:none;user-select:none}
+.sc-board .fb-ghost{position:absolute;pointer-events:none;border:2px solid var(--green);border-radius:6px;box-shadow:0 3px 15px #0c254c42;background:#ffffffed}
+.sc-board .fb-ghost img{display:block;width:100%;height:100%;object-fit:contain}
 .sc-board .fb-tabs{display:flex;gap:6px;overflow:auto;flex-shrink:0;padding:2px}
 .sc-board .fb-tabs button{display:block;max-width:200px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;flex:none}
 .sc-board .fb-tabs button[aria-pressed=true]{box-shadow:inset 0 -3px var(--green);border-color:var(--green)}

@@ -112,7 +112,10 @@ export function publicationSvg(model,raw={},onGeometry) {
     const h=height-top-bottom;
     if (w<Math.max(100,5*f) || h<Math.max(110,4*f) || inside && legendH>h-.5*f) fail('space');
     const px=x=>left+(x-xmin)/(xmax-xmin)*w,py=y=>top+(ymax-y)/(ymax-ymin)*h;
-    onGeometry?.({left,top,w,h,xmin,xmax,ymin,ymax,px,py});
+    const legendX=legend==='upper-right' ? left+w-col-.28*f : left+(inside ? .28*f : 0);
+    const legendY=legend==='top' ? top-legendH-.38*f : legend==='bottom' ? top+h+bottom-legendH-(note ? 1.7 : .35)*f : top+.25*f;
+    onGeometry?.({left,top,w,h,xmin,xmax,ymin,ymax,px,py,
+        ...(inside?{legendBox:{x:legendX,y:legendY,w:col,h:legendH}}:{})});
     if (yt.length>1 && py(yt[0].value)-py(yt[1].value)<1.15*f ||
         xt.some((t,i)=>i && px(t.value)-px(xt[i-1].value)<(measure(t.label,f)+measure(xt[i-1].label,f))/2+f*.36)) fail('ticks');
     const label=(s,x,y,a='middle',attr='')=>'<text x="'+x+'" y="'+y+'" text-anchor="'+a+'" '+attr+'>'+escapeXml(s)+'</text>';
@@ -146,8 +149,7 @@ export function publicationSvg(model,raw={},onGeometry) {
     curves.forEach((c,i)=>svg.push(curveSvg({...c,color:color(c,i)},px,py,Math.max(.6,f/15),{lineWidth,markers:c.markers,clipWidth:width})));
     svg.push('</g>');
     if (legend!=='none') {
-        const origin=legend==='top' ? top-legendH-.38*f : legend==='bottom' ? top+h+bottom-legendH-(note ? 1.7 : .35)*f : top+.25*f;
-        const start=legend==='upper-right' ? left+w-col-.28*f : left+(inside ? .28*f : 0);
+        const origin=legendY,start=legendX;
         if (inside) svg.push('<rect x="'+start+'" y="'+origin+'" width="'+col+'" height="'+legendH+'" fill="white" fill-opacity=".89" rx="4"/>');
         curves.forEach((c,i)=>{
             const x=start+col*(i%columns)+f*.38,y=origin+(1+Math.floor(i/columns)*1.46)*f;

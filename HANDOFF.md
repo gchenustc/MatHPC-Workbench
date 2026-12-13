@@ -6,13 +6,13 @@
 
 - 结构工作台 → 显示。剖切与局部观察用 `visual/section` 的倒易法向或实空间法向，逐镜像判断原子中心，保留完整可见键。科研图片标注用 `visual/illustration`，六种标注支持画面定位或可追踪的原子锚点，纳入历史、会话和图片。正交比例尺用于定量，透视比例尺是参考值。导出 → 动画在独立场景渲染，见 `movie-view / visual/movie-*`。仅在点击保存时写入本机 WebM 或 APNG，最多 3600 帧、128 MiB。大文件优先降低帧数和尺寸。
 
-- `figure-board / board-view` 从科研绘图和结构图片进入，最多六个子图。本机 IndexedDB 保存单份可跨窗口复用的草稿，检查并发版本，不持久化文件读取器。结构为 PNG，图表曲线支持矢量输出。VASP 需真实位置表，CP2K 需完整匹配坐标，LAMMPS 需选定轨迹段及唯一匹配，实际读取接口为 `trajectory.frame(index)`。相变交点取相邻实际算例并标来源，禁止外推坐标。
+- `figure-board / board-view` 从科研绘图和结构图片进入，最多六个子图。插图按曲线、误差棒、图例等选取初始位置，支持拖动与手调坐标。Edge 验证了跨窗口保存图表、添加结构及导出 SVG、PDF、PNG。打包程序的 WebM 和带透明度 APNG 另存、同名拒绝覆盖及真实文件夹选择接口在隔离配置中通过，原生对话框采用测试目录。每次安装前还要重新验收最终构建。本机 IndexedDB 保存单份可跨窗口复用的草稿，检查并发版本，不持久化文件读取器。结构为 PNG，图表曲线支持矢量输出。VASP 需真实位置表，CP2K 需完整匹配坐标，LAMMPS 需选定轨迹段及唯一匹配，实际读取接口为 `trajectory.frame(index)`。相变交点取相邻实际算例并标来源，禁止外推坐标。
 
 - 文件 → 双栏同步。原生选取本机目录，另一侧可以是当前服务器或另一个远程目录。Java `DirectorySync` 隔离根目录和 SFTP 通道，30 分钟闲置失效。每侧最多 20000 项，单批 2000 项，预览十分钟内限用一次。禁止路径越界、链接和 Windows 名称冲突，按文件暂存并校验 SHA-256，确认后覆盖，停止保留已完成项。JSch 的 mkdir 用原始路径，get、put、lstat 等使用转义后的路径。远程编辑 `web/interface/editor.js / text-edits.js` 支持高亮、查找、参数跳转、外部改动检测、三方合并，写回前再次核对服务端版本。
 
 - `JobObservation` 只对已关注的作业从活动态到结束态的变化发提醒。Windows 托盘通知默认关闭，隐藏时还需启用后台检查。作业 → 计算流程使用 `flow-plan / flow-io / flow-view`，按依赖核对调度状态、新日志和产物。失去提交回执时暂停等待核实，不自动重试。每批就绪节点均需预览并明确提交，输入准备和跨目录复制由用户脚本负责。仅在隔离的 SSH 测试服务验证调度与传输，未接触真实集群。
 
-- 验收入口。Node 447 项中 437 通过，10 项外部样本及环境检查跳过。Edge 完整 40 组、12 种窗口及比例、CP2K 和 LAMMPS 含匹配与缺帧检查。用 `RDT_PHASE3_ONLY` 加 `RDT_FLOWS_ONLY` 分别检查 movie、phase、inset、editor、chain、sync。动画用 ffprobe 和逐帧解码复核。运行 `tools/test_sftp_writes.js` 时可将 `RDT_TEST_SYNC` 指向单独编译的 `tools/DirectorySyncTest.java` 类目录，增加本机与隔离 SFTP 的双向验证。测试数据和截图只保存在本机忽略目录。
+- 验收入口。Node 448 项中 438 通过，10 项外部样本及环境检查跳过。Edge 完整 40 组、12 种窗口及比例、CP2K 和 LAMMPS 含匹配与缺帧检查。用 `RDT_PHASE3_ONLY` 加 `RDT_FLOWS_ONLY` 分别检查 movie、phase、inset、editor、chain、sync。动画用 ffprobe 和逐帧解码复核。运行 `tools/test_sftp_writes.js` 时可将 `RDT_TEST_SYNC` 指向单独编译的 `tools/DirectorySyncTest.java` 类目录，增加本机与隔离 SFTP 的双向验证。测试数据和截图只保存在本机忽略目录。
 
 - 材料分析第二阶段，延续桌面版 2.2.0。第一阶段已安装的开发提交为 `9a9838c`。独立源码在 `lammps-work`，桌面安装仍用 `RemoteDrive/RemoteDrive-Term-App` 的原快捷方式。构建和安装以 `LOCAL-SOURCE-COMMIT.txt` 为准。GitHub、标签、版本号、CHANGELOG 均等明确发布指令，用户暂停双语操作手册与配套截图更新。
 

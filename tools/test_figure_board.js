@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {composeBoard,blankBoard,plotPanel,nearestSample,gridCount} from '../web/structure/figure-board.mjs';
+import {composeBoard,blankBoard,plotPanel,nearestSample,gridCount,suggestInset} from '../web/structure/figure-board.mjs';
 
 const curve={x:[0,1,2],y:[-1,3,5],label:'energy · a',color:'#112233',markers:true};
 const chart=(patch={})=>plotPanel({xLabel:'Time (ps)',yLabel:'E (eV)',curves:[curve],...patch},{}).panel;
@@ -56,4 +56,25 @@ test('empty slots are preview-only and oversized layouts are refused',()=>{
     assert.match(composeBoard(board,{preview:true}).svg,/#f4f7f9/);assert.doesNotMatch(composeBoard(board).svg,/#f4f7f9/);
     assert.throws(()=>composeBoard(build([chart(),chart()],{layout:'1x1'})),/capacity/);
     assert.throws(()=>composeBoard(build([chart()],{layout:'3x2',height:2000})),/dimensions/);
+});
+test('automatic insets avoid a line even across a sparse interval, the legend, other sample dots and previous insets',()=>{
+    const p=chart({curves:[{...curve,x:[0,1.5,3],y:[3,1.5,0]}]});
+    const b=build([p],{layout:'1x1',legend:'upper-right'});
+    const initial=composeBoard(b).positions[0].plot;
+    const place=i=>{
+        const item={index:i,curve:0,shot:{png},label:'MD',size:26};
+        Object.assign(item,suggestInset(p,initial,item,b.settings.size));p.insets.push(item);
+        return item;
+    };
+    place(2);place(1);
+    const used=composeBoard(b).positions[0];
+    const [a,z]=used.boxes;
+    const away=(r,s)=>r.x+r.w<s.x||s.x+s.w<r.x||r.y+r.h<s.y||s.y+s.h<r.y;
+    assert.ok(away(a,z)&&away(a,initial.legendBox)&&away(z,initial.legendBox));
+    for(let i=0;i<101;i++){
+        const dot={x:initial.px(3*i/100),y:initial.py(3-3*i/100),w:0,h:0};
+        assert.ok(away(a,dot)&&away(z,dot));
+    }
+    p.insets[0].x=41;p.insets[0].y=33;
+    composeBoard(b);composeBoard(b,{preview:true});assert.deepEqual([p.insets[0].x,p.insets[0].y],[41,33]);
 });

@@ -64,9 +64,7 @@ function words(s,x,y,f,limit){
     const label=chars.length<=n?chars.join(''):chars.slice(0,n-1).join('')+'…';
     return '<text x="'+x+'" y="'+y+'" font-size="'+f+'" text-anchor="middle">'+xml(label)+'</text>';
 }
-function callout(p,plot,a,f){
-    const v=position(plot,p.model.curves[a.curve],a.index);
-    if(!v||!Number.isInteger(a.index)||!Number.isInteger(a.curve))fail('point');
+function insetBounds(plot,a,f){
     if(!finite(a.x,0,100)||!finite(a.y,0,100)||!finite(a.size,12,65))fail('anchor');
     const w=Math.min(plot.w,plot.h*1.5)*a.size/100;
     const desired=Array.from(String(a.label??'')).reduce((n,c)=>n+(c.charCodeAt(0)>255?1.01:.6),0)*f*.84;
@@ -75,6 +73,74 @@ function callout(p,plot,a,f){
     const lineH=Math.min(plot.h*.2,cap*1.34);
     const h=Math.min(plot.h,.65*w+lines.length*lineH);
     const x=plot.left+(plot.w-w)*a.x/100,y=plot.top+(plot.h-h)*a.y/100;
+    return {x,y,w,h,lines,lineH,cap};
+}
+
+// Use a bounded pixel grid to rank locations once on insertion. Never change
+// a user's percentages while drawing, exporting or restoring a saved layout.
+export function suggestInset(p,plot,item,f){
+    const v=position(plot,p.model.curves[item.curve],item.index);
+    if(!v)fail('point');
+    const {w,h}=insetBounds(plot,{...item,x:0,y:0},f);
+    const nx=96,ny=72,bits=new Uint8Array(nx*ny);
+    const X=x=>(x-plot.left)/plot.w*(nx-1),Y=y=>(y-plot.top)/plot.h*(ny-1);
+    const put=(x,y)=>{if(x>=0&&x<nx&&y>=0&&y<ny)bits[y*nx+x]=1;};
+    function line(x,y,b,c){
+        if(![x,y,b,c].every(Number.isFinite)||Math.max(x,b)<0||Math.max(y,c)<0||Math.min(x,b)>=nx||Math.min(y,c)>=ny)return;
+        const dx=b-x,dy=c-y;
+        let start=0,end=1;
+        if(dx){start=Math.max(start,(dx>0?-x:nx-1-x)/dx);end=Math.min(end,(dx>0?nx-1-x:-x)/dx);}
+        if(dy){start=Math.max(start,(dy>0?-y:ny-1-y)/dy);end=Math.min(end,(dy>0?ny-1-y:-y)/dy);}
+        if(!(start<=end))return;
+        const n=Math.min(nx,Math.max(1,Math.ceil((end-start)*Math.max(Math.abs(dx),Math.abs(dy)))));
+        for(let j=0;j<=n;j++){
+            const t=start+(end-start)*j/n;put(Math.round(x+t*dx),Math.round(y+t*dy));
+        }
+    }
+    for(const c of p.model.curves){
+        let prevX,prevY;
+        for(let i=0;i<c.x.length;i++){
+            const x=Math.round(X(plot.px(c.x[i]))),y=Math.round(Y(plot.py(c.y[i])));
+            if(!Number.isFinite(x)||!Number.isFinite(y)){prevX=undefined;continue;}
+            if(prevX===undefined||c.gaps?.[i])put(x,y);
+            else if(prevX!==x||prevY!==y)line(prevX,prevY,x,y);
+            if(c.errors&&i%Math.max(1,c.errors.stride||1)===0){
+                const {x:ax,y:ay}=c.errors;
+                if(ay)line(x,Y(plot.py(c.y[i]-ay.minus[i])),x,Y(plot.py(c.y[i]+ay.plus[i])));
+                if(ax)line(X(plot.px(c.x[i]-ax.minus[i])),y,X(plot.px(c.x[i]+ax.plus[i])),y);
+            }
+            prevX=x;prevY=y;
+        }
+    }
+    const blocks=plot.legendBox?[plot.legendBox]:[],anchors=[v];
+    for(const a of p.insets){
+        if(a===item)continue;
+        blocks.push(insetBounds(plot,a,f));
+        const anchor=position(plot,p.model.curves[a.curve],a.index);
+        if(anchor)anchors.push(anchor);
+    }
+    let best,score=Infinity;
+    for(const u of [5,95,50,27,73])for(const t of [6,94,50,28,72]){
+        const x=plot.left+(plot.w-w)*u/100,y=plot.top+(plot.h-h)*t/100;
+        const dist=([a,b])=>Math.hypot(Math.max(x-a,0,a-x-w),Math.max(y-b,0,b-y-h));
+        let n=Math.abs(dist(v)-Math.min(plot.w,plot.h)*.17)/Math.max(plot.w,plot.h);
+        for(const point of anchors)if(dist(point)<f*.85)n+=1e6;
+        for(const b of blocks){
+            const ow=Math.min(x+w,b.x+b.w)-Math.max(x,b.x)+f*.55;
+            const oh=Math.min(y+h,b.y+b.h)-Math.max(y,b.y)+f*.55;
+            if(ow>0&&oh>0)n+=1e4*(1+ow*oh/(w*h));
+        }
+        for(let k=Math.max(0,Math.floor(Y(y)-1));k<=Math.min(ny-1,Math.ceil(Y(y+h)+1));k++)
+            for(let j=Math.max(0,Math.floor(X(x)-1));j<=Math.min(nx-1,Math.ceil(X(x+w)+1));j++)n+=bits[k*nx+j];
+        if(n<score){score=n;best={x:u,y:t};}
+    }
+    return best;
+}
+
+function callout(p,plot,a,f,box){
+    const v=position(plot,p.model.curves[a.curve],a.index);
+    if(!v||!Number.isInteger(a.index)||!Number.isInteger(a.curve))fail('point');
+    const {x,y,w,h,lines,lineH,cap}=box;
     const [px,py]=v,tx=Math.max(x,Math.min(px,x+w)),ty=Math.max(y,Math.min(py,y+h));
     const id='<title>'+xml(p.model.curves[a.curve].label+' ['+(a.index+1)+'] · '+a.label)+'</title>';
     return '<g>'+id+'<path d="M'+px+' '+py+'L'+tx+' '+ty+'" stroke="#465a6a" stroke-width="1.8" stroke-dasharray="5 4"/>'+
@@ -118,7 +184,8 @@ export function composeBoard({panels,settings:s},{preview=false}={}){
             const chart=publicationSvg({...p.model,note:s.notes?p.model.note:''},config,plot=>rec.plot=plot);
             svg+=chart.replace('id="plot"','id="plot-'+i+'"').replaceAll('url(#plot)','url(#plot-'+i+')');
             if(p.insets.length>8)fail('limit');
-            for(const a of p.insets)svg+=callout(p,rec.plot,a,f);
+            rec.boxes=p.insets.map(a=>insetBounds(rec.plot,a,f));
+            for(const [j,a] of p.insets.entries())svg+=callout(p,rec.plot,a,f,rec.boxes[j]);
         }else if(p.kind==='structure'){
             const title=p.shot.label;
             svg+=picture(p.shot,0,title?2.3*f:0,cfg.width,cfg.height-(title?2.3*f:0));

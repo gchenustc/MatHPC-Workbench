@@ -27,17 +27,18 @@
     }
     function compare(a,b,left,right){
         const lines=diffLines(left,right);
-        if(!lines){toast('文件行数过多；对比支持每个文件最多 500 行、总计算量 20 万');return;}
+        if(!lines)return window.rdtEditor.compare(document.body,a.path,b.path,left,right);
         open('文本对比','compare',
             '<div id="diffPaths"><code></code><code></code></div>'+
             '<div class="rdt-diff-actions"><span id="diffCount"></span>'+
             '<button id="diffOnly" data-glyph="filter" aria-pressed="false">只看变化</button>'+
             '<button id="diffPrev" data-glyph="up">上一处</button><span id="diffStep" role="status"></span>'+
-            '<button id="diffNext" data-glyph="down">下一处</button></div>'+
+            '<button id="diffNext" data-glyph="down">下一处</button><button id="diffSide" data-glyph="compare">并排对照</button></div>'+
             '<pre id="diffResult" tabindex="0" aria-label="文本对比"></pre>'+
             '<p class="muted rdt-diff-hint">左、右行号分别对应原文件和对比文件。− 表示删除，+ 表示新增。</p>');
         byId('diffPaths').firstChild.textContent=a.path;
         byId('diffPaths').lastChild.textContent=b.path;
+        byId('diffSide').onclick=()=>window.rdtEditor.compare(byId('diffResult').closest('.sheet'),a.path,b.path,left,right);
         const target=byId('diffResult'),groups=[];
         let removed=0,added=0,current=-1,changed=false;
         for(const {mark,old,now,text} of lines){

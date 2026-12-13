@@ -123,6 +123,7 @@ body.term-fs main{margin-left:0;padding:0}
 </style><link rel="stylesheet" href="vendor/xterm.css"><link rel="stylesheet" href="desktop-refresh.css"><link rel="stylesheet" href="structure/workbench.css"><link rel="stylesheet" href="structure/vasp-output.css"><link rel="stylesheet" href="structure/analysis-layout.css"><link rel="stylesheet" href="structure/vasp-electronic.css"><link rel="stylesheet" href="structure/cp2k-builder.css"><link rel="stylesheet" href="structure/lammps-analysis.css"><link rel="stylesheet" href="structure/workspace.css">
 <link rel="stylesheet" href="interface/desk.css">
 <link rel="stylesheet" href="interface/activity.css">
+<link rel="stylesheet" href="interface/editor.css">
 <link rel="stylesheet" href="interface/science.css">
 <link rel="stylesheet" href="structure/inspector.css">
 <link rel="stylesheet" href="structure/workflows.css">
@@ -134,6 +135,8 @@ body.term-fs main{margin-left:0;padding:0}
 <script src="interface/crystal.js"></script>
 <script src="interface/shell.js"></script>
 <script src="interface/preferences.js"></script>
+<script src="interface/text-edits.js"></script>
+<script src="interface/editor.js"></script>
 <script src="interface/reader.js"></script>
 <script src="interface/scheduler.js"></script>
 <main id="app"></main><nav class="nav" id="nav"></nav><div id="modal"></div><div id="messages"></div><script src="i18n/locale.js"></script><script src="vendor/xterm.js"></script><script src="vendor/addon-fit.js"></script><script>
@@ -267,6 +270,8 @@ const date = n => n==null || n==='' || !Number.isFinite(new Date(n).getTime()) ?
 // Password-mode servers keep no password on disk by default, so collect one on demand
 // instead of letting JSch fail with "Auth cancel for methods ...".
 function askPassword(serverId, signal) {
+    const editor=document.getElementById('editArea');
+    if(editor)return rdtEditor.unlock(editor.closest('.sheet'),serverId,signal);
     return new Promise(resolve => {
         const s = ((db && db.servers) || []).find(x => x.id === serverId);
         let password = null;
@@ -4903,60 +4908,20 @@ function openEditor(id,p) {
     });
 }
 function editorSheet(id,p,r){
+    let dispose;
     sheet(`<p class="path" id="editPath" data-rdt-verbatim></p>
-        <p class="muted">最多 512 KB。保存前检查远程文件内容；若服务器不允许替换，将保留原文件。</p>
-        <div class="rdt-edit-stage"><pre id="lineNumbers" class="lineno" aria-hidden="true">1</pre><textarea id="editArea" class="codeedit" aria-label="编辑文本" spellcheck="false" wrap="off"></textarea></div>
+        <div id="editSources"></div>
+        <div class="rdt-edit-stage">
+            <pre id="lineNumbers" class="lineno" aria-hidden="true"></pre>
+            <div class="rdt-edit-layer"><pre id="editSyntax" aria-hidden="true"></pre><textarea id="editArea" class="codeedit" aria-label="编辑文本" spellcheck="false" wrap="off"></textarea></div>
+        </div>
+        <div id="editNotice" role="status"></div>
         <div class="rdt-edit-tools">
           <div class="rdt-search" data-glyph="search"><input type="search" id="editQuery" aria-label="查找文字" placeholder="查找文字"></div>
           <button id="editFind" data-glyph="next">查找</button><button id="editUndo" data-glyph="back">撤销</button>
           <button id="editSave" data-glyph="save" class="primary">保存</button>
-        </div>`);
-    const title=$('#sheetTitle'),area=$('#editArea'),gutter=$('#lineNumbers'),find=$('#editQuery');
-    title.dataset.glyph='edit';title.textContent='编辑文本';
-    $('#editPath').textContent=p;
-    area.value=r.text;
-    let baseline=area.value;
-    const update=()=>{
-        const count=area.value.split('\n').length,visible=Math.min(count,10000);
-        gutter.textContent=Array.from({length:visible},(_,i)=>i+1).join('\n')+(count>visible?'\n…':'');
-        gutter.scrollTop=area.scrollTop;
-        title.classList.toggle('rdt-edited',area.value!==baseline);
-    };
-    area.addEventListener('input',update);
-    area.addEventListener('scroll',()=>gutter.scrollTop=area.scrollTop);
-    update();
-    $('#closeSheet').onclick=()=>{
-        if(area.value===baseline || confirm(rdtLocale.text('编辑尚未保存。放弃更改并关闭？')))closeSheet();
-    };
-    $('#editFind').onclick=()=>{
-        if(!find.value){find.focus();return;}
-        let start=area.value.indexOf(find.value,area.selectionEnd);
-        if(start<0)start=area.value.indexOf(find.value);
-        if(start<0){toast('未找到');return;}
-        area.focus();area.setSelectionRange(start,start+find.value.length);
-        const row=area.value.slice(0,start).split('\n').length-1;
-        area.scrollTop=row*parseFloat(getComputedStyle(area).lineHeight)-area.clientHeight/2;
-    };
-    area.closest('.sheet').addEventListener('keydown',e=>{
-        if(e.isComposing||e.defaultPrevented)return;
-        if(e.ctrlKey && !e.altKey && e.key.toLowerCase()==='f'){
-            e.preventDefault();find.focus();find.select();
-        } else if(e.target===find && e.key==='Enter'){
-            e.preventDefault();$('#editFind').click();
-        } else if(e.key==='F3'){
-            e.preventDefault();$('#editFind').click();
-        }
-    });
-    $('#editUndo').onclick=()=>{area.focus();document.execCommand('undo')};
-    const lineEndings=new Set(r.text.match(/\r\n|[\r\n]/g));
-    const ending=lineEndings.size===1 ? [...lineEndings][0] : '\n';
-    $('#editSave').onclick=()=>task(async()=>{
-        const edited=area.value;
-        const text=edited===baseline ? r.text : edited.replace(/\n/g,ending);
-        const result=await rpc('editorSave',{server:id,path:p,text,hash:r.hash});
-        r.hash=result.hash;r.text=text;baseline=edited;
-        update();toast('已保存');
-    });
+        </div>`,()=>dispose?.());
+    dispose=rdtEditor.mount(id,p,r);
 }
 function settings() {
     $('#app').innerHTML = title('MatHPC Workbench', '设置', '<button id="addSettings" data-glyph="plus" class="primary">添加服务器</button>') + rdtPreferences.settings(db);

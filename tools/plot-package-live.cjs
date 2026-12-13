@@ -62,6 +62,38 @@ module.exports=async function archiveLive(ctx){
     assert.equal(await exec(()=>window.fixture.saves.at(-1).text),saved);
     await set('format','png');await tap('save-figure');
     await wait('PNG saved','document.querySelector(".rs-studio [data-rs=status]").innerText.includes("Plot saved")');
+    // Adding columns with familiar labels must not rebind a restored interval.
+    await set('units',true);
+    const overlay=async suffix=>{
+        await exec(name=>{
+            const dt=new DataTransfer();
+            const csv='Time,Lower,Upper,'+name+'\n'+Array.from({length:11},(_,i)=>[i,0,20,6+i*.1].join(',')).join('\n');
+            dt.items.add(new File([csv],'overlay.csv',{type:'text/csv'}));
+            const input=document.querySelector('.rs-studio [data-rs=import-file]');
+            input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+        },suffix);
+        await wait('overlay imported','[...document.querySelectorAll(".rs-studio [data-rs=series-name]")].some(x=>x.value==='+JSON.stringify(suffix)+')');
+    };
+    const prop=k=>exec(key=>document.querySelector('.rs-studio [data-rs='+key+']').value,k);
+    const remove=i=>exec(idx=>document.querySelectorAll('.rs-series-item')[idx].querySelector('[data-rs=remove-series]').click(),i);
+    await overlay('Fresh');
+    assert.equal(await prop('error-kind'),'keep');
+    await set('error-cap',7);await tap('error-apply');
+    assert.equal(await prop('error-kind'),'keep');
+    await overlay('Test');
+    await set('error-target',3);await set('error-kind','bounds');await set('error-low',4);await set('error-high',5);
+    await tap('error-apply');assert.equal(await prop('error-kind'),'bounds');
+    await exec(()=>{
+        const node=document.querySelectorAll('.rs-series-item [data-rs=series-name]')[4];
+        node.value='Updated low';
+        for(const e of ['input','change'])node.dispatchEvent(new Event(e,{bubbles:true}));
+    });
+    assert.equal(await prop('error-low'),'4');
+    await remove(1);assert.equal(await prop('error-target'),'2');
+    assert.equal(await prop('error-low'),'3');assert.equal(await prop('error-high'),'4');
+    await remove(4);assert.equal(await prop('error-kind'),'keep');
+    await remove(2);assert.equal(await prop('error-target'),'');
+    assert.equal(await exec(()=>document.querySelector('.rs-studio [data-rs=error-apply]').disabled),true);
     await close();
     console.log('PASS uncertainty columns, replicate mean, saved and reopened figure, SVG identity, PNG, digest failure and responsive layout');
 };

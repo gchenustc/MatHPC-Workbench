@@ -1,4 +1,4 @@
-import {batchArchive} from './batch.mjs';
+import {batchArchive,zipCrc32} from './batch.mjs';
 import {plotSettings,publicationSvg,plotPalette} from './publication-plot.mjs';
 import {errorStyle,validateErrors} from './plot-uncertainty.mjs';
 
@@ -137,7 +137,9 @@ function unpack(bytes){
         if(!/^(?:figure\.json|figure\.svg|README\.txt|SHA256SUMS|series-\d\d\.dat)$/.test(name) ||
             decoder.decode(bytes.subarray(index+46,index+46+length))!==name || files.has(name))fail();
         const start=local+30+length;
-        files.set(name,bytes.subarray(start,start+size));
+        const data=bytes.subarray(start,start+size);
+        if(zipCrc32(data)!==u32(local+14))fail('packageDigest');
+        files.set(name,data);
         local=start+size;index+=46+length;
     }
     if(local!==offset || index!==end || !files.has('figure.json') || !files.has('figure.svg') ||

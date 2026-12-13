@@ -6,20 +6,24 @@ export function batchStem(value) {
     return name;
 }
 
+const crcTable=Uint32Array.from({length:256},(_,n)=>{
+    for(let i=0;i<8;i++)n=(n>>>1) ^ (n&1 ? 0xedb88320 : 0);
+    return n;
+});
+export function zipCrc32(data){
+    let crc=0xffffffff;
+    for(let i=0;i<data.length;i++)crc=(crc>>>8) ^ crcTable[(crc^data[i])&255];
+    return (crc^0xffffffff)>>>0;
+}
+
 export function batchArchive(files) {
     const encoder = new TextEncoder();
-    const crcTable = Uint32Array.from({length:256},(_,n) => {
-        for (let i=0;i<8;i++) n = (n>>>1) ^ (n&1 ? 0xedb88320 : 0);
-        return n;
-    });
     const blocks = [], index = [];
     const header = size => new DataView(new ArrayBuffer(size));
     let offset = 0, indexed = 0;
     for (const file of files) {
         const name = encoder.encode(file.name), data = file.bytes instanceof Uint8Array ? file.bytes : encoder.encode(file.text);
-        let crc = 0xffffffff;
-        for (const value of data) crc = (crc>>>8) ^ crcTable[(crc^value)&255];
-        crc = (crc^0xffffffff)>>>0;
+        const crc=zipCrc32(data);
         const local = header(30);
         local.setUint32(0,0x04034b50,true); local.setUint16(4,20,true); local.setUint16(6,0x800,true);
         local.setUint16(12,33,true); local.setUint32(14,crc,true);

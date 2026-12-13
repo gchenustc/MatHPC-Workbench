@@ -123,7 +123,7 @@ export function showFigureStudio(doc,model,save,parent=doc.body,restored) {
     const channels=block(tr('曲线与叠加','Curves and overlays'),'series',true);
     const list=el('div','rs-series');
     const errors=uncertaintyTools(doc,block,{curves:()=>curves,refresh:()=>{series();render();},describe,notes});
-    function series() {
+    function series(reset=false) {
         list.replaceChildren();
         for (const [i,c] of curves.entries()) {
             const active=input('checkbox','series-visible',{checked:c.visible!==false});
@@ -142,7 +142,7 @@ export function showFigureStudio(doc,model,save,parent=doc.body,restored) {
             if (c.imported) options.append(btn(tr('移除','Remove'),'remove-series',()=>{curves.splice(i,1);series();render();},'plain'));
             const card=el('div','rs-series-item');card.append(line,options);list.append(card);
         }
-        errors.columns();
+        errors.columns(reset);
     }
     const file=input('file','import-file',{accept:'.dat,.tsv,.csv,.txt',hidden:true});
     const agree=input('checkbox','units');
@@ -250,7 +250,7 @@ export function showFigureStudio(doc,model,save,parent=doc.body,restored) {
         curves=base.map(c=>({...c}));
         for (const [k,n] of Object.entries(labels)) n.value=original[k];
         styleName.value='';include.checked=agree.checked=false;choose.disabled=true;
-        refresh();series();render();notes('');
+        refresh();series(true);render();notes('');
     }
     saved.onchange=()=>{styleName.value=saved.value;refresh(saved.value);};
     styleName.oninput=()=>refresh(saved.value);

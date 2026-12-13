@@ -40,17 +40,28 @@ export function uncertaintyTools(doc,block,{curves,refresh,describe,notes}){
             'Choose independent replicates in matching units. Use complete rows only. Sample SD uses n−1. SEM is SD / √n.')),
         picks,spread,mean);
     box.append(replicates);
-    const selected=()=>curves()[Number(target.value)];
+    // Indices shift on removal. Names can be duplicated, edited or reused in
+    // another table. Keep session-only identities without retaining deleted arrays.
+    const identities=new WeakMap(),bindings=new WeakMap();
+    function identity(c){
+        if(!identities.has(c))identities.set(c,Symbol());
+        return identities.get(c);
+    }
+    let active;
+    const selected=()=>target.value===''?undefined:curves()[Number(target.value)];
     const source=s=>s.value===''?undefined:curves()[Number(s.value)];
     const set=(s,options,value)=>{
         s.replaceChildren(...options.map(([key,title])=>new win.Option(title,key)));
         if(options.some(([key])=>key===value))s.value=value;
     };
-    function columns(){
+    function columns(reset=false){
+        if(reset)active=undefined;
         const list=curves().map((c,i)=>[String(i),(i+1)+' · '+c.label]);
-        const prev=target.value;
-        set(target,list,prev || String(curves().findIndex(c=>c.visible!==false)));
-        target.disabled=apply.disabled=!list.length;
+        const index=curves().findIndex(c=>identity(c)===active);
+        const lost=active!=null && index<0;
+        const options=lost?[['',tr('重新选择目标曲线','Select a target again')],...list]:list;
+        set(target,options,lost?'':String(index<0?curves().findIndex(c=>c.visible!==false):index));
+        target.disabled=!list.length;
         const chosen=[...picks.querySelectorAll('input')].filter(n=>n.checked).map(n=>n._curve);
         picks.replaceChildren();
         for(const [value,name] of list){
@@ -63,12 +74,16 @@ export function uncertaintyTools(doc,block,{curves,refresh,describe,notes}){
     }
     function current(){
         const c=selected(),d=c?.errors?.[axis.value];
+        if(c)active=identity(c);
+        else if(!curves().length)active=undefined;
+        apply.disabled=!c;
         const choices=curves().flatMap((item,i)=>item===c?[]:[[String(i),(i+1)+' · '+item.label]]);
         choices.unshift(['',tr('选择数值列','Choose a column')]);
         set(lower,choices,'');set(upper,choices,'');
-        if(d?.sources)for(const [i,s] of [lower,upper].entries()){
-            const matches=curves().flatMap((t,k)=>t!==c && t.label===d.sources[i]?[k]:[]);
-            if(matches.length===1)s.value=String(matches[0]);
+        const ids=d && bindings.get(d.minus);
+        if(ids)for(const [i,s] of [lower,upper].entries()){
+            const index=curves().findIndex(t=>t!==c && identity(t)===ids[i]);
+            if(index>=0)s.value=String(index);
         }
         const derived=d && ['sd','sem'].includes(d.kind);
         method.querySelector('option[value=keep]').disabled=!d;
@@ -98,6 +113,9 @@ export function uncertaintyTools(doc,block,{curves,refresh,describe,notes}){
             const previous=c.errors?.[axis.value];
             const d=method.value==='keep' && previous ? {...previous,label:label.value.trim()} :
                 errorColumn(c,axis.value,{kind:method.value,lower:source(lower),upper:source(upper),amount:amount.valueAsNumber,label:label.value.trim()});
+            if(method.value!=='keep' && d.sources){
+                bindings.set(d.minus,[lower,upper].slice(0,d.sources.length).map(s=>identity(source(s))));
+            }
             c.errors={...c.errors,...style,[axis.value]:d};c.visible=true;
             refresh();notes(tr('已添加误差棒。误差来源列可单独取消绘制。','Bars applied. Uncheck the source series to hide its line.'));
         }catch(e){notes(describe(e),true);}

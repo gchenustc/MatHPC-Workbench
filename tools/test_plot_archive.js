@@ -74,3 +74,31 @@ test('large error plots require an explicit stride, keeping full numeric arrays'
     const svg=publicationSvg({curves:[curve]});
     assert.ok(svg.length<300000 && curve.errors.y.minus.length===n);
 });
+
+test('quoted scientific labels preserve delimiters, units, empty cells and escaped quotes',async()=>{
+    const [{importPlotTable}]=await modules;
+    const [x,y]=importPlotTable('"t, ps","Fe ""A"", (µB)", "O\t9"\r\n"1D-01",,".41"\r\n2,"-1",');
+    assert.equal(x.xLabel,'t, ps');assert.equal(x.label,'Fe "A", (µB)');assert.equal(y.label,'O\t9');
+    assert.deepEqual([...x.y],[NaN,-1]);assert.deepEqual([...y.y],[.41,NaN]);assert.equal(x.x[0],.1);
+    assert.equal(importPlotTable('# columns: X\t"a,b"\n0\t7')[0].label,'a,b');
+    assert.equal(importPlotTable('X   "Time, ns"  Z\n0  7  8')[0].label,'Time, ns');
+    assert.equal(importPlotTable(',Energy\n0,1')[0].xLabel,'X');
+    assert.throws(()=>importPlotTable('X,"broken\n0,1'),/line:1/);
+    assert.throws(()=>importPlotTable('X,Y\n0,"1"x'),/line:2/);
+    assert.throws(()=>importPlotTable('X,Y\n0,"1,25"'),/line:2/);
+});
+test('archives verify both the directory CRC and the actual data, including the checksum manifest',async()=>{
+    const [,,,{plotArchive,readPlotArchive}]=await modules;
+    const {zipCrc32}=await import('../web/structure/batch.mjs');
+    assert.equal(zipCrc32(Buffer.from('123456789')),0xcbf43926);
+    const buf=Buffer.from(await (await plotArchive({curves:[samples()[0]]},{})).arrayBuffer());
+    const first=buf.readUInt32LE(buf.length-6);
+    assert.equal(first,buf.indexOf('PK\x01\x02'));
+    const last=buf.lastIndexOf('PK\x01\x02');
+    for(const central of [first,last]){
+        const archive=Buffer.from(buf);
+        const local=archive.readUInt32LE(central+42);
+        archive[central+16]^=1;archive[local+14]^=1;
+        await assert.rejects(readPlotArchive(archive),/packageDigest/);
+    }
+});

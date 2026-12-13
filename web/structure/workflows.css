@@ -300,3 +300,61 @@ dialog.density-view {width:min(1100px,96vw);max-height:94dvh}
  .rs-space:is(.sc-flow,.sc-flow-review)>.rs-head{max-height:34dvh;overflow:auto}
  .sc-flow .fw-projects .rs-field{max-width:100%}
 }
+
+/* Paired folders and explicit copy directions. */
+.sc-sync .ds-heads,.ds-review .ds-roots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.sc-sync .ds-head{display:grid;gap:7px}
+.sc-sync .ds-head :is(select,input){flex:1 1 96px;max-width:100%}
+.sc-sync .ds-head strong{color:var(--green);padding:0 5px}
+.sc-sync .ds-where{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-size:12px}
+.sc-sync .ds-tools input[type=search]{width:auto;min-width:106px;max-width:100%;flex:1 1 125px}
+.sc-sync .ds-tools :is(select,input){max-width:100%}
+.sc-sync .ds-tools .rs-check{align-self:center;min-height:25px}
+.sc-sync .ds-note,.sc-sync .ds-footer{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.sc-sync .ds-note .rs-note{margin:0;flex:1}
+.sc-sync .ds-help{max-width:100%;font-size:12px;color:var(--muted);cursor:pointer}
+.sc-sync .ds-list{display:flex;flex-direction:column;flex:1;min-height:157px;overflow:auto;scrollbar-gutter:stable;overscroll-behavior:contain;background:var(--card);border:1px solid var(--line);border-radius:11px}
+.sc-sync .ds-entry{display:grid;grid-template-columns:minmax(0,1fr) clamp(147px,15vw,185px) minmax(0,1fr);flex:none;align-items:stretch}
+.sc-sync .ds-entry+.ds-entry{border-top:1px solid var(--line)}
+.sc-sync .ds-entry:hover{background:var(--rdt-secondary)}
+.sc-sync .ds-entry.ds-marked{background:color-mix(in srgb,var(--green) 6%,var(--card))}
+.sc-sync .ds-entry[data-kind=same]{color:var(--muted)}
+.sc-sync .ds-entry[data-kind=unsafe] .ds-kind,.sc-sync .ds-entry[data-kind=conflict] .ds-kind,.ds-review .ds-delta[data-action=replace] strong{color:var(--rdt-danger)}
+.sc-sync .ds-cell{display:flex;flex-direction:column;justify-content:center;padding:8px 14px;gap:5px}
+.sc-sync .ds-cell.ds-empty{background:repeating-linear-gradient(135deg,transparent,transparent 6px,color-mix(in srgb,var(--line) 21%,transparent) 6px,color-mix(in srgb,var(--line) 21%,transparent) 7px)}
+.sc-sync .ds-cell small,.ds-delta small{color:var(--muted);font-size:12px;line-height:1.45;font-variant-numeric:tabular-nums}
+.sc-sync .ds-cell small,.sc-sync .ds-file{overflow-wrap:anywhere}
+.sc-sync .ds-file{font-size:14px;font-weight:620;line-height:1.35}
+.rs-space.sc-sync .ds-cell button.ds-file{justify-content:flex-start;text-align:left;padding:0;min-height:0;white-space:normal;color:var(--green);width:fit-content;line-height:1.35}
+.sc-sync .ds-controls{display:grid;grid-template-columns:32px minmax(0,1fr) 32px;align-items:center;gap:3px;text-align:center;border-inline:1px solid var(--line);padding:5px;background:var(--bg)}
+.rs-space.sc-sync .ds-controls button:not(.ds-kind){font-size:18px;padding:3px;min-height:29px;border:1px solid var(--line);background:var(--card)}
+.rs-space.sc-sync .ds-controls button[aria-pressed=true]{background:var(--green);color:var(--card);border-color:transparent}
+.rs-space.sc-sync .ds-controls .ds-kind{white-space:normal;line-height:1.25;overflow-wrap:anywhere;padding:0;font-size:12px;font-weight:580}
+.rs-space.sc-sync .ds-controls button.ds-kind{text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--muted)}
+.sc-sync .ds-footer .ds-totals{font-variant-numeric:tabular-nums;font-weight:620;margin-right:auto}
+.sc-sync .ds-footer progress{accent-color:var(--green);max-width:100%}
+.sc-sync .ds-footer .rs-sub:first-of-type,.sc-sync .ds-footer .ds-totals+span{max-width:33%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sc-sync .ds-blank{margin:auto;color:var(--muted);padding:14px}
+.ds-review .ds-roots code{padding:10px;border-radius:7px;color:var(--green);background:var(--soft);overflow-wrap:anywhere}
+.ds-review .ds-plan{min-height:130px;flex:1;overflow:auto;border:1px solid var(--line);background:var(--card);border-radius:9px}
+.ds-review .ds-delta{display:grid;grid-template-columns:minmax(90px,12%) minmax(0,1fr) minmax(0,1fr);align-items:center;gap:8px;padding:9px 12px;overflow-wrap:anywhere}
+.ds-review .ds-delta+.ds-delta{border-top:1px solid var(--line)}
+.ds-review .ds-delta small{white-space:pre-line}
+@media(max-width:790px),(max-height:575px){
+  .sc-sync .ds-head,.sc-sync .ds-cell{padding:7px}
+  .sc-sync .ds-heads{gap:6px}
+  .sc-sync .ds-head .rs-row{gap:4px}
+  .rs-space.sc-sync .ds-head :is(button,input,select){max-width:100%;min-width:0;white-space:normal;padding:4px 6px}
+  .sc-sync .ds-list,.ds-review .ds-plan{min-height:47dvh;flex:none}
+  .rs-space:is(.sc-sync,.ds-review)>.rs-head{max-height:32dvh;overflow:auto;padding:9px}
+  .ds-review .ds-delta{grid-template-columns:1fr 2fr}
+  .ds-review .ds-delta small{grid-column:1/-1}
+}
+@media(max-width:580px){
+  .sc-sync .ds-entry{grid-template-columns:minmax(0,1fr) 80px minmax(0,1fr)}
+  .sc-sync .ds-controls{grid-template-columns:1fr 1fr;gap:2px}
+  .sc-sync .ds-kind{grid-row:1;grid-column:1/-1}
+  .sc-sync .ds-cell small{font-size:10px}
+  .sc-sync .ds-cell .ds-file{font-size:12px}
+  .sc-sync .ds-head select{order:3}
+}

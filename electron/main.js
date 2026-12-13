@@ -60,9 +60,9 @@ function startDialogService() {
                 title: label('选择私钥文件'), properties: ['openFile'],
                 filters: [{ name: label('全部文件'), extensions: ['*'] }]
             }).then(r => (r.canceled || !r.filePaths[0]) ? { cancelled: true } : { path: r.filePaths[0] });
-        } else if (u.pathname === '/pick-dir') {
+        } else if (u.pathname === '/pick-dir' || u.pathname === '/pick-sync') {
             job = dialog.showOpenDialog(mainWindow, {
-                title: label('选择下载保存位置'), properties: ['openDirectory', 'createDirectory']
+                title: label(u.pathname==='/pick-sync'?'选择双栏同步的本机目录':'选择下载保存位置'), properties: ['openDirectory', 'createDirectory']
             }).then(r => (r.canceled || !r.filePaths[0]) ? { cancelled: true } : { path: r.filePaths[0] });
         } else if (u.pathname === '/pick-save') {
             const name = u.searchParams.get('name') || 'download';

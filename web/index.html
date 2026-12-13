@@ -272,6 +272,8 @@ const date = n => n==null || n==='' || !Number.isFinite(new Date(n).getTime()) ?
 function askPassword(serverId, signal) {
     const editor=document.getElementById('editArea');
     if(editor)return rdtEditor.unlock(editor.closest('.sheet'),serverId,signal);
+    const taskPanel=document.querySelector('dialog.sc-sync[open],dialog.sc-flow[open]');
+    if(taskPanel)return rdtEditor.unlock(taskPanel,serverId,signal);
     return new Promise(resolve => {
         const s = ((db && db.servers) || []).find(x => x.id === serverId);
         let password = null;
@@ -1220,6 +1222,7 @@ function renderFiles() {
           <button id="upload" data-glyph="upload" class="primary" title="上传文件到当前目录"><span>上传</span></button>
           <button id="makeDir" data-glyph="folderAdd" title="在当前目录新建文件夹"><span>新建</span></button>
           <button id="multi" data-glyph="select" aria-pressed="${multiMode}" title="多选"><span>多选</span></button>
+          <button id="dualFiles" data-glyph="compare" title="双栏文件与同步"><span>双栏同步</span></button>
         </div>
         <div class="fgrp">
           <button id="openInTerm" data-glyph="terminal" title="在当前目录打开终端"><span>终端</span></button>
@@ -1302,6 +1305,17 @@ function renderFiles() {
         $('#crumb').append(b);
     });
     $('#crumb').scrollLeft = 99999;
+    $('#dualFiles').onclick=async()=>{
+        const here=path,owner=serverId;
+        try{
+            const {showDirectorySync}=await import('/structure/sync-view.mjs');
+            if(page==='files'&&owner===serverId&&here===path&&!document.querySelector('.sc-sync[open]')){
+                showDirectorySync(document,{server:owner,path:here,servers:db.servers,rpc,size,changed:()=>{
+                    if(page==='files'&&owner===serverId&&here===path)void loadDir(owner,here,false,true);
+                }});
+            }
+        }catch(e){toast(e.message);}
+    };
     $('#filter').oninput = e => {
         filter = e.target.value;
         limit = 100;

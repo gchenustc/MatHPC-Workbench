@@ -59,7 +59,7 @@ final class TransferParts {
             }
             if (up) {
                 String dir=sftpLiteral(record.uploadDir());
-                ch.mkdir(dir);
+                ch.mkdir(record.uploadDir());
                 created=dir;
                 SftpATTRS info=attrs(ch,record.uploadDir());
                 if (info==null || !info.isDir()) throw new IOException(UNSAFE);

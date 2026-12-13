@@ -161,6 +161,8 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
                 const handle=Buffer.from('directory-'+request);
                 listings.set(handle.toString(),[...files].flatMap(([file,entry])=>path.posix.dirname(file)===name ?
                     [{filename:path.posix.basename(file),longname:file,attrs:{mode:entry.mode,size:entry.bytes.length,atime:1,mtime:1}}] : []));
+                for(const dir of directories)if(dir!==name&&path.posix.dirname(dir)===name)
+                    listings.get(handle.toString()).push({filename:path.posix.basename(dir),longname:dir,attrs:{mode:0o40700,size:0,atime:1,mtime:1}});
                 s.handle(request,handle);
             });
             s.on('READDIR',(request,handle)=>{
@@ -376,6 +378,76 @@ test('SFTP writes keep existing files intact until a complete upload or text sav
         files:[{name,data:Buffer.from(text).toString('base64')}]});
     const get=name=>files.get('/case/'+name)?.bytes.toString();
     const clean=()=>assert.ok(![...directories,...files.keys()].some(name=>name.includes('/.rdt-write-')));
+    // Two independently owned SFTP channels, including a destination modified after the preview.
+    directories.add('/left');directories.add('/right');directories.add('/left/sub');directories.add('/left/empty');
+    files.set('/left/sub/file.dat',leaf('science'));files.set('/right/both',leaf('before'));
+    files.set('/left/both',leaf('source'));files.set('/left/same',leaf('same'));files.set('/right/same',leaf('same'));
+    files.set('/left/back',leaf('old'));files.set('/right/back',leaf('new'));
+    // Wildcards are legitimate Unix names. The other sibling must remain untouched.
+    directories.add('/left/run?');directories.add('/right/run1');
+    files.set('/left/run?/model*.dat',leaf('literal'));files.set('/right/run1/model1.dat',leaf('sibling'));
+    const sync=async(action,args={})=>{
+        const r=await rpc('sync'+action,{operation:randomUUID(),...args});assert.equal(r.error,undefined,action+' '+r.error);return r.value;
+    };
+    const left=(await sync('Open',{path:'/left'})).id,right=(await sync('Open',{path:'/right'})).id;
+    const ls=async root=>Object.fromEntries((await sync('List',{root,recursive:true})).entries.map(e=>[e.path,e]));
+    const one=await ls(left),two=await ls(right);
+    assert.equal(one['sub/file.dat'].size,7);
+    const instruction=(path,way='right')=>({path,way,left:one[path],right:two[path]});
+    const snapshot=(...steps)=>sync('Preview',{left,right,steps});
+    const dig=await sync('Digest',{left,right,steps:[instruction('same'),instruction('both')]});
+    assert.deepEqual(dig.items.map(m=>m.action),['same','replace']);
+    assert.equal((await sync('Text',{root:left,path:'sub/file.dat'})).text,'science');
+    assert.ok((await rpc('syncText',{operation:randomUUID(),root:left,path:'../case/last.txt'})).error);
+    let proposed=await snapshot(instruction('both'));
+    files.set('/right/both',leaf('mutate'));
+    let applied=await sync('Apply',{plan:proposed.plan});
+    assert.equal(applied.completed.length,0);assert.match(applied.reason,/已变化/);
+    assert.equal(files.get('/right/both').bytes.toString(),'mutate');
+    assert.ok((await rpc('syncApply',{operation:randomUUID(),plan:proposed.plan})).error);
+    files.set('/right/both',leaf('before'));
+    proposed=await snapshot(instruction('both'));
+    holdWrite={};
+    const stopId=randomUUID(),stopping=sync('Apply',{plan:proposed.plan,operation:stopId});
+    await wait(()=>holdWrite.entered);
+    assert.equal((await sync('Progress',{operation:stopId})).path,'both');
+    await sync('Cancel',{operation:stopId});holdWrite.release();
+    assert.ok((await stopping).cancelled);holdWrite=undefined;
+    clean();assert.equal(files.get('/right/both').bytes.toString(),'before');
+    const batch=await snapshot(instruction('empty'),instruction('sub'),instruction('sub/file.dat'),instruction('both'),instruction('same'),instruction('back','left'));
+    const done=await sync('Apply',{plan:batch.plan});
+    assert.equal(done.completed.length,5,JSON.stringify(done));clean();
+    assert.equal(files.get('/right/sub/file.dat').bytes.toString(),'science');
+    assert.equal(files.get('/right/both').bytes.toString(),'source');assert.equal(files.get('/left/back').bytes.toString(),'new');
+    assert.ok(directories.has('/right/empty'));
+    const quoted=await snapshot(instruction('run?'),instruction('run?/model*.dat'));
+    const published=await sync('Apply',{plan:quoted.plan});
+    assert.equal(published.completed.length,2,JSON.stringify(published));
+    assert.equal(files.get('/right/run?/model*.dat')?.bytes.toString(),'literal');
+    assert.equal(files.get('/right/run1/model1.dat')?.bytes.toString(),'sibling');
+    assert.ok(![...directories].some(key=>key.includes('\\')));clean();
+    await sync('Close',{root:left});await sync('Close',{root:right});
+    // The test class lives in a separate output directory, never in the release runtime.
+    if(process.env.RDT_TEST_SYNC){
+        const home=path.join(temp,'mixed-home');
+        await fs.mkdir(path.join(home,'data'),{recursive:true});
+        await fs.writeFile(path.join(home,'data','hpc-db.json'),JSON.stringify({servers:[server]}));
+        const cp=[process.env.RDT_TEST_SYNC,process.env.RDT_TEST_BUILD||path.join(runtime,'build'),path.join(runtime,'lib','*')];
+        const child=spawn('java',['-cp',cp.join(path.delimiter),'cn.hpc.term.DirectorySyncTest',home],
+            {windowsHide:true,stdio:['pipe','ignore','pipe'],timeout:30000});
+        let diagnostics='';
+        child.stderr.on('data',chunk=>diagnostics+=chunk);
+        child.stdin.end(secret+'\n');
+        assert.equal((await once(child,'exit'))[0],0,diagnostics);
+        assert.equal(files.get('/left/new.txt').bytes.toString(),'upload\r\n');
+        assert.equal(files.get('/left/empty.dat').bytes.length,0);
+        clean();
+        console.log('PASS mixed local and SFTP upload, replacement, nested download and empty objects');
+    }
+    for(const key of [...files.keys()])if(/^\/(left|right)\//.test(key))files.delete(key);
+    for(const key of [...directories])if(/^\/(left|right)(\/|$)/.test(key))directories.delete(key);
+    streamChecks.hashes.length=0;
+    console.log('PASS directory previews, same-size conflicts, in-flight cancellation, empty folders, SHA-256 and both directions');
     holdWrite={};
     const pending=upload('cancel.dat','overwrite',Buffer.alloc(640*1024,0x78));
     let beforeCancel;

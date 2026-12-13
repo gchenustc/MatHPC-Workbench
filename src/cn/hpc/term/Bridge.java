@@ -19,6 +19,7 @@ public final class Bridge {
     private final Ssh ssh;
     private final String appVersion;
     private final TransferJournal checkpoints;
+    private final DirectorySync sync;
     private final Set<String> discarding=ConcurrentHashMap.newKeySet();
     // Interactive requests must not queue behind background polling (job watches, refresh).
     private final ExecutorService worker = Executors.newFixedThreadPool(6, r -> {
@@ -33,6 +34,7 @@ public final class Bridge {
         this.store = store;
         this.ssh = ssh;
         this.checkpoints = new TransferJournal(store);
+        this.sync = new DirectorySync(ssh);
         this.appVersion = readAppVersion(Paths.get(store.rootPath(), "VERSION"));
     }
 
@@ -179,6 +181,18 @@ public final class Bridge {
             case "structureExport": return structureExport(p);
             case "cp2kCheck": return cp2kCheck(p);
             case "analysisRead": return analysisRead(p);
+            case "syncPick": {
+                Object chosen=pickPath(Json.object().put("kind","sync"));
+                String dir=Json.opt(chosen,"path");
+                if(dir.isEmpty())return chosen;
+                return sync.local(Paths.get(dir));
+            }
+            case "syncOpen": case "syncList": case "syncClose": case "syncText": case "syncCancel": case "syncProgress":
+            case "syncPreview": case "syncDigest": case "syncDiscard": return sync.action(a,p);
+            case "syncApply": {
+                try{return sync.action(a,p);}
+                finally{synchronized(this){listCache.clear();}}
+            }
             case "editorRead": return editorRead(p);
             case "editorSave": return editorSave(p);
             case "fileOperation": return fileOperation(p);
@@ -919,7 +933,7 @@ public final class Bridge {
             if (channel.getExtension("hardlink@openssh.com") == null)
                 throw new IOException("此服务器不支持安全的不覆盖导出，请改用「保存到本机」");
             String dir = parent + ".rdt-structure-" + UUID.randomUUID();
-            channel.mkdir(sftpLiteral(dir));
+            channel.mkdir(dir);
             staging = dir;
             channel.put(new ByteArrayInputStream(bytes), sftpLiteral(dir + "/content"));
             channel.hardlink(sftpLiteral(dir + "/content"), sftpLiteral(dest));
@@ -954,7 +968,7 @@ public final class Bridge {
                 if (bytes.length == 0 || bytes.length > 12 * 1024 * 1024 || text.indexOf('\0') >= 0)
                     throw new IOException("语法检查的输入大小上限为 12 MiB");
                 String temporary = directory + (directory.endsWith("/") ? "" : "/") + ".rdt-cp2k-check-" + UUID.randomUUID();
-                channel.mkdir(sftpLiteral(temporary));
+                channel.mkdir(temporary);
                 staging = temporary;
                 input = staging + "/input.inp";
                 channel.put(new ByteArrayInputStream(bytes), sftpLiteral(input));
@@ -1131,7 +1145,7 @@ public final class Bridge {
         return readAllBytes(channel, sftpLiteral(path), EDITOR_LIMIT);
     }
 
-    private static String editorText(byte[] bytes) throws IOException {
+    static String editorText(byte[] bytes) throws IOException {
         try {
             String text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
             if (text.indexOf('\0') >= 0) throw new IOException("此文件包含二进制内容");
@@ -1805,7 +1819,7 @@ public final class Bridge {
         t.publish("running", null);
     }
 
-    private static SftpATTRS remoteAttrsIfPresent(ChannelSftp sftp, String path) throws SftpException {
+    static SftpATTRS remoteAttrsIfPresent(ChannelSftp sftp, String path) throws SftpException {
         try { return sftp.lstat(sftpLiteral(path)); }
         catch (SftpException e) {
             if (e.id == ChannelSftp.SSH_FX_NO_SUCH_FILE) return null;
@@ -1813,26 +1827,41 @@ public final class Bridge {
         }
     }
 
-    private static final class StagedRemoteFile implements AutoCloseable {
+    static final class StagedRemoteFile implements AutoCloseable {
         final ChannelSftp channel;
         private final String directory;
         private final String content;
+        private final String raw;
 
         StagedRemoteFile(ChannelSftp channel, String target) throws SftpException {
             this.channel = channel;
             String parent = target.substring(0, target.lastIndexOf('/') + 1);
-            directory = sftpLiteral(parent + ".rdt-write-" + UUID.randomUUID());
+            raw=parent+".rdt-write-"+UUID.randomUUID()+"/content";
+            directory=sftpLiteral(raw.substring(0,raw.lastIndexOf('/')));
             content = directory + "/content";
-            channel.mkdir(directory);
+            // mkdir sends its input literally. The other JSch paths accept glob syntax.
+            channel.mkdir(raw.substring(0,raw.lastIndexOf('/')));
         }
 
         StagedRemoteFile(ChannelSftp channel,TransferJournal.Entry record) {
             this.channel=channel;
             this.directory=sftpLiteral(record.uploadDir());
             this.content=sftpLiteral(record.uploadPart());
+            this.raw=record.uploadPart();
         }
 
         OutputStream open() throws SftpException { return channel.put(content); }
+        boolean verify(long size,String expected,TransferChecks.Progress op)throws Exception{
+            SftpATTRS attrs=channel.lstat(content);
+            return attrs.isReg()&&attrs.getSize()==size&&(size==0||expected.equals(TransferChecks.remote(channel,raw,size,op)));
+        }
+        void mode(int bits)throws SftpException{channel.chmod(bits,content);}
+        void time(long millis)throws SftpException{
+            if(millis>0&&millis/1000<=Integer.MAX_VALUE){
+                try{channel.setMtime(content,(int)(millis/1000));}
+                catch(SftpException e){if(e.id!=ChannelSftp.SSH_FX_OP_UNSUPPORTED&&e.id!=ChannelSftp.SSH_FX_PERMISSION_DENIED)throw e;}
+            }
+        }
 
         void copyPermissions(SftpATTRS existing) throws SftpException {
             channel.chmod(existing.getPermissions() & 0777, content);
@@ -1859,7 +1888,7 @@ public final class Bridge {
         }
     }
 
-    private static boolean validDownloadName(String name) {
+    static boolean validDownloadName(String name) {
         return !name.isEmpty() && !name.endsWith(".") && !name.endsWith(" ") &&
                 !name.matches("(?s).*[\\\\/:*?\"<>|\\p{Cntrl}].*") &&
                 !name.matches("(?i)^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\\..*)?$");
@@ -1967,7 +1996,7 @@ public final class Bridge {
         int port = 18764;
         String kind = Json.opt(p, "kind", "dir");
         String name = Json.opt(p, "name");
-        String base = "http://127.0.0.1:" + port + "/" + ("save".equals(kind) ? "pick-save?name=" + java.net.URLEncoder.encode(name, "UTF-8") : "pick-dir");
+        String base = "http://127.0.0.1:" + port + "/" + ("save".equals(kind) ? "pick-save?name=" + java.net.URLEncoder.encode(name, "UTF-8") : "sync".equals(kind)?"pick-sync":"pick-dir");
         try {
             java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(base).openConnection();
             c.setConnectTimeout(1500); c.setReadTimeout(600000);

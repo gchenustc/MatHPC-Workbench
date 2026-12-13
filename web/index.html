@@ -1567,8 +1567,14 @@ function fileMenu(p) {
         $('#cp2kGeometry').after(edit);
     }
     const fmt = structureFormat(p), lammpsLog=isLammpsLog(p);
-    if (lammpsLog || fmt || isVaspOutput(p)) {
-        $('#previewFile').textContent = lammpsLog ? 'LAMMPS 计算分析' : fmt ? '打开结构工作台' : '打开 VASP 计算分析';
+    if(isVaspOutput(p)){
+        const phonon=document.createElement('button');
+        phonon.textContent='声子与动力学稳定性';phonon.dataset.glyph='pulse';
+        phonon.onclick=()=>{closeSheet();task(()=>openPhonons(owner,p));};
+        $('#previewFile').after(phonon);
+    }
+    if (lammpsLog || fmt || phononSource(p) || isVaspOutput(p)) {
+        $('#previewFile').textContent = lammpsLog ? 'LAMMPS 计算分析' : fmt ? '打开结构工作台' : phononSource(p) ? '声子与动力学稳定性' : '打开 VASP 计算分析';
         $('#previewFile').dataset.glyph=fmt?'cube':'chart';
         if (lammpsLog) lammpsButton.remove();
         const raw = document.createElement('button');
@@ -3315,6 +3321,7 @@ async function openVaspOutput(id,p,focus) {
             loadOszicar:()=>readVaspCompanion(session,request),
             saveChart:payload=>saveAnalysisGraphic(session,payload),
             openElectronic:()=>void openElectronicFromFiles(id,p),
+            openPhonons:()=>task(()=>openPhonons(id,p)),
             remember:isLocalWorkspace(id) ? undefined : summary=>void caseStore(id,parent(p),{lastPath:p,summary}),
             compare:(paths,signal)=>loadCaseComparisons(session,paths,signal),
             scanConvergenceCases:(path,signal)=>scanConvergenceCases(session,path,signal),
@@ -3341,6 +3348,14 @@ async function openVaspOutput(id,p,focus) {
     } catch (error) {
         if (active()) {placeholder.textContent='无法打开 VASP 分析：'+error.message;app.replaceChildren(placeholder);}
     }
+}
+function phononSource(path) {
+    return /^(?:(?:band|mesh|qpoints)(?:[._-].*)?\.ya?ml|(?:total|projected|partial)_dos(?:[._-].*)?\.dat)$/i.test(basename(path));
+}
+async function openPhonons(server,file){
+    const api=workspaceCaseApi(server,parent(file));
+    const {showPhonons}=await import('/structure/phonon-view.mjs');
+    if(api.active())showPhonons(document,api,basename(file));
 }
 function electronicSource(path) {
     const name=basename(path);
@@ -3488,10 +3503,11 @@ async function renderLocal(pickNow) {
         mountLocalWorkspace(app,{state:localState,pick:window.rdtNative?.pickLocal,rpc,size,join,summary:openCaseSummary,
             timeline:openCaseTimeline,campaign:openCampaign,
             saveChart:graphic=>saveLocalFigure('table',graphic),
-            structureFormat,electronicSource,isVaspOutput,isCp2kInput,cp2kExtraKind,
+            structureFormat,electronicSource,phononSource,isVaspOutput,isCp2kInput,cp2kExtraKind,
             open:async (kind,server,file)=>{
                 if (kind==='vasp') return openVaspOutputFromFiles(server,file);
                 if (kind==='electronic') return openElectronicFromFiles(server,file);
+                if (kind==='phonon') return openPhonons(server,file);
                 if (kind==='cp2k'||kind==='volume') return openCp2kFromFiles(server,file);
                 if (kind==='project') return openCp2kProjectFromFiles(server,file);
                 if (kind==='lammps') return openLammpsFromFiles(server,file);
@@ -3513,6 +3529,7 @@ function loadRecognizedFile(id,p,run=action=>action()) {
     if (format) return openStructureFromFiles(id,p,format);
     if (isVaspOutput(p)) return openVaspOutputFromFiles(id,p);
     if (electronicSource(p)) return openElectronicFromFiles(id,p);
+    if (phononSource(p)) return task(()=>openPhonons(id,p));
     if (isCp2kInput(p)) return run(()=>smartCp2kOpen(id,p));
     return run(()=>loadFile(id,p));
 }

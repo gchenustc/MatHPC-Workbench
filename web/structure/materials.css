@@ -78,3 +78,43 @@ dialog.rs-space.sc-vasp{width:min(1210px,97vw);height:min(815px,94dvh)}
     .sc-vasp .rs-main>.sc-box{flex:none;overflow:visible}
     .sc-code .sc-preview{flex:none;height:45dvh}
 }
+
+/* Frequency spectrum, mode inspector and projection viewer. */
+dialog.rs-space:is(.sc-phonon,.sc-electrons){width:min(1430px,97vw);height:min(890px,95dvh)}
+:is(.sc-phonon,.sc-electrons)>.rs-main{overflow:hidden}
+:is(.sc-phonon,.sc-electrons)>.rs-main>.sc-box{flex:0 0 auto;max-height:33dvh}
+:is(.sc-phonon,.sc-electrons)>.rs-main>.sc-box:has(>.sc-fold[open]){max-height:48dvh}
+:is(.sc-phonon,.sc-electrons)>.rs-main>.sc-box:has(>.sc-fold[open])>.sc-fold{flex:0 0 auto}
+:is(.sc-phonon,.sc-electrons)>.rs-main>.sc-box .sc-fold .rs-row>.rs-field{flex:1 1 182px}
+:is(.sc-phonon,.sc-electrons) .rs-head select{font-size:12px;max-width:min(52vw,180px)}
+.sc-ph-grid{display:grid;grid-template-columns:minmax(0,1.48fr) minmax(310px,1fr);gap:12px;min-height:0;min-width:0;flex:1}
+.sc-ph-grid.is-single{grid-template-columns:minmax(0,1fr)}
+.sc-ph-grid .sc-tabs{align-items:center}
+.sc-ph-grid .sc-tabs strong{margin-left:auto;margin-right:3px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.sc-ph-grid .sc-ph-result{color:var(--ink);font-size:15px;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.sc-ph-grid :is(.rs-sub,.sc-alert){margin:0;overflow-wrap:anywhere;flex-shrink:0}
+.sc-ph-grid .sc-ph-data>.sc-plot{min-height:269px;flex:1 0 269px}
+.sc-ph-grid .sc-plot .sc-graph{min-height:180px}
+.sc-ph-grid .sc-ph-mode .sc-ph-motion{overflow:visible;flex:1 0 318px}
+.sc-ph-grid .sc-ph-mode .sc-ph-canvas{display:block;width:100%;min-width:0;flex:1 0 222px;min-height:222px;height:0;
+    background:#102137;touch-action:none;border-radius:10px;border:1px solid var(--line)}
+.sc-ph-mode input[type=range]{flex:1 1 74px;accent-color:var(--rdt-primary)}
+.sc-ph-mode .sc-ph-motion>.sc-fold{flex-shrink:0}
+.sc-ph-mode .sc-ph-motion>.sc-fold .rs-row>.rs-field{flex:1 1 78px}
+.sc-ph-mode .sc-ph-motion:has(.sc-fold[open]){flex-basis:auto}
+.sc-ph-grid .sc-ph-data .sc-alert{background:color-mix(in srgb,var(--rdt-gold) 6%,var(--card));border-radius:0 7px 7px 0}
+.sc-ph-grid .sc-ph-data .sc-alert:not(.is-error){color:var(--rdt-teal);background:color-mix(in srgb,var(--rdt-teal) 6%,var(--card))}
+@media(max-height:670px){
+    .sc-ph-grid .sc-ph-data>.sc-plot{min-height:213px;flex-basis:213px}
+    .sc-ph-grid .sc-ph-mode .sc-ph-motion{flex-basis:268px}
+    .sc-ph-grid .sc-ph-mode .sc-ph-canvas{flex-basis:174px;min-height:174px}
+}
+@media(max-width:780px),(max-height:475px){
+    :is(.sc-phonon,.sc-electrons)>.rs-main{overflow:auto}
+    :is(.sc-phonon,.sc-electrons)>.rs-main>.sc-box,:is(.sc-phonon,.sc-electrons)>.rs-main>.sc-box:has(>.sc-fold[open]){max-height:none;overflow:visible}
+    .sc-ph-grid{display:flex;flex-direction:column;flex:none}
+    .sc-ph-grid>.sc-box{flex:none;overflow:visible}
+    .sc-ph-grid .sc-ph-data>.sc-plot,.sc-ph-grid .sc-ph-mode .sc-ph-motion{flex:none}
+    .sc-ph-grid .sc-plot .sc-graph{flex:none;height:clamp(230px,42dvh,340px)}
+    .sc-ph-grid .sc-ph-mode .sc-ph-canvas{flex:none;height:clamp(240px,48dvh,430px)}
+}

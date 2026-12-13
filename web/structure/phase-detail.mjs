@@ -50,7 +50,7 @@ export function showPhaseDetails(doc,api,owner,cases,target){
         let viewport,frame,selected=-1,cn,bonds,job,ticket=0;
         function draw(){
             if(!viewport || !frame)return;
-            viewport.update(frame,selected,[],{renderMode:'ball-stick',bonds,lighting:{material:'satin',direction:'left',intensity:.8},projection:'orthographic'});
+            viewport.update(frame,selected,[],{angstrom:true,renderMode:'ball-stick',bonds,lighting:{material:'satin',direction:'left',intensity:.8},projection:'orthographic'});
             readout.textContent=cn?tr('平均配位数 ','Mean coordination ')+fmt(cn.reduce((s,n)=>s+n,0)/cn.length,6)+
                 (selected>=0?'   ·   #'+(selected+1)+' '+frame.atoms[selected].element+'   CN '+cn[selected]:''):'';
         }

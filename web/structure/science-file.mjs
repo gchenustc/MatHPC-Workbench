@@ -39,3 +39,27 @@ export async function scienceEntries(api,folder,signal){
     signal.throwIfAborted();
     return {files:entries.filter(e=>!e.dir && !e.link && validBasename(e.name)),truncated};
 }
+
+export async function parseScienceFile(api,name,kind,signal,options={}){
+    const bytes=await readScienceFile(api,api.folder,name,signal,{limit:options.limit??96*1048576,
+        binary:true,progress:options.progress});
+    signal.throwIfAborted();
+    options.progress?.(1);
+    const worker=new Worker(new URL('./science-worker.mjs',import.meta.url),{type:'module'});
+    let abort;
+    try{
+        return await new Promise((resolve,reject)=>{
+            abort=()=>reject(signal.reason);
+            signal.addEventListener('abort',abort,{once:true});
+            worker.onmessage=({data})=>{
+                if(data.error)reject(Object.assign(Error(data.error),{issue:data.issue,subject:data.subject}));
+                else resolve(data.result);
+            };
+            worker.onerror=worker.onmessageerror=()=>reject(Error('分析线程无法启动或已退出。'));
+            worker.postMessage({kind,bytes,options:options.parse||{}},[bytes.buffer]);
+        });
+    }finally{
+        signal.removeEventListener('abort',abort);
+        worker.terminate();
+    }
+}

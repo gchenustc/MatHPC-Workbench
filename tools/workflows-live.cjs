@@ -36,6 +36,7 @@ module.exports=async function workflows(ctx){
     if(test==='evolution')return require('./evolution-live.cjs')(ctx);
     if(test==='phase')return require('./phase-live.cjs')(ctx);
     if(test==='vg')return require('./vasp-project-live.cjs')(ctx);
+    if(test==='ph')return require('./phonon-live.cjs')(ctx);
     if(test==='plot')return require('./plot-package-live.cjs')(ctx);
     if(test!=='timeline')throw Error('Unknown workflow');
     const start=f.calls.length;

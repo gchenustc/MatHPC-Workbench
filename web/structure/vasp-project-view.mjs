@@ -176,7 +176,7 @@ export function showVaspProject({doc,api,frame,basis,source,precision}){
             nve:tr('固定晶胞与总能量，SMASS = -3。温度用于初始化。','Microcanonical dynamics with SMASS = -3. Temperature initializes velocities.'),
             dos:tr('静态致密网格计算并输出投影。请检查展宽方法和能量采样。','Dense static grid and projections. Check the smearing method and energy resolution.'),
             bands:tr('请在 k 点页输入路径。使用已有电荷密度，适用常规半局域计算。','Enter a path on k points. Requires an existing density for a conventional semilocal calculation.'),
-            phonon:tr('IBRION = 6，中心差分。当前晶胞 Γ 点振动。','IBRION = 6, central differences at Γ of the present cell.')
+            phonon:tr('IBRION = 6，中心差分。NWRITE = 3 输出质量修正位移。当前晶胞 Γ 点振动。','IBRION = 6, central differences at Γ of the present cell.')
         })[name];
     }
     function showFile(){

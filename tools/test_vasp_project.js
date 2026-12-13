@@ -53,6 +53,7 @@ test('all eight modes are isolated, extra tags and cell boundaries fail explicit
         const p=buildVaspProject(free,{job,path:'0 0 0\n0 .5 0'});
         const tags=Object.fromEntries(p.incar.trim().split('\n').map(l=>l.split(/\s*=\s*/)));
         assert.equal(tags.IBRION,({nvt:'0',nve:'0',relax:'2',cell:'2',phonon:'6'})[job]||'-1');
+        if(job==='phonon')assert.equal(tags.NWRITE,'3');
         assert.equal(tags.SMASS,({nvt:'0',nve:'-3'})[job]);
         assert.equal(tags.ICHARG,job==='bands'?'11':undefined);
     }

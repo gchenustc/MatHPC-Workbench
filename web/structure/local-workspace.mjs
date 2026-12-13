@@ -1,5 +1,5 @@
 const labels={package:'打开可复现图包',volume:'三维场与差分电荷密度',structure:'结构工作台',input:'CP2K 结构',project:'编辑 CP2K 输入',vasp:'VASP 计算分析',
-    electronic:'VASP 电子结构',cp2k:'CP2K 计算分析',lammps:'LAMMPS 计算分析',preview:'文本预览',detect:'识别日志',table:'科研绘图'};
+    phonon:'声子与动力学稳定性',electronic:'VASP 电子结构',cp2k:'CP2K 计算分析',lammps:'LAMMPS 计算分析',preview:'文本预览',detect:'识别日志',table:'科研绘图'};
 
 export function detectLocalLog(text) {
     if (/^\s*(?:LAMMPS\s*\(|Step\s+(?:Time|Temp|PotEng|TotEng|Press)|thermo_style\s+|Loop time of )/im.test(text)) return 'lammps';
@@ -14,6 +14,7 @@ function classify(name,api) {
     if (/^log\.lammps(?:[._-]|$)/i.test(name)) return 'lammps';
     if (api.isVaspOutput(name)) return 'vasp';
     if (api.electronicSource(name)) return 'electronic';
+    if (api.phononSource?.(name)) return 'phonon';
     if (api.isCp2kInput(name)) return 'input';
     if (api.structureFormat(name)) return 'structure';
     if (api.cp2kExtraKind(name) || /^scan\.json$/i.test(name) || /\.(ener|cell|stress|frc|hills|colvar)$/i.test(name)) return 'cp2k';
@@ -209,13 +210,13 @@ export function mountLocalWorkspace(container,api) {
                 const link=button('',open,'local-name plain',window.rdtDesk?.fileIcon(name,dir));
                 const format=api.structureFormat(name);
                 const type=dir ? 'DIR' : kind==='structure' ? ({'lammps-dump':'DUMP','lammps-data':'DATA'}[format] || format.toUpperCase()) :
-                    ({package:'PLOT',volume:/\.cub(e)?$/i.test(name)?'CUBE':'CHG',input:'INP',cp2k:'CP2K',lammps:'LOG',vasp:'VASP',electronic:'VASP',detect:/\.(csv|tsv|dat)$/i.exec(name)?.[1].toUpperCase() || 'TXT'})[kind];
+                    ({phonon:'PH',package:'PLOT',volume:/\.cub(e)?$/i.test(name)?'CUBE':'CHG',input:'INP',cp2k:'CP2K',lammps:'LOG',vasp:'VASP',electronic:'VASP',detect:/\.(csv|tsv|dat)$/i.exec(name)?.[1].toUpperCase() || 'TXT'})[kind];
                 link.append(raw('span',type,'local-type'),raw('span',name,'local-filename'));
                 link.title=name;
                 row.append(link,raw('span',dir ? '' : api.size(size),'local-size'));
                 if (!dir) {
                     const options=new Set([kind,...(kind==='input' ? ['project'] : []),...(format ? ['structure'] : []),
-                        'cp2k','lammps','vasp',...(api.saveChart ? ['table'] : []),'preview']);
+                        'cp2k','lammps','vasp',...(api.phononSource ? ['phonon'] : []),...(api.saveChart ? ['table'] : []),'preview']);
                     for (const value of options) mode.append(new Option(labels[value],value));
                     mode.setAttribute('aria-label','打开方式');
                     if (options.has(state.choices.get(path))) mode.value=state.choices.get(path);

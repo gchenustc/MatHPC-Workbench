@@ -1,5 +1,6 @@
 {
   "strings": {
+    "声子与动力学稳定性": "Phonons and dynamical stability",
     "生成 VASP 输入": "Generate VASP inputs",
     "保存 VASP 输入 ZIP": "Save VASP input ZIP",
     "文件名无效。": "Invalid file name.",

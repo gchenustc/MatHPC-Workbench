@@ -206,6 +206,7 @@ export function buildVaspProject(frame,settings={},basis='lattice',potentials){
         warnings.push('md');
     }else if(phonon){
         add('IBRION',6);add('NSW',1);add('ISIF',2);add('NFREE',2);add('POTIM',scalar(c.displacement,'POTIM'));
+        add('NWRITE',3);
         if(fixed)fail('phononFixed');
         warnings.push('phonon');
     }else{

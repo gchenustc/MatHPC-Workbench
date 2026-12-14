@@ -108,3 +108,33 @@ test('DAT keeps raw terms and CHE convention; self-contained SVG omits arbitrary
     assert.match(plot,/^<svg /);assert.match(plot,/Synthetic example/);assert.match(plot,/0 V vs RHE/);
     assert.doesNotMatch(plot,/script|href|foreignObject|\/local\/secret/);
 });
+
+import {calculateCustomReaction as custom,customReactionDat,customReactionSvg} from '../web/structure/custom-reaction-energy.mjs';
+
+test('custom path: absolute energies and consecutive steps give the same relative diagram',()=>{
+    const states=[{label:'Reactants',energy:-45},{label:'Intermediate',energy:-44.7},{label:'Products',energy:-45.2}];
+    const copy=structuredClone(states),g=custom({states,confirmed:true});
+    const d=custom({states:states.map((s,i)=>({...s,energy:[NaN,.3,-.5][i]})),mode:'step',confirmed:true});
+    g.levels.forEach((l,i)=>close(l.g,d.levels[i].g));
+    close(g.steps[1].delta,-.5);assert.deepEqual(states,copy);
+    assert.equal(g.che,undefined);
+});
+test('custom CHE: reductions and oxidations have opposite signs; chemical steps unchanged and RHE never adds pH twice',()=>{
+    const states=[{label:'A',energy:0},{label:'B',energy:1,pairs:1},{label:'C',energy:2,pairs:-2},{label:'D',energy:3,pairs:0}];
+    const options={states,confirmed:true,che:{T:298.15,pH:7,potential:-.5,scale:'RHE'}};
+    const r=custom(options),s=custom({...options,che:{...options.che,scale:'SHE',potential:r.che.U_SHE}});
+    assert.deepEqual(r.levels.map(l=>l.n),[0,1,-1,-1]);
+    assert.deepEqual(r.steps.map(x=>x.delta),[.5,2,1]);
+    for(const [i,x] of s.steps.entries())close(x.delta,r.steps[i].delta);
+    assert.throws(()=>custom({...options,states:states.slice(0,2).map(({label,energy})=>({label,energy}))}),/pairs/);
+});
+test('custom inputs are reviewed and bounded; SVG treats custom labels as text and DAT quotes labels',()=>{
+    const states=[{label:'A </text><script onload="alert(1)">\\t',energy:0},{label:'B',energy:-1}];
+    const result=custom({states,confirmed:true});
+    const plot=customReactionSvg(result,{english:true}),report=customReactionDat(result);
+    assert.doesNotMatch(plot,/<script|<foreignObject/); // encoded characters are harmless text
+    assert.match(plot,/&lt;script/);assert.ok(report.includes('alert(1)'));
+    for(const args of [{states:[]},{states:Array(25).fill(states[0])},{states:[states[0],{label:'',energy:0}]},
+        {states:[states[0],{label:'B',energy:NaN}]},{mode:'unknown',states},{confirmed:false,states}])
+        assert.throws(()=>custom({confirmed:true,...args}));
+});

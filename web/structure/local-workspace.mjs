@@ -69,7 +69,7 @@ export function mountLocalWorkspace(container,api) {
     for(const [id,action,zh,en,icon] of [
         ['localVaspNeb',api.neb,'VASP NEB 初始路径','VASP initial NEB path','layers'],
         ['localVaspThermal',api.thermal,'VASP 热修正','VASP thermal corrections','pulse'],
-        ['localReactionFreeEnergy',api.reaction,'CO₂RR 反应自由能图','CO₂RR free-energy diagram','chart'],
+        ['localReactionFreeEnergy',api.reaction,'自定义反应自由能图','Custom reaction free-energy diagram','chart'],
         ['localArtifactHandoff',api.artifactHandoff,'算例产物交接','Calculation file handoff','folderOpen']
     ])if(action){const tool=button(lang.startsWith('en')?en:zh,action,'small',icon);tool.id=id;tools.append(tool);}
     const helper=node('p','选择目录可同时读取配套文件。只在本机打开，原文件保持不变。','muted local-help');

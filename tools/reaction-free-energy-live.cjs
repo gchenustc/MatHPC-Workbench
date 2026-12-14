@@ -27,8 +27,45 @@ module.exports=async function reactionFreeEnergyLive({assert,cdp,click,wait,open
         await wait('saved '+name,'fixture.saves.length==='+String(before+1));
         return cdp.eval('fixture.saves.at(-1)');
     }
+
+    const custom=name=>panel+' [data-rs=custom-'+name+']';
+    const put=async(name,value)=>{
+        await call((s,v)=>{
+            const n=document.querySelector(s);
+            if(!n?.offsetWidth||n.disabled)throw Error('Control unavailable: '+s);
+            n.value=String(v); n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}));
+        },custom(name),value);
+    };
+    await click('#localReactionFreeEnergy');await visible(custom('add'));
+    assert.ok(await disabled(custom('svg')));
+    await click(custom('add'));await put('row-3-label','Surface *X');
+    await put('row-1-energy',0);await put('row-2-energy',-.2);await put('row-3-energy',.3);
+    await click(custom('row-3-up'));
+    await click(custom('confirm'));await click(custom('run'));
+    await visible(custom('results')+' svg');
+    assert.match(await read(custom('results')),/Surface \*X/);
+    const files=async(name)=>{
+        const before=await cdp.eval('fixture.saves.length');
+        await click(custom(name));await wait('custom save','fixture.saves.length==='+String(before+1));
+        return cdp.eval('fixture.saves.at(-1)');
+    };
+    const customDat=await files('dat'),customSvg=await files('svg');
+    assert.match(customDat.text,/2\t"Surface \*X"\t0\.3/);
+    assert.match(customSvg.text,/Surface \*X/);
+    await put('mode','step');
+    assert.ok(await disabled(custom('svg')));
+    await put('row-3-delta',.3);await put('row-2-delta',-.5);
+    await click(custom('che'));await put('potential',-.4);await put('row-3-pairs',1);
+    await click(custom('confirm'));await click(custom('run'));await visible(custom('results')+' svg');
+    const cheDat=await files('dat');assert.match(cheDat.text,/1\t"反应物"\t"Surface \*X"\t1\t0\.3\t-0\.1/);
+    await click(custom('row-3-remove'));
+    assert.ok(await disabled(custom('svg')));
+    assert.ok(await disabled(custom('row-2-remove')));
+    await click(panel+' [data-rs=close]');await wait('custom closed','!document.querySelector(".rs-reaction-energy")');
     await click('#localReactionFreeEnergy');
     await visible(panel);
+    await click(custom('template'));
+    await visible(key('example'));
     assert.ok(await disabled(key('save')));
     await press('run');assert.ok(await disabled(key('svg')));
     await press('example');await review();
@@ -67,6 +104,8 @@ module.exports=async function reactionFreeEnergyLive({assert,cdp,click,wait,open
     await click('.rs-cases [data-rs=scan]');
     await wait('VASP summary','document.querySelector(".rs-cases tbody")?.innerText.includes("Cu-CHE") && !document.querySelector(".rs-cases [data-rs=scan]").disabled');
     await click('.rs-cases [data-rs=reaction-free-energy]');await visible(panel);
+    await click(custom('template'));
+    await visible(key('example'));
     await press('example');
     const value=await call(s=>[...document.querySelector(s).options].find(o=>o.textContent.includes('Cu-CHE'))?.value,key('slab-source'));
     await edit('slab-source',value);assert.ok(await disabled(key('slab-E')));
@@ -75,5 +114,5 @@ module.exports=async function reactionFreeEnergyLive({assert,cdp,click,wait,open
     assert.match(linked.text,/Cu-CHE.*OUTCAR/);assert.match(linked.text,/manual/);
     await press('slab-open');
     await wait('original OUTCAR','!document.querySelector(".rs-reaction-energy") && !document.querySelector(".rs-cases") && document.querySelector(".vout-status")?.textContent.includes("已读取")');
-    console.log('CO2RR CHE: local + case-summary UI, explicit inputs, CO/CHO branch, invalidation, SVG/DAT, OUTCAR binding and source click passed.');
+    console.log('Pass: custom states, order/removal, G and step dG, signed CHE, SVG/DAT, CO2RR template, OUTCAR binding and provenance.');
 };

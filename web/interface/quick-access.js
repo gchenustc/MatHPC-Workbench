@@ -63,7 +63,7 @@
             ['#logs .rdt-case-open','cube','打开算例主页','Open case','浏览该算例的文件','Browse this case','case 主页'],
             ['#localFiles','fileAdd','选择本地文件','Choose files','结构、输出、图包或数值表','Structure, output, plot package or data table','local plot .mathpc.zip'],
             ['#localFolder','folderOpen','选择算例目录','Choose a folder','同时读取配套文件','Open associated files together','folder 关联'],
-            ['#localReactionFreeEnergy','chart','CO₂RR 反应自由能图','CO₂RR free-energy diagram','核对能量与电位后画反应台阶','Check energetics and potentials, then plot reaction steps','CO2RR CHE Gibbs RHE 自由能'],
+            ['#localReactionFreeEnergy','chart','自定义反应自由能图','Custom reaction free-energy diagram','自定义反应态、逐步 ΔG 和可选电位修正','Enter custom states and step energies, with optional CHE correction','CO2RR CHE Gibbs RHE 自由能'],
             ['#localStructureTools','cube','结构与轨迹','Structures and trajectories','新建结构，或打开已有文件','Create a structure or open an existing file','新建 打开 晶胞 晶体 VESTA create structure template trajectory'],
             ['#localArtifactHandoff','folderOpen','算例产物交接','Calculation file handoff','检查来源和结构后另存 ZIP','Check source and structure before saving a ZIP','产物 交接 CONTCAR CHGCAR POSCAR DOS'],
             ['#localTrajectoryStitch','layers','多段轨迹拼接','Stitch trajectories','预览接缝，保留原文件','Preview seams without touching source files','trajectory merge stitch 拼接'],

@@ -377,7 +377,7 @@ In **Local**, start with structures and trajectories, calculation results, input
 
 ### 1.12 Case summary
 
-[Compare adsorption sites and plot CO₂RR free energies](#surface-energy-240)
+[Compare adsorption sites and draw a custom free-energy path](#surface-energy-240)
 
 [Case timeline](#timeline) · [Batch results](#batch) · [Phase stability](#phase-pressure)
 
@@ -2030,12 +2030,16 @@ Apply the change. Open **Export → Export preflight**, choose a close-contact t
 
 <a name="surface-energy-240"></a>
 
-### 15.7 Rank adsorption sites and plot CO₂RR free energies
+### 15.7 Rank adsorption sites and draw a custom free-energy path
 
 1. Scan the parent folder in [Case summary](#case-summary). Review units, comparable groups, convergence and termination. Only checked rows in the current filter reach the analysis. Clear filters if a row is missing.
 2. For **Adsorption energies**, select at least three VASP records: the clean slab, one isolated CO or CHO molecule and an adsorbed system. Use E(σ→0), energy without entropy or TOTEN consistently. The energy per molecule is `(E_adsorbed − E_slab − n × E_gas) / n`. Compare ranks only within a group with the same substrate and molecule count n. Site names are annotations. Review the relaxed structures before exporting DAT.
-3. Open **CO₂RR free-energy diagram** from **Local** or **Case summary**. Choose the endpoint (stop at `*CO`, release CO or continue to `*CHO`), water reference, temperature, pH and RHE/SHE scale. Include a separate `*CO₂` step if appropriate. Use whole-cell energies for surface states and single-molecule energies for references. Case links supply electronic energies only.
+3. Open **Custom reaction free-energy diagram** from **Local** or **Case summary**, then select **CO₂RR template**. Choose the endpoint (stop at `*CO`, release CO or continue to `*CHO`), water reference, temperature, pH and RHE/SHE scale. Include a separate `*CO₂` step if appropriate. Use whole-cell energies for surface states and single-molecule energies for references. Case links supply electronic energies only.
 4. Check ZPE, thermal enthalpy increments, entropy units and other corrections. A blank is missing. Enter 0 only for a deliberately omitted contribution. Do not combine itemized corrections with their total or add a second pH term on the RHE scale. Review and export SVG and DAT. The diagram shows thermodynamic steps under the stated references, not kinetic barriers.
+
+**Draw your own path.** Open **Local → Custom reaction free-energy diagram** (also in **Case summary**). Name the initial and final states, add any intermediates, and use ↑ / ↓ to set the order. Choose **Free energy per state** or **ΔG from previous state**. For example, `0, 0.30, −0.20` eV as state energies gives the same diagram as step energies `0.30, −0.50` eV. In step mode the first state is fixed at zero. Recheck the energies after moving or removing states, confirm the inputs, and export DAT or SVG. Blank values are not zero. The curves connect known states; they do not show activation barriers.
+
+**Optional CHE correction.** Enable this only for base energies referenced to H₂ and 0 V vs RHE, and for matched proton–electron pairs. Enter positive values for pairs consumed, negative for pairs released and zero for chemical steps. Set the potential and reference scale. The program applies the signed voltage term; it does not balance reactions, compute solvation, or add a correction you already applied. Select **CO₂RR template** to use the original Cu CO₂RR workflow, including supported VASP energy links from Case summary.
 
 <a name="restart-240"></a>
 

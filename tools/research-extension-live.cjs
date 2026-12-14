@@ -167,6 +167,7 @@ module.exports=async function researchExtension({assert,cdp,f,fs,path,demo,open,
     if (!active || active==='energy') {
         const modal='.rs-reaction-energy[open]', k=name=>modal+' [data-rs=che-'+name+']';
         await click('#localReactionFreeEnergy');
+        await click(modal+' [data-rs=custom-template]');
         await seen(k('example'));
         await click(k('example'));
         const report=async()=>{

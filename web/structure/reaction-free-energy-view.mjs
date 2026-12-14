@@ -1,9 +1,14 @@
 import {researchUI,setNote,prettyNumber} from './research-ui.mjs';
+import {showCustomReactionEnergy} from './custom-reaction-energy-view.mjs';
 import {adsorptionCaseName,adsorptionFormula} from './adsorption-energy.mjs';
 import {reactionLabels,reactionSpecies,calculateReactionFreeEnergy,reactionExample,
     reactionFreeEnergyDat,reactionFreeEnergySvg} from './reaction-free-energy.mjs';
 
 export function showReactionFreeEnergy(doc,api={},parent) {
+    return showCustomReactionEnergy(doc,api,parent,()=>showCO2RRTemplate(doc,api,parent));
+}
+
+function showCO2RRTemplate(doc,api,parent) {
     const ui=researchUI(doc),{el,row,field,dialog,select,input,btn,ref,tr,text,win}=ui;
     const {panel,actions,main,signal}=dialog('rs-reaction-energy',tr('CO₂RR 反应自由能图','CO₂RR free-energy diagram'),
         tr('Cu 表面 · 计算氢电极（CHE）· 仅分析输入，不提交计算','Cu surface · Computational hydrogen electrode (CHE) · Analysis only'),parent);
@@ -101,6 +106,10 @@ export function showReactionFreeEnergy(doc,api={},parent) {
     main.append(params,data,resultBox,note('CHE 方法：Nørskov 等，J. Phys. Chem. B (2004)，DOI 10.1021/jp047349j。示意连接线不是势垒，不能由此判断选择性。',
         'CHE: Nørskov et al., J. Phys. Chem. B (2004), DOI 10.1021/jp047349j. Connectors are not kinetic barriers or selectivity predictions.'));
     let result,chart,demo=false,saving=false,dirty=false;
+    actions.prepend(btn(tr('自定义路径','Custom path'),'che-custom',()=>{
+        if(dirty&&!win.confirm(tr('切回自定义将丢弃当前未保存输入，继续？','Discard current unsaved inputs and switch to a custom path?')))return;
+        panel.close();showReactionFreeEnergy(doc,api,parent);
+    },'plain'));
     const keys=()=>reactionSpecies(endpoint.value,adsorbed.checked);
     function enable() {save.disabled=svg.disabled=!result || saving;}
     function update() {

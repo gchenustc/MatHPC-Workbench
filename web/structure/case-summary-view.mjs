@@ -95,7 +95,7 @@ export function showCaseSummary(doc,api) {
             if(!signal.aborted)showAdsorptionEnergy(doc,api,selection(),panel);
         }catch(e){note(text(e.message),true);}
     });
-    const reaction=btn(tr('CO₂RR 反应自由能图','CO₂RR free-energy diagram'),'reaction-free-energy',async()=>{
+    const reaction=btn(tr('自定义反应自由能图','Custom reaction free-energy diagram'),'reaction-free-energy',async()=>{
         try{
             const {showReactionFreeEnergy}=await import('./reaction-free-energy-view.mjs');
             if(!signal.aborted)showReactionFreeEnergy(doc,{...api,rows:selection()},panel);
@@ -112,8 +112,8 @@ export function showCaseSummary(doc,api) {
             '① Check folders and scan. Use All runs for earlier segments. Click a source filename to leave this summary and open the output.')),
         el('p','',tr('② 核对 SCF、优化与结束状态。「—」为未报告，不是 0。筛选会隐藏记录，只有筛选后勾选的行会传入分析和 DAT。',
             '② Check SCF, relaxation and termination. A dash means unreported, not zero. Only checked rows matching the filters feed analyses and DAT.')),
-        el('p','',tr('③ 看趋势选同组曲线。比较位点需选裸表面、单分子气相和吸附态；画 CO₂RR 图可从已勾选的 VASP 算例取电子能，也可手填。',
-            '③ Overlay matching runs for trends. For sites select a clean slab, one gas molecule and adsorbed states. For CO₂RR link checked VASP energies or enter them manually.')));
+        el('p','',tr('③ 看趋势选同组曲线。比较位点需选裸表面、单分子气相和吸附态；自由能图默认手填自定义路径；切到 CO₂RR 模板可从勾选的 VASP 算例取电子能。',
+            '③ Overlay matching runs for trends. For sites select a clean slab, one gas molecule and adsorbed states. Enter a custom free-energy path manually. The CO₂RR template can link checked VASP energies.')));
     const hint=el('p','rs-sub',tr('默认显示最后一段末步。仅叠加程序、原子数、组成、单位基准和关键设置一致的同组曲线。压力须同来源，组内极差 ≤ ',
         'Last run and record by default. Overlays require matching engine, atom counts, composition, basis and settings. Same pressure source, span ≤ ')+
         pressureTolerance+tr(' GPa。优先目标压力，其次 Pulay 或末步实测值。选组仅影响绘图，DAT 保留勾选的原值。',

@@ -16,6 +16,12 @@ module.exports=async function testSpectra(ctx){
             await fs.mkdir(dir,{recursive:true});await fs.writeFile(path.join(dir,'vasprun.xml'),bytes);
         }
     }
+    const details=native&&process.env.RDT_ANALYSIS_DETAILS_ONLY==='1';
+    if(details){
+        inputs['POSCAR.skew']='skew\n1\n2 0 0\n1 2 0\n0 0 4\nSi\n1\nDirect\n0 0 0\n';
+        inputs['EIGENVAL.partial']=inputs.EIGENVAL.replace('1 -2 -1.8 1 1','1 -2 -1.8 .75 .75')
+            .replace('2 1.1 1.4 0 0','2 1.1 1.4 .25 .25');
+    }
     for(const [name,data] of Object.entries(inputs))await fs.writeFile(path.join(demo,name),data);
     await click('#localFolder');await seen('.local-name[title="ICOHPLIST.lobster"]');
     const root='.sp-dialog';
@@ -44,6 +50,7 @@ module.exports=async function testSpectra(ctx){
         try{await settle();await screenshot(name,root);}
         finally{await cdp.send('Emulation.clearDeviceMetricsOverride');await settle();}
     };
+    if(details)return require('./analysis-details-live.cjs')({...ctx,ready,close,inspect,inputs,save,value});
     if(native)return require('./native-compute-live.cjs')({...ctx,ready,close,inspect,compact,inputs,save,value});
     await open('COHPCAR.lobster');await ready();await seen('[data-rs=sp-canvas]');
     await press('co-pin');await press('co-bond-17');

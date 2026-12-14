@@ -105,9 +105,10 @@ export function bondBins(group,byId,{by='both',width=.25}={}){
             const id=series+'/'+pair+'/'+k;
             if(!bins.has(id))bins.set(id,{
                 series:groups[series-1]||'all',pair,lo:k==null?null:k*width,hi:k==null?null:(k+1)*width,
-                n:0,length:0,negative:0,positive:0,net:0,mean:0,m2:0,top:r
+                n:0,length:0,negative:0,positive:0,net:0,mean:0,m2:0,top:r,members:[]
             });
             const b=bins.get(id);
+            b.members.push(r);
             b.n++;b.length+=(bond.length-b.length)/b.n;b.negative+=r.negative;b.positive+=r.positive;b.net+=r.net;
             const delta=r.net-b.mean;
             b.mean+=delta/b.n;b.m2+=delta*(r.net-b.mean);
@@ -174,6 +175,23 @@ export function binsDat(bins,group,settings,notes,selection){
         ['group','pair','left_A','right_A','count','mean_length_A','sum_bonding_eV','sum_antibonding_eV','sum_net_eV',
             'mean_net_eV','sd_net_eV','antibonding_pct','lowest_net_ID'],
         bins.map(b=>[b.series,b.pair,b.lo,b.hi,b.n,b.length,b.negative,b.positive,b.net,b.mean,b.sd,b.anti,b.top.id]));
+}
+export function binMembersDat(bins,group,settings,byId,notes,selection){
+    if(!bins?.length)fail('noRows');
+    return datFile([...context(group,notes,selection),
+        'Grouped by '+settings.by+'; one row per counted member of each nonempty bin. A shared member contributes once to each included series.',
+        'Translation applies to site j. Merged IDs are aliases, not extra bonds. Signed integrals are per member, not the bin mean.'],
+        ['group','pair','left_A','right_A','leader_ID','effective_membership','site_i','site_j','element_i','element_j',
+            'ta','tb','tc','distance_A','bonding_eV','antibonding_eV','net_eV','antibonding_pct','source_IDs'],
+        (function*(){
+            for(const bin of bins)for(const entry of bin.members){
+                const bond=byId.get(entry.id);
+                const ids=entry.ids.map(id=>(selection?maskName(selection.original.get(id))+':':'')+id);
+                yield [bin.series,bin.pair,bin.lo,bin.hi,entry.id,maskName(entry.mask)||'all',
+                    bond.i+1,bond.j+1,bond.a,bond.b,...(bond.shift||[null,null,null]),bond.length,
+                    entry.negative,entry.positive,entry.net,entry.anti,ids.join(',')];
+            }
+        })());
 }
 export function alignedDat(rows,group,settings,notes,selection){
     if(!rows?.length||!group.pair||!selection)fail('noRows');

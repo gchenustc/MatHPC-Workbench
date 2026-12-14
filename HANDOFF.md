@@ -1,5 +1,23 @@
 # MatHPC Workbench 开发交接
 
+## 2.4.1 源码 · 2026-12-14（北京时间）
+
+- `VERSION` 为 2.4.1，构建脚本据此生成桌面包元数据。范围含 2.4.0 开发提交及两轮功能补全；详见 [双语源码变更](docs/source-changes-2.4.1.md) 和手册 §15.10–15.11。这里记录的是源码验收，不代表已生成 GitHub Release、安装包或完成桌面升级。公开下载仍指向 2.3.0。
+- 第二轮：远程文件目录常驻部分加载提示，按需重扫当前目录名称（100,000 项 / 200 个匹配上限，结果不加入批量勾选）；本地日志按段读，远程新增内容检测截断、替换和读取缺口；仅凭同账号唯一终态记录展示 Slurm 历史，续算回执核验后由用户确认关联。
+- 当前 CO/CHO 吸附候选可带入配方并核对支撑位点；拼接冲突可定位原始段和帧。COHP 支持逐键追溯，部分占据态有分页和定位，弹性晶向换算要求核对参考晶胞及张量坐标系。
+- 集成验收：51 个 Node 测试文件共 362 项，360 通过、0 失败，仅可选外部 EIGENVAL 和 PROCAR 样例跳过。20 个 Java 源与 JobEvidenceTest、DirectorySearchTest、SlurmHistoryTest、RestartCaseTest、TextPreviewTest 以 JDK 21.0.1 的 `--release 11` 编译，5 组离线测试通过。检查了内联脚本、90 个新增或修改的 JS 文件和本地引用。
+- 12 组隔离 Edge 测试串行通过：下文第一轮 7 组及 `RDT_DIRECTORY_SEARCH_ONLY=1`，另在 `RDT_PHASE3_ONLY=1` 下分别运行 `RDT_UPGRADES_ONLY=1`、`RDT_FLOWS_ONLY=logs`、`RDT_FLOWS_ONLY=materials` 配合 `RDT_ANALYSIS_DETAILS_ONLY=1`、`RDT_RESEARCH_EXTENSION_ONLY=1` 配合 `RDT_EXTENSION_CASE=restart`。使用临时浏览器配置、回环服务及合成样例，未测试原生 Electron 弹窗、真实 HPC 或桌面安装流程。
+
+## 第一轮功能补全 · 2026-12-14（北京时间）
+
+- 基线 `main@153c01e`（2.4.0）。这一轮和下一轮均纳入 2.4.1 源码，原桌面安装不变。旧章节的「已安装」只指各自当时的版本。
+- 主窗口 Ctrl+K 与「功能」共用 53 个本地文件或目录入口。单个结构在首帧就绪后按固定映射定位工具，多选仅随首次目标打开，取消、关闭提示、刷新或另开文件即失效。目录显示所需输入和下一步，未自动运行任何分析、导出或作业。Electron 只接受主窗口给当前本地工作区的结构定位；不从搜索字符串分派操作。
+- 配方新增构型对比、失败组单独重试、目标格式体检和部分导出确认。自由能本机草稿与 JSON 恢复后重新核对；VASP 逐算例参考失败可单独重试，旧值明确确认后再用，共享自洽参考失败时不出图。轨迹按重启段与原始帧定位，MSD 逐曲线检查拟合区间，声子次选预览保留主分支。
+- 作业列表和详情区分旧值与核实时间，流程补核提交归属和修复后复核；远程目录会话内恢复位置和未变勾选，传输与同步按本机清单复核未完成项。没有自动重投、放行下游、自动重试或自动覆盖。具体操作、输入条件和保存位置见中英文手册 §15.10。
+- 验收：31 个相关 Node 测试文件共 219 项，217 通过，0 失败，2 个外部公开样例 EIGENVAL/PROCAR 缺失跳过。全部 18 个 Java 源与 `tools/JobEvidenceTest.java` 用 JDK 21.0.1 的 `--release 11` 编译并离线验证。检查了 `web/index.html` 内联脚本、Electron 主进程、变更模块与本地引用。
+- `tools/test_structure_live.js` 使用临时 Edge 配置和回环合成数据。7 组入口串行通过：`RDT_PHASE3_ONLY=1` 下分别选 `RDT_FEATURE_INTENT_ONLY=1`、`RDT_REACTION_FREE_ENERGY_ONLY=1`、`RDT_RECIPE_REGIONS_ONLY=1`、`RDT_FLOWS_ONLY=chain|sync|ph`（逐一单独运行），以及单独的 `RDT_DYNAMICS_ONLY=1`。导航夹具核对新窗参数后回退页内渲染，不等同真实 Electron 弹窗、真实 HPC 或安装升级验收。
+- 桌面端固定使用本机端口并可能复用现有后端；测试独立预览时先退出旧实例，勿共用用户数据。
+
 ## 2.4.0：自定义反应路径
 
 - 本地与多算例汇总默认打开自定义自由能图；支持 2–24 个反应态、按各态 G 或逐步 ΔG、可选带符号 CHE 电位修正、DAT/SVG。CO₂RR 及其绑定校验保留在可选模板。功能目录、快速搜索和双语手册同步；不提交作业、不自动配平或推断势垒。

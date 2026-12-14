@@ -1,8 +1,10 @@
-import {trajectoryEvents,trajectoryEventDat} from './trajectory-events.mjs';
+import {trajectoryEvents,trajectoryEventDat,trajectorySegments,nearestEventRow,eventStructureRows} from './trajectory-events.mjs';
+import {researchUI} from './research-ui.mjs';
 import {paintOutcarPlot,plotColors} from './vasp-output-plot.mjs';
 import {bindCp2kBrush} from './cp2k-analysis-state.mjs';
 
-export function mountTrajectoryEvents({doc,el,button,field,input,choices,help,frame,selected,available,read,seek,save,saveFrames}) {
+export function mountTrajectoryEvents({doc,el,button,field,input,choices,help,frame,selected,available,read,seek,save,saveFrames,currentIndex}) {
+  const {tr,text}=researchUI(doc);
   const panel=el('details','swb-tool-card'), summary=el('summary','','轨迹事件与局部几何');
   const form=el('div','swb-toolbar'), resultTools=el('div','swb-toolbar');
   const kind=choices([['distance','键长与成键 / 断键'],['angle','键角'],['coordination','局部配位'],['transfer','质子转移候选']]);
@@ -25,24 +27,31 @@ export function mountTrajectoryEvents({doc,el,button,field,input,choices,help,fr
   const canvas=el('canvas','vout-plot');canvas.hidden=true;
   canvas.setAttribute('aria-label','轨迹局部几何与事件位置');
   const events=choices([]),eventField=field('已确认持续时间的候选事件',events);
-  const jump=button('定位事件帧',()=>void act(()=>seek(results.events[+events.value].start.index)));
+  const runs=choices([]),runField=field(tr('轨迹段（图表与导出）','Segment for plot and export'),runs);
+  runs.dataset.rs='event-segment';
+  const location=el('p','swb-hint');location.dataset.rs='event-location';
+  const jump=button('定位事件帧',()=>void act(()=>seek(current.events[+events.value].start.index)));
   const frames=button('导出事件前后结构',()=>void act(async()=>{
-    const {before,start,confirmed}=results.events[+events.value];
-    const after=Math.min(results.rows.at(-1).index,Math.max(start.index+1,confirmed.index));
-    const response=await saveFrames([...new Set([Math.max(results.rows[0].index,before),start.index,confirmed.index,after])]);
+    const response=await saveFrames(eventStructureRows(current,current.events[+events.value]),results.clock);
     if (!response?.cancelled) status.textContent='已按原顺序导出事件附近的已有帧。';
   }));
-  const dat=button('导出事件和曲线 DAT',()=>void act(()=>save('trajectory-events',trajectoryEventDat(results))));
+  const dat=button('导出事件和曲线 DAT',()=>void act(()=>save('trajectory-events',trajectoryEventDat({...results,...current}))));
   const run=button('分析轨迹',()=>void compute());
   const stop=button('取消分析',()=>controller?.abort(Error('已取消分析。')));stop.disabled=true;
   form.append(field('轨迹观测量',kind),field('原子 ID（按顺序）',ids),
     button('使用当前选中的原子',()=>{ids.value=selected().map(atom=>atom.id).join(' ');clear();}),
     field('事件起始帧',first),field('事件结束帧',last),field('事件时间轴',clock),timeStep,
     field('使用已知周期边界',periodic),field('无显式 ID 时确认原子顺序一致',assume));
-  resultTools.append(eventField,jump,frames,dat);
+  resultTools.append(runField,eventField,jump,frames,dat);
   panel.append(summary,form,thresholds,coordination,el('div','swb-toolbar'),status,progress,canvas,resultTools);
   status.previousElementSibling.append(run,stop);
-  let controller,results,drawing,active,disposed=false,busy=false;
+  canvas.after(location);
+  let controller,results,drawing,active,current,segments,disposed=false,busy=false;
+  runs.addEventListener('change',()=>void act(async()=>{
+    const target=segments[+runs.value-1];
+    try {await seek(target.rows[0].index);}
+    finally {if (current) runs.value=String(current.id);}
+  }));
   const observer=new doc.defaultView.ResizeObserver(draw);observer.observe(canvas);
   function options() {
     thresholds.hidden=!['distance','transfer'].includes(kind.value);coordination.hidden=kind.value!=='coordination';
@@ -50,21 +59,42 @@ export function mountTrajectoryEvents({doc,el,button,field,input,choices,help,fr
   }
   function controls() {
     run.disabled=busy || available()<2;stop.disabled=!controller;
-    jump.disabled=events.disabled=busy || !results?.events.length;
+    runs.disabled=busy;
+    jump.disabled=events.disabled=busy || !current?.events.length;
     frames.disabled=jump.disabled || !saveFrames;
-    dat.disabled=busy || !results || !save;resultTools.hidden=!results;
+    dat.disabled=busy || !current || !save;resultTools.hidden=!current;
   }
   function clear() {
     controller?.abort(Error('分析设置已更改。'));
-    results=undefined;canvas.hidden=true;drawing=undefined;controls();
+    results=segments=current=active=undefined;canvas.hidden=true;drawing=undefined;location.textContent='';controls();
+  }
+  function followFrame() {
+    if (!results) return;
+    const row=results.rows[currentIndex?.()-results.rows[0].index];
+    const segment=segments[(row?.segment ?? current?.id ?? 1)-1];
+    if (current===segment && active===row) return;
+    if (current!==segment) {
+      current=segment;runs.value=String(current.id);
+      events.replaceChildren(...current.events.map((item,i)=>Object.assign(el('option','',
+        text(item.kind)+' · '+tr('第 '+(item.start.index+1)+' 帧','Frame '+(item.start.index+1))),{value:String(i)})));
+      controls();
+    }
+    active=row;
+    const matches=active?.event && current.events.findIndex(item=>item.start===active);
+    if (Number.isInteger(matches) && matches>=0) events.value=String(matches);
+    location.textContent=(segments.length>1 ? tr('当前段 ','Segment ')+current.id+' · '+tr('仅导出本段','Exports this segment only')+' · ' : '')+
+      (active ? tr('原始帧 ','Source frame ')+(active.index+1)+
+        (Number.isSafeInteger(active.step) ? tr(' · 步号 ',' · Step ')+active.step : '')+
+        (results.clock==='frame' ? '' : ' · '+active.time+' fs') : tr('当前帧不在分析范围内','Current frame outside analysis range'));
+    draw();
   }
   function draw() {
-    if (!results || !panel.open) return;
-    const {rows,unit,kind,clock}=results;
+    if (!current || !panel.open) return;
+    const {unit,kind,clock}=results,{rows}=current;
     const curves=kind==='transfer' ? ['distanceA','distanceB'] : ['value'];
     drawing=paintOutcarPlot(canvas,{rows,axis:{label:clock==='frame' ? '帧序号' : '时间（fs）',value:row=>row.time},
       curves:curves.map((key,i)=>({color:plotColors[i],unit:kind==='transfer' ? 'H 到供体 / 受体距离（Å）' : unit,value:row=>row[key]})),
-      active,breakBefore:row=>row.breakBefore,warning:row=>row.event});
+      active:active?.time,activeRow:active,breakBefore:row=>row.breakBefore,warning:row=>row.event});
   }
   async function compute() {
     if (busy) return;
@@ -73,14 +103,18 @@ export function mountTrajectoryEvents({doc,el,button,field,input,choices,help,fr
     try {
       const start=first.valueAsNumber-1,end=(last.value ? last.valueAsNumber : available())-1;
       if (end>=available()) throw Error('结束帧尚未索引。');
-      results=await trajectoryEvents(read,{start,end,kind:kind.value,ids:ids.value.trim().split(/[\s,，]+/).filter(Boolean),
+      const computed=await trajectoryEvents(read,{start,end,kind:kind.value,ids:ids.value.trim().split(/[\s,，]+/).filter(Boolean),
         clock:clock.value,dt:dt.valueAsNumber,near:near.valueAsNumber,far:far.valueAsNumber,dwell:dwell.valueAsNumber,
         cutoff:cutoff.valueAsNumber,element:element.value.trim(),periodic:periodic.checked,assumeOrder:assume.checked},
       {signal,onProgress:(n,total)=>{progress.max=total;progress.value=n;}});
       if (disposed || signal.aborted) return;
+      results=computed;
       for (const item of results.events) item.start.event=true;
-      events.replaceChildren(...results.events.map((item,i)=>Object.assign(el('option','',item.kind+' · 第 '+(item.start.index+1)+' 帧'),{value:String(i)})));
-      active=undefined;canvas.hidden=false;draw();
+      segments=trajectorySegments(results);
+      runField.hidden=segments.length<2;
+      runs.replaceChildren(...segments.map(({id,rows})=>Object.assign(el('option','',
+        tr('段 ','Segment ')+id+' · '+tr('帧 ','Frames ')+(rows[0].index+1)+'–'+(rows.at(-1).index+1)),{value:String(id)})));
+      canvas.hidden=false;followFrame();
       status.textContent=results.rows.length+' 帧 · '+results.events.length+' 个候选事件'+
         (kind.value==='transfer' ? ' · 蓝色为供体–H，橙色为受体–H' : '')+'。事件结构用 XYZ 保存。';
     } catch(error) {if (!disposed) status.textContent=error.message;}
@@ -93,13 +127,13 @@ export function mountTrajectoryEvents({doc,el,button,field,input,choices,help,fr
     finally {busy=false;if (!disposed) controls();}
   }
   bindCp2kBrush(canvas,()=>drawing,at=>{
-    if (!results) return;
-    const row=results.rows.reduce((best,current)=>Math.abs(current.time-at)<Math.abs(best.time-at) ? current : best);
-    active=row.time;draw();void act(()=>seek(row.index));
+    if (!current) return;
+    const row=nearestEventRow(current.rows,at);
+    if (row) void act(()=>seek(row.index));
   },()=>{},()=>{});
   for (const node of [kind,ids,first,last,clock,dt,periodic,assume,near,far,dwell,cutoff,element])
     node.addEventListener('change',()=>{clear();options();});
   panel.addEventListener('toggle',()=>{controls();draw();});
   options();controls();
-  return {panel,update:controls,invalidate:clear,dispose(){disposed=true;controller?.abort();observer.disconnect();}};
+  return {panel,update(){followFrame();controls();},invalidate:clear,dispose(){disposed=true;controller?.abort();observer.disconnect();}};
 }

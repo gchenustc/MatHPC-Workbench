@@ -1,4 +1,5 @@
 import {dosValue,dosOffset} from './vasp-electronic-series.mjs';
+import {referenceComments,referenceWarning} from './vasp-reference-health.mjs';
 import {orbitalLabel,projectionInk} from './orbital-map.mjs';
 
 const esc=value=>String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'})[c]);
@@ -79,12 +80,13 @@ export function electronicFigure(model,{width=1600,height=940,transparent=false}
     const comparisonZero=model.bandOverlay?.reference;
     const tr=value=>globalThis.rdtLocale?.text?.(value) ?? value;
     const projected=activeBand && projectionInk(projection,style);
-    const zeroText=(model.alignmentLabel || (reference.source ? tr('零点')+' '+fmt(reference.offset)+' eV · '+reference.source : tr('原始能量 (eV)')))+
+    const zeroText=referenceWarning(model,String(globalThis.rdtLocale?.language||'').startsWith('en'))+
+        (model.alignmentLabel || (reference.source ? tr('零点')+' '+fmt(reference.offset)+' eV · '+reference.source : tr('原始能量 (eV)')))+
         (comparisonZero?.source ? ' · '+tr('对比零点')+' '+fmt(comparisonZero.offset)+' eV · '+comparisonZero.source : '')+
         (projection && activeBand ? ' · PROCAR '+orbitalLabel(projection)+(projection.other?'  /  '+orbitalLabel(projection.other):'') : '');
     const referenceDetails=[...(model.alignmentLabel && activeBand ? [tr('能带')+' '+fmt(reference.offset)+' eV · '+reference.source] : []),
         ...dos.filter(row=>row.reference).map(row=>row.label+' '+fmt(row.reference.offset)+' eV · '+row.reference.source)];
-    const description=[zeroText,...referenceDetails].join('\n');
+    const description=[zeroText,...referenceDetails,...referenceComments(model)].join('\n');
     const items=['<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'">',
         '<title>'+esc(style.title)+'</title><desc>'+esc(description)+'</desc>',
         transparent ? '' : rect(0,0,width,height,'#ffffff'),
@@ -240,6 +242,7 @@ export function electronicFigure(model,{width=1600,height=940,transparent=false}
 export function electronicDat(type,model) {
     const {band,path,dos,reference,projection,sources,style,edges}=model;
     const lines=['# energy_reference_eV='+fmt(reference.offset)+'; source='+clean(reference.source || 'unshifted'),
+        ...referenceComments(model),
         '# band_source='+clean(sources.band || '')+'; kpoints_source='+clean(sources.kpoints || ''),
         '# dos_kind='+model.dosKind+'; dos_selection='+clean(model.selection || ''),
         '# mode='+model.mode+'; energy_window_eV='+model.energy.map(fmt).join(',')+'; spin='+style.spin+

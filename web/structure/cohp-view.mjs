@@ -147,7 +147,7 @@ export async function showCohpResults(ctx){
         const prior=orbital.value;
         orbital.replaceChildren(new win.Option(tr('总键','Total bond'),''),...b.orbitals.map(o=>new win.Option(o.orbital,o.orbital)));
         if(b.orbitals.some(o=>o.orbital===prior))orbital.value=prior;
-        renderView();renderRows();void draw();
+        renderView();renderRows();return draw();
     }
     const size=30;
     function renderRows(){
@@ -173,8 +173,9 @@ export async function showCohpResults(ctx){
         if(updating||!b)return;
         selected=b;
         if(reveal)page=Math.max(0,Math.floor(visible.indexOf(b)/size));
-        renderSelection();
+        const drawn=renderSelection();
         if(reveal)table.scrollTop=Math.max(0,(visible.indexOf(b)%size-1)*33);
+        return drawn;
     }
 
     function filter(){

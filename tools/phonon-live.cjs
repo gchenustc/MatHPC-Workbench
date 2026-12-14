@@ -64,6 +64,15 @@ module.exports=async ctx=>{
     await field('ph-track-slider',21);assert.match(await info('frequency'),/q 21/);
     await field('ph-track-curve','match');await press('ph-track-weak');
     assert.match(await info('track-current'),/领先差/);
+    const bestCaption=await info('frequency'), originalBranch=await exec(()=>window.fixture.saves.at(-1).text);
+    await press('ph-track-runner');
+    assert.match(await info('frequency'),/次选预览/);
+    assert.match(await info('track-comparison'),/PR .*PR /);
+    const beforePreviewSave=await exec(()=>window.fixture.saves.length);
+    await save('branch','review_to_seed');
+    await wait('branch saved while previewing runner-up','window.fixture.saves.length>'+beforePreviewSave);
+    assert.equal(await exec(()=>window.fixture.saves.at(-1).text),originalBranch);
+    await press('ph-track-best');assert.equal(await info('frequency'),bestCaption);
     await click('.sc-track details summary');
     await field('ph-track-cut',1);await press('ph-track-run');await seen('[data-rs=ph-track-review]');
     const seed=await info('frequency');await press('ph-track-review');assert.notEqual(await info('frequency'),seed);
@@ -99,6 +108,10 @@ module.exports=async ctx=>{
     await press('ph-participation');await fit('.sc-phonon');await press('ph-rank-1');
     await screenshot('participation-en','.sc-phonon',true);
     await press('ph-track');await seen('[data-rs=ph-track-stats]');await fit('.sc-phonon');
+    await press('ph-track-weak');await press('ph-track-runner');
+    assert.match(await info('frequency'),/Runner-up preview/);
+    assert.match(await info('track-comparison'),/Δν .*Preview does not change/);
+    await press('ph-track-best');await fit('.sc-phonon');
     assert.doesNotMatch(await exec(()=>document.querySelector('.sc-phonon').innerText),/[\u4e00-\u9fff]/);
     if(process.env.RDT_DOC_SCREENSHOTS){
         await click('.sc-ph-motion summary');await field('ph-repeat-0',2);await field('ph-amplitude',.4);await field('ph-arrows',true);

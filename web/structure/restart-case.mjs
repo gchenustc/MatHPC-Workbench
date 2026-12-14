@@ -1,3 +1,4 @@
+import {saveRestart,beginRestart,finishRestart} from './restart-lineage.mjs';
 // The preview is not an authority to submit. Two independent decisions, tied
 // to one backend-generated, fully verified VASP case and one Slurm receipt.
 const previews=new WeakMap(),created=new WeakMap();
@@ -74,8 +75,9 @@ export async function createRestartCase(review,confirmed,signal){
         const result=await api.rpc('restartCase',{...request,op:'create',proof:review.proof,confirmed:true,__authRetry:true});
         const snapshot=await check(result,request,entries);
         if(JSON.stringify(snapshot)!==JSON.stringify(review)||!/^[a-f0-9-]{36}$/.test(result.receipt))problem('changed');
+        const record=saveRestart(api.storage,request,snapshot);
         current(api,request,signal);
-        created.set(snapshot,{...p,receipt:result.receipt});
+        created.set(snapshot,{...p,record,receipt:result.receipt});
         return snapshot;
     }catch{problem('inspect');}
 }
@@ -87,18 +89,15 @@ export async function submitRestartCase(snapshot,confirmed,signal){
     created.delete(snapshot);
     // Persist the uncertain state first. A disconnect, rejected confirmation,
     // ambiguous response or renderer shutdown never repeats this request.
-    const key='rdt-restart-v1:'+JSON.stringify([request.server,snapshot.path]);
-    try{
-        if(api.storage.getItem(key)!==null)problem('used');
-        api.storage.setItem(key,JSON.stringify({status:'uncertain',proof:snapshot.proof}));
-    }catch{problem('used');}
+    let pending;
+    try{pending=beginRestart(api.storage,p.record);}catch{problem('used');}
     try{
         const response=await api.rpc('submitJob',{server:request.server,scheduler:'slurm',flow:true,directory:snapshot.path,
             path:snapshot.path+'/resume.slurm',hash:snapshot.scriptHash,__authRetry:true,
             restart:{...request,proof:snapshot.proof,confirmed:true,receipt}});
         const found=/^Submitted batch job ([1-9]\d{0,17})$/.exec(String(response?.text||'').trim());
         if(!found)problem('unknown');
-        try{api.storage.setItem(key,JSON.stringify({status:'submitted',job:found[1],proof:snapshot.proof}));}catch{}
+        finishRestart(api.storage,pending,found[1]);
         return found[1];
     }catch{problem('unknown');}
 }

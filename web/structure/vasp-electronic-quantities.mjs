@@ -1,4 +1,5 @@
 import {dosOffset} from './vasp-electronic-series.mjs';
+import {referenceComments} from './vasp-reference-health.mjs';
 
 const title=path=>path.split('/').filter(Boolean).slice(-2).join('/');
 const clean=value=>String(value ?? '').replace(/[\t\r\n]/g,' ');
@@ -66,7 +67,8 @@ export function integrateDos(model) {
 export function dosIntegralDat(model,rows=integrateDos(model)) {
     if (!rows.some(row=>Number.isFinite(row.value))) throw Error('当前区间没有可积分的态密度曲线。');
     const header='source\tseries\tspin\trequested_lo_eV\trequested_hi_eV\tcovered_lo_eV\tcovered_hi_eV\tintegral_raw\tintegral_normalized\tunit\treference_eV\treference_source\tnormalization\tstatus\twindow';
-    return '# piecewise linear integration of the original DOS; spin mirroring affects display only\n'+header+'\n'+rows.map(item=>{
+    return referenceComments(model).map(line=>line+'\n').join('')+
+        '# piecewise linear integration of the original DOS; spin mirroring affects display only\n'+header+'\n'+rows.map(item=>{
         const {row}=item;
         return [row.source,row.label,row.spin,...(item.range || model.energy),finite(item.start),finite(item.end),finite(item.raw),finite(item.value),
             item.unit,item.offset,row.reference?.source || model.reference.source,row.basis,item.status,item.window || '当前图表范围'].map(clean).join('\t');

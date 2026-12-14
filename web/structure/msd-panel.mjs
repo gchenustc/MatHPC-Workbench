@@ -1,4 +1,5 @@
-import {MSD_DIRECTIONS, fitDiffusion, msdData, suggestDiffusionRange} from './msd.mjs';
+import {MSD_DIRECTIONS, fitDiffusion, msdData, suggestDiffusionRange, fitRecommendedDiffusion} from './msd.mjs';
+import {researchUI} from './research-ui.mjs';
 import {advancedControls,cardStatus,resultContext} from './panel-controls.mjs';
 import {mountFigureExport} from './analysis-figure.mjs';
 import {mountAnalysisLayout} from './analysis-layout.mjs';
@@ -72,12 +73,16 @@ export function paintChart(canvas, result, selected, win, fit) {
     if (fit) {
         const x = t => left+plotWidth*t/maxTime;
         ctx.save(); ctx.beginPath(); ctx.rect(left,top,plotWidth,plotHeight); ctx.clip();
-        ctx.fillStyle = 'rgba(70,126,218,.12)'; ctx.fillRect(x(fit.start),top,x(fit.end)-x(fit.start),plotHeight);
+        if (!fit.perCurve) {
+            ctx.fillStyle = 'rgba(70,126,218,.12)'; ctx.fillRect(x(fit.start),top,x(fit.end)-x(fit.start),plotHeight);
+        }
         for (const row of fit.fits) {
+            const {start,end}=fit.perCurve ? row : fit;
             ctx.strokeStyle = seriesColor(result.channels.findIndex(channel => channel.key === row.key));
+            ctx.lineWidth=fit.perCurve ? 3.5 : 1.8;
             ctx.setLineDash([5,3]); ctx.beginPath();
-            ctx.moveTo(x(fit.start),plotY(row.intercept+row.slope*fit.start));
-            ctx.lineTo(x(fit.end),plotY(row.intercept+row.slope*fit.end)); ctx.stroke();
+            ctx.moveTo(x(start),plotY(row.intercept+row.slope*start));
+            ctx.lineTo(x(end),plotY(row.intercept+row.slope*end)); ctx.stroke();
         }
         ctx.restore();
     }
@@ -121,6 +126,7 @@ export function bindCurveReadout(plot,readout,data) {
 }
 
 export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,run,cancel,save,saveChart,lengthUnit,lammps=false}) {
+    const {tr,text}=researchUI(doc);
     const panel = el('details','swb-bond-settings swb-msd');
     panel.append(el('summary','','均方位移 (MSD)'));
     const badge = cardStatus(panel.firstElementChild,el);
@@ -216,9 +222,11 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     const fitButton = el('button','swb-primary','拟合扩散系数'); fitButton.type = 'submit';
     const fitFrom=field('拟合起点 (fs)',lower,'也可以在图上拖选时间区间。请选择近似线性的扩散阶段。');
     const fitTo=field('拟合终点 (fs)',upper);
-    fitControls.append(fitFrom,fitTo,fitButton,button('推荐拟合区间',suggestFit),
-        button('清除拟合',() => { fit = null; fitHint.textContent = ''; fitStatus.textContent = ''; refreshPlot(); }));
-    onSubmit(fitControls,applyFit);
+    const autoFit=button(tr('逐条推荐并拟合','Fit each curve automatically'),()=>applyFit(true));
+    autoFit.dataset.rs='msd-fit-individual';
+    fitControls.append(fitFrom,fitTo,fitButton,button('推荐拟合区间',suggestFit),autoFit,button('清除拟合',clearFit));
+    onSubmit(fitControls,()=>applyFit());
+    for (const node of [lower,upper]) node.addEventListener('input',clearFit);
     const fitStatus = el('div','swb-fit-result'); fitStatus.setAttribute('role','status');
     const fitHint = el('p','swb-hint'); fitHint.setAttribute('role','status');
     const figure=mountFigureExport(doc,()=>{
@@ -226,8 +234,9 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
         const curves=result.channels.flatMap((row,i)=>selected.has(row.key) ? [{label:row.label,color:seriesColor(i),x:result.times,y:row.values}] : []);
         if (fit) for (const line of fit.fits) if (selected.has(line.key)) {
             const color=seriesColor(result.channels.findIndex(row=>row.key===line.key));
-            curves.push({label:line.label+' 拟合',color,dash:true,x:[fit.start,fit.end],
-                y:[line.intercept+line.slope*fit.start,line.intercept+line.slope*fit.end]});
+            const {start,end}=fit.perCurve ? line : fit;
+            curves.push({label:line.label+tr(' 拟合',' fit'),color,dash:true,x:[start,end],
+                y:[line.intercept+line.slope*start,line.intercept+line.slope*end]});
         }
         return {kind:'msd',title:'均方位移 (MSD)',xLabel:'时间 ('+result.timeUnit+')',yLabel:'MSD ('+result.unit+')',note:summary.textContent,curves};
     },saveChart);
@@ -239,20 +248,44 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     const context = resultContext([contextStatus,chartContext],[...form.querySelectorAll('input,select')],()=>Boolean(result));
     form.addEventListener('input',context.update);
     form.addEventListener('change',context.update);
+    function clearFit() {
+        fit=null;fitHint.textContent='';fitStatus.textContent='';refreshPlot();
+    }
     function suggestFit() {
         if (!result) return;
-        const proposed = suggestDiffusionRange(result,selected);
-        if (!proposed) { fitHint.textContent = '所选曲线没有检测到足够长、近似线性的区间。请查看曲线并手动选择。'; return; }
-        lower.value = String(proposed.start); upper.value = String(proposed.end);
-        fitHint.textContent = '已根据「'+proposed.label+'」填入候选区间。请核对后点击「拟合扩散系数」。';
+        clearFit();
+        const proposed=suggestDiffusionRange(result,selected);
+        if (!proposed) {
+            fitHint.textContent=selected.size>1 ? tr('未找到对所有曲线都适用的共同区间。可逐条推荐并拟合。','No shared window passed for every curve. Try fitting each curve separately.')
+                : tr('未找到足够长的近线性区间。请核对曲线后手动选择。','No long, nearly linear window. Review the curve before choosing a range.');
+            return;
+        }
+        lower.value=String(proposed.start);upper.value=String(proposed.end);
+        fitHint.textContent=(proposed.label ? text(proposed.label) : tr('全部所选曲线','All selected curves'))+
+            tr(' · 已填入候选区间，请核对后拟合。',' · Review the proposed window before fitting.');
     }
-    function applyFit() {
+    function applyFit(perCurve=false) {
         if (!result) return;
+        fitHint.textContent='';
         try {
-            fit = fitDiffusion(result,selected,lower.valueAsNumber,upper.valueAsNumber);
-            fitStatus.replaceChildren(el('p','swb-hint',`${readable(fit.start)}–${readable(fit.end)} ${result.timeUnit} · ${fit.points} 点 · 每点 ${fit.origins[0]}–${fit.origins[1]} 个时间起点`),
-                ...fit.fits.map(row => el('p','',`${row.label} · D = ${readable(row.diffusion)} ${result.unit}/${result.timeUnit}${row.cmSquaredPerSecond === null ? '' : ` (${readable(row.cmSquaredPerSecond)} cm²/s)`} · R² ${row.rSquared === null ? '—' : readable(row.rSquared)}${row.sensitivity ? ` · 邻近区间的 D 为 ${row.sensitivity.map(readable).join('–')}` : ''}${row.diffusion < 0 ? ' · 斜率为负，请检查拟合区间' : ''}`)));
-        } catch (error) { fit = null; fitStatus.textContent = error.message; }
+            fit=perCurve ? fitRecommendedDiffusion(result,selected)
+                : fitDiffusion(result,selected,lower.valueAsNumber,upper.valueAsNumber);
+            const describe=range=>readable(range.start)+'–'+readable(range.end)+' '+result.timeUnit+' · '+
+                range.points+tr(' 点 · 每点时间起点数 ',' points · Origins per point ')+range.origins.join('–');
+            fitHint.textContent=perCurve ? tr('逐条拟合，虚线只覆盖各自的候选区间。请核对是否为扩散阶段。上方起止值只用于共同拟合。',
+                'Each dashed fit covers its own suggested window. Check for diffusive motion. Manual limits apply only to a shared fit.') : describe(fit);
+            fitStatus.replaceChildren(...fit.fits.map(row=>el('p','',[
+                text(row.label),perCurve && describe(row),'D = '+readable(row.diffusion)+' '+result.unit+'/'+result.timeUnit+
+                (row.cmSquaredPerSecond===null ? '' : ' ('+readable(row.cmSquaredPerSecond)+' cm²/s)'),
+                'R² '+(row.rSquared===null ? '—' : readable(row.rSquared)),
+                row.sensitivity && tr('邻近区间 D ','Nearby D ')+row.sensitivity.map(readable).join('–'),
+                row.review && (row.diffusion<0 ? tr('斜率为负，请检查拟合区间','Negative slope. Review the fit window.')
+                    : tr('不宜直接解释为扩散系数，请核对线性与增长趋势。','Check linearity and growth before interpreting D.'))
+            ].filter(Boolean).join(' · '))),
+            ...(fit.skipped ?? []).map(row=>el('p','swb-hint',text(row.label)+' · '+(row.reason==='short'
+                ? tr('未拟合：自动推荐至少需要 9 个点。','Not fitted: automatic windows require at least 9 samples.')
+                : tr('未拟合：没有通过增长和线性检查的区间。','Not fitted: no window passed the growth and linearity checks.')))));
+        } catch (error) {fit=null;fitStatus.textContent=text(error.message);}
         refreshPlot();
     }
     end.addEventListener('input',() => {customEnd = true;});
@@ -326,7 +359,7 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
             badge(result.channels.length+' 条曲线');
             selection.replaceChildren(...curveLegend({el,input,field},result.channels.map(channel=>({
                 key:channel.key,label:channel.label+' ('+channel.atoms+')'
-            })),selected,()=>{ if (fit) applyFit(); else refreshPlot(); }));
+            })),selected,()=>{ if (fit && selected.size) applyFit(!!fit.perCurve); else clearFit(); }));
             refreshPlot();
         } catch (error) {
             if (!disposed) status.textContent = (stop.disabled ? '已取消计算。' : error.message || String(error))+

@@ -297,7 +297,7 @@ function queueUpload(ev,payload) {
     if (!isAppFrame(ev) || typeof server!=='string' || !server || server.startsWith('local:') ||
         typeof local!=='string' || !path.isAbsolute(local) || path.basename(local)!==name ||
         !Number.isSafeInteger(size) || size<0 || !['skip','rename','overwrite'].includes(policy) ||
-        typeof folder!=='string' || !folder.startsWith('/') || /[\0]/.test(folder)) return {error:'请选择本机普通文件'};
+        typeof folder!=='string' || !folder.startsWith('/') || /[\0]/.test(folder)) return {error:'请选择本机普通文件',rejected:true};
     const json=JSON.stringify({server,path:folder,policy,files:[local],expectedSize:size,background:true});
     const body=Buffer.from(JSON.stringify({id:'native-upload',action:'upload',json}));
     return new Promise(resolve=>{
@@ -312,8 +312,8 @@ function queueUpload(ev,payload) {
             response.on('end',()=>{
                 try {
                     const parsed=JSON.parse(result);
-                    if(parsed.error)resolve({error:parsed.error});
-                    else if(parsed.value?.queued===1)resolve({queued:1});
+                    if(parsed.error)resolve({error:parsed.error,rejected:true});
+                    else if(parsed.value?.queued===1)resolve({queued:1,ids:parsed.value.ids});
                     else fail();
                 } catch {fail();}
             });
@@ -346,6 +346,9 @@ function readScientificFocus(value) {
     if (!value) return null;
     const {kind,path:related,ordinal,step,ionic,atom,format,task,coordinateUnit,initialCell,matchedCell}=value;
     const optionalPath=name=>typeof name==='string' && name.length<=4096 && !/[\x00-\x1f]/.test(name) ? name : undefined;
+    // A catalog focus can only identify a renderer-owned inspector entry.
+    if (kind==='catalog' && typeof value.featureId==='string' && /^[a-z][a-z0-9-]{0,39}$/.test(value.featureId))
+        return {kind,featureId:value.featureId};
     if (kind==='cp2k' && typeof related==='string' && related.startsWith('/') && optionalPath(related)) {
         return {kind,path:related,coordinates:optionalPath(value.coordinates),cell:optionalPath(value.cell),
             trajectory:optionalPath(value.trajectory),focus:value.focus?.kind==='frame' ? readScientificFocus(value.focus) : undefined};
@@ -403,6 +406,8 @@ async function openStructureWindow(ev,payload) {
     if (!isAppFrame(ev) && (!caller || caller.server!==server || (!focus && mode!=='electronic'))) return false;
     if (!['structure','vasp-output','electronic','volume','cp2k-output','cp2k-structure','lammps-output'].includes(mode)) return false;
     if (focus?.kind==='lammps-log' && mode!=='lammps-output') return false;
+    if(payload.focus?.kind==='catalog' && (!focus || mode!=='structure' || !isAppFrame(ev) ||
+            typeof server!=='string' || !server.startsWith('local:')))return false;
     if(payload.focus?.kind==='case-record' && (!focus || mode!==focus.engine.toLowerCase()+'-output'))return false;
     if (typeof server !== 'string' || !server || server.length > 180 || server.includes('\0') ||
         typeof remotePath !== 'string' || !remotePath.startsWith('/') || remotePath.length > 4096 || remotePath.includes('\0')) return false;

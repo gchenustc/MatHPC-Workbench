@@ -12,7 +12,7 @@ function label(item,i) {
 }
 
 export function mountAdsorptionPanel({el,button,input,field,choices,onSubmit,help,frame,editable,basis,
-    reservedIds=()=>[],picked,preview,invalidate,save}) {
+    reservedIds=()=>[],picked,preview,invalidate,save,toRecipe}) {
     const panel=el('details','swb-adsorption'),title=el('summary','','吸附构型');
     const badge=cardStatus(title,el);
     const {tr,win}=researchUI(panel.ownerDocument);
@@ -67,6 +67,16 @@ export function mountAdsorptionPanel({el,button,input,field,choices,onSubmit,hel
     const candidate=select('candidate',[]), summary=el('p','swb-hint'), contacts=el('p','swb-measure');
     const show=button('查看所选构型',display);
     show.dataset.action='preview-adsorption';
+    const carry=button('',()=>{
+        if (operation || !current() || carry.disabled || result.candidates[index()]?.blocked) return;
+        try {toRecipe(result,index());}
+        catch(error) {status.textContent=error.message;}
+    });
+    carry.dataset.action='adsorption-to-recipe';
+    carry.dataset.rdtVerbatim='';
+    carry.hidden=!toRecipe;
+    help.add(carry,()=>tr('带入上方当前构型，不是全部勾选项。不应用修改；重放时逐个核对位点。',
+        'Transfer the current candidate, not the export selection. No edits are applied. Replay verifies each site.'));
     const include=input('checkbox',{name:'includeCandidate'});
     const format=select('format',[['poscar','VASP POSCAR'],['extxyz','ExtXYZ']]);
     const confirm=input('checkbox',{name:'confirmPeriodic'});
@@ -78,6 +88,7 @@ export function mountAdsorptionPanel({el,button,input,field,choices,onSubmit,hel
     const output=el('div');
     const poscarWarning=el('p','swb-hint');
     function translate() {
+        carry.textContent=tr('带入建模配方','Use in modeling recipe');
         limits.textContent=tr('需 a、b 周期、上表面朝 +c 的平坦 slab。基底最多 2,500 个原子，顶层最多 96 个。',
             'Requires a flat slab, periodic in a/b, with its top facing +c. Up to 2,500 slab atoms and 96 top-layer atoms.');
         poscarWarning.textContent=tr('POSCAR 按元素分组且三维周期，请复核真空和 POTCAR 顺序。',
@@ -90,7 +101,7 @@ export function mountAdsorptionPanel({el,button,input,field,choices,onSubmit,hel
             'Each selected structure has its own folder. manifest.json records sites, orientations and IDs. No jobs are submitted.')),review,archive),
         poscarWarning,report);
     output.hidden=!save;
-    results.append(toolbar(field('构型 · 倾角 / 方位角',candidate),show),summary,contacts,output);
+    results.append(toolbar(field('构型 · 倾角 / 方位角',candidate),show,carry),summary,contacts,output);
     panel.append(title,guidance,form,results);
 
     let result, operation, disposed=false;
@@ -105,6 +116,7 @@ export function mountAdsorptionPanel({el,button,input,field,choices,onSubmit,hel
         results.hidden=!result;
         stop.hidden=!busy;
         show.disabled=!current() || item?.blocked || !item;
+        carry.disabled=busy || show.disabled || !toRecipe;
         include.checked=selection.has(index());
         include.disabled=busy || show.disabled;
         poscarWarning.hidden=format.value!=='poscar';

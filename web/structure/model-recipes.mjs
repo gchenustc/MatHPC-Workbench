@@ -1,10 +1,11 @@
 import {buildSlab} from './surface-builder.mjs';
 import {buildSupercell,coordinateTransform} from './geometry-edit.mjs';
-import {generateAdsorption,adsorptionFrame} from './adsorption.mjs';
+import {generateAdsorption,adsorptionFrame,adsorptionBinding,replayBoundAdsorption} from './adsorption.mjs';
 import {elementStyle} from './visual/elements.mjs';
 import {cross,dot,norm,sub} from './periodic-distance.mjs';
 import {exportStructure} from './index.mjs';
 import {batchArchive} from './batch.mjs';
+import {recipeOutput,reviewModelRecipes} from './model-recipes-review.mjs';
 
 // A deliberately closed data language. No expressions, URLs, commands, path names,
 // user-entered output names, or arbitrary property patching are part of the format.
@@ -38,6 +39,45 @@ function number(n,lo,hi,label,integer=false) {
         label+'须为 '+lo+' 至 '+hi+(integer?' 的整数。':'。'));
     return n;
 }
+// Expanded support lists can exceed 16 KiB when indented. Preserve the v1
+// pretty form when possible, but never emit a recipe we cannot import.
+export function recipeText(recipe) {
+    const text=printable(recipe);
+    if(encoder.encode(text).length<=MAX_RECIPE_BYTES) return text;
+    const compact=JSON.stringify(recipe)+'\n';
+    requireThat(encoder.encode(compact).length<=MAX_RECIPE_BYTES,'配方文件不能超过 16 KiB。');
+    return compact;
+}
+function checkBinding(binding,kind) {
+    const label='吸附位点绑定';
+    fields(binding,['tilt','azimuth','count','layer','cutoff','surface','sites'],label);
+    const count=number(binding.count,1,8,'每胞分子数',true);
+    const surface=array(binding.surface,3,3,label).map(v=>array(v,3,3,label).map(n=>number(n,-1e9,1e9,label)));
+    const [a,b,normal]=surface;
+    requireThat(norm(cross(a,b))>0 && Math.abs(norm(normal)-1)<1e-7,'吸附面基向量无效。');
+    const supports=kind==='top'?[1,1]:kind==='bridge'?[2,2]:[3,4];
+    const sites=array(binding.sites,count,count,label).map(site=>{
+        fields(site,['uv','support'],label);
+        const uv=array(site.uv,2,2,label).map(n=>number(n,-1e-8,1,label));
+        const support=array(site.support,...supports,label).map(host=>{
+            fields(host,['id','element','shift'],label);
+            const {id,element}=host;
+            requireThat(Number.isSafeInteger(id) || (typeof id==='string' && /^[\p{L}\p{N}_.:+-]{1,80}$/u.test(id)),
+                '支撑原子 ID 无效。');
+            requireThat(typeof element==='string' && /^[A-Z][a-z]?$/.test(element) && elementStyle(element).z>0,'支撑元素无效。');
+            const shift=array(host.shift,3,3,label).map(n=>number(n,-Number.MAX_SAFE_INTEGER,Number.MAX_SAFE_INTEGER,label,true));
+            requireThat(shift[2]===0,'支撑原子只允许面内周期像。');
+            return {id,element,shift};
+        });
+        const keys=support.map(s=>JSON.stringify([String(s.id),s.shift]));
+        requireThat(new Set(keys).size===support.length,'同一位点的支撑原子和周期像不可重复。');
+        return {uv,support};
+    });
+    requireThat(new Set(sites.map(s=>JSON.stringify(s.uv))).size===count,'吸附构型中存在重复位点。');
+    return {tilt:number(binding.tilt,0,90,'倾角'),azimuth:number(binding.azimuth,0,359.999999,'方位角'),count,
+        layer:number(binding.layer,0,1.5,'顶层厚度 (Å)'),cutoff:number(binding.cutoff,.5,6,'邻接截断 (Å)'),surface,sites};
+}
+
 function checkStep(step,i) {
     const label='步骤 '+(i+1);
     const op=step && Object.getOwnPropertyDescriptor(step,'op')?.value;
@@ -72,11 +112,27 @@ function checkStep(step,i) {
         return {op,count,tolerance:number(step.tolerance,0,2,'分层容差 (Å)'),
             ...(region!=='bottom' && {region}),...(mode!=='layers' && {mode})};
     }
-    fields(step,['op','adsorbate','site','height','candidate'],label);
+    fields(step,['op','adsorbate','site','height','candidate','binding'],label);
     requireThat(['CO','CHO'].includes(step.adsorbate) && ['top','bridge','hollow'].includes(step.site),
-        '只支持单个 CO 或 CHO，以及顶位、桥位或空位。');
-    return {op,adsorbate:step.adsorbate,site:step.site,height:number(step.height,.1,8,'吸附高度 (Å)'),
-        candidate:own(step,'candidate') ? number(step.candidate,1,16,'同类位点序号',true) : 1};
+        '只支持 CO 或 CHO，以及顶位、桥位或空位。');
+    const base={op,adsorbate:step.adsorbate,site:step.site,height:number(step.height,.1,8,'吸附高度 (Å)')};
+    if(own(step,'binding')) {
+        requireThat(!own(step,'candidate'),'绑定吸附位点时不能同时指定序号。');
+        return {...base,binding:checkBinding(step.binding,step.site)};
+    }
+    return {...base,candidate:own(step,'candidate') ? number(step.candidate,1,16,'同类位点序号',true) : 1};
+}
+
+// A selected candidate is not an instruction to repeat the original search.
+// Save just its explicit pose and site identities, never other candidates,
+// paths, or the source atoms. Check the current slab and reserved IDs now as
+// well as on replay so that a stale preview cannot become a different model.
+export function recipeAdsorptionStep(run,index,{reservedIds=[]}={}) {
+    const binding=adsorptionBinding(run,index), item=run.candidates[index];
+    const step=checkStep({op:'adsorb',adsorbate:run.adsorbate,site:item.sites[0].kind,height:item.height,binding},0);
+    const built=replayBoundAdsorption(run.source,step,reservedIds).candidates[0];
+    requireThat(JSON.stringify(built.added)===JSON.stringify(item.added),'吸附预览已变化，请重新生成并选择构型。');
+    return step;
 }
 function variantsOf(recipe) {
     const {steps,sweep}=recipe;
@@ -157,13 +213,14 @@ function checkBudget(source,groups) {
                 requireThat(pbc[0] && pbc[1],'固定原子或放置吸附物需要 a、b 两轴周期。');
                 if(step.op==='adsorb') {
                     requireThat(count<=2500,'吸附前的基底不能超过 2500 个原子。');
-                    count+=step.adsorbate==='CO'?2:3;
+                    count+=(step.adsorbate==='CO'?2:3)*(step.binding?.count??1);
                 }
             }
             total+=count;
             requireThat(count<=MAX_ATOMS && total<=MAX_SNAPSHOTS,'规模过大：每帧最多 '+MAX_ATOMS+' 个原子，全部步骤合计最多 '+MAX_SNAPSHOTS+' 个原子。');
         }
     }
+    return total;
 }
 // Bind files to input geometry, ordered species, IDs and constraint semantics;
 // deliberately exclude filesystem paths, connection data and document labels.
@@ -295,6 +352,15 @@ async function replayStep(source,step,constraintBasis,reservedIds,signal) {
     }
     if(step.op==='fixBottom') return fixRegion(source,step);
     const {adsorbate,site,height,candidate}=step;
+    if(step.binding) {
+        const run=replayBoundAdsorption(source,step,reservedIds,signal);
+        const {sites,tilt,azimuth,coverage,closest,remainingGap}=run.candidates[0];
+        const supportIds=sites.flatMap(s=>s.support.map(a=>a.id));
+        const note=adsorbate+' × '+sites.length+' · '+site+' · '+tilt+'° / '+azimuth+'° · 支撑 ID '+
+            sites.map(s=>s.support.map(a=>a.id).join('/')).join(' · ');
+        return {frame:adsorptionFrame(run,0),details:{supportIds,closest,gap:remainingGap,coverage,
+            verifiedSites:adsorptionBinding(run,0).sites},note};
+    }
     const run=await generateAdsorption(source,{adsorbate,site,height,limit:candidate,signal,reservedIds,
         layer:.35,cutoff:3.4,tilts:[0],azimuths:[0],counts:[1]});
     const index=candidate-1, target=run.candidates[index];
@@ -305,11 +371,46 @@ async function replayStep(source,step,constraintBasis,reservedIds,signal) {
         note:adsorbate+' · '+site+' #'+candidate+' · 支撑 ID '+supportIds.join('/')};
 }
 
-export async function replayModelRecipe(source,input,{constraintBasis,reservedIds=[],signal,onProgress}={}) {
+// The strict API remains all-or-nothing. The inspector explicitly opts in
+// to case isolation for sweeps. Schema, source identity and aggregate memory
+// limits are always checked before the first frame is generated.
+export async function replayModelRecipe(source,input,options={}) {
+    return replayCases(source,input,options);
+}
+
+async function verifiedRun(run) {
+    const record=runs.get(run);
+    requireThat(record && record.recipe===recipeText(run.recipe) && run.constraintBasis===record.constraintBasis &&
+        record.sourceId===await fingerprint(run.source,record.constraintBasis,record.reserved) &&
+        record.digest===await digestOf(run.variants),
+        '配方或源结构已变更，请重新预览。');
+    return record;
+}
+
+export async function retryModelVariant(run,index,value,{signal,onProgress,reservedIds}={}) {
+    signal?.throwIfAborted();
+    const record=await verifiedRun(run);
+    requireThat(run.recipe.sweep && Number.isInteger(index) && run.variants[index]?.failure,'只能重试失败的批量构型。');
+    const recipe=JSON.parse(record.recipe);
+    recipe.sweep.values[index]=value;
+    return replayCases(run.source,recipe,{constraintBasis:record.constraintBasis,reservedIds:reservedIds??record.reserved,
+        signal,onProgress,allowPartial:true},{run,index});
+}
+
+async function replayCases(source,input,{constraintBasis,reservedIds=[],signal,onProgress,allowPartial=false},retry) {
     signal?.throwIfAborted();
     const recipe=validateModelRecipe(input), groups=variantsOf(recipe);
     checkSource(source,constraintBasis);
-    checkBudget(source,groups);
+    const isolate=allowPartial && Boolean(recipe.sweep);
+    const rejected=new Map();
+    if(isolate) {
+        let total=0;
+        for(const [v,steps] of groups.entries()) {
+            try { total+=checkBudget(source,[steps]); }
+            catch(error) { rejected.set(v,{step:null,message:error.message}); }
+        }
+        requireThat(total<=MAX_SNAPSHOTS,'规模过大：全部步骤合计最多 '+MAX_SNAPSHOTS+' 个原子。');
+    } else checkBudget(source,groups);
     const reserved=[...new Set([...reservedIds].map(String))].sort();
     const snapshot=geometryOnly(source);
     const sourceId=await fingerprint(source,constraintBasis,reserved);
@@ -318,7 +419,10 @@ export async function replayModelRecipe(source,input,{constraintBasis,reservedId
     recipe.sourceId=sourceId;
     const variants=[];
     for(const [v,steps] of groups.entries()) {
+        if(retry && v!==retry.index) { variants.push(retry.run.variants[v]); continue; }
+        if(rejected.has(v)) { variants.push({failure:rejected.get(v)}); continue; }
         const history=[];
+        let failure;
         let current=snapshot;
         for(const [i,step] of steps.entries()) {
             signal?.throwIfAborted();
@@ -335,15 +439,18 @@ export async function replayModelRecipe(source,input,{constraintBasis,reservedId
                 current=frame;
             } catch(error) {
                 signal?.throwIfAborted();
-                throw Error('第 '+(v+1)+' 组，第 '+(i+1)+' 步：'+error.message);
+                if(!isolate || error.name==='AbortError') throw Error('第 '+(v+1)+' 组，第 '+(i+1)+' 步：'+error.message);
+                failure={step:i+1,message:error.message};
+                break;
             }
         }
-        variants.push({steps:history,frame:current});
+        variants.push(failure?{failure}:{steps:history,frame:current});
     }
     signal?.throwIfAborted();
     requireThat(sourceId===await fingerprint(source,constraintBasis,reserved),'重放期间源结构已变化，请重试。');
+    if(retry) await verifiedRun(retry.run);
     const result={source,recipe,variants,constraintBasis};
-    runs.set(result,{sourceId,reserved,constraintBasis,recipe:printable(recipe),digest:await digestOf(variants)});
+    runs.set(result,{sourceId,reserved,constraintBasis,recipe:recipeText(recipe),digest:await digestOf(variants)});
     signal?.throwIfAborted();
     return result;
 }
@@ -351,31 +458,28 @@ export async function replayModelRecipe(source,input,{constraintBasis,reservedId
 export function recipeNeedsReview(frame) {
     return !frame.pbc.every(Boolean) || Boolean(frame.origin?.some(x=>Math.abs(x)>1e-10));
 }
-export async function packModelRecipes(run,{format='extxyz',confirmPeriodic=false,recipeOnly=false,signal}={}) {
+export async function packModelRecipes(run,{format='extxyz',confirmPeriodic=false,confirmExclusions=false,recipeOnly=false,signal}={}) {
     signal?.throwIfAborted();
-    const record=runs.get(run);
-    requireThat(record && record.recipe===printable(run.recipe) && run.constraintBasis===record.constraintBasis &&
-        record.sourceId===await fingerprint(run.source,record.constraintBasis,record.reserved) &&
-        record.digest===await digestOf(run.variants),
-        '配方或源结构已变更，请重新预览。');
+    const record=await verifiedRun(run);
     requireThat(['extxyz','poscar'].includes(format),'请选择 ExtXYZ 或 POSCAR。');
     const files=[{name:'recipe.json',text:record.recipe}], models=[];
     const poscar=format==='poscar';
     if(!recipeOnly) {
-        if(poscar && run.variants.some(v=>recipeNeedsReview(v.frame))) {
+        const cases=reviewModelRecipes(run,format);
+        requireThat(cases.some(c=>c.canExport),'没有通过导出体检的构型。');
+        requireThat(cases.every(c=>c.canExport) || confirmExclusions===true,'请确认排除失败或未通过体检的构型。');
+        if(poscar && run.variants.some((v,i)=>cases[i].canExport && recipeNeedsReview(v.frame))) {
             requireThat(confirmPeriodic===true,'请确认仅在 POSCAR 副本中转为三维周期并平移到零原点。');
         }
         for(const [i,variant] of run.variants.entries()) {
             signal?.throwIfAborted();
-            let frame=variant.frame;
-            const inputPbc=frame.pbc, origin=frame.origin??zero;
-            const translation=poscar ? origin.map(n=>-n) : zero;
-            if(poscar) frame={...frame,origin:[...zero],pbc:[...all],
-                atoms:frame.atoms.map(a=>({...a,position:sub(a.position,origin)}))};
+            if(!cases[i].canExport) continue;
+            const {frame,translation}=recipeOutput(variant.frame,format);
+            const inputPbc=variant.frame.pbc;
             const {text,warnings}=exportStructure(frame,format,{constraintBasis:run.constraintBasis,precision:12});
             const file=String(i+1).padStart(3,'0')+'/'+(poscar?'POSCAR':'structure.extxyz');
             const order=poscar ? [...new Set(frame.atoms.map(a=>a.element))].flatMap(e=>frame.atoms.filter(a=>a.element===e)) : frame.atoms;
-            models.push({file,steps:variant.steps.map(({frame,...info})=>info),warnings,inputPbc,outputPbc:frame.pbc,
+            models.push({file,model:i+1,steps:variant.steps.map(({frame,...info})=>info),warnings,inputPbc,outputPbc:frame.pbc,
                 outputTranslation:translation,outputAtomIds:order.map(a=>a.id),outputElements:order.map(a=>a.element)});
             files.push({name:file,text});
             await pause();
@@ -385,8 +489,10 @@ export async function packModelRecipes(run,{format='extxyz',confirmPeriodic=fals
             conventions:'Slab: termination offset is a fraction of one plane period in [0,1), default 0; center splits vacuum (default), bottom puts it above. '+
                 'Fix: a/b normal toward +c; bottom (default) or nearest the midpoint of atomic extrema. '+
                 'Layers (default): full planes ranked by mean height. Atoms or ceil(percent of all atoms) may split planes. '+
-                'Ties: lower height then input order. Existing constraints are retained. Adsorbate: one C-bound molecule, tilt/azimuth 0, top layer 0.35 Å, cutoff 3.4 Å, 1-based site index within type.',
-            models};
+                'Ties: lower height then input order. Existing constraints are retained. Adsorption: C-bound; bound sites use the stored support IDs, species, periodic images, surface basis and in-plane coordinates. '+
+                'Angles in degrees. Legacy: one molecule, tilt/azimuth 0, layer 0.35 Å, cutoff 3.4 Å, 1-based site index within type.',
+            cases,models};
+        await verifiedRun(run);
         files.push({name:'manifest.json',text:printable(manifest)});
     }
     signal?.throwIfAborted();

@@ -27,6 +27,11 @@ module.exports=async ctx=>{
             if(action==='structureChunk')return {bytes:new TextEncoder().encode(qa.files[basename(data.path)].slice(data.offset,data.offset+data.length))};
             if(action==='structureClose')return {};
             if(action==='submitJob'){qa.jobs.push(data);return {text:'Submitted batch job '+(1140+qa.jobs.length)};}
+            if(action==='jobDetail'){
+                if(qa.disconnect)throw Error('Connection reset');
+                return {text:'JobId=1141 JobState=RUNNING NumCPUs=8'};
+            }
+            if(action==='jobReceipt')return qa.identity||{};
             if(action==='jobObservation')return {outcome:'completed',state:'COMPLETED',exit:'0:0',source:'sacct'};
             if(action==='watchJob')return {watched:[data]};
             if(action==='jobNotifications'||action==='backgroundJobs')return {...db,[action]:data.enabled};
@@ -52,7 +57,7 @@ module.exports=async ctx=>{
         await tap('refresh');await wait('logs checked','!document.querySelector("[data-rs=flow-refresh]").disabled');
         assert.equal(await state('relax'),'missing');assert.equal(await state('static'),'blocked');
         await exec(v=>runQA.outputs['/flow/relax'].OUTCAR=v,log);
-        await tap('refresh');await wait('analyzed','!document.querySelector("[data-rs=flow-refresh]").disabled');
+        await seen('[data-rs=flow-recheck]');await tap('recheck');await wait('analyzed','!document.querySelector("[data-rs=flow-refresh]").disabled');
         assert.equal(await state('relax'),'passed');assert.equal(await state('static'),'ready');
         assert.equal(await state('phonon'),'ready');assert.equal(await state('dos'),'blocked');
         await screenshot('flow-passed-zh','.sc-flow',true);await press('close','.sc-flow');await no('.sc-flow');
@@ -65,10 +70,54 @@ module.exports=async ctx=>{
         await screenshot('flow-review-en','.sc-flow-review',true);
         await press('close','.sc-flow-review');await press('close','.sc-flow');await no('.sc-flow');
         assert.equal(await exec(()=>runQA.jobs.length),1);
+        // Emulate restart after an interrupted submit response, not a second dispatch.
+        await exec(sid=>{
+            const key='mathpc.flow.1:'+JSON.stringify([sid,'/flow']);
+            const p=JSON.parse(localStorage.getItem(key)),r=p.receipts.relax;
+            delete r.job;r.uncertain=true;localStorage.setItem(key,JSON.stringify(p));
+            runQA.identity={directory:'/flow/other',submittedAt:r.at};
+        },sid);
+        await click('#jobFlow');await seen('.sc-flow');
+        assert.equal(await state('relax'),'uncertain');
+        const disabled=()=>exec(()=>document.querySelector('[data-rs=flow-associate]').disabled);
+        await field('flow-jobid','1141');assert.equal(await disabled(),true);
+        await tap('verify');await wait('mismatched directory','document.querySelector("[data-rs=flow-identity]").textContent.includes("/flow/other")');
+        assert.equal(await disabled(),true);assert.equal(await state('static'),'blocked');
+        await exec(()=>runQA.identity.directory='/flow/relax');
+        await tap('verify');await wait('directory and submission time matched','!document.querySelector("[data-rs=flow-associate]").disabled');
+        await field('flow-jobid','1142');assert.equal(await disabled(),true);
+        await field('flow-jobid','1141');await tap('verify');
+        await wait('confirmed candidate','!document.querySelector("[data-rs=flow-associate]").disabled');
+        await tap('associate');await wait('linked','!document.querySelector("[data-rs=flow-refresh]").disabled');
+        assert.equal(await state('relax'),'passed');assert.equal(await state('static'),'ready');assert.equal(await state('dos'),'blocked');
+        assert.equal(await exec(()=>runQA.jobs.length),1);
+        await press('close','.sc-flow');await no('.sc-flow');
         await exec(()=>settings());await click('#jobNotify');await wait('watch preferences','runQA.options.enabled');
         await click('#bgJobs');await wait('tray preferences','runQA.options.background');
         await exec(()=>scheduleWatch(true));await wait('alerts','runQA.notice.length>0');
         await click('#jobNotifyTest');await settle();
-        console.log('PASS workflow graph, gated VASP output and fresh products, controlled mock queue, approvals, tray options, Chinese and English');
+        const watches=await exec(sid=>{
+            db.watched=[{server:sid,id:'1141',scheduler:'slurm',verifiedAt:Date.now(),state:'RUNNING'}];
+            home();
+            const list=document.querySelector('#watchedHome'),rows=[list.textContent];
+            db.watched[0].checkIssue='missing';renderWatchedHome();rows.push(list.textContent);
+            db.watched[0].state='';delete db.watched[0].verifiedAt;renderWatchedHome();rows.push(list.textContent);
+            return rows;
+        },sid);
+        assert.match(watches[0],/Verified.*RUNNING.*Last verified/);
+        assert.match(watches[1],/Last known.*RUNNING.*No verified scheduler record/);
+        assert.match(watches[2],/Unverified.*State missing/);
+        await click('#watchedHome article button');
+        await wait('job detail loaded','document.querySelector("#jobProgress [data-rs=refresh-job]")?.disabled===false');
+        assert.deepEqual(await exec(()=>[...document.querySelectorAll('#jobGrouped .rdt-job-metrics strong')].map(v=>v.textContent)),
+            ['Missing','Missing','8','Missing','Missing']);
+        await exec(()=>runQA.disconnect=true);await click('#jobProgress [data-rs=refresh-job]');
+        await wait('old scheduler snapshot','document.querySelector("#jobSnapshot")?.textContent.includes("Last known values")');
+        assert.equal(await exec(()=>document.querySelector('#jobActions [data-glyph=stop]').disabled),true);
+        await exec(()=>runQA.disconnect=false);await click('#jobProgress [data-rs=refresh-job]');
+        await wait('identical scheduler snapshot reverified','document.querySelector("#jobSnapshot")?.textContent.includes("Verified at")');
+        assert.equal(await exec(()=>document.querySelector('#jobActions [data-glyph=stop]').disabled),false);
+        await exec(()=>closeSheet());
+        console.log('PASS watch and job detail freshness, interrupted receipt review, repair recheck, workflow graph, gated VASP output and fresh products, controlled mock queue, approvals, tray options, Chinese and English');
     }catch(e){console.error(await exec(()=>document.querySelector('.sc-flow')?.innerText.slice(-640)??document.body.innerText.slice(-340)));throw e;}
 };

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {orderedPlan,initialFlow,reviewOutcome,flowStates,storeFlow,loadFlow,flowDirectives,flowJob} from '../web/structure/flow-plan.mjs';
-import {prepareFlow,submitFlow,checkFlow,associateFlow,resetReceipt} from '../web/structure/flow-io.mjs';
+import {prepareFlow,submitFlow,checkFlow,reviewFlowReceipt,associateFlow,resetReceipt} from '../web/structure/flow-io.mjs';
 
 const signal=new AbortController().signal;
 function mock(){
@@ -21,6 +21,7 @@ function mock(){
             if(action==='structureChunk')return {bytes:Buffer.from(source.slice(offset,offset+length))};
             if(action==='structureClose'||action==='watchJob')return {};
             if(action==='submitJob'){jobs.push(path);return {text:api.ambiguous?'response interrupted':'Submitted batch job '+(711+jobs.length)};}
+            if(action==='jobReceipt')return api.receipt??{directory:'/qa/relax',submittedAt:plan.receipts.relax.at};
             if(action==='jobObservation')return {state:'COMPLETED',outcome:'completed'};
             throw Error(action);
         }};
@@ -77,12 +78,54 @@ test('unchanged output cannot pass, changed ancestor invalidates reviewed child 
     await submitFlow(api,plan,next,signal);assert.equal(jobs.length,3);
     assert.throws(()=>resetReceipt(api,plan,plan.nodes[0]),/downstream/);
 });
+test('recheck after repair verifies products, markers and ancestors again, without dispatching',async()=>{
+    const {api,plan,contents,jobs}=mock();plan.nodes[0].products='CONTCAR';
+    await submitFlow(api,plan,await prepareFlow(api,plan,['relax'],signal),signal);
+    contents.delete('/qa/relax/OUTCAR');
+    async function check(state,detail){
+        const e=await checkFlow(api,plan,signal),states=flowStates(plan,e);
+        assert.equal(e.relax.state,state);
+        if(detail)assert.equal(e.relax.detail,detail);
+        assert.equal(states.get('static').state,state==='passed'?'ready':'blocked');
+        assert.equal(states.get('bands').state,'blocked');
+        assert.equal(jobs.length,1);
+    }
+    await check('product','CONTCAR');
+    contents.set('/qa/relax/CONTCAR','fresh product');await check('missing','OUTCAR');
+    contents.set('/qa/relax/OUTCAR','unfinished');await check('marker');
+    contents.set('/qa/relax/OUTCAR','QA finished');await check('passed');
+    const next=await prepareFlow(api,plan,['static'],signal);
+    contents.delete('/qa/relax/CONTCAR');
+    await assert.rejects(submitFlow(api,plan,next,signal),/blocked/);
+    await check('product','CONTCAR');
+});
 test('uncertain receipt survives a restart, requires reconciliation and cannot resubmit on refresh',async()=>{
     const {api,plan,jobs}=mock();api.ambiguous=true;
     await assert.rejects(submitFlow(api,plan,await prepareFlow(api,plan,['relax'],signal),signal),/uncertain/);
     const restored=loadFlow(api.storage,api.server,plan.root);
     assert.equal(flowStates(restored).get('relax').state,'uncertain');
     await assert.rejects(prepareFlow(api,restored,['relax'],signal),/blocked/);
-    await associateFlow(api,restored,restored.nodes[0],'988',signal);
+    const node=restored.nodes[0],attemptedAt=restored.receipts.relax.at;
+    const verify=()=>reviewFlowReceipt(api,restored,node,'988',signal);
+    const link=review=>associateFlow(api,restored,node,'988',signal,review);
+    const good={directory:'/qa/relax',submittedAt:attemptedAt+1000};
+    for(const [row,issue] of [[{},'identityMissing'],[{directory:good.directory},'identityMissing'],
+        [{...good,directory:'/qa/relax-other'},'identityFolder'],[{...good,submittedAt:attemptedAt+120001},'identityTime'],
+        [{...good,submittedAt:attemptedAt-120001},'identityTime']]){
+        api.receipt=row;
+        const review=await verify();assert.equal(review.issue,issue);
+        await assert.rejects(link(review),new RegExp(issue));
+        assert.equal(flowStates(restored).get('relax').state,'uncertain');
+    }
+    api.receipt=good;
+    await assert.rejects(link(),/changed/);
+    const review=await verify();
+    api.receipt={...good,submittedAt:attemptedAt};
+    await assert.rejects(link(review),/changed/);
+    assert.equal(loadFlow(api.storage,api.server,plan.root).receipts.relax.uncertain,true);
+    api.receipt=good;await link(review);
+    api.receipt={...good,submittedAt:attemptedAt+1000000};
+    assert.equal((await checkFlow(api,restored,signal)).relax.state,'identityTime');
+    await assert.rejects(prepareFlow(api,restored,['static'],signal),/blocked/);
     assert.equal(jobs.length,1);assert.equal(loadFlow(api.storage,api.server,plan.root).receipts.relax.job,'988');
 });

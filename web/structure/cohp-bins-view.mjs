@@ -1,8 +1,9 @@
-import {binsDat,bondBins,alignedBins,alignedDat} from './cohp-compare.mjs';
+import {binsDat,bondBins,alignedBins,alignedDat,binMembersDat} from './cohp-compare.mjs';
+import {binMemberPanel} from './cohp-bin-members.mjs';
 import {dataTable,fmt} from './spectra-ui.mjs';
 import {setNote} from './research-ui.mjs';
 
-export function binsPanel(ctx,{selectBond,publish}){
+export function binsPanel(ctx,{selectBond,publish,data,labelType}){
     const {ui,errorOf}=ctx,{tr,el,field,input,row,select,ref,btn}=ui;
     const box=ref(el('div','sp-buckets'),'co-bins-box');
     const by=select('co-bin-by',[['both',tr('元素对 × 键长','Pair × length')],['element',tr('元素对','Element pair')],['length',tr('键长','Length')]]);
@@ -14,20 +15,27 @@ export function binsPanel(ctx,{selectBond,publish}){
     const prev=btn('‹','co-bin-prev',()=>{page--;paint();},'plain'),next=btn('›','co-bin-next',()=>{page++;paint();},'plain');
     prev.setAttribute('aria-label',tr('上一页','Previous page'));next.setAttribute('aria-label',tr('下一页','Next page'));
     const controls=row(pages,prev,next),hint=el('p','rs-sub',
-        tr('每根键先分开积分。区间含左端、不含右端，只列非空段。σ 为净值样本标准差，单键留空。点键号或柱子定位该段净值最低的键。DAT 包含全部分段。','Integrate each bond separately. Intervals include the left endpoint only. Empty bins are omitted. σ is the sample deviation of net values, blank for one bond. Pick an ID or bar for the lowest net. DAT includes every bin.'));
+        tr('逐键积分，仅列左闭右开的非空段。σ 为净值样本标准差，单键留空。点柱子或明细查看该段全部键，点键号定位最低净值。','Individual integrals, nonempty left-closed bins. σ is the sample deviation, blank for one bond. Select a bar or Details for all members, or an ID for the lowest net.'));
     let bins,aligned,group,lookup,settings,page=0,current,selection,shown=false;
     const graph=ctx.plot('co-bin-chart',({c,j})=>locate(c.buckets[j]));
-    box.append(header,report,controls,stats,graph.box,hint);
-    function locate(b){if(b)selectBond(lookup.get(b.top.id));}
+    const members=binMemberPanel(ctx,{data,labelType,selectBond});
+    box.append(header,report,controls,stats,graph.box,hint,members.box);
+    function locate(b){
+        if(!b)return;
+        selectBond(lookup.get(b.top.id));
+        members.open(b,label(b),lookup,group,selection);
+    }
     function label(b){
         return [(b.pair==='*'?'':b.pair),b.lo==null?'':'['+fmt(b.lo)+', '+fmt(b.hi)+')'].filter(Boolean).join(' ');
     }
-    function link(b,key){return btn('#'+b.top.id,'co-bin-bond-'+key,()=>locate(b),'plain');}
+    function link(b,key){return btn('#'+b.top.id,'co-bin-bond-'+key,()=>selectBond(lookup.get(b.top.id)),'plain');}
+    function expand(b,key){return btn(tr('明细','Details')+' ('+b.n+')','co-bin-expand-'+key,
+        ()=>members.open(b,label(b),lookup,group,selection),'plain');}
     function table(slice){
         const tab=dataTable(ui,'co-bin-table',[tr('组 · 区间 (Å)','Group · bin (Å)'),'N',tr('平均长度','Mean Å'),
             tr('净值总和','Net sum'),tr('平均净值','Mean net'),'σ (eV)',tr('反键占比','Anti %'),tr('最低键号','Lowest net ID')],
             slice.map(b=>[(b.series==='all'?'':b.series+' ')+label(b),b.n,fmt(b.length),fmt(b.net),fmt(b.mean),fmt(b.sd),b.anti==null?'—':fmt(b.anti)+'%','']));
-        tab.querySelectorAll('tbody tr').forEach((r,j)=>r.lastChild.append(link(slice[j],10*page+j+1)));
+        tab.querySelectorAll('tbody tr').forEach((r,j)=>r.lastChild.append(link(slice[j],10*page+j+1),expand(slice[j],10*page+j+1)));
         stats.append(tab);
     }
     function pairedTable(slice){
@@ -37,7 +45,9 @@ export function binsPanel(ctx,{selectBond,publish}){
         tab.querySelectorAll('tbody tr').forEach((r,j)=>{
             for(const s of ['A','B'])if(slice[j][s]){
                 const button=link(slice[j][s],s+'-'+(10*page+j+1));
-                button.prepend(s+' ');r.lastChild.append(button);
+                button.prepend(s+' ');
+                const more=expand(slice[j][s],s+'-'+(10*page+j+1));more.prepend(s+' ');
+                r.lastChild.append(button,more);
             }
         });
         stats.append(tab);
@@ -70,7 +80,7 @@ export function binsPanel(ctx,{selectBond,publish}){
         graph.set(current);
     }
     function paint(){
-        current=null;graph.set(null);stats.replaceChildren();stats.hidden=controls.hidden=!bins;
+        members.clear();current=null;graph.set(null);stats.replaceChildren();stats.hidden=controls.hidden=!bins;
         if(!bins||!shown){publish();return;}
         const tabular=view.value==='table',paired=view.value==='paired';
         const count=tabular||paired?10:6,all=!tabular&&aligned?aligned:bins;
@@ -115,6 +125,8 @@ export function binsPanel(ctx,{selectBond,publish}){
                 label:tr('全部分组与键长分段','All groups and bins'),make:()=>binsDat(bins,group,settings,notes,selection)}];
             if(aligned)files.push({filename:'cohp-ab-paired',label:tr('A/B 分段差值','A/B bin differences'),
                 make:()=>alignedDat(aligned,group,settings,notes,selection)});
+            files.push({filename:'cohp-bin-members',label:tr('分段逐键明细','Members of all bins'),
+                make:()=>binMembersDat(bins,group,settings,lookup,notes,selection)});
             return files;
         }};
 }

@@ -198,6 +198,28 @@ function* patterns(groups,counts,solve,hostIds) {
     }
 }
 
+// Enumeration and recipe replay must use identical atom allocation, masks,
+// molecular geometry and periodic contact checks.
+function candidateBuilder(source,plane,adsorbate,height,maxCount,reservedIds) {
+    const perMolecule=adsorbate==='CO' ? 2 : 3, masked=source.atoms.some(a=>a.movable!=null);
+    const taken=new Set([...source.atoms.map(a=>a.id),...reservedIds].map(String)), ids=[];
+    for (let n=source.atoms.length+1;ids.length<maxCount*perMolecule;n++) if (!taken.has(String(n))) ids.push(n);
+    // Treat c as periodic for conservative checks even for nonperiodic slabs:
+    // POSCAR will repeat these models on all three axes.
+    const solve=nearestImageSolver(source.cell,periodic), images=imagesWithinSolver(source.cell,periodic);
+    return (sites,pose)=>{
+        const added=place(sites,{...pose,adsorbate,height},plane,ids,masked);
+        const review=checkGeometry(source,plane,added,perMolecule,solve,images);
+        return {sites,added,height,...pose,coverage:sites.length/plane.surfaceAtoms,...review};
+    };
+}
+
+// Keep this state out of the candidate, JSON and export manifest. A panel
+// normally replaces a frame on edit, but also reject an in-place change
+// between generating a pose and transferring it into a recipe.
+const generatedSources=new WeakMap();
+const sourceState=frame=>JSON.stringify([frame.cell,frame.origin,frame.pbc,frame.pbcKnown,frame.units,
+    frame.atoms.map(a=>[a.id,a.element,a.position,a.movable])]);
 export async function generateAdsorption(source,{adsorbate='CO',site='all',height=1.85,tilts=[0],azimuths=[0],counts=[1],
     layer=.35,cutoff=3.4,limit=48,reservedIds=[],hostId='',signal}={}) {
     signal?.throwIfAborted();
@@ -209,16 +231,13 @@ export async function generateAdsorption(source,{adsorbate='CO',site='all',heigh
     const hostIds=[...new Set(String(hostId).trim().split(/[\s,，;；]+/).filter(Boolean))];
     if (hostIds.length>4) throw Error('请指定最多 4 个顶层支撑原子 ID。');
     const plane=adsorptionSites(source,{layer,cutoff});
+    const before=sourceState(source);
     const groups=kinds.filter(k=>site==='all' || site===k).map(k=>plane.sites.filter(s=>s.kind===k));
     plane.sites.forEach((s,i)=>s.serial=i+1);
     if (!groups.some(g=>g.length)) throw Error('未找到该类位点。请检查顶层厚度和邻接截断。');
     if (counts.some(n=>!groups.some(g=>g.length>=n))) throw Error('每胞分子数超过可用同类位点数。请减小数量或先扩胞。');
-    const perMolecule=adsorbate==='CO' ? 2 : 3, masked=source.atoms.some(a=>a.movable!=null);
-    const taken=new Set([...source.atoms.map(a=>a.id),...reservedIds].map(String)), ids=[];
-    for (let n=source.atoms.length+1;ids.length<Math.max(...counts)*perMolecule;n++) if (!taken.has(String(n))) ids.push(n);
-    // Treat c as periodic for conservative checks even for nonperiodic slabs:
-    // POSCAR will repeat these models on all three axes.
-    const solve=nearestImageSolver(source.cell,periodic), images=imagesWithinSolver(source.cell,periodic);
+    const perMolecule=adsorbate==='CO' ? 2 : 3;
+    const build=candidateBuilder(source,plane,adsorbate,height,Math.max(...counts),reservedIds);
     const candidates=[], lateralSolve=nearestImageSolver(source.cell,lateral);
     let truncated=false, nextYield=performance.now()+16, budget=400000;
     scan: for (const subset of patterns(groups,counts,lateralSolve,hostIds)) {
@@ -226,15 +245,15 @@ export async function generateAdsorption(source,{adsorbate='CO',site='all',heigh
             signal?.throwIfAborted();
             budget-=sites.length*perMolecule*source.atoms.length;
             if (candidates.length>=limit || budget<0) {truncated=true;break scan;}
-            const added=place(sites,{...pose,adsorbate,height},plane,ids,masked);
-            const review=checkGeometry(source,plane,added,perMolecule,solve,images);
-            candidates.push({sites,added,height,...pose,coverage:sites.length/plane.surfaceAtoms,...review});
+            candidates.push(build(sites,pose));
             if (performance.now()>=nextYield) {await pause();nextYield=performance.now()+16;}
         }
     }
     signal?.throwIfAborted();
     if (!candidates.length) throw Error('未找到包含该支撑原子 ID 且满足数量要求的位点，请检查顶层与位点类型。');
-    return {source,adsorbate,plane,candidates,truncated};
+    const result={source,adsorbate,plane,candidates,truncated};
+    generatedSources.set(result,before);
+    return result;
 }
 
 export function adsorptionFrame(run,index) {
@@ -242,6 +261,56 @@ export function adsorptionFrame(run,index) {
     if (!candidate || candidate.blocked) throw Error('构型不存在或存在短接触/边界冲突，不能应用或导出。');
     return {...source,speciesChanged:true,atoms:[...source.atoms,...candidate.added],
         ...(source.slab && {slab:{...source.slab,vacuum:candidate.remainingGap}})};
+}
+
+// A site number is a presentation detail: enumeration order, a seed
+// filter, and the farthest-site heuristic can all change it. Bind *each*
+// selected molecule to the actual support atoms and their periodic images.
+function siteRecord(site,atoms) {
+    return {uv:[...site.uv],support:site.support.map(({id,shift})=>({
+        id,element:atoms.get(id)?.element,shift:[...shift]
+    }))};
+}
+const surfaceBasis=(source,plane)=>[...source.cell.slice(0,2),plane.normal].map(v=>[...v]);
+export function adsorptionBinding(run,index) {
+    adsorptionFrame(run,index); // Refuse a blocked or missing candidate.
+    if (generatedSources.has(run) && generatedSources.get(run)!==sourceState(run.source))
+        throw Error('吸附预览已变化，请重新生成并选择构型。');
+    const {source,plane}=run, {tilt,azimuth,sites}=run.candidates[index];
+    const atoms=new Map(source.atoms.map(a=>[a.id,a]));
+    return {tilt,azimuth,count:sites.length,layer:plane.layer,cutoff:plane.cutoff,
+        surface:surfaceBasis(source,plane),sites:sites.map(s=>siteRecord(s,atoms))};
+}
+
+// The recipe parser checks the closed binding schema and numeric limits.
+// Never use imported Cartesian positions, candidate ordinals or trust a
+// previously recorded clash flag. Re-enumerate on the actual intermediate
+// slab, independently of the original candidate list's truncation limit.
+export function replayBoundAdsorption(source,{adsorbate,site,height,binding},reservedIds,signal) {
+    signal?.throwIfAborted();
+    const {layer,cutoff,surface,sites,tilt,azimuth,count}=binding;
+    range(count,1,8,'每胞分子数',true);
+    if (sites.length!==count) throw Error('吸附位点绑定与每胞分子数不符。');
+    const plane=adsorptionSites(source,{layer,cutoff});
+    const same=(a,b)=>a.every((x,i)=>Math.abs(x-b[i])<=1e-7);
+    if (!surfaceBasis(source,plane).every((v,i)=>same(v,surface[i])))
+        throw Error('吸附面的面内晶格或法向已变。请恢复原表面，或在吸附构型中重新生成并带入。');
+    const atoms=new Map(source.atoms.map(a=>[a.id,a]));
+    const pool=plane.sites.filter(s=>s.kind===site);
+    const chosen=[];
+    for (const [i,expected] of sites.entries()) {
+        const found=pool.filter(s=>same(s.uv,expected.uv) && s.support.length===expected.support.length &&
+            expected.support.every(host=>atoms.get(host.id)?.element===host.element &&
+                s.support.some(a=>a.id===host.id && a.shift.every((n,j)=>n===host.shift[j]))));
+        if (found.length!==1 || chosen.includes(found[0]))
+            throw Error('吸附位点 '+(i+1)+' 的支撑 ID / 元素 / 周期像或面内位置不匹配。请恢复原表面，或在吸附构型中重新生成并带入。');
+        chosen.push(found[0]);
+    }
+    const build=candidateBuilder(source,plane,adsorbate,height,count,reservedIds);
+    const target=build(chosen,{tilt,azimuth});
+    if (target.blocked)
+        throw Error('绑定的吸附构型存在短接触或边界冲突。请调整高度、真空或重新生成，未替换位点。');
+    return {source,adsorbate,plane,candidates:[target]};
 }
 
 export const needsPoscarReview=frame=>!frame.pbc[2] || Boolean(frame.origin?.some(n=>Math.abs(n)>1e-10));

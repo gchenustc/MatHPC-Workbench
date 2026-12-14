@@ -131,6 +131,7 @@ body.term-fs main{margin-left:0;padding:0}
 <link rel="stylesheet" href="structure/materials.css">
 <link rel="stylesheet" href="structure/spectra.css">
 <link rel="stylesheet" href="interface/refinement.css">
+<link rel="stylesheet" href="interface/directory-search.css">
 <script src="interface/symbols.js"></script>
 <script src="interface/quick-access.js"></script>
 <script src="interface/crystal.js"></script>
@@ -139,6 +140,8 @@ body.term-fs main{margin-left:0;padding:0}
 <script src="interface/text-edits.js"></script>
 <script src="interface/editor.js"></script>
 <script src="interface/reader.js"></script>
+<script src="interface/file-continuity.js"></script>
+<script src="interface/directory-search.js"></script>
 <script src="interface/scheduler.js"></script>
 <main id="app"></main><nav class="nav" id="nav"></nav><div id="modal"></div><div id="messages"></div><script src="i18n/locale.js"></script><script src="vendor/xterm.js"></script><script src="vendor/addon-fit.js"></script><script>
 'use strict';
@@ -228,6 +231,19 @@ let appVersion = '';
 const liveTransfers = new Map();
 const transferCancelRequests = new Set();
 const transferRequests=new Map();
+const directoryViews=rdtFiles.directoryViews();
+const transferBook=rdtFiles.ledger((()=>{try{return window.localStorage;}catch{return null;}})());
+const fileText=(zh,en)=>window.rdtLocale?.language==='en'?en:zh;
+const directorySearch=rdtDirectorySearch.create({
+    tr:fileText,read:(data,signal)=>rpc('searchDirectory',data,signal),jump,
+    open:(server,folder,item)=>{
+        if(page!=='files'||server!==serverId||folder!==path)return;
+        const target=join(folder,item.name);
+        if(item.dir || item.link)openDir(server,target);
+        else openFile(server,target);
+    }
+});
+let showSelectedOnly=false, restoreFileView=null;
 let lastTransferToast=0,uploadListTimer,downloadProgressState=null;
 let transferHistoryRequest = 0;
 // File-toolbar icon size: 's' symbols only, 'm' standard, 'l' large. Remembered.
@@ -341,9 +357,9 @@ async function performRpc(action, data = {}, signal) {
         await send('setPassword', {server: data.server, password: pw});
         res = await send(action, Object.assign({}, data, {__authRetry: true}));
         signal?.throwIfAborted();
-        if (res.error === 'NEED_PASSWORD') throw new Error('密码不正确，请重试');
+        if (res.error === 'NEED_PASSWORD') throw Object.assign(new Error('密码不正确，请重试'),{rejected:true});
     }
-    if (res.error) throw new Error(res.error === 'NEED_PASSWORD' ? '需要输入登录密码' : res.error);
+    if (res.error) throw Object.assign(new Error(res.error === 'NEED_PASSWORD' ? '需要输入登录密码' : res.error),{rejected:true});
     return res.value;
 }
 window.resolveNative = (id, value, error) => {
@@ -367,6 +383,7 @@ async function refreshTransferHistory() {
             if (historyRefreshPending || request !== transferHistoryRequest) continue;
             db.downloadHistory = state.downloadHistory || [];
             db.uploadHistory = state.uploadHistory || [];
+            transferBook.reconcile([],db.downloadHistory.concat(db.uploadHistory));
             if (page === 'transfers' && $('#trBody')) transfersPage();
             if (page === 'home' && $('#downloadsHome')) renderRecentDownloads();
         }
@@ -408,6 +425,7 @@ async function refreshTransferSnapshot() {
         const before = new Map(liveTransfers);
         const snapshot = await rpc('transferSnapshot');
         const active = new Map([...(snapshot.paused || []),...(snapshot.live || [])].map(t => [t.id, t]));
+        transferBook.reconcile(active.values(),[]);
         for (const [id, previous] of before) {
             if (liveTransfers.get(id) === previous && previous.method === 'regular' && ['queued', 'running', 'paused'].includes(previous.status) && !active.has(id)) {
                 liveTransfers.delete(id);
@@ -486,10 +504,10 @@ async function queueNativeUpload(file,server,folder,policy){
         await rpc('setPassword',{server,password:pw});
         result=await window.rdtNative.queueUpload(file,server,folder,policy);
     }
-    if(result?.error)throw Error(result.error==='NEED_PASSWORD'?'需要输入登录密码':result.error);
+    if(result?.error)throw Object.assign(Error(result.error==='NEED_PASSWORD'?'需要输入登录密码':result.error),{rejected:!!result.rejected});
     return result;
 }
-async function uploadFiles(fileList, target = {server: serverId, folder: path}) {
+async function uploadFiles(fileList, target = {server: serverId, folder: path}, retry=null) {
     const files = Array.from(fileList || []).filter(f => f && f.name);
     if (!files.length) return;
     const {server, folder} = target;
@@ -499,7 +517,7 @@ async function uploadFiles(fileList, target = {server: serverId, folder: path}) 
         const plan = await rpc('uploadPlan', {server, dir: folder, names: files.map(f => f.name)});
         existing = (plan && plan.existing) || [];
     } catch (error) {
-        if (error.name === 'AbortError') throw error;
+        if (retry || error.name === 'AbortError') throw error;
         // A failed preflight still allows a plain upload with conflict-safe names.
     }
     let policy = 'rename';
@@ -507,17 +525,33 @@ async function uploadFiles(fileList, target = {server: serverId, folder: path}) 
         policy = await askUploadConflicts(existing);
         if (!policy) return;
     }
+    const batch=retry?.batch||transferBook.start('upload',server,folder,files);
+    const rows=retry?.rows||batch.rows;
     let sent=0,queued=0;
-    for (const f of files) {
+    for (const [index,f] of files.entries()) {
+        const row=rows[index];
         const dup = existing.indexOf(f.name) >= 0;
         const use = dup ? policy : 'rename';
-        if (dup && use === 'skip') continue;
-        const job=await queueNativeUpload(f,server,folder,use);
-        if(job?.queued){queued+=job.queued;continue;}
-        if(f.size>64*1024*1024)throw Error('请使用桌面端选择磁盘上的大文件，浏览器上传限 64 MiB。');
-        const b64 = await readFileBase64(f);
-        const result = await rpc('uploadData', {server, path: folder, policy: use, files: [{name: f.name, data: b64}]});
-        sent += result.done || 0;
+        if (dup && use === 'skip') {transferBook.change(batch,row,'skipped');continue;}
+        let dispatched=false;
+        transferBook.change(batch,row,'sending');
+        try {
+            dispatched=!!window.rdtNative?.queueUpload;
+            const job=await queueNativeUpload(f,server,folder,use);
+            if(job?.queued){transferBook.bind(batch,[row],job.ids);queued+=job.queued;continue;}
+            dispatched=false;
+            if(f.size>64*1024*1024)throw Error('请使用桌面端选择磁盘上的大文件，浏览器上传限 64 MiB。');
+            const b64 = await readFileBase64(f);
+            dispatched=true;
+            const result = await rpc('uploadData', {server, path: folder, policy: use, files: [{name: f.name, data: b64}]});
+            sent += result.done || 0;
+            transferBook.change(batch,row,result.done?'completed':'skipped');
+        } catch(e) {
+            transferBook.change(batch,row,e.name==='AbortError'?'cancelled':
+                dispatched&&!e.rejected?'unknown':'failed',e);
+            if(page==='transfers'&&$('#trBody'))transfersPage();
+            throw e;
+        }
     }
     if(queued){
         toast(window.rdtLocale?.language==='en'?queued+' uploads queued. See Transfers.':queued+' 个文件已加入上传队列，可在传输管理中查看。');
@@ -591,6 +625,7 @@ window.onNative = (name, data) => {
         // One event stream for regular uploads/downloads and drag staging.
         const t = data || {};
         if (!t.id) return;
+        transferBook.event(t);
         const prior = liveTransfers.get(t.id);
         liveTransfers.set(t.id, t.method==='regular'?{...t}:{...prior,...t});
         if(t.status==='paused'){
@@ -667,7 +702,7 @@ function favorite(p = path, id = serverId) {
     return db.favorites.find(f => f.path === p && f.server === id);
 }
 
-let pageRead, readerRead, renderedPage;
+let pageRead, readerRead, renderedPage, followCursor=null, followNewOnly=false;
 function cancelPageRead() {
     pageRead?.abort();
     pageRead = null;
@@ -685,19 +720,22 @@ async function readForPage(read) {
     }
 }
 function stopFollow() {
+    const active=follow;
     follow = false;
+    followCursor=null;followNewOnly=false;
     clearTimeout(followTimer);
     followTimer = null;
     readerRead?.abort();
     readerRead = null;
     if ($('#follow')) {
-        $('#follow').textContent='跟随更新';$('#follow').dataset.glyph='play';
-        $('#follow').setAttribute('aria-pressed','false');
+        updateFollowControls();
+        if(active)readerNotice(fileText('已暂停跟随，显示上次读取的片段。','Following paused. Showing the last segment.'),'paused');
     }
 }
 
 function nav() {
     if (page !== renderedPage) {
+        if(renderedPage==='files'){rememberFileView();directorySearch.clear();}
         cancelPageRead();
         if (page !== 'reader') stopFollow();
         renderedPage = page;
@@ -710,7 +748,7 @@ function nav() {
         termStopPolling();
     }
     $('#app').classList.toggle('readerPage', page === 'reader' || page === 'structure' || page === 'case');
-    window.rdtDesk.navigate({page,version:appVersion,dark:darkMode,toggleTheme:()=>setDarkMode(!darkMode),navigate:navigateAppPage});
+    window.rdtDesk.navigate({page,version:appVersion,dark:darkMode,toggleTheme:()=>setDarkMode(!darkMode),navigate:navigateAppPage,pickFeature:openLocalFeature});
 }
 
 function navigateAppPage(id) {
@@ -726,22 +764,25 @@ function navigateAppPage(id) {
     if (id === 'home') scheduleWatch(true);
 }
 
+function openLocalFeature(row) {
+    cancelPageRead();
+    stopFollow();
+    page='local';
+    nav();
+    void renderLocal(row.target==='folder'?'folder':'files',row);
+}
+
 async function renderFeatureCatalog() {
     const app=$('#app'), mount=document.createElement('div');
     mount.textContent='正在加载功能…';
     app.replaceChildren(mount);
     const current=()=>page==='features' && mount.parentNode===app;
-    const openLocal=kind=>{
-        if(!current())return;
-        page='local';
-        nav();
-        void renderLocal(kind);
-    };
+    const openLocal=row=>{if(current())openLocalFeature(row);};
     try {
         const {mountFeatureCatalog}=await import('/interface/feature-catalog.mjs');
         if(!current())return;
         const actions={
-            ...(window.rdtNative?.pickLocal ? {localFiles:()=>openLocal('files'),localFolder:()=>openLocal('folder')} : {}),
+            ...(window.rdtNative?.pickLocal ? {localFiles:openLocal,localFolder:openLocal} : {}),
             stitch:()=>task(async()=>{
                 const {showTrajectoryStitch}=await import('/structure/trajectory-stitch-view.mjs');
                 if(current())showTrajectoryStitch(document,{save:downloadStructureBlob});
@@ -911,6 +952,8 @@ window.addEventListener('storage', event => {
 function renderWatchedHome() {
     const list = $('#watchedHome');
     if (!list) return;
+    clearTimeout(window.watchExpiryTimer);
+    let expiry=Infinity;
     list.replaceChildren();
     const watched = db.watched || [];
     for (const w of watched.slice(0, 5)) {
@@ -919,12 +962,17 @@ function renderWatchedHome() {
         const title = document.createElement('h3'); title.className = 'rdt-overview-line';
         title.textContent = (w.name || w.id) + ' · ' + w.id;
         const meta = document.createElement('div'); meta.className = 'muted rdt-overview-line';
-        meta.textContent = sname(w.server) + ' · ' + (w.state || '等待首次检查') +
+        const proof=rdtScheduler.watchEvidence(w,connectionForOverview(),Date.now(),window.rdtLocale?.language==='en');
+        expiry=Math.min(expiry,proof.expiresAt);
+        const statusNote=document.createElement('div');statusNote.className='muted';
+        statusNote.dataset.rdtVerbatim='';statusNote.textContent=proof.detail;
+        if(!proof.verified)statusNote.style.color='var(--warn)';
+        meta.textContent = proof.label + ' · ' + sname(w.server) + ' · ' + (w.state || '等待首次检查') +
             (w.exit ? ' · exit '+w.exit : '') + (w.outcome ? ' · '+rdtLocale.text(({completed:'已完成',failed:'失败',timeout:'超时',
                 cancelled:'已取消',memory:'内存不足',stopped:'异常停止',ended:'已结束，退出状态未知'})[w.outcome]||w.outcome):'');
         title.title = title.textContent;
         meta.title = meta.textContent;
-        text.append(title, meta);
+        text.append(title, meta, statusNote);
         const actions = document.createElement('div'); actions.className = 'rdt-overview-job-actions';
         const detail = document.createElement('button'); detail.className = 'small'; detail.textContent = '作业详情';
         detail.onclick = () => jobDetail(w.server, w.scheduler || 'slurm', w.id, w.name || '');
@@ -948,6 +996,10 @@ function renderWatchedHome() {
         card.append(text, actions);
         list.append(card);
     }
+    // The poll itself can stall; expire a live badge without waiting on the transport.
+    if(Number.isFinite(expiry))window.watchExpiryTimer=setTimeout(()=>{
+        if(list.isConnected&&page==='home')renderWatchedHome();
+    },Math.max(1,expiry-Date.now()));
     if (!watched.length) list.innerHTML = '<p class="muted">在作业详情中开启关注。</p>';
 }
 function renderFavoritesHome() {
@@ -1185,6 +1237,28 @@ function chooseServer() {
     });
     $('#addChoice').onclick = () => editServer();
 }
+function rememberFileView(){
+    const list=$('#fileList');
+    if(!list?.fileScope)return;
+    const {server,folder,items}=list.fileScope;
+    const anchor=Array.from(list.children).find(row=>row.dataset.fileName && row.getBoundingClientRect().bottom>0);
+    const input=$('#filter');
+    directoryViews.remember(server,folder,items,{filter,sort,descending,hidden,limit,multi:multiMode,only:showSelectedOnly,
+        scroll:window.scrollY,anchor:anchor?.dataset.fileName,top:anchor?.getBoundingClientRect().top,
+        focus:document.activeElement===input?[input.selectionStart,input.selectionEnd]:null},selectedPaths,join);
+}
+function restoreDirectory(server,folder,items){
+    const saved=directoryViews.restore(server,folder,items,join);
+    restoreFileView=saved||null;
+    selectedPaths.clear();
+    multiMode=!!saved?.multi;
+    showSelectedOnly=multiMode&&!!saved.only&&saved.selected.size>0;
+    filter=saved?.filter||'';
+    limit=saved?.limit||100;
+    if(!saved)return;
+    sort=saved.sort;descending=saved.descending;hidden=saved.hidden;
+    for(const name of saved.selected)selectedPaths.add(name);
+}
 async function loadDir(id, p, remember = true, nocache = false) {
     let old = {
         server: serverId,
@@ -1204,6 +1278,7 @@ async function loadDir(id, p, remember = true, nocache = false) {
         return;
     }
     if (remember && old.path) history.push(old);
+    rememberFileView();
     serverId = id;
     path = result.path;
     if (nocache) {
@@ -1212,17 +1287,14 @@ async function loadDir(id, p, remember = true, nocache = false) {
     }
     entries = result.entries;
     directoryTruncated = !!result.truncated;
-    selectedPaths.clear(); multiMode=false;
+    restoreDirectory(id,path,entries);
     // list no longer ships the whole db (that was the slow part of opening a folder).
     // Update only the recent-list slice locally; other views refetch when shown.
     rememberRecent(id, result.path, true);
     page = 'files';
     readState = null;
-    filter = '';
-    limit = 100;
     render();
-    window.scrollTo(0, 0);
-    if (result.truncated) toast('此目录超过 20,000 项，当前展示前 20,000 项。可使用路径直达目标文件。');
+    // A persistent scope notice in drawFiles replaces the transient truncation toast.
     return true;
 }
 
@@ -1237,6 +1309,7 @@ window.addEventListener('rdt-language-change',()=>{
     const root=$('#fileCrumbRoot');
     if (root) root.textContent=window.rdtLocale.text('根目录');
     if (page==='features') void renderFeatureCatalog();
+    if (page==='files' && $('#directoryScope')) drawFiles();
 });
 function abortCapacityRead() {
     capacityRead?.controller.abort();
@@ -1291,6 +1364,7 @@ function renderFiles() {
         chooseServer();
         return;
     }
+    if(!$('#fileList')&&!restoreFileView)restoreDirectory(serverId,path,entries);
     const saved=favorite();
     $('#app').innerHTML = title(esc(sname(serverId)), '远程文件', '<div class="muted" id="fileSystemCapacity" data-glyph="disk" role="status" title="容量属于当前目录所在的文件系统，可包含其他用户的数据。"></div>') + `
       <div class="rdt-address">
@@ -1327,6 +1401,7 @@ function renderFiles() {
         <div class="rdt-search" data-glyph="search"><input type="search" id="filter" aria-label="筛选当前目录" title="筛选当前目录 (Ctrl+F)" placeholder="筛选当前目录，例如 GPa、OUTCAR" value="${esc(filter)}"></div>
         <div id="logs" role="group" aria-label="算例与分析"></div>
       </div>
+      <section id="directoryScope" data-rdt-verbatim hidden></section>
       <div id="selectionTools"></div>
       <div class="rdt-file-head">
         <div><button type="button" data-order="name">名称</button>
@@ -1354,10 +1429,10 @@ function renderFiles() {
         else await termGotoDir(owner,target);
     });
     $('#multi').onclick=()=>{
-        multiMode=!multiMode;selectedPaths.clear();drawFiles();drawSelection();
+        multiMode=!multiMode;selectedPaths.clear();showSelectedOnly=false;drawFiles();
         $('#multi').setAttribute('aria-pressed',String(multiMode));
     };
-    drawSelection();
+    $('#fileList').fileScope={server:serverId,folder:path,items:entries};
     $('#upload').onclick = () => pickAndUpload();
     $('#makeDir').onclick = () => {
         const n=prompt('新文件夹名称');
@@ -1402,6 +1477,7 @@ function renderFiles() {
     };
     $('#filter').oninput = e => {
         filter = e.target.value;
+        showSelectedOnly=false;
         limit = 100;
         drawFiles();
     };
@@ -1473,6 +1549,16 @@ function renderFiles() {
         $('#logs').append(b);
     }
     drawFiles();
+    const savedView=restoreFileView;
+    restoreFileView=null;
+    if(savedView?.focus){
+        $('#filter').focus({preventScroll:true});
+        $('#filter').setSelectionRange(...savedView.focus);
+    }
+    const anchor=savedView?.anchor && Array.from($('#fileList').children).find(r=>r.dataset.fileName===savedView.anchor);
+    if(anchor)window.scrollBy(0,anchor.getBoundingClientRect().top-savedView.top);
+    else window.scrollTo(0,savedView?.scroll||0);
+    if(savedView?.dropped)toast(fileText('已取消选择发生变化或已移除的项目：','Changed or missing items deselected: ')+savedView.dropped);
     showFileSystemCapacity($('#fileSystemCapacity'),serverId,path);
 }
 
@@ -1480,7 +1566,8 @@ const fileNames=new Intl.Collator('zh-CN',{numeric:true});
 
 function drawFiles() {
     const query=filter.toLowerCase();
-    const list=entries.filter(e=>(hidden || !e.name.startsWith('.')) && (!query || e.name.toLowerCase().includes(query)));
+    const list=entries.filter(e=>showSelectedOnly?selectedPaths.has(join(path,e.name)):
+        (hidden || !e.name.startsWith('.')) && (!query || e.name.toLowerCase().includes(query)));
     list.sort((a,b)=>{
         if(!!a.dir!==!!b.dir)return a.dir?-1:1;
         const cmp=sort==='time'?a.modified-b.modified:sort==='size'?a.size-b.size:0;
@@ -1495,13 +1582,27 @@ function drawFiles() {
         control.title=window.rdtLocale.text(active && !descending?'按降序排列':'按升序排列');
         if(!active && control.dataset.order!=='name')control.title=window.rdtLocale.text('按降序排列');
     }
+    if(restoreFileView?.anchor){
+        const index=list.findIndex(e=>e.name===restoreFileView.anchor);
+        if(index>=limit)limit=Math.ceil((index+1)/100)*100;
+    }
     $('#fileList').innerHTML = '';
-    if (!list.length) $('#fileList').innerHTML = '<div class="empty">' + (filter ? '没有匹配的文件' : '此目录没有可显示的文件') + '</div>';
+    const scope={server:serverId,path,query:filter,hidden,only:showSelectedOnly,partial:directoryTruncated,
+        loaded:entries.length,language:window.rdtLocale?.language};
+    directorySearch.update($('#directoryScope'),scope);
+    if(!list.length){
+        const empty=document.createElement('div');
+        empty.className='empty';
+        empty.dataset.rdtVerbatim='';
+        empty.textContent=rdtDirectorySearch.empty(fileText,scope);
+        $('#fileList').append(empty);
+    }
     const rows=document.createDocumentFragment();
     list.slice(0, limit).forEach(e => {
         let p = join(path, e.name),
             r = document.createElement('div');
         r.className = 'file row';
+        r.dataset.fileName=e.name;
         const saved=e.dir && favorite(p),action=e.dir?'收藏目录':'文件操作';
         r.innerHTML = `<div class="symbol" aria-hidden="true" data-glyph="${rdtDesk.fileIcon(e.name,e.dir,e.link)}"></div><button class="open"><div class="fileName" data-rdt-verbatim>${esc(middleName(e.name))}</div><div class="meta"><span>${e.dir?'文件夹':size(e.size)}</span><span data-rdt-verbatim>${date(e.modified)}</span></div></button><button class="star" data-glyph="${e.dir?(saved?'saved':'star'):'dots'}" aria-label="${action}" title="${action}"></button>`;
         if(e.dir)r.querySelector('.star').setAttribute('aria-pressed',String(!!saved));
@@ -1522,7 +1623,8 @@ function drawFiles() {
                 }
                 if (check.checked) selectedPaths.add(p);
                 else selectedPaths.delete(p);
-                drawSelection();
+                if(showSelectedOnly){if(!selectedPaths.size)showSelectedOnly=false;drawFiles();}
+                else drawSelection();
             };
             check.type='checkbox';
             check.checked=selectedPaths.has(p);
@@ -1553,10 +1655,21 @@ function drawFiles() {
     });
     $('#fileList').append(rows);
     $('#more').classList.toggle('hidden', list.length <= limit);
+    drawSelection();
 }
 
 function drawSelection(){
  let box=$('#selectionTools');if(!box)return;if(!multiMode){box.innerHTML='';return}box.innerHTML='<div class="card"><p id="selCount" role="status"></p><div class="toolbar"><button id="batchDl" data-glyph="download">批量下载文件</button><button id="batchFav" data-glyph="star">收藏目录</button><button id="batchDiff" data-glyph="compare">对比两个文件</button><button id="batchDelete" data-glyph="trash" class="danger">批量删除</button></div></div>';$('#selCount').textContent='已选择 '+selectedPaths.size+' 项（最多 100 项）';
+ const onScreen=document.querySelectorAll('#fileList input[type=checkbox]:checked').length;
+ const offscreen=selectedPaths.size-onScreen;
+ if(offscreen>0)$('#selCount').textContent=fileText('已选择 '+selectedPaths.size+' 项（最多 100 项） · '+offscreen+' 项不在当前列表',
+     selectedPaths.size+' selected (max 100) · '+offscreen+' outside this list');
+ const toggle=document.createElement('button');
+ toggle.id='onlySelected';toggle.className='plain small';toggle.disabled=!selectedPaths.size&&!showSelectedOnly;
+ toggle.setAttribute('aria-pressed',String(showSelectedOnly));
+ toggle.textContent=showSelectedOnly?fileText('返回筛选结果','Back to matches'):fileText('只看已选','Show selected only');
+ toggle.onclick=()=>{showSelectedOnly=!showSelectedOnly;drawFiles();$('#onlySelected')?.focus({preventScroll:true});};
+ box.querySelector('.toolbar').append(toggle);
  let picked=()=>entries.filter(e=>selectedPaths.has(join(path,e.name)));
  // Batch download: ask where to put them first, so it is not forced into the default folder.
  $('#batchDl').onclick=()=>task(async()=>{
@@ -1580,7 +1693,9 @@ function drawSelection(){
          if(!r||!r.path){ if(r&&r.unsupported)toast('当前环境不支持选择文件夹'); return; }
          dir=r.path;
      }
-     const res=await rpc('batchDownload',{server,paths:list.map(e=>join(folder,e.name)),directory:dir});
+     const rows=list.map(e=>join(folder,e.name));
+     const batch=transferBook.start('download',server,folder,rows,dir?'choose':'default');
+     const res=await queueDownloadBatch(batch,batch.rows,dir);
      toast('已开始下载 '+res.done+' 个文件'+(dir?'到 '+dir:'')+'，可在「传输」查看进度');
      if (page==='transfers') refreshTransferSnapshot();
  });
@@ -1593,7 +1708,7 @@ function drawSelection(){
      db.favorites=result.favorites;
      if (box.isConnected && server===serverId && folder===path) {
          for (const entry of list) selectedPaths.delete(join(folder,entry.name));
-         if (!selectedPaths.size) multiMode=false;
+         if (!selectedPaths.size){multiMode=false;showSelectedOnly=false;$('#multi').setAttribute('aria-pressed','false');}
          drawFiles();drawSelection();
      }
      toast('已加入收藏');
@@ -1862,9 +1977,33 @@ function download(p, askWhere, srv = serverId) {
         await enqueueDownload(srv, p, target, '', askWhere && Boolean(target));
     });
 }
-async function enqueueDownload(server, path, target, desktopDir = '', replaceConfirmed=false) {
-    const res = await rpc('download', {server, path, target, ...(desktopDir ? {desktopDir} : {}),
-        ...(replaceConfirmed ? {replaceConfirmed:true} : {})});
+async function queueDownloadBatch(batch,rows,directory){
+    for(const row of rows){row.status='sending';row.error='';delete row.id;}
+    transferBook.db.save(batch);
+    try{
+        const result=await rpc('batchDownload',{server:batch.server,paths:rows.map(r=>r.path),directory});
+        transferBook.bind(batch,rows,result.ids);
+        return result;
+    }catch(e){
+        // Losing an RPC acknowledgement does not mean that nothing was committed.
+        for(const row of rows){row.status=e.name==='AbortError'?'cancelled':e.rejected?'failed':'unknown';row.error=rdtFiles.note(e);}
+        transferBook.db.save(batch);
+        throw e;
+    }
+}
+async function enqueueDownload(server, path, target, desktopDir = '', replaceConfirmed=false, retry=null) {
+    const batch=retry||transferBook.start('download',server,parent(path),[path],target?'save':desktopDir?'choose':'default');
+    const row=batch.rows[0];
+    transferBook.change(batch,row,'sending');
+    let res;
+    try{
+        res=await rpc('download', {server, path, target, ...(desktopDir ? {desktopDir} : {}),
+            ...(replaceConfirmed ? {replaceConfirmed:true} : {})});
+        transferBook.bind(batch,[row],[res.id]);
+    }catch(e){
+        transferBook.change(batch,row,e.name==='AbortError'?'cancelled':e.rejected?'failed':'unknown',e);
+        throw e;
+    }
     toast('已加入下载：' + res.path + '，可在「传输」查看进度');
     if (page === 'transfers') refreshTransferSnapshot();
     return res;
@@ -2232,7 +2371,11 @@ async function openRestartPreview(api, {name,engine,active,...details}={}){
     const [{showRestartPreview},{engineFor}]=await Promise.all([
         import('/structure/restart-preview-view.mjs'),import('/structure/case-evidence.mjs')]);
     if(active && !active())return;
-    return showRestartPreview(document,{...api,...details,name,engine:engine || engineFor(name || '', ''),active:()=>api.active()&&(!active||active())});
+    return showRestartPreview(document,{...api,...details,name,watched:acceptRestartWatches,engine:engine || engineFor(name || '', ''),active:()=>api.active()&&(!active||active())});
+}
+function acceptRestartWatches(watched){
+    if(!Array.isArray(watched))return;
+    ++watchGeneration;db.watched=watched;scheduleWatch(true);
 }
 function workspaceCaseApi(server,folder){
     const local=isLocalWorkspace(server);
@@ -2615,8 +2758,6 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
             const outcar=session.linkedOutcar || join(parent(p),'OUTCAR');
             void openVaspOutputFromFiles(id,outcar,{...target,kind:'outcar',path:p});
         };
-        const initialFocus=waitingFocus || focus;waitingFocus=undefined;
-        session.linkedOutcar=initialFocus?.path;
         const openLammpsRecord=async ({ordinal,step,time,sourceUnits})=>{
             const linked=session.lammpsLink;
             if (!linked) return;
@@ -2634,6 +2775,9 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
         }
         source.trackNetwork=run=>trackStructureTask(session,'结构网络与演化',run);
         events.remember({type:'structure'});
+        // The native window may have been focused again while companions loaded.
+        const initialFocus=waitingFocus || focus;waitingFocus=undefined;
+        session.linkedOutcar=initialFocus?.path;
         session.unmount = mountWorkbench(workbench, {path:p,source,offline:isLocalWorkspace(id),sessionKey:JSON.stringify([id,p]),onClose:leaveStructure,
             onCaseTimeline:()=>openCaseTimeline(id,parent(p),{name:basename(p)}),
             onCampaign:source=>structureSession===session && openCampaign(id,parent(p),source),
@@ -3758,14 +3902,14 @@ function openNewStructureDialog(active=()=>true,browseCod=false){
     });
 }
 let localRender=0;
-async function renderLocal(pickNow) {
+async function renderLocal(pickNow,feature) {
     const stamp=++localRender;
     const app=$('#app');
     app.innerHTML=title('LOCAL','本地工作区');
     try {
         const {mountLocalWorkspace}=await import('/structure/local-workspace.mjs');
         if (page!=='local' || stamp!==localRender) return;
-        mountLocalWorkspace(app,{state:localState,pick:window.rdtNative?.pickLocal,pickNow,rpc,size,join,summary:openCaseSummary,
+        mountLocalWorkspace(app,{state:localState,pick:window.rdtNative?.pickLocal,pickNow,feature,rpc,size,join,summary:openCaseSummary,
             timeline:openCaseTimeline,campaign:openCampaign,spectra:openMaterialsDirectory,
             stitch:()=>task(async()=>{
                 const {showTrajectoryStitch}=await import('/structure/trajectory-stitch-view.mjs');
@@ -3779,7 +3923,7 @@ async function renderLocal(pickNow) {
             reaction:()=>openReactionFreeEnergy(()=>page==='local' && stamp===localRender),
             saveChart:graphic=>saveLocalFigure('table',graphic),
             structureFormat,electronicSource,phononSource,spectraFamily,isVaspOutput,isCp2kInput,cp2kExtraKind,
-            open:async (kind,server,file)=>{
+            open:async (kind,server,file,featureId)=>{
                 if (kind==='vasp') return openVaspOutputFromFiles(server,file);
                 if (kind==='electronic') return openElectronicFromFiles(server,file);
                 if (kind==='phonon') return openPhonons(server,file);
@@ -3792,7 +3936,8 @@ async function renderLocal(pickNow) {
                     if (page==='local' && stamp===localRender) return openCp2kStructureFromFiles(server,file,{},plan);
                     return;
                 }
-                if (kind==='structure') return openStructureFromFiles(server,file,structureFormat(file));
+                if (kind==='structure') return openStructureFromFiles(server,file,structureFormat(file),
+                    featureId ? {kind:'catalog',featureId} : undefined);
             }});
     } catch (err) {if (page==='local') toast(err.message);}
 }
@@ -4062,6 +4207,7 @@ function renderReader() {
         <div class="rdt-read-source">
           <div class="path" data-rdt-verbatim>${esc(sname(serverId))} · ${esc(parent(r.path))}</div>
           <div id="readMeta" class="muted"></div>
+          <div id="readNotice" class="muted" role="status" data-rdt-verbatim hidden></div>
         </div>
         <div class="toolbar rdt-reader-tools">
           <button id="analysisBtn" data-glyph="chart">科研概览 / 图表</button>
@@ -4084,6 +4230,7 @@ function renderReader() {
             <button id="later" data-glyph="right">后一段</button>
             <button id="end" data-glyph="down">末尾</button>
             <button id="follow" data-glyph="${follow?'pause':'play'}" aria-pressed="${follow}">${follow?'暂停跟随':'跟随更新'}</button>
+            <button id="followNew" data-glyph="play" aria-pressed="false"></button>
           </div>
         </div>`;
     $('#readerFileHeading').oncontextmenu=event=>{event.preventDefault();fileMenu(r.path);};
@@ -4127,15 +4274,9 @@ function renderReader() {
         stopFollow();
         refreshRead('offset', Math.max(0, (readState.pageOffset ?? readState.offset) - 65536));
     };
-    $('#follow').onclick = () => {
-        if (follow) stopFollow();
-        else {
-            follow = true;
-            $('#follow').textContent = '暂停跟随';
-            $('#follow').dataset.glyph='pause';$('#follow').setAttribute('aria-pressed','true');
-            scheduleFollow(0);
-        }
-    };
+    updateFollowControls();
+    $('#follow').onclick=()=>toggleLogFollow(false);
+    $('#followNew').onclick=()=>toggleLogFollow(true);
     $('#reader').addEventListener('touchstart', () => {
         if (follow) {
             stopFollow();
@@ -4152,13 +4293,71 @@ function renderReader() {
     if(r.restoreScroll!==undefined)$('#reader').scrollTop=r.restoreScroll;
     const reader = $('#reader');
     reader.addEventListener('scroll', () => {
-        if (!reader.isConnected || !readState) return;
+        if (!reader.isConnected || !readState || readState.newOnly) return;
         clearTimeout(window.positionTimer);
         const pos = {server:serverId, path:readState.path, offset:readState.pageOffset ?? readState.offset, scroll:reader.scrollTop};
         window.positionTimer = setTimeout(() => rpc('position', pos).catch(() => {}), 600);
     });
 }
 
+function updateFollowControls(){
+    for(const [key,newOnly] of [['#follow',false],['#followNew',true]]){
+        const b=$(key);
+        if(!b)continue;
+        const active=follow&&newOnly===followNewOnly;
+        b.textContent=newOnly?(active?fileText('暂停新增','Pause new lines'):fileText('只看新增行','New lines only')):
+            active?fileText('暂停跟随','Pause following'):fileText('跟随更新','Follow updates');
+        b.dataset.glyph=active?'pause':'play';b.setAttribute('aria-pressed',String(active));
+        if(newOnly)b.title=fileText('从当前文件末尾开始，最多显示最近 64 KiB 的新增内容。','Start at the current end. Show up to 64 KiB of appended text.');
+    }
+}
+function readerNotice(message='',state=''){
+    const label=$('#readNotice');
+    if(!label)return;
+    label.textContent=message;label.dataset.state=state;label.hidden=!message;
+}
+function toggleLogFollow(onlyNew){
+    const pause=follow&&followNewOnly===onlyNew;
+    stopFollow();
+    if(pause)return;
+    follow=true;followNewOnly=onlyNew;
+    updateFollowControls();
+    readerNotice(fileText('正在核对文件末尾，当前仍是上次的片段。','Checking the end of the file. The last segment is still shown.'),'checking');
+    scheduleFollow(0);
+}
+function acceptLogTick(previous,result,newOnly,cursor){
+    if(newOnly&&(!result.watchProof||!['baseline','stable','growth','gap','replaced','truncated'].includes(result.watchStatus)))
+        throw Error(fileText('当前后端不支持只看新增行。','New lines only is unavailable on this backend.'));
+    // A delta may be joined only to the exact cursor acknowledged by the
+    // backend. The first tick and rolling windows replace the whole display.
+    if(result.delta){
+        if(!newOnly||!cursor||cursor.watchProof!==previous.watchProof||!previous.newOnly||
+            result.offset!==previous.offset||result.length<previous.length||result.length>65536||
+            !['stable','growth'].includes(result.watchStatus))
+            throw Error(fileText('新增内容衔接失败，请重新核对末尾。','Unable to verify continuity. Check the tail again.'));
+        result.text=previous.text+result.text;
+    }
+    const sameSizeRewrite=!cursor && result.size===previous.size &&
+        ((result.modified!=null&&previous.modified!=null&&result.modified!==previous.modified)||
+         (!newOnly&&!previous.newOnly&&result.offset===previous.offset&&result.length===previous.length&&result.text!==previous.text));
+    const reset=result.size<previous.size?'truncated':sameSizeRewrite?'replaced':result.watchStatus;
+    const reason=({truncated:fileText('文件已截断','File truncated'),
+        replaced:fileText('日志已重写或被替换','Log rewritten or replaced'),
+        gap:fileText('一次新增超过 64 KiB，无法确认连续性','Growth exceeded 64 KiB in one poll. Continuity not verified')})[reset];
+    if(reason){
+        stopFollow();
+        readerNotice(reason+fileText('。已停止跟随，请点击「末尾」重新检查。','. Following stopped. Select End to check the log.'),reset);
+        if(newOnly)Object.assign(result,{text:'',length:0,offset:result.size,pageOffset:result.size,hasNext:false});
+    }else{
+        followCursor=result.watchProof?{watchProof:result.watchProof,watchSize:result.size,
+            watchOrigin:result.watchOrigin,watchModified:result.modified}:null;
+        const label=newOnly?(result.length?fileText('只看新增行','New lines only'):fileText('等待新增内容','Waiting for new text')):
+            fileText('跟随末尾','Following tail');
+        const limited=newOnly&&result.size-result.watchOrigin>65536?fileText(' · 仅最近 64 KiB',' · Last 64 KiB only'):'';
+        readerNotice(label+limited+fileText(' · 上次检查 ',' · Last check ')+new Date().toLocaleTimeString(),newOnly?'new':'following');
+    }
+    if(newOnly)result.newOnly=true;
+}
 function colorReaderWarnings() {
     const target=$('#content'), content=readState.text || '';
     const fragments=document.createDocumentFragment();
@@ -4174,7 +4373,8 @@ function colorReaderWarnings() {
 }
 function showRead(bottom) {
     let r = readState;
-    $('#readMeta').textContent = `${size(r.size)} · 已读取 ${size(r.offset)}—${size(r.offset+r.length)} · ${date(r.modified ?? r.time)} 更新`;
+    const range=r.length?(r.offset+1).toLocaleString()+'–'+(r.offset+r.length).toLocaleString():'0';
+    $('#readMeta').textContent=size(r.size)+fileText(' · 本段字节 ',' · Segment bytes ')+range+' · '+date(r.modified??r.time);
     $('#app').classList.toggle('rdt-reading-media',Boolean(r.image || r.pdf));
     colorReaderWarnings();
 
@@ -4190,7 +4390,7 @@ function showRead(bottom) {
     } else {
         $('#reader').classList.remove('has-media');
     }
-    if (bottom) $('#reader').scrollTop = $('#reader').scrollHeight;
+    $('#reader').scrollTop=bottom?$('#reader').scrollHeight:0;
     $('#earlier').disabled = (r.pageOffset ?? r.offset) === 0;
     $('#later').disabled = !(r.hasNext ?? (r.offset + r.length < r.size));
     searchRead.q = '';
@@ -4199,6 +4399,7 @@ function showRead(bottom) {
 async function refreshRead(position, offset, automatic = false) {
     if (page !== 'reader' || !readState || busyCount || (automatic && (!follow || readerRead))) return;
     const previous = readState, server = serverId;
+    const newOnly=automatic&&followNewOnly,cursor=followCursor;
     readerRead?.abort();
     const controller = readerRead = new AbortController();
     const {signal} = controller;
@@ -4206,19 +4407,27 @@ async function refreshRead(position, offset, automatic = false) {
     async function read() {
         try {
             const result = await rpc('read', {
-                server, path:previous.path, position, ...(position === 'offset' ? {offset} : {}), follow:automatic
+                server, path:previous.path, position, ...(position === 'offset' ? {offset} : {}), follow:automatic,
+                ...(automatic?{watch:true,newOnly,...cursor}:{})
             }, signal);
             if (!stillCurrent()) return;
-            if (automatic && ['size','offset','length','pageOffset','nextOffset','hasNext','modified','text','pdf','image']
-                    .every(key => result[key] === previous[key])) return;
+            if(automatic)acceptLogTick(previous,result,newOnly,cursor);
+            else if(result.size<previous.size)readerNotice(fileText('文件已截断，显示重新读取的片段。','File truncated. Showing a fresh segment.'),'truncated');
+            else readerNotice();
+            if (automatic && ['size','offset','length','pageOffset','nextOffset','hasNext','modified','text','pdf','image','newOnly']
+                    .every(key => result[key] === previous[key])) {
+                previous.watchProof=result.watchProof;
+                return;
+            }
             readState = {path:previous.path, ...result};
             showRead(position === 'end');
-            if (result.size < previous.size) toast('文件长度变小，已重新读取，计算可能重新开始写入');
         } catch (e) {
             if (!stillCurrent()) return;
-            if (!automatic) throw e;
-            stopFollow();
-            if (e.name !== 'AbortError') toast(e.message + '；已暂停自动刷新');
+            if(automatic)stopFollow();
+            const note=automatic?fileText('跟随已停止，仍显示上次片段：','Following stopped. Last segment still shown: '):
+                fileText('读取未完成，仍显示上次片段：','Read incomplete. Last segment still shown: ');
+            readerNotice(note+(window.rdtLocale?.text?.(e.message)||e.message),'error');
+            if(!automatic)throw e;
         }
     }
     try {
@@ -4429,7 +4638,7 @@ function transferRow(record, direction) {
             const again = document.createElement('button');
             again.textContent = '重新下载';again.dataset.glyph='download';
             again.onclick = () => task(async () => {
-                await rpc('download', {server: record.server, path: record.remote});
+                await enqueueDownload(record.server, record.remote, '');
                 refreshTransferHistory();
                 refreshTransferSnapshot();
             });
@@ -4448,6 +4657,103 @@ function transferRow(record, direction) {
     return card;
 }
 
+function retryTransferBatch(batch){
+    const tr=fileText,rows=batch.rows.filter(rdtFiles.retryable);
+    if(!rows.length||transferBook.busy.has(batch.id)||!transferBook.db.has(batch))return;
+    const srv=db.servers.find(s=>s.id===batch.server);
+    if(!srv)return toast(tr('原服务器不可用。','Original server unavailable.'));
+    const execute=fn=>task(async()=>{
+        if(!transferBook.db.has(batch)||rows.some(r=>!rdtFiles.retryable(r)))return;
+        try{await transferBook.dispatch(batch,fn);}
+        finally{if(page==='transfers'&&$('#trBody'))transfersPage();}
+    });
+    const context=(srv.name||srv.id)+' · '+batch.folder+'\n'+rows.slice(0,8).map(r=>r.path).join('\n')+(rows.length>8?'\n…':'');
+    if(batch.direction==='upload'){
+        if(!confirm(tr('请重新选择未完成的原文件。将重新检查同名冲突。','Choose the original unfinished files again. Name conflicts will be rechecked.')+'\n'+context))return;
+        const input=document.createElement('input');
+        input.type='file';input.multiple=true;
+        input.onchange=()=>{
+            const pairs=rdtFiles.matchingFiles(batch.rows,Array.from(input.files));
+            if(!pairs)return toast(tr('文件不匹配、已完成或重名。请核对文件名、大小和修改时间。','Mismatched, completed or ambiguous file. Check names, sizes and modification times.'));
+            if(pairs.length)execute(()=>uploadFiles(pairs.map(p=>p.file),batch,{batch,rows:pairs.map(p=>p.row)}));
+        };
+        input.click();return;
+    }
+    if(batch.direction!=='download')return;
+    const where=batch.target==='default'?db.downloadDir||tr('默认目录','Default folder'):tr('重新选择位置','Choose destination again');
+    if(!confirm(tr('仅重试未完成的下载：','Retry unfinished downloads only: ')+rows.length+' · '+where+'\n'+context))return;
+    execute(async()=>{
+        if(batch.target==='save'){
+            const name=basename(rows[0].path);
+            const r=window.rdtNative?.saveAs?await window.rdtNative.saveAs(name):await rpc('pickPath',{kind:'save',name});
+            if(r?.path)await enqueueDownload(batch.server,rows[0].path,r.path,'',true,batch);
+            return;
+        }
+        let directory='';
+        if(batch.target==='choose'){
+            const r=await rpc('pickPath',{kind:'dir'});
+            if(!r?.path)return;
+            directory=r.path;
+        }
+        await queueDownloadBatch(batch,rows,directory);
+        void refreshTransferSnapshot();
+    });
+}
+const openReceipts=new Map();
+function renderTransferReceipts(body){
+    const receipts=transferBook.db.all(),tr=fileText;
+    if(!receipts.length)return;
+    const labels={completed:tr('已完成','Completed'),failed:tr('失败','Failed'),cancelled:tr('已取消','Cancelled'),
+        unstarted:tr('未执行','Not started'),skipped:tr('已跳过','Skipped'),paused:tr('已暂停','Paused'),
+        queued:tr('排队中','Queued'),running:tr('传输中','Running'),sending:tr('正在提交','Sending'),unknown:tr('待核实','Unconfirmed')};
+    const title=document.createElement('h2');title.textContent=tr('批次清单','Batch reports');
+    body.append(title);
+    if(!transferBook.db.durable){
+        const note=document.createElement('p');
+        note.textContent=tr('本地存储不可用，最新记录仅在本页保留。','Local storage unavailable. Recent changes are kept in this page only.');
+        body.append(note);
+    }
+    for(const [i,batch] of receipts.entries()){
+        const rows=batch.rows, retry=rows.filter(rdtFiles.retryable);
+        const pending=rows.some(r=>['queued','running','sending'].includes(r.status))||transferBook.busy.has(batch.id);
+        const summary=Object.entries(labels).map(([k,label])=>{
+            const n=rows.filter(r=>r.status===k).length;
+            return n?label+' '+n:'';
+        }).filter(Boolean).join(' · ');
+        const card=document.createElement('details'),header=document.createElement('summary');
+        card.className='card';card.dataset.batch=batch.id;
+        card.open=openReceipts.get(batch.id)??(i===0&&retry.length>0);
+        card.ontoggle=()=>{if(card.isConnected)openReceipts.set(batch.id,card.open);};
+        header.style.cssText='cursor:pointer;overflow-wrap:anywhere';header.dataset.rdtVerbatim='';
+        header.textContent=[batch.direction==='upload'?tr('上传','Upload'):tr('下载','Download'),
+            db.servers.find(s=>s.id===batch.server)?.name||batch.server,batch.folder,new Date(batch.time).toLocaleString(),summary].join(' · ');
+        card.append(header);
+        const list=document.createElement('div');list.style.cssText='max-height:15rem;overflow:auto;overflow-wrap:anywhere;margin:8px 0';
+        list.dataset.rdtVerbatim='';
+        for(const r of rows){
+            const line=document.createElement('div');line.dataset.status=r.status;
+            line.textContent=[labels[r.status],r.path,r.error].filter(Boolean).join(' · ');list.append(line);
+        }
+        card.append(list);
+        if(rows.some(r=>r.status==='unknown')){
+            const note=document.createElement('p');
+            note.textContent=tr('未收到结果的项目不会自动重试，请先核对目标文件。','Check destination files first. Unconfirmed items are excluded from retry.');
+            card.append(note);
+        }
+        if(retry.length){
+            const button=document.createElement('button');button.className='small primary';button.dataset.retryBatch=batch.id;
+            button.textContent=tr('只重试未完成项','Retry unfinished only')+' ('+retry.length+')';
+            button.disabled=pending;button.onclick=()=>retryTransferBatch(batch);card.append(button);
+        }
+        const clear=document.createElement('button');clear.className='small plain';
+        clear.textContent=tr('移除清单','Remove report');clear.disabled=pending||rows.some(r=>r.status==='paused');
+        clear.onclick=()=>{
+            if(!confirm(tr('仅移除清单，不删除文件。继续？','Remove this report without deleting files?')))return;
+            transferBook.db.remove(batch);openReceipts.delete(batch.id);transfersPage();
+        };
+        card.append(clear);body.append(card);
+    }
+}
 function transfersPage() {
     const dir = db.downloadDir || '';
     const running = [...liveTransfers.values()].filter(t => ['queued', 'running'].includes(t.status));
@@ -4500,6 +4806,7 @@ function transfersPage() {
                 <h2>传输队列为空</h2><p class="muted">当前没有进行中的传输。在文件页上传或下载时，进度会实时显示在这里。</p>
                 <button data-glyph="files" id="trGoFiles">打开远程文件</button></div>`;
             $('#trGoFiles').onclick=()=>$('#sidebar [data-nav="files"]').click();
+            renderTransferReceipts(body);
             return;
         }
         body.innerHTML=running.concat(prepared).map(transferCard).join('')+(paused.length ?
@@ -4543,6 +4850,7 @@ function transfersPage() {
             };
             actions.appendChild(cancel);
         });
+        renderTransferReceipts(body);
         return;
     }
 
@@ -4785,6 +5093,7 @@ function jobsPage() {
               <button class="primary" id="loadJobs" data-glyph="jobs">查询当前作业</button>
               <button id="historyJobs" data-glyph="history">查询历史作业</button>
               <button id="jobFlow" data-glyph="layers">计算流程</button>
+              <button id="jobRestarts" data-glyph="history">${window.rdtLocale?.language==='en'?'Restart records':'续算记录'}</button>
             </div>
             <p class="muted">核时 = 分配核数 × 已运行时间。Slurm 查询最近 7 天；PBS 尝试 qstat -x，能否查询取决于调度器版本和权限。</p>
           </section>
@@ -4818,6 +5127,14 @@ function jobsPage() {
         const start=id===serverId&&path?path:db.servers.find(s=>s.id===id)?.start;
         openWorkflow(id,start?.startsWith('/')?start:'',$('#scheduler').value);
     };
+    $('#jobRestarts').onclick=()=>task(async()=>{
+        const select=$('#jobServer'),server=select.value;
+        const active=()=>select.isConnected&&server===select.value;
+        const {showRestartRecords}=await import('/structure/restart-lineage-view.mjs');
+        if(!server||!active())return;
+        showRestartRecords(document,{server,title:sname(server),rpc,storage:window.localStorage,active,watched:acceptRestartWatches},
+            {job:id=>jobDetail(server,'slurm',id,id),folder:dir=>openDir(server,dir)});
+    });
     function showUsageChoice(choice){
         for(const b of document.querySelectorAll('[data-usage],#usageCustom'))
             b.setAttribute('aria-pressed',String(b===choice));
@@ -5054,22 +5371,57 @@ function jobDetail(id, kind, job, name) {
         const details=jobOutputPaths(kind,text,res.startMillis);
         let unmountProgress;
 
-        sheet('<div id="jobActions" class="toolbar"></div><div id="jobGuidance"></div><div id="jobProgress"></div><div id="jobGrouped"></div><p class="muted">调度器原始输出：</p><pre id="jobRaw" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto"></pre>',()=>unmountProgress?.());
+        sheet('<div id="jobActions" class="toolbar"></div><div id="jobGuidance"></div><div id="jobProgress"></div><p id="jobSnapshot" class="muted" role="status" data-rdt-verbatim></p><div id="jobGrouped"></div><p class="muted">调度器原始输出：</p><pre id="jobRaw" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto"></pre>',()=>unmountProgress?.());
         $('#sheetTitle').textContent = (window.rdtLocale?.language==='en' ? 'Job ' : '作业 ') + job;
         $('#sheetTitle').dataset.glyph='jobs';
         const host=$('#jobProgress');
-        renderJobDetails(text,details);
+        const jobText=(zh,en)=>window.rdtLocale?.language==='en'?en:zh;
+        const showHistory=async reply=>{
+            const {showSlurmHistory}=await import('/structure/job-history.mjs');
+            if(!host.isConnected)return;
+            showSlurmHistory(document,reply,job,{tr:jobText,
+                folder:dir=>{closeSheet();openDir(id,dir);},output:file=>{closeSheet();openFile(id,file);}});
+            unmountProgress?.();
+        };
+        if(kind==='slurm'&&res.source==='sacct')return showHistory(res);
+        let lastVerified,snapshotVerified=false,cancelling=false;
+        function markSnapshot(verified){
+            if (!host.isConnected) return;
+            snapshotVerified=verified;
+            if(verified)lastVerified=new Date();
+            const stamp=lastVerified?.toLocaleString(undefined,{hour12:false});
+            const note=$('#jobSnapshot');
+            note.textContent=jobText('调度记录 · ','Scheduler record · ')+(kind==='pbs'?'qstat':'scontrol')+' · '+(verified?jobText('已核实于 ','Verified at ')+stamp:
+                stamp?jobText('以下为旧值，上次核实：','Last known values. Last verified: ')+stamp:jobText('缺少作业状态，未核实。','Job state missing. Unverified.'));
+            note.style.color=verified?'':'var(--warn)';
+            $('#jobGuidance').hidden=!verified;
+            // Never cancel or restart based on an old scheduler snapshot.
+            for(const b of $('#jobActions').querySelectorAll('[data-glyph=stop],[data-glyph=shield]'))b.disabled=!verified||cancelling;
+        }
+        renderJobDetails(text,details);markSnapshot(!!details.state);
         import('/structure/job-progress.mjs').then(({mountJobProgress})=>{
             if (!host.isConnected) return;
             unmountProgress=mountJobProgress(host,{server:id,join,rpc,structureWorker,scheduler:kind,jobId:job,initial:details,
                 inspect:({folder,name,engine})=>{closeSheet();openCaseTimeline(id,folder,{name,engine,diagnose:true});},
                 refresh:async signal=>{
-                    const reply=await rpc('jobDetail',{server:id,scheduler:kind,id:job},signal);
-                    const raw=reply.text || '';
-                    signal.throwIfAborted();
-                    const latest=jobOutputPaths(kind,raw,reply.startMillis);
-                    if (host.isConnected && $('#jobRaw').textContent!==raw) renderJobDetails(raw,latest);
-                    return latest;
+                    try{
+                        const reply=await rpc('jobDetail',{server:id,scheduler:kind,id:job},signal);
+                        const raw=reply.text || '';
+                        signal.throwIfAborted();
+                        if(kind==='slurm'&&reply.source==='sacct'){
+                            await showHistory(reply);
+                            signal.throwIfAborted();
+                            return reply.accounting;
+                        }
+                        const latest=jobOutputPaths(kind,raw,reply.startMillis);
+                        if(!latest.state)throw Error(jobText('调度记录缺少作业状态。','Job state missing from scheduler record.'));
+                        if (host.isConnected && $('#jobRaw').textContent!==raw) renderJobDetails(raw,latest);
+                        markSnapshot(true);
+                        return latest;
+                    }catch(e){
+                        if(!signal.aborted)markSnapshot(false);
+                        throw e;
+                    }
                 },
                 open:(engine,path)=>{closeSheet();openCalculation(id,engine,path);}});
         }).catch(error=>{if (host.isConnected) host.textContent=error.message;});
@@ -5085,14 +5437,17 @@ function jobDetail(id, kind, job, name) {
                 const parsed = parseScontrolLine(text);
                 const map = parsed.map, order = parsed.order;
                 // The numbers the user asked for, up front.
-                const nNodes = Number(map.NumNodes) || 0;
-                const nCpus = Number(map.NumCPUs) || Number((String(map.AllocTRES || '').match(/cpu=(\d+)/) || [])[1]) || 0;
-                const per = nNodes > 0 ? fmtNum(nCpus / nNodes,2) : '—';
-                const ch = nCpus * hoursFromElapsed(map.RunTime);
+                const missing=jobText('缺失','Missing');
+                const count=v=>/^\d+$/.test(v)&&Number.isSafeInteger(+v)?+v:null;
+                const nNodes=count(map.NumNodes);
+                const nCpus=count(map.NumCPUs)??count(map.AllocTRES?.match(/(?:^|,)cpu=(\d+)(?:,|$)/)?.[1]);
+                const per=nNodes>0&&nCpus!==null?fmtNum(nCpus/nNodes,2):missing;
+                const seconds=parseElapsedSeconds(map.RunTime);
+                const ch=nCpus!==null&&seconds!==null?fmtNum(nCpus*seconds/3600,2):missing;
                 const head = document.createElement('div');
                 head.className = 'card';
                 head.innerHTML = '<h3>资源占用</h3><div class="rdt-job-metrics">'
-                    + [['节点数',nNodes],['平均每节点核数',per],['总核数',nCpus],['已运行',elapsedLabel(map.RunTime)],['累计核时',fmtNum(ch,2)]]
+                    + [['节点数',nNodes??missing],['平均每节点核数',per],['总核数',nCpus??missing],['已运行',seconds===null?missing:elapsedLabel(map.RunTime)],['累计核时',ch]]
                         .map(([label,value])=>'<div><span>'+label+'</span><strong>'+esc(String(value))+'</strong></div>').join('')+'</div>'
                     + (map.NodeList && map.NodeList !== '(null)' ? '<p class="muted">节点名：' + esc(map.NodeList) + '</p>' : '')
                     + (map.TimeLimit ? '<p class="muted">时限：' + esc(map.TimeLimit) + '</p>' : '');
@@ -5162,15 +5517,18 @@ function jobDetail(id, kind, job, name) {
             }
             if (out && out.startsWith('/') && !out.includes('%')) add('查看输出', () => { closeSheet(); openFile(id, out); });
             if(rdtScheduler.status(kind,state).cancel)add('取消作业',event=>{
-                if(!confirm('确认取消作业 '+job+' · '+name+'？'))return;
+                if(!snapshotVerified||cancelling||!confirm('确认取消作业 '+job+' · '+name+'？'))return;
                 const control=event.currentTarget;
-                control.disabled=true;
+                cancelling=true;control.disabled=true;
                 task(async()=>{
                     try{
                         await rpc('jobCancel',{server:id,scheduler:kind,id:job});
                         if(host.isConnected)closeSheet();
                         toast('取消请求已发送，请刷新状态');
-                    }finally{if(control.isConnected)control.disabled=false;}
+                    }finally{
+                        cancelling=false;
+                        if(host.isConnected)for(const b of $('#jobActions').querySelectorAll('[data-glyph=stop]'))b.disabled=!snapshotVerified;
+                    }
                 });
             });
         }
@@ -5202,6 +5560,7 @@ function scheduleWatch(immediate = false) {
     clearTimeout(window.watchTimer);
     if (document.hidden) return;
     window.watchTimer = setTimeout(async () => {
+        if(page==='home' && db.watched?.length)renderWatchedHome();
         if (watchPolling || busyCount) { scheduleWatch(); return; }
         const id = connectionForOverview();
         if (!id) { scheduleWatch(); return; }
@@ -5213,6 +5572,10 @@ function scheduleWatch(immediate = false) {
                     if (generation !== watchGeneration || connectionForOverview() !== id) return;
                     if (result.alerts?.length && db.jobNotifications) window.rdtNative?.announceJobs?.(result.alerts).catch(()=>{});
                     db.watched = result.watched || [];
+                    if (page === 'home') renderWatchedHome();
+                }).catch(() => {
+                    if (generation !== watchGeneration || connectionForOverview() !== id) return;
+                    for (const w of db.watched || []) if (w.server===id && (!w.outcome || w.outcome==='ended')) w.checkIssue='error';
                     if (page === 'home') renderWatchedHome();
                 }) : Promise.resolve();
             await Promise.allSettled([jobs, page === 'home' ? refreshFavoriteStatus() : Promise.resolve()]);
@@ -5432,6 +5795,7 @@ function editServer(s = {}) {
         $('#saveServer').disabled = true;
         try {
             db = await rpc('saveServer', data);
+            if(s.id)directoryViews.clear();
             resetFileSystemCapacity();
             closeSheet();
             page = 'home';
@@ -5448,6 +5812,7 @@ function editServer(s = {}) {
                 id: s.id
             });
             resetFileSystemCapacity();
+            directoryViews.clear();
             if (serverId === s.id) {
                 serverId = '';
                 path = '';
@@ -6005,7 +6370,6 @@ function goBack() {
         task(async () => {
             if (await loadDir(old.server, old.path, false)) {
                 if (history.at(-1) === old) history.pop();
-                window.scrollTo(0, old.scroll);
             }
         });
         return;
@@ -6050,7 +6414,9 @@ task(async () => {
             disposeStructurePage();
         });
         window.rdtNative.onScientificFocus?.(target=>{
-            if (target.kind==='frame' && structureSession?.unmount?.focusFrame) {
+            if (target.kind==='catalog' && structureSession?.unmount?.revealFeature) {
+                structureSession.unmount.revealFeature(target.featureId);
+            } else if (target.kind==='frame' && structureSession?.unmount?.focusFrame) {
                 structureSession.linkedOutcar=target.path;
                 structureSession.unmount.focusFrame(target);
             } else if (target.kind==='lammps-log' && structureSession?.lammpsFocus) structureSession.lammpsFocus(target);

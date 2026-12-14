@@ -1,0 +1,125 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {directoryViews,ledger,receipts,retryable,matchingFiles}=require('../web/interface/file-continuity.js');
+const sync=import('../web/structure/sync-receipts.mjs');
+const paths=(dir,name)=>dir+'/'+name;
+function storage(){
+    const data=new Map();
+    return {get length(){return data.size;},key:i=>[...data.keys()][i],getItem:k=>data.get(k),
+        removeItem:k=>data.delete(k),setItem:(k,v)=>data.set(k,v)};
+}
+test('directory views restore only unchanged entries from the exact endpoint',()=>{
+    const views=directoryViews(),entries=['keep','changed','deleted','link','dir','modified'].map(name=>({name,size:1,modified:22}));
+    const saved={filter:'foo',sort:'time',descending:true,hidden:false,limit:300,multi:true,scroll:1001,anchor:'keep',top:65};
+    views.remember('A','/run',entries,saved,new Set(entries.map(e=>paths('/run',e.name))),paths);
+    assert.equal(views.restore('B','/run',entries,paths),undefined);
+    assert.equal(views.restore('A','/other',entries,paths),undefined);
+    const next=entries.filter(e=>e.name!=='deleted').map(e=>({...e}));
+    next[1].size++;next[2].link=true;next[3].dir=true;next[4].modified++;
+    const restored=views.restore('A','/run',next,paths);
+    assert.deepEqual([...restored.selected],['/run/keep']);
+    assert.equal(restored.dropped,5);
+    for(const [key,val] of Object.entries(saved))assert.equal(restored[key],val);
+    views.clear();assert.equal(views.restore('A','/run',entries,paths),undefined);
+});
+test('early, reversed and duplicate events are joined by ID and never by basename',()=>{
+    const s=storage(),book=ledger(s);
+    const batch=book.start('download','A','/dir',['/a/out','/b/out','/other']);
+    book.event({id:'2',status:'failed',error:'disk full'});
+    book.event({id:'1',status:'completed'});
+    book.bind(batch,batch.rows,['1','2','3']);
+    book.event({id:'1',status:'running'});
+    book.event({id:'3',status:'completed',server:'wrong'});
+    book.event({id:'3',status:'completed',method:'drag'});
+    book.event({id:'3',status:'paused'});
+    assert.deepEqual(batch.rows.map(r=>r.status),['completed','failed','paused']);
+    const reload=ledger(s),same=reload.db.all()[0];
+    assert.equal(same.rows[1].error,'disk full');
+    assert.equal(same.rows[2].status,'unknown');
+    reload.reconcile([{id:'3',status:'paused'}],[]);
+    assert.deepEqual(same.rows.filter(retryable).map(r=>r.path),['/b/out']);
+    reload.reconcile([],[{id:'3',server:'A'}]);
+    assert.equal(same.rows[2].status,'completed');
+    reload.bind(same,[same.rows[1]],['retry']);
+    reload.event({id:'2',status:'failed'});
+    reload.event({id:'retry',status:'completed'});
+    assert.ok(ledger(s).db.all()[0].rows.every(r=>r.status==='completed'&&!r.error));
+});
+test('lost queue responses and ambiguous identifiers cannot become retryable',()=>{
+    const s=storage(),book=ledger(s),batch=book.start('download','A','/',['one','two']);
+    book.bind(batch,batch.rows,['x','x']);
+    assert.ok(batch.rows.every(r=>r.status==='unknown'&&!retryable(r)));
+    book.change(batch,batch.rows[0],'sending');
+    assert.ok(ledger(s).db.all()[0].rows.every(r=>!retryable(r)));
+    assert.deepEqual(['failed','unstarted','cancelled','paused','completed','skipped','unknown','sending','queued']
+        .filter(status=>retryable({status})),['failed','unstarted','cancelled']);
+});
+test('uploads retain only original file metadata and reject ambiguous, changed, and finished inputs',()=>{
+    const s=storage(),book=ledger(s);
+    const files=['a','b','c'].map(name=>({name,size:3,lastModified:555,local:'private-location',content:'secret'}));
+    const batch=book.start('upload','A','/run',files);
+    book.change(batch,batch.rows[0],'completed');book.change(batch,batch.rows[1],'failed',new Error('interrupted'));
+    const rows=ledger(s).db.all()[0].rows;
+    assert.doesNotMatch(s.getItem(s.key(0)),/secret|private-location|overwrite/);
+    assert.deepEqual(rows.filter(retryable).map(r=>r.path),['b','c']);
+    assert.deepEqual(matchingFiles(rows,[files[2],files[1]]).map(p=>p.row.path),['c','b']);
+    for(const file of [files[0],{...files[1],size:4},{...files[1],lastModified:5}])assert.equal(matchingFiles(rows,[file]),null);
+    assert.equal(matchingFiles(rows,[files[1],files[1]]),null);
+    assert.equal(matchingFiles([...rows,rows[2]],[files[2]]),null);
+});
+test('double dispatch coalesces; persistence failure does not lose the current report',async()=>{
+    const book=ledger(null),batch=book.start('download','S','/',['file']);
+    let calls=0;const start=()=>book.dispatch(batch,async()=>{calls++;});
+    await Promise.all([start(),start()]);assert.equal(calls,1);
+    await assert.rejects(book.dispatch(batch,async()=>{throw new Error('error');}));
+    await start();assert.equal(calls,2);
+    assert.equal(book.db.durable,false);
+    assert.equal(book.db.all()[0],batch);
+    const quota=storage(),retryBook=ledger(quota);
+    const retried=retryBook.start('upload','S','/',[{name:'sample.dat',size:1,lastModified:0}]);
+    retryBook.bind(retried,retried.rows,['old-job']);
+    retryBook.event({id:'old-job',status:'failed'});
+    quota.setItem=()=>{throw Error('quota');};
+    retryBook.change(retried,retried.rows[0],'sending');
+    assert.equal(retried.rows[0].id,undefined);
+    assert.equal(ledger(quota).db.all().length,0,'no stale retry candidate on quota failure');
+    const s=storage();s.setItem('rdt.receipts.v1.sync.broken','{');
+    const db=receipts(s,'sync',3);
+    for(let i=0;i<5;i++)db.save({id:String(i),time:i,rows:[]});
+    assert.deepEqual(receipts(s,'sync').all().map(r=>r.time),[4,3,2]);
+});
+test('sync binds scope to actual roots and recursion, not ephemeral handles',async()=>{
+    const {comparisonKey}=await sync;
+    const endpoint=root=>({serverSelect:{value:'A'},room:{root,id:'1'},sub:'run'});
+    const a=endpoint('C:\\work'),b=endpoint('/tmp');
+    const key=comparisonKey(a,b,true);
+    b.room.id='new';
+    assert.equal(comparisonKey(a,b,true),key);
+    assert.notEqual(comparisonKey(a,b,false),key);
+    assert.notEqual(comparisonKey(b,a,true),key);
+    b.sub='other';assert.notEqual(comparisonKey(a,b,true),key);
+    b.sub='run';b.serverSelect.value='B';assert.notEqual(comparisonKey(a,b,true),key);
+});
+test('partial sync accounts for reordered folder creation; only unchanged unfinished rows are reselected',async()=>{
+    const {startSync,reselectSync,recordApply}=await sync;
+    const work=['file','dir','tail','hidden','changed','unsafe'].map((path,i)=>({path,way:i===2?'left':'right',sourceHash:'a'.repeat(64)}));
+    const pairs=new Map(work.map(({path,way})=>[path,{path,[way==='right'?'left':'right']:{kind:path==='dir'?'folder':'file',size:3,modified:1}}]));
+    const report=startSync('view',work,pairs);
+    assert.ok(report.rows.every(r=>r.status==='unknown'));
+    recordApply(report,work,{completed:[work[1]],stoppedAt:'file',reason:'interrupted'});
+    assert.equal(report.rows[0].error,'interrupted');
+    assert.deepEqual(report.rows.map(r=>r.status),['failed','completed','unstarted','unstarted','unstarted','unstarted']);
+    pairs.get('changed').left.modified++;
+    pairs.get('unsafe').unsafe=true;
+    assert.equal(reselectSync(report,'other',pairs,()=>true).size,0);
+    const chosen=reselectSync(report,'view',pairs,p=>p.path!=='hidden');
+    assert.deepEqual([...chosen],[['file','right'],['tail','left']]);
+    assert.equal(pairs.get('tail').rightHash,'a'.repeat(64));
+    const repeat=[work[0],work[2]],retried=startSync('view',repeat,pairs,report);
+    assert.equal(retried.id,report.id);
+    recordApply(retried,repeat,{completed:[work[0]],stoppedAt:'tail',cancelled:true});
+    assert.deepEqual(retried.rows.slice(0,3).map(r=>r.status),['completed','completed','cancelled']);
+    assert.equal(retried.rows[0].error,undefined);
+    assert.notEqual(startSync('view',[work[1]],pairs,report).id,report.id);
+    assert.doesNotMatch(JSON.stringify(retried),/replaceConfirmed|permit|token|plan/);
+});

@@ -113,7 +113,7 @@ export async function showVaspkitResults(ctx){
         block.append(row(el('h3','',sources.dos),exportPlot),sideplot.box);primary.append(block);
         if(!linked.integral)block.append(windowStats.box);
     }
-    const derived=built?electronicChecks(ctx,built):[];
+    const derived=built?electronicChecks(ctx,built,locatePartial):[];
     side.append(markers);
     const siteInfo=ref(el('p','rs-sub'),'vk-map');
     const siteMap=input('text','vk-map-sites',{placeholder:tr('自动，或 1,3-5','Auto or 1,3-5'),maxLength:400});
@@ -190,7 +190,38 @@ export async function showVaspkitResults(ctx){
         }
         position.textContent=readout;
     }
+    function locatePartial(item){
+        const e=item.energy-built.fermi;
+        const channel=built.spin===2?(item.spin?'down':'up'):'';
+        const coords=built.points[item.k-1].slice(0,3).map(fmt).join(', ');
+        const identity='k'+item.k+' ['+coords+'] · #'+item.band+(channel==='down'?' ↓':channel?' ↑':'')+
+            tr(' · 占据 ',' · occupation ')+fmt(item.occupation);
+        if(band){
+            if(from.valueAsNumber>item.band||to.valueAsNumber<item.band||
+                !Number.isInteger(from.valueAsNumber)||!Number.isInteger(to.valueAsNumber))
+                from.value=to.value=item.band;
+            if(channel)spin.value=channel;
+        }
+        if(low.value!==''&&low.valueAsNumber>=e)low.value=e-.1;
+        if(high.value!==''&&high.valueAsNumber<=e)high.value=e+.1;
+        redraw();
+        if(!model)return;
+        if(band){
+            const x=data.bands[0].x[item.k-1];
+            model.overlay=(c,{px,py})=>{
+                c.save();c.strokeStyle='#d66717';c.lineWidth=2.5;c.beginPath();
+                c.arc(px(x),py(e),6,0,Math.PI*2);c.stroke();c.restore();
+            };
+        }else{
+            if(e<model.curves[0].x[0]||e>model.curves[0].x.at(-1)){
+                showEnergy(e,identity+tr(' · 超出 DOS 采样范围',' · Outside the DOS grid'));return;
+            }
+            model.vlines=[...model.vlines,{value:e,color:'#d66717'}];
+        }
+        plot.redraw();showEnergy(e,identity);plot.box.scrollIntoView({block:'nearest'});
+    }
     function onChart(hit){
+        if(model?.overlay){delete model.overlay;plot.redraw();}
         const c=hit.c;
         showEnergy(band?hit.y:hit.x,band?c.title+' · k '+fmt(hit.x)+(c.weight?' · w '+fmt(c.weight[hit.j]):''):
             c.label+' · '+fmt(hit.y));

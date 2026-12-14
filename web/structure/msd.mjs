@@ -267,6 +267,17 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
         positions:periodic ? 'mic' : positions === 'mic' ? 'raw' : positions};
 }
 
+function growthExponent(times,values,left,right) {
+    // t=0 and MSD=0 define the reference, not a usable log-log endpoint.
+    if (times[left]===0) left++;
+    if (!(times[left]>0 && times[right]>times[left] && values[left]>0 && values[right]>0)) return null;
+    return Math.log(values[right]/values[left])/Math.log(times[right]/times[left]);
+}
+
+function diffusiveWindow({slope,rSquared},exponent) {
+    return slope>0 && rSquared>=.90 && exponent>=.70 && exponent<=1.30;
+}
+
 export function fitDiffusion(result, selected, start, end) {
     if (![start,end].every(Number.isFinite) || start < 0 || end <= start)
         throw new Error('请填写有效的拟合时间范围。');
@@ -282,7 +293,9 @@ export function fitDiffusion(result, selected, start, end) {
         const dimension = channel.direction === 'total' ? 3 : 1;
         const diffusion = slope/(2*dimension);
         const estimates = nearby.map(([a,b]) => linearFit(result.times,channel.values,a,b).slope/(2*dimension));
-        return {key:channel.key,label:channel.label,slope,intercept,diffusion,rSquared,
+        const exponent = growthExponent(result.times,channel.values,left,right);
+        const review = !diffusiveWindow({slope,rSquared},exponent);
+        return {key:channel.key,label:channel.label,slope,intercept,diffusion,rSquared,review,
             sensitivity:estimates.length ? [Math.min(...estimates),Math.max(...estimates)] : null,
             cmSquaredPerSecond:result.unit === 'Å²' && (result.timeUnit ?? 'fs')==='fs' ? diffusion*.1 : null};
     });
@@ -314,22 +327,45 @@ function linearFit(times,values,left,right) {
 }
 
 export function suggestDiffusionRange(result,selected) {
-    const channel = result.channels.find(row => selected.has(row.key));
+    const channels = result.channels.filter(row => selected.has(row.key));
     const {times} = result, length = times.length;
-    if (!channel || length < 9) return null;
-    const values = channel.values;
+    if (!channels.length || length < 9) return null;
     let best;
+    // A shared recommendation is only valid if every selected curve passes
+    // the same checks. Rank by the weakest curve, not by selection order.
     for (const from of [.12,.20,.28,.35]) for (const to of [.48,.58,.68,.78]) {
         const left = Math.max(1,Math.round((length-1)*from)), right = Math.round((length-1)*to);
-        if (right-left < 5 || right-left < .22*length || values[left] <= 0) continue;
-        const exponent = Math.log(values[right]/values[left])/Math.log(times[right]/times[left]);
-        if (!(exponent >= .70 && exponent <= 1.30)) continue;
-        const fit = linearFit(times,values,left,right);
-        if (!(fit.slope > 0 && fit.rSquared >= .90)) continue;
-        const score = fit.rSquared-.18*Math.abs(exponent-1)+.08*(right-left)/length;
-        if (!best || score > best.score) best = {start:times[left],end:times[right],label:channel.label,score};
+        if (right-left < 5 || right-left < .22*length) continue;
+        let score=Infinity;
+        const valid=channels.every(({values})=>{
+            const exponent = growthExponent(times,values,left,right);
+            if (exponent===null) return false;
+            const fit = linearFit(times,values,left,right);
+            if (!diffusiveWindow(fit,exponent)) return false;
+            score=Math.min(score,fit.rSquared-.18*Math.abs(exponent-1)+.08*(right-left)/length);
+            return true;
+        });
+        if (valid && (!best || score > best.score)) best = {start:times[left],end:times[right],label:channels.length===1 ? channels[0].label : null,score};
     }
     return best || null;
+}
+
+export function fitRecommendedDiffusion(result,selected) {
+    const fits=[],skipped=[];
+    for (const channel of result.channels) {
+        const {key,label}=channel;
+        if (!selected.has(key)) continue;
+        const one={...result,channels:[channel]};
+        const range=suggestDiffusionRange(one,selected);
+        if (!range) {
+            skipped.push({key,label,reason:result.times.length<9 ? 'short' : 'no-linear-window'});
+            continue;
+        }
+        const {fits:[fit],start,end,points,origins}=fitDiffusion(one,selected,range.start,range.end);
+        fits.push({...fit,start,end,points,origins});
+    }
+    if (!fits.length && !skipped.length) throw new Error('请勾选至少一条曲线。');
+    return {perCurve:true,fits,skipped};
 }
 
 export function msdData(result, selected, fit) {
@@ -346,10 +382,14 @@ export function msdData(result, selected, fit) {
     if (result.averageOrigins) rows[0] = '# MSD averaged across all time origins in frames '+(result.start+1)+'–'+(result.end+1)+'; length squared: '+result.unit;
     if (result.averageOrigins) rows[2] += '\torigin_count';
     if (fit) {
-        const notes = ['# Diffusion fit: '+fit.start+'–'+fit.end+' '+timeUnit+'; '+fit.points+' points'];
+        const notes = [fit.perCurve ? '# Diffusion fit: independently suggested windows; check each linear regime'
+            : '# Diffusion fit: '+fit.start+'–'+fit.end+' '+timeUnit+'; '+fit.points+' points'];
         for (const row of fit.fits.filter(row => selected.has(row.key))) notes.push('# '+row.key+' D='+row.diffusion+' '+result.unit+
             '/'+timeUnit+'; R2='+(row.rSquared ?? 'n/a')+(row.cmSquaredPerSecond === null ? '' : '; D='+row.cmSquaredPerSecond+' cm^2/s')+
+            (fit.perCurve ? '; window='+row.start+'–'+row.end+' '+timeUnit+'; '+row.points+' points; origins='+row.origins.join(' to ') : '')+
+            (row.review ? '; review: weak or non-diffusive fit' : '')+
             (row.sensitivity ? '; neighbor-window D range='+row.sensitivity.join(' to ') : ''));
+        for (const row of fit.skipped ?? []) if (selected.has(row.key)) notes.push('# '+row.key+' not fitted: '+row.reason);
         rows.splice(2,0,...notes);
     }
     if (!result.averageOrigins && Number.isSafeInteger(result.end)) rows[0] += '; frames '+(result.start+1)+'–'+(result.end+1);

@@ -47,6 +47,11 @@
         settings:['服务器、主题、语言与缩放','Servers, theme, language and scaling','偏好 设置 添加服务器 登录 主题 语言 缩放 动画 备份 language server theme scale animation settings']
     };
     let config;
+    // Share the catalog's immutable rows. Only show chooser shortcuts on a search;
+    // a query never becomes an action, selector, path or IPC payload.
+    const catalog=import('./feature-catalog.mjs').then(({featureGroups})=>
+        featureGroups.flatMap(group=>group.items).filter(row=>['structure','trajectory','file','folder'].includes(row.target))
+    ).catch(()=>[]);
     function entries(){
         const items=[];
         function append(symbol,zh,en,hintZh,hintEn,terms,action,section){
@@ -94,7 +99,8 @@
     function open(){
         if(!config || config.page==='structure' || document.body.classList.contains('rdt-structure-window') ||
            document.querySelector('#modal .sheet,dialog[open],body.term-fs'))return;
-        const prev=document.activeElement,commands=entries();
+        const prev=document.activeElement,commands=entries(),owner=config;
+        let tools=[];
         const panel=element('dialog','rdt-quick');
         panel.dataset.rdtVerbatim='';
         panel.setAttribute('aria-label',tr('快速前往','Quick access'));
@@ -125,7 +131,7 @@
         }
         function render(){
             const terms=normalize(input.value).split(' ').filter(Boolean);
-            active=commands.filter(item=>terms.every(s=>item.haystack.includes(s)));
+            active=(terms.length ? commands.concat(tools) : commands).filter(item=>terms.every(s=>item.haystack.includes(s)));
             if(terms.length)active.sort((a,b)=>Number(normalize(b.name).includes(terms[0]))-Number(normalize(a.name).includes(terms[0])));
             buttons=[];list.replaceChildren();list.scrollTop=0;
             if(!active.length){
@@ -149,6 +155,18 @@
             });
             highlight(0,false);
         }
+        if(owner.pickFeature)catalog.then(rows=>{
+            if(!panel.open || owner!==config)return;
+            tools=rows.map(row=>{
+                const name=tr(...row.title),folder=row.target==='folder';
+                return {name,symbol:folder?'folderOpen':'fileAdd',haystack:normalize([...row.title,row.aliases,row.id].join(' ')),
+                    description:folder?tr('选择算例目录，查看下一步','Choose a folder for next steps'):
+                        row.target==='file'?tr('选择本地文件，查看下一步','Choose files for next steps'):
+                        tr('选择结构或轨迹，定位工具','Choose a structure or trajectory to find this tool'),
+                    action:()=>{if(owner===config)owner.pickFeature(row);}};
+            }).filter(tool=>!commands.some(command=>command.name===tool.name));
+            if(input.value)render();
+        });
         input.oninput=render;
         input.onkeydown=e=>{
             if(e.isComposing || e.keyCode===229)return;

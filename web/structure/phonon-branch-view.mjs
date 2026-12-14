@@ -1,8 +1,8 @@
-import {traceBranch,branchDat,segmentBounds} from './phonon-branch.mjs';
+import {traceBranch,branchDat,segmentBounds,branchAlternative} from './phonon-branch.mjs';
 import {phononFactor} from './phonon-data.mjs';
 import {prettyNumber as fmt,setNote} from './research-ui.mjs';
 
-export function branchPanel(ui,{plot,signal,state,selectMode,changed,nameOf}){
+export function branchPanel(ui,{plot,signal,state,selectMode,restoreMotion,changed,nameOf}){
     const {tr,el,ref,btn,row,field,input,select,win}=ui;
     const top=el('div','sc-track'),bottom=el('div','sc-track');
     const group=select('ph-track-group',[['all',tr('全部原子','All sites')],['element',tr('按元素','Element')],['sites',tr('原子组','Site group')]]);
@@ -40,6 +40,12 @@ export function branchPanel(ui,{plot,signal,state,selectMode,changed,nameOf}){
     },'plain');
     const nav=row(back,slider,next,start,weak,review,peak);nav.classList.add('sc-track-nav');
     const current=ref(el('div','sc-track-current'),'ph-track-current');
+    const bestButton=btn(tr('主选振型','Best motion'),'ph-track-best',()=>jump(state().qi),'plain');
+    const runnerButton=btn(tr('次选振型','Runner-up motion'),'ph-track-runner',()=>jump(state().qi,true),'plain');
+    const comparison=ref(el('div','sc-track-current'),'ph-track-comparison');
+    const compare=row(bestButton,runnerButton);
+    compare.classList.add('sc-tabs');
+    comparison.setAttribute('aria-live','polite');
     const flags=ref(el('p','rs-sub'),'ph-track-flags');
     const guide=el('details','sc-fold');
     guide.append(el('summary','',tr('怎样判断追踪是否可信','How reliable is this trace?')),
@@ -47,9 +53,9 @@ export function branchPanel(ui,{plot,signal,state,selectMode,changed,nameOf}){
         el('p','rs-sub',tr('候选接近、反向匹配不一致或近简并时，分支可能不唯一。后续点也受影响。可加密 q 点，或在「模态参与率」合并近简并模态查看。不对全谱作一一配对，也不跨路径段。','Close alternatives, inconsistent reverse matches or degeneracy can change the continuation. Later points inherit the warning. Use denser sampling or inspect a group in Participation. A single trace does not assign all bands or join path segments.')),
         el('p','rs-sub',tr('贡献和 X、Y、Z 都以全部原子的总权重为分母。源文件的原子顺序和本征矢约定应一致。DAT 中记录追踪方向、候选、频差与复核标志。','Weights and Cartesian components are fractions of the total across all input sites. Site order and eigenvector convention must be consistent. DAT includes direction of travel, alternatives, separations and review flags.')));
     const note=ref(el('p','rs-sub'),'ph-track-scope');
-    top.append(controls,extra,message,badges,view);bottom.append(nav,current,flags,note,guide);
+    top.append(controls,extra,message,badges,view);bottom.append(nav,current,compare,comparison,flags,note,guide);
     top.hidden=bottom.hidden=true;
-    let result,job,active=false,loaded,unit,selectionIndex=0;
+    let result,job,active=false,loaded,unit,selectionIndex=0,previewRow;
     const issue={
         branchPath:tr('仅追踪连续的 band.yaml 路径或内置色散路径。单个 Γ 点、无序网格或独立 q 点没有路径连接信息。','Use band.yaml or a computed dispersion path. A single Γ, unordered mesh or independent q list has no path connections.'),
         branchShort:tr('此段只有一个有效点。请选择至少含两个不同距离的路径段。','This segment has one point. Choose a segment with at least two distinct distances.'),
@@ -63,7 +69,10 @@ export function branchPanel(ui,{plot,signal,state,selectMode,changed,nameOf}){
         basis:tr('重叠平方和偏离 1，请核对本征矢正交性','Overlap sum differs from 1. Check eigenvector orthogonality.')
     };
     function clear(){
+        const restore=previewRow;
+        previewRow=undefined;
         job?.abort();job=null;result=null;bottom.hidden=view.hidden=badges.hidden=true;
+        if(restore&&!signal.aborted)restoreMotion();
         if(active){plot.set(null);changed();}
     }
     function invalidate(){
@@ -142,11 +151,12 @@ export function branchPanel(ui,{plot,signal,state,selectMode,changed,nameOf}){
                 }
             },
             hint:tr('点选查看振动。虚线为起点，橙色三角提示需核对。','Pick a mode to play it. Dashed line marks seed, orange triangles mark uncertainty.'),
-            describe:({j,c,y})=>'q '+(rows[j].qi+1)+' · #'+(rows[j].mi+1)+' · '+c.label+' '+fmt(y,6)+(freq?' '+unit:pr||match?'':'%')});
+            describe:({i,j,c,y})=>'q '+(rows[j].qi+1)+' · #'+((match&&i===1?rows[j].edge?.second??rows[j].mi:rows[j].mi)+1)+' · '+c.label+' '+fmt(y,6)+(freq?' '+unit:pr||match?'':'%')});
     }
-    function jump(i){
+    function jump(i,runner=false){
         const r=result?.rows[i-result.first];
         if(!r)return false;
+        previewRow=runner && r.edge?.second>=0 ? r : undefined;
         selectMode(r.qi,r.mi);return true;
     }
     function sync(){
@@ -157,6 +167,16 @@ export function branchPanel(ui,{plot,signal,state,selectMode,changed,nameOf}){
         selectionIndex=s.qi-result.first;
         slider.value=s.qi+1;back.disabled=s.qi===result.first;next.disabled=s.qi===result.last;
         const e=r.edge;
+        const other=branchAlternative(s.data,result,r);
+        compare.hidden=comparison.hidden=!other;
+        bestButton.setAttribute('aria-pressed',String(previewRow!==r));
+        runnerButton.setAttribute('aria-pressed',String(previewRow===r));
+        if(other){
+            const metrics=v=>'#'+(v.mi+1)+' · '+fmt(v.thz*phononFactor[s.unit],8)+' '+s.unit+' · PR '+fmt(v.pr,5);
+            const gap=fmt(Math.abs(r.thz-other.thz)*phononFactor[s.unit],5);
+            comparison.textContent=metrics(r)+'   /   '+metrics(other)+' · Δν '+gap+' '+s.unit+
+                tr('。预览不改变追踪或分支 DAT。',' · Preview does not change the trace or branch DAT.');
+        }
         const parts=['q '+(r.qi+1)+' · #'+(r.mi+1),'PR '+fmt(r.pr,5),tr('选组 ','Group ')+fmt(100*r.share,5)+'%'];
         if(e)parts.push('q '+(e.qi+1)+' #'+(e.mi+1)+' → #'+(r.mi+1)+'   '+fmt(e.score,5),tr('次选 ','Next best ')+'#'+(e.second+1)+'   '+fmt(e.runner,5),
             tr('领先差 ','Lead ')+fmt(e.score-e.runner,5));
@@ -212,7 +232,8 @@ export function branchPanel(ui,{plot,signal,state,selectMode,changed,nameOf}){
             }
             return x.length?[...curves,{x,y,pointsOnly:true,color:'#e07a22',label:tr('需核对','Review')}]:curves;
         },
-        chartPick(j){if(result)jump(result.first+j);},
+        preview(qi,mi){return previewRow && previewRow.qi===qi && previewRow.mi===mi ? previewRow.edge.second : undefined;},
+        chartPick(j,i){if(result)jump(result.first+j,mode.value==='match'&&i===1);},
         dat(){return branchDat(result,state().name);},
         highlights(visual){
             if(!result?.sites)return;

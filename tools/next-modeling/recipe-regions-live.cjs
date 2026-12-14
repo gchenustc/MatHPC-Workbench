@@ -3,7 +3,7 @@
 // RDT_PHASE3_ONLY=1 RDT_RECIPE_REGIONS_ONLY=1 node tools/test_structure_live.js <Edge>
 // Isolated synthetic Cu(111) example. Check the saved files rather than trusting
 // either the on-screen summary or the exported manifest's selection metadata.
-const {bulk,recipe,zipEntries}=require('./modeling-acceptance-fixtures.cjs');
+const {bulk,slab,recipe,zipEntries}=require('./modeling-acceptance-fixtures.cjs');
 
 module.exports=async function recipeRegions({fs,path,assert,cdp,click,open,wait,button,clickText,demo,f}) {
     const {parseStructure}=await import('../../web/structure/index.mjs');
@@ -101,6 +101,8 @@ module.exports=async function recipeRegions({fs,path,assert,cdp,click,open,wait,
     assert.match(path.basename(path.dirname(demo)),/^workbench-local-/);
     const start=f.calls.length, file=path.join(demo,'reference','private-regions.vasp');
     await fs.writeFile(file,bulk,{flag:'wx'});
+    const poseFile=path.join(demo,'reference','private-pose.vasp');
+    await fs.writeFile(poseFile,slab,{flag:'wx'});
     await open('reference');
     const source='.local-name[title="private-regions.vasp"]';
     await seen(source);
@@ -192,13 +194,153 @@ module.exports=async function recipeRegions({fs,path,assert,cdp,click,open,wait,
     assert.deepEqual(offsetRecipe.sweep.values,[0,0.25,0.75]);
     assert.deepEqual(offsetManifest.models.map(m=>m.steps[0].details.termination),[0,0.25,0.75]);
     assert.deepEqual(offsetManifest.models.map(m=>m.steps[0].details.lowerGap),[0,0,0]);
+    // Read real comparison cells, then exercise an isolated failure via
+    // visible controls. Do not apply the preview or touch the source file.
+    const compare=panel+' [data-role=recipe-comparison]';
+    await seen(compare);
+    assert.deepEqual(await call(s=>[...document.querySelectorAll(s+' [data-preview-recipe]')].map(n=>n.dataset.previewRecipe),compare),['1','2','3']);
+    const offsets=await call(s=>[...document.querySelectorAll(s+' tr')].find(row=>row.cells[0].textContent==='切面偏移')?.innerText,compare);
+    assert.match(offsets,/0\.25/);
+    assert.match(offsets,/0\.75/);
+    assert.equal(offsetManifest.cases.length,3);
+    await click(compare+' [data-preview-recipe="3"]');
+    assert.equal(await call(s=>document.querySelector(s).value,field('Variant')),'2');
+    await edit('FixedMode','layers');
+    await edit('Fixed',2);
+    await edit('Sweep','layers');
+    await edit('Values','4,1,5');
+    await click(run);
+    const retry=compare+' [data-retry-recipe="2"]', confirmPartial=field('ConfirmExclusions');
+    await seen(retry+':enabled');
+    await seen(zip+':disabled');
+    await seen(confirmPartial);
+    assert.equal(await call(s=>document.querySelector(s).options.length,field('Variant')),2);
+    await click(confirmPartial);
+    await seen(zip+':enabled');
+    const archiveCount=await cdp.eval('fixture.archives.length');
+    await click(zip);
+    await wait('confirmed partial ZIP','fixture.archives.length==='+String(archiveCount+1));
+    const partialFiles=zipEntries(await cdp.eval('fixture.regionZip'));
+    assert.ok(partialFiles.has('001/structure.extxyz')&&!partialFiles.has('002/structure.extxyz')&&partialFiles.has('003/structure.extxyz'));
+    assert.equal(JSON.parse(partialFiles.get('manifest.json')).cases[1].failure.step,2);
+    await seen(retry+':enabled');
+    await edit('Format','poscar');
+    assert.equal(await call(s=>document.querySelector(s).checked,confirmPartial),false);
+    await seen(zip+':disabled');
+    await edit('Format','extxyz');
+    await edit('Retry2',6);
+    await click(retry);
+    await seen(zip+':enabled');
+    assert.equal(await call(s=>document.querySelector(s).options.length,field('Variant')),3);
+    assert.equal(await call(s=>document.querySelector(s).value,field('Values')),'4,6,5');
+    assert.equal(await call(s=>document.querySelector(s).value,field('Variant')),'1');
+    assert.equal(await cdp.eval(visible(retry)),false);
+    assert.equal(await cdp.eval(visible(confirmPartial)),false);
     await clickText('.swb-edit-review button','取消预览');
     await button('关闭工作台');
     await seen(source);
     await wait('structure workers released','fixture.activeWorkers===0');
+    // Real user path: one selected CHO candidate (not the export checkboxes)
+    // becomes a recipe without committing the adsorption preview.
+    await seen('.local-name[title="private-pose.vasp"]');
+    await open('private-pose.vasp');
+    await wait('synthetic slab','document.querySelector(".swb-frame-label")?.textContent.includes("4 个原子")');
+    await clickText('.swb [role=tab]','编辑');
+    const ads='.swb-adsorption', adsOption='.swb-task-option[data-work-tool=adsorption]';
+    const transfer=ads+' [data-action=adsorption-to-recipe]';
+    await click(adsOption);
+    await seen(ads+' [type=submit]:enabled');
+    const setting=(key,value)=>call((s,v)=>{
+        const node=document.querySelector(s);
+        if(!node || node.disabled) throw Error('Unavailable adsorption field: '+s);
+        node.value=String(v);
+        if(node.value!==String(v)) throw Error('Invalid adsorption value: '+v);
+        for(const type of ['input','change']) node.dispatchEvent(new Event(type,{bubbles:true}));
+    },ads+' [name='+key+']',value);
+    await setting('site','top');
+    await setting('height',.1);
+    await click(ads+' [type=submit]');
+    await seen(transfer+':disabled');
+    assert.ok(!await cdp.eval(visible(preview)));
+    for(const [name,value] of Object.entries({adsorbate:'CHO',height:2.15,tilts:'15,35',azimuths:60,counts:2,hostId:4}))
+        await setting(name,value);
+    await click(ads+' .swb-advanced-controls > summary');
+    await setting('layer',.22);
+    await setting('cutoff',3.1);
+    await click(ads+' [type=submit]');
+    await seen(transfer+':enabled');
+    await setting('candidate',1);
+    await click(ads+' [name=includeCandidate]'); // the other pose alone is marked for the old ZIP
+    await seen(preview);
+    await click(transfer);
+    await seen(run+':enabled');
+    const binding=panel+' [data-role=recipe-adsorption-binding]';
+    const readPose=()=>call(s=>JSON.parse(document.querySelector(s).value),field('Json'));
+    await seen(binding);
+    assert.ok(!await cdp.eval(visible(preview)));
+    const carried=await readPose();
+    assert.equal(carried.steps.length,1,'do not cut a slab twice using the unused example');
+    const pose=carried.steps[0];
+    assert.deepEqual([pose.adsorbate,pose.site,pose.height,pose.binding.tilt,pose.binding.azimuth,pose.binding.count,
+        pose.binding.layer,pose.binding.cutoff],['CHO','top',2.15,35,60,2,.22,3.1]);
+    assert.deepEqual(pose.binding.sites.map(s=>s.support[0].id),[4,3]);
+    assert.equal(await cdp.eval(visible(field('Candidate'))),false);
+    assert.match(await call(s=>document.querySelector(s).innerText,binding),/35° \/ 60°/);
+    await replay();
+    const poseCount=await cdp.eval('fixture.archives.length');
+    await click(zip);
+    await wait('verified pose ZIP','fixture.archives.length==='+String(poseCount+1));
+    const poseFiles=zipEntries(await cdp.eval('fixture.regionZip'));
+    const manifest=JSON.parse(poseFiles.get('manifest.json'));
+    assert.deepEqual(manifest.models[0].steps[0].details.verifiedSites,pose.binding.sites);
+    const built=parseStructure(poseFiles.get('001/structure.extxyz'),'extxyz').getFrame(0);
+    assert.deepEqual(built.atoms.slice(4).map(a=>a.element),['C','O','H','C','O','H']);
+    assert.ok(Math.abs(built.atoms[4].position[0]-4)<1e-7 && Math.abs(built.atoms[7].position[0]-1)<1e-7);
+    await seen(run+':enabled');
+    await click(field('Enable_supercell'));
+    await click(run);
+    await wait('surface identity mismatch',`document.querySelector("${panel} [role=status]").textContent.includes("重新生成并带入")`);
+    assert.ok(!await cdp.eval(visible(preview)));
+    assert.ok(!await cdp.eval(visible(zip+':enabled')));
+    // A later transfer must keep a user-edited recipe. Only an explicit
+    // choice may remove its incompatible earlier step.
+    await click(adsOption);
+    await seen(transfer+':enabled');
+    await setting('candidate',0);
+    await click(transfer);
+    await seen(binding);
+    assert.deepEqual((await readPose()).steps.map(s=>s.op),['supercell','adsorb']);
+    assert.equal((await readPose()).steps.at(-1).binding.tilt,15);
+    await click(panel+' [data-action=undo-adsorption-transfer]');
+    assert.equal((await readPose()).steps.at(-1).binding.tilt,35);
+    await click(panel+' [data-action=only-recipe-adsorption]');
+    await replay();
+    assert.equal((await readPose()).steps.length,1);
+    await click(panel+' .swb-advanced-controls > summary');
+    const importRecipe=text=>call((s,value)=>{
+        const file=document.querySelector(s), dt=new DataTransfer();
+        dt.items.add(new File([value],'recipe.json',{type:'application/json'}));
+        file.files=dt.files;
+        file.dispatchEvent(new Event('change',{bubbles:true}));
+    },field('File'),text);
+    const malformed=JSON.parse(poseFiles.get('recipe.json'));
+    malformed.steps.at(-1).candidate=1; // never mix a binding and a legacy fallback
+    await importRecipe(JSON.stringify(malformed));
+    await wait('binding import blocked',`document.querySelector("${panel} [role=status]").textContent.includes("未导入")`);
+    await seen(run+':disabled');
+    assert.ok(!await cdp.eval(visible(preview)));
+    await importRecipe(poseFiles.get('recipe.json'));
+    await seen(run+':enabled');
+    await replay();
+    assert.deepEqual((await readPose()).steps[0].binding,pose.binding);
+    await clickText('.swb-edit-review button','取消预览');
+    await button('关闭工作台');
+    await seen(source);
+    await wait('pose workers released','fixture.activeWorkers===0');
+    assert.equal(await fs.readFile(poseFile,'utf8'),slab);
     assert.equal(await fs.readFile(file,'utf8'),bulk);
     assert.deepEqual(f.calls.slice(start).filter(c=>c.args?.server || /^structure/.test(c.action)),[]);
     assert.deepEqual(cdp.errors,[]);
     assert.deepEqual(f.unexpected,[]);
-    console.log('PASS: narrow recipe labels and tooltips, both vacuum gaps, six fixing modes, ExtXYZ/POSCAR masks, v1 replay and offset sweep.');
+    console.log('PASS: narrow recipe labels and tooltips, both vacuum gaps, six fixing modes, ExtXYZ/POSCAR masks, v1 replay, offset sweep, retry, partial ZIP and verified adsorption transfer.');
 };

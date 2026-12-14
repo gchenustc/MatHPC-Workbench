@@ -76,6 +76,7 @@ export function showTrajectoryStitch(doc,{save}={}){
         }
         files.forEach((file,i)=>{
             const s=preview?.report.segments[i],line=el('tr');
+            line.tabIndex=-1;
             for(const value of [i+1,file.name,s?.frames?s.first+' → '+s.last:'—',s?.frames,s?.kept,s?.duplicates]){
                 const td=el('td','',value??'—');td.title=td.textContent;line.append(td);
             }
@@ -128,8 +129,66 @@ export function showTrajectoryStitch(doc,{save}={}){
         }catch{failed();}
     }
 
+    function locate(segment){
+        const target=body.rows[segment-1];
+        if(!target)return;
+        for(const line of body.rows){
+            line.removeAttribute('aria-current');
+            line.style.outline='';
+        }
+        target.setAttribute('aria-current','true');
+        target.style.outline='2px solid var(--rdt-primary)';
+        target.style.outlineOffset='-2px';
+        target.focus({preventScroll:true});
+        target.cells[1].scrollIntoView({block:'center',inline:'nearest'});
+    }
+    function showConflict(conflict){
+        const {segment,comparison}=conflict;
+        setNote(result,describe(tr,conflict),true);
+        const jump=(n,key)=>btn(tr('定位第 '+n+' 段','Locate segment '+n),'stitch-locate-'+key,()=>locate(n),'plain');
+        if(!comparison){
+            if(segment&&body.rows[segment-1])details.append(jump(segment,'right'));
+            return;
+        }
+        const {column,rule,difference,tolerance:limit}=comparison;
+        const criteria={
+            'cartesian-distance':tr('笛卡尔距离','Cartesian distance'),
+            'unwrapped-distance':tr('解缠后笛卡尔距离','Unwrapped Cartesian distance'),
+            component:tr('盒参数绝对差','Absolute box component difference'),
+            exact:tr('该字段须完全一致','Exact match required'),
+            'exact-token':tr('原始字段须逐字一致','Tokens must match verbatim')
+        };
+        const box=ref(el('section','rs-note'),'stitch-conflict');
+        const measure=limit!==undefined ? criteria[rule]+' '+difference+' > '+tr('容差 ','tolerance ')+limit+
+            tr('（原生长度单位）',' (native length units)') :
+            (difference===undefined?'':tr('数值绝对差 ','Absolute numeric difference ')+difference+' · ')+criteria[rule];
+        box.append(el('strong','',tr('首处冲突 · 列 ','First conflict · Column ')+column),
+            ref(el('div','',measure),'stitch-rule'));
+        for(const side of ['left','right']){
+            const {name,segment,frame,step,atomId,line,value,tokens}=comparison[side];
+            const meta=[name,tr('第 '+frame+' 帧','Frame '+frame),tr('步 ','Step ')+step,
+                atomId&&tr('原子 ID ','Atom ID ')+atomId,line&&tr('第 '+line+' 行','Line '+line)].filter(Boolean);
+            const display=value==null ? tr('缺失','Missing') : tokens ?
+                tokens.map(t=>t.name+'='+t.value).join(' · ')+' · '+
+                (rule==='unwrapped-distance' ? tr('解缠坐标','Unwrapped Cartesian') : tr('笛卡尔坐标','Cartesian'))+
+                ' ('+value.join(', ')+')' : String(value);
+            const entry=ref(el('div'),'stitch-source-'+side);
+            entry.append(row(jump(segment,side),el('span','',meta.join(' · ')),el('strong','',display)));
+            const excerpt=preview.excerpts?.[side];
+            if(excerpt){
+                const fold=el('details'),source=el('pre','',excerpt.join('\n'));
+                source.style.whiteSpace='pre-wrap';
+                fold.append(el('summary','',tr('只读查看原始列名与该原子行','Read-only column header and source row')),source);
+                entry.append(fold);
+            }
+            box.append(entry);
+        }
+        box.append(el('div','',tr('核对续算来源与重叠帧。必要时在上表调整顺序或移除并重选文件，再检查。定位不更改文件和容差。',
+            'Verify the restart and shared frames. If needed, reorder or replace files in the table and check again. Locating a segment changes neither files nor tolerance.')));
+        details.append(box);
+    }
     function show(r){
-        if(r.conflict)return setNote(result,describe(tr,r.conflict),true);
+        if(r.conflict)return showConflict(r.conflict);
         const output=r.output,style=r.units??tr('未声明单位','undeclared units');
         const step=r.strideSource==='inferred'?tr('段内推断','inferred'):r.strideSource==='explicit'?tr('指定','specified'):tr('未知','unknown');
         setNote(result,[output.first+' → '+output.last,tr('保留 '+output.frames+' 帧','Kept '+output.frames+' frames'),

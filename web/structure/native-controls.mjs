@@ -101,7 +101,8 @@ export function nativeControls({ui,kind,initial,names,host,fields,dataList,help,
             if(source==='paste')multi('stiffness',tr('每行六个数值，换行分隔','Six numbers per row, one row per line'),'',tr('粘贴应力与工程应变之间的刚度矩阵，使用空格或制表符分列。','Paste the stiffness matrix for engineering strains. Separate entries with spaces or tabs.'),6);
             help.textContent=tr('支持三维工程应变刚度矩阵。行列标签优先。请核对单位与剪切顺序，二维 N/m 数据不适用。','Use 3D stiffness for engineering strains. Explicit labels take priority. Check units and shear order. 2D data in N/m are unsupported.');
         }
-        caution.textContent=tr('检查零初应力下的正定性，比较多晶平均与单晶方向模量。','Check positive definiteness at zero initial stress and compare polycrystal estimates with directional moduli.');
+        file('elasticCell',tr('晶向参照晶胞（可选）','Direction cell (optional)'),'','POSCAR / CONTCAR');
+        caution.textContent=tr('晶向 [uvw] 使用指定晶胞，留空时仅采用同一计算段唯一的直接晶格。请核对晶胞与刚度矩阵的坐标轴。','[uvw] uses the selected cell, or the unique direct lattice of this run if left blank. Check the cell and stiffness axes.');
     }
     function electronic(k){
         if(k==='elastic')return elasticity();

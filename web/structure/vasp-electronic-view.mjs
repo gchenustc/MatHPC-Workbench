@@ -1,4 +1,5 @@
 import {actionIcon,plotWidthControl} from './analysis-ui.mjs';
+import {afterReferenceRead,usableReference} from './vasp-reference-health.mjs';
 import {mountFigureExport} from './analysis-figure.mjs';
 import {mountAnalysisPresets,captureFields,applyFields,readAnalysisState,writeAnalysisState} from './analysis-presets.mjs';
 import {mountContextHelp} from './context-help.mjs';
@@ -24,6 +25,7 @@ const choices=['tot','s','p','d','f','px','py','pz','dxy','dyz','dz2','dxz','dx2
 
 export function mountElectronic(container,{folder,initial,resolve,load,close,candidates,discover,saveData,saveChart,sessionIdentity,materials}) {
     const doc=container.ownerDocument;
+    const tr=(zh,en)=>String(doc.defaultView.rdtLocale?.language||doc.documentElement.lang||'').startsWith('en')?en:zh;
     const el=(tag,cls,text)=>{
         const node=doc.createElement(tag);
         if (cls) node.className=cls;
@@ -126,7 +128,10 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     const referenceNote=el('p','vout-caption');
     const refBox=el('div','vout-actions');
     refBox.append(field('参考能量 (eV)',offset),field('参考文件',referencePath,'选择来自同一体系、用 k 点网格得到的自洽输出。'),loadRef);
-    const alignment=mountElectronicAlignment({el,button,field,select,onChange:()=>render(),onLoad:refreshAlignment});
+    const alignment=mountElectronicAlignment({el,button,field,select,onChange:()=>{
+        render();
+        if(referenceType.value==='case')notice(alignment.report().caption);
+    },onLoad:refreshAlignment});
     alignment.panel.hidden=true;
     controls.append(details('能量零点',[field('能量参考',referenceType),refBox,alignment.panel,referenceNote],true));
 
@@ -222,7 +227,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     const dosCache=new WeakMap();
     function setPending(controller) {
         active=controller;reload.disabled=Boolean(active);stop.hidden=!active;
-        projectButton.disabled=!bands || Boolean(active);loadRef.disabled=Boolean(active);
+        projectButton.disabled=!bands || Boolean(active);loadRef.disabled=referencePath.disabled=Boolean(active);
         projectStyle.disabled=compareAtoms.disabled=compareOrbital.disabled=Boolean(active);
         massButton.disabled=Boolean(active)||!model?.band;
         projectPath.disabled=projectAtoms.disabled=projectOrbital.disabled=referenceType.disabled=comparison.path.disabled=Boolean(active);
@@ -392,25 +397,24 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         return {path,kind:'fermi',offset:data.fermi,source:path+(data.line ? ' · 第 '+data.line+' 行' : ''),
             ...info,nions:data.nions,spin:data.spin, ...(info.sampling?.kind!=='grid' ? {note:'k 点网格待核对'} : {})};
     }
-    async function refreshAlignment() {
+    async function refreshAlignment(onlyKey) {
         if (active || disposed || referenceType.value!=='case') return;
         clearTimeout(projectionTimer);
         const job=new AbortController(),{signal}=job;
-        const groups=alignment.groups();
+        const groups=alignment.groups().filter(group=>onlyKey===undefined||group.key===onlyKey);
         if (!groups.length) return;
         setPending(job);notice('正在核对各算例的能量参考…');
-        const updates=[];
         try {
             for (const group of groups) {
                 signal.throwIfAborted();
                 const selected=alignment.config(group.key), anchor=group.band || group.dos;
                 if (selected.kind==='manual') {
                     if (!Number.isFinite(alignment.get(group.key)?.offset))
-                        updates.push([group.key,{error:'请输入该算例的公共基准数值。'}]);
+                        alignment.result(group.key,{error:'请输入该算例的公共基准数值。'});
                     continue;
                 }
-                const explicit=selected.path && resolve(selected.path);
                 try {
+                    const explicit=selected.path && resolve(selected.path);
                     let ref;
                     if (selected.kind==='fermi') {
                         if (explicit) {
@@ -451,15 +455,19 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
                         ref={...ref,kind:'vbm',offset:edges.vbm,source:path+' · '+edges.scope};
                     }
                     signal.throwIfAborted();
-                    updates.push([group.key,{...ref,note:[ref.note,alignmentNote(anchor,ref)].filter(Boolean).join(' · ')}]);
+                    if (!Number.isFinite(ref.offset)) throw Error(tr('参考文件没有有效的能量值。','No finite energy reference.'));
+                    alignment.result(group.key,{...ref,note:[ref.note,alignmentNote(anchor,ref)].filter(Boolean).join(' · ')});
                 } catch(error) {
-                    signal.throwIfAborted();updates.push([group.key,{error:error.message}]);
+                    signal.throwIfAborted();
+                    alignment.result(group.key,{error:error?.message||String(error)||tr('参考读取失败','Reference read failed')});
+                    // A subsequent slow/aborted case must not keep a failed offset in the active plot or exports.
+                    render();
                 }
             }
             signal.throwIfAborted();
-            for (const [key,value] of updates) alignment.result(key,value);
             render();
-            notice('各算例参考已核对，可在能量零点面板查看结果。');
+            const report=alignment.report();
+            notice(report.stale||report.missing ? report.caption : '各算例参考已核对，可在能量零点面板查看结果。');
         } catch(error) {
             if (!disposed) {render();notice(signal.aborted ? '已取消读取参考。' : error.message);}
         } finally {if (!disposed) setPending(null);}
@@ -516,18 +524,31 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
             throw error;
         } finally {if (!disposed) setPending(null);}
     }
+    function matchingReference(){
+        if (!reference || !referencePath.value.trim())return;
+        try{return reference.path===resolve(referencePath.value.trim()) ? reference : undefined;}
+        catch{return undefined;}
+    }
     async function referenceFromFile() {
         if (active || disposed) return;
         if (!referencePath.value.trim()) {notice('请先输入参考文件路径。');return;}
         const job=new AbortController(),{signal}=job;
         pendingReference=false;
-        const path=resolve(referencePath.value.trim());
-        if (!/^(OUTCAR|DOSCAR)([._-].+)?$/i.test(base(path))) {notice('请选择自洽计算的 OUTCAR 或 DOSCAR。');return;}
+        let path;
         setPending(job);
         try {
-            reference=await fermiReference(path,signal,value=>setProgress('费米能',value));
-            referenceType.value='file';render();notice('已载入指定文件的费米能。');
-        } catch (error) {if (!disposed) notice(signal.aborted ? '已取消读取。' : error.message);}
+            path=resolve(referencePath.value.trim());
+            if (!/^(OUTCAR|DOSCAR)([._-].+)?$/i.test(base(path)))throw Error('请选择自洽计算的 OUTCAR 或 DOSCAR。');
+            const next=await fermiReference(path,signal,value=>setProgress('费米能',value));
+            signal.throwIfAborted();
+            reference=next;referenceType.value='file';render();notice('已载入指定文件的费米能。');
+        } catch (error) {
+            if (!disposed){
+                const reason=signal.aborted?'已取消读取。':error.message;
+                reference=afterReferenceRead(reference?.path===path?reference:undefined,{path,error:reason});
+                render();notice(reason);
+            }
+        }
         finally {if (!disposed) setPending(null);}
     }
     async function project() {
@@ -593,16 +614,15 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     function render() {
         if (disposed || !bands && !dosCases.length) return;
         const alignCases=referenceType.value==='case';
-        const caseReference=path=>{
-            const ref=alignment.get(calculationKey(path));
-            return ref && Number.isFinite(ref.offset) ? ref : undefined;
-        };
+        const caseReference=path=>usableReference(alignment.get(calculationKey(path)));
         const ownBandReference=alignCases && bandSource ? caseReference(bandSource.path) : undefined;
         const bandRequested=Boolean(bands) && mode.value!=='dos';
-        const showBand=bandRequested && (!alignCases || Boolean(ownBandReference));
-        const showDos=dosCases.length>0 && mode.value!=='band';
+        const fileMode=referenceType.value==='file',fileRef=fileMode?matchingReference():undefined;
+        const holdForFile=fileMode&&!usableReference(fileRef);
+        const showBand=!holdForFile && bandRequested && (!alignCases || Boolean(ownBandReference));
+        const showDos=!holdForFile && dosCases.length>0 && mode.value!=='band';
         const master=dosCases.find(x=>x.path===existingPaths.primaryDos);
-        const chosen=referenceType.value==='file' ? (reference?.path===resolve(referencePath.value.trim()) ? reference : undefined) : referenceType.value==='dos' && master ? {
+        const chosen=fileMode ? usableReference(fileRef) : referenceType.value==='dos' && master ? {
             offset:master.data.fermi,source:master.path,kind:'fermi'
         } : referenceType.value==='manual' && Number.isFinite(offset.valueAsNumber) ? {
             offset:offset.valueAsNumber,source:'自定义',kind:'manual'
@@ -610,11 +630,18 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         loadRef.hidden=referencePath.parentElement.hidden=referenceType.value!=='file';
         offset.parentElement.hidden=referenceType.value!=='manual';
         alignment.panel.hidden=!alignCases;
-        referenceNote.textContent=alignCases ? '能量轴使用每个已核对算例自己的零点。' : chosen ? 'E₀ = '+fmt(chosen.offset)+' eV · '+chosen.source :
+        referenceNote.classList.toggle('is-source-mismatch',holdForFile);
+        referenceNote.textContent=holdForFile ?
+            (fileRef?.stale ? tr('旧值未使用：','Previous value excluded: ')+fmt(fileRef.offset)+' eV · ' : '')+
+            tr('请读取有效参考，或切换到原始能量。','Read a valid reference or switch to raw energies.') :
+            alignCases ? '' : chosen ? 'E₀ = '+fmt(chosen.offset)+' eV · '+chosen.source :
             referenceType.value==='raw' ? '显示文件的原始能量。' : '尚无有效的参考值，当前显示原始能量。';
         const baseline=ownBandReference || chosen || {offset:0,source:''};
         const notes=[...warnings];
         const dosResult=buildDosSeries(dosCases,showDos ? dosRows.values() : [],{basis:dosRows.basis.value,mirror:dosRows.mirror.checked,cache:dosCache});
+        const referenceReport=alignCases ? alignment.report(new Set([
+            ...(bandRequested?[bandSource.path]:[]),...dosResult.series.map(row=>row.source)
+        ])) : undefined;
         const curves=alignCases ? dosResult.series.flatMap(row=>{
             const reference=caseReference(row.source);
             return reference ? [{...row,reference}] : [];
@@ -622,6 +649,8 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         const kinds=new Set([ownBandReference?.kind,...curves.map(row=>row.reference?.kind)].filter(Boolean));
         const alignmentLabel=alignCases ? kinds.size===1 ? referenceLabel[[...kinds][0]] : '各算例独立零点' : '';
         if (alignCases) {
+            if (referenceReport.accepted) notes.push(tr('图中有已确认的旧参考值，导出时会标记。',
+                'Confirmed previous references are marked in exports.'));
             if (kinds.size>1) notes.push('当前图中有多种对齐基准，请在能量零点面板核对每条曲线的参考。');
             if (bandRequested && !showBand || curves.length!==dosResult.series.length)
                 notes.push('其余数据会在相应算例的能量参考就绪后显示。');
@@ -648,7 +677,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         const style={title:title.value.trim()||(doc.defaultView.rdtLocale?.text(defaultTitle) ?? defaultTitle),font:bounded(font,15,10,24),line:bounded(line,1.5,.5,5),
             ticks:Math.round(bounded(ticks,5,3,9)),primary:primary.value,secondary:secondary.value,spin:spin.value,projectStyle:projectStyle.value,projA:projA.value,projB:projB.value,mirror:dosRows.mirror.checked,showEdges:showEdges.checked};
         model=hi>lo && (showBand || curves.length) ? {mode:mode.value,band:showBand ? bands : undefined,path,dos:curves,
-            reference:baseline,alignmentLabel,energy:[lo,hi],style,projection,edges,sources:{...existingPaths},
+            reference:baseline,referenceReport,alignmentLabel,energy:[lo,hi],style,projection,edges,sources:{...existingPaths},
             dosKind:curves.every(row=>row.kind===curves[0]?.kind) ? curves[0]?.kind ?? dosResult.dimension : 'mixed',
             dosUnit:dosResult.unit,selection:'逐曲线'} : undefined;
         if (!(hi>lo)) notes.push('结束能量应大于起始能量。');
@@ -664,14 +693,16 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         massButton.disabled=!!active||!model?.band;
         bandEdges.render(edges,bands,path,baseline.offset,incar);
         integral.setModel(model);
-        const compareMain=bands && (!alignCases || ownBandReference) ?
+        const compareMain=!holdForFile && bands && (!alignCases || ownBandReference) ?
             {band:bands,path:bandPathInfo,structure,edges:gapInfo,reference:baseline,source:bandSource} : undefined;
         const peerReference=peerBand && (alignCases ? caseReference(peerBand.source.path) : baseline);
         if (compareMain && peerReference) {
             const offset=peerReference.offset;
             const range=[Number.isFinite(lower.valueAsNumber) ? lo : Math.min(bandRange[0]-baseline.offset,peerBand.range[0]-offset),
                 Number.isFinite(upper.valueAsNumber) ? hi : Math.max(bandRange[1]-baseline.offset,peerBand.range[1]-offset)];
-            if (range[1]>range[0]) comparison.render(compareMain,{...peerBand,reference:peerReference},style,range);
+            const compareReport=alignCases?alignment.report(new Set([bandSource.path,peerBand.source.path])):undefined;
+            if (range[1]>range[0]) comparison.render({...compareMain,referenceReport:compareReport},
+                {...peerBand,reference:peerReference,referenceReport:compareReport},style,range);
             else comparison.render(undefined,undefined,style,range,'请核对图表的能量范围。');
         } else comparison.render(undefined,undefined,style,undefined,peerBand && alignCases ? '请先为两组能带读取各自的能量参考。' : undefined);
         readout.textContent=[
@@ -710,14 +741,15 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     const saved=readSavedSession();
     if (saved && !initial.procar) stageSession(saved);
     if (initial.openPotential) {vacuum.path.value=initial.openPotential;vacuum.panel.open=true;}
-    doc.defaultView.addEventListener('rdt-language-change',render);
+    const refreshLanguage=()=>{alignment.refreshLanguage();render();};
+    doc.defaultView.addEventListener('rdt-language-change',refreshLanguage);
     void (async()=>{
         await refresh();
         if (!disposed && (initial.openPotential || saved?.vacuum?.open && vacuum.path.value.trim()) &&
             (bandFile.value.trim() || dosFile.value.trim())) await vacuum.refresh();
     })();
     return ()=>{
-        doc.defaultView.removeEventListener('rdt-language-change',render);
+        doc.defaultView.removeEventListener('rdt-language-change',refreshLanguage);
         disposed=true;active?.abort();clearTimeout(renderTimer);clearTimeout(projectionTimer);help.dispose();sourcePicker.dispose();comparison.dispose();vacuum.dispose();
         massDialog?.close();
         if (previewUrl) URL.revokeObjectURL(previewUrl);

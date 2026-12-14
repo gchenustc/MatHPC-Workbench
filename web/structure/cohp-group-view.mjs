@@ -46,7 +46,7 @@ export function bondGroupPanel(ctx,{data,items,translated,labelType,selectBond,r
     const content=el('div','sp-co-results');
     const settings=ref(el('details','sp-settings'),'co-settings');
     const ab=comparisonPanel(ctx,{data,items,translated,invalidate,refreshDraft,draw,reapply,selectBond});
-    const bins=binsPanel(ctx,{selectBond,publish});
+    const bins=binsPanel(ctx,{selectBond,publish,data,labelType});
     const detailsTitle=el('summary');
     settings.append(detailsTitle,head,ab.box,form,energy);
     const scope=el('nav','sp-tabs');

@@ -29,8 +29,8 @@ import {mountSymmetryPanel} from './symmetry-panel.mjs';
 import {batchStem} from './batch.mjs';
 import {openDraftStore,sourceFrameHash} from './recovery.mjs';
 import {openBatchJournal,remainingBatchEntries} from './batch-journal.mjs';
-import {mountWorkbenchEntries} from './workbench-entry-guidance.mjs';
-import {mountWorkbenchGuide} from './workbench-guide.mjs';
+import {mountWorkbenchEntries,catalogPanel} from './workbench-entry-guidance.mjs';
+import {mountWorkbenchGuide,revealWorkbenchPanel} from './workbench-guide.mjs';
 import {listStructureJobs,jobEvent,jobPrefix} from './task-ledger.mjs';
 import {mountSelectionPanel} from './selection-panel.mjs';
 import {atomOrderWithRemoved,mountAtomRows} from './atom-table.mjs';
@@ -1555,6 +1555,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const modelingBasis=()=>latticeConstraints ? 'lattice' : 'cartesian';
   const reservedModelIds=()=>[...(draft?.removed?.keys()??[]),...(expansion()?.base?.atoms?.map(atom=>atom.id)??[])];
   const adsorption=mountAdsorptionPanel({...mountControls,frame:active,editable,basis:modelingBasis,reservedIds:reservedModelIds,picked:selectedAtomIndices,
+    toRecipe:(run,index)=>{
+      recipes.takeAdsorption(run,index);
+      if(editReview?.anchor===adsorption.panel) clearEdit();
+      revealInspector(recipes.panel);
+    },
     preview:(model,report)=>previewEdit(model,report,{index:-1,showFrame:true,anchor:adsorption.panel}),
     invalidate:()=>{if(editReview?.anchor===adsorption.panel)clearEdit();},save:onExportAdsorption});
   const matching=mountInterfaceMatch({...mountControls,frame:active,editable,basis:modelingBasis,reservedIds:reservedModelIds,
@@ -1636,17 +1641,19 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   paths.panel.hidden = !isTrajectory;
   msd.panel.hidden = !isTrajectory;
   const trajectoryEventPanel=mountTrajectoryEvents({...mountControls,frame:()=>sourceFrame,available:()=>count,read:readAdjustedFrame,
+    currentIndex:()=>draftView ? undefined : ordinal,
     selected:()=>draftView ? [] : [...checkedAtoms].map(index=>sourceFrame?.atoms[index]).filter(Boolean),
     seek:index=>{
       if (draftView && draft?.edited) throw Error('请先返回原始轨迹，再定位事件帧。');
       stopPlayback();return loadFrame(index,++frameRequest,undefined,{showSource:true});
-    },save:onExportAnalysis,saveFrames:onExport && (async indices=>{
+    },save:onExportAnalysis,saveFrames:onExport && (async (samples,clock)=>{
       const records=[];
-      for (const index of indices) {
+      for (const {index,segment,time} of samples) {
         const frame=await readAdjustedFrame(index);
         const {text}=exportStructure(frame,'xyz',{allowConstraintLoss:true});
         const rows=text.trimEnd().split('\n');
-        rows[1]='Frame='+String(index+1)+(Number.isSafeInteger(frame.step) ? ' Step='+frame.step : '')+' '+String(frame.title ?? '').replace(/[\r\n]+/g,' ');
+        rows[1]='Frame='+String(index+1)+(Number.isSafeInteger(frame.step) ? ' Step='+frame.step : '')+
+          ' Segment='+segment+(clock==='frame' ? '' : ' Time_fs='+time)+' '+String(frame.title ?? '').replace(/[\r\n]+/g,' ');
         records.push(rows.join('\n')+'\n');
       }
       return onExport({text:records.join(''),destination:'local',extension:'.xyz',suffix:'event'});
@@ -3685,7 +3692,30 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     const parserWarnings = warningText(source.warnings).filter(w => !(sourceIsLammps && isLammpsMetadataWarning(w)));
     showWarnings(notices, [...new Set([...parserWarnings, ...warningText(frame?.warnings)])]);
   }
+  let requestedFeature=initialFocus?.kind==='catalog' ? initialFocus.featureId : null;
+  if (initialFocus?.kind==='catalog') initialFocus=undefined;
   let requestedLink=initialFocus;
+  function revealFeature(id) {
+    const key=catalogPanel(id);
+    if (!key || disposed) return;
+    if (!active() || loading) { requestedFeature=id; return; }
+    requestedFeature=null;
+    const en=(win.rdtLocale?.language || doc.documentElement.lang || '').startsWith('en');
+    const hint=(zh,english)=>message(en ? english : zh);
+    if (editReview) return hint('请先应用或取消当前预览，再打开工具。','Apply or cancel the current preview before opening a tool.');
+    const controls={manageSessions,vaspButton,cp2kBuilderButton,campaignButton};
+    const target=controls[key] || features[key]?.target;
+    const shown=revealWorkbenchPanel(target,target===manageSessions ? null : revealInspector);
+    if (id==='per-atom' && !shown)
+      return hint('请打开带原子属性列的 LAMMPS dump 轨迹。','Open a LAMMPS dump trajectory with per-atom columns.');
+    if (id==='msd' || id==='events') {
+      if (!isTrajectory || count<2 || draftView || sourceFileChanged)
+        return hint('请打开至少两帧的原始轨迹，切回原始帧并等待索引完成。','Open an original trajectory with at least two frames, return to the source and wait for indexing.');
+    }
+    if (!shown) return hint('当前文件不支持此入口。请在「功能」核对输入格式后重新选择。','This file does not support the tool. Check its inputs under Features and choose another file.');
+    if (isTrajectory && !draftView && ['recipes','water','surface','adsorption','interface','defects','doping','atoms'].includes(id))
+      hint('请先复制当前帧进行编辑，原始轨迹不会被改写。','Copy this frame for editing first. The original trajectory stays unchanged.');
+  }
   function updateIndex(info, progress) {
     if (disposed) return;
     if (info) {
@@ -3860,6 +3890,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       if (!isTrajectory) { draft=newDraft(frame,index); draftView=true; }
       if (metadataChanged) invalidateAnalysisSource();
       loading=false; resetSelection(); message(); render();
+      if (requestedFeature) revealFeature(requestedFeature);
       if (pendingSession && (!indexing || pendingSession.ordinal < count)) void restoreSession();
       return true;
     } catch (error) {
@@ -4758,7 +4789,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   else if (!loading) message('没有可读取的结构帧。', true);
   void refreshBatchCheckpoint();
   close.focus({preventScroll:true});
-  dispose.focusFrame=target=>{requestedLink=target;void applyLinkedFrame();};
+  dispose.revealFeature=revealFeature;
+  dispose.focusFrame=target=>{requestedFeature=null;requestedLink=target;void applyLinkedFrame();};
   dispose.currentFrame=()=>active();
   return dispose;
 }

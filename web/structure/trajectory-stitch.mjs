@@ -8,12 +8,11 @@ export const STITCH_LIMITS=Object.freeze({
     lineLength:4096,lines:350000,columns:128
 });
 
-const reject=(code,detail='')=>{throw Object.assign(new Error(code),{code,detail});};
+const reject=(code,detail='',comparison)=>{throw Object.assign(new Error(code),{code,detail,comparison});};
 const words=line=>line.trim().split(/\s+/);
 const key=line=>line.trim().replace(/^ITEM:\s*/,'');
 const distance=(a,b)=>Math.hypot(...a.map((x,i)=>x-b[i]));
 const bounds=f=>[...f.origin,...f.cell.flat()];
-const sameBounds=(a,b,tol)=>a.every((x,i)=>Math.abs(x-b[i])<=tol);
 const idKey=token=>token.replace(/^\+?0+(?=\d)|^\+/,'');
 
 function preflight(text,tally){
@@ -69,19 +68,81 @@ function extraValues(block){
     }
     return map;
 }
+
+// Locate the original atom line only on failure. The parser sorts by ID and
+// source row order may differ. Never coerce identifiers or tokens to Number.
+function atomLine(block,id){
+    const {columns,lines,first,end}=block,j=columns.indexOf('id'),atomId=String(id);
+    for(let i=first;i<end;i++){
+        const fields=words(lines[i]);
+        if(idKey(fields[j])===atomId)return {line:i+1,atomId,fields};
+    }
+    reject('layout');
+}
+
+function mismatch(code,column,left,right,metrics={}){
+    reject(code,right.atomId??'',{column,rule:'exact',left,right,...metrics});
+}
+
+function exactAtomConflict(code,prior,block,x,y,column){
+    const a=atomLine(prior,x.id),b=atomLine(block,y.id);
+    const skip=new Set(['id',...resolveDumpColumns(block.columns).position]);
+    const i=column ? block.columns.indexOf(column) :
+        block.columns.findIndex((name,k)=>!skip.has(name)&&a.fields[k]!==b.fields[k]);
+    if(i<0)reject(code,String(y.id));
+    const value=row=>({atomId:row.atomId,line:row.line,value:row.fields[i]});
+    const left=value(a),right=value(b),metrics={rule:'exact-token'};
+    // A numeric delta can explain an exact-token mismatch, but it is never
+    // used to accept one (even 1 and 1.0 remain different).
+    const numeric=s=>/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?$/.test(s)&&Math.abs(Number(s))<=Number.MAX_SAFE_INTEGER;
+    if(!['id','type','element','typelabel','mol'].includes(block.columns[i])&&numeric(left.value)&&numeric(right.value))
+        metrics.difference=Math.abs(Number(left.value)-Number(right.value));
+    mismatch(code,block.columns[i],left,right,metrics);
+}
+
+function positionConflict(prior,block,x,y,field,difference,tolerance){
+    const a=atomLine(prior,x.id),b=atomLine(block,y.id);
+    const names=[...resolveDumpColumns(block.columns).position];
+    if(field==='unwrappedPosition')names.push('ix','iy','iz');
+    const changed=names.filter(name=>{
+        const i=block.columns.indexOf(name);
+        return a.fields[i]!==b.fields[i];
+    });
+    // Scaled coordinates or image flags can be identical when the underlying
+    // box has changed. In that case show the actual Cartesian vectors too.
+    const column=changed.length ? changed.join(', ') : names.join(', ')+' / BOX BOUNDS';
+    const point=(row,atom)=>({atomId:row.atomId,line:row.line,value:atom[field].slice(),
+        tokens:(changed.length?changed:names).map(name=>({name,value:row.fields[block.columns.indexOf(name)]}))});
+    mismatch('position',column,point(a,x),point(b,y),{
+        rule:field==='position'?'cartesian-distance':'unwrapped-distance',difference,tolerance
+    });
+}
+
 function compareOverlap(previous,frame,block,tol){
     const other=previous.source.getFrame(previous.index);
-    if(other.time!==frame.time)reject('time');
-    if(!sameBounds(bounds(other),bounds(frame),tol))reject('box');
+    if(other.time!==frame.time)mismatch('time','TIME',{value:other.time},{value:frame.time},
+        {difference:Math.abs(other.time-frame.time)});
+    const oldBox=bounds(other),newBox=bounds(frame);
+    for(let i=0;i<oldBox.length;i++){
+        const difference=Math.abs(oldBox[i]-newBox[i]);
+        if(difference>tol){
+            const column='BOX BOUNDS · '+['origin','a','b','c'][Math.floor(i/3)]+'.'+'xyz'[i%3];
+            mismatch('box',column,{value:oldBox[i]},{value:newBox[i]},{rule:'component',difference,tolerance:tol});
+        }
+    }
     const a=extraValues(previous.block),b=extraValues(block);
     for(let j=0;j<frame.atoms.length;j++){
         const x=other.atoms[j],y=frame.atoms[j];
-        if(distance(x.position,y.position)>tol||
-            (x.unwrappedPosition&&distance(x.unwrappedPosition,y.unwrappedPosition)>tol))reject('position',String(y.id));
-        if(a.get(String(y.id))!==b.get(String(y.id)))reject('properties',String(y.id));
+        const d=distance(x.position,y.position);
+        if(d>tol)positionConflict(previous.block,block,x,y,'position',d,tol);
+        if(x.unwrappedPosition){
+            const unwrapped=distance(x.unwrappedPosition,y.unwrappedPosition);
+            if(unwrapped>tol)positionConflict(previous.block,block,x,y,'unwrappedPosition',unwrapped,tol);
+        }
+        if(a.get(String(y.id))!==b.get(String(y.id)))exactAtomConflict('properties',previous.block,block,x,y);
     }
 }
-function checkFrame(first,frame,block,report){
+function checkFrame(first,frame,block,report,reference){
     if(!frame.explicitIds||frame.atoms.some(a=>a.id===0))reject('ids');
     if(!frame.pbcKnown.every(Boolean))reject('boundary');
     if(!first){
@@ -92,15 +153,21 @@ function checkFrame(first,frame,block,report){
         report.timeRecorded=frame.time!==undefined;
         return;
     }
-    if((frame.sourceUnits??null)!==report.units)reject('units');
-    if((frame.time!==undefined)!==report.timeRecorded)reject('time');
-    if(block.columns.join(' ')!==report.columns.join(' '))reject('columns');
-    if(block.box!==report.boundaries)reject('boundary');
-    if(frame.atoms.length!==report.atoms)reject('count');
+    if((frame.sourceUnits??null)!==report.units)mismatch('units','UNITS',{value:report.units},{value:frame.sourceUnits??null});
+    if((frame.time!==undefined)!==report.timeRecorded)mismatch('time','TIME',{value:reference.time??null},{value:frame.time??null});
+    if(block.columns.join(' ')!==report.columns.join(' ')){
+        let i=0;
+        while(block.columns[i]===report.columns[i])i++;
+        mismatch('columns','ITEM: ATOMS #'+(i+1),{value:report.columns[i]??null},{value:block.columns[i]??null});
+    }
+    if(block.box!==report.boundaries)mismatch('boundary','BOX BOUNDS',{value:report.boundaries},{value:block.box});
+    if(frame.atoms.length!==report.atoms)mismatch('count','NUMBER OF ATOMS',{value:report.atoms},{value:frame.atoms.length});
     for(let i=0;i<frame.atoms.length;i++){
         const x=first.atoms[i],y=frame.atoms[i];
-        if(x.id!==y.id||x.type!==y.type||x.element!==y.element||x.label!==y.label||
-            x.moleculeId!==y.moleculeId||x.mass!==y.mass)reject('identity',String(y.id));
+        const column=x.id!==y.id?'id':x.type!==y.type?'type':x.element!==y.element?'element':
+            x.label!==y.label?(block.columns.includes('typelabel')?'typelabel':'element'):
+            x.moleculeId!==y.moleculeId?'mol':x.mass!==y.mass?'mass':null;
+        if(column)exactAtomConflict('identity',reference.block,block,x,y,column);
     }
 }
 
@@ -131,14 +198,14 @@ export function previewStitch(files,{tolerance=1e-6,stride=null}={}){
         tolerance,expectedStride:stride,segments:[],duplicates:[],gaps:[],requires:[],complete:false,
         totals:{bytes:0,frames:0,atomRows:0,lines:0}};
     const kept=[],positions=new Map(),frequencies=new Map();
-    let first,last,segment,step;
+    let first,last,segment,step,current,reference;
     try{
         if(!Array.isArray(files)||files.length<2||files.length>STITCH_LIMITS.files)reject('files');
         if(!Number.isFinite(tolerance)||tolerance<0)reject('tolerance');
         if(stride!==null&&(!Number.isSafeInteger(stride)||stride<1))reject('stride');
         report.segments=files.map((f,i)=>({segment:i+1,name:String(f?.name||i+1).split(/[\\/]/).pop().slice(0,255)}));
         for(const info of report.segments){
-            segment=info.segment;step=undefined;
+            segment=info.segment;step=current=reference=undefined;
             const raw=preflight(files[segment-1]?.text,report.totals);
             const source=parseLammps(raw,'lammps-dump');
             if(source.warnings.some(s=>s.startsWith('Incomplete trailing')))reject('incomplete');
@@ -150,7 +217,11 @@ export function previewStitch(files,{tolerance=1e-6,stride=null}={}){
                 const frame=source.getFrame(index);
                 const block=indexFrame(lines,cursor,frame);
                 cursor=block.end;
-                checkFrame(first,frame,block,report);
+                current={segment,index,step,block};
+                // A shared step can belong to a much earlier input, not
+                // necessarily the file immediately before the current one.
+                reference=kept[positions.get(step)]??kept[0];
+                checkFrame(first,frame,block,report,reference);
                 first??=frame;
                 if(previous!==undefined){
                     const delta=step-previous;
@@ -185,6 +256,17 @@ export function previewStitch(files,{tolerance=1e-6,stride=null}={}){
         return {report,blob};
     }catch(e){
         report.conflict={segment,step,code:e.detail!==undefined?e.code:'parse',detail:String(e.detail??e.message).slice(0,240)};
-        return {report,blob:null};
+        const result={report,blob:null};
+        if(e.comparison&&reference&&current){
+            const comparison=report.conflict.comparison=e.comparison;
+            for(const [side,src] of [['left',reference],['right',current]]){
+                const {segment,index,step,block}=src,point=comparison[side];
+                Object.assign(point,{segment,name:report.segments[segment-1].name,frame:index+1,step});
+                // The local preview may show the two actual lines. Keep
+                // unrelated raw fields out of the exportable JSON report.
+                if(point.line)(result.excerpts??={})[side]=[block.lines[block.first-1],block.lines[point.line-1]];
+            }
+        }
+        return result;
     }
 }

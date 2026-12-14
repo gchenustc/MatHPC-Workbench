@@ -1,3 +1,14 @@
+export function revealWorkbenchPanel(target,reveal) {
+    if (!target?.isConnected || target.hidden) return false;
+    reveal?.(target);
+    for (let node=target;node;node=node.parentElement)
+        if (node.tagName === 'DETAILS') node.open = true;
+    const anchor = target.tagName === 'DETAILS' ? target.firstElementChild : target;
+    anchor?.focus({preventScroll:true});
+    target.scrollIntoView({block:'nearest'});
+    return true;
+}
+
 export function mountWorkbenchGuide({el,button,input,field,groups,quick,reveal}) {
     const area = el('nav','swb-feature-nav');
     area.setAttribute('aria-label','工作台功能导航');
@@ -14,14 +25,7 @@ export function mountWorkbenchGuide({el,button,input,field,groups,quick,reveal})
     function open(entry) {
         if (entry.disabled?.()) return;
         if (entry.action) { entry.action(); return; }
-        const target = entry.target;
-        if (!target?.isConnected) return;
-        reveal?.(target);
-        for (let node=target;node && node !== area.parentElement;node=node.parentElement)
-            if (node.tagName === 'DETAILS') node.open = true;
-        const anchor = target.tagName === 'DETAILS' ? target.firstElementChild : target;
-        anchor?.focus({preventScroll:true});
-        target.scrollIntoView({block:'nearest'});
+        revealWorkbenchPanel(entry.target,reveal);
     }
     for (const entry of quick) {
         const control = button(entry.short || entry.label,() => open(entry));

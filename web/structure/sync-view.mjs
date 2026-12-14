@@ -1,5 +1,6 @@
 import {researchUI,setNote} from './research-ui.mjs';
 import {comparePairs,pairKind,canCopy,pickDirection,filterPairs,stepFor,bindHashes} from './sync-pairs.mjs';
+import {comparisonKey,unfinished,startSync,recordApply,reselectSync} from './sync-receipts.mjs';
 
 const join=(a,b)=>a?a+'/'+b:b;
 const up=s=>s.includes('/')?s.slice(0,s.lastIndexOf('/')):'';
@@ -95,12 +96,19 @@ export function showDirectorySync(doc,{servers,server,path,rpc,size,changed}){
     const both=()=>left.room&&right.room;
     const scope=()=>({left:left.room.id,right:right.room.id,leftDir:left.sub,rightDir:right.sub});
     const shown=p=>hidden.checked||!p.path.split('/').some(part=>part.startsWith('.'));
-    const note=el('div','ds-note');note.append(report,help);
+    let storage,retryOrigin;
+    try{storage=win.localStorage;}catch{}
+    const reports=win.rdtFiles.receipts(storage,'sync',6);
+    const key=()=>comparisonKey(left,right,deep.checked);
+    const latest=()=>both()&&reports.all().find(r=>r.scope===key());
+    const history=btn(tr('上次同步清单','Last sync report'),'sync-report',showReport,'plain');
+    const note=el('div','ds-note');note.append(report,history,help);
     main.append(heads,inputs,note,table,footer);
     const alive=()=>!signal.aborted&&!stopped;
     function check(){if(!alive())throw new DOMException('Cancelled','AbortError');}
     function updateActions(){
         const ready=!!both()&&!busy;
+        history.hidden=!latest();history.disabled=!ready;
         hash.disabled=!ready||!visible.some(p=>p.left?.kind==='file'&&p.right?.kind==='file'&&!p.unsafe);
         preview.disabled=!ready||!picked.size;refresh.disabled=busy;
         applyRule.disabled=!ready;clear.disabled=!picked.size;
@@ -182,7 +190,7 @@ export function showDirectorySync(doc,{servers,server,path,rpc,size,changed}){
         check();for(const key of move)Object.assign(sides[key],next[key]);build();
     }
     function build(){
-        revision++;picked.clear();page=0;
+        revision++;picked.clear();retryOrigin=undefined;page=0;
         pairs=comparePairs(left.items,right.items,left.room?.local);
         byPath=new Map(pairs.map(r=>[r.path,r]));
         draw(true);
@@ -271,6 +279,50 @@ export function showDirectorySync(doc,{servers,server,path,rpc,size,changed}){
         }finally{draw();}
         msg(tr('已按 SHA-256 核对 ','Verified by SHA-256 · ')+want.length+tr(' 对文件。内容相同的已取消选择。',' pairs. Identical files were deselected.'));
     }
+    function showReport(){
+        const receipt=latest();
+        if(!receipt||busy)return;
+        const labels={completed:tr('已复制','Copied'),failed:tr('失败','Failed'),cancelled:tr('已停止','Stopped'),
+            unstarted:tr('未执行','Not started'),unknown:tr('待核实','Unconfirmed')};
+        const summary=Object.entries(labels).map(([key,label])=>{
+            const count=receipt.rows.filter(r=>r.status===key).length;
+            return count?label+' '+count:'';
+        }).filter(Boolean).join(' · ');
+        const dialogBox=dialog('ds-review',history.textContent,new Date(receipt.time).toLocaleString()+' · '+summary,panel);
+        const list=ref(el('div','ds-plan'),'sync-results'),intro=el('div');
+        if(!reports.durable)intro.append(el('p','rs-note',tr('无法保存到本机。此清单仅保留到关闭窗口。','Storage unavailable. This report is temporary.')));
+        if(receipt.issue)intro.append(el('p','rs-note rs-problem',text(receipt.issue)));
+        if(receipt.rows.some(r=>r.status==='unknown'))intro.append(el('p','rs-note',
+            tr('待核实项不会重试，请手动核对两侧文件。','Unconfirmed items are excluded. Check both sides manually.')));
+        for(const r of receipt.rows){
+            const line=el('article','ds-delta');line.dataset.status=r.status;
+            const detail=r.unverified?tr('复制后尚未通过复核','Copy not verified'):text(r.error||'');
+            line.append(el('strong','',labels[r.status]+(r.way==='right'?' →':' ←')),el('code','',r.path),el('small','',detail));
+            list.append(line);
+        }
+        const retry=btn(tr('重选未完成项','Reselect unfinished'),'sync-reselect',()=>{
+            dialogBox.panel.close();
+            void run(async()=>{
+                await load();check();
+                const selection=reselectSync(receipt,key(),byPath,shown);
+                for(const [path,way] of selection)picked.set(path,way);
+                retryOrigin=receipt;
+                query.value='';filter.value=picked.size?'checked':'all';draw(true);
+                const skipped=receipt.rows.filter(unfinished).length-picked.size;
+                msg(tr('已重新扫描并选择 ','Rescanned and selected ')+picked.size+
+                    tr(' 项。请重新预览并确认覆盖。',' items. Review again and approve replacements.')+
+                    (skipped?tr(' 因变化、隐藏或不可复制而排除：',' Changed, hidden or blocked: ')+skipped:''),!!skipped);
+            });
+        });
+        retry.disabled=!receipt.rows.some(unfinished);
+        const clearReport=btn(tr('移除清单','Remove report'),'sync-remove-report',()=>{
+            if(!win.confirm(tr('仅移除同步清单，不删除文件。继续？','Remove this report without deleting files?')))return;
+            reports.remove(receipt);retryOrigin=undefined;dialogBox.panel.close();updateActions();
+        },'plain');
+        intro.prepend(el('div','ds-roots'));
+        for(const side of [left,right])intro.firstChild.append(el('code','',side.name.textContent));
+        dialogBox.main.append(intro,list);dialogBox.actions.prepend(retry,clearReport);dialogBox.panel.showModal();
+    }
     async function plan(){
         const steps=[...picked].map(([name,way])=>stepFor(byPath.get(name),way));
         const r=await job('Preview',{...scope(),steps});
@@ -306,7 +358,25 @@ export function showDirectorySync(doc,{servers,server,path,rpc,size,changed}){
             if(!available||origin!==revision||busy||overwrite&&!permit.checked)return;
             const token=available;available=undefined;review.panel.close();
             void run(async()=>{
-                const result=await job('Apply',{plan:token});
+                const previous=latest(),receipt=startSync(key(),work,byPath,retryOrigin);
+                reports.save(receipt);retryOrigin=undefined;
+                if(previous&&previous.id!==receipt.id)reports.remove(previous);
+                let result;
+                try{result=await job('Apply',{plan:token});}
+                catch(error){
+                    // The backend returns per-item results after the first copy.
+                    // A rejected plan (e.g. expired) never entered that loop.
+                    if(error.rejected){
+                        const attempted=new Set(work.map(r=>r.path));
+                        for(const r of receipt.rows)if(attempted.has(r.path))r.status='unstarted';
+                    }
+                    receipt.issue=win.rdtFiles.note(error);reports.save(receipt);throw error;
+                }
+                recordApply(receipt,work,result);
+                const published=new Set(result.completed.map(r=>r.path));
+                for(const r of receipt.rows)if(published.has(r.path))r.unverified=true;
+                receipt.issue=tr('复制结果尚未复核。','Copy result not yet verified.');
+                reports.save(receipt);
                 const count=result.completed.length;
                 modified=modified||count>0;
                 const detail=' · '+count+' / '+work.length+(result.stoppedAt?' · '+result.stoppedAt+' · '+text(result.reason):'');
@@ -328,8 +398,11 @@ export function showDirectorySync(doc,{servers,server,path,rpc,size,changed}){
                 }catch(e){
                     picked.clear();draw();
                     const issue=stopped?tr('已停止复核','Verification stopped'):tr('未通过复核','Verification incomplete');
-                    msg(issue+detail+(stopped?'':' · '+text(e.message)),true);return;
+                    receipt.issue=issue+detail+(stopped?'':' · '+text(e.message));reports.save(receipt);
+                    msg(receipt.issue,true);return;
                 }
+                for(const r of receipt.rows)if(published.has(r.path))delete r.unverified;
+                receipt.issue='';reports.save(receipt);
                 msg(line,!!result.reason);
             });
         });

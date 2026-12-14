@@ -46,6 +46,7 @@ module.exports=async function workflows(ctx){
     if(test==='editor')return require('./editor-live.cjs')(ctx);
     if(test==='chain')return require('./chain-live.cjs')(ctx);
     if(test==='sync')return require('./sync-live.cjs')(ctx);
+    if(test==='logs')return require('./log-preview-live.cjs')(ctx);
     if(test!=='timeline')throw Error('Unknown workflow');
     const start=f.calls.length;
     const show=async()=>{

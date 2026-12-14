@@ -1,4 +1,5 @@
 import {dosOffset,dosValue} from './vasp-electronic-series.mjs';
+import {referenceComments} from './vasp-reference-health.mjs';
 
 const clean=value=>String(value ?? '').replace(/[\t\r\n]/g,' ');
 
@@ -8,6 +9,7 @@ export function originDosTable(model,grid='native') {
     const rows=model.dos.map(row=>({row,offset:dosOffset(row,model),index:0}));
     const labels=rows.map(({row})=>row.label+' ('+(row.unit || model.dosUnit)+')');
     const lines=['# DOS values as plotted; table_grid='+(grid==='first' ? 'first_series_linear' : 'native_union'),
+        ...referenceComments(model),
         '# energy_window_eV='+lo+','+hi,
         ...rows.map(({row,offset},i)=>'# column_'+(i+2)+'='+clean(labels[i])+'; source='+clean(row.source)+
             '; reference_eV='+offset+'; reference_source='+clean(row.reference?.source || model.reference.source)+

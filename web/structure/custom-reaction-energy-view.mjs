@@ -1,4 +1,5 @@
 import {researchUI,setNote,prettyNumber} from './research-ui.mjs';
+import {checkedReactionDraft,parseReactionDraft,reactionDraftKey,maxDraftBytes} from './custom-reaction-draft.mjs';
 import {calculateCustomReaction,customReactionDat,customReactionSvg,MAX_REACTION_STATES} from './custom-reaction-energy.mjs';
 
 export function showCustomReactionEnergy(doc,api,parent,openCO2RR) {
@@ -27,7 +28,7 @@ export function showCustomReactionEnergy(doc,api,parent,openCO2RR) {
             'Enter the state free energies or each step ΔG in eV. The first state is the reference. Include all species and reservoirs on a consistent basis yourself.'),
         chargeSettings);
     const template=btn(tr('CO₂RR 模板','CO₂RR template'),'custom-template',()=>{
-        if(dirty&&!win.confirm(tr('切换模板将丢弃当前未保存输入，继续？','Discard current unsaved inputs and open the template?')))return;
+        if(!canLeave())return;
         panel.close();openCO2RR();
     },'plain');
     actions.prepend(template);
@@ -49,6 +50,125 @@ export function showCustomReactionEnergy(doc,api,parent,openCO2RR) {
         'I verified state order, the reaction basis, required species and corrections'),confirm);
     data.append(tableBox,add,row(confirmation,plot),warning);
     main.append(prefs,data,results);
+    let lastSaved, draftChanged=false, exporting=false;
+    const draftStatus=ref(note('草稿仅自动保存在本机，重开自动恢复。','Drafts are saved locally and restored on reopen.'),'custom-draft-status');
+    draftStatus.setAttribute('role','status');
+    const file=input('file','custom-draft-file',{accept:'.json,application/json',hidden:true});
+    const exportDraft=btn(tr('导出草稿 JSON','Export draft JSON'),'custom-draft-export',async()=>{
+        if(exporting||!api.save)return;
+        const text=snapshot();if(!text)return;
+        exporting=true;exportDraft.disabled=true;
+        try{
+            const response=await api.save('reaction-draft.json',text+'\n');
+            if(!signal.aborted&&text===snapshot()){
+                if(response?.cancelled)setNote(draftStatus,tr('已取消导出，当前输入不变。','Export cancelled. Inputs unchanged.'));
+                else {dirty=false;setNote(draftStatus,tr('已导出草稿 JSON。','Draft JSON exported.'));}
+            }
+        }catch(e){if(!signal.aborted)setNote(draftStatus,ui.text(e.message),true);}
+        finally{exporting=false;exportDraft.disabled=false;}
+    },'plain');
+    exportDraft.hidden=!api.save;
+    const importDraft=btn(tr('导入草稿 JSON','Import draft JSON'),'custom-draft-import',()=>file.click(),'plain');
+    const clearDraft=btn(tr('新建路径','New path'),'custom-draft-new',()=>{
+        if(!win.confirm(tr('清除本机草稿和当前输入，重新开始？需要保留时请先导出 JSON。',
+            'Clear the local draft and current inputs? Export JSON first if you need a copy.')))return;
+        try{
+            const storage=win.localStorage;
+            if(storage.getItem(reactionDraftKey)!==lastSaved){conflict();return;}
+            storage.removeItem(reactionDraftKey);lastSaved=null;
+        }catch{unavailable();return;}
+        restore(initial);draftChanged=false;
+        setNote(draftStatus,tr('已清除本机草稿。','Local draft cleared.'));
+    },'plain');
+    const restoreDraft=btn(tr('恢复本机草稿','Restore local draft'),'custom-draft-restore',()=>recover(false),'plain');
+    prefs.append(row(restoreDraft,exportDraft,importDraft,clearDraft,file),draftStatus);
+
+    function snapshot(){
+        try{
+            if([...panel.querySelectorAll('input[type=number]')].some(n=>n.validity.badInput))throw Error('badInput');
+            return JSON.stringify(checkedReactionDraft({format:'MatHPC.custom-reaction',version:1,
+                mode:mode.value,useCHE:useCHE.checked,scale:scale.value,potential:potential.value,T:T.value,pH:ph.value,
+                states:items.map(({label,G,dG,pairs})=>({label:label.value,G:G.value,dG:dG.value,pairs:pairs.value}))}));
+        }catch{
+            setNote(draftStatus,tr('数值输入尚未完成，草稿未更新。请补全该值或留空。',
+                'Number unfinished. Complete it or leave it blank to save this draft.'),true);
+            return null;
+        }
+    }
+    function unavailable(){
+        setNote(draftStatus,tr('本机草稿存储不可用。关闭前请导出 JSON。','Local storage unavailable. Export JSON before closing.'),true);
+    }
+    function conflict(){
+        setNote(draftStatus,tr('另一窗口已更新草稿，未覆盖。请先导出当前 JSON，再恢复本机草稿。',
+            'Another window changed this draft. Export your JSON before restoring the local draft.'),true);
+    }
+    function autosave(){
+        const text=snapshot();
+        if(!text)return;
+        try{
+            const storage=win.localStorage;
+            if(storage.getItem(reactionDraftKey)!==lastSaved){conflict();return;}
+            if(lastSaved!==text)storage.setItem(reactionDraftKey,text);
+            lastSaved=text;dirty=false;
+            setNote(draftStatus,tr('草稿已自动保存在本机，重开自动恢复。','Draft auto-saved locally. It will reopen automatically.'));
+        }catch{unavailable();}
+    }
+    function restore(value){
+        mode.value=value.mode;useCHE.checked=value.useCHE;scale.value=value.scale;
+        potential.value=value.potential;T.value=value.T;ph.value=value.pH;
+        body.replaceChildren();items.length=0;activeId=0;
+        for(const state of value.states){
+            const item=addState(state.label);
+            for(const k of ['G','dG','pairs'])item[k].value=state[k];
+        }
+        renderRows();invalidate(false,false);dirty=false;draftChanged=true;
+    }
+    function replaceOK(){
+        return !draftChanged||win.confirm(tr('替换当前输入？如需保留，请先导出草稿 JSON。',
+            'Replace the current inputs? Export a JSON draft first to keep a copy.'));
+    }
+    function invalidDraft(){
+        setNote(draftStatus,tr('无法识别此草稿。请使用 MatHPC 反应路径 JSON；当前输入未替换。',
+            'Invalid MatHPC reaction draft JSON. Current inputs have not been replaced.'),true);
+    }
+    function recover(startup){
+        let text;
+        try{text=win.localStorage.getItem(reactionDraftKey);}
+        catch{unavailable();return;}
+        if(startup)lastSaved=text;
+        if(text===null){
+            if(!startup){
+                if(!replaceOK())return;
+                restore(initial);lastSaved=null;draftChanged=false;
+                setNote(draftStatus,tr('本机没有草稿，已重置为空白路径。','No local draft. Reset to an empty path.'));
+            }
+            return;
+        }
+        let value;
+        try{value=parseReactionDraft(text);}catch{invalidDraft();return;}
+        if(!startup&&!replaceOK())return;
+        restore(value);lastSaved=text;
+        setNote(draftStatus,tr('已恢复本机草稿，请重新核对后出图。','Local draft restored. Review the inputs before plotting.'));
+    }
+    file.onchange=async()=>{
+        const selected=file.files[0];file.value='';
+        if(!selected)return;
+        let value;
+        try{
+            if(selected.size>maxDraftBytes)throw Error('size');
+            value=parseReactionDraft(await selected.text());
+        }catch{if(!signal.aborted)invalidDraft();return;}
+        if(signal.aborted||!panel.open||!replaceOK())return;
+        restore(value);dirty=true;autosave();
+        if(!dirty)setNote(draftStatus,tr('已导入并保存在本机，请重新核对后出图。','Imported and saved locally. Review the inputs before plotting.'));
+    };
+    function canLeave(){
+        if(dirty)autosave();
+        return !dirty||win.confirm(tr('当前输入没能自动保存。仍要放弃并离开吗？取消后可导出草稿 JSON。',
+            'This draft was not saved. Discard the changes and leave? Cancel to export JSON.'));
+    }
+    actions.querySelector('[data-rs="close"]').onclick=()=>{if(canLeave())panel.close();};
+    panel.addEventListener('cancel',event=>{if(!canLeave())event.preventDefault();});
 
     function addState(label='') {
         if(items.length>=MAX_REACTION_STATES)return;
@@ -97,15 +217,16 @@ export function showCustomReactionEnergy(doc,api,parent,openCO2RR) {
         add.disabled=items.length>=MAX_REACTION_STATES;
     }
     function enable(){saveDat.disabled=saveSvg.disabled=!api.save||!result||saving;}
-    function invalidate(reordered=false) {
-        confirm.checked=false;dirty=true;result=undefined;results.replaceChildren();results.hidden=true;enable();
+    function invalidate(reordered=false,save=true) {
+        confirm.checked=false;result=undefined;results.replaceChildren();results.hidden=true;enable();
+        if(save){dirty=draftChanged=true;autosave();}
         setNote(warning,reordered===true&&mode.value==='step'?tr('顺序已变，请复核每个 ΔG 仍对应上一态到当前态。',
             'Order changed. Recheck each ΔG against the new preceding state.'):'');
     }
-    prefs.addEventListener('change',()=>{renderRows();invalidate();});
-    prefs.addEventListener('input',()=>invalidate());
+    prefs.addEventListener('change',e=>{if(e.target!==file){renderRows();invalidate();}});
+    prefs.addEventListener('input',e=>{if(e.target!==file)invalidate();});
     data.addEventListener('input',e=>{if(e.target!==confirm)invalidate();});
-    confirm.addEventListener('change',()=>{if(!confirm.checked&&result)invalidate();});
+    confirm.addEventListener('change',()=>{if(!confirm.checked&&result)invalidate(false,false);});
     function draw() {
         result=undefined;results.replaceChildren();results.hidden=true;enable();
         const isStep=mode.value==='step';
@@ -159,5 +280,6 @@ export function showCustomReactionEnergy(doc,api,parent,openCO2RR) {
         }finally{saving=false;enable();}
     }
     addState(tr('反应物','Reactants'));addState(tr('产物','Products'));
-    results.hidden=true;enable();panel.showModal();return panel;
+    const initial=parseReactionDraft(snapshot());
+    recover(true);results.hidden=true;enable();panel.showModal();return panel;
 }

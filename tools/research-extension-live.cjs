@@ -304,6 +304,14 @@ module.exports=async function researchExtension({assert,cdp,f,fs,path,demo,open,
                     if (action==='submitJob') return json({text:'Submitted batch job 17013',id:'17013'});
                 }
                 fixture.reads.push({action,args});
+                if (action==='jobReceipt')return json(fixture.identity);
+                if (action==='jobObservation')return json({state:'RUNNING'});
+                if (action==='watchJob')return json({watched:fixture.watched=[args]});
+                if (action==='pollWatches')return json({watched:fixture.watched||[],alerts:[]});
+                if (action==='jobHistory')return json({text:'17012|cu-relax|TIMEOUT|0:15|00:32:00|compute|1|16|node01|08:32:00'});
+                if (action==='jobDetail' && fixture.historical)return json({source:'sacct',text:'17012|TIMEOUT|0:15',accounting:{
+                    job:'17012',state:'TIMEOUT',reason:'TimeLimit',exit:'0:15',work:'/fixture',out:fixture.historical==='full'?out:'/fixture/%j.out'
+                }});
                 if (action==='jobs') return json({text:'17012|cu-relax|RUNNING|compute|1|node01|16|00:32:00|'});
                 if (action==='jobDetail' && args.id==='17012' && args.scheduler==='slurm') return json({
                     startMillis:1699998080000,text:'JobId=17012 JobName=cu-relax JobState='+fixture.jobState+
@@ -371,10 +379,48 @@ module.exports=async function researchExtension({assert,cdp,f,fs,path,demo,open,
         assert.equal(submitted.action,'submitJob');
         assert.equal(submitted.args.hash,reply.scriptHash);
         assert.ok(await disabled(r('submit')));
+        await seen(r('watch'));
+        assert.match(await text(r('record')),/17012.*resume-001.*17013/);
         await dismiss(modal);
         await click('#closeSheet');
         await gone('#jobActions');
         assert.deepEqual(await cdp.eval('fixture.reads.filter(c=>!["jobs","jobDetail","list","structureStat","structureChunk","structureClose"].includes(c.action))'),[]);
+        const records='.rs-restart-records[open]',line=k=>records+' [data-rs=restart-'+k+']';
+        await click('#jobRestarts');await seen(line('watch'));
+        assert.match(await text(line('record')),/CONTCAR → POSCAR.*NSW=10/);
+        await dismiss(records);
+        // Restore the pre-response lock to model renderer exit after dispatch.
+        await call((sid,path)=>{
+            const key='rdt-restart-v1:'+JSON.stringify([sid,path]),rec=JSON.parse(localStorage.getItem(key));
+            rec.status='uncertain';delete rec.job;localStorage.setItem(key,JSON.stringify(rec));
+            fixture.identity={directory:'/wrong',submittedAt:rec.attemptAt};
+        },sid,reply.path);
+        await click('#jobRestarts');await seen(line('candidate'));
+        await edit(line('candidate'),'17013');await click(line('verify'));
+        await wait('blocked restart identity','document.querySelector("[data-rs=restart-link-status]")?.textContent.includes("目录")');
+        assert.ok(await disabled(line('link')));
+        await call(path=>fixture.identity.directory=path,reply.path);
+        await click(line('verify'));await seen(line('link')+':enabled');
+        await edit(line('candidate'),'17014');assert.ok(await disabled(line('link')));
+        await edit(line('candidate'),'17013');await click(line('verify'));await seen(line('link')+':enabled');
+        await click(line('link'));await seen(line('watch'));
+        await click(line('watch'));await seen(line('watch')+':disabled');
+        assert.equal(await cdp.eval('fixture.watched[0].id'),'17013');
+        assert.equal((await calls()).length,4,'receipt recovery and watch never resubmit');
+        await dismiss(records);
+        await cdp.eval('fixture.historical="partial"');
+        await click('#historyJobs');await seen('#jobsResult button');await click('#jobsResult button');
+        await seen('#jobActions [data-rs=history-folder]');
+        assert.match(await text('#jobSnapshot'),/sacct/);assert.match(await text('#jobGrouped'),/TIMEOUT.*0:15.*TimeLimit/);
+        assert.equal(await cdp.eval('document.querySelectorAll("#jobActions button").length'),1);
+        assert.equal(await cdp.eval('document.querySelector("#jobProgress").childElementCount'),0);
+        await click('#closeSheet');await gone('#jobActions');
+        await cdp.eval('fixture.historical="full"');
+        await click('#jobsResult button');await seen('#jobActions [data-rs=history-output]');
+        assert.equal(await cdp.eval('document.querySelectorAll("#jobActions button").length'),2);
+        await click('#closeSheet');await gone('#jobActions');
+        assert.equal((await calls()).length,4);
+        assert.equal(await cdp.eval('fixture.reads.filter(c=>c.action==="watchJob").length'),1);
         await cdp.eval('fixture.restoreFetch()');
     }
 

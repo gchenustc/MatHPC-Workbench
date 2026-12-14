@@ -1,3 +1,4 @@
+import {occupancyKind,partialPageSize} from './partial-states.mjs';
 import {scanLines} from './md-stream.mjs';
 import {parseVasp} from './vasp.mjs';
 
@@ -507,18 +508,20 @@ export function fullOccupation(bands,noncollinear=false,weightedOnly=false){
 }
 export function observedGap(bands,path,{noncollinear=false,weightedOnly=false}={}) {
     const scope=path.kind==='line' ? '所绘 k 路径' : path.kind==='grid' ? '所采 k 点网格' : 'EIGENVAL 采样点';
-    const full=fullOccupation(bands,noncollinear,weightedOnly), tolerance=0.005;
+    const full=fullOccupation(bands,noncollinear,weightedOnly), partialStarts=[];
     let valence,conduction,direct,partial,partialCount=0;
     for (let k=0;k<bands.nk;k++) {
         if(weightedOnly&&bands.points[k][3]===0)continue;
         let atValence,atConduction;
         for (let spin=0;spin<bands.spin;spin++) for (let b=0;b<bands.nb;b++) {
             const i=k*bands.nb+b, e=bands.energies[spin][i], occupation=bands.occupations[spin][i];
-            if (occupation>=full-tolerance && occupation<=full+tolerance) {
+            const kind=occupancyKind(occupation,full);
+            if (kind==='full') {
                 if (!atValence || e>atValence.energy) atValence={energy:e,k:k+1,band:b+1,spin,occupation};
-            } else if (Math.abs(occupation)<=tolerance) {
+            } else if (kind==='empty') {
                 if (!atConduction || e<atConduction.energy) atConduction={energy:e,k:k+1,band:b+1,spin,occupation};
             } else {
+                if(partialCount%partialPageSize===0)partialStarts.push((k*bands.spin+spin)*bands.nb+b);
                 partialCount++;
                 partial ??= {energy:e,k:k+1,band:b+1,spin,occupation};
             }
@@ -530,7 +533,8 @@ export function observedGap(bands,path,{noncollinear=false,weightedOnly=false}={
             if (!direct || gap<direct.gap) direct={gap,valence:atValence,conduction:atConduction};
         }
     }
-    if (partial) return {scope,partial,partialCount,status:'存在部分占据，无法仅凭这些数据可靠划分带边。'};
+    if (partial) return {scope,partial,partialCount,partialStarts:Uint32Array.from(partialStarts),full,weightedOnly,
+        status:'存在部分占据，无法仅凭这些数据可靠划分带边。'};
     if (!valence || !conduction) return {scope,status:'采样中缺少可区分的价带顶或导带底。'};
     const gap=conduction.energy-valence.energy;
     if (gap<=1e-5) return {scope,status:'已占据和空态能量未显示正的分隔。'};

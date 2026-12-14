@@ -230,6 +230,9 @@ export async function nativeElectronic(p,io){
     if(soc)warnings.push('spinor');
     if(p.task==='bands')warnings.push('scfReference');
     const result={...model,source:p.eigenval||p.procar,data,gap,points:bands.points,spin:bands.spin};
+    // In partial cases the worker transfers the original typed buffers to
+    // support exact, paged state lookup. Never infer occupations from DOS.
+    if(gap.partialCount)result.partialBands=bands;
     if(p.linkDos&&dos&&p.task==='bands'){
         result.linked=dosFromFile(dos,[],false);
         result.dosName=p.doscar;

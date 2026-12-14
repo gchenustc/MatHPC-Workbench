@@ -70,6 +70,40 @@ test('Safe log detection and bounded local previews handle unknown names and UTF
     await fs.writeFile(file,'\0');
     await assert.rejects(rpc('localPreview',req));
 });
+test('Local log pages stay under 256 KiB and join UTF-8 safely; stale offsets fall back to a fresh tail',async t=>{
+    const {file,rpc,server,dir,workspace}=await demo(t);
+    const limit=256*1024,step=limit-3;
+    const read=(position,offset)=>rpc('localPreview',{server,path:'/log.lammps',position,offset,length:Number.MAX_SAFE_INTEGER});
+    for(const character of ['α','晶','🧪']){
+        const text='x'.repeat(step-1)+character+'分段\n'+'y'.repeat(limit)+'tail text';
+        await fs.writeFile(file,text);
+        const first=await read('start'),second=await read('offset',first.nextOffset),third=await read('offset',second.nextOffset);
+        assert.equal(first.offset,0);assert.equal(first.hasNext,true);assert.equal(second.hasNext,true);
+        assert.equal(first.text+second.text+third.text,text);
+        assert.equal(second.previousOffset,0);assert.equal(second.offset,first.offset+first.length);
+        assert.equal(third.hasNext,false);
+        const end=await read('end');
+        assert.ok(end.text.endsWith('tail text'));
+        for(const value of [first,second,third,end]){
+            assert.ok(value.length<=limit);assert.doesNotMatch(value.text,/�/);
+            assert.equal(value.fileId,first.fileId);
+        }
+    }
+    for(const offset of [-1,1.2,'20',2**53])await assert.rejects(read('offset',offset));
+    await assert.rejects(read('unsupported'));
+    await fs.writeFile(file,Buffer.from('氮').subarray(0,2));
+    const partial=await read('end');
+    assert.equal(partial.text,'');assert.ok(partial.partial);
+    await fs.appendFile(file,Buffer.from('氮').subarray(2));
+    assert.equal((await read('offset',1234)).text,'氮');
+    const other=path.join(dir,'new.txt');
+    await fs.writeFile(other,'new');
+    const picked=await workspace.select([other],'files');
+    await assert.rejects(rpc('localPreview',{...picked,path:'/log.lammps',position:'end'}));
+    await fs.rename(other,file);
+    const fresh=await read('end');assert.notEqual(fresh.fileId,partial.fileId);assert.equal(fresh.text,'new');
+    await fs.writeFile(file,'\0');await assert.rejects(read('end'));
+});
 test('Reopening LAMMPS analyses verifies the saved log, including edits behind an unchanged first row',async t=>{
     const {file,rpc,server}=await demo(t);
     const options={rpc,server,path:'/log.lammps',signal:new AbortController().signal};

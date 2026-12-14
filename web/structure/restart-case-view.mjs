@@ -1,4 +1,6 @@
 import {researchUI,setNote} from './research-ui.mjs';
+import {restartRecord} from './restart-lineage.mjs';
+import {restartCard} from './restart-lineage-view.mjs';
 import {restartRequest,previewRestartCase,createRestartCase,submitRestartCase} from './restart-case.mjs';
 
 export function mountRestartCase(doc,api,{main,entries,signal,controls}){
@@ -81,7 +83,13 @@ export function mountRestartCase(doc,api,{main,entries,signal,controls}){
         }catch(e){
             report(e.restart==='unknown'?tr('提交结果不确定。请在作业列表核对，勿重复提交。','Submission outcome unknown. Check the queue. Do not submit again.'):
                 tr('未发起新提交。请核对连接、已存提交记录和作业列表。','No new submission. Check the connection, submission record and queue.'),true);
-        }finally{waiting=false;sync();}
+        }finally{
+            waiting=false;sync();
+            try{
+                const record=restartRecord(api.storage,api.server,created.path);
+                if(record&&!signal.aborted)section.append(restartCard(doc,api,record,signal));
+            }catch{} // The pre-submit lock remains authoritative if local storage is unavailable.
+        }
     }
     tasks.oninput=minutes.oninput=()=>{if(!locked){invalidate();sync();}};
     accept.onchange=approval.onchange=sync;

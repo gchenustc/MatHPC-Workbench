@@ -171,6 +171,7 @@ public final class Bridge {
                 return Json.object().put("path", cached);
             }
             case "list": return list(p);
+            case "searchDirectory": return searchDirectory(p);
             case "fileSystemCapacity": return fileSystemCapacity(p);
             case "read": return read(p);
             case "structureRead": return structureRead(p);
@@ -360,6 +361,7 @@ public final class Bridge {
                     store.save();return state();
                 }
             }
+            case "jobReceipt": return jobReceipt(Json.opt(p,"server"),Json.opt(p,"scheduler"),Json.opt(p,"id"));
             case "jobObservation": return jobObservation(Json.opt(p,"server"),Json.opt(p,"scheduler"),Json.opt(p,"id")).json();
             case "backgroundJobs": store.db().put("backgroundJobs", Json.bool(p.get("enabled"))); store.save(); return state();
 
@@ -625,6 +627,28 @@ public final class Bridge {
         boolean noCache = Json.bool(p.get("nocache"));
         boolean remember = !Json.bool(p.get("noRecent"));
         return ssh.withSftpRead(srv, channel -> listResolved(channel, srv, channel.realpath(path), noCache, remember));
+    }
+
+    // This is an explicit read, not a larger listing. Never put a filtered result
+    // in listCache: later folder actions require the original directory scope.
+    private Object searchDirectory(LinkedHashMap<String,Object> p) throws Exception {
+        String server=Json.opt(p,"server"), path=Json.opt(p,"path");
+        if (!path.startsWith("/") || path.indexOf(0)>=0) throw new IOException("目录搜索需要已解析的绝对路径。");
+        String query=Json.opt(p,"query");
+        boolean hidden=Json.bool(p.get("hidden"));
+        DirectorySearch.validate(query);
+        return ssh.withSftpRead(server, channel -> {
+            String full=channel.realpath(path);
+            if (!path.equals(full) || !channel.stat(sftpLiteral(full)).isDir())
+                throw new IOException("目录路径已变化，请刷新后再搜索。");
+            DirectorySearch scan=new DirectorySearch(query,hidden);
+            channel.ls(sftpLiteral(full), (ChannelSftp.LsEntrySelector) entry -> {
+                SftpATTRS attrs=entry.getAttrs();
+                return scan.accept(entry.getFilename(),attrs.isDir(),attrs.isLink())
+                    ? ChannelSftp.LsEntrySelector.CONTINUE : ChannelSftp.LsEntrySelector.BREAK;
+            });
+            return scan.result(full);
+        });
     }
 
     private static final Pattern DF_ROW = Pattern.compile("^.+?\\s+(\\d+)\\s+(\\d+)\\s+-?\\d+\\s+(?:-?\\d+%|-)\\s+.+$");
@@ -1065,11 +1089,24 @@ public final class Bridge {
             r.put("offset", 0); r.put("length", bytes.length);
             return r;
         }
-        int length = TextPreview.readLength(size, offset);
-        byte[] bytes = length > 0 ? readAt(sftp, literalPath, offset, length) : new byte[0];
-        TextPreview.Slice slice = TextPreview.decode(bytes, size, offset);
+        TextPreview.Slice slice;
+        if(follow&&Json.bool(p.get("watch"))){
+            long prior=p.containsKey("watchSize")?Json.num(p.get("watchSize")):-1;
+            boolean changed=size==prior && p.containsKey("watchModified") &&
+                Json.num(p.get("watchModified"))!=(long)attrs.getMTime()*1000;
+            TextPreview.Watch tick=TextPreview.watch((at,n)->readAt(sftp,literalPath,at,n),size,
+                Json.bool(p.get("newOnly")),prior,Json.num(p.get("watchOrigin")),Json.opt(p,"watchProof"),changed);
+            slice=tick.page;
+            r.put("watchProof",tick.proof);r.put("watchOrigin",tick.origin);
+            r.put("watchStatus",tick.status);r.put("delta",tick.delta);r.put("text",tick.text);
+        }else{
+            int length=TextPreview.readLength(size,offset);
+            byte[] bytes=length>0?readAt(sftp,literalPath,offset,length):new byte[0];
+            slice=TextPreview.decode(bytes,size,offset);
+            r.put("text",slice.text);
+        }
         if (slice.text.indexOf('\0') >= 0) throw new Exception("此文件包含二进制内容，无法作为文本读取");
-        r.put("offset", slice.offset); r.put("length", slice.length); r.put("text", slice.text);
+        r.put("offset", slice.offset); r.put("length", slice.length);
         r.put("pageOffset", slice.pageOffset); r.put("nextOffset", slice.nextOffset); r.put("hasNext", slice.hasNext);
         if (!follow) recent(srv, path, false);
         return r;
@@ -1292,11 +1329,15 @@ public final class Bridge {
         String text;
         try { text = jobCmd(srv, scheduler, "detail", id); }
         catch (Exception e) {
+            if ("slurm".equals(scheduler) && SlurmHistory.expired(e.getMessage()))
+                return SlurmHistory.lookup(id,command->ssh.exec(srv,command,15000));
             if (!"pbs".equals(scheduler) || !validJobId(id, scheduler)) throw e;
             try { text = ssh.exec(srv, "qstat -xf " + Ssh.shellQuote(id)); }
             catch (Exception noHistory) { throw e; }
         }
-        JsonObject result = Json.object().put("text", text);
+        if ("slurm".equals(scheduler) && (text.trim().isEmpty() || (!text.contains("JobId=") && SlurmHistory.expired(text))))
+            return SlurmHistory.lookup(id,command->ssh.exec(srv,command,15000));
+        JsonObject result = Json.object().put("text", text).put("source","pbs".equals(scheduler)?"qstat":"scontrol");
         String local = schedulerStart(scheduler, text);
         if (!local.isEmpty()) {
             try {
@@ -1318,6 +1359,32 @@ public final class Bridge {
         return ssh.exec(srv, cmd);
     }
 
+    /** Read-only lookup. Do not accept a queue entry from another user or an ambiguous accounting row. */
+    private JsonObject jobReceipt(String srv, String scheduler, String id) throws Exception {
+        if(!("slurm".equals(scheduler)||"pbs".equals(scheduler))||!validJobId(id,scheduler)||id.length()>160)
+            throw new IOException("作业号格式无效");
+        String q=Ssh.shellQuote(id);
+        JobReceipt proof;
+        if("pbs".equals(scheduler)){
+            String text;
+            try{text=ssh.exec(srv,"qstat -f "+q,15000);}
+            catch(Exception expired){text=ssh.exec(srv,"qstat -xf "+q,15000);}
+            proof=JobReceipt.pbs(id,text);
+        }else{
+            String format="SLURM_TIME_FORMAT='%Y-%m-%dT%H:%M:%S' ",text="";
+            try{text=ssh.exec(srv,format+"squeue -h -r -u \"$(id -un)\" -j "+q+" -o '%i|%u|%V|%Z'",15000);}
+            catch(Exception expired){
+                if(!String.valueOf(expired.getMessage()).toLowerCase(Locale.ROOT).contains("invalid job id"))throw expired;
+            }
+            if(!text.trim().isEmpty())proof=JobReceipt.slurm(id,text,"squeue");
+            else proof=JobReceipt.slurm(id,ssh.exec(srv,format+"sacct -X -n -P -u \"$(id -un)\" -j "+q+
+                " -o JobID%160,User%160,Submit,WorkDir%4096",15000),"sacct");
+        }
+        if(proof==null)return Json.object();
+        // Interpret the scheduler timestamp in the server's time zone, not the PC's.
+        return proof.verified(ssh.exec(srv,"id -un && LC_ALL=C date -d "+Ssh.shellQuote(proof.submitted)+" +%s",15000));
+    }
+
     private final java.util.concurrent.atomic.AtomicBoolean pollInFlight = new java.util.concurrent.atomic.AtomicBoolean();
     private JsonObject pollWatches(boolean background) {
         ArrayList<Object> alerts=Json.array(),watched;
@@ -1335,24 +1402,27 @@ public final class Bridge {
                     if(background&&!Json.bool(store.db().get("backgroundJobs")))break;
                     if(!Json.opt(w,"outcome").isEmpty()&&!"ended".equals(Json.opt(w,"outcome")))continue;
                 }
-                try{
-                    JobObservation observed=jobObservation(connected,scheduler,id);
-                    if(observed.state.isEmpty()||!connected.equals(ssh.connectedId()))continue;
-                    boolean changed=false;
-                    synchronized(store){
-                        for(Object current:Json.asArr(store.db().get("watched")))if(current==watch){
-                            String before=Json.opt(w,"state"),oldOutcome=Json.opt(w,"outcome");
-                            if(before.equals(observed.state)&&oldOutcome.equals(observed.result))break;
-                            w.put("state",observed.state);w.put("outcome",observed.result);w.put("exit",observed.exit);
-                            if(!observed.result.isEmpty()&&oldOutcome.isEmpty()&&JobObservation.active(before,"pbs".equals(scheduler))
-                                &&Json.bool(store.db().get("jobNotifications"))){
-                                alerts.add(Json.object().put("id",id).put("scheduler",scheduler).put("outcome",observed.result));
-                            }
-                            store.saveSoon();changed=true;break;
+                JobObservation observed=JobObservation.UNKNOWN;
+                String fault="";
+                try{observed=jobObservation(connected,scheduler,id);}
+                catch(Exception error){fault=JobObservation.watchIssue(error);}
+                if(!connected.equals(ssh.connectedId()))continue;
+                boolean changed=false;
+                synchronized(store){
+                    for(Object current:Json.asArr(store.db().get("watched")))if(current==watch){
+                        String before=Json.opt(w,"state"),oldOutcome=Json.opt(w,"outcome"),oldIssue=Json.opt(w,"checkIssue");
+                        long previous=Json.num(w.get("verifiedAt")),now=System.currentTimeMillis();
+                        changed=JobObservation.recordWatch(w,observed,fault,now);
+                        if(changed&&!observed.result.isEmpty()&&oldOutcome.isEmpty()&&JobObservation.active(before,"pbs".equals(scheduler))
+                            &&Json.bool(store.db().get("jobNotifications"))){
+                            alerts.add(Json.object().put("id",id).put("scheduler",scheduler).put("outcome",observed.result));
                         }
+                        if(changed||!oldIssue.equals(Json.opt(w,"checkIssue"))||
+                            Json.num(w.get("verifiedAt"))/60000L!=previous/60000L)store.saveSoon();
+                        break;
                     }
-                    if(changed&&!background)event("notice","作业 "+id+" 状态："+observed.state);
-                }catch(Exception ignored){} // No transition on connection loss or a missing history row.
+                }
+                if(changed&&!background)event("notice","作业 "+id+" 状态："+observed.state);
             }
         } finally {pollInFlight.set(false);}
         synchronized(store){
@@ -2048,9 +2118,15 @@ public final class Bridge {
             requests.add(Json.object().put("server", srv).put("path", remote).put("target", target.toString()));
         }
         Files.createDirectories(folder);
-        for (LinkedHashMap<String,Object> request : requests) download(request);
+        // Preserve the request order. A fast worker may have emitted its final event
+        // before this RPC returns; the UI joins events to rows by ID, never by name.
+        ArrayList<Object> ids=Json.array();
+        for (LinkedHashMap<String,Object> request : requests) {
+            JsonObject queued=(JsonObject)download(request);
+            ids.add(queued.get("id"));
+        }
         // Each download now runs in the background; the UI follows them in 传输 → 进行中.
-        return Json.object().put("done", requests.size()).put("background", true);
+        return Json.object().put("done", requests.size()).put("background", true).put("ids",ids);
     }
 
     private Object exportSshConfig(LinkedHashMap<String,Object> p) throws Exception {

@@ -1,7 +1,8 @@
 import {fmt,infoFold,valuesTable} from './spectra-ui.mjs';
 import {gapDat,integralDat} from './native-electronic.mjs';
+import {partialStateList} from './partial-states.mjs';
 
-export function electronicChecks(ctx,out){
+export function electronicChecks(ctx,out,locate){
     const {ui,side,note}=ctx,{tr,el,ref}=ui;
     const {gap,points,fermi,refName,spin,data,warnings}=out;
     const card=ref(el('section','rs-card sp-inspect'),'calc-electron-info');
@@ -26,6 +27,10 @@ export function electronicChecks(ctx,out){
         rows.unshift([tr('部分占据态','Partial states'),gap.partialCount]);
     }else if(gap)summary=tr('采样未得到明确正带隙','No definite positive gap in the sample');
     card.append(el('h3','',summary),valuesTable(ui,rows,'calc-electron-values'));
+    if(gap?.partialCount&&out.partialBands&&locate){
+        const button=(label,action)=>ui.btn(label,'',action,'plain');
+        card.append(partialStateList({el,button,tr,locate})(gap,out.partialBands,fermi));
+    }
     if(gap)card.append(el('p','rs-sub',tr('仅考虑当前 k 点的占据数，跨自旋比较。带边相对 EF，不能据此证明全布里渊区带隙或允许跃迁。','Occupations on sampled k points, across spins. Edges are relative to EF. A full-zone gap or allowed transition cannot be established from these data alone.')));
     const messages={
         projection:tr('轨道投影依赖投影基组与半径，合计不一定等于总 DOS。VASP 5.4.4 使用 LORBIT ≥ 11 与 ISYM = 2 时，请复核分原子投影。','Site projections depend on basis and radius and need not sum to total DOS. Recheck site projections for VASP 5.4.4 with LORBIT ≥ 11 and ISYM = 2.'),

@@ -1,5 +1,20 @@
 // These are shortcuts to mounted tools, not alternate editors or exporters.
 // Keep original-frame analyses separate from local edits and pending previews.
+// Only foreground a panel or a button. Never dispatch a catalog id as an
+// action: even entries such as "export" and "batch" require a second click.
+const catalogPanels=Object.freeze({
+  recipes:'recipes',water:'waterLayer',preflight:'preflight',surface:'modeling',
+  adsorption:'adsorption',interface:'interfaceMatch',defects:'defects',doping:'doping',
+  atoms:'atoms',symmetry:'symmetry',measure:'measurement',appearance:'appearance',
+  recovery:'manageSessions',export:'frame',compare:'compare',events:'events',
+  network:'network',rdf:'rdf',msd:'msd',strain:'environment','per-atom':'lammpsProperties',
+  'vasp-input':'vaspButton','cp2k-input':'cp2kBuilderButton',batch:'campaignButton',
+  multiwfn:'electronic','powder-xrd':'powderXrd',slice:'section',image:'image',movie:'movie'
+});
+export function catalogPanel(id) {
+  return typeof id==='string' && Object.hasOwn(catalogPanels,id) ? catalogPanels[id] : null;
+}
+
 export function workbenchEntryPlan({
   frame,format,trajectory,count,draftView,edited,latticeConstraints,lammps,angstrom,
   changed,review,canBatch,canTrack,canMsd

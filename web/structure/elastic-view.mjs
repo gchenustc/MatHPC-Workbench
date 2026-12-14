@@ -1,6 +1,6 @@
 import {fmt,infoFold,valuesTable,dataTable} from './spectra-ui.mjs';
 import {directionElastic,elasticSections,elasticDat,sectionPlanes} from './elastic-tensor.mjs';
-import {number,fail} from './spectra-core.mjs';
+import {directionInput} from './elastic-direction-view.mjs';
 import {seriesColor} from './science-plot.mjs';
 import {elasticMap} from './elastic-map-view.mjs';
 
@@ -32,10 +32,7 @@ export function showElastic(ctx,out){
     angle.setAttribute('aria-label',tr('平面内角度','In-plane angle'));
     middle.append(row(el('h3','',tr('单晶方向响应','Single-crystal response')),field(tr('物理量','Quantity'),quantity)),
         slider,plot.box,el('p','rs-sub',tr('方向从平面第一轴转向第二轴，横向取同平面内再转 90° 的方向。横轴使用笛卡尔角度。','Rotate from the first Cartesian axis to the second. The transverse axis is 90° ahead in that plane.')));
-    const axis=input('text','el-axis',{value:'1 0 0',maxLength:100}),cross=input('text','el-cross',{value:'0 1 0',maxLength:100});
-    const custom=ref(el('p','sp-readout'),'el-point');
-    probe.append(el('h3','',tr('指定方向','Custom directions')),row(field(tr('加载方向 n','Load n'),axis),field(tr('横向 m','Transverse m'),cross)),
-        custom,el('p','rs-sub',tr('填入互相垂直的笛卡尔向量。非正交晶胞请先把晶向换算为笛卡尔坐标。','Supply perpendicular Cartesian vectors. Convert crystal directions to Cartesian coordinates first.')));
+    const directions=directionInput(ui,probe,pointValues),{custom}=directions;
     guide.append(el('h3','',tr('判读与局限','Interpretation')),
         el('p','rs-sub',tr('正定性只检验零初应力、三维体相的均匀小应变。高压下需另查应力修正，含真空层的薄膜不能直接套用体模量。','The test covers small homogeneous strain in 3D bulk at zero initial stress. Review stress corrections under pressure. Vacuum slabs require a different normalization.')),
         infoFold(ui,tr('计算约定','Conventions'),
@@ -48,8 +45,8 @@ export function showElastic(ctx,out){
     const map=btn(tr('三维方向图','3D response'),'el-3d',()=>mode(true),'plain');
     tabs.setAttribute('aria-label',tr('弹性视图','Elastic view'));tabs.append(flat,map);
     const selector=row(tabs,note);selector.classList.add('sp-el-selector');head.append(selector);
-    const globe=elasticMap(ctx,{refresh:exports,readAxis:()=>vector(axis),apply:(n,m)=>{
-        axis.value=n.join(' ');cross.value=m.join(' ');pointValues();
+    const globe=elasticMap(ctx,{refresh:exports,readAxis:directions.readAxis,apply:(n,m)=>{
+        directions.cartesian(n,m);
         probe.scrollIntoView({block:'nearest'});
     }});
     middle.after(globe.box);constants.before(globe.info);
@@ -74,17 +71,13 @@ export function showElastic(ctx,out){
         tools(names.map(([type,label])=>({filename:'elastic-'+type,label,
             make:()=>elasticDat(out.source,block,type,sections,point)})),model?()=>model:undefined);
     }
-    function vector(n){
-        const tokens=n.value.trim().split(/[\s,，]+/);
-        if(tokens.length!==3)fail('elasticVector');
-        return tokens.map(x=>number(x));
-    }
     function pointValues(){
         if(!result?.S)return;
         try{
-            point=directionElastic(result.S,vector(axis),vector(cross));
+            const {n,m,crystal}=directions.pair();
+            point={...directionElastic(result.S,n,m),crystal};
             custom.textContent=['E '+fmt(point.E)+' GPa','G '+fmt(point.G)+' GPa','ν '+fmt(point.nu),'β '+fmt(point.beta)+' TPa⁻¹'].join('  ·  ');
-        }catch{point=null;custom.textContent=errorOf({problem:'elasticVector'});}
+        }catch(e){point=null;custom.textContent=directions.error(e,errorOf({problem:'elasticVector'}));}
         custom.classList.toggle('sp-caution',!point);exports();
     }
     function read(){
@@ -113,6 +106,7 @@ export function showElastic(ctx,out){
     }
     function update(){
         block=out.blocks[Number(source.value)];result=block.result;
+        directions.setCell(block.directionCell);
         model=sections=point=undefined;
         tools();plot.set(null);matrix.replaceChildren();constants.replaceChildren();
         constants.hidden=probe.hidden=!result?.S;
@@ -152,6 +146,6 @@ export function showElastic(ctx,out){
             })));
         sections=elasticSections(result.S);pointValues();draw();
     }
-    axis.oninput=cross.oninput=pointValues;quantity.onchange=draw;angle.oninput=()=>{if(model){plot.clearPick();read();}};source.onchange=update;
+    quantity.onchange=draw;angle.oninput=()=>{if(model){plot.clearPick();read();}};source.onchange=update;
     update();
 }

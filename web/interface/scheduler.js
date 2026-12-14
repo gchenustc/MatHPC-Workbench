@@ -54,5 +54,27 @@
         return {rows,notes,truncated};
     }
     const actionable=(scheduler,id)=>(scheduler==='pbs'?pbsId:slurmId).test(String(id));
-    window.rdtScheduler=Object.freeze({status,parse,actionable});
+    // A watch may have an optimistic submission state but no scheduler observation yet.
+    function watchEvidence(w,connected,now=Date.now(),english=false){
+        const tr=(zh,en)=>english?en:zh;
+        const stamp=Number.isSafeInteger(w.verifiedAt)&&w.verifiedAt>0&&w.verifiedAt<=now?w.verifiedAt:0;
+        const terminal=!!w.outcome&&w.outcome!=='ended';
+        const expiresAt=stamp&&!terminal?stamp+90000:Infinity;
+        const problem=(!terminal&&(!connected||w.server!==connected)?'offline':w.checkIssue)||
+            (now>=expiresAt?'expired':'');
+        const reason=({
+            offline:tr('连接中断或未连接','Disconnected or not connected'),
+            permission:tr('无查询权限','Permission denied'),
+            missing:tr('未找到可核实的调度记录','No verified scheduler record'),
+            expired:tr('核实已过期','Check overdue'),
+            error:tr('检查失败','Check failed')
+        })[problem] || (problem?tr('检查失败','Check failed'):'');
+        const verified=!!stamp&&!!w.state&&!reason;
+        const label=verified?tr('已核实','Verified'):stamp&&w.state?tr('旧值','Last known'):tr('未核实','Unverified');
+        const at=stamp?new Date(stamp).toLocaleString(english?'en-GB':'zh-CN',{hour12:false}):tr('暂无','None');
+        const missing=!w.state?tr('缺少状态','State missing'):
+            w.outcome&&!w.exit?tr('缺少退出码','Exit code missing'):'';
+        return {verified,expiresAt:verified?expiresAt:Infinity,label,detail:[reason,missing,tr('上次核实：','Last verified: ')+at].filter(Boolean).join(' · ')};
+    }
+    window.rdtScheduler=Object.freeze({status,parse,actionable,watchEvidence});
 })();

@@ -5,7 +5,28 @@ const path=require('node:path');
 const vm=require('node:vm');
 const window={};
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../web/interface/scheduler.js'),'utf8'),{window});
-const {status,parse,actionable}=window.rdtScheduler;
+const {status,parse,actionable,watchEvidence}=window.rdtScheduler;
+test('watched jobs distinguish verified, old and missing data and expire without guessing an outcome',()=>{
+    const current={server:'s',state:'RUNNING',verifiedAt:179000};
+    const read=(fields={},server='s',now=180000)=>watchEvidence({...current,...fields},server,now,true);
+    assert.equal(read().label,'Verified');
+    assert.equal(read().expiresAt,269000);
+    assert.equal(read({},'s',269000).label,'Last known');
+    assert.equal(read({outcome:'completed'}).expiresAt,Infinity);
+    assert.equal(read({verifiedAt:undefined}).label,'Unverified');
+    assert.equal(read({state:''}).verified,false);
+    assert.match(read({state:''}).detail,/State missing/);
+    for(const [checkIssue,reason] of [['missing',/scheduler record/],['permission',/Permission/],['offline',/Disconnected/],['error',/Check failed/]]){
+        const row=read({checkIssue});
+        assert.equal(row.label,'Last known');assert.match(row.detail,reason);assert.match(row.detail,/Last verified/);
+    }
+    assert.equal(read({},'different').verified,false);
+    assert.match(read({},'s',270000).detail,/overdue/);
+    const end=read({state:'COMPLETED',outcome:'completed'},'',9999999);
+    assert.equal(end.verified,true);assert.match(end.detail,/Exit code missing/);
+    assert.equal(read({state:'F',outcome:'ended'},'').verified,false);
+    assert.equal(watchEvidence(current,'s',180000).label,'已核实');
+});
 test('Slurm queue and scheduler accounting preserve names, separate steps, messages and partial output',()=>{
     const line='41|simulation|A|RUNNING|compute|2|n[0-1]|32|10:02|N/A';
     const partial=parse(line+'\r\nnote from controller\n42|test|RUNNING|normal|2|n|16|00:02|N/A\n... (输出超过 4 MB，已截断)\n','slurm');

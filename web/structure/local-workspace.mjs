@@ -37,12 +37,77 @@ function button(text,fn,cls='small',icon) {
 function raw(tag,text,cls) {
     const el=node(tag,text,cls);el.dataset.rdtVerbatim='';return el;
 }
-function preview(container,name,value) {
-    const dialog=node('dialog',null,'local-preview'),bar=node('header',null,'row between');
-    bar.append(raw('strong',name),button('关闭',()=>dialog.close(),'small','close'));
-    dialog.append(bar);
-    if (value.truncated) dialog.append(node('p','仅预览文件开头的 256 KiB。','muted'));
-    dialog.append(raw('pre',value.text));
+function preview(container,name,value,read,t) {
+    const dialog=node('dialog',null,'local-preview local-log'),bar=node('header',null,'row between');
+    dialog.dataset.rdtVerbatim='';dialog.setAttribute('aria-label',name);
+    bar.append(raw('strong',name),button(t('关闭','Close'),()=>dialog.close(),'small','close'));
+    const controls=node('div',null,'row'),meta=node('p','','muted'),status=node('p');
+    const content=raw('pre',value.text),search=node('input'),searchBar=node('div',null,'row');
+    const feedback=node('span','','muted'),results=()=>{feedback.textContent='';hit=0;};
+    let busy=false,hit=0;
+    meta.dataset.log='range';status.dataset.log='status';status.setAttribute('role','status');
+    feedback.setAttribute('role','status');content.tabIndex=0;
+    function control(action,zh,en){
+        const b=button(t(zh,en),()=>go(action),'small plain');
+        b.dataset.log=action;controls.append(b);return b;
+    }
+    const start=control('start','开头','Start'),previous=control('previous','前一段','Previous');
+    const next=control('next','后一段','Next');control('end','末尾','End');control('refresh','刷新此段','Refresh segment');
+    function update(){
+        const {offset,length,size,pageOffset,hasNext}=value;
+        meta.textContent=t('只读 · 字节 ','Read-only · bytes ')+(length?(offset+1).toLocaleString()+'–'+(offset+length).toLocaleString():'0')+
+            ' / '+size.toLocaleString()+(value.truncated?t(' · 分段预览，每次最多 256 KiB',' · Segmented preview, up to 256 KiB'):'')+
+            (value.partial?t(' · 等待末尾字符写完',' · Incomplete final character'):'');
+        start.disabled=previous.disabled=!pageOffset;next.disabled=!hasNext;
+        status.hidden=!status.textContent;
+    }
+    async function go(action){
+        if(busy)return;
+        busy=controls.inert=searchBar.inert=true;
+        const position=['start','end'].includes(action)?action:'offset';
+        const offset=action==='previous'?value.previousOffset:action==='next'?value.nextOffset:value.pageOffset;
+        try{
+            const result=await read(position,offset);
+            if(!dialog.open||!container.isConnected)return;
+            const replaced=result.fileId!==value.fileId;
+            status.textContent=replaced?t('文件已替换。显示重新读取的片段。','File replaced. Showing a fresh segment.'):
+                result.size<value.size?t('文件已截断。显示重新读取的片段。','File truncated. Showing a fresh segment.'):
+                result.size===value.size&&(result.mtime!==value.mtime||result.offset===value.offset&&result.text!==value.text)?
+                    t('文件可能已重写。显示重新读取的片段。','File may have changed. Showing a fresh segment.'):'';
+            value=result;content.textContent=value.text;results();
+            content.scrollTop=action==='end'?content.scrollHeight:0;content.scrollLeft=0;
+        }catch(e){
+            if(!dialog.open)return;
+            status.textContent=t('读取失败。以下仍为上次片段：','Read failed. Still showing the previous segment: ')+
+                (window.rdtLocale?.text?.(e.message)||e.message);
+        }finally{
+            busy=controls.inert=searchBar.inert=false;update();
+        }
+    }
+    search.type='search';search.maxLength=512;search.placeholder=t('仅查找当前片段','Search this segment only');
+    search.setAttribute('aria-label',search.placeholder);
+    function find(){
+        if(busy)return;
+        const source=value.text,q=search.value;
+        if(!q)return;
+        const pattern=new RegExp(q.replace(/[.*+?^$()|[\]{}\\]/g,'\\$&'),'giu');
+        pattern.lastIndex=hit;
+        let match=pattern.exec(source);
+        const wrap=!match&&hit>0;
+        if(wrap)match=pattern.exec(source);
+        if(!match){feedback.textContent=t('本段未找到','No match in this segment');return;}
+        hit=match.index+match[0].length;
+        const mark=node('mark',match[0]);
+        content.replaceChildren(source.slice(0,match.index),mark,source.slice(hit));
+        mark.scrollIntoView({block:'center',inline:'center'});
+        feedback.textContent=(wrap?t('已回到本段开头 · ','Wrapped · '):'')+t('本段字符位置 ','Position in segment ')+(match.index+1);
+    }
+    search.oninput=()=>{results();if(content.querySelector('mark'))content.textContent=value.text;};
+    search.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();find();}};
+    const findNext=button(t('查找下一个','Find next'),find,'small');findNext.dataset.log='find';
+    dialog.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='f'){e.preventDefault();e.stopPropagation();search.focus();search.select();}};
+    searchBar.append(search,findNext,feedback);
+    dialog.append(bar,controls,meta,status,content,searchBar);update();
     dialog.onclose=()=>dialog.remove();
     container.append(dialog);dialog.showModal();
 }
@@ -127,6 +192,21 @@ export function mountLocalWorkspace(container,api) {
     function report(text,error=false) {
         status.hidden=!text;status.textContent=text;status.classList.toggle('issue',error);
     }
+    // Scope a shortcut to this chooser/listing. Never save it in localState or
+    // infer it later from a filename, a previous tab or the search text.
+    let clearHint=()=>{};
+    function showHint(row) {
+        const note=raw('p',null,'local-guide');
+        note.setAttribute('role','status');
+        note.dataset.localFeature=row.id;
+        const dismiss=button(t('关闭提示','Dismiss'),()=>clearHint(),'plain small','close');
+        note.append(raw('strong',t(...row.title)+' · '),t(...row.steps));
+        if(row.guide)note.append(' '+t(...row.guide));
+        note.append(' ',dismiss);
+        desk.before(note);
+        clearHint=()=>{note.remove();clearHint=()=>{};};
+        return note;
+    }
     function start(intent) {
         const empty=!state.room;
         clear.hidden=refresh.hidden=empty;
@@ -156,11 +236,12 @@ export function mountLocalWorkspace(container,api) {
     }
     async function choose(kind,intent,initial=false) {
         if (busy || !pick) return;
+        clearHint();
         lock(true);
         let opened=false,failure;
         try {
             const next=await pick(kind);
-            if (next?.cancelled || !next) return;
+            if (!root.isConnected || next?.cancelled || !next) return;
             if (next.error) throw Error(next.error);
             state.room=next.closed ? null : next;
             state.folder='/';state.filter='all';state.query='';state.choices.clear();opened=true;
@@ -172,6 +253,7 @@ export function mountLocalWorkspace(container,api) {
         }
     }
     async function load(dir,intent) {
+        clearHint();
         const room=state.room, current=++request;
         report('正在读取本地目录…');lock(true);
         try {
@@ -179,18 +261,26 @@ export function mountLocalWorkspace(container,api) {
             if (!root.isConnected || state.room!==room || request!==current) return;
             if (dir!==state.folder) {state.query='';state.filter='all';}
             state.folder=dir;
-            if(intent==='table' && room.kind==='files') {
+            const feature=intent && typeof intent==='object' ? intent : null;
+            const structure=feature?.target==='structure'||feature?.target==='trajectory';
+            if((intent==='table'||feature?.id==='plots'||feature?.id==='panels') && room.kind==='files') {
                 for(const item of result.entries) if(!item.dir && /\.(?:dat|csv|tsv|txt)$/i.test(item.name))
                     state.choices.set(api.join(dir,item.name),'table');
             }
             report(result.truncated ? '目录过大，仅列出前 20000 项。' :
                 result.skipped ? '已跳过链接、缺失或无法读取的文件。' : '');
-            draw(room,result.entries,result.truncated);
-            if(intent==='structure'&&room.kind==='files'&&!result.truncated){
+            const hint=feature && showHint(feature);
+            draw(room,result.entries,result.truncated,structure ? {hint,id:feature.id} : null);
+            if((intent==='structure'||structure)&&room.kind==='files'&&!result.truncated){
                 const row=result.entries.length===1?result.entries[0]:null;
                 if(row&&!row.dir&&api.structureFormat(row.name)){
                     // Parsing may fail after the listing succeeded. Keep the file and its other open modes usable.
-                    try {await api.open('structure',room.server,api.join(dir,row.name));}
+                    clearHint();
+                    try {
+                        const path=api.join(dir,row.name);
+                        if(feature)await api.open('structure',room.server,path,feature.id);
+                        else await api.open('structure',room.server,path);
+                    }
                     catch(e) {
                         if(root.isConnected&&state.room===room&&request===current)
                             report((e?.message||t('结构未能打开。','Could not open the structure.'))+' '+t('可在下方重试，或改用「文本预览」检查文件。','Retry from the list or select Text preview to inspect the file.'),true);
@@ -204,8 +294,9 @@ export function mountLocalWorkspace(container,api) {
             if (state.room===room && request===current) {desk.replaceChildren();report(e.message,true);}
         } finally {if (request===current) lock(false);}
     }
-    async function launch(room,path,kind,size) {
+    async function launch(room,path,kind,size,featureId) {
         if (busy) return;
+        clearHint();
         lock(true);report('');
         try {
             if(kind==='package'){
@@ -223,15 +314,17 @@ export function mountLocalWorkspace(container,api) {
             }
             if (kind==='preview' || kind==='detect') {
                 const value=await rpc('localPreview',{server:room.server,path});
-                if (!root.isConnected) return;
+                if (!root.isConnected || state.room!==room) return;
                 if (kind==='detect') kind=detectLocalLog(value.text);
-                if (kind==='preview') return preview(root,path.split('/').at(-1),value);
+                if (kind==='preview') return preview(root,path.split('/').at(-1),value,
+                    (position,offset)=>rpc('localPreview',{server:room.server,path,position,offset}),t);
             }
-            await api.open(kind,room.server,path);
+            if(featureId && kind==='structure')await api.open(kind,room.server,path,featureId);
+            else await api.open(kind,room.server,path);
         } catch (e) {report(e.message,true);}
         finally {lock(false);}
     }
-    function draw(room,entries,truncated) {
+    function draw(room,entries,truncated,hint) {
         const head=node('div',null,'local-head');
         const trail=node('nav',null,'local-trail');
         const home=button(room.label,()=>load('/'),'plain small','folderOpen');
@@ -278,7 +371,8 @@ export function mountLocalWorkspace(container,api) {
                 const path=api.join(state.folder,name);
                 const row=node('div',null,'local-row');
                 const mode=node('select');
-                const open=()=>dir ? load(path) : launch(room,path,mode.value,size);
+                const open=()=>dir ? load(path) : launch(room,path,mode.value,size,
+                    hint?.hint.isConnected && mode.value==='structure' ? hint.id : undefined);
                 const link=button('',open,'local-name plain',window.rdtDesk?.fileIcon(name,dir));
                 const format=api.structureFormat(name);
                 const type=dir ? 'DIR' : kind==='structure' ? ({'lammps-dump':'DUMP','lammps-data':'DATA'}[format] || format.toUpperCase()) :
@@ -302,6 +396,13 @@ export function mountLocalWorkspace(container,api) {
         search.oninput=filter.onchange=()=>{limit=100;update();};
         update();
     }
-    if (pick && ['files','folder'].includes(api.pickNow)) void choose(api.pickNow,undefined,true);
-    else {start();if(api.pickNow==='structure-hub')openStructureHub();}
+    if (pick && ['files','folder'].includes(api.pickNow)) void choose(api.pickNow,api.feature,true);
+    else {
+        start();
+        if(api.pickNow==='structure-hub')openStructureHub();
+        if(!pick && api.feature){
+            showHint(api.feature);
+            report(t('请在桌面程序中选择本地文件或目录。','Use the desktop app to choose local files or a folder.'),true);
+        }
+    }
 }

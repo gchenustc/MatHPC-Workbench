@@ -121,6 +121,17 @@ export async function traceBranch(data,qi,mi,options={},signal,progress){
         flagged:rows.filter(r=>r.flags.length).length,uncertain:rows.filter(r=>r.uncertain).length};
 }
 
+// The runner-up is a local comparison at a single q. It must not become
+// a new seed, alter any tracked row or change the exported branch.
+export function branchAlternative(data,result,row){
+    const index=row?.edge?.second;
+    const mode=data.qs[row?.qi]?.modes[index];
+    if(!mode || !Number.isInteger(index) || index===row.mi)return null;
+    const model=participationBasis(data,result.basis);
+    const {pr,share}=contributionSummary(mode.vector,model,result.sites,new Float64Array(3*model.n));
+    return {qi:row.qi,mi:index,thz:mode.frequency*result.scale,score:row.edge.runner,pr,share};
+}
+
 export function branchDat(result,name){
     const {rows,seed,first,last,segment,basis,sites,tolerance,scale,cutoff,margin,natom}=result;
     const notes=['MatHPC Workbench | '+name,

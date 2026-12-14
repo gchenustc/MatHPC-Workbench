@@ -138,9 +138,9 @@ export function showPhonons(doc,api,initial,direct){
         if(!mode || !viewport || signal.aborted || canvas.hidden || onlyDos)return;
         setPlaying(false);
         try{
-            const point=data.qs[qi];
-            showPhononMovie(ui,panel,signal,{mode,qi,mi,q:point.q.slice(),phase:angle,
-                frequency:point.modes[mi].frequency*scale,
+            const point=data.qs[qi],shownMode=branch.preview(qi,mi)??mi;
+            showPhononMovie(ui,panel,signal,{mode,qi,mi:shownMode,q:point.q.slice(),phase:angle,
+                frequency:point.modes[shownMode].frequency*scale,
                 amplitude:amplitude.valueAsNumber,speed:speed.valueAsNumber,
                 repeats:repeats.map(n=>n.valueAsNumber),arrows:arrows.checked,view:viewport.publicationView()});
             setNote(disabled,'');
@@ -162,7 +162,7 @@ export function showPhonons(doc,api,initial,direct){
             catch(e){setNote(notice,nameOf(e),true);}
         }:null});
     plot.box.before(participation.head);plot.box.after(participation.ranking);
-    const branch=branchPanel(ui,{signal,plot,selectMode,nameOf,
+    const branch=branchPanel(ui,{signal,plot,selectMode,nameOf,restoreMotion:()=>displayMotion(),
         state:()=>({data,qi,mi,scale,name:primaryName,unit:unit.value}),
         changed:()=>{
             updateTint();paint();exportsForView();
@@ -242,7 +242,7 @@ export function showPhonons(doc,api,initial,direct){
         const resume=playing;setPlaying(false);mode=null;review.hidden=true;
         try{
             if(!speed.checkValidity() || !amplitude.checkValidity() || !(speed.valueAsNumber>0) || !Number.isFinite(amplitude.valueAsNumber))throw Error(msg.amplitude);
-            mode=makePhononMode(data,qi,mi,repeats.map(n=>n.valueAsNumber));
+            mode=makePhononMode(data,qi,branch.preview(qi,mi)??mi,repeats.map(n=>n.valueAsNumber));
             const frame=mode.frame(0,0);
             try{bonds=findBonds(frame,new Map(),false).bonds;}catch{bonds=[];}
             canvas.hidden=motion.hidden=controls.hidden=false;
@@ -289,16 +289,19 @@ export function showPhonons(doc,api,initial,direct){
             iq.value=qi+1;im.value=mi+1;return;
         }
         qi=i;mi=j;iq.value=qi+1;im.value=mi+1;
-        const p=data.qs[i];
-        caption.textContent=readout(i,j);
-        position.textContent='q = ('+p.q.map(x=>fmt(x,6)).join(', ')+')'+(p.weight?'  ·  '+tr('权重 ','Weight ')+p.weight:'')+
-            (p.modes[j].frequency<0?'  ·  '+tr('虚频位移示意','Imaginary displacement'):'');
         flags.value=i+'-'+j;
-        motionData(fit);
+        displayMotion(fit);
         graph();
     }
+    function displayMotion(fit=false){
+        const p=data.qs[qi],j=branch.preview(qi,mi)??mi;
+        caption.textContent=(j===mi?'':tr('次选预览 · ','Runner-up preview · '))+readout(qi,j);
+        position.textContent='q = ('+p.q.map(x=>fmt(x,6)).join(', ')+')'+(p.weight?'  ·  '+tr('权重 ','Weight ')+p.weight:'')+
+            (p.modes[j].frequency<0?'  ·  '+tr('虚频位移示意','Imaginary displacement'):'');
+        motionData(fit);
+    }
     function pick({i,j,x}){
-        if(showTrack){branch.chartPick(j);return;}
+        if(showTrack){branch.chartPick(j,i);return;}
         if(showPR){participation.chartPick(j);return;}
         if(!data)return;
         if(!onlyDos){

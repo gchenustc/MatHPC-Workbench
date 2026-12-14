@@ -1,4 +1,6 @@
 import {sourceCheck} from './vasp-electronic-series.mjs';
+import {partialStateList} from './partial-states.mjs';
+import {afterReferenceRead,referenceReport} from './vasp-reference-health.mjs';
 
 export const baseName=path=>path.split('/').at(-1);
 export const companionPath=(path,name)=>path.slice(0,path.lastIndexOf('/')+1)+name+sourceSuffix(path);
@@ -27,7 +29,16 @@ export function mountElectronicAlignment({el,button,field,select,onChange,onLoad
     let groups=[], saved={}, evaluated=new Map();
     const warning=el('p','vout-caption','各算例可用自己的费米能或价带顶。用真空能级等公共基准时，分别填入每个算例的原始参考值。');
     const apply=button('读取各算例参考',()=>void onLoad());
-    panel.append(warning,rows,apply);
+    const english=()=>String(panel.ownerDocument.defaultView?.rdtLocale?.language||panel.ownerDocument.documentElement.lang||'').startsWith('en');
+    const tr=(zh,en)=>english()?en:zh;
+    const report=requested=>referenceReport(groups,get,english(),requested);
+    const summary=el('p','vout-caption electronic-reference-health');
+    summary.setAttribute('role','status');
+    function showReport(){
+        const counts=report();summary.textContent=counts.caption;
+        summary.classList.toggle('is-source-mismatch',Boolean(counts.stale||counts.missing));
+    }
+    panel.append(warning,summary,rows,apply);
     const defaultConfig={kind:'fermi',path:'',value:''};
     const config=key=>{
         const row=controls.get(key);
@@ -43,14 +54,26 @@ export function mountElectronicAlignment({el,button,field,select,onChange,onLoad
             choice.kind==='vacuum' ? '留空使用同算例 LOCPOT' : '留空使用同算例网格 DOSCAR';
         row.valueLabel.hidden=choice.kind!=='manual';row.vacuumLabel.hidden=choice.kind!=='vacuum';
         const ref=get(row.group.key);
-        row.status.textContent=ref ? (ref.error || 'E₀ = '+fmt(ref.offset)+' eV · '+ref.source+
-            (ref.note ? ' · '+ref.note : '')) : '待读取参考';
+        const previous=ref?.stale;
+        const staleLabel=ref?.accepted?tr('使用已确认的旧值','Using a confirmed previous value'):tr('旧值未使用','Previous value excluded');
+        row.status.textContent=ref ? (ref.error || (previous?staleLabel+' · ':'')+'E₀ = '+fmt(ref.offset)+' eV · '+ref.source+
+            (ref.note ? ' · '+ref.note : '')+(previous?' · '+ref.refreshError:'')) : tr('待读取参考','Reference pending');
+        row.status.classList.toggle('is-source-mismatch',Boolean(previous||ref?.error));
         row.status.title=ref?.source || '';
+        row.retry.textContent=tr('重试此算例','Retry this case');
+        row.retry.hidden=!previous&&!ref?.error;
+        row.accept.hidden=!previous;
+        row.accept.textContent=ref?.accepted?tr('停用旧值','Exclude previous value'):tr('确认使用旧值','Use previous value');
+        row.accept.setAttribute('aria-pressed',String(Boolean(ref?.accepted)));
     }
     function setGroups(next,{retain=false}={}) {
         for (const key of controls.keys()) saved[key]=config(key);
         groups=next;controls.clear();
-        evaluated=retain ? new Map(next.filter(group=>evaluated.has(group.key)).map(group=>[group.key,evaluated.get(group.key)])) : new Map();
+        // A data reload can change the file behind an identical path. Until
+        // its reference is reread, even a previously accepted value is stale.
+        const pending={error:tr('数据已重载，参考待复核。','Data reloaded. Recheck this reference.')};
+        evaluated=retain ? new Map(next.filter(group=>evaluated.has(group.key)).map(group=>
+            [group.key,afterReferenceRead(evaluated.get(group.key),pending)])) : new Map();
         rows.replaceChildren(...groups.map(group=>{
             const draft=saved[group.key] || defaultConfig, card=el('section','electronic-case-reference');
             const name=el('strong','',group.paths[0].split('/').filter(Boolean).slice(-2,-1)[0] || '/');
@@ -64,18 +87,26 @@ export function mountElectronicAlignment({el,button,field,select,onChange,onLoad
             const status=el('p','vout-caption');
             const pathLabel=field('参考文件路径',path),valueLabel=field('原始参考值 (eV)',value);
             const vacuumLabel=field('真空平台位置',vacuumSide);
-            const row={group,kind,path,value,status,pathLabel,valueLabel,vacuumSide,vacuumLabel,tolerance:draft.tolerance,
+            const retry=button(tr('重试此算例','Retry this case'),()=>void onLoad(group.key));
+            const accept=button(tr('确认使用旧值','Use previous value'),()=>{
+                const current=evaluated.get(group.key);
+                if(!current?.stale)return;
+                evaluated.set(group.key,{...current,accepted:!current.accepted});
+                renderRow(row);showReport();onChange();
+            });
+            retry.dataset.rs='reference-retry';accept.dataset.rs='reference-accept';
+            const row={group,kind,path,value,status,retry,accept,pathLabel,valueLabel,vacuumSide,vacuumLabel,tolerance:draft.tolerance,
                 minWidth:draft.minWidth,vacuumBounds:draft.vacuumBounds};
-            card.append(name,field('对齐基准',kind),pathLabel,valueLabel,vacuumLabel,status);
+            card.append(name,field('对齐基准',kind),pathLabel,valueLabel,vacuumLabel,status,retry,accept);
             controls.set(group.key,row);
             for (const node of [kind,path,value,vacuumSide]) node.addEventListener('change',()=>{
                 if (node!==value) row.vacuumBounds=undefined;
-                evaluated.delete(group.key);renderRow(row);onChange();
+                evaluated.delete(group.key);renderRow(row);showReport();onChange();
             });
             renderRow(row);
             return card;
         }));
-        apply.disabled=!groups.length;
+        apply.disabled=!groups.length;showReport();
     }
     function get(key) {
         const draft=config(key);
@@ -84,23 +115,25 @@ export function mountElectronicAlignment({el,button,field,select,onChange,onLoad
         return evaluated.get(key);
     }
     return {
-        panel,groups:()=>groups,config,get,setGroups,
+        panel,groups:()=>groups,config,get,setGroups,report,
+        refreshLanguage(){
+            for(const row of controls.values())renderRow(row);
+            showReport();
+        },
         result(key,value) {
-            const previous=evaluated.get(key);
-            if (value.error && Number.isFinite(previous?.offset))
-                value={...previous,note:'保留上次参考。'+value.error};
-            evaluated.set(key,value);renderRow(controls.get(key));
+            evaluated.set(key,afterReferenceRead(evaluated.get(key),value));
+            renderRow(controls.get(key));showReport();
         },
         chooseVacuum(key,path,axis,side,{tolerance,minWidth,bounds},ref) {
             const row=controls.get(key);
             if (!row) throw Error('请先加载要对齐的 EIGENVAL 或 DOSCAR。');
             row.kind.value='vacuum';row.path.value=path;row.vacuumSide.value=axis+':'+side;
             row.tolerance=tolerance;row.minWidth=minWidth;row.vacuumBounds=bounds;
-            evaluated.set(key,ref);renderRow(row);onChange();
+            evaluated.set(key,ref);renderRow(row);showReport();onChange();
         },
         setPending(pending) {
             apply.disabled=pending || !groups.length;
-            for (const row of controls.values()) row.kind.disabled=row.path.disabled=row.value.disabled=row.vacuumSide.disabled=pending;
+            for (const row of controls.values()) row.retry.disabled=row.accept.disabled=row.kind.disabled=row.path.disabled=row.value.disabled=row.vacuumSide.disabled=pending;
         },
         capture:()=>Object.fromEntries([...controls.keys()].map(key=>[key,config(key)])),
         restore(value) {
@@ -120,16 +153,20 @@ export function mountElectronicBandEdges({el,button,locate}) {
     const panel=el('details','electronic-card electronic-edges');
     const content=el('div','electronic-edge-content');
     const title=el('summary','','带边与带隙');
+    const tr=(zh,en)=>String(panel.ownerDocument.defaultView?.rdtLocale?.language||panel.ownerDocument.documentElement.lang||'').startsWith('en')?en:zh;
+    const partials=partialStateList({el,button,locate,tr});
     panel.append(title,content);panel.open=true;panel.hidden=true;
     return {panel,render(edges,band,path,offset,settings) {
         panel.hidden=!edges;
+        if (!edges?.partial)partials();
         if (!edges) {content.replaceChildren();return;}
         const tags=[edges.scope];
         if (Number.isFinite(settings?.smear)) tags.push('ISMEAR '+settings.smear);
         if (Number.isFinite(settings?.sigma)) tags.push('SIGMA '+fmt(settings.sigma)+' eV');
         title.textContent='带边与带隙'+(edges.gap ? ' · '+fmt(edges.gap)+' eV' : '');
         const pieces=[el('p','vout-caption',tags.join(' · '))];
-        if (edges.gap || edges.partial) {
+        if(edges.partial)pieces.push(partials(edges,band,offset));
+        if (edges.gap) {
             const table=el('table','electronic-edge-table');
             const head=el('thead'), headings=el('tr');
             for (const name of ['项目','能量 (eV)','采样点','']) headings.append(el('th','',name));
@@ -142,23 +179,20 @@ export function mountElectronicBandEdges({el,button,locate}) {
                     const tick=path.ticks.find(item=>item.x===path.positions[index.k-1]);
                     const spin=band.spin===2 ? (index.spin ? ' ↓' : ' ↑') : '';
                     sample='k'+index.k+(tick?.label ? ' '+tick.label : '')+' · 带 '+index.band+spin;
-                    if (index===edges.partial) sample+=' · 占据 '+fmt(index.occupation);
                 }
                 row.append(el('th','',label),el('td','',fmt(energy)),el('td','',sample));
                 const action=el('td');
                 if (index) action.append(button('定位',()=>locate(index)));
                 row.append(action);body.append(row);
             }
-            if (edges.gap) {
-                add('采样带隙（'+(edges.kind==='direct' ? '直接' : '间接')+'）',edges.gap);
-                if (edges.direct && edges.kind==='indirect') {
-                    add('最小直接隙',edges.direct.gap);
-                    add('最小直接隙 · 价带',edges.direct.valence.energy-offset,edges.direct.valence);
-                    add('最小直接隙 · 导带',edges.direct.conduction.energy-offset,edges.direct.conduction);
-                }
-                add('价带顶 (VBM)',edges.vbm-offset,edges.vIndex);
-                add('导带底 (CBM)',edges.cbm-offset,edges.cIndex);
-            } else add('首个部分占据点',edges.partial.energy-offset,edges.partial);
+            add('采样带隙（'+(edges.kind==='direct' ? '直接' : '间接')+'）',edges.gap);
+            if (edges.direct && edges.kind==='indirect') {
+                add('最小直接隙',edges.direct.gap);
+                add('最小直接隙 · 价带',edges.direct.valence.energy-offset,edges.direct.valence);
+                add('最小直接隙 · 导带',edges.direct.conduction.energy-offset,edges.direct.conduction);
+            }
+            add('价带顶 (VBM)',edges.vbm-offset,edges.vIndex);
+            add('导带底 (CBM)',edges.cbm-offset,edges.cIndex);
             table.append(body);pieces.push(table);
         }
         if (edges.status) pieces.push(el('p','vout-caption',edges.status+

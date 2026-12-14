@@ -68,6 +68,13 @@ const fresh=(now,then,limit)=>now?.size>0&&now.hash!==then?.hash&&now.modified>0
 const excerpt=s=>s.trim().split(/\r?\n/).slice(-8).map(v=>v.slice(0,320)).join('\n');
 async function observe(api,plan,node,signal){
     const sub=bind(api,plan,node),receipt=plan.receipts[node.id],{before,job}=receipt;
+    // A manually recovered ID may later be recycled. Re-check its identity before trusting the gate.
+    if(receipt.match){
+        const identity=await api.rpc('jobReceipt',{server:api.server,scheduler:plan.scheduler,id:job},signal);
+        if(!identity?.directory||!identity.submittedAt)return {state:'identityMissing'};
+        if(identity.directory!==sub.folder||identity.directory!==receipt.match.directory)return {state:'identityFolder'};
+        if(identity.submittedAt!==receipt.match.submittedAt)return {state:'identityTime'};
+    }
     const obs=await api.rpc('jobObservation',{server:api.server,id:job,scheduler:plan.scheduler},signal);
     const row={obs,state:reviewOutcome(node,obs)};
     if(!obs.outcome)return row;
@@ -94,8 +101,8 @@ async function observe(api,plan,node,signal){
     row.proof={products,job};
     if(node.gate==='job')return row;
     const log=await fingerprint(sub,regular(files,node.output,false),signal);
-    if(!log?.size)return {...row,state:'missing'};
-    if(!fresh(log,before.log,limit))return {...row,state:'stale'};
+    if(!log?.size)return {...row,state:'missing',detail:node.output};
+    if(!fresh(log,before.log,limit))return {...row,state:'stale',detail:node.output};
     row.proof.log=log.hash;
     const report=await readEvidence(sub,node.output,signal,{tail:true});
     if(report.binary||log.size!==report.size||log.modified!==report.mtime*1000)return {...row,state:'changed'};
@@ -197,13 +204,32 @@ export async function submitFlow(api,plan,prepared,signal,report=()=>{}){
     if(globalThis.navigator?.locks)return navigator.locks.request(savedFlowKey(api.server,plan.root),{signal},start);
     return start();
 }
-export async function associateFlow(api,plan,node,job,signal){
-    const r=plan.receipts[node.id];if(!r?.uncertain||!flowJob(job,plan.scheduler))flowError('receipt');
-    if(Object.values(plan.receipts).some(v=>v.job===job))flowError('receipt');
+// Compare submission, not execution start: queue time can be much longer than this window.
+const receiptWindow=120000;
+export async function reviewFlowReceipt(api,plan,node,job,signal){
+    const current=plan.receipts[node.id],{scheduler}=plan;
+    if(!current?.uncertain||!flowJob(job,scheduler)||Object.values(plan.receipts).some(v=>v.job===job))flowError('receipt');
+    const expected=bind(api,plan,node).folder;
+    const data=await api.rpc('jobReceipt',{server:api.server,scheduler,id:job},signal);
+    signal.throwIfAborted();
+    const directory=typeof data?.directory==='string'?data.directory:'';
+    const submittedAt=Number.isSafeInteger(data?.submittedAt)&&data.submittedAt>0?data.submittedAt:null;
+    const issue=!directory||!submittedAt||!Number.isSafeInteger(current.at)||current.at<=0?'identityMissing':
+        directory!==expected?'identityFolder':Math.abs(submittedAt-current.at)>receiptWindow?'identityTime':'';
+    return {job,scheduler,step:node.id,server:api.server,expected,attemptedAt:current.at,directory,submittedAt,issue};
+}
+export async function associateFlow(api,plan,node,job,signal,review){
+    const r=plan.receipts[node.id];
+    const checked=await reviewFlowReceipt(api,plan,node,job,signal);
+    if(checked.issue)flowError(checked.issue);
+    if(!review||!same(review,checked))flowError('changed');
     const result=await api.rpc('jobObservation',{server:api.server,scheduler:plan.scheduler,id:job},signal);
     if(!result?.state)flowError('receipt');
     signal.throwIfAborted();
-    plan.receipts[node.id]={...r,uncertain:false,job};
+    bind(api,plan,node);
+    if(r!==plan.receipts[node.id]||!r?.uncertain)flowError('changed');
+    const match={directory:checked.directory,submittedAt:checked.submittedAt};
+    plan.receipts[node.id]={...r,uncertain:false,job,match};
     try{storeFlow(api.storage,api.server,plan);}catch(e){plan.receipts[node.id]=r;throw e;}
     await watch(api,plan,node,job);
 }

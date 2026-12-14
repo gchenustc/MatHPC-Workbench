@@ -63,7 +63,8 @@
 }
 .electronic .electronic-checked-source strong { font-size:.79rem; }
 .electronic .electronic-checked-source small { font-size:.74rem; color:var(--muted); overflow-wrap:anywhere; }
-.electronic .electronic-checked-source small.is-source-mismatch { color:var(--warn,#9b6526); font-weight:650; }
+.electronic .electronic-checked-source small.is-source-mismatch,
+.electronic .vout-caption.is-source-mismatch { color:var(--warn,#9b6526); font-weight:650; }
 .electronic .electronic-dos-list { display:grid; gap:6px; }
 .electronic .electronic-dos-curve { min-width:0; padding:5px 7px; border:1px solid var(--vout-border); border-radius:6px; }
 .electronic .electronic-dos-curve summary { cursor:pointer; font-size:.8rem; overflow-wrap:anywhere; }
@@ -80,8 +81,13 @@
 }
 .electronic .electronic-case-reference strong { font-size:.82rem; overflow-wrap:anywhere; }
 .electronic .electronic-case-reference small { font-size:.75rem; color:var(--muted); }
-.electronic .electronic-case-reference .vout-field[hidden] { display:none; }
+.electronic .electronic-case-reference :is(.vout-field,button)[hidden] { display:none; }
+.electronic .electronic-case-reference .vout-caption { overflow-wrap:anywhere; }
+.electronic .electronic-case-reference button[aria-pressed="true"] { border-color:currentColor; }
 .electronic .electronic-edge-content { overflow-x:auto; }
+.electronic-partials .is-picked { background:color-mix(in srgb, #3997df 17%, transparent); }
+.electronic-partials .sp-table { max-height:20rem; overflow:auto; }
+.electronic-partials .electronic-edge-table { font-variant-numeric:tabular-nums; white-space:nowrap; }
 .electronic :is(.electronic-band-compare,.electronic-vacuum) .electronic-preview { border:1px solid var(--vout-border); }
 .electronic .electronic-comparison-info { display:grid; gap:4px; }
 .electronic .electronic-vacuum-chart { position:relative; cursor:crosshair; touch-action:none; }

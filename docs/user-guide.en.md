@@ -1,4 +1,4 @@
-# MatHPC Workbench 2.4.0 illustrated user guide
+# MatHPC Workbench 2.4.1 illustrated user guide
 
 [简体中文](使用手册.md) · **English** · [README](../README.md)
 
@@ -12,9 +12,9 @@ Use the language button at the top of Overview or go to **Settings → Appearanc
 
 ## Installation and updates
 
-This guide covers **2.4.0**. [Try the new workflows](#workflows-240) or [check for updates in the app](#updates-240). A push to the main branch updates the source and guide, not the stable release. Check the version and assets on [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases/latest). A source archive is not a Windows package.
+This guide covers the **2.4.1 source**. [Try the new workflows](#workflows-240) or [check for updates in the app](#updates-240). A push to the main branch updates the source and guide, not the stable release. Check the version and assets on [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases/latest). A source archive is not a Windows package.
 
-**Published download example: [2.3.0](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.3.0).** These links and checksums are for 2.3.0, not 2.4.0. For a later release, use that release’s matching package and checksum.
+**Published download example: [2.3.0](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.3.0).** These links and checksums are for 2.3.0, not 2.4.1. For a later release, use that release’s matching package and checksum.
 
 | Choose | Requirements | Start and remove |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
 12. [Elastic tensors and directional response](#elastic)
 13. [Phonon modes, branch tracking and thermal properties](#phonons)
 14. [COHP, periodic bond groups and A/B differences](#cohp)
-15. [2.4.0 workflows: from a crystal to a handoff](#workflows-240)
+15. [2.4.1 workflows: from a crystal to a handoff](#workflows-240)
    - [Build a crystal](#new-structure) · [Cu(111) recipe](#model-recipes) · [Safe restart](#restart-240)
 
 [Try three offline examples](examples/README.md) · [Install, update and uninstall](#upgrade)
@@ -1953,11 +1953,11 @@ Select **Plotted columns** or **All columns in segment**, then click **Export .d
 
 <a name="workflows-240"></a>
 
-## 15. Working through 2.4.0: from a crystal to a handoff
+## 15. Working through 2.4.1: from a crystal to a handoff
 
 For a first run, try [15.2](#new-structure) and [15.3](#model-recipes). Use the Cu template to cut a (111) slab, compare two vacuum placements and check the fixed atoms. No server or input files are needed.
 
-[Find a tool](#features-240) · [Build or import](#new-structure) · [Recipes](#model-recipes) · [Model checks](#model-checks) · [XRD and modes](#xrd-modes) · [NEB and thermal corrections](#vasp-prep) · [Adsorption and free energy](#surface-energy-240) · [Jobs and restarts](#restart-240) · [Stitching and handoff](#handoff-240)
+[Find a tool](#features-240) · [Build or import](#new-structure) · [Recipes](#model-recipes) · [Model checks](#model-checks) · [XRD and modes](#xrd-modes) · [NEB and thermal corrections](#vasp-prep) · [Adsorption and free energy](#surface-energy-240) · [Jobs and restarts](#restart-240) · [Stitching and handoff](#handoff-240) · [Resuming work](#review-240) · [Additional checks](#checks-241)
 
 <a name="features-240"></a>
 
@@ -2057,5 +2057,46 @@ Apply the change. Open **Export → Export preflight**, choose a close-contact t
 - **Trajectory:** In **Local → Stitch trajectories**, add 2–16 UTF-8 LAMMPS text dumps in time order, up to 16 MiB combined. Require unique positive integer IDs, matching column names and order, and consistent boundary flags. Choose **Check & preview**. Review retained frames, duplicates and gaps at each seam. Only verified continuous overlaps are removed. Steps are not shifted and missing frames are not interpolated. Check units and stride before saving a new trajectory or JSON report.
 - **Summaries only:** In **Case timeline → Research handoff**, read runs first to include final records. Review the file categories and summaries, then save a local ZIP. Raw calculation files are not included.
 - **Calculation files for the next stage:** In **Local → Calculation file handoff**, choose CONTCAR → static POSCAR or SCF CHGCAR → DOS. The latter requires the target POSCAR. Check species order, size and SHA-256 before saving a local ZIP. This does not modify originals or submit a job. Inspect files and case names before sharing.
+
+<a name="review-240"></a>
+
+### 15.10 Resume unfinished work
+
+Sections 15.10 and 15.11 describe the [2.4.1 source](source-changes-2.4.1.md), not the 2.3.0 downloads.
+
+**From search to the tool.** In the main window, press **Ctrl+K**, type `XRD` and press Enter. Choose a POSCAR, CIF or trajectory with a cell. The workbench reveals **Analysis → Structure → Powder XRD**. Check Å units and periodic boundaries on all three axes before starting a simulation yourself. If you select several files, open the intended structure in the list. For a folder, follow the instructions above the list to find the matching inputs. Buttons in **Features** follow the same route. Cancel the picker, dismiss the hint or open an unrelated file to clear this choice. Searching does not calculate, export or submit anything.
+
+![Quick access showing Powder XRD in the Local workspace before any file is chosen](images/feature-intent-en.png)
+
+**Modeling and analysis**
+
+- **Modeling recipes → Replay and preview:** compare cut offsets, top and bottom compositions, fixed counts, shortest distances and gaps along the normal. For example, fix two Cu(111) layers and sweep layer counts `4,1,5`. Change the failed second variant to `6` and select **Retry this model**. The other variants stay intact. Switching ExtXYZ/POSCAR reruns preflight on the actual export copies. Inspect warnings and unchecked items. Failed or blocked models cannot be exported. Explicitly exclude them to save the rest. The ZIP retains original indices and per-variant outcomes in `manifest.json`.
+- **Custom reaction free-energy diagram:** one draft autosaves locally, including state order, both G and ΔG columns, empty fields and CHE settings. Reopening restores inputs, not approval. Review them again before plotting. Use **Export draft JSON** for multiple versions or another machine. If storage fails or another window changes the draft, export your inputs before deciding whether to restore the local version.
+- **VASP electronic structure → Energy zero:** when aligning each case independently, review ready, stale and missing counts. Retry just the affected case. A stale value for the same reference is excluded by default. Confirm it explicitly to use it and reconfirm after a new failure. Check `case_reference_status` in DAT, Origin and comparison tables.
+- **Trajectory events:** when time stops increasing or steps go backwards, select a segment. Click a point to locate the original frame, or change frames on the main timeline to switch segments. DAT covers the selected segment; event XYZ includes the source frame and segment. In **MSD**, choose **Fit each curve automatically**. Check each interval, D, R² and neighboring windows. Fewer than nine points or failed growth or linearity checks prevent an automatic fit. For **Phonons → Branch tracking**, use **Runner-up motion** at a non-seed point on a continuous band path with eigenvectors. Comparing frequency and participation does not change the tracked branch or its DAT.
+
+**Check before retrying**
+
+- **Watched jobs** and job details show the last verification time. A disconnect, denied access or missing scheduler record does not imply completion. Cancellation and safe restart in details are disabled after a failed refresh. In **Jobs → Calculation workflows**, enter the candidate job ID and select **Check ownership**. Match the account, actual directory and submission time before confirming the link. Missing evidence leaves the job unverified. Restore missing outputs and select **Recheck after repair** to recheck the full workflow and clear old selections. No automatic resubmission or downstream launch occurs.
+- **Remote files:** return to the same server and folder in this session to restore the filter, sort, position and unchanged selections. Use **Show selected only** to review selections outside the filter. **Transfers → Active → Batch reports → Retry unfinished only** covers failed, cancelled and unstarted items. Resume paused transfers separately and verify unknown outcomes manually. Reselect upload originals by name, size and modification time, or choose a fresh download destination. Recheck conflicts.
+- **Two panes → Last sync report:** return to the same servers, paths and recursion setting. **Reselect unfinished** scans again. Check sources and destinations, preview the changes and confirm replacements before copying. Reports stay in this local app profile. Nothing retries automatically. Transfers and sync write to the destination you confirm.
+
+<a name="checks-241"></a>
+
+### 15.11 Check inputs and provenance before continuing
+
+**Find a file outside the listing.** In **Files**, a truncated folder shows **Partial folder listing**. The filter and sort operate only on the first 20,000 entries read. Enter a literal name fragment (up to 256 characters, no slash) and choose **Search more names**. This reads the current folder again, without recursion. It uses case-insensitive matching and follows the current dotfile setting. The scan checks up to 100,000 entries and returns up to 200 matches. If a limit, timeout or read failure interrupts it, no match is not proof of absence. Narrow the query or use **Go to path** with an absolute path. Search results open separately and do not change bulk selections.
+
+![Example: a folder at entry 20,001 appears in the separate search while the loaded list has no match](images/directory-search-en.png)
+
+**Check a log without assuming progress.** In **Local → Text preview**, move between chunks of up to 256 KiB, or jump to the end and refresh the current chunk. Ctrl+F searches just that chunk. A failed refresh leaves the previous text marked as old. In a remote reader, choose **Follow updates** for the latest 64 KiB or **New lines only** to start from your first check. Both are off by default. Click the active button to pause. About every five seconds the reader checks the header and retained tail, not the full file or inode. It stops on a suspected replacement, truncation, an unread gap over 64 KiB or a connection error. Reopen the tail to verify it. A new line is not a scheduler status.
+
+**Check an old job or restart.** If a Slurm job has left the live scheduler, **Jobs → History → Details** can show a unique terminal accounting record for the same user. Review source, state, exit code, signal and available paths. Missing or unresolved output paths are not guessed. History cannot cancel or restart a job. **Restart records** stores the original and new directories, child job, input mapping, settings and checksums in the local app profile by server. Watch the child or, for an uncertain receipt, check the candidate ID against the account, directory and submission time (within two minutes). Confirm the link separately. Missing evidence, including a missing timestamp, prevents linking. Recovery never resubmits.
+
+**Reuse a site without changing it.** In **Edit → Adsorption configurations**, select a conflict-free CO or CHO candidate, then send it to the recipe. This uses the current candidate, not every checked export. Replay before applying. Existing preparatory steps and batch settings stay in place when replacing the final adsorption step. Undo the transfer or keep only that step. A bound recipe checks the surface basis, supporting sites, periodic images and collisions. It stops on ambiguous or incompatible sites rather than substituting a new one. Switch to ordinal mode only if you want a single molecule with reset angles.
+
+**Resolve a trajectory seam.** In **Local → Stitch trajectories → Check & preview**, locate both segments at the first mismatch. Compare original frames, steps and, when available, atom rows and values. Compare coordinates by Cartesian distance and box components individually. Other fields require an exact match. A conflict blocks trajectory export. The optional JSON report omits full raw rows and full paths. Changing inputs, order or settings requires a fresh check.
+
+**Trace a scientific result.** In **COHP**, select a bin, then a member to inspect its signed integral, source and original spectrum. Shared A/B membership is labeled in the table. Export `cohp-bin-members` for review. In VASP and built-in electronic analysis, locate partially occupied states by k point, band and spin. Review the original and displayed energies; the gap is left undetermined. For elastic response, select a reference POSCAR/CONTCAR or use a uniquely associated direct lattice. Confirm the tensor axes match before entering a direction such as `[0 1 0]`. Inspect the Cartesian vector in Å and its unit vector. Conflicting or degenerate cells and nonperpendicular direction pairs are not silently corrected.
 
 [Back to contents](#contents) · [Check for updates](#updates-240)

@@ -5,6 +5,39 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const {createHash,randomUUID}=require('node:crypto');
 const block=1024*1024;
+// Reserve three bytes within the existing cap to finish a UTF-8 character
+// spanning two pages. Page navigation always uses the logical byte offset.
+const previewLimit=256*1024,previewStep=previewLimit-3;
+function previewOffset(args,size){
+    const position=args.position??'start';
+    if(position==='start')return 0;
+    if(position==='end')return Math.max(0,size-previewLimit);
+    if(position!=='offset'||!Number.isSafeInteger(args.offset)||args.offset<0)throw Error('无效的文本预览位置。');
+    return args.offset<size?args.offset:Math.max(0,size-previewLimit);
+}
+function previewPage(bytes,pageOffset,info){
+    const size=info.size,continuation=i=>(bytes[i]&0xc0)===0x80;
+    let start=0,end=bytes.length;
+    if(pageOffset)while(start<Math.min(3,bytes.length)&&continuation(start))start++;
+    if(pageOffset+bytes.length<size){
+        end=previewStep;
+        while(end<bytes.length&&continuation(end))end++;
+    }
+    // A writer can stop partway through a UTF-8 character at EOF.
+    if(end>start){
+        let lead=end-1;
+        while(lead>start&&end-lead<=3&&continuation(lead))lead--;
+        const b=bytes[lead],width=b>=0xc2&&b<=0xdf?2:b>=0xe0&&b<=0xef?3:b>=0xf0&&b<=0xf4?4:1;
+        if(end-lead<width)end=lead;
+    }
+    const hasNext=pageOffset+bytes.length<size;
+    const fileId=createHash('sha256').update([info.dev,info.ino,info.birthtimeMs].join(':')).digest('hex');
+    const view=bytes.subarray(start,end);
+    return {size,mtime:Math.trunc(info.mtimeMs),fileId,pageOffset,offset:pageOffset+start,length:view.length,
+        previousOffset:Math.max(0,pageOffset-previewStep),nextOffset:hasNext?pageOffset+previewStep:size,
+        hasNext,truncated:pageOffset>0||hasNext,partial:!hasNext&&pageOffset+end<size,
+        text:new TextDecoder('utf-8',{ignoreBOM:pageOffset!==0}).decode(view)};
+}
 const missing='本地文件不可用，请检查所选文件或重新选择目录。';
 const outside='只能读取所选目录内的普通文件或明确选中的文件。';
 const changed='轨迹源文件已变化，请重新打开后再读取。';
@@ -95,13 +128,13 @@ function createLocalWorkspace() {
             }
             const expected=range ? previous : {ino:info.ino,size,modified:info.mtimeMs};
             const check=stat=>{
-                const growth=args.allowGrowth && stat.size>expected.size && stat.mtimeMs>=expected.modified;
+                const growth=range && args.allowGrowth && stat.size>expected.size && stat.mtimeMs>=expected.modified;
                 if (stat.ino!==expected.ino || (!growth && (stat.size!==expected.size || stat.mtimeMs!==expected.modified))) throw Error(changed);
             };
             check(info);
             const digest=action==='structureDigest', preview=action==='localPreview';
-            const offset=action==='structureChunk' ? args.offset : 0;
-            const length=range ? args.length : preview ? Math.min(size,256*1024) : size;
+            const offset=action==='structureChunk' ? args.offset : preview ? previewOffset(args,size) : 0;
+            const length=range ? args.length : preview ? Math.min(size-offset,previewLimit) : size;
             if (range && (![length,offset].every(Number.isSafeInteger) || offset<0 || length<1 ||
                 offset+length>expected.size || !digest && length>block)) throw Error('无效的结构文件读取区间');
             if (!range && length>64*block) throw Error('单结构文本读取上限为 64 MiB。请用轨迹或日志分析打开大文件。');
@@ -120,6 +153,10 @@ function createLocalWorkspace() {
             if (digest) return {hash:hash.digest('hex')};
             if (range) return {bytes:new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.length)};
             if (bytes.includes(0)) throw Error('请选择文本格式的计算文件。');
+            if (preview){
+                if(rooms.get(server)!==room)throw Error(missing);
+                return previewPage(bytes,offset,info);
+            }
             return {text:new TextDecoder().decode(bytes,{stream:length<size}),size,mtime,truncated:length<size};
         } finally {await file.close();}
     }

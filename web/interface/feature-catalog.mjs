@@ -1,7 +1,7 @@
 // A local index, not a command interpreter. Only the shell owns navigation,
 // native file dialogs and workspace state. Search never invokes a callback.
 const pair=(zh,en)=>Object.freeze([zh,en]);
-// Guidance is optional and only shown inside the native disclosure.
+// The catalog and the one-shot chooser hint share the same bilingual guidance.
 const before=(zh,en)=>pair('准备：'+zh,'Before you start: '+en);
 const next=(zh,en)=>pair('下一步：'+zh,'Next: '+en);
 const feature=(id,target,zh,en,stepZh,stepEn,aliases='',guide=null)=>Object.freeze({
@@ -12,11 +12,11 @@ const group=(id,icon,zh,en,items)=>Object.freeze({id,icon,title:pair(zh,en),item
 export const featureGroups=Object.freeze([
     group('start','home','常用入口','Essentials',[
         feature('overview','home','概览与最近访问','Overview and recent items',
-            '查看关注的作业、常用目录、科研算例和最近下载。用「调整顺序」排列各分区。',
-            'Review watched jobs, favorites, research cases and downloads. Reorder the sections on Overview.','首页 dashboard 收藏 历史'),
+            '关注的作业显示上次核实时间；失联、无权限或未找到时，旧记录不代表已完成。可调整收藏、算例与下载的顺序。',
+            'Watched jobs show the last verification time. A stale entry after a disconnect, denied access or a missing record does not mean completion. Reorder favorites, cases and downloads.','首页 dashboard 收藏 历史'),
         feature('local','local','本地工作区','Local workspace',
-            '不连接服务器也能打开结构、轨迹和计算结果。按 Ctrl+K 查找当前页面的常用操作。',
-            'Explore structures, trajectories and results offline. Press Ctrl+K to find actions for the current page.','离线 快速前往 offline search'),
+            '本机可离线打开结构、轨迹和结果。按 Ctrl+K 搜索 XRD 等工具，选择匹配的文件后定位到面板；目录类工具显示下一步提示。在文件右侧选「文本预览」，可按片段查看开头或末尾。',
+            'Explore files offline. Press Ctrl+K and search for XRD or another tool. Choose a matching structure to reveal the panel, or a folder to see next steps. Choose Text preview beside a file to read chunks at the start or end.','离线 快速前往 offline search'),
         feature('new-structure','newStructure','新建结构','New structure',
             '本地 → 结构与轨迹 → 新建结构：可搜索全部 230 个空间群，选择 530 种 Hall 设定中的适用项，录入独立位点并预览，再另存 CIF 或 POSCAR。',
             'Local → Structures and trajectories → New structure: search all 230 space groups, set the intended Hall choice, enter independent sites and preview before saving CIF or POSCAR.','VESTA Hall 230 530 设置 原点 新建 晶体 晶胞 crystal cell fraction site template',
@@ -39,19 +39,19 @@ export const featureGroups=Object.freeze([
             '在「设置 → 添加服务器」填写地址、端口和用户名，选择密码或密钥登录。需要校园网络时先连接 VPN。',
             'In Settings → Add server, enter host, port and username. Choose password or key authentication. Connect to campus VPN if required.','超算 登录 连接 配置 ssh key password'),
         feature('remote','files','远程文件与收藏','Remote files and favorites',
-            '在「文件」选择服务器，进入目标目录。按 Ctrl+F 筛选，收藏常用目录后可从概览返回。',
-            'Select a server in Files and browse to a folder. Use Ctrl+F to filter, or add a favorite to revisit it from Overview.','SFTP SSH 查找 目录 传输 server'),
+            '选择服务器和目录。用 Ctrl+F 筛选，收藏常用目录。同一会话返回时恢复位置和未变项目的勾选；点「只看已选」核对筛选外的项目。超过 20,000 项只筛选已加载部分。输入名称后点「扩大名称搜索」重扫本目录（上限 100,000 项，显示 200 个匹配）。',
+            'Choose a server and folder. Filter with Ctrl+F or add a favorite. Return in the same session to restore your position and unchanged selections. Use Show selected only to review hidden selections. Above 20,000 entries the filter covers only loaded names. Enter a name and choose Search more names to rescan this folder (up to 100,000 entries and 200 results).','SFTP SSH 查找 目录 传输 server'),
         feature('queue','jobs','作业队列与历史','Queue and job history',
-            '在「作业」选择服务器和 Slurm 或 PBS，查询当前与历史作业，查看排队原因和资源分配。',
-            'In Jobs, select a server and Slurm or PBS. Query current or past jobs and inspect pending reasons and resource allocations.','超算 排队 状态 查询 运行 scheduler'),
+            '在「作业」选择服务器和 Slurm 或 PBS，查询当前与历史作业，查看排队原因和资源分配。当前 Slurm 记录过期时，只显示同账号唯一匹配的已结束历史记录；历史详情不可取消或重启。',
+            'In Jobs, select a server and Slurm or PBS. Query current or past jobs and inspect pending reasons and resource allocations. If live Slurm data expire, only a unique completed accounting record for the same user is shown. History is read-only.','超算 排队 状态 查询 运行 scheduler'),
         feature('terminal','terminal','SSH 终端','SSH terminal',
             '打开终端可能连接到当前服务器或恢复已有会话。先核对服务器和目录，再输入命令。',
             'Opening Terminal may connect to the selected server or resume a session. Check the server and path before entering commands.','远程 命令行 shell')
     ]),
     group('model','cube','结构建模','Modeling',[
         feature('recipes','structure','建模配方','Modeling recipes',
-            '编辑 → 建模配方：组合切面、真空、扩胞、固定和吸附等步骤。可设置或批量扫描切面偏移；结构可居中或放在底部。固定底层或中间，可按层数、原子比例或个数选取。保存含 recipe.json 的 ZIP，或改变单个参数批量生成结构。',
-            'Edit → Modeling recipes: combine cuts, vacuum, replication, constraints and adsorption. Set or sweep the cut offset. Center the slab or place it at the bottom; fix bottom or middle sites by layers, atom percentage or count. Save a ZIP with recipe.json or vary one parameter across a batch.','脚本 批量建模 切面偏移 终止层 底部 中间 固定 比例 原子数 slab matrix CO CHO placement middle percent termination cut offset',
+            '编辑 → 建模配方：组合切面、真空、扩胞、固定和吸附。扫描切面偏移，对比终止层、固定数、最近距离与导出体检。失败组可单独修正重试。ZIP 含 recipe.json 和各组记录。',
+            'Edit → Modeling recipes: combine cuts, vacuum, replication, constraints and adsorption. Sweep cut offsets, compare terminations, fixed sites, shortest distances and preflight. Retry a failed variant individually. The ZIP includes recipe.json and per-variant results.','脚本 批量建模 切面偏移 终止层 底部 中间 固定 比例 原子数 slab matrix CO CHO placement middle percent termination cut offset',
             before('先复制到工作副本。复用之前的步骤时，展开「导入或编辑配方 JSON」。',
                 'Create a working copy. To reuse previous steps, expand Import or edit recipe JSON.')),
         feature('water','structure','显式水层与电解质','Explicit water and electrolyte',
@@ -66,8 +66,8 @@ export const featureGroups=Object.freeze([
             '编辑 → 晶面建模：输入米勒指数，选择终止层并添加真空；也可用矩阵建立非对角超胞。',
             'Edit → Surface modeling: enter Miller indices, choose a termination and add vacuum, or use a matrix for a non-diagonal supercell.','切面 切割 晶面 slab hkl 扩胞'),
         feature('adsorption','structure','吸附构型生成','Adsorption configurations',
-            '编辑 → 吸附构型：在表面结构上选择候选位点，调整分子取向和高度，检查构型再导出。',
-            'Edit → Adsorption: choose candidate sites on a surface, adjust molecular orientation and height, then inspect the structures before export.','位点 顶位 桥位 空位 atop bridge hollow CO CHO slab'),
+            '编辑 → 吸附构型：在表面结构上选择候选位点，调整分子取向和高度，检查构型再导出。无冲突的 CO/CHO 候选可「带入建模配方」；先重放核对支撑原子，再导出。',
+            'Edit → Adsorption: choose candidate sites on a surface, adjust molecular orientation and height, then inspect the structures before export. Send the current conflict-free CO/CHO candidate to a modeling recipe. Replay to verify its supporting sites before exporting.','位点 顶位 桥位 空位 atop bridge hollow CO CHO slab'),
         feature('interface','structure','双材料界面匹配','Interface matching',
             '编辑 → 界面匹配：导入第二个表面，对比候选面内超胞的失配、应变与原子数。',
             'Edit → Interface matching: load a second surface and compare mismatch, strain and atom counts for in-plane supercells.','异质结 外延 epitaxy heterostructure',
@@ -102,16 +102,16 @@ export const featureGroups=Object.freeze([
     ]),
     group('trajectory','pulse','轨迹与动力学','Trajectories and MD',[
         feature('stitch','stitch','多段轨迹拼接','Stitch trajectories',
-            '本地 → 多段轨迹拼接：按顺序添加 LAMMPS 文本 dump，检查交界处的步号和重复帧，确认后另存。',
-            'Local → Stitch trajectories: add LAMMPS text dumps in order. Review step numbers and duplicate frames at each seam before saving a copy.','合并 拼接 续跑 merge join',
+            '本地 → 多段轨迹拼接：按顺序添加 LAMMPS 文本 dump，检查交界处的步号和重复帧，确认后另存。冲突时定位两段、核对原始行与差异，可另存 JSON 报告但不能保存轨迹。',
+            'Local → Stitch trajectories: add LAMMPS text dumps in order. Review step numbers and duplicate frames at each seam before saving a copy. On conflict, inspect both source segments and rows. Save a JSON report instead of a trajectory.','合并 拼接 续跑 merge join',
             before('每段都要有唯一的正整数原子 ID，且各段的原子列名和列顺序相同。',
                 'Use unique positive integer atom IDs in each segment and keep column names and order identical.')),
         feature('compare','trajectory','结构与轨迹对比','Compare structures or trajectories',
             '在结构工作台用 Ctrl+K 查找「结构对比」，加载另一份结构。核对原子配对后并排或叠加查看位移。',
             'Search for “compare” with Ctrl+K in the workbench. Load a second structure, check atom correspondence and compare side by side or overlaid.','原子映射 位移 RMS mapping reordered'),
         feature('events','trajectory','轨迹事件与迁移路径','Trajectory events and migration paths',
-            '在「分析」跟踪距离、键角和配位变化，定位成键或质子转移候选；用原子 ID 查看迁移轨迹线。',
-            'In Analysis, track distances, angles and coordination to locate candidate bond or proton-transfer events. Use atom IDs to follow migration paths.','质子转移 断键 迁移 路径 motion proton trajectory XDATCAR'),
+            '分析 → 轨迹事件与局部几何：跟踪距离、键角和配位。时间重复时先选重启段，再点曲线定位原始帧。当前段可导出 DAT；迁移路径按原子 ID 追踪。',
+            'In Analysis, track distances, angles and coordination. For repeated times, select a restart segment and click the plot to locate the original frame. Export that segment as DAT. Migration paths follow atom IDs.','质子转移 断键 迁移 路径 motion proton trajectory XDATCAR'),
         feature('network','trajectory','结构网络与演化','Structure networks and evolution',
             '分析 → 结构网络与演化：设置截断距离后检查分子、团簇和环。扫描轨迹查看成断键及寿命。',
             'Analysis → Structure networks and evolution: set bond cutoffs, inspect molecules, clusters and rings, or scan frames for bond changes and lifetimes.','分子识别 拓扑 成键 断键 团簇 环 ring bond lifetime'),
@@ -119,8 +119,8 @@ export const featureGroups=Object.freeze([
             '分析 → 相互作用：按元素对计算径向分布与配位数，或设置距离和角度阈值统计氢键。',
             'Analysis → Interactions: compute radial distribution and coordination by element pair, or set distance and angle cutoffs for hydrogen bonds.','径向分布函数 H-bond 氢键分析'),
         feature('msd','trajectory','MSD 与扩散系数','MSD and diffusion',
-            '在「分析」选择 MSD，核对原子、帧范围和时间步长，检查扩散拟合区间。',
-            'In Analysis, choose MSD. Check the atoms, frame range and time step, then review the interval used for the diffusion fit.','均方位移 diffusion coefficient',
+            '分析 → MSD：核对原子、帧范围和时间步长。点「逐条推荐并拟合」，核对每条曲线的区间、斜率和不适合拟合的原因。',
+            'Analysis → MSD: check atoms, frame range and time step. Request a fit for each curve, then review the interval, slope and reasons for any skipped fits.','均方位移 diffusion coefficient',
             before('至少选两帧。没有原子 ID 时，先核对各帧的原子顺序；多时间起点平均需要等间隔轨迹。',
                 'Select at least two frames. If IDs are absent, verify atom order. Multiple time origins require equal spacing.')),
         feature('strain','trajectory','局部晶型与应变','Local order and strain',
@@ -169,8 +169,8 @@ export const featureGroups=Object.freeze([
             '算例时间线 → 续算预演：选择相关输出，核对续算候选和缺失文件。预演不会提交作业。',
             'Case timeline → Restart preview: select the output and review candidates and missing files. A preview does not submit a job.','中断 恢复 续跑 重新提交 resubmit'),
         feature('reaction-free-energy','reaction','自定义反应自由能图','Custom reaction free-energy diagram',
-            '本地或多算例汇总 → 自定义反应自由能图：增删、排序反应态，按状态自由能或逐步 ΔG 绘图。可选 CHE 电位修正、CO₂RR 模板和 DAT/SVG 导出。',
-            'Local or Case summary → Custom reaction free-energy diagram: order states, enter G per state or ΔG per step, and export DAT/SVG. Optional CHE correction and a CO₂RR template.','CHE CO2RR Gibbs RHE SHE ZPE 催化 反应 自由能 电位',
+            '本地或多算例汇总 → 自定义反应自由能图：按状态 G 或逐步 ΔG 绘图。支持 CHE、CO₂RR 模板和 DAT/SVG。自动保存一份本机草稿，可导入导出 JSON；恢复后须重新核对。',
+            'Local or Case summary → Custom reaction free-energy diagram: use state G or step ΔG, optional CHE, CO₂RR and DAT/SVG. One local draft autosaves. Import or export JSON and recheck restored inputs.','CHE CO2RR Gibbs RHE SHE ZPE 催化 反应 自由能 电位',
             before('自定义路径需统一能量基准，手工计入气相、溶剂等参考；已是目标电位的 ΔG 不要重复修正。',
                 'Use consistent energy references, including the reservoirs. Do not apply CHE to ΔG values already corrected to the target potential.')),
         feature('adsorption-energy','folder','吸附能与位点排序','Adsorption energies and site ranking',
@@ -195,8 +195,8 @@ export const featureGroups=Object.freeze([
             '打开 log.lammps 或为文本日志选择 LAMMPS 分析，核对列映射、热力学曲线与对应轨迹。',
             'Open log.lammps or choose LAMMPS analysis for a text log. Check column mapping, thermo series and linked trajectories.','LAMMPS 输出 日志 结果检查 thermo'),
         feature('bands','folder','能带、态密度与有效质量','Bands, DOS and effective mass',
-            '打开 EIGENVAL、DOSCAR 或 PROCAR，查看轨道贡献。拟合方向有效质量时核对 KPOINTS、结构和能量参考。',
-            'Open EIGENVAL, DOSCAR or PROCAR to inspect orbital contributions. For directional mass, check KPOINTS, cell and energy reference.','VASP 电子结构 带隙 DOS PDOS BAND projections'),
+            '打开 EIGENVAL、DOSCAR 或 PROCAR。拟合有效质量前核对 KPOINTS 和晶胞。各算例独立对齐时可单独重试；读取失败的旧参考须确认后才入图。部分占据态可逐条定位到 k 点、能带和自旋；不据此判定带隙。',
+            'Open EIGENVAL, DOSCAR or PROCAR. Check KPOINTS and the cell for effective mass. When aligning each case independently, retry individual references and explicitly confirm stale values before plotting. Locate individual partially occupied states by k point, band and spin. No gap is inferred from them.','VASP 电子结构 带隙 DOS PDOS BAND projections'),
         feature('kpath','folder','布里渊区与 k 点路径','Brillouin zone and k paths',
             '材料分析 → 电子结构与弹性：选择晶胞和 KPATH.in，或输入分数坐标路径，核对第一布里渊区后导出。',
             'Materials analysis → Electrons and elasticity: select a cell and KPATH.in or enter fractional waypoints. Check the first Brillouin zone before export.','VASPKIT KPOINTS 高对称点 倒空间 reciprocal space'),
@@ -214,16 +214,16 @@ export const featureGroups=Object.freeze([
             '分析 → 相互作用 → 电子结构结果：在对应结构中导入原子电荷、临界点、键级或弱相互作用网格。',
             'Analysis → Interactions → Electronic structure results: import charges, critical points, bond orders or weak-interaction grids for the matching structure.','Multiwfn QTAIM IGMH RDG'),
         feature('elastic','folder','弹性张量与三维响应','Elastic tensor and 3D response',
-            '材料分析 → 电子结构与弹性：读取 OUTCAR 或 ELASTIC_TENSOR.in，检查稳定性，比较不同方向的弹性模量。',
-            'Materials analysis → Electrons and elasticity: load OUTCAR or ELASTIC_TENSOR.in. Check stability and compare directional moduli.','VASPKIT 杨氏模量 剪切 泊松比 刚度 Young modulus elasticity'),
+            '材料分析 → 电子结构与弹性：读取 OUTCAR 或 ELASTIC_TENSOR.in，检查稳定性，比较不同方向的弹性模量。指定晶向 [uvw] 前，核对晶胞与张量使用同一坐标系。',
+            'Materials analysis → Electrons and elasticity: load OUTCAR or ELASTIC_TENSOR.in. Check stability and compare directional moduli. Verify that the reference cell and tensor use the same axes before entering a crystal direction [uvw].','VASPKIT 杨氏模量 剪切 泊松比 刚度 Young modulus elasticity'),
         feature('work-function','folder','平面平均势与功函数','Planar potential and work function',
             '在 VASP 电子结构中展开「平面平均势与功函数」，核对同一计算的 LOCPOT、OUTCAR 和结构，再检查真空平台。',
             'Open Planar potential and work function in VASP electronic analysis. Match LOCPOT, OUTCAR and the structure from one run before checking the vacuum plateau.','VASPKIT 表面 真空能级 vacuum Fermi',
             next('缺费米能时仍可查看真空平台。要算功函数，在「功函数的 OUTCAR」选择同次静态计算的输出。',
                 'Without a Fermi level, inspect the vacuum plateau. For the work function, select the OUTCAR from the same static run.')),
         feature('cohp','folder','COHP 成键分析与分组','COHP bond groups',
-            '材料分析 → 化学键与 COHP：读取 LOBSTER 文件，按键长或位点分组，统一能窗和自旋后对比。',
-            'Materials analysis → Bonds and COHP: load LOBSTER files. Group bonds by length or site and compare at the same spin and energy window.','COHPCAR ICOHPLIST ICOHP Wannier 成键 反键',
+            '材料分析 → 化学键与 COHP：读取 LOBSTER 文件，按键长或位点分组，统一能窗和自旋后对比。点分段统计柱或「明细」查看逐键来源和积分，点行核对单键谱。',
+            'Materials analysis → Bonds and COHP: load LOBSTER files. Group bonds by length or site and compare at the same spin and energy window. Select a bin or Details to review bond sources and integrals. Select a row to inspect the original bond spectrum.','COHPCAR ICOHPLIST ICOHP Wannier 成键 反键',
             before('仅有 ICOHPLIST 可筛选并导出键表；比较分组能谱还需 COHPCAR 曲线。',
                 'With ICOHPLIST alone, filter or export bonds. For group spectra, include COHPCAR curves.')),
         feature('powder-xrd','structure','粉末 XRD 对比','Powder XRD comparison',
@@ -237,8 +237,8 @@ export const featureGroups=Object.freeze([
             before('先看所选模态是否含本征矢。仅有频率不能生成动画；虚频动画只演示位移方向。',
                 'Frequencies alone cannot animate a mode. Check for eigenvectors. Imaginary modes show displacement directions only.')),
         feature('phonon','folder','声子与动力学稳定性','Phonons and dynamical stability',
-            '打开 band.yaml、mesh.yaml 或 qpoints.yaml，定位虚频。有本征矢时可查看振型参与度和分支追踪。',
-            'Open band.yaml, mesh.yaml or qpoints.yaml to locate imaginary modes. With eigenvectors, review participation and trace branches.','Phonopy 声子谱 频率 振动 模式 eigenvector',
+            '打开 band.yaml、mesh.yaml 或 qpoints.yaml 定位虚频。有本征矢时查看参与率；在连续能带路径追踪分支，可预览次选振型，不改动主分支或 DAT。',
+            'Open band.yaml, mesh.yaml or qpoints.yaml to locate imaginary modes. With eigenvectors, review participation. On a continuous band path, preview a runner-up mode without changing the tracked branch or DAT.','Phonopy 声子谱 频率 振动 模式 eigenvector',
             next('缺少原胞或质量时，在「数据来源」关联同次计算的 phonopy.yaml，核对原子顺序与质量。',
                 'If cell or mass data are missing, link phonopy.yaml from the same run under Sources. Verify site order and masses.')),
         feature('qha','folder','力常数与热膨胀','Force constants and thermal expansion',
@@ -266,22 +266,22 @@ export const featureGroups=Object.freeze([
     ]),
     group('remote-tools','server','文件与作业','Files and jobs',[
         feature('transfer','transfers','传输队列与断点续传','Transfers and verified resume',
-            '先在「文件」上传或下载，再到「传输」查看队列、进度和记录。支持续传的文件可暂停并校验后恢复。',
-            'Start an upload or download in Files. Open Transfers for progress and history. Eligible files can be paused, verified and resumed.','传输管理 校验 SHA256 SFTP',
+            '上传或下载后查看「传输 → 进行中 → 批次清单」。可只重试未完成项，重新核对冲突；暂停项另走校验续传，结果未知时先人工核实。',
+            'After uploading or downloading, open Transfers → Active → Batch reports. Retry unfinished only and review conflicts again. Resume paused items separately and verify unknown outcomes manually.','传输管理 校验 SHA256 SFTP',
             next('在「可续传与待清理」找到暂停的文件，点「校验并续传」。普通下载不支持暂停。',
                 'Find the file under Paused and awaiting cleanup and choose Verify and resume. Regular downloads cannot pause.')),
         feature('sync','files','双栏同步与目录比较','Two-pane folder comparison',
-            '文件 → 双栏同步：选择两侧目录，比较差异及复制方向。执行前核对目标和覆盖清单。',
-            'Files → Two panes: select both folders, review differences and copy direction. Verify destinations and overwrites before applying.','同步 diff 校验 SFTP SHA256 sync'),
+            '文件 → 双栏文件与同步：选择两侧目录并核对复制方向。「上次同步清单 → 重选未完成项」会重新扫描，执行前仍须预览并确认覆盖。',
+            'Files → Two panes: choose both folders and verify direction. Last sync report → Reselect unfinished scans again. Preview the changes and confirm replacements before copying.','同步 diff 校验 SFTP SHA256 sync'),
         feature('editor','files','远程文本编辑与对比','Remote text editor and diff',
-            '在「文件」选择远程文本，打开「编辑文本」。用 Ctrl+F 查找、Ctrl+G 跳转；保存会写入远端。',
-            'Select a remote file and choose Edit text. Use Ctrl+F to find and Ctrl+G to jump. Saving writes to the server.','语法高亮 VASP CP2K LAMMPS shell 脚本 合并'),
+            '在「文件」选择远程文本，打开「编辑文本」。用 Ctrl+F 查找、Ctrl+G 跳转；保存会写入远端。远程阅读器可跟随末尾或只看新增行。文件变化异常时停止，重新核对末尾。',
+            'Select a remote file and choose Edit text. Use Ctrl+F to find and Ctrl+G to jump. Saving writes to the server. In the remote reader follow the tail or just new lines. Recheck the tail if monitoring stops after an unexpected change.','语法高亮 VASP CP2K LAMMPS shell 脚本 合并'),
         feature('progress','job','计算进度与异常诊断','Calculation progress and diagnostics',
             '作业 → 详情 / 操作 → 计算进度：先选定作业和输出，核对最近步号、时间估计和异常证据。',
             'Jobs → Details / Actions → Calculation progress: select a job and its output. Review the latest step, estimated time and diagnostic evidence.','Slurm PBS 作业状态 续算 失败 排错'),
         feature('safe-restart','job','安全续算到新目录','Restart safely in a new directory',
-            '作业 → Slurm 已结束的 VASP 作业 → 详情 → 安全续算。先核对 CONTCAR 和输入再创建不重名目录，提交仍需单独确认；原算例不改。',
-            'Jobs → stopped VASP job in Slurm → Details → Safe restart. Verify CONTCAR and inputs, create a fresh directory, then confirm submission separately. The source is untouched.','restart continue checkpoint CONTCAR VASP Slurm 新目录 检查点',
+            '作业 → Slurm 已结束的 VASP 作业 → 详情 → 安全续算。先核对 CONTCAR 和输入再创建不重名目录，提交仍需单独确认；原算例不改。「续算记录」可核对新目录和子作业，回执不明时核对归属再关联，不重投。',
+            'Jobs → stopped VASP job in Slurm → Details → Safe restart. Verify CONTCAR and inputs, create a fresh directory, then confirm submission separately. The source is untouched. Restart records link new folders and child jobs. Check ownership before linking an uncertain receipt. This does not resubmit the job.','restart continue checkpoint CONTCAR VASP Slurm 新目录 检查点',
             before('仅支持 IBRION 为 1、2 或 3 的离子弛豫，不适用于分子动力学。先核对副本的 NSW。',
                 'Only ionic relaxations with IBRION 1, 2 or 3 are supported, not molecular dynamics. Review NSW in the copy.')),
         feature('walltime-risk','job','作业时限预警','Job wall-time risk',
@@ -293,8 +293,8 @@ export const featureGroups=Object.freeze([
             before('SCF → DOS 要提供目标 POSCAR；弛豫 → 静态时可选优化前 POSCAR 对照元素顺序。',
                 'For SCF → DOS, provide the target POSCAR. For relaxation → static, the original POSCAR is an optional species reference.')),
         feature('workflow','jobs','计算流程与依赖作业','Calculation workflows',
-            '作业 → 计算流程：选服务器、脚本和前后依赖，确认收敛要求。进入页面不会自动提交。',
-            'Jobs → Calculation workflow: select a server, scripts and dependencies. Review convergence requirements. Opening the page does not submit jobs.','Slurm PBS 依赖 任务链 作业提交 批量'),
+            '作业 → 计算流程：设置脚本、依赖和收敛要求。提交结果不明时先「核对归属」，确认后关联；补齐输出后点「修复后复核」。不会自动重投或放行下游。',
+            'Jobs → Calculation workflows: set scripts, dependencies and convergence checks. For an uncertain submission verify ownership before linking. Recheck repaired outputs; downstream steps stay gated and jobs are not resubmitted automatically.','Slurm PBS 依赖 任务链 作业提交 批量'),
         feature('usage','jobs','核时统计','Core-hour usage',
             '在「作业」选择服务器和调度系统，设置统计日期范围，查阅可核对的 CPUTime 记录。',
             'In Jobs, choose the server, scheduler and date range to review reported CPUTime records.','Slurm PBS 资源用量 CPU hours accounting')
@@ -365,13 +365,15 @@ function resolve(row,options,en){
     const tag=fallback ? en?'Via page':'从页面进入' : en?enTag || 'Direct':zhTag || '直接打开';
     const label=fallback ? en?enFallback:zhFallback : en?enButton:zhButton;
     let note='';
-    if(action==='localFiles'){
+    if(useAction && (row.target==='structure' || row.target==='trajectory')){
+        note=en ? 'Choose one matching file to reveal the tool. If you choose several, open the intended structure from the list.' : '选一个匹配的文件即可定位工具。若选择多个，请从列表打开目标结构。';
+    }else if(action==='localFiles'){
         note=en ? 'In Local, choose files, then click a file name in the list to open it.' : '在「本地」选好文件后，点击列表中的文件名打开。';
     }else if(fallback && action==='localFolder'){
         note=en ? 'In Local, choose the case folder first.' : '先在「本地」点击「选择算例目录」。';
     }
     return {tag,label,note,id:useAction ? action : page,
-        run:useAction ? ()=>options.actions[action]() :
+        run:useAction ? ()=>action==='localFiles' || action==='localFolder' ? options.actions[action](row) : options.actions[action]() :
             typeof options.navigate==='function' ? ()=>options.navigate(page) : null};
 }
 

@@ -63,6 +63,71 @@ test('Conflicting overlaps cannot drop custom values; step and segment are repor
     await blocked(dump(0,10),frame(10,{x:3}),'position');
     await blocked(dump(0,10),frame(20,{columns:'id type x y z c_new'}),'columns');
 });
+test('First conflict points to the retained source, exact large IDs, physical lines and original tokens',async()=>{
+    const [{previewStitch,stitchReady}]=await modules;
+    const input=files(dump(0,10,20),dump(10,20),frame(10,{custom:'other',reverse:true})+frame(20));
+    input[0].name='C:\\private\\first.dump';input[2].name='/local/restart.dump';
+    const before=structuredClone(input),{report,blob,excerpts}=previewStitch(input);
+    assert.deepEqual(input,before);
+    assert.equal(blob,null);
+    assert.equal(stitchReady(report,{units:true,gaps:true}),false);
+    const c=report.conflict.comparison;
+    assert.equal(c.column,'c_value');
+    assert.equal(c.rule,'exact-token');
+    assert.deepEqual([c.left.segment,c.left.name,c.left.frame,c.left.step,c.left.atomId,c.left.value],
+        [1,'first.dump',2,10,'9007199254740993','keep']);
+    assert.deepEqual([c.right.segment,c.right.name,c.right.frame,c.right.step,c.right.atomId,c.right.value],
+        [3,'restart.dump',1,10,'9007199254740993','other']);
+    assert.equal('tolerance' in c,false);
+    assert.equal('difference' in c,false);
+    for(const [key,i] of [['left',0],['right',2]]){
+        assert.equal(input[i].text.split('\n')[c[key].line-1],excerpts[key][1]);
+        assert.match(excerpts[key][1],/^9007199254740993 /);
+    }
+    assert.doesNotMatch(JSON.stringify(report),/private|\/local|9007199254740993 2 2 1 0/);
+});
+test('Geometry diagnostics compare the real Cartesian norm or box component, never single-axis tolerances',async()=>{
+    const pair=await blocked(dump(0,10),frame(10,{x:2.0000008,y:1.0000008,reverse:true}),'position');
+    const c=pair.comparison;
+    assert.equal(c.column,'x, y');
+    assert.deepEqual(c.left.value,[2,1,0]);
+    assert.deepEqual(c.right.value,[2.0000008,1.0000008,0]);
+    assert.equal(c.rule,'cartesian-distance');
+    assert.equal(c.tolerance,1e-6);
+    assert.ok(c.difference>c.tolerance&&c.difference<1.14e-6);
+    const scaled=x=>frame(10,{x,columns:'id type xs ys zs c_value'});
+    const {comparison:scaledConflict}=await blocked(scaled(.2),scaled(.2000005),'position');
+    assert.equal(scaledConflict.column,'xs');
+    assert.deepEqual(scaledConflict.left.tokens,[{name:'xs',value:'0.2'}]);
+    assert.deepEqual(scaledConflict.right.tokens,[{name:'xs',value:'0.2000005'}]);
+    assert.equal(scaledConflict.left.value[0],2);
+    assert.ok(Math.abs(scaledConflict.difference-5e-6)<1e-12);
+    const image=ix=>frame(10,{columns:'id type x y z c_value ix iy iz'})
+        .replace('0 0 0 A','0 0 0 A 0 0 0').replace('0 keep','0 keep '+ix+' 0 0');
+    const {comparison:unwrapped}=await blocked(image(0),image(1),'position');
+    assert.equal(unwrapped.column,'ix');
+    assert.equal(unwrapped.rule,'unwrapped-distance');
+    assert.equal(unwrapped.difference,10);
+    const {comparison:box}=await blocked(frame(0),frame(0,{size:11}),'box',{tolerance:0});
+    assert.deepEqual([box.column,box.left.value,box.right.value,box.difference,box.tolerance],['BOX BOUNDS · a.x',10,11,1,0]);
+    assert.equal('atomId' in box.left,false);
+});
+test('Exact fields remain strict across TIME, token formatting, identity and schema changes',async()=>{
+    const exact=await blocked(frame(0,{custom:'1.0'}),frame(0,{custom:'1.00'}),'properties',{tolerance:20});
+    assert.deepEqual([exact.comparison.left.value,exact.comparison.right.value,exact.comparison.difference],['1.0','1.00',0]);
+    assert.equal('tolerance' in exact.comparison,false);
+    for(const [opts,code,column] of [[{type:3},'identity','type'],[{id:'9007199254740994'},'identity','id'],
+        [{columns:'id type x y z c_new'},'columns','ITEM: ATOMS #6'],[{units:'real'},'units','UNITS']]){
+        const {comparison}=await blocked(dump(0,10),frame(10,opts),code);
+        assert.equal(comparison.column,column);
+        assert.deepEqual([comparison.left.frame,comparison.right.frame],[2,1]);
+        assert.equal('difference' in comparison,false);
+        assert.equal('tolerance' in comparison,false);
+    }
+    const {comparison}=await blocked(frame(0,{time:1}),frame(0,{time:2}),'time');
+    assert.deepEqual([comparison.column,comparison.difference,comparison.rule],['TIME',1,'exact']);
+    assert.equal('tolerance' in comparison,false);
+});
 test('Identity, duplicate IDs, boundary flags, declared units and counts are mandatory checks',async()=>{
     await blocked(frame(0),frame(10,{id:'9007199254740992'}),'identity');
     await blocked(frame(0),frame(10,{type:4}),'identity');

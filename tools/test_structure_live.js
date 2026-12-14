@@ -739,6 +739,8 @@ async function exercise(cdp, f) {
             tabs.every(tab=>tab.width>0 && tab.left>=tools.left && tab.right<=tools.right+1 && tab.bottom<innerHeight-100);
     })()`;
 
+    if (process.env.RDT_DIRECTORY_SEARCH_ONLY==='1') return require('./directory-search-live.cjs')({cdp,wait,assert,click,sid,screenshot});
+    if (process.env.RDT_DYNAMICS_ONLY==='1') return require('./dynamics-review-live.cjs')({cdp,wait,nav,assert,click,button,set,saves});
     if (process.env.RDT_NEW_STRUCTURE_ONLY==='1') return require('./new-structure-live.cjs')({cdp,f,wait,nav,assert,click});
     if (process.env.RDT_ARTIFACT_HANDOFF_ONLY==='1') return require('./artifact-handoff-live.cjs')({cdp,f,wait,nav,assert});
     if (process.env.RDT_RELEASE_ABOUT_ONLY==='1') return require('./release-about-live.cjs')({cdp,f,wait,nav,assert});
@@ -793,7 +795,7 @@ async function exercise(cdp, f) {
             await wait('file scope','document.querySelectorAll(".local-row").length===2');
             await click('#localFolder');await ready();
             if (process.env.RDT_PHASE3_ONLY==='1') {
-                await require(process.env.RDT_WORKBENCH_TIPS_ONLY==='1' ? './workbench-tips-live.cjs' : process.env.RDT_RECIPE_REGIONS_ONLY==='1' ? './next-modeling/recipe-regions-live.cjs' : process.env.RDT_RESEARCH_EXTENSION_ONLY==='1' ? './research-extension-live.cjs' : process.env.RDT_REACTION_FREE_ENERGY_ONLY==='1' ? './reaction-free-energy-live.cjs' : process.env.RDT_WALLTIME_ONLY==='1' ? './job-walltime-live.cjs' : process.env.RDT_ADSORPTION_ENERGY_ONLY==='1' ? './adsorption-energy-live.cjs' : process.env.RDT_PHONON_MOVIE_ONLY==='1' ? './phonon-movie-live.cjs' : process.env.RDT_NEXT_MODELING_ONLY==='1' ? './next-modeling/modeling-acceptance-live.cjs' : process.env.RDT_MODELING_ONLY==='1' ? './structure-modeling-live.cjs' : process.env.RDT_UPGRADES_ONLY==='1' ? './upgrades-live.cjs' : process.env.RDT_FLOWS_ONLY ? './workflows-live.cjs':'./research-live.cjs')({fs,path,assert,cdp,click,open,wait,screenshot,button,clickText,set,atomTableTab,setRanges,nav,
+                await require(process.env.RDT_FEATURE_INTENT_ONLY==='1' ? './feature-intent-live.cjs' : process.env.RDT_WORKBENCH_TIPS_ONLY==='1' ? './workbench-tips-live.cjs' : process.env.RDT_RECIPE_REGIONS_ONLY==='1' ? './next-modeling/recipe-regions-live.cjs' : process.env.RDT_RESEARCH_EXTENSION_ONLY==='1' ? './research-extension-live.cjs' : process.env.RDT_REACTION_FREE_ENERGY_ONLY==='1' ? './reaction-free-energy-live.cjs' : process.env.RDT_WALLTIME_ONLY==='1' ? './job-walltime-live.cjs' : process.env.RDT_ADSORPTION_ENERGY_ONLY==='1' ? './adsorption-energy-live.cjs' : process.env.RDT_PHONON_MOVIE_ONLY==='1' ? './phonon-movie-live.cjs' : process.env.RDT_NEXT_MODELING_ONLY==='1' ? './next-modeling/modeling-acceptance-live.cjs' : process.env.RDT_MODELING_ONLY==='1' ? './structure-modeling-live.cjs' : process.env.RDT_UPGRADES_ONLY==='1' ? './upgrades-live.cjs' : process.env.RDT_FLOWS_ONLY ? './workflows-live.cjs':'./research-live.cjs')({fs,path,assert,cdp,click,open,wait,screenshot,button,clickText,set,atomTableTab,setRanges,nav,
                     demo,back,f,sid,refOutcar,outcarStep,testOutcar,cp2k:cp2kFiles[cp2kLog],lammps:lammpsTranscript});
                 return;
             }

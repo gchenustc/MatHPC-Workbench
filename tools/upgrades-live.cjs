@@ -74,6 +74,7 @@ module.exports = async function upgrades({fs,path,assert,cdp,click,open,wait,dem
     const output = await cdp.eval('fixture.download');
     assert.ok(output.name && !['first.dump','second.dump'].includes(output.name));
     assert.deepEqual([...output.text.matchAll(/^ITEM: TIMESTEP\r?\n(\d+)/gm)].map(m => Number(m[1])),[0,10,20]);
+    await require('./stitch-conflict-live.cjs')({call,click,wait,assert,cdp,dump,get});
     await close('.rs-stitch');
 
     // #3. Log evidence alone cannot authorize a restart. No checkpoint is present.

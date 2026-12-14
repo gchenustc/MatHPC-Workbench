@@ -46,8 +46,8 @@ export async function trajectoryEvents(read,settings,{signal,onProgress}={}) {
     const time=clock==='frame' ? index+1 : clock==='step' ? frame.step*dt :
       !frame.lammps && finite(frame.time) ? frame.time : cp2kTime(frame.title);
     if (!finite(time)) throw Error('第 '+(index+1)+' 帧没有所选时间信息。');
-    const row={index,step:frame.step,time};
-    const reset=last && time<=last.time;
+    const reset=last && (time<=last.time || (Number.isSafeInteger(last.step) && Number.isSafeInteger(frame.step) && frame.step<last.step));
+    const row={index,step:frame.step,time,segment:(last?.segment ?? 1)+(reset ? 1 : 0)};
     if (reset) {stable=pending=undefined;row.breakBefore=true;}
     if (kind==='coordination') {
       const neighbors=imagesWithinSolver(frame.cell,axes);
@@ -88,11 +88,40 @@ export async function trajectoryEvents(read,settings,{signal,onProgress}={}) {
   return {rows,events,kind,clock,ids,unit:kind==='angle' ? 'degree' : kind==='coordination' ? 'count' : 'Å'};
 }
 
+// A clock value alone cannot identify a frame after a restart. Keep absolute
+// source indices even when only one run is plotted, inspected or exported.
+export function trajectorySegments({rows,events}) {
+  const segments=[];
+  for (const row of rows) {
+    if (segments.at(-1)?.id!==row.segment) segments.push({id:row.segment,rows:[],events:[]});
+    segments.at(-1).rows.push(row);
+  }
+  for (const event of events) segments[event.start.segment-1].events.push(event);
+  return segments;
+}
+
+export function nearestEventRow(rows,time) {
+  if (!rows.length || !finite(time)) return;
+  let low=0,high=rows.length-1;
+  while (low<high) {
+    const mid=(low+high)>>>1;
+    if (rows[mid].time<time) low=mid+1; else high=mid;
+  }
+  return low && time-rows[low-1].time<=rows[low].time-time ? rows[low-1] : rows[low];
+}
+
+export function eventStructureRows(segment,event) {
+  const {before,start,confirmed}=event;
+  const first=segment.rows[0].index,last=segment.rows.at(-1).index;
+  const after=Math.min(last,Math.max(start.index+1,confirmed.index));
+  return [...new Set([Math.max(first,before),start.index,confirmed.index,after])].map(i=>segment.rows[i-first]);
+}
+
 export function trajectoryEventDat(result) {
   const {rows,events,kind,clock,ids,unit}=result;
   const eventMap=new Map(events.map(item=>[item.start.index,item]));
   return ['# '+kind+' · atoms '+ids.join(' ')+' · clock '+clock+' · value unit '+unit,
-    ['frame','raw_step',clock==='frame' ? 'sample_frame' : 'time_fs','value','distance_A_Angstrom','distance_B_Angstrom','event','confirmed_frame'].join('\t'),
+    ['frame','raw_step',clock==='frame' ? 'sample_frame' : 'time_fs','value','distance_A_Angstrom','distance_B_Angstrom','event','confirmed_frame','segment'].join('\t'),
     ...rows.map(row=>{const event=eventMap.get(row.index);return [row.index+1,row.step,row.time,row.value,row.distanceA,row.distanceB,
-      event?.kind,event && event.confirmed.index+1].join('\t');}),''].join('\n');
+      event?.kind,event && event.confirmed.index+1,row.segment].join('\t');}),''].join('\n');
 }

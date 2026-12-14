@@ -27,7 +27,8 @@ module.exports=async({exec,sid,wait,assert,click,cdp,seen,no,fit,field,press,lan
             }
             if(action==='syncApply'){
                 const tasks=room.plans.get(p.plan);
-                for(const t of tasks){
+                for(const [i,t] of tasks.entries()){
+                    if(room.stopAfter===i)return {completed:tasks.slice(0,i),stoppedAt:t.path,reason:'Fixture write failed'};
                     const a=t.way==='right'?'L':'R',b=a==='L'?'R':'L';
                     room.data[b][t.path]=room.data[a][t.path];room.applied++;
                 }
@@ -77,6 +78,34 @@ module.exports=async({exec,sid,wait,assert,click,cdp,seen,no,fit,field,press,lan
             await press('close','.ds-review');await no('.ds-review');
         }
         await press('close','.sc-sync');await no('.sc-sync');
+        if(!process.env.RDT_DOC_SCREENSHOTS){
+            await exec(()=>{
+                const q=directoryQA;
+                q.data.L.first='new';q.data.L.second='source';q.data.R.second='old';q.data.L.third='newer';
+                q.stopAfter=1;q.afterCopy=false;
+            });
+            await enter();
+            for(const name of ['first','second','third'])await click('[data-item="'+name+'"] [data-rs=sync-to-right]');
+            await tap('preview');await seen('.ds-review');await field('sync-allow',true);await tap('apply');await no('.ds-review');await finish();
+            await press('close','.sc-sync');await no('.sc-sync');
+            await enter();await tap('report');await seen('[data-rs=sync-results]');
+            assert.deepEqual(await exec(()=>[...document.querySelectorAll('[data-rs=sync-results] [data-status]')].map(r=>r.dataset.status)),
+                ['completed','failed','unstarted']);
+            await fit('.ds-review');
+            await tap('reselect');await no('.ds-review');await finish();
+            assert.deepEqual(await exec(()=>[...document.querySelectorAll('.ds-marked')].map(n=>n.dataset.item)),['second','third']);
+            await tap('preview');await seen('.ds-review');
+            assert.equal(await exec(()=>document.querySelector('[data-rs=sync-apply]').disabled),true);
+            await exec(()=>{delete directoryQA.stopAfter;});
+            await field('sync-allow',true);await tap('apply');await no('.ds-review');await finish();
+            await tap('report');await seen('[data-rs=sync-results]');
+            assert.equal(await exec(()=>document.querySelectorAll('[data-rs=sync-results] [data-status=completed]').length),3);
+            assert.equal(await exec(()=>document.querySelector('[data-rs=sync-reselect]').disabled),true);
+            await press('close','.ds-review');await no('.ds-review');
+            await press('close','.sc-sync');await no('.sc-sync');
+            console.log('PASS interrupted sync report across reopen, rescan, retry only unfinished and require overwrite approval again');
+            await require('./file-continuity-live.cjs')({exec,sid,wait,assert,click,seen,settle:()=>cdp.eval('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))')});
+        }
         console.log('PASS two-pane UI, linked navigation, conflict and name filters, text compare, recursive selection, approved replacements, responsive bilingual layouts');
     }catch(e){console.error(await exec(()=>document.querySelector('.sc-sync')?.innerText.slice(-660)??document.body.innerText.slice(-400)));throw e;}
 };

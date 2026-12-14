@@ -65,6 +65,24 @@ final class JobObservation {
         String end=field(text,"obittime");if(end.isEmpty())end=field(text,"mtime");
         return new JobObservation(s,result,exit,field(text,"stime"),end,"qstat");
     }
+    static String watchIssue(Exception e) {
+        String message=String.valueOf(e.getMessage()).toLowerCase(Locale.ROOT);
+        if (message.matches("(?s).*(permission denied|not authori[sz]ed|access denied|unauthori[sz]ed|forbidden|无权|权限不足|拒绝访问).*")) return "permission";
+        if (message.matches("(?s).*(unknown job|invalid job id|job not found|no such job|作业不存在).*")) return "missing";
+        if (message.matches("(?s).*(disconnect|connection|network|socket|timed? ?out|session is down|not connected|连接|断开|网络|超时).*")) return "offline";
+        return "error";
+    }
+    // Never synthesize an end state or discard the previous values on a failed check.
+    static boolean recordWatch(Map<String,Object> w, JobObservation observed, String fault, long now) {
+        if (!fault.isEmpty() || observed.state.isEmpty()) {
+            w.put("checkIssue",fault.isEmpty()?"missing":fault);
+            return false;
+        }
+        boolean changed=!observed.state.equals(w.get("state")) || !observed.result.equals(Json.opt(w,"outcome"));
+        w.put("state",observed.state); w.put("outcome",observed.result); w.put("exit",observed.exit);
+        w.put("verifiedAt",now); w.remove("checkIssue");
+        return changed;
+    }
     LinkedHashMap<String,Object> json(){
         return Json.object().put("state",state).put("outcome",result).put("exit",exit).put("start",start).put("end",end).put("source",source);
     }

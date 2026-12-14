@@ -3,6 +3,7 @@
 import {lines,number,fail,numberPattern} from './spectra-core.mjs';
 import {textLines} from './spectra-text.mjs';
 import {elasticProperties} from './elastic-tensor.mjs';
+import {latticeTracker,resolveElasticCell} from './elastic-lattice.mjs';
 
 export const voigtOrder=['XX','YY','ZZ','YZ','XZ','XY'];
 const vaspOrder=['XX','YY','ZZ','XY','YZ','XZ'];
@@ -31,15 +32,16 @@ function rowOf(tokens,line){
 // write must never make a result from an older run look like a new one.
 export async function outcarElastic(records){
     const blocks=[];
-    let active,cols,rows,run=0,start=1,ionic=0;
+    let active,cols,rows,run=0,start=1,ionic=0,lattice=latticeTracker();
     const broken=(problem='elasticRow',detail=active.line)=>{
         blocks.push({...active,problem,detail:String(detail)});active=null;
     };
     for await(const {s,line} of records){
         if(/^vasp\.\d+(?:\.\d+)+\b/i.test(s)){
             if(active)broken();
-            run++;start=line;continue;
+            run++;start=line;lattice=latticeTracker();continue;
         }
+        lattice.feed(s,line);
         const head=/^(?:(TOTAL|SYMMETRIZED)\s+)?ELASTIC\s+MODULI\b(.*)$/i.exec(s);
         if(head){
             if(active)broken();
@@ -47,6 +49,7 @@ export async function outcarElastic(records){
             if(blocks.length>=1000)fail('elasticLimit');
             if(!run)run=1;
             active={kind:head[1]?.toLowerCase()||'raw',line,run};
+            if(lattice.current())active.lattice=lattice.current();
             cols=null;rows=new Map();
             const match=/^\s*\(\s*(kbar|gpa)\s*\)\s*$/i.exec(head[2]);
             if(!match)broken('elasticUnit');
@@ -143,7 +146,21 @@ export async function nativeElastic(p,io){
         const text=mode==='matrix'?await io.text(elasticFile,1):p.stiffness;
         result={blocks:[matrixElastic(text,{unit,order})],selected:0,ionic:0};
     }
+    let chosen;
+    if(p.elasticCell){
+        chosen={source:p.elasticCell};
+        try{
+            const {parseVasp}=await import('./vasp.mjs');
+            const text=await io.text(p.elasticCell,8);
+            chosen.vectors=parseVasp(text,/^CONTCAR/i.test(p.elasticCell)?'contcar':'poscar').getFrame(0).cell;
+        }catch(e){
+            // This input is optional: bad cell data block crystal directions,
+            // not Cartesian analysis. Never substitute a different cell.
+            if(e.name==='AbortError')throw e;
+        }
+    }
     for(const block of result.blocks)if(block.matrix){
+        block.directionCell=resolveElasticCell(block,chosen);
         try{block.result=elasticProperties(block.matrix);}
         catch(e){if(!e.problem)throw e;block.problem=e.problem;block.detail=e.detail;}
     }

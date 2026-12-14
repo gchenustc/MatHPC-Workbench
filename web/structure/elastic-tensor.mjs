@@ -80,6 +80,15 @@ export function elasticDat(source,block,type,sections,point){
     if(type==='compliance')return datFile(notes,order.split(' ').map(v=>'S_'+v+'_GPa^-1'),r.S);
     if(type==='summary')return datFile([...notes,'Universal anisotropy index = '+r.anisotropy],
         ['scheme','K_GPa','G_GPa','E_GPa','Poisson'],['voigt','reuss','hill'].map(key=>[key[0].toUpperCase()+key.slice(1),r[key].K,r[key].G,r[key].E,r[key].nu]));
+    if(type==='point'&&point.crystal){
+        const {cell,load,cross}=point.crystal;
+        notes.push('Direct [uvw] = u*a + v*b + w*c | axes confirmed by user | cell '+cell.kind+
+            ' | '+(cell.source||source)+(cell.line?' | OUTCAR lattice line '+cell.line:''),
+            ...cell.vectors.map((v,i)=>'abc'[i]+'_A = '+v.join(' ')),
+            'n_uvw = '+load.join(' ')+' | m_uvw = '+cross.join(' '));
+        if(point.crystal.nRaw&&point.crystal.mRaw)notes.push('n_cartesian_A = '+point.crystal.nRaw.join(' ')+
+            ' | m_cartesian_A = '+point.crystal.mRaw.join(' '));
+    }
     if(type==='point')return datFile([...notes,'Cartesian loading n and transverse m'],
         ['nx','ny','nz','mx','my','mz','E_GPa','G_GPa','nu','beta_TPa^-1'],[[...point.n,...point.m,point.E,point.G,point.nu,point.beta]]);
     if(type!=='angles')fail('limits');

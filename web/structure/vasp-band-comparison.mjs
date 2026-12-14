@@ -1,4 +1,5 @@
 import {electronicFigure,electronicDat} from './vasp-electronic-figure.mjs';
+import {referenceComments} from './vasp-reference-health.mjs';
 import {matchBandPaths,describeComparedBand} from './vasp-electronic-quantities.mjs';
 import {mountFigureExport} from './analysis-figure.mjs';
 import {calculationKey} from './vasp-electronic-comparison.mjs';
@@ -39,7 +40,7 @@ function markedComparison(compare,row) {
 export function comparedBands(main,peer,style,range,layout) {
     const projected=matchBandPaths(main,peer), overlay=layout!=='split' && !!projected;
     const common={mode:'band',dos:[],energy:range,style,dosKind:'total'};
-    const pane=entry=>({...common,band:entry.band,edges:entry.edges,path:entry.path,reference:entry.reference,
+    const pane=entry=>({...common,band:entry.band,edges:entry.edges,path:entry.path,reference:entry.reference,referenceReport:entry.referenceReport,
         sources:{band:entry.source.path,kpoints:entry.source.kpointsSource},bandLabel:title(entry.source.path)});
     return {main:pane(main),peer:pane(peer),overlay,matched:!!projected,
         bandOverlay:overlay ? {...peer,path:projected,label:title(peer.source.path)} : undefined};
@@ -77,7 +78,7 @@ export function bandComparisonDat(compare) {
     const summary=bandDifferenceRows(compare).map(row=>'# edge_'+row.key+' main_eV='+fmt(row.first)+' peer_eV='+fmt(row.second)+
         ' delta_eV='+fmt(row.delta)+'; main_k='+row.main.map(index=>index.k).join(',')+'; peer_k='+row.peer.map(index=>index.k).join(',')+
         (row.reason ? '; '+row.reason : ''));
-    return ['# sampled band comparison',...summary,header+columns,...lines].join('\n')+'\n';
+    return ['# sampled band comparison',...referenceComments(compare.main),...summary,header+columns,...lines].join('\n')+'\n';
 }
 
 export function mountBandComparison({el,button,field,select,saveData,saveChart,doc,notice,update}) {

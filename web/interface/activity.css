@@ -196,6 +196,14 @@ body[data-workspace=terminal] .eyebrow + .row.between { margin-bottom:11px; padd
 }
 
 /* Reader and editor */
+.local-preview.local-log[open] { display:flex; flex-direction:column; gap:10px; max-height:90dvh; min-width:0; }
+.local-log .row { flex-wrap:wrap; gap:6px; }
+.local-log strong { overflow-wrap:anywhere; min-width:0; flex:1; }
+.local-log pre { flex:1 1 auto; min-height:112px; margin:0; overflow:auto; }
+.local-log p { margin:0; font-size:12px; overflow-wrap:anywhere; }
+.local-log input[type=search] { min-width:0; flex:1 1 180px; }
+.local-log [data-log=status] { color:var(--rdt-danger); }
+.local-log mark { background:#ffd773; color:#2d210f; }
 #app.readerPage:has(> #reader) {
   container:text-preview / inline-size; display:flex; flex-direction:column; min-width:0;
   height:100dvh; min-height:500px; gap:10px; padding-bottom:13px;
@@ -206,6 +214,9 @@ body[data-workspace=terminal] .eyebrow + .row.between { margin-bottom:11px; padd
 .rdt-read-head #readerFileHeading { margin:0; font-size:19px; flex:1; min-width:0; line-height:1.35; text-align:center; }
 .rdt-read-source { justify-content:space-between; color:var(--muted); }
 .rdt-read-source .path,#readMeta { font-size:12px; min-width:0; overflow-wrap:anywhere; }
+#readNotice { flex-basis:100%; font-size:12px; overflow-wrap:anywhere; }
+#readNotice:is([data-state=error],[data-state=truncated],[data-state=replaced],[data-state=gap]) { color:var(--rdt-danger); }
+#readNotice:is([data-state=new],[data-state=following]) { color:var(--green); }
 .rdt-read-source .path { margin:0; }
 #app .rdt-reader-tools { margin:0; padding-block:8px; border-top:1px solid var(--line); }
 :root body #app .rdt-reader-tools button { border-color:transparent; background:transparent; font-size:13px; }

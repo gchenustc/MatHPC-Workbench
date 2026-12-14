@@ -4,9 +4,11 @@
 
 [English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-## Source and local build · 2.4.0
+## Source version · 2.4.1
 
 [See what’s new and how to use it](docs/user-guide.en.md). Start at **Features** to find tools by task, or open **Local → Structure and trajectory** to create or open a model. The guide also covers surface placement, atom constraints, phonon animations and in-place updates.
+
+**[2.4.1 source changes](docs/source-changes-2.4.1.md)** · [Resume unfinished work](docs/user-guide.en.md#review-240) · [Check large folders, logs and job history](docs/user-guide.en.md#checks-241). Search beyond the first 20,000 files, recover drafts, compare structures and verify job records before acting. The downloadable packages below are for 2.3.0.
 
 ## Published downloads · Windows x64 · 2.3.0
 
@@ -277,5 +279,6 @@ The **Features** sidebar page sits between **Transfers** and **Settings**. Expan
 
 - **New structure → Import from database:** search the [Crystallography Open Database](https://www.crystallography.net/cod/) by formula or ID. Review the CIF source before explicitly importing the expanded sites into a P1 copy. Save the original CIF separately when its disorder or size prevents editing.
 - **Structure workbench → Analysis → Structure → Powder XRD:** simulate an ideal powder pattern from the active 3D-periodic cell. Overlay a local two-column experimental trace and inspect hkl. This is for comparison, not proof of phase identity or a refinement.
-- **Local or Case summary → CO₂RR free-energy diagram:** specify a CHE reference, gas/surface energies and corrections. Compare the CO or CHO pathways and export the step table or SVG. Intermediate energies or kinetics are not inferred.
+- **Edit → Modeling recipes:** set or sweep the cut offset in `[0,1)` to compare surface terminations. Check the selected layers, fixed sites and vacuum placement.
+- **Local or Case summary → Custom reaction free-energy diagram:** enter G for each of 2–24 states or ΔG for each step. CHE correction and the CO₂RR template are optional. Export DAT or SVG; missing energies and kinetics are not inferred.
 - **Slurm job details → Safe restart:** for a verified stopped VASP job, review the checkpoint, input list and changes before creating a new directory. Submission uses a separately confirmed fixed script and never touches the source directory. Other scheduler/engine cases remain preview-only.

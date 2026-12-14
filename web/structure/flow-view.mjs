@@ -1,6 +1,6 @@
 import {researchUI,setNote} from './research-ui.mjs';
 import {initialFlow,nodeSpec,validRoot,flowStates,flowPath,flowDirectives,storeFlow,loadFlow,flowDirectories,orderedPlan,flowEngines,gates} from './flow-plan.mjs';
-import {checkFlow,prepareFlow,submitFlow,associateFlow,resetReceipt} from './flow-io.mjs';
+import {checkFlow,prepareFlow,submitFlow,reviewFlowReceipt,associateFlow,resetReceipt} from './flow-io.mjs';
 
 export function showFlow(doc,api,scheduler='slurm'){
     const {tr,text,win,el,ref,btn,field,row,select,input,dialog}=researchUI(doc);
@@ -32,6 +32,9 @@ export function showFlow(doc,api,scheduler='slurm'){
         script:tr('脚本应为 UTF-8、LF 换行，无 BOM，最多 512 KiB。','Use a UTF-8 script with LF lines, no BOM, up to 512 KiB.'),
         digest:tr('无法校验大文件摘要。请确认服务器支持 sha256sum。','Cannot verify a large file. Check sha256sum availability.'),
         selection:tr('勾选至少一个就绪步骤。','Select a ready step.'),receipt:tr('作业号重复或无法核验。','Job ID duplicated or unverified.'),
+        identityMissing:tr('无法核实作业归属、目录或提交时间。请检查调度记录。','Cannot verify owner, work directory or submission time. Check scheduler records.'),
+        identityFolder:tr('作业目录不匹配，未放行。','Working directory does not match. Blocked.'),
+        identityTime:tr('提交时间不匹配，未放行。','Submission time does not match. Blocked.'),
         replaced:tr('其他窗口已修改流程，请重新载入。','Workflow changed in another window. Reload first.'),
         downstream:tr('后续步骤已有回执，不能移除这条依赖。','A dependent step already has a receipt.')
     };
@@ -217,10 +220,39 @@ export function showFlow(doc,api,scheduler='slurm'){
         if(r.job&&api.job)commands.append(btn(tr('作业详情','Job details'),'flow-job',()=>{panel.close();api.job(plan.scheduler,r.job);},'plain'));
         if(api.timeline)commands.append(btn(tr('算例时间线','Case timeline'),'flow-timeline',()=>api.timeline(flowPath(plan.root,n.dir),{name:n.output,engine:n.engine}), 'plain'));
         if(r.uncertain){
-            const id=input('text','flow-jobid',{placeholder:tr('核对后的作业号','Verified job ID')});
-            commands.append(id,btn(tr('关联回执','Link receipt'),'flow-associate',()=>run(async signal=>{
-                await associateFlow(api,plan,n,id.value.trim(),signal);await check(signal);
-            })));
+            const id=input('text','flow-jobid',{placeholder:tr('待核对的作业号','Candidate job ID')});
+            const details=ref(el('div','rs-sub'),'flow-identity');
+            const stamp=v=>Number.isSafeInteger(v)&&v>0?new Date(v).toLocaleString(undefined,{hour12:false}):'—';
+            const expected=flowPath(plan.root,n.dir);
+            box.append(hint(tr('待关联：','Expected: ')+expected+' · '+stamp(r.at)),
+                hint(tr('核对当前账号、工作目录和提交时间（允许相差 2 分钟）。缺少证据时不关联，不会重新提交。',
+                    'Check account, work directory and submission time (within 2 minutes). No link without evidence. No jobs will be submitted.')),details);
+            let review;
+            const link=btn(tr('确认关联','Confirm link'),'flow-associate',()=>run(async signal=>{
+                const original=review;clear();
+                await associateFlow(api,plan,n,id.value.trim(),signal,original);await check(signal);
+            }));
+            const clear=()=>{review=undefined;details.replaceChildren();link.disabled=true;};
+            id.oninput=clear;clear();
+            commands.append(id,btn(tr('核对归属','Check ownership'),'flow-verify',()=>run(async signal=>{
+                clear();msg('');
+                const candidate=await reviewFlowReceipt(api,plan,n,id.value.trim(),signal);
+                details.append(hint('#'+candidate.job+' · '+(candidate.directory||'—')+' · '+stamp(candidate.submittedAt)));
+                if(candidate.issue){msg(label[candidate.issue],true);return;}
+                review=candidate;link.disabled=false;
+                msg(tr('目录和提交时间相符。请确认作业号与提交记录。','Directory and submission time match. Confirm the job ID and submission record.'));
+            }),'plain'),link);
+        }else if(e&&!['passed','running'].includes(state)){
+            const advice={
+                product:tr('核对上方产物是否完整且为本次计算新生成。','Check that the named product is complete and was updated by this run.'),
+                missing:tr('等待或补齐本次作业的输出，不要使用旧日志。','Wait for or restore this job’s output, not an old log.'),
+                marker:tr('核对所需原文是否出现在输出末尾 256 KiB。','Check for the required text in the final 256 KiB.'),
+                changed:tr('脚本或输入需与原提交一致，不能用修改后的输入证明原计算。','Use the original script and inputs, not modified files.'),
+                stale:tr('请核对输出文件的时间和内容是否属于本次作业。','Check the time and contents against this job.')
+            };
+            box.append(hint(advice[state]||tr('核对作业、文件及通过条件后再检查。','Review the job, files and pass criteria before rechecking.')),
+                hint(tr('只读重查整个流程，不跳过依赖、收敛或产物核验，不提交作业。','Rechecks all steps, dependencies, convergence and products. Read only; no submissions.')));
+            commands.append(btn(tr('修复后复核','Recheck after repair'),'flow-recheck',()=>run(check),'plain'));
         }
         if(r.uncertain||['stopped','failed','cancelled','timeout','memory','incomplete','problem','electronic','ionic','stale','spliced','ended'].includes(state)){
             commands.append(btn(tr('重置此步记录','Reset step record'),'flow-reset',()=>run(async()=>{
@@ -232,6 +264,8 @@ export function showFlow(doc,api,scheduler='slurm'){
     }
     async function check(signal){
         verify();
+        // Drop previous pass badges and selections, even if the new check is interrupted.
+        evidence={};selected.clear();render();grid.inert=true;preview.disabled=true;
         evidence=await checkFlow(api,plan,signal,n=>msg(tr('核对 ','Checking ')+n.title));
         render();msg(tr('已核对现有回执。点击步骤查看原文和通过条件。','Receipts checked. Select a step for evidence and pass criteria.'));
     }

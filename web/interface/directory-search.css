@@ -1,0 +1,12 @@
+#directoryScope:not([hidden]) {
+    display:grid;gap:6px;min-width:0;margin:8px 0 12px;padding:12px 14px;
+    border:1px solid var(--line);border-radius:12px;background:var(--card);
+    font-size:13px;line-height:1.55;overflow-wrap:anywhere;
+}
+#directoryScope .directory-scope-line {display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px}
+#directoryScope button {max-width:100%;min-height:30px;white-space:normal}
+#directoryScope [role=status]:empty,#directoryScope .directory-search-results:empty {display:none}
+#directoryScope .directory-search-results {min-width:0;max-height:min(36vh,320px);overflow:auto;overscroll-behavior:contain}
+#directoryScope .directory-search-results button {display:flex;align-items:baseline;gap:12px;width:100%;text-align:start;justify-content:flex-start}
+#directoryScope .directory-search-results small {color:var(--muted);min-width:4em}
+#directoryScope .directory-search-results bdi {white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}

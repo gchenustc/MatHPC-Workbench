@@ -1,5 +1,14 @@
 # MatHPC Workbench 开发交接
 
+## 2.4.2 本地源码 · 2026-12-14（北京时间）
+
+- 从 `main@bf58baa` 的 2.4.1 源码继续，`VERSION` 为 2.4.2。见 [双语源码变更](docs/source-changes-2.4.2.md) 及 [中文手册 §15.12](docs/使用手册.md#modeling-242) / [English §15.12](docs/user-guide.en.md#modeling-242)。版本号、测试包和验收记录不等于安装升级或正式发布；此前版本记录与公开下载链接保留。
+- 「显示 → 原子 → 显示原子序号」默认关闭。总序号或元素内序号按当前结构从 1 起算，后者可仅标指定元素。隐藏不重排，镜像沿用原号，换帧或编辑后重算。每幅最多 300 个，过密或遮挡会省略。检查时点选 O2 确认当前行，核对隐藏、周期镜像、SVG 标签与原始数据不变。
+- 晶胞线框与原子按前后关系遮挡。普通画面逐像素比较深度；SVG/PDF 和高负载回退按线段与投影球面的交点分段。Edge 斜晶胞实测正交、透视及绕 Y 轴 180° 后前后关系互换。「适应窗口」按可见几何、球半径和线框居中，限制方向目标约 90%，手动调整后不随窗口改动重置相机。`node --test tools/test_structure_fit.js tools/test_structure_visual.js tools/test_atom_numbers.js` 覆盖窄屏、镜像、长编号与手动相机等场景。
+- 配方 v1 的可选 `sourceProof` 只用于解释来源差异，不能代替总指纹；确认改用当前结构后仍须重放。水盐反算按有效层体积和新增总质量展示整数方案及偏差，采用后再手动预览、检查接触；应用限工作副本，ZIP 和 JSON 均由用户另存本机。
+- 离线入口复核：用临时 Edge 配置和合成数据运行 `tools/test_structure_live.js`。单独设 `RDT_ATOM_NUMBERS_ONLY=1`；另设 `RDT_PHASE3_ONLY=1`，分别配合 `RDT_RECIPE_REGIONS_ONLY=1` 和 `RDT_NEXT_MODELING_ONLY=1`。三组通过。文档双语锚点、图片、本地链接及公开下载版本校验用 `node --test tools/test_release_docs.js`，4 项通过。
+- 原生隔离边界：先以 `node tools/desktop-qa-isolation.cjs --self-test` 核对隔离约束。只可用独立临时包、空数据和全新配置，禁用默认端口及既有服务复用。预检不等同于真实启动；合成路径或取消回调不代表人工操作系统文件对话框。不可据此宣称已验证真实集群、默认桌面启动、安装或卸载。
+
 ## 2.4.1 源码 · 2026-12-14（北京时间）
 
 - `VERSION` 为 2.4.1，构建脚本据此生成桌面包元数据。范围含 2.4.0 开发提交及两轮功能补全；详见 [双语源码变更](docs/source-changes-2.4.1.md) 和手册 §15.10–15.11。这里记录的是源码验收，不代表已生成 GitHub Release、安装包或完成桌面升级。公开下载仍指向 2.3.0。

@@ -143,6 +143,63 @@ export function estimateWaterLayer(areaA2,thickness,waterCount,saltPairs) {
         waterDensityGcm3:waterMass*waterCount*1e24/(NA*volumeA3),saltMolPerL:saltPairs*1e27/(NA*volumeA3)};
 }
 
+function validateLayerDimensions(thickness,gap,tr) {
+    if (!Number.isFinite(thickness) || thickness<2 || thickness>50 || !Number.isFinite(gap) || gap<1.5 || gap>20)
+        throw Error(tr('层厚需为 2–50 Å，表面间隔需为 1.5–20 Å。','Layer thickness must be 2–50 Å and surface gap 1.5–20 Å.'));
+}
+
+// Undo only floating point roundoff from the forward calculation. In
+// particular, a tiny positive salt target is not an exact zero-pair request.
+function neighbors(value) {
+    const nearest=Math.round(value);
+    if (nearest>0 && Math.abs(value-nearest)<=32*Number.EPSILON*Math.abs(value)) return [nearest];
+    return [...new Set([Math.floor(value),Math.ceil(value)])];
+}
+
+// Invert the same added-mass convention as estimateWaterLayer. After choosing
+// each adjacent integer pair count, solve for the remaining *water* mass.
+// This is not a packing calculation. Only buildWaterLayer may place atoms.
+export function waterLayerCandidates(source,{confirmSlab=false,thickness,gap=2.4,
+    targetDensity,targetSalt,tr=zh=>zh}={}) {
+    validateLayerDimensions(thickness,gap,tr);
+    if (!(Number.isFinite(targetDensity) && targetDensity>0 && targetDensity<=1.6))
+        throw Error(tr('目标名义密度须大于 0 且不超过 1.6 g/cm³。','Target nominal density must be above 0 and at most 1.6 g/cm³.'));
+    if (!Number.isFinite(targetSalt) || targetSalt<0)
+        throw Error(tr('目标 NaCl 浓度须为非负有限数（mol/L）。','Enter a finite nonnegative NaCl concentration (mol/L).'));
+    if (targetSalt*saltMass/1000>=targetDensity)
+        throw Error(tr('按目标浓度，仅盐的质量已达到或超过目标总质量，没有水的余量。请降低浓度或提高目标密度。',
+            'Salt alone meets or exceeds the target mass, leaving no room for water. Lower the concentration or increase the density.'));
+    const {area,height,top,bottom}=slab(source,{confirmSlab,thickness,gap,tr});
+    const oneWater=estimateWaterLayer(area,thickness,1,0),onePair=estimateWaterLayer(area,thickness,0,1);
+    const volumeA3=oneWater.volumeA3,stepMolPerL=onePair.saltMolPerL;
+    const desiredPairs=targetSalt/stepMolPerL;
+    const candidates=[],rejected=new Set();
+    for (const saltPairs of neighbors(desiredPairs)) {
+        if (saltPairs>16) {rejected.add('pairLimit');continue;}
+        const remainingMass=targetDensity*volumeA3*NA/1e24-saltPairs*saltMass;
+        const waters=remainingMass/waterMass;
+        // When rounding the salt count up leaves less than one water, keep
+        // only the minimum legal composition, and show the overshoot.
+        if (waters<1-1e-12) rejected.add('waterMinimum');
+        for (const waterCount of neighbors(Math.max(1,waters))) {
+            if (waterCount>128) {rejected.add('waterLimit');continue;}
+            const actual=estimateWaterLayer(area,thickness,waterCount,saltPairs);
+            if (actual.densityGcm3>1.6) {rejected.add('densityCap');continue;}
+            const densityDeltaGcm3=actual.densityGcm3-targetDensity;
+            const saltDeltaMolPerL=actual.saltMolPerL-targetSalt;
+            candidates.push({waterCount,saltPairs,...actual,densityDeltaGcm3,saltDeltaMolPerL});
+        }
+    }
+    const near=(actual,target)=>Math.abs(actual-target)<=32*Number.EPSILON*Math.max(actual,target);
+    const concentrationExact=candidates.some(c=>near(c.saltMolPerL,targetSalt));
+    const exact=candidates.some(c=>near(c.saltMolPerL,targetSalt)&&near(c.densityGcm3,targetDensity));
+    const maxThicknessA=Math.min(50,height-top-gap,height+bottom-gap-2);
+    const singlePairVolumeA3=targetSalt>0?1e27/(NA*targetSalt):null;
+    return {targetDensity,targetSalt,areaA2:area,volumeA3,stepMolPerL,desiredPairs,maxThicknessA,
+        singlePairVolumeA3,singlePairThicknessA:singlePairVolumeA3==null?null:singlePairVolumeA3/area,
+        candidates,rejected:[...rejected],concentrationExact,exact};
+}
+
 export function buildWaterLayer(source,{confirmSlab=false,waterCount=8,saltPairs=0,seed=42,thickness=6,gap=2.4,
     reservedIds=[],tr=zh=>zh}={}) {
     if (!Number.isInteger(waterCount) || waterCount<1 || waterCount>128 ||
@@ -150,8 +207,7 @@ export function buildWaterLayer(source,{confirmSlab=false,waterCount=8,saltPairs
         throw Error(tr('水分子数为 1–128，NaCl 对数为 0–16，均须为整数。','Use 1–128 waters and 0–16 NaCl pairs; integers only.'));
     if (!Number.isInteger(seed) || seed<0 || seed>4294967295)
         throw Error(tr('随机种子须为 0–4294967295 的整数。','The seed must be an integer from 0 to 4294967295.'));
-    if (!Number.isFinite(thickness) || thickness<2 || thickness>50 || !Number.isFinite(gap) || gap<1.5 || gap>20)
-        throw Error(tr('层厚需为 2–50 Å，表面间隔需为 1.5–20 Å。','Layer thickness must be 2–50 Å and surface gap 1.5–20 Å.'));
+    validateLayerDimensions(thickness,gap,tr);
     const box=slab(source,{confirmSlab,thickness,gap,tr});
     const {ids,origin,normal,height,area,bottom,top,low,high,transform}=box;
     const {volumeA3,...metrics}=estimateWaterLayer(area,thickness,waterCount,saltPairs);

@@ -1,15 +1,19 @@
 import {paintNotes,noteTargets} from './illustration.mjs';
+import {atomNumberLookup,paintAtomNumbers} from './atom-numbers.mjs';
 import {add, sub, norm, dot} from './bonds.mjs';
 import {elementStyle, displayRadius, hasFixedAxis, FIXED_OUTLINE_COLOR} from './elements.mjs';
 import {encodeTiff} from './image-export.mjs';
 import {bondCenterDepth,bondDashVisible,bondTilt,mayRenderDepth} from './surface-depth.mjs';
 import {createSurfaceLighting,defaultSurface,lamps,paintSwatch} from './materials.mjs';
 import {createSurfaceRenderer} from './surface-renderer.mjs';
+import {splitCellWires,paintCellWires} from './cell-depth.mjs';
 import {createVectorContext} from './vector-context.mjs';
 import {depthBlurFraction} from './lens.mjs';
 export {depthBlurFraction} from './lens.mjs';
 import {FIXED_LAYER_COLOR,FIXED_LAYER_STRENGTH,FIXED_LIQUID_COLOR,immersesAtom,immersionCoverage,mixImmersion} from './fixed-layer.mjs';
 import {observeCanvasResize} from '../canvas-resize.mjs';
+
+import {fitCamera,VIEW_SCALE} from './fit-camera.mjs';
 
 const AXES = ['X', 'Y', 'Z'];
 const CELL_AXES = ['a', 'b', 'c'];
@@ -128,45 +132,92 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
     }
     else for (let i = 0; i < (source?.atoms.length ?? 0); i++) yield i;
   }
+  function visitFit(points,include){
+    if(points){
+      // Explicit local framing (e.g. a coordination shell) excludes the rest of the cell.
+      const shell=options.coordination,atoms=new Map();
+      if(shell){
+        const central=frame.atoms[shell.center??selected];
+        if(central)atoms.set(central.position,central);
+        for(const neighbor of shell.neighbors)atoms.set(neighbor.position,frame.atoms[neighbor.index]);
+      }
+      for(const p of points)include(p,atoms.get(p));
+      return;
+    }
+    const {images=[],showPrimary=true,cellGrid:grid}=options;
+    const displayed=showPrimary?[PRIMARY_IMAGE,...images]:images;
+    for(const image of displayed){
+      const ghost=image!==PRIMARY_IMAGE;
+      for(const i of atomIndices(image)){
+        if(!imageAtomShown(i,image,options))continue;
+        const atom=frame.atoms[i],point=ghost?add(atom.position,image.delta):atom.position;
+        if(options.layer?.isolate&&!inLayer(i,point,ghost))continue;
+        const exterior=ghost||options.isOutsideAtom?.(i,image.shift);
+        const opacity=options.atomOpacityFor?.(atom,i)??(exterior&&(options.mirrorStyle??'dash')==='dash'?1:options.lighting?.atomOpacity??1);
+        if(opacity>0)include(point,atom,ghost&&!!options.mirrorSample&&!image.boundaryAtoms);
+      }
+      if(showCell&&(!ghost?!grid:!options.primaryCellOnly&&(!grid||options.physicalGrid)&&!image.retainedOnly&&!image.boundaryAtoms))
+        for(const point of corners)include(ghost?add(point,image.delta):point);
+    }
+    if(showCell&&grid&&corners.length){
+      // All projected grid segments are contained by the eight outer vertices.
+      for(let mask=0;mask<8;mask++)include(grid.cell.reduce((point,axis,i)=>
+        add(point,axis.map(c=>c*grid.bounds[i][(mask>>i)&1])),grid.origin??[0,0,0]));
+    }
+    // A wrapping bond can draw a real endpoint outside every explicitly displayed image.
+    if((options.renderMode??'ball-stick')==='ball-stick'&&options.bonds?.length&&options.allowImplicitEndpoints!==false){
+      const imagesByShift=new Map(displayed.map(image=>[image.shift.join(','),image]));
+      const imageAt=shift=>imagesByShift.get(shift.join(','));
+      for(const image of displayed)for(const bond of image.bondCandidates??(image===PRIMARY_IMAGE||options.repeatImageBonds!==false?options.bonds:[])){
+        if(!bond.shift.some(Boolean)||(options.bondOpacityFor?.(bond)??options.bondStyle?.opacity??1)<=0)continue;
+        const placement=bondImagePlacement(frame,bond,image,options,imageAt);
+        if(placement?.implicitEndpoint)include(placement.finish,frame.atoms[bond.j]);
+      }
+    }
+    for(const polygon of [options.plane,...(options.sectionGuides||[])])for(const point of polygon??[])include(point);
+    for(const face of options.fieldFaces??[])for(const point of face.points)include(point);
+    for(const line of options.vectors??[]){include(line.from);include(line.to);}
+    for(const line of options.analysisLines??[]){include(line.from);include(line.to);}
+    for(const mark of options.analysisPoints??[])include(mark.position,frame.atoms[mark.anchor]);
+    for(const track of options.paths?.tracks??[])
+      for(let i=0;i<track.points.length;i+=3)include(track.points.subarray(i,i+3));
+    const shell=options.coordination;
+    if(shell){
+      const vertices=new Set([...shell.faces.flat(),...shell.edges.flat(),shell.picked]);
+      for(const i of vertices){
+        const neighbor=shell.neighbors[i];
+        if(neighbor)include(neighbor.position,frame.atoms[neighbor.index]);
+      }
+    }
+  }
   const fitBounds = points => {
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     let hasPoints = false;
-    const include = point => {
+    visitFit(points,point=>{
       if (!point.every(Number.isFinite)) return;
       hasPoints = true;
       point.forEach((n, i) => { lo[i] = Math.min(lo[i], n); hi[i] = Math.max(hi[i], n); });
-    };
-    if (points) points.forEach(include);
-    else {
-      if (options.showPrimary!==false) for (const i of atomIndices(PRIMARY_IMAGE)) {
-        const point = frame.atoms[i].position;
-        if ((!options.layer?.isolate || inLayer(i,point,false)) && options.outside?.atom(i,PRIMARY_IMAGE.shift)!==false) include(point);
-      }
-      if (showCell && options.showPrimary!==false) corners.forEach(include);
-      for (const image of options.images ?? []) {
-        for (const i of atomIndices(image)) {
-          const point = add(frame.atoms[i].position, image.delta);
-          if ((!options.layer?.isolate || inLayer(i,point,true)) && imageAtomShown(i,image,options)) include(point);
-        }
-        if (showCell && !options.primaryCellOnly && !image.retainedOnly && !image.boundaryAtoms) corners.forEach(point=>include(add(point,image.delta)));
-      }
-      options.plane?.forEach(include);
-      for (const track of options.paths?.tracks ?? []) {
-        for (let i=0;i<track.points.length;i+=3) include(track.points.subarray(i,i+3));
-      }
-      const shell = options.coordination;
-      if (shell) {
-        const vertices = new Set([...shell.faces.flat(), ...shell.edges.flat(), shell.picked]);
-        for (const i of vertices) if (shell.neighbors[i]) include(shell.neighbors[i].position);
-      }
-    }
+    });
     const center = hasPoints ? lo.map((n, i) => n / 2 + hi[i] / 2) : [0, 0, 0];
     const radius = hasPoints ? Math.hypot(...sub(hi, center)) || 1 : 1;
     return {center,extent:Number.isFinite(radius) ? radius : Math.max(...hi.map(Math.abs), ...lo.map(Math.abs), 1)};
   };
-  const fit = points => {
+  let lastFit;
+  function frameToCanvas(points,w,h){
     ({center,extent}=fitBounds(points));
-    zoom = 1; panX = panY = 0; schedule();
+    let result;
+    for(let attempt=0;attempt<12;attempt++){
+      result=fitCamera(w,h,orientation,{center,extent},options,include=>visitFit(points,include));
+      // Degenerate tiny cells can hit the camera's lower zoom limit before fitting.
+      if(result.fits!==false||!options.angstrom||attempt===11||!Number.isFinite(extent*2))break;
+      extent*=2;
+    }
+    ({zoom,panX,panY}=result);
+    lastFit={points,w,h,center,orientation,zoom,panX,panY};
+  }
+  const fit = points => {
+    frameToCanvas(points,canvas.clientWidth,canvas.clientHeight);
+    schedule();
   };
   const viewportSize=()=>Math.max(1,Math.min(canvas.clientWidth,canvas.clientHeight));
   function captureRelativeView() {
@@ -187,6 +238,13 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
     raf = null;
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) { hits = []; bondHits = []; pathHits = []; return; }
+    // Resize only a still-fitted view. The first manual pan, rotation, zoom or restored
+    // camera cancels this behavior; repainting a trajectory does not chase its atoms.
+    if(lastFit&&(lastFit.w!==w||lastFit.h!==h)){
+      if(lastFit.center===center&&lastFit.orientation===orientation&&lastFit.zoom===zoom&&lastFit.panX===panX&&lastFit.panY===panY)
+        frameToCanvas(lastFit.points,w,h);
+      else lastFit=undefined;
+    }
     const dpr = Math.min(win.devicePixelRatio || 1, 2, Math.sqrt(6e6 / (w * h)));
     const width = Math.max(1, Math.round(w * dpr)), height = Math.max(1, Math.round(h * dpr));
     if (canvas.width !== width) canvas.width = width;
@@ -195,6 +253,7 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
     paint(ctx, w, h, false, true);
   }
   const snapshot=()=>({frame,corners,selected,marks,showCell,options,...camera()});
+  let numberCache;
   function paint(ctx,w,h,transparent,live,scene=snapshot()) {
     const {frame,corners,selected,marks,showCell,options,orientation,zoom,panX,panY,center,extent}=scene;
     ctx.clearRect(0, 0, w, h);
@@ -213,7 +272,7 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
     }
 
     const rotate = ([x,y,z]) => orientation.map(([a,b,c])=>a*x+b*y+c*z);
-    const scale = Math.min(w, h) * 0.36 * zoom;
+    const scale = Math.min(w, h) * VIEW_SCALE * zoom;
     const project = point => {
       const [x, y, z] = rotate(point.map((n, i) => (n - center[i]) / extent));
       const depth = options.projection === 'orthographic' ? 1 : 1 / (1 - clamp(z / 4, -0.7, 0.7));
@@ -221,20 +280,27 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
     };
     const line = (a, b) => { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); };
     const {images = [], repeatImageBonds = true, mirrorSample, cellStyle = {}} = options;
-    function drawCells() {
+    const wires=[],mirrorLabels=[];
+    function addWire(a,b,color,dash,r,opacity) {
+      if(!(opacity>0 && r>0) || ![a.x,a.y,a.z,b.x,b.y,b.z].every(Number.isFinite)) return;
+      const pad=r+1;
+      if(Math.max(a.x,b.x)<-pad || Math.min(a.x,b.x)>w+pad ||
+         Math.max(a.y,b.y)<-pad || Math.min(a.y,b.y)>h+pad) return;
+      wires.push({kind:'wire',a,b,r,color,dash,opacity});
+    }
+    function collectCells() {
       if (!showCell || !corners.length) return;
-      ctx.lineWidth = cellStyle.width ?? 1;
-      ctx.globalAlpha = cellStyle.opacity ?? 1;
-      const dashes={solid:[],dash:[4,4],dot:[1,5]};
-      function primaryStroke(axis) {
-        const known = Boolean(frame.cell) && frame.pbcKnown?.[axis] !== false, periodic = known && frame.pbc?.[axis] === true;
-        ctx.strokeStyle = cellStyle.color || (light ? (periodic ? '#426181' : '#657084') : periodic ? '#79a8c7' : '#7e8c9e');
-        ctx.setLineDash(dashes[cellStyle.line] ?? (periodic ? [] : known ? [4,4] : [1,5]));
-      }
-      function mirrorStroke() {
-        ctx.strokeStyle=cellStyle.mirrorColor || '#657990';
-        ctx.setLineDash(dashes[cellStyle.mirrorLine] ?? [2,4]);
-      }
+      const r=(cellStyle.width ?? 1)/2,opacity=cellStyle.opacity ?? 1;
+      const dashes={solid:null,dash:[4,4],dot:[1,5]};
+      const primary=[0,1,2].map(axis=>{
+        const known=Boolean(frame.cell) && frame.pbcKnown?.[axis]!==false,periodic=known && frame.pbc?.[axis]===true;
+        const color=cellStyle.color || (light ? (periodic ? '#426181' : '#657084') : periodic ? '#79a8c7' : '#7e8c9e');
+        const dash=Object.hasOwn(dashes,cellStyle.line)?dashes[cellStyle.line]:periodic?null:known?[4,4]:[1,5];
+        return {color,dash};
+      });
+      const mirror={color:cellStyle.mirrorColor || '#657990',
+        dash:Object.hasOwn(dashes,cellStyle.mirrorLine)?dashes[cellStyle.mirrorLine]:[2,4]};
+      const edge=(a,b,style)=>addWire(a,b,style.color,style.dash,r,opacity);
       const grid=options.cellGrid;
       if (grid) {
         const {cell,origin=[0,0,0],bounds}=grid;
@@ -249,9 +315,8 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
           for (const i of latticeValues[u]) for (const j of latticeValues[v]) for (const [start,end] of intervals) {
             const from=[],to=[];
             from[axis]=start;to[axis]=end;from[u]=to[u]=i;from[v]=to[v]=j;
-            if (!divisions || containsPrimary && start===0 && (i===0 || i===1) && (j===0 || j===1)) primaryStroke(axis);
-            else mirrorStroke();
-            line(position(from),position(to));
+            const main=!divisions || containsPrimary && start===0 && (i===0 || i===1) && (j===0 || j===1);
+            edge(position(from),position(to),main?primary[axis]:mirror);
           }
         }
       } else if (options.showPrimary!==false) {
@@ -259,26 +324,34 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
         for (let i=0;i<8;i++) for (let axis=0;axis<3;axis++) {
           const bit=1<<axis;
           if (i&bit) continue;
-          primaryStroke(axis);
-          line(projected[i],projected[i|bit]);
+          edge(projected[i],projected[i|bit],primary[axis]);
         }
       }
-      ctx.fillStyle=light ? '#43536a' : '#b6c4d2';ctx.font='11px system-ui';
-      mirrorStroke();
+
       for (const {delta,shift,retainedOnly,boundaryAtoms} of options.primaryCellOnly || grid && !options.physicalGrid ? [] : images) {
         if (retainedOnly || boundaryAtoms) continue;
         const shifted = corners.map(point => project(add(point, delta)));
         for (let i = 0; i < 8; i++) for (const bit of [1, 2, 4]) {
-          if (!(i & bit)) line(shifted[i], shifted[i | bit]);
+          if (!(i & bit)) edge(shifted[i], shifted[i | bit],mirror);
         }
-        ctx.fillText(`[${shift.join(', ')}]`, shifted[0].x + 3, shifted[0].y - 3);
+        mirrorLabels.push({shift,p:shifted[0]});
       }
-      ctx.setLineDash([]);
-      ctx.globalAlpha = 1;
     }
-    if (!mirrorSample) drawCells();
+    function drawMirrorLabels() {
+      if(!mirrorLabels.length) return;
+      ctx.save();ctx.globalAlpha=cellStyle.opacity ?? 1;
+      ctx.fillStyle=light ? '#43536a' : '#b6c4d2';ctx.font='11px system-ui';
+      for(const {shift,p} of mirrorLabels) ctx.fillText(`[${shift.join(', ')}]`,p.x+3,p.y-3);
+      ctx.restore();
+    }
+    collectCells();
+    if (!mirrorSample) drawMirrorLabels();
 
     const atoms=frame?.atoms || [],objects=[],surfaces=[];
+    const numbered=options.atomNumbers ? [] : null;
+    if (!numbered) numberCache=undefined;
+    else if (numberCache?.atoms!==atoms || numberCache.style!==options.atomNumbers)
+      numberCache={atoms,style:options.atomNumbers,lookup:atomNumberLookup(atoms,options.atomNumbers)};
     const notes=options.notes||[],pending=live?options.pendingNotes||[]:[];
     const targets=notes.length||pending.length?noteTargets(notes,pending,atoms):null;
     let useDepth=false, compositedBase=false;
@@ -376,7 +449,7 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
       targets?.register?.(p,point);
       p.depthRadius=p.r/(scale*p.depth);
       applyImmersion(p,atom);
-      if (showBonds) visitTiles(p.x-p.r,p.y-p.r,p.x+p.r,p.y+p.r,key => {
+      if (showBonds || numbered) visitTiles(p.x-p.r,p.y-p.r,p.x+p.r,p.y+p.r,key => {
         const tile=depthTiles.get(key);
         if (tile) tile.push(p);else depthTiles.set(key,[p]);
       });
@@ -388,6 +461,7 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
       if (depthBlur>0 && !ghost) includeFocusDepth(p.z);
       objects.push({z:p.z,sphere:p.surfaceRing ? undefined : p,opaque:!ghost,paintBase:target=>paintAtomSurface(target,p,atom,ghost),draw:order=>{
         paintAtom(p, atom, ghost);
+        if (numbered && atomVisible(i)) numbered.push(p);
         if (matched && !layer.isolate) {
           ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 8, 0, 2 * Math.PI);
           ctx.strokeStyle = '#c9bfff'; ctx.lineWidth = 1.5; ctx.stroke();
@@ -613,9 +687,7 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
       for (const edge of edges) {
         const [a, b] = edge.map(shellPoint);
         if (!projectable(a) || !projectable(b)) continue;
-        objects.push({z:(a.z + b.z) / 2, draw:() => {
-          ctx.strokeStyle = '#6ee7d5ce'; ctx.lineWidth = 1.5; line(a, b);
-        }});
+        addWire(a,b,'#6ee7d5',null,.75,206/255);
       }
       for (const i of new Set([...faces.flat(), ...edges.flat()])) {
         const neighbor = neighbors[i], atom = atoms[neighbor.index];
@@ -735,6 +807,9 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
     };
     objects.sort((a,b)=>a.z-b.z || Number(Boolean(a.opaque))-Number(Boolean(b.opaque)));
     const canLayer=surfaces.length && ctx.drawImage;
+    // Wire strokes participate in the same per-pixel depth test as spheres
+    // and bonds. They are never selectable and never cast contact shadows.
+    if(canLayer) for(const wire of wires) surfaces.push(wire);
     // The disc filter uses the visible depth of each pixel. The banded
     // painter below is only a last resort when the depth path is unavailable.
     const canRenderDepth=canLayer && (mayRenderDepth(w,h,surfaces) || defocus && surfaces.length<=12000);
@@ -743,6 +818,8 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
       try {compositedBase=useDepth=renderSurfaces(ctx,w,h,surfaces,lighting,lens,live,drag?.moved);}
       catch { /* Keep canvas-only hosts and devices with limited memory usable. */ }
     }
+    const fragments=!useDepth && wires.length ? splitCellWires(wires,objects,w,h) : null;
+    if(fragments) paintCellWires(ctx,fragments.back);
     if (!compositedBase && canLayer && defocus && typeof ctx.filter==='string') {
       if (!depthCanvas) {
         depthCanvas=canvas.ownerDocument.createElement('canvas');depthContext=depthCanvas.getContext('2d');
@@ -763,6 +840,7 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
     }
     if (live) depthHits=useDepth;
     objects.forEach((object,order)=>object.draw(order));
+    if(fragments) paintCellWires(ctx,fragments.front);
     if (previewMarkers.length) {
       ctx.save();ctx.setLineDash([4,3]);
       for (const p of previewMarkers) {
@@ -806,7 +884,7 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
       ctx.beginPath(); ctx.moveTo(b.x-(dx+dy*.45)*tip,b.y-(dy-dx*.45)*tip);
       ctx.lineTo(b.x,b.y); ctx.lineTo(b.x-(dx-dy*.45)*tip,b.y-(dy+dx*.45)*tip); ctx.stroke();
     }
-    if (mirrorSample) drawCells();
+    if (mirrorSample) drawMirrorLabels();
     function spriteFor(color) {
       if (material === 'flat' || !intensity || !canvas.ownerDocument.createElement) return null;
       if (sprites.has(color)) return sprites.get(color);
@@ -984,6 +1062,8 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
       }
     }
 
+    if (numbered && numberCache.lookup) paintAtomNumbers(ctx,numbered,numberCache.lookup,{w,h,light,
+      nearby:p=>depthTiles.get(Math.floor(p.x/tileSize)+','+Math.floor(p.y/tileSize)) ?? []});
     ctx.font = '11px system-ui';
     for (const {bond, midpoint} of labels) {
       const text = Number(bond.length.toPrecision(5)).toString();
@@ -1289,6 +1369,7 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
           canvas.classList.remove('is-dragging');
           onBoxRect?.(null);
         } else if (drag) drag.pick=false;
+        if(lastFit?.points)lastFit=undefined;
         frame=value; corners=cellCorners(frame);
       }
       selected = index; marks = measured; options = settings; schedule();

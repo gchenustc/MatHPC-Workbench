@@ -161,6 +161,7 @@ module.exports = async function acceptance({fs,path,assert,cdp,click,open,wait,b
     await count(4);
     assert.ok(await disabled(report),'stale report removed after undo');
     assert.equal(await exportFrame(),dry,'undo recovers the original positions and masks');
+    await require('../water-layer-targets-live.cjs')({assert,call,click,edit,seen,disabled,pending,preview,save,count,waterAtom,build,report});
     await close();
 
     // Contact exists only through an image. Jumping must select the correct

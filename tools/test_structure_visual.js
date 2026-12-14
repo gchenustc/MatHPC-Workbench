@@ -161,7 +161,8 @@ test('wheel zoom keeps the projected point beneath an off-center cursor fixed', 
   const viewport = mountViewport(canvas,{onPick(){},onBondPick(){},onUnavailable(){}});
   const frame = {atoms:[{element:'C',position:[-2,-1,0]},{element:'O',position:[3,1,2]}]};
   viewport.update(frame,-1,[],{renderMode:'atoms',projection:'perspective'});
-  viewport.fit(); draw();
+  // Leave room for the second point to remain on screen during the anchored zoom-in.
+  viewport.fit();viewport.zoom(.75);draw();
   const [a,b] = points;
   const event = {...{deltaMode:0,preventDefault(){}},clientX:rect.left+a[0]*1.5,clientY:rect.top+a[1]*1.5};
   for (const deltaY of [-110,110]) {

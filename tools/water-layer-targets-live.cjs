@@ -1,0 +1,45 @@
+'use strict';
+// Invoked from the disposable local-workspace fixture, after a manual
+// add/undo. No server, original input or installed application is used.
+module.exports=async function waterTargetsLive({assert,call,click,edit,seen,disabled,pending,preview,save,count,waterAtom,build,report}){
+    const at=s=>'.swb-water-layer '+s;
+    const input=name=>waterAtom(name);
+    const status=at('[data-role=water-target-status]'),toggle=at('[data-action=water-targets]');
+    const pick=(h,s)=>at('[data-action=select-water-target][data-water-count="'+h+'"][data-salt-pairs="'+s+'"]');
+    const read=selector=>call(s=>document.querySelector(s).textContent,selector);
+    const counts=()=>call(()=>['waterCount','saltPairs'].map(key=>document.querySelector('.swb-water-layer [name='+key+']').valueAsNumber));
+    if(!await call(s=>document.querySelector(s).checked,input('confirmSlab')))await click(input('confirmSlab'));
+    await edit(input('thickness'),4);await click(toggle);await seen(input('targetSalt'));
+    await edit(input('targetDensity'),1);await edit(input('targetSalt'),1);
+    assert.match(await read(status),/576 Å³.*2.8829 mol\/L.*无法.*精确/);
+    assert.deepEqual(await counts(),[6,1]);assert.ok(await disabled(build));
+    await seen(pick(19,0));await seen(pick(16,1));
+    await call(()=>window.rdtLocale.setLanguage('en'));
+    assert.match(await read(status),/Whole pairs cannot/);
+    assert.doesNotMatch(await read(at('.swb-water-targets')),/[\u4e00-\u9fff]/);
+    await call(()=>window.rdtLocale.setLanguage('zh-CN'));
+    await click(pick(16,1));assert.deepEqual(await counts(),[16,1]);
+    assert.equal(await pending(),false);
+    await click(build);await preview();await count(4);
+    const saved=JSON.parse((await save(()=>click(report))).text);
+    assert.equal(saved.waterCount,16);assert.equal(saved.saltPairs,1);
+    assert.equal(saved.targets.densityGcm3,1);assert.equal(saved.targets.saltMolPerL,1);
+    assert.ok(Math.abs(saved.targets.saltDeltaMolPerL-1.882880325)<1e-8);
+    assert.ok(saved.targets.densityDeltaGcm3<0);
+    await edit(input('seed'),43);assert.ok(!await pending()&&await disabled(report));
+    await click(build);await preview();
+    await edit(input('targetSalt'),.25);
+    assert.match(await read(status),/层厚不足/);
+    assert.ok(!await pending()&&await disabled(build)&&await disabled(report));
+    assert.deepEqual(await counts(),[16,1]);
+    await edit(input('targetSalt'),0);
+    assert.equal(await call(s=>document.querySelectorAll(s).length,at('[data-action=select-water-target][data-salt-pairs="1"]')),0);
+    await click(pick(19,0));assert.deepEqual(await counts(),[19,0]);
+    await edit(input('thickness'),19);assert.match(await read(status),/真空/);
+    assert.ok(await disabled(build));
+    await edit(input('thickness'),4);await edit(input('targetDensity'),'');
+    assert.match(await read(status),/目标名义密度/);assert.ok(await disabled(build));
+    await click(toggle);
+    await edit(input('waterCount'),6);assert.deepEqual(await counts(),[6,0]);
+    console.log('Pass: inverse H₂O / NaCl targets, unit steps, explicit count selection, collision preview and JSON provenance.');
+};

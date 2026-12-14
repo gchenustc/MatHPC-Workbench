@@ -971,6 +971,14 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   elementAppearance.append(field('元素外观',styleElement),field('元素大小 (%)',styleRadius),resetElementStyle,elementColor.panel);
   const atomOpacity=input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.atomOpacity))});
   appearanceRow.append(field('原子不透明度 (%)',atomOpacity,'总体默认 100%。可在下方为选中或筛选出的原子设置独立数值。'));
+  const atomNumberMode=choices([['off','不显示'],['global','总序号'],['element','元素内序号']]);
+  const atomNumberElement=choices([['','全部元素']]);
+  atomNumberMode.dataset.rs='atom-number-mode';atomNumberElement.dataset.rs='atom-number-element';
+  const numberControls=el('div','swb-toolbar'),numberFilter=field('编号元素',atomNumberElement);
+  const numberHint=el('p','swb-hint','按当前结构顺序从 1 编号，不是原子 ID。隐藏不重排，镜像沿用原号。过密或被遮挡时省略，每幅最多 300 个。');
+  numberFilter.hidden=numberHint.hidden=true;
+  numberControls.append(field('显示原子序号',atomNumberMode),numberFilter);
+  for (const node of [atomNumberMode,atomNumberElement]) node.addEventListener('change',()=>renderVisual());
   const pairA=choices([]),pairB=choices([]);
   const applyOpacity=map=>(keys,value)=>{
     for (const key of keys) {if (value===undefined) map.delete(key);else map.set(key,value);}
@@ -1025,7 +1033,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   for (const [control,key] of [[liquidColor,'liquidColor'],[atomTint,'atomTint']]) control.addEventListener('input',()=>{
     appearance.fixedLayer[key]=control.value;syncLiquidColors();saveAppearance();
   });
-  const atomAppearanceCard=toolCard('原子外观',[appearanceRow,elementAppearance,radiusReadout,atomOpacityEditor.form],true);
+  const atomAppearanceCard=toolCard('原子外观',[appearanceRow,numberControls,numberHint,elementAppearance,radiusReadout,atomOpacityEditor.form],true);
   const bondAppearanceCard=toolCard('键外观',[bondAppearance,bondOpacityEditor.form]);
   const constraintAppearance=toolCard('原子约束外观',[ringSettings,fixedLayerCard]);
   appearancePanel.append(el('summary','','原子与键外观'),atomAppearanceCard,bondAppearanceCard,constraintAppearance);
@@ -1836,12 +1844,13 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       review:Boolean(editReview),loading:loading || disposed,canBatch:!batchPanel.hidden,
       canTrack:typeof source.computePaths==='function',canMsd:typeof source.computeMsd==='function'})});
   const viewFields = {
+    atomNumberMode,atomNumberElement,
     renderMode,projection,overlays,bondMic,bondMode,bondLabels,measureMode,measureMic,exportFormat,exportPrecision,destination,outsideMode,mirrorStyle,
     imageFormat,imageScale,imageWidth,imageHeight,imageAspect,imageTransparent,rotationAxis,customAngle,
     showPlane,layerMode,filterElement,filterConstraint,filterId,filterAtomStatus,filterSubcell,solo,cp2kIncludeCell,cp2kFixed,cp2kKinds,cp2kCoordinates,cp2kPrefix,batchMode,batchStart,batchEnd,batchStride,batchPrefix
   };
   const basicDisplayFields={renderMode,overlays,bondLabels,mirrorStyle};
-  const displayFields={...basicDisplayFields,projection,bondMic,bondMode,outsideMode,
+  const displayFields={...basicDisplayFields,atomNumberMode,atomNumberElement,projection,bondMic,bondMode,outsideMode,
     filterElement,filterConstraint,filterId,solo,showPlane,layerMode,polyhedronStyle};
   for (const node of Object.values(displayFields)) {
     node.addEventListener(node===filterId ? 'input' : 'change',()=>rememberDisplay(node===filterId ? node : undefined,undefined,fieldLabels.get(node)));
@@ -1913,7 +1922,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const refreshTaskStorage = event => { if (event.key?.startsWith(jobPrefix)) showTaskProgress(); };
   win.addEventListener('storage',refreshTaskStorage); win.addEventListener(jobEvent,showTaskProgress);
   const features = {
-    appearance:{label:'结构外观',hint:'调整默认半径方案、原子大小、元素颜色和不透明度。',keywords:'颜色 半径 大小 radius size color',target:atomAppearanceCard},
+    appearance:{label:'结构外观',hint:'调整半径、颜色与不透明度，显示总序号或元素内序号。',keywords:'颜色 半径 大小 原子序号 编号 radius size color atom number index',target:atomAppearanceCard},
     surface:{label:'材质与光照',hint:'同步调整原子和键的质感、阴影、轮廓光和景深。',keywords:'渲染 模糊 材质 光照 立体感 render focus blur lighting material',target:lightingPanel},
     bondLook:{label:'键外观',hint:'设置键的颜色、宽度、线型和不透明度。',target:bondAppearanceCard},
     marker:{label:'原子约束外观',hint:'调整固定原子的约束圈和浸没颜色。',target:constraintAppearance},
@@ -2989,6 +2998,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     syncChoice(filterElement, [['','全部元素'], ...entries]);
     syncChoice(neighborElement, [['','全部元素'], ...entries]);
     syncChoice(styleElement, elements.map(e => [String(e), e ?? '未识别']));
+    const symbols=new Set(elements.map(e=>e||'X'));
+    syncChoice(atomNumberElement,[['','全部元素'],...[...symbols].map(e=>[e,e])]);
     renderAppearance(); renderLegend(frame,counts);
     renderCutoff();
   }
@@ -3619,7 +3630,10 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       .map(line=>({position:line.to,color:line.color,size:1.5,opacity:.82}));
     if (!preview) marks=marks.filter(({index,shift})=>occurrenceShown(index,shift));
     const points=updateMeasurement(frame,preview);
+    numberFilter.hidden=atomNumberMode.value!=='element';
+    numberHint.hidden=atomNumberMode.value==='off';
     viewport.update(frame, geometryPreview ? -1 : selected, points ?? [], {
+      atomNumbers:numberHint.hidden ? null : {mode:atomNumberMode.value,element:atomNumberElement.value},
       notes:ink.notes,pendingNotes:ink.pendingNotes,placingNote:ink.placingNote,sectionGuides:ink.section?.polygons,
       ...scene, renderMode:render, overlays:overlays.checked, bonds, selectedBond:preview ? null : selectedBond, angstrom:isAngstrom(frame), units,
       fixedLayer:water && !water.reason ? {...water,includeBonds,liquidColor:liquid,atomTint:tint} : null,fixedRing:appearance.fixedRing,

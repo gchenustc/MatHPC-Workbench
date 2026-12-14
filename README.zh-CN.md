@@ -4,11 +4,11 @@
 
 [中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-## 源码版本 · 2.4.1
+## 源码版本 · 2.4.2
 
 [查看新版操作手册](docs/使用手册.md)。从侧栏「功能」搜索入口，或进入「本地 → 结构与轨迹」新建、打开结构。手册也覆盖切面真空位置、原子约束、声子动画和原位更新。
 
-**[2.4.1 源码变更](docs/source-changes-2.4.1.md#zh)** · [继续未完成的工作](docs/使用手册.md#review-240) · [核对大目录、日志和作业历史](docs/使用手册.md#checks-241)。可扩大搜索前 20,000 项以外的文件、恢复草稿、对比构型、核对作业记录再操作。下方可下载的程序包仍为 2.3.0。
+**[2.4.2 源码变更](docs/source-changes-2.4.2.md#zh)** · [显示原子序号、核对配方来源和反算水盐数量](docs/使用手册.md#modeling-242) · [2.4.1 源码变更](docs/source-changes-2.4.1.md#zh)。以下可下载的程序包仍为 2.3.0。
 
 ## 已发布下载 · Windows x64 · 2.3.0
 

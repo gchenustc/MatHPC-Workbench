@@ -1,4 +1,4 @@
-# MatHPC Workbench 2.4.1 illustrated user guide
+# MatHPC Workbench 2.4.2 illustrated user guide
 
 [简体中文](使用手册.md) · **English** · [README](../README.md)
 
@@ -12,9 +12,9 @@ Use the language button at the top of Overview or go to **Settings → Appearanc
 
 ## Installation and updates
 
-This guide covers the **2.4.1 source**. [Try the new workflows](#workflows-240) or [check for updates in the app](#updates-240). A push to the main branch updates the source and guide, not the stable release. Check the version and assets on [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases/latest). A source archive is not a Windows package.
+This guide covers the **2.4.2 source**. [Try the new workflows](#workflows-240) or [check for updates in the app](#updates-240). A push to the main branch updates the source and guide, not the stable release. Check the version and assets on [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases/latest). A source archive is not a Windows package.
 
-**Published download example: [2.3.0](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.3.0).** These links and checksums are for 2.3.0, not 2.4.1. For a later release, use that release’s matching package and checksum.
+**Published download example: [2.3.0](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.3.0).** These links and checksums are for 2.3.0, not 2.4.2. For a later release, use that release’s matching package and checksum.
 
 | Choose | Requirements | Start and remove |
 | --- | --- | --- |
@@ -79,8 +79,8 @@ $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
 12. [Elastic tensors and directional response](#elastic)
 13. [Phonon modes, branch tracking and thermal properties](#phonons)
 14. [COHP, periodic bond groups and A/B differences](#cohp)
-15. [2.4.1 workflows: from a crystal to a handoff](#workflows-240)
-   - [Build a crystal](#new-structure) · [Cu(111) recipe](#model-recipes) · [Safe restart](#restart-240)
+15. [2.4.2 workflows: from a crystal to a handoff](#workflows-240)
+   - [Build a crystal](#new-structure) · [Cu(111) recipe](#model-recipes) · [Safe restart](#restart-240) · [Atom numbers, recipe sources and electrolyte counts](#modeling-242)
 
 [Try three offline examples](examples/README.md) · [Install, update and uninstall](#upgrade)
 
@@ -1953,11 +1953,11 @@ Select **Plotted columns** or **All columns in segment**, then click **Export .d
 
 <a name="workflows-240"></a>
 
-## 15. Working through 2.4.1: from a crystal to a handoff
+## 15. Working through 2.4.2: from a crystal to a handoff
 
 For a first run, try [15.2](#new-structure) and [15.3](#model-recipes). Use the Cu template to cut a (111) slab, compare two vacuum placements and check the fixed atoms. No server or input files are needed.
 
-[Find a tool](#features-240) · [Build or import](#new-structure) · [Recipes](#model-recipes) · [Model checks](#model-checks) · [XRD and modes](#xrd-modes) · [NEB and thermal corrections](#vasp-prep) · [Adsorption and free energy](#surface-energy-240) · [Jobs and restarts](#restart-240) · [Stitching and handoff](#handoff-240) · [Resuming work](#review-240) · [Additional checks](#checks-241)
+[Find a tool](#features-240) · [Build or import](#new-structure) · [Recipes](#model-recipes) · [Model checks](#model-checks) · [XRD and modes](#xrd-modes) · [NEB and thermal corrections](#vasp-prep) · [Adsorption and free energy](#surface-energy-240) · [Jobs and restarts](#restart-240) · [Stitching and handoff](#handoff-240) · [Resuming work](#review-240) · [Additional checks](#checks-241) · [Atom numbers, recipe sources and electrolyte counts](#modeling-242)
 
 <a name="features-240"></a>
 
@@ -1996,7 +1996,7 @@ For a first run, try [15.2](#new-structure) and [15.3](#model-recipes). Use the 
 
 **Compare terminations.** The cut offset is a fraction of the plane period along its normal: `0.25` moves the cut by one quarter of a period. Enter a value from `0` up to but not including `1`. To compare several cuts, choose **Vary → Cut offset (0–1)** and enter `0,0.25,0.5`, then replay and inspect the top and bottom faces of each model. Different offsets need not produce different surfaces for every crystal. Older recipes without an offset replay at zero.
 
-**Reuse the recipe.** Inspect intermediate results with **Show step**. Enable **Supercell** and enter `2 2 1` for in-plane replication. Vary one parameter, such as total vacuum with `12,15,18`, for up to eight variants from the same source. To replay a saved recipe, choose **Save recipe ZIP**, extract `recipe.json` and select it under **Import or edit recipe JSON**. If the source differs, check the cell, atom order and constraints. **Export models ZIP** saves the final structures. For POSCAR, review the conversion to 3D periodicity and a zero origin. To keep editing, preview the desired step and apply the change to the working copy. The source file stays unchanged.
+**Reuse the recipe.** Inspect intermediate results with **Show step**. Enable **Supercell** and enter `2 2 1` for in-plane replication. Vary one parameter, such as total vacuum with `12,15,18`, for up to eight variants from the same source. To replay a saved recipe, choose **Save recipe ZIP**, extract `recipe.json` and select it under **Import or edit recipe JSON**. If the source differs, [check the source before replay](#modeling-242). **Export models ZIP** saves the final structures. For POSCAR, review the conversion to 3D periodicity and a zero origin. To keep editing, preview the desired step and apply the change to the working copy. The source file stays unchanged.
 
 <a name="model-checks"></a>
 
@@ -2007,7 +2007,7 @@ Choose the relevant tool under **Edit**. These are separate tasks, not a require
 | Goal | Start here | Review |
 | --- | --- | --- |
 | Compare initial CO or CHO geometries | **Adsorption** on a slab: choose sites, C height, tilt and azimuth | Height is measured along the surface normal, not as a nearest bond length. Check close contacts before exporting candidates. Stability requires a separate calculation. |
-| Place water and salt | **Explicit water and electrolyte**: confirm a neutral, planar slab that does not cross the c boundary. Set the water and NaCl pair counts. | Inspect the space on the +c side and the placement report. Geometry is unequilibrated and has no force field, charges or bond topology. |
+| Place water and salt | **Explicit water and electrolyte**: confirm a neutral, planar slab that does not cross the c boundary. Enter the counts or [calculate them from targets](#modeling-242). | Inspect the space on the +c side and the placement report. Geometry is unequilibrated and has no force field, charges or bond topology. |
 | Combine two slabs | **Interface matching**: use the copy as lower slab A and load a local POSCAR or CONTCAR as upper slab B | Compare in-plane mismatch, strain and atom count together. |
 | Enumerate vacancies or substitutions | **Defect enumeration** in the 3D periodic parent crystal: choose the element and defect type | Inspect a representative of each inequivalent site. Geometries do not give charge states or formation energies. |
 
@@ -2098,5 +2098,31 @@ Sections 15.10 and 15.11 describe the [2.4.1 source](source-changes-2.4.1.md), n
 **Resolve a trajectory seam.** In **Local → Stitch trajectories → Check & preview**, locate both segments at the first mismatch. Compare original frames, steps and, when available, atom rows and values. Compare coordinates by Cartesian distance and box components individually. Other fields require an exact match. A conflict blocks trajectory export. The optional JSON report omits full raw rows and full paths. Changing inputs, order or settings requires a fresh check.
 
 **Trace a scientific result.** In **COHP**, select a bin, then a member to inspect its signed integral, source and original spectrum. Shared A/B membership is labeled in the table. Export `cohp-bin-members` for review. In VASP and built-in electronic analysis, locate partially occupied states by k point, band and spin. Review the original and displayed energies; the gap is left undetermined. For elastic response, select a reference POSCAR/CONTCAR or use a uniquely associated direct lattice. Confirm the tensor axes match before entering a direction such as `[0 1 0]`. Inspect the Cartesian vector in Å and its unit vector. Conflicting or degenerate cells and nonperpendicular direction pairs are not silently corrected.
+
+<a name="modeling-242"></a>
+
+### 15.12 Number atoms, check a recipe and choose water and salt counts
+
+These examples use the [2.4.2 source](source-changes-2.4.2.md). They do not require a server.
+
+**Which oxygen is O2?** In the structure workbench, open **Display → Atom → Atom numbers**. The default is **Off**. For a structure ordered `O, H, O, H`:
+
+- **Overall index** gives `1, 2, 3, 4`.
+- **Index within element** gives `O1, H1, O2, H2`. Set **Element to number** to O to label just the oxygen atoms.
+
+Hiding O1 leaves O2 unchanged. Periodic images reuse the source number. A new frame, deletion or reordering can change the numbers: they reflect the current list, not permanent atom IDs. Up to 300 labels fit in one view. Zoom or rotate to separate crowded or obscured labels. The labels appear in exported pictures, not in the structure data.
+
+**Why did replay stop?** On a working copy, open **Edit → Modeling recipes → Import or edit recipe JSON**. Select `recipe.json` from a recipe or models ZIP and click **Check source**.
+
+1. A different source fingerprint blocks replay. Check the cell and origin, periodic boundaries, atom IDs and order, elements, coordinates, constraints and their basis, other atom properties and reserved IDs. Matching is exact, not a test of physical equivalence. If the ID sets differ, comparisons of atom properties are unordered and cannot identify a specific changed atom.
+2. Choose **Keep original binding** to return to the original source, or **Confirm current source** to change the binding in this recipe. The latter does not edit the structure. Select **Replay & preview**, then review adsorption sites, batch variants and export checks again.
+3. Save a new ZIP locally to keep your changes. The optional `sourceProof` field in version 1 recipes holds SHA-256 summaries, not source paths or a full coordinate list. A models ZIP still contains the exported structures. Older recipes with only the overall fingerprint cannot explain individual differences.
+
+**Can this cell fit 1 mol/L of NaCl?** Under **Edit → Explicit water and electrolyte**, confirm a neutral, planar, geometry-only slab that does not cross the c boundary. Use Å, periodic a/b and a known c axis normal to the surface. Leave space above the slab for the gap and layer, plus at least 2 Å between the layer and the next slab image.
+
+1. Enter the surface gap and thickness. Open **Find counts from targets** and enter the target nominal density in g/cm³ and NaCl concentration in mol/L. The volume is the surface area `|a × b|` times thickness, not the whole cell. Density includes only the added water and salt.
+2. Compare the nearby integer combinations and signed differences (candidate minus target). For example, 144 Å² × 4 Å gives 576 Å³. At a target of 1 g/cm³, 16 waters and one pair give about 0.99944 g/cm³, but **2.88288 mol/L**. Zero pairs give 0 mol/L. For exactly 1 mol/L with one pair, the layer would need about 1,660.54 Å³. The tool does not resize the cell.
+3. **Use counts** fills the fields without placing atoms. The limits are 1–128 waters, 0–16 NaCl pairs and at most 1.6 g/cm³. Collapse the target panel for manual counts. Select **Build and preview** to check placement with the chosen seed. A suggested count can still fail the contact checks.
+4. **Apply edits** affects only the working copy. **Export placement JSON** saves a separate local report including the adopted targets and deviations. This is an unequilibrated starting geometry, not a prediction of solution properties.
 
 [Back to contents](#contents) · [Check for updates](#updates-240)

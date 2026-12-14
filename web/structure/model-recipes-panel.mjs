@@ -1,7 +1,7 @@
 import {cardStatus} from './panel-controls.mjs';
 import {researchUI} from './research-ui.mjs';
 import {reviewModelRecipes} from './model-recipes-review.mjs';
-import {validateModelRecipe,recipeAdsorptionStep,recipeText,replayModelRecipe,retryModelVariant,packModelRecipes,recipeNeedsReview,MAX_RECIPE_BYTES} from './model-recipes.mjs';
+import {validateModelRecipe,inspectRecipeSource,adoptRecipeSource,recipeAdsorptionStep,recipeText,replayModelRecipe,retryModelVariant,packModelRecipes,recipeNeedsReview,MAX_RECIPE_BYTES} from './model-recipes.mjs';
 
 const split=value=>value.trim().split(/[\s,，]+/).map(s=>s ? Number(s) : NaN);
 const defaults=[
@@ -110,9 +110,11 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
     }),'undo-adsorption-transfer');
     const onlyPose=action(button(tr('仅保留此吸附步骤','Keep only this adsorption step'),()=>{
         if(operation || !valid) return;
-        const step=validateModelRecipe(json.value).steps.find(s=>s.binding);
+        const recipe=validateModelRecipe(json.value), step=recipe.steps.find(s=>s.binding);
         if(!step) return;
-        load({version:1,steps:[step]},true,prior);
+        recipe.steps=[step];
+        delete recipe.sweep;
+        load(recipe,true,prior);
         status.textContent=tr('已移除前置步骤及批量参数。重放时将对当前工作副本核对位点。',
             'Earlier steps and sweep removed. Replay to verify the sites on the current working copy.');
     }),'only-recipe-adsorption');
@@ -138,20 +140,28 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
     json.style.width='100%';
     const file=input('file',{name:'recipeFile',accept:'.json,application/json'});
     const reset=button(tr('载入示例','Reset example'),()=>load(template,false));
-    const rebind=button(tr('改用当前结构','Use current source'),()=>{
-        try {
-            const recipe=validateModelRecipe(json.value);
-            delete recipe.sourceId;
-            load(recipe);
-            status.textContent=tr('已解除原结构绑定。重放后会绑定当前工作副本。','Unbound. Replay to bind the current working copy.');
-        } catch(error) {status.textContent=errorText(error.message);}
-    });
+    const rebind=action(button(tr('核对源结构','Check source'),inspectSource),'check-recipe-source');
+    const sourceChanges=el('section'), sourceNotes=el('div');
+    sourceChanges.dataset.role='recipe-source-difference';
+    sourceChanges.style.overflowWrap='anywhere';
+    sourceChanges.hidden=true;
+    const keepSource=action(button(tr('保留原绑定','Keep original binding'),()=>{
+        if(operation) return;
+        dismissSource();
+        status.textContent=tr('已保留原绑定。请恢复原结构后再重放。','Original binding kept. Restore that source before replay.');
+        sync();
+    }),'keep-recipe-source');
+    const adoptSource=action(button(tr('确认改用当前结构','Confirm current source'),confirmSource),'adopt-recipe-source');
+    sourceChanges.append(sourceNotes,
+        hint('确认仅更新本地配方的源绑定。不会写回结构；请再次重放，原有吸附位点仍需逐个核对。',
+            'Only the local recipe binding changes. No structure is written. Replay again to verify every bound adsorption site.'),
+        bar(keepSource,adoptSource));
     const importTitle=el('summary','',tr('导入或编辑配方 JSON','Import or edit recipe JSON'));
     help.add(importTitle,tr('从 ZIP 解压 recipe.json 后选择文件，或直接粘贴。指纹防止误用其他晶胞、原子顺序或约束。','Extract recipe.json from the ZIP, then choose it or paste JSON. Fingerprints guard against mismatched cells, atom order or constraints.'));
     more.append(importTitle,field(tr('本地配方','Local recipe'),file),field('JSON',json),bar(reset));
     const submit=action(Object.assign(el('button','swb-primary',tr('重放并预览','Replay & preview')),{type:'submit'}),'run-recipe');
     const stop=button(tr('取消','Cancel'),()=>operation?.abort());
-    form.append(more,identity,bar(submit,stop,rebind),status);
+    form.append(more,identity,bar(submit,stop,rebind),status,sourceChanges);
 
     const results=el('section','swb-doping-results');
     results.style.gridTemplateColumns='minmax(0,1fr)';
@@ -178,7 +188,7 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
         summary,stats,changes,comparison,exports);
     panel.append(title,guide,form,results);
     let run,operation,disposed=false,sourceId,valid=true,fileTicket=0,checks=[];
-    let binding,prior,edited=false;
+    let binding,prior,edited=false,sourceProof,sourceCheck;
     const ready=()=>!disposed && editable() && Boolean(frame());
     const current=()=>ready() && run && run.source===frame() && run.constraintBasis===basis();
     const options=(selector,entries)=>selector.replaceChildren(...Array.from(choices(entries).options));
@@ -207,9 +217,10 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
         syncFixed();
         values.placeholder=sweep.value==='indices'?'1 1 1;1 0 0':sweep.value==='termination'?'0,0.25,0.5':'4,5,6';
         values.disabled=valuesLabel.hidden=!sweep.value;
-        submit.disabled=busy || !ready() || !valid;
+        submit.disabled=busy || !ready() || !valid || Boolean(sourceCheck);
         rebind.hidden=!sourceId;
-        rebind.disabled=busy || !ready();
+        rebind.disabled=busy || !ready() || !valid || Boolean(sourceCheck);
+        adoptSource.disabled=keepSource.disabled=busy || !sourceCheck || !ready();
         stop.hidden=!busy;
         results.hidden=!live;
         variant.disabled=step.disabled=show.disabled=busy || !live || !variant.options.length;
@@ -236,7 +247,12 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
         if(quota) return 'Requested '+quota[1]+' of '+quota[2]+' atoms. Leave at least one atom mobile.';
         const layers=message.match(/^仅识别出 (\d+) 层，/u);
         if(layers) return 'Detected '+layers[1]+' layers. Leave at least one layer unfixed.';
+        if(/^源结构分项指纹|^源结构原子数/u.test(message)) return 'Invalid source evidence. Use the original recipe and its combined fingerprint.';
         const messages={
+            '配方或当前结构已变化，请重新核对源结构。':'The recipe or current structure changed. Check the source again.',
+            '源结构指纹不匹配，请核对差异后再决定是否改用当前结构。':'Source mismatch. Check the differences before choosing whether to adopt this source.',
+            '配方尚未绑定源结构。':'The recipe is not bound to a source yet.',
+            '请先核对差异并确认改用当前结构。':'Review the differences and confirm the current source first.',
             '吸附面的面内晶格或法向已变。请恢复原表面，或在吸附构型中重新生成并带入。':'The in-plane lattice or surface normal changed. Restore the slab or generate and transfer a new candidate.',
             '绑定的吸附构型存在短接触或边界冲突。请调整高度、真空或重新生成，未替换位点。':'Contact or boundary conflict. Adjust height or vacuum, or regenerate. No site was substituted.',
             '吸附预览已变化，请重新生成并选择构型。':'The adsorption preview changed. Generate and select the candidate again.',
@@ -271,7 +287,89 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
         };
         return Object.hasOwn(messages,message)?messages[message]:text(message);
     }
+    function dismissSource() {
+        sourceCheck=undefined;
+        sourceNotes.replaceChildren();
+        sourceChanges.hidden=true;
+    }
+    const sourceOptions=()=>({constraintBasis:basis(),reservedIds:[...reservedIds()]});
+    const reserveKey=values=>JSON.stringify([...new Set(values.map(String))].sort());
+    function sameInput(check) {
+        return ready() && check.base===frame() && check.text===json.value && check.constraintBasis===basis() &&
+            reserveKey(check.reservedIds)===reserveKey([...reservedIds()]);
+    }
+    function showSourceReview(review,check) {
+        if(!sameInput(check)) {
+            status.textContent=tr('源结构已变化，请重新核对。','The source changed. Check it again.');
+            return;
+        }
+        sourceCheck={...check,review};
+        status.textContent=tr('源结构指纹不匹配，已停止重放。','Source fingerprint mismatch. Replay is blocked.');
+        const heading=tr('原绑定 ','Original ')+review.originalId.slice(0,12)+' → '+
+            tr('当前 ','Current ')+review.currentId.slice(0,12);
+        sourceNotes.replaceChildren(el('strong','',heading));
+        if(review.evidence==='legacy') {
+            sourceNotes.append(hint('此配方只有总指纹，无法判断具体差异。请核实文件、工作副本和原子顺序。',
+                'This recipe has only a combined fingerprint. Specific differences are unknown. Check the file, working copy and atom order.'));
+        } else if(review.evidence==='inconsistent') {
+            sourceNotes.append(hint('分项指纹与总指纹不一致，无法可靠定位差异。请核对原始配方文件。',
+                'The detailed and combined fingerprints disagree. Differences cannot be located reliably. Check the original recipe.'));
+        } else {
+            const labels={
+                cell:tr('晶胞向量或原点','Cell vectors or origin'),pbc:tr('周期边界 (PBC)','Periodic boundaries (PBC)'),
+                ids:tr('原子 ID 集合或编号类型','Atom IDs or ID types'),order:tr('原子顺序','Atom order'),
+                species:tr('元素','Elements'),positions:tr('笛卡尔坐标','Cartesian positions'),
+                masks:tr('原子固定标记','Atom constraint flags'),basis:tr('约束坐标基','Constraint basis'),
+                properties:tr('质量、标签或占位率','Mass, label or occupancy'),reserved:tr('保留 ID（影响新增编号）','Reserved IDs for new atoms')
+            };
+            const list=el('ul','swb-hint');
+            list.style.paddingInlineStart='20px';
+            for(const key of review.differences) {
+                const row=el('li','',labels[key]);
+                row.dataset.sourceAspect=key;
+                list.append(row);
+            }
+            sourceNotes.append(el('p','swb-hint',tr('原子数 ','Atom count ')+review.originalCount+' → '+review.currentCount+
+                tr('。以下项目不一致：','. Differences:')),list);
+            sourceNotes.append(review.byId?
+                hint('按 ID 对齐原子后精确比较，不判断晶胞或坐标是否物理等价。',
+                    'Atoms are compared exactly by ID. Physical equivalence of cells or positions is not inferred.'):
+                hint('ID 集合不同，无法判断原子顺序或逐个配对。元素、坐标、固定标记及属性仅比较各自的无序集合（含重复项）。',
+                    'Different IDs prevent atom matching and order checks. Elements, positions, flags and properties are compared as separate unordered lists including duplicates.'));
+        }
+        sourceChanges.hidden=false;
+    }
+    async function inspectSource() {
+        if(rebind.disabled || !sourceId) return;
+        const check={base:frame(),text:json.value,...sourceOptions()};
+        const controller=operation=new AbortController();
+        sync();
+        try {
+            const review=await inspectRecipeSource(check.base,check.text,{...check,signal:controller.signal});
+            if(disposed || controller.signal.aborted || !sameInput(check)) return;
+            if(review.mismatch) {clear();showSourceReview(review,check);}
+            else status.textContent=tr('总指纹一致，无需换源。','Combined fingerprints match. No change needed.');
+        } catch(error) {
+            if(!disposed && !controller.signal.aborted) status.textContent=errorText(error.message);
+        } finally {operation=undefined;if(!disposed) sync();}
+    }
+    async function confirmSource() {
+        if(adoptSource.disabled || !sourceCheck) return;
+        const pending=sourceCheck, controller=operation=new AbortController();
+        sync();
+        try {
+            const adopted=await adoptRecipeSource(frame(),json.value,pending.review,{...sourceOptions(),confirm:true,signal:controller.signal});
+            if(disposed || controller.signal.aborted || sourceCheck!==pending) return;
+            if(!sameInput(pending)) throw Error('配方或当前结构已变化，请重新核对源结构。');
+            load(adopted);
+            status.textContent=tr('已确认改用当前结构。请重放并预览，尚未应用修改。',
+                'Current source confirmed. Replay and preview next. No edits applied.');
+        } catch(error) {
+            if(!disposed && !controller.signal.aborted) {dismissSource();status.textContent=errorText(error.message);}
+        } finally {operation=undefined;if(!disposed) sync();}
+    }
     function clear() {
+        dismissSource();
         fileTicket++;
         operation?.abort();
         const hadResult=Boolean(run);
@@ -280,6 +378,7 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
     }
     function fill(recipe) {
         sourceId=recipe.sourceId;
+        sourceProof=recipe.sourceProof;
         binding=recipe.steps.find(s=>s.op==='adsorb')?.binding;
         for(const [i,row] of rows.entries()) {
             const s=recipe.steps.find(step=>step.op===row.op);
@@ -338,7 +437,7 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
             }
             return s;
         });
-        const data={version:1,steps,sourceId};
+        const data={version:1,steps,sourceId,sourceProof};
         if(sweep.value) data.sweep={step:steps.findIndex(s=>Object.hasOwn(s,sweep.value))+1,field:sweep.value,
             values:sweep.value==='indices'?values.value.split(/[;；]/).map(split):split(values.value)};
         return recipeText(data).trimEnd();
@@ -433,6 +532,7 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
     function accept(result,preferred) {
         run=result;
         sourceId=run.recipe.sourceId;
+        sourceProof=run.recipe.sourceProof;
         edited=true;
         json.value=recipeText(run.recipe).trimEnd();
         if(run.recipe.sweep) values.value=run.recipe.sweep.values.map(triple).join(sweep.value==='indices'?';':',');
@@ -474,15 +574,16 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
     async function execute() {
         if(submit.disabled || !form.reportValidity()) return;
         clear();
-        const base=frame(), controller=operation=new AbortController();
+        const check={base:frame(),text:json.value,...sourceOptions()}, controller=operation=new AbortController();
         sync();
         try {
-            const result=await replayModelRecipe(base,json.value,{constraintBasis:basis(),reservedIds:reservedIds(),signal:controller.signal,
-                allowPartial:true,onProgress:progress});
-            if(disposed || controller.signal.aborted || !editable() || frame()!==base) return;
+            const result=await replayModelRecipe(check.base,check.text,{...check,signal:controller.signal,allowPartial:true,onProgress:progress});
+            if(disposed || controller.signal.aborted || !sameInput(check)) return;
             accept(result);
         } catch(error) {
-            if(!disposed && !controller.signal.aborted) status.textContent=errorText(error.message);
+            if(disposed || controller.signal.aborted) return;
+            if(error.sourceReview) showSourceReview(error.sourceReview,check);
+            else status.textContent=errorText(error.message);
         } finally {operation=undefined;if(!disposed) sync();}
     }
     async function write(recipeOnly) {
@@ -501,6 +602,10 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
     }
     function update() {
         if(run && !current()) clear();
+        if(sourceCheck && !sameInput(sourceCheck)) {
+            clear();
+            status.textContent=tr('源结构已变化，请重新核对。','The source changed. Check it again.');
+        }
         sync();
     }
     stop.addEventListener('click',()=>{status.textContent=tr('已取消。','Cancelled.');});

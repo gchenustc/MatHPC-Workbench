@@ -141,21 +141,40 @@ function variantsOf(recipe) {
     return sweep.values.map(value=>steps.map((s,i)=>i===sweep.step-1 ? checkStep({...s,[sweep.field]:value},i) : s));
 }
 
+// Keep the v1 sourceId authoritative and byte-for-byte compatible. These
+// optional hashes explain a mismatch; they cannot authorize a replay.
+const perAtom=['species','positions','masks','properties'];
+const aspects=['cell','pbc','ids','order','basis','reserved',...perAtom];
+const proofKeys=[...aspects,...perAtom.map(k=>k+'Set')];
+const hash=value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value);
+const sourceChecks=new WeakMap();
+function parseSourceProof(proof) {
+    fields(proof,['schema','atomCount',...proofKeys,'link'],'源结构分项指纹');
+    requireThat(proof.schema===1 && [...proofKeys,'link'].every(k=>own(proof,k) && hash(proof[k])),
+        '源结构分项指纹格式不正确。');
+    const atomCount=number(proof.atomCount,1,MAX_ATOMS,'源结构原子数',true);
+    return {schema:1,atomCount,...Object.fromEntries(proofKeys.map(k=>[k,proof[k]])),link:proof.link};
+}
+
 export function validateModelRecipe(input) {
     if(typeof input==='string') {
         requireThat(input.length<=MAX_RECIPE_BYTES && encoder.encode(input).length<=MAX_RECIPE_BYTES,'配方文件不能超过 16 KiB。');
         try {input=JSON.parse(input.replace(/^\uFEFF/,''));}
         catch {throw Error('配方不是有效的 JSON。请检查括号、逗号和引号。');}
     }
-    fields(input,['version','sourceId','steps','sweep'],'配方');
+    fields(input,['version','sourceId','sourceProof','steps','sweep'],'配方');
     requireThat(input.version===1,'仅支持版本 1 的建模配方。');
     const steps=array(input.steps,1,4,'步骤').map(checkStep);
     requireThat(steps.every((s,i)=>i===0 || order.indexOf(steps[i-1].op)<order.indexOf(s.op)),
         '每项操作最多一次，顺序为：切面与真空、扩胞、固定原子、吸附。');
     const recipe={version:1,steps};
     if(own(input,'sourceId')) {
-        requireThat(typeof input.sourceId==='string' && /^[a-f0-9]{64}$/.test(input.sourceId),'配方的源结构指纹格式不正确。');
+        requireThat(hash(input.sourceId),'配方的源结构指纹格式不正确。');
         recipe.sourceId=input.sourceId;
+    }
+    if(own(input,'sourceProof')) {
+        requireThat(recipe.sourceId,'源结构分项指纹必须与总指纹一起使用。');
+        recipe.sourceProof=parseSourceProof(input.sourceProof);
     }
     if(own(input,'sweep')) {
         const sweep=input.sweep;
@@ -245,6 +264,84 @@ async function digestOf(data) {
     const digest=await globalThis.crypto.subtle.digest('SHA-256',encoder.encode(JSON.stringify(data)));
     return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
 }
+const normalizedIds=values=>[...new Set([...values].map(String))].sort();
+// Detect a stale, mixed or edited diagnostic block. This is not a signature
+// of its author. Never substitute a matching group of hashes for sourceId.
+const linkProof=(id,proof)=>digestOf([id,proof.schema,proof.atomCount,...proofKeys.map(k=>proof[k])]);
+async function sourceProof(frame,basis,reserved) {
+    const {atoms}=frame;
+    // A pure input reorder must not be reported as movement or a new mask.
+    // ID membership uses the original JSON types, including large string IDs.
+    const ordered=atoms.slice().sort((a,b)=>String(a.id)<String(b.id)?-1:String(a.id)>String(b.id)?1:0);
+    const data={
+        cell:[frame.units,frame.cell,frame.origin??zero],pbc:frame.pbc,
+        ids:ordered.map(a=>a.id),order:atoms.map(a=>a.id),basis:basis??null,reserved,
+        species:ordered.map(a=>a.element),positions:ordered.map(a=>a.position),
+        masks:ordered.map(a=>a.movable??null),properties:ordered.map(a=>[a.mass??null,a.label??null,a.occupancy??1])
+    };
+    // Without the same IDs compare only multisets. Preserve multiplicity,
+    // but never claim a specific atom moved based on a different ordering.
+    for(const k of perAtom) data[k+'Set']=data[k].map(v=>JSON.stringify(v)).sort();
+    const [sourceId,...hashes]=await Promise.all([fingerprint(frame,basis,reserved),...proofKeys.map(k=>digestOf(data[k]))]);
+    const proof={schema:1,atomCount:ordered.length,...Object.fromEntries(proofKeys.map((k,i)=>[k,hashes[i]]))};
+    proof.link=await linkProof(sourceId,proof);
+    return {sourceId,sourceProof:proof};
+}
+
+async function describeMismatch(source,recipe,target,signal) {
+    const old=recipe.sourceProof, now=target.sourceProof;
+    let evidence=!old?'legacy':await linkProof(recipe.sourceId,old)===old.link?'available':'inconsistent';
+    const differences=[];
+    let byId=false;
+    if(evidence==='available') {
+        byId=old.ids===now.ids;
+        for(const key of aspects) {
+            if(!byId && key==='order') continue;
+            const k=!byId && perAtom.includes(key)?key+'Set':key;
+            if(old[k]!==now[k]) differences.push(key);
+        }
+        if(!differences.length || (byId && old.atomCount!==now.atomCount)) {
+            evidence='inconsistent';differences.length=0;
+        }
+    }
+    signal?.throwIfAborted();
+    const review=Object.freeze({mismatch:true,originalId:recipe.sourceId,currentId:target.sourceId,evidence,
+        differences:Object.freeze(differences),byId:evidence==='available' && byId,
+        originalCount:evidence==='available'?old.atomCount:null,currentCount:now.atomCount});
+    sourceChecks.set(review,{source,recipe:recipeText(recipe)});
+    return review;
+}
+
+export async function inspectRecipeSource(source,input,{constraintBasis,reservedIds=[],signal}={}) {
+    signal?.throwIfAborted();
+    const recipe=validateModelRecipe(input);
+    requireThat(recipe.sourceId,'配方尚未绑定源结构。');
+    checkSource(source,constraintBasis);
+    const target=await sourceProof(source,constraintBasis,normalizedIds(reservedIds));
+    signal?.throwIfAborted();
+    if(recipe.sourceId===target.sourceId) return {mismatch:false,currentId:target.sourceId};
+    return describeMismatch(source,recipe,target,signal);
+}
+
+// No unbound intermediate: adopting is a separate action for precisely the
+// recipe and source the user reviewed. A changed frame, mask, reserved ID,
+// recipe or previous confirmation requires a new review. Replay still checks
+// every step, including bound adsorption sites, against the new fingerprint.
+export async function adoptRecipeSource(source,input,review,{confirm=false,constraintBasis,reservedIds=[],signal}={}) {
+    signal?.throwIfAborted();
+    const seen=sourceChecks.get(review), recipe=validateModelRecipe(input);
+    requireThat(confirm===true,'请先核对差异并确认改用当前结构。');
+    const stale='配方或当前结构已变化，请重新核对源结构。';
+    requireThat(seen && seen.source===source && seen.recipe===recipeText(recipe),stale);
+    checkSource(source,constraintBasis);
+    const reserved=normalizedIds(reservedIds);
+    const target=await sourceProof(source,constraintBasis,reserved);
+    requireThat(target.sourceId===review.currentId && target.sourceId===await fingerprint(source,constraintBasis,reserved),stale);
+    signal?.throwIfAborted();
+    requireThat(sourceChecks.delete(review),stale);
+    return {...recipe,...target};
+}
+
 function protectIds(source,generated,reserved) {
     if(!reserved.length) return generated;
     const used=new Set([...reserved,...generated.atoms.map(a=>String(a.id))]);
@@ -401,6 +498,16 @@ async function replayCases(source,input,{constraintBasis,reservedIds=[],signal,o
     signal?.throwIfAborted();
     const recipe=validateModelRecipe(input), groups=variantsOf(recipe);
     checkSource(source,constraintBasis);
+    const reserved=normalizedIds(reservedIds), snapshot=geometryOnly(source);
+    const target=await sourceProof(source,constraintBasis,reserved), {sourceId}=target;
+    signal?.throwIfAborted();
+    // Show a changed boundary even when it would also block a slab step.
+    if(recipe.sourceId && recipe.sourceId!==sourceId) {
+        const error=Error('源结构指纹不匹配，请核对差异后再决定是否改用当前结构。');
+        error.sourceReview=await describeMismatch(source,recipe,target,signal);
+        throw error;
+    }
+    Object.assign(recipe,target);
     const isolate=allowPartial && Boolean(recipe.sweep);
     const rejected=new Map();
     if(isolate) {
@@ -411,12 +518,6 @@ async function replayCases(source,input,{constraintBasis,reservedIds=[],signal,o
         }
         requireThat(total<=MAX_SNAPSHOTS,'规模过大：全部步骤合计最多 '+MAX_SNAPSHOTS+' 个原子。');
     } else checkBudget(source,groups);
-    const reserved=[...new Set([...reservedIds].map(String))].sort();
-    const snapshot=geometryOnly(source);
-    const sourceId=await fingerprint(source,constraintBasis,reserved);
-    requireThat(!recipe.sourceId || recipe.sourceId===sourceId,
-        '源结构指纹不匹配：请恢复原结构、顺序和约束，或明确改用当前结构作为新起点。');
-    recipe.sourceId=sourceId;
     const variants=[];
     for(const [v,steps] of groups.entries()) {
         if(retry && v!==retry.index) { variants.push(retry.run.variants[v]); continue; }

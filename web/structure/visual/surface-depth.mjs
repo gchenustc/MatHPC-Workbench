@@ -1,6 +1,7 @@
 import {FIXED_LAYER_COLOR,immersionCoverage,mixImmersion} from './fixed-layer.mjs';
 import {createSurfaceLighting,surfaceRGB as rgb} from './materials.mjs';
 import {prepareShadows} from './soft-shadows.mjs';
+import {wireDepth} from './cell-depth.mjs';
 export {createSurfaceLighting} from './materials.mjs';
 
 // View-space surfaces. Larger depth is nearer the camera.
@@ -136,6 +137,32 @@ export function createSurfaceBuffer() {
         fragment(i,z,color,alpha*mask,dx,dy,nz,item.material==='flat' ? 0 : p.depth ?? 1);
       });
     }
+    // A cell edge is a flat screen-width stroke, not a lit cylinder.
+    // Bound each scanline to the strip instead of scanning the full
+    // bounding rectangle of a long diagonal (especially in tiled exports).
+    function wire(item) {
+      const {a,b,r,opacity,dash}=item,dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
+      if(!(len>1e-9) || !Number.isFinite(len)) return;
+      const base=rgb(item.color),color=base[0]|base[1]<<8|base[2]<<16;
+      const pad=r+.5/edgeScale;
+      const left=Math.min(a.x,b.x)-pad,right=Math.max(a.x,b.x)+pad;
+      if(right<originX || left>originX+logicalWidth) return;
+      const y0=Math.max(0,Math.floor((Math.min(a.y,b.y)-pad-originY)*sy));
+      const y1=Math.min(h,Math.ceil((Math.max(a.y,b.y)+pad-originY)*sy));
+      const reach=dy ? pad*len/Math.abs(dy) : Infinity;
+      for(let y=y0;y<y1;y++) {
+        const ty=originY+(y+.5)/sy-a.y,center=dy ? a.x+dx*(ty/dy) : a.x;
+        const x0=Math.max(0,Math.floor((Math.max(left,center-reach)-originX)*sx));
+        const x1=Math.min(w,Math.ceil((Math.min(right,center+reach)-originX)*sx));
+        for(let x=x0;x<x1;x++) {
+          const tx=originX+(x+.5)/sx-a.x,t=(tx*dx+ty*dy)/(len*len);
+          if(t<0 || t>1 || !bondDashVisible(dash,t*len)) continue;
+          const distance=Math.abs(ty*dx-tx*dy)/len;
+          const mask=coverage(r-distance)-coverage(-r-distance);
+          if(mask>0) fragment(y*w+x,wireDepth(a,b,t),color,opacity*mask);
+        }
+      }
+    }
     function cylinder(item) {
       const {a,b,r,dz,opacity,immersion:wet}=item,dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy),base=rgb(item.color);
       if (len<1e-9) return;
@@ -182,7 +209,8 @@ export function createSurfaceBuffer() {
     }
     for (const translucent of [false,true]) for (const item of items) {
       if (item.opacity<=0 || (item.opacity<1)!==translucent) continue;
-      if (item.kind==='bond') cylinder(item);else if (item.kind==='face') face(item);else sphere(item);
+      if (item.kind==='wire') wire(item);
+      else if (item.kind==='bond') cylinder(item);else if (item.kind==='face') face(item);else sphere(item);
     }
     if (occlude) shadeContacts(w,h,opaque,depth,normals,lighting.scale*edgeScale,contact,contactRadius(lighting,edgeScale));
     for (let i=0;i<depth.length;i++) {
@@ -209,7 +237,7 @@ export function mayRenderDepth(width,height,items) {
   if (items.length>3200 || width<2 || height<2) return false;
   let cost=0;
   for (const item of items) {
-    if (item.kind==='bond') cost+=Math.hypot(item.b.x-item.a.x,item.b.y-item.a.y)*item.r*4;
+    if (item.kind==='bond' || item.kind==='wire') cost+=Math.hypot(item.b.x-item.a.x,item.b.y-item.a.y)*item.r*4;
     else if (item.kind==='face') {
       const [a,b,c]=item.points;
       cost+=(Math.max(a.x,b.x,c.x)-Math.min(a.x,b.x,c.x))*(Math.max(a.y,b.y,c.y)-Math.min(a.y,b.y,c.y));

@@ -1,8 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {featureGroups} from '../web/interface/feature-catalog.mjs';
+import {featureGroups,searchFeatures} from '../web/interface/feature-catalog.mjs';
 import {catalogPanel} from '../web/structure/workbench-entry-guidance.mjs';
 import {revealWorkbenchPanel} from '../web/structure/workbench-guide.mjs';
+
+test('2.4.2 search terms in both languages reveal the existing structure tools',()=>{
+    for(const [id,target,zh,en] of [
+        ['recipes','recipes','核对源结构','source mismatch'],
+        ['water','waterLayer','目标名义密度','target density'],
+        ['appearance','appearance','元素内序号','atom numbering']
+    ]){
+        for(const query of [zh,en]){
+            const row=searchFeatures(query).flatMap(group=>group.items).find(item=>item.id===id);
+            assert.equal(row?.target,'structure',query);
+            assert.equal(catalogPanel(row.id),target,query);
+            assert.ok([...row.title,row.aliases].join(' ').toLowerCase().includes(query),query);
+        }
+    }
+});
 
 test('every structural catalog row has a fixed panel; unknown and nonstructural commands never dispatch',()=>{
     for (const row of featureGroups.flatMap(g=>g.items)) {

@@ -33,7 +33,7 @@ function Test-ProgramPath([string]$Name) {
         $Name -cmatch '^docs/(?:[\w.-]+\.md|images/[\w.-]+\.png|licenses/[\w.-]+\.txt)\z' -or
         $Name -cmatch '^docs/examples/(?:README\.md|cohp/(?:I?COHPCAR\.lobster|ICOHPLIST\.lobster|lobsterout|POSCAR)|elastic/ELASTIC_TENSOR\.in|phonons/(?:band(?:\.follow)?\.yaml|total_dos\.dat))\z' -or
         $Name -ceq 'resources/default_app.asar' -or $Name -ceq 'resources/app/package.json' -or
-        $Name -cmatch '^resources/app/electron/(?:(?:main|preload|structure-batch|cp2k-check|local-workspace|job-notices|update-apply|update-release(?:-fallback)?)\.js|update-(?:windows|installed)\.ps1)\z' -or
+        $Name -cmatch '^resources/app/electron/(?:(?:main|preload|structure-batch|structure-recovery|cp2k-check|local-workspace|job-notices|update-apply|update-release(?:-fallback)?)\.js|update-(?:windows|installed)\.ps1)\z' -or
         $Name -cmatch '^resources/app/runtime/(?:VERSION|lib/(?:jsch|bcprov)\.jar|build/cn/hpc/term/[A-Za-z0-9_$]+\.class)\z' -or
         $Name -cmatch '^resources/app/runtime/web/(?:index\.html|desktop-refresh\.css|i18n/(?:en\.json|locale\.js)|vendor/[\w.-]+\.(?:css|js|mjs)|interface/[\w.-]+\.(?:ico|js|mjs|css|png))\z' -or
         $Name -cmatch '^resources/app/runtime/web/structure/(?:(?:visual/)?[\w.-]+\.(?:mjs|css)|cp2k-91-schema\.json|cp2k-library-probe\.sh|vendor/moyo/(?:moyo_wasm_bg\.wasm|moyo_wasm\.mjs|LICENSE-(?:MIT|APACHE)\.txt))\z')

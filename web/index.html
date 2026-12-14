@@ -2344,6 +2344,11 @@ function trackStructureTask(session,kind,run) {
     structureTaskApi ||= import('/structure/task-ledger.mjs');
     return structureTaskApi.then(api => api.trackStructureJob(window,session,kind,run));
 }
+function structureRecoveryAction(session) {
+    if (typeof window.rdtNative?.restoreStructurePrevious!=='function') return;
+    return ()=>structureSession===session && !session.abort.signal.aborted
+        ? window.rdtNative.restoreStructurePrevious() : {cancelled:true};
+}
 function structureReplacementName(format,name) {
     switch (format) {
         case 'xyz': case 'extxyz': return /\.(?:xyz|extxyz)$/i.test(name);
@@ -2845,7 +2850,7 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
                 if (next && isActive()) await openStructure(id,p,format,reference,undefined,next);
             } : undefined,
             onChart:data=>saveAnalysisGraphic(session,data),
-            onExport: data => saveStructureFile(session, data), onExportImage: data => saveStructureView(session, data),
+            onExport: data => saveStructureFile(session, data), onRestoreStructure:structureRecoveryAction(session), onExportImage: data => saveStructureView(session, data),
             multiwfn:{
                 readText:async(name,abort)=>(await rpc('structureRead',{server:id,path:cp2kAbsolute(parent(p),name)},
                     AbortSignal.any([abort,signal]))).text,
@@ -3928,7 +3933,7 @@ async function openGeneratedStructure({frame,source:origin},active=()=>true){
     const saveZip=(name,bytes,kind)=>structureSession===session ? saveStructureZip(name,bytes,kind) : {cancelled:true};
     try{
         session.unmount=mountWorkbench(host,{path:p,source:{format:'poscar',count:1,trajectory:false,getFrame,units:'angstrom'},
-            offline:true,initialDraft:true,onClose:leaveStructure,
+            offline:true,initialDraft:true,onClose:leaveStructure,onRestoreStructure:structureRecoveryAction(session),
             onExport:async data=>{
                 if(data.destination!=='local')return {cancelled:true};
                 const snapshot=session.unmount?.currentFrame?.();

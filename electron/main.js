@@ -1,7 +1,8 @@
 // Electron main process for MatHPC Workbench.
 // It boots the existing Java backend (cn.hpc.term.Main) as a child process, waits for
 // the HTTP port to answer, then loads the UI served by the same Java backend.
-const { app, BrowserWindow, Menu, shell, dialog, ipcMain, clipboard, nativeImage, Tray, screen } = require('electron');
+const { app, BrowserWindow, Menu, shell, dialog, ipcMain, clipboard, nativeImage, Tray, screen, safeStorage } = require('electron');
+const {replaceStructure} = require('./structure-recovery.js');
 const os = require('os');
 const { spawn } = require('child_process');
 const path = require('path');
@@ -489,7 +490,7 @@ async function saveGeneratedFile(owner, name, content, title, filters, allowRepl
         defaultPath: path.join(app.getPath('downloads'), name)});
     const target = result.filePath;
     if (result.canceled || !target || owner.isDestroyed()) return {cancelled:true};
-    let tmp, staged, locked, previous;
+    let tmp, staged;
     try {
         // Only a single-frame structure export can request replacement. The path always comes from the OS.
         if (allowReplace) {
@@ -499,50 +500,29 @@ async function saveGeneratedFile(owner, name, content, title, filters, allowRepl
             if (stat) {
                 if (!validBatchName(path.basename(target)) || !sameStructureFormat(name,target))
                     return {error:saveText('只能覆盖相同格式的结构文件。请另存为新文件。','Only a structure of the same format can be replaced. Choose a new filename.')};
-                const key = path.resolve(target).toLowerCase();
-                if (pendingReplacements.has(key)) return {error:saveText('此文件正在等待覆盖确认。','An overwrite is already pending for this file.')};
-                pendingReplacements.add(key);
-                locked = key;
-                previous = {stat,digest:await structureFingerprint(target,stat)};
-                if (owner.isDestroyed()) return {cancelled:true};
-                const choice = await dialog.showMessageBox(owner,{
-                    type:'warning', title:saveText('确认覆盖结构文件','Confirm structure replacement'),
-                    message:saveText('用当前帧覆盖以下文件？','Replace this file with the current frame?'),
-                    detail:target+'\n\n'+saveText('只写入当前帧。原文件中的其他轨迹帧和未导出的信息将丢失，无法撤销。',
-                        'Only the current frame will be saved. Other trajectory frames and unexported information in this file will be lost. This cannot be undone.'),
-                    buttons:[saveText('取消','Cancel'),saveText('覆盖文件','Replace file')],defaultId:0,cancelId:0,noLink:true
-                });
-                if (choice.response!==1 || owner.isDestroyed()) return {cancelled:true};
+                return await replaceLocalStructure(owner,target,content,stat);
             }
         }
         tmp = await fs.promises.mkdtemp(path.join(path.dirname(target), '.rdt-structure-'));
         staged = path.join(tmp, 'content');
-        const mode = previous && process.platform!=='win32' ? Number(previous.stat.mode & 0o777n) : undefined;
-        await fs.promises.writeFile(staged, content, {flag:'wx',mode});
-        if (mode!==undefined) await fs.promises.chmod(staged,mode);
-        if (previous) {
-            // Never unlink or truncate the old file. Recheck identity and contents immediately before rename.
-            if (await structureFingerprint(target,previous.stat)!==previous.digest) throw changedTarget();
-            if (owner.isDestroyed()) return {cancelled:true};
-            await fs.promises.rename(staged,target);
-        } else {
-            // If another writer created the file after the picker closed, this must fail rather than replace it.
-            await fs.promises.link(staged,target);
-        }
+        await fs.promises.writeFile(staged, content, {flag:'wx'});
+        // A late collision must fail rather than replace a file that was not confirmed.
+        await fs.promises.link(staged,target);
         return {path:target};
     } catch (e) {
         return {error:e.code==='EEXIST' ? label('目标已存在，不会覆盖。请使用新文件名。') :
-            (previous && e.code==='ENOENT' ? changedTarget().message : label('无法安全保存：')+(e.code || e.message))};
+            label('无法安全保存：')+(e.code || e.message)};
     } finally {
-        if (locked) pendingReplacements.delete(locked);
         if (staged) await fs.promises.unlink(staged).catch(() => {});
         if (tmp) await fs.promises.rmdir(tmp).catch(() => {});
     }
 }
 
-const pendingReplacements = new Set();
 const saveText = (zh,en) => uiLanguage==='en' ? en : zh;
-const changedTarget = () => Error(saveText('目标文件已变化，未覆盖。请重新选择。','The file changed and was not replaced. Select it again.'));
+function replaceLocalStructure(owner,target,content,expected) {
+    return replaceStructure({fs:fs.promises,profile:app.getPath('userData'),storage:safeStorage,
+        owner,dialog,text:saveText,target,content,expected});
+}
 function sameStructureFormat(name,target) {
     const base = path.basename(target);
     switch (path.extname(name).toLowerCase()) {
@@ -553,26 +533,6 @@ function sameStructureFormat(name,target) {
         case '.data': return /\.data$/i.test(base);
         default: return false;
     }
-}
-async function structureFingerprint(target,stat) {
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink!==1n || !(stat.mode & 0o222n) ||
-        path.relative(target,await fs.promises.realpath(target))!=='')
-        throw Error(saveText('只能覆盖可写的普通文件，不能覆盖链接。','Only writable regular files can be replaced, not links.'));
-    if (stat.size > 64n*1024n*1024n)
-        throw Error(saveText('目标超过 64 MiB，请另存为新文件。','The target exceeds 64 MiB. Save under a new name.'));
-    const check = current => {
-        if (!current.isFile() || ['dev','ino','size','mtimeNs','ctimeNs','birthtimeNs','nlink','mode'].some(k=>current[k]!==stat[k]))
-            throw changedTarget();
-    };
-    check(await fs.promises.lstat(target,{bigint:true}));
-    const handle = await fs.promises.open(target,'r');
-    const hash = require('node:crypto').createHash('sha256');
-    try {
-        check(await handle.stat({bigint:true}));
-        for await (const block of handle.createReadStream({autoClose:false,end:Number(stat.size)})) hash.update(block);
-    } finally { await handle.close(); }
-    check(await fs.promises.lstat(target,{bigint:true}));
-    return hash.digest('hex');
 }
 
 // ---- tray: keep running in the notification area -------------------------
@@ -737,6 +697,20 @@ app.whenReady().then(async () => {
         const title = analysis ? label('保存分析结果') : allowReplace ? saveText('保存当前帧','Save current frame') : label('另存结构（不覆盖已有文件）');
         return saveGeneratedFile(owner,name,text,title,
             analysis ? [{name:extension.slice(1).toUpperCase(),extensions:[extension.slice(1)]}] : [],allowReplace);
+    });
+    ipcMain.handle('rdt-restore-structure-previous', async (ev,...args) => {
+        const owner = isAppFrame(ev) ? mainWindow : structureContext(ev)?.win;
+        if (!owner || owner.isDestroyed() || args.length) return {cancelled:true};
+        try {
+            const pick=await dialog.showOpenDialog(owner,{
+                title:saveText('选择已覆盖的结构文件','Select the replaced structure file'),
+                properties:['openFile','dontAddToRecent']
+            });
+            if (pick.canceled || pick.filePaths?.length!==1 || owner.isDestroyed()) return {cancelled:true};
+            return await replaceLocalStructure(owner,pick.filePaths[0]);
+        } catch {
+            return {error:saveText('无法恢复上一版，文件未替换。','Could not restore the previous version. Nothing was replaced.')};
+        }
     });
     ipcMain.handle('rdt-save-analysis-pdf',async (ev,payload)=>{
         const owner=isAppFrame(ev) ? mainWindow : structureContext(ev)?.win;

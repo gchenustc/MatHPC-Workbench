@@ -339,6 +339,8 @@
 .swb .swb-history-list { list-style:none; margin:0; padding:4px; max-height:min(55vh,470px); overflow:auto; overscroll-behavior:contain; }
 .swb .swb-analysis-source, .swb .swb-export-source { color:var(--swb-muted); margin:0 0 5px; }
 .swb .swb-history-list li + li { margin-top:4px; }
+.swb .swb-history-event { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:6px; }
+.swb .swb-history-kind { font-size:.86em; padding:2px 5px; border-radius:4px; background:color-mix(in srgb,var(--swb-focus) 12%,var(--swb-panel)); }
 .swb button.swb-history-step { display:block; width:100%; text-align:start; }
 .swb .swb-history-step[aria-current="true"] { border-color:var(--swb-focus); background:color-mix(in srgb,var(--swb-focus) 16%,var(--swb-panel)); font-weight:600; }
 .swb .swb-msd-chart { display: block; width: 100%; height: clamp(250px,43dvh,420px); }

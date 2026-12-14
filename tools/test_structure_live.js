@@ -750,6 +750,9 @@ async function exercise(cdp, f) {
     if (process.env.RDT_DIRECTORY_SEARCH_ONLY==='1') return require('./directory-search-live.cjs')({cdp,wait,assert,click,sid,screenshot});
     if (process.env.RDT_SELECTION_BOX_HISTORY_ONLY==='1') return require('./selection-box-history-live.cjs')({cdp,wait,nav,assert,button,click,field});
     if (process.env.RDT_SOURCE_FAMILY_HIGHLIGHT_ONLY==='1') return require('./source-family-highlight-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
+    if (process.env.RDT_SELECTION_VISIBILITY_HISTORY_ONLY==='1') return require('./selection-visibility-history-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
+    if (process.env.RDT_VIEW_CUBE_ONLY==='1') return require('./view-cube-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
+    if (process.env.RDT_STRUCTURE_RECOVERY_ONLY==='1') return require('./structure-recovery-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,source,sid,listing,openSource,frame});
     if (process.env.RDT_DIRECTED_VIEWS_ONLY==='1') return require('./directed-views-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_STRUCTURE_AXIS_ROTATION_ONLY==='1') return require('./structure-axis-rotation-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_MEASUREMENT_SCOPE_ONLY==='1') return require('./measurement-scope-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
@@ -2229,7 +2232,11 @@ async function exercise(cdp, f) {
         await button('应用样式');
         assert.match(await cdp.eval('document.querySelector(".swb-periodic").textContent'),/额外显示 2 个晶胞/);
         assert.equal(await cdp.eval(field('晶胞外原子样式')+'.value'),'translucent');
-        assert.deepEqual(await readCamera(perovskitePath),savedCamera,'on the original geometry, camera framing is reproduced exactly');
+        const {panX:appliedX,panY:appliedY,...appliedCamera}=await readCamera(perovskitePath);
+        const {panX:savedX,panY:savedY,...savedView}=savedCamera;
+        assert.deepEqual(appliedCamera,savedView,'other camera fields round-trip exactly on the original geometry');
+        // Pan is normalized to the viewport and multiplied back, which can change its last bit.
+        assert.ok(Math.abs(appliedX-savedX)<1e-9 && Math.abs(appliedY-savedY)<1e-9,'the same geometry preserves subpixel pan');
         await typeStyleName('SrTiO3 system');await button('保存样式');
         assert.deepEqual(cdp.dialogs,[],'same-name confirmation stays inside the panel');
         await clickText(actions+' button','取消');
@@ -2239,7 +2246,7 @@ async function exercise(cdp, f) {
         assert.equal(await cdp.eval(field('已保存样式')+'.options.length'),2);
         await button('撤销');assert.equal(await cdp.eval(field('a 轴终点')+'.value'),'1');
         assert.deepEqual(await readCamera(perovskitePath),beforeApply,'undo restores display and camera together');
-        await button('重做');assert.deepEqual(await readCamera(perovskitePath),savedCamera);
+        await button('重做');assert.deepEqual(await readCamera(perovskitePath),{...appliedCamera,panX:appliedX,panY:appliedY});
         await clickText('.swb [role=tab]','编辑');
         await chooseAtom();await clickText('.swb [role=tab]','显示');
         await button('应用样式');

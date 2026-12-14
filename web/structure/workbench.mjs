@@ -16,6 +16,7 @@ import {mountLammpsPropertyPanel} from './lammps-property-panel.mjs';
 import {mountPaneTabs} from './analysis-layout.mjs';
 import {mountTaskDeck} from './task-deck.mjs';
 import {icon,mountWorkbenchShell} from './workbench-shell.mjs';
+import {mountViewCube,viewDirection} from './visual/view-cube.mjs';
 import {lightingFor,loadSurface,mountSurfaceEditor,surfaceDefaults} from './surface-editor.mjs';
 import {mountContextHelp} from './context-help.mjs';
 import {mountRdfPanel} from './rdf-panel.mjs';
@@ -70,12 +71,6 @@ const fmt = n => Number.isFinite(n) ? Number(n.toPrecision(6)).toString() : '未
 const stepLabel = frame => frame?.step != null ? String(frame.step) : '';
 const warningText = items => (Array.isArray(items) ? items : []).map(item => String(item?.message ?? item));
 const errorText = error => String(error?.message || error);
-function unitVector(vector) {
-  const scale = Math.max(...vector.map(Math.abs)) || 1;
-  const scaled = vector.map(n => n / scale);
-  const length = norm(scaled) || 1;
-  return scaled.map(n => n / length);
-}
 const unitsLabel = frame => {
   if (typeof frame?.units !== 'string' || !frame.units) return '单位未注明';
   if (frame.units === 'native') return '原始长度单位';
@@ -95,7 +90,7 @@ function measurement(points) {
   return Math.atan2(dot(cross(u, v), b) / length, dot(u, v)) * (180 / Math.PI);
 }
 
-export function mountWorkbench(container, {path, source, offline=false, sessionKey, initialDraft=false, onClose, onCaseTimeline, onCampaign, onDensity, onExport, onExportImage, onExportMsd, onExportAnalysis, onExportBatch, onExportDoping, onExportAdsorption, onExportDefects, onExportRecipes, onExportWaterReport, onNebBuilder, onVaspThermal, onVaspLink, onLammpsFrameLinked, onLammpsLink, hasLammpsLink, onDumpMap, onChart, initialFocus, cp2k, multiwfn}) {
+export function mountWorkbench(container, {path, source, offline=false, sessionKey, initialDraft=false, onClose, onCaseTimeline, onCampaign, onDensity, onExport, onRestoreStructure, onExportImage, onExportMsd, onExportAnalysis, onExportBatch, onExportDoping, onExportAdsorption, onExportDefects, onExportRecipes, onExportWaterReport, onNebBuilder, onVaspThermal, onVaspLink, onLammpsFrameLinked, onLammpsLink, hasLammpsLink, onDumpMap, onChart, initialFocus, cp2k, multiwfn}) {
   const doc = container.ownerDocument, win = doc.defaultView;
   const storageKey = sessionKey && 'rdt.structure.session.v1:'+sessionKey;
   let pendingSession = null;
@@ -494,7 +489,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     ['0','从 +a 看（右）'],['-a','从 −a 看（左）'],
     ['1','从 +b 看（上）'],['-b','从 −b 看（下）'],
     ['2','从 +c 看（前）'],['-c','从 −c 看（后）'],
-    ['3','(100) 晶面法向 a*'],['4','(010) 晶面法向 b*'],['5','(001) 晶面法向 c*'],
+    ['3','(100) 晶面法向 a*'],['-3','(−100) 晶面法向 −a*'],
+    ['4','(010) 晶面法向 b*'],['-4','(0−10) 晶面法向 −b*'],
+    ['5','(001) 晶面法向 c*'],['-5','(00−1) 晶面法向 −c*'],
     ['X','从 +X 看（右）'],['-X','从 −X 看（左）'],
     ['Y','从 +Y 看（上）'],['-Y','从 −Y 看（下）'],
     ['Z','从 +Z 看（前）'],['-Z','从 −Z 看（后）']
@@ -504,25 +501,17 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   direction.addEventListener('change',()=>{
     const value=direction.value;
     direction.value=''; // Allow reapplying the same preset after a drag.
+    orientView(value);
+  });
+  const viewCube=mountViewCube({el,button,choices,look:orientView});
+  function orientView(value) {
     const frame=editReview?.showFrame ? editReview.frame : active();
     if (!value || !frame) return;
-    const cartesian=cartesianView(value),reverse=value.startsWith('-');
-    let vector;
-    if (cartesian>=0) vector=AXES.map((_,i)=>Number(i===cartesian));
-    else {
-      const cell=rotationCell(frame);
-      if (!cell) {message('当前结构没有有效晶胞，请选择 X、Y 或 Z 方向。',true);return;}
-      const index=reverse ? CELL_AXES.indexOf(value.slice(1)) : Number(value);
-      if (index<3) vector=unitVector(cell[index]);
-      else {
-        const axis=index-3;
-        const normal=cross(unitVector(cell[(axis+1)%3]),unitVector(cell[(axis+2)%3]));
-        vector=dot(normal,unitVector(cell[axis]))<0 ? normal.map(n=>-n) : normal;
-      }
-    }
+    const vector=viewDirection(value,rotationCell(frame));
+    if (!vector) {message('当前结构没有有效晶胞，请选择 X、Y 或 Z 方向。',true);return;}
     // lookAlong takes the direction from the model center to the observer.
-    cameraAction(()=>viewport.lookAlong(reverse ? vector.map(n=>-n) : vector));
-  });
+    cameraAction(()=>viewport.lookAlong(vector));
+  }
   // Numeric values in saved sessions are the original screen-relative axes.
   const rotationAxis=choices([
     ['X','结构 X'],['Y','结构 Y'],['Z','结构 Z'],
@@ -627,7 +616,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   imageForm.append(imageAxes,imageActions,imageError);
   function periodicError(node,text='') {node.textContent=text;node.hidden=!text;}
   function updatePeriodicView(label) {
-    renderVisual();rememberDisplay(undefined,undefined,label);
+    const picks=pickHistoryState();
+    renderVisual();rememberDisplay(undefined,undefined,label,picks);
   }
   function updateExpansion() {
     if (!active()?.cell || loading || editReview) return;
@@ -710,8 +700,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     }
     boundary={...boundary,unit,thresholds};
     periodicError(edgeError);
-    if (boundary.enabled) updatePeriodicView('应用边缘阈值');
-    else {renderVisual();rememberDisplay(undefined,undefined,'应用边缘阈值');}
+    updatePeriodicView('应用边缘阈值');
   });
   edgeForm.addEventListener('input',()=>periodicError(edgeError));
   function capturePeriodicView() {return {ranges:periodicRange,boundary};}
@@ -817,11 +806,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const viewWrap = input('checkbox',{checked:appearance.wrap});
   const wrapStatus = el('p','swb-hint');
   viewWrap.addEventListener('change',() => {
-    const before=viewport.camera();
+    const before=viewport.camera(),picks=pickHistoryState();
     appearance.wrap=viewWrap.checked;
     selectOutside(undefined); checkedMirrors.clear(); clearBondSelection();
     renderPlanePanel(); renderMeasure(); viewport.fit();
-    rememberDisplay(undefined,before);saveAppearance();
+    rememberDisplay(undefined,before,undefined,picks);saveAppearance();
   });
   const imageRange = el('div','swb-periodic-section');
   const wrapControls = el('div','swb-toolbar');
@@ -1420,7 +1409,10 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       measureOrdinal.value='';measureOrdinal.focus({preventScroll:true});
     }
   });
-  function resetMeasurement() { measureOrdinal.value='';marks=[];renderMeasure(); }
+  // Clearing the points or changing the mode starts a new measurement.
+  // A later undo of an unrelated display change must not revive the old one.
+  let measurementEpoch=0;
+  function resetMeasurement() { measurementEpoch++;measureOrdinal.value='';marks=[];renderMeasure(); }
   measureMode.addEventListener('change', () => { mode=Number(measureMode.value);resetMeasurement(); });
   const clearMeasure = button('清除点',resetMeasurement);
   const measureMic = choices([['direct','直接笛卡尔'], ['mic','最小镜像 (MIC)']]);
@@ -1553,7 +1545,10 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   exportPrecision.addEventListener('input',clearReview);
   exportRow.append(field('格式',exportFormat),field('小数位数',exportPrecision),field('保存位置',destination));
   const exportActions=el('div','swb-toolbar swb-save-actions');
+  const restorePrevious=button('恢复本机上一版',()=>void restorePreviousStructure(),'swb-restore-previous');
+  help.add(restorePrevious,'选择曾由 MatHPC 覆盖保存的本机结构文件。恢复需要确认，当前版本也会保留为上一版。');
   exportActions.append(exportButton);
+  if (typeof onRestoreStructure==='function') exportActions.append(restorePrevious);
   const exportCheck=el('div','swb-export-check');
   exportCheck.append(changeReport,compareDraftButton);
   const review = el('div', 'swb-review'); review.hidden = true;
@@ -1607,7 +1602,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   }
   const illustrations=mountIllustrations({...mountControls,canvas,frame:displayedFrame,units:unitsLabel,stop:stopPlayback,
     view:viewport.camera,look:n=>cameraAction(()=>viewport.lookAlong(n)),redraw:()=>{if(active())renderVisual();},
-    changed:(group,label)=>{if(active()){renderVisual();rememberDisplay(group,undefined,label);}},
+    changed:(group,label)=>{if(active()){rememberDisplay(group,undefined,label);renderVisual();}},
     picked:()=>{
       const f=displayedFrame(),copy=pickedMirrorAtom,index=copy?.index??selected;
       return f?.atoms[index] && (copy?imagePosition(f,index,copy.shift):f.atoms[index].position);
@@ -1913,8 +1908,19 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const basicDisplayFields={renderMode,overlays,bondLabels,mirrorStyle};
   const displayFields={...basicDisplayFields,atomNumberMode,atomNumberElement,projection,bondMic,bondMode,outsideMode,
     filterElement,filterConstraint,filterId,solo,showPlane,layerMode,polyhedronStyle};
+  // A field's ordinary handler can prune picks before the display history
+  // listener runs. Preserve the old picks, but commit the final field state
+  // as a single step (including a coalesced run of ID-filter keystrokes).
+  const beforeDisplay=new WeakMap();
   for (const node of Object.values(displayFields)) {
-    node.addEventListener(node===filterId ? 'input' : 'change',()=>rememberDisplay(node===filterId ? node : undefined,undefined,fieldLabels.get(node)));
+    const type=node===filterId ? 'input' : 'change';
+    node.addEventListener(type,event=>{
+      const picks=pickHistoryState();
+      if (node===solo) picks.solo=lastDisplay?.fields.solo ?? !solo.checked;
+      beforeDisplay.set(event,picks);
+    },true);
+    node.addEventListener(type,event=>rememberDisplay(node===filterId ? node : undefined,undefined,
+      fieldLabels.get(node),beforeDisplay.get(event)));
   }
   const defaultViewFields = readSessionFields(viewFields);
   const sessionPanels = new Map([legend,...inspector.querySelectorAll('details')]
@@ -2073,7 +2079,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     openDrawer:openTaskDrawer,closeDrawer:closeTaskDrawer,inspectorShell,tabs:inspectorTabs,view,controls,
     camera:cameraControls,display:displayControls,legend,history:historyTools,pickPoint,pickBox,drag:rotatePan,fit:fitView,
     reset:resetCamera,undo,redo,showHistory,zoomIn,zoomOut,renderMode,background:backgroundMode,customBackground:backgroundField,
-    direction,projection,rotationAxis,customAngle,rotate:rotateFixed,nav,prev,next,stepForm,ordinalForm,summary:summaryBar});
+    direction,viewCube:viewCube.node,projection,rotationAxis,customAngle,rotate:rotateFixed,nav,prev,next,stepForm,ordinalForm,summary:summaryBar});
   root.append(workspaceTop,notices,editBox,columns,nav,sessionDialog,taskDialog,vectorDialog);
   function resizeCanvasToWindow() {
     if (!root.isConnected) return;
@@ -2672,6 +2678,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     switchView.textContent = draftView ? '返回轨迹' : '查看编辑副本';
     renderHistory();
     exportButton.disabled = loading || !active() || exporting || Boolean(editReview) || typeof onExport !== 'function';
+    restorePrevious.disabled=loading || !active() || exporting || Boolean(editReview);
     renderImageSize();
     exportSource.textContent=active() ? [draftView ? '当前工作副本' : '原始轨迹 · 当前帧',
       `${active().atoms.length} 个原子`,expansion()?.bounds.map(([lo,hi])=>hi-lo).join(' × ')].filter(Boolean).join(' · ') : '';
@@ -2840,7 +2847,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (loading || editReview?.showFrame) return;
     const before=visibilityState();
     const removed=outside.removeHidden('atom');
-    if (hiddenAtoms.size || removed) recordHistory({visibility:before,label:'显示所有隐藏原子'});
+    if (hiddenAtoms.size || removed || solo.checked) recordHistory({visibility:before,label:'显示所有隐藏原子'});
     hiddenAtoms.clear();restorationAtoms.clear();solo.checked=false;
     renderMeasure();
   }
@@ -3530,6 +3537,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     const periodic = knownPeriodicAxes(frame), allowImages = !geometryPreview || editReview.showImages;
     direction.disabled=rotationAxis.disabled=customAngle.disabled=rotateFixed.disabled=!frame;
     const noCellAxis=!rotationCell(frame);
+    viewCube.update(Boolean(frame),!noCellAxis);
     for (const item of cellDirections) if (item.disabled!==noCellAxis) item.disabled=noCellAxis;
     for (const item of rotationAxis.options) {
       if (CELL_AXES.includes(item.value) && item.disabled!==noCellAxis) item.disabled=noCellAxis;
@@ -4230,7 +4238,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     return {primary:[...checkedAtoms],mirrors:[...checkedMirrors.values()],bonds:[...checkedBonds.values()],
       selected,mirror:pickedMirrorAtom && imagePickKey(pickedMirrorAtom.index,pickedMirrorAtom.shift),
       bond:selectedBond && bondPickKey(selectedBond,selectedBondImage),restoration:[...restorationAtoms],
-      marks:[...marks],mode,revealAtomGroup};
+      marks:[...marks],mode,measurementEpoch,solo:solo.checked,revealAtomGroup};
   }
   function recordPickHistory(before,label) {
     const same=(a,b,key=x=>x)=>a.length===b.length && a.every((value,i)=>key(value)===key(b[i]));
@@ -4273,7 +4281,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       const pick=checkedBonds.get(state.bond);
       selectedBond=pick.bond;selectedBondImage=pick.shift;selectOutside(pick.record);
     }
-    if (mode===state.mode) marks=[...state.marks];
+    solo.checked=Boolean(state.solo && (checkedAtoms.size || checkedMirrors.size));
+    if (mode && mode===state.mode && measurementEpoch===state.measurementEpoch) marks=[...state.marks];
     revealAtomGroup=state.revealAtomGroup;
   }
   function structureHistoryState() {
@@ -4295,6 +4304,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       const item=el('li');
       const label=entry?.label ?? (index ? '编辑结构' : history.start ? '保留历史的起点' : '初始状态');
       const step=button(`${history.start+index} · ${label}`,()=>jumpHistory(index),'swb-history-step');
+      if (entry) {
+        const kind=entry.frame ? '结构' : entry.display || entry.visibility ? '显示' : entry.picks || entry.condition ? '选区' : '视角';
+        item.classList.add('swb-history-event');
+        item.append(el('span','swb-history-kind',kind));
+      }
       step.setAttribute('aria-current',String(index===current));
       item.append(step);
       return item;
@@ -4306,7 +4320,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   function recordHistory(entry,group) {
     const history=currentHistory();
     if (!history) return;
-    if (entry.visibility && !entry.picks) entry={...entry,picks:pickHistoryState()};
+    if ((entry.visibility || entry.display) && !entry.picks) entry={...entry,picks:pickHistoryState()};
     const now=win.performance.now();
     if (!group || historyGroup?.key!==group || historyGroup.history!==history || now-historyGroup.time>400 || !history.undo.length) {
       history.undo.push(entry);
@@ -4328,7 +4342,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       periodicView:capturePeriodicView(),illustration:illustrations.capture(),
       colors:selectionTools.captureColors(),atomOpacities:[...atomOpacities],bondOpacities:[...bondOpacities]});
   }
-  function rememberDisplay(group,camera,label) {
+  function rememberDisplay(group,camera,label,picks) {
     if (!active() || loading || editReview) return;
     const next=displayState();
     if (lastDisplay && JSON.stringify(next)!==JSON.stringify(lastDisplay)) {
@@ -4337,7 +4351,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         : ['depthBlur','depthClear','depthSlope'].some(key=>next.appearance[key]!==lastDisplay.appearance[key])
           ? '调整景深模糊' : ['material','light','intensity','ambient','rim','contact','highlights','renderStyle','shadows']
             .some(key=>next.appearance[key]!==lastDisplay.appearance[key]) ? '调整材质与光照' : '调整显示';
-      recordHistory({display:lastDisplay,camera,label},group);
+      recordHistory({display:lastDisplay,camera,label,picks},group);
     }
     else if (camera) recordCamera(camera,group);
     lastDisplay=next;
@@ -4373,7 +4387,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   function applyStyle({kind,style}) {
     const frame=active(), system=kind==='system';
     if (system && style.family!==styleFamily(frame)) return '体系样式需要相同的元素集合、周期方向和长度单位。';
-    const before={display:displayState()};
+    const before={display:displayState(),picks:pickHistoryState()};
     const camera=system && style.view ? viewport.camera() : undefined;
     const compatible=system && style.layout===atomLayoutKey(frame);
     const state={...style.display};
@@ -4440,6 +4454,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   }
   function applyHistoryState(entry,deferred) {
     const refresh=deferred ?? {};
+    // An earlier measuring session cannot replace a newer set of points. Keep them
+    // across same-frame display changes, but never reinterpret their indices on another frame.
+    const currentMarks=entry.frame && entry.frame!==active() ? [] : marks;
     if (entry.frame) {
       draft.frame=entry.frame;draft.edited=draft.frame!==draft.original;
       draft.removed=entry.removed;draft.expansion=entry.expansion;
@@ -4451,6 +4468,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       selectionTools.restoreSelection(entry.condition);refresh.picks=true;
     }
     if (entry.picks || entry.frame) {
+      marks=currentMarks;
       applyPickHistory(entry.picks ?? {primary:entry.checked ?? [],selected:entry.selected,
         mirrors:[],bonds:[],marks:[],mode,revealAtomGroup:false});
       refresh.picks=true;
@@ -4721,11 +4739,28 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     clearReview(); exporting = true; renderNav(); message('正在导出当前帧…');
     try {
       const result = await onExport(payload);
-      if (!disposed) message(result === false || result?.cancelled ? '已取消导出。' : '已导出当前帧。');
+      if (!disposed) message(result === false || result?.cancelled ? '已取消导出。'
+        : result?.recoverable ? '已覆盖保存。已保存上一版，可在这里恢复。' : '已导出当前帧。');
     } catch (error) {
       if (!disposed) message(`导出失败：${errorText(error)}`, true);
     } finally {
       exporting = false;
+      if (!disposed) renderNav();
+    }
+  }
+  async function restorePreviousStructure() {
+    if (disposed || loading || exporting || editReview || !active() || typeof onRestoreStructure!=='function') return;
+    clearReview();exporting=true;renderNav();message('正在恢复本机上一版…');
+    try {
+      const result=await onRestoreStructure();
+      if (result?.error) throw Error(result.error);
+      if (result!==false && !result?.cancelled && result?.restored!==true) throw Error('未收到恢复结果。');
+      if (!disposed) message(result===false || result?.cancelled ? '已取消恢复。'
+        : '已恢复本机上一版。如正在查看该文件，请重新打开。');
+    } catch (error) {
+      if (!disposed) message('恢复失败：'+errorText(error),true);
+    } finally {
+      exporting=false;
       if (!disposed) renderNav();
     }
   }

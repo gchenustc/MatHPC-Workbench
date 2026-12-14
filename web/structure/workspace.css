@@ -103,6 +103,43 @@ body.rdt-structure-window #app:has(.swb) { max-width:none; }
 .swb .swb-view-controls .swb-flyout.is-open button { background:var(--swb-soft); color:var(--swb-accent); border-color:var(--swb-border); }
 .swb .swb-view-controls .swb-extra-menu button[data-icon] { font-size:0; width:32px; padding:0; gap:0; }
 .swb .swb-view-menu button { grid-column:1/-1; }
+/* A compact strip, not an overlay: no pointer target or label covers the canvas. */
+.swb .swb-view-cube {
+  flex:1 0 100%; min-width:0; display:flex; align-items:center; gap:5px;
+}
+.swb .swb-view-cube.is-collapsed { flex:0 0 auto; }
+.swb .swb-view-cube .swb-view-cube-toggle {
+  display:inline-flex; align-items:center; gap:6px; color:var(--swb-muted);
+  font-size:12px; padding:3px 6px; min-height:28px; white-space:nowrap;
+}
+.swb .swb-view-cube-toggle::before {
+  content:""; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0;
+  transform:translateY(-2px) rotate(45deg);
+}
+.swb .swb-view-cube.is-collapsed .swb-view-cube-toggle::before { transform:rotate(-45deg); }
+.swb .swb-face-actions:not([hidden]) {
+  display:grid; grid-template-columns:minmax(98px,1.8fr) repeat(6,minmax(0,1fr));
+  gap:3px; min-width:0; flex:1 1 0; max-width:680px;
+}
+.swb .swb-face-actions :is(button,select) { min-height:28px; font-size:12px; padding:3px 4px; min-width:0; width:100%; }
+.swb .swb-face-actions [data-view-face] {
+  display:inline-flex; align-items:center; justify-content:center; gap:4px; white-space:nowrap;
+  font-size:12px; padding:3px 2px; background:var(--swb-soft); border:1px solid var(--swb-border);
+}
+.swb .swb-face-actions [data-view-face]:is(:hover,:focus-visible) { background:var(--swb-tint); border-color:var(--swb-accent); }
+.swb .swb-face-actions small { font:600 11px/1.1 ui-monospace,monospace; color:var(--swb-accent); }
+@container structure-canvas (width < 635px) {
+  .swb .swb-face-actions [data-view-face] { flex-direction:column; gap:1px; font-size:11px; line-height:1.1; }
+  .swb .swb-face-actions select { font-size:11px; padding:2px; }
+}
+@container structure-canvas (width < 470px) {
+  .swb .swb-view-cube:not(.is-collapsed) .swb-view-cube-toggle { font-size:0; width:26px; min-width:26px; gap:0; }
+  .swb .swb-face-actions:not([hidden]) { grid-template-columns:97px repeat(6,minmax(0,1fr)); gap:2px; }
+}
+@container structure-canvas (width < 380px) {
+  .swb .swb-face-actions:not([hidden]) { grid-template-columns:repeat(6,minmax(0,1fr)); }
+  .swb .swb-face-actions select { grid-column:1/-1; }
+}
 .swb .swb-view-controls .swb-legend { flex:1 1 215px; padding:0 3px 0 10px; line-height:1.55; font-size:12px; }
 .swb .swb-legend > summary { white-space:nowrap; margin-inline-end:9px; color:var(--swb-muted); }
 .swb .swb-legend-dot { width:11px; height:11px; flex-basis:11px; border-color:#73819873; }

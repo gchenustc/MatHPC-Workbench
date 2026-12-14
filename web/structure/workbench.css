@@ -392,9 +392,9 @@
 .swb .swb-help-anchor:not(summary) {
   cursor: help; text-decoration: underline dotted; text-underline-offset: 3px;
 }
-.swb .swb-context-help {
+.swb-context-help {
   position: fixed; z-index: 70; max-width: min(330px, calc(100vw - 16px)); padding: 8px 11px;
-  border: 1px solid var(--swb-border); border-radius: 7px; background: var(--swb-panel); color: var(--ink);
+  border: 1px solid var(--swb-border, var(--line, #b5c9c4)); border-radius: 7px; background: var(--swb-panel, var(--card, #fff)); color: var(--ink, #192d29);
   box-shadow: 0 3px 14px #0003; font-size: .81rem; line-height: 1.45; pointer-events: none;
 }
 .swb input[aria-invalid="true"] { outline: 1px solid var(--swb-warning); }

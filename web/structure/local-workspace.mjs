@@ -57,7 +57,21 @@ export function mountLocalWorkspace(container,api) {
     folder.id='localFolder';
     const refresh=button('刷新',()=>load(state.folder),'plain','refresh');
     const clear=button('关闭工作区',()=>choose('close'),'plain','close');
-    tools.append(files,folder,refresh,clear);
+    const structureHub=button('结构与轨迹',openStructureHub,'small','cube');structureHub.id='localStructureTools';
+    tools.append(structureHub,files,folder,refresh,clear);
+    if(api.stitch){
+        const lang=(window.rdtLocale?.language || document.documentElement.lang || 'zh-CN');
+        const stitch=button(lang.startsWith('en')?'Stitch trajectories':'多段轨迹拼接',api.stitch,'small','layers');
+        stitch.id='localTrajectoryStitch';
+        tools.append(stitch);
+    }
+    const lang=(window.rdtLocale?.language || document.documentElement.lang || 'zh-CN');
+    for(const [id,action,zh,en,icon] of [
+        ['localVaspNeb',api.neb,'VASP NEB 初始路径','VASP initial NEB path','layers'],
+        ['localVaspThermal',api.thermal,'VASP 热修正','VASP thermal corrections','pulse'],
+        ['localReactionFreeEnergy',api.reaction,'CO₂RR 反应自由能图','CO₂RR free-energy diagram','chart'],
+        ['localArtifactHandoff',api.artifactHandoff,'算例产物交接','Calculation file handoff','folderOpen']
+    ])if(action){const tool=button(lang.startsWith('en')?en:zh,action,'small',icon);tool.id=id;tools.append(tool);}
     const helper=node('p','选择目录可同时读取配套文件。只在本机打开，原文件保持不变。','muted local-help');
     helper.dataset.glyph='shield';
     const status=node('p','','local-status');
@@ -66,10 +80,48 @@ export function mountLocalWorkspace(container,api) {
     root.append(tools,helper,status,desk);
     container.append(root);
     let busy=false,request=0;
+    const t=(zh,en)=>(window.rdtLocale?.language||document.documentElement.lang||'').startsWith('en')?en:zh;
+    function openStructureHub(){
+        if(!root.isConnected||root.querySelector('#localStructureHub[open]'))return;
+        const hub=node('dialog',null,'local-preview');hub.id='localStructureHub';
+        hub.dataset.rdtVerbatim='';
+        hub.setAttribute('aria-label',t('结构与轨迹','Structures and trajectories'));
+        const close=()=>{hub.close();hub.remove();};
+        const create=button(t('新建结构','New structure'),()=>{close();void api.newStructure?.();},'primary','cube');
+        create.id='localNewStructure';create.disabled=!api.newStructure;
+        const browse=button(t('打开文件','Open files'),()=>{close();void choose('files','structure');},'small','fileAdd');
+        browse.id='localOpenStructureFiles';browse.disabled=!pick||busy;
+        const style=node('style',`
+            #localStructureHub{width:min(660px,92vw);padding:18px}
+            #localStructureHub .hub-paths{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px;margin-top:14px}
+            #localStructureHub section{display:grid;align-content:start;justify-items:start;gap:10px;padding:14px;border-radius:12px;background:var(--bg);border:1px solid var(--line)}
+            #localStructureHub p{overflow-wrap:anywhere;font-size:13px}
+            #localStructureHub button:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+        `);
+        const titleLine=node('header',null,'row between');
+        titleLine.append(node('strong',t('结构与轨迹','Structures and trajectories')),button(t('取消','Cancel'),close,'small','close'));
+        const paths=node('div',null,'hub-paths');
+        function path(action,description){
+            const card=node('section'),hint=node('p',description,'muted');
+            hint.id=action.id+'Hint';action.setAttribute('aria-describedby',hint.id);
+            card.append(action,hint);paths.append(card);
+        }
+        path(create,!api.newStructure?t('当前窗口不支持新建结构。','Creation is unavailable here.'):
+            typeof window.rdtNative?.codRequest==='function'?
+                t('从空白晶胞、模板或 COD 开始。满占位结构可直接送入工作台，无需先保存。','Start with a unit cell, template or COD entry. Open fully occupied structures in the workbench without saving first.'):
+                t('从空白晶胞或模板开始。满占位结构可直接送入工作台，无需先保存。','Start with a unit cell or template. Open fully occupied structures in the workbench without saving first.'));
+        path(browse,!pick?t('请在桌面程序中打开本地文件。','Open local files in the desktop app.'):
+            t('单选 POSCAR、CIF、PDB、XYZ、XDATCAR 或 LAMMPS 轨迹直接打开；多选后从列表中选择。','Select one POSCAR, CIF, PDB, XYZ, XDATCAR or LAMMPS trajectory to open directly. Multiple files open in a list.'));
+        hub.append(style,titleLine,paths);
+        hub.addEventListener('close',()=>hub.remove(),{once:true});
+        root.append(hub);hub.showModal();
+        if(!create.disabled)create.focus();else if(!browse.disabled)browse.focus();
+    }
     function lock(value) {
         busy=value;
         for (const b of [files,folder,refresh,clear]) b.disabled=value;
         desk.inert=value;
+        const browse=root.querySelector('#localOpenStructureFiles');if(browse)browse.disabled=value||!pick;
         desk.setAttribute('aria-busy',String(value));
     }
     function report(text,error=false) {
@@ -83,13 +135,13 @@ export function mountLocalWorkspace(container,api) {
         report('');
         const intro=node('div',null,'local-intro');
         for (const [icon,title,body,format,kind] of [
-            ['cube','结构与轨迹','打开 POSCAR、CIF、XYZ、PDB 或 LAMMPS 结构，编辑工作副本并另存。','POSCAR · CIF · XYZ','files'],
+            ['cube','结构与轨迹','新建晶胞，或打开已有的结构和轨迹，在工作台中继续编辑。','POSCAR · CIF · XYZ','structure-hub'],
             ['pulse','计算结果','选择 OUTCAR、CP2K 输出或 LAMMPS 日志。可手动指定分析方式。','VASP · CP2K · LAMMPS','files'],
             ['folderOpen','输入与配套文件','多选同一目录内的输入和坐标文件，或打开目录以关联轨迹与重启文件。','INP · INC · RESTART','folder'],
             ['chart','科研绘图','选择数值表后，核对数据列、绘制曲线并导出图像。','DAT · CSV · TSV · .mathpc.zip','table']
         ]) {
             if(kind==='table' && !api.saveChart)continue;
-            const card=button('',()=>choose(kind==='table'?'files':kind,kind),'local-launch');
+            const card=button('',()=>kind==='structure-hub'?openStructureHub():choose(kind==='table'?'files':kind,kind),'local-launch');
             const mark=node('i');mark.dataset.glyph=icon;mark.setAttribute('aria-hidden','true');
             const guide=node('div');
             guide.append(raw('small',format),node('strong',title),node('p',body,'muted'));
@@ -102,18 +154,22 @@ export function mountLocalWorkspace(container,api) {
         desk.replaceChildren(intro);
         if (!pick) report('请在桌面程序中选择本地文件。',true);
     }
-    async function choose(kind,intent) {
+    async function choose(kind,intent,initial=false) {
         if (busy || !pick) return;
         lock(true);
+        let opened=false,failure;
         try {
             const next=await pick(kind);
             if (next?.cancelled || !next) return;
             if (next.error) throw Error(next.error);
             state.room=next.closed ? null : next;
-            state.folder='/';state.filter='all';state.query='';state.choices.clear();
-        } catch (e) {report(e.message,true);return;}
-        finally {lock(false);}
-        if (root.isConnected) start(intent);
+            state.folder='/';state.filter='all';state.query='';state.choices.clear();opened=true;
+        } catch (e) {failure=e.message;}
+        finally {
+            lock(false);
+            if (root.isConnected && (opened || initial)) await start(opened ? intent : undefined);
+            if (root.isConnected && failure) report(failure,true);
+        }
     }
     async function load(dir,intent) {
         const room=state.room, current=++request;
@@ -130,6 +186,20 @@ export function mountLocalWorkspace(container,api) {
             report(result.truncated ? '目录过大，仅列出前 20000 项。' :
                 result.skipped ? '已跳过链接、缺失或无法读取的文件。' : '');
             draw(room,result.entries,result.truncated);
+            if(intent==='structure'&&room.kind==='files'&&!result.truncated){
+                const row=result.entries.length===1?result.entries[0]:null;
+                if(row&&!row.dir&&api.structureFormat(row.name)){
+                    // Parsing may fail after the listing succeeded. Keep the file and its other open modes usable.
+                    try {await api.open('structure',room.server,api.join(dir,row.name));}
+                    catch(e) {
+                        if(root.isConnected&&state.room===room&&request===current)
+                            report((e?.message||t('结构未能打开。','Could not open the structure.'))+' '+t('可在下方重试，或改用「文本预览」检查文件。','Retry from the list or select Text preview to inspect the file.'),true);
+                    }
+                }else if(!result.skipped&&!result.entries.some(entry=>!entry.dir&&api.structureFormat(entry.name))){
+                    report(result.entries.length?t('未识别到结构或轨迹。请检查文件名或选择「文本预览」。','No structure or trajectory recognized. Check the file name or select Text preview.'):
+                        t('没有可用文件，请重新选择。','No files available. Choose files again.'),true);
+                }
+            }
         } catch (e) {
             if (state.room===room && request===current) {desk.replaceChildren();report(e.message,true);}
         } finally {if (request===current) lock(false);}
@@ -232,5 +302,6 @@ export function mountLocalWorkspace(container,api) {
         search.oninput=filter.onchange=()=>{limit=100;update();};
         update();
     }
-    start();
+    if (pick && ['files','folder'].includes(api.pickNow)) void choose(api.pickNow,undefined,true);
+    else {start();if(api.pickNow==='structure-hub')openStructureHub();}
 }

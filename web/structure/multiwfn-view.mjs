@@ -22,13 +22,13 @@ function frameMatches(frame,before) {
   });
 }
 
-export function mountMultiwfnResults({doc,el,button,field,input,choices,frame,readText,readVolume,save,saveChart,onDisplay,focus,center}) {
+export function mountMultiwfnResults({doc,el,button,field,input,choices,help,frame,readText,readVolume,save,saveChart,onDisplay,focus,center}) {
   const panel=el('details','swb-tool-card'),notice=el('p','swb-hint');
   const frameStatus=el('p','swb-hint');
   frameStatus.hidden=true;
-  panel.append(el('summary','','电子结构结果（Multiwfn）'),
-    el('p','swb-hint','先用 Multiwfn 导出分析结果，再选择本机文件或输入服务器上的文件名。结果随关联的结构帧显示。'),
-    notice,frameStatus);
+  const title=el('summary','','电子结构结果（Multiwfn）');
+  help.add(title,'先用 Multiwfn 导出分析结果，再选择本机文件或输入服务器上的文件名。结果随关联的结构帧显示。');
+  panel.append(title,notice,frameStatus);
   notice.setAttribute('role','status');
   const grid=(...nodes)=>{const row=el('div','swb-toolbar');row.append(...nodes);return row;};
   const card=(name,...nodes)=>{const details=el('details','swb-tool-card');details.append(el('summary','',name),...nodes);panel.append(details);return details;};
@@ -318,13 +318,13 @@ export function mountMultiwfnResults({doc,el,button,field,input,choices,frame,re
   }));
   weakDat.disabled=weakPng.disabled=true;
   const weakCard=card('弱相互作用 NCI / IGM / IGMH',
-    el('p','swb-hint','NCI 通常搭配 func2.cub 和 func1.cub。IGM／IGMH 通常搭配 dg、dg_inter 或 dg_intra 与 sl2r.cub。'),
     grid(...metricFile.labels),grid(...signFile.labels),
     grid(field('弱相互作用方法',weakMethod,'NCI 用 RDG 作等值面，IGM 和 IGMH 用对应的 δg。选择与文件一致的方法。'),
       field('等值面阈值',threshold,'决定哪一层网格等值面画到结构上。'),
       field('着色范围 ±（文件原值）',colorLimit,'负值偏蓝，接近零偏绿，正值偏红。超过色阶范围时使用端点颜色。'),
       field('散点图 Y 上限',maxScatter),field('等值面不透明度',opacity),field('叠加弱相互作用等值面',weakMode)),
     grid(loadWeak,replot,weakDat,weakPng,cancelWeak),weakReadStatus,weakProgress,weakStats,weakScale.scale,scatter);
+  help.add(weakCard.firstElementChild,'NCI 通常搭配 func2.cub 和 func1.cub。IGM／IGMH 通常搭配 dg、dg_inter 或 dg_intra 与 sl2r.cub。');
   weakMethod.onchange=()=>{threshold.value=weakMethod.value==='NCI' ? '.5' : '.01';maxScatter.value=weakMethod.value==='NCI' ? '2' : '.1';};
   function checkWeakMethod(fieldName) {
     if ((fieldName==='RDG')!==(weakMethod.value==='NCI')) throw Error('所选网格与分析方法不一致，请核对 RDG 或 δg。');

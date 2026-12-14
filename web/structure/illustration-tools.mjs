@@ -2,7 +2,7 @@ import {researchUI} from './research-ui.mjs';
 import {defaultSection,sectionConfig,structureSection} from './visual/section.mjs';
 import {atomAnchor,screenAnchor,pointCounts,maxNotes,checkedNote,anchorCode} from './visual/illustration.mjs';
 
-export function mountIllustrations({doc,el,button,field,input,choices,canvas,frame,picked,view,look,units,changed,redraw,stop}){
+export function mountIllustrations({doc,el,button,field,input,choices,help,canvas,frame,picked,view,look,units,changed,redraw,stop}){
     const {tr,text:localized}=researchUI(doc);
     const group=(...nodes)=>{const n=el('div','swb-ink-row');n.append(...nodes);return n;};
     const tag=(name,node)=>{node.dataset.ink=name;return node;};
@@ -13,7 +13,6 @@ export function mountIllustrations({doc,el,button,field,input,choices,canvas,fra
         const p=el('details','swb-bond-settings swb-ink');
         p.append(el('summary','',name));return p;
     }
-    const help=t=>el('p','swb-hint',t);
     function say(node,t,warn=false){
         node.hidden=!t;node.classList.toggle('is-warning',warn);
         if(node.textContent!==t)node.textContent=t;
@@ -29,7 +28,9 @@ export function mountIllustrations({doc,el,button,field,input,choices,canvas,fra
     const pos=number('offset',.5,-1e10,1e10),width=number('width',2,1e-8,1e10);
     const slider=tag('slider',input('range',{min:0,max:1000,step:1,value:500}));
     slider.setAttribute('aria-label','移动剖切面');
-    const posField=field('t',pos),widthField=field(tr('总厚度','Full thickness'),width);
+    const positionHint=()=>basis.value==='hkl'?'hu + kv + lw = t。t 为分数坐标平面位置，厚度沿法向取实际长度。':
+        '法向自动归一化。位置从晶胞原点沿法向量取有符号距离。';
+    const posField=field('t',pos,positionHint),widthField=field(tr('总厚度','Full thickness'),width);
     const status=tag('cut-status',el('p','swb-ink-status'));
     status.setAttribute('role','status');
     let cfg=defaultSection(),cache,editing=false,invalid=false;
@@ -48,8 +49,6 @@ export function mountIllustrations({doc,el,button,field,input,choices,canvas,fra
         vectorFields.forEach((v,i)=>v.firstChild.textContent=(m?tr('剖切','Cut'):tr('法向','Normal'))+' '+(m?'hkl':'XYZ')[i]);
         widthField.hidden=side.value!=='slab';widthField.firstChild.textContent=tr('总厚度','Full thickness')+' ('+u+')';
         posField.firstChild.textContent=m?tr('剖切位置 t','Cut position t'):tr('法向位置','Offset')+' ('+u+')';
-        hint.textContent=m?'hu + kv + lw = t。t 为分数坐标平面位置，厚度沿法向取实际长度。':
-            '法向自动归一化。位置从晶胞原点沿法向量取有符号距离。';
     }
     function fill(){
         basis.value=cfg.basis;side.value=cfg.side;
@@ -90,7 +89,6 @@ export function mountIllustrations({doc,el,button,field,input,choices,canvas,fra
             say(status,(issues[e.issue]||issues.limits)+tr(' 保留上次有效范围。',' Keeping the last valid range.'),true);
         }
     }
-    const hint=help('');
     const fromSelected=tag('through',button('经过选中原子',()=>{
         try{
             const p=picked();if(!p)return;
@@ -113,8 +111,9 @@ export function mountIllustrations({doc,el,button,field,input,choices,canvas,fra
     }));
     cut.append(group(field('启用剖切',enabled),field('显示参考面',guide)),
         group(field('定义方式',basis),field('保留区域',side)),
-        group(...vectorFields),group(posField,widthField),slider,status,group(fromSelected,camera,align,reset),hint,
-        help('按原子中心筛选，每个周期镜像独立判断。键的两端都在范围内才显示。只影响画布、图片和动画，结构文件保持完整。'));
+        group(...vectorFields),group(posField,widthField),slider,status,group(fromSelected,camera,align,reset));
+    help.add(cut.firstElementChild,()=>localized(positionHint())+' '+
+        localized('按原子中心筛选，每个周期镜像独立判断。键的两端都在范围内才显示。只影响画布、图片和动画，结构文件保持完整。'));
     for(const c of [side,enabled,basis,guide,pos,width,...vector])c.addEventListener('change',()=>{
         if(c===basis){
             if(basis.value==='normal'&&cache?.section&&cfg.basis==='hkl'){
@@ -143,7 +142,7 @@ export function mountIllustrations({doc,el,button,field,input,choices,canvas,fra
     const dx=number('dx',0,-1500,1500),dy=number('dy',0,-1500,1500),zoom=number('zoom',2,1.1,10),length=number('length',1,.000001,1e6);
     const bindingField=field('定位方式',binding),rField=field('半径 (px)',radius);
     const lensField=field('放大倍数',zoom),barField=field('长度',length);
-    const info=help(''),progress=tag('instruction',el('p','swb-ink-status'));
+    const progress=tag('instruction',el('p','swb-ink-status'));
     progress.setAttribute('role','status');progress.hidden=true;
     const list=tag('items',el('div','swb-ink-list'));
     const start=tag('start',button('在画布放置',()=>begin(),'swb-primary'));
@@ -161,7 +160,10 @@ export function mountIllustrations({doc,el,button,field,input,choices,canvas,fra
         const k=kind.value;
         bindingField.hidden=k==='scale';rField.hidden=k!=='angle'&&k!=='lens';lensField.hidden=k!=='lens';barField.hidden=k!=='scale';
         barField.firstChild.textContent=tr('实际长度','Length')+' ('+units(frame())+')';
-        const text={
+        label.placeholder=k==='text'?'输入文字':'附注（选填）';
+    }
+    function placementHint(){
+        return {
             text:'输入文字后点选锚点。可用偏移量把文字移到原子旁。',
             arrow:'依次点起点和箭头尖端。',
             dash:'依次点虚线的两端。',
@@ -169,9 +171,7 @@ export function mountIllustrations({doc,el,button,field,input,choices,canvas,fra
             angle:exactBinding()?'依次点三个原子，第二个为顶点。显示三维夹角。':
                 '点三个位置，第二个为顶点。显示屏幕投影角。',
             lens:'先选放大区域中心，再点屏幕上的放大图位置。'
-        };
-        info.textContent=text[k];
-        label.placeholder=k==='text'?'输入文字':'附注（选填）';
+        }[kind.value];
     }
     function style(){
         return {kind:kind.value,color:color.value,label:label.value,dx:dx.valueAsNumber,dy:dy.valueAsNumber,
@@ -254,12 +254,13 @@ export function mountIllustrations({doc,el,button,field,input,choices,canvas,fra
     canvas.addEventListener('keydown',key,true);
     notes.addEventListener('toggle',()=>{if(!notes.open&&placing)cancelPick();else if(notes.open)hints();});
     cut.addEventListener('toggle',()=>{if(cut.open){labels();refresh(frame());}});
-    notes.append(group(field('标注类型',kind),bindingField),info,
+    notes.append(group(field('标注类型',kind,placementHint),bindingField),
         group(field('文字',label),field('颜色',color)),
         group(field('字号',font),field('线宽',stroke),rField,lensField,barField),
         group(field('文字右移 (px)',dx),field('文字下移 (px)',dy)),
-        group(start,cancel),progress,group(field('显示标注',all)),list,group(apply,move,remove),
-        help('原子锚点按编号和元素跟随，同一原子的周期镜像可分别标注。换帧时需保持 ID 或行序一致。标注随视图和图片保存。'));
+        group(start,cancel),progress,group(field('显示标注',all)),list,group(apply,move,remove));
+    help.add(notes.firstElementChild,()=>localized(placementHint())+' '+
+        localized('原子锚点按编号和元素跟随，同一原子的周期镜像可分别标注。换帧时需保持 ID 或行序一致。标注随视图和图片保存。'));
     hints();refreshList();
     const language=()=>{labels();hints();refreshList();if(placing)step();if(cut.open)refresh(frame());};
     doc.defaultView.addEventListener('rdt-language-change',language);

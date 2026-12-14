@@ -29,6 +29,7 @@ import {mountSymmetryPanel} from './symmetry-panel.mjs';
 import {batchStem} from './batch.mjs';
 import {openDraftStore,sourceFrameHash} from './recovery.mjs';
 import {openBatchJournal,remainingBatchEntries} from './batch-journal.mjs';
+import {mountWorkbenchEntries} from './workbench-entry-guidance.mjs';
 import {mountWorkbenchGuide} from './workbench-guide.mjs';
 import {listStructureJobs,jobEvent,jobPrefix} from './task-ledger.mjs';
 import {mountSelectionPanel} from './selection-panel.mjs';
@@ -37,6 +38,13 @@ import {readScenePicks,saveScenePicks} from './selection-session.mjs';
 import {mountTrajectoryPanel} from './trajectory-panel.mjs';
 import {mountTrajectoryEvents} from './trajectory-events-view.mjs';
 import {mountSurfacePanel} from './surface-panel.mjs';
+import {mountAdsorptionPanel} from './adsorption-panel.mjs';
+import {mountInterfaceMatch} from './interface-match-panel.mjs';
+import {mountDefectEnumeration} from './defect-enumeration-panel.mjs';
+import {mountModelRecipesPanel} from './model-recipes-panel.mjs';
+import {mountWaterLayerPanel} from './water-layer-panel.mjs';
+import {mountStructurePreflight} from './structure-preflight-panel.mjs';
+import {mountPowderXrd} from './powder-xrd-panel.mjs';
 import {mountDopingPanel} from './doping-panel.mjs';
 import {mountOpacityEditor,readOpacityOverrides} from './opacity-controls.mjs';
 import {mountElementColor} from './element-color.mjs';
@@ -87,7 +95,7 @@ function measurement(points) {
   return Math.atan2(dot(cross(u, v), b) / length, dot(u, v)) * (180 / Math.PI);
 }
 
-export function mountWorkbench(container, {path, source, offline=false, sessionKey, onClose, onCaseTimeline, onCampaign, onDensity, onExport, onExportImage, onExportMsd, onExportAnalysis, onExportBatch, onExportDoping, onVaspLink, onLammpsFrameLinked, onLammpsLink, hasLammpsLink, onDumpMap, onChart, initialFocus, cp2k, multiwfn}) {
+export function mountWorkbench(container, {path, source, offline=false, sessionKey, initialDraft=false, onClose, onCaseTimeline, onCampaign, onDensity, onExport, onExportImage, onExportMsd, onExportAnalysis, onExportBatch, onExportDoping, onExportAdsorption, onExportDefects, onExportRecipes, onExportWaterReport, onNebBuilder, onVaspThermal, onVaspLink, onLammpsFrameLinked, onLammpsLink, hasLammpsLink, onDumpMap, onChart, initialFocus, cp2k, multiwfn}) {
   const doc = container.ownerDocument, win = doc.defaultView;
   const storageKey = sessionKey && 'rdt.structure.session.v1:'+sessionKey;
   let pendingSession = null;
@@ -222,7 +230,16 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   let ordinal = 0, sourceFrame = null, draft = null, draftView = false;
   let selected = -1, marks = [], mode = 0, selectedBond = null;
   const sourceIsLammps = Boolean(source.lammps) || /^lammps-/.test(source.format);
-  let lammpsSettings = {lengthUnit:'file', pbc:[null, null, null], typeMap:{}}, rawFrame = null;
+  const lammpsMetadataKey = sourceIsLammps && storageKey && 'mathpc.lammps.metadata.v1:'+storageKey;
+  let savedLammpsSettings;
+  try {
+    const saved=lammpsMetadataKey && JSON.parse(win.localStorage.getItem(lammpsMetadataKey));
+    if(source.fingerprint && saved?.fingerprint===source.fingerprint && saved.dumpMappingKey===source.dumpMappingKey && saved.settings?.typeMap){
+      applyLammpsSettings({atoms:[]},saved.settings);
+      savedLammpsSettings=saved.settings;
+    }
+  } catch {}
+  let lammpsSettings = {lengthUnit:'file', pbc:[null, null, null], typeMap:{}, ...savedLammpsSettings, companion:source.lammpsContext}, rawFrame = null;
   const isVasp = ['poscar', 'contcar', 'xdatcar'].includes(source.format);
   const latticeConstraints=isVasp || source.constraintBasis==='lattice';
   const maskAxes = latticeConstraints ? CELL_AXES : AXES;
@@ -385,11 +402,13 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   showHistory.setAttribute('aria-expanded','false');
   const restoreInitial=button('恢复初始结构',resetInitial);
   const historyHeader=el('header','swb-toolbar');
-  historyHeader.append(el('h3','','操作历史'),button('返回工具',()=>setHistoryOpen(false)));
+  const historyTitle=el('h3','','操作历史');
+  help.add(historyTitle,'点击任意步骤可定位。恢复初始结构后也可撤销。');
+  historyHeader.append(historyTitle,button('返回工具',()=>setHistoryOpen(false)));
   const historyActions=el('div','swb-toolbar');
   historyActions.append(restoreInitial);
   historyPane.append(historyHeader,
-    el('p','swb-hint','点击任意步骤可定位。若从较早的步骤开始新的操作，之后的步骤会被替换。恢复初始结构后也可撤销。'),
+    el('p','swb-hint','从较早的步骤开始新操作会替换后续历史。'),
     historyList,historyActions);
   undo.setAttribute('aria-keyshortcuts','Control+Z Meta+Z');
   redo.setAttribute('aria-keyshortcuts','Control+Y Control+Shift+Z Meta+Shift+Z');
@@ -771,7 +790,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const imageRange = el('div','swb-periodic-section');
   const wrapControls = el('div','swb-toolbar');
   wrapControls.append(field('回卷到原胞（仅显示）',viewWrap),wrapStatus);
-  imageRange.append(el('h4','','晶胞范围'),el('p','swb-hint','范围包含起点，终点是外边界。按 Enter 或离开输入框后更新；0 到 1 仅取一个晶胞。'),imageForm,imageStatus,wrapControls,
+  const rangeTitle=el('h4','','晶胞范围');
+  help.add(rangeTitle,'范围包含起点，终点是外边界。按 Enter 或离开输入框后更新；0 到 1 仅取一个晶胞。');
+  imageRange.append(rangeTitle,imageForm,imageStatus,wrapControls,
     field('晶胞外原子样式',mirrorStyle));
   const outsideEdit = el('div','swb-periodic-section');
   outsideEdit.append(el('h4','','保留或隐藏所选'),outsideActions,
@@ -798,8 +819,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const cellPrimaryRow=el('div','swb-toolbar'),cellMirrorRow=el('div','swb-toolbar');
   cellPrimaryRow.append(field('原胞线条颜色',cellColor),field('原胞线型',cellLine));
   cellMirrorRow.append(field('子胞线条颜色',mirrorCellColor),field('子胞线型',mirrorCellLine));
-  cellLines.append(el('summary','','晶胞线框'),cellStyleRow,cellPrimaryRow,cellMirrorRow,
-    el('p','swb-hint','关闭内部子胞分界后，仅绘制超胞的外框。'));
+  cellLines.append(el('summary','','晶胞线框'),cellStyleRow,cellPrimaryRow,cellMirrorRow);
+  help.add(cellLines.firstElementChild,'关闭内部子胞分界后，仅绘制超胞的外框。');
   cellColor.addEventListener('input', () => { appearance.cell.color = cellColor.value; saveAppearance(); });
   mirrorCellColor.addEventListener('input',()=>{appearance.cell.mirrorColor=mirrorCellColor.value;saveAppearance();});
   cellLine.addEventListener('change',()=>{appearance.cell.line=cellLine.value;saveAppearance();});
@@ -876,7 +897,21 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   controls.append(cameraControls,legend,displayControls);
   const bondSettings = el('details', 'swb-bond-settings');
   const bondLabels = input('checkbox');
-  bondLabels.addEventListener('change', () => renderVisual());
+  const lammpsBondLabelPreference = 'mathpc.lammps.bondLabels.v1';
+  if (sourceIsLammps) {
+    bondLabels.checked = true;
+    try { bondLabels.checked = win.localStorage.getItem(lammpsBondLabelPreference) !== 'off'; } catch {}
+  }
+  bondLabels.addEventListener('change', () => {
+    if (sourceIsLammps) {
+      try { win.localStorage.setItem(lammpsBondLabelPreference, bondLabels.checked ? 'on' : 'off'); } catch {}
+    }
+    renderVisual();
+  });
+  const bondMode = choices([['auto','优先文件键'],['distance','按距离推断']]);
+  const bondModeField = field('键来源', bondMode, '文件未提供键时才按距离推断；不使用损坏的键表。');
+  bondModeField.hidden = !sourceIsLammps;
+  bondMode.addEventListener('change', () => { bondCache={}; clearBondSelection(); renderCutoff(); renderVisual(); });
   const uniformForm = el('form', 'swb-toolbar');
   const uniformValue = input('number', {min:0, step:'any', placeholder:'自动'});
   const uniformApply = el('button', '', '应用统一截断'); uniformApply.type = 'submit';
@@ -893,7 +928,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   cutoffA.addEventListener('change', renderCutoff); cutoffB.addEventListener('change', renderCutoff);
   onSubmit(cutoffForm, () => setPairCutoff(cutoffValue.valueAsNumber));
   cutoffForm.append(field('元素 A', cutoffA), field('元素 B', cutoffB), field('距离上限', cutoffValue), cutoffApply, cutoffReset);
-  const bondOptions = el('div','swb-toolbar'); bondOptions.append(field('成键方式', bondMic), field('显示键长', bondLabels));
+  const bondOptions = el('div','swb-toolbar'); bondOptions.append(bondModeField, field('成键方式', bondMic), field('显示键长', bondLabels));
   const bondAppearance = el('div','swb-toolbar swb-surface-controls');
   const bondWidth = input('number',{min:20,max:400,step:1,value:String(Math.round(100*appearance.bond.width))});
   const bondOpacity = input('number',{min:0,max:100,step:1,value:String(Math.round(100*appearance.bond.opacity))});
@@ -913,8 +948,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     commitNumber(control,value => {values[key] = value/100; saveAppearance();});
   }
   percentage(bondWidth,appearance.bond,'width'); percentage(bondOpacity,appearance.bond,'opacity');
-  bondSettings.append(el('summary', '', '成键与键长'), bondOptions, uniformForm, cutoffForm, cutoffHint,
-    el('p', 'swb-hint', '自动成键需要已知元素和 Å 坐标。统一截断按当前长度单位使用，元素对截断可覆盖它；元素对填 0 可禁用。'));
+  bondSettings.append(el('summary', '', '成键与键长'), bondOptions, uniformForm, cutoffForm, cutoffHint);
+  help.add(bondSettings.firstElementChild,'自动成键需要已知元素和 Å 坐标。统一截断按当前长度单位使用，元素对截断可覆盖它；元素对填 0 可禁用。');
   const appearancePanel = el('details', 'swb-bond-settings swb-appearance');
   const appearanceRow = el('div', 'swb-toolbar'), elementAppearance = el('div','swb-toolbar');
   const atomScale = input('number',{min:10,max:500,value:String(Number((appearance.size*100).toPrecision(12)))});
@@ -1017,7 +1052,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const imageExportOptions = el('div', 'swb-toolbar swb-output-grid');
   const imageFormat = choices([['png','PNG'],['tiff','TIFF'],['svg','SVG'],...(win.rdtNative?.saveAnalysisPdf ? [['pdf','PDF']] : [])]);
   const vectorFormat=()=>['svg','pdf'].includes(imageFormat.value);
-  const vectorNote=el('p','swb-hint swb-vector-note','矢量图保留几何、文字和渐变。遮挡和浸没采用近似绘制，景深和接触阴影不写入。需保留完整光影时请选择 PNG 或 TIFF。');
+  const vectorNote=el('p','swb-hint swb-vector-note','SVG/PDF 会省略景深和接触阴影；需完整光影请选择 PNG 或 TIFF。');
   const previewVector=button('预览矢量图',previewVectorImage);
   const vectorDialog=el('dialog','swb-vector-dialog');
   const vectorImage=el('img');vectorImage.alt='矢量图预览';
@@ -1058,6 +1093,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   layoutButton.dataset.rs='board-structure';
   imageActionsRow.append(previewVector,imageExportButton,layoutButton);
   imageExportPanel.append(el('summary','','导出结构图片'),imageExportOptions,imageDimensions,imageSize,vectorNote,imageActionsRow);
+  help.add(imageExportPanel.firstElementChild,'矢量图保留几何、文字和渐变，遮挡与浸没采用近似绘制。');
   const viewInfo = el('div','swb-view-info');
   const selectionBar = el('div','swb-toolbar swb-selection-status');
   const pickedAtom = el('span','swb-measure'); pickedAtom.setAttribute('role','status');
@@ -1264,7 +1300,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     onRestore:index=>restoreAtoms([index]),
     onRestoreImages:restoreOutsideRows});
   atomTable.append(tableControls,tableSelection,atomRows.node,
-    el('p','swb-hint','隐藏影响画布和图片。删除会从工作副本和结构导出移除原子，表中保留该行供还原。画布上的 Delete 键只隐藏。'));
+    el('p','swb-hint','删除会从工作副本和结构导出移除原子。'));
   function onAtomFilter() {
     atomRows.resetPages();
     marks=[]; renderMeasure();
@@ -1287,7 +1323,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   batchPreset.addEventListener('change', () => { batchAxes.hidden = batchPreset.value !== 'partial'; });
   batchControls.append(field('约束范围',batchScope,'可使用画布和原子表的选区，或应用到原子表当前筛选的全部原子。'),
     field('批量动作',batchPreset),batchAxes,batchApply);
-  batch.append(el('summary', '', '批量编辑约束'), el('p', 'swb-hint', maskHint), batchResult, batchControls);
+  batch.append(el('summary', '', '批量编辑约束'), batchResult, batchControls);
+  help.add(batch.firstElementChild,maskHint);
   const constraintsCard=toolCard('原子约束',[atomConstraintCard,batch]);
   constraintsCard.classList.add('swb-constraints');
   atomsPanel.append(atomPicker,atomInfo,atomDumpProperties,positionCard,add);
@@ -1312,8 +1349,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   help.add(wrapCell,'只沿已确认的周期轴平移整数倍晶格向量，把越界原子放回当前晶胞。应用后更新工作副本和结构导出。');
   cellButtons.append(saveCell, wrapCell, removeCell);
   cellFields.append(...matrix.map(vector => vector.row), origin.row, periodic,
-    field('晶胞变化时', preservePosition), cellButtons,cellFeedback,
-    el('p','swb-hint','周期回卷把分数坐标超出 [0, 1) 的原子沿周期轴折回当前晶胞。应用后才更新工作副本和结构导出。'));
+    field('晶胞变化时', preservePosition), cellButtons,cellFeedback);
+  help.add(cellPanel.firstElementChild,'周期回卷把分数坐标超出 [0, 1) 的原子沿周期轴折回当前晶胞。应用后才更新工作副本和结构导出。');
   cellForm.append(cellFields); onSubmit(cellForm, applyCell);
   cellPanel.append(cellInfo,cellForm);
 
@@ -1326,7 +1363,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   measureMic.addEventListener('change', renderMeasure);
   measureRow.append(field('测量方式', measureMode), field('测量坐标', measureMic), clearMeasure);
   const measureOut = el('div', 'swb-measure'); measureOut.setAttribute('role', 'status');
-  measurePanel.append(measureRow, measureOut, el('p', 'swb-hint', '按顺序拾取原子，或输入原子序号。MIC 只折算已确认的周期方向。'));
+  measurePanel.append(measureRow, measureOut);
   const coordinationPanel = el('details', 'swb-bond-settings swb-coordination');
   const coordinationForm = el('form', 'swb-toolbar');
   const neighborElement = choices([['', '全部元素']]);
@@ -1462,8 +1499,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (exportReview) void sendExport(exportReview);
   }, 'swb-primary'), button('取消导出', clearReview));
   review.append(el('p','','核对本次导出能保存的内容。确认后才会写出文件。'),reviewFields,reviewWarnings,reviewButtons);
-  exportPanel.append(exportSource,exportRow,cp2kExportFields,exportActions,review,
-    el('p','swb-hint','只导出当前显示的帧或副本，不会直接修改源文件。'),exportCheck,
+  exportPanel.append(exportSource,exportRow,cp2kExportFields,exportActions,review,exportCheck,
     cp2kBuilderButton,vaspButton,campaignButton,...(cp2k?.openProject ? [cp2kProjectRow] : []));
   projectPath.addEventListener('input',()=>{updateProject.disabled=loading || !active() || Boolean(editReview) || !projectPath.value.trim();});
   const atomCard = toolCard('原子',[atomsPanel],true);
@@ -1482,8 +1518,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   let movieDialog;
   const moviePanel=el('details','swb-bond-settings');
   const launchMovie=button('制作结构动画',openMovie,'swb-primary');
-  moviePanel.append(el('summary','','结构动画'),el('p','swb-hint','旋转当前结构，或播放已读取的轨迹。先预览取景，设置时间和相机运动，再保存到本机。'),launchMovie,
-    el('p','swb-hint','WebM 适合播放。APNG 支持透明背景。剖切和图片标注会一起导出。'));
+  moviePanel.append(el('summary','','结构动画'),launchMovie);
+  help.add(moviePanel.firstElementChild,'旋转当前结构或播放已读取的轨迹。先预览取景，再保存到本机。WebM 适合播放，APNG 支持透明背景，剖切和标注会随动画导出。');
   async function openMovie(){
     if(loading||!active()||movieDialog?.open||!onExportImage||canvasUnavailable)return;
     if(editReview){message('请先确认或取消结构预览。',true);return;}
@@ -1497,7 +1533,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         plane:plane?{indices:plane.indices,level:plane.level,lower:plane.lower,upper:plane.upper,mode:layerMode.value,show:showPlane.checked}:null,
         wet:{...appearance.fixedLayer},range:periodicRange,keepOnly:outsideMode.value==='kept',
         edges:boundary.enabled&&outsideMode.value!=='kept'?boundary:null,outside:outside.entries(),
-        cutoffs:new Map(cutoffs()),uniform:uniformCutoff[unitKey()],mic:bondMic.value==='mic',
+        cutoffs:new Map(cutoffs()),uniform:uniformCutoff[unitKey()],mic:bondMic.value==='mic',bondMode:bondMode.value,
         hidden:new Set(hiddenPrimaryBonds),bondKey:primaryBondKey,bondOpacity:new Map(bondOpacities),
         colors:base.atomColor?view.frame.atoms.map((a,i)=>base.atomColor(a,i)):null};
       movieDialog=showMovie(doc,{view,config,trace:isTrajectory&&!draftView&&count>=2,available:count,
@@ -1516,12 +1552,49 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     preview:(model,report) => previewEdit(model,report,{index:-1,showFrame:true,anchor:modeling.panel}),
     invalidate:()=>{if (editReview?.anchor===modeling.panel) clearEdit();},
     redrawCut:opening=>{if (opening) clearEdit();renderVisual();}});
+  const modelingBasis=()=>latticeConstraints ? 'lattice' : 'cartesian';
+  const reservedModelIds=()=>[...(draft?.removed?.keys()??[]),...(expansion()?.base?.atoms?.map(atom=>atom.id)??[])];
+  const adsorption=mountAdsorptionPanel({...mountControls,frame:active,editable,basis:modelingBasis,reservedIds:reservedModelIds,picked:selectedAtomIndices,
+    preview:(model,report)=>previewEdit(model,report,{index:-1,showFrame:true,anchor:adsorption.panel}),
+    invalidate:()=>{if(editReview?.anchor===adsorption.panel)clearEdit();},save:onExportAdsorption});
+  const matching=mountInterfaceMatch({...mountControls,frame:active,editable,basis:modelingBasis,reservedIds:reservedModelIds,
+    preview:(model,report)=>previewEdit(model,report,{index:-1,showFrame:true,anchor:matching.panel}),
+    invalidate:()=>{if(editReview?.anchor===matching.panel)clearEdit();}});
+  const defects=mountDefectEnumeration({...mountControls,frame:active,editable,basis:modelingBasis,run:source.identifySymmetry,
+    precision:()=>exportPrecision.valueAsNumber,save:onExportDefects,
+    preview:(model,report,sites=[])=>{
+      const original=active();
+      const kept=new Set(model.atoms.map(atom=>atom.id)),removed=new Map(draft?.removed ?? []);
+      let vacancy=false;
+      original.atoms.forEach((atom,index)=>{if(!kept.has(atom.id)){vacancy=true;
+        removed.set(atom.id,{atom,index,nextId:original.atoms[index+1]?.id});}});
+      previewEdit(model,report,{index:vacancy ? -1 : sites[0]??-1,showFrame:true,
+        highlighted:vacancy ? undefined : new Set(sites),anchor:defects.panel});
+      if(vacancy && editReview)editReview.removed=removed;
+    },invalidate:()=>{if(editReview?.anchor===defects.panel)clearEdit();}});
+  const recipes=mountModelRecipesPanel({...mountControls,frame:active,editable,basis:modelingBasis,reservedIds:reservedModelIds,
+    preview:(model,report)=>previewEdit(model,report,{index:-1,showFrame:true,anchor:recipes.panel}),
+    invalidate:()=>{if(editReview?.anchor===recipes.panel)clearEdit();},save:onExportRecipes});
+  const water=mountWaterLayerPanel({...mountControls,frame:active,editable,reservedIds:reservedModelIds,
+    preview:(model,report)=>previewEdit(model,report,{index:-1,showFrame:true,anchor:water.panel}),
+    invalidate:()=>{if(editReview?.anchor===water.panel)clearEdit();},save:onExportWaterReport});
+  const preflight=mountStructurePreflight({...mountControls,
+    frame:()=>loading||editReview ? null : active(),format:()=>exportFormat.value,basis:modelingBasis,
+    pick:index=>selectAtom(index),focusCell:()=>revealInspector(cellCard),stop:stopPlayback,
+    options:()=>({precision:exportPrecision.valueAsNumber,includeCell:cp2kIncludeCell.checked,
+      includeFixed:cp2kFixed.checked,includeKinds:cp2kKinds.checked,scaled:cp2kCoordinates.value==='fractional'}),
+    save:onExportAnalysis && (text=>onExportAnalysis('structure-preflight',text))});
+
+  for(const option of [exportFormat,exportPrecision,cp2kIncludeCell,cp2kFixed,cp2kKinds,cp2kCoordinates]){
+    option.addEventListener('input',()=>preflight.update());
+    option.addEventListener('change',()=>preflight.update());
+  }
   const doping=source.computeDoping && mountDopingPanel({...mountControls,onCampaign,frame:active,editable,picked:selectedAtomIndices,
     basis:()=>latticeConstraints ? 'lattice' : 'cartesian',run:source.computeDoping,cancel:source.cancelDoping,save:onExportDoping,
     precision:()=>exportPrecision.valueAsNumber,pack:source.packDoping,cancelPack:source.cancelPackDoping,
     preview:(frame,report,sites)=>previewEdit(frame,report,{index:sites[0],showFrame:true,showImages:true,highlighted:new Set(sites),anchor:doping.previewAnchor}),
     invalidate:()=>{if (editReview?.anchor===doping.previewAnchor) clearEdit();}});
-  const editTools = toolGroup('编辑',false,draftTools,lammpsCard,atomCard,constraintsCard,cellCard,...(doping ? [doping.panel] : []),modeling.panel);
+  const editTools = toolGroup('编辑',false,draftTools,lammpsCard,atomCard,constraintsCard,cellCard,...(doping ? [doping.panel] : []),modeling.panel,adsorption.panel,matching.panel,defects.panel,recipes.panel,water.panel);
   const isOriginalTrajectory = () => isTrajectory && !draftView && Boolean(sourceFrame);
   const selectionTools = mountSelectionPanel({...mountControls,frame:active,ordinal:() => draftView ? draft?.ordinal ?? ordinal : ordinal,
     available:() => count,layer:activePlane,picked:() => selected>=0 ? selected : pickedMirrorAtom?.index ?? -1,
@@ -1579,6 +1652,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       return onExport({text:records.join(''),destination:'local',extension:'.xyz',suffix:'event'});
     })});
   trajectoryEventPanel.panel.hidden=!isTrajectory;
+  const xrd=mountPowderXrd({...mountControls,frame:active,
+    save:onExportAnalysis && ((name,bytes)=>onExportAnalysis(name.includes('peak')?'powder-xrd-peaks':'powder-xrd-profile',new TextDecoder('utf-8',{fatal:true}).decode(bytes)))});
   const rdf = mountRdfPanel({...mountControls,
     run:source.computeRdf && ((settings,progress) => runAnalysis(source.computeRdf,settings,lammpsSettings,progress)),
     cancel:source.cancelRdf,save:onExportAnalysis,saveChart:onChart,frame:()=>sourceFrame,lammps:sourceIsLammps,
@@ -1597,11 +1672,10 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       catch(error){feedback.textContent=error.message;}
       finally{chooseField.disabled=false;}
     },'primary');
-    densityPanel.append(el('summary','','差分电荷密度'),
-      el('p','swb-hint','从同目录选择 CHGCAR、CHG 或 CUBE。比较总电子密度，查看正负等值面、切片与平面平均。'),
-      chooseField,feedback);
+    densityPanel.append(el('summary','','差分电荷密度'),chooseField,feedback);
+    help.add(densityPanel.firstElementChild,'从同目录选择 CHGCAR、CHG 或 CUBE。比较总电子密度，查看正负等值面、切片与平面平均。');
   }
-  const spectraLink=mountSpectraLink({doc,root,el,button,active,api:source.researchApi,refresh:renderVisual,
+  const spectraLink=mountSpectraLink({doc,root,el,button,help,active,api:source.researchApi,refresh:renderVisual,
     getPick:()=>({bond:wrapForDisplay(active()).moved ? null : selectedBond,site:selected}),
     prepare:()=>{stopPlayback();clearScrub();return Boolean(active()&&!loading&&!editReview);}});
   const spectraPanel=spectraLink?.panel;
@@ -1669,7 +1743,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   analysisNavigation.setAttribute('aria-label','分析分类');
   analysisOverview.append(el('h3','','按问题选分析'),analysisNavigation,analysisContext,analysisOriginal);
   const analysisGroups=[
-    ['structure','结构','观察当前结构',selectionTools.panel,planePanel,coordinationPanel,symmetry.panel,environment.panel,network.panel],
+    ['structure','结构','观察当前结构',selectionTools.panel,planePanel,coordinationPanel,symmetry.panel,environment.panel,network.panel,xrd.panel],
     ['motion','轨迹','运动、扩散与事件',paths.panel,msd.panel,trajectoryEventPanel.panel,lammpsProperties?.panel],
     ['interaction','相互作用','配位、氢键与电子结构',rdf.panel,hydrogen.panel,electronic.panel,spectraPanel,densityPanel],
     ['compare','对比','结构与轨迹对照',comparison.panel]
@@ -1682,16 +1756,19 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     region.append(heading,...panels.filter(Boolean));
     return region;
   });
-  if (!isTrajectory) analysisOverview.append(el('p','swb-analysis-note','打开多帧轨迹后可使用迁移路径、MSD 和事件分析。'));
+  if (!isTrajectory) help.add(analysisOverview.firstElementChild,'打开多帧轨迹后可使用迁移路径、MSD 和事件分析。');
   const atomTablePage=toolGroup('原子表',false,atomTable);
   const measurementCard=toolCard('测量',[measurePanel]);
   const exportCard=toolCard('导出当前帧',[exportPanel],true);
+  help.add(atomTablePage.firstElementChild,'隐藏影响画布和图片。删除会从工作副本和结构导出移除原子，表中保留该行供还原。画布上的 Delete 键只隐藏。');
+  help.add(measurementCard.firstElementChild,'按顺序拾取原子，或输入原子序号。MIC 只折算已确认的周期方向。');
+  help.add(exportCard.firstElementChild,'只导出当前显示的帧或副本，不会直接修改源文件。');
   const toolPageEntries=[
     ['display',toolGroup('显示',true,imagePanel,cellLines,appearancePanel,lightingPanel,bondSettings,illustrations.cut,illustrations.notes,stylePresets.panel,measurementCard)],
     ['atoms',atomTablePage],
     ['edit',editTools],
     ['analysis',toolGroup('分析',false,analysisOverview,...analysisGroups)],
-    ['export',toolGroup('导出',false,imageExportPanel,moviePanel,exportCard,batchPanel)]
+    ['export',toolGroup('导出',false,imageExportPanel,moviePanel,exportCard,preflight.panel,batchPanel)]
   ];
   const toolPages=toolPageEntries.map(([,pane])=>pane);
   inspector.append(...toolPages);
@@ -1706,6 +1783,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       else if (toolPages[index]===atomTablePage) renderAtomTable();
     }});
   inspectorShell.prepend(backToView);
+  [...inspectorTabs.tablist.children].forEach((tab,index)=>help.add(tab,()=>help.description(toolPages[index]?.firstElementChild)||
+    (toolPageEntries[index]?.[0]==='analysis'?help.description(analysisOverview.firstElementChild):'')));
   for (const card of inspector.querySelectorAll('details:not(.swb-tool-group)')) card.classList.add('swb-subpanel');
   // These are regular sections inside the chosen task, not extra levels
   // of navigation. Keep their original panel keys for saved sessions.
@@ -1719,7 +1798,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     title.addEventListener('click',event=>event.preventDefault());
   }
   taskDeck=mountTaskDeck({el,button,shell:inspectorShell,inspector,tabs:inspectorTabs,pages:toolPageEntries,
-    appearance:appearancePanel,analysisGroups,analysisOverview,onChange:()=>{
+    appearance:appearancePanel,analysisGroups,analysisOverview,help,onChange:()=>{
       if (!root.isConnected) return;
       placeEditPreview();refreshOpacityEditors();renderImageSize();
       if (active()) renderVisual();
@@ -1729,9 +1808,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         ['cutoff','成键',bondSettings],['section','剖切',illustrations.cut],['annotations','标注',illustrations.notes],
         ['presets','预设',stylePresets.panel],['measure','测量',measurementCard]],
       edit:[['edit-atom','原子位置',atomCard],['constraints','约束',constraintsCard],['edit-cell','晶胞',cellCard],
-        ['doping','替位掺杂',doping?.panel],['slab','晶面建模',modeling.panel],['metadata','LAMMPS',lammpsCard]],
+        ['doping','替位掺杂',doping?.panel],['slab','晶面建模',modeling.panel],['adsorption','吸附构型',adsorption.panel],['interface-match','界面匹配',matching.panel],['defects','缺陷枚举',defects.panel],['recipes','建模配方',recipes.panel],['water-layer','显式水层',water.panel],['metadata','LAMMPS',lammpsCard]],
       analysis:[['selection','选择集与属性着色',selectionTools.panel],['plane','晶面与晶层',planePanel],
-        ['coordination','配位分析',coordinationPanel],['symmetry','空间群与标准晶胞',symmetry.panel],
+        ['coordination','配位分析',coordinationPanel],['symmetry','空间群与标准晶胞',symmetry.panel],['powder-xrd','粉末 XRD',xrd.panel],
         ['environment','局部晶型与应变',environment.panel],
         ['network','结构网络与演化',network.panel],
         ['paths','原子迁移轨迹线',paths.panel],['msd','MSD 与扩散系数',msd.panel],
@@ -1739,15 +1818,23 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         ['rdf','RDF 与配位统计',rdf.panel],['hbond','氢键分析',hydrogen.panel],
         ['electronic','电子结构结果',electronic.panel],['spectra','成键、能带与热力学',spectraPanel],
         ['density','差分电荷密度',densityPanel],['compare','并排或叠加对比',comparison.panel]],
-      export:[['frame','当前帧',exportCard],['image','结构图片',imageExportPanel],['movie','动画',moviePanel],['batch','批量导出',batchPanel]]
+      export:[['frame','当前帧',exportCard],['preflight','导出前体检',preflight.panel],['image','结构图片',imageExportPanel],['movie','动画',moviePanel],['batch','批量导出',batchPanel]]
     }});
+  const entryGuidance=mountWorkbenchEntries({el,button,help,overview:analysisOverview,atomCard,exportCard,reveal:revealInspector,
+    panels:{coordination:coordinationPanel,selection:selectionTools.panel,'powder-xrd':xrd.panel,paths:paths.panel,
+      msd:msd.panel,events:trajectoryEventPanel.panel,metadata:lammpsCard,constraints:constraintsCard,
+      'edit-cell':cellCard,preflight:preflight.panel,batch:batchPanel},
+    context:()=>({frame:active(),format:source.format,trajectory:isTrajectory,count,draftView,edited:draft?.edited,
+      latticeConstraints,lammps:sourceIsLammps,angstrom:isAngstrom(active()),changed:sourceFileChanged,
+      review:Boolean(editReview),loading:loading || disposed,canBatch:!batchPanel.hidden,
+      canTrack:typeof source.computePaths==='function',canMsd:typeof source.computeMsd==='function'})});
   const viewFields = {
-    renderMode,projection,overlays,bondMic,bondLabels,measureMode,measureMic,exportFormat,exportPrecision,destination,outsideMode,mirrorStyle,
+    renderMode,projection,overlays,bondMic,bondMode,bondLabels,measureMode,measureMic,exportFormat,exportPrecision,destination,outsideMode,mirrorStyle,
     imageFormat,imageScale,imageWidth,imageHeight,imageAspect,imageTransparent,rotationAxis,customAngle,
     showPlane,layerMode,filterElement,filterConstraint,filterId,filterAtomStatus,filterSubcell,solo,cp2kIncludeCell,cp2kFixed,cp2kKinds,cp2kCoordinates,cp2kPrefix,batchMode,batchStart,batchEnd,batchStride,batchPrefix
   };
   const basicDisplayFields={renderMode,overlays,bondLabels,mirrorStyle};
-  const displayFields={...basicDisplayFields,projection,bondMic,outsideMode,
+  const displayFields={...basicDisplayFields,projection,bondMic,bondMode,outsideMode,
     filterElement,filterConstraint,filterId,solo,showPlane,layerMode,polyhedronStyle};
   for (const node of Object.values(displayFields)) {
     node.addEventListener(node===filterId ? 'input' : 'change',()=>rememberDisplay(node===filterId ? node : undefined,undefined,fieldLabels.get(node)));
@@ -1793,9 +1880,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   sessionList.addEventListener('change',() => { restoreNamed.disabled = forgetNamed.disabled = !sessionList.value; });
   const taskDialog = el('dialog','swb-result-dialog swb-task-dialog');
   const taskHeading = el('header','swb-toolbar');
-  taskHeading.append(el('h3','','当前结构的任务'),button('关闭任务进度',() => taskDialog.close()));
+  const taskTitle=el('h3','','当前结构的任务');
+  help.add(taskTitle,'主窗口的「传输 → 结构任务」可查看所有结构的任务。');
+  taskHeading.append(taskTitle,button('关闭任务进度',() => taskDialog.close()));
   const taskRows = el('div','swb-task-list');
-  taskDialog.append(taskHeading,taskRows,el('p','swb-hint','主窗口的「传输 → 结构任务」可查看所有结构的任务。'));
+  taskDialog.append(taskHeading,taskRows);
   function showTaskProgress() {
     if (!taskDialog.open) return;
     const states = {running:'进行中',complete:'已完成',cancelled:'已停止',failed:'失败',partial:'部分成功',interrupted:'进程已中断'};
@@ -1832,16 +1921,25 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     cell:{label:'修改晶胞',hint:'预览晶格、原点和周期边界的修改。',target:cellCard},
     planes:{label:'晶面与晶层',hint:'按米勒指数显示晶面，或按高度筛选晶层。',target:planePanel},
     neighbors:{label:'配位分析',hint:'查看中心原子的邻居、距离与配位多面体。',keywords:'多面体 polyhedra neighbors neighbours',target:coordinationPanel},
-    changes:{label:'结构差异报告',hint:'核对工作副本中的原子、约束和晶胞变化。',action:showChanges},
+    changes:{label:'结构差异报告',hint:'核对工作副本中的原子、约束和晶胞变化。',action:showChanges,disabled:()=>!editable() || Boolean(editReview)},
     metadata:{label:'LAMMPS 补充信息',hint:'设置单位、元素和原子类型映射。',target:lammpsCard},
     frame:{label:'导出当前帧',hint:'选择结构格式，检查导出精度、约束和原子属性。',keywords:'CP2K VASP POSCAR XYZ CIF PDB LAMMPS',target:exportCard},
     modeling:{label:'晶面建模与矩阵超胞',short:'晶面建模',hint:'按晶面切 slab、设置真空和终止层，或做非对角扩胞。',target:modeling.panel},
     ...(doping && {doping:{label:'替位掺杂',hint:'替换画布选中的原子，或生成、预览和导出多种掺杂分布。',keywords:'掺杂 替换 dopant substitution',target:doping.panel}}),
+    ...(onNebBuilder && {vaspNeb:{label:'VASP NEB 初始路径',hint:'核对初末态原子配对，预览并导出线性插值像。',keywords:'NEB interpolation diffusion 插值 反应路径',action:onNebBuilder}}),
+    ...(onVaspThermal && {vaspThermal:{label:'VASP 热修正',hint:'核对频率和模型，查看零点能、焓和熵修正。',keywords:'thermal corrections ZPE entropy 热力学',action:onVaspThermal}}),
+    adsorption:{label:'吸附构型生成',short:'吸附构型',hint:'预览表面候选位点、调整分子取向并批量导出。',keywords:'adsorption atop bridge hollow CO CHO',target:adsorption.panel},
+    defects:{label:'对称不等价缺陷',short:'缺陷枚举',hint:'每类不等价位点预览一个空位或替位并另存。',keywords:'vacancy substitution defect orbit symmetry',target:defects.panel},
+    recipes:{label:'建模配方重放',short:'建模配方',hint:'按参数重放结构建模，预览或批量保存。',keywords:'recipe replay batch slab',target:recipes.panel},
+    waterLayer:{label:'显式水层与电解质',short:'显式水层',hint:'为薄膜生成初始水层和可选的 NaCl 离子对。',keywords:'water electrolyte NaCl 界面 电解液',target:water.panel},
+    preflight:{label:'导出前体检',hint:'核对当前结构的晶胞、近接、边界和格式限制。',keywords:'geometry export validation POSCAR CP2K KPOINTS POTCAR',target:preflight.panel},
+    interfaceMatch:{label:'双材料界面匹配',short:'界面匹配',hint:'对比面内超胞—失配、应变和原子数。',keywords:'interface slab lattice epitaxy 界面 失配',target:matching.panel},
     selection:{label:'原子选择集与属性着色',short:'原子选择集',hint:'按元素、晶层、位移或配位数筛选和着色，保存选中的原子。',target:selectionTools.panel},
     paths:{label:'原子迁移轨迹线',hint:'沿原子 ID 追踪迁移路径和跨周期位移。',target:paths.panel,disabled:() => !isTrajectory},
-    compare:{label:'并排或叠加对比',short:'结构对比',hint:'打开另一条轨迹，手动选帧或按步号和时间联动。',keywords:'位移 RMS 同步',target:comparison.panel},
+    compare:{label:'并排或叠加对比',short:'结构对比',hint:'打开另一条轨迹，手动选帧或按步号和时间联动。',keywords:'位移 RMS 同步 atom mapping reordered correspondence',target:comparison.panel},
     rdf:{label:'RDF 与配位统计',short:'RDF 与配位',hint:sourceIsLammps ? '选择元素对或类型对，比较局部配位或导出 DAT。'
       : '选择元素对和帧范围，比较局部配位或导出 DAT。',keywords:'径向 薄膜 近邻',target:rdf.panel},
+    powderXrd:{label:'粉末 XRD 对比',short:'粉末 XRD',hint:'模拟当前晶体的粉末衍射，叠加本地实验谱并查看峰的 hkl。',keywords:'XRD powder diffraction hkl 衍射 物相 Bragg',target:xrd.panel},
     hydrogen:{label:'氢键分析',hint:'设置距离与角度阈值，在结构中用虚线显示氢键，或统计轨迹占据率。',keywords:'氢键 H-bond 供体 受体',target:hydrogen.panel},
     electronic:{label:'电子结构结果',hint:'导入 Multiwfn 电荷、临界点、键路径、键级和弱相互作用网格。',keywords:'Multiwfn 电荷 临界点 拓扑 RDG 键级 IGMH',target:electronic.panel},
     environment:{label:'局部晶型与应变',hint:'识别局部环境，比较参考帧并定位候选变化帧。',keywords:'相变 应变 剪切 CNA FCC HCP BCC Q4 Q6 D2min',target:environment.panel},
@@ -1872,13 +1970,13 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     }}
   };
   const featureGuide = mountWorkbenchGuide({el,button,input,field,reveal:revealInspector,
-    quick:[features.appearance,features.selection,features.compare,features.rdf,features.modeling,features.batch,features.sessions,features.tasks],
+    quick:[features.appearance,features.selection,features.compare,features.rdf,features.modeling,batchPanel.hidden?features.frame:features.batch,features.sessions,features.tasks],
     groups:[['观察与测量',[features.table,features.surface,features.appearance,features.bondLook,features.marker,features.mirrors,features.wire,features.section,features.notes,features.bonds,features.presets,features.measurement]],
-      ['结构与轨迹分析',[features.selection,features.planes,features.neighbors,features.symmetry,features.environment,features.network,
+      ['结构与轨迹分析',[features.selection,features.planes,features.neighbors,features.symmetry,features.powderXrd,features.environment,features.network,
         ...(spectraPanel?[features.spectra]:[]),...(densityPanel?[features.density]:[]),...(lammpsProperties ? [features.lammpsProperties] : []),
         ...(isTrajectory ? [features.paths,features.events,features.msd] : []),features.hydrogen,features.electronic,features.compare,features.rdf]],
-      ['编辑、导出与恢复',[features.atoms,features.constraints,features.cell,...(doping ? [features.doping] : []),features.modeling,
-        ...(lammpsCard.hidden ? [] : [features.metadata]),features.changes,features.frame,...(batchPanel.hidden ? [] : [features.batch]),features.image,features.movie,features.sessions,features.tasks]]]});
+      ['编辑、导出与恢复',[features.atoms,features.constraints,features.cell,...(doping ? [features.doping] : []),features.modeling,features.adsorption,features.interfaceMatch,features.defects,features.recipes,features.waterLayer,...(onNebBuilder?[features.vaspNeb]:[]),...(onVaspThermal?[features.vaspThermal]:[]),
+        ...(lammpsCard.hidden ? [] : [features.metadata]),features.changes,features.frame,features.preflight,...(batchPanel.hidden ? [] : [features.batch]),features.image,features.movie,features.sessions,features.tasks]]]});
   featureGuide.append(findTools);
   const editBox = section('预览结构修改');
   editBox.classList.add('swb-edit-review'); editBox.hidden = true;
@@ -1926,7 +2024,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   compactCanvasTools.addEventListener('change',renderCanvasTools);
   renderCanvasTools();
   resizeCanvasToWindow();
-  if (!lammpsMount.hidden) lammpsPanel = mountLammpsSettings(lammpsMount, {onChange:applyMetadata,settings:lammpsSettings});
+  if (!lammpsMount.hidden) lammpsPanel = mountLammpsSettings(lammpsMount, {help,onChange:applyMetadata,settings:lammpsSettings,companion:source.lammpsContext});
   applyToolHelp();
 
   function message(text = '', error = false) {
@@ -2513,9 +2611,10 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     renderPlanePanel();
     msd.update(count);
     rdf.update(count);
+    xrd.update();
     lammpsProperties?.update(count);
     doping?.update();
-    selectionTools.update(); paths.update(); modeling.update(); environment.update(); network.update();
+    selectionTools.update(); paths.update(); modeling.update(); adsorption.update(); matching.update(); defects.update(); recipes.update(); water.update(); preflight.update(); environment.update(); network.update();
     updateBatchRange();
     const showingCopy=draftView && (isTrajectory || draft?.edited);
     const analysisCaption=!active() ? '正在准备结构数据。' : showingCopy && isTrajectory
@@ -2529,6 +2628,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     }
     analysisOverview.classList.toggle('is-draft',Boolean(showingCopy));
     analysisOriginal.hidden=!isTrajectory || !draftView;
+    entryGuidance.update();
     for (const {node,kind} of analysisSources) {
       const label=kind==='comparison' ? isTrajectory ? '原始轨迹与对比文件' : '原始结构与对比文件'
         : kind==='source' ? '原始轨迹'
@@ -2826,9 +2926,12 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     const uniform = uniformCutoff[unitKey()];
     const fallback = pairCutoff(cutoffA.value, cutoffB.value, null, isAngstrom(frame), uniform);
     const custom = overrides.has(key);
-    if (renderCutoff.key !== key || renderCutoff.units !== unitKey() || typeof changed === 'string') {
-      cutoffValue.value = custom ? overrides.get(key) : Number(fallback.toPrecision(6));
+    const pending = Boolean(frame?.lammps && !custom && !fallback);
+    if (renderCutoff.key !== key || renderCutoff.units !== unitKey() || renderCutoff.pending !== pending || typeof changed === 'string') {
+      cutoffValue.value = custom ? overrides.get(key) : pending ? '' : Number(fallback.toPrecision(6));
     }
+    cutoffValue.placeholder = pending ? '待确认' : '';
+    renderCutoff.pending = pending;
     cutoffA.disabled = cutoffB.disabled = cutoffValue.disabled = cutoffApply.disabled = !cutoffA.options.length;
     cutoffReset.disabled = !custom;
     if (renderCutoff.units !== unitKey() || changed === 'uniform') uniformValue.value = uniform || '';
@@ -2929,12 +3032,12 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   }
   function renderedBonds(frame) {
     if (renderMode.value !== 'ball-stick' || !frame) return {bonds:[], issue:null};
-    const mic = bondMic.value === 'mic';
-    if (bondCache.frame !== frame || bondCache.mic !== mic) bondCache = {frame, mic, ...inferBonds(frame)};
+    const mic = bondMic.value === 'mic', mode = bondMode.value;
+    if (bondCache.frame !== frame || bondCache.mic !== mic || bondCache.mode !== mode) bondCache = {frame, mic, mode, ...inferBonds(frame)};
     return bondCache;
   }
   function inferBonds(frame) {
-    return findBonds(frame,cutoffs(),bondMic.value==='mic',uniformCutoff[unitKey()]);
+    return findBonds(frame,cutoffs(),bondMic.value==='mic',uniformCutoff[unitKey()],bondMode.value);
   }
   function primaryBondKey(frame,bond) {
     return JSON.stringify([String(frame.atoms[bond.i].id),String(frame.atoms[bond.j].id),...bond.shift]);
@@ -3300,7 +3403,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       fixedLayerStatus.textContent=waterCaption;
     }
     fixedLayerStatus.hidden=!waterCaption;
-    const {bonds, issue} = renderedBonds(frame);
+    const {bonds, issue, file: fileBonds} = renderedBonds(frame);
     const hiddenBonds = !geometryPreview && hiddenPrimaryBonds.size ? new Set(bonds.filter(bond=>hiddenPrimaryBonds.has(primaryBondKey(frame,bond)))) : null;
     let visible = geometryPreview ? null : displayedAtoms();
     particleInfo.hidden = Boolean(preview);
@@ -3461,7 +3564,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       elements:'部分原子缺少元素。可映射类型或使用统一截断。'};
     let count = bonds.length;
     if (visible || hiddenBonds) count = bonds.reduce((total, b) => total + Number(!hiddenBonds?.has(b) && (!visible || visible.has(b.i) && visible.has(b.j))), 0);
-    bondStatus.textContent = frame && render === 'ball-stick' ? `${count} 个推断键${issue ? ` · ${issues[issue]}` : ''}${bondLabels.checked ? ` · 键长单位 ${units}（最多标注 100 条）` : ''}` : '';
+    bondStatus.textContent = frame && render === 'ball-stick' ? `${count} 个${fileBonds ? '文件键' : '推断键'}${issue ? ` · ${issues[issue] ?? ({topology:'文件键表无效；可手动切换为按距离推断。',coincident:'有重合的键端点未绘制。'}[issue] ?? '')}` : ''}${bondLabels.checked ? ` · 键长单位 ${units}（最多标注 100 条）` : ''}` : '';
     bondPicked.textContent = selectedBond ? `#${selectedBond.i + 1} ${frame.atoms[selectedBond.i].element} – #${selectedBond.j + 1} ${frame.atoms[selectedBond.j].element}：${fmt(selectedBond.length)} ${units}${selectedBond.shift.some(Boolean) ? ` · 镜像 [${selectedBond.shift.join(', ')}]` : ''}` : '';
     const target=outside.picked(), atom=active()?.atoms[selected];
     const activePick=!preview && !loading;
@@ -3667,14 +3770,23 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   function cloneFrame(frame) { return win.structuredClone(frame); }
   function applyMetadata(settings) {
     if (!rawFrame || !sourceIsLammps || loading) throw new Error('请等当前帧读取完成。');
+    settings = {...settings,companion:source.lammpsContext};
     const normalized = applyLammpsSettings(rawFrame, settings);
+    const draftBase=draftView && draft ? draft.base : rawFrame;
+    const draftOrdinal=draftView && draft ? draft.ordinal : ordinal;
+    const draftNormalized=draftBase===rawFrame ? normalized : applyLammpsSettings(draftBase,settings);
     if (draft?.edited &&
         !win.confirm('更改 LAMMPS 补充信息需要从原始数据重新生成结构。是否丢弃当前编辑副本及其撤销记录？')) {
       throw new Error('未修改补充信息；编辑副本已保留。');
     }
     lammpsSettings = settings;
+    if(lammpsMetadataKey && source.fingerprint){
+      const {companion,...confirmed}=settings;
+      try { win.localStorage.setItem(lammpsMetadataKey, JSON.stringify({fingerprint:source.fingerprint,dumpMappingKey:source.dumpMappingKey,settings:confirmed})); } catch {}
+    }
     sourceFrame = normalized;
-    draft = !isTrajectory || draftView ? newDraft(normalized, ordinal) : null;
+    draft = !isTrajectory || draftView ? newDraft(draftNormalized, draftOrdinal, draftBase) : null;
+    lammpsPanel?.update(draftView && draft ? draft.base : rawFrame);
     clearReview(); resetSelection(); message('LAMMPS 补充信息已应用到当前帧；原始文件未改变。');
     invalidateAnalysisSource(); render();
   }
@@ -3709,6 +3821,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     clearScrub(); stopPlayback(); frameRequest++; loading = false;clearEdit();clearReview();
     if (draftView) draft.suspended={...structureHistoryState(),display:displayState(),visibility:visibilityState(),camera:viewport.camera()};
     draftView=!draftView;
+    lammpsPanel?.update(draftView && draft ? draft.base : rawFrame);
     resetSelection();periodicRange=SINGLE_CELL_RANGE;outside.restore([]);syncPeriodicControls();message();render();
     if (draftView && draft.suspended) applyHistoryState(draft.suspended);
   }
@@ -3737,6 +3850,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     try {
       const raw = supplied || await readFrame(index);
       if (disposed || request !== frameRequest) return false;
+      if (sourceIsLammps && settings.companion!==source.lammpsContext)settings={...settings,companion:source.lammpsContext};
       const frame=sourceIsLammps ? applyLammpsSettings(raw,settings) : raw;
       const metadataChanged=sourceIsLammps && settings!==lammpsSettings;
       if (metadataChanged) { lammpsSettings=settings; lammpsPanel?.setSettings(settings); }
@@ -4628,9 +4742,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     movieDialog?.close();
     boardDialog?.close();
     illustrations.dispose();
-    selectionTools.dispose(); paths.dispose(); modeling.dispose();trajectoryEventPanel.dispose();hydrogen.dispose();electronic.dispose();environment.dispose();network.dispose();
+    selectionTools.dispose(); paths.dispose(); modeling.dispose();adsorption.dispose();matching.dispose();defects.dispose();recipes.dispose();water.dispose();preflight.dispose();trajectoryEventPanel.dispose();hydrogen.dispose();electronic.dispose();environment.dispose();network.dispose();
     spectraLink?.dispose();
-    stopPlayback(); help.dispose(); msd.dispose(); rdf.dispose(); lammpsProperties?.dispose(); doping?.dispose(); modeling.dispose();
+    stopPlayback(); help.dispose(); msd.dispose(); rdf.dispose(); xrd.dispose(); lammpsProperties?.dispose(); doping?.dispose();
     comparison.dispose(); symmetry.dispose(); stylePresets.dispose(); lammpsPanel?.dispose(); viewport.dispose(); root.remove();
   }
 
@@ -4640,10 +4754,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (requestedLink && count && indexing && requestedLink.ordinal >= count) void loadFrame(0);
     else if (requestedLink) void applyLinkedFrame();
   }
-  else if (count && !loading) void loadFrame(0);
+  else if (count && !loading) void loadFrame(0).then(()=>{if(initialDraft&&!disposed&&sourceFrame&&!loading&&!draftView)copyFrame();});
   else if (!loading) message('没有可读取的结构帧。', true);
   void refreshBatchCheckpoint();
   close.focus({preventScroll:true});
   dispose.focusFrame=target=>{requestedLink=target;void applyLinkedFrame();};
+  dispose.currentFrame=()=>active();
   return dispose;
 }

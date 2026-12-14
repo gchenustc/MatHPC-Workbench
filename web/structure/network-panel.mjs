@@ -8,7 +8,7 @@ import {logControls} from './network-log.mjs';
 import {showMdStudy} from './md-study.mjs';
 import {isAngstrom} from './visual/bonds.mjs';
 
-export function mountNetwork({doc,el,field,button,input,choices,frame,original,current,trajectory,available,read,
+export function mountNetwork({doc,el,field,button,input,choices,help,frame,original,current,trajectory,available,read,
         seek,stop,selected,selectMany,redraw,claim,save,saveChart,cutoffs,api,track}){
     const ui=researchUI(doc),{tr,win,text}=ui;
     const tag=(k,n)=>{n.dataset.net=k;return n;};
@@ -24,9 +24,10 @@ export function mountNetwork({doc,el,field,button,input,choices,frame,original,c
         control.disabled=!items.length;
     };
     const stats=(node,metrics)=>node.replaceChildren(...metrics.map(([s,v])=>box('',el('span','',s),el('strong','',String(v)))));
-    const kit={ui,tr,el,act,row,form:field,tag,box,choice,num,options,tip,stats,input};
+    const kit={ui,tr,el,help,act,row,form:field,tag,box,choice,num,options,tip,stats,input};
     const panel=el('details','swb-network');
     const title=el('summary','','结构网络与演化');
+    help.add(title,'按跨胞回路的独立平移方向区分有限组分、链、层和三维网络。有限团簇至少有两个原子，单原子另计。');
     const mode=choice('mode',[['single','当前结构'],...(trajectory?[['scan','扫描轨迹']]:[])]);
     const boundary=choice('boundary',[['frame','沿用结构边界'],['periodic','三轴周期'],['open','无周期']]);
     const cutoff=choice('cutoff',[['view','沿用成键截断'],['uniform','指定统一距离']]);
@@ -39,17 +40,12 @@ export function mountNetwork({doc,el,field,button,input,choices,frame,original,c
     const interval=box('ne-section',row(field('起始帧',first),field('结束帧',last),field('间隔',stride)),
         field('变化持续采样数',persistence,'连续达到设定采样数才记录成键或断键。事件定位到首次变化，瞬时结构、键数和环数不做滤波。'),order);
     const intro=tag('scope',tip());
-    const how=el('details','ne-fold');
-    how.append(el('summary','','如何选截断距离和解读结果'),
-        tip('默认沿用显示面板的元素对和统一截断，不受隐藏原子、隐藏键和显示镜像影响。程序枚举截断内的周期像，结果可能多于画面上按最近像绘制的键。'),
-        tip('用 RDF 第一谷底检查截断距离。距离判据表示几何连接，不能独立确定化学键级。高温下可增加变化持续采样数以过滤短暂断开。'),
-        tip('按跨胞回路的独立平移方向区分有限组分、链、层和三维网络。有限团簇至少有两个原子，单原子另计。'),
-        tip('采用最短路径环。路径必须在同一个周期像上闭合，且环上任意两点之间都没有更短的外部通路。每个输入胞只计一次，最多提供每种尺寸的前 256 个示例。'),
-        tip('键寿命按同一对原子追踪。若某对原子曾有多个同时成键的周期像，或连向自身镜像，整段排除该对的寿命和事件，瞬时统计仍保留。'));
     const modeLabel=field('分析方式',mode);modeLabel.hidden=!trajectory;
     const inputGroup=box('ne-section',row(modeLabel,field('周期边界',boundary)),intro,
-        row(field('成键依据',cutoff),field('环尺寸',maximum)),length,interval,how);
+        row(field('成键依据',cutoff,'默认沿用显示面板的元素对和统一截断，不受隐藏原子、隐藏键和显示镜像影响。程序枚举截断内的周期像，结果可能多于画面上按最近像绘制的键。'),
+            field('环尺寸',maximum,'采用最短路径环。路径必须在同一个周期像上闭合，且环上任意两点之间都没有更短的外部通路。每个输入胞只计一次，最多提供每种尺寸的前 256 个示例。')),length,interval);
     const setup=el('details','ne-fold ne-setup');setup.open=true;setup.append(el('summary','','分析设置'),inputGroup);
+    help.add(setup.firstElementChild,'用 RDF 第一谷底检查截断距离。距离判据表示几何连接，不能独立确定化学键级。高温下可增加变化持续采样数以过滤短暂断开。');
     const start=act('run','开始分析',run,'swb-primary'),cancel=act('cancel','取消分析',()=>task?.abort());
     const clearBtn=act('clear','清除结果',()=>clear());
     const progress=tag('progress',el('progress'));progress.max=1;
@@ -72,14 +68,15 @@ export function mountNetwork({doc,el,field,button,input,choices,frame,original,c
     const plotBtn=act('plot','科研绘图',plot);
     const chartChannel=choice('channel',[]);
     const openEvents=act('show-events','成断键与寿命',()=>{inspection.display('events');reveal(inspection.detail);});
+    help.add(openEvents,'键寿命按同一对原子追踪。若某对原子曾有多个同时成键的周期像，或连向自身镜像，整段排除该对的寿命和事件，瞬时统计仍保留。');
     const table=el('details','ne-fold');
     const sites=act('sites','原子与组分',()=>write('sites'));
     const bonds=act('bonds','逐键距离',()=>write('bonds'));
     const allDat=act('summary-dat','逐帧汇总',()=>write('series'));
     const selectedDat=act('curve-dat','勾选曲线',()=>write('selected'));
     const composition=act('species-dat','组分与元素对',()=>write('species'));
-    table.append(el('summary','','导出 DAT'),row(sites,bonds,allDat,selectedDat,composition),
-        tip('逐帧汇总含连接维度、各环尺寸、键数及匹配的日志列。组分和元素对按长表导出。事件和寿命在成键变化中导出。'));
+    table.append(el('summary','','导出 DAT'),row(sites,bonds,allDat,selectedDat,composition));
+    help.add(table.firstElementChild,'逐帧汇总含连接维度、各环尺寸、键数及匹配的日志列。组分和元素对按长表导出。事件和寿命在成键变化中导出。');
     const detached=tag('detached',tip());
     const back=act('restore','回到分析帧',()=>jump(cursor));
     const resume=box('ne-section',detached,back);

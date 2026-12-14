@@ -10,7 +10,9 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
     const panel = el('details','swb-trajectory-paths');
     const title = el('summary','','原子迁移轨迹线');
     const badge = cardStatus(title,el);
-    help.add(title,'逐帧画出选中原子的连续路径，可按时间着色或随播放逐段显示。');
+    const describe=(...lines)=>()=>lines.map(text=>globalThis.rdtLocale?.text?.(text) ?? text).join(' ');
+    help.add(title,describe('逐帧画出选中原子的连续路径，可按时间着色或随播放逐段显示。',
+        '选择追踪对象和帧范围。绘制后可在主视图查看，并导出每个原子的三维路径和采样帧号。'));
     const form = el('form','swb-form');
     const range = el('div','swb-toolbar');
     const source = choices([['atom','当前选中原子'],['set','当前选择集']]);
@@ -49,9 +51,10 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
     const docs=el('a','','LAMMPS dump 官方说明');
     docs.href='https://docs.lammps.org/dump.html';docs.target='_blank';docs.rel='noopener noreferrer';
     const example=el('code','','dump traj all custom 100 traj.lammpstrj id type xu yu zu');
-    coordinateGuide.append(el('summary','','变胞轨迹如何准备'),
-        el('p','swb-hint','变胞且跨周期时，建议保存每帧晶胞、固定的原子 ID 和连续解缠坐标。LAMMPS 可用以下示例，每 100 步输出一次。'),
-        example,el('p','swb-hint','也可用 x y z ix iy iz 替换 xu yu zu，保留包裹坐标和镜像标志。打开 dump 后，在「轨迹坐标」选择「自动解缠」或「使用文件解缠信息」。'),
+    const guideTitle=el('summary','','变胞轨迹如何准备');
+    help.add(guideTitle,describe('变胞且跨周期时，建议保存每帧晶胞、固定的原子 ID 和连续解缠坐标。LAMMPS 可用以下示例，每 100 步输出一次。',
+        '也可用 x y z ix iy iz 替换 xu yu zu，保留包裹坐标和镜像标志。打开 dump 后，在「轨迹坐标」选择「自动解缠」或「使用文件解缠信息」。'));
+    coordinateGuide.append(guideTitle,example,
         el('p','swb-hint','只有包裹坐标的变胞文件通常无法可靠还原过界路径。已确认文件本身是连续坐标时，可选择「原始坐标」。'),docs);
     const markers = el('p','swb-hint','□ 起点 · ◇ 终点 · ○ 当前或最近已采样的播放位置');
     markers.hidden = true;
@@ -59,8 +62,7 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
     const gradient = el('span','swb-particle-gradient');
     const times = el('span','');
     caption.append(el('span','','轨迹颜色'),gradient,times);
-    form.append(el('p','swb-hint','选择追踪对象和帧范围。绘制后可在主视图查看，并导出每个原子的三维路径和采样帧号。'),
-        range,prerequisites,actions,advancedControls(el,settings),display,caption,markers,status,coordinateGuide,progress,details,stale);
+    form.append(range,prerequisites,actions,advancedControls(el,settings),display,caption,markers,status,coordinateGuide,progress,details,stale);
     panel.append(title,form);
     onSubmit(form,calculate);
     for (const control of [colors,follow]) control.addEventListener('change',()=>{syncLegend();onChange?.();});

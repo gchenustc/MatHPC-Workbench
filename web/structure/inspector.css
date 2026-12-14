@@ -99,6 +99,7 @@ html[data-theme=dark] .swb {
 }
 .swb .swb-inspector :is(.swb-hint,.swb-field,.swb-help-anchor) { text-underline-offset:3px; }
 .swb .swb-inspector .swb-help-anchor:not(summary) { text-decoration:none; }
+.swb :is(summary,h3,h4,strong).swb-help-anchor:is(:hover,:focus-visible) { text-decoration:underline dotted; text-underline-offset:3px; }
 .swb .swb-inspector .swb-help-anchor:not(button,summary):hover,
 .swb .swb-inspector .swb-field:focus-within .swb-help-anchor {
   color:var(--ui-link); text-decoration:underline dotted;

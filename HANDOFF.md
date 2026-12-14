@@ -1,5 +1,11 @@
 # MatHPC Workbench 开发交接
 
+## 2.4.0 源码与使用手册 · 2026-12-14（北京时间）
+
+- 汇总 2.3.0 后的本地开发：结构入口和建模、轨迹与声子、算例与作业、结果工具及原位更新。操作方法与注意事项见中英文手册。新功能、改名或迁移入口须同步维护「功能」目录和手册。
+- 本轮提交源码与文档；不创建 GitHub Release，不改动现有 v2.3.0 下载资产。已安装版使用「设置 → 关于 → 检查更新」时，只识别带已验证安装资产的稳定版，不从源码主分支升级。
+- 本地更新仅替换必要程序资源和文档，保留数据和原有桌面入口。远程作业测试使用合成夹具；未在真实超算提交。
+
 ## 2.3.0 · 2026-12-14
 
 - 对照 [v2.3.0 发布记录](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.3.0) 与 [更新日志](CHANGELOG.md#230--2026-12-14)。本版本汇总 v2.2.0 以来的改动。对应的源码用 `git rev-parse v2.3.0^{}` 及发行目录的 `RELEASE-COMMIT.txt` 复核。桌面快捷方式沿用 `RemoteDrive/RemoteDrive-Term-App/MatHPC-Workbench.exe`。同级 GitHub 副本供核对和发布。保留已有 Git 历史，不将连接配置、密钥、用户算例或个人日志加入源码和发行包。
@@ -129,8 +135,8 @@
 - 版本 1.1.6 的本机 CP2K 预检使用固定 WSL 启动命令。工作目录、程序、依赖和输入正文通过 UTF-8 标准输入传入，仅在 WSL 内写临时 INP。结果继续使用 `RDT_DEP_*` 和 `RDT_CP2K_EXIT`。启动阶段失败通过 `RDT_WSL_STAGE` 转成对应说明。设置 `RDT_CP2K_BINARY`、`RDT_CP2K_DIRECTORY`、`RDT_CP2K_DATA_DIR` 可运行新增的原生 WSL 测试。
 - 版本 1.1.7 的 LAMMPS 解析、导出及轨迹匹配可用 `node --test tools/test_lammps_thermo.js` 验收。设置 `RDT_LAMMPS_ONLY=1` 后运行 `tools/test_structure_live.js`，覆盖右键入口、导出、跨重启匹配、缺帧、记录截断及中英文。手册演示截图来自该合成算例。Windows 安装目录的 `RELEASE-COMMIT.txt` 记录构建提交。
 - 版本 1.1.8 将 LAMMPS 日志读取接入 `lammps-source.mjs` 的范围快照。追加时复用已结束的行，重读未完成的末行。段关联、原子列映射及视图数据都在本机保存。`msd.mjs` 使用 dump 时间或经 `lammps-session.mjs` 核对的日志时间。原生轨迹分析从完整且单一的运行段取帧。浏览器 LAMMPS 测试另覆盖刷新、取消、双向打开、映射和从两种来源读取 MSD 时间。
-- 版本 1.1.9 的原子属性历史由 `lammps-properties.mjs` 在 Worker 中分段计算。`md.mjs` 和 `md-stream.mjs` 只在分析请求时读所选原子属性列。ID 曲线核对显式 ID 及已知类型和元素，类型或分子曲线按每帧归属统计。DAT 保留缺值与成员计数。`node --test tools/test_lammps_properties.js` 验证流式取列、跨段输入、缺失值、类型配位与 MSD。Workbench 的双语全流程用 `RDT_LAMMPS_ONLY=1` 复测。Windows 安装位置为 `E:\app\RemoteDrive\RemoteDrive-Term-App`，发布提交由 `v1.1.9` 标签和 `RELEASE-COMMIT.txt` 记录。拓扑往返和独立的 `fix ave/*` 数据分析是后续迭代。
-- 版本 2.0.0 在 `doping-panel.mjs` 和 `doping.mjs` 中实现基于维护者 `dope` 脚本流程的替位掺杂。Worker 在当前模板上有限枚举或按种子采样。Moyo 操作须能映射为一一对应的位点排列，同时核对类型和约束。对照只核对同一输入晶胞和未弛豫位点。ZIP 带原位点 ID 清单，应用走现有工作副本和撤销栈。`node --test tools/test_structure_doping.js` 和 `RDT_DOPING_ONLY=1` 的浏览器专项覆盖等价性、约束、取消、批量 ZIP、双语与已有结构排除。正式安装路径沿用 `E:\app\RemoteDrive\RemoteDrive-Term-App`，对应 `v2.0.0` 与 `RELEASE-COMMIT.txt`。
+- 版本 1.1.9 的原子属性历史由 `lammps-properties.mjs` 在 Worker 中分段计算。`md.mjs` 和 `md-stream.mjs` 只在分析请求时读所选原子属性列。ID 曲线核对显式 ID 及已知类型和元素，类型或分子曲线按每帧归属统计。DAT 保留缺值与成员计数。`node --test tools/test_lammps_properties.js` 验证流式取列、跨段输入、缺失值、类型配位与 MSD。Workbench 的双语全流程用 `RDT_LAMMPS_ONLY=1` 复测。Windows 安装位置为 `<installation directory>`，发布提交由 `v1.1.9` 标签和 `RELEASE-COMMIT.txt` 记录。拓扑往返和独立的 `fix ave/*` 数据分析是后续迭代。
+- 版本 2.0.0 在 `doping-panel.mjs` 和 `doping.mjs` 中实现基于维护者 `dope` 脚本流程的替位掺杂。Worker 在当前模板上有限枚举或按种子采样。Moyo 操作须能映射为一一对应的位点排列，同时核对类型和约束。对照只核对同一输入晶胞和未弛豫位点。ZIP 带原位点 ID 清单，应用走现有工作副本和撤销栈。`node --test tools/test_structure_doping.js` 和 `RDT_DOPING_ONLY=1` 的浏览器专项覆盖等价性、约束、取消、批量 ZIP、双语与已有结构排除。正式安装路径沿用 `<installation directory>`，对应 `v2.0.0` 与 `RELEASE-COMMIT.txt`。
 - 版本 2.0.1 将 ZIP 结构序列化与打包移入现有结构 Worker。只在当前工作副本和结果仍有效且打包完成后调用保存桥。绑定选区的生成任务跟踪待替换元素的位点集合，选区变化时取消并丢弃迟到结果。PDB 替换同时清理独立电荷字段。掺杂专项覆盖延迟计算、延迟打包取消、关窗与后续重试。
 - 版本 2.0.2 将工作台的原子与键外观合并。`opacity-controls.mjs` 把匹配对象的不透明度覆盖写入当前工作台会话，`viewport.mjs` 在实时画布和图片导出中解析覆盖，并对原子按投影深度柔化。原子和键的默认总体不透明度均为 100%，首次加载旧全局设置时采用该默认值。有显式外观的会话保留原设置。共用表面材质由 `surface-depth.mjs` 定义，键样式只控制圆柱、实线或虚线。`doping-panel.mjs` 在同一批预览与应用之间保存母结构，浏览器专项覆盖连续应用、绝对位点数和滑条。双语新增截图来自合成结构。
 - 版本 2.0.3 通过 `element-color.mjs` 在同一个颜色面板同步 RGB、HSL 和色板，底层依旧保存 sRGB 十六进制色。侧栏与画布等宽并独立滚动。掺杂结果根据 Worker 的 `exhausted` 和 `symmetry` 明示候选不足原因。`surface-builder.mjs` 基于最简米勒指数的周期相位列出层间中点及距离，UI 可选最大间距或手动候选。原晶胞切面是临时画布叠层，薄片预览才进入编辑确认。单侧真空通过移动生成晶胞原点保持晶胞厚度和薄片构型。回归检查偏移变化、两侧与单侧预览、ExtXYZ 导出和双语界面。
@@ -140,11 +146,11 @@
 - 版本 2.0.7 支持三根晶轴上的自定义实数角度。体系样式增加相对相机快照，使用目标显示范围与画布尺寸还原旋转、缩放及平移。旧预设缺少视角字段时继续只应用已有样式。`RDT_STYLE_ONLY=1` 覆盖自定义角度、大小不同结构的视角、晶胞外原子样式、旧预设和撤销重做。
 - 同版 `viewport.mjs` 将黄色固定标记收集到 3D 几何之后绘制。专项用完全被前景球遮住的固定原子验证常规、Canvas 回退及透明 PNG 像素。
 - 版本 2.0.8 应用户更正，将固定标记作为原子深度处的圆环交给表面合成器。Canvas 回退按原子顺序同时绘制圆环，导出沿用绘制路径。`RDT_STYLE_ONLY=1` 核对无遮挡、部分遮挡、完全遮挡、半透明前景及透明 PNG。
-- 版本 2.0.9 新开工作台从默认外观和视角初始化，快速保存和命名会话仍可在会话管理中恢复。显式链接仍打开指定帧。定角旋转在相机坐标中作用，支持无晶胞结构和 ±5°、±10°。样式同名替换使用面板内确认。`RDT_STYLE_ONLY=1` 覆盖实际点击和键入、同名保存、重开默认、手动恢复与定角旋转。桌面安装在 `E:\app\RemoteDrive\RemoteDrive-Term-App`，版本提交见 `v2.0.9` 和 `RELEASE-COMMIT.txt`。
+- 版本 2.0.9 新开工作台从默认外观和视角初始化，快速保存和命名会话仍可在会话管理中恢复。显式链接仍打开指定帧。定角旋转在相机坐标中作用，支持无晶胞结构和 ±5°、±10°。样式同名替换使用面板内确认。`RDT_STYLE_ONLY=1` 覆盖实际点击和键入、同名保存、重开默认、手动恢复与定角旋转。桌面安装在 `<installation directory>`，版本提交见 `v2.0.9` 和 `RELEASE-COMMIT.txt`。
 - 版本 2.0.10 在翻译前登记面板名，兼容以前以英文面板名保存的会话，并在会话中保存定角旋转的选项。快速保存按需从本机读取。样式预设监听同源窗口的存储事件，并在可见性相同的情况下保留选择。`RDT_STYLE_ONLY=1` 覆盖语言切换、旧英文会话、同源窗口同步与重复应用。发布提交见 `v2.0.10` 和安装目录的 `RELEASE-COMMIT.txt`。
 - 版本 2.0.11 将元素图例移到结构工具栏。沿用会话中的元素图例折叠项，`RDT_STYLE_ONLY=1` 核对默认展开、收起侧栏、图例折叠和会话恢复。发布提交见 `v2.0.11` 和安装目录的 `RELEASE-COMMIT.txt`。
 - 版本 2.0.12 在 `loadFrame` 中识别同帧定位，保留当前显示和撤销历史。跨帧时，只作废从上一帧开始的点选。计算分析联动通过核对且成功打开目标后才离开编辑副本。`RDT_STYLE_ONLY=1` 核对同帧定位、前后两次 PNG 和失效联动，`test_structure_visual.js` 覆盖跨帧点选。发布提交见 `v2.0.12` 和安装目录的 `RELEASE-COMMIT.txt`。
-- 版本 2.0.13 维护文件直达与文本回退、传输取消与历史、作业查询与详情及核时、工作台帧导航与会话、预览图例、图片导出状态和 LAMMPS 列映射。`RDT_RELIABILITY_ONLY=1` 跑 `tools/test_structure_live.js` 可复现慢响应、损坏会话和延迟首帧。LAMMPS 单位回归在 `tools/test_lammps_thermo.js`。发布提交见 `v2.0.13` 和 `E:\app\RemoteDrive\RemoteDrive-Term-App\RELEASE-COMMIT.txt`。
+- 版本 2.0.13 维护文件直达与文本回退、传输取消与历史、作业查询与详情及核时、工作台帧导航与会话、预览图例、图片导出状态和 LAMMPS 列映射。`RDT_RELIABILITY_ONLY=1` 跑 `tools/test_structure_live.js` 可复现慢响应、损坏会话和延迟首帧。LAMMPS 单位回归在 `tools/test_lammps_thermo.js`。发布提交见 `v2.0.13` 和 `RELEASE-COMMIT.txt`。
 - 版本 2.0.14 的跨模块排查由 `RDT_DEBUG_ONLY=1` 浏览器路径、`test_sftp_writes.js` 的回环 SSH/SFTP 与 PTY、结构格式和分析单测组成。回环测试在 Windows 上从实际 JDK 的 `bin` 目录启动 Java。`RDT_TEST_RUNTIME` 指向已编译的 `build` 和 `lib` 的共同父目录。`RDT_TEST_SSH2` 指向 `ssh2` 1.17 模块。桌面发布提交见 `v2.0.14` 和安装目录的 `RELEASE-COMMIT.txt`。
 - 版本 2.0.15 在 `workbench.mjs` 中将原子表升为独立页签，保留共同的选区、筛选和删除状态。原子约束放在编辑页。会话用稳定的页签标识保存，读取旧数值时按原四个页签映射。`RDT_ATOM_TABLE_ONLY=1` 验证快捷入口、批量作用范围、旧会话恢复和双语截图。桌面发布提交见 `v2.0.15` 与安装目录的 `RELEASE-COMMIT.txt`。
 - 2.1.0 的工作台使用半开范围 `[start,end)` 直接更新扩胞工作副本。原子表、分析与结构导出读取该副本。周围镜像与按阈值补全的边缘对象是显示辅助。旧会话和体系样式的 `imageA/B/C` 每侧数值 `n` 恢复为 `[-n,n+1)` 的显示辅助范围。原子表删除保留可恢复记录，画布 Delete 只隐藏。操作历史保留最近 40 步和独立的初始状态。晶胞修改和回卷使用画布实时预览。`RDT_PERIODIC_ONLY=1` 用合成结构核对原子数、导出、线框、删除恢复、历史和源结构保护。
@@ -153,7 +159,7 @@
 - 2.1.0 同时包含胞外设置继承、历史跳转提速、原始结构对照、自定义像素取景、切面侧视和景深斜率。安装保留现有运行数据和个人配置，本地验收安装的提交见安装目录内的构建记录。
 - 2.1.0 的变更和回归边界见[发布核对记录](docs/release-audit-2.1.0.md)。CP2K 片段入口在 `structure/cp2k-input.mjs`，输入生成器与参数树共用 `structure/cp2k-parameter-guide.mjs` 的试算说明。目录、桌面快捷方式和运行数据沿用上一版。
 - 2.1.5 的固定层浸没用 `structure/visual/fixed-layer.mjs` 定义液面，视口和图片导出按每个表面点判断浸没。默认着色三个方向全固定的原子，参考面在可移动原子的投影内被遮掉。分析按问题分组，并提示原结构、原始轨迹和工作副本。用 `RDT_FIXED_LAYER_ONLY=1` 验证画布、图片、双语导航和导出。英文界面缺陷单列于[排错记录](docs/analysis-english-audit.md)。
-- 2.1.5 的约束外观入口与原子、键外观同级。液体几何在 `structure/visual/fixed-layer.mjs` 计算，视口用实际显示半径定自动液面，部分固定默认不参与，可通过独立复选框启用。`workbench.mjs` 提供当前可见的同源项给原子表及 `selection-panel.mjs`，包括隐式的跨周期键端点。`RDT_FIXED_LAYER_ONLY=1` 测浸没、实际点击镜像、分析与导出，`RDT_PERIODIC_ONLY=1` 测实体扩胞。桌面位于 `E:\app\RemoteDrive\RemoteDrive-Term-App`，源码版本以安装目录的 `LOCAL-SOURCE-COMMIT.txt` 为准。
+- 2.1.5 的约束外观入口与原子、键外观同级。液体几何在 `structure/visual/fixed-layer.mjs` 计算，视口用实际显示半径定自动液面，部分固定默认不参与，可通过独立复选框启用。`workbench.mjs` 提供当前可见的同源项给原子表及 `selection-panel.mjs`，包括隐式的跨周期键端点。`RDT_FIXED_LAYER_ONLY=1` 测浸没、实际点击镜像、分析与导出，`RDT_PERIODIC_ONLY=1` 测实体扩胞。桌面位于 `<installation directory>`，源码版本以安装目录的 `LOCAL-SOURCE-COMMIT.txt` 为准。
 - 2.1.5 在 `workbench.mjs`、`visual/viewport.mjs` 和 `periodic-visibility.mjs` 同步边缘阈值、跨周期键端点与手动保留，按可见出现位置选择等价原子。回卷仍只处理源坐标。用 `RDT_BOUNDARY_REPAIR_ONLY=1` 验收，`RDT_LOCAL_PERIODIC_FILE` 可指向本机 POSCAR 算例复测。文档截图来自合成结构。
 - 2.1.5 用 `appearance.fixedLayer.includeBonds` 持久化「键同步浸没」。按键的两端分别检查约束和所在晶胞的液面。深度缓冲与 Canvas 回退使用相同颜色。测量点由原子索引和晶格平移组成，并与当前可见位置同步。`RDT_FIXED_LAYER_ONLY=1` 核对两种渲染器、撤销和 PNG，`RDT_BOUNDARY_REPAIR_ONLY=1` 继续验收胞外镜像、成键和测量。
 - 2.1.5 起产品名称为 MatHPC Workbench，发布包入口为 `MatHPC-Workbench.exe`。保留 Electron 包名 `remotedrive-term`、原位安装目录及后端应用标识，以延续配置和数据。GitHub 仓库为 `gchenustc/MatHPC-Workbench`，发布提交用 `v2.1.5` 和安装目录的 `RELEASE-COMMIT.txt` 核对。
@@ -173,12 +179,12 @@
 - 远程文件工具栏下的容量通过 `fileSystemCapacity` 查询当前目录所在文件系统。后台命令为 `df -Pk`，路径按字面传入，列表先渲染，查询结果短期缓存。回环 SSH 用含空格和引号的路径核对实际参数、容量字节及短输出读取。
 - CP2K 预检的 `cp2k-library.mjs` 按展开输入中的 FORCE_EVAL 与 KIND 建立库查找。SSH 与 WSL 共用 `cp2k-library-probe.sh`。从工作目录与 CP2K 数据目录检查文件、元素、别名及行号，从 GTH 配置读取价电子数。未定位文件、缺失条目、重复条目和无法核对的配置单独报告。取值建议复用已有 KIND 网格初值。
 - PBE0、HSE06 和闭壳层 ADMM 的预设使用 CP2K 9.1 Γ 点单点方案。三维周期 PBE0 的截断长程修正需要 `t_c_g.dat`，它进入项目依赖表。辅助基组与轨道基组分别检查，常见元素的 AUX_FIT 候选按 9.1 库名称显示。语法、库条目与计算收敛是三项独立验证。
-- 发布来源由 `v2.1.11` 标签和 ZIP 内的 `RELEASE-COMMIT.txt` 核对。桌面安装目录为 `E:\app\RemoteDrive\RemoteDrive-Term-App`。PBE0、HSE06 和 ADMM 输入生成、界面与回环 SSH 预检已验收，实际求解仍需在目标 CP2K 9.1 环境试算。
+- 发布来源由 `v2.1.11` 标签和 ZIP 内的 `RELEASE-COMMIT.txt` 核对。桌面安装目录为 `<installation directory>`。PBE0、HSE06 和 ADMM 输入生成、界面与回环 SSH 预检已验收，实际求解仍需在目标 CP2K 9.1 环境试算。
 
 ## 2.2.0 · 2026-12-12
 
 - [GitHub Release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.2.0) 的版本标签为 `v2.2.0`。后续发布从此标签开始汇总新改动。发布时同步 `VERSION`、中英文 README、图文手册、分模块编号的双语更新日志及发行说明。
-- 桌面安装目录为 `E:\app\RemoteDrive\RemoteDrive-Term-App`。桌面端与 Windows x64 ZIP 的 `RELEASE-COMMIT.txt` 和标签指向同一提交。更新现有桌面版时保留运行数据，发行 ZIP 不包含运行数据。程序包根目录同时保留 `HANDOFF.md` 和 `开发交接.md`，便于从 README 打开。
+- 桌面安装目录为 `<installation directory>`。桌面端与 Windows x64 ZIP 的 `RELEASE-COMMIT.txt` 和标签指向同一提交。更新现有桌面版时保留运行数据，发行 ZIP 不包含运行数据。程序包根目录同时保留 `HANDOFF.md` 和 `开发交接.md`，便于从 README 打开。
 - 本次覆盖本地工作区、多算例汇总、绘图、作业进度、结构工作台、桌面重构和计算分析修复。下列记录按开发阶段列出。验收使用隔离桌面环境、合成数据和本机 SSH/SFTP 回环。真实调度器、求解器和外部样本仍需在相应环境下验证。
 - 发布附件为 `MatHPC-Workbench-2.2.0-Windows-x64.zip` 及同名 `.sha256`。版本、安装包来源和下载校验分别核对 `VERSION`、`RELEASE-COMMIT.txt` 与 GitHub Release 附件摘要。下次未收到发布指令时继续使用 2.2.0，只更新本机并记录本地提交。
 
@@ -237,3 +243,102 @@
 4. `science.css`、`web/structure/analysis-ui.mjs` 管理算例及 VASP、电子结构、CP2K、LAMMPS 图表侧栏。加宽图表保留当前分析实例，Esc 恢复。CP2K 生成器提供三个快捷入口，项目编辑器区分原文件、未暂存文字和已暂存副本。检查中英文界面时同步验证模态窗口、长关键词和深色模式。
 5. `tools/test_structure_live.js` 配合 `RDT_DESIGN_ONLY=1` 验证主要界面和弹窗，另设 `RDT_DESIGN_PAGE=interaction` 测试键鼠、图表、单终端会话以及两种语言、五种视口和八个界面组合。`RDT_LANGUAGE_AUDIT=1` 检查显示文字。新手册图 230 至 293 使用合成数据。12 组响应式回归、完整 Edge 回归、掺杂与工作台专项均通过。Node 测试通过 320 项，16 项因平台、专用程序或外部样本条件跳过，无失败。
 6. 结构工作台与其余界面改动一同纳入 2.2.0。桌面快捷方式指向 `MatHPC-Workbench.exe`，图标位于 `resources/app/runtime/web/interface/mathpc.ico`。发布版本的实际构建提交见安装目录的 `RELEASE-COMMIT.txt`。
+
+## 2026-12-14 local preview: LAMMPS bond topology
+
+- v2.3.0 remains unchanged; this is a local, unpublished working-tree preview from the v2.3.0 base.
+- File Bonds are read and written with atom-ID and type validation. An explicit zero-bond topology is preserved. Distance mode is opt-in when a corrupt file topology is present.
+- LAMMPS labels default to on, while explicit per-file settings follow the selected frame and are reloaded only for the same source and dump column mapping. Same-directory metadata fills gaps only for literal, unambiguous evidence; masses are suggestions.
+- Local validation uses synthetic LAMMPS fixtures and a loopback renderer test. The existing desktop installation and real remote servers were not touched.
+
+## 2026-12-14 local preview: research workflow upgrades
+
+- Upgrade items 2–6 share one unpublished working-tree preview at VERSION 2.3.0. The earlier LAMMPS work is retained. SSH import/connection diagnostics are intentionally out of scope.
+- Jobs > Job details separates scheduler status from observed log evidence. Restart preview is available from the same-folder job output and from the case timeline; it never writes or submits.
+- Case summary and batch results gate comparisons using available identity, normalization and physical/calculation settings. Unknown evidence stays visible. Local provides read-only LAMMPS dump seam preview and a separate export.
+- Case timeline exports a reviewed, sanitized research handoff ZIP locally. Raw structures, credentials and connection details are not automatically included.
+- Acceptance entry: node tools/test_upgrade_acceptance.js. Use --browser with the installed local Edge executable and --package with the independent preview directory for renderer and package checks.
+
+## 2026-12-14 local build: structure tools and VASP workflows
+
+- This local working-tree build retains the installed research workflow features 2–6. It uses the ordinary desktop shortcut, not a separately delivered preview, and does not change the public release tag.
+- Structure tools: geometric adsorption candidates; two-slab in-plane interface matching; independent atomic matching with explicit unmatched and ambiguous rows.
+- VASP tools: geometry-only initial NEB image export, model-explicit gas/adsorbate thermal corrections, and neutral, symmetry-inequivalent vacancy/substitution geometry candidates. These tools do not launch a calculation or submit a job.
+- Update controls live under Settings > About. Only the official project's stable GitHub releases are eligible. Explicit downloads show real progress and require SHA-256 verification; installation is started by the user and Setup prompts on completion. User data and project files are outside the replacement manifest.
+- Local installation stages and verifies program assets, preserves runtime/data and Windows app profiles, and keeps rollback copies of replaced program files.
+
+## 2026-12-14 本窗口交接记录
+
+### 已安装到现有桌面版（2.3.0，本地构建，未发布）
+
+- MatHPC Workbench 原桌面入口不变。第 2–6 项已安装：作业诊断、续算预览、算例可比性、轨迹拼接、研究交接 ZIP。续算预览不会写入输入或提交作业；轨迹拼接需显式导出。
+- 随后安装三项结构工具（几何吸附候选、双材料薄膜/界面匹配、周期距离原子配对及歧义复核）和三项 VASP 工具（NEB 初始图像、气相/吸附态热修正、对称不等价空位或替位的几何候选）。
+- 「设置 → 关于」含主作者 Guo Chen、官方仓库、赞助支持文案和问题反馈。稳定版通过官方 GitHub 仓库检查；显式下载显示进度并校验 SHA-256，用户自行安装，安装完成提示重启。未发布 GitHub Release，也未对现有用户数据运行安装程序。
+- 验证：结构工具相关测试 64 项；更新、安装器和界面测试 21 项；内部包校验 391 项；六个结构工具和「关于」通过隔离 Edge 界面验收。未连接真实超算；未实跑新版 Setup。
+- 已安装版本：`MatHPC-Workbench.exe`。本次最后一轮只替换 `resources/app/electron` 和 `resources/app/runtime/web`，核对了 355 个程序文件、8 个必需模块，两个数据目录未动。
+- 回滚：先保存并完全退出 MatHPC Workbench，再从同一安装目录的 `program rollback directory` 恢复上述两个程序目录（不要覆盖任何 `data` 目录或用户配置）。若要退回研究工作流部署之前，保留更早的 `program rollback directory`。
+
+### 已安装到桌面版：三项结构工具与「功能」页（13:27，本地时间）
+
+- 建模配方可将切面、扩胞、固定底层和放置 CO/CHO 等步骤重放到工作副本，支持单参数批量变体；可导入配方 JSON，按组审阅，另存配方/构型 ZIP。
+- 显式水层与电解质在确认的薄膜工作副本上生成未平衡 H₂O 与可选的等量 Na⁺/Cl⁻ 几何；报告可单独保存。不生成力场、电荷或已平衡的界面。
+- 导出前体检在「结构工作台 → 导出」单独成卡；检查当前帧、晶胞/周期边界、短接触和格式限制，支持定位原子或晶胞及另存 DAT，不改变原文件，也不替代计算输入复核。
+- 功能目录为顶层「传输 → 功能 → 设置」。8 类共 70 个条目，可搜索，点击条目查看简明用法，再点入口跳转；上下文依赖项标出前置条件。
+- 正式源码合成测试 29 项，功能目录单独测试 7 项；独立科学验算 173 组断言；Edge 验收验证三项新工具、侧栏顺序、目录搜索、中英文和显式入口，并核对原文件未被更改。内部安装包校验 407 项。均未连接实际超算。
+- 可从原桌面图标启动，版本号仍为 2.3.0，未发布 GitHub Release。只替换了程序资源：校验 363 个文件与 18 个必需模块，保留原 EXE、快捷方式、两处数据目录和用户配置。
+- 本轮回滚位于 `program rollback directory`：完全退出后，用其 `web.before` 与 `electron.before` 恢复 `resources/app/runtime/web` 与 `resources/app/electron`。另保留更早两轮备份；任何回滚均不得覆盖数据目录。
+
+## 2026-12-14 软件一键原位更新与 GitHub 限流回退
+
+- 入口仍在「设置 → 关于」。只显示适配当前安装的「立即更新」和进度：绿色版选官方 ZIP，安装版选官方 Setup；先以官方资产元数据核对大小与 SHA-256，再由独立助手等待本程序和自己的 Java 进程退出，覆盖同一安装位置的程序文件。移除界面旧版手动下载、解压、重新安装的说明。
+- 发现未结束的传输、打开的独立窗口或终端会阻止自动退出。不向更新包交付任何凭据，也不覆盖用户数据目录、用户配置或项目文件。更新成功才显示完成并提供重启。开发运行、来源不明的安装目录以及不支持安全更新契约的旧 Setup 不会被当作已安装版本覆盖。
+- 稳定发布仍仅从官方仓库获取。REST 返回 403/429 时按服务端时间退避，并只检查官方网页的稳定标签；如找到新版但拿不到可核验的资产，显示版本与官方发布页，不启动更新。
+- 公开发布基线仍为 2.3.0（GitHub 官方标签 v2.3.0）。本轮未推送、未打新标签、未发布，因此现有本机和公开渠道同为 2.3.0 时不会触发原位覆盖。
+
+本轮更新修复已在北京时间 13:40 安装至原桌面入口，仍为 2.3.0。只更新程序资源，校验 367 个文件、14 个必需模块，两处数据目录未改。回滚备份为 `program rollback directory`；退出软件后仅恢复其中的 `web.before` 和 `electron.before`。冻结更新源码的本地包校验 411 项；专项目标测试 22 项通过（NSIS 编译集成在主测试因工具路径跳过，由独立代理在隔离环境运行），About 的隔离 Edge 流程通过。未用真实新版覆盖用户的安装版，也没有发布新版。
+
+## 后续开发的交接要求：同步更新「功能」页
+
+- 每个新增、改名、移动或下线的面向用户功能，必须和实际入口一起更新顶层「功能」页（`web/interface/feature-catalog.mjs`）。保留侧栏顺序「传输 → 功能 → 设置」。
+- 每个条目同时维护中英文名称、简明用途、搜索关键词、实际入口和必要的前置条件。直接跳转只在确实存在可用入口时提供，不能把规划项写成已上线。
+- 本地部署前验证中英文搜索、展开说明及跳转，与包校验一起记录在交接文档。
+
+## 2026-12-14 五项新增功能：已装到原桌面入口（13:44 CST）
+
+- 新建结构：本地和「功能」页直达。从空白或 Cu FCC、Fe BCC、NaCl 模板创建；支持 P1、P−1、Pm−3m、Fm−3m、Im−3m。支持三维预览、CIF/POSCAR；部分或混合占位只写 CIF。
+- 声子振型：从带本征矢的 q 点和模态导出 GIF/WebM，确认相位、扩胞和箭头后本机保存；虚频仅作位移示意。
+- 吸附能：从多算例汇总选择裸表面、孤立气相 CO/CHO 和吸附体系；按覆盖量分组，以一致能量口径和收敛要求比较。位点名称为人工备注；DAT 可另存。
+- 作业时限：在详情的计算进度中对比剩余时限与独立日志 ETA，证据不足不误报。检查点文件只作为候选，不自动决定续算、取消或提交。
+- 算例产物：本地及计算流程可打开交接面板，支持 CONTCAR → 静态 POSCAR 和 CHGCAR → DOS；另存 ZIP 前核对元素顺序、源文件大小和 SHA-256，不写回原件或远端，不自动提交。
+- 五项均已同步「功能」页中英文简介、搜索项和入口（现有 8 类、75 项）。后续新增仍按上方交接要求同步更新。
+- 验收：60 项联合离线测试、419 项包校验通过。隔离 Edge 覆盖五项入口、CIF/POSCAR 回读、GIF/WebM 解码、吸附能 DAT、产物 ZIP 和作业超时边界；未连接真实超算。
+- 部署：现有桌面图标、原 EXE、2.3.0 版本号不变；校验 375 个程序文件、26 个关键模块，两个数据目录未改。回滚备份 `program rollback directory`；退出后仅恢复其中的 `web.before` 和 `electron.before`，不要覆盖用户数据。未发布 GitHub 新版本。
+
+## 2026-12-14 科研工具与结构入口：已安装（北京 13:56）
+
+- 「本地 → 结构与轨迹」合并新建结构与打开文件；满占位新建结构以内存编辑副本直接进入结构工作台，无需先写文件。未保存的新建副本离开前会提示。
+- 结构创建覆盖 230 个空间群、530 种 Hall 设定、7,388 个操作。设置不同唯一轴或原点时使用对应的真实操作，晶胞度量不符会提示。不会不经用户同意就改变输入晶胞。数据来自 spglib 2.8.0，见第三方许可及可复现生成器。
+- 新建结构的「从数据库导入」支持按组成或编号查询 COD，检视晶胞和文献。可解析的满占位结构保留来源并以展开后的 P1 编辑副本导入；未知/部分占位及超限时不静默删减，支持另存原 CIF。未经显式搜索不发网络请求。
+- 粉末 XRD 可叠加本地实验谱，查看 hkl 并导出峰表/曲线；模拟谱用于对照，不代替定相或精修。CO₂RR 自由能图按显式 CHE 参考处理 CO 或 CHO 路径，可核对算例来源并导出 SVG、DAT；不自动推断缺失能量、溶剂修正、动力学。
+- 安全续算仅支持经核验已停止的 Slurm VASP 离子弛豫（IBRION 1/2/3）。从 CONTCAR、INCAR 等核验文件生成不重名的新目录，预览 NSW 和固定 Slurm 脚本。创建目录和提交分别确认；不复制任意旧脚本，不覆盖原目录，不自动重试不明提交。其他引擎、PBS、MD 和无法核验/超限文件继续只预演。
+- 验收：联合 Node 50 项，全部 530 种 Hall 可展开并回读；Java 合成后端 57 个拒绝场景；Edge 五项流程、合并入口和未保存副本保护通过；安装包校验 430 项。COD 官方匿名数据测试只用公开样例，未连接真实超算、未提交作业。
+- 部署：版本仍为 2.3.0，未发布 GitHub Release。共核验 425 个程序文件、27 个必需模块，两处用户数据目录保持不变。本轮更换了 `resources/app/runtime/build`（Java 后端）、`resources/app/runtime/web`、`resources/app/electron`；回滚 `program rollback directory` 的 `build.before`、`web.before`、`electron.before`，不覆盖数据目录和个人配置。
+
+## 现有入口优化：已与配方、标题提示一同安装
+
+1. 功能目录：保留 8 类、79 个入口；26 个条目展开后显示简短的「准备」或「下一步」，提示也可用于搜索，打开动作仍需明确点击。
+2. 结构与轨迹 / 新建 / COD：首次选择前说明两条路径；遇到单结构解析失败保留文件列表并可重试，明确提示空结果、无效 Hall、坐标转换失败原值保留，以及部分占位只存 CIF。打开工作台不隐式保存。
+3. 结构工作台：按结构、轨迹、编辑副本及边界情况呈现可用的下一步；XRD、原子约束和导出前体检都有实际面板入口。
+4. 多算例和能量：补筛选后可用 VASP 算例线索和清筛；吸附能区分排除/缺项；CO₂RR 可定位首个缺项、核对参考和回到原算例。
+5. XRD / 声子：说明实验谱列顺序与相对强度、Γ-only OUTCAR 与本征矢/晶胞缺口；旧叠谱不在输入失效后继续使用。
+6. 作业与传输：区分队列状态与本次计算日志，不把完成等同于收敛；说明输出路径不可用和按阶段显示校验、暂停、保存、已完成但仅清理等状态。不增加远端操作、自动提交或自动取消。
+
+六路都请求 GPT‑6.3 Astra / Ultra，没有替换配置；不宣称存在独立运行时回执。隔离界面与安装包校验通过（431 项包校验）；已确认软件和本地后端退出后再替换，数据不动。未连接真实超算或发布新版。
+
+## 2026-12-14 配方与工作台标题提示：已安装（北京 14:14）
+
+- 内容与六路现有入口优化一次安装，不用另行退出。保留 2.3.0 版本号、桌面快捷方式和两处用户数据目录。
+- 「结构工作台 → 编辑 → 建模配方」沿用晶面建模和约束的叫法。切面居中（默认）或置于底部、真空在上。固定区域选底层/中间，方式选层数/原子比例/原子个数；比例向上取整，中间按薄层本体中心计算，不因真空位置变化。原固定约束不会被解除，旧 v1 配方默认和重放仍兼容。
+- 扩胞与固定标题在窄窗口保持可读。显示、编辑、结构/轨迹分析、导出和相关工具的介绍性文字移到对应标题的提示；鼠标移出、失焦、按 Esc 或切换工具可收起，键盘也能查看。即时错误、运行/文件状态、会影响结果的警告、输入和输出均保留在面板。
+- 隔离 Edge 检查了 960×700 的标题排版、键盘/鼠标提示、两种真实真空间隙、六种固定组合、ExtXYZ/POSCAR 约束与旧配方重放；另验显示、导出、分析索引和各工具面板的悬停与移出，在合成数据上比对。安装包校验 431 项。
+- 仅替换 `resources/app/runtime/web` 与 `resources/app/electron`，实际验收 387 个程序文件、24 项必需模块，两处数据目录不动；Java 后端未更换。回滚备份 `program rollback directory`，完全退出后仅还原 `web.before` 与 `electron.before`。未发布 GitHub 版本。

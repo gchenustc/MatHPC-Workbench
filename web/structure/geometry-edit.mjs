@@ -1,3 +1,4 @@
+import {tileFileBonds} from './lammps-topology.mjs';
 const MAX_ATOMS = 100_000;
 const MAX_CONDITION = 1e10;
 const AXES = [0, 1, 2];
@@ -337,6 +338,7 @@ export function buildSupercell(frame, repeats, {start=ZERO, previousIds, reserve
   }
   const result=axes.length ? {...frame,cell,origin:expandedOrigin,atoms:generated,
     ...(pdbBonds && {pdbBonds}),...(trackImages && {coordinateKind:'image'})} : frame;
+  if(axes.length)tileFileBonds(frame,result,AXES.map(i=>AXES.map(j=>i===j?repeats[i]:0)),periodic,transform);
   return {frame:result,wrapped:moved,...(trackCopies && {copyIds})};
 }
 

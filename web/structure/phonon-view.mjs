@@ -1,3 +1,4 @@
+import {showPhononMovie} from './phonon-movie.mjs';
 import {spectraFigure} from './spectra-figure.mjs';
 import {participationPanel} from './phonon-participation-view.mjs';
 import {branchPanel} from './phonon-branch-view.mjs';
@@ -11,7 +12,7 @@ import {phononFactor,makePhononMode,inspectModes,phononSpectrum,phononModesDat,p
 
 function messages(tr){
     return {
-        source:tr('没有找到 Phonopy 的 q 点和频率。支持文本 YAML 与 VASP OUTCAR。','No Phonopy q points and frequencies found. Choose plain YAML or a VASP OUTCAR.'),
+        source:tr('未找到 q 点与频率。请选择 Phonopy 的 band.yaml、mesh.yaml、qpoints.yaml 或含振动表的 OUTCAR。','No q points and frequencies found. Choose Phonopy band.yaml, mesh.yaml, qpoints.yaml or an OUTCAR with vibrational modes.'),
         long:tr('文本行过长。','Text line too long.'),
         limit:tr('超过显示上限，请缩小输出网格或分段导出。','Display limit reached. Reduce the mesh or split the path.'),
         number:tr('数值有误，行','Invalid value on line'),count:tr('数量有误，行','Invalid count on line'),
@@ -26,10 +27,10 @@ function messages(tr){
         multiple:tr('发现拼接输出，请分别载入每个计算。','Concatenated output. Load each calculation separately.'),
         truncated:tr('OUTCAR 模态数据截断或两套模态不一致。','Truncated OUTCAR or inconsistent mode blocks.'),
         noVasp:tr('未找到动力学矩阵振动表。请检查 IBRION、计算是否完成及文件来源。','No dynamical matrix mode table. Check IBRION, completion and the file source.'),
-        noVectors:tr('此文件未写入本征矢。使用 EIGENVECTORS = .TRUE. 重新导出相应路径或 q 点。','Eigenvectors are missing. Regenerate this path or q list with EIGENVECTORS = .TRUE.'),
-        noGeometry:tr('缺少原胞与质量。可在「数据来源」关联同一次计算的 band.yaml、mesh.yaml 或 phonopy.yaml。','Primitive structure or masses missing. Link a matching band.yaml, mesh.yaml or phonopy.yaml under Sources.'),
+        noVectors:tr('仍可查看频率。播放振型需要本征矢，请用 EIGENVECTORS = .TRUE. 重新导出同一组 q 点并载入。','Frequencies are available. For playback, export the same q points with EIGENVECTORS = .TRUE. and reload.'),
+        noGeometry:tr('缺少可用的原胞。请核对晶格、原子顺序和质量。','Missing primitive cell. Check the lattice, site order and masses.'),
         mass:tr('缺少有效质量。请检查 Phonopy 的 mass 或 OUTCAR 的 POMASS。','Missing atomic masses. Check mass in Phonopy or POMASS in OUTCAR.'),
-        dos:tr('态密度应按频率递增，各行列数相同。','DOS rows need increasing frequencies and a consistent column count.'),
+        dos:tr('请按频率递增排列至少两行。首列为频率，后接等列数的态密度值，用空白分隔。','Use at least two rows in increasing frequency order. Separate frequency and a fixed number of DOS columns with whitespace.'),
         replicas:tr('每个方向可设 1–6，预览上限为 3000 个原子。','Use 1–6 along each axis and up to 3,000 atoms.'),
         degenerate:tr('请输入非负的最大频差，单位 THz。','Enter a nonnegative span in THz.'),
         groupLimit:tr('这组模态过大。请降低最大频差，或改为单个模态。','The group is too large. Reduce the span or select an individual mode.'),
@@ -68,7 +69,12 @@ export function showPhonons(doc,api,initial,direct){
         row(field(tr('声子文件','Phonon file'),disp),field(tr('态密度文件','DOS file'),dosFile),
             field(tr('原始频率单位','Source frequencies'),rawUnit),reload),
         row(field(tr('缺少原胞时可关联','Optional missing primitive'),primitive),accept),
-        tip(tr('同目录文件，每个最多 96 MiB。默认频率用 THz，结构长度用 Å。关联前核对原胞、单位与计算参数，OUTCAR 始终读取 THz 列。只看态密度时可清空声子文件。','Same folder, up to 96 MiB per file. Default THz and Å. Verify primitive, units and calculation settings. OUTCAR always uses its THz column. Leave the phonon file empty for DOS alone.')),names);
+        tip(tr('路径选 band.yaml，网格选 mesh.yaml，指定 q 点选 qpoints.yaml（均为纯文本）。含振动表的 OUTCAR 仅读取当前晶胞 Γ 点的 THz 列。',
+            'Use plain Phonopy YAML: band.yaml for paths, mesh.yaml for grids or qpoints.yaml for selected points. A vibrational OUTCAR gives Γ only, from its THz column.')),
+        tip(tr('只看态密度：清空声子文件，选择 total_dos.dat 或 projected_dos.dat。首列频率递增，后接一列或多列态密度。',
+            'For DOS alone, clear the phonon file and select total_dos.dat or projected_dos.dat. List increasing frequencies first, followed by one or more DOS columns.')),
+        tip(tr('同目录，每个文件最多 96 MiB，长度用 Å。按原文件选择 THz、cm⁻¹ 或 meV 后载入。图中切换显示单位不会修正原始单位。',
+            'Same folder, up to 96 MiB each. Lengths in Å. Set THz, cm⁻¹ or meV to match the source before loading. Changing display units cannot fix a wrong input unit.')),names);
     sourceBody.append(source,notice);
     const card=(cls,...nodes)=>{const c=el('section','rs-card sc-box '+cls);c.append(...nodes);return c;};
     const kind=ref(el('strong','sc-count'),'ph-kind'),headline=ref(el('strong','sc-ph-result'),'ph-min');
@@ -105,6 +111,11 @@ export function showPhonons(doc,api,initial,direct){
     const canvas=ref(el('canvas','swb-canvas sc-ph-canvas'),'ph-canvas');canvas.tabIndex=0;
     canvas.setAttribute('aria-label',tr('振动模态，拖动旋转，滚轮缩放','Mode animation. Drag to rotate and scroll to zoom.'));
     const disabled=ref(el('p','sc-alert'),'ph-unavailable');
+    let repairField=disp;
+    const review=btn(tr('核对数据来源','Review sources'),'ph-review-source',()=>{
+        source.open=true;repairField.focus();
+    },'plain');
+    review.hidden=true;
     const play=btn(tr('播放','Play'),'ph-play',()=>setPlaying(!playing),'primary');
     const center=btn(tr('适应窗口','Fit'),'ph-fit',()=>viewport?.fit(),'plain');
     const phase=input('range','ph-phase',{min:0,max:360,step:1,value:0});
@@ -120,11 +131,27 @@ export function showPhonons(doc,api,initial,direct){
     detail.append(el('summary','',tr('振幅、速度与扩胞','Amplitude, speed and repeats')),
         row(field(tr('最大振幅 (Å)','Peak amplitude (Å)'),amplitude),field(tr('播放周期数 / 秒','Cycles per second'),speed)),
         row(...repeats.map((n,i)=>field('abc'[i]+' ×',n))),
-        tip(tr('共用振幅系数，保留各原子相对位移。速度仅用于观察。扩胞只改变预览范围。','Common scale preserves relative motion. Speed is illustrative. Repeats affect only the preview.')));
+        tip(tr('按同一比例缩放原子位移。振幅与速度只影响显示，不是实际轨迹或振动周期。扩胞改变显示范围。',
+            'All displacements share one scale. Amplitude and speed are for visualization, not a measured trajectory or period. Repeats change the viewing range.')));
     const controls=row(play,phase,center,field(tr('位移箭头','Arrows'),arrows));
-    motion.append(canvas,controls,picked,repeatNote,detail);
+    const movie=btn(tr('振型动画','Mode animation'),'ph-movie',()=>{
+        if(!mode || !viewport || signal.aborted || canvas.hidden || onlyDos)return;
+        setPlaying(false);
+        try{
+            const point=data.qs[qi];
+            showPhononMovie(ui,panel,signal,{mode,qi,mi,q:point.q.slice(),phase:angle,
+                frequency:point.modes[mi].frequency*scale,
+                amplitude:amplitude.valueAsNumber,speed:speed.valueAsNumber,
+                repeats:repeats.map(n=>n.valueAsNumber),arrows:arrows.checked,view:viewport.publicationView()});
+            setNote(disabled,'');
+        }catch{
+            detail.open=true;
+            setNote(disabled,tr('请确认振幅大于零且速度有效，三维视图已显示。','Use a positive amplitude and valid speed with the 3D view visible.'),true);
+        }
+    });
+    motion.append(canvas,controls,picked,repeatNote,detail,movie);
     const right=card('sc-ph-mode',row(field(tr('q 点编号','q index'),iq),field(tr('模态编号','Mode index'),im)),
-        caption,position,disabled,motion);
+        caption,position,disabled,review,motion);
     const participation=participationPanel(ui,{nameOf,change:participationView,pickMode:selectMode,
         pickSite:i=>{
             if(!mode)return;
@@ -212,7 +239,7 @@ export function showPhonons(doc,api,initial,direct){
             bonds,renderMode:'ball-stick',lighting:{material:'satin',intensity:.85,direction:'left'},projection:'orthographic'});
     }
     function motionData(fit=false){
-        const resume=playing;setPlaying(false);mode=null;
+        const resume=playing;setPlaying(false);mode=null;review.hidden=true;
         try{
             if(!speed.checkValidity() || !amplitude.checkValidity() || !(speed.valueAsNumber>0) || !Number.isFinite(amplitude.valueAsNumber))throw Error(msg.amplitude);
             mode=makePhononMode(data,qi,mi,repeats.map(n=>n.valueAsNumber));
@@ -230,11 +257,22 @@ export function showPhonons(doc,api,initial,direct){
             motion.hidden=!adjustable;
             controls.hidden=canvas.hidden=repeatNote.hidden=true;
             if(adjustable)detail.open=true;
-            setNote(disabled,nameOf(e),true);
+            let message=nameOf(e);
+            if(!direct && ['noGeometry','noVectors','mass'].includes(e.issue)){
+                const canLink=e.issue==='noGeometry' && data.source==='phonopy' && data.reciprocal?.length;
+                repairField=canLink?primitive:disp;review.hidden=false;
+                if(canLink)message=tr('主文件缺少原胞。请关联同次计算的 phonopy.yaml、band.yaml 或 mesh.yaml，核对原子顺序与质量后重新载入。',
+                    'Link phonopy.yaml, band.yaml or mesh.yaml from the same calculation. Verify primitive site order and masses, then reload.');
+                else if(e.issue==='noGeometry')message=data.source==='vasp'?
+                    tr('缺少结构信息。请载入含晶格、原子种类和振动表的完整 OUTCAR。','Load a complete OUTCAR with the cell, species and vibrational modes.'):
+                    tr('缺少原胞和倒易晶格，无法关联。请载入含原胞和本征矢的完整 YAML。','No primitive or reciprocal lattice to match. Load a complete YAML with the primitive and eigenvectors.');
+            }
+            setNote(disabled,message,true);
         }
         exportsForView();
     }
     function exportsForView(){
+        movie.hidden=onlyDos || !mode || !viewport || canvas.hidden;
         const pr=participation.result;
         for(const o of exportType.options)o.disabled=({modes:!data,negative:!stats?.imaginary.length,
             branch:!showTrack||!branch.result,pr:!pr,sites:!pr,elements:!pr?.elements.length,vector:!mode,dos:!dos})[o.value];
@@ -286,7 +324,8 @@ export function showPhonons(doc,api,initial,direct){
             const vlines=[{value:0}];
             if(data)vlines.push({value:data.qs[qi].modes[mi].frequency*scale*phononFactor[u],color:'#dd553c'});
             plot.set({title:dosName,xLabel:tr('频率','Frequency')+' ('+u+')',yLabel:'DOS (1/'+u+')',curves,vlines,
-                hint:data?tr('单击频率定位最接近的采样模态。此对应不唯一。','Click a frequency for the closest sampled mode. The match is not unique.'):dosName});
+                hint:data?tr('单击频率定位最接近的采样模态。此对应不唯一。','Click a frequency for the closest sampled mode. The match is not unique.'):
+                    tr('仅有态密度，不能播放振型。请在「数据来源与单位」载入含本征矢的声子文件。','DOS alone cannot animate a mode. Add a phonon file with eigenvectors under Sources and units.')});
             return;
         }
         const chart=phononSpectrum(data,{unit:u,scale,threshold,selected:mi});
@@ -301,7 +340,8 @@ export function showPhonons(doc,api,initial,direct){
                 ctx.strokeStyle='#e48019';ctx.lineWidth=2;ctx.stroke();
             },
             describe:({i,j})=>gamma?readout(0,j):readout(j,i),
-            hint:tr('单击模态查看振动。橙红色表示超出负频容差。','Pick a mode to view its motion. Red marks values below the negative tolerance.')});
+            hint:mode?tr('单击模态查看振动。橙红色表示超出负频容差。','Pick a mode to view its motion. Red marks values below the negative tolerance.'):
+                tr('单击模态查看 q 点和频率。橙红色表示超出负频容差。','Pick a mode for its q point and frequency. Red marks values below the negative tolerance.')});
     }
 
     function summary(reset=false){

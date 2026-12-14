@@ -45,7 +45,9 @@ module.exports=async function phaseThree({fs,path,assert,cdp,click,open,wait,scr
         } finally {await cdp.send('Emulation.clearDeviceMetricsOverride');}
     };
     const build=(shift,count=12)=>{
-        const header='vasp.5.4.4.18Apr17\n NIONS = 2 IBRION = 0 NSW = 24\n POTIM = 2.5 NELM = 4 ISIF = 2 NBLOCK = 2\n';
+        const header=['vasp.5.4.4.18Apr17','NIONS = 2 IBRION = 0 NSW = 24','POTIM = 2.5 NELM = 4 ISIF = 2 NBLOCK = 2',
+            'VRHFIN =Si:','ions per type = 2','TITEL = PAW_PBE Si','GGA = PE','generate k-points for: 2 2 2',
+            'ISPIN = 1 LNONCOLLINEAR = F ISMEAR = 0 SIGMA = 0.05 NELECT = 8 EDIFF = 1E-6 ENCUT = 520 PSTRESS = 0',''].join('\n');
         return header+Array.from({length:count},(_,i)=>outcarStep(i+1,true,Math.round(299+12*Math.sin(i+shift)))
             .replace('external pressure = 6.00','volume of cell : 512.0\n external pressure = '+(2.4+shift+i/10).toFixed(3))
             .replace('cpu time 1','cpu time 1: real time '+(12+2*(i%3))+'.0')
@@ -101,6 +103,10 @@ module.exports=async function phaseThree({fs,path,assert,cdp,click,open,wait,scr
         await field(cases,'all-runs',false);
         await press(cases,'plot');
         assert.match(await exec(()=>document.querySelector('.rs-cases [data-rs=notice]').textContent),/单位|units/);
+        assert.equal(await exec(()=>document.querySelectorAll('.rs-cases [data-rs=comparison-state][data-state=checked]').length),3);
+        await field(cases,'comparison-group','1');
+        assert.equal(await exec(()=>document.querySelectorAll('.rs-cases tbody tr').length),5);
+        await field(cases,'comparison-group','');
         await field(cases,'metric-group','TOTEN [eV]');
         assert.equal(await exec(()=>document.querySelectorAll('.rs-cases tbody tr').length),3);
         await field(cases,'metric-group','');

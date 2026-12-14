@@ -2,6 +2,7 @@ import {calculationSource,outputCandidates,validBasename} from './calculation-so
 import {resultsDat,metricNames,metricIdentity} from './calculation-summary.mjs';
 import {researchUI,metricText,resultStatus,convergenceText,resultLabels,setNote} from './research-ui.mjs';
 import {plotColors} from './vasp-output-plot.mjs';
+import {groupComparisons,groupDifferences,pressureTolerance} from './case-comparability.mjs';
 
 const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
 const base=path=>path.split('/').at(-1) || '/';
@@ -41,6 +42,43 @@ export function showCaseSummary(doc,api) {
     const metric=select('quantity',metricNames.map(k=>[k,labels[k]]));
     const units=select('metric-group',[]);
     const unitsLabel=field(tr('量与单位','Quantity and unit'),units);
+    const groups=select('comparison-group',[]);
+    groups.style.maxWidth='192px';
+    const groupField=field(tr('可比组','Plot group'),groups);
+    const reasons={
+        record:tr('记录不完整、冲突或未收敛','Incomplete, conflicting or failed record'),
+        metric:tr('物理量、单位或归一方式','Quantity, units or basis'),
+        engine:tr('程序、版本或运行类型','Engine, version or mode'),
+        atoms:tr('原子数','Atom count'),composition:tr('元素计数','Composition'),
+        pressure:tr('压力或来源','Pressure or source'),settings:tr('计算参数','Calculation settings'),
+        vasp:tr('截断能、泛函、赝势、网格或电子参数','Cutoff, functional, potentials, grid or electronic settings'),
+        cp2k:tr('截断能、方法或系综','Cutoffs, method or ensemble'),
+        lammps:tr('势参数、维数或归一方式','Pair model, dimensions or normalization'),
+        timestep:tr('时间步长','Time step')
+    };
+    const pressureSource={target:tr('目标','target'),Pulay:'Pulay',measured:tr('末步','last')};
+    let comparison=groupComparisons([],metric.value);
+    const plotRows=rows=>groups.value ? rows.filter(r=>comparison.entries.get(r)?.group?.id===groups.value):rows;
+    function groupName(group){
+        const {formula,row,p}=group.first;
+        return '#'+group.id+' · '+row.engine+' · '+formula+' · '+pressureSource[p.source]+' '+
+            Number(group.min.toPrecision(7))+(group.max===group.min?'':'…'+Number(group.max.toPrecision(7)))+' GPa';
+    }
+    function comparisonCell(td,r){
+        const item=comparison.entries.get(r),group=item.group;
+        const anchor=comparison.groups.find(g=>g.id===groups.value) || comparison.groups[0];
+        const differences=groupDifferences(item,anchor);
+        const excluded=!group || !!groups.value && group!==anchor;
+        const label=!group ? tr('无法核实','Unverified') : '#'+group.id+' · '+
+            (excluded?tr('未选此组','Other group'):group.rows.length===1?tr('单条','Single'):tr('同组','Matched'));
+        const detail=!group ? tr('缺失或异常：','Missing or invalid: ')+item.issues.map(k=>reasons[k]).join(' · ') :
+            differences.length ? tr('与 #','vs #')+anchor.id+': '+differences.map(k=>reasons[k]).join(' · '):
+                groupName(group).split(' · ').slice(2).join(' · ');
+        ref(td,'comparison-state');td.className='rs-state';td.dataset.state=!group?'limit':excluded?'other':'checked';
+        td.append(el('strong','',label),el('small','',detail));
+        td.title=[label,detail,group && groupName(group),item.metric?.label,
+            r.cutoff && (r.engine==='VASP'?'ENCUT ':'CUTOFF ')+r.cutoff,r.phaseData?.method,r.phaseData?.mesh].filter(Boolean).join('\n');
+    }
     const overlay=btn(tr('叠加曲线','Overlay curves'),'plot',plot,'primary');
     const count=el('strong','rs-count');
     const phases=btn(tr('高压相稳定性','Phase stability'),'phases',async()=>{
@@ -51,12 +89,35 @@ export function showCaseSummary(doc,api) {
             }},selection(),panel);
         }catch(e){note(text(e.message),true);}
     });
+    const adsEnergy=btn(tr('吸附能与位点排序','Adsorption energies'),'adsorption-energy',async()=>{
+        try{
+            const {showAdsorptionEnergy}=await import('./adsorption-energy-view.mjs');
+            if(!signal.aborted)showAdsorptionEnergy(doc,api,selection(),panel);
+        }catch(e){note(text(e.message),true);}
+    });
+    const reaction=btn(tr('CO₂RR 反应自由能图','CO₂RR free-energy diagram'),'reaction-free-energy',async()=>{
+        try{
+            const {showReactionFreeEnergy}=await import('./reaction-free-energy-view.mjs');
+            if(!signal.aborted)showReactionFreeEnergy(doc,{...api,rows:selection()},panel);
+        }catch(e){note(text(e.message),true);}
+    });
     const options=el('div','rs-case-actions');
     options.append(row(count,field(tr('所有运行段','All runs'),allRuns),filter,exportData),
-        row(field(tr('对比量','Compare'),metric),unitsLabel,overlay,phases));
+        row(field(tr('对比量','Compare'),metric),unitsLabel,groupField,overlay,phases,adsEnergy,reaction));
     const tableHost=el('div','rs-table-box'),empty=el('div','rs-case-empty');
-    const hint=el('p','rs-sub',tr('每个文件默认取最后一段的最后一条记录。缺值用 — 表示。同一物理量和单位内排序。点击文件名打开详细分析。',
-        'The last record of the last run in each file is shown by default. Missing values appear as —. Values sort within matching quantities and units. Click a file to open its analysis.'));
+    const help=ref(el('details','rs-sub'),'case-guide'),next=ref(el('summary'),'case-next');
+    next.style.cursor='pointer';
+    help.append(next,
+        el('p','',tr('① 勾选目录并扫描。默认只显示最后一段，若需早期结果，请打开「所有运行段」。点来源文件名可离开汇总、打开原始输出。',
+            '① Check folders and scan. Use All runs for earlier segments. Click a source filename to leave this summary and open the output.')),
+        el('p','',tr('② 核对 SCF、优化与结束状态。「—」为未报告，不是 0。筛选会隐藏记录，只有筛选后勾选的行会传入分析和 DAT。',
+            '② Check SCF, relaxation and termination. A dash means unreported, not zero. Only checked rows matching the filters feed analyses and DAT.')),
+        el('p','',tr('③ 看趋势选同组曲线。比较位点需选裸表面、单分子气相和吸附态；画 CO₂RR 图可从已勾选的 VASP 算例取电子能，也可手填。',
+            '③ Overlay matching runs for trends. For sites select a clean slab, one gas molecule and adsorbed states. For CO₂RR link checked VASP energies or enter them manually.')));
+    const hint=el('p','rs-sub',tr('默认显示最后一段末步。仅叠加程序、原子数、组成、单位基准和关键设置一致的同组曲线。压力须同来源，组内极差 ≤ ',
+        'Last run and record by default. Overlays require matching engine, atom counts, composition, basis and settings. Same pressure source, span ≤ ')+
+        pressureTolerance+tr(' GPa。优先目标压力，其次 Pulay 或末步实测值。选组仅影响绘图，DAT 保留勾选的原值。',
+            ' GPa. Target first, then Pulay or last measured pressure. Groups affect plots only; DAT retains checked raw values.'));
     const legend=el('p','rs-sub',tr('TOTEN 为自由能，Epot 为势能，Etot 为总能。Pext 为外压。max |Fᵢ| 是最大分量，max |F| 是最大原子力模。SCF 分数为 CP2K 明确报告的收敛次数 / 报告总数。',
         'TOTEN is free energy, Epot potential energy, Etot total energy and Pext external pressure. max |Fᵢ| is the largest force component and max |F| the largest atomic force magnitude. CP2K SCF fractions count converged results out of explicit reports.'));
     const pages=row();pages.classList.add('rs-pages');
@@ -66,7 +127,7 @@ export function showCaseSummary(doc,api) {
     folderTools.append(folderLabel,search,row(checkAll,checkNone));
     filters.append(folderTools,folderList,field(tr('文件名（可选）','Filename (optional)'),exact),
         field(tr('输出类型','Output type'),format),what,start);
-    right.append(options,hint,status,empty,tableHost,pages,legend);
+    right.append(options,help,hint,status,empty,tableHost,pages,legend);
     layout.append(filters,right);main.append(layout);
     let results=[],job,sortKey='folder',direction=1,page=0,scanned=false,warning='';
     const picked=new Set(),pageSize=100;
@@ -150,9 +211,17 @@ export function showCaseSummary(doc,api) {
     function enable() {
         const visible=visibleRows(),selected=visible.filter(r=>picked.has(r));
         count.textContent=selected.length+' / '+visible.length+tr(' 条',' rows');
+        const vasp=selected.filter(r=>r.engine==='VASP').length;
+        const advice=vasp>256 ? tr('请缩小范围：吸附能上限 256 条，CO₂RR 只列前 256 条','Narrow selection: adsorption allows 256; CO₂RR lists the first 256') :
+            vasp<3 ? tr('吸附能至少需 3 条；CO₂RR 也可手填','Adsorption needs at least 3; manual CO₂RR input is available') :
+                tr('核对参考态与收敛后再分析','Check references and convergence before analysis');
+        next.textContent=tr('如何选择算例','How to select cases')+' · '+
+            (results.length ? tr('已勾选 VASP ','Checked VASP: ')+vasp+' · '+advice :
+                tr('扫描目录 → 核对结果 → 选择分析','Scan folders → review results → choose analysis'));
         exportData.disabled=Boolean(job) || !selected.length;
-        phases.disabled=Boolean(job);
-        overlay.disabled=Boolean(job) || !selected.some(r=>r.metrics?.[metric.value]);
+        phases.disabled=adsEnergy.disabled=reaction.disabled=Boolean(job);
+        overlay.disabled=Boolean(job) || !plotRows(selected).some(r=>r.metrics?.[metric.value]);
+        groups.disabled=Boolean(job);
         tableHost.querySelectorAll('button.rs-file').forEach(b=>b.disabled=Boolean(job));
     }
     function cell(r,key) {
@@ -170,21 +239,38 @@ export function showCaseSummary(doc,api) {
     function paint() {
         updateGroups();
         const visible=visibleRows(),active=visible.filter(r=>picked.has(r));
+        // Group in scan order, never in the current sort order. Do not let a
+        // new group silently inherit a previous selection after filtering.
+        const keep=comparison.groups.find(g=>g.id===groups.value)?.first.row;
+        const displayed=new Set(visible);
+        comparison=groupComparisons(results.filter(r=>displayed.has(r)),metric.value);
+        groups.replaceChildren(new doc.defaultView.Option(tr('全部勾选项','All checked'),''));
+        for(const group of comparison.groups)groups.append(new doc.defaultView.Option(groupName(group)+' ('+group.rows.length+')',group.id));
+        groups.value=comparison.entries.get(keep)?.group?.id || '';
+        groupField.hidden=!comparison.groups.length;
         enable();
         tableHost.replaceChildren();pages.replaceChildren();
         tableHost.hidden=legend.hidden=!visible.length;empty.hidden=!!visible.length;
         empty.textContent=visible.length ? '' : scanned ? tr('没有符合筛选条件的记录。','No matching rows.') :
             tr('选择左侧算例目录并开始扫描。可用 + 加入更深一层的目录。','Choose folders to scan. Use + to add another level of subfolders.');
-        if (!visible.length) return;
+        if (!visible.length) {
+            if (scanned && !job && (filter.value || units.value)) {
+                empty.append(el('br'),btn(tr('清除结果筛选','Clear result filters'),'clear-result-filters',()=>{
+                    filter.value='';units.value='';page=0;paint();filter.focus();
+                },'plain'));
+            }
+            return;
+        }
         const table=ref(el('table','rs-table'),'results'),head=table.createTHead().insertRow();
         const all=input('checkbox','all-rows',{checked:active.length===visible.length,indeterminate:!!active.length && active.length<visible.length});
         all.setAttribute('aria-label',tr('选择所有筛选结果','Select all filtered rows'));
         all.onchange=()=>{for (const r of visible) all.checked ? picked.add(r) : picked.delete(r);paint();};
         const corner=el('th');corner.append(all);head.append(corner);
-        const columns=['folder','name','engine','segment','mode','step',metric.value,'scf','optimization','termination',
+        const columns=['folder','name','engine','segment','mode','step',metric.value,'comparison','scf','optimization','termination',
             ...metricNames.filter(k=>k!==metric.value),'count'];
         for (const key of columns) {
             const th=el('th');
+            if(key==='comparison'){th.textContent=tr('可比性','Comparability');head.append(th);continue;}
             const b=btn(labels[key]+(sortKey===key ? direction>0 ? ' ↑':' ↓' : ''),'sort-'+key,()=>{
                 direction=key===sortKey ? -direction : 1;sortKey=key;page=0;paint();
             },'plain');
@@ -204,9 +290,12 @@ export function showCaseSummary(doc,api) {
             line.insertCell().append(cb);
             for (const key of columns) {
                 const td=line.insertCell(),m=r.metrics?.[key];
-                if (key==='name' && r.path && !r.error) {
+                if(key==='comparison')comparisonCell(td,r);
+                else if (key==='name' && r.path && !r.error) {
                     const open=btn(r.name,'open-file',()=>{panel.close();api.open(r.engine,r.path);},'rs-file plain');
-                    open.disabled=Boolean(job);open.title=r.path;td.append(open);
+                    open.disabled=Boolean(job);open.title=r.path;
+                    open.setAttribute('aria-label',tr('打开输出：','Open output: ')+r.label+' / '+r.name+' #'+(r.segment??1));
+                    td.append(open);
                 } else if (m) {
                     td.append(el('strong','',metricText(m)),el('small','',m.quantity));td.title=m.quantity+' = '+m.value+' '+m.unit;
                 } else {
@@ -293,18 +382,20 @@ export function showCaseSummary(doc,api) {
         const rows=selection();if (!rows.length || job) return;
         exportData.disabled=true;
         try {
-            const result=await api.save('case-summary.dat',resultsDat(rows));
+            const result=await api.save('case-summary.dat',resultsDat(rows,comparison));
             note(result?.cancelled ? tr('已取消保存。','Save canceled.') : tr('已导出 ','Exported ')+rows.length+tr(' 条记录。',' rows.'));
         } catch(e) {note(text(e.message),true);}
         finally {enable();}
     }
     async function plot() {
         if (job) return;
-        const key=metric.value, rows=selection().filter(r=>r.metrics?.[key]);
+        const key=metric.value,selected=selection(),rows=plotRows(selected);
         if (!rows.length) return;
-        const unit=metricIdentity(rows[0].metrics[key]);
-        if (rows.some(r=>metricIdentity(r.metrics[key])!==unit) || rows.length>1 && rows.some(r=>/\?|\^dim/.test(r.metrics[key].unit)))
-            return note(tr('仅可叠加物理量和已知单位一致的曲线。请调整勾选。','Select matching quantities with the same known units.'),true);
+        const assessment=comparison.entries,first=assessment.get(rows[0]),multi=rows.length>1;
+        if(multi && (!first.group || rows.some(r=>assessment.get(r).group!==first.group)))
+            return note(tr('不能混合不同组或未核实的记录。请检查单位和可比性列，再选一个可比组。',
+                'Different groups or unverified rows cannot share a plot. Check units and comparability, then select a plot group.'),true);
+        const unit=multi?first.metric.label:metricIdentity(rows[0].metrics[key]);
         if (rows.length>24) return note(tr('一次最多叠加 24 条曲线。','Select up to 24 curves at a time.'),true);
         job=new AbortController();const s=job.signal;busy(true);
         const curves=[];let byStep;
@@ -327,19 +418,23 @@ export function showCaseSummary(doc,api) {
                 if (byStep!==undefined && data.byStep!==byStep)
                     throw Error(tr('步号和记录序号不能直接叠加。','Step and record indices cannot share an axis.'));
                 byStep=data.byStep;
-                curves.push({...data,label:r.label+' / '+r.name+' #'+r.segment,color:plotColors[curves.length%plotColors.length]});
+                const factor=multi?assessment.get(r).metric.factor:1;
+                const y=factor===1?data.y:data.y.map(v=>v*factor);
+                curves.push({...data,y,label:r.label+' / '+r.name+' #'+r.segment,color:plotColors[curves.length%plotColors.length]});
             }
             const {showFigureStudio}=await import('./figure-studio.mjs');
             s.throwIfAborted();
             showFigureStudio(doc,{title:labels[key],xLabel:byStep ? labels.step:tr('记录序号','Record'),yLabel:unit,
                 kind:'case-comparison',curves},api.saveChart,panel);
-            note(rows.length<selection().length ? tr('已跳过缺少所选量的记录。','Skipped rows without the selected quantity.') : '');
+            note(rows.length<selected.length ? tr('本组已绘制 ','Plotted ')+rows.length+' / '+selected.length+
+                tr(' 条。其他记录保留在表中。',' checked rows. Other rows remain in the table.') : '');
         } catch(e) {
             note(s.aborted ? tr('已停止。','Stopped.') : e.sourceChanged ? tr('输出文件已变化，请重新扫描。','A source changed. Scan again.') : text(e.message),true);
         } finally {reader.stop();job=null;busy(false);}
     }
     for (const node of [allRuns,filter]) node.oninput=()=>{page=0;paint();};
-    metric.onchange=()=>{units.value='';page=0;paint();};
+    groups.onchange=()=>{note('');paint();};
+    metric.onchange=()=>{groups.value='';units.value='';page=0;paint();};
     units.onchange=()=>{page=0;paint();};
     panel.showModal();
     folderSet.set(current,true);addFolders(current,api.entries);

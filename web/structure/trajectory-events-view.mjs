@@ -2,7 +2,7 @@ import {trajectoryEvents,trajectoryEventDat} from './trajectory-events.mjs';
 import {paintOutcarPlot,plotColors} from './vasp-output-plot.mjs';
 import {bindCp2kBrush} from './cp2k-analysis-state.mjs';
 
-export function mountTrajectoryEvents({doc,el,button,field,input,choices,frame,selected,available,read,seek,save,saveFrames}) {
+export function mountTrajectoryEvents({doc,el,button,field,input,choices,help,frame,selected,available,read,seek,save,saveFrames}) {
   const panel=el('details','swb-tool-card'), summary=el('summary','','轨迹事件与局部几何');
   const form=el('div','swb-toolbar'), resultTools=el('div','swb-toolbar');
   const kind=choices([['distance','键长与成键 / 断键'],['angle','键角'],['coordination','局部配位'],['transfer','质子转移候选']]);
@@ -18,7 +18,8 @@ export function mountTrajectoryEvents({doc,el,button,field,input,choices,frame,s
   const thresholds=el('div','swb-toolbar'),coordination=el('div','swb-toolbar');
   thresholds.append(field('成键距离（Å）',near),field('断键距离（Å）',far),field('最短持续量',dwell));
   coordination.append(field('事件配位截断（Å）',cutoff),field('事件配位的邻居元素',element));
-  const status=el('p','swb-hint','在画布按顺序多选或手动输入原子。键角为 A–B–C，质子转移为供体–H–受体。');
+  help.add(summary,'在画布按顺序多选或手动输入原子。键角为 A–B–C，质子转移为供体–H–受体。');
+  const status=el('p','swb-hint');
   status.setAttribute('role','status');
   const progress=el('progress');progress.hidden=true;
   const canvas=el('canvas','vout-plot');canvas.hidden=true;

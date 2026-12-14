@@ -1,5 +1,8 @@
 import {calculationSource,outputCandidates,validBasename} from './calculation-source.mjs';
 import {logAge} from './case-evidence.mjs';
+import {jobPhase,observeJob,readIssue,diagnosticText} from './job-diagnostics.mjs';
+import {walltimeAssessment} from './job-walltime.mjs';
+export {jobPhase};
 import {estimateProgress} from './calculation-summary.mjs';
 import {researchUI,metricText,resultLabels,convergenceText,resultStatus,setNote} from './research-ui.mjs';
 
@@ -15,11 +18,6 @@ export function progressSources(work,out,entries,join) {
         files.set(path,{folder:work,name:entry.name,path,stdout:path===stdout,...entry});
     }
     return [...files.values()];
-}
-export function jobPhase(state) {
-    if (/^(?:PENDING|CONFIGURING|REQUEUED|Q|H|W|T)$/i.test(state)) return 'waiting';
-    if (/^(?:RUNNING|R)$/i.test(state)) return 'running';
-    return 'other';
 }
 export function duration(seconds,english) {
     if (!Number.isFinite(seconds) || seconds<0) return '—';
@@ -57,9 +55,52 @@ export function mountJobProgress(root,api) {
     const estimate=field(tr('预计最终步号','Expected final step'),target,tr('续跑请填绝对步号。输入仅用于这次估算。','For restarts, use the absolute final step. This affects only the estimate.'));
     const footer=row(estimate,eta),notice=ref(el('p','rs-note'),'job-notice');
     notice.setAttribute('role','status');
-    const caption=el('p','rs-sub');
-    root.append(header,sourceLine,customBox,summary,scale,footer,notice,caption);
-    let current,result,timer,sources=[],job=api.initial,closed=false,chosen='',lastStamp='';
+    const cards=ref(el('div','rs-job-numbers'),'job-diagnostics');
+    cards.setAttribute('aria-live','polite');
+    const caption=ref(el('p','rs-sub'),'job-source');
+    const budgetBox=ref(el('div','rs-job-numbers'),'job-walltime');
+    const budgetCard=el('div'),budgetLine=ref(el('span'),'job-walltime-values'),
+        budgetNote=ref(el('strong'),'job-walltime-risk'),saved=ref(el('small'),'job-walltime-checkpoint');
+    budgetBox.setAttribute('aria-live','polite');
+    budgetCard.append(budgetLine,budgetNote,saved);
+    budgetBox.append(budgetCard);
+    root.append(header,cards,caption,sourceLine,customBox,summary,scale,footer,budgetBox,notice);
+    let current,result,timer,sources=[],job=api.initial,closed=false,chosen='';
+    let schedulerAt=Date.now(),schedulerIssue='',observation={kind:'unread'},workListing;
+    const time=t=>Number.isFinite(t) && t>0 ? new Date(t).toLocaleString(english?'en-GB':'zh-CN',{hour12:false}) : '—';
+    function diagnose(kind,path,keep=false) {
+        const phase=schedulerIssue?'unavailable':jobPhase(job.state);
+        if (kind) observation=keep && observation.readAt && (!path || path===observation.path) ?
+            {...observation,kind,samples:0,historical:true} : {kind,path};
+        const d=observation;
+        cards.dataset.phase=phase;
+        cards.dataset.log=d.kind;
+        cards.replaceChildren();
+        const card=(id,title,value,detail,warning=false)=>{
+            const node=ref(el('div'),id);
+            node.append(el('span','',title),el('strong',warning?'rs-problem':'',value));
+            if(detail) node.append(el('small','',detail));
+            cards.append(node);
+        };
+        const states={waiting:tr('排队中','Queued'),running:tr('运行中','Running'),terminal:tr('调度已结束','Job ended'),
+            other:tr('调度状态','Scheduler state'),unavailable:tr('调度查询失败','Scheduler unavailable')};
+        const provider=api.scheduler==='pbs'?'PBS':api.scheduler==='slurm'?'Slurm':tr('调度器','Scheduler');
+        const state=[states[phase],!schedulerIssue && job.state].filter(Boolean).join(' · ');
+        const stamp=schedulerIssue ? tr('上次 ','Last ')+(job.state || '—')+' · ' : '';
+        card('job-scheduler',[provider,api.jobId].filter(Boolean).join(' · '),state,stamp+time(schedulerAt),!!schedulerIssue);
+        const {label,detail}=diagnosticText(tr,d,s=>duration(s,english));
+        card('job-log',tr('日志进展','Log progress'),label,detail,
+            ['stalled','failed','conflict','auth','disconnected','unavailable'].includes(d.kind));
+        if (d.readAt) {
+            card('job-last-step',d.historical ? tr('上次记录步号','Previous step') : tr('最后写出步号','Last recorded step'),
+                d.step ?? '—',tr('文件修改：','Modified: ')+time(d.modified));
+        }
+        caption.textContent=[d.engine,d.path,d.readAt && (d.historical?tr('上次读取：','Last read: '):tr('读取：','Read: '))+time(d.readAt),
+            !d.historical && d.readAt && d.readAt!==d.now && tr('元数据核对：','Metadata checked: ')+time(d.now)].filter(Boolean).join(' · ');
+        auto.disabled=phase==='terminal' || !!schedulerIssue;
+        if (auto.disabled) auto.checked=false;
+        showBudget();
+    }
     const note=(msg,bad=false)=>setNote(notice,msg,bad);
     function schedule() {
         win.clearTimeout(timer);
@@ -69,11 +110,39 @@ export function mountJobProgress(root,api) {
     function dispose() {closed=true;win.clearTimeout(timer);current?.abort();reader.stop();}
     function reset() {
         result=null;open.hidden=true;summary.replaceChildren();
-        scale.hidden=footer.hidden=true;caption.textContent='';
+        scale.hidden=footer.hidden=true;
+    }
+    function showBudget(info={}) {
+        const report=walltimeAssessment({job,scheduler:api.scheduler,jobId:api.jobId,run:result,
+            observation,estimate:info,listing:workListing,schedulerAt:schedulerIssue?null:schedulerAt,now:Date.now()});
+        const {status,budget,checkpoint}=report;
+        const risk=status==='risk',unknown=tr('未知','Unknown');
+        budgetBox.dataset.status=status;
+        budgetBox.hidden=status==='inactive';
+        budgetNote.classList.toggle('rs-problem',risk);
+        budgetNote.textContent='';
+        saved.textContent='';
+        if (budgetBox.hidden) return;
+        const limit=status==='unlimited'?tr('无限制','Unlimited'):budget?
+            (budget.left===0?'0 s':duration(budget.left,english))+tr('（总时限 ',' (limit ')+duration(budget.limit,english)+tr('）',')'):unknown;
+        const estimated=report.eta!=null?duration(report.eta,english):unknown;
+        budgetLine.textContent=tr('调度剩余：','Scheduler time left: ')+limit+' · '+tr('日志估计还需：','Log estimate: ')+estimated;
+        if (status==='unknown') {
+            budgetNote.textContent=report.reason==='refresh'?tr('时间记录不一致或已过期，请刷新进度。','Stale or inconsistent timing. Refresh progress.') :
+                report.reason==='scheduler'?tr('缺少可靠的调度时限或已用时间。','No reliable scheduler limit or elapsed time.') :
+                    tr('日志或计时证据不足，无法判断超时风险。','Insufficient log or timing evidence to assess risk.');
+        } else if (risk) {
+            budgetNote.textContent=tr('有超时风险，预计超出约 ','Wall-time risk: estimate exceeds the limit by about ')+
+                duration(report.extra,english)+tr('。请核对检查点。','. Review your checkpoint.');
+            saved.textContent=checkpoint ? tr('最近检查点候选：','Latest checkpoint candidate: ')+checkpoint.name+' · '+
+                time(checkpoint.modified)+' · '+checkpoint.size+' B'+tr('。仅核对文件信息，恢复步号及完整性未知。','. Metadata only; saved step and integrity unknown.') :
+                tr('最近检查点：未知。请在「异常与续算」核对重启文件。','Latest checkpoint: unknown. Check restart files under Diagnostics and restart.');
+        }
     }
     function showEstimate() {
         if (!result) return;
-        const active=jobPhase(job.state)==='running';
+        const stalled=observation.kind==='stalled';
+        const active=!schedulerIssue && !stalled && jobPhase(job.state)==='running';
         const manual=active && !result.ended && !result.failed && !result.timing?.conflict && !['static','relaxation','minimize','GEO_OPT','CELL_OPT','ENERGY','ENERGY_FORCE'].includes(result.mode) &&
             Number.isSafeInteger(result.step);
         const info=active ? estimateProgress(result,manual ? target.value : undefined) : {};
@@ -83,6 +152,7 @@ export function mountJobProgress(root,api) {
         if (info.target) { scale.max=info.target;scale.value=result.step; }
         let line;
         if (info.invalid || target.validity.badInput) line=tr('请填写不小于当前步的正整数。','Use an integer at least as large as the current step.');
+        else if (stalled) line=tr('日志疑似停滞，暂不估时。','Estimate paused while the log may be stalled.');
         else if (!active) line=tr('仅运行中的作业估算剩余时间。','Estimates apply only to running jobs.');
         else if (result.failed || result.ended) line=tr('本段有终止标记。','This segment has a termination marker.');
         else if (result.timing?.conflict) line=tr('运行参数和记录类型不一致，无法估时。','The run parameters and record type disagree. No time estimate.');
@@ -99,9 +169,12 @@ export function mountJobProgress(root,api) {
         }
         eta.textContent=line;
         eta.classList.toggle('rs-problem',!!info.invalid);
+        showBudget(target.validity.badInput?{}:info);
     }
-    function draw(r) {
+    function draw(r,cached=false) {
         reset();result=r;open.hidden=false;
+        observation=observeJob(job,r,{now:Date.now(),schedulerAt:schedulerIssue?null:schedulerAt,previous:observation,cached});
+        diagnose();
         const add=(label,value,hint='')=>{
             const box=el('div');
             box.append(el('span','',label),el('strong','',value));
@@ -123,7 +196,6 @@ export function mountJobProgress(root,api) {
             r.outside && tr('段外错误 L','Errors outside tables L')+r.outside.join(', '),
             r.age==='unknown' && tr('未核实文件与本次作业的时间关系。','File timing could not be verified against the job start.'),
             !r.stdout && tr('按工作目录选择，请核对该文件属于此作业。','Selected from the working directory. Verify that it belongs to this job.')];
-        caption.textContent=[job.state,r.engine,r.path,new Date().toLocaleTimeString(english?'en-GB':'zh-CN')].filter(Boolean).join(' · ');
         note(warnings.filter(Boolean).join(' '),Boolean(r.failed || r.outside));
         showEstimate();
     }
@@ -136,7 +208,7 @@ export function mountJobProgress(root,api) {
     }
     function changeSource() {
         auto.checked=false;win.clearTimeout(timer);
-        chosen=file.value;target.value='';lastStamp='';reset();sync();
+        chosen=file.value;target.value='';reset();diagnose('unread',file.value==='custom'?'':file.value);sync();
         note(tr('请确认输出文件后读取。','Confirm the source and click Read.'));
     }
     function choices(files) {
@@ -151,25 +223,31 @@ export function mountJobProgress(root,api) {
         if (closed || current) return;
         current=new AbortController();
         const s=current.signal;
+        let querying=checkScheduler,path;
         win.clearTimeout(timer);sync();
         note(tr('正在核对作业与输出…','Checking job and output…'));
+        budgetBox.hidden=true;
+        if (!explicit) workListing=undefined;
         try {
             if (checkScheduler) {
                 const next=await api.refresh(s);
                 s.throwIfAborted();
+                querying=false;schedulerIssue='';schedulerAt=Date.now();
                 if (next.start!==job.start || next.work!==job.work || next.out!==job.out) {
-                    chosen='';lastStamp='';target.value='';custom.value='';reset();
+                    chosen='';target.value='';custom.value='';reset();observation={kind:'unread'};
                 }
+                if (jobPhase(next.state)!==jobPhase(job.state)) {reset();observation={kind:'unread'};}
                 job=next;
+                diagnose();
             }
             if (jobPhase(job.state)==='waiting') {
-                reset();sourceLine.hidden=true;file.replaceChildren();chosen='';lastStamp='';target.value='';
+                reset();sourceLine.hidden=true;file.replaceChildren();chosen='';target.value='';diagnose('waiting');
                 note(tr('作业尚未开始，暂不读取目录中的旧输出。','Waiting to start. Earlier output in the folder has been ignored.'));
                 return;
             }
             sourceLine.hidden=false;
             if (!absolute(job.work) && !absolute(job.out)) {
-                reset();sourceLine.hidden=true;file.replaceChildren();
+                reset();sourceLine.hidden=true;file.replaceChildren();diagnose('unavailable');
                 note(tr('调度器没有返回可用的作业目录或输出路径。','No working directory or output path was reported.'));
                 return;
             }
@@ -177,20 +255,21 @@ export function mountJobProgress(root,api) {
                 let listing={};
                 if (absolute(job.work)) {
                     try {listing=await reader.list(job.work,s);}
-                    catch(e) {s.throwIfAborted();if (!absolute(job.out)) throw e;}
+                    catch(e) {s.throwIfAborted();if (!absolute(job.out) || readIssue(e)!=='unavailable') throw e;}
                 }
                 s.throwIfAborted();
+                workListing=listing;
                 const files=progressSources(job.work,job.out,listing.entries || [],api.join);
                 choices(files);
                 if (chosen && !file.value) {
-                    chosen='';lastStamp='';target.value='';reset();
+                    auto.checked=false;diagnose('unavailable',chosen,true);chosen='';target.value='';reset();
                     note(tr('所选文件已不在目录中，请重新选择。','The selected file is no longer listed. Choose another.'),true);
                     return;
                 }
                 if (!file.value) {
                     if (files.length===1 && !listing.truncated) file.value=files[0].path;
                     else {
-                        reset();note(files.length ? tr('发现多个候选，选择属于此作业的输出。','Several candidates found. Choose the output for this job.') :
+                        reset();diagnose(files.length?'unread':'empty');note(files.length ? tr('发现多个候选，选择属于此作业的输出。','Several candidates found. Choose the output for this job.') :
                             tr('未发现常用日志名，可选择其他文件名。','No standard output found. Enter another filename.'));
                         if (!files.length && absolute(job.work)) file.value='custom';
                         return;
@@ -199,34 +278,38 @@ export function mountJobProgress(root,api) {
             }
             const f=file.value==='custom' ? {name:custom.value.trim(),folder:job.work,engine:engine.value} :
                 sources.find(d=>d.path===file.value);
-            if (!f || !validBasename(f.name)) return;
+            if (!f || !validBasename(f.name)) {diagnose('unread');return;}
+            path=f.path || api.join(f.folder,f.name);
             const ignoreOlder=()=>{
-                reset();auto.checked=false;lastStamp='';
+                reset();auto.checked=false;diagnose('older',path);
                 note(tr('输出早于作业启动时间，已排除旧日志。请选择其他文件。','This output predates the job start. It was excluded. Choose a different file.'),true);
             };
             if(!explicit && logAge(job,f)==='older')return ignoreOlder();
-            const stamp=JSON.stringify([f.path,f.size,f.modified]);
-            if (polling && result && f.modified && stamp===lastStamp) {draw(result);return;}
+            if (polling && result && path===result.path && f.modified>0 &&
+                f.modified===result.mtime*1000 && f.size===result.size) {draw(result,true);return;}
             const rows=await reader.read(f,s,{autoLimit:explicit ? 0 : 32*1024*1024,
                 progress:({loaded,total})=>note(tr('正在读取 ','Reading ')+f.name+' · '+Math.floor(100*loaded/total)+'%')});
             s.throwIfAborted();
             if (!rows.length) {
-                reset();note(tr('尚未识别到计算记录。可选择其他输出。','No calculation records recognized. Try another output.'));return;
+                reset();diagnose('empty',path);note(tr('尚未识别到计算记录。可选择其他输出。','No calculation records recognized. Try another output.'));return;
             }
             const last=rows.at(-1);
             const age=logAge(job,{modified:last.mtime*1000});
             if(age==='older')return ignoreOlder();
-            chosen=file.value;lastStamp=stamp;
+            chosen=file.value;
             draw({...last,age,stdout:f.stdout});
             if (jobPhase(job.state)==='other') auto.checked=false;
         } catch(e) {
             if (closed) return;
             if (e.large) {
-                reset();auto.checked=false;
+                reset();auto.checked=false;diagnose('manual',path);
                 note(tr('输出超过 32 MiB，请点击「读取」手动扫描。','Output exceeds 32 MiB. Click Read for a manual scan.'));
                 return;
             }
-            reset();note(s.aborted ? tr('已停止读取。','Read stopped.') : text(e.message),!s.aborted);
+            const issue=s.aborted?'unread':readIssue(e);
+            if (!s.aborted && querying) schedulerIssue=issue;
+            if (issue==='auth' || issue==='disconnected') auto.checked=false;
+            reset();diagnose(issue,path,!s.aborted);note(s.aborted ? tr('已停止读取。','Read stopped.') : text(e.message),!s.aborted);
         } finally {
             reader.stop();current=null;
             if (!closed) {sync();schedule();}
@@ -234,6 +317,6 @@ export function mountJobProgress(root,api) {
     }
     file.onchange=changeSource;engine.onchange=changeSource;custom.oninput=changeSource;
     target.oninput=showEstimate;auto.onchange=schedule;
-    reset();void update();
+    reset();diagnose('unread');void update();
     return dispose;
 }

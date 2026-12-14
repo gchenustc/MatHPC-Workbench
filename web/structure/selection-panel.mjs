@@ -1,6 +1,7 @@
 import {matchSelection,selectionKeys} from './particle-analysis.mjs';
 import {crystalLayer,wrapPeriodic} from './geometry-edit.mjs';
 import {advancedControls,cardStatus} from './panel-controls.mjs';
+import {researchUI} from './research-ui.mjs';
 
 export function valueColor(fraction) {
     const x = Math.max(0,Math.min(1,fraction));
@@ -16,8 +17,10 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
     const panel = el('details','swb-particle-selection');
     const title = el('summary','','原子选择集与属性着色');
     const badge = cardStatus(title,el);
-    help.add(title,'按元素、当前晶层和数值筛选原子，保存选择集后可用于跟踪轨迹。');
-    const guide = el('p','swb-hint','先设定选择条件；如需按配位数或位移筛选，先计算属性，再在直方图上拖选范围。');
+    const {tr}=researchUI(doc);
+    help.add(title,()=>tr(
+        '按元素、当前晶层和数值筛选原子，保存选择集后可用于跟踪轨迹。如需按配位数或位移筛选，先计算属性，再在直方图上拖选范围。蓝圈标记选择集，一个位点的周期镜像只计一次。',
+        'Filter atoms by element, layer or value and save the selection for tracking. For coordination or displacement, calculate properties before dragging a histogram range. Blue rings mark selected sites. Periodic images count only once.'));
     const elements = input('text',{placeholder:'全部元素，例如 Li, O',maxLength:120});
     const onlyLayer = input('checkbox');
     const property=choices([['none','元素与晶层'],['displacement','相对参考帧位移'],['coordination','局部配位数'],
@@ -30,7 +33,9 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         '仅在文件没有对应的逐原子记录时，从晶胞、元素和坐标核对成功的 OUTCAR 离子步读取。'));
     const filters = el('div','swb-toolbar');
     filters.append(field('选择元素',elements,'多个元素用逗号分隔。留空表示所有元素。'),
-        field('仅使用当前晶层',onlyLayer,'范围来自「晶面与晶层」已计算的晶层。'),field('原子属性',property));
+        field('仅使用当前晶层',onlyLayer,'范围来自「晶面与晶层」已计算的晶层。'),
+        field('原子属性',property,()=>tr('直方图横轴为属性值，纵轴为原子数。拖选区间可高亮原子。',
+            'The histogram shows atom counts (y) by property value (x). Drag over a range to highlight atoms.')));
     const refFrame = input('number',{min:1,step:1,value:'1',required:true});
     const coordinates = choices([['auto','自动处理周期'],['mic','计算最小镜像位移'],['raw','原始笛卡尔坐标']]);
     const order = input('checkbox');
@@ -73,13 +78,12 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
     appearance.append(field('锁定色标范围',lock,'默认锁定这一帧的范围。换帧重新着色时沿用该范围；超出范围的值显示为端点颜色。'));
     const hist = el('section','swb-selection-hist');
     const plot = el('canvas','swb-selection-chart'); plot.setAttribute('aria-label','原子属性直方图，可拖动选择数值区间');
-    const readout = el('p','swb-hint');
     const range = el('div','swb-toolbar'); range.hidden = true;
     const lower = input('number',{step:'any'}), upper = input('number',{step:'any'});
     range.append(field('属性最小值',lower),field('属性最大值',upper),button('重置属性范围',() => {
         lower.value = upper.value = ''; select();
     }));
-    hist.append(plot,readout); hist.hidden = true;
+    hist.append(plot); hist.hidden = true;
     const saved = choices([]);
     const name = input('text',{maxLength:40,placeholder:'例如 位移最大的 Li'});
     const form = el('form','swb-toolbar');
@@ -91,12 +95,10 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         save,field('已保存选择集',saved),button('载入选择集',loadNamed),button('删除选择集',deleteNamed));
     onSubmit(form,saveNamed);
     const status = el('p','swb-measure'); status.setAttribute('role','status');
-    const membership=el('p','swb-hint','蓝圈标记选择集。一个位点的周期镜像共享蓝圈，统计只计一次。');
-    membership.hidden=true;
     const progress = el('p','swb-hint');
     const edits = el('div','swb-toolbar'); edits.append(add,remove,clear);
     const next = el('div','swb-toolbar'); next.append(status,trace);
-    panel.append(title,guide,filters,disp,coord,measured,action,appearance,limits,hist,range,next,membership,progress,form,custom,advancedControls(el,edits));
+    panel.append(title,filters,disp,coord,measured,action,appearance,limits,hist,range,next,progress,form,custom,advancedControls(el,edits));
     const legend = el('div','swb-particle-key'); legend.hidden = true;
     legend.setAttribute('aria-label','逐原子属性色标');
     const colorCaption = el('span','');
@@ -252,7 +254,6 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         status.textContent = rule && !working ? '正在获取此帧的筛选结果。'
             : total ? '当前帧匹配 '+matched+' 个原子 · '+(rule ? '随帧筛选' : '选择集共 '+total+' 个') : '当前选择集为空。';
         badge(total ? '已选 '+matched+' 个原子' : '');
-        membership.hidden=!matched;
         trace.disabled = !matched || !tracked()?.items.length;
     }
     function changed() {
@@ -367,7 +368,6 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
             const xs = active.map(n => left+graphWidth*Math.max(0,Math.min(1,(n-min)/(max-min))));
             ctx.fillStyle = '#94d6fc50'; ctx.fillRect(Math.min(...xs),top,Math.max(1,Math.abs(xs[1]-xs[0])),graphHeight);
         }
-        readout.textContent = '横轴为属性值，纵轴为原子数。拖选区间可高亮原子。';
     }
     function draggedValue(event) {
         const ratio = (event.clientX-plot.getBoundingClientRect().left-domain.left)/domain.width;

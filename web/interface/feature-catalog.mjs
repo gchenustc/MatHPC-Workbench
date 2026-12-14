@@ -1,0 +1,525 @@
+// A local index, not a command interpreter. Only the shell owns navigation,
+// native file dialogs and workspace state. Search never invokes a callback.
+const pair=(zh,en)=>Object.freeze([zh,en]);
+// Guidance is optional and only shown inside the native disclosure.
+const before=(zh,en)=>pair('准备：'+zh,'Before you start: '+en);
+const next=(zh,en)=>pair('下一步：'+zh,'Next: '+en);
+const feature=(id,target,zh,en,stepZh,stepEn,aliases='',guide=null)=>Object.freeze({
+    id,target,title:pair(zh,en),steps:pair(stepZh,stepEn),aliases,guide
+});
+const group=(id,icon,zh,en,items)=>Object.freeze({id,icon,title:pair(zh,en),items:Object.freeze(items)});
+
+export const featureGroups=Object.freeze([
+    group('start','home','常用入口','Essentials',[
+        feature('overview','home','概览与最近访问','Overview and recent items',
+            '查看关注的作业、常用目录、科研算例和最近下载。用「调整顺序」排列各分区。',
+            'Review watched jobs, favorites, research cases and downloads. Reorder the sections on Overview.','首页 dashboard 收藏 历史'),
+        feature('local','local','本地工作区','Local workspace',
+            '不连接服务器也能打开结构、轨迹和计算结果。按 Ctrl+K 查找当前页面的常用操作。',
+            'Explore structures, trajectories and results offline. Press Ctrl+K to find actions for the current page.','离线 快速前往 offline search'),
+        feature('new-structure','newStructure','新建结构','New structure',
+            '本地 → 结构与轨迹 → 新建结构：可搜索全部 230 个空间群，选择 530 种 Hall 设定中的适用项，录入独立位点并预览，再另存 CIF 或 POSCAR。',
+            'Local → Structures and trajectories → New structure: search all 230 space groups, set the intended Hall choice, enter independent sites and preview before saving CIF or POSCAR.','VESTA Hall 230 530 设置 原点 新建 晶体 晶胞 crystal cell fraction site template',
+            next('满占位结构可点「在工作台打开」继续编辑；部分或混合占位只能另存 CIF。',
+                'Choose Open in workbench for fully occupied structures. For partial or mixed sites, save a CIF instead.')),
+        feature('cod-import','cod','从 COD 导入结构','Import structures from COD',
+            '新建结构 → 从数据库导入：按化学式或 COD 编号搜索，核对来源与晶胞后导入可编辑副本。',
+            'New structure → Import from database: search by formula or COD ID and review the cell and source before creating an editable copy.','Crystallography Open Database CIF database 晶体 数据库 搜索 导入',
+            before('用区分大小写的化学式（如 TiO2）或 7 位 COD 编号。导入的是展开到 P1 的满占位副本。',
+                'Use a case-sensitive formula such as TiO2 or a seven-digit COD ID. Import creates a fully occupied P1 copy.')),
+        feature('structure','structureHub','结构与轨迹','Structures and trajectories',
+            '本地 → 结构与轨迹：选择新建结构或打开文件。生成的晶体可以不保存、直接在结构工作台上继续编辑。',
+            'Local → Structures and trajectories: create a structure or open a file. Edit a newly built model directly in the structure workbench without saving first.','工作台 三维 3D 可视化 POSCAR CIF 打开 新建'),
+        feature('folder','folder','算例目录与配套文件','Case folder and related files',
+            '打开整个算例目录，让输入文件、输出日志和轨迹能一起使用。可在列表右侧切换打开方式。',
+            'Open a folder to use inputs, output logs and trajectories together. Change how each file opens in the list.','目录 文件夹 多选 case folder',
+            next('想比较多个任务时，选它们共同的父目录，再打开「多算例汇总」。',
+                'To compare runs, select their common parent folder, then open Case summary.')),
+        feature('add-server','addServer','添加 SSH 服务器','Add an SSH server',
+            '在「设置 → 添加服务器」填写地址、端口和用户名，选择密码或密钥登录。需要校园网络时先连接 VPN。',
+            'In Settings → Add server, enter host, port and username. Choose password or key authentication. Connect to campus VPN if required.','超算 登录 连接 配置 ssh key password'),
+        feature('remote','files','远程文件与收藏','Remote files and favorites',
+            '在「文件」选择服务器，进入目标目录。按 Ctrl+F 筛选，收藏常用目录后可从概览返回。',
+            'Select a server in Files and browse to a folder. Use Ctrl+F to filter, or add a favorite to revisit it from Overview.','SFTP SSH 查找 目录 传输 server'),
+        feature('queue','jobs','作业队列与历史','Queue and job history',
+            '在「作业」选择服务器和 Slurm 或 PBS，查询当前与历史作业，查看排队原因和资源分配。',
+            'In Jobs, select a server and Slurm or PBS. Query current or past jobs and inspect pending reasons and resource allocations.','超算 排队 状态 查询 运行 scheduler'),
+        feature('terminal','terminal','SSH 终端','SSH terminal',
+            '打开终端可能连接到当前服务器或恢复已有会话。先核对服务器和目录，再输入命令。',
+            'Opening Terminal may connect to the selected server or resume a session. Check the server and path before entering commands.','远程 命令行 shell')
+    ]),
+    group('model','cube','结构建模','Modeling',[
+        feature('recipes','structure','建模配方','Modeling recipes',
+            '编辑 → 建模配方：组合切面、真空、扩胞、固定和吸附等步骤。切面可居中或放在底部；固定底层或中间，可按层数、原子比例或个数选取。保存含 recipe.json 的 ZIP，或改变单个参数批量生成结构。',
+            'Edit → Modeling recipes: combine cuts, vacuum, replication, constraints and adsorption. Center the slab or place it at the bottom; fix bottom or middle sites by layers, atom percentage or count. Save a ZIP with recipe.json or vary one parameter across a batch.','脚本 批量建模 底部 中间 固定 比例 原子数 slab matrix CO CHO placement middle percent',
+            before('先复制到工作副本。复用之前的步骤时，展开「导入或编辑配方 JSON」。',
+                'Create a working copy. To reuse previous steps, expand Import or edit recipe JSON.')),
+        feature('water','structure','显式水层与电解质','Explicit water and electrolyte',
+            '编辑 → 显式水层与电解质：确认平面 slab 中性后，设置水分子数和 NaCl 对数，在 +c 侧生成初态。尚未赋电荷或平衡。',
+            'Edit → Explicit water and electrolyte: confirm a neutral, planar slab. Place water and NaCl pairs on the +c side. This is initial geometry without charges or equilibration.','溶剂 盐 水分子 界面 液层 H2O solvation electrolyte'),
+        feature('preflight','structure','导出前体检','Export preflight',
+            '导出 → 导出前体检：定位短接触，核对晶胞、周期边界、约束与 POSCAR / POTCAR.spec 元素顺序。',
+            'Export → Export preflight: locate close contacts and check cell, periodicity, constraints and POSCAR / POTCAR.spec element order.','检查 结构健康 体检 检测 原子重叠 真空 validation',
+            next('点检测结果中的原子编号定位原子。这里使用当前结构行号，不是导出后重排的序号。',
+                'Select an atom number to locate it. Numbers refer to the current structure, not the reordered export.')),
+        feature('surface','structure','晶面建模与矩阵超胞','Surfaces and matrix supercells',
+            '编辑 → 晶面建模：输入米勒指数，选择终止层并添加真空；也可用矩阵建立非对角超胞。',
+            'Edit → Surface modeling: enter Miller indices, choose a termination and add vacuum, or use a matrix for a non-diagonal supercell.','切面 切割 晶面 slab hkl 扩胞'),
+        feature('adsorption','structure','吸附构型生成','Adsorption configurations',
+            '编辑 → 吸附构型：在表面结构上选择候选位点，调整分子取向和高度，检查构型再导出。',
+            'Edit → Adsorption: choose candidate sites on a surface, adjust molecular orientation and height, then inspect the structures before export.','位点 顶位 桥位 空位 atop bridge hollow CO CHO slab'),
+        feature('interface','structure','双材料界面匹配','Interface matching',
+            '编辑 → 界面匹配：导入第二个表面，对比候选面内超胞的失配、应变与原子数。',
+            'Edit → Interface matching: load a second surface and compare mismatch, strain and atom counts for in-plane supercells.','异质结 外延 epitaxy heterostructure',
+            before('用工作副本作为下层 A，再为上层 B 选择本机的 POSCAR 或 CONTCAR。',
+                'Use the editable copy as the lower slab A. Select a local POSCAR or CONTCAR for the upper slab B.')),
+        feature('defects','structure','对称不等价缺陷','Symmetry-distinct defects',
+            '编辑 → 缺陷枚举：用周期晶体识别不等价位点，逐类检查空位或替位构型。',
+            'Edit → Defect enumeration: find inequivalent sites in a periodic crystal and inspect a vacancy or substitution for each class.','缺陷枚举 vacancy substitution'),
+        feature('doping','structure','替位掺杂','Substitutional doping',
+            '编辑 → 替位掺杂：手动替换选中的原子，或生成多种掺杂分布并批量导出。',
+            'Edit → Doping: replace selected atoms or generate and export multiple substitution patterns.','掺杂 置换 dopant'),
+        feature('atoms','structure','原子表、选择与约束','Atoms, selection and constraints',
+            '在原子表按元素或编号筛选。进入「编辑」调整坐标、类型或固定方向，在「显示」检查约束圈。',
+            'Filter the atom table by element or index. Edit coordinates, types or fixed directions; inspect constraint rings under Display.','固定原子 选择集 坐标 直接坐标 笛卡尔 分数 selective dynamics'),
+        feature('symmetry','structure','空间群与标准晶胞','Space groups and standard cells',
+            '在结构工作台按 Ctrl+K 搜索「空间群」，识别晶体对称性，预览原胞或常规胞。',
+            'Press Ctrl+K in the workbench and search for “space group”. Inspect symmetry and preview primitive or conventional cells.','对称 识别 primitive conventional symmetry',
+            before('使用三维周期晶胞。若结构略有畸变，可改变容差，比较识别结果。',
+                'Use a 3D periodic cell. For slight distortions, compare results at different tolerances.')),
+        feature('measure','structure','距离、夹角与二面角','Distances, angles and dihedrals',
+            '用 Ctrl+K 查找「距离」，按顺序选取原子。需要邻居列表或配位多面体时查找「配位分析」。',
+            'Search for “distance” with Ctrl+K and select atoms in order. Use coordination analysis to inspect neighbors and polyhedra.','测量 键长 键角 配位 近邻 measurement'),
+        feature('appearance','structure','材质、成键与周期镜像','Materials, bonds and periodic images',
+            '在「显示」调整光照、景深、成键截断和周期镜像；用样式预设复用外观。',
+            'In Display, adjust lighting, depth of field, bond cutoffs and periodic images. Reuse the appearance with style presets.','LAMMPS 渲染 键外观 颜色 阴影 单胞 boundaries lighting'),
+        feature('recovery','structure','编辑恢复与结构差异','Recover edits and compare changes',
+            '用 Ctrl+K 查找「会话与编辑恢复」，选择恢复点。导出前打开「结构差异报告」核对原子、约束与晶胞。',
+            'Press Ctrl+K for sessions and recovery. Choose a restore point, then review Structure changes for atoms, constraints and the cell.','工作副本 自动保存 会话 差异报告 session restore'),
+        feature('export','structure','结构转换与多帧导出','Structure conversion and frame export',
+            '导出 → 当前帧：选择结构格式并核对属性和精度。轨迹可按帧或步号范围批量导出。',
+            'Export → Current frame: select a structure format and check properties and precision. Export trajectory ranges by frame or step.','格式转换 导出 POSCAR XYZ CIF PDB LAMMPS')
+    ]),
+    group('trajectory','pulse','轨迹与动力学','Trajectories and MD',[
+        feature('stitch','stitch','多段轨迹拼接','Stitch trajectories',
+            '本地 → 多段轨迹拼接：按顺序添加 LAMMPS 文本 dump，检查交界处的步号和重复帧，确认后另存。',
+            'Local → Stitch trajectories: add LAMMPS text dumps in order. Review step numbers and duplicate frames at each seam before saving a copy.','合并 拼接 续跑 merge join',
+            before('每段都要有唯一的正整数原子 ID，且各段的原子列名和列顺序相同。',
+                'Use unique positive integer atom IDs in each segment and keep column names and order identical.')),
+        feature('compare','trajectory','结构与轨迹对比','Compare structures or trajectories',
+            '在结构工作台用 Ctrl+K 查找「结构对比」，加载另一份结构。核对原子配对后并排或叠加查看位移。',
+            'Search for “compare” with Ctrl+K in the workbench. Load a second structure, check atom correspondence and compare side by side or overlaid.','原子映射 位移 RMS mapping reordered'),
+        feature('events','trajectory','轨迹事件与迁移路径','Trajectory events and migration paths',
+            '在「分析」跟踪距离、键角和配位变化，定位成键或质子转移候选；用原子 ID 查看迁移轨迹线。',
+            'In Analysis, track distances, angles and coordination to locate candidate bond or proton-transfer events. Use atom IDs to follow migration paths.','质子转移 断键 迁移 路径 motion proton trajectory XDATCAR'),
+        feature('network','trajectory','结构网络与演化','Structure networks and evolution',
+            '分析 → 结构网络与演化：设置截断距离后检查分子、团簇和环。扫描轨迹查看成断键及寿命。',
+            'Analysis → Structure networks and evolution: set bond cutoffs, inspect molecules, clusters and rings, or scan frames for bond changes and lifetimes.','分子识别 拓扑 成键 断键 团簇 环 ring bond lifetime'),
+        feature('rdf','trajectory','RDF、配位与氢键','RDF, coordination and hydrogen bonds',
+            '分析 → 相互作用：按元素对计算径向分布与配位数，或设置距离和角度阈值统计氢键。',
+            'Analysis → Interactions: compute radial distribution and coordination by element pair, or set distance and angle cutoffs for hydrogen bonds.','径向分布函数 H-bond 氢键分析'),
+        feature('msd','trajectory','MSD 与扩散系数','MSD and diffusion',
+            '在「分析」选择 MSD，核对原子、帧范围和时间步长，检查扩散拟合区间。',
+            'In Analysis, choose MSD. Check the atoms, frame range and time step, then review the interval used for the diffusion fit.','均方位移 diffusion coefficient',
+            before('至少选两帧。没有原子 ID 时，先核对各帧的原子顺序；多时间起点平均需要等间隔轨迹。',
+                'Select at least two frames. If IDs are absent, verify atom order. Multiple time origins require equal spacing.')),
+        feature('strain','trajectory','局部晶型与应变','Local order and strain',
+            '分析 → 结构 → 局部晶型与应变：设置近邻截断，选择参考帧，用颜色定位局部结构变化。',
+            'Analysis → Structure → Local order and strain: set neighbor cutoffs, select a reference frame and color atoms by local changes.','CNA Q4 Q6 D2min 晶型 相变 shear'),
+        feature('per-atom','trajectory','LAMMPS 原子属性历史','LAMMPS per-atom history',
+            '打开文本 dump，在「分析」按原子、类型或分子查看力、速度、电荷及自定义列的变化。',
+            'Open a text dump. In Analysis, inspect forces, velocities, charges and custom columns by atom, type or molecule.','LAMMPS dump lammpstrj 属性统计'),
+        feature('md-checks','file','MD 平衡性检查','MD equilibration checks',
+            '打开 VASP、CP2K 或 LAMMPS 输出，在「MD 平衡性检查」查看漂移、自相关、分块误差和候选区间。',
+            'Open VASP, CP2K or LAMMPS output. Use MD equilibration checks to review drift, autocorrelation, block uncertainty and candidate intervals.','采样 动力学 分子动力学 平衡时间 SEM sampling')
+    ]),
+    group('runs','fileCode','计算与算例','Calculations',[
+        feature('vasp-input','structure','生成 VASP 输入','Generate VASP inputs',
+            '导出 → 生成 VASP 输入：选计算类型，核对 INCAR、KPOINTS、POSCAR 和 POTCAR.spec。实际 POTCAR 需自行提供。',
+            'Export → Generate VASP inputs: select a task and check INCAR, KPOINTS, POSCAR and POTCAR.spec. Supply your own licensed POTCAR.','自洽 优化 弛豫 k点 密度 gamma SCF DOS NVT NVE'),
+        feature('cp2k-input','structure','生成与比较 CP2K 输入','Build and compare CP2K inputs',
+            '导出 → 生成 CP2K 输入：设置网格、基组和赝势，用「比较输入」核对参数变化，再导出。',
+            'Export → Generate CP2K input: set the grid, basis and potentials. Compare inputs before exporting.','INP KIND ADMM cutoff PBE0 HSE06'),
+        feature('neb','neb','VASP NEB 初始路径','VASP initial NEB path',
+            '本地 → VASP NEB 初始路径：选择初态和末态 POSCAR，核对原子配对，检查线性插值像后另存。',
+            'Local → VASP initial NEB path: choose initial and final POSCAR files. Verify atom pairs and inspect interpolated images before saving.','VASPKIT 反应路径 扩散 插值 过渡态 interpolation',
+            before('两端的晶胞、元素数量和固定约束要一致。导出的 ZIP 是初始路径，不是反应势垒。',
+                'Match the cell, species counts and constraints at both ends. The ZIP contains a starting path, not a barrier.')),
+        feature('thermal','thermal','VASP 分子热修正','VASP molecular thermal corrections',
+            '本地 → VASP 热修正：读取一组 OUTCAR 频率或粘贴波数，核对振型和气相或吸附态模型，再查看零点能、焓和熵修正。',
+            'Local → VASP thermal corrections: load OUTCAR frequencies or paste wavenumbers. Check modes and the gas or adsorbate model before reviewing ZPE, enthalpy and entropy.','VASPKIT 自由能 热力学 ZPE Gibbs',
+            before('粘贴波数时用 cm⁻¹ 数值列表，或从第 1 个模式开始粘贴完整的 f =、f/i = 行。',
+                'Paste a numeric list in cm⁻¹ or complete f = and f/i = lines starting at mode 1.')),
+        feature('batch','structure','批量计算与收敛测试','Batch calculations and convergence',
+            '导出 → 批量计算与收敛测试：设置候选结构和 VASP ENCUT 或 CP2K 截断值，先核对目录与参数。',
+            'Export → Batch calculations and convergence: set variants and VASP ENCUT or CP2K grid cutoffs. Check folders and settings first.','扫描 收敛性 批处理 campaign'),
+        feature('batch-results','folder','批量结果与收敛判据','Batch results and convergence checks',
+            '选择含 mathpc-batch.json 的目录，打开「批量结果」，对照同组扫描点及未纳入推荐的原因。',
+            'Choose a folder with mathpc-batch.json. Open Batch results and compare verified points and reasons for exclusions.','批量计算 ENCUT CUTOFF convergence'),
+        feature('summary','folder','多算例汇总与可比性','Case summary and comparability',
+            '在父目录打开「多算例汇总」，核对物理量、单位和可比组，再叠加曲线或导出选中的数据。',
+            'Open Case summary in the parent folder. Check quantities, units and comparable groups before overlaying curves or exporting data.','对比 统计 数据汇总 扫描 compare cases DAT'),
+        feature('phase','folder','高压相稳定性与状态方程','Phase stability and equations of state',
+            '多算例汇总 → 高压相稳定性：读取或粘贴相名、压力、体积和能量，核对归一化后比较 E–V 与 H–P。',
+            'Case summary → Phase stability: load or paste phase, pressure, volume and energy. Check normalization before comparing E–V and H–P.','相变 焓 EOS Birch Murnaghan 压力'),
+        feature('timeline','folder','算例时间线与异常检查','Case timeline and diagnostics',
+            '打开「算例时间线」，从输入和作业追踪到日志、结构帧和导出记录。用「检查异常与续算」定位疑点。',
+            'Open Case timeline to trace inputs and jobs to log records, frames and exports. Use Check run and restart to investigate issues.','追溯 异常 证据 溯源 diagnostics'),
+        feature('restart','folder','续算预演','Restart preview',
+            '算例时间线 → 续算预演：选择相关输出，核对续算候选和缺失文件。预演不会提交作业。',
+            'Case timeline → Restart preview: select the output and review candidates and missing files. A preview does not submit a job.','中断 恢复 续跑 重新提交 resubmit'),
+        feature('reaction-free-energy','reaction','CO₂RR 反应自由能图','CO₂RR free-energy diagram',
+            '本地或多算例汇总 → CO₂RR 反应自由能图：核对总能、修正和 CHE 电位参考，再导出逐步能量图。',
+            'Local or Case summary → CO₂RR free-energy diagram: check total energies, corrections and CHE potential reference, then export the steps.','CHE CO2RR Gibbs RHE SHE ZPE 催化 反应 自由能 电位',
+            before('表面态用整胞能量，分子用单分子能量。已分项填入热修正时，不要再加 G_corr。',
+                'Use the whole cell for surface states and one molecule for gas references. Do not add G_corr on top of its components.')),
+        feature('adsorption-energy','folder','吸附能与位点排序','Adsorption energies and site ranking',
+            '多算例汇总 → 吸附能与位点排序：勾选裸表面、气相分子和吸附态 OUTCAR，核对收敛和设置后按覆盖量分组比较。',
+            'Case summary → Adsorption energies: select clean-slab, gas and adsorbed OUTCARs. Check settings and convergence, then compare within coverage groups.','VASP CO CHO adsorption site 能量 覆盖量',
+            before('三类算例统一选择 E(σ→0)、无熵能量或 TOTEN 中的一种，避免混用。',
+                'Use one energy convention for all three cases: E(σ→0), energy without entropy, or TOTEN.')),
+        feature('handoff','folder','科研交接包','Research handoff',
+            '算例时间线 → 科研交接包：预览已查看的摘要与目录分类，核对需要分享的内容后保存到本地。',
+            'Case timeline → Research handoff: preview summaries and file categories. Review what to share before saving locally.','交接 报告 归档 导出 ZIP archive',
+            next('要包含日志末步表，先读取运行段。交接包不含原始文件；移交计算文件请用「算例产物交接」。',
+                'Read runs first to include final records. For calculation files rather than summaries, use Calculation file handoff.'))
+    ]),
+    group('results','chart','结果与材料分析','Results and materials',[
+        feature('vasp-output','folder','VASP 计算分析','VASP output',
+            '打开 OUTCAR，检查收敛、能量、温度、受力和磁矩。关联轨迹后可定位对应的结构帧。',
+            'Open OUTCAR to inspect convergence, energy, temperature, forces and moments. Link a trajectory to locate matching frames.','VASP 输出 日志 SCF 结果检查 force'),
+        feature('cp2k-output','folder','CP2K 计算分析','CP2K output',
+            '在输出日志右侧选择「CP2K 计算分析」，核对能量、应力和结构帧，或查看 NEB、振动与自由能。',
+            'Choose CP2K analysis beside the output log. Review energy, stress and matching frames, or inspect NEB, vibrations and free energy.','ener stress CP2K 输出 结果检查 metadynamics'),
+        feature('lammps-output','folder','LAMMPS 计算分析','LAMMPS output',
+            '打开 log.lammps 或为文本日志选择 LAMMPS 分析，核对列映射、热力学曲线与对应轨迹。',
+            'Open log.lammps or choose LAMMPS analysis for a text log. Check column mapping, thermo series and linked trajectories.','LAMMPS 输出 日志 结果检查 thermo'),
+        feature('bands','folder','能带、态密度与有效质量','Bands, DOS and effective mass',
+            '打开 EIGENVAL、DOSCAR 或 PROCAR，查看轨道贡献。拟合方向有效质量时核对 KPOINTS、结构和能量参考。',
+            'Open EIGENVAL, DOSCAR or PROCAR to inspect orbital contributions. For directional mass, check KPOINTS, cell and energy reference.','VASP 电子结构 带隙 DOS PDOS BAND projections'),
+        feature('kpath','folder','布里渊区与 k 点路径','Brillouin zone and k paths',
+            '材料分析 → 电子结构与弹性：选择晶胞和 KPATH.in，或输入分数坐标路径，核对第一布里渊区后导出。',
+            'Materials analysis → Electrons and elasticity: select a cell and KPATH.in or enter fractional waypoints. Check the first Brillouin zone before export.','VASPKIT KPOINTS 高对称点 倒空间 reciprocal space'),
+        feature('vaspkit','folder','VASPKIT 能带与态密度数据','VASPKIT band and DOS data',
+            '在「材料分析」读取 BAND、PBAND、KLABELS 或 DOS 表，核对能量参考并比较轨道或位点贡献。',
+            'Use Materials analysis with BAND, PBAND, KLABELS or DOS tables. Check the energy reference before comparing orbitals and sites.','VASPKIT 投影能带 导入 费米能级',
+            before('若文件已将费米能设为零，选「文件已减 EF」，避免重复平移。',
+                'If the file already sets the Fermi level to zero, choose File already relative to EF to avoid shifting twice.')),
+        feature('density','file','差分电荷密度','Charge density difference',
+            '打开 CHGCAR、CHG 或 CUBE，核对网格、晶胞和原点后比较 A − B 或 A − B − C，查看等值面和积分。',
+            'Open CHGCAR, CHG or CUBE. Check grids, cells and origins before comparing A − B or A − B − C as isosurfaces and integrals.','电荷密度差 分布 charge density CHGCAR 电子',
+            before('各项要使用不同文件，并确认都是可比的总电子密度。逐一指定 CUBE 的密度单位。',
+                'Use distinct files with comparable total electron densities. Specify the density unit for each CUBE file.')),
+        feature('multiwfn','structure','Multiwfn 电子结构结果','Multiwfn results',
+            '分析 → 相互作用 → 电子结构结果：在对应结构中导入原子电荷、临界点、键级或弱相互作用网格。',
+            'Analysis → Interactions → Electronic structure results: import charges, critical points, bond orders or weak-interaction grids for the matching structure.','Multiwfn QTAIM IGMH RDG'),
+        feature('elastic','folder','弹性张量与三维响应','Elastic tensor and 3D response',
+            '材料分析 → 电子结构与弹性：读取 OUTCAR 或 ELASTIC_TENSOR.in，检查稳定性，比较不同方向的弹性模量。',
+            'Materials analysis → Electrons and elasticity: load OUTCAR or ELASTIC_TENSOR.in. Check stability and compare directional moduli.','VASPKIT 杨氏模量 剪切 泊松比 刚度 Young modulus elasticity'),
+        feature('work-function','folder','平面平均势与功函数','Planar potential and work function',
+            '在 VASP 电子结构中展开「平面平均势与功函数」，核对同一计算的 LOCPOT、OUTCAR 和结构，再检查真空平台。',
+            'Open Planar potential and work function in VASP electronic analysis. Match LOCPOT, OUTCAR and the structure from one run before checking the vacuum plateau.','VASPKIT 表面 真空能级 vacuum Fermi',
+            next('缺费米能时仍可查看真空平台。要算功函数，在「功函数的 OUTCAR」选择同次静态计算的输出。',
+                'Without a Fermi level, inspect the vacuum plateau. For the work function, select the OUTCAR from the same static run.')),
+        feature('cohp','folder','COHP 成键分析与分组','COHP bond groups',
+            '材料分析 → 化学键与 COHP：读取 LOBSTER 文件，按键长或位点分组，统一能窗和自旋后对比。',
+            'Materials analysis → Bonds and COHP: load LOBSTER files. Group bonds by length or site and compare at the same spin and energy window.','COHPCAR ICOHPLIST ICOHP Wannier 成键 反键',
+            before('仅有 ICOHPLIST 可筛选并导出键表；比较分组能谱还需 COHPCAR 曲线。',
+                'With ICOHPLIST alone, filter or export bonds. For group spectra, include COHPCAR curves.')),
+        feature('powder-xrd','structure','粉末 XRD 对比','Powder XRD comparison',
+            '打开三维周期的晶体 → 分析 → 结构 → 粉末 XRD。模拟峰形，叠加本地实验谱，并查看峰对应的 hkl。',
+            'Open a 3D-periodic crystal → Analysis → Structure → Powder XRD. Simulate peaks, overlay a local measured trace and inspect hkl.','XRD diffraction 高角 衍射 物相 Bragg 峰表 实验谱',
+            before('叠加实验谱时，按角度顺序提供两列：2θ (°) 和强度。峰表和曲线均可导出 TSV。',
+                'For overlays, supply two columns in angle order: 2θ (°) and intensity. Export peaks or traces as TSV.')),
+        feature('phonon-movie','folder','声子振型动画导出','Export phonon mode animations',
+            '声子与动力学稳定性 → 振型动画：选定含本征矢的 q 点和模态，再渲染并另存 GIF 或 WebM。',
+            'Phonons and dynamical stability → Mode animation: pick a q point and mode with eigenvectors, then render and save GIF or WebM.','phonon vibration movie GIF WebM Phonopy 振型 虚频 动画',
+            before('先看所选模态是否含本征矢。仅有频率不能生成动画；虚频动画只演示位移方向。',
+                'Frequencies alone cannot animate a mode. Check for eigenvectors. Imaginary modes show displacement directions only.')),
+        feature('phonon','folder','声子与动力学稳定性','Phonons and dynamical stability',
+            '打开 band.yaml、mesh.yaml 或 qpoints.yaml，定位虚频。有本征矢时可查看振型参与度和分支追踪。',
+            'Open band.yaml, mesh.yaml or qpoints.yaml to locate imaginary modes. With eigenvectors, review participation and trace branches.','Phonopy 声子谱 频率 振动 模式 eigenvector',
+            next('缺少原胞或质量时，在「数据来源」关联同次计算的 phonopy.yaml，核对原子顺序与质量。',
+                'If cell or mass data are missing, link phonopy.yaml from the same run under Sources. Verify site order and masses.')),
+        feature('qha','folder','力常数与热膨胀','Force constants and thermal expansion',
+            '材料分析 → 声子与热力学：读取 FORCE_SETS、FORCE_CONSTANTS 或热力学表，核对不同体积的对应关系后做 QHA。',
+            'Materials analysis → Phonons and thermal properties: load FORCE_SETS, FORCE_CONSTANTS or thermal tables. Verify volume mapping before QHA.','Phonopy 热力学 热容 QHA thermal_properties.yaml')
+    ]),
+    group('publish','image','绘图与导出','Figures and export',[
+        feature('plots','file','科研绘图与误差棒','Plot studio and error bars',
+            '选择 DAT、CSV、TSV 或 .mathpc.zip，在右侧选择「科研绘图」。叠加曲线、设置误差棒，可另存可复现图包。',
+            'Choose DAT, CSV, TSV or .mathpc.zip and select Plot studio. Overlay curves, set error bars and save a reproducible plot package.','作图 画图 折线图 数据表 图例 plot SD SEM',
+            next('重新编辑图包时，直接打开工作台导出的 .mathpc.zip，不用解压。',
+                'To edit a saved plot again, open the original .mathpc.zip from the workbench without extracting it.')),
+        feature('panels','file','多图排版与结构插图','Figure layout and insets',
+            '科研绘图 → 科研组图：排列多个面板，统一字体与坐标范围，插入结构快照。',
+            'Plot studio → Figure layout: arrange panels, align fonts and axes and add structure snapshots.','组合拼图 排版 布局 inset figure'),
+        feature('slice','structure','剖切与科研图片标注','Slices and figure annotations',
+            '显示 → 剖切与局部观察：只显示目标薄层。用「科研图片标注」添加角度、箭头、比例尺或局部放大图。',
+            'Display → Slice and inspect: isolate a slab visually. Add angles, arrows, scale bars or a magnified inset under Figure annotations.','切片 标注 hkl 比例尺'),
+        feature('image','structure','结构图片与矢量图','Structure images and vectors',
+            '导出 → 结构图片：设置尺寸后另存 PNG、TIFF 或 SVG；桌面版也可导出 PDF。',
+            'Export → Image: set dimensions and save PNG, TIFF or SVG. Desktop also supports PDF.','截图 高清 图片 图片导出 渲染 矢量 SVG PDF'),
+        feature('movie','trajectory','结构动画','Structure movies',
+            '导出 → 结构动画：旋转当前视角或播放轨迹，设置帧段和帧率，预览后另存 WebM 或 APNG。',
+            'Export → Movie: rotate the view or play a trajectory. Set the frame range and rate, then preview and save WebM or APNG.','动画 视频 film video')
+    ]),
+    group('remote-tools','server','文件与作业','Files and jobs',[
+        feature('transfer','transfers','传输队列与断点续传','Transfers and verified resume',
+            '先在「文件」上传或下载，再到「传输」查看队列、进度和记录。支持续传的文件可暂停并校验后恢复。',
+            'Start an upload or download in Files. Open Transfers for progress and history. Eligible files can be paused, verified and resumed.','传输管理 校验 SHA256 SFTP',
+            next('在「可续传与待清理」找到暂停的文件，点「校验并续传」。普通下载不支持暂停。',
+                'Find the file under Paused and awaiting cleanup and choose Verify and resume. Regular downloads cannot pause.')),
+        feature('sync','files','双栏同步与目录比较','Two-pane folder comparison',
+            '文件 → 双栏同步：选择两侧目录，比较差异及复制方向。执行前核对目标和覆盖清单。',
+            'Files → Two panes: select both folders, review differences and copy direction. Verify destinations and overwrites before applying.','同步 diff 校验 SFTP SHA256 sync'),
+        feature('editor','files','远程文本编辑与对比','Remote text editor and diff',
+            '在「文件」选择远程文本，打开「编辑文本」。用 Ctrl+F 查找、Ctrl+G 跳转；保存会写入远端。',
+            'Select a remote file and choose Edit text. Use Ctrl+F to find and Ctrl+G to jump. Saving writes to the server.','语法高亮 VASP CP2K LAMMPS shell 脚本 合并'),
+        feature('progress','job','计算进度与异常诊断','Calculation progress and diagnostics',
+            '作业 → 详情 / 操作 → 计算进度：先选定作业和输出，核对最近步号、时间估计和异常证据。',
+            'Jobs → Details / Actions → Calculation progress: select a job and its output. Review the latest step, estimated time and diagnostic evidence.','Slurm PBS 作业状态 续算 失败 排错'),
+        feature('safe-restart','job','安全续算到新目录','Restart safely in a new directory',
+            '作业 → Slurm 已结束的 VASP 作业 → 详情 → 安全续算。先核对 CONTCAR 和输入再创建不重名目录，提交仍需单独确认；原算例不改。',
+            'Jobs → stopped VASP job in Slurm → Details → Safe restart. Verify CONTCAR and inputs, create a fresh directory, then confirm submission separately. The source is untouched.','restart continue checkpoint CONTCAR VASP Slurm 新目录 检查点',
+            before('仅支持 IBRION 为 1、2 或 3 的离子弛豫，不适用于分子动力学。先核对副本的 NSW。',
+                'Only ionic relaxations with IBRION 1, 2 or 3 are supported, not molecular dynamics. Review NSW in the copy.')),
+        feature('walltime-risk','job','作业时限预警','Job wall-time risk',
+            '作业 → 详情 → 计算进度：比较调度剩余时限和日志估时；有可靠证据时显示超时风险和检查点候选。',
+            'Jobs → Details → Calculation progress: compare scheduler time left with the log estimate. Review overrun risk and checkpoint candidates.','Slurm PBS walltime ETA checkpoint 超时 时限'),
+        feature('artifact-handoff','artifactHandoff','算例产物交接','Calculation file handoff',
+            '核对 CONTCAR → 静态 POSCAR 或 SCF CHGCAR → DOS 的元素顺序、大小和 SHA-256，确认后另存本机 ZIP。不改原件、不提交。',
+            'Check species order, size and SHA-256 for CONTCAR → static POSCAR or SCF CHGCAR → DOS. Confirm to save a local ZIP without editing originals or submitting jobs.','VASP 工作流 交接 CONTCAR POSCAR CHGCAR DOS',
+            before('SCF → DOS 要提供目标 POSCAR；弛豫 → 静态时可选优化前 POSCAR 对照元素顺序。',
+                'For SCF → DOS, provide the target POSCAR. For relaxation → static, the original POSCAR is an optional species reference.')),
+        feature('workflow','jobs','计算流程与依赖作业','Calculation workflows',
+            '作业 → 计算流程：选服务器、脚本和前后依赖，确认收敛要求。进入页面不会自动提交。',
+            'Jobs → Calculation workflow: select a server, scripts and dependencies. Review convergence requirements. Opening the page does not submit jobs.','Slurm PBS 依赖 任务链 作业提交 批量'),
+        feature('usage','jobs','核时统计','Core-hour usage',
+            '在「作业」选择服务器和调度系统，设置统计日期范围，查阅可核对的 CPUTime 记录。',
+            'In Jobs, choose the server, scheduler and date range to review reported CPUTime records.','Slurm PBS 资源用量 CPU hours accounting')
+    ]),
+    group('preferences','settings','设置与帮助','Settings and help',[
+        feature('about','about','关于与检查更新','About and updates',
+            '设置 → 关于：查看版本、主作者、开源仓库、赞助与反馈入口。检查 GitHub 更新后一键更新当前绿色版或安装版，按提示重启。',
+            'Settings → About: view the version, author, repository, support and feedback. Check GitHub for updates, apply the matching portable or installed edition in place, then restart when prompted.','升级 下载 版本 GitHub release 绿色版 安装版 一键更新 portable installed 意见反馈 Guo Chen'),
+        feature('language','settings','语言、主题与界面缩放','Language, theme and scale',
+            '设置 → 外观与语言：切换中英文、浅色或深色，调整缩放比例或减少界面动效。',
+            'Settings → Appearance and language: switch between English and Chinese, change theme or scale, or reduce motion.','DPI English 中文 夜间模式 字体 大小 dark'),
+        feature('alerts','settings','密钥到期与作业提醒','Key and job reminders',
+            '设置 → 提醒与后台检查：查看密钥到期提醒，按需开启已关注作业的后台检查和 Windows 通知。',
+            'Settings → Reminders and background checks: review key expiry and configure background checks and Windows alerts for watched jobs.','通知 托盘 后台 SSH 密钥 过期 alerts'),
+        feature('backup','settings','连接备份、恢复与导出','Connection backup and restore',
+            '设置 → 备份与导出：保存连接和收藏，或导出 SSH config。普通备份不含凭据；含凭据的备份需要加密。',
+            'Settings → Backup and export: back up connections and favorites or export SSH config. Credentials are only included in encrypted backups.','迁移 导入 导出 备份 密码 密钥 SSH config',
+            next('恢复会新增连接和收藏，不覆盖原配置。恢复普通备份后，按需重新提供凭据。',
+                'Restoring adds connections and favorites without replacing existing settings. A standard backup omits credentials.'))
+    ])
+]);
+
+const normalize=text=>String(text).normalize('NFKC').toLowerCase().replace(/[\s_./–—-]+/g,' ').trim();
+const index=new Map(featureGroups.flatMap(group=>group.items.map(item=>[
+    item, normalize([...group.title,...item.title,...item.steps,item.aliases,...(item.guide || [])].join(' '))
+])));
+
+export function searchFeatures(query='',category='all'){
+    const terms=normalize(query).split(' ').filter(Boolean);
+    return featureGroups.filter(group=>category==='all' || category===group.id)
+        .map(group=>({...group,items:group.items.filter(item=>terms.every(term=>index.get(item).includes(term)))}))
+        .filter(group=>group.items.length);
+}
+
+
+// The target is resolved from a catalog row, never from the query or DOM.
+// A missing native action always falls back to a real page, with its own label.
+const destinations={
+    home:       ['home',null,'打开概览','Open Overview'],
+    local:      ['local',null,'打开本地工作区','Open Local'],
+    files:      ['files',null,'前往远程文件','Go to Files','选服务器','Server'],
+    transfers:  ['transfers',null,'打开传输','Open Transfers'],
+    terminal:   ['terminal',null,'打开 SSH 终端','Open Terminal','需服务器','Server'],
+    jobs:       ['jobs',null,'前往作业','Go to Jobs','选服务器','Server'],
+    job:        ['jobs',null,'前往作业','Go to Jobs','选作业','Job'],
+    settings:   ['settings',null,'前往设置','Go to Settings','去设置','Settings'],
+    about:      ['settings','about','打开关于','Open About'],
+    addServer:  ['settings','addServer','添加服务器','Add server'],
+    structureHub:['local','structureHub','打开结构与轨迹','Open structures and trajectories'],
+    newStructure:['local','newStructure','新建结构','New structure'],
+    artifactHandoff:['local','artifactHandoff','打开产物交接','Open calculation file handoff'],
+    cod:        ['local','cod','打开数据库导入','Open database import','需联网','Connection required'],
+    reaction:   ['local','reaction','打开反应自由能图','Open free-energy diagram'],
+    neb:        ['local','neb','打开 NEB 工具','Open NEB builder'],
+    thermal:    ['local','thermal','打开热修正','Open thermal corrections'],
+    stitch:     ['local','stitch','打开轨迹拼接','Open trajectory stitcher'],
+    structure:  ['local','localFiles','选择结构文件','Choose structure','选结构','Structure'],
+    trajectory: ['local','localFiles','选择结构或轨迹','Choose structure or trajectory','选文件','File'],
+    file:       ['local','localFiles','选择本地文件','Choose files','选文件','File'],
+    folder:     ['local','localFolder','选择算例目录','Choose case folder','选目录','Folder']
+};
+
+function resolve(row,options,en){
+    const [page,action,zhButton,enButton,zhTag,enTag]=destinations[row.target];
+    const useAction=action && Object.hasOwn(options.actions || {},action) && typeof options.actions[action]==='function';
+    const [, ,zhFallback,enFallback]=destinations[page];
+    const fallback=action && !useAction;
+    const tag=fallback ? en?'Via page':'从页面进入' : en?enTag || 'Direct':zhTag || '直接打开';
+    const label=fallback ? en?enFallback:zhFallback : en?enButton:zhButton;
+    let note='';
+    if(action==='localFiles'){
+        note=en ? 'In Local, choose files, then click a file name in the list to open it.' : '在「本地」选好文件后，点击列表中的文件名打开。';
+    }else if(fallback && action==='localFolder'){
+        note=en ? 'In Local, choose the case folder first.' : '先在「本地」点击「选择算例目录」。';
+    }
+    return {tag,label,note,id:useAction ? action : page,
+        run:useAction ? ()=>options.actions[action]() :
+            typeof options.navigate==='function' ? ()=>options.navigate(page) : null};
+}
+
+const styles=`
+.rdt-features {container:features / inline-size;min-width:0;overflow-wrap:anywhere;padding-bottom:24px}
+.rdt-features .fc-head {display:flex;gap:18px;align-items:center;justify-content:space-between}
+.rdt-features h1 {margin:0}
+.rdt-features .fc-head p {margin:6px 0 0;color:var(--muted);font-size:13px}
+.rdt-features .fc-search {display:flex;align-items:center;position:relative;min-width:0;flex:0 1 380px}
+.rdt-features .fc-search .rdt-symbol {position:absolute;left:13px;color:var(--muted);pointer-events:none}
+.rdt-features .fc-search input {padding-left:38px;min-width:0;width:100%;min-height:42px}
+.rdt-features .fc-filters {display:flex;flex-wrap:wrap;gap:6px;margin:18px 0 10px}
+.rdt-features .fc-filters button {background:var(--card);font-size:13px;min-height:34px;border-radius:20px}
+.rdt-features .fc-filters button[aria-pressed=true] {background:var(--green);border-color:var(--green);color:var(--rdt-primary-text,#fff)}
+.rdt-features .fc-count {color:var(--muted);font-size:13px}
+.rdt-features h2 {display:flex;align-items:center;gap:8px;font-size:16px;margin:22px 0 10px}
+.rdt-features h2 .rdt-symbol {color:var(--green)}
+.rdt-features h2 small {font-weight:500;font-variant-numeric:tabular-nums}
+.rdt-features .fc-grid {display:grid;align-items:start;gap:8px;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))}
+.rdt-features details {background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:var(--rdt-shadow);min-width:0}
+.rdt-features details[open] {border-color:var(--green)}
+.rdt-features summary {display:flex;align-items:center;gap:10px;padding:12px;min-height:52px;list-style:none;cursor:pointer;border-radius:9px}
+.rdt-features summary::-webkit-details-marker {display:none}
+.rdt-features summary:hover,.rdt-features details[open] summary {background:var(--rdt-hover,var(--soft))}
+.rdt-features summary strong {flex:1;line-height:1.45;font-weight:600}
+.rdt-features summary small {font-size:12px;color:var(--muted)}
+.rdt-features summary::after {content:"";flex:0 0 6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:-3px 3px 0 1px;color:var(--muted)}
+.rdt-features details[open] summary::after {transform:rotate(225deg);margin-top:4px}
+.rdt-features details p {margin:12px;line-height:1.6}
+.rdt-features details .fc-guide {border-inline-start:2px solid var(--green);padding-inline-start:9px;font-size:13px}
+.rdt-features details .fc-note {font-size:13px;color:var(--muted)}
+.rdt-features details button {margin:0 12px 12px;max-width:calc(100% - 24px);display:inline-flex;align-items:center;gap:6px}
+.rdt-features details [role=alert] {color:var(--warn);display:block;padding:0 12px 12px}
+.rdt-features .fc-empty {text-align:center;padding:24px 10px}
+.rdt-features :is(summary,button,input):focus-visible {outline:2px solid var(--rdt-focus,var(--green));outline-offset:2px}
+@container features (max-width: 680px) {
+    .rdt-features .fc-head {display:block}
+    .rdt-features .fc-search {margin-top:12px}
+    .rdt-features .fc-filters button {min-height:40px}
+}
+`;
+
+export function mountFeatureCatalog(container,options={}){
+    const doc=container.ownerDocument;
+    const locale=typeof options.language==='function' ? options.language() : options.language;
+    const en=String(locale || doc.documentElement.lang).startsWith('en');
+    const tr=(zh,eng)=>en?eng:zh;
+    function node(tag,cls,text){
+        const el=doc.createElement(tag);
+        if(cls)el.className=cls;
+        if(text!=null)el.textContent=text;
+        return el;
+    }
+    function glyph(id){
+        const icon=node('i','rdt-symbol');
+        icon.dataset.glyph=id;
+        icon.setAttribute('aria-hidden','true');
+        return icon;
+    }
+    function button(label,fn,cls){
+        const el=node('button',cls,label);
+        el.type='button';
+        el.onclick=fn;
+        return el;
+    }
+
+    const root=node('section','rdt-features');
+    root.dataset.rdtVerbatim='';
+    root.lang=en?'en':'zh-CN';
+    const header=node('header','fc-head'),title=node('div');
+    title.append(node('h1','',tr('功能','Features')),
+        node('p','',tr('点开功能查看用法，再按入口按钮前往。','Expand a feature for instructions, then use its button to open it.')));
+    const field=node('label','fc-search'),input=node('input');
+    input.type='search';input.id='featureSearch';input.autocomplete='off';input.spellcheck=false;input.maxLength=160;
+    input.placeholder=tr('搜功能或文件名，如 NEB、LOCPOT','Find a feature or file type: NEB, LOCPOT…');
+    input.setAttribute('aria-label',tr('搜索功能','Search features'));
+    field.append(glyph('search'),input);
+    header.append(title,field);
+    const filters=node('div','fc-filters'),count=node('div','fc-count'),results=node('div','fc-results');
+    filters.setAttribute('role','group');
+    filters.setAttribute('aria-label',tr('功能分类','Categories'));
+    count.setAttribute('role','status');
+    let category='all';
+    const groups=[{id:'all',title:['全部','All']},...featureGroups];
+    const buttons=groups.map(group=>{
+        const filter=button(tr(...group.title),()=>{category=group.id;render();});
+        filter.dataset.category=group.id;
+        return filter;
+    });
+    filters.append(...buttons);
+    root.append(node('style','',styles),header,filters,count,results);
+
+    function disclosure(item){
+        const detail=node('details'),summary=node('summary'),entry=resolve(item,options,en);
+        detail.dataset.feature=item.id;
+        summary.append(node('strong','',tr(...item.title)),node('small','',entry.tag));
+        detail.append(summary,node('p','',tr(...item.steps)));
+        if(item.guide)detail.append(node('p','fc-guide',tr(...item.guide)));
+        if(entry.note)detail.append(node('p','fc-note',entry.note));
+        let issue;
+        const go=button(entry.label,async()=>{
+            if(!detail.open || !detail.isConnected || go.disabled || !entry.run)return;
+            go.disabled=true;
+            issue?.remove();
+            try {await entry.run();}
+            catch {
+                issue=node('span','',tr('暂时无法打开，请按上方路径进入。','Unable to open. Follow the steps above instead.'));
+                issue.setAttribute('role','alert');
+                detail.append(issue);
+            } finally {go.disabled=false;}
+        },'primary');
+        go.disabled=!entry.run;
+        go.dataset.target=entry.id;
+        go.setAttribute('aria-label',entry.label+' · '+tr(...item.title));
+        go.append(glyph('right'));
+        detail.append(go);
+        return detail;
+    }
+
+    function reset(){
+        input.value='';category='all';render();input.focus();
+    }
+    function render(){
+        const matches=searchFeatures(input.value,category);
+        const total=matches.reduce((n,group)=>n+group.items.length,0);
+        count.textContent=tr(total+' 项功能',total+(total===1?' feature':' features'));
+        for(const filter of buttons)filter.setAttribute('aria-pressed',String(filter.dataset.category===category));
+        results.replaceChildren();
+        for(const group of matches){
+            const section=node('section'),heading=node('h2'),grid=node('div','fc-grid');
+            heading.append(glyph(group.icon),node('span','',tr(...group.title)),node('small','',group.items.length));
+            grid.append(...group.items.map(disclosure));
+            section.append(heading,grid);results.append(section);
+        }
+        if(!matches.length){
+            const empty=node('div','fc-empty');
+            empty.append(node('p','',tr('没有匹配的功能，请更换关键词或清除分类。','No matches. Try another keyword or clear the filters.')),
+                button(tr('查看全部功能','Show all features'),reset));
+            results.append(empty);
+        }
+    }
+    input.oninput=render;
+    input.onkeydown=event=>{
+        if(event.key==='Escape' && !event.isComposing && (input.value || category!=='all')){
+            event.preventDefault();reset();
+        }
+    };
+    render();
+    container.replaceChildren(root);
+    return root;
+}

@@ -1,6 +1,7 @@
 // Keep the catalogue separate from the forms. Navigating between categories
 // only changes visibility; live plots, selections and pending reads stay mounted.
 const descriptions = {
+  'powder-xrd':'模拟衍射峰并对照实验谱，需三维周期晶胞和 Å 单位',
   selection:'按元素、晶层或属性选择并着色',
   plane:'标出晶面，查看层间距',
   coordination:'查看邻居、键长和配位多面体',
@@ -20,6 +21,7 @@ const descriptions = {
 };
 
 const shapes = {
+  'powder-xrd':'M3 4V20H21 M4 17H6L8 8L10 17H12L14 3L16 17H18L19 12L20 17H21',
   selection:'M9 4H4V9 M4 15V20H9 M15 4H20V9 M20 15V20H15 M16 12A4 4 0 1 0 8 12A4 4 0 1 0 16 12',
   plane:'M2 8L12 3L22 8L12 13Z M2 12L12 17L22 12 M2 16L12 21L22 16',
   coordination:'M12 3L21 9L17 20H7L3 9Z M3 9L12 13L21 9 M7 20L12 13L17 20 M12 3V13',
@@ -46,7 +48,7 @@ function pictogram(el,id) {
   return mark;
 }
 
-export function mountAnalysisIndex({el,button,overview,sections,rows,inspector}){
+export function mountAnalysisIndex({el,button,overview,sections,rows,inspector,help}){
   const nav=overview.querySelector('.swb-analysis-navigation');
   const entries=[];
   const tabs=new Map();
@@ -83,14 +85,17 @@ export function mountAnalysisIndex({el,button,overview,sections,rows,inspector})
       const copy=el('span','swb-analysis-copy');
       const title=el('strong','',row.label);
       title.id=row.panel.id+(link===shortcut?'-scan':'')+'-title';
-      const help=el('span','swb-analysis-purpose',descriptions[row.id]);
-      help.id=row.panel.id+(link===shortcut?'-scan':'')+'-purpose';
-      copy.append(title,help);
+      copy.append(title);
+      if(help)help.add(link,descriptions[row.id]);
+      else {
+        const detail=el('span','swb-analysis-purpose',descriptions[row.id]);
+        detail.id=row.panel.id+(link===shortcut?'-scan':'')+'-purpose';
+        copy.append(detail);link.setAttribute('aria-describedby',detail.id);
+      }
       link.replaceChildren(pictogram(el,row.id),copy);
       link.removeAttribute('title');
       link.removeAttribute('aria-pressed');
       link.setAttribute('aria-labelledby',title.id);
-      link.setAttribute('aria-describedby',help.id);
       list.append(link);
     }
     section.append(list);
@@ -116,6 +121,7 @@ export function mountAnalysisIndex({el,button,overview,sections,rows,inspector})
   });
   choose(null,false);
   return {
+    describe:id=>descriptions[id]||'',
     enter(section){
       if(!section)return;
       if(overview.classList.contains('is-browsing'))offset=inspector.scrollTop;

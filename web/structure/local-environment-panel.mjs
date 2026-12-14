@@ -4,7 +4,7 @@ import {runEnvironment} from './local-environment-runner.mjs';
 import {environmentChart,propertyInfo,propertyMap,palette} from './local-environment-view.mjs';
 import {showFigureStudio} from './figure-studio.mjs';
 
-export function mountEnvironment({doc,el,field,button,input,choices,frame,original,current,trajectory,available,read,
+export function mountEnvironment({doc,el,field,button,input,choices,help,frame,original,current,trajectory,available,read,
     seek,stop,selected,selectMany,redraw,claim,save,saveChart}){
     const {tr,text,win}=researchUI(doc);
     const id=(k,n)=>{n.dataset.local=k;return n;};
@@ -16,6 +16,7 @@ export function mountEnvironment({doc,el,field,button,input,choices,frame,origin
     const num=(k,v,attrs={})=>id(k,input('number',{min:1,step:1,value:String(v),...attrs}));
     const panel=el('details','swb-environment');
     const title=el('summary','','局部晶型与应变');
+    help.add(title,'Q₄、Q₆ 描述键取向有序度，统计截断内的所有近邻。CNA 不区分元素，不匹配常见模板的结构会归为未识别。');
     const mode=control('mode',[['single','当前结构'],...(trajectory?[['pair','参考帧与当前帧'],['scan','扫描轨迹']]:[])]);
     const boundary=control('boundary',[['frame','沿用结构边界'],['periodic','三轴周期'],['open','无周期']]);
     const cutoff=num('cutoff','',{min:0,step:'any',placeholder:'CNA'});
@@ -32,16 +33,10 @@ export function mountEnvironment({doc,el,field,button,input,choices,frame,origin
     const cutoffLabel=field('CNA 截断',cutoff,typeHelp);
     const radiusLabel=field('应变截断',radius,limitHelp);
     const cutoffs=row(cutoffLabel,radiusLabel);
-    const formula=el('details','le-guide');
-    formula.append(el('summary','','如何选距离和解读结果'),caption(typeHelp),
-        caption('Q₄、Q₆ 描述键取向有序度，统计截断内的所有近邻。CNA 不区分元素，不匹配常见模板的结构会归为未识别。'),
-        caption(limitHelp),caption('剪切应变反映局部形状变化。平均正应变为 tr(E)/3，体积变化率为 det(F)−1。D²min 是仿射拟合后邻居残差的平方和，随近邻数变化。'),
-        caption('最近像假设扣除晶胞形变后的相对位移没有跨过最近像边界。长时间扩散请使用文件解缠坐标或缩短比较间隔。'),
-        caption('热振动、表面和截断值都可能改变匹配结果。请结合 RDF、能量与温度核实相变。'));
     const order=field('已确认各帧原子顺序一致',confirm,'没有显式原子 ID 时按行号匹配。若原子排序发生变化，结果不可信。');
-    const comparison=group('le-comparison',row(field('参考帧',reference),field('位置匹配',positions)),order);
+    const comparison=group('le-comparison',row(field('参考帧',reference),field('位置匹配',positions,'最近像假设扣除晶胞形变后的相对位移没有跨过最近像边界。长时间扩散请使用文件解缠坐标或缩短比较间隔。')),order);
     const interval=row(field('起始帧',first),field('结束帧',last),field('间隔',stride));
-    const setup=group('le-input',modeRow,scope,cutoffs,comparison,interval,formula);
+    const setup=group('le-input',modeRow,scope,cutoffs,comparison,interval);
     const start=action('run','开始分析',()=>void run(),'swb-primary');
     const cancel=action('cancel','取消分析',()=>task?.abort());
     const status=id('status',el('p','swb-hint'));status.setAttribute('role','status');
@@ -67,7 +62,8 @@ export function mountEnvironment({doc,el,field,button,input,choices,frame,origin
         row(field('曲线',plot),action('plot','绘制曲线',drawPlot),action('series-dat','导出汇总 DAT',()=>write('series'))),
         field('环境变化阈值 (%)',threshold,'相邻采样帧之间，局部晶型标签改变的原子比例。包含从未识别变成已匹配和失去匹配的情况。'),
         jumps,waiting,row(field('采样帧',sample),action('seek','定位并着色',()=>void showFrame(Number(sample.value))))));
-    result.append(heading,stats,warn,row(field('显示属性',colour),field('临时着色',paint)),legend,mapNote,restore,
+    help.add(scanBox.firstElementChild,'热振动、表面和截断值都可能改变匹配结果。请结合 RDF、能量与温度核实相变。');
+    result.append(heading,stats,warn,row(field('显示属性',colour,'剪切应变反映局部形状变化。平均正应变为 tr(E)/3，体积变化率为 det(F)−1。D²min 是仿射拟合后邻居残差的平方和，随近邻数变化。'),field('临时着色',paint)),legend,mapNote,restore,
         selectedText,row(saveSites,dismiss),scanBox);
     panel.append(title,setup,row(start,cancel),progress,status,result);
     const badge=group('le-badge',el('span'),action('off','关闭着色',()=>{paint.checked=false;updateMap();}));

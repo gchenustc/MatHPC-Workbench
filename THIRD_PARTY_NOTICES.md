@@ -8,6 +8,7 @@
 | Bouncy Castle 1.78.1 | `lib/bcprov.jar`。来自该 JAR 的许可文本随包提供。[官方网站](https://www.bouncycastle.org/) · [许可文本](docs/licenses/bouncycastle.txt) |
 | xterm.js 及 Fit 扩展 | `web/vendor/xterm.js`、`xterm.css` 和 `addon-fit.js`。MIT。[官方网站](https://xtermjs.org/) · [许可文本](docs/licenses/xterm.txt) |
 | PDF.js | `web/vendor/pdf*.mjs` 和相关 CSS。Apache 2.0。[官方网站](https://mozilla.github.io/pdf.js/) · [许可文本](docs/licenses/pdfjs.txt) |
+| Spglib 2.8.0 空间群数据 | `web/structure/vendor/spglib/space-groups.mjs`，附 `COPYING`（BSD-3-Clause）。从官方 Hall 数据库生成 230 个空间群的 530 种设定；运行程序不需要安装 Python。 [官方源代码](https://github.com/spglib/spglib/tree/v2.8.0) · [数据库 API](https://spglib.readthedocs.io/en/v2.8.0/api/autodoc/spglib.spg.html) |
 | Moyo | `web/structure/vendor/moyo/`。MIT 或 Apache 2.0，原始许可与 WASM 同目录分发。[官方网站](https://spglib.github.io/moyo/) |
 | CP2K 9.1 输入目录 | `web/structure/cp2k-91-schema.json` 从 CP2K 9.1 XML 输入参考生成，用于输入导航和辅助校验。[官方网站](https://www.cp2k.org/) · [CP2K 9.1 输入参考](https://manual.cp2k.org/cp2k-9_1-branch/) |
 

@@ -117,7 +117,10 @@ async function inspectTask(api,manifest,task,signal,submit=false){
     }
     if(submit && !script)issue('script');
     const expected=plannedSettings(manifest,task,scanInput);
-    return {folder,output:regular(task.output),latest,script,external,expected,unknownTime};
+    // Fixed-cell cutoff sweeps need not report a pressure. Accept this
+    // narrower case only for digest-checked static inputs with no pressure tag.
+    const fixedCell=!/\b(?:PSTRESS|EXTERNAL_PRESSURE|PRESSURE)\b/i.test(scanInput.replace(/[#!].*/g,''));
+    return {folder,output:regular(task.output),latest,script,external,expected,unknownTime,fixedCell};
 }
 export async function prepareDispatch(api,manifest,tasks,signal,progress){
     destination(api);validateCampaign(manifest);
@@ -192,7 +195,8 @@ export async function collectCampaign(api,manifest,{signal,onResult,automatic=fa
         const row={task,folder:api.join(api.folder,task.id),issues:[]};
         try{
             if(!allowed.has(task.id))issue('folder');
-            const {output,latest,external,expected,unknownTime}=await inspectTask(api,m,task,signal);
+            const {output,latest,external,expected,unknownTime,fixedCell}=await inspectTask(api,m,task,signal);
+            row.comparisonPlan={fixedCell,axis:m.axis,engine:m.engine};
             row.external=external;
             if(!output)issue('missing');
             if(output.size>remaining)issue('budget');

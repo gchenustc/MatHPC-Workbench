@@ -1,6 +1,7 @@
 import {buildSlab,matrixSupercell,slabCandidateProfile,slabCutPlane,slabPlaneFamily} from './surface-builder.mjs';
 import {advancedControls,cardStatus} from './panel-controls.mjs';
 import {dot,cross,norm} from './visual/bonds.mjs';
+import {researchUI} from './research-ui.mjs';
 
 const display = number => Number(number.toPrecision(6));
 const formula = parts => parts.map(([element,count])=>element+' '+count).join(', ');
@@ -11,7 +12,9 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
     const panel = el('details','swb-surface-builder');
     const title = el('summary','','晶面建模与矩阵超胞');
     const badge = cardStatus(title,el);
-    help.add(title,'从周期晶胞切出可导出的 slab，或用整数矩阵创建非对角超胞。所有修改先预览，再应用到工作副本。');
+    const {tr}=researchUI(doc);
+    help.add(title,()=>tr('从周期晶胞切出可导出的 slab，或用整数矩阵创建非对角超胞。所有修改先预览，再应用到工作副本。',
+        'Cut a slab from a periodic cell or use an integer matrix to create a non-diagonal supercell. Preview changes before applying them to the working copy.'));
     const mode = choices([['slab','按晶面切 slab'],['matrix','整数矩阵超胞']]);
     const drop = input('checkbox');
     const cases = el('div','swb-toolbar');
@@ -52,7 +55,9 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
     const next = button('下一组终止层',()=>showCandidates(page+1));
     const pager = el('div','swb-toolbar'); pager.append(previous,next,candidateHint);
     pager.hidden = true;
-    candidates.append(el('summary','','候选终止层'),el('p','swb-hint','每个候选位于相邻原子层之间。点击一项，把偏移填入上方，并在原晶胞标出切面。'),pager,candidateList);
+    const candidateTitle = el('summary','','候选终止层');
+    help.add(candidateTitle,'每个候选位于相邻原子层之间。点击一项，把偏移填入上方，并在原晶胞标出切面。');
+    candidates.append(candidateTitle,pager,candidateList);
     candidates.addEventListener('toggle',()=>{if (candidates.open) findCandidates();});
     cut.append(el('h4','','切割位置'),cutValues,cutActions,cutStatus,candidates);
     if(onCampaign)cut.append(button('终止层批量计算',()=>{
@@ -73,9 +78,10 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
     const profileGap=el('p','swb-hint'),profileFaces=el('p','swb-hint');
     const profileLock=input('checkbox',{checked:true});
     const profileHead=el('div','swb-toolbar');
-    profileHead.append(el('strong','','沿表面法向的侧视'),field('锁定侧视比例',profileLock));
-    profile.append(profileHead,stage,
-        el('p','swb-hint','上排虚线标出切面，下排浅蓝区域是真空。'),profileGap,profileText,profileFaces);
+    const profileTitle=el('strong','','沿表面法向的侧视');
+    help.add(profileTitle,'上排虚线标出切面，下排浅蓝区域是真空。');
+    profileHead.append(profileTitle,field('锁定侧视比例',profileLock));
+    profile.append(profileHead,stage,profileGap,profileText,profileFaces);
     cut.after(profile);
     const matrix = el('form','swb-form');
     const entry = ['a','b','c'].map((_,i) => [0,1,2].map(j => input('number',{
@@ -84,7 +90,10 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
     const grid = el('div','swb-matrix-input');
     for (const [i,row] of entry.entries()) grid.append(...row.map((node,j)=>field('abc'[i]+'′ 中的 '+'abc'[j],node)));
     const matrixButton = el('button','swb-primary','预览矩阵超胞'); matrixButton.type = 'submit';
-    matrix.append(el('p','swb-hint','每行是新基矢在原晶格 a、b、c 中的整数系数。行列式的绝对值等于原晶胞的复制倍数。'),grid,matrixButton);
+    const matrixTitle = el('strong','','整数矩阵超胞');
+    help.add(matrixTitle,()=>tr('每行是新基矢在原晶格 a、b、c 中的整数系数。行列式的绝对值等于原晶胞的复制倍数。',
+        'Each row gives the integer coefficients of a new lattice vector in the original a, b, c basis. The absolute determinant is the number of original cells.'));
+    matrix.append(matrixTitle,grid,matrixButton);
     const message = el('p','swb-measure'); message.setAttribute('role','status');
     const guidance = el('p','swb-hint','请先在编辑区复制当前轨迹帧，再预览晶面或矩阵变换。');
     guidance.hidden = true;

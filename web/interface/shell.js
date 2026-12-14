@@ -3,7 +3,7 @@
     'use strict';
     const {glyph,logo}=window.rdtSymbols;
     const pages=[['home','概览'],['files','文件'],['local','本地'],['jobs','作业'],
-        ['terminal','终端'],['transfers','传输'],['settings','设置']];
+        ['terminal','终端'],['transfers','传输'],['features','功能'],['settings','设置']];
     const railKey='rdt.sidebar.density';
     const narrow=matchMedia('(max-width: 1060px)');
     let disposeCrystal,active,previous;
@@ -27,7 +27,7 @@
             const entry=document.createElement('button');
             entry.type='button';entry.dataset.nav=id;
             entry.title=label;
-            entry.innerHTML=glyph(id)+'<span>'+label+'</span>';
+            entry.innerHTML=glyph(id==='features'?'layers':id)+'<span>'+label+'</span>';
             entry.onclick=()=>active.navigate(id);
             list.append(entry);
         }

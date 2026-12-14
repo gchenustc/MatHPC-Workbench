@@ -4,6 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const root=path.resolve(__dirname,'..');
 const read=p=>fs.readFileSync(path.resolve(root,p),'utf8').replace(/\r/g,'');
 const version=read('VERSION').trim();
+const published=read('CHANGELOG.md').match(/^## (\d+\.\d+\.\d+) /m)?.[1];
 const guides=['docs/user-guide.en.md','docs/使用手册.md'];
 const start=['README.md','README.zh-CN.md'];
 const names=md=>[...md.matchAll(/<a name="([^"]+)"/g)].map(m=>m[1]);
@@ -33,18 +34,20 @@ test('English and Chinese guides have matching destinations and working screensh
     const figures=guides.map(file=>[...read(file).matchAll(/images\/(v230-.*?)-(?:en|zh)\.png/g)].map(m=>m[1]));
     assert.deepEqual(figures[0],figures[1]);
 });
-test('guides and READMEs provide versioned downloads, with a checksum for each',()=>{
+test('guides name the source version and link the latest published downloads with checksums',()=>{
+    assert.ok(published,'A published version is required');
     for(const file of [...start,...guides]){
         const doc=read(file);
+        assert.ok(doc.includes(version),file+' source version');
         for(const ext of ['-Setup.exe','.zip']){
-            const url='/releases/download/v'+version+'/MatHPC-Workbench-'+version+'-Windows-x64'+ext;
+            const url='/releases/download/v'+published+'/MatHPC-Workbench-'+published+'-Windows-x64'+ext;
             assert.ok(doc.includes(url+')')&&doc.includes(url+'.sha256)'),file+' '+url);
         }
     }
 });
-test('the current release has a dated bilingual per-module numbered changelog',()=>{
+test('the latest published release has a dated bilingual per-module numbered changelog',()=>{
     const first=read('CHANGELOG.md').split(/^## /m)[1];
-    assert.equal(first.split(' · ')[0],version);
+    assert.equal(first.split(' · ')[0],published);
     assert.match(first,/^\d+\.\d+\.\d+ · \d{4}-\d\d-\d\d\n/);
     const sections=first.split(/^### /m).slice(1);
     assert.deepEqual(sections.map(s=>s.split('\n')[0]),['English','简体中文']);

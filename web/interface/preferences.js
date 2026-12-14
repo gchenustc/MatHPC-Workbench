@@ -6,6 +6,143 @@
     function panel(icon,label,body,classes=''){
         return `<section class="card rdt-preference ${classes}"><h2>${glyph(icon)}<span>${label}</span></h2>${body}</section>`;
     }
+    const project='https://github.com/gchenustc/MatHPC-Workbench';
+    const autoKey='rdt-release-auto-v1',stampKey='rdt-release-auto-time-v1';
+    const lang=(zh,en)=>window.rdtLocale?.language==='en'?en:zh;
+    let release={status:'idle'},started=false,notify=()=>{};
+    const running=()=>['checking','preparing','downloading','verifying','staging','applying'].includes(release.status);
+    function autoEnabled(){
+        try{return localStorage.getItem(autoKey)==='1';}catch{return false;}
+    }
+    function about(version){
+        if(!/^\d+\.\d+\.\d+$/.test(version))version='';
+        const link=(url,label)=>`<a href="${url}" target="_blank" rel="noopener noreferrer" style="color:var(--green);overflow-wrap:anywhere">${label}</a>`;
+        const update=window.rdtNative?.checkRelease?`
+            <section id="releaseSettings">
+              <div class="rdt-setting-choice"><h3>${lang('软件更新','Software updates')}</h3>
+                <div class="toolbar">
+                  <button id="releaseCheck" data-glyph="refresh">${lang('检查更新','Check for updates')}</button>
+                  <button hidden id="releaseOpen">${lang('查看发布页','View release')}</button>
+                  <button hidden id="releaseApply" data-glyph="download" class="primary">${lang('立即更新','Update now')}</button>
+                  <button hidden id="releaseCancel">${lang('取消更新','Cancel update')}</button>
+                </div>
+              </div>
+              <p class="muted" id="releaseStatus" role="status"></p>
+              <progress id="releaseProgress" hidden style="width:100%;accent-color:var(--green)" aria-label="${lang('更新进度','Update progress')}"></progress>
+              <label class="rdt-motion-pref" for="releaseAuto"><span>${lang('启动时检查 GitHub 正式版（每天最多一次）','Check stable GitHub releases on startup (at most once a day)')}</span>
+                <input type="checkbox" id="releaseAuto"></label>
+            </section>`:'';
+        return `<h2>${glyph('info')}<span>${lang('关于','About')}</span></h2>
+            <section>
+              <div class="rdt-setting-choice"><strong>MatHPC Workbench ${version}</strong>
+                <span>${lang('主作者','Lead author')} · Guo Chen</span></div>
+              <p>${lang('开源仓库','Source repository')} · ${link(project,'gchenustc/MatHPC-Workbench')}</p>
+              <p>${lang('赞助支持','Sponsorship')} · ${lang('支持项目持续开发','Support ongoing development')}</p>
+              <p>${lang('意见反馈','Feedback')} · ${link(project+'/issues',lang('报告问题或提交建议','Report an issue or suggest a feature'))}</p>
+            </section>${update}`;
+    }
+    function retryHint(){
+        if(!Number.isFinite(release.retryAt)||release.retryAt<=Date.now())return '';
+        const time=new Intl.DateTimeFormat(window.rdtLocale?.language||'zh-CN',{hour:'numeric',minute:'2-digit',month:'numeric',day:'numeric'}).format(release.retryAt);
+        return lang('可于 '+time+' 后再查。','Check again after '+time+'.');
+    }
+    function statusText(){
+        const {tag,status,received,total}=release;
+        const mib=bytes=>(bytes/1048576).toFixed(2)+' MiB';
+        const edition=release.mode==='portable'?lang('绿色版','Portable'):lang('安装版','Installed');
+        switch(status){
+        case 'idle':return lang('来源：项目官方 GitHub Releases。','Source: the project’s official GitHub Releases.');
+        case 'checking':return lang('正在检查正式版…','Checking stable releases…');
+        case 'available':return lang('发现新版本 ','New version: ')+tag+
+            (total?' · '+edition+' · '+mib(total):lang('。暂未取得可校验的更新包。','. A verifiable update package is not available yet.')+' '+retryHint());
+        case 'current':return lang('已是最新正式版。','You have the latest stable version.');
+        case 'missing':return lang('未找到公开正式版。','No public stable release found.');
+        case 'invalid':return lang('无法确认发布来源或版本号。','Could not confirm the release source or version.');
+        case 'limited':return lang('GitHub 暂时限制访问。','GitHub is limiting requests.')+' '+retryHint();
+        case 'preparing':return lang('正在确认更新包及校验信息…','Checking package details and checksum…');
+        case 'downloading':return lang('正在下载 ','Downloading ')+Math.floor(received*100/total)+'% · '+mib(received)+' / '+mib(total);
+        case 'verifying':return lang('正在校验大小和 SHA-256…','Verifying size and SHA-256…');
+        case 'staging':return lang('正在准备原位更新…','Preparing the in-place update…');
+        case 'applying':return lang('正在应用更新…','Applying the update…');
+        case 'blocked':return lang('更新暂缓：有编辑、传输或其他窗口仍在使用。','Update paused: edits, transfers, a terminal, or another window are still active.');
+        case 'cancelled':return lang('已取消更新。','Update cancelled.');
+        case 'unavailable':return lang('无法确认当前安装类型或对应的更新包。','Could not identify this installation or its matching update package.');
+        case 'failed':return lang('未能准备更新，当前版本仍可使用。','Could not prepare the update. Your current version remains available.');
+        default:return lang('暂时无法检查更新，请稍后重试。','Unable to check for updates. Try again later.');
+        }
+    }
+    function refreshRelease(){
+        if(!document.getElementById('releaseSettings'))return;
+        const get=id=>document.getElementById('release'+id);
+        get('Status').textContent=statusText();
+        get('Check').disabled=running();
+        get('Open').hidden=!release.tag||release.status==='current';
+        get('Apply').hidden=!release.total||!release.mode||!window.rdtNative.applyRelease||running();
+        get('Cancel').hidden=!['preparing','downloading','verifying','staging'].includes(release.status);
+        const progress=get('Progress');
+        progress.hidden=!running()||release.status==='checking';
+        if(release.status==='downloading'){progress.max=release.total;progress.value=release.received;}
+        else progress.removeAttribute('value');
+    }
+    async function checkRelease(automatic=false){
+        if(running())return;
+        release={status:'checking'};
+        refreshRelease();
+        try{release=await window.rdtNative.checkRelease();}
+        catch{release={status:'offline'};}
+        refreshRelease();
+        if(automatic&&autoEnabled()&&release.status==='available')
+            notify(lang('发现新版本 ','Update available: ')+release.tag+lang('，请在「设置 → 关于」查看。','. See Settings → About.'));
+    }
+    async function applyRelease(){
+        if(running()||!release.total||!release.mode)return;
+        release={...release,status:'preparing'};
+        refreshRelease();
+        try{release={...release,...await window.rdtNative.applyRelease(release.tag)};}
+        catch{release={...release,status:'failed'};}
+        refreshRelease();
+        if(!document.getElementById('releaseSettings'))notify(statusText());
+    }
+    function bindRelease(){
+        if(!document.getElementById('releaseSettings'))return;
+        const get=id=>document.getElementById('release'+id);
+        get('Auto').checked=autoEnabled();
+        get('Auto').onchange=e=>{
+            try{localStorage.setItem(autoKey,e.target.checked?'1':'0');}
+            catch{e.target.checked=autoEnabled();notify(lang('无法保存检查偏好。','Could not save the update preference.'));}
+        };
+        get('Check').onclick=()=>checkRelease();
+        get('Apply').onclick=e=>{if(e.isTrusted)void applyRelease();};
+        for(const [id,action] of [['Open',()=>window.rdtNative.openRelease(release.tag)],['Cancel',()=>window.rdtNative.cancelRelease()]]){
+            get(id).onclick=async e=>{
+                if(!e.isTrusted)return;
+                if(!await action().catch(()=>false))notify(lang('操作未完成，请重试。','Could not complete the action. Try again.'));
+            };
+        }
+        refreshRelease();
+    }
+    function startReleaseChecks(toast){
+        if(started)return;
+        started=true;
+        notify=toast;
+        window.addEventListener('rdt-language-change',()=>{
+            const card=document.getElementById('rdtAbout');
+            if(card){card.innerHTML=about(card.dataset.version);bindRelease();}
+        });
+        if(!window.rdtNative?.checkRelease)return;
+        window.rdtNative.onReleaseProgress?.(event=>{
+            if(!running()||release.status==='checking')return;
+            release={...release,...event};
+            refreshRelease();
+        });
+        if(!autoEnabled())return;
+        try{
+            const last=Number(localStorage.getItem(stampKey)),now=Date.now();
+            if(last>0&&now>=last&&now-last<86400000)return;
+            localStorage.setItem(stampKey,String(now));
+        }catch{return;}
+        void checkRelease(true);
+    }
     function settings(db){
         const profiles=panel('server','我的连接',`<div id="settingsServers"></div>
             ${db.servers.length ? '' : '<p class="muted">尚未添加服务器。可使用右上方的按钮添加 SSH 连接。</p>'}
@@ -55,7 +192,9 @@
             <span class="muted">记录每次连接的结果，最多保留 200 条。</span>
             <div class="toolbar"><button id="rdHist" data-glyph="history">查看历史</button>
             <button id="rdClr" class="danger" data-glyph="trash">清空历史</button></div></div>`,'rdt-pref-wide');
+        const version=/^\d+\.\d+\.\d+$/.test(db.appVersion)?db.appVersion:'';
         return `<div class="rdt-preferences">${profiles}${appearance}${reminders}${backup}${history}
+            <section id="rdtAbout" class="card rdt-preference rdt-pref-wide" data-version="${version}" data-rdt-verbatim>${about(version)}</section>
             <div id="rdOut" class="card rdt-pref-wide" role="status" style="display:none"></div></div>
             <p class="muted rdt-app-edition">MatHPC Workbench · 桌面版</p>`;
     }
@@ -103,5 +242,5 @@
             </div>
         </div>`;
     }
-    window.rdtPreferences=Object.freeze({settings,edit});
+    window.rdtPreferences=Object.freeze({settings,edit,startReleaseChecks,bindRelease});
 })();

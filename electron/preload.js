@@ -5,6 +5,12 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('rdtNative', {
     /** True when running inside the desktop shell (vs a plain browser). */
     available: true,
+    checkRelease: () => ipcRenderer.invoke('rdt-release-check'),
+    codRequest: payload => ipcRenderer.invoke('rdt-cod',payload),
+    openRelease: tag => ipcRenderer.invoke('rdt-release-open',tag),
+    applyRelease: tag => ipcRenderer.invoke('rdt-release-apply',tag),
+    cancelRelease: () => ipcRenderer.invoke('rdt-release-cancel'),
+    onReleaseProgress: callback => { ipcRenderer.on('rdt-release-progress',(_ev,value)=>callback(value)); },
     queueUpload: (file,server,folder,policy) => {
         // Only a genuine, user-selected File has a backing path. Pass that path
         // straight to the main process, never to the web page.

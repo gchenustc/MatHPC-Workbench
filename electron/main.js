@@ -609,6 +609,22 @@ app.whenReady().then(async () => {
             ...(context.focus ? {focus:context.focus} : {})} : null;
     });
     ipcMain.handle('rdt-desktop-directory', ev => isAppFrame(ev) ? app.getPath('desktop') : null);
+    const updater=require('./update-apply').createWindowsUpdate({app,
+        language:()=>uiLanguage,backendPid:()=>ownedServer&&serverProc?.pid||0,
+        isSafe:async freeze=>{
+            if(!mainWindow||mainWindow.isDestroyed())return false;
+            const contents=mainWindow.webContents;
+            if(contents.getURL()!=='http://127.0.0.1:'+PORT+'/')return false;
+            if(freeze==='unlock')return contents.executeJavaScript("window.rdtUpdateReady?.('unlock')").catch(()=>false);
+            if(structureWindows.size||structureBatches.size||!ownedServer)return false;
+            const ready=!!await contents.executeJavaScript(freeze?'window.rdtUpdateReady?.(true)':'window.rdtUpdateReady?.(false)').catch(()=>false);
+            const unchanged=mainWindow?.webContents===contents&&!contents.isDestroyed()&&
+                contents.getURL()==='http://127.0.0.1:'+PORT+'/'&&!structureWindows.size&&!structureBatches.size&&ownedServer;
+            if(ready&&freeze&&!unchanged&&!contents.isDestroyed())await contents.executeJavaScript("window.rdtUpdateReady?.('unlock')").catch(()=>{});
+            return ready&&unchanged;
+        }});
+    require('./update-release').registerReleaseUpdates({ipcMain, app, shell, isAppFrame, updater});
+    require('./cod-client.js').registerCodIpc(ipcMain,ev=>isAppFrame(ev)||!!structureContext(ev));
     ipcMain.handle('rdt-cp2k-check-wsl',async (ev,payload)=>{
         if (!isAppFrame(ev) && !structureContext(ev)) return {cancelled:true};
         try {return await checkCp2kInWsl(payload);}
@@ -620,7 +636,7 @@ app.whenReady().then(async () => {
         if (!validExportName(name) || !name.endsWith('.zip') || !(bytes instanceof ArrayBuffer) ||
             bytes.byteLength<22 || bytes.byteLength>64*1024*1024)
             return {error:kind==='doping' ? '掺杂 ZIP 超过 64 MiB 或名称无效。' : 'ZIP 超过 64 MiB 或名称无效。'};
-        const title=label(kind==='doping' ? '保存掺杂方案 ZIP' : kind==='vasp' ? '保存 VASP 输入 ZIP' : kind==='materials' ? '保存材料分析 ZIP' : kind==='campaign' ? '保存批量任务 ZIP' : kind==='figure' ? '保存可复现图包 ZIP' : '保存 CP2K 项目 ZIP');
+        const title=label(kind==='recipe' ? '保存建模方案 ZIP' : kind==='defect' ? '保存缺陷构型 ZIP' : kind==='neb' ? '保存初始 NEB 路径 ZIP' : kind==='adsorption' ? '保存吸附构型 ZIP' : kind==='handoff' ? '保存科研交接包 ZIP' : kind==='doping' ? '保存掺杂方案 ZIP' : kind==='vasp' ? '保存 VASP 输入 ZIP' : kind==='materials' ? '保存材料分析 ZIP' : kind==='campaign' ? '保存批量任务 ZIP' : kind==='figure' ? '保存可复现图包 ZIP' : '保存 CP2K 项目 ZIP');
         return saveGeneratedFile(owner,name,Buffer.from(bytes),title,[{name:'ZIP',extensions:['zip']}]);
     });
     ipcMain.handle('rdt-save-as', async (ev, name) => {
@@ -704,10 +720,13 @@ app.whenReady().then(async () => {
         if (!owner || !payload) return {cancelled:true};
         const {name,format,bytes}=payload;
         const invalid={error:label('动画名称、格式或大小无效。')};
-        if (!validExportName(name) || !['webm','apng'].includes(format) || !name.endsWith('.'+format) ||
+        if (!validExportName(name) || !['webm','apng','gif'].includes(format) || !name.endsWith('.'+format) ||
             !(bytes instanceof ArrayBuffer) || bytes.byteLength<64 || bytes.byteLength>128*1024*1024) return invalid;
         const data=Buffer.from(bytes);
-        if (format==='webm' ? data.readUInt32BE(0)!==0x1a45dfa3 || !data.subarray(0,64).includes('webm') :
+        if (format==='gif') {
+            const w=data.readUInt16LE(6),h=data.readUInt16LE(8);
+            if(data.toString('ascii',0,6)!=='GIF89a'||!w||!h||w>1920||h>1920||w*h>2073600||data.at(-1)!==0x3b)return invalid;
+        } else if (format==='webm' ? data.readUInt32BE(0)!==0x1a45dfa3 || !data.subarray(0,64).includes('webm') :
             data.toString('hex',0,8)!=='89504e470d0a1a0a' || data.toString('ascii',37,41)!=='acTL') return invalid;
         return saveGeneratedFile(owner,name,data,label('保存结构动画'),[{name:format.toUpperCase(),extensions:[format]}]);
     });

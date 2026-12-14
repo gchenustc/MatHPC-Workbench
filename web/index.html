@@ -228,7 +228,7 @@ let appVersion = '';
 const liveTransfers = new Map();
 const transferCancelRequests = new Set();
 const transferRequests=new Map();
-let lastTransferToast=0,uploadListTimer;
+let lastTransferToast=0,uploadListTimer,downloadProgressState=null;
 let transferHistoryRequest = 0;
 // File-toolbar icon size: 's' symbols only, 'm' standard, 'l' large. Remembered.
 let fileToolSize = (() => {
@@ -308,7 +308,14 @@ function askPassword(serverId, signal) {
 }
 const isLocalWorkspace=id=>typeof id==='string' && id.startsWith('local:');
 const isLocalToken=id=>typeof id==='string' && id.startsWith('local-source:');
+let updateFrozen=false, activeUpdateRpcs=0;
 async function rpc(action, data = {}, signal) {
+    if(updateFrozen && action!=='transferSnapshot')throw Error('正在应用更新。');
+    if(action!=='transferSnapshot')activeUpdateRpcs++;
+    try{return await performRpc(action,data,signal);}
+    finally{if(action!=='transferSnapshot')activeUpdateRpcs--;}
+}
+async function performRpc(action, data = {}, signal) {
     if (isLocalWorkspace(data.server) || isLocalToken(data.source)) {
         signal?.throwIfAborted();
         if (!window.rdtNative?.readLocal || !['structureRead','structureStat','structureChunk','structureDigest','structureClose','list','localPreview'].includes(action))
@@ -369,6 +376,33 @@ async function refreshTransferHistory() {
         if (historyRefreshPending) refreshTransferHistory();
     }
 }
+window.rdtUpdateReady=async freeze=>{
+    if(freeze==='unlock'){
+        updateFrozen=false;
+        document.body.inert=false;
+        return true;
+    }
+    const busy=()=>page!=='settings'||!!document.querySelector('#modal .sheet,dialog[open],#editArea')||
+        busyCount>0||activeUpdateRpcs>0||!!downloadProgressState||!!pending.size||!!transferRequests.size||termConnecting||termReady||
+        [...liveTransfers.values()].some(t=>['queued','running'].includes(t.status));
+    if(busy())return false;
+    const safe=async()=>{
+        const snapshot=await rpc('transferSnapshot',{},AbortSignal.timeout(4000));
+        return Array.isArray(snapshot?.live)&&!snapshot.live.length&&!busy();
+    };
+    try{
+        if(!await safe())return false;
+        if(!freeze)return true;
+        updateFrozen=true;
+        document.body.inert=true;
+        if(await safe())return true;
+    }catch{}
+    if(freeze){
+        updateFrozen=false;
+        document.body.inert=false;
+    }
+    return false;
+};
 async function refreshTransferSnapshot() {
     try {
         const before = new Map(liveTransfers);
@@ -676,17 +710,64 @@ function nav() {
         termStopPolling();
     }
     $('#app').classList.toggle('readerPage', page === 'reader' || page === 'structure' || page === 'case');
-    window.rdtDesk.navigate({page,version:appVersion,dark:darkMode,toggleTheme:()=>setDarkMode(!darkMode),navigate(id) {
-        cancelPageRead();
-        stopFollow();
-        if (id === 'files') {
-            if (!serverId) { chooseServer(); return; }
-            page = 'files'; renderFiles(); return;
-        }
-        page = id; render();
-        if (id === 'home' || id === 'transfers') refreshTransferHistory();
-        if (id === 'home') scheduleWatch(true);
-    }});
+    window.rdtDesk.navigate({page,version:appVersion,dark:darkMode,toggleTheme:()=>setDarkMode(!darkMode),navigate:navigateAppPage});
+}
+
+function navigateAppPage(id) {
+    if(page==='structure'&&id!=='structure'&&!confirmGeneratedStructureExit())return;
+    cancelPageRead();
+    stopFollow();
+    if (id === 'files') {
+        if (!serverId) { chooseServer(); return; }
+        page = 'files'; renderFiles(); return;
+    }
+    page = id; render();
+    if (id === 'home' || id === 'transfers') refreshTransferHistory();
+    if (id === 'home') scheduleWatch(true);
+}
+
+async function renderFeatureCatalog() {
+    const app=$('#app'), mount=document.createElement('div');
+    mount.textContent='正在加载功能…';
+    app.replaceChildren(mount);
+    const current=()=>page==='features' && mount.parentNode===app;
+    const openLocal=kind=>{
+        if(!current())return;
+        page='local';
+        nav();
+        void renderLocal(kind);
+    };
+    try {
+        const {mountFeatureCatalog}=await import('/interface/feature-catalog.mjs');
+        if(!current())return;
+        const actions={
+            ...(window.rdtNative?.pickLocal ? {localFiles:()=>openLocal('files'),localFolder:()=>openLocal('folder')} : {}),
+            stitch:()=>task(async()=>{
+                const {showTrajectoryStitch}=await import('/structure/trajectory-stitch-view.mjs');
+                if(current())showTrajectoryStitch(document,{save:downloadStructureBlob});
+            }),
+            neb:()=>openVaspNebBuilder(current),
+            thermal:()=>openVaspThermalView(current),
+            artifactHandoff:()=>openArtifactHandoff(current),
+            newStructure:()=>openNewStructureDialog(current),
+            structureHub:()=>openLocal('structure-hub'),
+            reaction:()=>openReactionFreeEnergy(current),
+            cod:()=>openNewStructureDialog(current,true),
+            about:()=>{
+                navigateAppPage('settings');
+                const about=$('#rdtAbout');
+                about?.scrollIntoView({block:'start'});
+                about?.querySelector('button:not(:disabled),a[href]')?.focus({preventScroll:true});
+            },
+            addServer:()=>{
+                navigateAppPage('settings');
+                $('#addSettings')?.click();
+            }
+        };
+        mountFeatureCatalog(mount,{navigate:navigateAppPage,actions,language:window.rdtLocale?.language || document.documentElement.lang});
+    } catch {
+        if(current())mount.textContent='无法加载功能页。';
+    }
 }
 
 function render() {
@@ -698,6 +779,7 @@ function render() {
     else if (page === 'transfers' || page === 'downloads') transfersPage();
     else if (page === 'files') renderFiles();
     else if (page === 'terminal') terminalPage();
+    else if (page === 'features') void renderFeatureCatalog();
     else if (page === 'settings') settings();
 }
 
@@ -1154,6 +1236,7 @@ let capacityRead;
 window.addEventListener('rdt-language-change',()=>{
     const root=$('#fileCrumbRoot');
     if (root) root.textContent=window.rdtLocale.text('根目录');
+    if (page==='features') void renderFeatureCatalog();
 });
 function abortCapacityRead() {
     capacityRead?.controller.abort();
@@ -1867,7 +1950,15 @@ function structureWorker({read, prefixDigest, progress, indexing, module = '/str
         });
     }};
 }
-function leaveStructure() {
+function confirmGeneratedStructureExit(){
+    const session=structureSession;
+    if(!session?.transient)return true;
+    const active=session.unmount?.currentFrame?.();
+    if(active&&session.savedFrame===active)return true;
+    return window.confirm(window.rdtLocale?.language==='en'?'This new structure has unsaved changes. Leave the workbench without saving?':'这个新建结构尚未保存，确认离开工作台？');
+}
+function leaveStructure(force=false) {
+    if(force!==true&&!confirmGeneratedStructureExit())return;
     if (detachedStructure) { window.close(); return; }
     const old = structureSession;
     disposeStructurePage();
@@ -2008,6 +2099,15 @@ async function saveStructureZip(name,zip,kind) {
     if (result?.error) throw Error(result.error);
     return result;
 }
+async function saveModelingArtifact(session,name,bytes) {
+    if (structureSession!==session) return {cancelled:true};
+    if (name.endsWith('.zip')) {
+        const zip=ArrayBuffer.isView(bytes) ? bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength) : bytes;
+        return saveStructureZip(name,zip,'recipe');
+    }
+    const json=typeof bytes==='string' ? bytes : new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+    return saveLocalDat(name,json);
+}
 async function saveCp2kArchive(name,files) {
     const {batchArchive}=await import('/structure/batch.mjs');
     return saveStructureZip(name,batchArchive(files),'cp2k');
@@ -2128,11 +2228,18 @@ async function attachCase(session,engine){
     session.abort.signal.throwIfAborted();
     return session.caseLink=createCaseLink({session,engine,storage:window.localStorage,open:openCaseTimeline,showError:toast});
 }
+async function openRestartPreview(api, {name,engine,active,...details}={}){
+    const [{showRestartPreview},{engineFor}]=await Promise.all([
+        import('/structure/restart-preview-view.mjs'),import('/structure/case-evidence.mjs')]);
+    if(active && !active())return;
+    return showRestartPreview(document,{...api,...details,name,engine:engine || engineFor(name || '', ''),active:()=>api.active()&&(!active||active())});
+}
 function workspaceCaseApi(server,folder){
     const local=isLocalWorkspace(server);
-    return {server,folder,local,rpc,structureWorker,join,formatSize:size,storage:window.localStorage,
+    const api={server,folder,local,rpc,structureWorker,join,formatSize:size,storage:window.localStorage,
         title:local ? localState.room?.label || basename(folder) : sname(server),
         active:()=>!local || detachedStructure || localState.room?.server===server,
+        restartPreview:details=>task(()=>openRestartPreview(api,details)),
         open:(engine,file,focus)=>openCalculation(server,engine,file,focus),
         structure:detachedStructure ? undefined : file=>{
             if(isCp2kInput(file))return smartCp2kOpen(server,file);
@@ -2149,12 +2256,14 @@ function workspaceCaseApi(server,folder){
             return saveStructureZip(name,batchArchive(files),kind);
         },
         save:saveLocalDat,saveChart:graphic=>saveLocalFigure('summary',graphic)};
+    return api;
 }
 async function openWorkflow(server,folder,scheduler){
     if(!server||isLocalWorkspace(server))return;
     try{
         const {showFlow}=await import('/structure/flow-view.mjs');
         const api=workspaceCaseApi(server,folder);
+        api.artifactHandoff=()=>openArtifactHandoff(api.active);
         api.watched=watched=>{
             if(Array.isArray(watched)){++watchGeneration;db.watched=watched;scheduleWatch(true);}
         };
@@ -2517,6 +2626,12 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
         if (reference?.cp2k?.model?.settings) source.cp2kSettings=reference.cp2k.model.settings;
         const events=await attachCase(session);
         source.researchApi=workspaceCaseApi(id,parent(p));
+        if (dump || format==='lammps-data') {
+            const {readLammpsCompanions}=await import('/structure/lammps-context.mjs');
+            const bounded=AbortSignal.any([signal,AbortSignal.timeout(1800)]);
+            source.lammpsContext=await readLammpsCompanions({rpc,server:id,folder:parent(p),target:basename(p),format,signal:bounded,join}).catch(()=>null);
+            signal.throwIfAborted();
+        }
         source.trackNetwork=run=>trackStructureTask(session,'结构网络与演化',run);
         events.remember({type:'structure'});
         session.unmount = mountWorkbench(workbench, {path:p,source,offline:isLocalWorkspace(id),sessionKey:JSON.stringify([id,p]),onClose:leaveStructure,
@@ -2559,6 +2674,12 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
             onExportMsd: text => saveStructureAnalysis(session,'msd',text),
             onExportAnalysis: (kind,text) => saveStructureAnalysis(session,kind,text),
             onExportDoping: (name,bytes)=>structureSession===session ? saveStructureZip(name,bytes,'doping') : {cancelled:true},
+            onExportAdsorption: (name,bytes) => structureSession===session ? saveStructureZip(name,bytes,'adsorption') : {cancelled:true},
+            onExportDefects:(name,bytes)=>structureSession===session ? saveStructureZip(name,bytes,'defect') : {cancelled:true},
+            onExportRecipes:(name,bytes)=>saveModelingArtifact(session,name,bytes),
+            onExportWaterReport:(name,bytes)=>saveModelingArtifact(session,name,bytes),
+            onNebBuilder:()=>openVaspNebBuilder(()=>structureSession===session),
+            onVaspThermal:()=>openVaspThermalView(()=>structureSession===session),
             onExportBatch: data => trackStructureTask(session,'批量结构导出',report =>
                 saveStructureBatch(session,{...data,onProgress:(done,total,written) => {
                     report(done,total); data.onProgress?.(done,total,written);
@@ -3567,6 +3688,75 @@ async function openElectronic(server,path) {
     }
 }
 const localState={room:null,folder:'/',query:'',filter:'all',choices:new Map()};
+function openVaspNebBuilder(active=()=>true){
+    return task(async()=>{
+        const {showVaspNeb}=await import('/structure/vasp-neb-builder-view.mjs');
+        if(active())showVaspNeb(document,{save:(name,zip)=>saveStructureZip(name,zip,'neb')});
+    });
+}
+function openVaspThermalView(active=()=>true){
+    return task(async()=>{
+        const {showVaspThermal}=await import('/structure/vasp-thermal-view.mjs');
+        if(active())showVaspThermal(document,{save:saveLocalDat});
+    });
+}
+function openArtifactHandoff(active=()=>true){
+    return task(async()=>{
+        const {showArtifactHandoff}=await import('/structure/artifact-handoff-view.mjs');
+        if(active())showArtifactHandoff(document,{saveZip:(name,blob)=>saveStructureZip(name,blob,'handoff')});
+    });
+}
+function openReactionFreeEnergy(active=()=>true){
+    return task(async()=>{
+        const {showReactionFreeEnergy}=await import('/structure/reaction-free-energy-view.mjs');
+        if(active())showReactionFreeEnergy(document,{save:saveLocalDat});
+    });
+}
+async function openGeneratedStructure({frame,source:origin},active=()=>true){
+    if(!active()||!frame?.atoms?.length||frame.atoms.some(a=>a.occupancy!==undefined&&a.occupancy!==1))return false;
+    const {mountWorkbench}=await import('/structure/workbench.mjs');
+    if(!active())return false;
+    disposeStructurePage();
+    const cod=typeof origin?.id==='string'&&/^\d{7}$/.test(origin.id) ? origin.id : '';
+    const p=cod?'/COD-'+cod+'.vasp':'/new-structure.vasp',session={server:'local:generated-structure',path:p,abort:new AbortController(),transient:true};
+    structureSession=session;page='structure';nav();
+    const host=document.createElement('div'),app=$('#app');
+    app.replaceChildren(host);
+    const getFrame=index=>{
+        if(index!==0||structureSession!==session)throw new DOMException('当前结构已关闭。','AbortError');
+        return structuredClone(frame);
+    };
+    const saveZip=(name,bytes,kind)=>structureSession===session ? saveStructureZip(name,bytes,kind) : {cancelled:true};
+    try{
+        session.unmount=mountWorkbench(host,{path:p,source:{format:'poscar',count:1,trajectory:false,getFrame,units:'angstrom'},
+            offline:true,initialDraft:true,onClose:leaveStructure,
+            onExport:async data=>{
+                if(data.destination!=='local')return {cancelled:true};
+                const snapshot=session.unmount?.currentFrame?.();
+                const payload=cod&&data.extension==='.cif'&&typeof data.text==='string'?{...data,text:'# COD '+cod+' — edited/exported by MatHPC Workbench\n'+data.text}:data;
+                const result=await saveStructureFile(session,payload);
+                if(result&&!result.cancelled&&snapshot&&['.vasp','.poscar','.cif','.xyz','.pdb','.data'].includes(data.extension))
+                    session.savedFrame=snapshot;
+                return result;
+            },
+            onExportImage:data=>saveStructureView(session,data),onChart:data=>saveAnalysisGraphic(session,data),
+            onExportAnalysis:(kind,text)=>saveStructureAnalysis(session,kind,text),
+            onExportMsd:text=>saveStructureAnalysis(session,'msd',text),
+            onExportAdsorption:(name,bytes)=>saveZip(name,bytes,'adsorption'),
+            onExportDefects:(name,bytes)=>saveZip(name,bytes,'defect'),
+            onExportRecipes:(name,bytes)=>saveModelingArtifact(session,name,bytes),
+            onExportWaterReport:(name,bytes)=>saveModelingArtifact(session,name,bytes),
+            onNebBuilder:()=>openVaspNebBuilder(()=>structureSession===session),
+            onVaspThermal:()=>openVaspThermalView(()=>structureSession===session)});
+        return true;
+    }catch(error){if(structureSession===session)leaveStructure(true);throw error;}
+}
+function openNewStructureDialog(active=()=>true,browseCod=false){
+    return task(async()=>{
+        const {openNewStructure}=await import('/structure/new-structure-dialog.mjs');
+        if(active())openNewStructure({doc:document,browseCod,open:payload=>openGeneratedStructure(payload,active),save:(name,bytes)=>saveLocalDat(name,new TextDecoder('utf-8',{fatal:true}).decode(bytes))});
+    });
+}
 let localRender=0;
 async function renderLocal(pickNow) {
     const stamp=++localRender;
@@ -3575,8 +3765,18 @@ async function renderLocal(pickNow) {
     try {
         const {mountLocalWorkspace}=await import('/structure/local-workspace.mjs');
         if (page!=='local' || stamp!==localRender) return;
-        mountLocalWorkspace(app,{state:localState,pick:window.rdtNative?.pickLocal,rpc,size,join,summary:openCaseSummary,
+        mountLocalWorkspace(app,{state:localState,pick:window.rdtNative?.pickLocal,pickNow,rpc,size,join,summary:openCaseSummary,
             timeline:openCaseTimeline,campaign:openCampaign,spectra:openMaterialsDirectory,
+            stitch:()=>task(async()=>{
+                const {showTrajectoryStitch}=await import('/structure/trajectory-stitch-view.mjs');
+                if(page!=='local' || stamp!==localRender)return;
+                showTrajectoryStitch(document,{save:downloadStructureBlob});
+            }),
+            neb:()=>openVaspNebBuilder(()=>page==='local' && stamp===localRender),
+            thermal:()=>openVaspThermalView(()=>page==='local' && stamp===localRender),
+            artifactHandoff:()=>openArtifactHandoff(()=>page==='local' && stamp===localRender),
+            newStructure:()=>openNewStructureDialog(()=>page==='local' && stamp===localRender),
+            reaction:()=>openReactionFreeEnergy(()=>page==='local' && stamp===localRender),
             saveChart:graphic=>saveLocalFigure('table',graphic),
             structureFormat,electronicSource,phononSource,spectraFamily,isVaspOutput,isCp2kInput,cp2kExtraKind,
             open:async (kind,server,file)=>{
@@ -3594,7 +3794,6 @@ async function renderLocal(pickNow) {
                 }
                 if (kind==='structure') return openStructureFromFiles(server,file,structureFormat(file));
             }});
-        if (pickNow==='files' || pickNow==='folder') app.querySelector(pickNow==='files' ? '#localFiles' : '#localFolder')?.click();
     } catch (err) {if (page==='local') toast(err.message);}
 }
 function loadRecognizedFile(id,p,run=action=>action()) {
@@ -4107,6 +4306,27 @@ function dismissPreparedTransfer(id) {
     if (t && t.status === 'prepared') liveTransfers.delete(id);
 }
 
+function transferGuidance(t){
+    if(transferRequests.has(t.id) || transferCancelRequests.has(t.id))return '正在处理请求，按钮暂不可用。请等待状态更新。';
+    if(t.status==='paused')return t.cleanup?'目标文件可能已保存，不能续传。请先核对目标目录，再清理临时副本和续传记录。':'点「校验并续传」核对源文件和已传部分的 SHA-256。若不一致，请检查源文件后重新传输。';
+    if(t.status==='prepared' && t.method==='drag')return '本地副本已就绪。请回到「文件」再次拖动，选择保存位置。';
+    if(t.status!=='running' || t.method==='drag')return '';
+    switch(t.phase){
+        case 'single':return '本次下载没有续传记录，无法暂停。取消后需重新下载。';
+        case 'prefix':return '正在核对已传部分。校验通过后才会继续复制。';
+        case 'verify':case 'sftp-check':return '进度条只显示已传字节。即使达到 100%，也要等待校验和保存完成。';
+        case 'publish':return '正在保存已校验的文件，暂不能暂停或取消。请等待完成记录。';
+        case 'source':return '正在核对源文件，进度条可能暂时不动。请等待校验完成。';
+        default:return t.canPause?'可暂停后再校验续传。取消与暂停不同，不会保留可续传进度。':t.method==='regular'?'当前没有可用的续传点，暂不能暂停。请等待状态更新。':'';
+    }
+}
+function refreshTransferGuidance(card,t){
+    const note=card?.querySelector('[data-transfer-note]');
+    if(!note)return;
+    const message=transferGuidance(t);
+    if(note.textContent!==(window.rdtLocale?.text?.(message) ?? message))note.textContent=message;
+    note.hidden=!message;
+}
 function transferPercent(t) {
     if (!(t.total > 0)) return null;
     return Math.max(0, Math.min(100, Math.round((t.done || 0) / t.total * 100)));
@@ -4130,6 +4350,7 @@ function updateTransferCard(t){
         !!card.querySelector('.pbar')!==(t.total>0) || t.phase==='publish')return false;
     const pct=transferPercent(t);
     card.querySelector('[data-progress-text]').textContent=transferState(t);
+    refreshTransferGuidance(card,t);
     card.querySelector('[data-progress-size]').textContent=size(t.done||0)+(t.total>0?' / '+size(t.total):'');
     if(pct!=null){
         card.querySelector('.pbar').setAttribute('aria-valuenow',String(pct));
@@ -4144,6 +4365,7 @@ async function requestTransfer(t,action){
         '确定删除服务器上的上传临时副本和本机续传记录？源文件和已完成的文件将保留。':
         '确定删除本机的下载临时副本和续传记录？源文件和已完成的文件将保留。')+'\n'+sname(t.server)+' · '+t.name))return;
     transferRequests.set(t.id,action);
+    refreshTransferGuidance($('#trBody')?.querySelector('[data-tid="'+CSS.escape(t.id)+'"]'),t);
     document.querySelectorAll('[data-tid="'+CSS.escape(t.id)+'"] button').forEach(b=>b.disabled=true);
     try{
         await rpc(action,{id:t.id,server:t.server});
@@ -4161,6 +4383,7 @@ function transferCard(t) {
     // A drag transfer is staged locally first, then handed to the shell.
     const verb = t.direction === 'upload' ? '上传' : (t.method === 'drag' ? '准备拖出' : '下载');
     const state=transferState(t);
+    const note=transferGuidance(t);
     const bar = pct === null ? '' : `<div class="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><div class="pfill" style="width:${pct}%"></div></div>`;
     const hint = t.method === 'drag' && t.status === 'running'
         ? '<p class="muted">拖动前需要先有本地副本，正在后台准备；同一文件准备过之后，再次拖动即可立即开始。</p>' : '';
@@ -4169,7 +4392,7 @@ function transferCard(t) {
       <p class="path" data-rdt-verbatim>${esc(sname(t.server))} · ${esc(t.remote || '')}</p>
       ${bar}
       <p class="muted"><span data-progress-size>${size(t.done || 0)}${t.total>0?' / '+size(t.total):''}</span>${t.path?'<br><span>本地</span> · <span data-rdt-verbatim>'+esc(t.path)+'</span>':''}</p>${hint}
-      ${t.status==='paused'?'<p class="transfer-note">'+esc(t.cleanup?'请先核对目标文件，清理仅涉及临时副本。':'恢复前会核对源文件和已传部分的 SHA-256。重名时自动编号。')+'</p>':''}
+      <p class="transfer-note" data-transfer-note${note?'':' hidden'}>${esc(note)}</p>
       ${t.error?'<p class="transfer-warning">'+esc(t.error)+'</p>':''}
       ${t.status==='paused' && t.sha256?'<p class="transfer-sum" data-rdt-verbatim>SHA-256 · '+esc(t.sha256)+'</p>':''}
       <div class="toolbar transfer-actions"></div>
@@ -4302,12 +4525,13 @@ function transfersPage() {
             const cancel = document.createElement('button');
             cancel.className = 'danger small';cancel.dataset.glyph='close';
             cancel.disabled = transferCancelRequests.has(t.id) || transferRequests.has(t.id);
-            cancel.textContent = cancel.disabled ? '正在取消…' : '取消';
+            cancel.textContent = transferCancelRequests.has(t.id) ? '正在取消…' : '取消';
             cancel.onclick = async () => {
                 if (transferCancelRequests.has(t.id)) return;
                 transferCancelRequests.add(t.id);
                 cancel.disabled = true;
                 cancel.textContent = '正在取消…';
+                refreshTransferGuidance(card,t);
                 try {
                     await rpc(t.direction === 'upload' ? 'cancelUpload' : 'cancelDownload', {id: t.id});
                     toast('已请求取消：' + (t.name || ''));
@@ -4531,12 +4755,28 @@ async function jobUsage(srvId, kind, start, end) {
     schedulerNotes(target,parsed);
 }
 
+function jobGuidance(kind,state,work,out){
+    const {queued,paused,occupied,ended,cancel}=rdtScheduler.status(kind,state);
+    let hint;
+    if(queued)hint='作业仍在等待调度。先看队列或等待原因，目录里的旧日志不代表本次进度。';
+    else if(paused || (kind==='slurm' && state==='STOPPED'))hint='作业处于挂起状态。先核对调度器状态，不要根据旧日志重复提交。';
+    else if(ended)hint='调度器记录已结束，不能再取消。请核对退出码和本次日志中的收敛信息。';
+    else if(occupied && !cancel)hint='作业正在收尾，不提供取消操作。稍后查询历史作业，核对最终状态。';
+    else if(occupied)hint='调度器已分配资源。请核对本次日志的更新时间和计算步，不能只看运行时长。';
+    else hint=cancel?'请核对调度器原始输出和本次计算日志。':'调度状态尚未确认，不提供取消操作。请刷新作业列表并核对调度器原始输出。';
+    const folder=work?.startsWith('/'), output=out?.startsWith('/') && !out.includes('%');
+    if(!folder && !output)return [hint,'工作目录和输出路径不完整。请从「文件」进入计算目录查看日志。'];
+    if(!folder)return [hint,'未返回工作目录的绝对路径。请从「文件」定位计算目录。'];
+    if(!output)return [hint,'输出路径不完整，无法直接查看。请点「打开工作目录」查找日志。'];
+    return [hint];
+}
 function jobsPage() {
     $('#app').innerHTML = title('Slurm · PBS','我的作业',db.servers.length?'':'<button id="jobAdd" data-glyph="plus">添加服务器</button>') + `
       <div class="rdt-jobs">
         <div class="rdt-job-forms">
           <section class="card rdt-job-source">
             <h2 data-glyph="server">作业查询</h2>
+            <p class="muted" id="jobQueryHint">${db.servers.length?'队列显示调度状态，不代表计算收敛。点「详情 / 操作」核对本次输出。':'尚未添加服务器。先点「添加服务器」，再查询作业或统计核时。'}</p>
             <div class="rdt-job-inputs">
               <div><label for="jobServer">服务器</label><select id="jobServer"></select></div>
               <div><label for="scheduler">调度系统</label><select id="scheduler"><option value="slurm">Slurm</option><option value="pbs">PBS</option></select></div>
@@ -4569,7 +4809,9 @@ function jobsPage() {
     if(!db.servers.length){
         $('#jobAdd').onclick=()=>editServer();
         $('#jobServer').append(new Option('请先添加服务器',''));
-        for(const b of document.querySelectorAll('.rdt-job-forms button'))b.disabled=true;
+        for(const b of document.querySelectorAll('.rdt-job-forms button')){
+            b.disabled=true;b.setAttribute('aria-describedby','jobQueryHint');
+        }
     }
     $('#jobFlow').onclick=()=>{
         const id=$('#jobServer').value;
@@ -4604,7 +4846,11 @@ function jobsPage() {
         const b=document.createElement('button');
         b.dataset.glyph='right';b.textContent='详情 / 操作';
         if(rdtScheduler.actionable(kind,job))b.onclick=()=>jobDetail(server,kind,job,name);
-        else {b.disabled=true;b.textContent='组合任务';b.title='请使用单个作业号查看详情。';}
+        else {
+            const reason=document.createElement('p');
+            reason.className='muted';reason.textContent='组合任务不能直接操作。请在列表中选择单个作业号。';card.append(reason);
+            b.disabled=true;b.textContent='组合任务';b.title=reason.textContent;
+        }
         card.append(b);
         return card;
     }
@@ -4732,8 +4978,8 @@ function jobsPage() {
         const result=await queryJobs('jobs',id,kind);
         if (!result) return;
         const {target,r}=result; target.innerHTML=''; $('#jobsSummary').innerHTML='';
-        if (!r.text.trim()) { target.textContent = '没有查询到排队或运行中的作业'; return; }
-        if(kind==='pbs')return showPbsJobs(target,r.text,id,'没有查询到排队或运行中的作业');
+        if (!r.text.trim()) { target.textContent = '当前队列未返回作业。可查询历史作业，核对退出码和本次输出。'; return; }
+        if(kind==='pbs')return showPbsJobs(target,r.text,id,'当前队列未返回作业。可查询历史作业，核对退出码和本次输出。');
         const parsed=rdtScheduler.parse(r.text,kind);
         const tasks=parsed.rows.map(a=>{
             const {queued,occupied}=rdtScheduler.status(kind,a[2]);
@@ -4790,7 +5036,7 @@ function parseScontrolLine(text) {
 function jobOutputPaths(kind,text,start) {
     if (kind!=='pbs') {
         const {map}=parseScontrolLine(text);
-        return {start,work:map.WorkDir,out:map.StdOut,state:map.JobState};
+        return {start,schedulerText:text,work:map.WorkDir,out:map.StdOut,state:map.JobState};
     }
     // qstat wraps long attribute values, including Variable_List and paths.
     const flat=text.replace(/\r/g,'').replace(/\n[ \t]+(?![ \t]|\w[\w.-]*\s+=\s+)/g,'');
@@ -4798,7 +5044,7 @@ function jobOutputPaths(kind,text,start) {
         flat.match(/^\s*init_work_dir\s*=\s*(.+)$/mi)?.[1]?.trim();
     const raw=flat.match(/^\s*Output_Path\s*=\s*(.+)$/mi)?.[1]?.trim();
     const out=raw?.replace(/^[^/]*:\//,'/');
-    return {start,work,out,state:text.match(/^\s*job_state\s*=\s*(\S+)/mi)?.[1]};
+    return {start,schedulerText:text,work,out,state:text.match(/^\s*job_state\s*=\s*(\S+)/mi)?.[1]};
 }
 function jobDetail(id, kind, job, name) {
     task(async () => {
@@ -4808,14 +5054,14 @@ function jobDetail(id, kind, job, name) {
         const details=jobOutputPaths(kind,text,res.startMillis);
         let unmountProgress;
 
-        sheet('<div id="jobActions" class="toolbar"></div><div id="jobProgress"></div><div id="jobGrouped"></div><p class="muted">调度器原始输出：</p><pre id="jobRaw" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto"></pre>',()=>unmountProgress?.());
+        sheet('<div id="jobActions" class="toolbar"></div><div id="jobGuidance"></div><div id="jobProgress"></div><div id="jobGrouped"></div><p class="muted">调度器原始输出：</p><pre id="jobRaw" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto"></pre>',()=>unmountProgress?.());
         $('#sheetTitle').textContent = (window.rdtLocale?.language==='en' ? 'Job ' : '作业 ') + job;
         $('#sheetTitle').dataset.glyph='jobs';
         const host=$('#jobProgress');
         renderJobDetails(text,details);
         import('/structure/job-progress.mjs').then(({mountJobProgress})=>{
             if (!host.isConnected) return;
-            unmountProgress=mountJobProgress(host,{server:id,join,rpc,structureWorker,initial:details,
+            unmountProgress=mountJobProgress(host,{server:id,join,rpc,structureWorker,scheduler:kind,jobId:job,initial:details,
                 inspect:({folder,name,engine})=>{closeSheet();openCaseTimeline(id,folder,{name,engine,diagnose:true});},
                 refresh:async signal=>{
                     const reply=await rpc('jobDetail',{server:id,scheduler:kind,id:job},signal);
@@ -4831,6 +5077,9 @@ function jobDetail(id, kind, job, name) {
         function renderJobDetails(text,{work,out,start,state}) {
             $('#jobGrouped').replaceChildren();
             $('#jobActions').replaceChildren();
+            $('#jobGuidance').replaceChildren(...jobGuidance(kind,state,work,out).map(text=>{
+                const p=document.createElement('p');p.className='muted';p.textContent=text;return p;
+            }));
             $('#jobRaw').textContent=text;
             if (kind !== 'pbs') {
                 const parsed = parseScontrolLine(text);
@@ -4885,7 +5134,7 @@ function jobDetail(id, kind, job, name) {
             function add(label,fn) {
                 const b=document.createElement('button');
                 b.textContent=label;b.onclick=fn;
-                b.dataset.glyph=({'关注作业':'star','取消关注':'saved','打开工作目录':'folderOpen','查看输出':'chart','算例时间线':'history','取消作业':'stop'})[label];
+                b.dataset.glyph=({'关注作业':'star','取消关注':'saved','打开工作目录':'folderOpen','查看输出':'chart','算例时间线':'history','安全续算':'shield','Safe restart':'shield','取消作业':'stop'})[label];
                 if (label==='取消作业')b.className='danger';
                 $('#jobActions').appendChild(b);
             }
@@ -4905,6 +5154,11 @@ function jobDetail(id, kind, job, name) {
                 const event={type:'observed',job,scheduler:kind,name:file,state,start};
                 import('/structure/case-ledger.mjs').then(m=>m.recordCase(localStorage,id,folder,event)).catch(()=>{});
                 add('算例时间线',()=>{closeSheet();openCaseTimeline(id,folder,event);});
+                if(file) add(window.rdtLocale?.language==='en'?'Restart preview':'续算预演',()=>
+                    workspaceCaseApi(id,folder).restartPreview({name:file,job,state,start,scheduler:kind,active:()=>host.isConnected}));
+                if(kind==='slurm'&&/^[1-9]\d{0,14}$/.test(String(job))&&/^(?:TIMEOUT|FAILED|CANCELLED|PREEMPTED|NODE_FAIL|OUT_OF_MEMORY)$/.test(String(state)))
+                    add(window.rdtLocale?.language==='en'?'Safe restart':'安全续算',()=>
+                        workspaceCaseApi(id,folder).restartPreview({name:'OUTCAR',engine:'VASP',scheduler:'slurm',job:String(job),state,start,restartAllowed:true,active:()=>host.isConnected}));
             }
             if (out && out.startsWith('/') && !out.includes('%')) add('查看输出', () => { closeSheet(); openFile(id, out); });
             if(rdtScheduler.status(kind,state).cancel)add('取消作业',event=>{
@@ -4990,6 +5244,7 @@ function editorSheet(id,p,r){
 }
 function settings() {
     $('#app').innerHTML = title('MatHPC Workbench', '设置', '<button id="addSettings" data-glyph="plus" class="primary">添加服务器</button>') + rdtPreferences.settings(db);
+    rdtPreferences.bindRelease?.();
     window.rdtQuick.settings($('#rdtReduceMotion'));
     if (window.rdtNative?.setUiScale) {
         const row=document.createElement('div');
@@ -5782,6 +6037,7 @@ task(async () => {
     try {spectraFamily=(await import('/structure/spectra-core.mjs')).resultFamily;}
     catch { /* The text preview remains available in a partial installation. */ }
     appVersion = /^\d+\.\d+\.\d+$/.test(db.appVersion ?? '') ? db.appVersion : '';
+    if (!detachedStructure) rdtPreferences.startReleaseChecks?.(toast);
     configureDesktopWatches();
     if (detachedStructure) {
         document.body.classList.add('rdt-structure-window');

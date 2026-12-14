@@ -29,11 +29,10 @@ export function networkInspection(kit,{jump,setMap,selectMany,selected,save}){
     const life=tag('lifetime',box('ne-stats'));
     const rates=tag('rates',tip(''));
     const eventSelect=choice('event-index',[]);
-    const eventBox=box('ne-section',row(form('元素对',eventPair),form('事件类型',type)),
+    const eventBox=box('ne-section',row(form('元素对',eventPair),form('事件类型',type,'寿命仅统计两端都观察到的完整区间。频率按扫描跨度计算，寿命和频率随采样间隔改变。')),
         life,rates,form('事件帧',eventSelect),row(back,next),near,
         row(act('events-dat','事件 DAT',()=>save('events',eventPair.value,type.value)),
-            act('lifetimes','键寿命 DAT',()=>save('lifetimes',eventPair.value))),
-        tip('寿命仅统计两端都观察到的完整区间。频率按扫描跨度计算，寿命和频率随采样间隔改变。'));
+            act('lifetimes','键寿命 DAT',()=>save('lifetimes',eventPair.value))));
     const warning=tag('map-note',tip(''));
     const summary=tag('counts',box('ne-stats'));
     const title=tag('focus',el('strong','ne-title'));

@@ -58,10 +58,10 @@ export function alignMovieFrame(ref,f,assumeOrder){
 }
 
 export function movieScene(source,base,config){
-    const {range,edges,keepOnly=false,section,plane,cutoffs,uniform,mic,bondKey,hidden,outside,wet}=config;
+    const {range,edges,keepOnly=false,section,plane,cutoffs,uniform,mic,bondMode,bondKey,hidden,outside,wet}=config;
     const frame=config.wrap&&source.cell&&knownPeriodicAxes(source).some(Boolean)?wrapPeriodic(source).frame:source;
-    const {bonds,issue}=base.renderMode==='ball-stick'?findBonds(frame,cutoffs,mic,uniform):{bonds:[]};
-    if(issue&&issue!=='units'&&issue!=='elements')throw Error('bonds');
+    const {bonds,issue}=base.renderMode==='ball-stick'?findBonds(frame,cutoffs,mic,uniform,bondMode):{bonds:[]};
+    if(issue&&!['units','elements','topology','coincident'].includes(issue))throw Error('bonds');
     const outsideMask=createPeriodicVisibility();
     outsideMask.setFrame(frame);outsideMask.restore(outside);
     const filter=frame.cell?outsideMask.view(keepOnly):null;

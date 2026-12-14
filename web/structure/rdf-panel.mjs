@@ -1,4 +1,5 @@
 import {paintChart,bindCurveReadout,curveLegend,seriesColor} from './msd-panel.mjs';
+import {researchUI} from './research-ui.mjs';
 import {mountFigureExport} from './analysis-figure.mjs';
 import {mountAnalysisLayout} from './analysis-layout.mjs';
 import {mountAnalysisPresets,captureFields,applyFields} from './analysis-presets.mjs';
@@ -9,6 +10,7 @@ import {lammpsAtomGroup} from './lammps-columns.mjs';
 const modes={bulk:'三维周期 RDF',plane:'二维平面投影 RDF',counts:'每个中心的距离计数'};
 
 export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,run,cancel,save,saveChart,selection,frame,originalLabel,lammps=false}) {
+    const {tr}=researchUI(doc);
     const panel = el('details','swb-rdf');
     const title = el('summary','','径向分布与配位统计 (RDF)');
     const badge = cardStatus(title,el);
@@ -34,7 +36,8 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
     const typeField=lammps && field('类型对（中心/邻居）',typePairs,'例如 1/2, 1/1。使用 dump 中的 type 或 typelabel，标签区分大小写。');
     if (lammps) controls.append(field('分组依据',basis),typeField);
     controls.append(elementField,
-        field('最大半径',range,'长度采用当前结构单位。周期体系中须小于最短周期晶面间距的一半。'),
+        field('最大半径',range,()=>tr('长度采用当前结构单位。周期体系中须小于最短周期晶面间距的一半。变胞轨迹按所选帧中最小的上限检查。',
+            'Use the current length unit. The radius must be less than half the shortest periodic plane spacing. For variable cells the smallest limit across selected frames applies.')),
         field('分箱数',bins,'将半径范围划分成等宽小段。'),
         field('配位截断',cutoff,'按此半径统计每个中心的配位数。'),
         field('统计方式',mode,'三维 RDF 适用于三个周期方向的体相；二维 RDF 在两个周期轴张成的平面上投影距离。距离计数适用于团簇或需保留三维距离的薄膜。'));
@@ -87,6 +90,7 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
     const dialog = el('dialog','swb-result-dialog');
     const heading = el('header','swb-toolbar');
     heading.append(el('h3','','RDF 与配位统计'),button('关闭 RDF 图表',() => dialog.close()));
+    help.add(heading.firstElementChild,()=>tr('可点图选择新的配位截断距离，或使用第一谷。','Click the plot to select a coordination cutoff or use the first minimum.'));
     const plot = el('canvas','swb-msd-chart'); plot.setAttribute('aria-label','径向分布曲线');
     const legend = el('div','swb-msd-selection');
     const conditions = el('p','swb-hint'), readings = el('p','swb-hint swb-msd-readout');
@@ -160,8 +164,8 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
             radiusHint.textContent = frame?.() ? '当前帧没有可用于估算半径上限的周期轴。请先确认周期边界。' : '';
             return;
         }
-        radiusHint.textContent = '当前帧上限 '+number(limit)+' '+(frame().units === 'angstrom' ? 'Å' : '原始长度单位')+
-            (range.valueAsNumber > limit ? ' · 输入半径超过当前帧上限。' : ' · 变胞轨迹按所选帧中最小的上限检查。');
+        radiusHint.replaceChildren(el('span','','当前帧上限'),' '+number(limit)+' ',el('span','',frame().units === 'angstrom' ? 'Å' : '原始长度单位'));
+        if (range.valueAsNumber > limit) radiusHint.append(el('span','',' · 输入半径超过当前帧上限。'));
     }
     plot.addEventListener('click',event => {
         if (!geometry || !result || running) return;
@@ -230,7 +234,7 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
                 const option = el('option','',row.label); option.value = row.label; return option;
             }));
             if (selected.has(previous)) shellCurve.value = previous;
-            cutoffStatus.textContent = '配位截断 '+number(result.cutoff)+' '+result.units+'。可点图选择新的距离，或使用第一谷。';
+            cutoffStatus.replaceChildren(el('span','','配位截断'),' '+number(result.cutoff)+' '+result.units);
             legend.replaceChildren(...curveLegend({el,input,field},result.series.map(row=>({key:row.label,label:row.label})),selected,repaint));
             conditions.textContent = (originalLabel?.() ?? '原始轨迹')+' · 第 '+(result.start+1)+'–'+(result.end+1)+' 帧 · 每 '+result.stride+' 帧采样 · '+modes[result.mode]+
                 ' · 最大半径 '+number(result.range)+' '+result.units+' · '+result.bins+' 箱 · 截断 '+number(result.cutoff)+' '+result.units;

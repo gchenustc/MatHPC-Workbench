@@ -2,7 +2,7 @@ import {imagePosition} from './visual/bonds.mjs';
 
 // Separate read-only overlays keep analysis marks out of structural selections,
 // undo records, atom tables, supercell creation and coordinate exports.
-export function mountSpectraLink({doc,root,api,el,button,active,getPick,prepare,refresh}){
+export function mountSpectraLink({doc,root,api,el,button,help,active,getPick,prepare,refresh}){
     if(!api)return;
     const panel=el('details','swb-spectra');
     const tag=el('p','swb-hint');
@@ -29,8 +29,9 @@ export function mountSpectraLink({doc,root,api,el,button,active,getPick,prepare,
         });
         b.dataset.spectrum=family;controls.append(b);
     }
-    panel.append(el('summary','','成键、能带与热力学'),
-        el('p','swb-hint','读取同目录结果，或用内置算法计算。可先点选一根键，再打开 COHP 查看对应曲线。标记只影响显示。'),controls,tag,clear);
+    const title=el('summary','','成键、能带与热力学');
+    help?.add(title,'读取同目录结果，或用内置算法计算。可先点选一根键，再打开 COHP 查看对应曲线。标记只影响显示。');
+    panel.append(title,controls,tag,clear);
     function visual({frame,preview,moved,shownAtom}){
         if(mark&&mark.frame!==active())mark=null;
         clear.hidden=!mark;

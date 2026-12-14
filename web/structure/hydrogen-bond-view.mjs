@@ -5,7 +5,7 @@ import {paintOutcarPlot,plotColors} from './vasp-output-plot.mjs';
 const fmt=n=>Number(n.toPrecision(6));
 const elements=value=>[...new Set(value.split(/[\s,，]+/).filter(Boolean).map(symbol=>elementStyle(symbol).symbol))];
 
-export function mountHydrogenBonds({doc,el,button,field,input,frame,available,trajectory,read,save,onDisplay,focus,center}) {
+export function mountHydrogenBonds({doc,el,button,field,input,help,frame,available,trajectory,read,save,onDisplay,focus,center}) {
   const panel=el('details','swb-tool-card'), display=input('checkbox'), periodic=input('checkbox',{checked:true});
   const control=(value,max,min=.1)=>input('number',{value,max,min,step:'any'});
   const donor=input('text',{value:'N O F'}),acceptor=input('text',{value:'N O F'}),exclude=input('text',{placeholder:'用空格分隔'});
@@ -31,7 +31,9 @@ export function mountHydrogenBonds({doc,el,button,field,input,frame,available,tr
   const grid=(...items)=>{const box=el('div','swb-toolbar');box.append(...items);return box;};
   const exportFrame=button('导出当前帧氢键 DAT',()=>void write(false)), exportStats=button('导出轨迹氢键 DAT',()=>void write(true));
   const run=button('统计轨迹氢键',()=>void compute()),cancel=button('取消统计',()=>controller?.abort(Error('已取消氢键统计。')));
-  panel.append(el('summary','','氢键分析'),
+  const title=el('summary','','氢键分析');
+  help.add(title,'按元素和几何筛选候选。请根据质子化状态调整受体；两个可能的供体距离相差不足 0.05 Å 时跳过该氢。');
+  panel.append(title,
     grid(field('显示氢键虚线',display,'从氢原子连到受体。显示的虚线也会随结构图导出。'),
       field('使用已知周期边界',periodic,'仅使用已确认的周期轴。受体在邻胞时，虚线延伸到对应镜像。'),
       field('氢键线颜色',color),field('氢键线宽',width)),
@@ -40,7 +42,6 @@ export function mountHydrogenBonds({doc,el,button,field,input,frame,available,tr
       field('排除受体原子 ID',exclude,'用空格或逗号分隔。例如可排除特定质子化位点。')),
     grid(field('D–H 上限（Å）',dh),field('H···A 上限（Å）',ha),field('D···A 上限（Å）',da),
       field('D–H···A 最小角（°）',angle,'角度以氢原子为顶点，180° 表示供体、氢、受体排成直线。')),
-    el('p','swb-hint','按元素和几何筛选候选。请根据质子化状态调整受体；两个可能的供体距离相差不足 0.05 Å 时跳过该氢。'),
     status,records,grid(exportFrame));
   if (trajectory) {
     trajectoryControls.append(el('summary','','轨迹占据率与氢键数'),

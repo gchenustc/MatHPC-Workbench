@@ -43,6 +43,7 @@
         jobs:['查看队列、历史与核时','Queue, history and core hours','作业 调度器 核时 时间 slurm pbs jobs queue'],
         terminal:['使用 SSH 命令行','SSH command line','终端 命令行 shell terminal ssh'],
         transfers:['跟踪传输与校验续传','Transfer activity and verified resume','上传 下载 传输 续传 校验 transfer resume download upload'],
+        features:['浏览功能简介和使用入口','Browse tools and where to start','功能 简介 指南 工具 features guide directory catalog'],
         settings:['服务器、主题、语言与缩放','Servers, theme, language and scaling','偏好 设置 添加服务器 登录 主题 语言 缩放 动画 备份 language server theme scale animation settings']
     };
     let config;
@@ -62,6 +63,10 @@
             ['#logs .rdt-case-open','cube','打开算例主页','Open case','浏览该算例的文件','Browse this case','case 主页'],
             ['#localFiles','fileAdd','选择本地文件','Choose files','结构、输出、图包或数值表','Structure, output, plot package or data table','local plot .mathpc.zip'],
             ['#localFolder','folderOpen','选择算例目录','Choose a folder','同时读取配套文件','Open associated files together','folder 关联'],
+            ['#localReactionFreeEnergy','chart','CO₂RR 反应自由能图','CO₂RR free-energy diagram','核对能量与电位后画反应台阶','Check energetics and potentials, then plot reaction steps','CO2RR CHE Gibbs RHE 自由能'],
+            ['#localStructureTools','cube','结构与轨迹','Structures and trajectories','新建结构，或打开已有文件','Create a structure or open an existing file','新建 打开 晶胞 晶体 VESTA create structure template trajectory'],
+            ['#localArtifactHandoff','folderOpen','算例产物交接','Calculation file handoff','检查来源和结构后另存 ZIP','Check source and structure before saving a ZIP','产物 交接 CONTCAR CHGCAR POSCAR DOS'],
+            ['#localTrajectoryStitch','layers','多段轨迹拼接','Stitch trajectories','预览接缝，保留原文件','Preview seams without touching source files','trajectory merge stitch 拼接'],
             ['#allFav','star','全部收藏','All favorites','查看已收藏的远程位置','View saved remote locations','常用目录 收藏'],
             ['#homeCustomize','sliders','调整概览顺序','Reorder overview','调整分组显示顺序','Change the section order','顺序'],
             ['#uiLanguage','language','界面语言','Language','简体中文和英文','Chinese and English','english 中文'],
@@ -77,12 +82,12 @@
                 else {node.scrollIntoView({block:'nearest'});node.focus();node.select?.();}
             },here);
         }
-        for(const id of ['home','local','files','jobs','terminal','transfers','settings']){
+        for(const id of ['home','local','files','jobs','terminal','transfers','features','settings']){
             if(config.page===id)continue;
             const entry=document.querySelector('#sidebar [data-nav="'+id+'"]');
             if(!entry)continue;
             const [zh,en,terms]=descriptions[id];
-            append(id,entry.textContent,entry.textContent,zh,en,terms,()=>config.navigate(id),tr('前往','Go to'));
+            append(id==='features'?'layers':id,entry.textContent,entry.textContent,zh,en,terms,()=>config.navigate(id),tr('前往','Go to'));
         }
         return items;
     }

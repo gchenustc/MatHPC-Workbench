@@ -2,7 +2,7 @@ import {mountAnalysisIndex} from './analysis-index.mjs';
 
 // One working surface per task. Preserve the underlying forms and their
 // listeners when switching pages (including long-running analyses).
-export function mountTaskDeck({el,button,shell,inspector,tabs,pages,tools,appearance,analysisGroups,analysisOverview,onChange}) {
+export function mountTaskDeck({el,button,shell,inspector,tabs,pages,tools,appearance,analysisGroups,analysisOverview,help,onChange}) {
   const nav=el('nav','swb-task-nav');
   nav.setAttribute('aria-label','当前任务');
   const options=new Map();
@@ -29,7 +29,7 @@ export function mountTaskDeck({el,button,shell,inspector,tabs,pages,tools,appear
       control.setAttribute('aria-controls',panel.id);
       // Summaries are headings in the focused layout. The tab strip or
       // analysis catalogue controls navigation, not a stack of accordions.
-      caption.tabIndex=-1;
+      caption.tabIndex=caption.classList.contains('swb-help-anchor')?0:-1;
       caption.addEventListener('click',event=>{
         if (event.target.closest('button,input,a,select')) return;
         event.preventDefault();
@@ -50,9 +50,13 @@ export function mountTaskDeck({el,button,shell,inspector,tabs,pages,tools,appear
   }
   const analysisPage=pages.find(([key])=>key==='analysis')[1];
   for(const group of analysisGroups)group.id=analysisPage.id+'-index-'+group.dataset.section;
-  const catalogue=mountAnalysisIndex({el,button,overview:analysisOverview,sections:analysisGroups,rows:byTab.get('analysis'),inspector});
+  const catalogue=mountAnalysisIndex({el,button,overview:analysisOverview,sections:analysisGroups,rows:byTab.get('analysis'),inspector,help});
+  help?.add(current,()=>{
+    const selected=byTab.get('analysis')?.find(row=>row.id===active.get('analysis'));
+    return selected ? help.description(selected.panel.firstElementChild)||catalogue.describe(selected.id) : '';
+  });
   if (appearance) {
-    appearance.firstElementChild.tabIndex=-1;
+    appearance.firstElementChild.tabIndex=appearance.firstElementChild.classList.contains('swb-help-anchor')?0:-1;
     appearance.firstElementChild.addEventListener('click',event=>{event.preventDefault();select('display','atoms');});
   }
   const currentTab=()=>pages[tabs.current()]?.[0];
@@ -66,6 +70,7 @@ export function mountTaskDeck({el,button,shell,inspector,tabs,pages,tools,appear
     if (analysis) {
       current.textContent=rows.find(t=>t.id===active.get(tab))?.name || '';
     }
+    help?.hide();
     shell.dataset.tab=tab;
     shell.dataset.current=active.get(tab) ?? '';
     inspector.scrollTop=0;

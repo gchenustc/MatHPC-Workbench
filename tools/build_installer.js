@@ -49,7 +49,17 @@ function manifest(root,prefix=''){
 function script(files,folder){
     assert(files.length,'Empty package');
     const dirs=new Set(),names=new Set();
-    for(const {key} of files){
+    for(const {key,src} of files){
+        // The generated install AND uninstall macros must never own mutable
+        // folders, even if a future builder passes files without manifest().
+        const name=key.toLowerCase();
+        assert(!/^(?:resources\/app\/)?(?:user[ -]?data|data|profiles?|projects?)(?:\/|$)/.test(name),
+            'User data in installer payload: '+key);
+        if(name.startsWith(runtime+'/')){
+            const part=name.slice(runtime.length+1);
+            assert(part==='version'||/^(?:build|lib|web|jre)\//.test(part),'Unmanaged runtime file: '+key);
+        }
+        assert.equal(path.basename(src),path.posix.basename(key),'NSIS source name does not match destination');
         assert(key.split('/').every(k=>k&&k!=='.'&&k!=='..'&&!/[\\:*?"<>|]|[ .]$/.test(k)),'Invalid component in '+key);
         assert(!names.has(key.toLowerCase()),'Duplicate file '+key);
         names.add(key.toLowerCase());
@@ -61,7 +71,17 @@ function script(files,folder){
     const orderedDirs=[...dirs].sort((a,b)=>a.split('/').length-b.split('/').length);
     const longest=Math.max(...files.map(f=>f.key.length));
     assert(longest<240,'Package path too long');
+    // Directly generated from the exact NSIS payload, not from a mutable
+    // directory scan on the client. Metadata files are handled separately.
+    const inventory='.mathpc-program-v1.json';
+    for(const reserved of [inventory,'.mathpc-install.ini','uninstall.exe'])
+        assert(!names.has(reserved),'Reserved setup path: '+reserved);
+    fs.writeFileSync(path.join(folder,inventory),JSON.stringify({
+        protocol:1,product:'MatHPC-Workbench',version,
+        files:files.map(({key,src,size})=>({path:key,size,sha256:digest(src)}))
+    }));
     const lines=[
+        '!define PROGRAM_LIST "'+inventory+'"',
         '!define APP_VERSION "'+version+'"',
         '!define APP_ICON "'+safe(path.join(ROOT,'web','interface','mathpc.ico'))+'"',
         '!define SIZE_KIB '+Math.ceil(files.reduce((n,f)=>n+f.size,0)/1024),
@@ -69,7 +89,7 @@ function script(files,folder){
         '!macro CheckDestinations'
     ];
     // Check parents first, including the data directory that setup never populates.
-    for(const key of [...orderedDirs,runtime+'/data',...files.map(f=>f.key),'Uninstall.exe','.mathpc-install.ini'])
+    for(const key of [...orderedDirs,runtime+'/data',...files.map(f=>f.key),'Uninstall.exe','.mathpc-install.ini',inventory])
         lines.push('  !insertmacro CheckLink "'+dest(key)+'"');
     lines.push('!macroend','!macro InstallFiles');
     let prev;

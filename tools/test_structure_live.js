@@ -2,6 +2,7 @@
 // Also accepts RDT_CHROMIUM. Uses only a loopback mock, synthetic files, and a temporary browser profile.
 // Set RDT_CP2K_ONLY=1 to exercise only the CP2K workflow.
 // Set RDT_LAMMPS_ONLY=1 to verify log import, data export and trajectory matching.
+// Set RDT_RELEASE_ABOUT_ONLY=1 to verify one-click updates with a mock native bridge.
 // Set RDT_RESPONSIVE_ONLY=1 to verify the desktop pages and scientific views at multiple viewport sizes and scales.
 // Set RDT_DOPING_ONLY=1 to verify the doping editor and capture its guide images.
 // Set RDT_SURFACE_ONLY=1 to verify slab modeling and capture its guide images.
@@ -313,7 +314,7 @@ function fixture() {
                     case 'prewarm': value = {}; break;
                     case 'favoriteStatus': value = { items: [] }; break;
                     case 'pollWatches': value = {watched: state.watched || []}; break;
-                    case 'transferSnapshot': value = { live: [] }; break;
+                    case 'transferSnapshot': value = transfer.snapshotQueue?.shift() ?? { live: [] }; break;
                     case 'transferHistorySnapshot': value = transfer; break;
                     case 'ptyOpen': value = {seq:1,data:'fixture@demo:~/fixture$ pwd\r\n/fixture\r\nfixture@demo:~/fixture$ '}; break;
                     case 'ptyRead': value = {alive:true,seq:1}; break;
@@ -324,6 +325,7 @@ function fixture() {
                     case 'jobHistory': value={text:'17300|finished-fixture|COMPLETED|0:0|00:30:00|compute|1|8|node01|00:00:00'};break;
                     case 'jobUsage': value={text:'17300|finished-fixture|COMPLETED|2026-12-01T00:00|2026-12-01T00:30|00:30:00|1|8|00:00:00'};break;
                     case 'jobDetail':
+                        if (process.env.RDT_WALLTIME_ONLY==='1') {value=require('./job-walltime-live.cjs').detail(args); break;}
                         if (process.env.RDT_PHASE3_ONLY==='1') {
                             value={text:args.scheduler==='pbs' ?
                                 'Job Id: 17012.demo\n    job_state = R\n    Output_Path = demo:/fixture/reference/OUTCAR\n    Variable_List = PBS_O_WORKDIR=/fixture/refe\n\trence,PBS_O_HOME=/fixture\n' :
@@ -484,7 +486,7 @@ function fixture() {
                 return;
             }
             const asset = pathname === '/' ? 'index.html' : pathname.slice(1);
-            if (req.method === 'GET' && /^(?:index\.html|desktop-refresh\.css|interface\/[a-z0-9_-]+\.(?:js|css)|i18n\/[a-z0-9_.-]+\.(?:js|json)|vendor\/[a-z0-9_.-]+\.(?:js|css)|structure\/(?:vendor\/moyo\/|visual\/)?[a-z0-9_.-]+\.(?:mjs|css|wasm|json))$/i.test(asset)) {
+            if (req.method === 'GET' && /^(?:index\.html|desktop-refresh\.css|interface\/[a-z0-9_-]+\.(?:js|mjs|css)|i18n\/[a-z0-9_.-]+\.(?:js|json)|vendor\/[a-z0-9_.-]+\.(?:js|css)|structure\/(?:vendor\/(?:moyo|spglib)\/|visual\/)?[a-z0-9_.-]+\.(?:mjs|css|wasm|json))$/i.test(asset)) {
                 const type = asset.endsWith('.css') ? 'text/css' : asset === 'index.html' ? 'text/html'
                     : asset.endsWith('.wasm') ? 'application/wasm' : asset.endsWith('.json') ? 'application/json' : 'application/javascript';
                 reply(res, type + '; charset=utf-8', await fs.readFile(path.join(web, asset)));
@@ -737,6 +739,9 @@ async function exercise(cdp, f) {
             tabs.every(tab=>tab.width>0 && tab.left>=tools.left && tab.right<=tools.right+1 && tab.bottom<innerHeight-100);
     })()`;
 
+    if (process.env.RDT_NEW_STRUCTURE_ONLY==='1') return require('./new-structure-live.cjs')({cdp,f,wait,nav,assert,click});
+    if (process.env.RDT_ARTIFACT_HANDOFF_ONLY==='1') return require('./artifact-handoff-live.cjs')({cdp,f,wait,nav,assert});
+    if (process.env.RDT_RELEASE_ABOUT_ONLY==='1') return require('./release-about-live.cjs')({cdp,f,wait,nav,assert});
     if (process.env.RDT_DESIGN_ONLY==='1') {
         f.files.set(outcarPath,testOutcar);f.files.set(cp2kLog,cp2kFiles[cp2kLog]);f.files.set(lammpsLog,lammpsTranscript);
         for (const [name,value] of Object.entries(electronicFiles)) f.files.set(name,value);
@@ -788,7 +793,7 @@ async function exercise(cdp, f) {
             await wait('file scope','document.querySelectorAll(".local-row").length===2');
             await click('#localFolder');await ready();
             if (process.env.RDT_PHASE3_ONLY==='1') {
-                await require(process.env.RDT_FLOWS_ONLY ? './workflows-live.cjs':'./research-live.cjs')({fs,path,assert,cdp,click,open,wait,screenshot,button,clickText,atomTableTab,setRanges,nav,
+                await require(process.env.RDT_WORKBENCH_TIPS_ONLY==='1' ? './workbench-tips-live.cjs' : process.env.RDT_RECIPE_REGIONS_ONLY==='1' ? './next-modeling/recipe-regions-live.cjs' : process.env.RDT_RESEARCH_EXTENSION_ONLY==='1' ? './research-extension-live.cjs' : process.env.RDT_REACTION_FREE_ENERGY_ONLY==='1' ? './reaction-free-energy-live.cjs' : process.env.RDT_WALLTIME_ONLY==='1' ? './job-walltime-live.cjs' : process.env.RDT_ADSORPTION_ENERGY_ONLY==='1' ? './adsorption-energy-live.cjs' : process.env.RDT_PHONON_MOVIE_ONLY==='1' ? './phonon-movie-live.cjs' : process.env.RDT_NEXT_MODELING_ONLY==='1' ? './next-modeling/modeling-acceptance-live.cjs' : process.env.RDT_MODELING_ONLY==='1' ? './structure-modeling-live.cjs' : process.env.RDT_UPGRADES_ONLY==='1' ? './upgrades-live.cjs' : process.env.RDT_FLOWS_ONLY ? './workflows-live.cjs':'./research-live.cjs')({fs,path,assert,cdp,click,open,wait,screenshot,button,clickText,set,atomTableTab,setRanges,nav,
                     demo,back,f,sid,refOutcar,outcarStep,testOutcar,cp2k:cp2kFiles[cp2kLog],lammps:lammpsTranscript});
                 return;
             }
@@ -3058,15 +3063,26 @@ async function exercise(cdp, f) {
         assert.equal(await cdp.eval(controlExpr('segment')+'.options.length'),1);
         assert.equal(await cdp.eval(controlExpr('record')+'.value'),'4');
         assert.equal(await cdp.eval(controlExpr('structure-segment')+'.value'),'');
+        f.files.set(lammpsPath,lammpsData.replace('2 atom types','2 atom types\n1 bonds\n1 bond types')+'\nBonds\n\n1 1 1 2\n');
         await associate('sample.data');
         await wait('static structure is shown as a reference',controlExpr('open-reference')+'?.disabled===false');
         await click(control('open-reference'));
         await wait('reference opens in the workbench','document.querySelector(".swb-status")?.textContent.includes("已打开 LAMMPS 参考结构")');
+        const bonds='.swb-bond-settings';
+        const bondSource=fieldIn(bonds,'键来源');
+        const labelCheck=fieldIn(bonds,'显示键长');
+        assert.equal(await cdp.eval(bondSource+'?.value'),'auto');
+        assert.equal(await cdp.eval(labelCheck+'?.checked'),true);
+        await wait('explicit bond drawn', 'document.querySelector(".swb-bond-status")?.textContent.includes("1 个文件键")');
+        await useField(bonds,'键来源','distance');
+        await wait('distance mode declines to guess missing units', 'document.querySelector(".swb-bond-status")?.textContent.includes("0 个推断键")');
+        await useField(bonds,'键来源','auto');
+        await wait('explicit bond restored on switching back', 'document.querySelector(".swb-bond-status")?.textContent.includes("1 个文件键")');
         await cdp.eval('leaveStructure()');
         await wait('all structure workers released','window.fixture.activeWorkers===0');
         assert.deepEqual(cdp.errors, []);
         assert.deepEqual(f.unexpected, []);
-        console.log('LAMMPS log, DAT and trajectory workflow passed');
+        console.log('LAMMPS log, DAT, trajectory and bond source workflow passed');
         return;
     }
     await wait('fixture homepage', '!!document.querySelector("#downloadsHome")');

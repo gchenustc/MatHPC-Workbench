@@ -1,6 +1,8 @@
 import {mountViewport} from './visual/viewport.mjs';
 import {add, sub, norm, nearestImageSolver, isAngstrom} from './visual/bonds.mjs';
 import {knownPeriodicAxes} from './geometry-edit.mjs';
+import {matchByElement,correspondenceRows} from './atom-correspondence.mjs';
+import {researchUI} from './research-ui.mjs';
 
 const A = '#65a8ff', B = '#fc9a63';
 const draftMarks={
@@ -11,7 +13,10 @@ const draftMarks={
 const number = value => Number(value.toPrecision(4)).toString();
 const origin = frame => frame.origin || [0,0,0];
 const alignments = {coordinates:'原始坐标',origin:'晶胞原点对齐',anchor:'参考原子对齐'};
-export function compareStructures(left,right,{align,alignment = align ? 'origin' : 'coordinates',anchor,order,periodic,editedCopy=false} = {}) {
+export function compareStructures(left,right,{align,alignment = align ? 'origin' : 'coordinates',anchor,order,periodic,
+    editedCopy=false,correspondence=false,cutoff,ambiguity,targetAnchor} = {}) {
+    if (correspondence && !editedCopy)
+        return summarize(matchByElement(left,right,{cutoff,ambiguity,periodic,alignment,anchor,targetAnchor}));
     const unitA = isAngstrom(left) ? 'Å' : left.sourceUnits || left.units || '原始长度单位';
     const unitB = isAngstrom(right) ? 'Å' : right.sourceUnits || right.units || '原始长度单位';
     if (unitA !== unitB) throw new Error('两个结构的长度单位不同，请先统一单位。');
@@ -52,11 +57,16 @@ export function compareStructures(left,right,{align,alignment = align ? 'origin'
             id:atom.id,targetId:other.id,element:atom.element,i,j});
     }
     if (order && !byId && vectors.length !== left.atoms.length) throw new Error('两组原子的元素顺序不同，无法按顺序配对。');
+    return summarize({left,right:shifted,vectors,units:unitA,alignment,reference,periodic,translation});
+}
+
+function summarize(result) {
+    const {vectors} = result;
     vectors.sort((a,b) => b.distance-a.distance);
     const rms = vectors[0]?.distance ?? null;
     const rmsDistance = rms === null ? null : rms === 0 ? 0 :
         rms*Math.sqrt(vectors.reduce((sum,v) => sum+(v.distance/rms)**2,0)/vectors.length);
-    return {left,right:shifted,vectors,units:unitA,rms:rmsDistance,alignment,reference,periodic,translation};
+    return {...result,rms:rmsDistance};
 }
 
 export function compareWorkingCopy({original,frame,replicaIds,removedIds},{periodic=false}={}) {
@@ -94,10 +104,14 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     const openDraft=button('对照原始结构',()=>showDraft());
     panel.append(openDraft);
     const dialog = el('dialog','swb-result-dialog swb-compare-dialog');
-    const win = dialog.ownerDocument.defaultView;
+    const {tr,win}=researchUI(dialog.ownerDocument);
     const head = el('header','swb-toolbar');
     head.append(el('h3','','结构与轨迹对比'),button('关闭结构对比',() => dialog.close()));
     const form = el('form','swb-form'), controls = el('div','swb-toolbar');
+    help.add(head.firstElementChild,()=>form.hidden
+        ? tr('A 为原始结构，B 为当前工作副本。','A is the original structure. B is the current working copy.')
+        : tr('先选 A 的帧和 B 的来源，再选择分别选帧或联动。载入后可切换并排、叠加，并查看位移表。',
+            'Select frame A and source B. Pick frames independently or link them. Load the comparison to switch between split and overlay views and inspect displacements.'));
     const frameA = input('number',{min:1,step:1,required:true});
     const frameB = input('number',{min:1,step:1,required:true});
     const target = choices([['current','同一文件'],['local','本机文件'],['remote',offline ? '本地工作区' : '同服务器文件']]);
@@ -115,14 +129,29 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     const anchor = input('number',{min:1,step:1,value:'1',required:true});
     const anchorField = field('参考原子 A 序号',anchor,'按 A 的原子序号选择锚点，整体平移 B 使这一对原子重合。');
     const periodic = input('checkbox');
+    const orderField = field('按顺序配对',order,'两个结构都没有可共同使用的显式原子 ID 时，确认原子顺序相同才启用。');
+    const periodicField = field('用最小镜像计算位移',periodic,'两份结构的晶胞与周期边界相同时，可以把跨周期的位置对应到最近镜像。');
+    const byElement = input('checkbox');
+    const targetAnchor = input('number',{min:1,step:1,value:'1',required:true});
+    const targetAnchorField = field('参考原子 B 序号',targetAnchor,'选择对应的同元素原子。仅平移 B，不强制配对。');
+    const cutoff = input('number',{min:0,max:100,step:'any',value:'1',required:true});
+    const tolerance = input('number',{min:0,max:100,step:'any',value:'0.05',required:true});
+    const cutoffField = field('最大配对距离 (Å)',cutoff,'只接受距离不超过此值的同元素原子。');
+    const toleranceField = field('歧义容差 (Å)',tolerance,'最近和次近距离之差不超过此值时，不建立配对。');
+    const matchHint = el('p','swb-hint');
+    const pairingHelp=()=>tr('用于独立保存或重排的结构。忽略 ID 和顺序，仅接受同元素双向唯一最近邻；已确认的共同周期方向自动用最小镜像。仅推测位置对应，不代表原子身份。',
+        'For separate or reordered structures. Ignore IDs and order; match only unique mutual nearest neighbors of the same element. Shared periodic axes use minimum images. Geometric correspondence does not establish atom identity.');
+    for (const [name,control] of Object.entries({enabled:byElement,cutoff,ambiguity:tolerance,periodic,alignment,anchor,targetAnchor}))
+        control.dataset.match = name;
     const inherit = input('checkbox');
     const inheritField = field('B 沿用 A 的 LAMMPS 设置',inherit,'只有两个文件使用相同单位、周期边界和原子类型映射时才勾选。');
     const submit = el('button','swb-primary','载入对比'); submit.type = 'submit';
     controls.append(field('A 帧序号',frameA),field('B 来源',target),localField,remoteField,field('B 帧序号',frameB),
         field('帧联动',link,'按步号匹配 B 中最接近的帧，或根据各自的模拟步长按经过时间匹配。'),timeA,timeB,inheritField,
         field('对齐方式',alignment,'原始坐标按文件直接比较。晶胞原点或参考原子对齐只平移 B，保留各自的晶格方向。'),anchorField,
-        field('按顺序配对',order,'两个结构都没有可共同使用的显式原子 ID 时，确认原子顺序相同才启用。'),
-        field('用最小镜像计算位移',periodic,'两份结构的晶胞与周期边界相同时，可以把跨周期的位置对应到最近镜像。'),submit);
+        targetAnchorField,field('按元素和距离配对',byElement,pairingHelp),
+        orderField,periodicField,cutoffField,toleranceField,submit);
+    byElement.addEventListener('change',() => { syncFields(); invalidateSettings(); });
     target.addEventListener('change',() => { closeSecondary(true); frameB.value = '1'; syncFields(); });
     local.addEventListener('change',() => { closeSecondary(true); syncFields(); });
     remote.addEventListener('input',() => { closeSecondary(true); syncFields(); });
@@ -131,9 +160,9 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     for (const node of [frameA,dtA,dtB]) node.addEventListener('change',() => {
         if (link.value !== 'manual') invalidateSettings(true);
     });
-    for (const node of [frameA,frameB,dtA,dtB,anchor]) node.addEventListener('input',() => invalidateSettings());
+    for (const node of [frameA,frameB,dtA,dtB,anchor,targetAnchor,cutoff,tolerance]) node.addEventListener('input',() => invalidateSettings());
     for (const node of [order,periodic,inherit]) node.addEventListener('change',() => invalidateSettings());
-    form.append(controls);
+    form.append(controls,matchHint);
     onSubmit(form,load);
     const tools = el('div','swb-toolbar');
     const layout = choices([['split','并排'],['overlay','叠加']]);
@@ -158,7 +187,22 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     const draftLegend=el('ul','swb-compare-changes');draftLegend.hidden=true;
     const indexingStatus = el('p','swb-hint swb-compare-index'); indexingStatus.setAttribute('role','status');
     const matchingStatus = el('p','swb-hint swb-compare-match');
-    const guide = el('p','swb-hint','先选 A 的帧和 B 的来源，再选择分别选帧或联动。载入后可切换并排、叠加，并查看位移表。');
+    const summary = el('p','swb-hint');
+    summary.dataset.match = 'summary';
+    summary.setAttribute('role','status');
+    const exclusions = el('details','swb-compare-data');
+    const excludedTitle=el('summary','','查看歧义和未匹配原子');
+    help.add(excludedTitle,()=>tr('序号从 1 开始，箭头后是另一侧的候选序号和距离 (Å)。',
+        'Indices start at 1. Arrows point to candidate indices and distances (Å) on the other side.'));
+    const excludedWarning=el('p','swb-hint');
+    function localizeWarnings() {
+        matchHint.textContent=tr('两结构应已同向，不推断旋转或应变。','Orient both structures alike. Rotation and strain are not inferred.');
+        excludedWarning.textContent=tr('以下原子不计入 RMS 和位移箭头。','These atoms are excluded from RMS and displacement arrows.');
+    }
+    win.addEventListener('rdt-language-change',localizeWarnings);
+    localizeWarnings();
+    exclusions.dataset.match = 'issues';
+    summary.hidden = exclusions.hidden = true;
     const movement = el('section','swb-compare-data');
     movement.hidden = true;
     const dataTools = el('div','swb-toolbar');
@@ -169,16 +213,18 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     const pageLabel = el('span','swb-hint');
     const useAnchor = button('用高亮原子对齐',() => {
         if (!picked) return;
-        alignment.value = 'anchor'; anchor.value = String(picked.i+1); syncFields();
+        alignment.value = 'anchor'; anchor.value = String(picked.i+1);
+        if (currentResult.correspondence) targetAnchor.value = String(picked.j+1);
+        syncFields();
         void load();
     });
     const exportData = button('导出位移表 DAT',async () => {
         if (!currentResult || !save) return;
         const data = currentResult;
-        const rows = ['# Alignment: '+alignments[data.alignment]+(data.reference ? ' (A '+data.reference.index+')' : '')+
+        const rows = data.correspondence ? correspondenceRows(data,ordered()) : ['# Alignment: '+alignments[data.alignment]+(data.reference ? ' (A '+data.reference.index+')' : '')+
             '; minimum image: '+data.periodic+'; unit: '+data.units,
             'A_ordinal\tA_id\tB_ordinal\tB_id\telement\tdx\tdy\tdz\tdistance'];
-        for (const row of ordered()) rows.push([row.i+1,row.id,row.j+1,row.targetId,row.element,...row.delta,row.distance].join('\t'));
+        if (!data.correspondence) for (const row of ordered()) rows.push([row.i+1,row.id,row.j+1,row.targetId,row.element,...row.delta,row.distance].join('\t'));
         try {
             const outcome = await save('displacement',rows.join('\n')+'\n');
             if (currentResult === data) selectionStatus.textContent = outcome?.cancelled ? '已取消导出。' : '已保存逐原子位移。';
@@ -192,7 +238,7 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     const rows = el('tbody'); table.append(header,rows);
     const selectionStatus = el('p','swb-hint'); selectionStatus.setAttribute('role','status');
     movement.append(dataTools,selectionStatus,table);
-    dialog.append(head,guide,form,indexingStatus,matchingStatus,tools,draftLegend,stage,status,movement); panel.append(dialog);
+    dialog.append(head,form,indexingStatus,matchingStatus,summary,exclusions,tools,draftLegend,stage,status,movement); panel.append(dialog);
     const changedHint = '对比参数已更改，请重新载入对比。';
     let currentResult, serial = 0, picked, page = 0, requested = false;
     let secondary, waiting, retry;
@@ -204,6 +250,9 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
         currentResult = picked = undefined;
         tools.hidden = stage.hidden = movement.hidden = true;
         draftLegend.hidden=true;
+        summary.hidden = exclusions.hidden = true;
+        summary.replaceChildren(); exclusions.replaceChildren(); exclusions.open = false;
+        for (const key of ['matched','ambiguousA','ambiguousB','unmatchedA','unmatchedB']) delete summary.dataset[key];
         exportData.disabled = true;
         rows.replaceChildren();
         selectionStatus.textContent = matchingStatus.textContent = '';
@@ -233,11 +282,15 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
         timeA.hidden = dtA.disabled = timeB.hidden = dtB.disabled = link.value !== 'time';
         inheritField.hidden = inherit.disabled = target.value === 'current';
         anchorField.hidden = anchor.disabled = alignment.value !== 'anchor';
+        const geometric = byElement.checked;
+        targetAnchorField.hidden = targetAnchor.disabled = !geometric || anchor.disabled;
+        orderField.hidden = order.disabled = periodicField.hidden = periodic.disabled = geometric;
+        cutoffField.hidden = cutoff.disabled = toleranceField.hidden = tolerance.disabled = matchHint.hidden = !geometric;
     }
     function show() {
         if (dialog.open || !available()) return;
         closeSecondary();
-        form.hidden=guide.hidden=heatField.hidden=false;
+        form.hidden=heatField.hidden=false;
         frameA.value = String(current()+1);
         if (!frameB.value) frameB.value = String(Math.min(available(),current()+2));
         syncFields(); dialog.showModal();
@@ -246,7 +299,7 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
         const copy=workingCopy?.();
         if (!copy || dialog.open) return;
         closeSecondary();
-        form.hidden=guide.hidden=heatField.hidden=true;
+        form.hidden=heatField.hidden=true;
         dialog.showModal();
         try {
             currentResult=compareWorkingCopy(copy);
@@ -306,7 +359,9 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
         const same = target.value === 'current';
         const linking = link.value, stepSizeA = dtA.valueAsNumber, stepSizeB = dtB.valueAsNumber;
         requested = true;
-        const settings = {alignment:alignment.value,anchor:anchor.valueAsNumber-1,order:order.checked || same,periodic:periodic.checked};
+        const settings = {alignment:alignment.value,anchor:anchor.valueAsNumber-1,order:order.checked || same,
+            periodic:byElement.checked ? undefined : periodic.checked,correspondence:byElement.checked,
+            cutoff:cutoff.valueAsNumber,ambiguity:tolerance.valueAsNumber,targetAnchor:targetAnchor.valueAsNumber-1};
         submit.disabled = true; status.textContent = '正在读取对比结构…'; matchingStatus.textContent = '';
         try {
             const left = await read(from);
@@ -356,15 +411,55 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
             picked = null; page = 0; selectionStatus.textContent = '';
             tools.hidden = stage.hidden = false;
             const {vectors,rms,units,reference} = currentResult;
-            status.textContent = 'A '+left.atoms.length+' 个原子 · B '+right.atoms.length+' 个原子 · '+
+            if (currentResult.correspondence) showCorrespondence(currentResult);
+            else status.textContent = 'A '+left.atoms.length+' 个原子 · B '+right.atoms.length+' 个原子 · '+
                 (vectors.length ? '已匹配 '+vectors.length+' 个 · RMS 位移 '+number(rms)+' '+units :
                     '可比较几何，尚未建立原子配对。若确认顺序一致，可勾选「按顺序配对」。')+' · '+alignments[currentResult.alignment]+
                 (reference ? '（A 原子 '+reference.index+'）' : '')+(currentResult.periodic ? ' · 最小镜像位移' : '');
-            movement.hidden = !vectors.length;
+            movement.hidden = !vectors.length && !currentResult.correspondence;
             renderRows();
             paint(true);
         } catch (error) { if (token === serial) status.textContent = error.message; }
         finally { if (token === serial) submit.disabled = false; }
+    }
+    function showCorrespondence(result) {
+        const c = result.correspondence;
+        summary.hidden = false;
+        summary.dataset.matched = String(c.matches.length);
+        const count = (key,caption) => {
+            summary.dataset[key] = String(c[key].length);
+            summary.append(' · ',el('span','',caption),' '+c[key].length);
+        };
+        summary.append(el('span','','双向唯一配对'),' '+c.matches.length+' (A '+result.left.atoms.length+' / B '+result.right.atoms.length+')');
+        count('ambiguousA','A 歧义'); count('ambiguousB','B 歧义');
+        count('unmatchedA','A 未匹配'); count('unmatchedB','B 未匹配');
+        if (c.matches.length) summary.append(' · RMS '+number(result.rms)+' Å');
+        else summary.append(' · ',el('span','','没有可靠配对，未计算位移。'));
+        const axes = ['a','b','c'].filter((_,i) => c.pbc[i]).join(', ');
+        status.replaceChildren(el('span','',alignments[result.alignment]));
+        if (result.reference) status.append(' (A '+result.reference.index+' ↔ B '+result.reference.targetIndex+')');
+        status.append(' · ΔB = ('+result.translation.map(number).join(', ')+') Å · ',
+            el('span','',axes ? '最小镜像方向' : '非周期直线距离'),axes ? ' '+axes : '');
+        if (c.matches.length === result.left.atoms.length && c.matches.length === result.right.atoms.length) return;
+        exclusions.hidden = false;
+        exclusions.append(excludedTitle,excludedWarning);
+        const reasons = {tie:'候选距离相近',image:'周期镜像不唯一',contested:'非双向唯一最近邻',
+            missing:'另一侧无同元素原子',outside:'超过最大配对距离',unknown:'未识别元素'};
+        for (const side of ['A','B']) {
+            const groups = new Map();
+            for (const row of [...c['ambiguous'+side],...c['unmatched'+side]]) {
+                const {reason,candidate,distance,alternative,secondDistance} = row;
+                const first = candidate == null ? '' : ' → #'+(candidate+1)+' ('+number(distance)+')';
+                const second = alternative == null ? '' : ' / #'+(alternative+1)+' ('+number(secondDistance)+')';
+                if (!groups.has(reason)) groups.set(reason,[]);
+                groups.get(reason).push(row.element+' #'+(row.index+1)+first+second);
+            }
+            for (const [reason,items] of groups) {
+                const line = el('p','swb-hint');
+                line.append(side+' · ',el('strong','',reasons[reason]),' ('+items.length+'): '+items.join(' ; '));
+                exclusions.append(line);
+            }
+        }
     }
     function ordered() {
         const vectors = currentResult?.vectors || [];
@@ -380,7 +475,8 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
         previous.disabled = page === 0; next.disabled = page+1 >= pages;
         useAnchor.hidden=Boolean(currentResult?.draftChanges);
         useAnchor.disabled = !picked;
-        exportData.disabled = !vectors.length || !save;
+        exportData.disabled = !save || !vectors.length && !currentResult.correspondence;
+        table.hidden = sort.disabled = !vectors.length;
         rows.replaceChildren(...vectors.slice(page*pageSize,(page+1)*pageSize).map(row => {
             const tr = el('tr');
             if (row === picked) tr.className = 'is-picked';
@@ -434,5 +530,5 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
         second.view.setCamera(first.view.camera());
     }
     return {panel,showDraft,updateDraft(ready){openDraft.disabled=!ready;},
-        dispose(){ closeSecondary(); if (dialog.open) dialog.close(); first.view.dispose(); second.view.dispose(); }};
+        dispose(){ win.removeEventListener('rdt-language-change',localizeWarnings); closeSecondary(); if (dialog.open) dialog.close(); first.view.dispose(); second.view.dispose(); }};
 }

@@ -201,6 +201,9 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
 
     function start(style,raw,startLine,columns=columnsFor(raw,ctx)) {
         segment = {id:segments.length+1,style,kind:ctx.kind,units:ctx.units,dimension:ctx.dimension,
+            ...(ctx.version && {version:ctx.version}),
+            ...(ctx.oneType && ctx.element && ctx.mass && ctx.pair && ctx.coeff && !ctx.unresolved && {
+                element:ctx.element,pair:[ctx.pair,ctx.coeff,ctx.mass].join(';'),timestep:ctx.timestep}),
             normalization:normalization(ctx),normalizationSource:ctx.norm ? 'explicit' : normalization(ctx) ? 'default' : null,
             columns,rows:[],startLine,endLine:startLine,complete:false,summary:[]};
         rowLayout=style==='one' ? printedLayout(ctx.lineFormat) : null;
@@ -340,6 +343,7 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
         if (candidate) {acceptHeader(candidate,s,lines[i+1]);candidate=null;}
         if (/^LAMMPS\s*\(/.test(s) || /^clear\s*(?:#.*)?$/.test(s)) {
             finish(); ctx=freshContext(); lastClosed=null; summary=null; waitingSummary=null;
+            ctx.version=/^LAMMPS\s*\(([\w .+-]{1,64})\)/.exec(s)?.[1];
             continue;
         }
         if (/^Loop time of\s/i.test(s)) {
@@ -367,6 +371,24 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
 
         const tokens=s.startsWith('thermo_modify ') || s.startsWith('thermo_modify\t') ? commandTokens(s) : s.replace(/\s+#.*$/,'').split(/\s+/);
         const [cmd,arg]=tokens;
+        // Only attach comparison metadata for an explicitly identified
+        // one-type model with numeric parameters. Never store paths, quoted
+        // input, variable expansions or an inferred element from a mass.
+        if(cmd==='create_box')ctx.oneType=arg==='1';
+        if(cmd==='labelmap' && arg==='atom')ctx.element=tokens.length===4 && tokens[2]==='1' &&
+            /^[A-Z][a-z]?$/.test(tokens[3]) ? tokens[3]:null;
+        if(cmd==='mass')ctx.mass=tokens.length===3 && ['1','*'].includes(arg) && numeric.test(tokens[2]) &&
+            Number.isFinite(+tokens[2]) && +tokens[2]>0 ? +tokens[2]:null;
+        if(cmd==='timestep')ctx.timestep=tokens.length===2 && numeric.test(arg)?+arg:null;
+        if(cmd==='pair_style'){
+            ctx.coeff=null;
+            ctx.pair=arg==='lj/cut' && tokens.length===3 && numeric.test(tokens[2]) &&
+                Number.isFinite(+tokens[2]) && +tokens[2]>0 ? 'lj/cut '+tokens[2]:null;
+        }
+        if(cmd==='pair_coeff')ctx.coeff=[5,6].includes(tokens.length) && tokens.slice(1,3).every(x=>x==='1'||x==='*') &&
+            tokens.slice(3).every(x=>x.length<40 && numeric.test(x) && Number.isFinite(+x)) ? tokens.slice(3).join(' '):null;
+        if(['read_restart','read_data','pair_modify','include','jump','if','run_style','change_box','set','reset_timestep',
+            'kspace_style','bond_style','angle_style','dihedral_style','improper_style'].includes(cmd))ctx.unresolved=true;
         if (cmd==='units' || /^Unit style\s*:/i.test(s)) {
             finish();
             const unit=cmd==='units' ? arg : s.split(':')[1]?.trim();

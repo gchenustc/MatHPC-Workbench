@@ -124,7 +124,8 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     const panel = el('details','swb-bond-settings swb-msd');
     panel.append(el('summary','','均方位移 (MSD)'));
     const badge = cardStatus(panel.firstElementChild,el);
-    help.add(panel.firstElementChild,'比较各帧和参考帧之间的位移平方。可按元素、原子和方向画曲线，选中曲线后导出 DAT。');
+    help.add(panel.firstElementChild,'比较各帧和参考帧之间的位移平方。可按元素、原子和方向画曲线，选中曲线后导出 DAT。 · '+
+        '用逗号分隔多个元素或 ID。MSD 以起始帧为参考，方向按笛卡尔坐标。逐帧最小镜像要求相邻帧位移落在最近镜像内。');
     const form = el('form','swb-form swb-msd-form');
     const frames = el('div','swb-toolbar'), time = el('div','swb-toolbar'), filters = el('div','swb-toolbar');
     frames.classList.add('swb-msd-frames');time.classList.add('swb-msd-clock');filters.classList.add('swb-msd-filters');
@@ -178,7 +179,6 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     const view = button('查看曲线',openChart), exportButton = button('导出 DAT',exportData);
     view.hidden = exportButton.hidden = true;
     actions.append(submit,stop,view,exportButton);
-    const info = el('p','swb-hint','用逗号分隔多个元素或 ID。MSD 以起始帧为参考，方向按笛卡尔坐标。逐帧最小镜像要求相邻帧位移落在最近镜像内。');
     const requestInfo=el('p','swb-hint swb-analysis-source');
     function requestCaption() {
         const frameRange=`第 ${start.value || '—'}–${end.value || '—'} 帧`;
@@ -194,7 +194,7 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     form.append(frames,time,filters,groups.set,directions.set,requestInfo,actions,
         advancedControls(el,field('确认各帧原子顺序一致（无显式 ID 时）',assumeOrder,
             '缺少显式 ID 时，只能按行顺序追踪原子。确认保存时没有重新排序再启用。'),
-        field('多时间起点平均',averageOrigins,'在相同的时间间隔下，把多个起始帧得到的位移平方一起平均。需要等间隔轨迹。'),info));
+        field('多时间起点平均',averageOrigins,'在相同的时间间隔下，把多个起始帧得到的位移平方一起平均。需要等间隔轨迹。')));
     onSubmit(form,calculate);
     form.addEventListener('input',requestCaption);
     form.addEventListener('change',requestCaption);

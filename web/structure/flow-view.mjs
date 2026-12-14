@@ -60,6 +60,7 @@ export function showFlow(doc,api,scheduler='slurm'){
     const abort=btn(tr('停止检查','Stop checking'),'flow-stop',()=>pending?.abort(),'plain');
     abort.hidden=true;
     actions.prepend(persist,refresh,preview,abort);
+    if(api.artifactHandoff)actions.prepend(btn(tr('算例产物交接','Calculation file handoff'),'artifact-handoff',api.artifactHandoff,'plain'));
     const guide=el('details','fw-guide');guide.append(el('summary','',tr('如何准备和推进流程','Preparing and advancing a workflow')),
         hint(tr('先把各步的脚本和输入放在对应目录。示例中优化输出 CONTCAR，静态计算输出 CHGCAR。请在脚本中明确复制和读取方式。本工具不会改写输入、自动复制产物或自动提交下一批。',
             'Prepare scripts and inputs in each folder. The example expects CONTCAR after relaxation and CHGCAR after SCF. Your scripts control how outputs are transferred and consumed. Inputs stay untouched. Approve each submission batch yourself.')),

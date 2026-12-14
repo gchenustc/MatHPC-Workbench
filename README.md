@@ -4,7 +4,11 @@
 
 [English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-## Windows x64 · 2.3.0
+## Source and local build · 2.4.0
+
+[See what’s new and how to use it](docs/user-guide.en.md). Start at **Features** to find tools by task, or open **Local → Structure and trajectory** to create or open a model. The guide also covers surface placement, atom constraints, phonon animations and in-place updates.
+
+## Published downloads · Windows x64 · 2.3.0
 
 | Download | Choose this edition if… | Verify |
 | --- | --- | --- |
@@ -232,3 +236,46 @@ We thank the maintainers and contributors of these projects. Argos Translate hel
 | xterm.js and Fit addon | Terminal rendering and resizing | [xtermjs.org](https://xtermjs.org/) |
 | PDF.js | PDF preview | [Official website](https://mozilla.github.io/pdf.js/) |
 | Argos Translate | Offline translation catalog preparation | [Official repository](https://github.com/argosopentech/argos-translate) |
+
+### LAMMPS bonds and metadata
+
+In the structure workbench, Display > Bonds lets you prefer the file bond topology or explicitly switch to distance-based bonds. LAMMPS bond length labels are shown by default and the preference is remembered. Confirmed per-file unit and element mappings follow later frames and are restored on reopening the same file version. Literal, unambiguous companion input or log files may fill missing metadata; mass-based element candidates are advisory only. A corrupt bond table does not prevent opening the geometry.
+
+### Research workflows
+
+- **Job diagnosis** separates scheduler state from observed output progress. Inspect the last simulation step, timestamp, original source and the reason for any stall or access warning.
+- **Restart preview** compares the reached step with the available checkpoint evidence. It previews a new directory and the work that would be repeated; it does not write remote files or submit jobs.
+- **Case comparability** separates rows that cannot safely share a comparison. Incomplete evidence stays visible and is not treated as a compatible result.
+- **Local > Stitch trajectories** previews LAMMPS text-dump seams and writes a separate local result. Review gaps or conflicting overlaps before exporting.
+- **Case timeline > Research handoff** previews a local ZIP with an anonymized report and a checksum manifest. Private connection details and original files are not copied by default.
+
+## Local structure and VASP workflows
+
+Open the Structure workbench to preview adsorption candidates, match two periodic slab lattices, or compare independently saved structures by element and distance. Geometric candidates do not predict adsorption energies. For interfaces, review strain, the fixed side, overlap and physical boundary conditions before export. Geometric pairing flags ambiguity and does not infer atom identity.
+
+Local and the tool finder provide VASP initial NEB paths and thermal corrections. NEB exports checked linear POSCAR images only, not input parameters or submitted jobs. The frequency tool separates adsorbate and ideal-gas models and keeps excluded or imaginary modes visible. The defect panel enumerates representative symmetry-inequivalent vacancy and substitution candidates; charge states and formation energies are not calculated.
+
+Use **Settings > About > Check for updates** for the project's official stable GitHub releases. Startup checks are optional. **Update now** automatically chooses the portable ZIP or the installer for the current edition, shows progress, verifies the package, replaces program files in the current location, and offers a restart. Open editors, active transfers, or terminals prevent the app from closing. If GitHub rate-limits the API and a verifiable package cannot be found, the app offers the official release page without attempting an update.
+
+## Feature directory and structure preparation
+
+The **Features** sidebar page sits between **Transfers** and **Settings**. Expand a tool to see what it does and how to open it. Tools that require a structure, remote connection, or case show the prerequisite instead of pretending the context is already available.
+
+- **Structure workbench → Edit → Modeling recipes:** replay an ordered slab, supercell, fixation, and adsorbate workflow on a working copy. Center the slab or place it at the bottom with vacuum above. Fix bottom or middle sites by layer count, atom percentage (round up to the next whole atom), or atom count. Vary one supported parameter across a batch, review each candidate, then save a recipe or geometry archive. Imported JSON is data, not executable code.
+- **Structure workbench → Edit → Explicit water and electrolyte:** preview seeded H₂O placement with optional equimolar Na⁺/Cl⁻ pairs above a confirmed slab. Check thickness, clearances, contacts, and nominal density. The result is an unequilibrated geometry, not a force-field setup or equilibrated solution.
+- **Structure workbench → Export → Structure preflight:** check the active structure against the chosen format and export settings. Review boundary conditions, close contacts, cell geometry, species order and format limits. Save the report independently. This is not an electronic-structure run or a guarantee of a valid calculation.
+
+## Create a structure and carry results forward
+
+- **Local → Structures and trajectories → New structure:** start with a blank cell or a Cu FCC, Fe BCC, or NaCl template. Search all 230 space groups, select the appropriate Hall setting/origin and enter independent sites. Preview in 3D, save CIF/POSCAR, or open a fully occupied structure in the workbench without saving. Partial occupancy requires CIF.
+- **Phonons and dynamical stability → Mode animation:** select a q point and a mode with eigenvectors. Save a full illustrative cycle as GIF or WebM. An imaginary-mode animation shows a displacement direction, not a physical oscillation frequency.
+- **Case summary → Adsorption energies:** select the matching clean slab, isolated gas molecule, and adsorbed VASP calculations. Compare only compatible candidates within the same coverage group and export per-molecule energies as DAT.
+- **Jobs → Details → Calculation progress:** compare the scheduler's remaining wall time with an independent log estimate. A checkpoint candidate is not proof that a restart is possible. This panel never cancels or submits a job.
+- **Local → Calculation file handoff:** check CONTCAR → static POSCAR or SCF CHGCAR → DOS, then confirm to save a local ZIP with a checksum manifest. The source is unchanged; no remote copy or submission is made.
+
+## Structure data and follow-on calculations
+
+- **New structure → Import from database:** search the [Crystallography Open Database](https://www.crystallography.net/cod/) by formula or ID. Review the CIF source before explicitly importing the expanded sites into a P1 copy. Save the original CIF separately when its disorder or size prevents editing.
+- **Structure workbench → Analysis → Structure → Powder XRD:** simulate an ideal powder pattern from the active 3D-periodic cell. Overlay a local two-column experimental trace and inspect hkl. This is for comparison, not proof of phase identity or a refinement.
+- **Local or Case summary → CO₂RR free-energy diagram:** specify a CHE reference, gas/surface energies and corrections. Compare the CO or CHO pathways and export the step table or SVG. Intermediate energies or kinetics are not inferred.
+- **Slurm job details → Safe restart:** for a verified stopped VASP job, review the checkpoint, input list and changes before creating a new directory. Submission uses a separately confirmed fixed script and never touches the source directory. Other scheduler/engine cases remain preview-only.

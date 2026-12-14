@@ -48,6 +48,11 @@ for (const file of ['web/index.html','web/desktop-refresh.css','web/interface/sh
     'web/interface/mathpc.png','web/interface/tray.png','web/vendor/pdf.mjs','web/vendor/pdf.worker.mjs','electron/preload.js']) {
     if (!fs.statSync(path.join(ROOT, file)).isFile()) throw new Error('Missing app asset: ' + file);
 }
+// A developer may have run the package and saved connections there. Do
+// not treat such a directory as disposable build output, even with RDT_DATA.
+const priorData=path.join(APP,'runtime','data');
+if(fs.existsSync(priorData)&&(fs.lstatSync(priorData).isSymbolicLink()||fs.readdirSync(priorData).length))
+    throw new Error('Package output contains user data. Choose a fresh RDT_PACKAGE_OUT.');
 console.log('cleaning ' + OUT);
 rm(OUT);
 fs.mkdirSync(APP, { recursive: true });
@@ -76,7 +81,7 @@ for (const name of ['AGENTS.md', 'HANDOFF.md', 'CHANGELOG.md', 'README.md', 'REA
 }
 copyDir(path.join(ROOT, 'docs'), path.join(OUT, 'docs'));
 fs.mkdirSync(path.join(APP, 'electron'), { recursive: true });
-for (const name of ['main.js', 'preload.js', 'structure-batch.js', 'cp2k-check.js', 'local-workspace.js', 'job-notices.js']) {
+for (const name of ['main.js', 'preload.js', 'structure-batch.js', 'cp2k-check.js', 'local-workspace.js', 'job-notices.js', 'update-release.js', 'update-release-fallback.js', 'update-apply.js', 'update-windows.ps1', 'update-installed.ps1', 'cod-client.js']) {
     fs.copyFileSync(path.join(ROOT, 'electron', name), path.join(APP, 'electron', name));
 }
 fs.writeFileSync(path.join(APP, 'package.json'), JSON.stringify({

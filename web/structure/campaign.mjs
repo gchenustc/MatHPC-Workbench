@@ -2,6 +2,7 @@
 // by digest. It is deliberately insufficient to launch a job on its own.
 import {buildCp2kInput,defaultCp2kOptions} from './cp2k-builder.mjs';
 import {reportedGridIssues} from './reported-cutoff.mjs';
+import {fullFormula,pressureEvidence,reportedSettings,samePressure} from './case-comparability.mjs';
 import {writePoscar} from './vasp.mjs';
 import {caseName,runWarnings} from './case-ledger.mjs';
 
@@ -281,6 +282,52 @@ export function plannedIssues(task,output,{changed=false,stale=false,spliced=fal
     return [...new Set(issues)];
 }
 
+// This gate is in addition to the per-file digest and printed-grid checks.
+// The one planned sweep variable may change. All reported non-axis settings,
+// pressure provenance and composition must still match the reference.
+function campaignEvidence(entry){
+    const {output,task,comparisonPlan:plan}=entry;
+    if(entry.issues.length)return;
+    if(!output){entry.issues.push('missing');return;}
+    const {engine,version,mode,atoms,metrics,phaseData}=output;
+    const e=metrics?.energy;
+    if(!plan || plan.engine!==engine || !task.group)entry.issues.push('unverifiedInputs');
+    if(!version || version==='unknown')entry.issues.push('version');
+    if(!Number.isSafeInteger(atoms) || atoms<=0 || atoms!==task.atoms)entry.issues.push('atoms');
+    const valid=engine==='VASP'?e?.unit==='eV' && e.quantity==='TOTEN':
+        engine==='CP2K' && e?.unit==='Ha' && e.quantity==='Epot';
+    if(!valid || e?.basis!=null && e.basis!=='total')entry.issues.push('energy');
+    const species=phaseData?.species || output.species;
+    if(species?.length){
+        const observed=fullFormula(species,atoms);
+        const planned=task.formula?.trim().split(/\s+/).sort((a,b)=>a.localeCompare(b,'en')).join(' ');
+        if(!observed || observed!==planned)entry.issues.push('composition');
+    }
+    entry.pressure=pressureEvidence(output);
+    if(!entry.pressure){
+        if(plan?.fixedCell && !metrics?.pressure && phaseData?.target==null && phaseData?.pressure==null &&
+           ['static','ENERGY','ENERGY_FORCE'].includes(mode))entry.pressure={source:'fixedCell'};
+        else entry.issues.push('pressureMissing');
+    }
+    const inactive=plan?.axis==='REL_CUTOFF'?output.cutoff:output.relativeCutoff;
+    entry.settings=JSON.stringify([inactive,reportedSettings(output)]);
+}
+function compareToHighest(group){
+    const checked=group.filter(r=>!r.issues.length);
+    const reference=checked.at(-1);
+    if(!reference)return;
+    let min=reference.pressure.value,max=min;
+    for(let i=checked.length-2;i>=0;i--){
+        const row=checked[i],p=row.pressure;
+        if(row.settings!==reference.settings)row.issues.push('settingsMismatch');
+        if(p.source!==reference.pressure.source || p.source!=='fixedCell' &&
+            (!samePressure(min,p.value) || !samePressure(max,p.value)))row.issues.push('pressureMismatch');
+        if(!row.issues.length && p.source!=='fixedCell'){
+            min=Math.min(min,p.value);max=Math.max(max,p.value);
+        }
+    }
+}
+
 // Compare like-for-like. A candidate must agree with every higher setting
 // and be followed by two reliable points. Missing high points never pass.
 export function assessCampaign(rows,tolerance){
@@ -293,6 +340,7 @@ export function assessCampaign(rows,tolerance){
         const meV=Number.isFinite(e) && ['eV','Ha'].includes(energy.unit) ?
             e*(energy.unit==='Ha'?27211.386245981:1000)/task.atoms:undefined;
         const entry={...row,issues:[...issues],meV,status:'unverified'};
+        campaignEvidence(entry);
         if(!Number.isFinite(meV) && !entry.issues.length)entry.issues.push('energy');
         const key=task.variant;
         if(!buckets.has(key))buckets.set(key,[]);
@@ -302,8 +350,9 @@ export function assessCampaign(rows,tolerance){
     for(const group of buckets.values()){
         group.sort((a,b)=>a.task.value-b.task.value);
         const refs=new Set(group.filter(r=>!r.issues.length).map(({task,output,external})=>
-            JSON.stringify([task.group,task.atoms,output.engine,output.version,output.mode,output.metrics.energy.unit,output.metrics.energy.quantity,external])));
+            JSON.stringify([task.group,task.atoms,task.formula,output.engine,output.version,output.mode,output.metrics.energy.unit,output.metrics.energy.quantity,external])));
         if(refs.size>1){for(const row of group)row.issues.push('mismatch');continue;}
+        compareToHighest(group);
         const last=group.at(-1);
         let choice;
         for(const [i,row] of group.entries()){
@@ -326,12 +375,12 @@ export function assessCampaign(rows,tolerance){
 
 export function campaignTable(manifest,rows,tolerance){
     const columns=['variant','setting_'+manifest.unit,'atoms','energy_'+(manifest.engine==='VASP'?'eV':'Ha'),
-        'meV_per_atom','delta_to_highest_meV_per_atom','max_delta_to_higher_meV_per_atom','verified','recommended','task','result','issues'];
+        'meV_per_atom','delta_to_highest_meV_per_atom','max_delta_to_higher_meV_per_atom','verified','recommended','task','result','issues','pressure_source','pressure_GPa'];
     const num=v=>Number.isFinite(v)?v:'NaN';
     return ['# '+manifest.engine+' '+manifest.axis+' | tolerance '+tolerance+' meV/atom | groups are independent',
         '# '+columns.join('\t'),...rows.map(r=>[
             r.task.variant,r.task.value,r.task.atoms,num(r.output?.metrics?.energy?.value),num(r.meV),num(r.delta),num(r.worst),
-            Number(!r.issues.length && Number.isFinite(r.meV)),Number(!!r.recommended),r.task.id,r.status,r.issues.join(',')||'-'].join('\t'))].join('\n')+'\n';
+            Number(!r.issues.length && Number.isFinite(r.meV)),Number(!!r.recommended),r.task.id,r.status,r.issues.join(',')||'-',r.pressure?.source || '-',num(r.pressure?.value)].join('\t'))].join('\n')+'\n';
 }
 export function campaignCurves(rows){
     const groups=new Map();
@@ -344,7 +393,8 @@ export function campaignCurves(rows){
         group.sort((a,b)=>a.task.value-b.task.value);
         if(!group.some(r=>Number.isFinite(r.delta) && !r.issues.length))continue;
         curves.push({label:'#'+i+' · '+group[0].task.label.slice(0,36),markers:true,
-            x:Float64Array.from(group,r=>r.task.value),y:Float64Array.from(group,r=>r.issues.length?NaN:r.delta??NaN)});
+            x:Float64Array.from(group,r=>r.task.value),y:Float64Array.from(group,r=>r.issues.length?NaN:r.delta??NaN),
+            gaps:Uint8Array.from(group,(_,j)=>Number(j>0 && !Number.isFinite(group[j-1].delta)))});
     }
     return curves;
 }

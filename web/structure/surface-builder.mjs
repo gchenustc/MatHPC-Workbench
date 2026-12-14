@@ -1,5 +1,6 @@
 import {coordinateTransform,crystalLayer,knownPeriodicAxes,wrapPeriodic} from './geometry-edit.mjs';
 import {add,cross,dot,norm,sub} from './visual/bonds.mjs';
+import {tileFileBonds,cutFileBonds} from './lammps-topology.mjs';
 
 const identity = [[1,0,0],[0,1,0],[0,0,1]];
 const zero = [0,0,0];
@@ -90,6 +91,7 @@ export function matrixSupercell(frame,matrix,options = {}) {
     }
     const transformed = {...frame,atoms:output,cell,origin:[...nextOrigin]};
     delete transformed.coordinateKind;
+    tileFileBonds(frame,transformed,matrix,periodic,basis);
     return {frame:transformed,determinant,dropped:dropped*count,remapped:remapped*count,added:output.length-atoms.length};
 }
 
@@ -211,6 +213,7 @@ export function buildSlab(frame,{indices,layers,vacuum,vacuumSide = 'split',term
     const step = transform.toCartesian(basis[2]);
     const cutOrigin = add(origin,scale(step,termination));
     const {frame:oriented} = matrixSupercell(frame,[basis[0],basis[1],scale(basis[2],layers)],{origin:cutOrigin,remap:false});
+    cutFileBonds(oriented,2);
     let [a,b,c] = oriented.cell;
     let normal = cross(a,b);
     normal = scale(normal,1/norm(normal));

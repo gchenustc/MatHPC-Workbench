@@ -22,7 +22,7 @@ function isPreset(row) {
       Array.isArray(row.style.visibility?.bonds) && row.style.visibility.uniform && row.style.visibility.pairs);
 }
 
-export function mountStylePresets({doc,el,button,field,input,choices,onSubmit,capture,apply,ready}) {
+export function mountStylePresets({doc,el,button,field,input,choices,onSubmit,help,capture,apply,ready}) {
   const panel=el('details','swb-bond-settings swb-style-presets');
   const win=doc.defaultView;
   const storage=()=>win.localStorage;
@@ -52,7 +52,9 @@ export function mountStylePresets({doc,el,button,field,input,choices,onSubmit,ca
   actions.append(field('已保存样式',list),activate,remove);
   const status=el('p','swb-hint');status.setAttribute('role','status');
   const scope=el('p','swb-hint');
-  panel.append(el('summary','','样式预设'),el('p','swb-hint','基础样式可用于任意结构。体系样式还保存成键、晶胞外原子样式、镜像设置和当前视角（旋转、缩放、平移）。'),form,confirmation,actions,scope,status);
+  const title=el('summary','','样式预设');
+  help.add(title,'基础样式可用于任意结构。体系样式还保存成键、晶胞外原子样式、镜像设置和当前视角（旋转、缩放、平移）。');
+  panel.append(title,form,confirmation,actions,scope,status);
   function rows() {
     try {
       const values=JSON.parse(storage().getItem(storageKey));

@@ -2,10 +2,11 @@ import {calculationSource,outputCandidates,validBasename} from './calculation-so
 import {matchThermo} from './evolution-thermo.mjs';
 
 export function logControls(kit,api,onLink){
-    const {el,act,tag,tr,box,row,tip,num,form,choice,input,options,ui}=kit;
+    const {el,help,act,tag,tr,box,row,tip,num,form,choice,input,options,ui}=kit;
     const group=el('details','ne-fold');
     group.append(el('summary','','关联温度、压力与能量'));
     if(!api){group.hidden=true;return {group,reset(){},dispose(){},set(){}};}
+    help.add(group.firstElementChild,'支持本地和远程同目录日志。文件名不固定时可直接填写。');
     const reader=calculationSource(api);
     const name=tag('log-file',input('text',{placeholder:'OUTCAR / md.ener / log.lammps',maxLength:256}));
     name.setAttribute('translate','no');
@@ -25,8 +26,7 @@ export function logControls(kit,api,onLink){
     const release=act('log-clear','取消关联',reset);
     const check=tag('log-confirm',input('checkbox'));
     const table=box('ne-section',form('选择运行段',record),
-        form('步号匹配方式',align),calibration,
-        tip('校准时按原始帧数计算间隔。仅关联确切步号，缺失处留空。XDATCAR 的序号、PDB 的 MODEL 编号不一定是模拟步。'),
+        form('步号匹配方式',align,'校准时按原始帧数计算间隔。仅关联确切步号，缺失处留空。XDATCAR 的序号、PDB 的 MODEL 编号不一定是模拟步。'),calibration,
         form('已核对算例、运行段和输出步频',check),row(apply,release));
     const info=tag('log-info',tip(''));
     info.setAttribute('role','status');
@@ -38,8 +38,7 @@ export function logControls(kit,api,onLink){
         if(linked)mini.textContent=tr('已匹配 ','Matched ')+linked.matches+' / '+scan.rows.length+' · '+linked.name+' · '+tr('段 ','run ')+linked.segment;
     }
     const editor=box('ne-section',row(detect,load),candidates,form('同目录文件名',name),form('输出类型',engine));
-    group.append(tip('支持本地和远程同目录日志。文件名不固定时可直接填写。'),editor,
-        row(progress,cancel),info,table);
+    group.append(editor,row(progress,cancel),info,table);
     let request,scan,runs,linked;
     const note=(s='',err=false)=>{info.textContent=s;info.hidden=!s;info.classList.toggle('ne-error',err);};
     function detach(){

@@ -1,4 +1,6 @@
 import {normalizeElementSymbol} from './md.mjs';
+import {massElementCandidates} from './lammps-context.mjs';
+import {researchUI} from './research-ui.mjs';
 
 // LAMMPS units command: https://docs.lammps.org/units.html
 // Bohr radius in Å, CODATA 2022: https://physics.nist.gov/cgi-bin/cuu/Value?bohrrada0
@@ -91,18 +93,21 @@ export function applyLammpsSettings(originalFrame, settings = {}) {
   if (!Array.isArray(originalFrame?.atoms)) throw new TypeError('需要一个包含原子的 LAMMPS 原始帧。');
   if (Object.hasOwn(originalFrame, 'lammpsLengthScale')) throw new Error('请从原始帧应用 LAMMPS 补充信息，不要对已换算帧重复换算。');
   const chosen = normalizeSettings(settings);
-  const toAngstrom = scaleOf(originalFrame, chosen);
+  const context=settings.companion;
+  const sourceUnits=originalFrame.sourceUnits ?? (originalFrame.units==='angstrom' ? undefined : context?.units);
+  const toAngstrom = scaleOf({...originalFrame,sourceUnits}, chosen);
   const scale = toAngstrom ?? 1;
   const sourcePbcKnown = originalFrame.pbcKnown ?? NO_AXES;
   const pbcKnown = AXES.map((_, i) => chosen.pbc[i] !== null || sourcePbcKnown[i] === true);
   const pbc = AXES.map((_, i) => chosen.pbc[i] ?? Boolean(sourcePbcKnown[i] && originalFrame.pbc?.[i]));
   const frame = {
-    ...originalFrame, lammps: true, units: toAngstrom === undefined ? 'native' : 'angstrom',
-    lammpsLengthScale: scale, pbc, pbcKnown,
+    ...originalFrame, ...(sourceUnits && {sourceUnits}), lammps: true, units: toAngstrom === undefined ? 'native' : 'angstrom',
+    lammpsLengthScale: scale, lammpsExportUnits:chosen.lengthUnit==='file' ? sourceUnits : chosen.lengthUnit==='custom' ? 'angstrom' : chosen.lengthUnit,
+    lammpsExportScale:chosen.lengthUnit==='custom' ? 1 : scale, pbc, pbcKnown,
     origin: scaledVector(originalFrame.origin ?? [0, 0, 0], scale),
     cell: originalFrame.cell?.map((row) => scaledVector(row, scale)) ?? null,
     atoms: originalFrame.atoms.map((atom) => ({
-      ...atom, element: chosen.symbols.get(atomTypeKey(atom)) ?? atom.element,
+      ...atom, element: chosen.symbols.get(atomTypeKey(atom)) ?? normalizeElementSymbol(atom.element) ?? normalizeElementSymbol(Object.hasOwn(context?.typeMap ?? {},atomTypeKey(atom)) ? context.typeMap[atomTypeKey(atom)] : null) ?? atom.element,
       position: scaledVector(atom.position, scale), ...(atom.movable && {movable: [...atom.movable]}),
       ...(atom.unwrappedPosition && {unwrappedPosition:scaledVector(atom.unwrappedPosition,scale)}),
     })),
@@ -151,7 +156,7 @@ function readTypeMapping(text) {
 }
 
 /** A single editor instance owns only DOM scratch values and never persists settings on disk. */
-export function mountLammpsSettings(container, {onChange, settings} = {}) {
+export function mountLammpsSettings(container, {onChange, settings, companion, help} = {}) {
   const doc = container.ownerDocument;
   const el = (tag, text, className) => {
     const node = doc.createElement(tag);
@@ -198,7 +203,13 @@ export function mountLammpsSettings(container, {onChange, settings} = {}) {
   fields.append(fileInfo, field('原始坐标的长度单位', length), customField, boundary, typeInfo,
     field('类型 → 元素（每行一条；覆盖同类型的文件元素）', mapping), buttons, status);
   form.append(fields);
-  root.append(el('h3', 'LAMMPS 补充信息'), el('p', '只作用于此工作台；从原始帧换算，不修改源文件。', 'swb-hint'), form);
+  const title = el('h3', 'LAMMPS 补充信息');
+  // The tool card hides the nested h3, so use its visible summary when embedded.
+  const heading = container.closest('.swb-tool-card')?.querySelector(':scope > summary') || title;
+  const {tr} = researchUI(doc);
+  help?.add(heading, () => tr('在文件缺少元数据时，手动确认单位、周期方向以及原子类型对应的元素。仅作用于此工作台；从原始帧换算，不修改源文件。',
+    'Supply missing units, periodic axes and atom type mappings. Conversions use the original frames in this workbench only, without changing the source file.'));
+  root.append(title, form);
   container.append(root);
   let frame = null;
   const updateCustom = () => { customField.hidden = custom.disabled = length.value !== 'custom'; };
@@ -226,9 +237,10 @@ export function mountLammpsSettings(container, {onChange, settings} = {}) {
     if (!commit({lengthUnit:'file', pbc:[...INHERIT_AXES], typeMap:{}})) return;
     length.value = 'file'; custom.value = ''; mapping.value = '';
     pbc.forEach((input) => { input.value = 'file'; });
-    updateCustom();
+    updateCustom(); update(frame,true);
   };
-  length.addEventListener('change', updateCustom);
+  const lengthChanged=()=>{updateCustom();update(frame,true);};
+  length.addEventListener('change', lengthChanged);
   form.addEventListener('submit', submit);
   reset.addEventListener('click', restore);
   function setSettings(settings) {
@@ -237,34 +249,41 @@ export function mountLammpsSettings(container, {onChange, settings} = {}) {
     custom.value = Number.isFinite(settings.angstromPerUnit) ? String(settings.angstromPerUnit) : '';
     mapping.value = Object.entries(settings.typeMap || {}).map(([type,element]) => type+'='+element).join('\n');
     pbc.forEach((input,i) => { input.value = settings.pbc?.[i] == null ? 'file' : settings.pbc[i] ? 'yes' : 'no'; });
-    updateCustom();
+    updateCustom(); update(frame,true);
   }
   setSettings(settings);
   if (!settings) updateCustom();
-  function update(rawFrame) {
-    if (frame === rawFrame && rawFrame) return;
+  function update(rawFrame,force=false) {
+    if (!force && frame === rawFrame && rawFrame) return;
     frame = rawFrame;
     fields.disabled = !frame;
     if (!frame) { fileInfo.textContent = ''; typeInfo.textContent = ''; return; }
     const boundaryInfo = AXES.map((axis, i) => `${axis} ${frame.pbcKnown?.[i] ? (frame.pbc?.[i] ? '周期' : '非周期') : '未知'}`).join(' · ');
     fileInfo.textContent = `文件声明：${frame.sourceUnits ?? (frame.units === 'angstrom' ? 'Å' : '未注明单位')}；PBC：${boundaryInfo}`;
-    const types = new Map();
+    const types = new Map(), candidateRows = new Map();
     let truncated = false;
     for (const atom of frame.atoms) {
       const key = atomTypeKey(atom);
       if (key === null) continue;
       if (!types.has(key) && types.size === 24) { truncated = true; continue; }
       const element = normalizeElementSymbol(atom.element);
+      const knownUnits=length.value==='file' ? frame.sourceUnits ?? companion?.units : length.value;
+      if (!element && !candidateRows.has(key)) {
+        const candidates = massElementCandidates(atom.mass ?? (Object.hasOwn(companion?.masses ?? {}, key) ? companion.masses[key] : undefined),knownUnits);
+        if(candidates.length)candidateRows.set(key,candidates.join('/'));
+      }
       if (!types.has(key)) types.set(key, element);
       else if (types.get(key) !== element) types.set(key, null);
     }
+    if (companion?.names?.length) fileInfo.textContent += ' | 关联文件：'+companion.names.join(', ')+(companion.conflict ? ' 有冲突，请手动核对。' : companion.units && !frame.sourceUnits ? ' ('+companion.units+')' : '');
     const summary = [...types].map(([type, element]) => `${type}${element ? `（${element}）` : ''}`).join('、');
-    typeInfo.textContent = types.size ? `当前帧类型：${summary}${truncated ? '等' : ''}。` : '当前帧没有可用于映射的原子类型。';
+    const candidates=[...candidateRows].map(([key,value])=>key+'='+value).join(', ');
+    typeInfo.textContent = (types.size ? `当前帧类型：${summary}${truncated ? '等' : ''}。` : '当前帧没有可用于映射的原子类型。')+(candidates ? ' | 质量候选（不自动套用）：'+candidates : '');
   }
   update(null);
   return {update,setSettings,dispose() {
     frame = null;
-    length.removeEventListener('change', updateCustom);
+    length.removeEventListener('change', lengthChanged);
     form.removeEventListener('submit', submit);
     reset.removeEventListener('click', restore);
     root.remove();

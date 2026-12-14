@@ -4,6 +4,7 @@ import {readEvidence,engineFor,restartChecks,diagnoseText,diagnosticLabels} from
 import {calculationSource} from './calculation-source.mjs';
 import {metricIdentity,metricNames} from './calculation-summary.mjs';
 import {showCaseTrace} from './case-trace.mjs';
+import {showResearchHandoff} from './research-handoff-view.mjs';
 
 export function showCaseTimeline(doc,api,initial={}){
     const ui=researchUI(doc);
@@ -47,7 +48,15 @@ export function showCaseTimeline(doc,api,initial={}){
         sourceToggle.textContent=expanding?tr('收起来源','Hide source'):tr('更改来源','Change source');
         if(expanding)file.focus();
     },'plain');
-    const toolbar=row(sourceTitle,sourceToggle,inspect,open);toolbar.classList.add('rs-source-actions');
+    const restart=btn(tr('续算预演','Restart preview'),'timeline-restart-preview',async()=>{
+        if(!api.restartPreview || !valid())return;
+        try{
+            await api.restartPreview({name:file.value,engine:engine.value || engineFor(file.value,''),
+                entries,truncated,active:()=>panel.isConnected});
+        }catch(e){if(!signal.aborted)note(text(e.message),true);}
+    });
+    restart.hidden=!api.restartPreview;
+    const toolbar=row(sourceTitle,sourceToggle,inspect,restart,open);toolbar.classList.add('rs-source-actions');
     sourceTitle.hidden=sourceToggle.hidden=true;
     sourceToggle.dataset.glyph='edit';
     const preview=el('div','rs-preview');
@@ -61,13 +70,20 @@ export function showCaseTimeline(doc,api,initial={}){
     const summary=btn(tr('多算例汇总','Case summary'),'timeline-summary',()=>api.summary(folder,entries,truncated));
     const campaign=btn(tr('批量结果','Batch results'),'timeline-batch',()=>api.campaign(folder));
     campaign.hidden=true;
-    actions.prepend(refresh,summary,campaign);
+    const handoff=btn(tr('科研交接包','Research handoff'),'timeline-handoff',()=>{
+        if(!api.archive || !api.active())return note(tr('请重新选择原目录。','Select the original folder again.'),true);
+        showResearchHandoff(doc,{entries,truncated,records:caseHistory(storage,server,folder),runs:currentRuns},api.archive);
+    });
+    handoff.hidden=!api.archive;
+    actions.prepend(refresh,summary,campaign,handoff);
+    let currentRuns=[];
     let entries=[],choicesCache=[],truncated=false,local=[],selected,pending,selectionSignal=new AbortController(),limit=100;
     const write=record=>recordCase(storage,server,folder,record);
     const stamp=n=>n?new Date(n).toLocaleString(ui.english?'en-GB':'zh-CN',{hour12:false}):'—';
     const exists=name=>entries.find(e=>!e.dir && !e.link && e.name===name);
     function note(value='',error=false){feedback.textContent=value;feedback.classList.toggle('rs-alert',!!error);}
     function resetDetails(){
+        currentRuns=[];
         selectionSignal.abort();selectionSignal=new AbortController();
         content.replaceChildren();note();
         sourceTitle.hidden=sourceToggle.hidden=true;tools.hidden=preview.hidden=false;
@@ -75,7 +91,7 @@ export function showCaseTimeline(doc,api,initial={}){
     }
     function setWorking(working){
         progress.hidden=cancel.hidden=!working;
-        for(const control of [file,engine,sourceToggle,scan,open,inspect,refresh,summary,reset,filter,query])control.disabled=working;
+        for(const control of [file,engine,sourceToggle,scan,open,inspect,restart,refresh,summary,handoff,reset,filter,query])control.disabled=working;
         list.inert=working;preview.inert=working;
     }
     async function run(task){
@@ -279,6 +295,7 @@ export function showCaseTimeline(doc,api,initial={}){
                 }});
             s.throwIfAborted();
             if(!runs.length)return note(tr('未找到可识别的计算记录。请核对文件和程序。','No recognized runs. Verify the file and engine.'),true);
+            currentRuns=runs;
             engine.value=runs[0].engine;
             for(const [i,r] of runs.entries()){
                 if(!expected && i>=runs.length-24)write({type:'output',name,engine:r.engine,run:r.segment,size:r.size,

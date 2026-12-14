@@ -10,6 +10,7 @@ CRCCheck force
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
+!include "WordFunc.nsh"
 !include "StrFunc.nsh"
 !include "x64.nsh"
 !include "payload.nsh"
@@ -35,6 +36,8 @@ VIAddVersionKey "FileDescription" "${PRODUCT} Setup"
 VIAddVersionKey "FileVersion" "${APP_VERSION}"
 VIAddVersionKey "LegalCopyright" "MatHPC Workbench contributors"
 
+Var FinishText
+Var UpdateMode
 !define MUI_ICON "${APP_ICON}"
 !define MUI_UNICON "${APP_ICON}"
 !define MUI_ABORTWARNING
@@ -44,7 +47,9 @@ VIAddVersionKey "LegalCopyright" "MatHPC Workbench contributors"
 !define MUI_DIRECTORYPAGE_TEXT_TOP "$(ChooseFolder)"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_TEXT "$FinishText"
 !define MUI_FINISHPAGE_RUN "${EXE}"
+!define MUI_FINISHPAGE_RUN_TEXT "$(LaunchWorkbench)"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
 !define MUI_FINISHPAGE_SHOWREADME
 !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
@@ -57,6 +62,12 @@ VIAddVersionKey "LegalCopyright" "MatHPC Workbench contributors"
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "SimpChinese"
 
+LangString SetupFinished ${LANG_ENGLISH} "MatHPC Workbench is installed. You can start it now or later from the Start menu."
+LangString SetupFinished ${LANG_SIMPCHINESE} "MatHPC Workbench 安装完成。你可以立即启动，也可以稍后从开始菜单打开。"
+LangString UpgradeFinished ${LANG_ENGLISH} "Upgrade complete. Please restart MatHPC Workbench to use the new version. Your existing data has been kept."
+LangString UpgradeFinished ${LANG_SIMPCHINESE} "升级完成。请重新启动 MatHPC Workbench 以使用新版本。原有数据已保留。"
+LangString LaunchWorkbench ${LANG_ENGLISH} "Start MatHPC Workbench now"
+LangString LaunchWorkbench ${LANG_SIMPCHINESE} "立即启动 MatHPC Workbench"
 LangString AboutSetup ${LANG_ENGLISH} "Install MatHPC Workbench for your Windows account. Setup includes its own Java 21 runtime and leaves your system Java unchanged.$\r$\n$\r$\nSave edits, finish transfers and fully quit the workbench from the tray before upgrading. Your existing portable copy and its connection data stay separate."
 LangString AboutSetup ${LANG_SIMPCHINESE} "仅为当前 Windows 用户安装 MatHPC Workbench。安装版自带独立的 Java 21 运行时，系统 Java 和环境变量保持不变。$\r$\n$\r$\n升级前请保存编辑、等传输结束，再从托盘选择「完全退出」。便携版目录和连接数据单独保留。"
 LangString ChooseFolder ${LANG_ENGLISH} "Use an empty local folder. An upgrade must use the current installation folder. Never select a portable copy. The Start menu shortcut is created for this Windows account."
@@ -108,6 +119,7 @@ LangString Need64 ${LANG_SIMPCHINESE} "此安装包需要 64 位 Windows。"
     ${LoopUntil} $7 == ""
     !insertmacro CheckDestinations
     !insertmacro CheckIdle "${EXE}"
+    !insertmacro CheckIdle "$INSTDIR\Uninstall.exe"
     !insertmacro CheckIdle "${RT}\jre\bin\java.exe"
     !insertmacro CheckIdle "${RT}\jre\bin\server\jvm.dll"
 !macroend
@@ -127,6 +139,32 @@ Function .onInit
     ${EndIf}
     SetRegView 64
     ReadRegStr $0 HKCU "${KEY}" "InstallLocation"
+    ; The companion helper uses exactly these two silent forms, with
+    ; /D=... last. NSIS removes /D and its value from GetParameters.
+    ${GetParameters} $1
+    ${GetOptions} "$1" "/MATHPC-" $2
+    IfErrors normal
+    IfSilent +2
+    Goto invalid
+    StrCmpS $1 "/S /MATHPC-MANIFEST" inventory
+    StrCmpS $1 "/S /MATHPC-UPDATE" upgrade invalid
+    inventory:
+        StrCmp "$INSTDIR" "$EXEDIR" +2
+        Goto invalid
+        StrCmp "$0" "$INSTDIR" invalid
+        StrCpy $UpdateMode "manifest"
+        Return
+    upgrade:
+        StrCmp "$0" "" invalid
+        StrCmp "$0" "$INSTDIR" +2
+        Goto invalid
+        StrCpy $UpdateMode "upgrade"
+        Return
+    invalid:
+        SetErrorLevel 20
+        Abort
+    normal:
+    ClearErrors
     ; Respect the silent /D target. An existing installation cannot be moved
     ; or overwritten via /D by this installer.
     ${If} $0 != ""
@@ -161,6 +199,25 @@ Function CheckFolder
     Goto badPath
     !insertmacro InspectFolder ""
     ReadRegStr $0 HKCU "${KEY}" "InstallLocation"
+    ${If} $UpdateMode == "upgrade"
+        StrCmp "$0" "$INSTDIR" +2
+        Goto badPath
+        ReadINIStr $1 "${STAMP}" "Setup" "State"
+        StrCmp "$1" "Installed" +2
+        Goto badPath
+        ReadINIStr $1 "${STAMP}" "Setup" "Version"
+        StrCmp "$1" "" badPath
+        ReadRegStr $2 HKCU "${KEY}" "DisplayVersion"
+        StrCmp "$1" "$2" +2
+        Goto badPath
+        ${VersionCompare} "${APP_VERSION}" "$1" $3
+        StrCmp "$3" "1" +2
+        Goto badPath
+        IfFileExists "${EXE}" +2 badPath
+        Nop
+        IfFileExists "$INSTDIR\Uninstall.exe" +2 badPath
+        Nop
+    ${EndIf}
     ${If} $0 != ""
         StrCmp "$0" "$INSTDIR" +2
         Goto badPath
@@ -203,7 +260,27 @@ Function MakeDesktopLink
 FunctionEnd
 
 Section "MatHPC Workbench"
+    ; Preflight writes the inventory into the *nonempty*, separate download
+    ; workspace only. Older installers reject this /D as an invalid target.
+    ${If} $UpdateMode == "manifest"
+        !insertmacro CheckLink "$EXEDIR"
+        IfFileExists "$EXEDIR\${PROGRAM_LIST}" badPath
+        IfFileExists "$EXEDIR\plan.json" +2 badPath
+        Nop
+        SetOutPath "$EXEDIR"
+        SetOverwrite off
+        File "${PROGRAM_LIST}"
+        IfErrors failed
+        Goto done
+    ${EndIf}
     Call CheckFolder
+    ; Only the successful finish page displays this prompt. A release check
+    ; or a completed download alone is not an upgrade.
+    StrCpy $FinishText "$(SetupFinished)"
+    ReadINIStr $0 "${STAMP}" "Setup" "State"
+    ${If} $0 == "Installed"
+        StrCpy $FinishText "$(UpgradeFinished)"
+    ${EndIf}
     SetOverwrite on
     SetOutPath "$INSTDIR"
     ClearErrors
@@ -211,6 +288,10 @@ Section "MatHPC Workbench"
     WriteINIStr "${STAMP}" "Setup" "State" "DataOnly"
     IfErrors failed
     !insertmacro InstallFiles
+    IfErrors failed
+    SetOutPath "$INSTDIR"
+    File "${PROGRAM_LIST}"
+    IfErrors failed
     CreateDirectory "${RT}\data"
     SetOutPath "$INSTDIR"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -225,10 +306,14 @@ Section "MatHPC Workbench"
     WriteRegDWORD HKCU "${KEY}" "EstimatedSize" ${SIZE_KIB}
     WriteRegDWORD HKCU "${KEY}" "NoModify" 1
     WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
-    WriteRegDWORD HKCU "${KEY}" "Language" $LANGUAGE
+    ${If} $UpdateMode != "upgrade"
+        WriteRegDWORD HKCU "${KEY}" "Language" $LANGUAGE
+    ${EndIf}
     WriteINIStr "${STAMP}" "Setup" "State" "Installed"
     WriteINIStr "${STAMP}" "Setup" "Version" "${APP_VERSION}"
     IfErrors failed
+    ; One-click upgrades preserve existing shortcuts and language choices.
+    StrCmp "$UpdateMode" "upgrade" done
     CreateDirectory "${MENU}"
     IfFileExists "${MENU}\${PRODUCT}.lnk" done
     ClearErrors
@@ -236,10 +321,14 @@ Section "MatHPC Workbench"
     IfErrors done
     WriteINIStr "${STAMP}" "Links" "StartMenu" "1"
     Goto done
+    badPath:
+    SetErrorLevel 20
+    Abort
     failed:
     SetErrorLevel 23
     Abort
     done:
+    SetErrorLevel 0
 SectionEnd
 
 Function un.onInit
@@ -273,6 +362,7 @@ Section "Uninstall"
         Delete "${DESKTOP_LINK}"
     ${EndIf}
     !insertmacro RemoveFiles
+    Delete "$INSTDIR\${PROGRAM_LIST}"
     DeleteRegKey HKCU "${KEY}"
     Delete "$INSTDIR\Uninstall.exe"
     IfFileExists "${RT}\data\*.*" keep

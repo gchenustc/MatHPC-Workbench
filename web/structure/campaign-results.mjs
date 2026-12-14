@@ -21,6 +21,8 @@ export function showCampaignResults(doc,api){
     rule.append(el('summary','',tr('如何判定？','How is convergence tested?')),
         el('p','rs-sub',tr('仅比较同一候选的静态能量。ΔE 为每原子能量减去最高截断能的参考值。候选点与所有更高点的差均须在容差内，并至少有两个更高点通过核对。推荐值是满足条件的最低点。',
             'Each variant is tested independently, using static energies. ΔE is per atom relative to the highest cutoff. The lowest point within tolerance of all higher points is suggested only if at least two higher points exist and all are verified.')),
+        el('p','rs-sub',tr('以同一候选最高的已核实扫描点分组。除扫描量外，报告的关键设置须一致；压力同来源，极差不超过 0.01 GPa。未报压力时，仅允许输入摘要一致且未设置压力的固定晶胞静态扫描，不视为零压。',
+            'Group by the highest verified setting per variant. Other reported settings and pressure sources must match; pressure span ≤ 0.01 GPa. Missing pressure is allowed only for identical, digest-checked static cells without a pressure tag. It is not zero pressure.')),
         el('p','rs-sub',tr('自动汇总单份输出最多 32 MiB，合计 64 MiB。手动汇总可读取更大输出。对输入做摘要核对，请另行核实运行环境、外部基组、势文件和参数适用性。',
             'Automatic reads allow 32 MiB per output, 64 MiB total. Refresh manually for larger outputs. Input digests are checked. Verify the launch environment, external bases, potentials and settings separately.')),
         el('p','rs-sub',tr('核对输出中的原子数、截断能和同组程序版本。CP2K 还会核对项目名、运行类型和 REL_CUTOFF。建议用 PRINT_LEVEL MEDIUM 或更高。未报告或输出精度不足的点保留在表中，不参与推荐。',
@@ -87,6 +89,9 @@ export function showCampaignResults(doc,api){
             const state=el('div','batch-state');
             const mark=issues.length?issues.map(key=>labels[key] || key).join(' · '):labels[item.status];
             state.append(el('span',issues.length?'batch-flag':item.recommended?'batch-good':'',mark));
+            const p=item.pressure;
+            if(p)state.append(el('p','rs-sub',(p.source==='Pulay'?'Pulay':labels[p.source==='target'?'targetPressure':p.source])+
+                (Number.isFinite(p.value)?' '+prettyNumber(p.value)+' GPa':'')));
             if(item.error)state.append(el('p','rs-sub',ui.text(item.error)));
             const links=row(open);
             if(rec?.job){

@@ -1,4 +1,4 @@
-# MatHPC Workbench illustrated user guide
+# MatHPC Workbench 2.4.0 illustrated user guide
 
 [简体中文](使用手册.md) · **English** · [README](../README.md)
 
@@ -10,9 +10,11 @@ Use the language button at the top of Overview or go to **Settings → Appearanc
 
 <a name="upgrade"></a>
 
-## Installing and upgrading 2.3.0
+## Installation and updates
 
-Both editions use the same analysis code. Choose one of the two Windows x64 downloads on the [2.3.0 release page](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.3.0). GitHub also offers source archives for developers.
+This guide covers **2.4.0**. [Try the new workflows](#workflows-240) or [check for updates in the app](#updates-240). A push to the main branch updates the source and guide, not the stable release. Check the version and assets on [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases/latest). A source archive is not a Windows package.
+
+**Published download example: [2.3.0](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.3.0).** These links and checksums are for 2.3.0, not 2.4.0. For a later release, use that release’s matching package and checksum.
 
 | Choose | Requirements | Start and remove |
 | --- | --- | --- |
@@ -38,7 +40,15 @@ $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
 
 ![Choose an empty folder. The path and disk usage are illustrative.](images/v230-setup-folder-en.png)
 
-**Upgrading or removing a copy**
+<a name="updates-240"></a>
+
+### Updating from 2.4.0 in the app
+
+1. Open **Settings → About → Software updates**. Check the installed version and select **Check for updates**. Optional startup checks look for stable releases at most once a day. Checking does not install anything.
+2. When a newer, verifiable release is available, save edits, finish transfers and close detached windows and terminals. Choose **Update now**. The app matches the portable ZIP or installed Setup to the current edition, displays progress and verifies SHA-256. Program files are updated in place. Settings and runtime data are retained.
+3. Restart when prompted, then verify the version in **About**. If GitHub limits access, the app may show the version but not offer an update until it can verify the package. Wait until the indicated retry time or check the official release page.
+
+**Manual upgrades from older builds, switching editions and removal**
 
 1. Save edits, finish transfers, then fully quit from the system tray. Closing a window can leave the process running. For an installed copy, run the new installer and keep the registered location. If a file is in use, close the program and retry.
 2. For a portable upgrade, extract into a fresh folder first. Preserve `resources/app/runtime/data` in the old tree. Replace only the program files in your original copy or transfer your own settings to a new copy while both are closed. Keep private data off public drives and out of shared ZIPs.
@@ -69,6 +79,8 @@ $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
 12. [Elastic tensors and directional response](#elastic)
 13. [Phonon modes, branch tracking and thermal properties](#phonons)
 14. [COHP, periodic bond groups and A/B differences](#cohp)
+15. [2.4.0 workflows: from a crystal to a handoff](#workflows-240)
+   - [Build a crystal](#new-structure) · [Cu(111) recipe](#model-recipes) · [Safe restart](#restart-240)
 
 [Try three offline examples](examples/README.md) · [Install, update and uninstall](#upgrade)
 
@@ -289,6 +301,8 @@ Changing the server or scheduler clears the visible results. Run the query again
 
 #### Calculation progress in a job
 
+[Wall-time warnings, read-only preview and remote restart](#restart-240)
+
 [Check dependencies and submit the next batch](#workflow-jobs)
 
 1. In **Jobs**, choose a server and Slurm or PBS, query current jobs, then open **Details / Actions**. Check the working directory, output file and state. Queued jobs skip older output in their directory.
@@ -345,6 +359,8 @@ While a cancellation request is pending, the active row shows **Canceling…**. 
 
 ### 1.11 Open files or a case folder offline
 
+[Create a structure or open files](#new-structure) · [Stitch trajectories and hand off files](#handoff-240)
+
 In **Local**, start with structures and trajectories, calculation results, inputs and supporting files, or **Plot studio**. Choose a case folder when you need companion files. To plot a numeric table, start with a DAT, CSV, TSV or TXT file.
 
 ![Local tasks and file pickers](images/239-local-start-en.png)
@@ -360,6 +376,8 @@ In **Local**, start with structures and trajectories, calculation results, input
 <a name="case-summary"></a>
 
 ### 1.12 Case summary
+
+[Compare adsorption sites and plot CO₂RR free energies](#surface-energy-240)
 
 [Case timeline](#timeline) · [Batch results](#batch) · [Phase stability](#phase-pressure)
 
@@ -633,6 +651,8 @@ When multiple workbench windows are open, saving or deleting a style updates the
 
 ### 2.10 Slabs, terminations, vacuum, and matrix supercells
 
+[Worked example: vacuum above Cu(111) and constraints in the middle](#model-recipes)
+
 1. Open **Edit → Slab and matrix supercell** on a working copy. In **Cut position**, enter the Miller indices `(h k l)`. The offset moves a plane along the normal over one repeat of the reduced Miller indices.
 2. **Suggest a cut between layers** fills the midpoint of the widest gap between projected atom layers. Expand **Candidate terminations** to compare offsets, gap widths, and the elements exposed on each surface. Selecting a candidate marks its plane on the original cell. Edit the offset directly while **Preview cut on original cell** is active to watch it move. The suggestion is geometric. Use the surface compositions to choose the termination you need.
    The side view shows the cut and its neighboring layers on the upper row, and the proposed slab, its two terminations, and vacuum on the lower row. **Lock side-view scale** is on by default for comparing candidates. After **Preview slab**, the lower row uses the generated structure.
@@ -714,6 +734,8 @@ During a structural edit preview, the legend above the canvas shows the proposed
 <a name="export"></a>
 
 ### 2.14 Single frame, batch ranges, precision, and names
+
+[Check contacts, vacuum and species order](#model-checks)
 
 If cell dimensions or angles become invalid at PDB precision, choose CIF or Extended XYZ. PDB connectivity follows the selected atom when alternative conformations represent the same site. LAMMPS data keeps numeric type identifiers. `Masses` and `Atom Type Labels` require complete per-type sections, so check the export review and supply any required masses in the LAMMPS input. If the two printed bounds of an axis coincide, increase the number of decimal places and export again. [LAMMPS data format](https://docs.lammps.org/read_data.html)
 
@@ -1403,7 +1425,7 @@ Already have a numeric DAT, CSV, TSV or TXT file? In **Local**, choose files or 
 
 ### 7.2 Context help and common faults
 
-1. Hover on a panel or field's help area and move away to dismiss.
+1. [Find tools in Features](#features-240). Hover or focus a heading with Tab to read its help. Move away or press Esc to dismiss it.
 2. If a command is unavailable, check the required file or selection.
 3. Save useful results before rereading truncated or replaced logs.
 4. For frame-match warnings, verify complete frames, step IDs, and related files.
@@ -1421,7 +1443,7 @@ Already have a numeric DAT, CSV, TSV or TXT file? In **Local**, choose files or 
 1. Minimize the detached workbench to keep using the main window.
 2. If closing to the tray is enabled, use Quit from the tray menu to exit fully.
 3. Save edits and allow transfers to finish before upgrading.
-4. The desktop package, GitHub Release, bilingual docs, and changelog for a release use the same commit.
+4. [Check for updates in About](#updates-240). A guide on the main branch may describe features newer than your installed build.
 
 [See backup and export controls](images/247-preferences-en.png)
 
@@ -1797,6 +1819,8 @@ Select **Plotted columns** or **All columns in segment**, then click **Export .d
 
 ### 13.1 Open a spectrum and animate one mode
 
+[Export a mode as GIF or WebM](#xrd-modes)
+
 1. Open the [sample folder](examples/README.md) `docs/examples/phonons` in Local, then open `band.yaml`. For your own data, choose a [Phonopy output](https://phonopy.github.io/phonopy/output-files.html) or the vibration analysis in VASP. Check the q count, branches, units and source cell.
 2. Use `band.yaml` for a path, `mesh.yaml` for a sampled grid and `qpoints.yaml` for a list. A vibrational OUTCAR covers Γ of the cell used. Frequency-only data still allow a spectrum and a check for negative frequencies. A clean sampled path cannot rule out instabilities away from that path.
 3. Pick a point and mode. Check any flagged negative frequencies with the chosen threshold. Inspect the eigenvectors and match the primitive cell, site order and masses. If only frequencies are present, obtain a file containing eigenvectors to enable motion.
@@ -1926,3 +1950,106 @@ Select **Plotted columns** or **All columns in segment**, then click **Export .d
 ![Inspect localized-model spectra and the translation convention](images/v230-cohp-built-in-en.png)
 
 [Back to contents](#contents)
+
+<a name="workflows-240"></a>
+
+## 15. Working through 2.4.0: from a crystal to a handoff
+
+For a first run, try [15.2](#new-structure) and [15.3](#model-recipes). Use the Cu template to cut a (111) slab, compare two vacuum placements and check the fixed atoms. No server or input files are needed.
+
+[Find a tool](#features-240) · [Build or import](#new-structure) · [Recipes](#model-recipes) · [Model checks](#model-checks) · [XRD and modes](#xrd-modes) · [NEB and thermal corrections](#vasp-prep) · [Adsorption and free energy](#surface-energy-240) · [Jobs and restarts](#restart-240) · [Stitching and handoff](#handoff-240)
+
+<a name="features-240"></a>
+
+### 15.1 Find a tool in Features
+
+1. Choose **Features** between **Transfers** and **Settings** in the sidebar. Search for `vacuum`, `COD` or `CHE`. Expand a title to see its purpose and route. Use the button inside to go there. Searching and expanding a result do not run the tool.
+2. If the button opens a picker or a parent page, follow the prerequisites to select a structure, case folder or job. Clear the category or press Esc in the search field to reset an empty search.
+3. In the structure workbench, hover over a heading or field label for help. Move away to dismiss it, or focus with Tab and dismiss with Esc. Warnings that affect the result, input errors and current status stay visible.
+
+<a name="new-structure"></a>
+
+### 15.2 Create a cell or import from COD
+
+1. Choose **Local → Structures and trajectories**. For an existing POSCAR, CIF, PDB, XYZ, XDATCAR or LAMMPS trajectory, select **Open files**. One file opens directly. For several, choose from the file list. Retry there or inspect the text if a format is not recognized.
+2. Choose **New structure → Template → Cu · FCC**. Keep the default lattice constant of 3.615 Å. Space group 225 expands one independent Cu site at the origin. Select **Refresh preview** and check for **four Cu atoms** in the conventional cell. Select **Open in workbench** for an unsaved editable copy. Save a CIF or POSCAR first if you want to keep the original cell.
+3. To build another crystal, start from a blank cell, Fe · BCC or NaCl. Choose the space group, then match the Hall setting, axes, origin and cell parameters to your source. The 230 space groups have 530 settings in total. A Hall serial is not a space-group number. Enter one independent site per row. Fractions such as `1/2` are valid. Check axes and angles if the cell is incompatible. Do not repeat symmetry equivalents. Partial and mixed occupancies can be saved as CIF only, not as an integer-occupancy POSCAR.
+
+**Online alternative.** In **New structure → Import from database**, enter a case-sensitive formula such as `TiO2` or a seven-digit COD ID. **Search COD** sends the query to the public Crystallography Open Database. Several structures can share a formula. Check the cell, space group and publication first. **Save original CIF** preserves the original record. **Import as P1 copy** uses expanded, fully occupied sites without reapplying the source symmetry. If expansion is unavailable, do not discard occupancy information to bypass the warning.
+
+<a name="model-recipes"></a>
+
+### 15.3 Cu(111): put vacuum above the slab and fix the middle two layers
+
+1. In the Cu working copy, open **Edit → Modeling recipes**. For a read-only trajectory, [copy a frame](#edit) first. Enable only **Slab & vacuum** and the constraint step. **Turn off Supercell and Place adsorbate** for this example.
+2. Set the plane to `1 1 1`, repeats to `4`, total vacuum to `15` Å and slab position to **Bottom**. Select **Region → Middle**, **Select by → Layers**, two layers and a layer tolerance of `0.15` Å. Click **Replay & preview**.
+3. Expect 16 Cu atoms in four planes of four atoms each. Before applying anything, change placement or selection and replay. Each row below starts from the **same unconstrained Cu cell**.
+
+| Slab position | Region and selection | Vacuum below / above | Fixed atoms |
+| --- | --- | --- | --- |
+| Bottom | Middle, two layers | 0 / 15 Å | 8, in the second and third planes |
+| Center | Middle, two layers | 7.5 / 7.5 Å | 8, in the second and third planes |
+| Bottom | Middle, 30% | 0 / 15 Å | 5, rounding 16 × 0.30 up |
+| Bottom | Middle, five atoms | 0 / 15 Å | 5, which can include part of a plane |
+
+**Middle** starts halfway between the slab surfaces regardless of vacuum placement. Equal distances favor the lower side. **Bottom** starts at the lowest site along the normal to a and b pointing toward +c. Plane repeats in a cut are not necessarily the number of atomic layers. Choose layers to hold complete planes. Existing constraints remain in place. Leave at least one atom mobile.
+
+**Reuse the recipe.** Inspect intermediate results with **Show step**. Enable **Supercell** and enter `2 2 1` for in-plane replication. Vary one parameter, such as total vacuum with `12,15,18`, for up to eight variants from the same source. To replay a saved recipe, choose **Save recipe ZIP**, extract `recipe.json` and select it under **Import or edit recipe JSON**. If the source differs, check the cell, atom order and constraints. **Export models ZIP** saves the final structures. For POSCAR, review the conversion to 3D periodicity and a zero origin. To keep editing, preview the desired step and apply the change to the working copy. The source file stays unchanged.
+
+<a name="model-checks"></a>
+
+### 15.4 Check surface models, interfaces, defects and exports
+
+Choose the relevant tool under **Edit**. These are separate tasks, not a required sequence.
+
+| Goal | Start here | Review |
+| --- | --- | --- |
+| Compare initial CO or CHO geometries | **Adsorption** on a slab: choose sites, C height, tilt and azimuth | Height is measured along the surface normal, not as a nearest bond length. Check close contacts before exporting candidates. Stability requires a separate calculation. |
+| Place water and salt | **Explicit water and electrolyte**: confirm a neutral, planar slab that does not cross the c boundary. Set the water and NaCl pair counts. | Inspect the space on the +c side and the placement report. Geometry is unequilibrated and has no force field, charges or bond topology. |
+| Combine two slabs | **Interface matching**: use the copy as lower slab A and load a local POSCAR or CONTCAR as upper slab B | Compare in-plane mismatch, strain and atom count together. |
+| Enumerate vacancies or substitutions | **Defect enumeration** in the 3D periodic parent crystal: choose the element and defect type | Inspect a representative of each inequivalent site. Geometries do not give charge states or formation energies. |
+
+Apply the change. Open **Export → Export preflight**, choose a close-contact threshold and vacuum direction for the target format, then select **Run checks**. For a POSCAR order check, enter only element or potential labels from `POTCAR.spec`, never POTCAR contents. Click an atom number to locate the **current frame** row. Export can reorder it. Run the checks again after corrections and save a DAT report if needed. Preflight does not repair the structure or check calculation convergence.
+
+<a name="xrd-modes"></a>
+
+### 15.5 Compare powder XRD and export a phonon mode
+
+- **Powder XRD:** Open a 3D periodic crystal, such as the original Cu cell rather than the slab with vacuum. Choose **Analysis → Structure → Powder XRD** and match the wavelength to the source. The Cu Kα default is 1.5406 Å. Supply two measured columns in increasing angle order: 2θ (degrees), intensity. Click a peak or curve for hkl, then export peaks or traces as TSV. The simulated blue and measured orange traces each scale to 100. The overlay cannot give phase fractions or replace refinement.
+- **Mode animation:** In [Phonons and dynamical stability](#phonon-source), choose a q point and a mode with eigenvectors. Verify the cell, masses and site order. Preview replication, amplitude and arrows. Choose **Mode animation**, render and save GIF or WebM. Frequencies alone cannot animate a mode. An imaginary mode illustrates displacement directions, not a physical oscillation period.
+
+<a name="vasp-prep"></a>
+
+### 15.6 Check atom pairs, an initial NEB path and thermal corrections
+
+1. For independently saved or reordered structures, use element and distance matching in [structure comparison](#compare). Check periodic axes, the maximum distance and all unmatched or ambiguous rows. A unique mutual nearest neighbor indicates a geometric correspondence, not the identity of a diffusing atom.
+2. In **Local → VASP initial NEB path**, choose the two endpoint POSCARs. Review the cell, species counts, constraints and atom pairs. Inspect each linearly interpolated image for incorrect boundary crossings and close contacts before saving the initial path ZIP. It contains neither an optimized path nor a barrier.
+3. In **Local → VASP thermal corrections**, load a set of OUTCAR frequencies or paste wavenumbers (cm⁻¹). Choose a harmonic adsorbate, linear ideal gas or nonlinear ideal gas. Check temperature, mode count, imaginary modes and low-frequency treatment. The total correction includes ZPE. Do not add ZPE twice.
+
+<a name="surface-energy-240"></a>
+
+### 15.7 Rank adsorption sites and plot CO₂RR free energies
+
+1. Scan the parent folder in [Case summary](#case-summary). Review units, comparable groups, convergence and termination. Only checked rows in the current filter reach the analysis. Clear filters if a row is missing.
+2. For **Adsorption energies**, select at least three VASP records: the clean slab, one isolated CO or CHO molecule and an adsorbed system. Use E(σ→0), energy without entropy or TOTEN consistently. The energy per molecule is `(E_adsorbed − E_slab − n × E_gas) / n`. Compare ranks only within a group with the same substrate and molecule count n. Site names are annotations. Review the relaxed structures before exporting DAT.
+3. Open **CO₂RR free-energy diagram** from **Local** or **Case summary**. Choose the endpoint (stop at `*CO`, release CO or continue to `*CHO`), water reference, temperature, pH and RHE/SHE scale. Include a separate `*CO₂` step if appropriate. Use whole-cell energies for surface states and single-molecule energies for references. Case links supply electronic energies only.
+4. Check ZPE, thermal enthalpy increments, entropy units and other corrections. A blank is missing. Enter 0 only for a deliberately omitted contribution. Do not combine itemized corrections with their total or add a second pH term on the RHE scale. Review and export SVG and DAT. The diagram shows thermodynamic steps under the stated references, not kinetic barriers.
+
+<a name="restart-240"></a>
+
+### 15.8 Respond to a wall-time warning and restart safely
+
+1. In **Jobs → Details / Actions → Calculation progress**, read this job’s output. Compare remaining scheduler time with the log estimate. For example, if the job needs 18 minutes and only 10 remain, check the latest checkpoint first. No estimate is not a guarantee. A completed queue entry is not proof of convergence. A warning never cancels or submits a job.
+2. **For review only**, use **Case timeline → Restart preview**. Select the log, checkpoint and input. Verify completeness and the actual step, not just the filename. Preview does not write files.
+3. **For a remote restart**, open **Safe restart** from a verified stopped Slurm VASP ionic relaxation. Only IBRION 1, 2 or 3 is supported. PBS, MD and other engines cannot submit through this route. Check CONTCAR, INCAR, the target step and resources. Choose **Review remote files and script**. Verify NSW in the copy, the new folder and the fixed script. Compute nodes must have `srun` and `vasp_std` on PATH. The old script is not copied.
+4. **Create folder only writes to the remote server without submitting.** The original folder stays intact. **Submit new job separately** requires another confirmation and may incur charges. Inspect the target after an interrupted creation. If submission is uncertain, check the queue and job records before doing anything else. Do not submit again.
+
+<a name="handoff-240"></a>
+
+### 15.9 Stitch resumed trajectories and choose what to hand off
+
+- **Trajectory:** In **Local → Stitch trajectories**, add 2–16 UTF-8 LAMMPS text dumps in time order, up to 16 MiB combined. Require unique positive integer IDs, matching column names and order, and consistent boundary flags. Choose **Check & preview**. Review retained frames, duplicates and gaps at each seam. Only verified continuous overlaps are removed. Steps are not shifted and missing frames are not interpolated. Check units and stride before saving a new trajectory or JSON report.
+- **Summaries only:** In **Case timeline → Research handoff**, read runs first to include final records. Review the file categories and summaries, then save a local ZIP. Raw calculation files are not included.
+- **Calculation files for the next stage:** In **Local → Calculation file handoff**, choose CONTCAR → static POSCAR or SCF CHGCAR → DOS. The latter requires the target POSCAR. Check species order, size and SHA-256 before saving a local ZIP. This does not modify originals or submit a job. Inspect files and case names before sharing.
+
+[Back to contents](#contents) · [Check for updates](#updates-240)

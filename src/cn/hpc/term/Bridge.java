@@ -283,6 +283,7 @@ public final class Bridge {
                             Json.opt(p, "start"), Json.opt(p, "end")));
             case "jobHistory": return Json.object().put("text", execJobs(Json.opt(p, "server"), Json.opt(p, "scheduler"), "history"));
             case "jobDetail": return jobDetail(Json.opt(p, "server"), Json.opt(p, "scheduler"), Json.opt(p, "id"));
+            case "restartCase": return restartCase(p,null);
             case "jobCancel": return Json.object().put("text", jobCmd(Json.opt(p, "server"), Json.opt(p, "scheduler"), "cancel", Json.opt(p, "id")));
             case "submitJob": {
                 String srv = Json.opt(p, "server"), path = Json.opt(p, "path"), dir = Json.opt(p, "directory");
@@ -299,6 +300,7 @@ public final class Bridge {
                 } else text = readAll(srv, path, 524288);
                 String hash = sha256Text(text);
                 if (!hash.equals(Json.opt(p, "hash"))) throw new Exception("脚本内容已变化，请重新核对");
+                if(p.containsKey("restart"))restartCase(Json.asObj(p.get("restart")),p);
                 String cmd = "cd -- " + Ssh.shellQuote(dir) + " && " + ("pbs".equals(Json.opt(p, "scheduler")) ? "qsub " : "sbatch -- ") + Ssh.shellQuote(path);
                 return Json.object().put("text", ssh.exec(srv, cmd));
             }
@@ -1269,6 +1271,21 @@ public final class Bridge {
             ? "(?im)^\\s*stime\\s*=\\s*([A-Za-z]{3} [A-Za-z]{3} +\\d{1,2} \\d{2}:\\d{2}:\\d{2} \\d{4}|\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2})\\s*$"
             : "(?:^|\\s)StartTime=(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2})(?=\\s|$)").matcher(text);
         return m.find() ? m.group(1) : "";
+    }
+
+    private final RestartCase restartCases=new RestartCase();
+    private Object restartCase(LinkedHashMap<String,Object> request,LinkedHashMap<String,Object> submission) throws Exception {
+        String server=Json.opt(request,"server");
+        if(server.isEmpty() || (submission!=null&&!server.equals(submission.get("server"))))
+            throw new IOException("请核对续算连接。");
+        ChannelSftp channel=transferChannel(server);
+        try {
+            return restartCases.run(new RestartCase.Remote(channel),request,
+                job->jobCmd(server,"slurm","detail",job),submission);
+        } finally {
+            channel.disconnect();
+            if(submission==null && "create".equals(request.get("op")))invalidateListCache(server);
+        }
     }
 
     private JsonObject jobDetail(String srv, String scheduler, String id) throws Exception {

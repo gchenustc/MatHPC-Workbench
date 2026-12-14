@@ -62,7 +62,9 @@ const energy=(engine,value)=>({engine,count:1,scf:'converged',ended:true,atoms:2
     metrics:{energy:engine==='VASP'?{quantity:'TOTEN',unit:'eV',value}:{quantity:'Epot',unit:'Ha',value}}});
 test('convergence is variant-local, requires every higher check, comparable energies and two finer settings',async()=>{
     const [{plannedIssues,assessCampaign,campaignTable,campaignCurves}]=await load;
-    const row=(n,e,variant=1)=>({task:{id:'set-'+n,variant,value:n,atoms:2,label:'Si'},output:energy('VASP',e),issues:[]});
+    const row=(n,e,variant=1)=>({task:{id:'set-'+n,variant,value:n,atoms:2,label:'Si',group:'same-input',formula:'Si2'},
+        output:{...energy('VASP',e),version:'5.4.4',phaseData:{target:0,targetSource:'PSTRESS'}},
+        comparisonPlan:{engine:'VASP',axis:'ENCUT'},issues:[]});
     const points=[row(300,-5),row(400,-5.1001),row(450,-5.1008),row(500,-5.1002),row(500,-1.1,2)];
     const assess=rows=>assessCampaign(rows,1);
     const data=assess(points);
@@ -235,7 +237,8 @@ test('resolve printed precision without accepting absent or ambiguous CP2K or VA
     const vasp={...energy('VASP',-10),cutoff:321.1,cutoffRadius:.05};
     assert.deepEqual(plannedIssues(task,vasp),[]);
     assert.deepEqual(plannedIssues(task,vasp,{peers:[321.1234,321.11]}),['rounded']);
-    const rows=['9.1','2026.2','9.1'].map((version,i)=>({task:{...task,value:350+10*i},output:{...result,version}}));
+    const rows=['9.1','2026.2','9.1'].map((version,i)=>({task:{...task,group:'same-input',value:350+10*i},
+        comparisonPlan:{engine:'CP2K',axis:'CUTOFF',fixedCell:true},output:{...result,version}}));
     assert.ok(assessCampaign(rows,1).every(r=>r.issues.includes('mismatch') && !r.recommended));
 });
 

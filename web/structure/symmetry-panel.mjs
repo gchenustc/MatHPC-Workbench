@@ -1,5 +1,6 @@
 import {mountViewport} from './visual/viewport.mjs';
 import {dot, norm} from './visual/bonds.mjs';
+import {researchUI} from './research-ui.mjs';
 
 const readable = value => Number(value.toPrecision(6));
 export function mountSymmetryPanel({el,button,field,input,choices,onSubmit,help,frame,run,save,onChange}) {
@@ -17,6 +18,9 @@ export function mountSymmetryPanel({el,button,field,input,choices,onSubmit,help,
     const dialog = el('dialog','swb-result-dialog swb-standard-dialog');
     const head = el('header','swb-toolbar');
     head.append(el('h3','','标准晶胞预览'),button('关闭晶胞预览',() => dialog.close()));
+    const {tr,win}=researchUI(dialog.ownerDocument);
+    help.add(head.firstElementChild,()=>tr('换用原胞时体积和原子数可能改变。属性核对按所选晶胞显示。',
+        'Switching to the primitive cell may change the volume and atom count. Property checks follow the selected cell.'));
     const mode = choices([['conventional','标准常规胞'],['primitive','标准原胞']]);
     mode.addEventListener('change',update);
     const symmetry = el('p','swb-standard-symmetry');
@@ -40,7 +44,10 @@ export function mountSymmetryPanel({el,button,field,input,choices,onSubmit,help,
     }
     const transformation = el('pre','swb-standard-matrix');
     const checks = el('ul','swb-standard-checks');
-    const warning = el('p','swb-hint','体积和原子数可以因换用原胞而改变。属性核对按所选晶胞显示，最终导出仍受目标格式支持情况影响。');
+    const warning = el('p','swb-hint');
+    const exportWarning=()=>{warning.textContent=tr('导出时只能保留目标格式支持的属性。','Only properties supported by the target format can be exported.');};
+    win.addEventListener('rdt-language-change',exportWarning);
+    exportWarning();
     const write = button('导出所选晶胞',() => {
         if (!result) return;
         const chosen = result[mode.value];
@@ -119,6 +126,7 @@ export function mountSymmetryPanel({el,button,field,input,choices,onSubmit,help,
         return current===original && isCurrent() && result.siteOrbits?.length===current.atoms.length ? result.siteOrbits : undefined;
     },dispose(){
         disposed = true;
+        win.removeEventListener('rdt-language-change',exportWarning);
         if (dialog.open) dialog.close();
         for (const entry of views.values()) entry.viewport.dispose();
     }};

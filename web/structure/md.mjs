@@ -3,6 +3,7 @@
 import {decimalFormatter, vectorColumns} from './precision.mjs';
 import {createLammpsTimeline} from './lammps-timeline.mjs';
 import {DUMP_COORDINATES, resolveDumpColumns} from './lammps-columns.mjs';
+import {fileBondPlan,parseFileBonds,MAX_FILE_BONDS} from './lammps-topology.mjs';
 
 const SYMBOLS = ('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og').split(' ');
 const ELEMENTS = new Set(SYMBOLS);
@@ -520,6 +521,7 @@ function dataParser(lines) {
   let tilt;
   const atomRows = [], labels = new Map(), typeIds = new Map(), elements = new Map();
   const massRows = [],velocityRows=[],masses=new Map(),velocities=new Map();
+  const topology={rows:[],labels:[]};
   for (let i = 1; i < lines.length; i++) {
     const hash = lines[i].indexOf('#');
     const body = (hash < 0 ? lines[i] : lines[i].slice(0, hash)).trim();
@@ -537,7 +539,10 @@ function dataParser(lines) {
         sawAtoms = true;
         style = words(comment)[0]?.toLowerCase();
         if (style && !Object.hasOwn(DATA_STYLES, style)) throw error(i, `Unsupported LAMMPS atom_style ${style}.`);
-      } else if (section !== 'Masses' && section !== 'Atom Type Labels' && section !== 'Velocities') skipped.add(section);
+      } else if (section==='Bonds'){
+        if(topology.seen)topology.problem=true;
+        topology.seen=true;
+      } else if (!['Masses','Atom Type Labels','Velocities','Bond Type Labels'].includes(section)) skipped.add(section);
       continue;
     }
     const f = words(body);
@@ -548,6 +553,10 @@ function dataParser(lines) {
       if (f.length === 2 && vector === 'atoms') {
         if (n !== undefined) throw error(i, 'Repeated LAMMPS atom count.');
         n = atomCount(f[0], i);
+      } else if (/^\S+ (?:bonds|bond types)$/.test(f.join(' '))){
+        const key=f.length===2?'expected':'types',value=Number(f[0]);
+        if(topology[key]!==undefined || !/^\d+$/.test(f[0]) || !Number.isSafeInteger(value) || value>1000000)topology.problem=true;
+        topology[key]=value;
       } else if (m) {
         if (bounds.has(m[1])) throw error(i, `Repeated ${m[1]} box bounds.`);
         bounds.set(m[1], finiteVector(f.slice(0, -2), 2, i, 'box bounds'));
@@ -570,6 +579,9 @@ function dataParser(lines) {
       typeIds.set(f[1], type);
     } else if (section === 'Masses') massRows.push([f, comment, i]);
     else if (section==='Velocities') velocityRows.push([f,i]);
+    else if (section==='Bonds') {
+      if(topology.rows.length<MAX_FILE_BONDS)topology.rows.push([f,i]);else topology.problem=true;
+    } else if(section==='Bond Type Labels')topology.labels.push([f,i]);
   }
   if (n === undefined || (!sawAtoms && n !== 0)) throw new Error('LAMMPS data requires an atom count and an Atoms section.');
   if (atomRows.length !== n) throw new Error(`LAMMPS data declares ${n} atoms but contains ${atomRows.length} rows (incomplete or invalid file).`);
@@ -641,6 +653,16 @@ function dataParser(lines) {
   if ([...velocities.keys()].some(id=>!validated.has(id))) throw Error('Velocities refers to an absent atom ID.');
   if (hasUnknown) warnings.push('Some LAMMPS data atom types do not have explicit element annotations; they are displayed as X.');
   const meta = geometry({ ...box, lammps: true, title, atomStyle:style,unit:unitInfo(sourceUnits,true),warnings,losses });
+  if(topology.seen || topology.expected!==undefined || topology.types!==undefined || topology.labels.length || topology.problem){
+    try{
+      Object.assign(meta,parseFileBonds(topology,validated,atomId));
+      if(meta.lammpsBonds.length)meta.losses=[...(meta.losses||[]),'Bonds 仅随 LAMMPS data 保存，其他拓扑和力场系数需另行提供。'];
+    }catch(e){
+      meta.lammpsBondIssue=e.message;
+      meta.warnings.push('Bonds 未通过校验，已暂停文件成键。',e.message);
+      meta.losses=[...(meta.losses||[]),'无效的 Bonds 不会导出。'];
+    }
+  }
   return parser('lammps-data',title || 'LAMMPS data',[{readAtoms,meta,explicitIds:true,
     coordinateKind:atomRows[0]?.[0].length===width+3 ? 'image' : 'wrapped'}],[],1);
 }
@@ -661,10 +683,10 @@ const quoted = (value) => `"${String(value).replace(/[\\"\n\r\t]/g, (c) => ({ '\
 const field = (value) => /^[^\s"'\\]+$/.test(String(value)) ? String(value) : quoted(value);
 
 export function lammpsWritePlan(frame) {
-  const atoms=frame.atoms, charge=atoms.some(atom=>atom.charge!==undefined), molecule=atoms.some(atom=>atom.moleculeId!==undefined);
+  const atoms=frame.atoms, charge=atoms.some(atom=>atom.charge!==undefined), molecule=atoms.some(atom=>atom.moleculeId!==undefined),hasBonds=!!(frame.lammpsBonds?.length || frame.lammpsBondTypes>0);
   if (charge && !atoms.every(atom=>Number.isFinite(atom.charge))) throw Error('请补齐每个原子的电荷，或先用其他格式保存结构。');
   if (molecule && !atoms.every(atom=>/^(?:0|[1-9]\d*)$/.test(String(atom.moleculeId)))) throw Error('请补齐每个原子的分子 ID。');
-  const style=charge ? (molecule ? 'full' : 'charge') : molecule ? (['angle','bond','molecular'].includes(frame.atomStyle) ? frame.atomStyle : 'molecular') : 'atomic';
+  const style=hasBonds&&!molecule ? (charge?'full':'molecular') : charge ? (molecule ? 'full' : 'charge') : molecule ? (['angle','bond','molecular'].includes(frame.atomStyle) ? frame.atomStyle : 'molecular') : 'atomic';
   const anyImage=atoms.some(atom=>atom.imageFlags),anyVelocity=atoms.some(atom=>atom.velocity);
   const images=atoms.every(atom=>Array.isArray(atom.imageFlags)&&atom.imageFlags.length===3&&atom.imageFlags.every(Number.isSafeInteger));
   const velocities=atoms.every(atom=>Array.isArray(atom.velocity)&&atom.velocity.length===3&&atom.velocity.every(Number.isFinite));
@@ -693,8 +715,12 @@ export function lammpsWritePlan(frame) {
   const labels=contiguous && groups.every(group=>typeof group.label==='string' && /^[A-Za-z_][\w.+-]*$/.test(group.label)) &&
     new Set(groups.map(group=>group.label)).size===groups.length;
   const idsOk=atoms.every(atom=>/^[1-9]\d*$/.test(String(atom.id))) && new Set(atoms.map(atom=>String(atom.id))).size===atoms.length;
-  return {style,charge,molecule,groups,rows,images,velocities,masses,labels,idsOk,
-    warnings:[...(anyImage&&!images ? ['镜像标记只出现在部分原子上，本次未写入。'] : []),
+  const topology=fileBondPlan(frame,idsOk);
+  return {style,charge,molecule:molecule||hasBonds,groups,rows,images,velocities,masses,labels,idsOk,topology,
+    warnings:[...(hasBonds&&!molecule?['文件含 Bonds，未提供分子 ID，导出时填 0。']:[]),
+      ...(topology?.removed?['仅保留两端原子均存在的 Bonds，键编号重新连续排列。']:[]),
+      ...(frame.lammpsBondLabels&&!topology?.labels?['部分键类型缺少标签，Bonds 使用数字类型。']:[]),
+      ...(anyImage&&!images ? ['镜像标记只出现在部分原子上，本次未写入。'] : []),
       ...(anyVelocity&&!velocities ? ['速度只出现在部分原子上，本次未写入。'] : []),
       ...(!masses ? ['Masses 需要覆盖全部声明类型。本次省略该节，请在 LAMMPS 输入中为各类型设置质量。'] : []),
       ...(!labels && groups.some(group=>group.label) ? ['类型标签未覆盖全部声明类型或标签不唯一。本次保留数字类型。'] : []),
@@ -702,7 +728,7 @@ export function lammpsWritePlan(frame) {
 }
 
 export function writeLammps(frame,{precision}={}) {
-  const atoms=frame.atoms, ratio=frame.lammpsLengthScale || 1;
+  const atoms=frame.atoms, ratio=frame.lammpsExportScale ?? (frame.lammpsLengthScale || 1);
   const native=vector=>vector.map(value=>value/ratio);
   const cell=frame.cell?.map(native),origin=native(frame.origin || [0,0,0]);
   if (!cell) throw Error('LAMMPS data 导出需要晶胞或模拟盒。');
@@ -711,9 +737,12 @@ export function writeLammps(frame,{precision}={}) {
   const plan=lammpsWritePlan(frame), num=precision===undefined ? String : decimalFormatter(precision);
   const rounded=cell.map(row=>row.map(n=>Number(num(n))));
   validateCell(rounded,0,true);
-  const units=frame.sourceUnits && /^[A-Za-z]+$/.test(frame.sourceUnits) ? frame.sourceUnits : frame.units==='angstrom' && ratio===1 ? 'angstrom' : '';
+  const declared=frame.lammpsExportUnits ?? frame.sourceUnits;
+  const units=declared && /^[A-Za-z]+$/.test(declared) ? declared : frame.units==='angstrom' && ratio===1 ? 'angstrom' : '';
   const ntypes=plan.groups.at(-1)?.id;
   const entries=['LAMMPS data from RemoteDrive-Term'+(units ? ' # units: '+units : ''),'',atoms.length+' atoms', ntypes+' atom types',''];
+  if(plan.topology)
+    entries.splice(-1,0,plan.topology.rows.length+' bonds',plan.topology.types+' bond types');
   const restricted=Math.abs(rounded[0][1])+Math.abs(rounded[0][2])+Math.abs(rounded[1][2])===0
     && [0,1,2].every(i=>rounded[i][i]>0);
   if (restricted) {
@@ -735,6 +764,10 @@ export function writeLammps(frame,{precision}={}) {
     entries.push('','Atom Type Labels','');
     for (const group of plan.groups) entries.push(group.id+' '+group.label);
   }
+  if(plan.topology?.labels?.length){
+    entries.push('','Bond Type Labels','');
+    for(const [type,label] of plan.topology.labels)entries.push(type+' '+label);
+  }
   if (plan.masses) {
     entries.push('','Masses','');
     for (const group of plan.groups)
@@ -743,13 +776,17 @@ export function writeLammps(frame,{precision}={}) {
   entries.push('','Atoms # '+plan.style,'');
   const id=(atom,i)=>plan.idsOk ? atom.id : i+1;
   for (const [i,atom] of atoms.entries()) {
-    entries.push([id(atom,i),...(plan.molecule ? [atom.moleculeId] : []),plan.rows[i].id,...(plan.charge ? [atom.charge] : []),
+    entries.push([id(atom,i),...(plan.molecule ? [atom.moleculeId??0] : []),plan.rows[i].id,...(plan.charge ? [atom.charge] : []),
       outputVector(native(atom.position),'position',num),...(plan.images ? atom.imageFlags : [])].join(' ')+
       (ELEMENTS.has(atom.element) ? ' # element='+atom.element : ''));
   }
   if (plan.velocities) {
     entries.push('','Velocities','');
     for (const [i,atom] of atoms.entries()) entries.push(id(atom,i)+' '+outputVector(atom.velocity,'velocity'));
+  }
+  if(plan.topology?.rows.length){
+    entries.push('','Bonds','');
+    for(const [i,b] of plan.topology.rows.entries())entries.push([plan.topology.renumber?i+1:b.id,b.type,b.a,b.b].join(' '));
   }
   return entries.concat('').join('\n');
 }

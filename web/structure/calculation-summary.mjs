@@ -93,6 +93,18 @@ function convergence(engine,run,rows) {
         /(?:energy|force) tolerance/i.test(stop) ? 'converged' : /max(imum)? (?:iter|force eval)/i.test(stop) ? 'limit' : 'unknown' : undefined};
 }
 
+function comparisonMetadata(engine,run,rows){
+    if(engine==='VASP')return {electrons:run.settings.NELECT,timestep:run.settings.POTIM};
+    if(engine==='CP2K')return {species:run.meta.species,timestep:run.meta.timestep,ensemble:run.meta.ensemble};
+    // The final count alone cannot certify a run with insertions/deletions.
+    const i=run.columns.findIndex(c=>c.key==='atoms');
+    const first=rows.at(0)?.values[i];
+    const atoms=i>=0 && Number.isSafeInteger(first) && first>0 &&
+        run.columns.filter(c=>c.key==='atoms').length===1 && rows.every(r=>r.values[i]===first) ? first:undefined;
+    return {atoms,species:atoms && run.element ? [{element:run.element,count:atoms}]:undefined,
+        pair:run.pair,timestep:run.timestep,normalization:run.normalization,unitStyle:run.units,dimension:run.dimension};
+}
+
 function summary(engine,run,rows,segment,trace) {
     if(trace?.network)return thermoTable(engine,run,rows,segment,metricsFor(run,engine,rows.at(-1)),trace.format);
     const last=rows.at(-1);
@@ -144,7 +156,7 @@ function summary(engine,run,rows,segment,trace) {
         relativeCutoffRadius:run.meta?.relativeCutoffRadius,project:run.meta?.project,version:run.meta?.version ?? run.version,
         conflictingHeader:run.conflictingHeader || run.meta?.conflictingHeader,firstStep:rows[0]?.step,mode:run.meta?.type || run.kind || last?.type || 'unknown',step:last?.step,
         count:rows.length,metrics,curve,failed:Boolean(run.failed),failureLine:run.failureLine,
-        phaseData:phaseEvidence(engine,run,last),
+        phaseData:phaseEvidence(engine,run,last),...comparisonMetadata(engine,run,rows),
         ended:Boolean(run.ended || run.finished || run.complete),
         partial:Boolean(run.partial || run.meta?.incompleteSummaries || last?.partial),
         ...convergence(engine,run,rows),timing:timing(engine,run,rows)};
@@ -202,10 +214,11 @@ export function metricIdentity(value) {
 }
 const clean=x=>String(x ?? '').replace(/[\r\n\t]+/g,' ');
 export const metricNames=['energy','volume','pressure','moment','force','temperature'];
-export function resultsDat(results) {
+export function resultsDat(results,comparison) {
     const headings=['directory','file','engine','segment','mode','step','records',
         ...metricNames.flatMap(k=>[k,k+'_quantity',k+'_unit']),
         'SCF','SCF_failures','SCF_reports','optimization','stop_reason','termination','error_line','partial','note'];
+    if(comparison)headings.push('plot_group','comparison_issues','comparison_quantity','pressure_source','pressure_GPa','atoms','composition');
     const lines=['# Last recorded values per segment. Missing numbers are NaN. Compare matching quantities and units only.',
         headings.join('\t')];
     for (const r of results) {
@@ -218,6 +231,11 @@ export function resultsDat(results) {
             r.error ? 'unread' : r.failed ? 'error' : r.ended ? 'end_marker' : 'no_end_marker',
             r.failureLine,r.partial ? 1 : 0,r.error || (r.outside ? 'error outside table at '+r.outside.join(',') :
                 r.evaluations ? 'force evaluations only' : ''));
+        if(comparison){
+            const item=comparison.entries.get(r);
+            row.push(item?.group?.id || '-',item?.issues.join(',') || '-',item?.metric?.label,
+                item?.p?.source,item?.p?.value??'NaN',r.atoms??'NaN',item?.formula);
+        }
         lines.push(row.map(clean).join('\t'));
     }
     return lines.join('\n')+'\n';

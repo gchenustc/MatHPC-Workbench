@@ -298,14 +298,25 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
     // Newer force tables omit symbols. Keep just a byte range for a complete
     // coordinate order in this run and resolve labels on demand.
     if (/^Atom\s+Kind\s+Element\s+X\s+Y\s+Z\b/.test(line) && run.meta.atoms>0) {
-      order={count:0};orderRef=undefined;return;
+      order={count:0,elements:new Map()};orderRef=undefined;return;
     }
     if (order && line) {
       const atom=orderLine.exec(line);
       if (!atom || +atom[1]!==order.count+1) order=undefined;
       else {
         order.start??=at;
-        if (++order.count===run.meta.atoms) {orderRef={...order,end};order=undefined;}
+        // Only a complete, sequential element column is evidence of
+        // composition. Retain counts, never a second atom table or kind names.
+        const symbol=atom[2];
+        if(!/^[A-Z][a-z]?$/.test(symbol) || order.elements?.size>118)order.elements=null;
+        if(order.elements)order.elements.set(symbol,(order.elements.get(symbol)||0)+1);
+        if (++order.count===run.meta.atoms) {
+          orderRef={count:order.count,start:order.start,end};
+          const species=order.elements && [...order.elements].sort().map(([element,count])=>({element,count}));
+          if(run.meta.species && JSON.stringify(run.meta.species)!==JSON.stringify(species))run.meta.conflictingHeader=true;
+          run.meta.species=species;
+          order=undefined;
+        }
         return;
       }
     }

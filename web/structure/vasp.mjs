@@ -632,6 +632,12 @@ function cifSites(loops) {
     return sites;
 }
 
+/** Read one CIF block for source attribution and stricter import checks, without expanding geometry. */
+export function readCifRecords(input) {
+    const ts = cifTokens(checkedText(input).replace(/\r\n?/g, '\n'));
+    return {...readCifBlock(ts), id:ts[0].value.slice(5)};
+}
+
 /** Parse ordered CIF geometry using the explicit symmetry operations of the supplied cell setting. */
 export function parseCif(input) {
     const text = checkedText(input).replace(/\r\n?/g, '\n'), ts = cifTokens(text);

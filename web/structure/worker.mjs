@@ -112,7 +112,8 @@ self.onmessage = async ({data}) => {
         } else if (['msd','rdf','paths','particleProperties','lammpsProperties','doping','packDoping'].includes(action) && source) {
             if (analysis) throw Error('已有轨迹分析正在运行。');
             const current = source, job = new AbortController();
-            const cancellableRead=action==='msd'||action==='paths';
+            const cancellableRead=['msd','paths','rdf','lammpsProperties'].includes(action) ||
+                (action==='particleProperties' && data.settings?.property==='displacement');
             analysis = {action,job,cancellableRead};
             try {
                 const {applyLammpsSettings} = await import('./lammps-settings.mjs');

@@ -10,6 +10,11 @@ export const isAngstrom = frame => unitAngstrom(frame?.units);
 const finite3 = a => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
 const MAX_ENUMERATED = 2048;
 
+// Coordination uses inclusive radii. Allow only a few relative ULPs for
+// subtracting translated coordinates, taking norms and indexing RDF bins.
+// Keep this local to coordination, not general bond/geometry tolerances.
+export const coordinationLimit = radius => Math.min(Number.MAX_VALUE, radius * (1 + 8 * Number.EPSILON));
+
 // Periodic vectors only: QR of the lattice (columns = cell rows). Reorthogonalize
 // once in 3D so tilted/poorly conditioned cells don't reduce to component wrapping.
 function qr(basis) {

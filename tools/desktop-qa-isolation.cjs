@@ -130,11 +130,12 @@ function instrument(original,qa){
         'const jobNotices={configure(){},announce(){return false;}};\n');
     replace('function queueUpload(', 'function isAppFrame(', '');
     replace('async function saveStructureBatch(', 'async function saveGeneratedFile(', '');
-    replace('function trayIcon()', 'app.whenReady().then(async () => {','function updateTrayMenu(){}\n');
+    const lock='if (!app.requestSingleInstanceLock()) {';
+    replace('function trayIcon()', lock,'function updateTrayMenu(){}\nfunction showWindow(){}\n');
     replace("    ipcMain.handle('rdt-queue-upload',queueUpload);",null,'');
     replace("    const updater=require('./update-apply')","    ipcMain.handle('rdt-save-cp2k-archive'",
         "    ipcMain.handle('rdt-release-check',()=>({status:'current'}));\n");
-    replace("    ipcMain.handle('rdt-save-as'",'    createWindow();\n    startDialogService();',
+    replace("    ipcMain.handle('rdt-save-as'","    createWindow();\n    app.on('second-instance'",
         "    try {await qaReady;await qaBackend();}catch(e){console.error('QA startup failed:',e.message);stopBackend();app.exit(1);return;}\n");
     replace('    startDialogService();','});\n\nfunction stopBackend()', '');
     replace('mainWindow = new BrowserWindow({',null,'mainWindow = new BrowserWindow({show:false,');
@@ -155,7 +156,8 @@ function instrument(original,qa){
         "require('./desktop-qa-hook.cjs')({app,BrowserWindow,dialog,scratchDir:qa.scratchDir,outputDir:qa.paths.downloads,port:qa.port});",
         "if(qaOpen===dialog.showOpenDialog||qaSave===dialog.showSaveDialog)throw Error('Synthetic file dialogs missing');"
     ].join('\n');
-    replace('app.whenReady().then(async () => {',null,boot+'\napp.whenReady().then(async () => {');
+    // The real lock must use only this test's disposable userData path.
+    replace(lock,null,boot+'\n'+lock);
     new (require('node:vm').Script)(text,{filename:'desktop-qa-main.cjs'});
     return text;
 }
@@ -230,6 +232,8 @@ if(require.main===module){
     const original=fs.readFileSync(path.join(__dirname,'../electron/main.js'),'utf8');
     const copy=instrument(original,{port:57777});
     assert.throws(()=>instrument(original.replace('const PORT = 18763;','const PORT = 5;'),{port:57777}));
+    assert.ok(copy.indexOf('const qaReady=isolate(qa);')<copy.indexOf('if (!app.requestSingleInstanceLock())'));
+    assert.ok(copy.includes("app.on('second-instance'")&&copy.includes('if (!quitting && !appExiting) showWindow();'));
     assert.ok(copy.indexOf('await qaBackend();')<copy.indexOf('    createWindow();'));
     assert.ok(copy.includes("ipcMain.handle('rdt-open-structure-window'")&&copy.includes("ipcMain.handle('rdt-save-cp2k-archive'"));
     assert.ok(copy.includes('await bound;')&&copy.includes('!owns(health,child,diskBuildStamp())'));

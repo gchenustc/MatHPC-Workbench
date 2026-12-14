@@ -311,7 +311,7 @@ Slurm shows pending requests separately from allocated resources. Job names can 
 
 You can switch to the history query while the current-job query is still running. For a custom reporting range, choose an end date on or after the start date. A CPUTime value of zero is counted as zero. **Open work directory** and the output actions in Slurm job details accept paths containing spaces.
 
-Changing the server or scheduler clears the visible results. Run the query again for the new selection.
+Changing the server or scheduler clears the list. Run a new query. When current jobs or history refreshes, reopen details from the new list, even for the same job ID. Late details or errors from the old list do not replace the current results. This does not affect scheduled jobs.
 
 ![Queue queries and core-hour accounting](images/241-jobs-en.png)
 
@@ -768,6 +768,8 @@ During a structural edit preview, the legend above the canvas shows the proposed
 4. Structural editing operates on the frame copy.
 5. Export generates a structure file at the chosen destination.
 
+Restoring a session clears unconfirmed single-frame and batch export previews. Preview again using the restored structure, format, frame range and destination. This does not undo confirmed writes.
+
 ![Quick sessions, named sessions, and drafts, figure 1](images/43-session-manager-en.png)
 
 ![Saving the camera view and edited copy together](images/137-session-with-draft-en.png)
@@ -781,7 +783,7 @@ During a structural edit preview, the legend above the canvas shows the proposed
 
 [Check contacts, vacuum and species order](#model-checks)
 
-**PDB.** Export uses standard right-handed cell axes. Even with a left-handed source cell, the transformation can rotate and translate a molecule but does not mirror it. Compare distances and handedness rather than individual coordinate columns. If rounding collapses the cell or obscures nearby sites, use ExtXYZ or, where suitable, CIF. PDB connectivity follows the selected atom when alternative conformations represent the same site.
+**PDB.** Export uses standard right-handed cell axes. Even with a left-handed source cell, the transformation can rotate and translate a molecule but does not mirror it. Compare distances and handedness rather than individual coordinate columns. If rounding collapses the cell or obscures nearby sites, use ExtXYZ or, where suitable, CIF. When a site has competing alternate-location labels, the reader chooses by occupancy. Supercell copies sharing the retained label stay distinct. Supercells copy only explicit `CONECT` links, matching endpoints by minimum image because the records lack image indices. Cutting a slab removes links across the cut. Bonds inferred for display are not written automatically.
 
 **LAMMPS data** keeps numeric type identifiers. `Masses` and `Atom Type Labels` require complete per-type sections, so check the export review and supply any required masses in the LAMMPS input. If the two printed bounds of an axis coincide, increase the number of decimal places and export again. [LAMMPS data format](https://docs.lammps.org/read_data.html)
 
@@ -899,7 +901,7 @@ The calculation controls show the source, frame range, filters, and length unit.
 5. Fit the diffusive interval and check dimension, slope, and fit statistics.
 6. Export selected curves, fits, and DAT/SVG.
 
-After canceling a background MSD or atom-path analysis, you can restart from the selected range without waiting for the previous read. Shared file reads may still be in progress.
+If MSD, atom paths, RDF, per-atom displacement or LAMMPS atom-property history is waiting for a frame, cancel and restart with the selected range. Shared file reads or computations already in progress may continue.
 
 ![MSD, unwrapping, drift correction, and diffusion, figure 1](images/04-msd-en.png)
 
@@ -911,6 +913,8 @@ After canceling a background MSD or atom-path analysis, you can restart from the
 ### 3.2 RDF, coordination statistics, and presets
 
 Applying the current frame’s radius limit also lowers any cutoff above that limit. Cumulative coordination counts neighbors at distances up to and including the labeled radius. Extra DAT rows give the exact cutoff and maximum radius when these fall outside the bin centers. Histogram entries are blank on those rows. Compare coordination statistics at the exact cutoff.
+
+Equal-width RDF bins include the left edge but exclude the right, except that the last bin includes the maximum radius. RDF and per-atom coordination compensate for floating-point rounding, not a physical tolerance. At a cutoff of 2.8 Å, positions at 0 and 2.8 Å or at 0.3 and 3.1 Å on the same line both qualify. A distance of 2.8000000001 Å does not.
 
 Check the frame range, atom pairs, and length unit beside the calculation button. RDF reads the source structure or trajectory, which also supplies atom-pair suggestions and the radius hint. Use local coordination to inspect neighbors in the current working copy.
 
@@ -1207,6 +1211,8 @@ In VASP, electronic structure, CP2K and LAMMPS analysis, use **Widen plot** to h
 3. Inspect the raw print block for provenance.
 4. Unprinted values are missing.
 5. Export rows with their original step IDs.
+
+**Check the whole run.** Case summary and its DAT, job progress and the case timeline match SCF outcomes to `FORCE_EVAL` records within each run. Explicit failure takes priority. Missing matches are counted and leave convergence unverified, but reported energies remain available. For example, `1/1` means the one explicit SCF report shows convergence, not that all force evaluations have a report. In **Calculation workflow → Check progress**, partial evidence cannot satisfy SCF or relaxation checks. A successful job or normal exit alone does not prove SCF convergence.
 
 ![Atom forces, populations, charges, SCF, and source text, figure 1](images/46-cp2k-atomic-en.png)
 
@@ -1509,8 +1515,8 @@ Already have a numeric DAT, CSV, TSV or TXT file? In **Local**, choose files or 
 
 ### 7.3 Exit, desktop, and synchronized versions
 
-1. Minimize the detached workbench to keep using the main window.
-2. If closing to the tray is enabled, use Quit from the tray menu to exit fully.
+1. Launching the desktop app again with the same user profile brings back the main window, even when minimized or hidden in the tray. If the first launch is still in progress, wait for that window. You can still open and minimize separate workbench windows.
+2. For a new desktop session, exit fully and wait for the app to stop before reopening it. If it is in the tray, choose **Quit** there. Different profiles can still compete for the same local port.
 3. Save edits and allow transfers to finish before upgrading.
 4. [Check for updates in About](#updates-240). A guide on the main branch may describe features newer than your installed build.
 5. On the desktop, use the local running-version check in **About** to compare available desktop, page and backend evidence and check a standard desktop shortcut. Missing or mismatching evidence is shown as such. The local release marker is not proof of online publication, and the copied diagnostic omits local paths.

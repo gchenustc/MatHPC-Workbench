@@ -53,6 +53,56 @@ module.exports=async({cdp,wait,click,nav,assert,f})=>{
         assert.equal(await read(el('#jobsResult')+'.textContent'),'synthetic offline');
         await run(['not a queue row']);
         assert.equal(await read(el('.rdt-scheduler-notes')+'.open'),true);
+        // Same job ID on two servers. A late reply must be tied to the query
+        // that created the button, not just the page or current server ID.
+        const first=await read(el('#jobServer')+'.value');
+        await read(`(()=>{
+            const select=document.querySelector('#jobServer');
+            select.add(new Option('Other fixture','other-fixture'));
+            rpc=async(action,args,...rest)=>{
+                const name=args?.server==='other-fixture'?'queue-B':'queue-A';
+                if(action==='jobs'&&args.scheduler==='pbs')return {text:'21 phase user 00:02:00 R hi'};
+                if(action==='jobs')return {text:'21|'+name+'|RUNNING|cpu|1|n1|8|00:30:00|N/A'};
+                if(action==='jobHistory')return {text:'21|history|COMPLETED|0:0|00:30:00|cpu|1|8|n1|00:00:00'};
+                if(action==='jobDetail')return new Promise((resolve,reject)=>{
+                    const text=args.scheduler==='pbs'?'Job Id: 21\\n    job_state = R\\n':'JobId=21 JobName='+name+' JobState=RUNNING';
+                    window.releaseDetail=fail=>fail?reject(Error('fixture detail error')):resolve({text});
+                });
+                return originalRpc(action,args,...rest);
+            };
+        })()`);
+        const choose=(sel,value)=>read(`(()=>{const box=${el(sel)};box.value=${q(value)};box.dispatchEvent(new Event('change'));})()`);
+        const fetchRows=async(key='#loadJobs')=>{
+            await click(key);await wait('mock row displayed',el('#jobsResult .card button')+'?.isConnected');
+        };
+        const hold=async()=>{
+            await click('#jobsResult .card button');await wait('held detail','!!window.releaseDetail');
+        };
+        const stale=async(fail=false)=>{
+            await read('releaseDetail('+q(fail)+');delete window.releaseDetail;');
+            await wait('obsolete query finished','!busyCount');
+            assert.equal(await read('!!'+el('#jobActions')),false);
+            assert.doesNotMatch(await read(el('#messages')+'.textContent'),/fixture detail error/);
+        };
+        await fetchRows();await hold();await choose('#jobServer','other-fixture');await fetchRows();
+        assert.match(await read(el('#jobsResult')+'.textContent'),/queue-B/);
+        await stale();
+        await hold();await read('releaseDetail(false);delete window.releaseDetail;');
+        await wait('matching B detail',el('#jobRaw')+'?.textContent.includes("queue-B")');
+        await click('#closeSheet');
+        await hold();await choose('#scheduler','pbs');await fetchRows();await stale();
+        await hold();await read('releaseDetail(false);delete window.releaseDetail;');
+        await wait('matching PBS detail',el('#jobRaw')+'?.textContent.includes("job_state = R")');
+        await choose('#scheduler','slurm');
+        assert.equal(await read('!!'+el('#jobActions')),false);
+        await fetchRows();await hold();await choose('#jobServer',first);await choose('#jobServer','other-fixture');await stale();
+        await fetchRows();await hold();await fetchRows('#historyJobs');await stale();
+        await hold();await fetchRows();await stale(true);
+        await hold();await fetchRows();await stale();
+        await hold();await read('releaseDetail(true);delete window.releaseDetail;');
+        await wait('current failure remains visible',el('#messages')+'.textContent.includes("fixture detail error")');
+        await choose('#jobServer',first);await read(el('#jobServer')+'.lastElementChild.remove()');
+        console.log('PASS obsolete job details and errors ignored after switching servers, schedulers or current/history queries');
         await run([jobs[0]]);
         await read("rpc=async(act,...args)=>act==='jobDetail'?{text:'JobId=11 JobState=COMPLETED'}:originalRpc(act,...args)");
         await click('#jobsResult button');await wait('ended job info',el('#jobActions')+'?.isConnected');

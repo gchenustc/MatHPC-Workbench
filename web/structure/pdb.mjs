@@ -64,11 +64,20 @@ export function parsePdb(text) {
     function finish() {
         if (!atoms.length) return;
         if (atoms.length>99999 || models.length>=100000) throw Error('PDB 超过原子或模型数量上限。');
-        const alternatives=new Map(),ids=new Set();
+        const alternatives=new Map(),ids=new Set(),siteLabels=new Map();
         for (const atom of atoms) {
             if (ids.has(atom.id)) throw Error('PDB 模型包含重复原子序号 '+atom.id+'。');
             ids.add(atom.id);
-            const key=keyOf(atom),previous=alternatives.get(key);
+            const key=keyOf(atom);
+            if (!siteLabels.has(key)) siteLabels.set(key,atom.pdb.alt);
+            else if (siteLabels.get(key)!==atom.pdb.alt) siteLabels.set(key,null);
+        }
+        // Supercell copies can share the same residue, atom name and retained
+        // altLoc. Only competing labels at a site represent alternatives.
+        for (const atom of atoms) {
+            const key=keyOf(atom);
+            if (siteLabels.get(key)!==null) continue;
+            const previous=alternatives.get(key);
             if (atom.pdb.alt || previous?.pdb.alt) {
                 notes.add('已有替代构象的位点，按占有率选择，权重相同优先空标记或 A。');
                 if (previous && ((previous.occupancy ?? 1)>(atom.occupancy ?? 1) ||

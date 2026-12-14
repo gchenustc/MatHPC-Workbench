@@ -81,4 +81,5 @@ module.exports = async ({cdp,wait,nav,assert,click,button,set,saves}) => {
     await require('./trajectory-cancel-live.cjs')({cdp,wait,assert,click,set});
     await require('./trajectory-continuity-live.cjs')({cdp,wait,assert,click,button});
     await require('./trajectory-worker-cancel-live.cjs')({cdp,assert});
+    await require('./trajectory-rdf-live.cjs')({cdp,wait,assert,button});
 };

@@ -82,10 +82,12 @@ function convergence(engine,run,rows) {
                 run.finished && run.settings.NSW>0 && last?.step>=run.settings.NSW ? 'limit':'unknown' : undefined};
     }
     if (engine==='CP2K') {
-        const {failed,total,unpaired}=cp2kScfEvidence(run);
+        const {failed,total,unpaired,unreported}=cp2kScfEvidence(run);
         const last=run.evaluations.at(-1);
-        return {scf:failed ? 'unconverged' : total ? 'converged':'unknown',scfFailures:failed,scfReports:total,
-            unpaired,cycles:unpaired ? undefined : last?.scfSteps,
+        // Success must cover every evaluation. Matching totals alone can hide a missing and a spare report.
+        const complete=total>0 && !unpaired && !unreported;
+        return {scf:failed ? 'unconverged' : complete ? 'converged':'unknown',scfFailures:failed,scfReports:total,
+            unpaired,unreported,cycles:unpaired ? undefined : last?.scfSteps,
             optimization:/^(GEO_OPT|CELL_OPT)$/i.test(run.meta.type) ? run.optimization || 'unknown' : undefined};
     }
     const stop=run.summary?.find(item=>/^Stopping criterion$/i.test(item.name))?.value;

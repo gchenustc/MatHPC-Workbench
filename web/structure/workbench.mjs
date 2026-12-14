@@ -1872,7 +1872,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     batchSettings,checkpointStatus,batchOutput,auditLines,fillButton,batchReview,batchReport);batchPanel.append(batchTitle,batchForm);
   batchPanel.hidden = !isTrajectory || !onExportBatch;
   help.add(batchTitle,offline ? '按当前格式和精度逐帧保存到所选本地目录。' : '按现有的格式、小数位数和保存位置，每帧写成一个结构文件。远程导出保存在源目录。');
-  let batchJob, batchPending, batchWriting = false, customBatchEnd = false;
+  let batchJob, preparingBatch, batchPending, batchWriting = false, customBatchEnd = false;
   batchEnd.addEventListener('input',() => { customBatchEnd = true; });
   for (const node of [batchMode,batchStart,batchEnd,batchStride,batchPrefix,exportFormat,exportPrecision,destination])
     node.addEventListener('input',clearBatchReview);
@@ -2394,6 +2394,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (sessionWriting) return;
     const state=selectedSession();
     if (!state) return;
+    discardExportReviews();
     sessionDialog.close(); clearScrub(); stopPlayback(); pendingSession = state;
     if (!indexing || count > state.ordinal) void restoreSession();
     else message('正在索引，已保存的位置就绪后会自动恢复。');
@@ -2462,7 +2463,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     bondCache={}; visibilityCache={};
     outside.restore(); selectionTools.restore();
     customBatchEnd=false; updateBatchRange();
-    clearReview(); clearBatchReview();
+    discardExportReviews();
     if (deletingQuick) render();
     else { renderElements(true); renderAtom(); renderPlanePanel(); renderMeasure(); }
     renderCutoff('uniform'); viewport.reset();
@@ -2517,6 +2518,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         (record.hash ? currentHash !== record.hash : !knownFile));
       if (changed && !win.confirm('源帧已经变化或无法确认版本。仍将保存的几何恢复为独立编辑副本？')) return;
       if (draft?.edited && !win.confirm('用自动保存的工作副本替换当前编辑？')) return;
+      discardExportReviews();
       sessionDialog.close(); clearScrub(); stopPlayback(); pendingSession = null;
       if (!await loadFrame(record.ordinal,undefined,raw,{settings:record.settings,showSource:true})) return;
       draft=newDraft(sourceFrame,record.ordinal,raw);draftView=true;
@@ -2582,6 +2584,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       const raw=sourceIsLammps && ordinal===target ? rawFrame : undefined;
       if (!await loadFrame(target,undefined,raw,{settings,showSource:true})) return true;
     }
+    // The session can finish restoring asynchronously, even for the same
+    // ordinal. Imports of saved field values do not emit input/change events.
+    discardExportReviews();
     if (savedDraft) {
       draft=newDraft(savedDraft.original,target,savedDraft.base ?? rawFrame ?? sourceFrame);
       draftView=true;
@@ -5020,6 +5025,22 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   function clearBatchReview() {
     batchPending = null; batchReview.hidden = true;
   }
+  function discardExportReviews() {
+    clearReview();
+    if (batchPending || preparingBatch) batchOutput.textContent='';
+    clearBatchReview();
+    // Only revoke unconfirmed work. A directory write, audit, repair or
+    // explicit resume owns its own controller and must not be interrupted.
+    if (preparingBatch) {
+      const stale=preparingBatch;
+      preparingBatch=null;
+      stale.abort();
+      if (batchJob===stale) {
+        batchJob=null;batchStop.hidden=true;
+        if (!disposed) renderNav();
+      }
+    }
+  }
   function updateBatchRange() {
     const frameRange = batchMode.value === 'frames';
     batchStartCaption.firstElementChild.textContent = frameRange ? '起始帧序号' : '起始原始步号';
@@ -5147,7 +5168,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (batchJob || batchWriting || !onExportBatch || !batchForm.reportValidity()) return;
     if (exportFormat.value==='cp2k') { message('CP2K 的两份文件请通过「导出当前帧」保存。',true);return; }
     clearBatchReview();
-    const job = batchJob = new AbortController(), signal = job.signal;
+    const job = preparingBatch = batchJob = new AbortController(), signal = job.signal;
     const format = exportFormat.value, precision = exportPrecision.valueAsNumber, target = destination.value;
     const requestedStart = batchStart.valueAsNumber, requestedEnd = batchEnd.valueAsNumber;
     const useSteps = batchMode.value === 'steps', stride = batchStride.valueAsNumber;
@@ -5185,9 +5206,15 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         showWarnings(batchWarnings,[...warnings].map(note => note.replace('仅导出当前帧结构','逐帧导出结构')));
         batchReview.hidden = false;
       }
-    } catch (error) { if (!disposed) batchOutput.textContent = signal.aborted ? '已停止批量导出准备。' : errorText(error); }
-    finally { batchJob = null; batchStop.hidden = true; if (!disposed) renderNav(); }
-    if (batchPending && batchReview.hidden) await writeBatch(batchPending);
+    } catch (error) {
+      if (!disposed && preparingBatch===job) batchOutput.textContent = signal.aborted ? '已停止批量导出准备。' : errorText(error);
+    } finally {
+      if (preparingBatch===job) {
+        preparingBatch=batchJob=null; batchStop.hidden=true;
+        if (!disposed) renderNav();
+      }
+    }
+    if (!signal.aborted && batchPending && batchReview.hidden) await writeBatch(batchPending);
   }
   async function writeBatch(payload) {
     if (batchWriting || disposed) return;

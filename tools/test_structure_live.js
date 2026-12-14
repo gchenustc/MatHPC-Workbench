@@ -763,7 +763,9 @@ async function exercise(cdp, f) {
     if (process.env.RDT_LOCAL_PLANE_ONLY==='1') return require('./local-plane-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_VASP_CONVERGENCE_ONLY==='1') return require('./vasp-convergence-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,sid,screenshot,source,listing,openSource,frame});
     if (process.env.RDT_DENSE_ELECTRONIC_ONLY==='1') return require('./dense-electronic-live.cjs')({cdp,f,wait,clickText,assert,sid,root,electronicFiles});
+    if (process.env.RDT_CP2K_SCF_COVERAGE_ONLY==='1') return require('./cp2k-scf-coverage-live.cjs')({cdp,f,wait,nav,assert,click,sid,root});
     if (process.env.RDT_PINNED_MEASUREMENTS_ONLY==='1') return require('./pinned-measurements-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
+    if (process.env.RDT_SESSION_EXPORT_ONLY==='1') return require('./session-export-review-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,source,listing,openSource,frame,chooseAtom,xyz,saves});
     if (process.env.RDT_BATCH_AUDIT_ONLY==='1') return require('./batch-audit-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,sid,screenshot,source,listing,openSource,frame});
     if (process.env.RDT_PREVIOUS_INSPECTION_ONLY==='1') return require('./previous-inspection-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,source,sid,listing,openSource,frame});
     if (process.env.RDT_STRUCTURE_RECOVERY_ONLY==='1') return require('./structure-recovery-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,source,sid,listing,openSource,frame});

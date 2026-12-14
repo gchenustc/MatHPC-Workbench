@@ -3,10 +3,14 @@
 // bridge. Hold just one response per generation; never stall the UI thread.
 module.exports=async({cdp,assert})=>{
     const invoke=(fn,...args)=>cdp.eval('('+fn.toString()+')(...'+JSON.stringify(args)+')');
-    for(const [action,cancel] of [['msd','cancelMsd'],['paths','cancelPaths']]){
+    for(const [action,cancel] of [['msd','cancelMsd'],['paths','cancelPaths'],['rdf','cancelRdf'],
+        ['particleProperties','cancelParticleProperties'],['lammpsProperties','cancelLammpsProperties']]){
         for(const lateError of [false,true]){
             const reply=await invoke(async(action,cancel,lateError)=>{
-                const bytes=new TextEncoder().encode(Array.from({length:128},(_,i)=>
+                const dump=!['msd','paths'].includes(action);
+                const bytes=new TextEncoder().encode((dump?'ITEM: UNITS\nmetal\n':'')+Array.from({length:128},(_,i)=>dump?
+                    'ITEM: TIMESTEP\n'+i+'\nITEM: NUMBER OF ATOMS\n2\nITEM: BOX BOUNDS pp pp pp\n0 10\n0 10\n0 10\n'+
+                    'ITEM: ATOMS id type element x y z q\n1 1 Li '+i%10+' 1 0 1\n2 2 O 0 0 0 -2\n':
                     '2\ni = '+i+', time = '+i+', E = -1\nLi '+i+' 1 0\nO 0 0 0\n').join(''));
                 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
                 function gate(){
@@ -39,12 +43,16 @@ module.exports=async({cdp,assert})=>{
                     })]);}finally{clearTimeout(timer);}
                 };
                 try{
-                    const initial=await source.request('openStream',{format:'xyz',size:bytes.length});
+                    const initial=await source.request('openStream',{format:dump?'lammps-dump':'xyz',size:bytes.length});
                     if(initial.indexing)await deadline((async()=>{
                         while(indexing?.indexing!==false)await sleep(10);
                     })(),'index');
+                    const oldSettings=dump ? {start:20,end:120,stride:1,range:4,bins:40,cutoff:2.8,
+                        mode:action==='rdf'?'bulk':'atom',pairs:[['Li','O']],keys:['1'],
+                        property:action==='lammpsProperties'?'column:q':'displacement',reference:20,coordinates:'raw'} : settings;
+                    const frame=action==='particleProperties'?await source.request('frame',{index:3}):undefined;
                     pending.push(a);
-                    const first=source.request(action,{settings},p=>progress.push(p.done))
+                    const first=source.request(action,{settings:oldSettings,frame},p=>progress.push(p.done))
                         .then(()=>'unexpected result',e=>e.message);
                     await deadline(a.seen,'old frame request');
                     const start=performance.now(),token=source.request(cancel);

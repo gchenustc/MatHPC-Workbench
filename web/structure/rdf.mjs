@@ -1,6 +1,7 @@
 import {coordinateTransform, knownPeriodicAxes} from './geometry-edit.mjs';
 import {cross, dot, norm, sub, nearestImageSolver, nearbyPairs, isAngstrom} from './visual/bonds.mjs';
 import {lammpsAtomGroup} from './lammps-columns.mjs';
+import {coordinationLimit} from './periodic-distance.mjs';
 
 const pause = () => new Promise(resolve => setTimeout(resolve,0));
 
@@ -41,6 +42,8 @@ async function collectRdf(source, {stride,range,bins,cutoff,mode,pairs,basis='el
     // Histogram values belong to shell centers. Coordination instead counts all
     // distances <= each labeled radius, including the exact cutoff and endpoint.
     const coordinationRadii = [...new Set([...radii,cutoff,range])].sort((a,b)=>a-b);
+    const limits = coordinationRadii.map(coordinationLimit);
+    const rangeLimit = coordinationLimit(range), cutoffLimit = coordinationLimit(cutoff);
     const dimension = mode === 'plane' ? 2 : 3;
     const shell = radii.map((_,i) => (dimension === 2 ? Math.PI : 4*Math.PI/3) *
         (((i+1)*width)**dimension-(i*width)**dimension));
@@ -125,19 +128,21 @@ async function collectRdf(source, {stride,range,bins,cutoff,mode,pairs,basis='el
             if (!matching) continue;
             const distance = nearest(sub(atoms[i].position,atoms[j].position))?.length;
             if (!Number.isFinite(distance)) throw new Error(label+'无法确定最小镜像。');
-            if (distance > range) continue;
-            const bin = Math.min(bins-1,Math.floor(distance/width));
+            if (distance > rangeLimit) continue;
+            // [left, right), except the inclusive outer endpoint. A decimal
+            // tie (e.g. 2.8 / 0.1) may otherwise round into the preceding bin.
+            const bin = Math.min(bins-1,Math.floor(coordinationLimit(distance/width)));
             // Only the extra cutoff and the center of this shell can precede
             // the first applicable sample beyond the lower bound `bin`.
             let first = bin;
-            while (distance > coordinationRadii[first]) first++;
+            while (distance > limits[first]) first++;
             for (const iRow of matching) {
                 const row = series[iRow], data = participating.get(iRow);
                 if (!data) continue;
                 const identical = row.a === row.b;
                 data.histogram[bin] += identical ? 2 : 1;
                 data.coordination[first] += identical ? 2 : 1;
-                if (distance <= cutoff) {
+                if (distance <= cutoffLimit) {
                     data.nearest[a === row.a ? i : j]++;
                     if (identical) data.nearest[j]++;
                 }

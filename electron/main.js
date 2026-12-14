@@ -588,7 +588,12 @@ function updateTrayMenu() {
     ]);
     tray.setContextMenu(menu);
 }
-app.whenReady().then(async () => {
+
+// A second launch of this profile must not share a Java child that will
+// disappear when the first desktop exits. Claim the profile before startup.
+if (!app.requestSingleInstanceLock()) {
+    app.quit();
+} else app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
     ipcMain.handle('rdt-watch-options',(ev,settings)=>{
         if(!isAppFrame(ev))return false;
@@ -871,7 +876,12 @@ app.whenReady().then(async () => {
         app.quit();
         return;
     }
+    // During startup the main window will open normally once Java is ready.
+    // Only subsequent launches need to raise it, including from the tray.
     createWindow();
+    app.on('second-instance', () => {
+        if (!quitting && !appExiting) showWindow();
+    });
     startDialogService();
     createTray();
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

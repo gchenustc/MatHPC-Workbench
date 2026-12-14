@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {parseStructure} from '../web/structure/index.mjs';
+import {atomCoordination} from '../web/structure/particle-analysis.mjs';
 import {computeRdf,computeRdfWindows,rdfData,rdfRadiusLimit,rdfRadiusSettings} from '../web/structure/rdf.mjs';
 
 const atom = (element,x) => ({element,position:[x,0,0]});
@@ -51,4 +53,50 @@ test('adopting the half-cell radius clamps a default cutoff equal to the limit',
     const result = await computeRdf(source(periodic),{...settings,mode:'bulk',...adjusted});
     assert.equal(result.coordinationRadii.length,settings.bins+1);
     assert.equal(result.series[0].integral.at(-1),1);
+});
+
+test('translated Li-O at a decimal edge keeps its RDF bin, inclusive cutoff, endpoint, DAT and atom count',async()=>{
+    const cutoff=2.8;
+    const pairs=[[0,2.8],[.3,3.1],[.3,3.1-1e-10],[.3,3.1+1e-10],[9.7,2.5]];
+    const dump='ITEM: UNITS\nmetal\n'+pairs.map(([x,y],i)=>
+        'ITEM: TIMESTEP\n'+i+'\nITEM: NUMBER OF ATOMS\n2\nITEM: BOX BOUNDS pp pp pp\n0 10\n0 10\n0 10\n'+
+        'ITEM: ATOMS id element x y z\n1 Li '+x+' 0 0\n2 O '+y+' 0 0\n').join('');
+    const trajectory=parseStructure(dump,'lammps-dump');
+    const windows=pairs.map((_,i)=>({start:i,end:i,name:'sample'+i}));
+    const opts={...settings,windows,cutoff,mode:'bulk',bins:40};
+    const histogram=await computeRdfWindows(trajectory,opts);
+    const endpoint=await computeRdfWindows(trajectory,{...opts,range:cutoff,bins:28});
+    const expected=[1,1,1,0,1];
+    assert.deepEqual(histogram.series.map(row=>row.values.findIndex(Boolean)),[28,28,27,28,28]);
+    assert.deepEqual(endpoint.series.map(row=>row.values.findIndex(Boolean)),[27,27,27,-1,27]);
+    for(const result of [histogram,endpoint]){
+        assert.deepEqual(result.series.map(row=>row.average),expected);
+        const col=result.coordinationRadii.indexOf(cutoff);
+        assert.deepEqual(result.series.map(row=>row.integral[col]),expected);
+        assert.deepEqual(columns(result).find(row=>+row[0]===cutoff).slice(2).filter((_,i)=>!(i%2)).map(Number),expected);
+        const lines=rdfData(result,true).trim().split('\n').filter(row=>row.startsWith('sample'));
+        assert.deepEqual(lines.map(row=>+row.split('\t')[2]),expected);
+    }
+    for(const [index,count] of expected.entries()){
+        const {values}=await atomCoordination(trajectory.getFrame(index),{cutoff,neighbor:'O'});
+        assert.deepEqual([...values],[count,0]);
+    }
+});
+
+test('public SPC/E geometry, analytic single-water placement across tilted c: two O-H neighbors at 1 A',async()=>{
+    // NIST sections 2 and 6, configuration 4: 1 A O-H, 109.47 degrees,
+    // a=b=c=36 A, beta=60 degrees. The placement and counts are analytical,
+    // not measured NIST RDF data.
+    // https://www.nist.gov/mml/csd/chemical-informatics-group/spce-water-reference-calculations-non-cuboid-cell-10a-cutoff
+    const angle=109.47*Math.PI/180, c=[18,0,18*Math.sqrt(3)];
+    const water={units:'angstrom',cell:[[36,0,0],[0,36,0],c],pbc:[true,true,true],atoms:[
+        {element:'O',position:[0,0,0]},{element:'H',position:[18,1,c[2]]},
+        {element:'H',position:[0,Math.cos(angle),Math.sin(angle)]}]};
+    for(const cutoff of [1,1-1e-10]){
+        const expected=cutoff===1?2:0;
+        const result=await computeRdf(source(water),{...settings,mode:'bulk',pairs:[['O','H']],cutoff});
+        assert.equal(result.series[0].average,expected);
+        assert.equal(result.series[0].integral[result.coordinationRadii.indexOf(cutoff)],expected);
+        assert.equal((await atomCoordination(water,{cutoff,neighbor:'H'})).values[0],expected);
+    }
 });

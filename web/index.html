@@ -5251,7 +5251,10 @@ function jobsPage() {
     function addDetail(card,server,kind,job,name){
         const b=document.createElement('button');
         b.dataset.glyph='right';b.textContent='详情 / 操作';
-        if(rdtScheduler.actionable(kind,job))b.onclick=()=>jobDetail(server,kind,job,name);
+        if(rdtScheduler.actionable(kind,job)){
+            const {signal}=jobsRequest;
+            b.onclick=()=>{if(b.isConnected&&!signal.aborted)jobDetail(server,kind,job,name,signal);};
+        }
         else {
             const reason=document.createElement('p');
             reason.className='muted';reason.textContent='组合任务不能直接操作。请在列表中选择单个作业号。';card.append(reason);
@@ -5296,9 +5299,14 @@ function jobsPage() {
         showUsageChoice($('#usageCustom'));
         void jobUsage($('#jobServer').value, $('#scheduler').value, s, until);
     };
-    let jobsRequest=0;
+    // Queue and history rows own their detail reads, even for identical IDs.
+    let jobsRequest;
+    const nextJobsRequest=()=>{
+        jobsRequest?.abort();
+        return jobsRequest=new AbortController();
+    };
     const resetResults=()=>{
-        ++jobsRequest; ++usageRequest;
+        nextJobsRequest(); ++usageRequest;
         showUsageChoice(null);
         $('#jobsResult').removeAttribute('aria-busy');
         for(const btn of [$('#loadJobs'),$('#historyJobs')])btn.removeAttribute('aria-busy');
@@ -5306,7 +5314,7 @@ function jobsPage() {
     };
     $('#jobServer').onchange=$('#scheduler').onchange=resetResults;
     const queryJobs=async(action,id,kind)=>{
-        const target=$('#jobsResult'), request=++jobsRequest;
+        const target=$('#jobsResult'), request=nextJobsRequest();
         const current=()=>target.isConnected && page==='jobs' && request===jobsRequest &&
             $('#jobServer').value===id && $('#scheduler').value===kind;
         delete target.dataset.rdtVerbatim;
@@ -5452,18 +5460,28 @@ function jobOutputPaths(kind,text,start) {
     const out=raw?.replace(/^[^/]*:\//,'/');
     return {start,schedulerText:text,work,out,state:text.match(/^\s*job_state\s*=\s*(\S+)/mi)?.[1]};
 }
-function jobDetail(id, kind, job, name) {
+function jobDetail(id, kind, job, name, listSignal) {
     task(async () => {
-        const res=await readForPage(signal=>rpc('jobDetail',{server:id,scheduler:kind,id:job},signal));
-        if (!res) return;
+        let res;
+        try{
+            res=await readForPage(signal=>rpc('jobDetail',{server:id,scheduler:kind,id:job},
+                listSignal?AbortSignal.any([signal,listSignal]):signal));
+        }catch(error){if(listSignal?.aborted)return;throw error;}
+        // Some transports can still deliver a reply after cancellation.
+        if (!res || listSignal?.aborted) return;
         const text = res.text || '';
         const details=jobOutputPaths(kind,text,res.startMillis);
         let unmountProgress;
 
-        sheet('<div id="jobActions" class="toolbar"></div><div id="jobGuidance"></div><div id="jobProgress"></div><p id="jobSnapshot" class="muted" role="status" data-rdt-verbatim></p><div id="jobGrouped"></div><p class="muted">调度器原始输出：</p><pre id="jobRaw" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto"></pre>',()=>unmountProgress?.());
+        const closeObsolete=()=>{if(host.isConnected)closeSheet();};
+        sheet('<div id="jobActions" class="toolbar"></div><div id="jobGuidance"></div><div id="jobProgress"></div><p id="jobSnapshot" class="muted" role="status" data-rdt-verbatim></p><div id="jobGrouped"></div><p class="muted">调度器原始输出：</p><pre id="jobRaw" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto"></pre>',()=>{
+            listSignal?.removeEventListener('abort',closeObsolete);
+            unmountProgress?.();
+        });
         $('#sheetTitle').textContent = (window.rdtLocale?.language==='en' ? 'Job ' : '作业 ') + job;
         $('#sheetTitle').dataset.glyph='jobs';
         const host=$('#jobProgress');
+        listSignal?.addEventListener('abort',closeObsolete,{once:true});
         const jobText=(zh,en)=>window.rdtLocale?.language==='en'?en:zh;
         const showHistory=async reply=>{
             const {showSlurmHistory}=await import('/structure/job-history.mjs');

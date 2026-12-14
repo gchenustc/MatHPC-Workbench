@@ -34,9 +34,10 @@ export function drawFileBonds(frame,axes,limit) {
 // lattice. Taking the offsets from the generated coordinates also handles
 // wrapped trajectories, image flags, changes of origin and negative ranges.
 export function tileFileBonds(frame,target,matrix,periodic,transform) {
-    if(!Array.isArray(frame.lammpsBonds)||!frame.lammpsBonds.length)return;
+    const bonds=frame.lammpsBonds?.length||0, links=frame.pdbBonds?.length||0;
+    if(!bonds&&!links)return;
     const n=frame.atoms.length, count=target.atoms.length/n;
-    if(frame.lammpsBonds.length*count>MAX_FILE_BONDS)throw Error('扩胞后的文件键超过 500,000 条，请缩小范围。');
+    if((bonds+links)*count>MAX_FILE_BONDS)throw Error('扩胞后的文件键超过 500,000 条，请缩小范围。');
     const dual=matrix.map((_,i)=>cross(matrix[(i+1)%3],matrix[(i+2)%3]));
     const key=v=>dual.map(row=>((dot(row,v)%count)+count)%count).join(',');
     const indices=new Map(frame.atoms.map((a,i)=>[a.id,i]));
@@ -51,30 +52,39 @@ export function tileFileBonds(frame,target,matrix,periodic,transform) {
         ids.set(i+'/'+key(v),atom.id);
     }
     if(ids.size!==target.atoms.length)throw Error('无法核对扩胞后的键端点。');
-    const out=[];
-    for(const bond of frame.lammpsBonds){
-        const i=indices.get(bond.a),j=indices.get(bond.b);
-        if(i==null||j==null)continue;
-        const image=bondImage(solve,frame.atoms[i],frame.atoms[j]);
-        if(!image)throw Error('无法核对扩胞后的键端点。');
-        for(let k=i;k<target.atoms.length;k+=n){
-            const b=ids.get(j+'/'+key(offsets[k].map((x,a)=>x+image.shift[a])));
-            if(b===undefined)throw Error('无法核对扩胞后的键端点。');
-            out.push({...bond,id:count===1?bond.id:out.length+1,a:target.atoms[k].id,b});
+    // Both formats identify endpoints by ID without an image index. Use the
+    // closest image only to map existing links, never to infer a new bond.
+    function tile(rows,pdb){
+        const out=[];
+        for(const bond of rows){
+            const i=indices.get(pdb ? bond[0] : bond.a),j=indices.get(pdb ? bond[1] : bond.b);
+            if(i==null||j==null)continue;
+            const image=bondImage(solve,frame.atoms[i],frame.atoms[j]);
+            if(!image)throw Error('无法核对扩胞后的键端点。');
+            for(let k=i;k<target.atoms.length;k+=n){
+                const a=target.atoms[k].id;
+                const b=ids.get(j+'/'+key(offsets[k].map((x,axis)=>x+image.shift[axis])));
+                if(b===undefined)throw Error('无法核对扩胞后的键端点。');
+                out.push(pdb ? [a,b] : {...bond,id:count===1?bond.id:out.length+1,a,b});
+            }
         }
+        return out;
     }
-    target.lammpsBonds=out;
+    if(bonds)target.lammpsBonds=tile(frame.lammpsBonds,false);
+    if(links)target.pdbBonds=tile(frame.pdbBonds,true);
 }
 
 export function cutFileBonds(frame,axis){
-    if(!frame.lammpsBonds?.length)return;
+    if(!frame.lammpsBonds?.length&&!frame.pdbBonds?.length)return;
     const atoms=new Map(frame.atoms.map(a=>[a.id,a]));
     const solve=nearestImageSolver(frame.cell,[true,true,true]);
-    frame.lammpsBonds=frame.lammpsBonds.filter(({a,b})=>{
+    function survives(a,b){
         const image=bondImage(solve,atoms.get(a),atoms.get(b));
         if(!image)throw Error('无法核对切面上的键端点。');
         return !image.shift[axis];
-    });
+    }
+    if(frame.lammpsBonds?.length)frame.lammpsBonds=frame.lammpsBonds.filter(({a,b})=>survives(a,b));
+    if(frame.pdbBonds?.length)frame.pdbBonds=frame.pdbBonds.filter(([a,b])=>survives(a,b));
 }
 
 // A broken optional section must not make the geometry unreadable or silently

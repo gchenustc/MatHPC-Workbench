@@ -71,4 +71,5 @@ module.exports=async ({cdp,wait,nav,assert,button,clickText,set})=>{
         });
     }finally{await close();}
     console.log('PASS: handed PDB and plain/extended XYZ round trips, clean event frame headers');
+    await require('./pdb-supercell-live.cjs')({cdp,wait,assert,button,clickText,set});
 };

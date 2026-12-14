@@ -302,8 +302,6 @@ export function buildSupercell(frame, repeats, {start=ZERO, previousIds, reserve
   const histories=trackImages ? wrapped.atoms.map(atom=>imageFlagsFor(atom,transform)) : null;
   const ids = new Set([...atoms.map(atom => String(atom.id)),...(reservedIds ?? [])]);
   const copyIds=new Map();
-  const pdbBonds=Array.isArray(frame.pdbBonds) ? [] : undefined;
-  const atomIndices=pdbBonds && new Map(atoms.map((atom,i)=>[atom.id,i]));
   let nextId = atoms.length + 1;
   const generated = [];
   for (const shift of latticeImages(start, repeats.map((n,i) => start[i]+n-1))) {
@@ -331,13 +329,9 @@ export function buildSupercell(frame, repeats, {start=ZERO, previousIds, reserve
       generated.push(copy);
     }
     if (trackCopies) copyIds.set(key,assigned);
-    if (pdbBonds) for (const [a,b] of frame.pdbBonds) {
-      const i=atomIndices.get(a), j=atomIndices.get(b);
-      if (i!==undefined && j!==undefined) pdbBonds.push([assigned[i],assigned[j]]);
-    }
   }
   const result=axes.length ? {...frame,cell,origin:expandedOrigin,atoms:generated,
-    ...(pdbBonds && {pdbBonds}),...(trackImages && {coordinateKind:'image'})} : frame;
+    ...(trackImages && {coordinateKind:'image'})} : frame;
   if(axes.length)tileFileBonds(frame,result,AXES.map(i=>AXES.map(j=>i===j?repeats[i]:0)),periodic,transform);
   return {frame:result,wrapped:moved,...(trackCopies && {copyIds})};
 }

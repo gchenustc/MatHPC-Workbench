@@ -61,6 +61,9 @@ export function resultLabels(tr) {
         moment:tr('磁矩','Moment'),force:tr('最大力','Peak force'),temperature:tr('温度','Temperature'),
         converged:tr('已收敛','Converged'),unconverged:tr('有未收敛','Not converged'),
         unknown:tr('未报告','Unreported'),limit:tr('达到上限','At limit'),
+        unverified:tr('未核实','Unverified'),
+        noScf:tr('FORCE_EVAL 缺 SCF 结果','FORCE_EVAL without an SCF result'),
+        noEval:tr('SCF 记录缺完整 FORCE_EVAL','SCF reports without a complete FORCE_EVAL'),
         end:tr('有结束记录','End recorded'),error:tr('异常','Error'),open:tr('未见结束','No end marker'),
         md:'MD',relaxation:tr('结构优化','Relaxation'),static:tr('静态','Static'),minimize:tr('最小化','Minimization'),
         other:tr('其他','Other'),step:tr('步号','Step'),segment:tr('段','Run'),count:tr('记录','Records'),
@@ -71,6 +74,13 @@ export function resultLabels(tr) {
 }
 export const resultStatus=r=>r.error || r.failed ? 'error' : r.ended ? 'end' : 'open';
 export function convergenceText(r,labels) {
+    if (r.engine==='CP2K' && (r.unreported || r.unpaired)) {
+        const parts=[r.scf==='unknown' ? labels.unverified : labels[r.scf]];
+        if (r.scfReports) parts.push((r.scfReports-r.scfFailures)+'/'+r.scfReports);
+        if (r.unreported) parts.push(labels.noScf+': '+r.unreported);
+        if (r.unpaired) parts.push(labels.noEval+': '+r.unpaired);
+        return parts.join(' · ');
+    }
     if (r.scfReports) return labels[r.scf]+' · '+(r.scfReports-r.scfFailures)+'/'+r.scfReports;
     return (labels[r.scf] || '—')+(r.cycles ? ' · '+r.cycles : '');
 }

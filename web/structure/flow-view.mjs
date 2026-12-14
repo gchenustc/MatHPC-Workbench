@@ -1,4 +1,4 @@
-import {researchUI,setNote} from './research-ui.mjs';
+import {researchUI,setNote,resultLabels,convergenceText} from './research-ui.mjs';
 import {vaspDuplicateReview} from './vasp-duplicate-view.mjs';
 import {initialFlow,nodeSpec,validRoot,flowStates,flowPath,flowDirectives,storeFlow,loadFlow,flowDirectories,orderedPlan,flowEngines,gates} from './flow-plan.mjs';
 import {checkFlow,prepareFlow,submitFlow,reviewFlowReceipt,associateFlow,resetReceipt} from './flow-io.mjs';
@@ -221,7 +221,11 @@ export function showFlow(doc,api,scheduler='slurm'){
     function showReceipt(n,r,e){
         const box=ref(el('div','fw-receipt'),'flow-receipt'),state=r.uncertain?'uncertain':e?.state||'unchecked';
         box.append(el('strong','',label[state]||state),hint([r.job,e?.obs?.source,e?.obs?.state,e?.obs?.exit?'exit '+e.obs.exit:'',e?.detail&&text(e.detail)].filter(Boolean).join(' · ')));
-        if(e?.run)box.append(hint([e.run.mode,'SCF '+(e.run.scf||'—'),e.run.optimization,e.run.failureLine].filter(Boolean).join(' · ')));
+        if(e?.run){
+            const run=e.run,scf=run.engine==='CP2K' && (run.unreported || run.unpaired) ?
+                convergenceText(run,resultLabels(tr)) : run.scf||'—';
+            box.append(hint([run.mode,'SCF '+scf,run.optimization,run.failureLine].filter(Boolean).join(' · ')));
+        }
         if(e?.excerpt){
             if(e.unverified)box.append(hint(tr('仅供诊断，未核对本次作业的输出归属。','Diagnostic only. This log has not been matched to the job.')));
             box.append(el('pre','',e.excerpt));

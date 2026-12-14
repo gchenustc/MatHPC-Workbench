@@ -4387,7 +4387,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   }
   function applyStyle({kind,style}) {
     const frame=active(), system=kind==='system';
-    if (system && style.family!==styleFamily(frame)) return '体系样式需要相同的元素集合、周期方向和长度单位。';
+    if (system && (!style.family || style.family!==styleFamily(frame))) return '体系样式需要相同的元素集合、周期方向和长度单位。';
     const before={display:displayState(),picks:pickHistoryState()};
     const camera=system && style.view ? viewport.camera() : undefined;
     const compatible=system && style.layout===atomLayoutKey(frame);

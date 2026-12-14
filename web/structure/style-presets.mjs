@@ -1,14 +1,25 @@
 import {knownPeriodicAxes} from './geometry-edit.mjs';
 import {isAngstrom} from './periodic-distance.mjs';
 
+// "native" is a parser category, not a unit: XYZ may carry nm or bohr in
+// sourceUnits. Already-converted coordinates use the frame's active unit.
+const unitName=value=>typeof value==='string' ? value.trim().toLowerCase().normalize('NFC') : '';
 export function styleCutoffUnits(frame) {
-  return isAngstrom(frame) ? 'angstrom' : 'native:'+(frame?.units ?? '');
+  const active=unitName(frame?.units);
+  const unit=active==='native' ? unitName(frame.sourceUnits) : active;
+  if (isAngstrom({units:unit}) || /^ångströms?$/.test(unit)) return 'angstrom';
+  if (/^(?:nm|nanomet(?:er|re)s?)$/.test(unit)) return 'native:nm';
+  if (/^(?:bohrs?|a0)$/.test(unit)) return 'native:bohr';
+  if (/^(?:pm|picomet(?:er|re)s?)$/.test(unit)) return 'native:pm';
+  // Undeclared, reduced (e.g. LJ), or unrecognized scales are not transferable.
+  return null;
 }
 
 // A basic preset is reusable across materials, but not across different
 // length units. Old presets have no profile and must not reset cutoffs.
 export function readStyleCutoffs(profile,frame) {
-  if (!profile || profile.units!==styleCutoffUnits(frame) ||
+  const units=styleCutoffUnits(frame);
+  if (!profile || !units || profile.units!==units ||
       !Number.isFinite(profile.uniform) || profile.uniform<0 || !Array.isArray(profile.pairs)) return;
   const pairs=new Map();
   for (const pair of profile.pairs) {
@@ -22,7 +33,12 @@ export function readStyleCutoffs(profile,frame) {
 const storageKey='rdt.structure.style-presets.v1';
 
 export function styleFamily(frame) {
-  return JSON.stringify([frame.units ?? '',knownPeriodicAxes(frame),
+  const units=styleCutoffUnits(frame);
+  if (!units) return null;
+  // Keep previously saved Å families byte-for-byte. An old "native" family
+  // has no scale proof and must not apply its visibility/cutoff snapshot.
+  const scale=isAngstrom(frame) ? frame.units : {native:units};
+  return JSON.stringify([scale,knownPeriodicAxes(frame),
     [...new Set(frame.atoms.map(atom=>atom.element ?? ''))].sort()]);
 }
 

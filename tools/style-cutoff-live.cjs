@@ -12,6 +12,13 @@ module.exports=async ({cdp,wait,nav,assert,button,click,clickText,set,field})=>{
             fixture.closeCutoff=mountWorkbench(host,{path:'cutoffs.xyz',sessionKey:'cutoff-'+units,
                 source:{format:'xyz',count:1,getFrame:async()=>({atoms,units,cell:null})},onClose(){}});
         };
+        const {parseXyz}=await import('/structure/md.mjs');
+        fixture.openDeclared=unit=>{
+            fixture.closeCutoff?.();
+            const source=parseXyz('2\\nunits='+unit+'\\nO 0 0 0\\nSi 0.19 0 0\\n');
+            fixture.closeCutoff=mountWorkbench(host,{path:'declared-'+unit+'.xyz',sessionKey:'declared-'+unit,
+                source,onClose(){}});
+        };
         fixture.openCutoff('angstrom');
     })()`);
     const tab=()=>clickText('.swb [role=tab]','显示');
@@ -58,5 +65,27 @@ module.exports=async ({cdp,wait,nav,assert,button,click,clickText,set,field})=>{
     assert.match(await cdp.eval('document.querySelector(".swb-style-presets [role=status]").textContent'),/单位不匹配/);
     await expect(5,4.5);
     assert.equal(await cdp.eval('JSON.stringify(fixture.styleAtoms)===fixture.styleOriginal'),true);
-    console.log('PASS basic style: uniform and zero pair cutoff, undo/redo, legacy preset, and incompatible units');
+    await cdp.eval("fixture.openDeclared('nm')");await ready();
+    await configure(.27,.25);await open('presets');
+    await set('样式名称','Nanometres');await button('保存样式');
+    const nm=await cdp.eval(`JSON.parse(localStorage.getItem(${JSON.stringify(storage)})).find(row=>row.name==='Nanometres')`);
+    assert.equal(nm.style.bondCutoffs.units,'native:nm');
+    await set('保存内容','system');await set('样式名称','System nm');await button('保存样式');
+    const system=await cdp.eval(`JSON.parse(localStorage.getItem(${JSON.stringify(storage)})).find(row=>row.name==='System nm')`);
+    for (const unit of ['bohr','nanometers']) {
+        await cdp.eval(`fixture.openDeclared('${unit}')`);await ready();
+        await configure(3,2.5);await open('presets');
+        await set('已保存样式',nm.id);await button('应用样式');
+        if (unit==='bohr') {
+            assert.match(await cdp.eval('document.querySelector(".swb-style-presets [role=status]").textContent'),/单位不匹配/);
+            await expect(3,2.5);
+        } else await expect(.27,.25);
+        await configure(4,3.5);await open('presets');
+        await set('已保存样式',system.id);await button('应用样式');
+        if (unit==='bohr') {
+            assert.match(await cdp.eval('document.querySelector(".swb-style-presets [role=status]").textContent'),/体系样式需要/);
+            await expect(4,3.5);
+        } else await expect(.27,.25);
+    }
+    console.log('PASS basic and system styles: cutoffs, undo/redo, legacy preset, unknown units and parsed XYZ nm vs bohr and nanometers');
 };

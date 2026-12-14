@@ -522,8 +522,8 @@ The normal renderer uses the depth of each visible surface pixel. Blur can chang
 
 Open **Display → Presets**. Enter a name, choose the scope, and select **Save style**. Open another structure and apply it from **Saved styles**.
 
-- **Basic style** works across structures. It includes cell lines, atom and bond appearance, element-specific colors and sizes, materials, lighting, and global and element-pair bond cutoffs. Cutoffs apply only when length units match; presets saved before this change leave your cutoffs alone.
-- **System style** also includes rotation, zoom, pan, outside-cell atom style, bond cutoffs, image ranges, projection, and filters. Apply it to structures with the same elements, periodic axes and length units. Framing scales with the target structure and canvas. Per-atom, per-bond and retained-object settings also require matching atom IDs, elements and order. Older presets still apply their saved appearance. Set a view and save under the same name to add camera framing. Presets are stored locally.
+- **Basic style** works across structures. It includes cell lines, atom and bond appearance, element-specific colors and sizes, materials, lighting, and global and element-pair bond cutoffs. Cutoffs apply only when length units are verified to match; older basic presets and unknown units leave your cutoffs alone.
+- **System style** also includes rotation, zoom, pan, outside-cell atom style, bond cutoffs, image ranges, projection, and filters. Apply it to structures with the same elements, periodic axes and verifiably matching length units. Framing scales with the target structure and canvas. Per-atom, per-bond and retained-object settings also require matching atom IDs, elements and order. Older presets still work when their length units can be verified. Re-save legacy native or reduced-unit presets from a structure with verified units. Set a view and save under the same name to add camera framing. Presets are stored locally.
 
 After applying or saving a preset, click **Style name** to enter another name. To update an existing preset, enter its name, click **Save style**, then click **Replace style** in the panel.
 

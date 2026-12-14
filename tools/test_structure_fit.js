@@ -31,7 +31,7 @@ function fixture(width,height,positions,settings={},cell){
     return {count:disks.length,edges:lines.length,fill:Math.max((x1-x0)/w,(y1-y0)/h),margin:Math.min(x0,y0,w-x1,h-y1),
       offset:Math.max(Math.abs(x0+x1-w),Math.abs(y0+y1-h))/2};
   }
-  return {canvas,view,draw,options,frame,labels,disks};
+  return {canvas,view,draw,options,frame,labels,disks,lines};
 }
 function framed(row,count){
   assert.ok(row.count>=count,JSON.stringify(row));
@@ -86,6 +86,47 @@ test('an implicit periodic endpoint and a tiny Angstrom span stay within the dra
   tiny.view.fit();framed(tiny.draw(),2);
   const before=tiny.view.camera().zoom;tiny.view.zoom(.8);
   assert.ok(tiny.view.camera().zoom<=before);tiny.view.dispose();
+});
+test('fit retains the visible bond when both atoms are transparent, away from the origin',()=>{
+  const bond={i:0,j:1,shift:[0,0,0],delta:[2,0,0],length:2};
+  for(const allowImplicitEndpoints of [true,false]){
+    const f=fixture(600,400,[[40,21,3],[42,21,3]],{lighting:{atomOpacity:0},bondStyle:{opacity:1},
+      bonds:[bond],allowImplicitEndpoints});
+    f.frame.atoms[1].element='C';
+    f.view.lookAlong([0,0,1]);f.view.fit();
+    assert.deepEqual(f.view.camera().center,[41,21,3]);
+    const row=f.draw();assert.equal(row.count,0);assert.ok(row.edges>=2);
+    const xs=f.lines.map(([x])=>x);
+    assert.ok(Math.min(...xs)>0&&Math.min(...xs)<210&&Math.max(...xs)>390&&Math.max(...xs)<600);
+    assert.ok(f.lines.every(([,y])=>Math.abs(y-200)<.01));
+    f.view.dispose();
+  }
+});
+test('fit also includes a bond when only one endpoint has an invisible atom',()=>{
+  const f=fixture(600,400,[[40,21,3],[41.5,21,3]],{atomOpacityFor:(_,i)=>i?0:1,
+    projection:'perspective',bonds:[{i:0,j:1,shift:[0,0,0],delta:[1.5,0,0],length:1.5}]});
+  f.frame.atoms[1].element='C';
+  f.view.fit();
+  assert.deepEqual(f.view.camera().center,[40.75,21,3]);
+  const row=f.draw();assert.equal(row.count,1);assert.ok(row.edges>=2);
+  assert.ok(f.lines.every(([x,y])=>x>0&&x<600&&y>0&&y<400));
+  f.view.dispose();
+});
+test('pure-bond fit respects per-item opacity, hidden bonds and explicit or implicit periodic targets',()=>{
+  const local={i:0,j:1,shift:[0,0,0],delta:[2,0,0],length:2};
+  const wrap={...local,shift:[1,0,0],delta:[12,0,0],length:12};
+  const hidden={...local,j:2},clear={...local,j:3};
+  for(const [allowImplicitEndpoints,copy,center] of [[false,false,41],[true,false,46],[false,true,46]]){
+    const f=fixture(600,400,[[40,21,3],[42,21,3],[800,21,3],[-500,21,3]],{
+      atomOpacityFor:()=>0,bondStyle:{opacity:0},bondOpacityFor:b=>b===clear?0:1,
+      bonds:[local,wrap,clear,hidden],hiddenBonds:new Set([hidden]),allowImplicitEndpoints,
+      images:copy?[{shift:[1,0,0],delta:[10,0,0]}]:[],repeatImageBonds:false});
+    f.view.lookAlong([0,0,1]);f.view.fit();
+    assert.deepEqual(f.view.camera().center,[center,21,3]);
+    const row=f.draw();assert.equal(row.count,0);assert.ok(row.edges>=2);
+    assert.ok(f.lines.every(([x,y])=>x>0&&x<600&&Math.abs(y-200)<.01));
+    f.view.dispose();
+  }
 });
 
 test('coordination focus includes the selected center radius even when no shell center index is supplied',()=>{

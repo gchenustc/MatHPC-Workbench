@@ -146,6 +146,9 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
     }
     const {images=[],showPrimary=true,cellGrid:grid}=options;
     const displayed=showPrimary?[PRIMARY_IMAGE,...images]:images;
+    const fitOpacity=(atom,i,exterior)=>options.atomOpacityFor?.(atom,i)??
+      (exterior&&(options.mirrorStyle??'dash')==='dash'?1:options.lighting?.atomOpacity??1);
+    let transparentAtoms=false;
     for(const image of displayed){
       const ghost=image!==PRIMARY_IMAGE;
       for(const i of atomIndices(image)){
@@ -153,8 +156,8 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
         const atom=frame.atoms[i],point=ghost?add(atom.position,image.delta):atom.position;
         if(options.layer?.isolate&&!inLayer(i,point,ghost))continue;
         const exterior=ghost||options.isOutsideAtom?.(i,image.shift);
-        const opacity=options.atomOpacityFor?.(atom,i)??(exterior&&(options.mirrorStyle??'dash')==='dash'?1:options.lighting?.atomOpacity??1);
-        if(opacity>0)include(point,atom,ghost&&!!options.mirrorSample&&!image.boundaryAtoms);
+        if(fitOpacity(atom,i,exterior)>0)include(point,atom,ghost&&!!options.mirrorSample&&!image.boundaryAtoms);
+        else transparentAtoms=true;
       }
       if(showCell&&(!ghost?!grid:!options.primaryCellOnly&&(!grid||options.physicalGrid)&&!image.retainedOnly&&!image.boundaryAtoms))
         for(const point of corners)include(ghost?add(point,image.delta):point);
@@ -164,14 +167,21 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
       for(let mask=0;mask<8;mask++)include(grid.cell.reduce((point,axis,i)=>
         add(point,axis.map(c=>c*grid.bounds[i][(mask>>i)&1])),grid.origin??[0,0,0]));
     }
-    // A wrapping bond can draw a real endpoint outside every explicitly displayed image.
-    if((options.renderMode??'ball-stick')==='ball-stick'&&options.bonds?.length&&options.allowImplicitEndpoints!==false){
+    // Visible bonds still span the centers of transparent atoms. Use the same
+    // placement as paint() for hidden, repeated and implicit periodic endpoints.
+    if((options.renderMode??'ball-stick')==='ball-stick'&&options.bonds?.length&&(transparentAtoms||options.allowImplicitEndpoints!==false)){
       const imagesByShift=new Map(displayed.map(image=>[image.shift.join(','),image]));
       const imageAt=shift=>imagesByShift.get(shift.join(','));
       for(const image of displayed)for(const bond of image.bondCandidates??(image===PRIMARY_IMAGE||options.repeatImageBonds!==false?options.bonds:[])){
-        if(!bond.shift.some(Boolean)||(options.bondOpacityFor?.(bond)??options.bondStyle?.opacity??1)<=0)continue;
+        if(!transparentAtoms&&!bond.shift.some(Boolean))continue;
+        if((options.bondOpacityFor?.(bond)??options.bondStyle?.opacity??1)<=0)continue;
         const placement=bondImagePlacement(frame,bond,image,options,imageAt);
-        if(placement?.implicitEndpoint)include(placement.finish,frame.atoms[bond.j]);
+        if(!placement)continue;
+        if(transparentAtoms)include(placement.start);
+        if(placement.implicitEndpoint){
+          const atom=frame.atoms[bond.j];
+          include(placement.finish,fitOpacity(atom,bond.j,true)>0?atom:undefined);
+        }else if(transparentAtoms)include(placement.finish);
       }
     }
     for(const polygon of [options.plane,...(options.sectionGuides||[])])for(const point of polygon??[])include(point);

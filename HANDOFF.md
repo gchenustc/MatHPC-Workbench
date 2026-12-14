@@ -1,5 +1,13 @@
 # MatHPC Workbench 开发交接
 
+## 2.5.0 本地源码 · 2026-12-14（北京时间）
+
+- `VERSION` 由 2.4.4 更新为 2.5.0。见[双语源码变更](docs/source-changes-2.5.0.md#zh)及[中文手册](docs/使用手册.md) / [English guide](docs/user-guide.en.md)。本节为源码交接，不作为桌面安装或 GitHub Release 的证据。已发布下载、校验值与正式更新日志保持不变。
+- `49c7a08`：固定多条测量、本机批次逐件验收与只补缺失、上一版比较和另存。恢复记录仍依赖原配置与系统密钥，保留应用配置和数据目录。批次补齐只允许核实过的首次写入，不替换同名文件。
+- `2c19539`、`9b6fa98`：局部平面有向高度、选区刚体变换、VASP 联合收敛及完整逻辑值读取、溶剂壳层交换和驻留。解析几何参考见 `tools/test_plane_rigid_reference.cjs`，不能替代实际算例验证。
+- `e59f6c4`：项目算例库和冻结证据、VASP 提交前查重、两类交接 ZIP 离线核验与运行版本核对。打包须包含 `electron/runtime-evidence.js`。退出主窗口、独立窗口、托盘和后台后才可整批更新程序资源；保持用户配置、数据和回滚副本独立。重启后在「关于」核对各项证据，缺证据不可当成一致。
+- 文档回归：`node --test tools/test_release_docs.js tools/test_scientific_locale.js`。专项入口用隔离配置运行 `tools/test_structure_live.js`，分别设置 `RDT_BATCH_AUDIT_ONLY=1`、`RDT_RIGID_SELECTION_ONLY=1`、`RDT_HANDOFF_AUDIT_ONLY=1` 等。真实集群提交、真实用户文件或在线发布不属于这些测试。
+
 ## 2.4.4 本地版本 · 2026-12-14（北京时间）
 
 - 从 2.4.3（`40dd41c`）到 `3c6e7e1` 的功能变更见[双语源码说明](docs/source-changes-2.4.4.md#zh)。`VERSION` 更新为 2.4.4。本节记录本地版本，不代表已发布 GitHub Release，公开下载和正式更新日志保持不变。

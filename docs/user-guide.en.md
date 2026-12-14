@@ -1,4 +1,4 @@
-# MatHPC Workbench 2.4.4 illustrated user guide
+# MatHPC Workbench 2.5.0 illustrated user guide
 
 [简体中文](使用手册.md) · **English** · [README](../README.md)
 
@@ -8,13 +8,32 @@ Use the language button at the top of Overview or go to **Settings → Appearanc
 
 ![First launch with local files, case folders and server setup](images/231-welcome-en.png)
 
+<a name="workflows-250"></a>
+
+## 2.5.0 quick guide: ten workflows
+
+Start tasks 1–5 in the structure workbench. Tasks 2 and 3 require local export records from the desktop app. Ordinary browser downloads do not create them.
+
+| Task | What to do and check |
+|---|---|
+| 1. [Keep several measurements](#bonds-measure) | Finish a reading in **Display → Measure** and choose **Pin measurement** before picking the next set. Show, hide, copy or remove pins individually. Use **Export DAT** before closing. |
+| 2. [Replace missing batch outputs](#export) | Choose **Export → Batch export → Audit last local batch** and select the original folder. Review the list and confirm **Fill missing files only**. Changed, unverified and previously skipped files are not replaced. |
+| 3. [Retrieve an earlier local file](#export) | In **Export → Current frame → Compare previous local version**, select the file you replaced. Choose **Save previous version as…** to keep both. Use **Restore previous local version** only to swap the two versions. |
+| 4. [Measure signed height above a plane](#bonds-measure) | Choose **Point to local plane (3 + 1 points)**. Pick A, B and C in order, then **View along local normal** to check the orientation. Pick D to see the perpendicular foot and signed height. |
+| 5. [Move a selection as a rigid group](#edit) | On a working copy, select primary atoms and open **Edit → Rigid selection**. Enter a displacement, or choose a directed axis and right-hand angle. Use **Preview rigid motion** and review contacts and constraints before applying. |
+| 6. [Check ENCUT and k-mesh convergence together](#vasp-compare) | In the VASP run comparison, choose **ENCUT × k-mesh convergence**. Check one static run per cell, set the highest cutoff and finest mesh as the reference, enter tolerances and review **Case-by-case checks**. |
+| 7. [Track a solvent shell](#events) | In an original trajectory, open **Analysis → Solvent-shell exchange and residence**. Specify the center, neighbors, entry and exit radii, clock and minimum dwell. Choose **Analyze solvent shell**, then review or export DAT per segment. |
+| 8. [Keep cases and results across servers](#cases) | Create a project under **Overview → Research cases → Project library**. Filter and check rows in remote **Case summary**, select a metric and open **Project library** to review and freeze it. Later, use **Reread and compare** to check for changes. |
+| 9. [Identify duplicate inputs before submission](#batch) | Review **VASP duplicate check** in a batch or [dependency workflow](#workflow-jobs) submission preview. To include a prior case, enter its absolute folder on the same server and choose **Compare read-only**. |
+| 10. [Check a received handoff](#handoff-240) | Open **Local → Check handoff ZIP** and drop in one original bundle. Inspect sizes and digests. Ask the sender about any missing, changed or unverified entries. |
+
 <a name="upgrade"></a>
 
 ## Installation and updates
 
-This guide covers the [**2.4.4 source**](source-changes-2.4.4.md). [Try the new workflows](#workflows-240) or [check for updates in the app](#updates-240). A push to the main branch updates the source and guide, not the stable release. Check the version and assets on [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases/latest). A source archive is not a Windows package.
+This guide covers the [**2.5.0 source**](source-changes-2.5.0.md). [Explore the ten workflows](#workflows-250) or [check for updates in the app](#updates-240). A push to the main branch updates the source and guide, not the stable release. Check the version and assets on [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases/latest). A source archive is not a Windows package.
 
-**Published download example: [2.3.0](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.3.0).** These links and checksums are for 2.3.0, not 2.4.4. For a later release, use that release’s matching package and checksum.
+**Published download example: [2.3.0](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.3.0).** These links and checksums are for 2.3.0, not 2.5.0. For a later release, use that release’s matching package and checksum.
 
 | Choose | Requirements | Start and remove |
 | --- | --- | --- |
@@ -61,6 +80,8 @@ $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
 
 ## Contents
 
+[2.5.0 quick guide: ten workflows](#workflows-250)
+
 1. [Local workspace and HPC access](#workspace)
    - [Open files or a case folder offline](#offline)
    - [Case summary](#case-summary) · [Calculation progress](#job-progress)
@@ -79,7 +100,7 @@ $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
 12. [Elastic tensors and directional response](#elastic)
 13. [Phonon modes, branch tracking and thermal properties](#phonons)
 14. [COHP, periodic bond groups and A/B differences](#cohp)
-15. [2.4.4 workflows: from a crystal to a handoff](#workflows-240)
+15. [2.5.0 workflows: from a crystal to a handoff](#workflows-240)
    - [Build a crystal](#new-structure) · [Cu(111) recipe](#model-recipes) · [Safe restart](#restart-240) · [Atom numbers, recipe sources and electrolyte counts](#modeling-242)
 
 [Try three offline examples](examples/README.md) · [Install, update and uninstall](#upgrade)
@@ -352,7 +373,12 @@ While a cancellation request is pending, the active row shows **Canceling…**. 
 3. Pin frequently used cases to Overview.
 4. Reopen the case and choose Resume last analysis to restore its recorded entry point and settings.
 
-In the project case library, explicitly add a case by server and directory. Review the result, units and source before freezing a copy of the evidence. Later, choose to reread and compare: changed or unavailable results are marked separately and do not replace the frozen record. This is a local index, not a background scan or a copy of your calculation folders.
+**Project library and read-only results**
+
+1. In **Project library**, enter a name and comma-separated tags, then choose **Create project**. Use **Add** on individual folders. Search by project, tag, server or path. Identical paths on different servers are distinct. References store stable server IDs and absolute folders, not credentials or copies of remote directories.
+2. In a remote [Case summary](#case-summary), select a metric, filter and check the rows, then open **Project library**. Select the project and check the values, units, source files, runs, steps and convergence. Expand a source for its size, modification time and any summary block signature. This signature is not necessarily a whole-file SHA-256.
+3. Add an optional note, check **I reviewed these values and sources**, then choose **Freeze results**. This adds the corresponding folders and saves only available values. Missing results are not zero. Each snapshot holds up to 100 readings, with up to 30 snapshots per project. Freezing does not certify convergence.
+4. Opening a project does not scan servers. Use **Reread and compare** on a snapshot to check the original server, file, engine and run. Changes to signatures, values, units or status are distinguished from unavailable evidence. Cancellation or failure leaves the snapshot intact. Removing a reference keeps snapshots. Confirming deletion of a project removes its local records.
 
 ![Resuming work with structures, results, inputs and job files](images/265-case-en.png)
 
@@ -548,7 +574,11 @@ When multiple workbench windows are open, saving or deleting a style updates the
 2. Tune the cutoff and turn on bond-length labels when needed.
 3. A LAMMPS dump may contain coordinates only, so infer its bonds by distance.
 4. In **Display → Bonds**, set bond width, color, style, and overall opacity. Set a separate opacity for the selected bond or for bonds matching an element pair, touching selected atoms, or with both ends matching the atom-table filters.
-5. Open **Display → Measure**, choose distance, angle, or dihedral, then pick two, three, or four atoms respectively. On narrow screens, add a point by entering the atom’s 1-based index in the current structure, not its ID. After you switch tools or collapse the sidebar, clicking an atom changes the selection without adding a measurement point. Return to **Measure** to continue picking points. **Point to local plane (3+1 points)** uses A, B and C in that order to set the normal, and measures the signed height from D to its perpendicular foot. Swapping B and C flips the sign. Check the chosen images for direct distances. Minimum-image mode uses a consistent anchor and reports ambiguous or ill-defined geometry rather than guessing. Choose **Pin measurement** to keep up to 32 completed readings (distance, angle, or dihedral). Each can be shown, hidden, copied, or removed; export them before closing the workbench. Pinned readings are snapshots: the list retains their frame, sites, image offsets, units, and distance convention. They do not become current picks or enter clean figures; an annotation whose frame or sites no longer match is not drawn.
+5. Open **Display → Measure**, choose distance, angle, or dihedral, then pick two, three, or four atoms respectively. On narrow screens, add a point by entering the atom’s 1-based index in the current structure, not its ID. After you switch tools or collapse the sidebar, clicking an atom changes the selection without adding a measurement point. Return to **Measure** to continue picking points.
+
+**Point to local plane (3 + 1 points)** uses A, B and C in that order to set the normal, and measures the signed height from D to its perpendicular foot. Swapping B and C flips the sign. Check the chosen images for direct distances. Minimum-image mode uses A as the anchor for the nearest images of B, C and D. For ties or collinear plane points, pick different sites. To disambiguate images, select them explicitly in **Direct Cartesian** mode.
+
+**Pin measurement** keeps up to 32 completed readings in this workbench: distances, angles, dihedrals and plane heights. Show, hide, copy or remove pins individually. Choose **Copy all** or **Export DAT** before closing. Pinned readings are snapshots: the list retains their frame, sites, image offsets, units, and distance convention. They do not become current picks or enter clean figures; an annotation whose frame or sites no longer match is not drawn.
 6. Pick visible periodic images directly. **Direct Cartesian** uses the displayed positions and shows each image's lattice offset. **Minimum image (MIC)** uses the shortest periodic displacement. If hiding an object or changing a boundary threshold removes a point from view, the measurement drops that point.
 
 ![Bonds, bond lengths, bond styles, and measurement, figure 1](images/75-bonds-and-measurement-en.png)
@@ -609,7 +639,7 @@ When multiple workbench windows are open, saving or deleting a style updates the
 ### 2.7 Coordinates, cell matrix, frame copies, and undo
 
 1. Choose Copy current frame, select an atom, enter Cartesian X/Y/Z or fractional a/b/c, then preview and apply.
-   To move a group on a working copy, use the rigid selection editor. Preview the affected physical atom IDs, displacement or rotation, any fixed-site warnings, and checks for close contacts before applying. Coordinates are transformed as stored; this does not unwrap a group split across periodic boundaries or change constraints. One undo reverts the whole edit.
+   In **Rigid selection**, select only primary atoms on a working copy. Deselect replicas and bonds. Define a rotation axis by atom numbers A → B, coordinates P → Q or a positive X, Y or Z axis through P. Preview the affected physical atom IDs, displacement or rotation, any fixed-site warnings, and checks for close contacts before applying. Coordinates are transformed as stored; this does not unwrap a group split across periodic boundaries or change constraints. One undo reverts the whole edit.
 2. For an XYZ without a cell, add and confirm three lattice vectors before using fractional coordinates or periodic tools.
 3. When editing the cell, choose whether to preserve Cartesian or fractional positions. Preview the cell edit or periodic wrapping in the canvas. Apply the change to the copy or cancel to restore the previous view.
    **Preview periodic wrapping** translates atoms by whole lattice vectors along confirmed periodic axes. On a periodic a axis, fractional 1.12 becomes 0.12. Applying updates the working copy and structure exports. The display wrap option affects the viewport.
@@ -908,7 +938,7 @@ For a CP2K PDB trajectory, select the CP2K time axis to use the times recorded i
 
 1. Set the participating atoms or pairs, reference frame, threshold, and sampling window.
 2. Check coordinate provenance and periodic treatment, then read event entry/exit, duration, and peak.
-3. Jump to the corresponding frame and export the events or keyframes for review. **Solvent-shell exchange and residence** tracks one center and selected neighbors with an inner radius, an outer radius and a minimum dwell. It groups arrivals and departures confirmed on the same sampled event frame without pairing them. Read complete events separately from the censored ends of each segment. Confirm stable row order explicitly if atom IDs are absent. This reports geometric membership, not chemical reactions.
+3. Jump to the corresponding frame and export the events or keyframes for review. **Solvent-shell exchange and residence** counts neighboring atoms, not molecules, in original frames. Distances must stay at or below the entry radius or at or above the exit radius for the minimum dwell. Between thresholds the old state persists and a pending crossing is interrupted. It groups arrivals and departures confirmed on the same sampled event frame without pairing them. Read complete events separately from the censored ends of each segment. Confirm stable row order explicitly if atom IDs are absent. This reports geometric membership, not chemical reactions.
 
 ![Trajectory events, intervals, and keyframes, figure 1](images/77-events-en.png)
 
@@ -1036,7 +1066,7 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 1. Supply peer OUTCAR paths or scan a directory.
 2. Compare time/step series or static convergence against the selected reference.
 3. Confirm complete static records and check controls, especially a changing k mesh in an ENCUT sweep or a changing ENCUT in a k-mesh sweep.
-4. Export DAT/SVG after checking energy and force differences and provenance. In **ENCUT × k-mesh joint convergence**, set a reference and compare energy per atom, force, and pressure when available. Missing, incompatible, and unverified or unconverged cells never produce a recommendation. Use verified, comparable static runs of the same VASP version; known spin–orbit, DFT+U and noncollinear runs are outside the supported recommendation scope. The check is not a complete INCAR or POTCAR audit. A lowest-cost candidate is conditional on the sampled grid and thresholds, not a universal setting.
+4. Export DAT/SVG after checking energy and force differences and provenance. In **ENCUT × k-mesh convergence**, check POSCAR, KPOINTS and OUTCAR in each folder. Select at least two cutoff values and two meshes refined component by component. Enter the energy tolerance per atom. Leave force and pressure tolerances blank for display only. A candidate must have a higher setting on each axis, and every combination at or above it up to the reference must meet the tolerances. Use **Export convergence map DAT** to save the checks. Missing, incompatible, and unverified or unconverged cells never produce a recommendation. Use verified, comparable static runs of the same VASP version; known spin–orbit, DFT+U and noncollinear runs are outside the supported recommendation scope. The check is not a complete INCAR or POTCAR audit. Candidates apply only to the sampled grid and tolerances. They do not predict the shortest runtime.
 
 ![Run comparison and ENCUT/k-mesh convergence, figure 1](images/40-convergence-en.png)
 
@@ -1593,7 +1623,7 @@ Select **Plotted columns** or **All columns in segment**, then click **Export .d
 
 1. Start from a working structure, selected dopants, slab terminations or the CP2K input generator. Select candidates and supply a VASP ENCUT or CP2K grid series. Keep the other settings fixed. The plan supports up to 128 directories.
 2. Review file differences, task count, cores per task and wall time. Save a local ZIP to inspect the generated inputs and `mathpc-batch.json`. Supply licensed POTCAR files in element order or the referenced CP2K basis sets and potentials separately.
-3. Creating remote directories writes files on the selected server. Submitting the jobs requires a separate review. Verify the script, partition, paths and upper bound on concurrent resources before confirming. For VASP, inspect the duplicate-input warning before submitting. An explicitly supplied prior directory is read-only and is not added to the submission. A warning applies only to the inputs that were hashed and verified; missing or unverified dependencies are not evidence that a run is unique. No job is skipped or started automatically.
+3. Creating remote directories writes files on the selected server. Submitting the jobs requires a separate review. Verify the script, partition, paths and upper bound on concurrent resources before confirming. **VASP duplicate check** compares SHA-256 digests for INCAR, POSCAR, KPOINTS, POTCAR, declared inputs, prerequisite outputs and recognized restart files. It does not compare scripts, environments or previous job outcomes. An explicitly supplied prior directory is read-only and is not added to the submission. A warning applies only to the inputs that were hashed and verified; missing or unverified dependencies are not evidence that a run is unique. No job is skipped or started automatically.
 
 ![Review the input series, directory names and resources](images/v230-batch-plan-en.png)
 
@@ -1969,7 +1999,7 @@ Select **Plotted columns** or **All columns in segment**, then click **Export .d
 
 <a name="workflows-240"></a>
 
-## 15. Working through 2.4.4: from a crystal to a handoff
+## 15. Working through 2.5.0: from a crystal to a handoff
 
 For a first run, try [15.2](#new-structure) and [15.3](#model-recipes). Use the Cu template to cut a (111) slab, compare two vacuum placements and check the fixed atoms. No server or input files are needed.
 

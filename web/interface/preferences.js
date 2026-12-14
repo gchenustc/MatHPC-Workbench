@@ -39,7 +39,7 @@
               <p>${lang('开源仓库','Source repository')} · ${link(project,'gchenustc/MatHPC-Workbench')}</p>
               <p>${lang('赞助支持','Sponsorship')} · ${lang('支持项目持续开发','Support ongoing development')}</p>
               <p>${lang('意见反馈','Feedback')} · ${link(project+'/issues',lang('报告问题或提交建议','Report an issue or suggest a feature'))}</p>
-            </section>${update}`;
+            </section>${window.rdtRuntimeEvidence?.markup()??''}${update}`;
     }
     function retryHint(){
         if(!Number.isFinite(release.retryAt)||release.retryAt<=Date.now())return '';
@@ -104,6 +104,7 @@
         if(!document.getElementById('releaseSettings'))notify(statusText());
     }
     function bindRelease(){
+        window.rdtRuntimeEvidence?.bind();
         if(!document.getElementById('releaseSettings'))return;
         const get=id=>document.getElementById('release'+id);
         get('Auto').checked=autoEnabled();

@@ -129,7 +129,7 @@ try {
         asset=(Get-ChildPath $script:Workspace 'MatHPC-Workbench-2.3.1-Windows-x64.zip')
         sha256='';pid=2147483647;backendPid=0;language='zh-CN'
     }
-    $script:ProgramNames=$script:RequiredFiles+@('locales/es-419.pak','resources/app/electron/update-apply.js','resources/app/electron/structure-recovery.js',
+    $script:ProgramNames=$script:RequiredFiles+@('locales/es-419.pak','resources/app/electron/update-apply.js','resources/app/electron/structure-recovery.js','resources/app/electron/runtime-evidence.js',
         'resources/app/runtime/web/structure/visual/new-renderer.mjs','docs/使用手册.md','开发交接.md')
     $script:PrivateNames=@('resources/app/runtime/data/saved.json','resources/app/runtime/settings.ini',
         'resources/app/runtime/web/structure/user-note.txt','resources/app/runtime/data/profiles/demo.key',
@@ -190,6 +190,8 @@ try {
     Check-Version '2.3.1'
     Check ([IO.File]::Exists((Get-ChildPath $script:FixtureRoot 'resources/app/electron/update-apply.js'))) 'new file'
     Check ([IO.File]::Exists((Get-ChildPath $script:FixtureRoot 'resources/app/electron/structure-recovery.js'))) 'managed recovery helper'
+    Check ([IO.File]::Exists((Get-ChildPath $script:FixtureRoot 'resources/app/electron/runtime-evidence.js'))) 'managed version evidence helper'
+    Check (!(Test-ProgramPath 'resources/app/electron/runtime-evidence-extra.js')) 'runtime evidence does not admit arbitrary helper names'
     Check (((Read-ShortText $marker | ConvertFrom-Json).status) -eq 'updated') 'result record'
     Check-Failure 'replay'
     'PASS: versioned wrapper, original application path, restart, completion record and replay protection'

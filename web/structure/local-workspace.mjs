@@ -1,3 +1,5 @@
+import {showHandoffAudit} from './handoff-audit-view.mjs';
+
 const labels={package:'打开可复现图包',volume:'三维场与差分电荷密度',structure:'结构工作台',input:'CP2K 结构',project:'编辑 CP2K 输入',vasp:'VASP 计算分析',
     spectra:'材料分析',phonon:'声子与动力学稳定性',electronic:'VASP 电子结构',cp2k:'CP2K 计算分析',lammps:'LAMMPS 计算分析',preview:'文本预览',detect:'识别日志',table:'科研绘图'};
 
@@ -135,7 +137,8 @@ export function mountLocalWorkspace(container,api) {
         ['localVaspNeb',api.neb,'VASP NEB 初始路径','VASP initial NEB path','layers'],
         ['localVaspThermal',api.thermal,'VASP 热修正','VASP thermal corrections','pulse'],
         ['localReactionFreeEnergy',api.reaction,'自定义反应自由能图','Custom reaction free-energy diagram','chart'],
-        ['localArtifactHandoff',api.artifactHandoff,'算例产物交接','Calculation file handoff','folderOpen']
+        ['localArtifactHandoff',api.artifactHandoff,'算例产物交接','Calculation file handoff','folderOpen'],
+        ['localHandoffAudit',()=>showHandoffAudit(document),'验收交接 ZIP','Check handoff ZIP','shield']
     ])if(action){const tool=button(lang.startsWith('en')?en:zh,action,'small',icon);tool.id=id;tools.append(tool);}
     const helper=node('p','选择目录可同时读取配套文件。只在本机打开，原文件保持不变。','muted local-help');
     helper.dataset.glyph='shield';

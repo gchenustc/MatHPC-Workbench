@@ -140,3 +140,17 @@ dialog.rs-dialog[open] {display:flex;flex-direction:column}
   .rs-case-results {min-height:450px}
   .rs-case-results .rs-table-box {max-height:60dvh}
 }
+
+/* Local project library: keep identities readable and long signatures contained. */
+.rs-case-projects .rs-main>* {flex:none;min-width:0}
+.rs-case-projects .rs-card {min-width:0;display:grid;gap:9px;grid-template-columns:minmax(0,1fr);align-content:start}
+.rs-case-projects .rs-row>* {overflow-wrap:anywhere;max-width:100%}
+.rs-case-projects :is([data-rs=project-search],[data-rs=project-note]) {width:min(360px,75vw)}
+.rs-case-projects .rs-project-lists {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(390px,100%),1fr));gap:10px}
+.rs-case-projects :is(.rs-project-list,.rs-project-values) {overflow:auto;max-height:230px;overscroll-behavior:contain}
+.rs-case-projects .rs-project-list .rs-row>span {flex:1 1 180px;font-size:13px}
+.rs-case-projects :is(.rs-project-list,.rs-project-values)>div {padding:6px 4px}
+.rs-case-projects :is(.rs-project-list,.rs-project-values)>div+div,.rs-case-projects .rs-project-card {border-top:1px solid var(--line)}
+.rs-case-projects .rs-project-card {padding-top:10px}
+.rs-case-projects summary {cursor:pointer;overflow-wrap:anywhere}
+.rs-case-projects .rs-project-values details>p {padding-inline-start:12px}

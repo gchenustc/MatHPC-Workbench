@@ -1,4 +1,5 @@
 import {digest,recognizeSubmission} from './campaign.mjs';
+import {vaspIdentity} from './vasp-duplicate.mjs';
 import {readEvidence,diagnoseText,jobEpoch} from './case-evidence.mjs';
 import {recordCase} from './case-ledger.mjs';
 import {makeRemoteRangeReader} from './input-reader.mjs';
@@ -55,13 +56,16 @@ async function prerequisites(api,node,files,signal){
     const latest=Math.max(script.modified||0,...inputs.map(([,item])=>item.modified||0));
     return {before:{hash:data.hash,inputs,latest},script:data.text};
 }
-async function inspectNode(api,plan,node,signal){
+async function inspectNode(api,plan,node,signal,verify){
     const sub=bind(api,plan,node),files=await list(sub,signal);
     const {before,script}=await prerequisites(sub,node,files,signal);
     if(node.gate!=='job')before.log=await fingerprint(sub,regular(files,node.output,false),signal);
     before.products=[];
     for(const name of flowNames(node.products))before.products.push([name,await fingerprint(sub,regular(files,name,false),signal)]);
-    return {id:node.id,folder:sub.folder,before,script};
+    const entry={id:node.id,folder:sub.folder,before,script,verify};
+    if(node.engine==='VASP')entry.vasp=await vaspIdentity(sub,signal,{files,known:before.inputs,
+        products:verify.flatMap(([,evidence])=>evidence.products)});
+    return entry;
 }
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const fresh=(now,then,limit)=>now?.size>0&&now.hash!==then?.hash&&now.modified>0&&now.modified+999>=limit;
@@ -156,8 +160,7 @@ export async function prepareFlow(api,plan,ids,signal,progress=()=>{}){
     for(const id of ids){
         if(statuses.get(id)?.state!=='ready')flowError('blocked',id);
         const n=plan.nodes.find(n=>n.id===id);progress(n);
-        const entry=await inspectNode(api,plan,n,signal);
-        entry.verify=proof(evidence,ancestors(plan,[id]));tasks.push(entry);
+        tasks.push(await inspectNode(api,plan,n,signal,proof(evidence,ancestors(plan,[id]))));
     }
     return {server:api.server,version:plan.version,graph:flowFingerprint(plan),tasks};
 }
@@ -181,7 +184,8 @@ export async function submitFlow(api,plan,prepared,signal,report=()=>{}){
             signal.throwIfAborted();
             if(flowFingerprint(plan)!==prepared.graph||plan.receipts[entry.id])flowError('changed');
             const [next]=(await prepareFlow(api,plan,[entry.id],signal)).tasks;
-            if(!same(entry,next))flowError('changed',entry.id);
+            const {vasp,...before}=entry,{vasp:now,...latest}=next;
+            if(!same(before,latest) || vasp?.identity && !same(vasp,now))flowError('changed',entry.id);
             signal.throwIfAborted();
             const node=plan.nodes.find(n=>n.id===entry.id),sub=bind(api,plan,node),{scheduler}=plan;
             const receipt={before:entry.before,at:Date.now(),uncertain:true};

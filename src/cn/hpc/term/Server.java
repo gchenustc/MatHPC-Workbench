@@ -13,6 +13,10 @@ public final class Server {
     private final Bridge bridge;
     private final Path webRoot;
     private final HttpServer http;
+    // Capture the served backend at startup, not the possibly replaced class
+    // files on disk when a user checks a long-running session.
+    private final String serverSha256 = classFingerprint(Server.class);
+    private final String bridgeSha256 = classFingerprint(Bridge.class);
     private final CopyOnWriteArrayList<LinkedBlockingQueue<String>> eventClients = new CopyOnWriteArrayList<>();
 
     public Server(Bridge bridge, Path webRoot, int port) throws IOException {
@@ -48,6 +52,7 @@ public final class Server {
         String n = file.getFileName().toString().toLowerCase();
         // ES modules must be served with a JavaScript type, or the browser refuses to
         // execute them (.mjs is not covered by the .js check below).
+        if (file.equals(webRoot.resolve("index.html"))) b = identifyIndex(b);
         if (n.endsWith(".js") || n.endsWith(".mjs")) ct = "application/javascript; charset=utf-8";
         if (n.endsWith(".wasm")) ct = "application/wasm";
         else if (n.endsWith(".css")) ct = "text/css; charset=utf-8";
@@ -104,10 +109,43 @@ public final class Server {
         } finally { eventClients.remove(q); try { os.close(); } catch (Exception ignored) {} }
     }
 
+    private static String sha256(byte[] bytes) {
+        try {
+            byte[] hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
+            StringBuilder text = new StringBuilder(64);
+            for (byte b : hash) text.append(Integer.toHexString(256 + (b & 255)), 1, 3);
+            return text.toString();
+        } catch (java.security.NoSuchAlgorithmException e) { return ""; }
+    }
+
+    private static String classFingerprint(Class<?> type) {
+        try (InputStream in = type.getResourceAsStream(type.getSimpleName() + ".class")) {
+            if (in == null) return "";
+            int max = 4 * 1024 * 1024;
+            byte[] bytes = in.readNBytes(max + 1);
+            return bytes.length > max || bytes.length == 0 ? "" : sha256(bytes);
+        } catch (IOException | RuntimeException e) { return ""; }
+    }
+
+    // Identify the exact index template served to THIS page. A later fetch of
+    // index.html would only describe the disk, hiding in-place replacements.
+    private static byte[] identifyIndex(byte[] bytes) {
+        String marker = "<meta charset=\"utf-8\">";
+        String html = new String(bytes, StandardCharsets.UTF_8);
+        int pos = html.indexOf(marker);
+        if (pos < 0 || pos > 512) return bytes;
+        pos += marker.length();
+        return (html.substring(0, pos) + "<meta name=\"mathpc-index-sha256\" content=\""
+                + sha256(bytes) + "\">" + html.substring(pos)).getBytes(StandardCharsets.UTF_8);
+    }
+
     private void health(HttpExchange x) throws IOException {
         byte[] b = Json.stringify(Json.object()
                 .put("app", "remotedrive-term")
                 .put("build", buildStamp(webRoot))
+                .put("version", bridge.startupVersion())
+                .put("serverSha256", serverSha256)
+                .put("bridgeSha256", bridgeSha256)
                 .put("pid", ProcessHandle.current().pid())).getBytes(StandardCharsets.UTF_8);
         x.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
         x.getResponseHeaders().set("Cache-Control", "no-store");

@@ -92,16 +92,23 @@ function portAlive() {
 }
 
 /** Ask the running backend what build it is and which process serves it. */
-function backendHealth() {
+function backendHealth(diagnostic=false) {
     return new Promise(resolve => {
         const req = http.get({ host: '127.0.0.1', port: PORT, path: '/health', timeout: 1500 }, res => {
             let body = '';
             res.setEncoding('utf8');
-            res.on('data', c => body += c);
+            res.on('data', c => {
+                if (diagnostic && body.length+c.length>4096) { req.destroy(); resolve(null); return; }
+                body+=c;
+            });
             res.on('end', () => {
                 try { resolve(JSON.parse(body)); } catch (e) { resolve(null); }
             });
         });
+        if (diagnostic) {
+            const deadline=setTimeout(()=>{req.destroy();resolve(null);},2500);
+            req.once('close',()=>{clearTimeout(deadline);resolve(null);});
+        }
         req.on('error', () => resolve(null));
         req.on('timeout', () => { req.destroy(); resolve(null); });
     });
@@ -661,6 +668,8 @@ app.whenReady().then(async () => {
             if(ready&&freeze&&!unchanged&&!contents.isDestroyed())await contents.executeJavaScript("window.rdtUpdateReady?.('unlock')").catch(()=>{});
             return ready&&unchanged;
         }});
+    require('./runtime-evidence').registerRuntimeEvidence({ipcMain,isAppFrame,app,shell,
+        appDir:APP_DIR,root:ROOT,health:()=>backendHealth(true)});
     require('./update-release').registerReleaseUpdates({ipcMain, app, shell, isAppFrame, updater});
     require('./cod-client.js').registerCodIpc(ipcMain,ev=>isAppFrame(ev)||!!structureContext(ev));
     ipcMain.handle('rdt-cp2k-check-wsl',async (ev,payload)=>{

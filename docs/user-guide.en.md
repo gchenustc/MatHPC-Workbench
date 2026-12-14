@@ -352,6 +352,8 @@ While a cancellation request is pending, the active row shows **Canceling…**. 
 3. Pin frequently used cases to Overview.
 4. Reopen the case and choose Resume last analysis to restore its recorded entry point and settings.
 
+In the project case library, explicitly add a case by server and directory. Review the result, units and source before freezing a copy of the evidence. Later, choose to reread and compare: changed or unavailable results are marked separately and do not replace the frozen record. This is a local index, not a background scan or a copy of your calculation folders.
+
 ![Resuming work with structures, results, inputs and job files](images/265-case-en.png)
 
 
@@ -1457,6 +1459,7 @@ Already have a numeric DAT, CSV, TSV or TXT file? In **Local**, choose files or 
 2. If closing to the tray is enabled, use Quit from the tray menu to exit fully.
 3. Save edits and allow transfers to finish before upgrading.
 4. [Check for updates in About](#updates-240). A guide on the main branch may describe features newer than your installed build.
+5. On the desktop, use the local running-version check in **About** to compare available desktop, page and backend evidence and check a standard desktop shortcut. Missing or mismatching evidence is shown as such. The local release marker is not proof of online publication, and the copied diagnostic omits local paths.
 
 [See backup and export controls](images/247-preferences-en.png)
 
@@ -1590,7 +1593,7 @@ Select **Plotted columns** or **All columns in segment**, then click **Export .d
 
 1. Start from a working structure, selected dopants, slab terminations or the CP2K input generator. Select candidates and supply a VASP ENCUT or CP2K grid series. Keep the other settings fixed. The plan supports up to 128 directories.
 2. Review file differences, task count, cores per task and wall time. Save a local ZIP to inspect the generated inputs and `mathpc-batch.json`. Supply licensed POTCAR files in element order or the referenced CP2K basis sets and potentials separately.
-3. Creating remote directories writes files on the selected server. Submitting the jobs requires a separate review. Verify the script, partition, paths and upper bound on concurrent resources before confirming.
+3. Creating remote directories writes files on the selected server. Submitting the jobs requires a separate review. Verify the script, partition, paths and upper bound on concurrent resources before confirming. For VASP, inspect the duplicate-input warning before submitting. An explicitly supplied prior directory is read-only and is not added to the submission. A warning applies only to the inputs that were hashed and verified; missing or unverified dependencies are not evidence that a run is unique. No job is skipped or started automatically.
 
 ![Review the input series, directory names and resources](images/v230-batch-plan-en.png)
 
@@ -2069,7 +2072,7 @@ Apply the change. Open **Export → Export preflight**, choose a close-contact t
 
 - **Trajectory:** In **Local → Stitch trajectories**, add 2–16 UTF-8 LAMMPS text dumps in time order, up to 16 MiB combined. Require unique positive integer IDs, matching column names and order, and consistent boundary flags. Choose **Check & preview**. Review retained frames, duplicates and gaps at each seam. Only verified continuous overlaps are removed. Steps are not shifted and missing frames are not interpolated. Check units and stride before saving a new trajectory or JSON report.
 - **Summaries only:** In **Case timeline → Research handoff**, read runs first to include final records. Review the file categories and summaries, then save a local ZIP. Raw calculation files are not included.
-- **Calculation files for the next stage:** In **Local → Calculation file handoff**, choose CONTCAR → static POSCAR or SCF CHGCAR → DOS. The latter requires the target POSCAR. Check species order, size and SHA-256 before saving a local ZIP. This does not modify originals or submit a job. Inspect files and case names before sharing.
+- **Calculation files for the next stage:** In **Local → Calculation file handoff**, choose CONTCAR → static POSCAR or SCF CHGCAR → DOS. The latter requires the target POSCAR. Check species order, size and SHA-256 before saving a local ZIP. This does not modify originals or submit a job. Inspect files and case names before sharing. On the receiving computer, use **Check handoff ZIP** on an original, uncompressed Workbench artifact or research handoff bundle (up to 64 MiB and 128 entries). It works offline without extracting, executing or uploading contents. Check missing, extra, changed and unverified entries. A matching hash is not proof of who created the bundle.
 
 <a name="review-240"></a>
 

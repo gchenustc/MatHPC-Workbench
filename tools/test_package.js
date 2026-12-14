@@ -21,7 +21,7 @@ check('main.js present', fs.existsSync(path.join(APP_DIR, 'electron', 'main.js')
 const RT = path.join(APP_DIR, 'runtime');
 check('runtime present', fs.existsSync(RT));
 check('backend and desktop package agree on the version', fs.readFileSync(path.join(RT, 'VERSION'), 'utf8').trim() === pkg.version);
-for (const p of ['build/cn/hpc/term/Main.class', 'build/cn/hpc/term/Bridge$RegularTransfer.class', 'build/cn/hpc/term/Bridge$StagedRemoteFile.class', 'build/cn/hpc/term/TextPreview.class', 'lib/jsch.jar', 'lib/bcprov.jar', 'web/index.html', 'web/desktop-refresh.css', 'web/vendor/xterm.js', 'web/vendor/pdf.mjs', 'web/vendor/pdf.worker.mjs','web/interface/feature-catalog.mjs','web/structure/model-recipes.mjs','web/structure/model-recipes-panel.mjs','web/structure/water-layer.mjs','web/structure/water-layer-panel.mjs','web/structure/structure-preflight.mjs','web/structure/structure-preflight-panel.mjs','web/structure/structure-preflight-geometry.mjs', 'data']) {
+for (const p of ['build/cn/hpc/term/Main.class', 'build/cn/hpc/term/Bridge$RegularTransfer.class', 'build/cn/hpc/term/Bridge$StagedRemoteFile.class', 'build/cn/hpc/term/TextPreview.class', 'lib/jsch.jar', 'lib/bcprov.jar', 'web/index.html', 'web/desktop-refresh.css', 'web/vendor/xterm.js', 'web/vendor/pdf.mjs', 'web/vendor/pdf.worker.mjs','web/interface/runtime-evidence.js','web/interface/feature-catalog.mjs','web/structure/model-recipes.mjs','web/structure/model-recipes-panel.mjs','web/structure/water-layer.mjs','web/structure/water-layer-panel.mjs','web/structure/structure-preflight.mjs','web/structure/structure-preflight-panel.mjs','web/structure/structure-preflight-geometry.mjs', 'data']) {
     check('runtime/' + p, fs.existsSync(path.join(RT, p)));
 }
 
@@ -32,7 +32,7 @@ check('main.js clears ELECTRON_RUN_AS_NODE', /delete process\.env\.ELECTRON_RUN_
 check('main.js starts java backend', /cn\.hpc\.term\.Main/.test(mainSrc));
 check('main.js waits for the port', /waitForServer/.test(mainSrc));
 
-for (const rel of ['electron/main.js', 'electron/preload.js', 'electron/structure-batch.js','electron/structure-recovery.js','electron/cp2k-check.js','electron/local-workspace.js', 'electron/job-notices.js', 'electron/update-release.js', 'electron/update-release-fallback.js', 'electron/update-apply.js', 'electron/update-windows.ps1', 'electron/update-installed.ps1', 'electron/cod-client.js']) {
+for (const rel of ['electron/main.js', 'electron/preload.js', 'electron/structure-batch.js','electron/structure-recovery.js','electron/cp2k-check.js','electron/local-workspace.js', 'electron/job-notices.js', 'electron/runtime-evidence.js', 'electron/update-release.js', 'electron/update-release-fallback.js', 'electron/update-apply.js', 'electron/update-windows.ps1', 'electron/update-installed.ps1', 'electron/cod-client.js']) {
     const packaged = path.join(APP_DIR, rel);
     check(rel + ' matches source', fs.existsSync(packaged) && fs.readFileSync(packaged).equals(fs.readFileSync(path.join(ROOT, rel))));
 }

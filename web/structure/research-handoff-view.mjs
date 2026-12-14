@@ -1,5 +1,6 @@
 import {researchUI,setNote} from './research-ui.mjs';
 import {handoffPreview} from './research-handoff.mjs';
+import {handoffAuditButton} from './handoff-audit-view.mjs';
 
 // This dialog receives only already loaded observations and a local ZIP saver.
 // Opening it must never trigger directory traversal, queue queries or file reads.
@@ -37,7 +38,7 @@ export function showResearchHandoff(doc,source,archive){
     feedback.setAttribute('role','status');
     options.append(controls,details,note);
     const save=btn(tr('保存到本机','Save locally'),'handoff-save',saveZip,'primary');
-    actions.prepend(save);
+    actions.prepend(handoffAuditButton(doc),save);
     main.append(options,row(el('h3','',tr('报告预览','Report preview')),contents),preview,feedback);
     let draft,busy=false;
     function render(){

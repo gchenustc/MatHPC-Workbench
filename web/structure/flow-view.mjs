@@ -1,4 +1,5 @@
 import {researchUI,setNote} from './research-ui.mjs';
+import {vaspDuplicateReview} from './vasp-duplicate-view.mjs';
 import {initialFlow,nodeSpec,validRoot,flowStates,flowPath,flowDirectives,storeFlow,loadFlow,flowDirectories,orderedPlan,flowEngines,gates} from './flow-plan.mjs';
 import {checkFlow,prepareFlow,submitFlow,reviewFlowReceipt,associateFlow,resetReceipt} from './flow-io.mjs';
 
@@ -294,7 +295,7 @@ export function showFlow(doc,api,scheduler='slurm'){
         }
         const confirm=input('checkbox','flow-consent');
         const launch=btn(tr('提交所列作业','Submit listed jobs'),'flow-submit',()=>{
-            if(!confirm.checked||pending)return;
+            if(!confirm.checked||confirm.disabled||pending)return;
             review.panel.close();
             void run(async signal=>{
                 submitting=true;abort.hidden=true;actions.querySelector('[data-rs=close]').disabled=true;
@@ -309,7 +310,9 @@ export function showFlow(doc,api,scheduler='slurm'){
                 finally{actions.querySelector('[data-rs=close]').disabled=false;render();}
             });
         });
-        launch.disabled=true;confirm.onchange=()=>launch.disabled=!confirm.checked;
+        launch.disabled=true;confirm.onchange=()=>launch.disabled=confirm.disabled||!confirm.checked;
+        const duplicates=vaspDuplicateReview(doc,api,data.tasks,review.signal,confirm,launch);
+        if(duplicates)review.main.firstElementChild.after(duplicates.panel);
         review.actions.prepend(field(tr('已核对脚本和目录','Scripts and folders checked'),confirm),launch);
         review.panel.showModal();
     }

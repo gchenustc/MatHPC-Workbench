@@ -66,6 +66,9 @@ export function mountCaseOverview(container,{title,path,buckets,current,actions,
     controls.append(pin,button('刷新算例',actions.refresh),button('打开远程目录',actions.files));
     if (actions.timeline) controls.append(button('算例时间线',actions.timeline,'rs-open-timeline'));
     if (actions.summary) controls.append(button('多算例汇总',actions.summary,'case-summary-open'));
+    if (actions.projects) {
+        const projects=button('项目库',actions.projects);projects.dataset.rs='case-projects';controls.append(projects);
+    }
     top.append(head,controls);
     root.append(top);
     const main=element('section','vout-panel rdt-case-continue');

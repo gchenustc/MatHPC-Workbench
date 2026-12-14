@@ -1,4 +1,5 @@
 import {campaignUI} from './campaign-ui.mjs';
+import {vaspDuplicateReview} from './vasp-duplicate-view.mjs';
 import {assessCampaign,campaignCurves,campaignTable,manifestName} from './campaign.mjs';
 import {collectCampaign,dispatchCampaign,dispatchRecord,forgetDispatch,prepareDispatch,readCampaign} from './campaign-io.mjs';
 import {prettyNumber,setNote} from './research-ui.mjs';
@@ -39,7 +40,8 @@ export function showCampaignResults(doc,api){
     const selected=new Set();
     const selectedTasks=()=>manifest?.tasks.filter(t=>selected.has(t.id)) || [];
     const canRun=t=>t.files.some(f=>f.name==='run.sh') && !dispatchRecord(api,t);
-    const clearCheck=()=>{checks.replaceChildren();checks.hidden=true;pending=undefined;};
+    let duplicates;
+    const clearCheck=()=>{duplicates?.dispose();duplicates=undefined;checks.replaceChildren();checks.hidden=true;pending=undefined;};
     function lock(value=busy()){
         refresh.disabled=value;tol.disabled=value || !complete;
         review.disabled=value || !selected.size;
@@ -199,10 +201,12 @@ export function showCampaignResults(doc,api){
             choose.onchange=viewScript;viewScript();
             const approve=input('checkbox','batch-approve');
             const send=btn(tr('确认提交所选任务','Submit selected jobs'),'batch-submit',submit,'primary');
-            send.disabled=true;approve.onchange=()=>{send.disabled=!approve.checked;};
+            send.disabled=true;approve.onchange=()=>{send.disabled=approve.disabled||!approve.checked;};
+            duplicates=vaspDuplicateReview(doc,api,pending.records,signal,approve,send);
             checks.replaceChildren(el('h3','',api.title+' · '+api.folder+' · '+manifest.resources.scheduler),
                 el('p','',costs(manifest.resources,items.length).join(' · ')),
                 el('p','rs-sub',items.map(t=>t.id).join(', ')),
+                ...(duplicates?[duplicates.panel]:[]),
                 field(tr('核对逐项脚本','Inspect each job script'),choose),script,
                 field(tr('已核对脚本、资源、启动命令及外部依赖，允许在此服务器提交。','I reviewed the scripts, resources, commands and dependencies and approve submission on this server.'),approve),
                 row(send,btn(tr('返回','Back'),'batch-reject',clearCheck)));
@@ -211,7 +215,7 @@ export function showCampaignResults(doc,api){
         },lock);
     }
     async function submit(){
-        if(!pending || busy() || !checks.querySelector('[data-rs=batch-approve]')?.checked)return;
+        if(!pending || busy() || !checks.querySelector('[data-rs=batch-approve]:enabled')?.checked)return;
         const plan=pending;clearCheck();
         let n=0;
         await withBusy(tr('正在提交，停止操作不会取消已提交的作业。','Submitting. Stopping will not cancel submitted jobs.'),async s=>{

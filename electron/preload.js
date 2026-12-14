@@ -5,6 +5,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('rdtNative', {
     /** True when running inside the desktop shell (vs a plain browser). */
     available: true,
+    runtimeEvidence: () => ipcRenderer.invoke('rdt-runtime-evidence'),
     checkRelease: () => ipcRenderer.invoke('rdt-release-check'),
     codRequest: payload => ipcRenderer.invoke('rdt-cod',payload),
     openRelease: tag => ipcRenderer.invoke('rdt-release-open',tag),

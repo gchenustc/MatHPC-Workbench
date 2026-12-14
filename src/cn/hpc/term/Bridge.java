@@ -38,6 +38,8 @@ public final class Bridge {
         this.appVersion = readAppVersion(Paths.get(store.rootPath(), "VERSION"));
     }
 
+    String startupVersion() { return appVersion; }
+
     private static String readAppVersion(Path file) {
         try {
             String version = Files.readString(file).trim();

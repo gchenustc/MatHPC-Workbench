@@ -1,4 +1,5 @@
 import {calculationSource} from './calculation-source.mjs';
+import {vaspIdentity} from './vasp-duplicate.mjs';
 import {readEvidence} from './case-evidence.mjs';
 import {caseName,recordCase} from './case-ledger.mjs';
 import {makeRemoteRangeReader} from './input-reader.mjs';
@@ -92,7 +93,7 @@ async function inspectTask(api,manifest,task,signal,submit=false){
         return entry && !entry.dir && !entry.link && entry.size>0 ? entry : null;
     };
     if(submit && [task.output,'scheduler.out','scheduler.err'].some(name=>files.has(name)))issue('existing');
-    let script,scanInput,latest=0,external;
+    let script,scanInput,latest=0,external,vasp;
     let unknownTime=false;
     const observe=entry=>{
         if(!Number.isFinite(entry.modified) || entry.modified<=0)unknownTime=true;
@@ -114,13 +115,21 @@ async function inspectTask(api,manifest,task,signal,submit=false){
         if(!pot)issue('potential');
         external=(await fileDigest(sub,'POTCAR',signal)).hash;
         observe(pot);
+        // Only explicit submission reviews/rechecks, never background collection.
+        if(submit){
+            const known=task.files.filter(f=>f.name!=='run.sh').map(f=>[f.name,{hash:f.sha256,size:f.size}]);
+            known.push(['POTCAR',{hash:external,size:pot.size}]);
+            vasp=files.size===listing.entries.length && listing.path===folder?
+                await vaspIdentity(sub,signal,{files,known,incar:scanInput}):
+                {server:api.server,folder,reason:'folder'};
+        }
     }
     if(submit && !script)issue('script');
     const expected=plannedSettings(manifest,task,scanInput);
     // Fixed-cell cutoff sweeps need not report a pressure. Accept this
     // narrower case only for digest-checked static inputs with no pressure tag.
     const fixedCell=!/\b(?:PSTRESS|EXTERNAL_PRESSURE|PRESSURE)\b/i.test(scanInput.replace(/[#!].*/g,''));
-    return {folder,output:regular(task.output),latest,script,external,expected,unknownTime,fixedCell};
+    return {folder,output:regular(task.output),latest,script,external,expected,unknownTime,fixedCell,vasp};
 }
 export async function prepareDispatch(api,manifest,tasks,signal,progress){
     destination(api);validateCampaign(manifest);
@@ -134,7 +143,7 @@ export async function prepareDispatch(api,manifest,tasks,signal,progress){
         seen.add(task.id);
         if(dispatchRecord(api,task))issue('sent');
         if(list.path && list.path!==api.folder || !list.entries.some(e=>e.name===task.id && e.dir && !e.link))issue('target');
-        const {folder,script,external}=await inspectTask(api,manifest,task,signal,true);
+        const {folder,script,external,vasp}=await inspectTask(api,manifest,task,signal,true);
         // A downloaded manifest must not add directives or conceal a different
         // launch command in one of the variants. All scripts share one body.
         const marker='\nexport OMP_NUM_THREADS='+manifest.resources.threads+'\n';
@@ -143,7 +152,7 @@ export async function prepareDispatch(api,manifest,tasks,signal,progress){
         if(command!=null && body!==command || script!==taskScript(task.id,manifest.resources,body))issue('script');
         command=body;
         const sha=task.files.find(f=>f.name==='run.sh').sha256;
-        records.push({folder,script,task,external,hash:sha64(sha)});
+        records.push({folder,script,task,external,hash:sha64(sha),vasp});
         progress?.(records.length,tasks.length);
     }
     return {command,records};
@@ -161,6 +170,7 @@ export async function dispatchCampaign(api,manifest,prepared,{signal,onResult}){
             const parent=await api.rpc('list',{server:api.server,path:api.folder,nocache:true,noRecent:true},signal);
             if(!parent.entries.some(e=>e.name===task.id && e.dir && !e.link) || parent.path && parent.path!==api.folder)issue('target');
             const next=await inspectTask(api,manifest,task,signal,true);
+            if(item.vasp && (item.vasp.server!==api.server || item.vasp.identity && item.vasp.identity!==next.vasp?.identity))issue('changed');
             if(script!==next.script || folder!==next.folder || item.external!==next.external ||
                 !manifest.tasks.includes(task) || hash!==sha64(await digest(script)))issue('changed');
             signal.throwIfAborted();destination(api);

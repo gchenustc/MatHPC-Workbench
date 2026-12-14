@@ -40,6 +40,9 @@ export function showCaseSummary(doc,api) {
     const filter=input('search','filter',{placeholder:tr('筛选目录、文件或程序','Filter folder, file or engine')});
     const exportData=btn(tr('导出 DAT','Export DAT'),'export',save);
     const metric=select('quantity',metricNames.map(k=>[k,labels[k]]));
+    const projects=api.projects && btn(tr('项目库','Project library'),'case-projects',()=>{
+        if(!job)api.projects({folders:[...checked],rows:selection(),metric:metric.value});
+    });
     const units=select('metric-group',[]);
     const unitsLabel=field(tr('量与单位','Quantity and unit'),units);
     const groups=select('comparison-group',[]);
@@ -102,7 +105,7 @@ export function showCaseSummary(doc,api) {
         }catch(e){note(text(e.message),true);}
     });
     const options=el('div','rs-case-actions');
-    options.append(row(count,field(tr('所有运行段','All runs'),allRuns),filter,exportData),
+    options.append(row(count,field(tr('所有运行段','All runs'),allRuns),filter,exportData,...(projects?[projects]:[])),
         row(field(tr('对比量','Compare'),metric),unitsLabel,groupField,overlay,phases,adsEnergy,reaction));
     const tableHost=el('div','rs-table-box'),empty=el('div','rs-case-empty');
     const help=ref(el('details','rs-sub'),'case-guide'),next=ref(el('summary'),'case-next');
@@ -219,6 +222,7 @@ export function showCaseSummary(doc,api) {
             (results.length ? tr('已勾选 VASP ','Checked VASP: ')+vasp+' · '+advice :
                 tr('扫描目录 → 核对结果 → 选择分析','Scan folders → review results → choose analysis'));
         exportData.disabled=Boolean(job) || !selected.length;
+        if(projects)projects.disabled=Boolean(job);
         phases.disabled=adsEnergy.disabled=reaction.disabled=Boolean(job);
         overlay.disabled=Boolean(job) || !plotRows(selected).some(r=>r.metrics?.[metric.value]);
         groups.disabled=Boolean(job);

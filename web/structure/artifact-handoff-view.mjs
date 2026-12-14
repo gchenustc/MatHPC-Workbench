@@ -1,13 +1,15 @@
 import {researchUI,setNote} from './research-ui.mjs';
 import {artifactRoutes,previewArtifactHandoff,exportArtifactHandoff} from './artifact-handoff.mjs';
+import {handoffAuditButton} from './handoff-audit-view.mjs';
 
 // The only capability needed from the host is its local, no-overwrite ZIP saver.
 export function showArtifactHandoff(doc,{saveZip}={}){
     const {tr,english,dialog,el,ref,row,select,field,input,btn}=researchUI(doc);
-    const {panel,main,signal}=dialog('rs-artifact-handoff',tr('算例产物交接','Calculation file handoff'),
+    const {panel,main,signal,actions}=dialog('rs-artifact-handoff',tr('算例产物交接','Calculation file handoff'),
         tr('只读取你选择的本机文件。确认后另存 ZIP，不覆盖原文件、不连接服务器、不提交作业。',
            'Reads only the local files you choose. Save a new ZIP after review. No overwriting, server access or job submission.'));
     panel.style.width='min(820px, 96vw)';
+    actions.prepend(handoffAuditButton(doc));
     panel.style.height='min(750px, 92vh)';
     main.style.overflowWrap='anywhere';
     const mapping=select('artifact-route',[

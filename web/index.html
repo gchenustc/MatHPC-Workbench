@@ -136,6 +136,7 @@ body.term-fs main{margin-left:0;padding:0}
 <script src="interface/quick-access.js"></script>
 <script src="interface/crystal.js"></script>
 <script src="interface/shell.js"></script>
+<script src="interface/runtime-evidence.js"></script>
 <script src="interface/preferences.js"></script>
 <script src="interface/text-edits.js"></script>
 <script src="interface/editor.js"></script>
@@ -1029,7 +1030,7 @@ function home() {
             <section id="section-expiry"><div id="expiry"></div></section>
             ${homeGroup('jobs','关注的作业','watchedHome','<button id="homeJobs" class="plain small">作业页 →</button>')}
             ${homeGroup('favorites','常用目录','favorites','<button class="plain small" id="allFav">全部收藏 →</button>')}
-            ${homeGroup('cases','科研算例','casePins')}
+            ${homeGroup('cases','科研算例','casePins','<button id="homeCaseProjects" class="plain small">项目库</button>')}
             ${homeGroup('recent','最近访问','recent')}
             ${homeGroup('downloads','最近下载','downloadsHome')}
         </div>`;
@@ -1055,6 +1056,7 @@ function home() {
     };
     let order=homeOrder();for(const name of order){let el=$('#section-'+name);if(el)$('#homeSections').append(el)};
     renderRecentDownloads();
+    $('#homeCaseProjects').onclick=()=>openCaseProjects();
     $('#homeCustomize').onclick=homeOrderSheet;$('#homeJobs').onclick=()=>{page='jobs';render()};
     renderWatchedHome();
     $('#add').onclick = () => editServer();
@@ -2498,11 +2500,22 @@ function openCalculation(server,engine,file,focus) {
     if (engine==='CP2K') return openCp2kFromFiles(server,file,focus);
     if (engine==='LAMMPS') return openLammpsFromFiles(server,file,focus);
 }
+async function openCaseProjects(context={}) {
+    try {
+        const {showCaseProjects}=await import('/structure/case-projects-view.mjs');
+        showCaseProjects(document,{...context,storage:window.localStorage,join,structureWorker,
+            serverName:id=>db.servers.find(s=>s.id===id)?.name,
+            hasServer:id=>db.servers.some(s=>s.id===id),
+            // Explicit verification only. Never request or save a password here.
+            rpc:(action,data,signal)=>rpc(action,{...data,__authRetry:true},signal)});
+    } catch(e) {toast(e.message);}
+}
 async function openCaseSummary(server,folder,entries,truncated,selected) {
     try {
         const {showCaseSummary}=await import('/structure/case-summary-view.mjs');
         const title=isLocalWorkspace(server) ? localState.room?.label : sname(server);
         showCaseSummary(document,{server,folder,entries,truncated,selected,title,join,rpc,structureWorker,
+            projects:isLocalWorkspace(server) ? undefined : context=>openCaseProjects({server,...context}),
             save:saveLocalDat,saveChart:graphic=>saveLocalFigure('summary',graphic),
             open:(engine,file)=>openCalculation(server,engine,file)});
     } catch(e) {toast(e.message);}
@@ -2566,6 +2579,7 @@ async function openCase(server,folder) {
             buckets:module.classifyCaseFiles(listing.entries || []),current,formatDate:date,formatSize:size,
             actions:{refresh:()=>void openCase(server,path),files:()=>openDir(server,path),
                 summary:()=>openCaseSummary(server,path,listing.entries || [],listing.truncated),
+                projects:()=>openCaseProjects({server,folders:[path]}),
                 timeline:()=>openCaseTimeline(server,path),
                 jobs:()=>{page='jobs';render();},
                 pin:pinned=>module.rememberCase(window.localStorage,server,path,{pinned}),

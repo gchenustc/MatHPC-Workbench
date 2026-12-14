@@ -49,7 +49,7 @@ export function showFlow(doc,api,scheduler='slurm'){
     const msg=(s,bad=false)=>setNote(status,s,bad);
     const saved=select('flow-saved',[]),root=input('text','flow-root',{value:api.folder||'',placeholder:'/path/to/project',maxLength:3500});
     const queue=select('flow-scheduler',[['slurm','Slurm'],['pbs','PBS']],scheduler);
-    const projects=row(field(tr('远程根目录','Remote root'),root),btn(tr('载入目录','Load root'),'flow-load',openRoot,'plain'),
+    const projects=row(field(tr('远程根目录','Remote root'),root),btn(tr('载入目录','Load root'),'flow-load',()=>openRoot(),'plain'),
         field(tr('已存流程','Saved workflows'),saved),field(tr('调度器','Scheduler'),queue));
     projects.classList.add('fw-projects');
     const list=el('div','fw-list'),edit=el('section','rs-card fw-edit'),left=el('aside','rs-card fw-left');
@@ -79,17 +79,24 @@ export function showFlow(doc,api,scheduler='slurm'){
         for(const path of flowDirectories(api.storage,api.server))saved.add(new win.Option(path,path));
         saved.disabled=saved.options.length===1;
     }
-    function fresh(){
-        const p=initialFlow(root.value.trim(),queue.value);
+    function fresh(path=root.value.trim()){
+        const p=initialFlow(path,queue.value);
         for(const n of p.nodes)n.title=names[n.id];return p;
     }
-    function openRoot(){
-        const path=root.value.trim();
+    const rootChanged=()=>root.value.trim()!==plan.root;
+    const loadHint=tr('目录已更改，请点载入目录。','Root changed. Select Load root.');
+    function openRoot(path=root.value.trim()){
+        if(pending)return;
         if(!validRoot(path))return msg(label.root,true);
-        if(dirty&&!win.confirm(tr('放弃未保存的流程修改？','Discard unsaved workflow changes?')))return;
+        if(dirty&&!win.confirm(tr('放弃未保存的流程修改？','Discard unsaved workflow changes?'))){
+            // Keep the editor, including any entered job ID, bound to the old graph.
+            if(rootChanged()){root.value=plan.root;lock(false);msg('');}
+            return;
+        }
         try{
             const old=loadFlow(api.storage,api.server,path);
-            plan=old||fresh();queue.value=plan.scheduler;root.value=path;
+            plan=old||fresh(path);queue.value=plan.scheduler;root.value=path;
+            persist.disabled=refresh.disabled=false;
             const defaults={relax:['结构优化','Relaxation'],static:['静态自洽','Static SCF'],bands:['能带','Bands'],dos:['DOS'],phonon:['声子','Phonons']};
             for(const n of plan.nodes)if(defaults[n.id]?.includes(n.title))n.title=names[n.id];
             active=plan.nodes[0].id;dirty=false;evidence={};selected.clear();links();render();
@@ -97,14 +104,15 @@ export function showFlow(doc,api,scheduler='slurm'){
                 tr('新建示例。勾选就绪步骤并核对脚本后才能提交。','New example. Select ready steps and review scripts before submitting.'));
         }catch(e){msg(describe(e),true);}
     }
-    saved.onchange=()=>{if(saved.value){root.value=saved.value;openRoot();}};
+    // Don't advertise the new directory until its graph was actually loaded.
+    saved.onchange=()=>{const path=saved.value;saved.value='';if(path)openRoot(path);};
     queue.onchange=()=>{plan.scheduler=queue.value;change();};
     root.oninput=()=>{
+        if(pending){root.value=plan.root;return;}
         if(plan.version||Object.keys(plan.receipts).length){
-            const changed=root.value.trim()!==plan.root;
-            grid.inert=persist.disabled=preview.disabled=refresh.disabled=changed;
-            queue.disabled=changed||!!Object.keys(plan.receipts).length;
-            msg(changed?tr('目录已更改，请点载入目录。','Root changed. Select Load root.'):'');
+            if(!rootChanged()){lock(false);msg('');return;}
+            grid.inert=persist.disabled=preview.disabled=refresh.disabled=queue.disabled=true;
+            msg(loadHint);
         }else{plan.root=root.value.trim();change();}
     };
     const lock=b=>{
@@ -115,6 +123,7 @@ export function showFlow(doc,api,scheduler='slurm'){
     };
     async function run(action){
         if(pending)return;
+        if(rootChanged())return msg(loadHint,true);
         pending=new AbortController();lock(true);
         try{await action(pending.signal);}
         catch(e){msg(e.name==='AbortError'?tr('已停止检查。','Check stopped.'):describe(e),true);}

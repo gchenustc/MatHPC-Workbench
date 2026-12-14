@@ -4,17 +4,7 @@ import {parsePdb,writePdb,pdbSerials} from './pdb.mjs';
 import {cp2kInitialSource,exportCp2kPair,readCp2kInput} from './cp2k-input.mjs';
 import {lammpsConversionIssue} from './lammps-settings.mjs';
 
-export function detectStructure(path) {
-    const name = String(path).split('/').pop().toLowerCase();
-    if (/^xdatcar(?:[._-].*)?$/.test(name) || /\.xdatcar$/.test(name)) return 'xdatcar';
-    if (/^(?:poscar|contcar)(?:[._-].*)?$/.test(name) || /\.(?:vasp|poscar|contcar)$/.test(name)) return 'poscar';
-    if (/\.cif$/.test(name)) return 'cif';
-    if (/\.(?:pdb|ent)$/.test(name)) return 'pdb';
-    if (/\.(?:xyz|extxyz)$/.test(name)) return 'xyz';
-    if (/\.(?:lammpstrj|dump)$/.test(name) || /^dump(?:[._-].*)?$/.test(name)) return 'lammps-dump';
-    if (/\.(?:data|lmp|lammps)$/.test(name) || /^data\./.test(name)) return 'lammps-data';
-    return '';
-}
+export {detectStructure} from './filename.mjs';
 export function parseStructure(text, format, options) {
     if (typeof text !== 'string' || !text.trim() || text.includes('\0')) throw Error('没有有效的文本结构');
     text = text.replace(/^\ufeff/, '');

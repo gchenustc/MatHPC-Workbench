@@ -1,4 +1,5 @@
 import {add,sub,norm,knownPeriodicAxes,nearestImageSolver,imagesWithinSolver,nearbyPairs} from './visual/bonds.mjs';
+import {continuityPlan} from './trajectory-continuity.mjs';
 
 const pause = () => new Promise(resolve => setTimeout(resolve,0));
 const keys = atoms => new Map(atoms.map((atom,i) => [String(atom.id),i]));
@@ -155,11 +156,15 @@ export async function computePaths(source,settings,{signal,progress} = {}) {
         return {index,id:entry.id,element:entry.element,previous:initial,unwrapped:[...initial],points:new Float64Array(samples*3)};
     });
     const frames = [];
-    const toRead = mic ? end-start+1 : samples;
+    const continuity=continuityPlan({start,end,stride:mic?1:stride,segments:await source.getLammpsSegments?.()});
+    const readAll=mic || continuity.inspectGaps;
+    const toRead = readAll ? end-start+1 : samples;
     let done = 0, yieldAt = performance.now()+25;
-    for (let index=start;index<=end;index=mic ? index+1 : Math.min(end,index+stride)) {
+    for (let index=start;index<=end;index=readAll ? index+1 : Math.min(end,index+stride)) {
         signal?.throwIfAborted();
         const frame = index === start ? reference : await source.getFrame(index);
+        signal?.throwIfAborted();
+        continuity.requireContinuous(frame,index);
         try { validateCoordinates(reference,frame,mode,settings.coordinates); }
         catch (error) { throw Error('第 '+(index+1)+' 帧 · '+error.message); }
         if (explicit && !frame.explicitIds || !explicit && frame.atoms.length !== reference.atoms.length)

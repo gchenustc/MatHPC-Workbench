@@ -4930,6 +4930,8 @@
     "步 · 结构与原子受力": "Step • Structure and Atom Reception",
     "步为时间零点 ·": "Time origin ·",
     "步号回退处重新计算连续占据。": "Step backwards recalculated continuously.",
+    "占据率和均值合并统计，最长连续占据只按各段内的采样帧计算。": "Occupancy and means pool all samples. The longest continuous run is counted within each segment.",
+    "没有完整的运行段索引，额外核对超过 4096 帧。请缩小范围后重试。": "No complete run index. More than 4096 extra frames would need checking. Choose a shorter range.",
     "步号重复过多，请先选择单独的计算输出段或轨迹文件。": "The step number is too many. Please select a separate calculation output section or track file first.",
     "步有数据": "Step data",
     "步电子迭代": "Step Electronic Overlay",
@@ -6833,6 +6835,14 @@
     [
       "文件声明的长度单位（ QZ0ZQ ）没有已知换算；请声明长度单位或比例。",
       "The length unit {0} of the file statement is not known for conversion; please state the length unit or proportion."
+    ],
+    [
+      "第 QZ0ZQ 帧没有递增的步号。请在同一运行段内计算位移。",
+      "The step does not increase at frame {0}. Calculate displacement within a single run."
+    ],
+    [
+      "第 QZ0ZQ 帧出现运行段或时间断点。请在同一运行段内计算位移。",
+      "A run or time break occurs at frame {0}. Calculate displacement within a single run."
     ],
     [
       "第 QZ0ZQ 帧缺少递增的步号。若各帧间隔相同，可改用“按帧间隔”。",

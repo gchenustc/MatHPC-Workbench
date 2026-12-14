@@ -31,7 +31,10 @@ module.exports=async ctx=>{
                 if(qa.disconnect)throw Error('Connection reset');
                 return {text:'JobId=1141 JobState=RUNNING NumCPUs=8'};
             }
-            if(action==='jobReceipt')return qa.identity||{};
+            if(action==='jobReceipt'){
+                if(qa.delayReceipt)await new Promise(resolve=>qa.releaseReceipt=resolve);
+                return qa.identity||{};
+            }
             if(action==='jobObservation')return {outcome:'completed',state:'COMPLETED',exit:'0:0',source:'sacct'};
             if(action==='watchJob')return {watched:[data]};
             if(action==='jobNotifications'||action==='backgroundJobs')return {...db,[action]:data.enabled};
@@ -75,10 +78,51 @@ module.exports=async ctx=>{
             const key='mathpc.flow.1:'+JSON.stringify([sid,'/flow']);
             const p=JSON.parse(localStorage.getItem(key)),r=p.receipts.relax;
             delete r.job;r.uncertain=true;localStorage.setItem(key,JSON.stringify(p));
+            const other=structuredClone(p);other.root='/flow/other';other.receipts.relax.at-=40000;
+            localStorage.setItem('mathpc.flow.1:'+JSON.stringify([sid,other.root]),JSON.stringify(other));
+            runQA.oldConfirm=window.confirm;runQA.discards=[];
+            window.confirm=message=>{runQA.discards.push(message);return false;};
             runQA.identity={directory:'/flow/other',submittedAt:r.at};
         },sid);
         await click('#jobFlow');await seen('.sc-flow');
         assert.equal(await state('relax'),'uncertain');
+        const recordViews=()=>exec(()=>Object.fromEntries(Object.keys(localStorage).filter(k=>k.startsWith('mathpc.flow.1:')).map(k=>[k,localStorage[k]])));
+        const originals=await recordViews();
+        const loaded=()=>exec(()=>{
+            const control=id=>document.querySelector('[data-rs=flow-'+id+']');
+            return [control('root').value,control('saved').value,control('save').disabled,
+                control('refresh').disabled,control('preview').disabled,document.querySelector('.fw-grid').inert];
+        });
+        const original=['/flow','',false,false,true,false],other=['/flow/other','',false,false,true,false];
+        // A typed path is not loaded yet. Loading must restore save/refresh
+        // without unlocking submission of an unverified graph.
+        await field('flow-root','/flow/other');
+        assert.deepEqual((await loaded()).slice(2),[true,true,true,true]);
+        await tap('load');assert.deepEqual(await loaded(),other);
+        assert.match(await exec(()=>document.querySelector('[data-rs=flow-receipt]').innerText),/\/flow\/other\/relax/);
+        await field('flow-saved','/flow');assert.deepEqual(await loaded(),original);
+        // Declining to discard edits must not switch the displayed folder
+        // away from the record actually controlled by Verify/Reset.
+        await tap('step-static');await field('flow-title','keep edits');await tap('step-relax');
+        await field('flow-jobid','1141');await field('flow-saved','/flow/other');
+        assert.deepEqual(await loaded(),original);
+        assert.equal(await exec(()=>document.querySelector('[data-rs=flow-jobid]').value),'1141');
+        await tap('step-static');assert.equal(await exec(()=>document.querySelector('[data-rs=flow-title]').value),'keep edits');
+        await field('flow-root','/flow/other');await tap('load');assert.deepEqual(await loaded(),original);
+        assert.equal(await exec(()=>runQA.discards.length),2);
+        await tap('step-relax');await field('flow-jobid','1141');
+        await exec(()=>{runQA.delayReceipt=true;window.confirm=runQA.oldConfirm;});
+        await tap('verify');await wait('receipt held','!!runQA.releaseReceipt');
+        assert.equal(await exec(()=>document.querySelector('.fw-projects').inert),true);
+        await press('close','.sc-flow');await no('.sc-flow');
+        await click('#jobFlow');await seen('.sc-flow');await field('flow-saved','/flow/other');
+        await exec(()=>{runQA.delayReceipt=false;runQA.releaseReceipt();});await settle();
+        assert.deepEqual(await loaded(),other);
+        assert.equal(await exec(()=>document.querySelector('[data-rs=flow-associate]').disabled),true);
+        assert.equal(await exec(()=>document.querySelector('[data-rs=flow-identity]').textContent),'');
+        assert.deepEqual(await recordViews(),originals);
+        assert.equal(await exec(()=>runQA.jobs.length),1);
+        await field('flow-saved','/flow');
         const disabled=()=>exec(()=>document.querySelector('[data-rs=flow-associate]').disabled);
         await field('flow-jobid','1141');assert.equal(await disabled(),true);
         await tap('verify');await wait('mismatched directory','document.querySelector("[data-rs=flow-identity]").textContent.includes("/flow/other")');

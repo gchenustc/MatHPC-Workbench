@@ -807,7 +807,9 @@ export function writeXyz(frame, format = 'xyz', {precision} = {}) {
   const momentSize=ext && frame.atoms.length ? (frame.atoms.every(atom=>Number.isFinite(atom.moment)) ? 1 :
     frame.atoms.every(atom=>Array.isArray(atom.moment)&&atom.moment.length===3&&atom.moment.every(Number.isFinite)) ? 3 : 0) : 0;
   const props = `species:S:1:pos:R:3:id:I:1${type ? `:type:${typeKind}:1` : ''}${label ? ':label:S:1' : ''}${movable ? ':move_mask:L:3' : ''}${mass ? ':mass:R:1' : ''}${force ? ':forces:R:3' : ''}${momentSize ? ':magmom:R:'+momentSize : ''}`;
-  let header = title;
+  // A source without an explicit title can carry its entire ExtXYZ header
+  // here. Never reactivate a column schema, cell, units or step in plain XYZ.
+  let header = /(?:^|\s)[A-Za-z_][\w.-]*\s*=|^\s*Atoms\.\s+Timestep:/i.test(title) ? 'Structure' : title;
   if (ext) {
     const origin = frame.origin ?? [0, 0, 0];
     const pbc = frame.pbc ?? [false, false, false];

@@ -2099,7 +2099,7 @@ function confirmGeneratedStructureExit(){
     return window.confirm(window.rdtLocale?.language==='en'?'This new structure has unsaved changes. Leave the workbench without saving?':'这个新建结构尚未保存，确认离开工作台？');
 }
 function leaveStructure(force=false) {
-    if(force!==true&&!confirmGeneratedStructureExit())return;
+    if(force!==true&&!confirmGeneratedStructureExit())return false;
     if (detachedStructure) { window.close(); return; }
     const old = structureSession;
     disposeStructurePage();
@@ -2360,7 +2360,7 @@ function structureInspectionAction(session) {
 function structureReplacementName(format,name) {
     switch (format) {
         case 'xyz': case 'extxyz': return /\.(?:xyz|extxyz)$/i.test(name);
-        case 'poscar': return /^(?:poscar|contcar)(?:[._-].*)?$/i.test(name) || /\.(?:vasp|poscar|contcar)$/i.test(name);
+        case 'poscar': return structureFormat(name)==='poscar';
         case 'cif': return /\.cif$/i.test(name);
         case 'pdb': return /\.(?:pdb|ent)$/i.test(name);
         case 'lammps-data': return /\.data$/i.test(name);
@@ -2417,17 +2417,7 @@ async function saveStructureFile(session, data) {
     }
     return downloadStructureBlob(proposal, new Blob([text], {type:'text/plain;charset=utf-8'}));
 }
-function structureFormat(path) {
-    const name = basename(path).toLowerCase();
-    if (/^xdatcar(?:[._-].*)?$|\.xdatcar$/.test(name)) return 'xdatcar';
-    if (/^(?:poscar|contcar)(?:[._-].*)?$|\.(?:vasp|poscar|contcar)$/.test(name)) return 'poscar';
-    if (/\.cif$/.test(name)) return 'cif';
-    if (/\.(?:pdb|ent)$/.test(name)) return 'pdb';
-    if (/\.(?:xyz|extxyz)$/.test(name)) return 'xyz';
-    if (/\.(?:lammpstrj|dump)$|^dump(?:[._-].*)?$/.test(name)) return 'lammps-dump';
-    if (/\.(?:data|lmp|lammps)$|^data\./.test(name)) return 'lammps-data';
-    return '';
-}
+let structureFormat=()=>'';
 const canStreamStructure = format => ['xdatcar','xyz','extxyz','lammps-dump','cp2k-pdb'].includes(format);
 
 async function attachCase(session,engine){
@@ -6502,6 +6492,8 @@ task(async () => {
         }
         throw error;
     }
+    try {structureFormat=(await import('/structure/filename.mjs')).detectStructure;}
+    catch { /* Without the filename rules, offer plain text rather than guessing a structure. */ }
     try {spectraFamily=(await import('/structure/spectra-core.mjs')).resultFamily;}
     catch { /* The text preview remains available in a partial installation. */ }
     appVersion = /^\d+\.\d+\.\d+$/.test(db.appVersion ?? '') ? db.appVersion : '';

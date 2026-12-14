@@ -462,6 +462,8 @@ In **Local**, start with structures and trajectories, calculation results, input
 
 If a trajectory opens before any frame has been indexed, the first complete frame appears as soon as it is available. Dragging the slider back to the displayed frame cancels a pending jump. If a link is invalid in a newly opened workbench, the warning remains visible and the first readable frame opens.
 
+**Reopening exports.** A recognized structure extension takes precedence over the original filename prefix. For example, `XDATCAR-1.vasp` opens as POSCAR and `POSCAR.xyz` as XYZ. Names without a recognized structure extension, such as `XDATCAR.large` or `dump.production`, keep their usual interpretation. The same extension rule applies when comparing the previous local version. A name does not validate the contents or expand overwrite permissions. Decompress archives first.
+
 **Start at the canvas**
 
 - The top toolbar handles picking, box selection, rotation, panning, fitting, undo and redo. Choose **View** for projection, orientation and rotation angles. In compact windows **More tools** holds zoom and history.
@@ -779,7 +781,9 @@ During a structural edit preview, the legend above the canvas shows the proposed
 
 [Check contacts, vacuum and species order](#model-checks)
 
-If cell dimensions or angles become invalid at PDB precision, choose CIF or Extended XYZ. PDB connectivity follows the selected atom when alternative conformations represent the same site. LAMMPS data keeps numeric type identifiers. `Masses` and `Atom Type Labels` require complete per-type sections, so check the export review and supply any required masses in the LAMMPS input. If the two printed bounds of an axis coincide, increase the number of decimal places and export again. [LAMMPS data format](https://docs.lammps.org/read_data.html)
+**PDB.** Export uses standard right-handed cell axes. Even with a left-handed source cell, the transformation can rotate and translate a molecule but does not mirror it. Compare distances and handedness rather than individual coordinate columns. If rounding collapses the cell or obscures nearby sites, use ExtXYZ or, where suitable, CIF. PDB connectivity follows the selected atom when alternative conformations represent the same site.
+
+**LAMMPS data** keeps numeric type identifiers. `Masses` and `Atom Type Labels` require complete per-type sections, so check the export review and supply any required masses in the LAMMPS input. If the two printed bounds of an axis coincide, increase the number of decimal places and export again. [LAMMPS data format](https://docs.lammps.org/read_data.html)
 
 1. Check the current-frame export source, atom count, and supercell dimensions. Choose a format, coordinate decimal precision, and destination.
    To replace a single structure file on this computer (desktop app) or in the remote source folder, choose an existing file whose name matches the export format. Check the full path and explicitly select **Replace file**. The replacement includes only the current frame, not other frames or omitted properties. Choose a new name to keep both files. The open remote source, batch exports and multi-file exports do not allow replacement.
@@ -808,7 +812,7 @@ In the desktop app choose **Audit last local batch** and select its original out
 | Format | Review before exporting |
 | --- | --- |
 | VASP POSCAR | Cell, species order, Direct/Cartesian mode, and Selective Dynamics axes |
-| XYZ/ExtXYZ | Plain XYZ stores coordinates. Choose ExtXYZ if you need a cell, periodicity, or supported properties, and check the header and export review. |
+| XYZ/ExtXYZ | Plain XYZ writes an element and three coordinates per row. It does not carry the source column schema, cell or periodic flags into the comment. Event exports add frame and segment numbers and available step and time metadata. Choose ExtXYZ for a cell, periodicity or supported properties and check the export review. |
 | CIF | Cell and fractional positions. Expanded symmetry-equivalent atoms can be represented in P1. |
 | PDB | CRYST1, serial numbers, and elements. Save constraints in a suitable structure format when needed. |
 | LAMMPS data | Box, types, positions, atom style, and units. Check topology and optional columns in the export review. |
@@ -882,6 +886,8 @@ Open **Analysis** and use **Choose analysis by purpose** to jump to a group. Che
 
 [Check MD equilibration](#equilibration) · [Identify bond events](#bond-events)
 
+**Select one run at a time.** MSD and migration paths cannot cross known run boundaries or a repeated or decreasing source step or timestamp. Narrow the frame range and unwrap each run separately. Switching to frame intervals does not remove these boundaries. If no source clock or run information is available, check for restarts yourself.
+
 Element, atom ID, type, and molecule filters apply together. If an element has no matching atoms, the message identifies it. Adjust the filters and recalculate. Check the actual elements and counts on the chart. The DAT comments record the selection and the composition of each exported group.
 
 The calculation controls show the source, frame range, filters, and length unit. MSD reads the original trajectory. Its chart shows the unwrapping method, drift correction, time basis, and units used for the calculation. Single-frame tools identify the active frame or working copy.
@@ -892,6 +898,8 @@ The calculation controls show the source, frame range, filters, and length unit.
 4. Set drift removal deliberately and record the reference group.
 5. Fit the diffusive interval and check dimension, slope, and fit statistics.
 6. Export selected curves, fits, and DAT/SVG.
+
+After canceling a background MSD or atom-path analysis, you can restart from the selected range without waiting for the previous read. Shared file reads may still be in progress.
 
 ![MSD, unwrapping, drift correction, and diffusion, figure 1](images/04-msd-en.png)
 
@@ -923,7 +931,7 @@ Coordination statistics include center atoms with zero selected neighbors. The n
 1. Build a set from elements, atoms, or rules in Analysis and save it for other frames.
    Pick a primary atom or a periodic image on the canvas, then choose **Advanced settings → Add Current Atom** or **Remove Current Atom**. Blue rings mark all visible images of each site in the active set. Virtual images count once per site. Copies in a physical supercell are added or removed together.
 2. Choose displacement, coordination, force, or moment and check property availability and color scale.
-3. Apply the set to migration paths, set range and stride, and highlight an atom.
+3. Apply the set to migration paths, choose a range within one run, set the stride and highlight an atom. Minimum-image unwrapping still reads every frame.
 4. A canceled read can preserve the previous result.
 5. Export path DAT with original step IDs.
 
@@ -963,7 +971,9 @@ For a CP2K PDB trajectory, select the CP2K time axis to use the times recorded i
 2. Verify geometry and boundaries.
 3. Use dashed bonds to inspect the current frame.
 4. Choose the trajectory range and sampling interval, then export bond and occupancy DAT.
-5. Occupancy is based on sampled frames.
+5. Occupancy and means combine samples across runs. The curve breaks at known boundaries. The longest run counts consecutive samples within one segment, not elapsed time. In the per-frame DAT table, `sampled_segment` numbers only segments with samples in the selected range, starting at 1.
+
+Hydrogen-bond statistics and raw-coordinate paths check for boundaries even between sampled frames. They use a complete LAMMPS segment index when available. Without one, narrow the range if the check would require more than 4,096 additional frames.
 
 ![Hydrogen bonds and occupancy, figure 1](images/09-hydrogen-en.png)
 
@@ -1095,6 +1105,10 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 4. Check occupation, spin, band edges and gap before selecting atom/species and orbital projections.
 5. Set ranges with the controls or a brush, save multiple DOS regions, and check normalization, units and data sources.
 6. Save pairings and settings in an electronic session.
+
+**Check the Fermi reference.** Under **Energy reference**, select the self-consistent calculation file and read its Fermi energy. If the last explicit `E-fermi` or `Fermi energy` record in OUTCAR is malformed, the reader does not substitute an earlier value. Choose a valid file, **Raw energies** or **Custom energy reference**. This check does not establish convergence or change how the DOSCAR reference is read.
+
+**Inspect narrow peaks.** Previews and exported figures sample dense curves in groups, keeping the first, last, high and low points of each group in their original order. Bands do not connect across path breaks. A group may contain other local extrema. Export DAT for the selected energy window to check individual points.
 
 ![Band and DOS plot controls](images/255-bands-dos-en.png)
 
@@ -1640,6 +1654,8 @@ Select **Plotted columns** or **All columns in segment**, then click **Export .d
 1. Open **Batch results** beside the manifest. Refresh after results arrive. Group by structural variant, choose a tolerance in meV/atom and inspect ΔE against the reference. Check actual cutoffs printed by the solver. In CP2K, use PRINT_LEVEL MEDIUM or higher when grid evidence is needed.
 2. Expand excluded points. Missing, conflicting or indistinguishable cutoffs cannot support a recommendation. Use comparable static results. Check force and stress evidence separately before adopting a setting for relaxation. Save DAT with the comparisons and exclusions.
 
+**Unconfirmed submission.** In **Batch results**, choose **Refresh results** and check the latest receipt. An older dialog cannot clear the local duplicate guard during submission or after the record changes. If the request has ended but the job ID remains unconfirmed, check live and past jobs. Only if the scheduler never accepted the job should you use **Submission unconfirmed…** to clear that attempt. Clearing the guard neither cancels nor resubmits a job. Select and confirm again to resubmit. This local check cannot prevent duplicate submissions across devices.
+
 ![Verified cutoff points and the energy tolerance](images/v230-batch-results-en.png)
 
 <a name="workflow-jobs"></a>
@@ -1649,6 +1665,8 @@ Select **Plotted columns** or **All columns in segment**, then click **Export .d
 1. Open **Jobs → Calculation workflow**. Set the case root, solver and pass criteria. Assign directories and scripts to steps and specify which steps must finish first. Save the plan locally.
 2. Refresh. Inspect scheduler state, new log evidence and required products for each dependency. Prepare transfers such as CONTCAR or CHGCAR between directories in your scripts. The dependency graph only checks the stated conditions.
 3. Preview the ready steps, confirm that batch, then check the returned job IDs. If a receipt is missing, check the queue and accounting records before retrying to avoid duplicate jobs. Each new batch needs confirmation.
+
+When switching roots, choose **Cancel** at the discard prompt to keep the original root, unsaved edits and receipts. After editing a saved workflow’s path, choose **Load root**. Receipt actions apply only to the loaded root.
 
 ![Inspect the dependency graph and pass criteria](images/v230-flow-plan-en.png)
 
@@ -2029,6 +2047,7 @@ For a first run, try [15.2](#new-structure) and [15.3](#model-recipes). Use the 
 
 1. Choose **Local → Structures and trajectories**. For an existing POSCAR, CIF, PDB, XYZ, XDATCAR or LAMMPS trajectory, select **Open files**. One file opens directly. For several, choose from the file list. Retry there or inspect the text if a format is not recognized.
 2. Choose **New structure → Template → Cu · FCC**. Keep the default lattice constant of 3.615 Å. Space group 225 expands one independent Cu site at the origin. Select **Refresh preview** and check for **four Cu atoms** in the conventional cell. Select **Open in workbench** for an unsaved editable copy. Save a CIF or POSCAR first if you want to keep the original cell.
+   For an unsaved new structure, **Close workbench** asks for confirmation. Choose **Cancel** to keep editing on the same canvas. If you confirm, the workbench closes without saving. This describes only the in-app button, not the system window’s × or quitting from the tray.
 3. To build another crystal, start from a blank cell, Fe · BCC or NaCl. Choose the space group, then match the Hall setting, axes, origin and cell parameters to your source. The 230 space groups have 530 settings in total. A Hall serial is not a space-group number. Enter one independent site per row. Fractions such as `1/2` are valid. Check axes and angles if the cell is incompatible. Do not repeat symmetry equivalents. Partial and mixed occupancies can be saved as CIF only, not as an integer-occupancy POSCAR.
 
 **Online alternative.** In **New structure → Import from database**, enter a case-sensitive formula such as `TiO2` or a seven-digit COD ID. **Search COD** sends the query to the public Crystallography Open Database. Several structures can share a formula. Check the cell, space group and publication first. **Save original CIF** preserves the original record. **Import as P1 copy** uses expanded, fully occupied sites without reapplying the source symmetry. If expansion is unavailable, do not discard occupancy information to bypass the warning.

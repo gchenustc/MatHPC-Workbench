@@ -2,6 +2,7 @@ import {parseStructure} from './index.mjs';
 import {decorateCp2kFrame,prepareCp2kReference,useCp2kXyzCell} from './cp2k-input.mjs';
 import {readIndex,writeIndex,compareSnapshot,collectAnchorHashes} from './range-index-cache.mjs';
 import {verifiedLammpsClock} from './lammps-session.mjs';
+import {scanInput} from './trajectory-scan-input.mjs';
 
 let source, nextChunk = 0, xdatcarIndex;
 let analysis;
@@ -111,12 +112,18 @@ self.onmessage = async ({data}) => {
         } else if (['msd','rdf','paths','particleProperties','lammpsProperties','doping','packDoping'].includes(action) && source) {
             if (analysis) throw Error('已有轨迹分析正在运行。');
             const current = source, job = new AbortController();
-            analysis = {action,job};
+            const cancellableRead=action==='msd'||action==='paths';
+            analysis = {action,job,cancellableRead};
             try {
                 const {applyLammpsSettings} = await import('./lammps-settings.mjs');
                 const clock=data.lammpsClock ? verifiedLammpsClock(current,data.lammpsClock,data.settings) : null;
                 const read = async (index,options) => {
-                    const frame = await current.getFrame(index,options);
+                    // Stop waiting only for this scan. Other users of the parser
+                    // (viewer, indexing) keep their independent pending chunks.
+                    const frame = cancellableRead
+                        ? await scanInput(job.signal,()=>current.getFrame(index,options))
+                        : await current.getFrame(index,options);
+                    job.signal.throwIfAborted();
                     if (!frame.lammps) return frame;
                     const geometry=action==='lammpsProperties' ? frame : applyLammpsSettings(frame,data.lammpsSettings);
                     return clock ? {...geometry,lammpsLogTime:clock.times.get(index),lammpsLogUnits:clock.units,
@@ -126,6 +133,7 @@ self.onmessage = async ({data}) => {
                 const context = {
                     signal:job.signal,
                     progress(done,total) {
+                        if (job.signal.aborted || analysis?.job!==job) return;
                         const percent = Math.floor(100*done/total);
                         if (percent !== shown) { shown = percent; self.postMessage({analysis:{id,done,total}}); }
                     }
@@ -161,10 +169,14 @@ self.onmessage = async ({data}) => {
                 job.signal.throwIfAborted();
                 self.postMessage({id,value},buffers);
                 return;
-            } finally { analysis = null; }
+            } finally { if (analysis?.job===job) analysis = null; }
         } else if (['cancelMsd','cancelRdf','cancelPaths','cancelParticleProperties','cancelLammpsProperties','cancelDoping','cancelPackDoping'].includes(action)) {
             value = analysis?.action.toLowerCase() === action.slice(6).toLowerCase();
-            if (value) analysis.job.abort(new Error('已取消轨迹分析。'));
+            if (value) {
+                const owner=analysis;
+                owner.job.abort(new Error('已取消轨迹分析。'));
+                if (owner.cancellableRead && analysis===owner) analysis=null;
+            }
         } else if (action === 'symmetry') {
             const {standardizeCrystal} = await import('./standardize.mjs');
             value = await standardizeCrystal(data.frame,data.tolerance);

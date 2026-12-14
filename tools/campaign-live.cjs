@@ -136,12 +136,17 @@ module.exports=async function campaign(ctx){
             case 'submitJob':
                 jobs.push(path);
                 if(jobs.length===2)throw Error('simulated lost response');
+                if(jobs.length===3){
+                    await new Promise(resolve=>window.releaseBatchReply=resolve);
+                    return {text:'Submitted batch job 306'};
+                }
                 return {text:'Submitted batch job 141'};
             default:throw Error('Unexpected test action '+op);
             }
         };
-        module.showCampaignResults(document,{rpc,storage,server,folder:'/set',title:'In-memory scheduler',
+        window.reopenBatch=()=>module.showCampaignResults(document,{rpc,storage,server,folder:'/set',title:'In-memory scheduler',
             join:(p,f)=>p+'/'+f,active:()=>true,local:false});
+        window.reopenBatch();
     });
     await finish();await field('batch-all',true);await press('batch-review');
     await seen('[data-rs=batch-approve]');
@@ -152,6 +157,49 @@ module.exports=async function campaign(ctx){
     await seen('[data-rs=batch-uncertain]');
     assert.deepEqual(await exec(()=>window.testSent),['/set/cutoff-001/run.sh','/set/cutoff-002/run.sh']);
     assert.deepEqual(await exec(()=>[...document.querySelectorAll('[data-rs=batch-select]')].map(c=>c.disabled)),[true,true,false,false,false]);
+    // The second RPC really ended without a receipt. Decline first; then
+    // explicitly release only that attempt and submit it again after review.
+    await exec(()=>{
+        window.priorBatchConfirm=window.confirm;
+        window.batchPrompts=[];
+        window.confirm=message=>{window.batchPrompts.push(message);return window.batchPrompts.length>1;};
+    });
+    const acknowledge=async()=>{
+        await press('batch-uncertain');
+        await wait('local guard check finished','!document.querySelector("[data-rs=batch-refresh]").disabled');
+    };
+    await acknowledge();
+    await seen('[data-rs=batch-uncertain]');
+    await acknowledge();
+    await no('[data-rs=batch-uncertain]');
+    assert.deepEqual(await exec(()=>window.batchPrompts.map(m=>m.split('\n').at(-1))),['cutoff-002','cutoff-002']);
+    assert.equal(await exec(()=>window.testSent.length),2);
+    await field('batch-all',false);
+    await click('[data-rs=batch-select][aria-label="cutoff-002"]');
+    await press('batch-review');await seen('[data-rs=batch-approve]');
+    await field('batch-approve',true);await press('batch-submit');
+    await wait('pending mock submission','!!window.releaseBatchReply');
+    await press('close',results);await no(results);
+    await exec(()=>{window.reopenBatch();});
+    await finish();await seen('[data-rs=batch-uncertain]');
+    const second=()=>exec(()=>JSON.parse(sessionStorage.getItem('rdt.task.dispatch.v1:'+JSON.stringify(['mock-batch','/set','cutoff-002']))));
+    const pending=await second();
+    assert.equal(pending.uncertain,true);
+    await acknowledge();
+    assert.deepEqual(await second(),pending);
+    assert.match(await exec(()=>document.querySelector('[data-rs=batch-status]').textContent),/正在提交/);
+    // Reuse the stale button after the first dialog's successful late reply.
+    await exec(()=>window.releaseBatchReply());
+    await wait('late receipt stored','Object.keys(sessionStorage).some(k=>k.startsWith("rdt.task.dispatch.v1:") && JSON.parse(sessionStorage[k]).job==="306")');
+    await acknowledge();
+    await no('[data-rs=batch-uncertain]');
+    assert.equal((await second()).job,'306');
+    assert.ok(await exec(()=>document.querySelector('[data-rs=batch-results]').innerText.includes('#306')));
+    assert.equal(await exec(()=>document.querySelector('[data-rs=batch-select][aria-label="cutoff-002"]').disabled),true);
+    assert.match(await exec(()=>document.querySelector('[data-rs=batch-status]').textContent),/记录已变化/);
+    assert.equal(await exec(()=>window.batchPrompts.length),2);
+    assert.deepEqual(await exec(()=>window.testSent),['/set/cutoff-001/run.sh','/set/cutoff-002/run.sh','/set/cutoff-002/run.sh']);
+    await exec(()=>{window.confirm=window.priorBatchConfirm;});
     await press('close',results);await no(results);
     assert.equal(f.calls.slice(start).some(c=>c.args?.server || /^structure/.test(c.action)),false);
     console.log('PASS: batch UI, CP2K form, VASP ZIP, static results, plot, timeline, stale inputs, EN/ZH, 4 window sizes');

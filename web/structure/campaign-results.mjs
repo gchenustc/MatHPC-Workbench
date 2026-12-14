@@ -1,7 +1,7 @@
 import {campaignUI} from './campaign-ui.mjs';
 import {vaspDuplicateReview} from './vasp-duplicate-view.mjs';
 import {assessCampaign,campaignCurves,campaignTable,manifestName} from './campaign.mjs';
-import {collectCampaign,dispatchCampaign,dispatchRecord,forgetDispatch,prepareDispatch,readCampaign} from './campaign-io.mjs';
+import {collectCampaign,dispatchCampaign,dispatchRecord,dispatchSnapshot,forgetDispatch,prepareDispatch,readCampaign} from './campaign-io.mjs';
 import {prettyNumber,setNote} from './research-ui.mjs';
 import {recordCase} from './case-ledger.mjs';
 import {showFigureStudio} from './figure-studio.mjs';
@@ -49,10 +49,20 @@ export function showCampaignResults(doc,api){
         save.disabled=value || !complete || !assessed.length;
         box.inert=value;checks.inert=value;
     }
-    function clearAttempt(task){
-        if(!win.confirm(tr('请先核实队列和历史作业。确认调度器从未接收此任务，再解除本机防重复保护。该操作不会取消任何作业。',
-            'Check live and past jobs first. Clear this local guard only if the scheduler did not accept the job. This does not cancel jobs.')+'\n'+task.id))return;
-        forgetDispatch(api,task);clearCheck();draw();
+    function clearAttempt(task,seen){
+        const confirm=()=>win.confirm(tr('请先核实队列和历史作业。确认调度器从未接收此任务，再解除本机防重复保护。该操作不会取消任何作业。',
+            'Check live and past jobs first. Clear this local guard only if the scheduler did not accept the job. This does not cancel jobs.')+'\n'+task.id);
+        return withBusy(tr('正在核对本机提交记录…','Checking the local submission record…'),async s=>{
+            const outcome=await forgetDispatch(api,task,seen,confirm,s);
+            if(signal.aborted)return;
+            if(outcome==='cancelled'){setNote(note,'');return;}
+            clearCheck();draw();
+            if(outcome==='busy')setNote(note,tr('该任务正在提交，未解除保护。请稍后重新汇总并核对回执。',
+                'Submission still in progress. Guard retained. Refresh results later and check the receipt.'),true);
+            else if(outcome==='changed')setNote(note,tr('提交记录已变化，未解除保护。请核对最新记录。',
+                'Submission record changed. Guard not cleared. Review the latest record.'),true);
+            else setNote(note,tr('已解除本次待核实标记，未提交任务。','Cleared this pending guard. No job submitted.'));
+        },lock);
     }
     function draw(){
         if(!manifest || !complete && !busy())return;
@@ -85,7 +95,7 @@ export function showCampaignResults(doc,api){
         };
         for(const item of assessed){
             const {task,folder,output,issues}=item;
-            const rec=api.local?null:dispatchRecord(api,task);
+            const seen=api.local?null:dispatchSnapshot(api,task),rec=seen?.record;
             const open=btn(task.id,'batch-case',()=>api.timeline(folder,{name:task.output,engine:m.engine}),'plain');
             open.title=tr('查看算例时间线','Open case timeline');
             const state=el('div','batch-state');
@@ -99,7 +109,7 @@ export function showCampaignResults(doc,api){
             if(rec?.job){
                 const job=api.job?btn('#'+rec.job,'batch-job',()=>{panel.close();api.job(rec.scheduler,rec.job);},'plain'):el('span','rs-sub','#'+rec.job);
                 links.append(job);
-            }else if(rec?.uncertain)state.append(btn(tr('提交待核实…','Submission unconfirmed…'),'batch-uncertain',()=>clearAttempt(task)));
+            }else if(rec?.uncertain)state.append(btn(tr('提交待核实…','Submission unconfirmed…'),'batch-uncertain',()=>clearAttempt(task,seen)));
             if(output)links.append(btn(tr('分析','Analyze'),'batch-open',()=>{panel.close();api.open(m.engine,api.join(folder,task.output));},'plain'));
             const columns=[links,String(task.variant)+' · '+task.label,task.value,state,prettyNumber(item.delta,6),
                 prettyNumber(item.worst,6),prettyNumber(output?.metrics?.energy?.value,13),task.formula];

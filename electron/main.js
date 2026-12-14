@@ -2,7 +2,7 @@
 // It boots the existing Java backend (cn.hpc.term.Main) as a child process, waits for
 // the HTTP port to answer, then loads the UI served by the same Java backend.
 const { app, BrowserWindow, Menu, shell, dialog, ipcMain, clipboard, nativeImage, Tray, screen, safeStorage } = require('electron');
-const {replaceStructure,inspectStructure} = require('./structure-recovery.js');
+const {replaceStructure,inspectStructure,sameStructureFormat} = require('./structure-recovery.js');
 const os = require('os');
 const { spawn } = require('child_process');
 const path = require('path');
@@ -116,7 +116,14 @@ function backendHealth(diagnostic=false) {
 
 /** Fingerprint of the files on disk, computed the same way the backend does. */
 function diskBuildStamp() {
-    let newest = 0, files = 0;
+    let newest = 0n, files = 0;
+    const count = file => {
+        // Server.buildStamp uses FileTime.toMillis(). Keep nanoseconds as
+        // integers until truncation: even a floating mtimeMs can round up.
+        const modified = fs.statSync(file, {bigint:true}).mtimeNs;
+        if (modified > newest) newest = modified;
+        files++;
+    };
     const walk = (dir, depth) => {
         let entries;
         try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
@@ -124,16 +131,16 @@ function diskBuildStamp() {
             const p = path.join(dir, e.name);
             if (e.isDirectory()) { if (depth > 0) walk(p, depth - 1); }
             else if (e.isFile()) {
-                try { newest = Math.max(newest, fs.statSync(p).mtimeMs); files++; } catch (err) {}
+                try { count(p); } catch (err) {}
             }
         }
     };
     const html = path.join(ROOT, 'web', 'index.html');
-    try { newest = Math.max(newest, fs.statSync(html).mtimeMs); files++; } catch (e) {}
+    try { count(html); } catch (e) {}
     // Classes live in build/cn/hpc/term/, four levels below build. Walk the whole tree:
     // a depth limit silently dropped every .class and made stale backends look current.
     walk(path.join(ROOT, 'build'), 16);
-    return files + '-' + Math.round(newest);
+    return files + '-' + (newest / 1000000n).toString();
 }
 
 /**
@@ -530,18 +537,6 @@ function replaceLocalStructure(owner,target,content,expected) {
     return replaceStructure({fs:fs.promises,profile:app.getPath('userData'),storage:safeStorage,
         owner,dialog,text:saveText,target,content,expected});
 }
-function sameStructureFormat(name,target) {
-    const base = path.basename(target);
-    switch (path.extname(name).toLowerCase()) {
-        case '.vasp': return /^(?:POSCAR|CONTCAR)(?:[._-].+)?$|\.(?:vasp|poscar|contcar)$/i.test(base);
-        case '.xyz': case '.extxyz': return /\.(?:xyz|extxyz)$/i.test(base);
-        case '.pdb': return /\.(?:pdb|ent)$/i.test(base);
-        case '.cif': return /\.cif$/i.test(base);
-        case '.data': return /\.data$/i.test(base);
-        default: return false;
-    }
-}
-
 // ---- tray: keep running in the notification area -------------------------
 // The state itself is declared near the top, before createWindow() uses it.
 

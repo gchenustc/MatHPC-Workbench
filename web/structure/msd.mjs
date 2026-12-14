@@ -2,6 +2,7 @@ import {knownPeriodicAxes, nearestImageSolver, sub} from './visual/bonds.mjs';
 import {atomicWeight} from './atomic-weights.mjs';
 import {makeLagAccumulator} from './msd-fft.mjs';
 import {lammpsClock} from './lammps-timeline.mjs';
+import {continuityPlan} from './trajectory-continuity.mjs';
 import {lammpsAtomGroup} from './lammps-columns.mjs';
 
 export const MSD_DIRECTIONS = Object.freeze({total:'总 MSD', x:'X', y:'Y', z:'Z'});
@@ -109,9 +110,12 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
     const lammps = reference.lammps === true || source.format === 'lammps-dump';
     if (!lammps && (settings.types?.length || settings.molecules?.length || settings.groups.some(key=>['type','molecule'].includes(key))))
         throw new Error('类型和分子分组需要带对应原子属性的 LAMMPS 轨迹。');
-    if (lammps && source.getLammpsSegments && !source.getLammpsSegments().some(run=>run.start<=start && end<=run.end)) {
+    const segments=lammps ? await source.getLammpsSegments?.() : undefined;
+    if (segments && !segments.some(run=>run.start<=start && end<=run.end)) {
         throw new Error('请选择同一 LAMMPS 轨迹段内的帧。续算前后的位移分别计算。');
     }
+    const continuity=continuityPlan({start,end,segments});
+    continuity.requireContinuous(reference,start);
     const auto = settings.timeBasis==='auto', logOnly=settings.timeBasis==='log';
     const nativeTime=lammps && auto && Number.isFinite(reference.time);
     const useLog=(logOnly || lammps && auto && !nativeTime) && Number.isFinite(reference.lammpsLogTime);
@@ -168,6 +172,7 @@ export async function computeMsd(source, settings, {signal, progress} = {}) {
         const frame = await source.getFrame(start+row);
         signal?.throwIfAborted();
         const number = start+row+1;
+        continuity.requireContinuous(frame,start+row);
         if (frame.units !== reference.units || (frame.units !== 'angstrom' && frame.sourceUnits !== reference.sourceUnits)) {
             throw new Error(`第 ${number} 帧的长度单位发生变化。`);
         }

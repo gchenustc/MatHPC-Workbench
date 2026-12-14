@@ -79,4 +79,6 @@ module.exports = async ({cdp,wait,nav,assert,click,button,set,saves}) => {
     console.log('PASS: per-curve MSD windows skip a stationary element, export diagnostics and flag manual fits');
     await cdp.eval('window.closeDynamics()');
     await require('./trajectory-cancel-live.cjs')({cdp,wait,assert,click,set});
+    await require('./trajectory-continuity-live.cjs')({cdp,wait,assert,click,button});
+    await require('./trajectory-worker-cancel-live.cjs')({cdp,assert});
 };

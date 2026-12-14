@@ -16,6 +16,10 @@ export function createLammpsTimeline() {
             (time !== undefined && segment.lastTime !== undefined && time < segment.lastTime)) {
             segment = {start:index, end:index, units};
             segments.push(segment);
+        } else if (step===steps[index-1] || (time!==undefined && time===segment.lastTime)) {
+            // Equal readings still share a log-matching segment (ambiguous
+            // step), but cannot demonstrate continuous physical motion.
+            (segment.repeats??=[]).push(index);
         }
         segment.end = index;
         if (time !== undefined) segment.lastTime = time;
@@ -25,10 +29,11 @@ export function createLammpsTimeline() {
     function snapshot() {
         const count = steps.length, segmentCount = segments.length;
         function getLammpsSegments() {
-            return segments.slice(0, segmentCount).map(({start, end, units}, id) => {
+            return segments.slice(0, segmentCount).map(({start, end, units, repeats}, id) => {
                 end = Math.min(end, count - 1);
                 return {id, start, end, count:end - start + 1, firstStep:steps[start], lastStep:steps[end],
-                    firstTime:times[start], lastTime:times[end], units};
+                    firstTime:times[start], lastTime:times[end], units,
+                    continuityBreaks:repeats?.filter(index=>index<=end)??[]};
             });
         }
         function matchLammpsRecord(segmentId, record) {

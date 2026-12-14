@@ -330,9 +330,18 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   }
   const close = button('关闭工作台', async () => {
     close.disabled = true;
-    await draftSave;
-    if (!disposed) { dispose(); onClose?.(); }
+    try {
+      await draftSave;
+      if (disposed) return;
+      // Ask the owner first: a generated structure may have no saved copy.
+      // The host normally unmounts on success; standalone callers may not.
+      const accepted = await onClose?.();
+      if (accepted !== false && !disposed) dispose();
+    } finally {
+      if (!disposed) close.disabled = false;
+    }
   });
+  close.dataset.action='close-workbench';
   const saveSessionButton = button('保存会话',()=>void saveSession(false));
   saveSessionButton.hidden = !storageKey;
   const manageSessions = button('会话管理',openSessions);
@@ -1752,7 +1761,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         const {text}=exportStructure(frame,'xyz',{allowConstraintLoss:true});
         const rows=text.trimEnd().split('\n');
         rows[1]='Frame='+String(index+1)+(Number.isSafeInteger(frame.step) ? ' Step='+frame.step : '')+
-          ' Segment='+segment+(clock==='frame' ? '' : ' Time_fs='+time)+' '+String(frame.title ?? '').replace(/[\r\n]+/g,' ');
+          ' Segment='+segment+(clock==='frame' ? '' : ' Time_fs='+time)+(frame.title ? ' '+rows[1] : '');
         records.push(rows.join('\n')+'\n');
       }
       return onExport({text:records.join(''),destination:'local',extension:'.xyz',suffix:'event'});
@@ -1774,6 +1783,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     originalLabel:()=>isTrajectory ? '原始轨迹' : '原始结构',
     selection:() => [...new Set((sourceFrame?.atoms || []).map(atom => atom.element))].filter(Boolean)});
   const hydrogen=mountHydrogenBonds({...mountControls,frame:displayedFrame,available:()=>count,trajectory:isTrajectory,
+    getSegments:()=>source.getLammpsSegments?.(),
     read:readAdjustedFrame,save:onExportAnalysis,focus:selectAtom,center:point=>cameraAction(()=>viewport.centerOn(point)),onDisplay:()=>renderVisual()});
   const electronic=mountMultiwfnResults({...mountControls,...multiwfn,frame:active,save:onExportAnalysis,
     saveChart:onChart,focus:selectAtom,center:point=>cameraAction(()=>viewport.centerOn(point)),onDisplay:()=>renderVisual()});

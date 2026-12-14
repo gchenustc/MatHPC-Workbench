@@ -35,6 +35,57 @@ function fitLegend(label,width,font) {
 }
 const spinName=(s,count)=>count===2 ? (s ? 'down' : 'up') : 'total';
 
+// Sample the plotted quantity, not every Nth row. Keep a bucket's ends and
+// both extrema in source order. A clipped band also needs the extrema still
+// inside the window, which can be hidden by a much larger off-screen peak.
+function sampleTrace(first,end,span,value,emit,{gaps,lo=-Infinity,hi=Infinity,weight}={}) {
+    if (span===1) {
+        for (let i=first;i<end;i++) emit(i);
+        return;
+    }
+    const keep=[];
+    for (let i=first;i<end;) {
+        const until=Math.min(end,i+span);
+        let j=i,min=i,max=i,low=-1,high=-1,peak=-1,strength=.001;
+        for (;j<until && (j===i || !gaps?.[j]);j++) {
+            const v=value(j);
+            if (v<value(min)) min=j;
+            if (v>value(max)) max=j;
+            if (v<lo || v>hi) continue;
+            if (low<0 || v<value(low)) low=j;
+            if (high<0 || v>value(high)) high=j;
+            if (weight && weight(j)>strength) {peak=j;strength=weight(j);}
+        }
+        keep.length=0;
+        keep.push(i,j-1,min,max,low,high,peak);
+        keep.sort((a,b)=>a-b);
+        for (let p=0;p<keep.length;p++) if (keep[p]>=0 && keep[p]!==keep[p-1]) emit(keep[p]);
+        i=j;
+    }
+}
+
+function bandSampler({band,path,reference},s,lo,hi,projection) {
+    const {nk,nb}=band,values=band.energies[s],offset=reference.offset;
+    let count=nk*nb,visible;
+    // Allocate the per-spin plot budget to bands that can reach the crop.
+    if (count>115000) {
+        visible=new Uint8Array(nb);
+        for (let i=0;i<values.length;i++) {
+            const e=values[i]-offset;
+            visible[i%nb]|=e<lo ? 1 : e>hi ? 2 : 3;
+        }
+        count=nk*visible.reduce((n,mask)=>n+(mask===3),0);
+    }
+    const span=count>115000 ? Math.ceil(4*count/115000) : 1;
+    const gaps=path.kind==='line' ? path.gaps : undefined;
+    const a=projection?.weights[s],other=projection?.other?.weights[s];
+    return (b,draw)=>{
+        if (visible && visible[b]!==3) return;
+        const weight=a ? k=>a[k*nb+b]+(other?.[k*nb+b] || 0) : undefined;
+        sampleTrace(0,nk,span,k=>values[k*nb+b]-offset,draw,{gaps,lo,hi,weight});
+    };
+}
+
 export function electronicPlotGeometry(model,width,height) {
     const activeBand=Boolean(model.band),activeDos=model.dos.length>0;
     const {energy:[lo,hi]}=model;
@@ -130,8 +181,8 @@ export function electronicFigure(model,{width=1600,height=940,transparent=false}
             items.push(line(xx,top,xx,top+h,grid),text(tick.label,xx,top+h+23*ratio,'middle',font*.85));
         }
         items.push(text(tr(path.axis),left+bandWidth/2,top+h+47*ratio,'middle',font*.90),'<g clip-path="url(#eb)">');
-        const stride=Math.max(1,Math.ceil(band.nk*band.nb/115000));
         for (let s=0;s<band.spin;s++) {
+            const sample=bandSampler(model,s,lo,hi,projection);
             if (style.spin!=='all' && style.spin!==spinName(s,band.spin) && band.spin===2) continue;
             const shade=s ? color(style.secondary,palette[1]) : color(style.primary,palette[0]);
             const name=model.bandLabel || tr('能带');
@@ -139,44 +190,42 @@ export function electronicFigure(model,{width=1600,height=940,transparent=false}
             const fragments=[],dots=[];
             for (let b=0;b<band.nb;b++) {
                 let preceding;
-                for (let k=0;k<band.nk;k++) {
+                sample(b,k=>{
                     if (path.gaps[k]) preceding=undefined;
-                    if (path.kind==='line' && k%stride && !path.gaps[k] && !path.gaps[k+1] && k!==band.nk-1) continue;
                     const i=k*band.nb+b, energy=band.energies[s][i]-reference.offset;
                     const current={x:x(path.positions[k]),energy};
                     if (preceding && !path.gaps[k] && Math.max(energy,preceding.energy)>=lo && Math.min(energy,preceding.energy)<=hi)
                         fragments.push('M'+xml(preceding.x)+' '+xml(y(preceding.energy))+'L'+xml(current.x)+' '+xml(y(energy)));
                     const a=projection?.weights[s][i]||0,bWeight=projection?.other?.weights[s][i]||0;
                     const weight=a+(projected?.pair?bWeight:0);
-                    if ((path.kind==='line' || k%stride===0) && energy>=lo && energy<=hi && (weight>0.001 || path.kind!=='line')) {
+                    if (energy>=lo && energy<=hi && (weight>0.001 || path.kind!=='line')) {
                         const r=weight>0.001 ? (1.0+3.1*Math.sqrt(Math.min(1,weight)))*ratio : 1.7*ratio;
                         dots.push('<circle cx="'+xml(current.x)+'" cy="'+xml(y(energy))+'" r="'+xml(r)+'"'+(projected?' fill="'+projected.shade(a,bWeight)+'"':'')+'/>');
                     }
                     preceding=current;
-                }
+                });
             }
             items.push('<path d="'+fragments.join('')+'" fill="none" stroke="'+shade+'" stroke-width="'+xml(stroke)+'"'+(s ? ' stroke-dasharray="5 3"' : '')+'/>',
                 '<g fill="'+shade+'" fill-opacity="'+(projected?'.95':'.65')+'">'+dots.join('')+'</g>');
         }
         if (model.bandOverlay) {
             const peer=model.bandOverlay;
-            const stride=Math.max(1,Math.ceil(peer.band.nk*peer.band.nb/115000));
             for (let s=0;s<peer.band.spin;s++) {
                 if (peer.band.spin===2 && style.spin!=='all' && style.spin!==spinName(s,peer.band.spin)) continue;
+                const sample=bandSampler(peer,s,lo,hi);
                 const shade=s ? '#a05db5' : '#267f70', dash=s ? '2 4' : '8 4', parts=[];
                 const spin=peer.band.spin===2 ? (s ? ' ↓' : ' ↑') : '';
                 caption.push({label:peer.label+spin,shade,dash:true});
                 for (let b=0;b<peer.band.nb;b++) {
                     let last;
-                    for (let k=0;k<peer.band.nk;k++) {
+                    sample(b,k=>{
                         if (peer.path.gaps[k]) last=undefined;
-                        if (k%stride && !peer.path.gaps[k] && !peer.path.gaps[k+1] && k!==peer.band.nk-1) continue;
                         const e=peer.band.energies[s][k*peer.band.nb+b]-peer.reference.offset;
                         const at=x(peer.path.positions[k]);
                         if (last && Math.max(e,last.e)>=lo && Math.min(e,last.e)<=hi)
                             parts.push('M'+xml(last.x)+' '+xml(y(last.e))+'L'+xml(at)+' '+xml(y(e)));
                         last={e,x:at};
-                    }
+                    });
                 }
                 items.push('<path d="'+parts.join('')+'" fill="none" stroke="'+shade+'" stroke-width="'+xml(stroke)+'"'+
                     ' stroke-dasharray="'+dash+'"/>');
@@ -209,15 +258,21 @@ export function electronicFigure(model,{width=1600,height=940,transparent=false}
             '<g clip-path="url(#ed)">');
         if (min<0) items.push(line(x(0),top,x(0),top+h,'#8ca0b8'));
         for (const row of dos) {
-            const parts=[],stride=Math.max(1,Math.ceil(row.energy.length/13000));
-            let prev;
-            for (let i=0;i<row.energy.length;i++) {
-                if (i%stride && i!==row.energy.length-1) continue;
-                const energy=row.energy[i]-dosOffset(row,model),value=dosValue(row,i);
+            const parts=[],offset=dosOffset(row,model),energyAt=i=>row.energy[i]-offset;
+            let first=0,end=row.energy.length,prev;
+            while (first<end && energyAt(first)<lo) first++;
+            while (end>first && energyAt(end-1)>hi) end--;
+            const draw=i=>{
+                const energy=energyAt(i),value=dosValue(row,i);
                 if (prev && energy>=lo && prev[1]<=hi)
                     parts.push('M'+xml(x(prev[0]))+' '+xml(y(prev[1]))+'L'+xml(x(value))+' '+xml(y(energy)));
                 prev=[value,energy];
-            }
+            };
+            // Keep one bracketing sample outside each edge for SVG clipping.
+            if (first) draw(first-1);
+            const span=end-first>13000 ? Math.ceil(4*(end-first)/13000) : 1;
+            sampleTrace(first,end,span,i=>dosValue(row,i),draw);
+            if (end<row.energy.length) draw(end);
             const fallback=row.spin==='down' && !row.caseIndex ? color(style.secondary,palette[1]) :
                 row.caseIndex ? palette[(row.caseIndex+1)%palette.length] : color(style.primary,palette[0]);
             const c=color(row.color,fallback);

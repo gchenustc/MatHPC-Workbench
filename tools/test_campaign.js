@@ -152,12 +152,67 @@ test('new folder only, verified script receipt, no silent submit, no repeat afte
     assert.equal(dispatchRecord(api,c),undefined);
     await assert.rejects(prepare(),matchCode('sent'));
     await assert.rejects(prepareDispatch(api,m,[b],signal),matchCode('sent'));
-    forgetDispatch(api,b);
+    assert.equal(await forgetDispatch(api,b,io.dispatchSnapshot(api,b),()=>true,signal),'cleared');
     setRun(async()=>{throw Error('disconnected');});
     await assert.rejects(dispatchCampaign(api,m,await prepareDispatch(api,m,[b],signal),{signal}),/disconnected/);
     assert.ok(dispatchRecord(api,b).uncertain);
     await assert.rejects(dispatchCampaign(api,m,snapshot,{signal}),matchCode('sent'));
     assert.equal(attempts.length,3);
+});
+test('reopened batch cannot clear an in-flight submission or a late positive receipt',async t=>{
+    for(const noLocks of [false,true]){
+        const {io,api,m,attempts,setRun}=await memoryDirectory();
+        if(noLocks && globalThis.navigator?.locks){
+            const prior=Object.getOwnPropertyDescriptor(globalThis,'navigator');
+            Object.defineProperty(globalThis,'navigator',{value:{},configurable:true});
+            t.after(()=>Object.defineProperty(globalThis,'navigator',prior));
+        }
+        const task=m.tasks[0],review=await io.prepareDispatch(api,m,[task],signal);
+        let release,started;
+        const sent=new Promise(resolve=>started=resolve);
+        setRun(()=>new Promise(resolve=>{release=resolve;started();}));
+        const running=io.dispatchCampaign(api,m,review,{signal});
+        await sent;
+        let seen,prompts=0;
+        const clear=()=>io.forgetDispatch(api,task,seen,()=>{prompts++;return true;},signal);
+        try{
+            seen=io.dispatchSnapshot(api,task);
+            assert.equal(await Promise.race([clear(),new Promise(resolve=>{
+                const timer=setTimeout(()=>resolve('queued'),1000);timer.unref();
+            })]),'busy');
+            assert.deepEqual(io.dispatchSnapshot(api,task),seen);
+        }finally{release({text:'Submitted batch job 306'});await running;}
+        assert.equal(await clear(),'changed');
+        assert.equal(await io.forgetDispatch(api,task,io.dispatchSnapshot(api,task),()=>true,signal),'changed');
+        assert.equal(prompts,0);
+        assert.equal(io.dispatchRecord(api,task).job,'306');
+        await assert.rejects(io.prepareDispatch(api,m,[task],signal),matchCode('sent'));
+        assert.equal(attempts.length,1);
+    }
+});
+test('explicit release binds to one uncertain attempt before and after confirmation, including legacy receipts',async()=>{
+    const {io,api,m,attempts,setRun}=await memoryDirectory();
+    const [a,b]=m.tasks,review=await io.prepareDispatch(api,m,[a],signal);
+    setRun(async()=>{throw Error('mock lost reply');});
+    await assert.rejects(io.dispatchCampaign(api,m,review,{signal}),/mock lost reply/);
+    const original=io.dispatchSnapshot(api,a);
+    const clear=(snapshot,approve=()=>true,s=signal)=>io.forgetDispatch(api,a,snapshot,approve,s);
+    assert.equal(await clear(original,()=>false),'cancelled');
+    assert.deepEqual(io.dispatchSnapshot(api,a),original);
+    assert.equal(await io.forgetDispatch(api,b,original,()=>true,signal),'changed');
+    const newer={...original.record,attempt:'another-request-same-millisecond'};
+    assert.equal(await clear(original,()=>{api.storage.setItem(original.key,JSON.stringify(newer));return true;}),'changed');
+    assert.equal(await clear(original),'changed');
+    assert.deepEqual(io.dispatchRecord(api,a),newer);
+    const legacy={uncertain:true,at:123};
+    api.storage.setItem(original.key,JSON.stringify(legacy));
+    const snapshot=io.dispatchSnapshot(api,a);
+    const closed=new AbortController();
+    assert.equal(await clear(snapshot,()=>{closed.abort();return true;},closed.signal),'cancelled');
+    assert.deepEqual(io.dispatchRecord(api,a),legacy);
+    assert.equal(await clear(snapshot),'cleared');
+    assert.equal(io.dispatchRecord(api,a),undefined);
+    assert.equal(attempts.length,1);
 });
 test('remote collection parses real static outputs and rejects altered, older, spliced and mismatched inputs',async()=>{
     const [{assessCampaign,digest}]=await load;

@@ -1,5 +1,6 @@
 import {cellFromParameters} from './vasp.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
+import {cross} from './periodic-distance.mjs';
 
 const elements=new Set('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og'.split(' '));
 const symbol=raw=>raw.charAt(0).toUpperCase()+raw.slice(1).toLowerCase();
@@ -171,7 +172,11 @@ export function writePdb(frame,{precision}={}) {
     if (cell) {
         const params=[...cell.map(hypot),angle(cell[1],cell[2]),angle(cell[0],cell[2]),angle(cell[0],cell[1])];
         const canonical=cellFromParameters(...params);
-        const transform=coordinateTransform(cell,frame.origin), target=coordinateTransform(canonical);
+        // CRYST1 uses a right-handed standard basis. Reversing all three source
+        // vectors preserves the lattice and all six cell parameters, so mapping
+        // the new fractional coordinates to that basis rotates, never mirrors.
+        const basis=dot(cross(cell[0],cell[1]),cell[2])<0 ? cell.map(v=>v.map(x=>-x)) : cell;
+        const transform=coordinateTransform(basis,frame.origin), target=coordinateTransform(canonical);
         position=atom=>target.toCartesian(transform.toFractional(atom.position));
         const [a,b,c,alpha,beta,gamma]=params;
         const record='CRYST1'+[a,b,c].map(value=>fixed(value,9,3)).join('')+

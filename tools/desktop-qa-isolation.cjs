@@ -141,8 +141,7 @@ function instrument(original,qa){
     text=text.replace(/^.*shell\.openExternal.*$/gm,'')
         .replace(/^.*(?:context\.win\.restore\(|context\.win\.show\(|win\.show\().*$/gm,'')
         .replace(/webPreferences:\s*\{/g,'webPreferences:{backgroundThrottling:false,');
-    text=text.replace('Math.round(newest)','Math.trunc(newest)')
-        .replace(/fs\.statSync\((p|html)\)\.mtimeMs/g,'Number(fs.statSync($1,{bigint:true}).mtimeNs/1000000n)');
+    // Exercise the same disk stamp as production; never correct it in the fixture.
     replace("            let body = '';",null,"            if(res.statusCode!==200){res.resume();resolve(null);return;}\n            let body = '';");
     replace('    if (ownedServer && serverProc && !serverProc.killed) {',null,
         '    if (ownedServer && serverProc && serverProc.exitCode==null && serverProc.signalCode==null && !serverProc.killed) {');

@@ -44,6 +44,18 @@ async function setup(t,{name='POSCAR',previous=file(),current=file(6)}={}) {
     return q;
 }
 
+test('POSCAR-derived.xyz uses XYZ metadata and only permits an XYZ previous-version copy',async t=>{
+    const previous=Buffer.from('2\nframe\nSi 0 0 0\nC 1 0 0\n'),current=Buffer.from('2\nframe\nSi 0 0 0\nC 0 1 0\n');
+    const q=await setup(t,{name:'POSCAR-derived.xyz',previous,current});
+    assert.match((await q.inspect()).error,/same format/i);
+    await q.absent();
+    q.copy=path.join(q.root,'previous.xyz');
+    assert.deepEqual(await q.inspect(),{inspected:true,saved:true});
+    assert.match(q.preview.detail,/Atoms \(first frame\): 2/);
+    assert.deepEqual(await fs.readFile(q.copy),previous);
+    await q.untouched();
+});
+
 test('a late name collision is never overwritten; a failed exclusive link never falls back to rename',async t=>{
     const q=await setup(t);
     q.io.rename=async()=>assert.fail('never use rename for a new copy');

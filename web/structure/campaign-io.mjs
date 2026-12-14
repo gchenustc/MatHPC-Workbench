@@ -54,14 +54,38 @@ export async function publishCampaign(api,plan,{signal,progress}){
     return folder;
 }
 const attemptKey=(api,task)=>'rdt.task.dispatch.v1:'+JSON.stringify([api.server,api.folder,task.id]);
-export function dispatchRecord(api,task){
-    const value=api.storage.getItem(attemptKey(api,task));
-    if(value==null)return;
-    try{const rec=JSON.parse(value);return rec && typeof rec==='object'?rec:{uncertain:true};}
-    catch{return {uncertain:true};}
+// The exact local record the user saw belongs to one task and one attempt.
+// Keep the raw value so that even unreadable legacy records can be compared.
+export function dispatchSnapshot(api,task){
+    const key=attemptKey(api,task),raw=api.storage.getItem(key);
+    if(raw==null)return;
+    let record;
+    try{record=JSON.parse(raw);}catch{}
+    if(!record || typeof record!=='object')record={uncertain:true};
+    return {key,raw,record};
 }
-export function forgetDispatch(api,task){
-    api.storage.removeItem(attemptKey(api,task));
+export function dispatchRecord(api,task){
+    return dispatchSnapshot(api,task)?.record;
+}
+// Without Web Locks, at least protect dialogs sharing this renderer.
+const inFlight=new Set();
+export async function forgetDispatch(api,task,seen,confirm,signal){
+    const key=attemptKey(api,task);
+    const matches=()=>{
+        const current=dispatchSnapshot(api,task);
+        return seen?.key===key && current?.raw===seen.raw && current?.record.uncertain===true && !current.record.job;
+    };
+    const clear=()=>{
+        if(signal.aborted)return 'cancelled';
+        if(!matches())return 'changed';
+        if(!confirm() || signal.aborted)return 'cancelled';
+        if(!matches())return 'changed';
+        api.storage.removeItem(key);
+        return 'cleared';
+    };
+    // A queued clear could run against a just-completed or a new attempt.
+    if(globalThis.navigator?.locks)return navigator.locks.request(key,{ifAvailable:true},lock=>lock?clear():'busy');
+    return inFlight.has(key)?'busy':clear();
 }
 async function fileDigest(api,name,signal,readText=false){
     if(!caseName(name))issue('manifest');
@@ -185,7 +209,7 @@ export async function dispatchCampaign(api,manifest,prepared,{signal,onResult}){
             signal.throwIfAborted();destination(api);
             const key=attemptKey(api,task);
             if(dispatchRecord(api,task))issue('sent');
-            api.storage.setItem(key,JSON.stringify({uncertain:true,at:Date.now()}));
+            api.storage.setItem(key,JSON.stringify({uncertain:true,at:Date.now(),attempt:crypto.randomUUID()}));
             // Never cancel an RPC that may already have issued sbatch/qsub.
             const result=await api.rpc('submitJob',{server:api.server,scheduler,directory:folder,path:api.join(folder,'run.sh'),hash});
             const job=recognizeSubmission(result.text,scheduler);
@@ -196,8 +220,13 @@ export async function dispatchCampaign(api,manifest,prepared,{signal,onResult}){
             recordCase(api.storage,api.server,api.folder,{...event,name:task.id});
             submitted.push(event);onResult?.(task,event);
         };
-        if(globalThis.navigator?.locks)await navigator.locks.request(attemptKey(api,task),{signal},run);
-        else await run();
+        const key=attemptKey(api,task);
+        if(globalThis.navigator?.locks)await navigator.locks.request(key,{signal},run);
+        else{
+            if(inFlight.has(key))issue('sent');
+            inFlight.add(key);
+            try{await run();}finally{inFlight.delete(key);}
+        }
     }
     return submitted;
 }

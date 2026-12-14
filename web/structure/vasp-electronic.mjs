@@ -113,8 +113,13 @@ function* outcarFermi() {
         if (/^\s*vasp\.\d/i.test(line) && runs++) {fermi=mode=lastLine=undefined;}
         const setting=/\bIBRION\s*=\s*(-?\d+)/.exec(line);
         if (setting) mode=Number(setting[1]);
-        const value=/^\s*(?:E-fermi|Fermi energy)\s*:\s*(\S+)/i.exec(line);
-        if (value && Number.isFinite(token(value[1]))) {fermi=token(value[1]);lastLine=lineno;}
+        const value=/^\s*(?:E-fermi|Fermi\s+energy)\s*:\s*(\S*)/i.exec(line);
+        if (value) {
+            // A damaged last record supersedes the previous value too.
+            const parsed=token(value[1]);
+            fermi=Number.isFinite(parsed) ? parsed : undefined;
+            lastLine=lineno;
+        }
     }
     return {fermi,mode,line:lastLine};
 }

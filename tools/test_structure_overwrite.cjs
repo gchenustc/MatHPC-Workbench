@@ -64,10 +64,10 @@ function fixture(t,lang='zh-CN') {
     state.restart=()=>{
         const handlers=new Map();
         delete require.cache[require.resolve('../electron/structure-recovery.js')];
-        const {replaceStructure}=require('../electron/structure-recovery.js');
+        const {replaceStructure,sameStructureFormat}=require('../electron/structure-recovery.js');
         vm.runInNewContext(handlerSource,{
             require,fs:{promises:io},path,Buffer,app:{getPath:key=>key==='userData'?profile:dir},
-            dialog,uiLanguage:lang,label:s=>s,validBatchName,replaceStructure,safeStorage,
+            dialog,uiLanguage:lang,label:s=>s,validBatchName,replaceStructure,sameStructureFormat,safeStorage,
             isAppFrame:()=>false,structureContext:()=>state.untrusted ? undefined : {win:owner},
             ipcMain:{handle:(channel,fn)=>handlers.set(channel,fn)}
         });
@@ -113,6 +113,31 @@ test('current frame: new save stays exclusive, picker cancel and native default 
     q.clean();
 });
 
+test('renderer routing and both native and remote replacement agree for derived names, aliases and archives',async()=>{
+    const {detectStructure}=await import('../web/structure/index.mjs');
+    const {sameStructureFormat}=require('../electron/structure-recovery.js');
+    const html=fs.readFileSync(path.join(__dirname,'../web/index.html'),'utf8');
+    const route=html.slice(html.indexOf('function structureReplacementName('),html.indexOf('async function saveStructureFile('));
+    const remote=vm.runInNewContext(route+'\nstructureReplacementName',{structureFormat:detectStructure});
+    const proposals={poscar:'frame.vasp',xyz:'frame.xyz',extxyz:'frame.extxyz',pdb:'frame.pdb',cif:'frame.cif','lammps-data':'frame.data'};
+    for(const [format,names,readOnly=false] of [
+        ['poscar',['XDATCAR-derived.vasp','XDATCAR-1.VASP','POSCAR','POSCAR.optimized','CONTCAR.final','Cu.poscar','run.contcar']],
+        ['xyz',['POSCAR-derived.xyz','CONTCAR-12.ExtXYZ','XDATCAR.xyz']],
+        ['pdb',['POSCAR-frame.pdb','XDATCAR.ENT']],['cif',['XDATCAR.cif','CONTCAR-2.CIF']],
+        ['lammps-data',['POSCAR-derived.data','dump.2.data']],['lammps-data',['POSCAR.lmp','CONTCAR.lammps','data.sample'],true],
+        ['xdatcar',['XDATCAR','XDATCAR.large','XDATCAR_2025','POSCAR.xdatcar'],true],
+        ['lammps-dump',['dump.production','POSCAR.dump','CONTCAR.lammpstrj'],true],
+        ['', ['ordinary.txt','XDATCAR.gz','POSCAR.bz2','CONTCAR.xz','dump.zip','POSCAR.zst','POSCAR.7z'],true]
+    ]) for(const name of names){
+        assert.equal(detectStructure('/fixture/'+name),format,name);
+        for(const [kind,file] of Object.entries(proposals)){
+            const canReplace=!readOnly && format===(kind==='extxyz'?'xyz':kind);
+            assert.equal(sameStructureFormat(file,name),canReplace,'native '+file+' to '+name);
+            assert.equal(remote(kind,name),canReplace,'remote '+file+' to '+name);
+        }
+    }
+});
+
 test('explicit English confirmation replaces same-format aliases through a staged rename',async t=>{
     const q=fixture(t,'en');
     q.answer=1;
@@ -149,7 +174,7 @@ test('no implicit replace for old clients, untrusted requests, analyses, archive
     for (const options of [null,{}, {allowReplace:'true'}, {allowReplace:1}]) assert.ok((await q.save('frame.vasp',options)).error);
     for (const proposal of ['curve.dat','chart.svg','a.pdf','map.cube','case.zip','frame.png','cp2k.inp','../file.vasp'])
         assert.ok((await q.save(proposal)).error);
-    for (const dest of ['notes.txt','XDATCAR','other.cif','program.exe']) {
+    for (const dest of ['notes.txt','XDATCAR','other.cif','program.exe','POSCAR-derived.xyz','POSCAR-1.cif','CONTCAR.final.gz','POSCAR.xdatcar']) {
         q.target=path.join(q.dir,dest);q.write();
         assert.ok((await q.save()).error);
         assert.equal(q.content(),'old frame\n');

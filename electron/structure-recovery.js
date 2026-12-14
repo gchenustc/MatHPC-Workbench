@@ -308,12 +308,21 @@ function structureKind(file,output=false) {
     const name=path.basename(file);
     if (!validBatchName(name) || /[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(name)) return;
     const suffix=path.extname(name).toLowerCase(),kind=knownSuffix.get(suffix);
+    // A generated POSCAR-derived.xyz is XYZ, not POSCAR. Keep the native
+    // write allowlist narrower than the reader: no trajectory or archive.
+    if (kind) return kind;
+    if (/^\.(?:xdatcar|lammpstrj|dump|lmp|lammps|gz|bz2|xz|zip|zst|7z)$/.test(suffix)) return;
     if (/^(?:POSCAR|CONTCAR)(?:[._-].+)?$/i.test(name)) {
         // Never extend the native picker into a way to publish POSCAR.cmd, etc.
-        if (output && suffix && kind!=='poscar') return;
+        if (output && suffix) return;
         return 'poscar';
     }
-    return kind;
+}
+function sameStructureFormat(name,target) {
+    // Only extensions actually emitted by the single-frame exporter may opt
+    // into replacement. Reading a known alias does not authorize writing it.
+    const suffix=path.extname(name).toLowerCase();
+    return /^\.(?:vasp|xyz|extxyz|pdb|cif|data)$/.test(suffix) && knownSuffix.get(suffix)===structureKind(target);
 }
 function summaryText(text,label,bytes,digest,meta) {
     const lines=[label+' · '+bytes.length+text(' 字节',' bytes'),'SHA-256: '+digest];
@@ -460,4 +469,4 @@ async function inspectStructure({fs,profile,storage,owner,dialog,text,target}) {
         pending.delete(slot);
     }
 }
-module.exports={replaceStructure,inspectStructure};
+module.exports={replaceStructure,inspectStructure,sameStructureFormat};

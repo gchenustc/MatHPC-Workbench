@@ -52,6 +52,30 @@ module.exports=async function newStructure({cdp,f,wait,nav,assert,click}){
     await cdp.eval('window.confirm=()=>true');
     await click('#sidebar [data-nav=local]');
     await wait('explicitly discarded copy returns to Local','!!document.querySelector("#localStructureTools")');
+
+    // The toolbar close path has its own disposal lifecycle. Cancel must
+    // leave the same live editor, not a blank page or a newly loaded copy.
+    await click('#localStructureTools');
+    await wait('reopen structure hub','!!document.querySelector("#localStructureHub[open] #localNewStructure")');
+    await click('#localNewStructure');
+    await wait('second structure dialog',has('[name=template]'));
+    await change('[name=template]','fcc');
+    await wait('open another unsaved copy','!document.querySelector('+JSON.stringify(action('open'))+')?.disabled && !document.querySelector('+JSON.stringify(action('open'))+')?.hidden');
+    await click(action('open'));
+    const close='[data-action=close-workbench]';
+    await wait('second FCC editor','!!document.querySelector(".swb-canvas") && document.querySelector(".swb-frame-label")?.textContent.includes("4")');
+    await cdp.eval('window.exitWarning=0; window.editorCanvas=document.querySelector(".swb-canvas"); window.confirm=()=>{window.exitWarning++;return false}');
+    await click(close);
+    await wait('canceled close re-enabled','window.exitWarning===1 && !!document.querySelector("[data-action=close-workbench]:enabled")');
+    assert.ok(await cdp.eval('window.editorCanvas.isConnected && window.editorCanvas===document.querySelector(".swb-canvas")'));
+    assert.ok(await cdp.eval('document.querySelector(".swb-frame-label")?.textContent.includes("4")'));
+    await cdp.eval('window.confirm=()=>{window.exitWarning++;return true}');
+    await click(close);
+    await wait('accepted toolbar close returns to Local','!!document.querySelector("#localStructureTools")');
+    assert.equal(await cdp.eval('window.exitWarning'),2);
+    assert.ok(await cdp.eval('!window.editorCanvas.isConnected && !document.querySelector(".swb-canvas")'));
+    assert.equal(await cdp.eval('window.newStructureExports.length'),3);
+    console.log('PASS toolbar close: cancel retains the exact unsaved FCC editor; retry and explicit discard unmount it.');
     assert.equal(f.calls.slice(start).some(x=>x.args?.server),false);
     assert.deepEqual(f.unexpected,[]);
     assert.deepEqual(cdp.errors,[]);

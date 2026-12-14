@@ -392,6 +392,9 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         if (info.sampling?.kind==='line') throw Error('该参考文件对应高对称路径。请选择 k 点网格的输出。');
         if (info.settings?.mode===0) throw Error('该参考文件来自分子动力学。请选择静态电子结构输出。');
         const data=await load(/^OUTCAR/i.test(base(path))?'fermi':'dos-fermi',path,signal,progress);
+        if (!Number.isFinite(data.fermi) && data.line) throw Error(path+tr(
+            ' · 第 '+data.line+' 行：最后一条费米能记录无效，未自动使用较早的数值。',
+            ' · Line '+data.line+': invalid last Fermi energy record. No earlier value was used automatically.'));
         if (!Number.isFinite(data.fermi)) throw Error('参考文件没有可用的费米能。');
         if (data.mode===0) throw Error('该 OUTCAR 属于分子动力学。请选择用于电子结构的静态参考。');
         return {path,kind:'fermi',offset:data.fermi,source:path+(data.line ? ' · 第 '+data.line+' 行' : ''),

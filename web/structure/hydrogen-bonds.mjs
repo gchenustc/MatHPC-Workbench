@@ -1,4 +1,5 @@
 import {add,dot,sub,isAngstrom,knownPeriodicAxes,nearestImageSolver,imagesWithinSolver,nearbyPairs} from './visual/bonds.mjs';
+import {continuityPlan} from './trajectory-continuity.mjs';
 
 export const hydrogenDefaults={donors:['N','O','F'],acceptors:['N','O','F'],dh:1.25,ha:2.5,da:3.5,angle:135,periodic:true};
 const finite=Number.isFinite;
@@ -75,16 +76,26 @@ export function findHydrogenBonds(frame,options=hydrogenDefaults,{limit=24000}={
   return {bonds,ambiguous,periodic:axes,truncated};
 }
 
-export async function hydrogenBondStats(read,options,{start,end,stride,assumeOrder,signal,onProgress}) {
+export async function hydrogenBondStats(read,options,{start,end,stride,assumeOrder,signal,onProgress,segments}) {
   if (![start,end,stride].every(Number.isSafeInteger) || start<0 || end<start || stride<1) throw Error('请选择有效的轨迹帧范围。');
   const n=Math.floor((end-start)/stride)+1;
   if (n>20000) throw Error('每批最多统计 20,000 个采样帧。');
   const histories=[],summary=new Map();
-  let first,identity,clockReset=false,previous,deadline=performance.now()+25;
-  for (let frameIndex=start;frameIndex<=end;frameIndex+=stride) {
+  const lastSample=start+(n-1)*stride;
+  const continuity=continuityPlan({start,end:lastSample,stride,segments});
+  let first,identity,reset=false,segment=1,deadline=performance.now()+25;
+  for (let frameIndex=start;frameIndex<=lastSample;frameIndex+=continuity.inspectGaps?1:stride) {
     signal?.throwIfAborted();
     const frame=await read(frameIndex);
     signal?.throwIfAborted();
+    if (continuity.observe(frame,frameIndex)) reset=true;
+    if ((frameIndex-start)%stride!==0) {
+      if (performance.now()>=deadline) {
+        await new Promise(resolve=>setTimeout(resolve,0));deadline=performance.now()+25;
+      }
+      continue;
+    }
+    if (reset) segment++;
     if (!first) {
       first=frame;
       identity=first.explicitIds && new Map(first.atoms.map(atom=>[String(atom.id),[atom.element,atom.label]]));
@@ -103,8 +114,6 @@ export async function hydrogenBondStats(read,options,{start,end,stride,assumeOrd
       const key=keyFor(bond);
       if (!seen.has(key) || seen.get(key).ha>bond.ha) seen.set(key,bond);
     }
-    const reset=Number.isSafeInteger(previous) && Number.isSafeInteger(frame.step) && frame.step<=previous;
-    clockReset ||= reset;previous=frame.step;
     for (const [key,bond] of seen) {
       let stats=summary.get(key);
       if (!stats) {
@@ -115,7 +124,9 @@ export async function hydrogenBondStats(read,options,{start,end,stride,assumeOrd
       stats.streak=!reset && frameIndex-stats.last===stride ? stats.streak+1 : 1;
       stats.longest=Math.max(stats.longest,stats.streak);stats.last=frameIndex;
     }
-    histories.push({frame:frameIndex+1,step:frame.step,bonds:result.bonds.length,triplets:seen.size,ambiguous:result.ambiguous});
+    histories.push({frame:frameIndex+1,step:frame.step,bonds:result.bonds.length,triplets:seen.size,ambiguous:result.ambiguous,
+      segment,breakBefore:reset});
+    reset=false;
     if (performance.now()>=deadline || histories.length===n) {
       onProgress?.(histories.length,n);
       await new Promise(resolve=>setTimeout(resolve,0));deadline=performance.now()+25;
@@ -124,7 +135,7 @@ export async function hydrogenBondStats(read,options,{start,end,stride,assumeOrd
   signal?.throwIfAborted();
   const occupancy=[...summary.values()].sort((a,b)=>b.frames-a.frames).map(item=>({...item,ha:item.ha/item.frames,
     angle:item.angle/item.frames,percent:100*item.frames/n}));
-  return {histories,occupancy,clockReset,stride};
+  return {histories,occupancy,clockReset:segment>1,stride};
 }
 
 export function hydrogenBondsDat({bonds,history,settings}) {
@@ -137,8 +148,9 @@ export function hydrogenBondsDat({bonds,history,settings}) {
     '# excluded_acceptor_ids '+(settings.exclude ?? []).join(',')];
   if (history) {
     lines.push('# sampled_frames '+history.histories.length+' stride '+history.stride,
-      'frame\toriginal_step\tcontacts\tunique_triplets\tambiguous_donors');
-    for (const row of history.histories) lines.push([row.frame,row.step,row.bonds,row.triplets,row.ambiguous].join('\t'));
+      '# Occupancy and means pool all sampled frames. Longest runs never cross a sampled segment boundary.',
+      'frame\toriginal_step\tcontacts\tunique_triplets\tambiguous_donors\tsampled_segment');
+    for (const row of history.histories) lines.push([row.frame,row.step,row.bonds,row.triplets,row.ambiguous,row.segment].join('\t'));
     lines.push('',[...titles,'sampled_frames_present','occupancy_percent','mean_H_A_A','mean_angle_deg','longest_sample_run'].join('\t'));
     for (const row of history.occupancy)
       lines.push([...labels(row.bond),row.frames,fmt(row.percent),fmt(row.ha),fmt(row.angle),row.longest].join('\t'));

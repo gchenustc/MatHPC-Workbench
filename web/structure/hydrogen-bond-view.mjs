@@ -5,7 +5,7 @@ import {paintOutcarPlot,plotColors} from './vasp-output-plot.mjs';
 const fmt=n=>Number(n.toPrecision(6));
 const elements=value=>[...new Set(value.split(/[\s,，]+/).filter(Boolean).map(symbol=>elementStyle(symbol).symbol))];
 
-export function mountHydrogenBonds({doc,el,button,field,input,help,frame,available,trajectory,read,save,onDisplay,focus,center}) {
+export function mountHydrogenBonds({doc,el,button,field,input,help,frame,available,trajectory,read,save,onDisplay,focus,center,getSegments}) {
   const panel=el('details','swb-tool-card'), display=input('checkbox'), periodic=input('checkbox',{checked:true});
   const control=(value,max,min=.1)=>input('number',{value,max,min,step:'any'});
   const donor=input('text',{value:'N O F'}),acceptor=input('text',{value:'N O F'}),exclude=input('text',{placeholder:'用空格分隔'});
@@ -60,7 +60,7 @@ export function mountHydrogenBonds({doc,el,button,field,input,help,frame,availab
     if (!history || !panel.open || !trajectoryControls.open) return;
     paintOutcarPlot(plot,{rows:history.histories,axis:{label:'原始帧序号',value:row=>row.frame},curves:[
       {unit:'氢键数',color:plotColors[0],value:row=>row.bonds},{unit:'氢键数',color:plotColors[1],value:row=>row.triplets}],
-      breakBefore:()=>false});
+      breakBefore:row=>row.breakBefore});
   }
   const observer=trajectory ? new doc.defaultView.ResizeObserver(drawHistory) : undefined;
   observer?.observe(plot);
@@ -121,11 +121,12 @@ export function mountHydrogenBonds({doc,el,button,field,input,help,frame,availab
       const start=from.valueAsNumber-1,end=(last.value ? last.valueAsNumber : available())-1;
       if (end>=available()) throw Error('结束帧尚未索引。');
       history=await hydrogenBondStats(read,settings(),{start,end,stride:stride.valueAsNumber,assumeOrder:ordered.checked,signal,
+        segments:await getSegments?.(),
         onProgress:(done,n)=>{progress.max=n;progress.value=done;}});
       if (disposed || signal.aborted) return;
       trajectoryStatus.textContent=history.histories.length+' 个采样帧 · '+history.occupancy.length+
         ' 组独立三元组。'+
-        (history.clockReset ? ' 步号回退处重新计算连续占据。' : '');
+        (history.clockReset ? ' 占据率和均值合并统计，最长连续占据只按各段内的采样帧计算。' : '');
       showOccupancy(history.occupancy);
       legend.hidden=plot.hidden=false;drawHistory();
     } catch(error) {if (!disposed) trajectoryStatus.textContent=error.message;}

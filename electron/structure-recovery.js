@@ -245,4 +245,219 @@ async function replaceStructure({fs,profile,storage,owner,dialog,text,target,con
         pending.delete(slot);
     }
 }
-module.exports={replaceStructure};
+
+// The previous version is plaintext only in this native operation. The parser
+// runs off the UI thread, with bounded input, time and memory. Nothing from a
+// filename, title, comment, warning or parser error is used as scientific data.
+const SUMMARY_LIMIT = 1024 * 1024;
+const {Worker,isMainThread,parentPort,workerData}=require('node:worker_threads');
+async function parseSummaries([kind,...files]) {
+    const {pathToFileURL}=require('node:url');
+    const root=path.resolve(__dirname,'..');
+    const base=path.join(root,require('node:fs').existsSync(path.join(root,'runtime')) ? 'runtime' : '','web','structure');
+    const moduleFor=name=>import(pathToFileURL(path.join(base,name)).href);
+    const [{parseStructure},{normalizeElementSymbol}]=await Promise.all([moduleFor('index.mjs'),moduleFor('md.mjs')]);
+    return files.map(bytes=>{
+        if (!bytes) return null;
+        try {
+            const source=parseStructure(new TextDecoder('utf-8',{fatal:true}).decode(bytes),kind);
+            // Do not call a partial trajectory complete. PDB alternative sites
+            // are also not a count of every record in the input.
+            if (!Number.isSafeInteger(source.count) || source.count<1 ||
+                source.warnings?.some(w=>/incomplete|未闭合|已跳过|替代构象/i.test(w))) return null;
+            const frame=source.getFrame(0);
+            if (!frame?.atoms?.length) return null;
+            const elements=new Map();
+            for (const atom of frame.atoms) {
+                const symbol=normalizeElementSymbol(atom.element);
+                if (!symbol) {elements.clear();break;}
+                elements.set(symbol,(elements.get(symbol)||0)+1);
+            }
+            const lengths=frame.units==='angstrom' && frame.cell?.length===3 ?
+                frame.cell.map(row=>Math.hypot(...row)) : null;
+            return {frames:source.count,atoms:frame.atoms.length,
+                elements:elements.size ? [...elements].map(([s,n])=>s+': '+n).join(', ') : null,
+                lengths:lengths?.every(n=>Number.isFinite(n) && n>0) ? lengths.map(n=>+n.toPrecision(8)).join(', ') : null};
+        } catch {return null;}
+    });
+}
+if (!isMainThread && workerData?.job==='local-structure-comparison') {
+    parseSummaries(workerData.input).then(rows=>parentPort.postMessage(rows),()=>parentPort.postMessage(null));
+}
+async function summaries(kind,files) {
+    const parts=files.map(bytes=>bytes.length<=SUMMARY_LIMIT ? bytes : null);
+    if (!parts.some(Boolean)) return [];
+    try {
+        const worker=new Worker(__filename,{workerData:{job:'local-structure-comparison',input:[kind,...parts]},
+            resourceLimits:{maxOldGenerationSizeMb:96,maxYoungGenerationSizeMb:16}});
+        return await new Promise(resolve=>{
+            const timer=setTimeout(()=>finish(),4000);
+            function finish(result) {
+                clearTimeout(timer);
+                resolve(Array.isArray(result) ? result : []);
+            }
+            worker.once('message',finish);
+            worker.once('error',()=>finish());
+            worker.once('exit',()=>finish());
+        }).finally(()=>worker.terminate().catch(()=>{}));
+    } catch {return [];}
+}
+const knownSuffix = new Map([['.vasp','poscar'],['.poscar','poscar'],['.contcar','poscar'],
+    ['.xyz','xyz'],['.extxyz','xyz'],['.pdb','pdb'],['.ent','pdb'],['.cif','cif'],['.data','lammps-data']]);
+function structureKind(file,output=false) {
+    const name=path.basename(file);
+    if (!validBatchName(name) || /[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(name)) return;
+    const suffix=path.extname(name).toLowerCase(),kind=knownSuffix.get(suffix);
+    if (/^(?:POSCAR|CONTCAR)(?:[._-].+)?$/i.test(name)) {
+        // Never extend the native picker into a way to publish POSCAR.cmd, etc.
+        if (output && suffix && kind!=='poscar') return;
+        return 'poscar';
+    }
+    return kind;
+}
+function summaryText(text,label,bytes,digest,meta) {
+    const lines=[label+' · '+bytes.length+text(' 字节',' bytes'),'SHA-256: '+digest];
+    if (meta) {
+        lines.push(text('帧数：','Frames: ')+meta.frames+' · '+text('首帧原子数：','Atoms (first frame): ')+meta.atoms,
+            text('首帧元素：','Elements (first frame): ')+(meta.elements || text('未核实','unverified')),
+            text('首帧晶胞长度 a, b, c：','Cell lengths a, b, c (first frame): ')+
+                (meta.lengths ? meta.lengths+' Å' : text('未核实','unverified')));
+    } else lines.push(bytes.length>SUMMARY_LIMIT ?
+        text('文件超过 1 MiB，仅核对字节与摘要。','Over 1 MiB. Only size and digest were checked.') :
+        text('结构字段未核实，仅核对字节与摘要。','Structure fields unverified. Only size and digest were checked.'));
+    return lines.join('\n');
+}
+
+function localAbsolute(file) {
+    return typeof file==='string' && path.isAbsolute(file) && path.resolve(file)===file &&
+        (process.platform!=='win32' || /^[a-z]:\\/i.test(file)) &&
+        !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(file);
+}
+function outsideProfile(profile,file) {
+    const relative=path.relative(identity(profile),identity(file));
+    return path.isAbsolute(relative) || relative==='..' || relative.startsWith('..'+path.sep);
+}
+async function inspectStructure({fs,profile,storage,owner,dialog,text,target}) {
+    const cancel={cancelled:true},kind=localAbsolute(target) && structureKind(target);
+    const unavailable=text('找不到匹配的上一版。请核对原路径、文件和本机账户。','No matching previous version. Check the original path, file and local account.');
+    if (!kind || !validTarget(path.basename(target)) || !outsideProfile(profile,target)) return {error:unavailable};
+    const slot=hash(identity(target));
+    if (pending.has(slot)) return {error:text('此文件正在等待确认。','Another operation is pending for this file.')};
+    pending.add(slot);
+    const protectedHere=()=>storage?.isEncryptionAvailable() && (process.platform!=='linux' ||
+        ![undefined,'unknown','basic_text'].includes(storage.getSelectedStorageBackend?.()));
+    const drift=text('文件或上一版已变化，请重新比较。','The file or its previous version changed. Compare again.');
+    const collision=text('请选择同格式的新文件名。不会覆盖任何已有文件。','Choose a new name in the same format. Existing files will not be replaced.');
+    const failed=text('无法安全另存上一版，请检查目标目录和权限。','Could not safely save a copy. Check the folder and permissions.');
+    let reason=unavailable,current,previous,tmp,tmpStat,staged,stagedStat,published=false;
+    try {
+        if (owner.isDestroyed()) return cancel;
+        if (!protectedHere()) return {error:unavailable};
+        current=await readExact(fs,target,await statOf(fs,target),LIMIT);
+        const id=version(current),store=await storeFor(fs,profile,slot,false);
+        previous=await store.load(id,storage);
+        // store.load().digest fingerprints the sealed record, not the file the user will receive.
+        const previousHash=hash(previous.bytes);
+        async function unchangedPair(checkBytes=false) {
+            await store.verify();
+            if (!protectedHere() || !unchanged(current.stat,await statOf(fs,target)) ||
+                !unchanged(previous.stat,await statOf(fs,store.file(id)))) throw Error('Changed');
+            if (checkBytes) {
+                const input=await readExact(fs,target,current.stat,LIMIT);
+                input.bytes.fill(0);
+                if (input.digest!==current.digest) throw Error('Changed');
+                const record=await store.load(id,storage);
+                try {
+                    if (record.digest!==previous.digest || !unchanged(previous.stat,record.stat) ||
+                        hash(record.bytes)!==previousHash) throw Error('Changed');
+                } finally {record.bytes.fill(0);}
+            }
+        }
+        const [now,prior]=await summaries(kind,[current.bytes,previous.bytes]);
+        reason=drift;
+        await unchangedPair();
+        if (owner.isDestroyed()) return cancel;
+        const choice=await dialog.showMessageBox(owner,{
+            type:'info',defaultId:0,cancelId:0,noLink:true,
+            title:text('比较本机上一版','Compare previous local version'),
+            message:current.digest===previousHash ? text('两版文件内容相同','The files are identical') :
+                text('两版文件内容不同','The files differ'),
+            detail:[target,summaryText(text,text('当前文件','Current file'),current.bytes,current.digest,now),
+                summaryText(text,text('上一版','Previous version'),previous.bytes,previousHash,prior),
+                text('另存会写出未加密的独立副本，不会替换当前文件或备份。','Save a separate, unencrypted copy without changing the current file or backup.')].join('\n\n'),
+            buttons:[text('关闭','Close'),text('上一版另存为…','Save previous version as…')]
+        });
+        if (owner.isDestroyed()) return cancel;
+        if (choice.response!==1) return {inspected:true};
+        await unchangedPair();
+        const ext=path.extname(target),base=path.basename(target,ext).slice(0,120);
+        const suffix=knownSuffix.get(ext.toLowerCase())===kind ? ext : '.vasp';
+        reason=failed;
+        const save=await dialog.showSaveDialog(owner,{
+            title:text('上一版另存为新文件','Save previous version as a new file'),
+            defaultPath:path.join(path.dirname(target),'previous-'+base+suffix),
+            properties:['dontAddToRecent']
+        });
+        if (save.canceled || !save.filePath || owner.isDestroyed()) return cancel;
+        const output=save.filePath;
+        if (!localAbsolute(output) || identity(output)===identity(target) || !outsideProfile(profile,output) ||
+            structureKind(output,true)!==kind) return {error:collision};
+        const dir=path.dirname(output),dirStat=await statOf(fs,dir);
+        if (!dirStat.isDirectory() || dirStat.isSymbolicLink() || !await canonical(fs,dir)) return {error:failed};
+        try {await statOf(fs,output);return {error:collision};} catch(e) {if (e.code!=='ENOENT') throw e;}
+        reason=drift;
+        await unchangedPair(true);
+        if (owner.isDestroyed()) return cancel;
+        reason=failed;
+        tmp=await fs.mkdtemp(path.join(dir,'.rdt-structure-'));
+        tmpStat=await statOf(fs,tmp);
+        if (!tmpStat.isDirectory() || tmpStat.isSymbolicLink() || !await canonical(fs,tmp) ||
+            !sameNode(dirStat,await statOf(fs,dir))) return {error:failed};
+        staged=path.join(tmp,'content');
+        const handle=await fs.open(staged,'wx',0o600);
+        try {
+            stagedStat=await handle.stat({bigint:true});
+            if (!stagedStat.isFile() || stagedStat.nlink!==1n || !unchanged(stagedStat,await statOf(fs,staged))) throw Error('Unsafe output');
+            await handle.writeFile(previous.bytes);
+            await handle.sync();
+            stagedStat=await handle.stat({bigint:true});
+        } finally {await handle.close();}
+        const check=await readExact(fs,staged,stagedStat,LIMIT);
+        check.bytes.fill(0);
+        if (check.digest!==previousHash) return {error:failed};
+        reason=drift;
+        await unchangedPair(true);
+        reason=failed;
+        if (!sameNode(dirStat,await statOf(fs,dir)) || !sameNode(tmpStat,await statOf(fs,tmp)) ||
+            !await canonical(fs,tmp) || !unchanged(stagedStat,await statOf(fs,staged))) return {error:failed};
+        reason=drift;
+        await unchangedPair();
+        if (owner.isDestroyed()) return cancel;
+        reason=failed;
+        // Never rename over a late arrival. Filesystems without exclusive linking fail closed.
+        try {await fs.link(staged,output);} catch(e) {if (e.code==='EEXIST') return {error:collision}; throw e;}
+        published=true;
+        if (!sameNode(stagedStat,await statOf(fs,output)) || !sameNode(tmpStat,await statOf(fs,tmp)) ||
+            !sameNode(stagedStat,await statOf(fs,staged))) throw Error('Publication changed');
+        await fs.unlink(staged);
+        staged=undefined;
+        const finalStat=await statOf(fs,output);
+        if (!sameNode(stagedStat,finalStat)) throw Error('Publication changed');
+        const saved=await readExact(fs,output,finalStat,LIMIT);
+        saved.bytes.fill(0);
+        if (saved.digest!==previousHash) throw Error('Publication changed');
+        return {inspected:true,saved:true};
+    } catch {
+        return {error:published ? text('已创建新文件，但未能核实结果，请检查另存位置。','A new file was created, but verification failed. Check the destination.') : reason};
+    } finally {
+        current?.bytes.fill(0);
+        previous?.bytes.fill(0);
+        if (tmpStat?.isDirectory() && await statOf(fs,tmp).then(s=>sameNode(s,tmpStat)).catch(()=>false)) {
+            if (staged && stagedStat && await statOf(fs,staged).then(s=>sameNode(s,stagedStat)).catch(()=>false))
+                await fs.unlink(staged).catch(()=>{});
+            await fs.rmdir(tmp).catch(()=>{});
+        }
+        pending.delete(slot);
+    }
+}
+module.exports={replaceStructure,inspectStructure};

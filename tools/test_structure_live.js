@@ -753,6 +753,9 @@ async function exercise(cdp, f) {
     if (process.env.RDT_SELECTION_VISIBILITY_HISTORY_ONLY==='1') return require('./selection-visibility-history-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_VIEW_CUBE_ONLY==='1') return require('./view-cube-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_STYLE_CUTOFF_ONLY==='1') return require('./style-cutoff-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field});
+    if (process.env.RDT_PINNED_MEASUREMENTS_ONLY==='1') return require('./pinned-measurements-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
+    if (process.env.RDT_BATCH_AUDIT_ONLY==='1') return require('./batch-audit-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,sid,screenshot,source,listing,openSource,frame});
+    if (process.env.RDT_PREVIOUS_INSPECTION_ONLY==='1') return require('./previous-inspection-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,source,sid,listing,openSource,frame});
     if (process.env.RDT_STRUCTURE_RECOVERY_ONLY==='1') return require('./structure-recovery-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,source,sid,listing,openSource,frame});
     if (process.env.RDT_DIRECTED_VIEWS_ONLY==='1') return require('./directed-views-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_STRUCTURE_AXIS_ROTATION_ONLY==='1') return require('./structure-axis-rotation-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});

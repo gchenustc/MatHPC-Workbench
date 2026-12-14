@@ -27,13 +27,25 @@ export function openBatchJournal(win) {
         start(key,plan) {
             return access('readwrite',(plans,outcomes) => {
                 const previous = plans.get(key);
-                previous.onsuccess = () => {
-                    if (previous.result?.id && previous.result.id !== plan.id) {
-                        const cursor = outcomes.index('job').openKeyCursor(previous.result.id);
-                        cursor.onsuccess = () => {
-                            if (!cursor.result) return;
-                            outcomes.delete(cursor.result.primaryKey); cursor.result.continue();
-                        };
+                // Preserve the last local proof across a newer remote export,
+                // without duplicating large plans or changing the resume key.
+                const localKey=['local',key], archived=plans.get(localKey);
+                const retire=old=>{
+                    if (!old?.id || old.id===plan.id) return;
+                    const cursor=outcomes.index('job').openKeyCursor(old.id);
+                    cursor.onsuccess=()=>{
+                        if (!cursor.result) return;
+                        outcomes.delete(cursor.result.primaryKey);cursor.result.continue();
+                    };
+                };
+                archived.onsuccess = () => {
+                    if (previous.result?.destination==='local' && plan.destination==='remote') {
+                        retire(archived.result);plans.put(previous.result,localKey);
+                    } else {
+                        retire(previous.result);
+                        if (plan.destination==='local' && archived.result) {
+                            retire(archived.result);plans.delete(localKey);
+                        }
                     }
                     plans.put(plan,key);
                 };
@@ -49,14 +61,19 @@ export function openBatchJournal(win) {
                 };
             });
         },
-        load(key) {
+        load(key,localOnly=false) {
             return access('readonly',(plans,outcomes,set) => {
-                const entry = plans.get(key);
-                entry.onsuccess = () => {
-                    const plan = entry.result;
+                function fetch(plan) {
                     if (!plan) { set(null); return; }
                     const records = outcomes.index('job').getAll(plan.id);
                     records.onsuccess = () => set({plan,records:records.result});
+                }
+                const entry = plans.get(key);
+                entry.onsuccess = () => {
+                    if (localOnly && entry.result?.destination!=='local') {
+                        const archived=plans.get(['local',key]);
+                        archived.onsuccess=()=>fetch(archived.result);
+                    } else fetch(entry.result);
                 };
             });
         }

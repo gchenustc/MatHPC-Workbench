@@ -1095,6 +1095,35 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
         ctx.beginPath(); ctx.arc(p.x, p.y, radius(p, atoms[pick.index]) + 4, 0, 2 * Math.PI); ctx.stroke();
       }
     }
+    // Pinned readings are UI annotations only. Never add hit targets, change
+    // Fit bounds, or feed them to offscreen, vector or movie rendering.
+    if (live && options.pinnedMeasurements?.length) {
+      const palette=light ? ['#006655','#712bb1','#9f3505','#1748a7'] : ['#61ebd3','#dfbaff','#ffb170','#9bcaff'];
+      const occupied=[];
+      ctx.save();ctx.font='600 12px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+      for (const {points,label,number} of options.pinnedMeasurements) {
+        const path=points.map(project);
+        if (!path.every(projectable)) continue;
+        const color=palette[(number-1)%palette.length];
+        ctx.lineWidth=2;ctx.strokeStyle=color;ctx.setLineDash([6,4]);
+        for (let i=1;i<path.length;i++) line(path[i-1],path[i]);
+        ctx.setLineDash([]);
+        const first=path[Math.floor((path.length-1)/2)],last=path[Math.floor(path.length/2)];
+        const mx=(first.x+last.x)/2,my=(first.y+last.y)/2;
+        if (mx<0 || mx>w || my<0 || my>h) continue;
+        const half=Math.min(w/2,ctx.measureText(label).width/2+6),x=clamp(mx,half,w-half);
+        for (const offset of [-21,21,-43,43,-65,65]) {
+          const y=my+offset;
+          if (y<10 || y>h-10 || occupied.some(r=>Math.abs(r.y-y)<21 && Math.abs(r.x-x)<half+r.half+2)) continue;
+          occupied.push({x,y,half});
+          ctx.fillStyle=light?'#ffffffed':'#101a2aee';
+          ctx.fillRect(x-half,y-10,half*2,20);
+          ctx.fillStyle=color;ctx.fillText(label,x,y,w-4);
+          break;
+        }
+      }
+      ctx.restore();
+    }
     const markedPoints = marks.map(project);
     ctx.strokeStyle = '#fde68a'; ctx.fillStyle = '#fff0a9'; ctx.lineWidth = 2;
     ctx.font = 'bold 13px system-ui';

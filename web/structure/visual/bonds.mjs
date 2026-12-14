@@ -99,19 +99,25 @@ export function imagePosition(frame,index,shift) {
 }
 
 export function measurementPoints(frame, marks, mic) {
+  return measurementGeometry(frame,marks,mic)?.points ?? null;
+}
+
+// Keep the actual lattice translations chosen by the solver, including the
+// accumulated translation along a torsion. No Cartesian-to-cell rounding.
+export function measurementGeometry(frame, marks, mic) {
   const points = marks.map(mark=>typeof mark==='number' ? frame.atoms[mark].position : imagePosition(frame,mark.index,mark.shift));
-  if (!mic || points.length < 2) return points;
+  const shifts = marks.map(mark=>mark.shift ? [...mark.shift] : [0,0,0]);
+  if (!mic || points.length < 2) return {points,shifts};
   const solve = nearestImageSolver(frame.cell, knownPeriodicAxes(frame));
   const pivot = points.length === 3 ? 1 : 0, result = points.slice();
-  for (let k = pivot; k > 0; k--) {
-    const image = solve(sub(points[k - 1], points[k]));
-    if (!image) return null;
-    result[k - 1] = add(result[k], image.delta);
+  function extend(from,to) {
+    const image = solve(sub(points[to], points[from]));
+    if (!image) return false;
+    result[to] = add(result[from], image.delta);
+    shifts[to] = shifts[to].map((n,axis)=>n+image.shift[axis]+shifts[from][axis]-(marks[from].shift?.[axis] ?? 0));
+    return shifts[to].every(Number.isSafeInteger);
   }
-  for (let k = pivot; k < points.length - 1; k++) {
-    const image = solve(sub(points[k + 1], points[k]));
-    if (!image) return null;
-    result[k + 1] = add(result[k], image.delta);
-  }
-  return result;
+  for (let k=pivot;k>0;k--) if (!extend(k,k-1)) return null;
+  for (let k=pivot;k<points.length-1;k++) if (!extend(k,k+1)) return null;
+  return {points:result,shifts};
 }

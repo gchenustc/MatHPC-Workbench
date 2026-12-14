@@ -555,6 +555,10 @@ html[data-theme="dark"] .swb input, html[data-theme="dark"] .swb select { backgr
 .swb .swb-standard-symmetry { display:flex; flex-wrap:wrap; align-items:baseline; gap:5px 12px; margin:0; padding:8px 10px; border:1px solid var(--swb-border); border-radius:8px; color:var(--swb-muted); font-size:.82rem; }
 .swb .swb-standard-symmetry strong { color:var(--swb-focus); font-size:.92rem; }
 .swb .swb-atom-color-overrides { margin:6px 0; }
+.swb .swb-measure-pins { display:grid; min-width:0; gap:6px; }
+.swb .swb-pin-list { list-style:none; margin:0; padding:0; max-height:min(40vh,380px); overflow:auto; overscroll-behavior:contain; }
+.swb .swb-pin-list li { display:grid; gap:4px; border-block-start:1px solid var(--swb-border); padding:7px 0; }
+.swb .swb-pin-list li:not([data-state="visible"]) strong { color:var(--swb-muted); }
 .swb .swb-measure-overlay {
   color:var(--swb-focus); background:var(--rdt-secondary,var(--swb-panel));
   padding:5px 8px; border-radius:6px; font-size:.83rem; font-variant-numeric:tabular-nums;

@@ -6,7 +6,8 @@ import {mountLammpsSettings, applyLammpsSettings, isLammpsMetadataWarning} from 
 import {collectSparseBonds,bondImagePlacement, imageAtomShown, mountViewport, PRIMARY_IMAGE} from './visual/viewport.mjs';
 import {coordinateTransform, crystalLayer, knownPeriodicAxes, MAX_DISPLAY_OFFSET, mirrorAtomSample, moveAtom, periodicBoundaryImages, resizeSupercell,
   periodicDisplayRegion, SINGLE_CELL_RANGE, transformCell, validatePeriodicRange, wrapPeriodic} from './geometry-edit.mjs';
-import {sub, dot, cross, norm, isAngstrom, findBonds, pairKey, pairCutoff, imagePosition, measurementPoints, ATOM_BOND_LIMIT, MAX_BONDS} from './visual/bonds.mjs';
+import {measurement,mountMeasurementPins} from './pinned-measurements.mjs';
+import {sub, isAngstrom, findBonds, pairKey, pairCutoff, imagePosition, measurementPoints, ATOM_BOND_LIMIT, MAX_BONDS} from './visual/bonds.mjs';
 import {mountSpectraLink} from './spectra-link.mjs';
 import {findNeighbors, coordinationPolyhedron, POLYHEDRON_LIMIT} from './visual/coordination.mjs';
 import {displayRadius, elementStyle, constraintState, matchingAtoms, editConstraints, CONSTRAINTS, hasFixedAxis, FIXED_OUTLINE_COLOR} from './visual/elements.mjs';
@@ -30,6 +31,8 @@ import {mountSymmetryPanel} from './symmetry-panel.mjs';
 import {batchStem} from './batch.mjs';
 import {openDraftStore,sourceFrameHash} from './recovery.mjs';
 import {openBatchJournal,remainingBatchEntries} from './batch-journal.mjs';
+import {frameReceipt,sameReceipt,sameBatchDirectory,auditLocalBatch,checkBatchSource,assertRepairJournal,
+    auditReport,auditFolderError,auditSourceError,outputChanged} from './batch-audit.mjs';
 import {mountWorkbenchEntries,catalogPanel} from './workbench-entry-guidance.mjs';
 import {mountWorkbenchGuide,revealWorkbenchPanel} from './workbench-guide.mjs';
 import {listStructureJobs,jobEvent,jobPrefix} from './task-ledger.mjs';
@@ -77,20 +80,7 @@ const unitsLabel = frame => {
   return /^(?:a|å|angstroms?)$/i.test(frame.units) ? 'Å' : frame.units;
 };
 
-function measurement(points) {
-  if (points.length === 2) return norm(sub(points[1], points[0]));
-  if (points.length === 3) {
-    const a = sub(points[0], points[1]), b = sub(points[2], points[1]);
-    if (!norm(a) || !norm(b)) return NaN;
-    return Math.atan2(norm(cross(a, b)), dot(a, b)) * (180 / Math.PI);
-  }
-  const a = sub(points[1], points[0]), b = sub(points[2], points[1]), c = sub(points[3], points[2]);
-  const u = cross(a, b), v = cross(b, c), length = norm(b);
-  if (!length || !norm(u) || !norm(v)) return NaN;
-  return Math.atan2(dot(cross(u, v), b) / length, dot(u, v)) * (180 / Math.PI);
-}
-
-export function mountWorkbench(container, {path, source, offline=false, sessionKey, initialDraft=false, onClose, onCaseTimeline, onCampaign, onDensity, onExport, onRestoreStructure, onExportImage, onExportMsd, onExportAnalysis, onExportBatch, onExportDoping, onExportAdsorption, onExportDefects, onExportRecipes, onExportWaterReport, onNebBuilder, onVaspThermal, onVaspLink, onLammpsFrameLinked, onLammpsLink, hasLammpsLink, onDumpMap, onChart, initialFocus, cp2k, multiwfn}) {
+export function mountWorkbench(container, {path, source, offline=false, sessionKey, initialDraft=false, onClose, onCaseTimeline, onCampaign, onDensity, onExport, onRestoreStructure, onInspectStructure, onExportImage, onExportMsd, onExportAnalysis, onExportBatch, onExportDoping, onExportAdsorption, onExportDefects, onExportRecipes, onExportWaterReport, onNebBuilder, onVaspThermal, onVaspLink, onLammpsFrameLinked, onLammpsLink, hasLammpsLink, onDumpMap, onChart, initialFocus, cp2k, multiwfn}) {
   const doc = container.ownerDocument, win = doc.defaultView;
   const storageKey = sessionKey && 'rdt.structure.session.v1:'+sessionKey;
   let pendingSession = null;
@@ -1419,7 +1409,20 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   measureMic.addEventListener('change', renderMeasure);
   measureRow.append(field('测量方式', measureMode), field('测量坐标', measureMic), clearMeasure);
   const measureOut = el('div', 'swb-measure'); measureOut.setAttribute('role', 'status');
-  measurePanel.append(measureRow,measurePick,measureOut);
+  // A replacement draft can reuse the same ordinal and atom IDs. Give it
+  // its own ephemeral scope without retaining the draft or its undo history.
+  const pinScopes=new WeakMap();
+  let nextScope=1;
+  function pinContext(frame) {
+    if (draftView && draft && !pinScopes.has(draft)) pinScopes.set(draft,nextScope++);
+    return {frame,ordinal:draftView ? draft?.ordinal : ordinal,draft:draftView,
+      scope:draftView ? pinScopes.get(draft) : 0,wrap:Boolean(appearance.wrap),changed:sourceFileChanged};
+  }
+  const pins=mountMeasurementPins({doc,el,button,save:onExportAnalysis,redraw:renderVisual,current:()=>{
+    if (disposed || loading || sourceFileChanged || !measuringNow() || editReview?.showFrame || marks.length!==mode) return;
+    return {...pinContext(displayedFrame()),marks,mic:measureMic.value==='mic'};
+  }});
+  measurePanel.append(measureRow,measurePick,measureOut,pins.panel);
   const coordinationPanel = el('details', 'swb-bond-settings swb-coordination');
   const coordinationForm = el('form', 'swb-toolbar');
   const neighborElement = choices([['', '全部元素']]);
@@ -1545,9 +1548,12 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   exportPrecision.addEventListener('input',clearReview);
   exportRow.append(field('格式',exportFormat),field('小数位数',exportPrecision),field('保存位置',destination));
   const exportActions=el('div','swb-toolbar swb-save-actions');
+  const inspectPrevious=button('比较本机上一版',()=>void inspectPreviousStructure(),'swb-inspect-previous');
+  help.add(inspectPrevious,'选择曾由 MatHPC 覆盖的本机结构文件。可查看两版摘要，或把上一版另存为新文件，不改动当前文件和备份。');
   const restorePrevious=button('恢复本机上一版',()=>void restorePreviousStructure(),'swb-restore-previous');
   help.add(restorePrevious,'选择曾由 MatHPC 覆盖保存的本机结构文件。恢复需要确认，当前版本也会保留为上一版。');
   exportActions.append(exportButton);
+  if (typeof onInspectStructure==='function') exportActions.append(inspectPrevious);
   if (typeof onRestoreStructure==='function') exportActions.append(restorePrevious);
   const exportCheck=el('div','swb-export-check');
   exportCheck.append(changeReport,compareDraftButton);
@@ -1777,10 +1783,31 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const batchButton = el('button','swb-primary','导出帧范围'); batchButton.type = 'submit';
   const resumeBatch = button('续跑上次批量导出',resumeBatchExport);
   resumeBatch.hidden = true;
+  const auditButton=button('验收上次本机批次',auditLastBatch);
+  const fillButton=button('只补缺失文件',fillMissingBatch);
+  auditButton.dataset.rs='batch-audit';fillButton.dataset.rs='batch-fill';
+  const auditLines=el('pre','swb-batch-audit-report');
+  auditLines.dataset.rs='batch-audit-report';
+  help.add(auditButton,'对照各帧的 SHA-256 验收原目录。同名跳过、未完成或旧版缺少摘要的文件标记为未核验。');
+  help.add(fillButton,'只按原轨迹和导出设置补回有原始校验记录的缺失文件，不覆盖已有文件。');
+  auditLines.tabIndex=0;
+  Object.assign(auditLines.style,{maxHeight:'16em',maxWidth:'100%',overflow:'auto',whiteSpace:'pre'});
+  auditButton.hidden=fillButton.hidden=auditLines.hidden=true;
+  let auditResult;
+  const englishAudit=()=>String(win.rdtLocale?.language || doc.documentElement.lang).startsWith('en');
+  function renderAudit() {
+    auditLines.setAttribute('aria-label',englishAudit() ? 'Local batch audit results' : '本机批次验收结果');
+    auditLines.hidden=!auditResult;
+    auditLines.textContent=auditResult ? auditReport(auditResult,englishAudit()) : '';
+  }
+  function clearAudit() {
+    auditResult=undefined;fillButton.hidden=true;renderAudit();
+  }
+  win.addEventListener('rdt-language-change',renderAudit);
   const batchStop = button('停止批量导出',() => batchJob?.abort()); batchStop.hidden = true;
   batchSettings.append(field('范围依据',batchMode,'按轨迹记录的步号筛选区间内已索引的帧。文件名使用从 1 开始的帧序号。'),
     batchStartCaption,batchEndCaption,field('导出间隔 (帧)',batchStride,'例如填 2，每隔一帧导出一次。'),
-    field('文件名前缀',batchPrefix,'例如填 stru，VASP 格式会生成 stru-1.vasp、stru-2.vasp。'),batchButton,resumeBatch,batchStop);
+    field('文件名前缀',batchPrefix,'例如填 stru，VASP 格式会生成 stru-1.vasp、stru-2.vasp。'),batchButton,resumeBatch,auditButton,batchStop);
   const checkpointStatus = el('p','swb-hint swb-batch-checkpoint');
   const batchReview = el('div','swb-review'); batchReview.hidden = true;
   const batchWarnings=el('ul','swb-warnings'),batchFields=el('dl','swb-export-fields');
@@ -1792,7 +1819,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   reportLines.setAttribute('aria-label','批量导出文件清单');
   batchReport.append(el('summary','','查看成功、跳过与失败的文件'), reportLines);
   batchForm.append(el('p','swb-hint swb-export-source','批量导出读取原始轨迹帧。当前编辑副本请使用「导出当前帧」。'),
-    batchSettings,checkpointStatus,batchOutput,batchReview,batchReport);batchPanel.append(batchTitle,batchForm);
+    batchSettings,checkpointStatus,batchOutput,auditLines,fillButton,batchReview,batchReport);batchPanel.append(batchTitle,batchForm);
   batchPanel.hidden = !isTrajectory || !onExportBatch;
   help.add(batchTitle,offline ? '按当前格式和精度逐帧保存到所选本地目录。' : '按现有的格式、小数位数和保存位置，每帧写成一个结构文件。远程导出保存在源目录。');
   let batchJob, batchPending, batchWriting = false, customBatchEnd = false;
@@ -2678,7 +2705,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     switchView.textContent = draftView ? '返回轨迹' : '查看编辑副本';
     renderHistory();
     exportButton.disabled = loading || !active() || exporting || Boolean(editReview) || typeof onExport !== 'function';
-    restorePrevious.disabled=loading || !active() || exporting || Boolean(editReview);
+    inspectPrevious.disabled=restorePrevious.disabled=loading || !active() || exporting || Boolean(editReview);
     renderImageSize();
     exportSource.textContent=active() ? [draftView ? '当前工作副本' : '原始轨迹 · 当前帧',
       `${active().atoms.length} 个原子`,expansion()?.bounds.map(([lo,hi])=>hi-lo).join(' × ')].filter(Boolean).join(' · ') : '';
@@ -3738,9 +3765,12 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       .map(line=>({position:line.to,color:line.color,size:1.5,opacity:.82}));
     if (!preview) marks=marks.filter(({index,shift})=>occurrenceShown(index,shift));
     const points=updateMeasurement(frame,preview);
+    const pinnedMeasurements=pins.update({...pinContext(frame),preview,shown:occurrenceShown},
+      !sourceFileChanged && !loading && !preview && points?.length===mode && mode>0 && Number.isFinite(measurement(points)));
     numberFilter.hidden=atomNumberMode.value!=='element';
     numberHint.hidden=atomNumberMode.value==='off';
     viewport.update(frame, geometryPreview ? -1 : selected, points ?? [], {
+      pinnedMeasurements,
       atomNumbers:numberHint.hidden ? null : {mode:atomNumberMode.value,element:atomNumberElement.value},
       notes:ink.notes,pendingNotes:ink.pendingNotes,placingNote:ink.placingNote,sectionGuides:ink.section?.polygons,
       ...scene, renderMode:render, overlays:overlays.checked, bonds, selectedBond:preview ? null : selectedBond, angstrom:isAngstrom(frame), units,
@@ -3973,6 +4003,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   function checkSourceVersion(issue) {
     if (!sourceFileChanged && /轨迹源文件已变化/.test(issue || '')) {
       sourceFileChanged = true; invalidateAnalysisSource('轨迹源文件已变化。以下是此前的结果。请重新打开轨迹后计算。');
+      renderVisual();
     }
   }
   function newDraft(frame, index, base = rawFrame || frame) {
@@ -4760,6 +4791,23 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       if (!disposed) renderNav();
     }
   }
+  async function inspectPreviousStructure() {
+    if (disposed || loading || exporting || editReview || !active() || typeof onInspectStructure!=='function') return;
+    exporting=true;renderNav();message('正在核对本机两版…');
+    try {
+      const result=await onInspectStructure();
+      if (disposed) return;
+      if (result?.error) message(result.error,true);
+      else if (result?.cancelled) message('已取消比较。');
+      else if (result?.inspected!==true) message('未能核实上一版的处理结果，请检查目标文件。',true);
+      else message(result.saved===true ? '上一版已另存为新文件，当前文件和备份未改动。' : '已比较两版，文件未改动。');
+    } catch {
+      if (!disposed) message('未能核实上一版的处理结果，请检查目标文件。',true);
+    } finally {
+      exporting=false;
+      if (!disposed) renderNav();
+    }
+  }
   async function restorePreviousStructure() {
     if (disposed || loading || exporting || editReview || !active() || typeof onRestoreStructure!=='function') return;
     clearReview();exporting=true;renderNav();message('正在恢复本机上一版…');
@@ -4854,12 +4902,15 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     for (const node of [batchMode,batchStart,batchEnd,batchStride,batchPrefix]) node.disabled = busy;
     batchButton.disabled = !count || busy || !onExportBatch;
     resumeBatch.disabled = busy;
+    auditButton.disabled=fillButton.disabled=busy;
   }
   async function refreshBatchCheckpoint() {
     if (!batchJournal || !isTrajectory || disposed) return;
     try {
       const snapshot = await batchJournal.load(storageKey);
+      const local=snapshot?.plan.destination==='local' ? snapshot : await batchJournal.load(storageKey,true);
       if (disposed) return;
+      auditButton.hidden=!(local?.plan.directory && win.rdtNative?.auditStructureBatchFile);
       const remaining = snapshot && remainingBatchEntries(snapshot.plan.entries,snapshot.records).length;
       const matches = remaining && snapshot.plan.fingerprint && source.fingerprint === snapshot.plan.fingerprint;
       resumeBatch.hidden = !matches;
@@ -4867,12 +4918,63 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         : remaining ? '上次批次的源文件版本已变化，当前文件可创建新批次。' : '';
     } catch { checkpointStatus.textContent = '导出进度记录暂不可用。'; }
   }
-  function convertedBatchFrame(index,plan) {
-    return readFrame(index).then(raw => produceExport(sourceIsLammps ? applyLammpsSettings(raw,plan.settings) : raw,plan.format,plan.precision));
+  async function auditLastBatch() {
+    if (!batchJournal || !win.rdtNative?.auditStructureBatchFile || batchJob || batchWriting || disposed) return;
+    clearBatchReview();clearAudit();batchReport.hidden=true;
+    const job=batchJob=new AbortController();
+    batchStop.hidden=false;renderNav();
+    batchOutput.textContent='请选择上次批量导出的本机目录。';
+    try {
+      const snapshot=await batchJournal.load(storageKey,true);
+      const result=await auditLocalBatch(win.rdtNative,snapshot,job.signal,(done,total)=>{
+        if (!disposed) batchOutput.textContent=(englishAudit() ? 'Checking files: ' : '正在验收：')+done+' / '+total;
+      });
+      if (!result || disposed) {batchOutput.textContent='已取消验收。';return;}
+      auditResult=result;renderAudit();
+      if (result.missing.length) {
+        await checkBatchSource(result.plan,source);
+        if (sourceFileChanged) throw Error(auditSourceError);
+        job.signal.throwIfAborted();
+        fillButton.hidden=false;
+      }
+      batchOutput.textContent='验收完成。只补有原始校验记录的缺失文件，已有文件不会被覆盖。';
+    } catch (error) {
+      if (!disposed) batchOutput.textContent=job.signal.aborted ? '已取消验收。' : errorText(error);
+    } finally {
+      batchJob=null;batchStop.hidden=true;if (!disposed) renderNav();
+    }
   }
-  function batchPayload(plan,entries,cached) {
+  async function fillMissingBatch() {
+    if (batchJob || batchWriting || disposed || !auditResult?.missing.length || fillButton.hidden) return;
+    const audit=auditResult,{plan,missing}=audit,job=batchJob=new AbortController();
+    renderNav();
+    try {
+      assertRepairJournal(audit,await batchJournal.load(storageKey,true));
+      await checkBatchSource(plan,source);
+      if (sourceFileChanged || missing.some(row=>row.entry.index>=count)) throw Error(auditSourceError);
+      job.signal.throwIfAborted();
+      const entries=missing.map(row=>row.entry);
+      const question=englishAudit() ? 'Fill only these missing files?' : '只补齐以下缺失文件？';
+      if (!win.confirm(question+' ('+entries.length+')\n'+plan.directory+'\n\n'+entries.map(e=>e.name).join('\n'))) {
+        batchOutput.textContent='已取消补齐。';return;
+      }
+      batchJob=null;
+      await writeBatch(batchPayload(plan,entries,null,audit));
+    } catch(error) {
+      if (!disposed) batchOutput.textContent=errorText(error);
+    } finally {
+      if (batchJob===job) {batchJob=null;clearAudit();if (!disposed) renderNav();}
+    }
+  }
+  async function convertedBatchFrame(index,plan) {
+    const raw=await readFrame(index);
+    const result=produceExport(sourceIsLammps ? applyLammpsSettings(raw,plan.settings) : raw,plan.format,plan.precision);
+    return {...result,step:stepLabel(raw) || null};
+  }
+  function batchPayload(plan,entries,cached,repair) {
     const warnings = new Set(plan.warnings);
-    return {plan,entries,stem:plan.stem,destination:plan.destination,read:async entry => {
+    const pending=new Map(),expected=new Map(repair?.missing.map(row=>[row.entry.name,row.receipt]));
+    return {plan,entries,repair,pending,stem:plan.stem,destination:plan.destination,read:async entry => {
       const result = cached && entry.index === cached.index ? cached.result : await convertedBatchFrame(entry.index,plan);
       const extra = warningText(result.warnings).filter(note => !warnings.has(note));
       if (extra.length) {
@@ -4880,6 +4982,12 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         if (!win.confirm(question)) throw new DOMException('用户结束了批次。','AbortError');
         extra.forEach(note => warnings.add(note));
       }
+      if (plan.destination==='local' && batchJournal && win.rdtNative?.auditStructureBatchFile) {
+        const proof=await frameReceipt(entry,plan.format,result);
+        if (repair && (sourceFileChanged || source.fingerprint!==plan.fingerprint || !sameReceipt(proof,expected.get(entry.name))))
+          throw Error(outputChanged);
+        if (!repair) pending.set(entry.name,proof);
+      } else if (repair) throw Error(outputChanged);
       return result.text;
     }};
   }
@@ -4919,7 +5027,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         : Array.from({length:Math.max(0,Math.floor((Math.min(requestedEnd,max)-requestedStart)/stride)+1)},(_,i) => requestedStart-1+i*stride);
       signal.throwIfAborted();
       if (!indexes.length || indexes[0] < 0) throw new Error('区间内没有可导出的已索引帧。');
-      const plan = {id:win.crypto.randomUUID(),stem,destination:target,format,precision,settings,fingerprint:source.fingerprint};
+      const plan = {id:win.crypto.randomUUID(),stem,destination:target,format,precision,settings,fingerprint:source.fingerprint,
+        dumpMappingKey:source.dumpMappingKey};
       const first = await convertedBatchFrame(indexes[0],plan);
       signal.throwIfAborted();
       const warnings = new Set(warningText(first.warnings));
@@ -4939,15 +5048,24 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   }
   async function writeBatch(payload) {
     if (batchWriting || disposed) return;
-    clearBatchReview(); batchWriting = true;
+    clearBatchReview(); clearAudit(); batchWriting = true;
     const {signal} = batchJob = new AbortController();
-    const {plan} = payload;
+    const {plan,repair} = payload;
     let journalReady = false, journalFailed = false, changes = [];
-    async function savePlan(directory) {
+    async function savePlan(directory,directoryId) {
+      if (plan.destination==='local' && plan.directory && !sameBatchDirectory(plan,{directory,directoryId}))
+        throw Error(auditFolderError);
+      if (repair) {
+        assertRepairJournal(repair,await batchJournal.load(storageKey,true));
+        await checkBatchSource(plan,source);
+        signal.throwIfAborted();
+        return; // Filling never replaces or downgrades the original receipts.
+      }
       if (plan.directory && directory && (plan.destination === 'local'
         ? plan.directory.replace(/\\/g,'/').toLowerCase() !== directory.replace(/\\/g,'/').toLowerCase()
         : plan.directory !== directory)) throw Error('请选回上次的目标目录：'+plan.directory);
       if (directory) plan.directory = directory;
+      if (directoryId) plan.directoryId=directoryId;
       if (!batchJournal || !plan.fingerprint) return;
       try { await batchJournal.start(storageKey,plan); journalReady = true; }
       catch { journalFailed = true; }
@@ -4963,12 +5081,15 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     try {
       if (plan.destination === 'remote') await savePlan();
       const outcome = await onExportBatch({...payload,signal,onDestination:savePlan,onOutcome:async result => {
+        const proof=payload.pending.get(result.name);
+        payload.pending.delete(result.name);
         if (journalReady && !journalFailed) {
-          changes.push(result);
-          if (changes.length >= 8 || result.status === 'failed') await checkpoint();
+          changes.push(result.status==='written' && proof ? {...result,...proof} : result);
+          if (proof || changes.length >= 8 || result.status === 'failed') await checkpoint();
         }
       },onConflicts:names => {
         if (disposed || signal.aborted) return false;
+        if (repair) throw Error('目标目录已有同名文件，未补写。请重新验收。');
         return win.confirm('发现 '+names.length+' 个同名文件\n'+names.slice(0,8).join('\n')+
           (names.length > 8 ? '\n…' : '')+'\n\n跳过同名文件并继续？');
       },onProgress:(done,total,written) => {
@@ -5006,10 +5127,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (disposed) return;
     disposed = true; frameRequest++; clearScrub();
     batchJob?.abort();
+    win.removeEventListener('rdt-language-change',renderAudit);
     win.removeEventListener('storage',refreshTaskStorage); win.removeEventListener(jobEvent,showTaskProgress);
     movieDialog?.close();
     boardDialog?.close();
-    illustrations.dispose();
+    pins.dispose();illustrations.dispose();
     selectionTools.dispose(); paths.dispose(); modeling.dispose();adsorption.dispose();matching.dispose();defects.dispose();recipes.dispose();water.dispose();preflight.dispose();trajectoryEventPanel.dispose();hydrogen.dispose();electronic.dispose();environment.dispose();network.dispose();
     spectraLink?.dispose();
     stopPlayback(); help.dispose(); msd.dispose(); rdf.dispose(); xrd.dispose(); lammpsProperties?.dispose(); doping?.dispose();

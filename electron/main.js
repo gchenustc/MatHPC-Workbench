@@ -2,13 +2,13 @@
 // It boots the existing Java backend (cn.hpc.term.Main) as a child process, waits for
 // the HTTP port to answer, then loads the UI served by the same Java backend.
 const { app, BrowserWindow, Menu, shell, dialog, ipcMain, clipboard, nativeImage, Tray, screen, safeStorage } = require('electron');
-const {replaceStructure} = require('./structure-recovery.js');
+const {replaceStructure,inspectStructure} = require('./structure-recovery.js');
 const os = require('os');
 const { spawn } = require('child_process');
 const path = require('path');
 const http = require('http');
 const fs = require('fs');
-const {validBatchName,validateStructureBatch,writeStructureBatch} = require('./structure-batch.js');
+const {validBatchName,validateStructureBatch,writeStructureBatch,batchDirectoryIdentity,auditStructureBatchFile} = require('./structure-batch.js');
 const {checkCp2kInWsl} = require('./cp2k-check.js');
 const PORT = 18763;
 // Packaged layout: <exe dir>/resources/app/{electron,package.json,runtime}
@@ -712,6 +712,21 @@ app.whenReady().then(async () => {
             return {error:saveText('无法恢复上一版，文件未替换。','Could not restore the previous version. Nothing was replaced.')};
         }
     });
+    ipcMain.handle('rdt-inspect-structure-previous',async (ev,...args)=>{
+        const owner=isAppFrame(ev) ? mainWindow : structureContext(ev)?.win;
+        if (!owner || owner.isDestroyed() || args.length) return {cancelled:true};
+        try {
+            const pick=await dialog.showOpenDialog(owner,{
+                title:saveText('选择要比较的本机结构文件','Select the local structure file to compare'),
+                properties:['openFile','dontAddToRecent']
+            });
+            if (pick.canceled || pick.filePaths?.length!==1 || owner.isDestroyed()) return {cancelled:true};
+            return await inspectStructure({fs:fs.promises,profile:app.getPath('userData'),storage:safeStorage,
+                owner,dialog,text:saveText,target:pick.filePaths[0]});
+        } catch {
+            return {error:saveText('未能核实上一版的处理结果，请检查目标文件。','Could not verify the result. Check the destination file.')};
+        }
+    });
     ipcMain.handle('rdt-save-analysis-pdf',async (ev,payload)=>{
         const owner=isAppFrame(ev) ? mainWindow : structureContext(ev)?.win;
         if (!owner || !payload) return {cancelled:true};
@@ -732,7 +747,7 @@ app.whenReady().then(async () => {
         const owner = isAppFrame(ev) ? mainWindow : structureContext(ev)?.win;
         return owner ? saveStructureBatch(owner,files) : {cancelled:true};
     });
-    ipcMain.handle('rdt-structure-batch-begin', async (ev, names) => {
+    ipcMain.handle('rdt-structure-batch-begin', async (ev, names, audit=false) => {
         const owner = isAppFrame(ev) ? mainWindow : structureContext(ev)?.win;
         if (!owner) return {cancelled:true};
         const id = ev.sender.id;
@@ -740,27 +755,39 @@ app.whenReady().then(async () => {
         if (!Array.isArray(names) || !names.length || !names.every(validBatchName)) return {error:'批量导出文件名无效。'};
         const normalized = new Set(names.map(name => name.toLowerCase()));
         if (normalized.size !== names.length) return {error:'批次内存在重复文件名。'};
-        const batch = {names:new Set(names)};
+        const batch = {names:new Set(names),audit:audit===true};
         structureBatches.set(id,batch);
         const cleanup = () => structureBatches.delete(id);
         batch.release = () => { ev.sender.removeListener('destroyed',cleanup); cleanup(); };
         ev.sender.once('destroyed',cleanup);
         try {
-            const {canceled,filePaths} = await dialog.showOpenDialog(owner,{title:'选择批量导出目录',
-                defaultPath:app.getPath('downloads'),properties:['openDirectory','createDirectory']});
+            const {canceled,filePaths} = await dialog.showOpenDialog(owner,{
+                title:label(batch.audit ? '选择上次批量导出的原目录进行验收' : '选择批量导出目录'),
+                defaultPath:app.getPath('downloads'),properties:batch.audit ? ['openDirectory'] : ['openDirectory','createDirectory']});
             if (canceled || !filePaths[0] || owner.isDestroyed()) { batch.release(); return {cancelled:true}; }
+            batch.directoryId = await batchDirectoryIdentity(filePaths[0]);
             batch.directory = filePaths[0];
+            if (batch.audit) return {directory:batch.directory,directoryId:batch.directoryId};
             const present = new Set((await fs.promises.readdir(batch.directory)).map(name => name.toLowerCase()));
-            return {directory:batch.directory,conflicts:names.filter(name => present.has(name.toLowerCase()))};
+            return {directory:batch.directory,directoryId:batch.directoryId,conflicts:names.filter(name => present.has(name.toLowerCase()))};
         } catch (error) { batch.release(); return {error:error.message}; }
+    });
+    ipcMain.handle('rdt-structure-batch-audit', async (ev, record) => {
+        if (!isAppFrame(ev) && !structureContext(ev)) return {status:'unverified'};
+        const batch=structureBatches.get(ev.sender.id);
+        if (!batch?.audit || !batch.directory || batch.reading || !batch.names.delete(record?.name))
+            return {status:'unverified'};
+        batch.reading=true;
+        try {return await auditStructureBatchFile(batch.directory,batch.directoryId,record);}
+        finally {batch.reading=false;}
     });
     ipcMain.handle('rdt-structure-batch-write', async (ev, file) => {
         if (!isAppFrame(ev) && !structureContext(ev)) return {error:'批量导出窗口已关闭。'};
         const batch = structureBatches.get(ev.sender.id);
-        if (!batch?.directory || batch.writing || !batch.names.has(file?.name)) return {error:'该文件不在当前批次中。'};
+        if (!batch?.directory || batch.audit || batch.writing || !batch.names.has(file?.name)) return {error:'该文件不在当前批次中。'};
         batch.writing = true;
         try {
-            const result = await writeStructureBatch(batch.directory,[file]);
+            const result = await writeStructureBatch(batch.directory,[file],batch.directoryId);
             if (!result.error) batch.names.delete(file.name);
             return result;
         } finally { batch.writing = false; }

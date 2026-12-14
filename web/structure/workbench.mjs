@@ -1202,12 +1202,14 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     root.classList.add('swb-drawer-open');
     shellUI?.update();
     placeEditPreview();
+    syncMeasurementVisibility();
   }
   function closeTaskDrawer() {
     root.classList.remove('swb-drawer-open');
     shellUI?.update();
     placeEditPreview();
     findTools.focus({preventScroll:true});
+    syncMeasurementVisibility();
   }
   const findTools=button('查看结构工具',()=>{
     if (root.classList.contains('swb-drawer-open')) return closeTaskDrawer();
@@ -1228,6 +1230,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     else if (show) renderAtomTable();
     renderImageSize();
     placeEditPreview();
+    syncMeasurementVisibility();
   }
   function revealInspector(target) {
     if (!historyPane.hidden) setHistoryOpen(false,false);
@@ -1249,6 +1252,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       renderImageSize();
       if (focus) showHistory.focus({preventScroll:true});
     }
+    syncMeasurementVisibility();
   }
   const atomsPanel = section('原子');
   const atomPicker = el('form', 'swb-inline');
@@ -1829,6 +1833,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   if (!isTrajectory) help.add(analysisOverview.firstElementChild,'打开多帧轨迹后可使用迁移路径、MSD 和事件分析。');
   const atomTablePage=toolGroup('原子表',false,atomTable);
   const measurementCard=toolCard('测量',[measurePanel]);
+  measurementCard.addEventListener('toggle',syncMeasurementVisibility);
   const exportCard=toolCard('导出当前帧',[exportPanel],true);
   help.add(atomTablePage.firstElementChild,'隐藏影响画布和图片。删除会从工作副本和结构导出移除原子，表中保留该行供还原。画布上的 Delete 键只隐藏。');
   help.add(measurementCard.firstElementChild,'按顺序拾取原子，或输入原子序号。MIC 只折算已确认的周期方向。');
@@ -1851,6 +1856,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       renderImageSize();
       if (root.isConnected && imagePanel.open && active()) renderVisual();
       else if (toolPages[index]===atomTablePage) renderAtomTable();
+      syncMeasurementVisibility();
     }});
   inspectorShell.prepend(backToView);
   [...inspectorTabs.tablist.children].forEach((tab,index)=>help.add(tab,()=>help.description(toolPages[index]?.firstElementChild)||
@@ -2075,9 +2081,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     root.style.setProperty('--swb-room',Math.floor(win.innerHeight-top-10)+'px');
     shellUI.update();
     placeEditPreview();
-    // Task tabs, history and the narrow drawer can hide the form without
-    // changing the saved measurement mode. Refresh only on a visibility edge.
-    if (mode && active() && measureOverlay.hidden===measuringNow()) renderVisual();
+    syncMeasurementVisibility();
   }
   const layoutObserver=typeof win.ResizeObserver==='function' ? new win.ResizeObserver(resizeCanvasToWindow) : null;
   for (const element of [workspaceTop,featureGuide,notices,editBox,controls,measureMode,doc.querySelector('#sidebar')])
@@ -3759,6 +3763,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     pickableCopies=preview || !frame ? null : {source:active(),occurrences};
     renderAtomTable();
     refreshOpacityEditors();
+  }
+  function syncMeasurementVisibility() {
+    // A rapid show/hide can finish with the same size and no ResizeObserver
+    // notification. Sync the overlay and canvas points on navigation as well.
+    if (mode && !disposed && root.isConnected && active() && measureOverlay.hidden===measuringNow()) renderVisual();
   }
   function measuringNow() {
     // Mode and marks survive a pause. Neither history nor a saved session can

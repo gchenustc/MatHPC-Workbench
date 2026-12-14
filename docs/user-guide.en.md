@@ -453,7 +453,9 @@ If a trajectory opens before any frame has been indexed, the first complete fram
 ### 2.2 Rotation, panning, projection, and cell lines
 
 1. Drag to rotate, pan to reposition, scroll around the pointer to zoom, and use Fit to recenter.
-2. Choose **View** for an axis direction and perspective or orthographic projection.
+2. Under **View → View direction**, choose which side to look from. **From +a (right)** places the camera on the positive side of the a axis, looking toward the structure center. Choose **From −a (left)** for the opposite view. Use perspective or orthographic projection.
+   Right/left, top/bottom and front/back refer to `+a/−a`, `+b/−b` and `+c/−c` respectively, not to the current screen orientation. You can also view the structure from its Cartesian directions `±X`, `±Y` and `±Z`. Without a valid cell, only Cartesian directions are available.
+   In a skew cell, a lattice vector need not be perpendicular to the corresponding face. To look straight at (100), (010) or (001), choose the plane normal `a*`, `b*` or `c*`, respectively.
 3. Under **Display → Cell**, set the outline, color, line type, width and opacity.
 4. Set the background from the viewport toolbar.
 5. Under **View → Rotation axis**, choose **Structure X/Y/Z** for a Cartesian axis fixed to the structure, or **Cell a/b/c** for a lattice vector when the cell is valid. **Screen X/Y/Z** stay fixed to the screen (right, up and toward you). Enter an angle such as `5` or `-37.5` in **Custom angle (°)** and press Enter or select **Rotate view**. Positive angles follow the right-hand rule. The axis passes through the camera’s current rotation center, which moves with the structure when you pan. Rotating the view never changes atomic coordinates.

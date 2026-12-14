@@ -27,7 +27,7 @@ module.exports={slab,async verify({assert,open,button,wait,call,click,clickText}
             set(byText('透视'),projection);
             set(byText('(001) 晶面法向'),5);
             if(reverse) {
-                set(byText('Y（竖直）'),1);
+                set(byText('屏幕 Y'),1);
                 set($('.swb-custom-angle input'),180);
                 [...document.querySelectorAll('.swb button')].find(b=>b.textContent.trim()==='旋转视图').click();
             }

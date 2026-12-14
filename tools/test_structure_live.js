@@ -750,6 +750,7 @@ async function exercise(cdp, f) {
     if (process.env.RDT_DIRECTORY_SEARCH_ONLY==='1') return require('./directory-search-live.cjs')({cdp,wait,assert,click,sid,screenshot});
     if (process.env.RDT_SELECTION_BOX_HISTORY_ONLY==='1') return require('./selection-box-history-live.cjs')({cdp,wait,nav,assert,button,click,field});
     if (process.env.RDT_SOURCE_FAMILY_HIGHLIGHT_ONLY==='1') return require('./source-family-highlight-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
+    if (process.env.RDT_DIRECTED_VIEWS_ONLY==='1') return require('./directed-views-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_STRUCTURE_AXIS_ROTATION_ONLY==='1') return require('./structure-axis-rotation-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_MEASUREMENT_SCOPE_ONLY==='1') return require('./measurement-scope-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_STRUCTURE_OVERWRITE_ONLY==='1') return require('./structure-overwrite-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,source,sid,listing,openSource,frame});
@@ -2294,7 +2295,7 @@ async function exercise(cdp, f) {
         await button('关闭工作台');
         f.files.set(noCellPath,'3\nSynthetic molecule\nO 0 0 0\nH 0.9 0 0\nH 0 0.9 0\n');
         await load(noCellPath,'extxyz');
-        assert.equal(await cdp.eval(field('定向观察')+'.disabled'),true);
+        assert.equal(await cdp.eval(field('定向观察')+'.disabled'),false,'Cartesian views remain available without a cell');
         const moleculeView=await canvasImage();
         await set('旋转轴','1');await set('自定义角度 (°)',5);await button('旋转视图');
         assert.notEqual(await canvasImage(),moleculeView,'numeric rotation works without a cell');

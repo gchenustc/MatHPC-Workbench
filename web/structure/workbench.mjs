@@ -489,22 +489,39 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   });
   const projection = choices([['perspective','透视'], ['orthographic','正交']]);
   projection.addEventListener('change', () => renderVisual());
-  const direction = choices([['','选择方向'], ...CELL_AXES.map((axis, i) => [String(i), `沿 ${axis} 轴`]),
-    ...['100', '010', '001'].map((plane, i) => [String(i + 3), `(${plane}) 晶面法向`])]);
-  direction.addEventListener('change', () => {
-    if (!direction.value) return;
-    const cell = (editReview?.showFrame ? editReview.frame : active())?.cell;
-    const index = Number(direction.value);
-    direction.value = '';
-    if (!cell) return;
-    const before=viewport.camera();
-    if (index < 3) viewport.lookAlong(cell[index]);
+  // Preserve 0–2 for direct lattice vectors and 3–5 for reciprocal normals.
+  const direction=choices([['','选择方向'],
+    ['0','从 +a 看（右）'],['-a','从 −a 看（左）'],
+    ['1','从 +b 看（上）'],['-b','从 −b 看（下）'],
+    ['2','从 +c 看（前）'],['-c','从 −c 看（后）'],
+    ['3','(100) 晶面法向 a*'],['4','(010) 晶面法向 b*'],['5','(001) 晶面法向 c*'],
+    ['X','从 +X 看（右）'],['-X','从 −X 看（左）'],
+    ['Y','从 +Y 看（上）'],['-Y','从 −Y 看（下）'],
+    ['Z','从 +Z 看（前）'],['-Z','从 −Z 看（后）']
+  ]);
+  const cartesianView=value=>AXES.indexOf(value.replace(/^-/,''));
+  const cellDirections=[...direction.options].filter(item=>item.value && cartesianView(item.value)<0);
+  direction.addEventListener('change',()=>{
+    const value=direction.value;
+    direction.value=''; // Allow reapplying the same preset after a drag.
+    const frame=editReview?.showFrame ? editReview.frame : active();
+    if (!value || !frame) return;
+    const cartesian=cartesianView(value),reverse=value.startsWith('-');
+    let vector;
+    if (cartesian>=0) vector=AXES.map((_,i)=>Number(i===cartesian));
     else {
-      const axis = index - 3;
-      const normal = cross(unitVector(cell[(axis + 1) % 3]), unitVector(cell[(axis + 2) % 3]));
-      viewport.lookAlong(dot(normal, unitVector(cell[axis])) < 0 ? normal.map(n => -n) : normal);
+      const cell=rotationCell(frame);
+      if (!cell) {message('当前结构没有有效晶胞，请选择 X、Y 或 Z 方向。',true);return;}
+      const index=reverse ? CELL_AXES.indexOf(value.slice(1)) : Number(value);
+      if (index<3) vector=unitVector(cell[index]);
+      else {
+        const axis=index-3;
+        const normal=cross(unitVector(cell[(axis+1)%3]),unitVector(cell[(axis+2)%3]));
+        vector=dot(normal,unitVector(cell[axis]))<0 ? normal.map(n=>-n) : normal;
+      }
     }
-    recordCamera(before);
+    // lookAlong takes the direction from the model center to the observer.
+    cameraAction(()=>viewport.lookAlong(reverse ? vector.map(n=>-n) : vector));
   });
   // Numeric values in saved sessions are the original screen-relative axes.
   const rotationAxis=choices([
@@ -895,7 +912,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const fitView=button('适应窗口', () => cameraAction(()=>viewport.fit()));
   const resetCamera=button('重置视图', () => cameraAction(()=>viewport.reset()));
   cameraControls.append(pickTools,rotatePan,zoomIn,zoomOut,fitView,resetCamera,historyTools);
-  displayControls.append(field('显示模式', renderMode), field('投影', projection), field('定向观察', direction),
+  displayControls.append(field('显示模式', renderMode), field('投影', projection), field('定向观察',direction,'从所选方向朝结构中心看。右、左、上、下、前、后是参考方位，不是当前屏幕方向。a/b/c 沿晶胞矢量，斜晶胞中不一定垂直于对应晶面。X/Y/Z 是笛卡尔轴。'),
     field('旋转轴',rotationAxis,'轴线穿过当前旋转中心，平移时中心随结构移动。结构 X/Y/Z 是笛卡尔轴，晶胞 a/b/c 沿晶格矢量。屏幕 X/Y/Z 分别向右、向上、指向观察者。正角按右手定则旋转，负角反向。'),
     customAngleField,rotateFixed);
   const hint=el('p','swb-hint swb-view-hint');
@@ -3507,9 +3524,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (visualSelection.visible) visible = visible
       ? new Set([...visualSelection.visible].filter(i => visible.has(i))) : visualSelection.visible;
     const periodic = knownPeriodicAxes(frame), allowImages = !geometryPreview || editReview.showImages;
-    direction.disabled = !frame?.cell;
-    rotationAxis.disabled=customAngle.disabled=rotateFixed.disabled=!frame;
+    direction.disabled=rotationAxis.disabled=customAngle.disabled=rotateFixed.disabled=!frame;
     const noCellAxis=!rotationCell(frame);
+    for (const item of cellDirections) if (item.disabled!==noCellAxis) item.disabled=noCellAxis;
     for (const item of rotationAxis.options) {
       if (CELL_AXES.includes(item.value) && item.disabled!==noCellAxis) item.disabled=noCellAxis;
     }

@@ -412,7 +412,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     historyList,historyActions);
   undo.setAttribute('aria-keyshortcuts','Control+Z Meta+Z');
   redo.setAttribute('aria-keyshortcuts','Control+Y Control+Shift+Z Meta+Shift+Z');
-  help.add(undo,'撤销上一个结构编辑、显示或视角操作。快捷键 Ctrl+Z。');
+  help.add(undo,'撤销上一个结构编辑、选择、显示或视角操作。快捷键 Ctrl+Z。');
   help.add(redo,'重做刚撤销的操作。快捷键 Ctrl+Y 或 Ctrl+Shift+Z。');
   const vaspLink=button('查看此帧 VASP 数据',()=>{
     if (sourceFrame && !draftView) onVaspLink?.({ordinal,step:sourceFrame.step,atom:sourceFrame.atoms[selected]?.id});
@@ -1283,7 +1283,10 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   let tableSelectable=()=>[];
   let tableMatches=null,lastTableCandidates;
   const tableSelectAll=button('全选',()=>setTableChecks(tableSelectable(),true));
-  const tableDeselectAll=button('全不选',()=>{restorationAtoms.clear();setAtomChecks(selectedAtomIndices(),false);});
+  const tableDeselectAll=button('全不选',()=>{
+    const before=pickHistoryState();
+    restorationAtoms.clear();setAtomChecks(selectedAtomIndices(),false,undefined,before);
+  });
   const hideChecked=button('隐藏选中原子',()=>setAtomsHidden(selectedTableAtoms().visible,true));
   const deleteChecked=button('删除选中原子',()=>{
     const {visible,hidden}=selectedTableAtoms();deleteAtoms([...visible,...hidden]);
@@ -1615,7 +1618,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     fingerprint:source.fingerprint,sourceFormat:source.format,
     compute:source.computeParticleProperties && ((frame,settings) => runAnalysis(source.computeParticleProperties,frame,settings,lammpsSettings)),
     cancel:source.cancelParticleProperties,
-    onChange:() => { paths.update(); renderVisual(); rememberDisplay(); },onTrace:isTrajectory ? () => {
+    onChange:() => { paths.update(); renderVisual(); rememberDisplay(); },
+    onSelectionHistory:(condition,label)=>{ if (!loading && active() && !editReview)
+      recordHistory({condition,picks:pickHistoryState(),label}); },onTrace:isTrajectory ? () => {
       revealInspector(paths.panel); paths.panel.closest('.swb-tool-group').open = true; paths.openWithSelection();
       paths.panel.scrollIntoView({block:'nearest'});
     } : null});
@@ -1633,7 +1638,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     seek:index=>loadFrame(index,++frameRequest,undefined,{showSource:true}),
     selected:()=>selected,selectMany:indices=>{
       if(loading || editReview?.showFrame)return;
-      clearSceneSelection();selected=-1;setAtomChecks(indices,true);renderAtom();renderVisual();
+      const before=pickHistoryState();
+      clearSceneSelection();selected=-1;setAtomChecks(indices,true,undefined,before);renderAtom();renderVisual();
     },redraw:()=>{if(active())renderVisual();},save:onExportAnalysis,saveChart:onChart};
   const environment=mountEnvironment({...siteAnalysis,claim:()=>network.pause()});
   const network=mountNetwork({...siteAnalysis,claim:()=>environment.pause(),api:source.researchApi,track:source.trackNetwork,
@@ -2797,7 +2803,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (!targets.size) return;
     const atoms=[...targets].map(index=>frame.atoms[index]);
     const label=atomActionLabel(hidden ? '隐藏原子' : '显示原子',atoms);
-    recordHistory({visibility:visibilityState(),label});
+    recordHistory({visibility:visibilityState(),picks:pickHistoryState(),label});
     if (hidden) {
       for (const index of targets) {hiddenAtoms.add(frame.atoms[index].id);checkedAtoms.delete(index);}
       for (const [key,pick] of checkedMirrors) if (targets.has(pick.index)) checkedMirrors.delete(key);
@@ -2857,7 +2863,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   function setTableChecks(indices,checked,focusIndex) {
     const frame=active(), atoms=tableCatalog?.atoms;
     if (!frame || !atoms || loading || editReview) return;
-    const visible=[];
+    const before=pickHistoryState(),visible=[];
     for (const i of indices) {
       const atom=atoms[i];
       if (!atom) continue;
@@ -2866,8 +2872,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         else restorationAtoms.delete(atom.id);
       } else visible.push(i);
     }
-    if (visible.length) setAtomChecks(visible,checked,focusIndex);
-    else renderAtomTable();
+    if (visible.length) setAtomChecks(visible,checked,focusIndex,before);
+    else {recordPickHistory(before,checked ? '选择原子' : '取消原子选择');renderAtomTable();}
   }
   function renderAtomTable() {
     const checked=selectedAtomIndices();
@@ -3122,7 +3128,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   function hideSelection() {
     const frame=active(), atomCount=checkedAtoms.size+checkedMirrors.size, bondCount=checkedBonds.size;
     if (!frame || loading || editReview?.showFrame || !atomCount && !bondCount) return false;
-    recordHistory({visibility:visibilityState(),label:'隐藏所选对象'});
+    recordHistory({visibility:visibilityState(),picks:pickHistoryState(),label:'隐藏所选对象'});
     for (const index of checkedAtoms) hiddenAtoms.add(frame.atoms[index].id);
     for (const {record} of checkedMirrors.values()) outside.set(record,'hide');
     for (const {bond,record} of checkedBonds.values()) {
@@ -3188,10 +3194,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     else if (bond) activateBond(bond);
     else activateAtom(-1);
   }
-  function setAtomChecks(indices,checked,focusIndex) {
+  function setAtomChecks(indices,checked,focusIndex,before) {
     if (loading || editReview?.showFrame) return;
     const frame=active();
     if (!frame) return;
+    before ??=pickHistoryState();
     const targets=new Set();
     for (const index of indices) {
       if (checked) {
@@ -3205,11 +3212,13 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       const next=checkedAtoms.has(focusIndex) ? focusIndex : checkedAtoms.has(selected) ? selected : checkedAtoms.values().next().value;
       activateAtom(next);
     } else if (targets.has(pickedMirrorAtom?.index) || targets.has(selected)) focusRemainingPick();
+    recordPickHistory(before,checked ? '选择原子' : '取消原子选择');
     renderMeasure();
   }
   function selectMirrorAtom(index,shift,additive=false) {
     const record=outside.atom(index,shift);
     if (loading || editReview?.showFrame || !record) return;
+    const before=pickHistoryState();
     if (!additive) clearSceneSelection();
     const key=imagePickKey(index,shift);
     if (!checkedMirrors.delete(key)) {
@@ -3219,31 +3228,38 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       addMeasurementPoint(index,shift);
     } else focusRemainingPick();
     revealAtomGroup=true;
+    recordPickHistory(before,'选择周期镜像原子');
     renderMeasure();
   }
   function selectBond(bond,shift=[0,0,0],additive=false) {
     if (loading || editReview?.showFrame) return;
+    const before=pickHistoryState();
     if (!additive) clearSceneSelection();
     const key=bondPickKey(bond,shift), record=outside.bond(bond,shift);
     if (!checkedBonds.delete(key)) {
       const pick={bond,shift,record};
       checkedBonds.set(key,pick); activateBond(pick);
     } else focusRemainingPick();
+    recordPickHistory(before,'选择键');
     renderMeasure();
   }
-  function selectBox(atoms,bonds,additive) {
+  function selectBox(atoms,bonds,additive,label='框选原子或键') {
     if (loading || editReview?.showFrame) return;
+    const before=pickHistoryState();
     if (!additive) clearSceneSelection();
     for (const {index,shift} of atoms) {
       if (!shift) { checkedAtoms.add(index); continue; }
       const record=outside.atom(index,shift);
       if (record) checkedMirrors.set(imagePickKey(index,shift),{index,shift,record});
     }
-    for (const {bond,shift} of bonds)
-      checkedBonds.set(bondPickKey(bond,shift),{bond,shift,record:outside.bond(bond,shift)});
+    let hit=atoms.length>0;
+    for (const {bond,shift} of bonds) {
+      hit=true;checkedBonds.set(bondPickKey(bond,shift),{bond,shift,record:outside.bond(bond,shift)});
+    }
     if (checkedAtoms.has(selected)) activateAtom(selected);
     else focusRemainingPick();
     revealAtomGroup=true;
+    recordPickHistory(before,hit ? label : '清空画布选择');
     renderMeasure();
   }
   let pickableCopies;
@@ -3277,7 +3293,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       if (orbit==null) return;
       picks=frame.atoms.flatMap((atom,i)=>orbits[i]===orbit && atom.element===element ? view.occurrences(i) : []);
     }
-    selectBox(picks,[],true);
+    selectBox(picks,[],true,kind==='family' ? '扩选同源原子' : '扩选对称等价原子');
     message(`已选 ${checkedAtoms.size+checkedMirrors.size} 个原子`);
   }
   function calculateCoordination() {
@@ -3793,6 +3809,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (index>=0 && atomPickScope && !atomPickScope.has(index)) {
       message('该原子在当前显示范围外。请先调整显示。',true); return false;
     }
+    const before=pickHistoryState();
     if (!additive) clearSceneSelection();
     const added=index>=0 && !checkedAtoms.delete(index);
     if (added) {
@@ -3800,6 +3817,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     } else focusRemainingPick();
     revealAtomGroup=true;
     if (added) addMeasurementPoint(index,pickableCopies?.occurrences(index)[0]?.shift);
+    recordPickHistory(before,index<0 ? '清空画布选择' : '选择原子');
     renderMeasure();
     return true;
   }
@@ -4109,8 +4127,58 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (opts.fit) viewport.fit();
     if (opts.framing) viewport.applyRelativeView(opts.framing);
   }
+  function pickHistoryState() {
+    return {primary:[...checkedAtoms],mirrors:[...checkedMirrors.values()],bonds:[...checkedBonds.values()],
+      selected,mirror:pickedMirrorAtom && imagePickKey(pickedMirrorAtom.index,pickedMirrorAtom.shift),
+      bond:selectedBond && bondPickKey(selectedBond,selectedBondImage),restoration:[...restorationAtoms],
+      marks:[...marks],mode,revealAtomGroup};
+  }
+  function recordPickHistory(before,label) {
+    const same=(a,b,key=x=>x)=>a.length===b.length && a.every((value,i)=>key(value)===key(b[i]));
+    const after=pickHistoryState();
+    if (before.selected===after.selected && before.mirror===after.mirror && before.bond===after.bond &&
+        same(before.primary,after.primary) && same(before.restoration,after.restoration) &&
+        same(before.marks,after.marks,p=>imagePickKey(p.index,p.shift)) &&
+        same(before.mirrors,after.mirrors,p=>imagePickKey(p.index,p.shift)) &&
+        same(before.bonds,after.bonds,p=>bondPickKey(p.bond,p.shift))) return;
+    recordHistory({picks:before,label});
+  }
+  function applyPickHistory(state) {
+    const frame=active();
+    clearSceneSelection();
+    const displayed=displayedFrame();
+    outside.setFrame(displayed);
+    restorationAtoms.clear();for (const id of state.restoration ?? []) restorationAtoms.add(id);
+    for (const index of state.primary) {
+      const atom=frame?.atoms[index];
+      if (atom && !atomHidden(atom)) checkedAtoms.add(index);
+    }
+    for (const {index,shift} of state.mirrors) {
+      const record=outside.atom(index,shift);
+      if (record) checkedMirrors.set(imagePickKey(index,shift),{index,shift,record});
+    }
+    if (state.bonds.length) {
+      const sourceKey=bond=>bondPickKey(bond,PRIMARY_IMAGE.shift);
+      const currentBonds=new Map(renderedBonds(displayed).bonds.map(bond=>[sourceKey(bond),bond]));
+      for (const {bond:previous,shift} of state.bonds) {
+        const bond=currentBonds.get(sourceKey(previous));
+        if (bond) checkedBonds.set(bondPickKey(bond,shift),{bond,shift,record:outside.bond(bond,shift)});
+      }
+    }
+    selected=checkedAtoms.has(state.selected) ? state.selected : -1;
+    if (selected>=0) selectOutside(outside.atom(selected));
+    else if (checkedMirrors.has(state.mirror)) {
+      const pick=checkedMirrors.get(state.mirror);
+      selectOutside(pick.record,pick);
+    } else if (checkedBonds.has(state.bond)) {
+      const pick=checkedBonds.get(state.bond);
+      selectedBond=pick.bond;selectedBondImage=pick.shift;selectOutside(pick.record);
+    }
+    if (mode===state.mode) marks=[...state.marks];
+    revealAtomGroup=state.revealAtomGroup;
+  }
   function structureHistoryState() {
-    return {frame:draft.frame,removed:draft.removed,expansion:draft.expansion,selected,checked:[...checkedAtoms]};
+    return {frame:draft.frame,removed:draft.removed,expansion:draft.expansion,picks:pickHistoryState()};
   }
   function currentHistory() {return draftView ? draft : sourceHistory;}
   function renderHistory() {
@@ -4139,6 +4207,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   function recordHistory(entry,group) {
     const history=currentHistory();
     if (!history) return;
+    if (entry.visibility && !entry.picks) entry={...entry,picks:pickHistoryState()};
     const now=win.performance.now();
     if (!group || historyGroup?.key!==group || historyGroup.history!==history || now-historyGroup.time>400 || !history.undo.length) {
       history.undo.push(entry);
@@ -4257,13 +4326,17 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (!entry || entry.frame && !editable()) return;
     historyGroup=undefined;
     history[to].push({label:entry.label,...(entry.frame && structureHistoryState()),
+      picks:(entry.picks || entry.frame) && pickHistoryState(),
+      condition:entry.condition && selectionTools.captureSelection(),
       visibility:entry.visibility && visibilityState(),display:entry.display && displayState(),
       camera:entry.camera && (deferred?.camera ?? viewport.camera())});
     history[from].pop();
     applyHistoryState(entry,deferred);
     if (!deferred) {
       if (entry.frame) queueDraftSave(from==='undo' ? '撤销结构修改' : '重做结构修改');
-      message(from==='undo' ? '已撤销修改。' : '已重做修改。');
+      const onlySelection=entry.picks && !entry.frame && !entry.visibility && !entry.display;
+      message(onlySelection ? (from==='undo' ? '已撤销选择。' : '已重做选择。')
+        : (from==='undo' ? '已撤销修改。' : '已重做修改。'));
     }
   }
   function applyHistoryState(entry,deferred) {
@@ -4275,11 +4348,13 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     }
     if (entry.display) {applyDisplay(entry.display,true);refresh.display=true;}
     if (entry.visibility) {restoreVisibility(entry.visibility,true);refresh.visibility=true;}
-    if (entry.frame) {
-      selected=entry.selected;marks=[];
-      clearSceneSelection();
-      for (const i of entry.checked) if (entry.frame.atoms[i] && !atomHidden(entry.frame.atoms[i])) checkedAtoms.add(i);
-      if (!checkedAtoms.has(selected)) selected=-1;
+    if (entry.condition) {
+      selectionTools.restoreSelection(entry.condition);refresh.picks=true;
+    }
+    if (entry.picks || entry.frame) {
+      applyPickHistory(entry.picks ?? {primary:entry.checked ?? [],selected:entry.selected,
+        mirrors:[],bonds:[],marks:[],mode,revealAtomGroup:false});
+      refresh.picks=true;
     }
     if (entry.camera) refresh.camera=entry.camera;
     if (!deferred) finishHistoryRestore(refresh);
@@ -4292,6 +4367,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       renderElements(true);
       renderCutoff('uniform');
       render();
+    } else if (refresh.picks) {
+      renderAtom();renderMeasure();renderHistory();
     } else renderHistory();
     if (refresh.camera) viewport.setCamera(refresh.camera);
     lastDisplay=displayState();

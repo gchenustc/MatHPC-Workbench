@@ -740,6 +740,7 @@ async function exercise(cdp, f) {
     })()`;
 
     if (process.env.RDT_DIRECTORY_SEARCH_ONLY==='1') return require('./directory-search-live.cjs')({cdp,wait,assert,click,sid,screenshot});
+    if (process.env.RDT_SELECTION_BOX_HISTORY_ONLY==='1') return require('./selection-box-history-live.cjs')({cdp,wait,nav,assert,button,click,field});
     if (process.env.RDT_ATOM_NUMBERS_ONLY==='1') return require('./atom-numbers-live.cjs')({cdp,wait,nav,assert,click,clickText,button,set,field,atomTableTab,setRanges});
     if (process.env.RDT_DYNAMICS_ONLY==='1') return require('./dynamics-review-live.cjs')({cdp,wait,nav,assert,click,button,set,saves});
     if (process.env.RDT_NEW_STRUCTURE_ONLY==='1') return require('./new-structure-live.cjs')({cdp,f,wait,nav,assert,click});

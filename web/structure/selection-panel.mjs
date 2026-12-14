@@ -12,7 +12,7 @@ export function valueColor(fraction) {
 }
 
 export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,help,frame,ordinal,available,layer,picked,sourceFamily,original,
-    sessionKey,fingerprint,sourceFormat,compute,cancel,onChange,onTrace}) {
+    sessionKey,fingerprint,sourceFormat,compute,cancel,onChange,onSelectionHistory,onTrace}) {
     const win = doc.defaultView;
     const panel = el('details','swb-particle-selection');
     const title = el('summary','','原子选择集与属性着色');
@@ -51,7 +51,11 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
     const remove = button('移出当前原子',()=>changePicked(false));
     help.add(add,'可点原胞原子或胞外镜像。周期镜像共享一个选择位点，超胞中的同源原子也一并加入。');
     help.add(remove,'移出当前位点及同源超胞原子，也会清除其显示镜像的蓝圈。');
-    const clear = button('清空当前选择',() => { rule = working = undefined; activeRevision++; changed(); });
+    const clear = button('清空当前选择',() => {
+        if (!rule && !working) return;
+        onSelectionHistory?.(captureSelection(),'清空当前选择集');
+        rule = working = appliedCriteria = undefined; activeRevision++; changed();
+    });
     const action = el('div','swb-toolbar');
     const stop = button('取消属性计算',() => {
         stop.disabled = true;
@@ -107,7 +111,7 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
     legend.append(colorCaption,gradient,colorRange);
     const pickedInfo = el('div','swb-selection-pick swb-hint');
     const storageKey = sessionKey && 'rdt.particle-sets.v1:'+sessionKey;
-    let working, rule, result, activeRevision = 0, serial = 0, busy = false, disposed = false, visualCache, domain, drag, displayed;
+    let working, rule, appliedCriteria, result, activeRevision = 0, serial = 0, busy = false, disposed = false, visualCache, domain, drag, displayed;
     let timer,attemptedFrame,cancelled=false,overrides=[];
     const validColor=value=>/^#[0-9a-f]{6}$/i.test(value || '');
     const settingsFields={elements,onlyLayer,property,refFrame,coordinates,order,cutoff,neighbor,color,isolate,lock,colorMin,colorMax,lower,upper,
@@ -167,11 +171,14 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         if (!row || !frame()) return;
         if (row.fingerprint && fingerprint && row.fingerprint !== fingerprint &&
             !win.confirm('源文件已变化。是否仍尝试匹配此选择集？')) return;
+        const same=row.rule ? JSON.stringify(rule)===JSON.stringify(row.rule) : !rule && sameSelection(working,row);
+        if (!same) onSelectionHistory?.(captureSelection(),'载入选择集');
         name.value = row.name;
         saveKind.value = row.rule ? 'rule' : 'fixed';
-        if (!row.rule) { rule = undefined; working = row; activeRevision++; changed(); return; }
+        if (same) return;
+        if (!row.rule) { rule = appliedCriteria = undefined; working = row; activeRevision++; changed(); return; }
         if (row.rule.fields.property !== property.value) colorMin.value = colorMax.value = '';
-        rule = row.rule;
+        rule = row.rule; appliedCriteria=rule.fields;
         for (const [key,node] of Object.entries(filterFields)) setField(node,rule.fields[key]);
         resetProperty(false);
         refreshRule();
@@ -197,13 +204,35 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         return indexes;
     }
     const validResult = current => Boolean(result && result.frame === current && result.kind === property.value);
-    function fromIndices(indexes,current) {
-        working = {items:selectionKeys(current.atoms,indexes),explicit:current.explicitIds === true,ordinal:ordinal(),
-            trajectory:original(),fingerprint};
-        activeRevision++; changed();
+    const readCriteria=()=>Object.fromEntries(Object.entries(filterFields).map(([key,node])=>[key,fieldValue(node)]));
+    function captureSelection() { return {working,rule,appliedCriteria}; }
+    function sameSelection(a,b) {
+        if (!a || !b) return !a?.items.length && !b?.items.length;
+        if (a.items.length!==b.items.length || a.ordinal!==b.ordinal || a.fingerprint!==b.fingerprint ||
+            a.explicit!==b.explicit || a.trajectory!==b.trajectory) return false;
+        const key=item=>JSON.stringify([item.id,item.element,item.index]);
+        const keys=new Set(a.items.map(key));
+        return b.items.every(item=>keys.has(key(item)));
     }
-    function select(keepRule = false) {
-        if (keepRule !== true) rule = undefined;
+    function fromIndices(indexes,current,label,notify=true,criteria) {
+        const before=captureSelection();
+        const next = {items:selectionKeys(current.atoms,indexes),explicit:current.explicitIds === true,ordinal:ordinal(),
+            trajectory:original(),fingerprint};
+        if (label) {
+            const sameCriteria=!criteria || JSON.stringify(appliedCriteria)===JSON.stringify(criteria);
+            if (!rule && (working ? sameSelection(working,next) && sameCriteria : !criteria && !indexes.length)) {
+                if (notify) changed();
+                return;
+            }
+            if (working || indexes.length || rule || criteria) onSelectionHistory?.(before,label);
+            rule=undefined;
+            if (criteria) appliedCriteria=criteria;
+        }
+        working=next;
+        activeRevision++; refreshSelectionVisuals();
+        if (notify) onChange?.();
+    }
+    function select(keepRule = false,notify=true) {
         const current = frame();
         if (!current) return;
         try {
@@ -215,18 +244,17 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
                 if (Number.isNaN(min) || Number.isNaN(max) || min > max) throw Error('属性最小值不能大于最大值。');
                 indexes = indexes.filter(i => Number.isFinite(result.values[i]) && result.values[i] >= min && result.values[i] <= max);
             }
-            fromIndices(indexes,current);
+            fromIndices(indexes,current,keepRule===true ? undefined : '应用原子选择条件',notify,readCriteria());
         } catch (error) { status.textContent = error.message; }
     }
     function changePicked(include) {
         const current = frame(), i = picked();
         if (!current?.atoms[i]) { status.textContent = '请在结构图中先点击一个原子。'; return; }
-        rule = undefined;
         const indexes = currentMatches(current);
         for (const index of sourceFamily?.(i) ?? [i]) {
             if (include) indexes.add(index); else indexes.delete(index);
         }
-        fromIndices([...indexes],current);
+        fromIndices([...indexes],current,include ? '加入选择集原子' : '移出选择集原子');
     }
     function match(current,record) {
         if (!record || !current || !record.explicit && !(original() && record.trajectory || ordinal()===record.ordinal)) return new Set();
@@ -256,10 +284,13 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         badge(total ? '已选 '+matched+' 个原子' : '');
         trace.disabled = !matched || !tracked()?.items.length;
     }
-    function changed() {
+    function refreshSelectionVisuals() {
         visualCache = undefined;
         matchStatus();
         repaint();
+    }
+    function changed() {
+        refreshSelectionVisuals();
         onChange?.();
     }
     async function computeProperty(automatic = false) {
@@ -418,6 +449,10 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         if (Number(refFrame.max) < refFrame.valueAsNumber && refFrame.valueAsNumber <= available()) {
             attemptedFrame = undefined; scheduleProperty();
         }
+        updateControls(current);
+        if (frameChanged) repaint();
+    }
+    function updateControls(current) {
         refFrame.max = Math.max(1,available());
         disp.hidden = property.value !== 'displacement';
         coord.hidden=property.value!=='coordination';
@@ -426,17 +461,32 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         computeButton.disabled = busy || !current || !compute;
         apply.disabled = !current || property.value !== 'none' && !validResult(current);
         lock.disabled = property.value === 'none';
-        if (frameChanged) repaint();
     }
     const tracked = () => working?.trajectory ? working : undefined;
     syncChoices();
     trace.disabled = true;
     return {panel,legend,pickedInfo,update,settingsFields,
-        captureColors:()=>overrides,
+        captureColors:()=>overrides,captureSelection,
+        restoreSelection(state) {
+            working=state.working;rule=state.rule;appliedCriteria=state.appliedCriteria;
+            const criteria=rule?.fields ?? appliedCriteria;
+            if (criteria) {
+                const propertyInputs=['property','refFrame','coordinates','order','cutoff','neighbor','component','outcarPath'];
+                if (propertyInputs.some(key=>fieldValue(filterFields[key])!==criteria[key])) {
+                    serial++;result=attemptedFrame=undefined;
+                }
+                for (const [key,node] of Object.entries(filterFields)) setField(node,criteria[key]);
+            }
+            if (rule) {
+                if (!working && (property.value==='none' || validResult(frame()))) select(true,false);
+                if (!working && !busy) attemptedFrame=undefined;
+            }
+            activeRevision++;updateControls(frame());refreshSelectionVisuals();scheduleProperty();
+        },
         fromPicked(indexes) {
             const current=frame();
             if (!current || !indexes.length) {status.textContent='请先在画布或原子表中选中原子。';return;}
-            rule=undefined;fromIndices(indexes,current);
+            fromIndices(indexes,current,'从画布或原子表创建选择集');
             name.focus({preventScroll:true});
         },
         projectGroups() {
@@ -452,7 +502,7 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         restore(savedColors) {
             overrides=Array.isArray(savedColors) ? savedColors.filter(record=>['atom','group'].includes(record?.kind) &&
                 validColor(record.color) && Array.isArray(record.items)).slice(-80) : [];
-            rule=undefined;resetProperty(false);
+            rule=appliedCriteria=undefined;resetProperty(false);
         },
         sourceChanged() { resetProperty(); refreshRule(); },
         visual(current) {

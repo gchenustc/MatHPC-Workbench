@@ -51,7 +51,47 @@ module.exports=async ({cdp,wait,nav,assert,click,clickText,button,set,field,atom
         await wait('picking O2 selects source row '+index,field('原子序号（从 1 开始）')+'.valueAsNumber==='+index);
     }
     await pickOxygen(3);
+    const history=()=>cdp.eval("Array.from(document.querySelectorAll('.swb-history-step'),n=>n.textContent)");
+    const pressHistory=(which)=>call(which=>{
+        const label=['撤销','重做','操作历史'][which-1];
+        const b=[...document.querySelectorAll('.swb button')].find(n=>n.textContent.trim()===label);
+        if (!b || b.disabled) throw Error(label+' unavailable');
+        b.click();
+    },which);
+    const atomIndex=()=>cdp.eval(field('原子序号（从 1 开始）')+'.value');
+    await pressHistory(3);
+    assert.match((await history()).at(-1),/选择原子/);
+    const shortcut=async key=>{
+        await cdp.eval('document.querySelector(".swb-canvas").focus()');
+        const code=key.toUpperCase().charCodeAt(0);
+        for (const type of ['keyDown','keyUp'])
+            await cdp.send('Input.dispatchKeyEvent',{type,key,code:'Key'+key.toUpperCase(),windowsVirtualKeyCode:code,modifiers:2});
+    };
+    await shortcut('z');assert.equal(await atomIndex(),'');
+    await shortcut('y');assert.equal(await atomIndex(),'3');
+    const current=await history();
+    const clickInside=label=>call(label=>{
+        const b=[...document.querySelectorAll('.swb-particle-selection button')].find(n=>n.textContent.trim()===label);
+        if (!b || b.disabled) throw Error(label+' unavailable');
+        b.click();
+    },label);
+    // Enter without dispatching change so the Apply button itself creates exactly one history row.
+    await call(()=>{document.querySelector('.swb-particle-selection input[placeholder*="Li"]').value='O';});
+    await clickInside('应用原子选择条件');
+    assert.equal((await history()).length,current.length+1);
+    assert.match((await history()).at(-1),/应用原子选择条件/);
+    const status=()=>cdp.eval("document.querySelector('.swb-particle-selection [role=status]').textContent");
+    assert.match(await status(),/匹配 2 个原子/);
+    await clickInside('清空当前选择');
+    assert.match(await status(),/选择集为空/);
+    await pressHistory(1);assert.match(await status(),/匹配 2 个原子/);
+    await pressHistory(1);assert.match(await status(),/选择集为空/);
+    await pressHistory(2);assert.match(await status(),/匹配 2 个原子/);
+    await pressHistory(2);assert.match(await status(),/选择集为空/);
+    await cdp.eval("document.querySelector('.swb-history-pane header button').click()");
     await atomTableTab();
+    await button('全不选');assert.equal(await atomIndex(),'');
+    await shortcut('z');assert.equal(await atomIndex(),'3');
     await click('.swb-atom-table button[aria-label="隐藏原子 ID 101"]');await expect(['O2']);
     await click('.swb-atom-table button[aria-label="还原原子 ID 101"]');await expect(['O1','O2']);
     await call(()=>{const slider=document.querySelector('.swb-timeline input[type=range]');

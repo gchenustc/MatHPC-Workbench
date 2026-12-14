@@ -753,6 +753,10 @@ async function exercise(cdp, f) {
     if (process.env.RDT_SELECTION_VISIBILITY_HISTORY_ONLY==='1') return require('./selection-visibility-history-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_VIEW_CUBE_ONLY==='1') return require('./view-cube-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_STYLE_CUTOFF_ONLY==='1') return require('./style-cutoff-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field});
+    if (process.env.RDT_RIGID_SELECTION_ONLY==='1') return require('./rigid-selection-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab});
+    if (process.env.RDT_SOLVENT_SHELL_ONLY==='1') return require('./solvent-shell-live.cjs')({cdp,wait,nav,assert,click,clickText});
+    if (process.env.RDT_LOCAL_PLANE_ONLY==='1') return require('./local-plane-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
+    if (process.env.RDT_VASP_CONVERGENCE_ONLY==='1') return require('./vasp-convergence-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,sid,screenshot,source,listing,openSource,frame});
     if (process.env.RDT_PINNED_MEASUREMENTS_ONLY==='1') return require('./pinned-measurements-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_BATCH_AUDIT_ONLY==='1') return require('./batch-audit-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,sid,screenshot,source,listing,openSource,frame});
     if (process.env.RDT_PREVIOUS_INSPECTION_ONLY==='1') return require('./previous-inspection-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,source,sid,listing,openSource,frame});

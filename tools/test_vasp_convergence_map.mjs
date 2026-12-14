@@ -1,0 +1,176 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {parseOutcar,outcarBatch} from '../web/structure/vasp-output.mjs';
+import {parseElectronicSource} from '../web/structure/vasp-electronic.mjs';
+import {jointConvergenceMap,jointConvergenceDat} from '../web/structure/vasp-convergence-map.mjs';
+
+const input=text=>{
+    const data=Buffer.from(text);
+    return {size:data.length,read:async(i,n)=>data.subarray(i,i+n)};
+};
+const poscar='Si\n1\n4 0 0\n0 4 0\n0 0 4\nSi\n2\nDirect\n0 0 0\n0.5 0.5 0.5\n';
+async function grid(cuts=[400,500],meshes=[[2,2,1],[4,4,1]],header='') {
+    const structure=await parseElectronicSource('structure',input(poscar));
+    const items=[],metadata=new Map();
+    for (const encut of cuts) for (const mesh of meshes) {
+        const k=mesh.join(' '),path='/Si/'+encut+'-'+mesh.join('x')+'/OUTCAR';
+        const high=encut===cuts.at(-1) && mesh===meshes.at(-1);
+        const out=[
+            'vasp.5.4.4',header,'TITEL = PAW_PBE Si test','LEXCH = PE','VRHFIN =Si:','ions per type = 2',
+            'NIONS = 2 NSW = 0 IBRION = -1 EDIFF = 1E-06 ISPIN = 1 ISMEAR = 0 SIGMA = .05',
+            'NELM = 60 NELECT = 8 ISIF = 2 ENCUT = '+encut,'generate k-points for: '+k,
+            'volume of cell : 64','direct lattice vectors reciprocal lattice vectors',
+            '4 0 0 .25 0 0','0 4 0 0 .25 0','0 0 4 0 0 .25',
+            '---- Iteration 1(1)','aborting loop because EDIFF is reached',
+            'external pressure = '+(high?'3.2':'3.0')+' kB',
+            'POSITION TOTAL-FORCE (eV/Angst)','------','0 0 0 .001 0 0',
+            high?'2 2 2 0 .045 0':'2 2 2 .03 .04 0','------',
+            'FREE ENERGIE OF THE ION-ELECTRON SYSTEM','free energy TOTEN = '+(high?'-10.2':'-10.21')+' eV',
+            'energy without entropy = -10 energy(sigma->0) = '+(high?'-10':'-9.998'),
+            'General timing and accounting informations for this job:',''
+        ].join('\n');
+        const result=outcarBatch(await parseOutcar(input(out)));
+        items.push({path,run:result.runs[0],records:result.records});
+        const grid=await parseElectronicSource('kpoints',input('mesh\n0\nGamma\n'+k+'\n0 0 0\n'));
+        metadata.set(path,{structure:structuredClone(structure),grid,structureSource:'POSCAR'});
+    }
+    const referencePath=items.at(-1).path;
+    const map=opts=>jointConvergenceMap(items,{metadata,referencePath,...opts});
+    return {items,metadata,map,referencePath};
+}
+
+test('real OUTCAR / POSCAR / KPOINTS: signed per-atom energy, Fmax and pressure; no mixing energy conventions',async()=>{
+    const {map,items}=await grid();
+    const model=map(),first=model.rows[0];
+    assert.equal(model.reference.path,items.at(-1).path);
+    assert.deepEqual(model.rows.map(r=>r.status),['within','within','within','reference']);
+    assert.ok(Math.abs(first.delta.energy-1)<1e-10);
+    assert.ok(Math.abs(first.delta.forceMax-.005)<1e-12);
+    assert.ok(Math.abs(first.delta.pressure+.2)<1e-12);
+    assert.deepEqual(model.candidates.map(r=>r.path),[items[0].path]);
+    const tot=map({metric:'toten'});
+    assert.ok(Math.abs(tot.rows[0].delta.energy+5)<1e-10);
+    assert.equal(tot.rows[0].status,'outside');
+    assert.deepEqual(tot.candidates,[]);
+    assert.equal(map({thresholds:{energy:1,pressure:.1}}).rows[0].status,'outside');
+    assert.equal(map({thresholds:{energy:1,forceMax:.004}}).rows[0].status,'outside');
+    assert.equal(map({thresholds:{energy:-1}}).thresholdsValid,false);
+});
+
+test('same mesh product is not the same mesh; blank combinations stay blank and repeats conflict',async()=>{
+    const {map,items}=await grid([400,500],[[2,4,1],[4,2,1],[4,4,1]]);
+    assert.deepEqual(map().candidates,[],'anisotropic meshes cannot be ranked by point count');
+    items.splice(1,1);items.push({...items[0],path:'/duplicate/OUTCAR'});
+    const model=map();
+    assert.equal(model.cells.length,6);
+    const match=k=>model.cells.find(c=>c.encut===400 && String(c.mesh)===k);
+    assert.equal(match('2,4,1').status,'conflict');
+    assert.equal(match('2,4,1').rows.length,2);
+    assert.equal(match('4,2,1').status,'missing');
+    const lines=jointConvergenceDat(model).trimEnd().split('\n');
+    assert.equal(lines.filter(l=>l.includes('\tmissing\t')).length,1);
+    assert.match(lines.at(-1),/^\t\t\t400\t4x2x1\t+missing\t\t0$/);
+    assert.deepEqual(model.candidates,[]);
+});
+
+test('no silent fallback for unchecked, duplicate, partial, unsuccessful or insufficient reference',async()=>{
+    const {map,items,referencePath}=await grid();
+    const ref=items.at(-1);
+    assert.equal(map({referencePath:'/absent'}).reference,undefined);
+    items.push({...ref,path:'/clone/OUTCAR'});assert.equal(map().reference,undefined);items.pop();
+    for(const property of ['partial','failed','conflictingHeader']){
+        ref.run[property]=true;
+        const model=map();
+        assert.equal(model.reference,undefined,property);
+        assert.deepEqual(model.candidates,[]);
+        assert.ok(model.rows.every(r=>Object.keys(r.delta).length===0));
+        ref.run[property]=false;
+    }
+    const selected=map({referencePath:items[0].path});
+    assert.equal(selected.reference.path,items[0].path);
+    assert.deepEqual(selected.candidates,[],'a lower reference cannot certify the grid');
+    assert.equal(jointConvergenceMap(items.filter(r=>r.path!==referencePath),{referencePath}).reference,undefined);
+});
+
+test('missing secondary values are not zero; only requested thresholds block an otherwise complete energy test',async()=>{
+    const {map,items}=await grid(),data=items[0].records[0].data;
+    delete data.forceMax;delete data.pressure;
+    const row=map().rows[0];
+    assert.equal(row.status,'within');assert.equal(row.delta.pressure,undefined);
+    assert.equal(row.delta.forceMax,undefined);
+    for(const key of ['pressure','forceMax']){
+        const model=map({thresholds:{energy:1,[key]:1}});
+        assert.equal(model.rows[0].status,'unknown');assert.deepEqual(model.candidates,[]);
+    }
+    delete data.sigma0;
+    assert.equal(map().rows[0].status,'unknown');
+    assert.equal(map({metric:'toten'}).rows[0].status,'outside');
+});
+
+test('unchanged geometry and control settings are mandatory; final structures and incomplete SCF are not proof',async()=>{
+    const {map,items,metadata}=await grid(),item=items[0],meta=metadata.get(item.path);
+    const initial=structuredClone({item,meta});
+    function check(status,change){
+        const pair=structuredClone(initial);
+        change(pair.item,pair.meta);
+        items[0]=pair.item;metadata.set(item.path,pair.meta);
+        const model=map();
+        assert.equal(model.rows[0].status,status,String(change));
+        assert.deepEqual(model.rows[0].delta,{});assert.deepEqual(model.candidates,[]);
+    }
+    check('unknown',(r,m)=>m.structureSource='CONTCAR');
+    check('unknown',(r,m)=>delete m.structure);
+    check('unknown',(r,m)=>delete m.grid);
+    check('unknown',r=>delete r.run.potentials);
+    check('unknown',r=>delete r.run.settings.EDIFF);
+    check('unknown',r=>r.records[0].scfConverged=false);
+    check('unconverged',r=>{r.records[0].scfConverged=false;r.run.settings.NELM=1;});
+    check('conflict',(r,m)=>m.structure.positions[0][1]+=.1);
+    check('conflict',(r,m)=>m.structure.elements.reverse().splice(0,1,'Ge'));
+    check('conflict',(r,m)=>m.grid.shift[2]=.5);
+    check('conflict',(r,m)=>m.grid.center='Monkhorst-Pack');
+    check('conflict',r=>r.run.kmesh=[3,2,1]);
+    check('conflict',r=>r.run.kind='relaxation');
+    check('conflict',r=>r.run.count=2);
+    check('conflict',r=>r.run.headerLattice[0][0]=8);
+    check('conflict',r=>r.run.potentials=['different']);
+    check('conflict',r=>r.run.settings.ISMEAR=-5);
+    check('conflict',r=>r.run.settings.NELECT=7);
+});
+
+test('mixed versions conflict; absent or placeholder versions never certify a candidate',async()=>{
+    const {map,items}=await grid();
+    items[0].run.version='6.4.2';
+    assert.equal(map().rows[0].status,'conflict');
+    assert.ok(map().rows[0].reasons.includes('version_mismatch'));
+    assert.deepEqual(map().candidates,[]);
+    for(const version of [undefined,'','unknown','5.4']){
+        items[0].run.version=version;
+        assert.equal(map().rows[0].status,'unknown');
+        assert.deepEqual(map().candidates,[]);
+        for(const row of items)row.run.version=version;
+        assert.equal(map().reference,undefined);
+        assert.deepEqual(map().candidates,[]);
+        for(const row of items)row.run.version='5.4.4';
+    }
+});
+
+test('explicit SOC, DFT+U and noncollinear headers cannot certify a basic sweep',async()=>{
+    for(const header of ['LSORBIT = T',' LDAU   = .TRUE.','LNONCOLLINEAR = T']){
+        const {map}=await grid(undefined,undefined,header);
+        assert.ok(map().rows.every(r=>r.reasons.includes('unsupported_model')),header);
+        assert.equal(map().reference,undefined);
+        assert.deepEqual(map().candidates,[]);
+    }
+    const {map}=await grid(undefined,undefined,'LSORBIT = F LDAU = .FALSE. LNONCOLLINEAR = F');
+    assert.equal(map().candidates.length,1);
+});
+
+test('a passing corner is not a candidate when a higher setting fails',async()=>{
+    const {map,items}=await grid([400,500,600],[[2,2,1],[3,3,1],[4,4,1]]);
+    items[4].records[0].data.sigma0=-9.95;
+    assert.equal(map().rows[0].status,'within');assert.deepEqual(map().candidates,[]);
+    items[4].records[0].data.sigma0=-10;
+    items[0].records[0].data.sigma0=-9.98;
+    assert.deepEqual(map().candidates.map(r=>r.path),[items[1].path,items[3].path]);
+});

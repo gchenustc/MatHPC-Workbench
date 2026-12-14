@@ -7,6 +7,7 @@ import {collectSparseBonds,bondImagePlacement, imageAtomShown, mountViewport, PR
 import {coordinateTransform, crystalLayer, knownPeriodicAxes, MAX_DISPLAY_OFFSET, mirrorAtomSample, moveAtom, periodicBoundaryImages, resizeSupercell,
   periodicDisplayRegion, SINGLE_CELL_RANGE, transformCell, validatePeriodicRange, wrapPeriodic} from './geometry-edit.mjs';
 import {measurement,mountMeasurementPins} from './pinned-measurements.mjs';
+import {measureLocalPlane} from './local-plane.mjs';
 import {sub, isAngstrom, findBonds, pairKey, pairCutoff, imagePosition, measurementPoints, ATOM_BOND_LIMIT, MAX_BONDS} from './visual/bonds.mjs';
 import {mountSpectraLink} from './spectra-link.mjs';
 import {findNeighbors, coordinationPolyhedron, POLYHEDRON_LIMIT} from './visual/coordination.mjs';
@@ -41,12 +42,14 @@ import {atomOrderWithRemoved,mountAtomRows} from './atom-table.mjs';
 import {readScenePicks,saveScenePicks} from './selection-session.mjs';
 import {mountTrajectoryPanel} from './trajectory-panel.mjs';
 import {mountTrajectoryEvents} from './trajectory-events-view.mjs';
+import {mountSolventShell} from './solvent-shell-view.mjs';
 import {mountSurfacePanel} from './surface-panel.mjs';
 import {mountAdsorptionPanel} from './adsorption-panel.mjs';
 import {mountInterfaceMatch} from './interface-match-panel.mjs';
 import {mountDefectEnumeration} from './defect-enumeration-panel.mjs';
 import {mountModelRecipesPanel} from './model-recipes-panel.mjs';
 import {mountWaterLayerPanel} from './water-layer-panel.mjs';
+import {mountRigidMotionPanel} from './rigid-motion-panel.mjs';
 import {mountStructurePreflight} from './structure-preflight-panel.mjs';
 import {mountPowderXrd} from './powder-xrd-panel.mjs';
 import {mountDopingPanel} from './doping-panel.mjs';
@@ -1386,7 +1389,10 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
 
   const measurePanel = section('测量');
   const measureRow = el('div', 'swb-toolbar');
-  const measureMode = choices([['0', '不测量'], ['2', '距离（2 点）'], ['3', '夹角（3 点）'], ['4', '二面角（4 点）']]);
+  // Values 2/3/4 are retained for saved sessions. A height also needs four sites.
+  const LOCAL_PLANE=5, measureSize=()=>mode===LOCAL_PLANE ? 4 : mode;
+  const measureMode = choices([['0', '不测量'], ['2', '距离（2 点）'], ['3', '夹角（3 点）'], ['4', '二面角（4 点）'],
+    [String(LOCAL_PLANE),'点到局部平面（3+1 点）']]);
   const measurePick=el('form','swb-inline swb-measure-pick');
   const measureOrdinal=input('number',{min:1,max:1,step:1,required:true});
   const measureAdd=submitButton('加入测量');
@@ -1419,10 +1425,24 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       scope:draftView ? pinScopes.get(draft) : 0,wrap:Boolean(appearance.wrap),changed:sourceFileChanged};
   }
   const pins=mountMeasurementPins({doc,el,button,save:onExportAnalysis,redraw:renderVisual,current:()=>{
-    if (disposed || loading || sourceFileChanged || !measuringNow() || editReview?.showFrame || marks.length!==mode) return;
-    return {...pinContext(displayedFrame()),marks,mic:measureMic.value==='mic'};
+    if (disposed || loading || sourceFileChanged || !measuringNow() || editReview?.showFrame || marks.length!==measureSize()) return;
+    return {...pinContext(displayedFrame()),marks,mic:measureMic.value==='mic',localPlane:mode===LOCAL_PLANE};
   }});
-  measurePanel.append(measureRow,measurePick,measureOut,pins.panel);
+  const localTools=el('div'),localDetails=el('div','swb-measure');
+  localDetails.dataset.localPlane='details';
+  const lookLocal=button('正视局部平面',()=>{
+    if (mode!==LOCAL_PLANE || !measuringNow() || loading || editReview || sourceFileChanged) return;
+    const plane=measureLocalPlane(displayedFrame(),marks,measureMic.value==='mic');
+    if (plane.error) return;
+    cameraAction(()=>{
+      viewport.lookAlong(plane.normal);
+      viewport.fit(plane.foot ? [...plane.points,plane.foot] : plane.points);
+    });
+  });
+  lookLocal.dataset.localPlane='look';
+  localTools.append(el('p','swb-hint','依次选 A、B、C 定面，D 测高度。正法向为 AB × AC；交换 B、C 会反转正负。直接坐标使用所选镜像，MIC 以 A 为准展开其余三点。'),
+    localDetails,lookLocal);
+  measurePanel.append(measureRow,measurePick,measureOut,localTools,pins.panel);
   const coordinationPanel = el('details', 'swb-bond-settings swb-coordination');
   const coordinationForm = el('form', 'swb-toolbar');
   const neighborElement = choices([['', '全部元素']]);
@@ -1648,6 +1668,17 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const water=mountWaterLayerPanel({...mountControls,frame:active,editable,reservedIds:reservedModelIds,
     preview:(model,report)=>previewEdit(model,report,{index:-1,showFrame:true,anchor:water.panel}),
     invalidate:()=>{if(editReview?.anchor===water.panel)clearEdit();},save:onExportWaterReport});
+  const rigid=mountRigidMotionPanel({...mountControls,frame:active,editable,copy:copyFrame,units:()=>unitsLabel(active()),
+    selection:()=>({indices:[...checkedAtoms],mirrors:checkedMirrors.size,bonds:checkedBonds.size,restoring:restorationAtoms.size}),
+    reviewing:()=>editReview?.anchor===rigid.panel,
+    busy:()=>loading || exporting || Boolean(editReview && editReview.anchor!==rigid.panel),
+    invalidate:()=>{if(editReview?.anchor===rigid.panel)clearEdit();},
+    decision:()=>{if(editReview?.anchor===rigid.panel)acceptEdit.disabled=!rigid.canApply();},
+    preview:(plan,summary)=>{
+      previewEdit(plan.frame,summary,{index:plan.indices.includes(selected)?selected:plan.indices[0],showFrame:true,
+        highlighted:new Set(plan.moved),anchor:rigid.panel});
+      viewport.fit();
+    }});
   const preflight=mountStructurePreflight({...mountControls,
     frame:()=>loading||editReview ? null : active(),format:()=>exportFormat.value,basis:modelingBasis,
     pick:index=>selectAtom(index),focusCell:()=>revealInspector(cellCard),stop:stopPlayback,
@@ -1664,7 +1695,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     precision:()=>exportPrecision.valueAsNumber,pack:source.packDoping,cancelPack:source.cancelPackDoping,
     preview:(frame,report,sites)=>previewEdit(frame,report,{index:sites[0],showFrame:true,showImages:true,highlighted:new Set(sites),anchor:doping.previewAnchor}),
     invalidate:()=>{if (editReview?.anchor===doping.previewAnchor) clearEdit();}});
-  const editTools = toolGroup('编辑',false,draftTools,lammpsCard,atomCard,constraintsCard,cellCard,...(doping ? [doping.panel] : []),modeling.panel,adsorption.panel,matching.panel,defects.panel,recipes.panel,water.panel);
+  const editTools = toolGroup('编辑',false,draftTools,lammpsCard,atomCard,rigid.panel,constraintsCard,cellCard,...(doping ? [doping.panel] : []),modeling.panel,adsorption.panel,matching.panel,defects.panel,recipes.panel,water.panel);
   const isOriginalTrajectory = () => isTrajectory && !draftView && Boolean(sourceFrame);
   const selectionTools = mountSelectionPanel({...mountControls,frame:active,ordinal:() => draftView ? draft?.ordinal ?? ordinal : ordinal,
     available:() => count,layer:activePlane,picked:() => selected>=0 ? selected : pickedMirrorAtom?.index ?? -1,
@@ -1727,6 +1758,14 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       return onExport({text:records.join(''),destination:'local',extension:'.xyz',suffix:'event'});
     })});
   trajectoryEventPanel.panel.hidden=!isTrajectory;
+  const solventShell=mountSolventShell({...siteAnalysis,changed:()=>sourceFileChanged,
+    segments:()=>source.getLammpsSegments?.(),current:()=>draftView?undefined:ordinal,
+    selected:()=>draftView||!sourceFrame?[]:[...selectedAtomIndices()].map(i=>sourceFrame.explicitIds?sourceFrame.atoms[i]?.id:i+1),
+    seek:index=>{
+      if (draftView && draft?.edited) throw Error('请先返回原始轨迹，再定位事件帧。');
+      stopPlayback();return loadFrame(index,++frameRequest,undefined,{showSource:true});
+    }});
+  solventShell.panel.hidden=!isTrajectory;
   const xrd=mountPowderXrd({...mountControls,frame:active,
     save:onExportAnalysis && ((name,bytes)=>onExportAnalysis(name.includes('peak')?'powder-xrd-peaks':'powder-xrd-profile',new TextDecoder('utf-8',{fatal:true}).decode(bytes)))});
   const rdf = mountRdfPanel({...mountControls,
@@ -1762,7 +1801,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     save:(standard,suffix) => prepareExport(standard,suffix)});
   const analysisSources=[
     ...[selectionTools.panel,planePanel,coordinationPanel,electronic.panel,symmetry.panel].map(panel=>[panel,'current']),
-    ...[lammpsProperties?.panel,paths.panel,trajectoryEventPanel.panel].filter(Boolean).map(panel=>[panel,'source']),
+    ...[lammpsProperties?.panel,paths.panel,trajectoryEventPanel.panel,solventShell.panel].filter(Boolean).map(panel=>[panel,'source']),
     [comparison.panel,'comparison'],[hydrogen.panel,'hydrogen']
   ].map(([panel,kind])=>{
     const node=el('p','swb-hint swb-analysis-source');
@@ -1840,7 +1879,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   analysisOverview.append(el('h3','','按问题选分析'),analysisNavigation,analysisContext,analysisOriginal);
   const analysisGroups=[
     ['structure','结构','观察当前结构',selectionTools.panel,planePanel,coordinationPanel,symmetry.panel,environment.panel,network.panel,xrd.panel],
-    ['motion','轨迹','运动、扩散与事件',paths.panel,msd.panel,trajectoryEventPanel.panel,lammpsProperties?.panel],
+    ['motion','轨迹','运动、扩散与事件',paths.panel,msd.panel,trajectoryEventPanel.panel,solventShell.panel,lammpsProperties?.panel],
     ['interaction','相互作用','配位、氢键与电子结构',rdf.panel,hydrogen.panel,electronic.panel,spectraPanel,densityPanel],
     ['compare','对比','结构与轨迹对照',comparison.panel]
   ].map(([key,label,title,...panels])=>{
@@ -1905,14 +1944,15 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         ['markers','约束圈',constraintAppearance],['periodic','周期镜像',imagePanel],['wire','线框',cellLines],
         ['cutoff','成键',bondSettings],['section','剖切',illustrations.cut],['annotations','标注',illustrations.notes],
         ['presets','预设',stylePresets.panel],['measure','测量',measurementCard]],
-      edit:[['edit-atom','原子位置',atomCard],['constraints','约束',constraintsCard],['edit-cell','晶胞',cellCard],
+      edit:[['edit-atom','原子位置',atomCard],['rigid','选区刚体',rigid.panel],['constraints','约束',constraintsCard],['edit-cell','晶胞',cellCard],
         ['doping','替位掺杂',doping?.panel],['slab','晶面建模',modeling.panel],['adsorption','吸附构型',adsorption.panel],['interface-match','界面匹配',matching.panel],['defects','缺陷枚举',defects.panel],['recipes','建模配方',recipes.panel],['water-layer','显式水层',water.panel],['metadata','LAMMPS',lammpsCard]],
       analysis:[['selection','选择集与属性着色',selectionTools.panel],['plane','晶面与晶层',planePanel],
         ['coordination','配位分析',coordinationPanel],['symmetry','空间群与标准晶胞',symmetry.panel],['powder-xrd','粉末 XRD',xrd.panel],
         ['environment','局部晶型与应变',environment.panel],
         ['network','结构网络与演化',network.panel],
         ['paths','原子迁移轨迹线',paths.panel],['msd','MSD 与扩散系数',msd.panel],
-        ['events','轨迹事件与局部几何',trajectoryEventPanel.panel],['atom-history','LAMMPS 原子属性历史',lammpsProperties?.panel],
+        ['events','轨迹事件与局部几何',trajectoryEventPanel.panel],['solvent-shell','溶剂壳层交换与驻留',solventShell.panel],
+        ['atom-history','LAMMPS 原子属性历史',lammpsProperties?.panel],
         ['rdf','RDF 与配位统计',rdf.panel],['hbond','氢键分析',hydrogen.panel],
         ['electronic','电子结构结果',electronic.panel],['spectra','成键、能带与热力学',spectraPanel],
         ['density','差分电荷密度',densityPanel],['compare','并排或叠加对比',comparison.panel]],
@@ -2027,6 +2067,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     measurement:{label:'距离、夹角与二面角',hint:'按顺序选取原子进行测量。',target:measurePanel.parentElement.parentElement},
     table:{label:'原子表',hint:'按元素、约束状态或编号筛选原子，选择与画布联动。',action:revealAtomTable},
     atoms:{label:'编辑原子位置与属性',hint:'调整选中原子的坐标、元素、类型和标签。',target:atomCard},
+    rigid:{label:'选区刚体',hint:'在工作副本中整体平移选中原子，或绕两点定义的轴旋转。',keywords:'rigid translate rotate rotation 刚体 位移 转动',target:rigid.panel},
     constraints:{label:'原子约束',hint:'设置单个原子或一组原子的移动约束。',target:constraintsCard},
     cell:{label:'修改晶胞',hint:'预览晶格、原点和周期边界的修改。',target:cellCard},
     planes:{label:'晶面与晶层',hint:'按米勒指数显示晶面，或按高度筛选晶层。',target:planePanel},
@@ -2058,6 +2099,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     ...(densityPanel && {density:{label:'差分电荷密度',hint:'对齐密度网格，查看差分和积分',keywords:'CHGCAR CHG CUBE',target:densityPanel}}),
     ...(spectraPanel && {spectra:{label:'成键、能带与热力学',hint:'计算电子结构、局域成键和声子，联动原子与周期键',keywords:'声子 位移 态密度 轨道 积分 带隙 布里渊区 声子谱 力常数 Wannier LOBSTER ICOHP COHP VASPKIT Phonopy QHA DOS BAND BORN KPATH FORCE_SETS',target:spectraPanel}}),
     ...(isTrajectory && {events:{label:'轨迹事件与局部几何',short:'轨迹事件',hint:'跟踪距离、键角、配位，定位成键或质子转移候选。',keywords:'键长 反应 断键 质子',target:trajectoryEventPanel.panel}}),
+    ...(isTrajectory && {shell:{label:'溶剂壳层交换与驻留',short:'溶剂壳层交换与驻留',hint:'按中心与邻居的距离追踪几何交换，不判断化学反应。',keywords:'solvent shell residence 驻留',target:solventShell.panel}}),
     msd:{label:'MSD 与扩散系数',hint:'计算位移曲线并检查扩散系数的拟合区间。',target:msd.panel},
     ...(lammpsProperties && {lammpsProperties:{label:'LAMMPS 原子属性历史',hint:'查看力、速度、电荷及 dump 自定义列的历史曲线，可按原子、类型和分子分组。',
       keywords:'LAMMPS dump 动力学 力 电荷 速度',target:lammpsProperties.panel}}),
@@ -2084,8 +2126,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     groups:[['观察与测量',[features.table,features.surface,features.appearance,features.bondLook,features.marker,features.mirrors,features.wire,features.section,features.notes,features.bonds,features.presets,features.measurement]],
       ['结构与轨迹分析',[features.selection,features.planes,features.neighbors,features.symmetry,features.powderXrd,features.environment,features.network,
         ...(spectraPanel?[features.spectra]:[]),...(densityPanel?[features.density]:[]),...(lammpsProperties ? [features.lammpsProperties] : []),
-        ...(isTrajectory ? [features.paths,features.events,features.msd] : []),features.hydrogen,features.electronic,features.compare,features.rdf]],
-      ['编辑、导出与恢复',[features.atoms,features.constraints,features.cell,...(doping ? [features.doping] : []),features.modeling,features.adsorption,features.interfaceMatch,features.defects,features.recipes,features.waterLayer,...(onNebBuilder?[features.vaspNeb]:[]),...(onVaspThermal?[features.vaspThermal]:[]),
+        ...(isTrajectory ? [features.paths,features.events,features.shell,features.msd] : []),features.hydrogen,features.electronic,features.compare,features.rdf]],
+      ['编辑、导出与恢复',[features.atoms,features.rigid,features.constraints,features.cell,...(doping ? [features.doping] : []),features.modeling,features.adsorption,features.interfaceMatch,features.defects,features.recipes,features.waterLayer,...(onNebBuilder?[features.vaspNeb]:[]),...(onVaspThermal?[features.vaspThermal]:[]),
         ...(lammpsCard.hidden ? [] : [features.metadata]),features.changes,features.frame,features.preflight,...(batchPanel.hidden ? [] : [features.batch]),features.image,features.movie,features.sessions,features.tasks]]]});
   featureGuide.append(findTools);
   const editBox = section('预览结构修改');
@@ -2652,10 +2694,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   function commitEdit() {
     const pending = editReview;
     if (!pending || !editable() || active() !== pending.base) { clearEdit(); return; }
+    if (pending.anchor===rigid.panel && !rigid.canApply()) return;
     const addedCell=!pending.base.cell && Boolean(pending.frame.cell);
     if (doping && pending.anchor===doping.previewAnchor) doping.applied(pending.frame);
     change(pending.frame,pending.index,[],false,pending.anchor===cellForm ? '修改晶胞或周期坐标' : editSummary.textContent.slice(0,100),
-      {removed:pending.removed,fit:pending.anchor===cellForm,beforeCamera:pending.camera});
+      {removed:pending.removed,fit:pending.anchor===cellForm || pending.anchor===rigid.panel,beforeCamera:pending.camera});
     if (addedCell) {
       appearance.cell.visible=cellToggle.checked=true;
       viewport.showCell(true);
@@ -2689,6 +2732,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   function renderNav() {
     stylePresets.update();
     trajectoryEventPanel.update();
+    solventShell.update();
     hydrogen.update();
     const unavailable = !count || draftView;
     ordinalInput.max = slider.max = count || 1;
@@ -2715,6 +2759,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     vaspButton.disabled=cp2kBuilderButton.disabled;
     campaignButton.disabled=loading || !active() || Boolean(editReview);
     compareDraftButton.disabled=!editable() || Boolean(editReview);
+    rigid.update();
+    acceptEdit.disabled=editReview?.anchor===rigid.panel && !rigid.canApply();
     changeReport.disabled=editReport.disabled=compareDraftButton.disabled;
     editReport.hidden=!draftView;
     comparison.updateDraft(!compareDraftButton.disabled);
@@ -3743,6 +3789,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     hidePicked.hidden=!activePick || !pickTotal;
     restoreHidden.hidden=!activePick || (!hiddenAtoms.size && !hiddenPrimaryBonds.size && !outside.records().hiddenCount);
     selectionBar.hidden=hidePicked.hidden && restoreHidden.hidden;
+    if (rigid.panel.open && !editReview) rigid.update();
     bondStatus.hidden = !bondStatus.textContent;
     fixedLegend.hidden = !overlays.checked;
     outline.style.borderColor=appearance.fixedRing.color;
@@ -3763,14 +3810,21 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       shownAtom(line.indices[0]) && shownAtom(line.indices[1],line.shift) : !layerView?.isolate);
     const hydrogenEndpoints=hydrogenLines.filter(line=>line.shift.some(Boolean) && !imageAtomShown(line.a,imageAt(line.shift),scene))
       .map(line=>({position:line.to,color:line.color,size:1.5,opacity:.82}));
-    if (!preview) marks=marks.filter(({index,shift})=>occurrenceShown(index,shift));
-    const points=updateMeasurement(frame,preview);
+    if (!preview && marks.length) {
+      const visibleMark=({index,shift})=>occurrenceShown(index,shift);
+      if (mode===LOCAL_PLANE) {
+        // Dropping B must never silently turn C and D into the new B and C.
+        const missing=marks.findIndex(mark=>!visibleMark(mark));
+        if (missing!==-1) marks=marks.slice(0,missing);
+      } else marks=marks.filter(visibleMark);
+    }
+    const {points,localPlane,complete}=updateMeasurement(frame,preview);
     const pinnedMeasurements=pins.update({...pinContext(frame),preview,shown:occurrenceShown},
-      !sourceFileChanged && !loading && !preview && points?.length===mode && mode>0 && Number.isFinite(measurement(points)));
+      !sourceFileChanged && !loading && !preview && complete);
     numberFilter.hidden=atomNumberMode.value!=='element';
     numberHint.hidden=atomNumberMode.value==='off';
     viewport.update(frame, geometryPreview ? -1 : selected, points ?? [], {
-      pinnedMeasurements,
+      pinnedMeasurements,localPlane,
       atomNumbers:numberHint.hidden ? null : {mode:atomNumberMode.value,element:atomNumberElement.value},
       notes:ink.notes,pendingNotes:ink.pendingNotes,placingNote:ink.placingNote,sectionGuides:ink.section?.polygons,
       ...scene, renderMode:render, overlays:overlays.checked, bonds, selectedBond:preview ? null : selectedBond, angstrom:isAngstrom(frame), units,
@@ -3815,18 +3869,23 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   }
   function addMeasurementPoint(index,shift=PRIMARY_IMAGE.shift) {
     if (!measuringNow()) return;
-    if (marks.length===mode) marks=[];
+    if (marks.length===measureSize()) marks=[];
     if (!marks.some(mark=>mark.index===index && mark.shift.every((n,i)=>n===shift[i]))) marks.push({index,shift});
   }
   function updateMeasurement(frame,preview) {
     const useMic = measureMic.value === 'mic';
     const chosen=preview ? [] : marks;
-    const points = frame ? measurementPoints(frame,chosen,useMic) : [];
+    const planeMode=mode===LOCAL_PLANE;
+    const noPbc=!frame?.cell || !knownPeriodicAxes(frame).some(Boolean);
+    const points = !planeMode && frame ? measurementPoints(frame,chosen,useMic) : [];
     clearMeasure.disabled = !marks.length;
-    measureMic.disabled = !frame?.cell || !knownPeriodicAxes(frame).some(Boolean);
+    measureMic.disabled = !planeMode && noPbc;
+    measureMic.options[1].disabled=planeMode && noPbc;
+    localTools.hidden=!planeMode;
     measureMode.disabled = !frame?.atoms.length || loading;
     measureOrdinal.max=frame?.atoms.length || 1;
     measureOrdinal.disabled=measureAdd.disabled=!mode || measureMode.disabled || preview;
+    if (planeMode) return updateLocalPlane(frame,chosen,useMic,preview,noPbc);
     if (!mode) measureOut.textContent = '选择一种测量方式。';
     else {
       const ids = chosen.map(({index,shift})=>`#${index+1}`+(shift.some(Boolean) ? ` [${shift.join(', ')}]` : '')).join(' → ');
@@ -3839,7 +3898,39 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     }
     measureOverlay.hidden=!measuringNow();
     measureOverlay.textContent=mode ? measureOut.textContent : '';
-    return measureOverlay.hidden ? [] : points;
+    return {points:measureOverlay.hidden ? [] : points,complete:!measureOverlay.hidden && points?.length===mode &&
+      mode>0 && Number.isFinite(measurement(points))};
+  }
+  function updateLocalPlane(frame,chosen,useMic,preview,noPbc) {
+    const raw=chosen.length>=3 ? measureLocalPlane(frame,chosen,useMic) : null;
+    const plane=raw?.normal ? raw : null;
+    const error=sourceFileChanged ? 'invalid' : useMic && noPbc ? 'periodic' : raw?.error;
+    const unit=frame?.units==='native' && frame.sourceUnits || unitsLabel(frame);
+    const ids=chosen.map(({index,shift},i)=>'ABCD'[i]+' #'+(index+1)+(shift.some(Boolean)?' ['+shift.join(',')+']':''));
+    const complete=Number.isFinite(plane?.distance);
+    const status=complete ? 'h = '+(plane.distance>0?'+':'')+fmt(plane.distance)+' '+unit : chosen.length+' / 4';
+    measureOut.textContent=error ? ({
+      collinear:'前三点重合或接近共线，请清除点后重选。',
+      ambiguous:'最近镜像不唯一。请选择直接笛卡尔并指定所需镜像。',
+      periodic:'MIC 需要已确认的周期方向，请改用直接笛卡尔。'
+    }[error] || '无法可靠确定局部平面，请核对所选点、坐标与晶胞。')
+      : [...ids,status,useMic?'MIC':''].filter(Boolean).join(' · ');
+    localDetails.replaceChildren();
+    const vector=v=>'['+v.map(fmt).join(', ')+']';
+    const detail=(label,value)=>{
+      const row=el('div');row.append(el('span','',label),el('span','',' = '+value));localDetails.append(row);
+    };
+    if (plane && !error) {
+      detail('局部法向 n',vector(plane.normal));
+      if (plane.foot) detail('垂足 F',vector(plane.foot)+' '+unit);
+      if (useMic) detail('实际镜像偏移',plane.shifts.map(v=>'['+v.join(',')+']').join(' → '));
+    }
+    lookLocal.disabled=!plane || Boolean(error || loading || editReview);
+    measureOverlay.hidden=!measuringNow();
+    measureOverlay.textContent=measureOut.textContent;
+    const live=!measureOverlay.hidden && !preview && !error;
+    const localPlane=live ? plane || {points:measurementPoints(frame,chosen,false)} : null;
+    return {points:[],localPlane,complete:live && complete};
   }
   function renderMeasure() {
     paths.update();renderBatch(); renderCoordination(); renderVisual();
@@ -3992,7 +4083,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   function invalidateAnalysisSource(reason) {
     paths.sourceChanged(reason); selectionTools.sourceChanged(); msd.sourceChanged(reason); rdf.sourceChanged(reason);
     lammpsProperties?.sourceChanged(reason);
-    trajectoryEventPanel.invalidate(); environment.invalidate(); network.invalidate();
+    trajectoryEventPanel.invalidate(); solventShell.invalidate(); environment.invalidate(); network.invalidate();
     hydrogen.invalidate();
   }
   async function runAnalysis(run,...parameters) {
@@ -5132,7 +5223,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     movieDialog?.close();
     boardDialog?.close();
     pins.dispose();illustrations.dispose();
-    selectionTools.dispose(); paths.dispose(); modeling.dispose();adsorption.dispose();matching.dispose();defects.dispose();recipes.dispose();water.dispose();preflight.dispose();trajectoryEventPanel.dispose();hydrogen.dispose();electronic.dispose();environment.dispose();network.dispose();
+    solventShell.dispose();
+    selectionTools.dispose(); paths.dispose(); modeling.dispose();adsorption.dispose();matching.dispose();defects.dispose();recipes.dispose();water.dispose();rigid.dispose();preflight.dispose();trajectoryEventPanel.dispose();hydrogen.dispose();electronic.dispose();environment.dispose();network.dispose();
     spectraLink?.dispose();
     stopPlayback(); help.dispose(); msd.dispose(); rdf.dispose(); xrd.dispose(); lammpsProperties?.dispose(); doping?.dispose();
     comparison.dispose(); symmetry.dispose(); stylePresets.dispose(); lammpsPanel?.dispose(); viewport.dispose(); root.remove();

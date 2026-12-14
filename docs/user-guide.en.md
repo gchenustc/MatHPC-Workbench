@@ -546,7 +546,7 @@ When multiple workbench windows are open, saving or deleting a style updates the
 2. Tune the cutoff and turn on bond-length labels when needed.
 3. A LAMMPS dump may contain coordinates only, so infer its bonds by distance.
 4. In **Display → Bonds**, set bond width, color, style, and overall opacity. Set a separate opacity for the selected bond or for bonds matching an element pair, touching selected atoms, or with both ends matching the atom-table filters.
-5. Open **Display → Measure**, choose distance, angle, or dihedral, then pick two, three, or four atoms respectively. On narrow screens, add a point by entering the atom’s 1-based index in the current structure, not its ID. After you switch tools or collapse the sidebar, clicking an atom changes the selection without adding a measurement point. Return to **Measure** to continue picking points. Choose **Pin measurement** to keep up to 32 completed readings (distance, angle, or dihedral). Each can be shown, hidden, copied, or removed; export them before closing the workbench. Pinned readings are snapshots: the list retains their frame, sites, image offsets, units, and distance convention. They do not become current picks or enter clean figures; an annotation whose frame or sites no longer match is not drawn.
+5. Open **Display → Measure**, choose distance, angle, or dihedral, then pick two, three, or four atoms respectively. On narrow screens, add a point by entering the atom’s 1-based index in the current structure, not its ID. After you switch tools or collapse the sidebar, clicking an atom changes the selection without adding a measurement point. Return to **Measure** to continue picking points. **Point to local plane (3+1 points)** uses A, B and C in that order to set the normal, and measures the signed height from D to its perpendicular foot. Swapping B and C flips the sign. Check the chosen images for direct distances. Minimum-image mode uses a consistent anchor and reports ambiguous or ill-defined geometry rather than guessing. Choose **Pin measurement** to keep up to 32 completed readings (distance, angle, or dihedral). Each can be shown, hidden, copied, or removed; export them before closing the workbench. Pinned readings are snapshots: the list retains their frame, sites, image offsets, units, and distance convention. They do not become current picks or enter clean figures; an annotation whose frame or sites no longer match is not drawn.
 6. Pick visible periodic images directly. **Direct Cartesian** uses the displayed positions and shows each image's lattice offset. **Minimum image (MIC)** uses the shortest periodic displacement. If hiding an object or changing a boundary threshold removes a point from view, the measurement drops that point.
 
 ![Bonds, bond lengths, bond styles, and measurement, figure 1](images/75-bonds-and-measurement-en.png)
@@ -607,6 +607,7 @@ When multiple workbench windows are open, saving or deleting a style updates the
 ### 2.7 Coordinates, cell matrix, frame copies, and undo
 
 1. Choose Copy current frame, select an atom, enter Cartesian X/Y/Z or fractional a/b/c, then preview and apply.
+   To move a group on a working copy, use the rigid selection editor. Preview the affected physical atom IDs, displacement or rotation, any fixed-site warnings, and checks for close contacts before applying. Coordinates are transformed as stored; this does not unwrap a group split across periodic boundaries or change constraints. One undo reverts the whole edit.
 2. For an XYZ without a cell, add and confirm three lattice vectors before using fractional coordinates or periodic tools.
 3. When editing the cell, choose whether to preserve Cartesian or fractional positions. Preview the cell edit or periodic wrapping in the canvas. Apply the change to the copy or cancel to restore the previous view.
    **Preview periodic wrapping** translates atoms by whole lattice vectors along confirmed periodic axes. On a periodic a axis, fractional 1.12 becomes 0.12. Applying updates the working copy and structure exports. The display wrap option affects the viewport.
@@ -905,7 +906,7 @@ For a CP2K PDB trajectory, select the CP2K time axis to use the times recorded i
 
 1. Set the participating atoms or pairs, reference frame, threshold, and sampling window.
 2. Check coordinate provenance and periodic treatment, then read event entry/exit, duration, and peak.
-3. Jump to the corresponding frame and export the events or keyframes for review.
+3. Jump to the corresponding frame and export the events or keyframes for review. **Solvent-shell exchange and residence** tracks one center and selected neighbors with an inner radius, an outer radius and a minimum dwell. It groups arrivals and departures confirmed on the same sampled event frame without pairing them. Read complete events separately from the censored ends of each segment. Confirm stable row order explicitly if atom IDs are absent. This reports geometric membership, not chemical reactions.
 
 ![Trajectory events, intervals, and keyframes, figure 1](images/77-events-en.png)
 
@@ -1033,7 +1034,7 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 1. Supply peer OUTCAR paths or scan a directory.
 2. Compare time/step series or static convergence against the selected reference.
 3. Confirm complete static records and check controls, especially a changing k mesh in an ENCUT sweep or a changing ENCUT in a k-mesh sweep.
-4. Export DAT/SVG after checking energy and force differences and provenance.
+4. Export DAT/SVG after checking energy and force differences and provenance. In **ENCUT × k-mesh joint convergence**, set a reference and compare energy per atom, force, and pressure when available. Missing, incompatible, and unverified or unconverged cells never produce a recommendation. Use verified, comparable static runs of the same VASP version; known spin–orbit, DFT+U and noncollinear runs are outside the supported recommendation scope. The check is not a complete INCAR or POTCAR audit. A lowest-cost candidate is conditional on the sampled grid and thresholds, not a universal setting.
 
 ![Run comparison and ENCUT/k-mesh convergence, figure 1](images/40-convergence-en.png)
 

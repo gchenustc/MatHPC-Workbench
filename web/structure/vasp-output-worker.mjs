@@ -5,7 +5,7 @@ import {ionicStepCandidates} from './vasp-frame-link.mjs';
 const blockSize = 1024*1024;
 // Earlier cached runs did not retain termination evidence. A content hash
 // alone cannot establish whether the old parser captured those lines.
-const outcarIndexRevision=3;
+const outcarIndexRevision=5;
 const chunks = new Map(), blocks = new Map();
 const channels = ['force','mx','my','mz'];
 let serial = 0, size = 0, output, scanning, atomic, memory;

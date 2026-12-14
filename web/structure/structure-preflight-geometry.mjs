@@ -32,11 +32,11 @@ export function inspectGap(frame,axis,periodic) {
 // Deterministic, hard-bounded sparse neighbor search. A true contact has
 // |Δf_i| <= cutoff * |b_i|, so a 3×3×3 stencil suffices even in a skew cell.
 // The stencil only prunes pairs; the exact minimum-image solver decides distances.
-export function inspectContacts(frame,pbc,cutoff) {
+export function inspectContacts(frame,pbc,cutoff,touching) {
     const {cell,atoms}=frame, periodic=pbc.some(Boolean);
     const out={contacts:[],count:0,checked:0,visited:0,complete:false};
     function record(i,j,{length,shift}){
-        if(length>=cutoff)return;
+        if(length>=cutoff || (touching && !touching.has(i) && !touching.has(j)))return;
         out.count++;
         if(out.contacts.length===exampleLimit && length>=out.contacts.at(-1).distance)return;
         out.contacts.push({indices:[i,j],shift,distance:length});

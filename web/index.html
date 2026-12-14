@@ -3722,9 +3722,9 @@ async function openVaspOutput(id,p,focus) {
                 const suffix=/^OUTCAR([._-].+)$/i.exec(basename(path))?.[1] || '';
                 const folder=parent(path),optional=(format,name,config)=>readElectronic(session,format,join(folder,name+suffix),signal,undefined,config)
                     .catch(()=>{signal.throwIfAborted();return undefined;});
-                const [grid,structure]=await Promise.all([optional('kpoints','KPOINTS'),(async()=>await optional('structure','POSCAR') ||
-                    optional('structure','CONTCAR',{contcar:true}))()]);
-                return {grid,structure};
+                const [grid,initial]=await Promise.all([optional('kpoints','KPOINTS'),optional('structure','POSCAR')]);
+                const structure=initial || await optional('structure','CONTCAR',{contcar:true});
+                return {grid,structure,structureSource:initial?'POSCAR':structure?'CONTCAR':undefined};
             },
             findCases:()=>recentComparisonCases(session),browseCases:(path,signal)=>browseComparisonCases(session,path,signal),
             openLinked:(row,run,atom,name)=>followOutcarToTrajectory(session,request,row,run,atom,name)});

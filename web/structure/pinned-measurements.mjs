@@ -1,5 +1,6 @@
 import {cross, dot, norm, sub, isAngstrom, knownPeriodicAxes, measurementGeometry} from './visual/bonds.mjs';
 import {researchUI} from './research-ui.mjs';
+import {measureLocalPlane} from './local-plane.mjs';
 
 const limit=32;
 const kinds=['','','distance','angle','dihedral'];
@@ -25,7 +26,7 @@ export function measurement(points) {
 
 // Snapshots contain only the measured sites, not a frame, undo entry or path.
 // A mark's shift is the image the user picked, relative to the displayed frame.
-export function captureMeasurement({frame,ordinal=0,draft=false,marks,mic=false,wrap=false,scope=0}) {
+export function captureMeasurement({frame,ordinal=0,draft=false,marks,mic=false,wrap=false,scope=0,localPlane=false}) {
   if (!frame?.atoms || !Number.isSafeInteger(ordinal) || ordinal<0 || !Array.isArray(marks) ||
       marks.length<2 || marks.length>4) return null;
   const sites=[];
@@ -38,14 +39,16 @@ export function captureMeasurement({frame,ordinal=0,draft=false,marks,mic=false,
     sites.push({index,id:atom.id,element:atom.element,position:[...atom.position],shift:[...shift]});
   }
   const useMic=Boolean(mic && frame.cell && knownPeriodicAxes(frame).some(Boolean));
-  const geometry=measurementGeometry(frame,sites,useMic);
-  if (!geometry || !geometry.points.every(finitePoint)) return null;
-  const value=measurement(geometry.points);
+  if (localPlane && (marks.length!==4 || mic && !useMic)) return null;
+  const geometry=localPlane ? measureLocalPlane(frame,sites,useMic) : measurementGeometry(frame,sites,useMic);
+  if (!geometry || geometry.error || !geometry.points.every(finitePoint)) return null;
+  const value=localPlane ? geometry.distance : measurement(geometry.points);
   if (!Number.isFinite(value)) return null;
   sites.forEach((site,i)=>site.effectiveShift=geometry.shifts[i]);
   return {ordinal,step:frame.step,draft,scope,wrap,geometry:geometryKey(frame),sites,
-    points:geometry.points.map(p=>[...p]),kind:kinds[sites.length],method:useMic?'MIC':'direct',
-    value,unit:sites.length===2 ? unitOf(frame) : '°',lengthUnit:unitOf(frame)};
+    points:geometry.points.map(p=>[...p]),kind:localPlane?'plane-height':kinds[sites.length],method:useMic?'MIC':'direct',
+    ...(localPlane && {foot:geometry.foot,normal:geometry.normal}),
+    value,unit:localPlane || sites.length===2 ? unitOf(frame) : '°',lengthUnit:unitOf(frame)};
 }
 
 export function measurementStatus(pin,{frame,ordinal=0,draft=false,scope=0,preview=false,changed=false,shown}) {
@@ -66,10 +69,13 @@ export function measurementStatus(pin,{frame,ordinal=0,draft=false,scope=0,previ
 export function measurementTable(pins) {
   const fields=['pin','frame','step','source','kind','method','value','unit','length_unit','wrapped',
     'atom_numbers','atom_ids','elements','picked_shifts','effective_shifts','measured_xyz'];
+  const planes=pins.some(p=>p.kind==='plane-height');
+  if (planes) fields.push('normal_xyz','foot_xyz');
   const cell=x=>typeof x==='string' && /^[\w°Å.-]+$/u.test(x) ? x : JSON.stringify(x??null);
   const rows=pins.map((p,i)=>[p.number??i+1,p.ordinal+1,p.step??null,p.draft?'draft':'original',p.kind,
     p.method,p.value,p.unit,p.lengthUnit,Number(p.wrap),p.sites.map(s=>s.index+1),p.sites.map(s=>s.id),
-    p.sites.map(s=>s.element),p.sites.map(s=>s.shift),p.sites.map(s=>s.effectiveShift),p.points].map(cell).join('\t'));
+    p.sites.map(s=>s.element),p.sites.map(s=>s.shift),p.sites.map(s=>s.effectiveShift),p.points,
+    ...(planes?[p.normal,p.foot]:[])].map(cell).join('\t'));
   return [fields.join('\t'),...rows,''].join('\n');
 }
 
@@ -107,7 +113,7 @@ export function mountMeasurementPins({doc,el,button,save,redraw,current}) {
   function updateRow(pin) {
     const {row,summary,info,state,toggle,remove,copyOne}=pin.ui;
     row.dataset.state=pin.status;
-    const kind=tr(['','','距离','夹角','二面角'][pin.sites.length],pin.kind);
+    const kind=pin.foot ? tr('点面距','Plane height') : tr(['','','距离','夹角','二面角'][pin.sites.length],pin.kind);
     summary.textContent=reading(pin)+' · '+kind+' · '+(pin.method==='MIC'?'MIC':tr('直接','Direct'));
     info.textContent=tr('帧 ','Frame ')+(pin.ordinal+1)+(pin.draft?tr(' · 副本',' · draft'):'')+
       (pin.step==null?'':tr(' · 步 ',' · step ')+pin.step)+' · '+pin.sites.map(siteText).join(' → ');
@@ -171,7 +177,7 @@ export function mountMeasurementPins({doc,el,button,save,redraw,current}) {
     for (const pin of pins) {
       const status=measurementStatus(pin,context);
       if (status!==pin.status) {pin.status=status;updateRow(pin);}
-      if (pin.visible && status==='visible') visible.push({points:pin.points,label:reading(pin),number:pin.number});
+      if (pin.visible && status==='visible') visible.push({points:pin.points,foot:pin.foot,label:reading(pin),number:pin.number});
     }
     return visible;
   }

@@ -1095,20 +1095,55 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
         ctx.beginPath(); ctx.arc(p.x, p.y, radius(p, atoms[pick.index]) + 4, 0, 2 * Math.PI); ctx.stroke();
       }
     }
+    // A local plane is a triangle plus D→F, not a torsion chain A→B→C→D.
+    // Screen-space guides do not create atom hits or change the scene depth.
+    function drawLocalPlane(path,foot,color,active) {
+      if (!path.every(projectable) || foot && !projectable(foot)) return;
+      ctx.save();ctx.strokeStyle=color;ctx.lineWidth=active?2:1.6;ctx.setLineDash([]);
+      if (path.length>=3) {
+        ctx.beginPath();ctx.moveTo(path[0].x,path[0].y);ctx.lineTo(path[1].x,path[1].y);
+        ctx.lineTo(path[2].x,path[2].y);ctx.closePath();
+        ctx.fillStyle=color+(active?'28':'12');ctx.fill();ctx.stroke();
+      }
+      if (foot) {
+        ctx.setLineDash([5,3]);line(path[3],foot);ctx.setLineDash([]);
+        ctx.fillStyle=light ? '#fff' : '#101a2a';
+        ctx.beginPath();ctx.arc(foot.x,foot.y,4,0,2*Math.PI);ctx.fill();ctx.stroke();
+      }
+      if (active) {
+        ctx.font='bold 13px system-ui';ctx.textAlign='start';ctx.textBaseline='middle';
+        const labels=foot ? [...path,foot] : path;
+        labels.forEach((p,i)=>{
+          const x=p.x+(i===4?-17:8),y=p.y+(i===4?11:-10);
+          ctx.fillStyle=light ? '#ffffffeb' : '#101a2aeb';ctx.fillRect(x-2,y-8,14,16);
+          ctx.fillStyle=color;ctx.fillText('ABCDF'[i],x,y);
+        });
+      }
+      ctx.restore();
+    }
+    if (live && options.localPlane) {
+      const {points,foot}=options.localPlane;
+      drawLocalPlane(points.map(project),foot && project(foot),light?'#92400e':'#fde68a',true);
+    }
     // Pinned readings are UI annotations only. Never add hit targets, change
     // Fit bounds, or feed them to offscreen, vector or movie rendering.
     if (live && options.pinnedMeasurements?.length) {
       const palette=light ? ['#006655','#712bb1','#9f3505','#1748a7'] : ['#61ebd3','#dfbaff','#ffb170','#9bcaff'];
       const occupied=[];
       ctx.save();ctx.font='600 12px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
-      for (const {points,label,number} of options.pinnedMeasurements) {
+      for (const {points,foot,label,number} of options.pinnedMeasurements) {
         const path=points.map(project);
         if (!path.every(projectable)) continue;
         const color=palette[(number-1)%palette.length];
-        ctx.lineWidth=2;ctx.strokeStyle=color;ctx.setLineDash([6,4]);
-        for (let i=1;i<path.length;i++) line(path[i-1],path[i]);
-        ctx.setLineDash([]);
-        const first=path[Math.floor((path.length-1)/2)],last=path[Math.floor(path.length/2)];
+        const projectedFoot=foot && project(foot);
+        if (projectedFoot) drawLocalPlane(path,projectedFoot,color,false);
+        else {
+          ctx.lineWidth=2;ctx.strokeStyle=color;ctx.setLineDash([6,4]);
+          for (let i=1;i<path.length;i++) line(path[i-1],path[i]);
+          ctx.setLineDash([]);
+        }
+        const first=projectedFoot || path[Math.floor((path.length-1)/2)];
+        const last=foot?path[3]:path[Math.floor(path.length/2)];
         const mx=(first.x+last.x)/2,my=(first.y+last.y)/2;
         if (mx<0 || mx>w || my<0 || my>h) continue;
         const half=Math.min(w/2,ctx.measureText(label).width/2+6),x=clamp(mx,half,w-half);

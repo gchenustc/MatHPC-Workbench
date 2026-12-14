@@ -2,6 +2,8 @@ import {figureSvg,mountFigureExport} from './analysis-figure.mjs';
 import {mountAnalysisLayout} from './analysis-layout.mjs';
 import {getAxis,summarize} from './vasp-output-series.mjs';
 import {plotColors} from './vasp-output-plot.mjs';
+import {jointConvergenceMap,jointConvergenceDat} from './vasp-convergence-map.mjs';
+import {renderConvergenceMap} from './vasp-convergence-map-view.mjs';
 import {changedConvergenceAxes,convergenceDat,convergenceMetrics,convergenceSeries,convergenceThresholds} from './vasp-convergence.mjs';
 
 export const compareMetrics={
@@ -85,13 +87,21 @@ export function mountCaseCompare(root,{el,input,options,field,button,load,findCa
     scanStop.hidden=true;
     const scanControls=el('div','vout-actions');scanControls.hidden=!scanCases;
     scanControls.append(field('参数扫描目录',scanFolder),startScan,scanStop);
-    options(analysis,[['time','随步数或时间'],['convergence','参数收敛测试']],'time');
+    options(analysis,[['time','随步数或时间'],['convergence','参数收敛测试'],['joint','ENCUT × k 网格联合收敛']],'time');
+    const joint=el('div','vout-convergence-fields vout-joint-fields'),energy=el('select');
+    options(energy,['sigma0','toten'].map(key=>[key,convergenceMetrics[key][0]]),'sigma0');
+    const tolerance=(value='')=>input('number',{min:0,step:'any',value,placeholder:'留空只显示'});
+    const eLimit=tolerance('1'),fLimit=tolerance(),pLimit=tolerance();
+    eLimit.required=true;eLimit.placeholder='';
+    joint.append(field('能量定义',energy),field('ΔE 阈值 (meV/原子)',eLimit),
+        field('ΔFmax 阈值 (eV/Å)',fLimit),field('Δp 阈值 (kbar)',pLimit));
     options(parameter,[['encut','ENCUT'],['mesh','k 点网格']],'encut');
     options(quantity,Object.entries(convergenceMetrics).map(([key,[label]])=>[key,label]),'sigma0');
     const timeControls=el('div','vout-convergence-fields'), convergenceControls=el('div','vout-convergence-fields');
     timeControls.append(field('指标',metric),field('对齐方式',time,'物理时间从每个 MD 计算段的首个输出步起算。'),
         field('能量按每原子归一化',norm),field('各段能量以首值为零点',relative));
-    convergenceControls.append(field('扫描参数',parameter),field('收敛指标',quantity),field('基准算例',reference),thresholdField,scanControls);
+    const parameterField=field('扫描参数',parameter),quantityField=field('收敛指标',quantity);
+    convergenceControls.append(parameterField,quantityField,field('基准算例',reference),thresholdField,joint,scanControls);
     controls.append(field('比较模式',analysis),timeControls,convergenceControls);
     const segments=el('div','vout-compare-segments');
     const summary=el('div','vout-table vout-compare-summary'),image=el('img','vout-comparison-plot');
@@ -99,13 +109,18 @@ export function mountCaseCompare(root,{el,input,options,field,button,load,findCa
     const info=el('p','vout-caption'),status=el('p','vout-caption');status.setAttribute('role','status');
     const dat=button('导出对比 DAT',async()=>{
         try {
+            if (model?.kind==='vasp-convergence-map') {
+                const result=await exportData('vasp-convergence-map',jointConvergenceDat(model));
+                status.textContent=result?.cancelled ? '已取消保存。' : '已保存联合收敛 DAT。';
+                return;
+            }
             const converging=model?.kind==='vasp-convergence';
             const result=await exportData(converging ? 'vasp-convergence' : 'vasp-comparison',
                 converging ? convergenceDat(model) : comparisonDat(model));
             status.textContent=result?.cancelled ? '已取消保存。' : converging ? '已保存收敛 DAT。' : '已保存对比 DAT。';
         } catch (error) {status.textContent=error.message;}
     });
-    const figure=mountFigureExport(doc,()=>model,saveChart);
+    const figure=mountFigureExport(doc,()=>model?.kind==='vasp-convergence-map' ? undefined : model,saveChart);
     mountAnalysisLayout(dialog,{heading:head,chart:[segments,image,info,summary],sidebar:[targets],
         controls:[controls],controlsName:'对齐与归一化',controlsOpen:true,footer:[dat,figure,status]});
     root.append(dialog);
@@ -173,8 +188,11 @@ export function mountCaseCompare(root,{el,input,options,field,button,load,findCa
     }
     function render() {
         if (!dialog.open || !entries.length) return;
-        const converging=analysis.value==='convergence';
+        const mapping=analysis.value==='joint',converging=analysis.value!=='time';
         timeControls.hidden=converging;convergenceControls.hidden=!converging;
+        parameterField.hidden=quantityField.hidden=thresholdField.hidden=mapping;
+        figure.hidden=mapping || !saveChart;joint.hidden=!mapping;
+        if (mapping) {renderJoint();return;}
         if (converging) {renderConvergence();return;}
         dat.textContent='导出对比 DAT';
         model=comparisonSeries(compareInput(),{metric:metric.value,alignment:time.value,normalize:norm.checked,relative:relative.checked});
@@ -201,6 +219,17 @@ export function mountCaseCompare(root,{el,input,options,field,button,load,findCa
             body.append(tr);
         }
         table.append(head,body);summary.replaceChildren(table);
+    }
+    function renderJoint() {
+        const optional=node=>node.value==='' && !node.validity.badInput ? undefined : node.valueAsNumber;
+        const selected=compareInput().filter(row=>enabled.get(row.path)!==false);
+        model=jointConvergenceMap(selected,{referencePath:reference.value,metadata,metric:energy.value,
+            thresholds:{energy:eLimit.valueAsNumber,forceMax:optional(fLimit),pressure:optional(pLimit)}});
+        releaseImage();image.hidden=true;
+        dat.textContent='导出联合收敛 DAT';dat.disabled=!!inputJob || !!job || !model.rows.length || !model.thresholdsValid;
+        renderConvergenceMap(el,model,info,summary,!!inputJob);
+        for (const [i,entry] of entries.entries()) descriptions[i].textContent=
+            model.rows.find(row=>row.path===entry.path)?.last ? '末个完整离子步' : '';
     }
     function renderConvergence() {
         model=convergenceSeries(compareInput().filter(row=>enabled.get(row.path)!==false),
@@ -232,7 +261,7 @@ export function mountCaseCompare(root,{el,input,options,field,button,load,findCa
         table.append(head,body);summary.replaceChildren(table);
     }
     async function readConvergenceInputs() {
-        if (!readInputs || analysis.value!=='convergence') return;
+        if (!readInputs || analysis.value==='time') return;
         inputJob?.abort();
         const request=inputJob=new AbortController(),{signal}=request;
         render();
@@ -261,7 +290,10 @@ export function mountCaseCompare(root,{el,input,options,field,button,load,findCa
     function setEntries(items) {
         const selection=new Map(entries.map((entry,i)=>[entry.path,Number(selectors[i].value)]));
         entries=items;detected=[];
-        options(reference,items.map(row=>[row.path,titleOf(row.path)]),reference.value || items[0]?.path);
+        const refs=items.map(row=>[row.path,titleOf(row.path)]);
+        if (analysis.value==='joint' && reference.options.length && !refs.some(([path])=>path===reference.value))
+            refs.unshift(['','—']);
+        options(reference,refs,reference.value || refs[0]?.[0]);
         selectors=[];descriptions=[];
         segments.replaceChildren(...items.map((entry,i)=>{
             const card=el('div','vout-compare-segment');card.title=entry.path;
@@ -304,6 +336,7 @@ export function mountCaseCompare(root,{el,input,options,field,button,load,findCa
     async function readSpecified(specified,request=new AbortController(),summary='') {
         job=request;
         loadPaths.disabled=true;targetStatus.textContent='正在读取所选算例…';
+        if (analysis.value==='joint') dat.disabled=true;
         try {
             const result=await load(specified,request.signal);
             request.signal.throwIfAborted();
@@ -312,9 +345,10 @@ export function mountCaseCompare(root,{el,input,options,field,button,load,findCa
                 targetStatus.textContent=[result.success.length+' 个对比算例已加载。',summary,...result.errors].filter(Boolean).join(' · ');
             }
         } catch (error) {if (dialog.open) targetStatus.textContent=request.signal.aborted ? '已取消读取，保留上次结果。' : error.message;}
-        finally {if (job===request) {job=null;loadPaths.disabled=false;}}
+        finally {if (job===request) {job=null;loadPaths.disabled=false;if (analysis.value==='joint') render();}}
     }
-    for (const node of [metric,time,norm,relative,reference,threshold]) node.addEventListener('change',render);
+    for (const node of [metric,time,norm,relative,reference,threshold,energy]) node.addEventListener('change',render);
+    for (const node of [eLimit,fLimit,pLimit]) node.addEventListener('input',render);
     parameter.addEventListener('change',()=>{autoAxis=false;render();});
     quantity.addEventListener('change',()=>{threshold.value=String(convergenceThresholds[quantity.value]);render();});
     analysis.addEventListener('change',()=>{render();void readConvergenceInputs();});

@@ -40,6 +40,7 @@ function kind(settings) {
 const location = (line,start,end) => ({line,start,end});
 const runInfo = run => ({id:run.id,version:run.version,settings:run.settings,species:run.species,saxis:run.saxis,
     cutoffRadius:run.cutoffRadius,conflictingHeader:run.conflictingHeader,
+    potentials:run.potentials,functional:run.functional,headerVolume:run.headerVolume,headerLattice:run.headerLattice,
     kind:run.kind,count:run.count,kmesh:run.kmesh,finished:run.finished,ionicConverged:run.ionicConverged,
     partial:run.partial,missingSteps:run.missingSteps,failed:run.failed,failureLine:run.failureLine});
 
@@ -232,7 +233,7 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
                 if (lattice.rows.length===3) {
                     const {volume:calculated,...metrics} = cellMetrics(lattice.rows);
                     if(!step){
-                        if(calculated>0)run.headerCell={...lattice.ref,end};
+                        if(calculated>0){run.headerCell={...lattice.ref,end};run.headerLattice=lattice.rows;}
                         lattice=null;
                         return;
                     }
@@ -271,6 +272,9 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
             }
             const noncollinear = /\bLNONCOLLINEAR\s*=\s*\.?(T|F)\b/i.exec(line);
             if (noncollinear) run.settings.noncollinear = noncollinear[1].toUpperCase()==='T';
+            // Presence of an enabled advanced model rules out a basic convergence comparison.
+            if (/\bLSORBIT\s*=\s*\.?T(?:RUE)?\b/i.test(line)) run.settings.soc=true;
+            if (/\bLDAU\s*=\s*\.?T(?:RUE)?\b/i.test(line)) run.settings.ldau=true;
             const saxis = /^SAXIS\s*=\s*(.+)/i.exec(line);
             if (saxis) run.saxis = numbers(saxis[1])?.slice(0,3);
             const species = /^VRHFIN\s*=\s*([A-Z][a-z]?)\s*:/i.exec(line);

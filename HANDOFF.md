@@ -1,5 +1,12 @@
 # MatHPC Workbench 开发交接
 
+## 2.4.3 源码 · 2026-12-14（北京时间）
+
+- 从 2.4.2 的 `0679e03` 继续，`VERSION` 更新为 2.4.3。桌面构建脚本从该文件生成包版本与运行时版本。本节记录源码变更，不代表已更新安装、创建标签或发布。已发布的下载链接与更新日志保持不变。
+- [双语源码变更](docs/source-changes-2.4.3.md#zh) 对应手册 §2.2、§2.4、§2.6 和 §2.14：同源副本提示不扩选；离开测量后普通点选不加点；单帧覆盖须核对路径并确认；结构轴、晶胞轴与屏幕轴旋转；从正负两侧定向观察并区分晶面法向。
+- 远程单文件导出依赖 SFTP 扩展：新建用 `hardlink@openssh.com`，替换用 `posix-rename@openssh.com`；不支持时改存本机。后续获准更新桌面端时，先确认主窗口、托盘和后端均已退出，再从同一提交构建、核对并一起更新 Electron 主进程和 preload、网页资源与完整重编的 Java 后端。不要在运行中替换文件。
+- 复核时可运行 `node --test tools/test_release_docs.js tools/test_scientific_locale.js tools/test_structure_overwrite.cjs`。本机覆盖测试模拟原生对话框并只写临时合成文件，不能代替真实集群或安装验收。
+
 ## 2.4.2 本地源码 · 2026-12-14（北京时间）
 
 - 从 `main@bf58baa` 的 2.4.1 源码继续，`VERSION` 为 2.4.2。见 [双语源码变更](docs/source-changes-2.4.2.md) 及 [中文手册 §15.12](docs/使用手册.md#modeling-242) / [English §15.12](docs/user-guide.en.md#modeling-242)。版本号、测试包和验收记录不等于安装升级或正式发布；此前版本记录与公开下载链接保留。

@@ -4,11 +4,11 @@
 
 [English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-## Source version · 2.4.2
+## Source version · 2.4.3
 
 [See what’s new and how to use it](docs/user-guide.en.md). Start at **Features** to find tools by task, or open **Local → Structure and trajectory** to create or open a model. The guide also covers surface placement, atom constraints, phonon animations and in-place updates.
 
-**[2.4.2 source changes](docs/source-changes-2.4.2.md)** · [Number atoms, check recipes and choose water and salt counts](docs/user-guide.en.md#modeling-242) · [2.4.1 source changes](docs/source-changes-2.4.1.md). The downloads below are for 2.3.0.
+**[2.4.3 source changes](docs/source-changes-2.4.3.md)** · [2.4.2 source changes](docs/source-changes-2.4.2.md) · [Number atoms, check recipes and choose water and salt counts](docs/user-guide.en.md#modeling-242) · [2.4.1 source changes](docs/source-changes-2.4.1.md). The downloads below are for 2.3.0.
 
 ## Published downloads · Windows x64 · 2.3.0
 

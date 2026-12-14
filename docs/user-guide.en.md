@@ -1,4 +1,4 @@
-# MatHPC Workbench 2.4.2 illustrated user guide
+# MatHPC Workbench 2.4.3 illustrated user guide
 
 [简体中文](使用手册.md) · **English** · [README](../README.md)
 
@@ -12,9 +12,9 @@ Use the language button at the top of Overview or go to **Settings → Appearanc
 
 ## Installation and updates
 
-This guide covers the **2.4.2 source**. [Try the new workflows](#workflows-240) or [check for updates in the app](#updates-240). A push to the main branch updates the source and guide, not the stable release. Check the version and assets on [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases/latest). A source archive is not a Windows package.
+This guide covers the [**2.4.3 source**](source-changes-2.4.3.md). [Try the new workflows](#workflows-240) or [check for updates in the app](#updates-240). A push to the main branch updates the source and guide, not the stable release. Check the version and assets on [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases/latest). A source archive is not a Windows package.
 
-**Published download example: [2.3.0](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.3.0).** These links and checksums are for 2.3.0, not 2.4.2. For a later release, use that release’s matching package and checksum.
+**Published download example: [2.3.0](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.3.0).** These links and checksums are for 2.3.0, not 2.4.3. For a later release, use that release’s matching package and checksum.
 
 | Choose | Requirements | Start and remove |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
 12. [Elastic tensors and directional response](#elastic)
 13. [Phonon modes, branch tracking and thermal properties](#phonons)
 14. [COHP, periodic bond groups and A/B differences](#cohp)
-15. [2.4.2 workflows: from a crystal to a handoff](#workflows-240)
+15. [2.4.3 workflows: from a crystal to a handoff](#workflows-240)
    - [Build a crystal](#new-structure) · [Cu(111) recipe](#model-recipes) · [Safe restart](#restart-240) · [Atom numbers, recipe sources and electrolyte counts](#modeling-242)
 
 [Try three offline examples](examples/README.md) · [Install, update and uninstall](#upgrade)
@@ -1957,7 +1957,7 @@ Select **Plotted columns** or **All columns in segment**, then click **Export .d
 
 <a name="workflows-240"></a>
 
-## 15. Working through 2.4.2: from a crystal to a handoff
+## 15. Working through 2.4.3: from a crystal to a handoff
 
 For a first run, try [15.2](#new-structure) and [15.3](#model-recipes). Use the Cu template to cut a (111) slab, compare two vacuum placements and check the fixed atoms. No server or input files are needed.
 

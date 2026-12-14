@@ -270,11 +270,11 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
                 if(key==='NIONS' && run.settings.NIONS!=null && value!==run.settings.NIONS)run.conflictingHeader=true;
                 run.settings[key]=value;
             }
-            const noncollinear = /\bLNONCOLLINEAR\s*=\s*\.?(T|F)\b/i.exec(line);
-            if (noncollinear) run.settings.noncollinear = noncollinear[1].toUpperCase()==='T';
-            // Presence of an enabled advanced model rules out a basic convergence comparison.
-            if (/\bLSORBIT\s*=\s*\.?T(?:RUE)?\b/i.test(line)) run.settings.soc=true;
-            if (/\bLDAU\s*=\s*\.?T(?:RUE)?\b/i.test(line)) run.settings.ldau=true;
+            // Entire logical tokens only; LDAUTYPE and values such as TRUEISH are not flags.
+            for (const [,tag,value] of line.matchAll(/\b(LNONCOLLINEAR|LSORBIT|LDAU)\s*=\s*(\.(?:TRUE|FALSE|T|F)\.|TRUE|FALSE|T|F)(?=$|[\s;,!#])/gi)) {
+                const key={LNONCOLLINEAR:'noncollinear',LSORBIT:'soc',LDAU:'ldau'}[tag.toUpperCase()];
+                run.settings[key]=/^\.?T/i.test(value);
+            }
             const saxis = /^SAXIS\s*=\s*(.+)/i.exec(line);
             if (saxis) run.saxis = numbers(saxis[1])?.slice(0,3);
             const species = /^VRHFIN\s*=\s*([A-Z][a-z]?)\s*:/i.exec(line);

@@ -156,7 +156,7 @@ test('mixed versions conflict; absent or placeholder versions never certify a ca
 });
 
 test('explicit SOC, DFT+U and noncollinear headers cannot certify a basic sweep',async()=>{
-    for(const header of ['LSORBIT = T',' LDAU   = .TRUE.','LNONCOLLINEAR = T']){
+    for(const header of ['LSORBIT = T',' LDAU   = .TRUE.','LNONCOLLINEAR = T','LNONCOLLINEAR=.TRUE.']){
         const {map}=await grid(undefined,undefined,header);
         assert.ok(map().rows.every(r=>r.reasons.includes('unsupported_model')),header);
         assert.equal(map().reference,undefined);
@@ -164,6 +164,18 @@ test('explicit SOC, DFT+U and noncollinear headers cannot certify a basic sweep'
     }
     const {map}=await grid(undefined,undefined,'LSORBIT = F LDAU = .FALSE. LNONCOLLINEAR = F');
     assert.equal(map().candidates.length,1);
+});
+
+test('OUTCAR logical spellings are parsed for all three flags without substring matches',async()=>{
+    for (const token of ['T','.TRUE.','true','F','.FALSE.','false']) {
+        const {map,items}=await grid(undefined,undefined,'LSORBIT='+token+'; LDAU='+token+' LNONCOLLINEAR='+token);
+        const enabled=token.toUpperCase().includes('T');
+        for (const {run} of items) for (const key of ['soc','ldau','noncollinear'])
+            assert.equal(run.settings[key],enabled,key+' '+token);
+        assert.equal(map().candidates.length,enabled?0:1);
+    }
+    const {items}=await grid(undefined,undefined,'LDAUTYPE=T LDAU=TRUEISH LSORBIT=.TRUE.xyz XLNONCOLLINEAR=T LNONCOLLINEAR=FALSELY');
+    for (const key of ['soc','ldau','noncollinear']) assert.equal(items[0].run.settings[key],undefined);
 });
 
 test('a passing corner is not a candidate when a higher setting fails',async()=>{

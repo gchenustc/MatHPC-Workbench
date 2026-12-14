@@ -179,13 +179,23 @@ async function watch(api,plan,node,job){
 export async function submitFlow(api,plan,prepared,signal,report=()=>{}){
     const start=async()=>{
         const {storage,server}=api;
-        if(server!==prepared.server||plan.version!==prepared.version||!prepared.tasks?.length)flowError('changed');
+        if(server!==prepared.server||plan.version!==prepared.version||!prepared.tasks?.length||
+            flowFingerprint(plan)!==prepared.graph)flowError('changed');
+        // Review newly comparable inputs before sending even the first job.
+        // The first node is already checked immediately below; keep every
+        // per-job recheck because remote files may still change mid-batch.
+        const later=prepared.tasks.slice(1).filter(t=>t.vasp && !t.vasp.identity);
+        if(later.length){
+            const check=await prepareFlow(api,plan,later.map(t=>t.id),signal);
+            const changed=check.tasks.find(t=>t.vasp?.identity);
+            if(changed)flowError('changed',changed.id);
+        }
         for(const entry of prepared.tasks){
             signal.throwIfAborted();
             if(flowFingerprint(plan)!==prepared.graph||plan.receipts[entry.id])flowError('changed');
             const [next]=(await prepareFlow(api,plan,[entry.id],signal)).tasks;
             const {vasp,...before}=entry,{vasp:now,...latest}=next;
-            if(!same(before,latest) || vasp?.identity && !same(vasp,now))flowError('changed',entry.id);
+            if(!same(before,latest) || (vasp?.identity || now?.identity) && !same(vasp,now))flowError('changed',entry.id);
             signal.throwIfAborted();
             const node=plan.nodes.find(n=>n.id===entry.id),sub=bind(api,plan,node),{scheduler}=plan;
             const receipt={before:entry.before,at:Date.now(),uncertain:true};

@@ -19,9 +19,18 @@ export function measurement(points) {
     return Math.atan2(norm(cross(a, b)), dot(a, b)) * (180 / Math.PI);
   }
   const a = sub(points[1], points[0]), b = sub(points[2], points[1]), c = sub(points[3], points[2]);
-  const u = cross(a, b), v = cross(b, c), length = norm(b);
-  if (!length || !norm(u) || !norm(v)) return NaN;
-  return Math.atan2(dot(cross(u, v), b) / length, dot(u, v)) * (180 / Math.PI);
+  // A collinear decimal triple can leave a tiny, arbitrary plane normal.
+  // As for a local plane, test each doubled area / longest edge² separately.
+  const length=norm(b);
+  const plane=(x,y,span)=>{
+    const scale=Math.max(norm(x),norm(y),norm(span));
+    if (!(scale>0 && Number.isFinite(scale))) return null;
+    const n=cross(x.map(t=>t/scale),y.map(t=>t/scale));
+    return norm(n)>1e-10 ? n : null;
+  };
+  const u=plane(a,b,sub(points[2],points[0])),v=plane(b,c,sub(points[3],points[1]));
+  if (!u || !v) return NaN;
+  return Math.atan2(dot(cross(u,v),b.map(t=>t/length)),dot(u,v)) * (180 / Math.PI);
 }
 
 // Snapshots contain only the measured sites, not a frame, undo entry or path.

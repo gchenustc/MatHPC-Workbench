@@ -1440,6 +1440,14 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
       if (format === 'tiff') return new Blob([encodeTiff(target.getImageData(0,0,width,height), transparent)], {type:'image/tiff'});
       return new Promise((resolve, reject) => output.toBlob(blob => blob ? resolve(blob) : reject(new Error('无法编码 PNG。')), 'image/png'));
     },
+    // Only explicit geometry reviews must see a successful paint before Apply.
+    // Consume their pending frame once; ordinary interactions stay on rAF.
+    flushPreview() {
+      if (!ctx || stopped || !frame || !canvas.clientWidth || !canvas.clientHeight || ctx.isContextLost?.())
+        throw Error('无法创建图片画布。');
+      if (raf!==null) win.cancelAnimationFrame(raf);
+      draw();
+    },
     update(value, index, measured, settings) {
       if (frame!==value) {
         if (drag?.box) {

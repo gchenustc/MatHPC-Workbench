@@ -4,7 +4,7 @@ const why={
     not_static:'需要单步静态计算',
     version_missing:'未核实 VASP 版本',
     version_mismatch:'VASP 版本不同',
-    unsupported_model:'此判定不适用于 SOC、DFT+U 或非共线计算',
+    unsupported_model:'此判定不适用于 SOC、DFT+U、非共线、HF、杂化泛函或 meta-GGA 计算',
     header_conflict:'OUTCAR 文件头冲突',
     run_failed:'计算报错',
     incomplete:'输出未完整结束',
@@ -23,6 +23,8 @@ const why={
     count_mismatch:'原子总数不符',
     species_mismatch:'元素顺序或数量不符',
     lattice_mismatch:'OUTCAR 与结构晶胞不符',
+    position_mismatch:'OUTCAR 坐标与 POSCAR 不符',
+    positions_missing:'缺少可核实的 OUTCAR 坐标',
     volume_mismatch:'晶胞体积不符',
     potential_mismatch:'势标签或泛函不同',
     grid_origin:'网格中心或偏移不同',
@@ -83,6 +85,9 @@ export function renderConvergenceMap(el,model,info,summary,loading) {
         const p=el('p'),name=el('b','',row.path+' · #'+row.run.id+' · VASP '+(row.run.version || '—'));
         name.dataset.rdtVerbatim='';
         p.append(name,' · ',note(statusText[row.status]));
+        if (row.positions==='matched') p.append(' · ',note('OUTCAR 与 POSCAR 坐标一致（周期等价，容差 0.002 Å）'));
+        if (Number.isFinite(row.raw.energy) && !Number.isFinite(row.delta.energy))
+            p.append(' · '+(model.metric==='sigma0'?'E(σ→0)':'TOTEN')+' = '+row.raw.energy+' eV');
         for (const code of row.reasons) p.append(' · ',note(reasonText(code)));
         checks.append(p);
     }

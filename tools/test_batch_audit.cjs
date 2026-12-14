@@ -93,3 +93,53 @@ test('renderer proof, missing-only eligibility, stale receipts, chooser cancella
     assert.equal(await auditLocalBatch(api,snapshot,signal),null);
     assert.equal(closed,2);
 });
+
+test('bound and abort trajectory proof; no fallback downloads; do not resume legacy plans',async()=>{
+    const {readBatchDigest,captureBatchSource,batchResumeIssue,verifyBatchSource}=await import('../web/structure/batch-audit.mjs');
+    const controller=new AbortController(),signal=controller.signal,limit=64*1024*1024;
+    const calls=[],closed=[];
+    const rpc=async(action,args)=>{
+        calls.push(action);
+        if(action==='structureStat')return {size:limit,mtime:7,source:'fresh'};
+        assert.deepEqual(args,{size:limit,mtime:7,source:'fresh',length:limit,allowGrowth:false});
+        throw Error('digest is unavailable');
+    };
+    const read=(fp,signal)=>readBatchDigest(rpc,{},fp,t=>closed.push(t),signal);
+    const source={format:'xdatcar',fingerprint:(limit+1)+':7',readBatchDigest:read,openedBatchDigest:()=>'c'.repeat(64)};
+    const large={fingerprint:source.fingerprint};
+    await captureBatchSource(large,source,signal);
+    assert.match(batchResumeIssue(large,source),/64 MiB/);
+    await assert.rejects(verifyBatchSource(large,source,signal),/64 MiB/);
+    assert.deepEqual(calls,[]);
+    source.fingerprint=limit+':7';
+    const plan={fingerprint:source.fingerprint};
+    await captureBatchSource(plan,source,signal);
+    assert.match(batchResumeIssue(plan,source),/没有完整/);
+    await assert.rejects(verifyBatchSource({fingerprint:source.fingerprint},source,signal),/没有完整/);
+    assert.deepEqual(calls,['structureStat','structureDigest']);
+    assert.deepEqual(closed,['fresh']);
+    plan.sourceSha256='c'.repeat(64);
+    await assert.rejects(verifyBatchSource(plan,{...source,dumpMappingKey:'different'},signal),/已变化/);
+    await assert.rejects(verifyBatchSource(plan,{...source,format:'xyz'},signal),/已变化/);
+    await assert.rejects(verifyBatchSource(plan,source,signal),/无法核验/);
+    controller.abort();
+    await assert.rejects(verifyBatchSource(plan,source,signal),{name:'AbortError'});
+    assert.deepEqual(calls,['structureStat','structureDigest','structureStat','structureDigest']);
+    assert.deepEqual(closed,['fresh','fresh']);
+});
+test('bounded native read: independently verify exactly 64 MiB in a private synthetic selection',async t=>{
+    const {createLocalWorkspace}=require('../electron/local-workspace.js');
+    const {readBatchDigest}=await import('../web/structure/batch-audit.mjs');
+    const file=path.join(folder(t),'XDATCAR');
+    const block=Buffer.alloc(1024*1024,0x41),expected=createHash('sha256');
+    for(let i=0;i<64;i++){block[0]=32+i;fs.appendFileSync(file,block);expected.update(block);}
+    const room=createLocalWorkspace(),{server}=await room.select([file],'files');
+    const args={server,path:'/XDATCAR'},signal=new AbortController().signal;
+    const stat=fs.statSync(file),fp=stat.size+':'+Math.trunc(stat.mtimeMs);
+    const rpc=(action,data)=>room.read(action,data,3);
+    const start=performance.now();
+    const actual=await readBatchDigest(rpc,args,fp,source=>rpc('structureClose',{source}),signal);
+    t.diagnostic('64 MiB local stat + streaming SHA-256: '+(performance.now()-start).toFixed(1)+' ms');
+    assert.equal(actual,expected.digest('hex'));
+    room.release(3);
+});

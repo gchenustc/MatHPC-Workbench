@@ -24,7 +24,7 @@ export function openBatchJournal(win) {
         });
     }
     return {
-        start(key,plan) {
+        start(key,plan,initial=[],{onlyIfEmpty=false}={}) {
             return access('readwrite',(plans,outcomes) => {
                 const previous = plans.get(key);
                 // Preserve the last local proof across a newer remote export,
@@ -39,6 +39,9 @@ export function openBatchJournal(win) {
                     };
                 };
                 archived.onsuccess = () => {
+                    // A failed first attempt may offer a retry, but may not
+                    // supersede a prior plan, including one from another window.
+                    if (onlyIfEmpty && (previous.result || archived.result)) return;
                     if (previous.result?.destination==='local' && plan.destination==='remote') {
                         retire(archived.result);plans.put(previous.result,localKey);
                     } else {
@@ -48,6 +51,7 @@ export function openBatchJournal(win) {
                         }
                     }
                     plans.put(plan,key);
+                    for (const change of initial) outcomes.put({...change,job:plan.id});
                 };
             });
         },

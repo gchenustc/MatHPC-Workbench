@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {parseOutcar,outcarBatch} from '../web/structure/vasp-output.mjs';
 import {parseElectronicSource} from '../web/structure/vasp-electronic.mjs';
 import {jointConvergenceMap,jointConvergenceDat} from '../web/structure/vasp-convergence-map.mjs';
@@ -9,8 +10,8 @@ const input=text=>{
     return {size:data.length,read:async(i,n)=>data.subarray(i,i+n)};
 };
 const poscar='Si\n1\n4 0 0\n0 4 0\n0 0 4\nSi\n2\nDirect\n0 0 0\n0.5 0.5 0.5\n';
-async function grid(cuts=[400,500],meshes=[[2,2,1],[4,4,1]],header='') {
-    const structure=await parseElectronicSource('structure',input(poscar));
+async function grid(cuts=[400,500],meshes=[[2,2,1],[4,4,1]],header='',{edit=s=>s,structureText=poscar}={}) {
+    const structure=await parseElectronicSource('structure',input(structureText));
     const items=[],metadata=new Map();
     for (const encut of cuts) for (const mesh of meshes) {
         const k=mesh.join(' '),path='/Si/'+encut+'-'+mesh.join('x')+'/OUTCAR';
@@ -29,7 +30,7 @@ async function grid(cuts=[400,500],meshes=[[2,2,1],[4,4,1]],header='') {
             'energy without entropy = -10 energy(sigma->0) = '+(high?'-10':'-9.998'),
             'General timing and accounting informations for this job:',''
         ].join('\n');
-        const result=outcarBatch(await parseOutcar(input(out)));
+        const result=outcarBatch(await parseOutcar(input(edit(out,items.length))));
         items.push({path,run:result.runs[0],records:result.records});
         const grid=await parseElectronicSource('kpoints',input('mesh\n0\nGamma\n'+k+'\n0 0 0\n'));
         metadata.set(path,{structure:structuredClone(structure),grid,structureSource:'POSCAR'});
@@ -39,7 +40,70 @@ async function grid(cuts=[400,500],meshes=[[2,2,1],[4,4,1]],header='') {
     return {items,metadata,map,referencePath};
 }
 
-test('real OUTCAR / POSCAR / KPOINTS: signed per-atom energy, Fmax and pressure; no mixing energy conventions',async()=>{
+test('static POSITION evidence must agree with the corresponding POSCAR, including the reference',async()=>{
+    const single=(mutate,reference=false)=>grid(undefined,undefined,'',{edit:(raw,i)=>i===(reference?3:0)?mutate(raw):raw});
+    const move=raw=>raw.replace('2 2 2 ','2.5 2 2 ');
+    const moved=(await single(move)).map();
+    assert.equal(moved.rows[0].status,'conflict');
+    assert.ok(moved.rows[0].reasons.includes('position_mismatch'));
+    assert.deepEqual(moved.rows[0].delta,{});assert.equal(moved.candidates.length,0);
+    const wrongRef=(await single(move,true)).map();
+    assert.equal(wrongRef.reference,undefined);
+    assert.ok(wrongRef.rows.every(r=>!Object.keys(r.delta).length));
+    assert.match(jointConvergenceDat(wrongRef),/valid_reference=0/);
+    for (const edit of [
+        s=>s.replace(/POSITION[\s\S]*?FREE ENERGIE/,'FREE ENERGIE'),
+        s=>s.replace('eV/Angst','eV/bohr'),
+        s=>s.replace('2 2 2 ','2 2 **** ')
+    ]) {
+        const missing=(await single(edit)).map();
+        assert.equal(missing.rows[0].raw.energy,-9.998);
+        assert.equal(missing.rows[0].positions,'unverified');
+        assert.equal(missing.candidates.length,0);
+    }
+});
+
+test('VASP tutorial primitive Si: scaled Cartesian POSCAR, oblique periodic translations and 0.002 angstrom limit',async()=>{
+    // https://vasp.at/tutorials/latest/gw/part1/ section 1.2.1. The geometry is
+    // transcribed; this SHA-256 identifies our LF test input, not a VASP checksum.
+    // All OUTCAR rows and energy values below are synthetic.
+    const primitive='Si primitive test\n5.43\n.5 .5 0\n0 .5 .5\n.5 0 .5\nSi\n2\nCartesian\n0 0 0\n.25 .25 .25\n';
+    assert.equal(createHash('sha256').update(primitive).digest('hex'),'844b72f6b925df14badf5d7add195599c2af5008622b3cca9c5c8550ce75fbbd');
+    // R2=(5.43/4,5.43/4,5.43/4); adding a-b gives (4.0725,1.3575,-1.3575).
+    for (const [x,count] of [['4.0725',1],['4.0744',1],['4.0746',0]]) {
+        const edit=(text,i)=>text.replace(/volume of cell[\s\S]*?---- Iteration/,[
+            'volume of cell : 40.025752','direct lattice vectors reciprocal lattice vectors',
+            '2.715 2.715 0 .184162 .184162 -.184162','0 2.715 2.715 -.184162 .184162 .184162',
+            '2.715 0 2.715 .184162 -.184162 .184162','---- Iteration'
+        ].join('\n')).replace('2 2 2 ',i===0?x+' 1.3575 -1.3575 ':'1.3575 1.3575 1.3575 ');
+        const model=(await grid(undefined,undefined,'',{edit,structureText:primitive})).map();
+        assert.equal(model.candidates.length,count,x);
+        assert.equal(model.rows[0].positions,count?'matched':'mismatch');
+    }
+});
+
+test('damaged numeric tokens cannot supply a recommendation; valid D/E exponents and explicit TOTEN survive',async()=>{
+    for(const [from,to,reason] of [
+        ['-9.998','-9.998E-','energy_missing'],['-9.998','-9.998D+','energy_missing'],
+        ['-9.998','-9.998.5','energy_missing'],['ENCUT = 400','ENCUT = 400E+','cutoff_missing'],
+        ['NELECT = 8','NELECT = 8.0??','settings_missing']
+    ]){
+        const {map}=await grid(undefined,undefined,'',{edit:(s,i)=>i?s:s.replace(from,to)});
+        const model=map(),r=model.rows[0];
+        assert.ok(r.reasons.includes(reason),to);assert.deepEqual(r.delta,{});
+        assert.equal(model.candidates.length,0);
+        if(reason==='energy_missing'){
+            assert.equal(r.raw.energy,undefined);assert.equal(map({metric:'toten'}).rows[0].raw.energy,-10.21);
+        }
+        if(reason==='cutoff_missing')assert.equal(r.encut,undefined);
+        if(reason==='settings_missing')assert.equal(r.run.settings.NELECT,undefined);
+    }
+    const {map}=await grid(undefined,undefined,'',{edit:s=>s.replace('-9.998','-9.998D+00')
+        .replace('ENCUT = 400','ENCUT = .4E+03').replace('NELECT = 8','NELECT = 8d0;')});
+    assert.equal(map().candidates.length,1);
+});
+
+test('synthetic OUTCAR / POSCAR / KPOINTS: signed per-atom energy, Fmax and pressure; no mixing energy conventions',async()=>{
     const {map,items}=await grid();
     const model=map(),first=model.rows[0];
     assert.equal(model.reference.path,items.at(-1).path);
@@ -176,6 +240,64 @@ test('OUTCAR logical spellings are parsed for all three flags without substring 
     }
     const {items}=await grid(undefined,undefined,'LDAUTYPE=T LDAU=TRUEISH LSORBIT=.TRUE.xyz XLNONCOLLINEAR=T LNONCOLLINEAR=FALSELY');
     for (const key of ['soc','ldau','noncollinear']) assert.equal(items[0].run.settings[key],undefined);
+});
+
+test('known HF / hybrid and meta-GGA tags never validate a basic sweep, including a uniform unsupported grid',async()=>{
+    // Tag examples only: https://vasp.at/wiki/List_of_hybrid_functionals (HSE06)
+    // and https://vasp.at/wiki/METAGGA. All OUTCAR values here are synthetic.
+    for (const header of [
+        'LHFCALC = .TRUE.\nGGA = PE\nHFSCREEN = 0.2','LHFCALC=T',
+        'METAGGA = SCAN LMAXTAU = 6\nMETAGGA= F non-selfconsistent MetaGGA calc.',
+        'METAGGA=R2SCAN; LASPH=.TRUE.'
+    ]) {
+        const mixed=(await grid(undefined,undefined,'',{edit:(s,i)=>i?s:s.replace('LEXCH = PE','LEXCH = PE\n'+header)})).map();
+        assert.equal(mixed.rows[0].status,'unknown',header);
+        assert.ok(mixed.rows[0].reasons.includes('unsupported_model'));
+        assert.deepEqual(mixed.rows[0].delta,{});
+        assert.equal(mixed.candidates.length,0);
+        const all=(await grid(undefined,undefined,header)).map();
+        assert.equal(all.reference,undefined);assert.equal(all.candidates.length,0);
+    }
+    for (const header of ['LHFCALC = .FALSE.  METAGGA = F','LHFCALC=F; METAGGA=--',
+        'XMETAGGA=SCAN XLHFCALC=T LHFCALC=TRUEISH ! LHFCALC=T METAGGA=SCAN']) {
+        assert.equal((await grid(undefined,undefined,header)).map().candidates.length,1,header);
+    }
+});
+
+test('explicit incompatible header values and ion counts cannot be hidden by later matching values',async()=>{
+    for (const [from,to] of [
+        ['ions per type = 2','ions per type = 1'],
+        ['ions per type = 2','ions per type = 1 1\nions per type = 2'],
+        ['ISPIN = 1','ISPIN = 2\nISPIN = 1'],['NELECT = 8','NELECT = 7; NELECT = 8'],
+        ['EDIFF = 1E-06','EDIFF = 1E-04 EDIFF = 1E-06'],
+        ['LEXCH = PE','GGA = PS\nGGA = PE'],['LEXCH = PE','LEXCH = PE\nLDAU=T LDAU=.FALSE.'],
+        ['LEXCH = PE','LEXCH = PE\nLHFCALC=.TRUE.\nLHFCALC=F'],
+        ['generate k-points for:', 'generate k-points for: 3 3 3\ngenerate k-points for:']
+    ]){
+        for (const index of [0,3]) {
+            const model=(await grid(undefined,undefined,'',{edit:(s,i)=>i===index?s.replace(from,to):s})).map();
+            const r=model.rows[index];
+            assert.equal(r.status,'conflict',to);assert.ok(r.reasons.includes('header_conflict'),to);
+            assert.deepEqual(r.delta,{});assert.equal(model.candidates.length,0);
+            if(index===3)assert.equal(model.reference,undefined);
+        }
+    }
+    const repeated='ISPIN=1; NELECT=8.00000; EDIFF=0.1D-05\nions per type=2\nLDAU=F LDAU=.FALSE.';
+    assert.equal((await grid(undefined,undefined,repeated)).map().candidates.length,1);
+});
+
+test('a new electronic iteration invalidates an earlier EDIFF marker until fresh convergence evidence',async()=>{
+    const marker='aborting loop because EDIFF is reached';
+    for (const [n,again,status,reason] of [
+        [60,false,'unconverged','nelm_reached'],[2,false,'unknown','scf_unverified'],[60,true,'within',null]
+    ]){
+        const continuation=marker+'\n----- Iteration    1( '+n+') -----'+(again?'\n'+marker:'');
+        const model=(await grid(undefined,undefined,'',{edit:(s,i)=>i?s:s.replace(marker,continuation)})).map();
+        const row=model.rows[0];
+        assert.equal(row.last.scfConverged,again);assert.equal(row.last.data.scfCount,n);
+        assert.equal(row.status,status);assert.equal(model.candidates.length,again?1:0);
+        if(reason){assert.ok(row.reasons.includes(reason));assert.deepEqual(row.delta,{});}
+    }
 });
 
 test('a passing corner is not a candidate when a higher setting fails',async()=>{

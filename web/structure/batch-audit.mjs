@@ -14,6 +14,94 @@ const reviewAgain='批次记录已变化，请重新验收。';
 export const auditFolderError='请选择原批量导出目录，未处理任何文件。';
 export const outputChanged='重生成的内容与原导出记录不符，未补写该文件。';
 
+// A receipt proves the bytes of one completed output, not the remaining input.
+// A resumable plan also needs a full digest from a fresh, non-growing handle.
+const changed='轨迹源文件或解析设置已变化，请重新打开后开始新批次。';
+const unavailable='无法核验轨迹内容，未续跑。请重试或重新打开后开始新批次。';
+const unverified='批次没有完整的源文件校验记录，不能续跑。可创建新批次。';
+const oversized='轨迹超过 64 MiB，可新建批次，但不支持续跑。';
+const validHash=hash=>typeof hash==='string' && /^[a-f0-9]{64}$/.test(hash);
+const sourceBytes=plan=>Number(plan.fingerprint?.split(':')[0]);
+
+// The parser can retain the first frame even when later frames are read on
+// demand. Remember only evidence it already received, never a sample or an
+// extra copy of the trajectory. No new network request when opening a file.
+const hex=buffer=>Array.from(new Uint8Array(buffer),b=>b.toString(16).padStart(2,'0')).join('');
+export async function openedBatchDigest(data,size) {
+    if (!size || size>maxBytes) return null;
+    const bytes=typeof data==='string' ? new TextEncoder().encode(data) : data;
+    if (bytes?.byteLength!==size) return null;
+    return hex(await globalThis.crypto.subtle.digest('SHA-256',bytes));
+}
+export function observeBatchReads(reader,size) {
+    if (size>maxBytes) return reader;
+    const read=async(offset,length)=>{
+        const bytes=await reader(offset,length);
+        if (offset===0 && length===size) read.openedDigest??=openedBatchDigest(bytes,size).catch(()=>null);
+        return bytes;
+    };
+    read.prefixDigest=async length=>{
+        const digest=await reader.prefixDigest(length);
+        if (length===size && digest.byteLength===32) read.openedDigest??=hex(digest);
+        return digest;
+    };
+    return read;
+}
+
+export async function readBatchDigest(rpc,payload,fingerprint,release,signal) {
+    signal.throwIfAborted();
+    const fresh=await rpc('structureStat',payload,signal);
+    try {
+        signal.throwIfAborted();
+        const {size,mtime,source}=fresh;
+        if (!Number.isSafeInteger(size) || !Number.isSafeInteger(mtime) || [size,mtime].join(':')!==fingerprint)
+            throw Error(changed);
+        if (size<1 || size>maxBytes || !source) return null;
+        // Never fall back to transferring the trajectory if a host cannot hash.
+        const result=await rpc('structureDigest',{...payload,source,size,mtime,length:size,allowGrowth:false},signal).catch(()=>null);
+        signal.throwIfAborted();
+        return validHash(result?.hash) ? result.hash : null;
+    } finally {release(fresh.source);}
+}
+
+export function batchResumeIssue(plan,source) {
+    if (sourceBytes(plan)>maxBytes) return oversized;
+    if (!plan.fingerprint || !validHash(plan.sourceSha256) || !plan.sourceFormat) return unverified;
+    if (!source.readBatchDigest) return unavailable;
+    if (plan.fingerprint!==source.fingerprint || plan.sourceFormat!==source.format || plan.dumpMappingKey!==source.dumpMappingKey)
+        return changed;
+    return '';
+}
+
+export async function captureBatchSource(plan,source,signal) {
+    plan.sourceFormat=source.format;
+    if (!plan.fingerprint || sourceBytes(plan)>maxBytes || !source.readBatchDigest) return;
+    const opened=await source.openedBatchDigest();
+    signal.throwIfAborted();
+    if (!validHash(opened)) return;
+    plan.sourceSha256=await source.readBatchDigest(plan.fingerprint,signal);
+    signal.throwIfAborted();
+    if (plan.fingerprint!==source.fingerprint || plan.sourceSha256 && plan.sourceSha256!==opened) throw Error(changed);
+}
+
+export async function verifyBatchSource(plan,source,signal) {
+    const issue=batchResumeIssue(plan,source);
+    if (issue) throw Error(issue);
+    const opened=await source.openedBatchDigest();
+    signal.throwIfAborted();
+    if (!validHash(opened)) throw Error(unavailable);
+    if (opened!==plan.sourceSha256) throw Error(changed);
+    let hash;
+    try {hash=await source.readBatchDigest(plan.fingerprint,signal);}
+    catch (error) {
+        signal.throwIfAborted();
+        throw Error(error.message===changed ? changed : unavailable);
+    }
+    signal.throwIfAborted();
+    if (!validHash(hash)) throw Error(unavailable);
+    if (hash!==plan.sourceSha256 || batchResumeIssue(plan,source)) throw Error(changed);
+}
+
 export function sameBatchDirectory(plan,dir) {
     const normalized=p=>p.replace(/\\/g,'/').toLowerCase();
     return Boolean(plan.directory && dir?.directory && normalized(plan.directory)===normalized(dir.directory) &&

@@ -2297,6 +2297,7 @@ async function saveStructureBatch(session,{entries,read,destination,stem,signal,
         const encoder = new TextEncoder(), files = [];
         let bytes = 0;
         if (entries.length > 1000) throw Error('浏览器批次最多 1000 帧。桌面版支持逐帧写入。');
+        await onDestination?.();
         for (const entry of entries) {
             signal.throwIfAborted();
             const text = await read(entry);
@@ -2667,10 +2668,12 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
         let latestIndex, latestProgress, updateIndex, staged, timer, generation=0;
         const followable=streaming && format==='xdatcar' && !reference;
         const cacheKey=JSON.stringify(['xdatcar',id,p]);
+        const {observeBatchReads,openedBatchDigest,readBatchDigest}=await import('/structure/batch-audit.mjs');
         const {makeRemoteRangeReader}=await import('/structure/input-reader.mjs');
         function snapshotOf(snapshot) {
             const owner={sourceToken:snapshot.source};
-            return {snapshot,owner,read:makeRemoteRangeReader(rpc,payload,snapshot,owner,signal,{allowGrowth:followable || dump})};
+            const reader=makeRemoteRangeReader(rpc,payload,snapshot,owner,signal,{allowGrowth:followable || dump});
+            return {snapshot,owner,read:observeBatchReads(reader,snapshot.size)};
         }
         let current=streaming ? snapshotOf(reply) : null;
         signal.throwIfAborted();
@@ -2695,11 +2698,12 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
             releaseScientificSource(staged?.owner.sourceToken);
             current=staged=null;
         };
+        const inputText=streaming ? null : reply.text ?? (await rpc('structureRead', payload, signal)).text;
         const source = streaming
             ? await parser.request('openStream', {size:reply.size,mtime:reply.mtime,format,reference,cacheKey,followable,requireTerminatedDump:linkedLammpsDump,
                 recoverDumpPrefix:dump,dumpMappings,
                 coordinateUnit:focus?.coordinateUnit,cellFocus:focus?.format==='xyz' ? focus : undefined})
-            : await parser.request('open', {text: reply.text ?? (await rpc('structureRead', payload, signal)).text, format, reference,
+            : await parser.request('open', {text:inputText,format,reference,
                 cellFocus:focus?.format==='xyz' ? focus : undefined});
         if (!isActive()) return;
         const fingerprint=({mtime,size})=>Number.isSafeInteger(mtime) && Number.isSafeInteger(size) ? [size,mtime].join(':') : null;
@@ -2710,6 +2714,16 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
             try {return isActive() ? fingerprint(fresh) : null;}
             finally {releaseScientificSource(fresh.source);}
         };
+        // Independent of the parser's range cache. A single file digest cannot
+        // attest to an external reference cell or supplementary coordinates.
+        if ((source.trajectory || source.count>1) && !reference && !focus?.coordinateUnit && focus?.format!=='xyz' && !linkedLammpsDump) {
+            const textDigest=streaming ? null : openedBatchDigest(inputText,reply.size).catch(()=>null);
+            source.openedBatchDigest=()=>streaming ? current?.read.openedDigest : textDigest;
+            source.readBatchDigest=async(expected,jobSignal)=>{
+                if (!isActive()) return null;
+                return readBatchDigest(rpc,payload,expected,releaseScientificSource,AbortSignal.any([signal,jobSignal]));
+            };
+        }
         if (dump) {
             source.dumpMappingKey=JSON.stringify(dumpMappings);
             if (preferredMappings) lammpsState.saveLammpsPreference(localStorage,'columns',id,p,dumpMappings);
@@ -5469,15 +5483,16 @@ function jobDetail(id, kind, job, name) {
             unmountProgress?.();
         };
         if(kind==='slurm'&&res.source==='sacct')return showHistory(res);
-        let lastVerified,snapshotVerified=false,cancelling=false;
+        let lastVerified,snapshotVerified=false,cancelling=false,cancelUnknown=false,notifyCancel;
         function markSnapshot(verified){
             if (!host.isConnected) return;
             snapshotVerified=verified;
-            if(verified)lastVerified=new Date();
+            if(verified){lastVerified=new Date();cancelUnknown=false;}
             const stamp=lastVerified?.toLocaleString(undefined,{hour12:false});
             const note=$('#jobSnapshot');
             note.textContent=jobText('调度记录 · ','Scheduler record · ')+(kind==='pbs'?'qstat':'scontrol')+' · '+(verified?jobText('已核实于 ','Verified at ')+stamp:
                 stamp?jobText('以下为旧值，上次核实：','Last known values. Last verified: ')+stamp:jobText('缺少作业状态，未核实。','Job state missing. Unverified.'));
+            if(cancelUnknown)note.textContent=jobText('取消结果未确认，请刷新进度后再操作。','Cancellation unconfirmed. Refresh progress before trying again.')+' '+note.textContent;
             note.style.color=verified?'':'var(--warn)';
             $('#jobGuidance').hidden=!verified;
             // Never cancel or restart based on an old scheduler snapshot.
@@ -5487,8 +5502,11 @@ function jobDetail(id, kind, job, name) {
         import('/structure/job-progress.mjs').then(({mountJobProgress})=>{
             if (!host.isConnected) return;
             unmountProgress=mountJobProgress(host,{server:id,join,rpc,structureWorker,scheduler:kind,jobId:job,initial:details,
+                onCancelState:fn=>{notifyCancel=fn;if(cancelling||cancelUnknown)fn(cancelling);},
                 inspect:({folder,name,engine})=>{closeSheet();openCaseTimeline(id,folder,{name,engine,diagnose:true});},
                 refresh:async signal=>{
+                    if(cancelling)throw Error(jobText('正在等待取消回执。','Waiting for cancellation confirmation.'));
+                    markSnapshot(false);
                     try{
                         const reply=await rpc('jobDetail',{server:id,scheduler:kind,id:job},signal);
                         const raw=reply.text || '';
@@ -5601,19 +5619,20 @@ function jobDetail(id, kind, job, name) {
                         workspaceCaseApi(id,folder).restartPreview({name:'OUTCAR',engine:'VASP',scheduler:'slurm',job:String(job),state,start,restartAllowed:true,active:()=>host.isConnected}));
             }
             if (out && out.startsWith('/') && !out.includes('%')) add('查看输出', () => { closeSheet(); openFile(id, out); });
-            if(rdtScheduler.status(kind,state).cancel)add('取消作业',event=>{
-                if(!snapshotVerified||cancelling||!confirm('确认取消作业 '+job+' · '+name+'？'))return;
-                const control=event.currentTarget;
-                cancelling=true;control.disabled=true;
+            if(rdtScheduler.status(kind,state).cancel)add('取消作业',()=>{
+                if(!host.isConnected||!snapshotVerified||cancelling||!confirm('确认取消作业 '+job+' · '+name+'？'))return;
                 task(async()=>{
+                    cancelling=true;markSnapshot(false);notifyCancel?.(true);
                     try{
                         await rpc('jobCancel',{server:id,scheduler:kind,id:job});
                         if(host.isConnected)closeSheet();
                         toast('取消请求已发送，请刷新状态');
-                    }finally{
-                        cancelling=false;
-                        if(host.isConnected)for(const b of $('#jobActions').querySelectorAll('[data-glyph=stop]'))b.disabled=!snapshotVerified;
-                    }
+                    }catch(error){
+                        // An interrupted response does not prove the scheduler rejected the request.
+                        cancelUnknown=true;
+                        if(host.isConnected){markSnapshot(false);notifyCancel?.(false);}
+                        throw error;
+                    }finally{cancelling=false;}
                 });
             });
         }

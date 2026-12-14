@@ -1,4 +1,5 @@
 import {sourceCheck} from './vasp-electronic-series.mjs';
+import {nearestImageSolver} from './periodic-distance.mjs';
 
 const finite=Number.isFinite;
 const triple=a=>a?.length===3 && Array.from(a).every(finite);
@@ -15,6 +16,22 @@ const issue=(row,status,reason)=>{
     if ((rank[row.status] || 0)<rank[status]) row.status=status;
     if (!row.reasons.includes(reason)) row.reasons.push(reason);
 };
+// Match the coordinates VASP actually printed, not just the POSCAR files
+// currently beside two outputs. Keep the 0.002 Å same-site tolerance used
+// by sourceCheck and honor integer translations even in a skew cell.
+function checkPositions(structure,positions) {
+    if (!(positions instanceof Float64Array) || positions.length!==3*structure.positions.length) return 'unverified';
+    let nearest;
+    for (const [i,p] of structure.positions.entries()) {
+        const delta=p.map((v,j)=>positions[3*i+j]-v);
+        if (Math.hypot(...delta)<=.002) continue;
+        nearest??=nearestImageSolver(structure.cell,[true,true,true]);
+        const image=nearest(delta);
+        if (!image) return 'unverified';
+        if (image.length>.002) return 'mismatch';
+    }
+    return 'matched';
+}
 function assess(item,meta,metric) {
     const {run,path,records}=item,s=run.settings,last=records.at(-1),data=last?.data || {};
     const {grid,structure}=meta || {};
@@ -26,7 +43,7 @@ function assess(item,meta,metric) {
     if (meta?.structureSource==='CONTCAR') unknown('need_poscar');
     if (run.conflictingHeader) conflict('header_conflict');
     if (!/^\d+\.\d+\.\d+$/.test(run.version || '')) unknown('version_missing');
-    if (s.soc || s.ldau || s.noncollinear) unknown('unsupported_model');
+    if (s.soc || s.ldau || s.noncollinear || s.hybrid || s.metaGga) unknown('unsupported_model');
     if (run.failed) issue(row,'unconverged','run_failed');
     if (!run.finished || run.partial || last?.partial || run.missingSteps || !last) unknown('incomplete');
     if (last && !last.scfConverged) {
@@ -53,6 +70,11 @@ function assess(item,meta,metric) {
         const [a,b,c]=structure.cell;
         const volume=Math.abs(a[0]*(b[1]*c[2]-b[2]*c[1])+a[1]*(b[2]*c[0]-b[0]*c[2])+a[2]*(b[0]*c[1]-b[1]*c[0]));
         if (!finite(volume) || volume<=0) unknown('structure_missing');
+        else if (run.kind==='static' && records.length===1) {
+            row.positions=checkPositions(structure,last.staticPositions);
+            if (row.positions==='mismatch') conflict('position_mismatch');
+            else if (row.positions!=='matched') unknown('positions_missing');
+        }
         for (const v of [run.headerVolume,data.volume])
             if (finite(v) && Math.abs(v-volume)>.01+1e-5*volume) conflict('volume_mismatch');
     }
@@ -147,14 +169,15 @@ const clean=x=>String(x ?? '').replace(/[\t\r\n]/g,' ');
 export function jointConvergenceDat(model) {
     const {metric,reference,referencePath,thresholds}=model;
     const lines=['# selected_reference='+clean(referencePath)+'; valid_reference='+(reference?1:0)+'; energy='+metric,
+        '# POSITION_vs_POSCAR: same atom order, periodic equivalents, tolerance 0.002 angstrom',
         '# case minus reference; no interpolation. Empty values are unavailable. Thresholds: energy_meV_atom, force_eV_A, pressure_kbar',
         '# '+fields.map(key=>finite(thresholds[key])?thresholds[key]:'off').join('\t'),
-        ['case','run','step','ENCUT_eV','k_mesh','center','shift','NIONS','energy_eV','Fmax_eV_A','pressure_kbar',
+        ['case','run','step','ENCUT_eV','k_mesh','center','shift','NIONS','POSITION_vs_POSCAR','energy_eV','Fmax_eV_A','pressure_kbar',
             'delta_E_meV_atom','delta_Fmax_eV_A','delta_pressure_kbar','status','reason','candidate'].join('\t')];
     for (const row of [...model.rows,...model.cells.filter(c=>c.status==='missing')]) {
         const number=n=>finite(n)?n:'';
         lines.push([row.path,row.run?.id,row.last?.step,number(row.encut),row.mesh && signature(row.mesh),row.grid?.center,
-            row.grid?.shift,row.run?.settings.NIONS,...fields.map(k=>number(row.raw?.[k])),...fields.map(k=>number(row.delta?.[k])),
+            row.grid?.shift,row.run?.settings.NIONS,row.positions,...fields.map(k=>number(row.raw?.[k])),...fields.map(k=>number(row.delta?.[k])),
             row.status,row.reasons?.join(';'),model.candidates.includes(row)?1:0].map(clean).join('\t'));
     }
     return lines.join('\n')+'\n';

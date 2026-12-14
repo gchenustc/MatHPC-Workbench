@@ -1,14 +1,11 @@
 import {sub,knownPeriodicAxes,nearestImageSolver,imagesWithinSolver} from './visual/bonds.mjs';
+import {trajectoryClock,runBoundary,reachedDwell} from './trajectory-clock.mjs';
+import {scanInput} from './trajectory-scan-input.mjs';
 
 const finite=Number.isFinite;
 const counts={distance:2,angle:3,coordination:1,transfer:3};
 
-function cp2kTime(title) {
-  const recorded=/^i\s*=\s*\d+\s*,\s*time\s*=\s*([^,]+),\s*E\s*=/i.exec(title ?? '')?.[1];
-  return recorded?.trim() ? Number(recorded.replace(/[dD]/,'e')) : NaN;
-}
-
-export async function trajectoryEvents(read,settings,{signal,onProgress}={}) {
+export async function trajectoryEvents(read,settings,{signal,onProgress,segments=[]}={}) {
   const {start,end,kind,ids,clock,dt,near,far,dwell,cutoff,element,periodic,assumeOrder}=settings;
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start<0 || end<=start || end-start>50000)
     throw Error('请选择 2–50,001 个连续帧。');
@@ -18,11 +15,11 @@ export async function trajectoryEvents(read,settings,{signal,onProgress}={}) {
     throw Error('请给出正的成键距离、较大的断键距离和有效的最短持续时间。');
   if (kind==='coordination' && (!finite(cutoff) || cutoff<=0)) throw Error('配位截断必须大于零。');
   if (clock==='step' && (!finite(dt) || dt<=0)) throw Error('请输入正的 fs/step。');
-  const rows=[],events=[];
+  const rows=[],events=[],boundaries=new Set(segments.map(s=>s.start));
   let reference,identity,last,stable,pending,searches=0,yieldAt=performance.now()+25;
   for (let index=start;index<=end;index++) {
+    const frame=await scanInput(signal,()=>read(index));
     signal?.throwIfAborted();
-    const frame=await read(index);
     if (frame.units && frame.units!=='angstrom') throw Error('轨迹的坐标需换算为 Å 后再计算。');
     if (!reference) {
       reference=frame;
@@ -43,11 +40,12 @@ export async function trajectoryEvents(read,settings,{signal,onProgress}={}) {
     const closest=nearestImageSolver(frame.cell,axes);
     const delta=(a,b)=>closest(sub(a.position,b.position)).delta;
     const [a,b,c]=atoms;
-    const time=clock==='frame' ? index+1 : clock==='step' ? frame.step*dt :
-      !frame.lammps && finite(frame.time) ? frame.time : cp2kTime(frame.title);
+    const {step,raw,fs}=trajectoryClock(frame);
+    const time=clock==='frame' ? index+1 : clock==='step' ? step*dt : frame.lammps ? undefined : fs;
     if (!finite(time)) throw Error('第 '+(index+1)+' 帧没有所选时间信息。');
-    const reset=last && (time<=last.time || (Number.isSafeInteger(last.step) && Number.isSafeInteger(frame.step) && frame.step<last.step));
-    const row={index,step:frame.step,time,segment:(last?.segment ?? 1)+(reset ? 1 : 0)};
+    const row={index,step,time,raw,sourceSegment:frame.segmentId??frame.segment};
+    const reset=last && runBoundary(last,row,boundaries);
+    row.segment=(last?.segment ?? 1)+(reset ? 1 : 0);
     if (reset) {stable=pending=undefined;row.breakBefore=true;}
     if (kind==='coordination') {
       const neighbors=imagesWithinSolver(frame.cell,axes);
@@ -71,7 +69,7 @@ export async function trajectoryEvents(read,settings,{signal,onProgress}={}) {
       if (!state || state===stable) pending=undefined;
       else {
         if (pending?.state!==state) pending={state,row};
-        if (time-pending.row.time>=dwell) {
+        if (reachedDwell(pending.row.time,time,dwell)) {
           if (stable) events.push({kind:kind==='transfer' ? state==='acceptor' ? '转移到受体' : '返回供体' :
             state==='bound' ? '成键候选' : '断键候选',before:pending.row.index-1,start:pending.row,confirmed:row});
           stable=state;pending=undefined;

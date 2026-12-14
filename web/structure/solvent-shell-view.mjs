@@ -1,4 +1,5 @@
 import {scanSolventShell,shellDat} from './solvent-shell.mjs';
+import {scanInput} from './trajectory-scan-input.mjs';
 import {researchUI,prettyNumber} from './research-ui.mjs';
 
 export function mountSolventShell({doc,el,button,field,input,choices,help,available,read,selected,
@@ -160,7 +161,7 @@ export function mountSolventShell({doc,el,button,field,input,choices,help,availa
                 dwell:dwell.valueAsNumber,clock:clock.value,dt:dt.valueAsNumber,periodic:metric.value==='mic',
                 assumeOrder:assume.checked,...(filter.value==='element'?{element:element.value}:
                     {ids:ids.value.trim().split(/[\s,，]+/).filter(Boolean)})};
-            const scan=await scanSolventShell(read,settings,{signal,segments:(await segments?.())??[],
+            const scan=await scanSolventShell(read,settings,{signal,segments:(await scanInput(signal,()=>segments?.()))??[],
                 onProgress:(n,total)=>{progress.max=total;progress.value=n;}});
             if (disposed||signal.aborted||changed()) return;
             result=scan;

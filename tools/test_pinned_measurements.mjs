@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {captureMeasurement,measurementStatus,measurementTable} from '../web/structure/pinned-measurements.mjs';
+import {captureMeasurement,measurement,measurementStatus,measurementTable} from '../web/structure/pinned-measurements.mjs';
 
 const frame=()=>({
   step:21,units:'angstrom',pbc:[true,false,false],origin:[0,0,0],
@@ -70,4 +70,21 @@ test('DAT preserves declared length scale, image choices and opaque IDs in a sin
   assert.deepEqual(JSON.parse(value(1,'picked_shifts')),[picks[0].shift,picks[1].shift]);
   assert.deepEqual(JSON.parse(value(2,'atom_ids')),[f.atoms[0].id,502,503]);
   assert.deepEqual(JSON.parse(value(2,'atom_numbers')),[1,2,3]);
+});
+
+test('either near-collinear dihedral plane rejects decimal roundoff in direct and MIC readings',()=>{
+  const marks=[0,1,2,3].map(index=>({index}));
+  const decimals=[[0,0,0],[.1,.2,.3],[.3,.6,.9],[0,1,0]]; // C = 3 B exactly in the file.
+  const tilt=h=>[[0,0,0],[1,0,0],[2,h,0],[2,h,1]];
+  for(const points of [decimals,tilt(1e-12)]) for(const order of [points,[...points].reverse()]) {
+    const f=frame();
+    order.forEach((p,i)=>f.atoms[i].position=p);
+    assert.ok(Number.isNaN(measurement(order)));
+    for(const mic of [false,true])assert.equal(captureMeasurement({frame:f,marks,mic}),null);
+  }
+  for(const scale of [1e-120,1,1e120]) {
+    const scaled=points=>points.map(p=>p.map(x=>x*scale));
+    assert.ok(Number.isNaN(measurement(scaled(decimals))));
+    for(const sign of [-1,1])assert.ok(Math.abs(measurement(scaled(tilt(sign*1e-6)))-sign*90)<1e-9);
+  }
 });

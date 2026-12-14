@@ -161,6 +161,15 @@ export async function dispatchCampaign(api,manifest,prepared,{signal,onResult}){
     destination(api);validateCampaign(manifest);
     const scheduler=manifest.resources.scheduler;
     const submitted=[];
+    // Do not send an earlier task if a later, previously unverified task
+    // already has a new identity. Keep the locked per-task checks as well.
+    const later=prepared.records.slice(1).filter(t=>t.vasp && !t.vasp.identity);
+    if(later.length){
+        if(later.some(t=>t.vasp.server!==api.server))issue('changed');
+        signal.throwIfAborted();
+        const check=await prepareDispatch(api,manifest,later.map(t=>t.task),signal);
+        if(check.records.some(t=>t.vasp?.identity))issue('changed');
+    }
     for(const item of prepared.records){
         const {task,folder,script,hash}=item;
         const run=async()=>{
@@ -170,7 +179,7 @@ export async function dispatchCampaign(api,manifest,prepared,{signal,onResult}){
             const parent=await api.rpc('list',{server:api.server,path:api.folder,nocache:true,noRecent:true},signal);
             if(!parent.entries.some(e=>e.name===task.id && e.dir && !e.link) || parent.path && parent.path!==api.folder)issue('target');
             const next=await inspectTask(api,manifest,task,signal,true);
-            if(item.vasp && (item.vasp.server!==api.server || item.vasp.identity && item.vasp.identity!==next.vasp?.identity))issue('changed');
+            if(item.vasp && (item.vasp.server!==api.server || item.vasp.identity!==next.vasp?.identity))issue('changed');
             if(script!==next.script || folder!==next.folder || item.external!==next.external ||
                 !manifest.tasks.includes(task) || hash!==sha64(await digest(script)))issue('changed');
             signal.throwIfAborted();destination(api);

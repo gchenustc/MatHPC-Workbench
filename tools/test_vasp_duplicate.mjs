@@ -157,6 +157,55 @@ test('only checked VASP flow nodes are compared; optional missing evidence does 
     assert.ok(calls.every(([op,path])=>!path || !path.startsWith('/qa/b')&&!path.startsWith('/qa/c/INCAR')));
 });
 
+test('workflow: late KPOINTS on the second node invalidates the whole reviewed selection before dispatch',async()=>{
+    const {api,put,files,sent,db}=mock();
+    for(const d of ['a','b'])put('/qa/'+d,{...core,'run.sh':'#!/bin/sh\ntrue\n'});
+    files.delete('/qa/b/KPOINTS');
+    const plan={v:1,root:'/qa',scheduler:'slurm',receipts:{},nodes:['a','b'].map(id=>nodeSpec(id,{inputs:'INCAR, POTCAR'}))};
+    const preview=()=>prepareFlow(api,plan,['a','b'],signal);
+    const review=await preview();
+    assert.equal(review.tasks[1].vasp.file,'KPOINTS');
+    assert.equal(duplicateGroups(review.tasks.map(t=>t.vasp)).duplicates.length,0);
+    const one=await prepareFlow(api,plan,['b'],signal);
+    put('/qa/b',{KPOINTS:core.KPOINTS});
+    for(const stale of [review,one])await assert.rejects(submitFlow(api,plan,stale,signal),/changed/);
+    assert.equal(sent.length+db.size,0);assert.deepEqual(plan.receipts,{});
+    const fresh=await preview();
+    assert.equal(duplicateGroups(fresh.tasks.map(t=>t.vasp)).duplicates.length,1);
+    await submitFlow(api,plan,fresh,signal);
+    assert.deepEqual(sent,['/qa/a','/qa/b']);
+});
+
+test('batch: newly available restart on the second task requires a new review, unchanged missing evidence stays advisory',async()=>{
+    const source={kind:'builder',count:2,basis:'lattice',variant:()=>({frame:{units:'angstrom',cell:[[5,0,0],[0,5,0],[0,0,5]],
+        origin:[0,0,0],pbc:[true,true,true],atoms:[{id:1,element:'Si',position:[0,0,0]}]}})};
+    const cfg={engine:'VASP',axis:'ENCUT',values:'400',name:'repeat',incar:core.INCAR+'ISTART = 1\n',kpoints:core.KPOINTS,
+        command:'srun vasp_std',resources:{scheduler:'slurm',nodes:1,ranks:1,threads:1,minutes:5}};
+    const {manifest,files}=await buildCampaign(source,cfg);
+    const {api,put,sent,db}=mock();
+    for(const file of files)put('/qa',{[file.name]:file.text});
+    for(const t of manifest.tasks)put('/qa/'+t.id,{POTCAR:core.POTCAR});
+    put('/qa/repeat-001',{WAVECAR:'same bytes'});
+    const preview=()=>prepareDispatch(api,manifest,manifest.tasks,signal);
+    const review=await preview();
+    assert.equal(review.records[1].vasp.file,'WAVECAR');
+    const one=await prepareDispatch(api,manifest,[manifest.tasks[1]],signal);
+    put('/qa/repeat-002',{WAVECAR:'same bytes'});
+    for(const stale of [review,one])await assert.rejects(dispatchCampaign(api,manifest,stale,{signal}),/changed/);
+    assert.equal(sent.length+db.size,0);
+    const fresh=await preview();
+    assert.equal(duplicateGroups(fresh.records.map(t=>t.vasp)).duplicates.length,1);
+    await dispatchCampaign(api,manifest,fresh,{signal});
+    assert.deepEqual(sent,['/qa/repeat-001','/qa/repeat-002']);
+
+    const unchanged=mock();
+    for(const file of files)unchanged.put('/qa',{[file.name]:file.text});
+    for(const t of manifest.tasks)unchanged.put('/qa/'+t.id,{POTCAR:core.POTCAR});
+    const pending=await prepareDispatch(unchanged.api,manifest,manifest.tasks,signal);
+    await dispatchCampaign(unchanged.api,manifest,pending,{signal});
+    assert.deepEqual(unchanged.sent,sent);
+});
+
 test('batch preflight separates equal sweep groups at different ENCUT, checks restart drift and leaves auto-collection untouched',async()=>{
     const {api,put,sent,calls,files}=mock();
     const source={kind:'builder',count:2,basis:'lattice',variant:()=>({frame:{units:'angstrom',cell:[[5,0,0],[0,5,0],[0,0,5]],

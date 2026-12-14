@@ -48,12 +48,16 @@ export function showHandoffAudit(doc){
     const picker=field('',file),limits=el('p','rs-sub');
     zone.append(picker,limits);
     const note=ref(el('p','rs-note'),'audit-note'),scope=el('p','rs-sub');
-    note.setAttribute('role','status');
+    const retry=ref(el('p','rs-note'),'audit-retry');
+    for(const line of [note,retry]){
+        line.setAttribute('role','status');
+        line.style.overflowWrap='anywhere';
+    }
     const totals=ref(row(),'audit-counts'),entries=ref(el('div'),'audit-entries');
     entries.style.cssText='display:grid;gap:7px;overflow-wrap:anywhere;user-select:text';
-    main.append(zone,scope,note,totals,entries);
+    main.append(zone,scope,note,retry,totals,entries);
     for(const node of main.children)node.style.flexShrink='0';
-    let busy=false,report=null,failure='',name='';
+    let busy=false,report=null,failure='',name='',skipped=null;
     function render(){
         const title=tr('验收交接 ZIP','Check handoff ZIP');
         panel.setAttribute('aria-label',title);
@@ -67,7 +71,12 @@ export function showHandoffAudit(doc){
         totals.replaceChildren();entries.replaceChildren();
         file.disabled=busy;
         note.dataset.state=busy?'checking':failure?'rejected':report?.status||'idle';
-        if(busy)return setNote(note,tr('正在核对 CRC 与 SHA-256…','Checking CRC and SHA-256…'));
+        // A second drop is not a queued audit. Keep its notice separate from
+        // the current ZIP's result until the user selects or drops a file again.
+        setNote(retry,skipped===null?'':(skipped||tr('本次选择','This selection'))+(busy?
+            tr(' 未受理，不会排队。请在当前核对结束后重新拖入或选择。',' was not queued. Drop or choose it again after the current check.'):
+            tr(' 未受理。请重新拖入或选择。',' was not accepted. Drop or choose it again.')),true);
+        if(busy)return setNote(note,name+' · '+tr('正在核对 CRC 与 SHA-256…','Checking CRC and SHA-256…'));
         if(failure)return setNote(note,tr('未通过：','Rejected: ')+tr(...failures[failure]),true);
         if(!report)return setNote(note,'');
         const artifact=report.kind==='artifact';
@@ -105,14 +114,15 @@ export function showHandoffAudit(doc){
         }
     }
     async function check(list){
-        if(busy||signal.aborted||!panel.open)return;
+        if(signal.aborted||!panel.open)return;
         const zip=list?.length===1?list[0]:null;
-        file.value='';failure='';report=null;name='';
+        file.value='';
+        if(busy){skipped=zip?.name||'';render();return;}
+        skipped=null;failure='';report=null;name='';
         if(!zip){failure='select';render();return;}
-        busy=true;render();
+        name=zip.name;busy=true;render();
         try{
             report=await auditHandoffZip(zip,{signal});
-            name=zip.name;
         }catch(e){
             failure=Object.hasOwn(failures,e.code)?e.code:'archive';
         }finally{

@@ -19,7 +19,9 @@ const extra=[
     {id:'filled',cut:400,k:meshC,e:-9.999},
     {id:'shifted',cut:400,k:meshC,e:-9.999,shift:0.5},
     {id:'duplicate',cut:400,k:meshC,e:-9.994},
-    {id:'moved',cut:400,k:meshC,e:-9.999,moved:true}
+    {id:'moved',cut:400,k:meshC,e:-9.999,moved:true},
+    ...['outmove','wrapped','badenergy','badcharge','badcut','hybrid','metagga','badcount','badspin','stalescf']
+        .map(id=>({id,cut:400,k:meshC,e:-9.999}))
 ];
 const filename=id=>(extra.some(row=>row.id===id)?'/joint-extra/':'/joint/')+id+'/OUTCAR';
 function filesFor({id,cut,k,e,t=e-.01,force=[.03,.04],pressure=1.25,noForces,failedScf,omitPotential,shift=0,moved}){
@@ -44,7 +46,18 @@ function filesFor({id,cut,k,e,t=e-.01,force=[.03,.04],pressure=1.25,noForces,fai
         ' energy without entropy = '+(2*e-t).toFixed(8)+' energy(sigma->0) = '+e.toFixed(8),
         ' LOOP+: cpu time 1',' General timing and accounting informations for this job:',''
     ];
-    return {[path+'OUTCAR']:lines.join('\n'),
+    let output=lines.join('\n');
+    if(id==='outmove')output=output.replace('1.25 1.25 1.75','1.75 1.25 1.75');
+    if(id==='wrapped')output=output.replace('1.25 1.25 1.75','6.25 1.25 1.75');
+    if(id==='badenergy')output=output.replace('energy(sigma->0) = -9.99900000','energy(sigma->0) = -9.99900000E-');
+    if(id==='badcharge')output=output.replace('NELECT = 8.000000','NELECT = 8.0??');
+    if(id==='badcut')output=output.replace('ENCUT = 400.0000','ENCUT = 400E+');
+    if(id==='hybrid')output=output.replace('LEXCH = PE','LEXCH = PE\n LHFCALC = T\n HFSCREEN = 0.2');
+    if(id==='metagga')output=output.replace('LEXCH = PE','LEXCH = PE\n METAGGA = SCAN\n METAGGA= F non-selfconsistent MetaGGA calc.');
+    if(id==='badcount')output=output.replace('ions per type = 2','ions per type = 1');
+    if(id==='badspin')output=output.replace('ISPIN = 1','ISPIN = 2\n ISPIN = 1');
+    if(id==='stalescf')output=output.replace('EDIFF is reached ---','EDIFF is reached ---\n --- Iteration 1( 60) ---');
+    return {[path+'OUTCAR']:output,
         [path+'POSCAR']:'Synthetic Si\n1\n5 0 0\n0 5 0\n0 0 7\nSi\n2\nDirect\n0 0 0\n'+(moved?'0.35':'0.25')+' 0.25 0.25\n',
         [path+'KPOINTS']:'regular\n0\nGamma\n'+k+'\n'+shift+' 0 0\n'};
 }
@@ -116,7 +129,7 @@ module.exports=async({cdp,f,wait,assert,click,clickText,set,sid})=>{
     await expectCell(400,meshC,'missing');
     await expectCell(500,meshA,'unconverged');
     await expectCell(500,meshB,'unknown');
-    await expectCell(500,meshC,'within');
+    await expectCell(500,meshC,'unknown');
     await expectCell(600,meshA,'within');
     await expectCell(600,meshB,'within');
     assert.equal(await cdp.eval('document.querySelectorAll(".vout-convergence-map [data-joint-row][data-joint-column]").length'),9);
@@ -124,6 +137,9 @@ module.exports=async({cdp,f,wait,assert,click,clickText,set,sid})=>{
     assert.equal(initial.rows.length,9);
     assert.equal(gap.ENCUT_eV,'400');assert.equal(gap.k_mesh,'4x4x1');assert.equal(gap.energy_eV,'');
     assert.ok(initial.rows.every(row=>row.candidate==='0'),'irregular, incomplete grid has no candidate');
+    assert.equal(initial.byId('e').POSITION_vs_POSCAR,'unverified');
+    assert.equal(initial.byId('e').energy_eV,'-9.9992');
+    assert.equal(initial.byId('e').delta_E_meV_atom,'');
     // Independent hand values: −1.5 meV/cell ÷ 2; norm(9,40)−norm(30,40)
     // in milli-eV/Å; raw OUTCAR 1.31−1.25 kbar. No force-vector subtraction.
     close(a.delta_E_meV_atom,-.75);close(a.delta_Fmax_eV_A,-.009);close(a.delta_pressure_kbar,.06);
@@ -161,11 +177,34 @@ module.exports=async({cdp,f,wait,assert,click,clickText,set,sid})=>{
         await wait('new paths loaded '+ids.join(','),'document.querySelectorAll(".vout-compare-segment").length==='+(ids.length+1)+
             ' && [...document.querySelectorAll(".vout-compare-segment")].some(node=>node.title==='+JSON.stringify(filename(ids.at(-1)))+')');
         await expectCell(400,meshA,'within');
-        await expectCell(400,meshC,status);
+        if(status)await expectCell(400,meshC,status);
         return dat();
     };
     const full=await manually(['a','f','filled'],'within');
     assert.deepEqual(full.rows.filter(row=>row.candidate==='1').map(row=>row.case),[filename('a')]);
+    const wrapped=await manually(['a','f','wrapped'],'within');
+    assert.equal(wrapped.byId('wrapped').POSITION_vs_POSCAR,'matched');
+    assert.equal(wrapped.byId('a').candidate,'1');
+    for(const [id,reason,status] of [['outmove','position_mismatch','conflict'],['badenergy','energy_missing','unknown'],
+        ['badcharge','settings_missing','unknown'],['badcut','cutoff_missing',null]]){
+        const blocked=await manually(['a','f',id],status),r=blocked.byId(id);
+        assert.ok(r.reason.includes(reason),JSON.stringify(r));assert.equal(r.delta_E_meV_atom,'');
+        if(id==='outmove')assert.equal(r.POSITION_vs_POSCAR,'mismatch');
+        if(id==='badenergy')assert.equal(r.energy_eV,'');
+        if(id==='badcut')assert.equal(r.ENCUT_eV,'');
+        assert.ok(blocked.rows.every(row=>row.candidate==='0'));
+        assert.equal(await cdp.eval('document.querySelectorAll(".vout-convergence-map [data-candidate=true]").length'),0);
+    }
+    console.log('PASS VASP joint: displaced vs wrapped OUTCAR positions; damaged energy, ENCUT and NELECT tokens');
+    for (const [id,reason,status] of [['hybrid','unsupported_model','unknown'],['metagga','unsupported_model','unknown'],
+        ['badcount','header_conflict','conflict'],['badspin','header_conflict','conflict'],['stalescf','nelm_reached','unconverged']]) {
+        const blocked=await manually(['a','f',id],status),r=blocked.byId(id);
+        assert.ok(r.reason.includes(reason),JSON.stringify(r));assert.equal(r.delta_E_meV_atom,'');
+        assert.equal(r.energy_eV,'-9.999');
+        assert.ok(blocked.rows.every(row=>row.candidate==='0'));
+        assert.equal(await cdp.eval('document.querySelectorAll(".vout-convergence-map [data-candidate=true]").length'),0);
+    }
+    console.log('PASS VASP joint: hybrid, meta-GGA, contradictory counts/settings and stale SCF convergence markers');
     for(const [id,reason] of [['shifted','grid_origin'],['moved','structure_mismatch'],['duplicate','duplicate']]){
         const extras=id==='duplicate'?['filled',id]:[id];
         const blocked=await manually(['a','f',...extras],'conflict');

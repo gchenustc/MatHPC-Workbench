@@ -20,6 +20,7 @@ module.exports=async ({cdp,wait,nav,assert,button,click,clickText,set,field,atom
             source:{format:'extxyz',count:2,trajectory:true,getFrame:async index=>{
                 const fresh=structuredClone(frame);
                 if (!index && data.changed) fresh.atoms[0].id=501;
+                if (index===1) [[0,0,0],[.1,.2,.3],[.3,.6,.9],[0,1,0]].forEach((p,i)=>fresh.atoms[i].position=p);
                 return fresh;
             }},onClose(){},
             onExportAnalysis:async (kind,text)=>{data.dat={kind,text};return {path:'test.dat'};},
@@ -100,6 +101,16 @@ module.exports=async ({cdp,wait,nav,assert,button,click,clickText,set,field,atom
         await cdp.eval('fixture.pins.changed=true');await go('上一帧','changed');await shown();
         await go('下一帧','elsewhere');await cdp.eval('fixture.pins.changed=false');
         await go('上一帧','visible');await shown(1,2,4);
+        await go('下一帧','elsewhere');
+        for(const method of ['direct','mic']) {
+            await set('测量方式',4);await set('测量坐标',method);
+            for(const i of [1,2,3,4]) {await set('测量原子序号',i);await button('加入测量');}
+            const output=await cdp.eval('document.querySelector(".swb-measure-overlay").textContent');
+            assert.match(output,/未定义.*共线/);assert.doesNotMatch(output,/°/);
+            assert.ok(await cdp.eval('document.querySelector("[data-pin=add]").disabled'));
+        }
+        await action('export');
+        assert.deepEqual(parse(await cdp.eval('fixture.pins.dat.text')).map(r=>r.pin),['1','2','4']);
         assert.ok(await cdp.eval('fixture.pins.initial===JSON.stringify(fixture.pins.frame)'));
         assert.deepEqual(cdp.errors,[]);
         console.log('PASS measurement pins: direct/MIC, angles, toggles, removal, copy/DAT, live labels, SVG isolation, frame and site drift');

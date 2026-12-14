@@ -85,7 +85,11 @@ export function mountJobProgress(root,api) {
         const states={waiting:tr('排队中','Queued'),running:tr('运行中','Running'),terminal:tr('调度已结束','Job ended'),
             other:tr('调度状态','Scheduler state'),unavailable:tr('调度查询失败','Scheduler unavailable')};
         const provider=api.scheduler==='pbs'?'PBS':api.scheduler==='slurm'?'Slurm':tr('调度器','Scheduler');
-        const state=[states[phase],!schedulerIssue && job.state].filter(Boolean).join(' · ');
+        const pending=schedulerIssue==='checking' ? tr('正在核对调度状态…','Checking scheduler…') :
+            schedulerIssue==='cancelling' ? tr('正在等待取消回执。','Waiting for cancellation confirmation.') :
+                schedulerIssue==='cancelUnknown' ? tr('取消结果未确认，请刷新进度。','Cancellation unconfirmed. Refresh progress.') :
+                    schedulerIssue==='stopped' ? tr('核对已停止，状态未核实','Check stopped. State unverified.') : '';
+        const state=pending || [states[phase],!schedulerIssue && job.state].filter(Boolean).join(' · ');
         const stamp=schedulerIssue ? tr('上次 ','Last ')+(job.state || '—')+' · ' : '';
         card('job-scheduler',[provider,api.jobId].filter(Boolean).join(' · '),state,stamp+time(schedulerAt),!!schedulerIssue);
         const {label,detail}=diagnosticText(tr,d,s=>duration(s,english));
@@ -98,7 +102,8 @@ export function mountJobProgress(root,api) {
         caption.textContent=[d.engine,d.path,d.readAt && (d.historical?tr('上次读取：','Last read: '):tr('读取：','Read: '))+time(d.readAt),
             !d.historical && d.readAt && d.readAt!==d.now && tr('元数据核对：','Metadata checked: ')+time(d.now)].filter(Boolean).join(' · ');
         auto.disabled=phase==='terminal' || !!schedulerIssue;
-        if (auto.disabled) auto.checked=false;
+        if (auto.disabled && schedulerIssue!=='checking') auto.checked=false;
+        if (schedulerIssue && api.onCancelState) scale.hidden=footer.hidden=true;
         showBudget();
     }
     const note=(msg,bad=false)=>setNote(notice,msg,bad);
@@ -140,7 +145,7 @@ export function mountJobProgress(root,api) {
         }
     }
     function showEstimate() {
-        if (!result) return;
+        if (!result || schedulerIssue && api.onCancelState) return;
         const stalled=observation.kind==='stalled';
         const active=!schedulerIssue && !stalled && jobPhase(job.state)==='running';
         const manual=active && !result.ended && !result.failed && !result.timing?.conflict && !['static','relaxation','minimize','GEO_OPT','CELL_OPT','ENERGY','ENERGY_FORCE'].includes(result.mode) &&
@@ -201,6 +206,7 @@ export function mountJobProgress(root,api) {
     }
     function sync() {
         stop.hidden=!current;refresh.disabled=file.disabled=engine.disabled=custom.disabled=read.disabled=!!current;
+        if (schedulerIssue==='cancelling') refresh.disabled=true;
         open.disabled=!!current;
         customBox.hidden=file.value!=='custom';
         read.disabled=!!current || !file.value || file.value==='custom' && !validBasename(custom.value.trim());
@@ -230,6 +236,7 @@ export function mountJobProgress(root,api) {
         if (!explicit) workListing=undefined;
         try {
             if (checkScheduler) {
+                if (api.onCancelState) {schedulerIssue='checking';diagnose();}
                 const next=await api.refresh(s);
                 s.throwIfAborted();
                 querying=false;schedulerIssue='';schedulerAt=Date.now();
@@ -308,6 +315,7 @@ export function mountJobProgress(root,api) {
             }
             const issue=s.aborted?'unread':readIssue(e);
             if (!s.aborted && querying) schedulerIssue=issue;
+            else if (querying && schedulerIssue==='checking') schedulerIssue='stopped';
             if (issue==='auth' || issue==='disconnected') auto.checked=false;
             reset();diagnose(issue,path,!s.aborted);note(s.aborted ? tr('已停止读取。','Read stopped.') : text(e.message),!s.aborted);
         } finally {
@@ -317,6 +325,13 @@ export function mountJobProgress(root,api) {
     }
     file.onchange=changeSource;engine.onchange=changeSource;custom.oninput=changeSource;
     target.oninput=showEstimate;auto.onchange=schedule;
-    reset();diagnose('unread');void update();
+    reset();diagnose('unread');
+    api.onCancelState?.(pending=>{
+        if (closed) return;
+        win.clearTimeout(timer);
+        schedulerIssue=pending?'cancelling':'cancelUnknown';
+        diagnose();sync();
+    });
+    void update();
     return dispose;
 }

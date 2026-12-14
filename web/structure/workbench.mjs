@@ -33,6 +33,7 @@ import {batchStem} from './batch.mjs';
 import {openDraftStore,sourceFrameHash} from './recovery.mjs';
 import {openBatchJournal,remainingBatchEntries} from './batch-journal.mjs';
 import {frameReceipt,sameReceipt,sameBatchDirectory,auditLocalBatch,checkBatchSource,assertRepairJournal,
+    captureBatchSource,verifyBatchSource,batchResumeIssue,
     auditReport,auditFolderError,auditSourceError,outputChanged} from './batch-audit.mjs';
 import {mountWorkbenchEntries,catalogPanel} from './workbench-entry-guidance.mjs';
 import {mountWorkbenchGuide,revealWorkbenchPanel} from './workbench-guide.mjs';
@@ -1659,8 +1660,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       original.atoms.forEach((atom,index)=>{if(!kept.has(atom.id)){vacancy=true;
         removed.set(atom.id,{atom,index,nextId:original.atoms[index+1]?.id});}});
       previewEdit(model,report,{index:vacancy ? -1 : sites[0]??-1,showFrame:true,
-        highlighted:vacancy ? undefined : new Set(sites),anchor:defects.panel});
-      if(vacancy && editReview)editReview.removed=removed;
+        removed:vacancy ? removed : undefined,highlighted:vacancy ? undefined : new Set(sites),anchor:defects.panel});
     },invalidate:()=>{if(editReview?.anchor===defects.panel)clearEdit();}});
   const recipes=mountModelRecipesPanel({...mountControls,frame:active,editable,basis:modelingBasis,reservedIds:reservedModelIds,
     preview:(model,report)=>previewEdit(model,report,{index:-1,showFrame:true,anchor:recipes.panel}),
@@ -1673,11 +1673,10 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     reviewing:()=>editReview?.anchor===rigid.panel,
     busy:()=>loading || exporting || Boolean(editReview && editReview.anchor!==rigid.panel),
     invalidate:()=>{if(editReview?.anchor===rigid.panel)clearEdit();},
-    decision:()=>{if(editReview?.anchor===rigid.panel)acceptEdit.disabled=!rigid.canApply();},
+    decision:()=>{if(editReview?.anchor===rigid.panel)syncEditDecision();},
     preview:(plan,summary)=>{
       previewEdit(plan.frame,summary,{index:plan.indices.includes(selected)?selected:plan.indices[0],showFrame:true,
         highlighted:new Set(plan.moved),anchor:rigid.panel});
-      viewport.fit();
     }});
   const preflight=mountStructurePreflight({...mountControls,
     frame:()=>loading||editReview ? null : active(),format:()=>exportFormat.value,basis:modelingBasis,
@@ -1740,6 +1739,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   paths.panel.hidden = !isTrajectory;
   msd.panel.hidden = !isTrajectory;
   const trajectoryEventPanel=mountTrajectoryEvents({...mountControls,frame:()=>sourceFrame,available:()=>count,read:readAdjustedFrame,
+    getSegments:()=>source.getLammpsSegments?.(),
     currentIndex:()=>draftView ? undefined : ordinal,
     selected:()=>draftView ? [] : [...checkedAtoms].map(index=>sourceFrame?.atoms[index]).filter(Boolean),
     seek:index=>{
@@ -1850,7 +1850,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const checkpointStatus = el('p','swb-hint swb-batch-checkpoint');
   const batchReview = el('div','swb-review'); batchReview.hidden = true;
   const batchWarnings=el('ul','swb-warnings'),batchFields=el('dl','swb-export-fields');
-  batchReview.append(el('p','','核对各帧可保留的字段后写入文件。'),batchFields,batchWarnings,
+  const batchWarning=el('p','swb-hint');
+  batchReview.append(el('p','','核对各帧可保留的字段后写入文件。'),batchFields,batchWarnings,batchWarning,
     button('确认批量导出',() => batchPending && void writeBatch(batchPending),'swb-primary'),
     button('取消批量导出',clearBatchReview));
   const batchReport = el('details','swb-batch-report'); batchReport.hidden = true;
@@ -2655,7 +2656,17 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   function clearEdit() {
     if (!editReview) return;
     const {showFrame,anchor,base,camera}=editReview;
-    editReview=null; editBox.hidden=true;
+    editReview=null; editBox.hidden=true;acceptEdit.disabled=true;
+    // A preview replaces the bond cache, not the selection on its base frame.
+    // Rebind only still-selected image keys when returning to that same frame.
+    if (showFrame && active()===base && checkedBonds.size) {
+      const displayed=displayedFrame(),picks=[...checkedBonds.values()];
+      const focus=selectedBond && bondPickKey(selectedBond,selectedBondImage);
+      outside.setFrame(displayed);checkedBonds.clear();
+      restoreBondPicks(displayed,picks);
+      const pick=checkedBonds.get(focus);
+      if (pick) {selectedBond=pick.bond;selectedBondImage=pick.shift;selectOutside(pick.record);}
+    }
     renderNav();
     if (showFrame) {
       renderLegend(active()); renderCoordination(); renderVisual();
@@ -2677,23 +2688,40 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (inline && anchor.nextElementSibling!==editBox) anchor.after(editBox);
     if (!inline && editBox.parentElement!==root) columns.before(editBox);
   }
-  function previewEdit(frame,text,{index=selected,showFrame=false,showImages=false,highlighted,anchor}={}) {
+  function syncEditDecision() {
+    acceptEdit.disabled=!editReview?.ready || editReview.anchor===rigid.panel && !rigid.canApply();
+  }
+  function previewEdit(frame,text,{index=selected,showFrame=false,showImages=false,highlighted,anchor,removed}={}) {
     clearReview();
     const base=active();
     const camera=editReview?.showFrame && editReview.base===base ? editReview.camera : viewport.camera();
-    editReview={base,frame,index,showFrame,showImages,highlighted,anchor,camera};
-    editSummary.textContent = text;
-    editBox.classList.toggle('swb-inline-edit-review',Boolean(anchor));
-    if (anchor) anchor.after(editBox);
-    else columns.before(editBox);
-    editBox.hidden = false;
-    renderNav();
-    if (showFrame) { renderLegend(frame); renderCoordination(); renderVisual(); if (anchor!==atomForm && !highlighted) viewport.fit(); }
-    acceptEdit.focus({preventScroll:true});
+    const pending=editReview={base,frame,index,showFrame,showImages,highlighted,anchor,camera,removed,ready:false};
+    acceptEdit.disabled=true;
+    try {
+      editSummary.textContent = text;
+      editBox.classList.toggle('swb-inline-edit-review',Boolean(anchor));
+      if (anchor) anchor.after(editBox);
+      else columns.before(editBox);
+      editBox.hidden = false;
+      renderNav();
+      if (showFrame) {
+        renderLegend(frame);renderCoordination();renderVisual();
+        if (anchor!==atomForm && (!highlighted || anchor===rigid.panel)) viewport.fit();
+        viewport.flushPreview();
+      }
+      if (editReview!==pending) return;
+      pending.ready=true;syncEditDecision();
+      acceptEdit.focus({preventScroll:true});
+    } catch (error) {
+      if (editReview===pending) clearEdit();
+      const reason=errorText(error);
+      message(englishAudit() ? 'Preview cancelled. Working copy unchanged. '+(win.rdtLocale?.text?.(reason) ?? reason)
+        : '已取消预览，工作副本未改变。'+reason,true);
+    }
   }
   function commitEdit() {
     const pending = editReview;
-    if (!pending || !editable() || active() !== pending.base) { clearEdit(); return; }
+    if (!pending?.ready || !editable() || active() !== pending.base) { clearEdit(); return; }
     if (pending.anchor===rigid.panel && !rigid.canApply()) return;
     const addedCell=!pending.base.cell && Boolean(pending.frame.cell);
     if (doping && pending.anchor===doping.previewAnchor) doping.applied(pending.frame);
@@ -2760,7 +2788,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     campaignButton.disabled=loading || !active() || Boolean(editReview);
     compareDraftButton.disabled=!editable() || Boolean(editReview);
     rigid.update();
-    acceptEdit.disabled=editReview?.anchor===rigid.panel && !rigid.canApply();
+    syncEditDecision();
     changeReport.disabled=editReport.disabled=compareDraftButton.disabled;
     editReport.hidden=!draftView;
     comparison.updateDraft(!compareDraftButton.disabled);
@@ -3764,7 +3792,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     let count = bonds.length;
     if (visible || hiddenBonds) count = bonds.reduce((total, b) => total + Number(!hiddenBonds?.has(b) && (!visible || visible.has(b.i) && visible.has(b.j))), 0);
     bondStatus.textContent = frame && render === 'ball-stick' ? `${count} 个${fileBonds ? '文件键' : '推断键'}${issue ? ` · ${issues[issue] ?? ({topology:'文件键表无效；可手动切换为按距离推断。',coincident:'有重合的键端点未绘制。'}[issue] ?? '')}` : ''}${bondLabels.checked ? ` · 键长单位 ${units}（最多标注 100 条）` : ''}` : '';
-    bondPicked.textContent = selectedBond ? `#${selectedBond.i + 1} ${frame.atoms[selectedBond.i].element} – #${selectedBond.j + 1} ${frame.atoms[selectedBond.j].element}：${fmt(selectedBond.length)} ${units}${selectedBond.shift.some(Boolean) ? ` · 镜像 [${selectedBond.shift.join(', ')}]` : ''}` : '';
+    bondPicked.textContent = !preview && selectedBond ? `#${selectedBond.i + 1} ${frame.atoms[selectedBond.i].element} – #${selectedBond.j + 1} ${frame.atoms[selectedBond.j].element}：${fmt(selectedBond.length)} ${units}${selectedBond.shift.some(Boolean) ? ` · 镜像 [${selectedBond.shift.join(', ')}]` : ''}` : '';
     const target=outside.picked(), atom=active()?.atoms[selected];
     const activePick=!preview && !loading;
     pickedAtom.textContent = activePick && target?.kind==='atom' ? '晶胞外原子 · '+target.label
@@ -4372,6 +4400,15 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         same(before.bonds,after.bonds,p=>bondPickKey(p.bond,p.shift))) return;
     recordHistory({picks:before,label});
   }
+  function restoreBondPicks(displayed,picks) {
+    if (!picks.length) return;
+    const sourceKey=bond=>bondPickKey(bond,PRIMARY_IMAGE.shift);
+    const currentBonds=new Map(renderedBonds(displayed).bonds.map(bond=>[sourceKey(bond),bond]));
+    for (const {bond:previous,shift} of picks) {
+      const bond=currentBonds.get(sourceKey(previous));
+      if (bond) checkedBonds.set(bondPickKey(bond,shift),{bond,shift,record:outside.bond(bond,shift)});
+    }
+  }
   function applyPickHistory(state) {
     const frame=active();
     clearSceneSelection();
@@ -4386,14 +4423,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       const record=outside.atom(index,shift);
       if (record) checkedMirrors.set(imagePickKey(index,shift),{index,shift,record});
     }
-    if (state.bonds.length) {
-      const sourceKey=bond=>bondPickKey(bond,PRIMARY_IMAGE.shift);
-      const currentBonds=new Map(renderedBonds(displayed).bonds.map(bond=>[sourceKey(bond),bond]));
-      for (const {bond:previous,shift} of state.bonds) {
-        const bond=currentBonds.get(sourceKey(previous));
-        if (bond) checkedBonds.set(bondPickKey(bond,shift),{bond,shift,record:outside.bond(bond,shift)});
-      }
-    }
+    restoreBondPicks(displayed,state.bonds);
     selected=checkedAtoms.has(state.selected) ? state.selected : -1;
     if (selected>=0) selectOutside(outside.atom(selected));
     else if (checkedMirrors.has(state.mirror)) {
@@ -4761,8 +4791,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       periodicError(cellFeedback);
       previewEdit({...frame, pbc:nextPbc, pbcKnown:nextKnown},
         `${preserve === 'cartesian' ? '保持笛卡尔坐标' : '保持分数坐标'}：${moved} / ${frame.atoms.length} 个原子的笛卡尔位置变化。周期边界：${boundary}。${constraint}`,
-        {anchor:cellForm,showFrame:true});
-      editReview.removed=removed;
+        {anchor:cellForm,showFrame:true,removed});
     } catch (error) {periodicError(cellFeedback,errorText(error));}
   }
   function previewRemoveCell() {
@@ -4773,8 +4802,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     delete next.coordinateKind;
     const hasImages=frame.atoms.some(atom=>atom.imageFlags || atom.unwrappedPosition);
     if (hasImages) next.atoms=frame.atoms.map(({imageFlags,unwrappedPosition,...atom})=>atom);
-    previewEdit(next,'删除晶胞并停用周期边界。保留原子的笛卡尔位置。'+(hasImages ? ' 已清除原晶胞的镜像标记。' : ''),{anchor:cellForm,showFrame:true});
-    editReview.removed=new Map([...draft.removed].map(([id,{atom:{imageFlags,unwrappedPosition,...atom},...record}])=>[id,{...record,atom}]));
+    const removed=new Map([...draft.removed].map(([id,{atom:{imageFlags,unwrappedPosition,...atom},...record}])=>[id,{...record,atom}]));
+    previewEdit(next,'删除晶胞并停用周期边界。保留原子的笛卡尔位置。'+(hasImages ? ' 已清除原晶胞的镜像标记。' : ''),{anchor:cellForm,showFrame:true,removed});
   }
   function previewWrap() {
     if (!editable()) return;
@@ -4788,8 +4817,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         [...draft.removed].forEach(([id,record],i)=>removed.set(id,{...record,atom:wrapped[i]}));
       }
       periodicError(cellFeedback);
-      previewEdit(frame, `沿 ${axes} 回卷 ${moved} / ${frame.atoms.length} 个原子；只改变周期镜像位置，不改变原子数量或固定标志。`,{anchor:cellForm,showFrame:true});
-      editReview.removed=removed;
+      previewEdit(frame, `沿 ${axes} 回卷 ${moved} / ${frame.atoms.length} 个原子；只改变周期镜像位置，不改变原子数量或固定标志。`,{anchor:cellForm,showFrame:true,removed});
     } catch (error) {periodicError(cellFeedback,errorText(error));}
   }
   function produceExport(frame,format,precision) {
@@ -5003,10 +5031,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       if (disposed) return;
       auditButton.hidden=!(local?.plan.directory && win.rdtNative?.auditStructureBatchFile);
       const remaining = snapshot && remainingBatchEntries(snapshot.plan.entries,snapshot.records).length;
-      const matches = remaining && snapshot.plan.fingerprint && source.fingerprint === snapshot.plan.fingerprint;
-      resumeBatch.hidden = !matches;
-      checkpointStatus.textContent = matches ? '上次导出还有 '+remaining+' 个文件可续跑 · '+snapshot.plan.stem
-        : remaining ? '上次批次的源文件版本已变化，当前文件可创建新批次。' : '';
+      const issue=remaining && (sourceFileChanged ? auditSourceError : batchResumeIssue(snapshot.plan,source));
+      resumeBatch.hidden = !remaining || Boolean(issue);
+      checkpointStatus.textContent = !remaining ? '' : issue || '上次导出还有 '+remaining+' 个文件可续跑 · '+snapshot.plan.stem;
     } catch { checkpointStatus.textContent = '导出进度记录暂不可用。'; }
   }
   async function auditLastBatch() {
@@ -5083,18 +5110,28 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     }};
   }
   async function resumeBatchExport() {
-    if (!batchJournal || batchJob || batchWriting) return;
+    if (!batchJournal || batchJob || batchWriting || disposed) return;
+    const job=batchJob=new AbortController();
+    clearBatchReview();batchStop.hidden=false;renderNav();
+    batchOutput.textContent='正在核验原轨迹的 SHA-256…';
     try {
       const snapshot = await batchJournal.load(storageKey);
-      if (!snapshot || disposed || batchJob || batchWriting) return;
+      job.signal.throwIfAborted();
+      if (!snapshot || disposed) return;
       const {plan,records} = snapshot;
-      if (!plan.fingerprint || plan.fingerprint !== source.fingerprint)
-        throw Error('源文件版本已变化。请确认当前帧范围后开始新的批次。');
+      if (sourceFileChanged) throw Error(auditSourceError);
       const entries = remainingBatchEntries(plan.entries,records);
       if (!entries.length) { void refreshBatchCheckpoint(); return; }
       if (entries.some(entry => entry.index >= count)) throw Error('仍有帧在索引中。请等索引完成后续跑。');
+      await verifyBatchSource(plan,source,job.signal);
+      job.signal.throwIfAborted();
+      batchJob=null;
       await writeBatch(batchPayload(plan,entries));
-    } catch (error) { if (!disposed) batchOutput.textContent = errorText(error); }
+    } catch (error) {
+      if (!disposed) batchOutput.textContent=job.signal.aborted ? '批量导出已停止。' : errorText(error);
+    } finally {
+      if (batchJob===job) {batchJob=null;batchStop.hidden=true;if (!disposed) renderNav();}
+    }
   }
   async function prepareBatch() {
     if (batchJob || batchWriting || !onExportBatch || !batchForm.reportValidity()) return;
@@ -5120,6 +5157,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       if (!indexes.length || indexes[0] < 0) throw new Error('区间内没有可导出的已索引帧。');
       const plan = {id:win.crypto.randomUUID(),stem,destination:target,format,precision,settings,fingerprint:source.fingerprint,
         dumpMappingKey:source.dumpMappingKey};
+      if (sourceFileChanged) throw Error(auditSourceError);
+      await captureBatchSource(plan,source,signal);
+      signal.throwIfAborted();
       const first = await convertedBatchFrame(indexes[0],plan);
       signal.throwIfAborted();
       const warnings = new Set(warningText(first.warnings));
@@ -5128,7 +5168,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       batchPending = batchPayload(plan,entries,{index:indexes[0],result:first});
       batchOutput.textContent = '共 '+entries.length+' 个文件 · '+entries[0].name+' 至 '+entries.at(-1).name+
         (indexing ? ' · 仅包含当前已索引的帧' : '');
-      if (warnings.size || first.review?.length) {
+      batchWarning.textContent=batchResumeIssue(plan,source);
+      batchWarning.hidden=!batchWarning.textContent;
+      if (warnings.size || first.review?.length || !batchWarning.hidden) {
         renderExportFields(batchFields,first.review);
         showWarnings(batchWarnings,[...warnings].map(note => note.replace('仅导出当前帧结构','逐帧导出结构')));
         batchReview.hidden = false;
@@ -5142,7 +5184,19 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     clearBatchReview(); clearAudit(); batchWriting = true;
     const {signal} = batchJob = new AbortController();
     const {plan,repair} = payload;
+    const newLocal=plan.destination==='local' && !plan.directory && !repair;
+    async function verifyBeforeWriting() {
+      signal.throwIfAborted();
+      if (sourceFileChanged || plan.fingerprint!==source.fingerprint) throw Error(auditSourceError);
+      if (plan.sourceSha256) await verifyBatchSource(plan,source,signal);
+      signal.throwIfAborted();
+    }
     let journalReady = false, journalFailed = false, changes = [];
+    async function startJournal(onlyIfEmpty=false) {
+      try { await batchJournal.start(storageKey,plan,changes,{onlyIfEmpty}); journalReady=true; }
+      catch { journalFailed=true; }
+      changes=[];
+    }
     async function savePlan(directory,directoryId) {
       if (plan.destination==='local' && plan.directory && !sameBatchDirectory(plan,{directory,directoryId}))
         throw Error(auditFolderError);
@@ -5152,14 +5206,14 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         signal.throwIfAborted();
         return; // Filling never replaces or downgrades the original receipts.
       }
+      if (directory || plan.destination==='local') await verifyBeforeWriting();
       if (plan.directory && directory && (plan.destination === 'local'
         ? plan.directory.replace(/\\/g,'/').toLowerCase() !== directory.replace(/\\/g,'/').toLowerCase()
         : plan.directory !== directory)) throw Error('请选回上次的目标目录：'+plan.directory);
       if (directory) plan.directory = directory;
       if (directoryId) plan.directoryId=directoryId;
-      if (!batchJournal || !plan.fingerprint) return;
-      try { await batchJournal.start(storageKey,plan); journalReady = true; }
-      catch { journalFailed = true; }
+      if (!batchJournal || !plan.fingerprint || newLocal) return;
+      await startJournal();
     }
     async function checkpoint() {
       if (!journalReady || journalFailed || !changes.length) return;
@@ -5174,15 +5228,23 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       const outcome = await onExportBatch({...payload,signal,onDestination:savePlan,onOutcome:async result => {
         const proof=payload.pending.get(result.name);
         payload.pending.delete(result.name);
-        if (journalReady && !journalFailed) {
+        if (!journalFailed && (journalReady || (newLocal && plan.directory && batchJournal && plan.fingerprint))) {
           changes.push(result.status==='written' && proof ? {...result,...proof} : result);
-          if (proof || changes.length >= 8 || result.status === 'failed') await checkpoint();
+          // Picking a directory does not commit a new local batch. Keep the
+          // last receipts until the first write, including any leading skips
+          // or failures in that same transaction. Cancellation may write none.
+          if (!journalReady) {
+            if (result.status!=='written') return;
+            await startJournal();
+          } else if (proof || changes.length >= 8 || result.status === 'failed') await checkpoint();
         }
-      },onConflicts:names => {
+      },onConflicts:async names => {
         if (disposed || signal.aborted) return false;
         if (repair) throw Error('目标目录已有同名文件，未补写。请重新验收。');
-        return win.confirm('发现 '+names.length+' 个同名文件\n'+names.slice(0,8).join('\n')+
+        const accepted=win.confirm('发现 '+names.length+' 个同名文件\n'+names.slice(0,8).join('\n')+
           (names.length > 8 ? '\n…' : '')+'\n\n跳过同名文件并继续？');
+        if (accepted) await verifyBeforeWriting();
+        return accepted;
       },onProgress:(done,total,written) => {
         if (!disposed) batchOutput.textContent = '已处理 '+done+' / '+total+' 个文件 · 已写入 '+written;
       }});
@@ -5196,6 +5258,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       batchReport.hidden = !reportLines.value;
     } catch (error) { if (!disposed) batchOutput.textContent = signal.aborted ? '批量导出已停止。' : errorText(error); }
     finally {
+      if (newLocal && !journalReady && !journalFailed && changes.some(row=>row.status==='failed'))
+        await startJournal(true);
       await checkpoint();
       batchWriting = false; batchJob = null; batchStop.hidden = true;
       if (!disposed) {

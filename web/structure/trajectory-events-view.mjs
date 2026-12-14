@@ -1,9 +1,10 @@
 import {trajectoryEvents,trajectoryEventDat,trajectorySegments,nearestEventRow,eventStructureRows} from './trajectory-events.mjs';
 import {researchUI} from './research-ui.mjs';
+import {scanInput} from './trajectory-scan-input.mjs';
 import {paintOutcarPlot,plotColors} from './vasp-output-plot.mjs';
 import {bindCp2kBrush} from './cp2k-analysis-state.mjs';
 
-export function mountTrajectoryEvents({doc,el,button,field,input,choices,help,frame,selected,available,read,seek,save,saveFrames,currentIndex}) {
+export function mountTrajectoryEvents({doc,el,button,field,input,choices,help,frame,selected,available,read,seek,save,saveFrames,currentIndex,getSegments}) {
   const {tr,text}=researchUI(doc);
   const panel=el('details','swb-tool-card'), summary=el('summary','','轨迹事件与局部几何');
   const form=el('div','swb-toolbar'), resultTools=el('div','swb-toolbar');
@@ -66,7 +67,7 @@ export function mountTrajectoryEvents({doc,el,button,field,input,choices,help,fr
   }
   function clear() {
     controller?.abort(Error('分析设置已更改。'));
-    results=segments=current=active=undefined;canvas.hidden=true;drawing=undefined;location.textContent='';controls();
+    results=segments=current=active=undefined;canvas.hidden=true;drawing=undefined;location.textContent='';status.textContent='';controls();
   }
   function followFrame() {
     if (!results) return;
@@ -106,7 +107,7 @@ export function mountTrajectoryEvents({doc,el,button,field,input,choices,help,fr
       const computed=await trajectoryEvents(read,{start,end,kind:kind.value,ids:ids.value.trim().split(/[\s,，]+/).filter(Boolean),
         clock:clock.value,dt:dt.valueAsNumber,near:near.valueAsNumber,far:far.valueAsNumber,dwell:dwell.valueAsNumber,
         cutoff:cutoff.valueAsNumber,element:element.value.trim(),periodic:periodic.checked,assumeOrder:assume.checked},
-      {signal,onProgress:(n,total)=>{progress.max=total;progress.value=n;}});
+      {signal,segments:(await scanInput(signal,()=>getSegments?.()))??[],onProgress:(n,total)=>{progress.max=total;progress.value=n;}});
       if (disposed || signal.aborted) return;
       results=computed;
       for (const item of results.events) item.start.event=true;

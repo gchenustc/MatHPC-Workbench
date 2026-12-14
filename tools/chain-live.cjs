@@ -117,7 +117,76 @@ module.exports=async ctx=>{
         await exec(()=>runQA.disconnect=false);await click('#jobProgress [data-rs=refresh-job]');
         await wait('identical scheduler snapshot reverified','document.querySelector("#jobSnapshot")?.textContent.includes("Verified at")');
         assert.equal(await exec(()=>document.querySelector('#jobActions [data-glyph=stop]').disabled),false);
-        await exec(()=>closeSheet());
+        // Only in-memory RPCs below. Simulate an uncertain cancellation, not
+        // a scheduler refusal: an interrupted reply does not prove rejection.
+        await exec(()=>{
+            const mock=runQA.cancel={calls:[],queries:[],accept:false};
+            const before=rpc;
+            window.confirm=()=>mock.accept;
+            rpc=async(name,args,...rest)=>{
+                if(name==='jobCancel'){
+                    mock.calls.push(args.id);
+                    if(mock.holdCancel)await new Promise(resolve=>mock.releaseCancel=resolve);
+                    if(mock.lost)throw Error('Mock cancellation: connection lost');
+                    return {text:''};
+                }
+                if(name==='jobDetail'){
+                    mock.queries.push(args.id);
+                    if(mock.holdQuery){
+                        await new Promise(resolve=>mock.releaseQuery=resolve);
+                        throw Error('Mock scheduler: connection reset');
+                    }
+                    if(args.scheduler==='pbs')return {text:'Job Id: '+args.id+'\n    job_state = '+(mock.ended?'F':'R')+'\n'};
+                }
+                return before(name,args,...rest);
+            };
+        });
+        const cancel='#jobActions [data-glyph=stop]',refresh='#jobProgress [data-rs=refresh-job]';
+        const ready=()=>wait('detail query settled','document.querySelector("#jobProgress [data-rs=refresh-job]")?.disabled===false');
+        const attempts=()=>exec(()=>runQA.cancel.calls);
+        const unavailable=async message=>{
+            assert.equal(await exec(s=>document.querySelector(s).disabled,cancel),true);
+            assert.match(await exec(()=>document.querySelector('#jobSnapshot').textContent),/Last known values/);
+            assert.match(await exec(()=>document.querySelector('[data-rs=job-scheduler]').textContent),message);
+            assert.equal(await exec(()=>document.querySelector('[data-rs=job-diagnostics]').dataset.phase),'unavailable');
+        };
+        await click(cancel);assert.deepEqual(await attempts(),[]);
+        await exec(()=>{runQA.cancel.accept=runQA.cancel.holdQuery=true;});
+        await click(refresh);await wait('hold scheduler','!!runQA.cancel.releaseQuery');
+        await unavailable(/Checking scheduler/);
+        await exec(s=>document.querySelector(s).click(),cancel);assert.deepEqual(await attempts(),[]);
+        await click('#closeSheet');
+        await exec(()=>{runQA.cancel.holdQuery=false;});
+        await click('#watchedHome article button');await ready();
+        await exec(()=>runQA.cancel.releaseQuery());await settle();
+        assert.equal(await exec(s=>document.querySelector(s).disabled,cancel),false,'old response cannot alter reopened sheet');
+        await exec(()=>{runQA.cancel.lost=true;});
+        await click(cancel);await ready();
+        await unavailable(/Cancellation unconfirmed/);
+        await exec(s=>document.querySelector(s).click(),cancel);await settle();
+        assert.deepEqual(await attempts(),['1141']);
+        assert.deepEqual(await exec(()=>runQA.cancel.queries),['1141','1141'],'no automatic poll or retry');
+        await click(refresh);await ready();
+        assert.equal(await exec(s=>document.querySelector(s).disabled,cancel),false);
+        await exec(()=>{runQA.cancel.lost=false;runQA.cancel.holdCancel=true;});
+        await click(cancel);await wait('hold cancellation','!!runQA.cancel.releaseCancel');
+        await unavailable(/Waiting for cancellation/);
+        await exec(s=>document.querySelector(s).click(),cancel);
+        assert.deepEqual(await attempts(),['1141','1141'],'only fresh confirmation; no in-flight repeat');
+        await exec(()=>runQA.cancel.releaseCancel());
+        await wait('success closes modal','!document.querySelector("#jobProgress")');
+        await exec(sid=>{
+            runQA.cancel.lost=true;runQA.cancel.holdCancel=false;
+            db.watched=[{server:sid,id:'1142.demo',scheduler:'pbs',state:'R',verifiedAt:Date.now()}];
+            renderWatchedHome();
+        },sid);
+        await click('#watchedHome article button');await ready();await click(cancel);await ready();
+        await unavailable(/Cancellation unconfirmed/);
+        assert.deepEqual(await attempts(),['1141','1141','1142.demo']);
+        await exec(()=>{runQA.cancel.ended=true;});await click(refresh);await ready();
+        assert.equal(await exec(s=>!!document.querySelector(s),cancel),false,'a finished PBS job cannot be cancelled');
+        await click('#closeSheet');
+        console.log('PASS pending status checks, lost Slurm/PBS cancellation replies, re-verification, superseded sheet and explicit cancellation.');
         console.log('PASS watch and job detail freshness, interrupted receipt review, repair recheck, workflow graph, gated VASP output and fresh products, controlled mock queue, approvals, tray options, Chinese and English');
     }catch(e){console.error(await exec(()=>document.querySelector('.sc-flow')?.innerText.slice(-640)??document.body.innerText.slice(-340)));throw e;}
 };

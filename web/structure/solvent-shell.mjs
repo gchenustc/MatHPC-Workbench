@@ -3,7 +3,8 @@
 // reaction assignments. All internal frame indices are zero-based.
 import {nearestImageSolver,sub,isAngstrom} from './periodic-distance.mjs';
 import {knownPeriodicAxes} from './geometry-edit.mjs';
-import {lammpsClock} from './lammps-timeline.mjs';
+import {trajectoryClock,runBoundary,reachedDwell} from './trajectory-clock.mjs';
+import {scanInput} from './trajectory-scan-input.mjs';
 
 const finite=Number.isFinite;
 const idPattern=/^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,79}$/;
@@ -24,19 +25,6 @@ const errors={
 function fail(key,index){
     const [zh,en]=errors[key], at=index===undefined ? '' : String(index+1);
     throw Object.assign(Error((at?'帧 '+at+'：':'')+zh),{reason:key,english:(at?'Frame '+at+': ':'')+en});
-}
-
-// CP2K XYZ writes fs in an i=..., time=..., E=... comment. PDB supplies
-// the same observation via its parser. Never infer time from an arbitrary title.
-function observation(frame) {
-    const header=!frame.lammps && /^i\s*=\s*(\d+)\s*,\s*time\s*=\s*([^,]+),\s*E\s*=/i.exec(frame.title?.trim()??'');
-    const step=frame.step ?? (header ? Number(header[1]) : undefined);
-    const raw=frame.time ?? (header ? Number(header[2].replace(/[dD]/,'e')) : undefined);
-    if (!frame.lammps) return {step,raw,fs:raw,origin:'CP2K'};
-    const log=!finite(raw) && finite(frame.lammpsLogTime);
-    const style=log ? frame.lammpsLogUnits : frame.sourceUnits ?? frame.lammpsTimeUnits;
-    const clock=lammpsClock(style),time=log ? frame.lammpsLogTime : raw;
-    return {step,raw:time,fs:clock?.unit==='fs' ? time*clock.factor : undefined,origin:(log?'log:':'dump:')+style};
 }
 
 function normalize(s) {
@@ -114,10 +102,7 @@ function tracker(segment,s,record) {
             segment.events.push(site.pending);
         }
         const onset=site.pending.start;
-        // Decimal clocks such as 0.3 - 0.2 round just below 0.1. Allow a few
-        // clock ULPs, never a material fraction of the requested dwell.
-        const slack=Math.min(s.dwell*1e-9,4*Number.EPSILON*Math.max(Math.abs(row.time),Math.abs(onset.time),s.dwell));
-        if (s.dwell-(row.time-onset.time)>slack) return;
+        if (!reachedDwell(onset.time,row.time,s.dwell)) return;
         finishAttempt(site,'confirmed',row);
         if (!state) interval(id,site,onset,false);
         onset.delta+=state ? 1 : -1;
@@ -155,14 +140,13 @@ export async function scanSolventShell(read,settings,{signal,onProgress,segments
     let previous,run,sites,identity,axes,origin,work=0,records=0,yieldAt=performance.now()+25;
     const record=()=>{if (++records>100000) fail('limit');};
     for (let index=s.start;index<=s.end;index++) {
-        signal?.throwIfAborted();
-        const frame=await read(index);
+        const frame=await scanInput(signal,()=>read(index));
         signal?.throwIfAborted();
         if (!isAngstrom(frame)) fail('unit',index);
         if ((work+=frame.atoms.length)>25000000 || frame.atoms.length>250000) fail('limit',index);
         const mapped=identify(frame,index,s,identity);
         identity=mapped.identity;
-        const {raw,step,fs,origin:clock}=observation(frame);
+        const {raw,step,fs,origin:clock}=trajectoryClock(frame);
         const time=s.clock==='recorded' ? fs : s.clock==='step' ? s.dt*step : index+1;
         if (s.clock==='step'&&(!Number.isSafeInteger(step)||!finite(time))) fail('step',index);
         if (!finite(time) || s.clock==='recorded'&&origin&&clock!==origin) fail('time',index);
@@ -173,9 +157,7 @@ export async function scanSolventShell(read,settings,{signal,onProgress,segments
         axes=periodic;
         const sourceSegment=frame.segmentId??frame.segment;
         const row={index,step,time,raw,sourceSegment,identified:0,delta:0};
-        const reset=!previous?'range':boundaries.has(index)||sourceSegment!==previous.sourceSegment?'segment':
-            finite(step)&&finite(previous.step)&&step<=previous.step?'step':
-            time<=previous.time || finite(raw)&&finite(previous.raw)&&raw<=previous.raw?'time':null;
+        const reset=runBoundary(previous,row,boundaries);
         if (reset) {
             if (runs.length>=1000) fail('limit',index);
             sites?.finish(previous);

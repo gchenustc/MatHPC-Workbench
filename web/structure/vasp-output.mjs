@@ -5,7 +5,8 @@ const NUM = '[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eEdD][+-]?\\d+)?';
 const tokens = new RegExp(NUM,'g');
 const atStart = source => new RegExp('^'+source,'i');
 const energy = atStart('free\\s+energy\\s+TOTEN\\s*=\\s*('+NUM+')\\s+eV\\b');
-const zeroEnergy = atStart('energy\\s+without\\s+entropy\\s*=\\s*('+NUM+')\\s+energy\\s*\\(\\s*sigma\\s*->\\s*0\\s*\\)\\s*=\\s*('+NUM+')');
+// Never rescue a numeric prefix from a damaged exponent or suffix.
+const zeroEnergy = atStart('energy\\s+without\\s+entropy\\s*=\\s*('+NUM+')\\s+energy\\s*\\(\\s*sigma\\s*->\\s*0\\s*\\)\\s*=\\s*('+NUM+')(?=$|\\s)');
 const pressure = atStart('external\\s+pressure\\s*=\\s*('+NUM+')\\s+kB\\b');
 const electron = atStart('number\\s+of\\s+electron\\s+'+NUM+'\\s+magnetization\\s+(.+)$');
 const volume = atStart('volume\\s+of\\s+cell\\s*:\\s*('+NUM+')');
@@ -14,7 +15,9 @@ const ekin = atStart('kinetic\\s+energy\\s+EKIN\\s*=\\s*('+NUM+')');
 const etotal = atStart('total\\s+energy\\s+ETOTAL\\s*=\\s*('+NUM+')');
 const temperature = new RegExp('\\(\\s*temperature\\s+('+NUM+')\\s*K\\s*\\)','i');
 const delta = atStart('total\\s+energy-change\\s*\\(2\\.\\s*order\\)\\s*:\\s*('+NUM+')\\s*\\(\\s*('+NUM+')');
-const setting = new RegExp('\\b(IBRION|NSW|NIONS|NWRITE|ISIF|ISPIN|LORBIT|NELM|EDIFFG|EDIFF|POTIM|PSTRESS|TEBEG|TEEND|MDALGO|SMASS|NBLOCK|ENCUT|ISMEAR|SIGMA|NELECT)\\s*=\\s*('+NUM+')','g');
+const setting = new RegExp('\\b(IBRION|NSW|NIONS|NWRITE|ISIF|ISPIN|LORBIT|NELM|EDIFFG|EDIFF|POTIM|PSTRESS|TEBEG|TEEND|MDALGO|SMASS|NBLOCK|ENCUT|ISMEAR|SIGMA|NELECT)\\s*=\\s*('+NUM+')(?=$|[\\s;,!#])','g');
+// Only settings used for static-run comparisons, not unrelated logging controls.
+const comparedSettings=new Set(['NIONS','NSW','IBRION','NELM','EDIFF','ISPIN','ISMEAR','SIGMA','NELECT','ISIF','PSTRESS']);
 const iterator = /^-+\s*Iteration\s+(\d+)\s*\(\s*(\d+)\s*\)/i;
 const separator = /^-{4,}$/;
 const axisMark = /^magnetization\s*\(\s*([xyz])\s*\)\s*$/i;
@@ -83,6 +86,7 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
         if (run.headerReady) return;
         run.kind = kind(run.settings);
         run.species = buildSpecies(run.types,run.counts,run.settings.NIONS);
+        if (run.counts && run.settings.NIONS!=null && !run.species.length) run.conflictingHeader=true;
         run.headerReady = true;
     }
     function startStep(n,ref) {
@@ -130,7 +134,8 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
             step.id = records.length;
             records.push(step);
             pending.push({id:step.id,run:step.run,step:step.step,data:step.data,refs:step.refs,
-                tables:Object.keys(step.tables),scfConverged:step.scfConverged,partial:step.partial});
+                tables:Object.keys(step.tables),scfConverged:step.scfConverged,partial:step.partial,
+                staticPositions:step.staticPositions});
             run.count++;
         } else if (step.scfCount || step.md || Object.keys(step.data).length) {
             run.partial = true;
@@ -150,6 +155,7 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
         if (t.count !== t.expected) return;
         const ref = {...t.ref,end,count:t.count};
         if (t.key === 'force') {
+            step.staticPositions = t.positions;
             step.tables.force = ref;
             step.refs.force = ref;
             step.data.forceMax = t.max;
@@ -168,6 +174,7 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
             if (t.count >= t.expected) { table = null; return false; }
             t.count++;
             if (t.key === 'force') {
+                if (t.positions) t.positions.set(values.slice(0,3),3*(t.count-1));
                 const force = Math.hypot(...values.slice(3));
                 t.sum += force*force;
                 if (force>t.max) { t.max=force; t.atom=t.count; }
@@ -221,6 +228,9 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
             if (table || lattice) { step.partial = true; table = lattice = null; }
             step.end = end;
             step.scfCount = Math.max(sub,step.scfCount);
+            // EDIFF certifies the last electronic iteration only. An additional
+            // iteration needs its own convergence marker, even in the same step.
+            step.scfConverged = false;
             electronic = {iteration:sub,ref};
             phase = 'scf';
             return;
@@ -252,14 +262,22 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
         if (!run.headerReady) {
             const title=/^TITEL\s*=\s*(.{1,180})$/i.exec(line);
             if(title && (run.potentials?.length||0)<256)(run.potentials??=[]).push(title[1].trim().replace(/\s+/g,' '));
-            const xc=/^(?:GGA|LEXCH)\s*=\s*(\S+)/i.exec(line);
-            if(xc)run.functional=xc[1];
+            const fields=line.split(/[!#]/,1)[0];
+            // LEXCH labels a potential and need not equal an explicit GGA.
+            const xc=/^(GGA|LEXCH)\s*=\s*([^\s;,]+)/i.exec(fields);
+            if (xc) {
+                if (xc[1].toUpperCase()==='GGA') {
+                    if (run.gga && run.gga!==xc[2].toUpperCase()) run.conflictingHeader=true;
+                    run.gga=xc[2].toUpperCase();
+                }
+                run.functional=xc[2];
+            }
             const initialVolume=volume.exec(line);
             if(!step && /^direct lattice vectors\s+reciprocal lattice/i.test(line)){
                 lattice={rows:[],ref};return;
             }
             if(initialVolume)run.headerVolume=number(initialVolume[1]);
-            for (const [,key,raw] of line.matchAll(setting)) {
+            for (const [,key,raw] of fields.matchAll(setting)) {
                 const value=number(raw);
                 if(key==='ENCUT'){
                     const radius=printedRadius(raw);
@@ -267,22 +285,41 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
                         run.conflictingHeader=true;
                     run.cutoffRadius=radius;
                 }
-                if(key==='NIONS' && run.settings.NIONS!=null && value!==run.settings.NIONS)run.conflictingHeader=true;
+                if (comparedSettings.has(key) && run.settings[key]!=null && value!==run.settings[key])
+                    run.conflictingHeader=true;
                 run.settings[key]=value;
             }
             // Entire logical tokens only; LDAUTYPE and values such as TRUEISH are not flags.
-            for (const [,tag,value] of line.matchAll(/\b(LNONCOLLINEAR|LSORBIT|LDAU)\s*=\s*(\.(?:TRUE|FALSE|T|F)\.|TRUE|FALSE|T|F)(?=$|[\s;,!#])/gi)) {
-                const key={LNONCOLLINEAR:'noncollinear',LSORBIT:'soc',LDAU:'ldau'}[tag.toUpperCase()];
-                run.settings[key]=/^\.?T/i.test(value);
+            for (const [,tag,value] of fields.matchAll(/\b(LNONCOLLINEAR|LSORBIT|LDAU|LHFCALC)\s*=\s*(\.(?:TRUE|FALSE|T|F)\.|TRUE|FALSE|T|F)(?=$|[\s;,])/gi)) {
+                const key={LNONCOLLINEAR:'noncollinear',LSORBIT:'soc',LDAU:'ldau',LHFCALC:'hybrid'}[tag.toUpperCase()];
+                const enabled=/^\.?T/i.test(value);
+                if (run.settings[key]!=null && run.settings[key]!==enabled) run.conflictingHeader=true;
+                run.settings[key]=enabled;
+            }
+            // Older OUTCARs can print both METAGGA=SCAN and METAGGA=F
+            // (non-selfconsistent route). The latter cannot erase an active tag.
+            for (const [,value] of fields.matchAll(/\bMETAGGA\s*=\s*([^\s;,]+)/gi)) {
+                if (/^(?:--|NONE|\.?F(?:ALSE)?\.?)$/i.test(value)) continue;
+                const model=value.toUpperCase();
+                if (run.settings.metaGga && run.settings.metaGga!==model) run.conflictingHeader=true;
+                run.settings.metaGga=model;
             }
             const saxis = /^SAXIS\s*=\s*(.+)/i.exec(line);
             if (saxis) run.saxis = numbers(saxis[1])?.slice(0,3);
             const species = /^VRHFIN\s*=\s*([A-Z][a-z]?)\s*:/i.exec(line);
             if (species) run.types.push(species[1]);
-            const counts = /^ions per type\s*=\s*(.+)/i.exec(line);
-            if (counts) run.counts = numbers(counts[1]);
+            const counts = /^ions\s+per\s+type\s*=\s*(.*)/i.exec(fields);
+            if (counts) {
+                const values=numbers(counts[1]);
+                if (!values || run.counts && String(run.counts)!==String(values)) run.conflictingHeader=true;
+                run.counts=values;
+            }
             const mesh = /^generate k-points for:\s*(\d+)\s+(\d+)\s+(\d+)\b/i.exec(line);
-            if (mesh) run.kmesh=mesh.slice(1).map(Number);
+            if (mesh) {
+                const values=mesh.slice(1).map(Number);
+                if (run.kmesh && String(run.kmesh)!==String(values)) run.conflictingHeader=true;
+                run.kmesh=values;
+            }
         }
         if (/^FREE\s+ENERG(?:IE|Y)\s+OF\s+THE\s+ION-ELECTRON\s+SYSTEM/i.test(line)) {
             if (!step && /^(static)$/.test(kind(run.settings))) startStep(1,ref);
@@ -302,7 +339,15 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
         if (/^ENERGY OF THE ELECTRON-ION-THERMOSTAT SYSTEM/i.test(line)) {
             phase = 'thermo'; step.md = true; run.kind = 'md'; step.refs.thermo = ref; return;
         }
-        if (/^POSITION\s+TOTAL-FORCE\b/i.test(line)) { startTable('force',ref); return; }
+        if (/^POSITION\s+TOTAL-FORCE\b/i.test(line)) {
+            startTable('force',ref);
+            // One compact Cartesian witness per static record. Never duplicate
+            // the trajectory or send this array repeatedly in the run header.
+            if (table && run.kind==='static' && run.count===0 &&
+                /^POSITION\s+TOTAL-FORCE\s*\(\s*eV\s*\/\s*(?:Angst(?:rom)?|Å)\s*\)$/i.test(line))
+                table.positions=new Float64Array(3*table.expected);
+            return;
+        }
         const axis = axisMark.exec(line);
         if (axis) { startTable('m'+axis[1].toLowerCase(),ref); return; }
         if (/^direct lattice vectors\s+reciprocal lattice/i.test(line)) { lattice = {rows:[],ref}; return; }
@@ -374,7 +419,7 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
 export function outcarBatch(output,from=0) {
     return {runs:output.runs.map(runInfo),records:output.records.slice(from).map(row=>({
         id:row.id,run:row.run,step:row.step,data:row.data,refs:row.refs,tables:Object.keys(row.tables),
-        scfConverged:row.scfConverged,partial:row.partial
+        scfConverged:row.scfConverged,partial:row.partial,staticPositions:row.staticPositions
     }))};
 }
 

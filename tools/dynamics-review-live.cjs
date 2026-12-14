@@ -77,4 +77,6 @@ module.exports = async ({cdp,wait,nav,assert,click,button,set,saves}) => {
     await button('拟合扩散系数');
     await wait('manual fit review','document.querySelector(".swb-fit-result")?.textContent.includes("不宜直接解释")');
     console.log('PASS: per-curve MSD windows skip a stationary element, export diagnostics and flag manual fits');
+    await cdp.eval('window.closeDynamics()');
+    await require('./trajectory-cancel-live.cjs')({cdp,wait,assert,click,set});
 };

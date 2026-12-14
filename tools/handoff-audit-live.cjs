@@ -7,7 +7,8 @@ module.exports=async({cdp,f,wait,nav,assert,click})=>{
     await wait('local ZIP audit','!!document.querySelector("#localHandoffAudit")?.offsetWidth');
     const start=f.calls.length;
     const call=(fn,...args)=>cdp.eval('('+fn+')(...'+JSON.stringify(args)+')');
-    await call(async()=>{
+    const busyOnly=process.env.RDT_HANDOFF_BUSY_ONLY==='1';
+    await call(async ordinaryOnly=>{
         const {handoffPreview}=await import('/structure/research-handoff.mjs');
         const {previewArtifactHandoff,exportArtifactHandoff}=await import('/structure/artifact-handoff.mjs');
         const {batchArchive}=await import('/structure/batch.mjs');
@@ -19,10 +20,6 @@ module.exports=async({cdp,f,wait,nav,assert,click})=>{
         const good=await handoffPreview({runs:[{engine:'VASP',name:'OUTCAR',segment:1,step:4,metrics:{
             energy:{quantity:'TOTEN',unit:'eV',value:-12}}}]},{tables:true}).files();
         state.good=batchArchive(good);
-        const extra={name:'extra.js',text:'<img src=x onerror="fixture.handoffAudit.calls++">UNSAFE_TEST'};
-        state.changed=batchArchive([{...good[0],text:'altered'},...good.slice(2),extra]);
-        state.path=batchArchive([...good,{...extra,name:'../bad'}]);
-        state.legacy=batchArchive([good[0],{name:'manifest.json',text:'{"schema":"mathpc.handoff.v1"}'}]);
         state.use=(kind,drop)=>{
             const transfer=new DataTransfer();
             for(const key of [].concat(kind))transfer.items.add(new File([state[key]],key+'.zip'));
@@ -35,7 +32,12 @@ module.exports=async({cdp,f,wait,nav,assert,click})=>{
             input.dispatchEvent(new Event('change',{bubbles:true}));
             return !input.value;
         };
-    });
+        if(ordinaryOnly)return;
+        const extra={name:'extra.js',text:'<img src=x onerror="fixture.handoffAudit.calls++">UNSAFE_TEST'};
+        state.changed=batchArchive([{...good[0],text:'altered'},...good.slice(2),extra]);
+        state.path=batchArchive([...good,{...extra,name:'../bad'}]);
+        state.legacy=batchArchive([good[0],{name:'manifest.json',text:'{"schema":"mathpc.handoff.v1"}'}]);
+    },busyOnly);
     const modal='.rs-handoff-audit';
     const open=async selector=>{
         await click(selector);
@@ -53,6 +55,35 @@ module.exports=async({cdp,f,wait,nav,assert,click})=>{
         assert.doesNotMatch(await text(),/UNSAFE_TEST|SYNTHETIC_REFERENCE/);
     };
     await open('#localHandoffAudit');
+    // Two ordinary exports in one turn guarantee the second drop arrives
+    // while the first File.arrayBuffer() is still pending.
+    const noticed=await call(()=>{
+        const use=fixture.handoffAudit.use;
+        const accepted=use('good',true)&&use('artifact',true);
+        return {accepted,note:document.querySelector('[data-rs=audit-note]').innerText,
+            retry:document.querySelector('[data-rs=audit-retry]').innerText};
+    });
+    assert.ok(noticed.accepted);assert.match(noticed.note,/good\.zip/);
+    assert.match(noticed.retry,/artifact\.zip.*不会排队/);
+    await wait('first ZIP alone verified','document.querySelector("[data-rs=audit-note]").dataset.state==="verified"');
+    assert.deepEqual(await rows(),['verified','verified']);
+    assert.match(await text(),/artifact\.zip.*重新拖入/);
+    await cdp.eval('window.rdtLocale.setLanguage("en")');
+    assert.match(await text(),/artifact\.zip.*Drop or choose it again/);
+    await check('artifact',false,'verified');
+    assert.deepEqual(await rows(),['verified']);
+    assert.ok(await call(()=>document.querySelector('[data-rs=audit-retry]').hidden));
+    await check('artifact',false,'verified'); // chooser can retry the same name
+    assert.doesNotMatch(await text(),/good\.zip|not accepted/);
+    await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+    console.log('PASS busy handoff: first result retained, second explicitly declined, chooser and same-file retry, no stale warning');
+    if(busyOnly){
+        await close();
+        assert.equal(await cdp.eval('fixture.handoffAudit.calls'),0);
+        assert.deepEqual(f.calls.slice(start).filter(r=>!['pollWatches','favoriteStatus','transferHistorySnapshot'].includes(r.action)),[]);
+        assert.deepEqual(cdp.errors,[]);assert.deepEqual(f.unexpected,[]);
+        return;
+    }
     await check('good',false,'verified');
     assert.deepEqual(await rows(),['verified','verified']);
     assert.match(await text(),/不能证明来源/);

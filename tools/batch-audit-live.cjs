@@ -48,8 +48,9 @@ module.exports=async({cdp,f,wait,nav,assert,button,click,clickText,set,source,li
             return {status:observed.sha256===sha256&&observed.bytes===bytes?'verified':'modified'};
         };
         native.writeStructureBatchFile=async({name,text})=>{
-            q.writes.push(name);
             if(!active||active.audit||!remaining.delete(name))throw Error('unapproved write');
+            if(q.diskFull)return {error:'No space on test device'};
+            q.writes.push(name);
             if(name in q.files)return {error:'exclusive create: file exists'};
             q.files[name]=text;
             return {path:q.dir,count:1};
@@ -95,7 +96,16 @@ module.exports=async({cdp,f,wait,nav,assert,button,click,clickText,set,source,li
         await button('确认批量导出');
         await wait('durable export '+stem,ready+' && document.querySelector(".swb-batch-export [role=status]").textContent.includes("已导出 '+n+' 个")');
     };
-    await open();await write('audit',3);
+    await open();
+    await exec(()=>{fixture.batchQA.diskFull=true;});
+    await write('audit',0);
+    const failed=await journal();
+    assert.equal(failed.plans.length,1,'a first batch with no disk space remains retryable');
+    assert.deepEqual(failed.records.map(row=>row.status),['failed','failed','failed']);
+    await exec(()=>{fixture.batchQA.diskFull=false;});
+    await wait('first failed batch can resume','document.querySelector(".swb-batch-checkpoint").textContent.includes("3 个文件")');
+    await button('续跑上次批量导出');
+    await wait('first failed batch recovered',ready+' && fixture.batchQA.writes.length===3');
     const saved=await snapshot();
     assert.deepEqual(saved.writes,names);
     const baseline=await journal();
@@ -113,6 +123,24 @@ module.exports=async({cdp,f,wait,nav,assert,button,click,clickText,set,source,li
         assert.equal(status,'written');assert.deepEqual({sha256,bytes},proof(text),name);
     }
     console.log('PASS batch audit: real XDATCAR steps 4/17/29, POSCAR geometry and independent UTF-8 SHA-256 receipts');
+
+    // Refusing the duplicate-name prompt and accepting an all-skip retry
+    // both produce zero files. Neither may retire the last actual receipts.
+    await exec(()=>{fixture.batchQA.answer=false;});
+    await write('audit',0);
+    assert.equal((await snapshot()).questions.length,saved.questions.length+1);
+    assert.deepEqual((await snapshot()).writes,saved.writes);
+    assert.deepEqual(await journal(),baseline,'declined conflicting batch must preserve the last receipts');
+    await exec(()=>{fixture.batchQA.answer=true;});
+    await write('audit',0);
+    assert.deepEqual((await snapshot()).writes,saved.writes);
+    assert.deepEqual(await journal(),baseline,'skipping all conflicts must preserve the last receipts');
+    await exec(()=>{fixture.batchQA.diskFull=true;});
+    await write('different',0);
+    assert.deepEqual(await journal(),baseline,'failed writes must not replace a prior proof');
+    await exec(()=>{fixture.batchQA.diskFull=false;});
+    console.log('PASS batch audit: a first disk failure can resume, but another zero-write batch does not discard receipts');
+    console.log('PASS batch audit: declining or skipping all duplicate names leaves prior plan and SHA-256 receipts intact');
 
     const auditSelector='[data-rs=batch-audit]',fillSelector='[data-rs=batch-fill]';
     const can=sel=>'document.querySelector("'+sel+'")?.getClientRects().length && !document.querySelector("'+sel+'").disabled';
@@ -287,4 +315,152 @@ module.exports=async({cdp,f,wait,nav,assert,button,click,clickText,set,source,li
         assert.deepEqual(f.unexpected,[]);assert.deepEqual(cdp.errors,[]);
     }finally{f.files.set(source,original);}
     console.log('PASS batch audit: source drift between inspection and fill fails closed');
+
+    // A leading skip must still be recorded when a later write succeeds,
+    // even if the user stops immediately after that first publication.
+    await exec(()=>{
+        const q=fixture.batchQA,native=window.rdtNative,write=native.writeStructureBatchFile;
+        q.files['partial-1.vasp']='pre-existing';
+        native.writeStructureBatchFile=async file=>{
+            const value=await write(file);
+            if(file.name==='partial-2.vasp'){
+                native.writeStructureBatchFile=write;
+                [...document.querySelectorAll('.swb-batch-export button')].find(b=>b.textContent==='停止批量导出').click();
+            }
+            return value;
+        };
+    });
+    await write('partial',1);
+    const partial=await journal();
+    assert.equal(partial.plans[0].stem,'partial');
+    assert.deepEqual(partial.records.map(r=>[r.name,r.status]),[['partial-1.vasp','skipped'],['partial-2.vasp','written']]);
+    assert.equal(partial.records[1].sha256,proof((await snapshot()).files['partial-2.vasp']).sha256);
+    await wait('one pending after partial write','document.querySelector(".swb-batch-checkpoint").textContent.includes("1 个文件")');
+    assert.equal(partial.plans[0].sourceSha256,proof(original).sha256);
+    const prior=await snapshot();
+    const stopped=text=>wait('stopped before publishing',ready+' && document.querySelector(".swb-batch-export [role=status]").textContent.includes("'+text+'")');
+    const unchanged=async()=>{
+        const state=await snapshot();
+        assert.deepEqual(state.writes,prior.writes);
+        assert.deepEqual(state.files,prior.files);
+        assert.deepEqual(await journal(),partial);
+    };
+    for(const replacement of [original+'\n',swapped]){
+        f.files.set(source,replacement);
+        try{
+            await button('续跑上次批量导出');await stopped('已变化');
+            await unchanged();
+            assert.deepEqual((await snapshot()).sessions,prior.sessions);
+        }finally{f.files.set(source,original);}
+    }
+    // The worker can cache the initial frame. A new plan may not pair that
+    // cached frame with the digest of a different same-length source.
+    f.files.set(source,swapped);
+    try{
+        await button('导出帧范围');await stopped('已变化');
+        assert.ok(await cdp.eval('document.querySelector(".swb-batch-export .swb-review").hidden'));
+        await unchanged();
+        await close();await open();
+        await wait('inspect pending plan after reopen','document.querySelector(".swb-batch-checkpoint").textContent.includes("1 个文件")');
+        await button('续跑上次批量导出');await stopped('已变化');
+        await unchanged();
+    }finally{f.files.set(source,original);}
+    await close();await open();
+    await wait('restored trajectory can resume','document.querySelector(".swb-batch-checkpoint").textContent.includes("1 个文件")');
+    const n=f.calls.length;
+    f.deferRpc('structureDigest',source);
+    try{
+        await button('续跑上次批量导出');
+        await wait('hash verification is pending','document.querySelector(".swb-batch-export [role=status]").textContent.includes("SHA-256")');
+        for(let i=0;i<100&&!f.calls.slice(n).some(c=>c.action==='structureDigest');i++)await new Promise(r=>setTimeout(r,10));
+        const digest=f.calls.slice(n).find(c=>c.action==='structureDigest');
+        assert.equal(digest.args.allowGrowth,false);assert.equal(digest.args.length,Buffer.byteLength(original));
+        await button('停止批量导出');await stopped('已停止');
+        await unchanged();
+        assert.deepEqual((await snapshot()).sessions,prior.sessions);
+    }finally{f.releaseRpc();}
+    console.log('PASS batch revision: ordinary changes, equal metadata, cached preview, cold reopen and cancelled verification');
+    await exec(()=>{fixture.batchQA.holdPicker=true;});
+    await button('续跑上次批量导出');
+    await wait('resume directory pending','!!fixture.releasePicker');
+    f.files.set(source,swapped);
+    try{
+        await exec(()=>fixture.releasePicker());await stopped('已变化');
+        assert.ok((await snapshot()).sessions.at(-1).closed);
+        await unchanged();
+    }finally{f.files.set(source,original);}
+    console.log('PASS batch revision: same-size replacement during native directory selection leaves all original receipts intact');
+    await button('续跑上次批量导出');
+    await wait('only last file resumed',ready+' && fixture.batchQA.files["partial-3.vasp"]');
+    const resumed=await snapshot();
+    assert.deepEqual(resumed.sessions.at(-1).names,['partial-3.vasp']);
+    assert.equal(resumed.files['partial-1.vasp'],'pre-existing');
+    assert.equal((await journal()).records.filter(r=>r.sha256).length,2);
+    assert.deepEqual(cdp.errors,[]);
+    console.log('PASS batch audit: leading skip, first write, stop and resume preserve per-file receipts');
+
+    // A pre-checksum checkpoint still has usable individual output receipts.
+    await exec(async()=>{
+        const req=indexedDB.open('rdt-structure-batches');
+        const db=await new Promise((resolve,reject)=>{
+            req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+        });
+        try{
+            const tx=db.transaction(['plans','outcomes'],'readwrite');
+            const cursor=tx.objectStore('plans').openCursor();
+            cursor.onsuccess=()=>{
+                const plan=cursor.result.value;
+                delete plan.sourceSha256;
+                cursor.result.update(plan);
+                tx.objectStore('outcomes').delete([plan.id,'partial-3.vasp']);
+            };
+            await new Promise((resolve,reject)=>{
+                tx.oncomplete=resolve;tx.onabort=tx.onerror=()=>reject(tx.error);
+            });
+        }finally{db.close();}
+    });
+    await close();await open();
+    await wait('legacy is not resumable','document.querySelector(".swb-batch-checkpoint").textContent.includes("不能续跑")');
+    const resumeHidden='[...document.querySelectorAll(".swb-batch-export button")].find(b=>b.textContent==="续跑上次批量导出").hidden';
+    assert.ok(await cdp.eval(resumeHidden));
+    const legacyPlan=await journal();
+    status(await audit(),'partial-2.vasp','一致');
+    assert.deepEqual(await journal(),legacyPlan);
+    console.log('PASS batch revision: a legacy plan cannot resume but per-output checks and receipts remain available');
+
+    // Metadata alone models the over-limit case. Do not allocate a giant file
+    // to exercise the real panel, conversion preview and manual export action.
+    await close();
+    await exec(async()=>{
+        const {mountWorkbench}=await import('/structure/workbench.mjs');
+        const host=document.createElement('div');
+        document.querySelector('#app').replaceChildren(host);
+        fixture.overLimit={files:[],hashes:0};
+        fixture.closeLimit=mountWorkbench(host,{path:'bounded.xyz',sessionKey:'batch-over-limit',offline:true,onClose(){},
+            source:{format:'xyz',trajectory:true,count:2,fingerprint:(64*1024*1024+1)+':1234',
+                async readBatchDigest(){fixture.overLimit.hashes++;throw Error('over limit');},
+                async getFrame(step){return {step,units:'angstrom',cell:[[6,0,0],[0,6,0],[0,0,6]],origin:[0,0,0],
+                    pbc:[true,true,true],atoms:[{id:1,element:'Si',position:[step,0,0]}]};}},
+            onExportBatch:async({entries,read,onDestination,onOutcome})=>{
+                await onDestination('C:\\fixture\\over-limit','3'.repeat(64));
+                const entry=entries[0],text=await read(entry);
+                fixture.overLimit.files.push(text);
+                await onOutcome({name:entry.name,status:'written'});
+                return {written:[entry.name],remaining:1,cancelled:true};
+            }});
+    });
+    await wait('open synthetic two-frame trajectory','document.querySelector(".swb-frame-label")?.textContent.includes("第 1 / 2 帧")');
+    await clickText('.swb [role=tab]','导出');await click('[data-work-tool=frame]');
+    await set('格式','poscar');await click('[data-work-tool=batch]');
+    await set('起始帧序号',1);await set('结束帧序号',2);
+    await button('导出帧范围');
+    await wait('over limit disclosed during review','document.querySelector(".swb-batch-export .swb-review").innerText.includes("64 MiB")');
+    await button('确认批量导出');
+    await wait('large manual batch can write',ready+' && document.querySelector(".swb-batch-checkpoint").textContent.includes("64 MiB")');
+    assert.ok(await cdp.eval(resumeHidden));
+    const large=await cdp.eval('fixture.overLimit');
+    assert.equal(large.hashes,0);assert.equal(large.files.length,1);assert.match(large.files[0],/Si/);
+    await cdp.eval('fixture.closeLimit()');
+    assert.deepEqual(cdp.errors,[]);
+    console.log('PASS batch revision: manual export above the limit is allowed, with visible warning and no resume or hash');
 };

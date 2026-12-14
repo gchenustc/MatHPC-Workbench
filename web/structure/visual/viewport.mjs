@@ -1058,6 +1058,10 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
       } else if (options.isAtomSelected?.(p.index,p.shift) || !ghost && (p.index===selected || options.highlight?.has(p.index))) {
         ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 3, 0, 2 * Math.PI);
         ctx.strokeStyle = '#fce282'; ctx.lineWidth = 2; ctx.stroke();
+      } else if (live && options.sourceFamily?.has(p.index) && !options.selectionHighlight?.has(p.index)) {
+        // A cue on visible siblings only, not a hit target or an exported annotation.
+        ctx.beginPath();ctx.arc(p.x,p.y,Math.max(p.r+4,(p.fixedRadius ?? 0)+fixedWidth/2+2),0,2*Math.PI);
+        ctx.strokeStyle='#0891b2';ctx.lineWidth=1.5;ctx.setLineDash([4,3]);ctx.stroke();ctx.setLineDash([]);
       }
       if (options.selectionHighlight?.has(p.index)) {
         const offset=p.outsidePicked || options.isAtomSelected?.(p.index,p.shift) || !ghost && p.index===selected ? 6 : 4;

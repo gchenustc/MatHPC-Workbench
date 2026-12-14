@@ -542,7 +542,7 @@ When multiple workbench windows are open, saving or deleting a style updates the
 2. Tune the cutoff and turn on bond-length labels when needed.
 3. A LAMMPS dump may contain coordinates only, so infer its bonds by distance.
 4. In **Display → Bonds**, set bond width, color, style, and overall opacity. Set a separate opacity for the selected bond or for bonds matching an element pair, touching selected atoms, or with both ends matching the atom-table filters.
-5. Follow Measure to pick two, three, or four atoms for a distance, angle, or dihedral.
+5. Open **Display → Measure**, choose distance, angle, or dihedral, then pick two, three, or four atoms respectively. On narrow screens, add a point by entering the atom’s 1-based index in the current structure, not its ID. After you switch tools or collapse the sidebar, clicking an atom changes the selection without adding a measurement point. Return to **Measure** to continue picking points.
 6. Pick visible periodic images directly. **Direct Cartesian** uses the displayed positions and shows each image's lattice offset. **Minimum image (MIC)** uses the shortest periodic displacement. If hiding an object or changing a boundary threshold removes a point from view, the measurement drops that point.
 
 ![Bonds, bond lengths, bond styles, and measurement, figure 1](images/75-bonds-and-measurement-en.png)
@@ -576,7 +576,7 @@ When multiple workbench windows are open, saving or deleting a style updates the
 
 1. Select **Atom table** beside **Display**. If the sidebar is collapsed, choose **Expand tools** first.
 2. Expand element groups and use group or per-atom checks to sync with the viewport.
-3. Switch between picking and box selection in the viewport toolbar. Hold Shift to add or toggle selection. A picked atom shows Cartesian coordinates and, with a valid cell, fractional coordinates below the canvas. Select **Pick** or **Box select** to exit a geometry preview and resume picking.
+3. Switch between picking and box selection in the viewport toolbar. Hold Shift to add or toggle selection. A picked atom shows Cartesian coordinates and, with a valid cell, fractional coordinates below the canvas. Select **Pick** or **Box select** to exit a geometry preview and resume picking. Dashed cyan rings mark visible copies of the same site that are not selected, such as periodic images or supercell atoms traced to that site. These rings do not increase the selection count. To include the copies in the selection, see step 9.
 4. Use **Hide** in the status bar or press Delete on the canvas to hide selected atoms and bonds. They disappear from the canvas and image exports. The atoms remain in structure files.
 5. In the **Atom actions** column, use **Delete** to remove an atom from the working copy and subsequent structure exports. The deleted row stays in its original group position. Use **Restore** on a deleted or hidden row to reverse its action.
    Select several rows to use the bulk actions above the table. The buttons show how many checked atoms in the current filter will be affected. Use the **Hidden**, **Deleted**, or **Selected only** filters to find specific rows. In a supercell, filter by lattice index, such as `[1, 0, 0]`.

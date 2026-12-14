@@ -1368,13 +1368,26 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const measurePanel = section('测量');
   const measureRow = el('div', 'swb-toolbar');
   const measureMode = choices([['0', '不测量'], ['2', '距离（2 点）'], ['3', '夹角（3 点）'], ['4', '二面角（4 点）']]);
-  measureMode.addEventListener('change', () => { mode = Number(measureMode.value); marks = []; renderMeasure(); });
-  const clearMeasure = button('清除点', () => { marks = []; renderMeasure(); });
+  const measurePick=el('form','swb-inline swb-measure-pick');
+  const measureOrdinal=input('number',{min:1,max:1,step:1,required:true});
+  const measureAdd=submitButton('加入测量');
+  measurePick.append(field('测量原子序号',measureOrdinal,'按当前结构顺序从 1 开始，不是原子 ID。'),measureAdd);
+  // The narrow tool drawer makes the canvas inert. Enter indices here instead
+  // of keeping the canvas in a hidden picking mode after closing the drawer.
+  onSubmit(measurePick,()=>{
+    if (!measuringNow() || measureAdd.disabled || !measureOrdinal.validity.valid) return;
+    if (selectAtom(measureOrdinal.valueAsNumber-1)) {
+      measureOrdinal.value='';measureOrdinal.focus({preventScroll:true});
+    }
+  });
+  function resetMeasurement() { measureOrdinal.value='';marks=[];renderMeasure(); }
+  measureMode.addEventListener('change', () => { mode=Number(measureMode.value);resetMeasurement(); });
+  const clearMeasure = button('清除点',resetMeasurement);
   const measureMic = choices([['direct','直接笛卡尔'], ['mic','最小镜像 (MIC)']]);
   measureMic.addEventListener('change', renderMeasure);
   measureRow.append(field('测量方式', measureMode), field('测量坐标', measureMic), clearMeasure);
   const measureOut = el('div', 'swb-measure'); measureOut.setAttribute('role', 'status');
-  measurePanel.append(measureRow, measureOut);
+  measurePanel.append(measureRow,measurePick,measureOut);
   const coordinationPanel = el('details', 'swb-bond-settings swb-coordination');
   const coordinationForm = el('form', 'swb-toolbar');
   const neighborElement = choices([['', '全部元素']]);
@@ -2026,9 +2039,12 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     root.style.setProperty('--swb-room',Math.floor(win.innerHeight-top-10)+'px');
     shellUI.update();
     placeEditPreview();
+    // Task tabs, history and the narrow drawer can hide the form without
+    // changing the saved measurement mode. Refresh only on a visibility edge.
+    if (mode && active() && measureOverlay.hidden===measuringNow()) renderVisual();
   }
   const layoutObserver=typeof win.ResizeObserver==='function' ? new win.ResizeObserver(resizeCanvasToWindow) : null;
-  for (const element of [workspaceTop,featureGuide,notices,editBox,controls,doc.querySelector('#sidebar')])
+  for (const element of [workspaceTop,featureGuide,notices,editBox,controls,measureMode,doc.querySelector('#sidebar')])
     if (element) layoutObserver?.observe(element);
   win.addEventListener('resize',resizeCanvasToWindow);
   root.addEventListener('keydown',event=>{
@@ -3267,17 +3283,41 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (checkedBonds.size || checkedAtoms.size+checkedMirrors.size!==1) return -1;
     return checkedAtoms.size ? checkedAtoms.values().next().value : checkedMirrors.values().next().value.index;
   }
+  // A copyIds column identifies a base site. Never infer provenance from
+  // element, display order, or position; deleted sites can leave holes.
+  const sourceFamilyCache=new WeakMap();
+  function sourceFamilies() {
+    const atoms=active()?.atoms,copies=expansion()?.copyIds;
+    if (!atoms || !copies || copies.size<2) return;
+    const cached=sourceFamilyCache.get(copies);
+    if (cached?.atoms===atoms) return cached.byIndex;
+    const byId=new Map(),sites=[],byIndex=[];
+    for (const ids of copies.values()) ids.forEach((id,site)=>byId.set(id,sites[site] ??= []));
+    atoms.forEach((atom,index)=>{
+      const siblings=byId.get(atom.id);
+      if (siblings) {siblings.push(index);byIndex[index]=siblings;}
+    });
+    sourceFamilyCache.set(copies,{atoms,byIndex});
+    return byIndex;
+  }
   function sourceFamilyIndices(index) {
-    const frame=active(),anchor=frame?.atoms[index];
-    if (!anchor) return [];
-    const copies=expansion()?.copyIds;
-    if (copies) for (const copy of copies.values()) {
-      const site=copy.indexOf(anchor.id);
-      if (site<0) continue;
-      const ids=new Set([...copies.values()].map(siblings=>siblings[site]));
-      return frame.atoms.flatMap((atom,i)=>ids.has(atom.id) ? [i] : []);
+    return active()?.atoms[index] ? sourceFamilies()?.[index] ?? [index] : [];
+  }
+  function sourceFamilyHints(matches) {
+    // Image occurrences share an index. Include each real copy group just once
+    // even for a large box selection; the renderer excludes the actual picks.
+    const picked=selectedAtomIndices();
+    if (!picked.size && !matches?.size) return;
+    const families=sourceFamilies();
+    if (!families) return picked.size ? picked : undefined;
+    const related=new Set();
+    for (const seeds of [picked,matches ?? []]) for (const index of seeds) {
+      if (related.has(index)) continue;
+      const siblings=families[index];
+      if (siblings) for (const i of siblings) related.add(i);
+      else related.add(index);
     }
-    return [index];
+    return related;
   }
   function sameSourcePicks(index) {
     return pickableCopies && pickableCopies.source===active() ? sourceFamilyIndices(index).flatMap(pickableCopies.occurrences) : [];
@@ -3654,6 +3694,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       ...scene, renderMode:render, overlays:overlays.checked, bonds, selectedBond:preview ? null : selectedBond, angstrom:isAngstrom(frame), units,
       fixedLayer:water && !water.reason ? {...water,includeBonds,liquidColor:liquid,atomTint:tint} : null,fixedRing:appearance.fixedRing,
       mirrorStyle:mirrorStyle.value,isOutsideAtom:outside.isOutside,
+      sourceFamily:preview ? undefined : sourceFamilyHints(visualSelection.highlight),
       isAtomSelected:!preview && (checkedAtoms.size || checkedMirrors.size) ? (i,shift)=>shift ?
         (!showPrimary && checkedAtoms.has(i) || checkedMirrors.has(imagePickKey(i,shift))) : checkedAtoms.has(i) : null,
       isBondSelected:!preview && checkedBonds.size ? (bond,shift)=>checkedBonds.has(bondPickKey(bond,shift)) : null,
@@ -3679,8 +3720,14 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     renderAtomTable();
     refreshOpacityEditors();
   }
+  function measuringNow() {
+    // Mode and marks survive a pause. Neither history nor a saved session can
+    // arm picking while another inspector, history, or the canvas alone is shown.
+    return Boolean(mode && inspectorShell.dataset.tab==='display' && inspectorShell.dataset.current==='measure' &&
+      measurementCard.open && measureMode.getClientRects().length);
+  }
   function addMeasurementPoint(index,shift=PRIMARY_IMAGE.shift) {
-    if (!mode) return;
+    if (!measuringNow()) return;
     if (marks.length===mode) marks=[];
     if (!marks.some(mark=>mark.index===index && mark.shift.every((n,i)=>n===shift[i]))) marks.push({index,shift});
   }
@@ -3691,6 +3738,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     clearMeasure.disabled = !marks.length;
     measureMic.disabled = !frame?.cell || !knownPeriodicAxes(frame).some(Boolean);
     measureMode.disabled = !frame?.atoms.length || loading;
+    measureOrdinal.max=frame?.atoms.length || 1;
+    measureOrdinal.disabled=measureAdd.disabled=!mode || measureMode.disabled || preview;
     if (!mode) measureOut.textContent = '选择一种测量方式。';
     else {
       const ids = chosen.map(({index,shift})=>`#${index+1}`+(shift.some(Boolean) ? ` [${shift.join(', ')}]` : '')).join(' → ');
@@ -3701,9 +3750,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         measureOut.textContent = `${ids}：${fmt(value)}${Number.isFinite(value) ? (mode === 2 ? ' ' + unitsLabel(frame) : '°') : '（点重合或共线）'}${useMic && !measureMic.disabled ? ' · MIC' : ''}`;
       }
     }
-    measureOverlay.hidden=!mode;
+    measureOverlay.hidden=!measuringNow();
     measureOverlay.textContent=mode ? measureOut.textContent : '';
-    return points;
+    return measureOverlay.hidden ? [] : points;
   }
   function renderMeasure() {
     paths.update();renderBatch(); renderCoordination(); renderVisual();
@@ -3822,6 +3871,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     return true;
   }
   function resetSelection() {
+    measureOrdinal.value='';
     selected=-1; marks=[]; revealAtomGroup=false; clearSceneSelection();
     restorationAtoms.clear();
     hiddenAtoms.clear(); hiddenPrimaryBonds.clear(); solo.checked=false; atomRows.resetPages();

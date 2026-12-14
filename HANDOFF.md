@@ -1,6 +1,13 @@
 # MatHPC Workbench 开发交接
 
-## 当前迭代 · 2026-12-13
+## 2.3.0 · 2026-12-14
+
+- 对照 [v2.3.0 发布记录](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.3.0) 与 [更新日志](CHANGELOG.md#230--2026-12-14)。本版本汇总 v2.2.0 以来的改动。对应的源码用 `git rev-parse v2.3.0^{}` 及发行目录的 `RELEASE-COMMIT.txt` 复核。桌面快捷方式沿用 `RemoteDrive/RemoteDrive-Term-App/MatHPC-Workbench.exe`。同级 GitHub 副本供核对和发布。保留已有 Git 历史，不将连接配置、密钥、用户算例或个人日志加入源码和发行包。
+- [英文手册](docs/user-guide.en.md)与[中文手册](docs/使用手册.md)已恢复同步更新。第 9–14 章覆盖算例、结构分析与出图、VASP、弹性、声子、COHP。[练习数据](docs/examples/README.md)由 `tools/native-fixtures.cjs`、`tools/phonon-fixtures.cjs` 和 `tools/spectra-fixtures.cjs` 合成。中英文配图使用隔离演示环境，英文弹窗需在切换到英语后打开。`RDT_DOC_SCREENSHOTS` 指向本机忽略目录，`RDT_DOC_AUDIT=1` 可记录可见译文中的剩余汉字供复核，禁止提交临时审计数据。
+- 从同一干净提交构建两个 Windows x64 包。便携版保留本机 Java 11+ 要求。`tools/build_installer.js` 使用 NSIS 3.13 与固定 SHA-256 的 Temurin 21 JRE，保留原始许可并附对应源码。`tools/test_installer.ps1` 在无安装登记的测试账户中核对逐文件内容、占用保护、升级、保留数据、重装与卸载。安装版只在当前用户下登记，默认位于 `%LOCALAPPDATA%\Programs\MatHPC Workbench`。升级便携版时保留 `resources/app/runtime/data`。安装版与便携版各自维护数据，不自动迁移凭据。
+- 本轮继续使用 Electron、Web、Java 和现有 Worker。下列记录按开发时点保留。发布号、手册状态和发布要求以上述说明及 [AGENTS.md](AGENTS.md) 为准。后续本机迭代沿用最近发版版本号，收到新发布要求后再统一升版。
+
+## 2.3.0 发布前的开发与验收记录 · 2026-12-13
 
 ### 材料分析 · 三维弹性方向图、振动分支追踪和 COHP 双组比较
 
@@ -79,7 +86,7 @@
 
 - 算例时间线入口与日志回查使用 `case-timeline.mjs`、`case-ledger.mjs` 和 `case-links.mjs`。按文件版本、运行段、段内序号、原文位置及对应数值核对，禁止单独以步号认领重复记录。目录历史每个算例最多 100 条，全局上限 1200 条。作业详情按服务器解释的时间排除明显旧输出。合成浏览器验收使用 `RDT_PHASE3_ONLY=1` 与 `RDT_FLOWS_ONLY=timeline`，覆盖三种程序的曲线定位、双语、小窗和作业防误读。
 
-- 用户已暂停中英文操作手册及配套截图维护，等待明确恢复指令。中英文界面和 README 随功能更新。暂时保留 2.2.0 版本号，收到发布指令后再统一更新 CHANGELOG 和版本。
+- 此阶段验收时中英文手册曾暂缓更新，2.3.0 发布时已统一恢复。
 - 结构工作台在 `web/structure/analysis-index.mjs` 按任务组织分析入口，`inspector.css` 区分说明、数值、来源与操作。入口键盘、触控、双语与配色回归使用 `RDT_STUDIO_ONLY=1` 和 `RDT_INSPECTOR_ONLY=1` 运行浏览器测试。
 - 已清理旧的本地打包目录及重复发行压缩包。今后可直接用当前安装目录作为 ELRUN，并指定 RDT_ELECTRON_EXE 为 `MatHPC-Workbench.exe`，构建输出使用单独空目录。切勿将运行数据、诊断明细、个人算例或未合并补丁作为历史构建清理。
 

@@ -4,6 +4,134 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
+## 2.3.0 · 2026-12-14
+
+### English
+
+#### Windows packages and guides
+
+1. Added a per-user Windows x64 installer with its own Java 21 runtime, Start menu entry, optional desktop shortcut and uninstaller. The portable ZIP still works with a local Java 11 or newer.
+2. Protected existing portable folders during setup. Upgrades and uninstallation preserve runtime data. Each download has a SHA-256 checksum.
+3. Updated the illustrated English and Simplified Chinese guides. Added offline examples for elasticity, phonon modes and COHP, and corrected scientific terms in the English interface.
+
+#### SSH, terminal and remote files
+
+1. Added verified pause and resume for large regular downloads and desktop uploads from disk. Rechecks cover the source and partial copy after a restart or disconnection.
+2. Added a two-pane folder comparison with recursive listing, text differences, checksum verification and reviewed copy directions. Overwrites require confirmation.
+3. Added syntax highlighting, parameter and line navigation, revision comparisons and per-conflict merging to the remote editor. Improved terminal reconnection, directory reporting and file filtering.
+
+#### Cases, jobs and convergence
+
+1. Linked case timelines to input changes, job submissions, restarts, output records and matched structure frames. Reopening a bookmark checks source evidence before jumping.
+2. Added candidate batches for dopants, terminations and cutoff tests with resource estimates, local ZIP export and separate confirmation of remote creation and submission.
+3. Added dependency review for Slurm and PBS workflows, checks for new outputs and products, and optional Windows notifications for watched jobs. Missing submission receipts pause further action.
+4. Added static convergence comparisons by variant. Report changed inputs, missing cutoff evidence, incomplete queue totals and unrecognized scheduler records.
+
+#### Structure workbench and MD
+
+1. Grouped analysis tools by task, separated actions from explanatory text and improved navigation with Quick access and Ctrl+K.
+2. Added CHGCAR, CHG and CUBE density differences with signed surfaces, planar profiles, integrals and grid exports.
+3. Added local order, Q₄/Q₆, strain and D²min analysis. Periodic networks identify components, rings and changes in bond lifetimes.
+4. Linked trajectory events to thermodynamic series. Added MD sampling checks for drift, block errors and autocorrelation, with clearer diagnostics for missing IDs or incomplete frames.
+
+#### VASP and pressure analysis
+
+1. Added a VASP 5.4.4 input generator with eight task presets, structure and constraint review, spin setup, potential order checks and a local project archive. Licensed potentials remain external.
+2. Added static enthalpy comparisons and third-order Birch–Murnaghan fits. Check the energy basis, preserve pressure overrides and locate closely spaced crossings within the sampled range.
+3. Linked PROCAR weights to band and DOS views. Added fitted directional effective masses with fit-window, path-segment and residual checks.
+
+#### Electronic structure and elasticity
+
+1. Added built-in reading of VASPKIT tables and calculations from EIGENVAL, PROCAR and DOSCAR. Inspect the first Brillouin zone and export reciprocal paths and input templates.
+2. Read elastic blocks from OUTCAR or use a stiffness matrix. Validate shear ordering, units and zero-stress bulk stability before calculating Voigt, Reuss and Hill estimates.
+3. Added plane sections and interactive 3D maps of E, β, G and ν with transverse extrema, sampling comparisons and PNG or DAT export.
+
+#### Phonopy and vibrations
+
+1. Added phonon spectra, imaginary-mode review and complex displacement playback with mass handling. Inspect site and directional contributions, participation ratios and near-degenerate groups.
+2. Track a mode through a continuous segment by eigenvector overlap. Compare alternate matches and reverse checks and export the trace with its review flags.
+3. Added displacement generation, force collection, harmonic dispersion, mesh DOS, thermal curves and quasi-harmonic volume fits with validity checks.
+
+#### COHP and periodic contacts
+
+1. Read bonding curves, integrated lists and projection diagnostics. Added an independent localized Hamiltonian workflow with orbital and translation checks.
+2. Compare groups across pages with periodic contact deduplication, orbital selections, signed integrals, rankings and structure links.
+3. Compare A and B within one snapshot. Review shared contacts, per-bond and summed quantities, energy-resolved differences, and bins by element pair and length. Export all nonempty bins and membership.
+
+#### CP2K and LAMMPS output analysis
+
+1. Strengthened support for CP2K output variants, grid evidence and force and stress sources. Kept optimization steps distinct from molecular dynamics time.
+2. Linked LAMMPS thermodynamic samples with indexed trajectory frames for figure insets and structural events. Unmatched steps stay unassigned.
+
+#### Scientific plots and illustrations
+
+1. Added error bars, replicate statistics and checked plot packages that reopen with the plotted data, uncertainties and style.
+2. Added view-only slicing, anchored annotations and independent rotation and trajectory rendering to WebM or transparent APNG.
+3. Compose up to six panels with linked or manual structure insets, draggable positions, local drafts and SVG, PDF or PNG export.
+
+### 简体中文
+
+#### Windows 发行包与使用手册
+
+1. 新增仅为当前用户安装的 Windows x64 安装包，自带 Java 21、开始菜单入口、可选桌面快捷方式和卸载程序。便携 ZIP 继续使用本机 Java 11 或更高版本。
+2. 安装时保护已有便携版目录，升级与卸载保留运行数据。两种下载均提供 SHA-256 校验文件。
+3. 更新中英文图文手册，提供弹性、声子模态和 COHP 离线示例，并修正英文界面的专业术语。
+
+#### SSH、终端与远程文件
+
+1. 普通大文件下载和桌面磁盘上传支持暂停与校验续传。断线或重启后重新检查来源与部分文件。
+2. 新增双栏目录比较，支持递归列出文件、文本差异、校验和核对与复制方向预览。覆盖须单独确认。
+3. 远程编辑器增加语法高亮、参数与行号跳转、版本对照及逐项合并冲突。改进终端重连、目录来源提示和文件筛选。
+
+#### 算例、作业与收敛判定
+
+1. 算例时间线关联输入变化、作业提交、续算、输出记录与匹配的结构帧。重开书签时先核实来源。
+2. 掺杂、终止层和截断参数可组批，预估资源并导出本机 ZIP。远程创建目录和提交作业分别确认。
+3. Slurm 和 PBS 流程增加依赖审核、新输出及产物核验。已关注作业可开启 Windows 通知。缺失提交回执时暂停后续操作。
+4. 按候选结构分别比较静态收敛结果。标出输入变动、截断值证据不足、队列合计不完整和未识别的调度记录。
+
+#### 结构工作台与分子动力学
+
+1. 分析工具按任务分组，区分操作、数值和说明，改进快速访问与 Ctrl+K 导航。
+2. 加入 CHGCAR、CHG 和 CUBE 密度差分，支持正负等值面、平面平均、积分和网格导出。
+3. 增加局域有序度、Q₄/Q₆、局部应变和 D²min 分析。周期网络可检查连通分量、环、成断键与寿命。
+4. 轨迹事件与热力学曲线联动。新增 MD 取样区间的漂移、分块误差和自相关检查，明确缺失 ID 或不完整帧的原因。
+
+#### VASP 与高压相分析
+
+1. 新增面向 VASP 5.4.4 的八类输入任务，核对结构、约束、自旋及势文件顺序，导出本机项目包。势文件由用户自行提供。
+2. 支持静态焓比较与三阶 Birch–Murnaghan 拟合，核实能量口径，保留手动压力设置并识别采样范围内相近的交点。
+3. PROCAR 权重与能带、态密度联动。增加方向有效质量拟合，核对拟合窗口、路径段和残差。
+
+#### 电子结构与弹性分析
+
+1. 内置 VASPKIT 表格读取与 EIGENVAL、PROCAR、DOSCAR 分析。可查看第一布里渊区，导出倒空间路径和输入模板。
+2. 从 OUTCAR 读取弹性数据块或输入刚度矩阵。核对剪切顺序、单位与零初应力体相稳定性后计算 Voigt、Reuss 和 Hill 估计。
+3. 增加 E、β、G 和 ν 的平面截面与交互式三维方向图，显示横向极值、方向采样差异并导出 PNG 或 DAT。
+
+#### Phonopy 与振动模态
+
+1. 支持声子频谱、虚频复核及考虑质量的复本征矢振动演示。可查看原子和方向贡献、参与率与近简并组。
+2. 按本征矢重叠度在连续段内追踪分支，对照次选与反向匹配，导出分支及复核标志。
+3. 支持生成位移、汇总静态力、简谐色散、网格态密度、热力学曲线及准谐体积拟合，并检查适用范围。
+
+#### COHP 与周期键
+
+1. 读取成键曲线、积分列表和投影诊断。增加独立的局域哈密顿量计算流程，核验轨道与晶胞平移。
+2. 跨页比较键组，支持周期接触去重、轨道选择、正负分量积分、排名和结构联动。
+3. 同一快照内比较 A、B 两组，复核共有键、每键均值与总和、分能量差值和按元素对及长度的分段统计。导出全部非空段与成员明细。
+
+#### CP2K 与 LAMMPS 输出分析
+
+1. 改进 CP2K 不同输出格式、网格参数、力与应力来源的核验，区分优化步和分子动力学时间。
+2. LAMMPS 热力学记录通过轨迹索引关联结构事件和组图插图。步号无法匹配时保留缺失。
+
+#### 科研绘图与图片
+
+1. 增加误差棒、重复样本统计和带校验的图包。重开时恢复作图数据、误差和样式。
+2. 新增剖切观察、锚定标注与独立的旋转及轨迹动画渲染，可导出 WebM 或透明 APNG。
+3. 支持最多六个子图，插入联动结构或手动快照，拖动调整位置，保存本机草稿并导出 SVG、PDF 或 PNG。
+
 ## 2.2.0 · 2026-12-12
 
 ### English

@@ -16,6 +16,14 @@ module.exports=async function campaign(ctx){
     await press('close',plan);await no(plan);
     await exec(()=>document.querySelector('.cp2k-builder').close());
     await clickText('.swb [role=tab]','导出');
+    if(process.env.RDT_DOC_SCREENSHOTS){
+        await lang('en');await button('Batch calculations and convergence');await seen(plan);
+        await field('batch-engine','VASP');await field('batch-values','300, 350, 400, 450, 500');
+        await field('batch-nodes',2);await field('batch-ranks',16);await field('batch-minutes',90);
+        await field('batch-command','srun vasp_std > vasp.stdout');await build();await fit(plan);
+        assert.doesNotMatch(await exec(()=>document.querySelector('.rs-plan').innerText),/[\u4e00-\u9fff]/);
+        await screenshot('batch-plan-en',plan,true);await press('close',plan);await no(plan);await lang('zh-CN');
+    }
     await button('批量计算与收敛测试');await seen(plan);
     await field('batch-engine','VASP');
     await field('batch-values','300, 300');await press('batch-build');

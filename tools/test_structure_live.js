@@ -580,7 +580,29 @@ function checkExport({ name, text }, expectedName) {
 async function exercise(cdp, f) {
     const q = JSON.stringify;
     const screenshotDir=process.env.RDT_DOC_SCREENSHOTS;
+    const englishInputs=process.env.RDT_DOC_ENGLISH_INPUTS==='1';
+    const [warmup,steady,lowWindow,highWindow,figureView]=englishInputs
+        ? ['Warmup','Equilibrium','Lower range','Upper range','Figure view']
+        : ['升温','平衡','低能区','高能区','绘图视角'];
     const screenshotFilter=process.env.RDT_DOC_FILTER?.split(',');
+    // Opt into companion English views while a synthetic workflow is on the same record.
+    const englishViews=new Set((process.env.RDT_DOC_ENGLISH||'').split(',').filter(Boolean));
+    async function auditEnglishView(name) {
+        if (!process.env.RDT_DOC_AUDIT) return;
+        const labels=await cdp.eval(`(()=>{
+            if (window.rdtLocale?.language!=='en') return null;
+            const out=new Set(),root=document.querySelector('dialog:modal:last-of-type')||document.body;
+            const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+            for(let n=walker.nextNode();n;n=walker.nextNode()){
+                const s=n.textContent.trim(),el=n.parentElement;
+                if(!s||!el||!/[\\u4e00-\\u9fff]/u.test(s)||el.closest('script,style,pre,code,[data-rdt-verbatim]'))continue;
+                const r=el.getBoundingClientRect();
+                if(r.width&&r.height&&r.left<innerWidth&&r.top<innerHeight&&r.bottom>0&&r.right>0&&getComputedStyle(el).visibility==='visible')out.add(window.rdtLabelSamples?.get(n)||s.slice(0,230));
+            }
+            return [...out];
+        })()`);
+        if(labels)await fs.writeFile(path.join(screenshotDir,name+'.labels.json'),JSON.stringify(labels));
+    }
     async function screenshot(name,selector,wide=false) {
         if (!screenshotDir || screenshotFilter && !screenshotFilter.includes(name)) return;
         if (wide) await cdp.send('Emulation.setDeviceMetricsOverride',{width:1560,height:1000,deviceScaleFactor:1,mobile:false});
@@ -599,6 +621,25 @@ async function exercise(cdp, f) {
             const {data}=await cdp.send('Page.captureScreenshot',{format:'png',fromSurface:true});
             await fs.mkdir(screenshotDir,{recursive:true});
             await fs.writeFile(path.join(screenshotDir,name+'.png'),Buffer.from(data,'base64'));
+            await auditEnglishView(name);
+            if (englishViews.has(name) && await cdp.eval('window.rdtLocale.language')==='zh-CN') {
+                const capture=async locale=>{
+                    await cdp.eval('window.rdtLocale.setLanguage('+q(locale)+')');
+                    await cdp.eval('document.fonts.ready.then(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))');
+                };
+                try {
+                    if(process.env.RDT_DOC_AUDIT)await cdp.eval(`(()=>{
+                        window.rdtLabelSamples=new Map();
+                        const it=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+                        for(let n=it.nextNode();n;n=it.nextNode())if(/[\\u4e00-\\u9fff]/u.test(n.textContent))window.rdtLabelSamples.set(n,n.textContent.trim());
+                    })()`);
+                    await capture('en');
+                    if (selector) await cdp.eval('document.querySelector('+q(selector)+')?.scrollIntoView({block:"nearest"})');
+                    const english=await cdp.send('Page.captureScreenshot',{format:'png',fromSurface:true});
+                    await fs.writeFile(path.join(screenshotDir,name.replace(/-zh$/,'')+'-en.png'),Buffer.from(english.data,'base64'));
+                    await auditEnglishView(name.replace(/-zh$/,'')+'-en');
+                } finally {await cdp.eval('delete window.rdtLabelSamples');await capture('zh-CN');}
+            }
         } finally {
             await cdp.eval('document.querySelector("#fixture-capture-style")?.remove()');
             if (wide) await cdp.send('Emulation.clearDeviceMetricsOverride');
@@ -3777,8 +3818,10 @@ async function exercise(cdp, f) {
     await clickText('.swb summary', '导出结构图片');
     await set('图片分辨率',1);
     await button('保存图片');
-    await screenshot("17-image-export", ".swb-image-export", true);
+    // Capture at a wider viewport only after the asynchronous export has finished.
     await wait('opaque PNG captured', 'window.fixture.images.length === 1');
+    await screenshot("17-image-export", ".swb-image-export", true);
+    if (screenshotDir) await cdp.eval('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
     await cdp.eval(`${field('透明背景')}.click()`);
     await button('保存图片');
     await wait('transparent PNG captured', 'window.fixture.images.length === 2');
@@ -4078,7 +4121,7 @@ async function exercise(cdp, f) {
     await verifyTemplate('.swb-msd','扩散拟合','步长 (fs/step)',9);
     await clickText('.swb summary','径向分布与配位统计 (RDF)');
     await set('元素对（中心–邻居）','Si-O'); await set('最大半径',1.8); await set('配位截断',1.5);
-    await set('比较的帧区间（可选）','升温: 1-2\n平衡: 3-3');
+    await set('比较的帧区间（可选）',warmup+': 1-2\n'+steady+': 3-3');
     await button('计算 RDF');
     await wait('RDF summary and curve','document.querySelector(".swb-rdf dialog[open] .swb-fit-result")?.textContent.includes("平均配位数")');
     assert.equal(await cdp.eval(`(() => {
@@ -4090,17 +4133,17 @@ async function exercise(cdp, f) {
         body.scrollTop=0;
         return before.top===after.top && after.bottom<=innerHeight && after.height>0;
     })()`),true);
-    assert.match(await cdp.eval('document.querySelector(".swb-rdf dialog .swb-fit-result").textContent'),/升温.*平衡/);
+    assert.match(await cdp.eval('document.querySelector(".swb-rdf dialog .swb-fit-result").textContent'),new RegExp(warmup+'.*'+steady));
     await screenshot("26-rdf", ".swb-rdf dialog", true);
     await cdp.eval(`(() => {
         const plot = document.querySelector('.swb-rdf .swb-msd-chart'), {left,top,width,height} = plot.getBoundingClientRect();
         plot.dispatchEvent(new PointerEvent('pointermove',{clientX:left+width/2,clientY:top+height/2}));
     })()`);
-    assert.match(await cdp.eval('document.querySelector(".swb-rdf .swb-msd-readout").textContent'),/Å.*升温.*平衡/);
+    assert.match(await cdp.eval('document.querySelector(".swb-rdf .swb-msd-readout").textContent'),new RegExp('Å.*'+warmup+'.*'+steady));
     await button('导出 RDF DAT'); await wait('RDF DAT','window.fixture.saves.at(-1)?.name.endsWith("-rdf.dat")');
     assert.match((await saves()).at(-1).text,/Maximum radius=1\.8 Å; bins=100/);
     await button('导出配位统计 DAT'); await wait('coordination DAT','window.fixture.saves.at(-1)?.name.endsWith("-coordination.dat")');
-    await exportAnalysisSvg('.swb-rdf','rdf',/径向分布函数.*升温/s);
+    await exportAnalysisSvg('.swb-rdf','rdf',new RegExp('径向分布函数.*'+warmup,'s'));
     await button('关闭 RDF 图表');
     await verifyTemplate('.swb-rdf','径向分布','最大半径',1.4);
     await button('关闭工作台');
@@ -4480,20 +4523,20 @@ async function exercise(cdp, f) {
     assert.match(await cdp.eval('document.querySelector(".electronic-dos-list").innerText'),/Si d/);
     await clickText('.electronic summary','DOS 区间积分');
     await wait('numeric DOS integrals are visible','document.querySelector(".electronic-integrals table")?.innerText.includes("态 / 原子")');
-    for (const [name,lo,hi] of [['低能区','-3','-1'],['高能区','0','3']]) {
+    for (const [name,lo,hi] of [[lowWindow,'-3','-1'],[highWindow,'0','3']]) {
         await eset('积分区间名称',name);await eset('积分起点 (eV)',lo);await eset('积分终点 (eV)',hi);
         await ebutton('保存积分区间');
     }
     await eset('起始能量 (eV)','-0.25');await eset('结束能量 (eV)','0.25');
     await wait('pinned DOS regions survive an unrelated visible energy range',
-        'document.querySelector(".electronic-integrals table")?.innerText.includes("低能区") && document.querySelector(".electronic-integrals table").innerText.includes("高能区")');
+            'document.querySelector(".electronic-integrals table")?.innerText.includes('+q(lowWindow)+') && document.querySelector(".electronic-integrals table").innerText.includes('+q(highWindow)+')');
     await screenshot("37-dos-integrals", ".electronic-integrals", true);
     await ebutton('导出 DOS 积分 DAT');
     await wait('integral DAT preserves original and normalized integrals','window.fixture.saves.at(-1)?.name.endsWith("-dos-integral.dat")');
     const integralData=(await saves()).at(-1).text;
     assert.match(integralData,/integral_raw\tintegral_normalized/);
-    assert.match(integralData,/\t-3\t-1\t.+\t低能区$/m);
-    assert.match(integralData,/\t0\t3\t.+\t高能区$/m);
+    assert.match(integralData,new RegExp('\\t-3\\t-1\\t.+\\t'+lowWindow+'$','m'));
+    assert.match(integralData,new RegExp('\\t0\\t3\\t.+\\t'+highWindow+'$','m'));
     await ebutton('重置能量范围');
 
     await clickText('.electronic summary','能带对比');
@@ -4549,11 +4592,18 @@ async function exercise(cdp, f) {
     await wait('planar potentials physically exported','window.fixture.saves.at(-1)?.name.endsWith("-vacuum-potential.dat")');
     assert.match((await saves()).at(-1).text,/vacuum_minus_eV=4.85/);
     const chart='.electronic-vacuum-chart';
-    await cdp.eval('document.querySelector("'+chart+'").scrollIntoView({block:"center",behavior:"instant"})');
+    // Changing the capture language or viewport can reflow the panels above the chart.
+    await cdp.eval(`(async()=>{
+        const node=document.querySelector(${q(chart)});
+        await node.querySelector('img').decode();
+        await document.fonts.ready;
+        node.scrollIntoView({block:'center',behavior:'instant'});
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    })()`);
     const vacuumBox=await until('vacuum chart is ready for pointer input',()=>cdp.eval(`(() => {
         const svg=document.querySelector(${q(chart+' svg')});
         const r=svg.getBoundingClientRect();
-        return svg.parentElement.contains(document.elementFromPoint(r.left+r.width*.78,r.top+r.height*.42)) &&
+        return r.width>0 && r.height>0 && [.75,.92].every(x=>svg.parentElement.contains(document.elementFromPoint(r.left+r.width*x,r.top+r.height*.42))) &&
             {left:r.left,top:r.top,width:r.width,height:r.height};
     })()`));
     const targetX=x=>vacuumBox.left+(93+(926-93)*x/19.75)*vacuumBox.width/950;
@@ -4591,7 +4641,7 @@ async function exercise(cdp, f) {
     await wait('manual LOCPOT selections restore with their saved session',
         'document.querySelector(".electronic-vacuum table")?.innerText.includes("− 法向 · 手动")');
     await clickText('.electronic summary','DOS 区间积分');
-    await wait('named DOS regions restore after reopening','document.querySelector(".electronic-integral-ranges").innerText.includes("低能区")');
+    await wait('named DOS regions restore after reopening','document.querySelector(".electronic-integral-ranges").innerText.includes('+q(lowWindow)+')');
     await screenshot('06-electronic');
     await ebutton('关闭电子结构');
     await wait('electronic analysis returns to original case','!!document.querySelector(".rdt-case")');
@@ -4720,7 +4770,7 @@ async function exercise(cdp, f) {
     await chooseAtom(); await clickText('.swb summary','原子约束');await clickText('.swb summary','单原子约束');await button('固定原子');
     assert.ok(await cdp.eval('[...document.querySelectorAll(".swb-atom-constraints input")].every(x=>!x.checked)'));
     await button('保存会话');
-    await button('会话管理'); await set('会话名称','绘图视角'); await button('保存命名会话');
+    await button('会话管理'); await set('会话名称',figureView); await button('保存命名会话');
     await set('已保存会话','quick');
     await screenshot("43-session-manager", null, true);
     const deleteQuick = async accept => {
@@ -4734,7 +4784,7 @@ async function exercise(cdp, f) {
     await deleteQuick(false);
     assert.equal(await cdp.eval(field('已保存会话')+'.value'),'quick');
     await deleteQuick(true);
-    await wait('quick session removed and named session retained',`${field('已保存会话')}.options.length===1 && ${field('已保存会话')}.selectedOptions[0].text==='绘图视角'`);
+    await wait('quick session removed and named session retained',`${field('已保存会话')}.options.length===1 && ${field('已保存会话')}.selectedOptions[0].text===${q(figureView)}`);
     await wait('draft recovery point is still available','[...document.querySelectorAll(".swb-session-dialog button")].some(b=>b.textContent==="恢复编辑副本" && !b.disabled)');
     await button('关闭会话管理');
     assert.equal(await cdp.eval(field('全部原子大小 (%)')+'.valueAsNumber'),100);

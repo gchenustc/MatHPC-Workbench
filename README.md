@@ -4,9 +4,18 @@
 
 [English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-**[Download 2.2.0 for Windows x64](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.2.0)** · [What changed](CHANGELOG.md#220--2026-12-12) · [Upgrade instructions](docs/user-guide.en.md#upgrade)
+## Windows x64 · 2.3.0
 
-In 2.2.0, open a local case, compare runs, plot results and export SVG or PDF figures from the redesigned 3D workbench. To try it without an SSH connection, start with **Local → Choose case folder**.
+| Download | Choose this edition if… | Verify |
+| --- | --- | --- |
+| **[Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/MatHPC-Workbench-2.3.0-Windows-x64-Setup.exe)** | You want a Start menu entry and a private Java 21 runtime. Setup runs under your Windows account. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/MatHPC-Workbench-2.3.0-Windows-x64-Setup.exe.sha256) |
+| **[Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/MatHPC-Workbench-2.3.0-Windows-x64.zip)** | You already have Java 11 or newer and prefer to run from an extracted folder. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/MatHPC-Workbench-2.3.0-Windows-x64.zip.sha256) |
+
+[Installation and upgrades](docs/user-guide.en.md#upgrade) · [Release notes](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.3.0) · [Changelog](CHANGELOG.md#230--2026-12-14)
+
+**Try it locally.** Choose **Local → Choose case folder → Materials analysis**. Open an elastic tensor to explore stiffness by direction, a phonon path to follow a mode, or COHP curves to compare two sets of bonds. Work with your existing outputs without setting up SSH.
+
+Both editions include [three offline exercises](docs/examples/README.md). Open a subfolder of `docs/examples` in the app directory and compare your readings with the guide for elastic moduli, phonon branches or periodic bonds.
 
 MatHPC Workbench, formerly RemoteDrive-Term, is a local Windows workbench for remote SSH access, structure editing, job management, and results analysis. Its main uses are preparing and editing structures for first-principles calculations, analyzing VASP and CP2K outputs, and examining molecular dynamics trajectories from LAMMPS and other supported formats. Use the desktop interface to build supercells and slabs, set atom constraints, prepare CP2K inputs, plot energies, forces, stress and temperature, and export structures, figures and DAT tables. Files, Terminal, and Jobs connect to the selected remote server through SSH/SFTP. Switch between English and Simplified Chinese in **Settings → Appearance & language → Display language**.
 
@@ -83,7 +92,17 @@ The guide gives menu paths, steps, screenshots, and expected outputs. [Read the 
 
 ![CP2K basis set and pseudopotential preflight by KIND, with English controls](docs/images/183-cp2k-kind-library-en.png)
 
-## Materials analysis on this branch
+## Built-in materials analysis
+
+| Start with | What to inspect | Walkthrough |
+| --- | --- | --- |
+| OUTCAR or ELASTIC_TENSOR.in | Stiff and compliant directions, transverse limits, signs and stability checks | [Elastic response](docs/user-guide.en.md#elastic) |
+| band.yaml with eigenvectors or force constants | Atomic motion, participation and ambiguous branch matches | [Phonons and QHA](docs/user-guide.en.md#phonons) |
+| COHPCAR.lobster or a localized Hamiltonian | Bonding and antibonding contributions, shared contacts and A − B by distance | [COHP groups](docs/user-guide.en.md#cohp) |
+
+![Selecting a loading direction on the elastic surface and reading the transverse range](docs/images/v230-elastic-space-en.png)
+
+[Follow a case and review a batch](docs/user-guide.en.md#workflows) · [Analyze structural changes and compose a figure](docs/user-guide.en.md#figures) · [Prepare VASP inputs and inspect bands](docs/user-guide.en.md#vasp-project)
 
 Choose a case folder in **Local** or **Files**, then **Materials analysis**. In a structure window use **Analysis → Interactions → Bonding, bands and thermodynamics**. Pick an atom or bond first to find a matching projection or periodic contact. Check the reference cell and site order before attaching results. The highlights leave the working copy and source files unchanged.
 
@@ -105,7 +124,7 @@ Choose **Read results** for existing curves or **Calculate** for the built-in to
 
 ## Run or build
 
-Install Java 11 or newer, extract the desktop package, and launch `MatHPC-Workbench.exe` or its companion launcher from the extracted directory. Keep the executable and runtime files together. [Download a release](https://github.com/gchenustc/MatHPC-Workbench/releases)
+Start the installed app from the Start menu. For the portable edition, extract all files together and run `MatHPC-Workbench.exe`. Quit from the tray before upgrading. The editions have separate data folders by default. [Read about installation, uninstallation and retained data](docs/user-guide.en.md#upgrade).
 
 To build, install JDK 11 or newer and Node.js 22 or newer on Windows. Extract an Electron Windows runtime, then adapt and run these PowerShell commands.
 
@@ -118,6 +137,18 @@ node tools/test_package.js
 ```
 
 When sourcing Electron from a previous desktop package, set `RDT_ELECTRON_EXE` to the executable it contains. Use `MatHPC-Workbench.exe` for current packages or `RemoteDrive-Term.exe` for older packages. The build output launches with `MatHPC-Workbench.exe`.
+
+For an installable build, start with a clean, committed checkout and the tested portable tree above. Use [NSIS 3.13](https://nsis.sourceforge.io/) and place the Windows x64 HotSpot JRE and `OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz` from [Temurin 21.0.13.1+2](https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.13.1%2B2) in the same directory. The builder checks both SHA-256 values and copies the corresponding source archive to the release directory.
+
+```powershell
+git rev-parse HEAD | Set-Content -Encoding ascii -LiteralPath (Join-Path $env:RDT_PACKAGE_OUT 'RELEASE-COMMIT.txt')
+$env:RDT_MAKENSIS = 'C:\tools\nsis-3.13\makensis.exe'
+$env:RDT_JRE_ARCHIVE = 'C:\tools\java\OpenJDK21U-jre_x64_windows_hotspot_21.0.13.1_2.zip'
+$env:RDT_INSTALLER_OUT = Join-Path $PWD 'build-install-local'
+node tools/build_installer.js
+```
+
+Use `tools/test_installer.ps1 -Setup <installer-path> -Portable <portable-directory>` in 64-bit PowerShell on a separate Windows test account without a registered copy. This test installs, upgrades and uninstalls the app, checks file hashes and exercises retention of synthetic data. Publish the [matching Java sources](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz) and checksums alongside the installer.
 
 Run the parser tests and the isolated renderer regression. The renderer uses local Edge and a loopback fixture with synthetic files and connections.
 

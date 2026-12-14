@@ -68,8 +68,14 @@ module.exports=async({exec,sid,wait,assert,click,cdp,seen,no,fit,field,press,lan
         await tap('preview');await seen('.ds-review');await field('sync-allow',true);await tap('apply');await no('.ds-review');await finish();
         assert.match(await exec(()=>document.querySelector('[data-rs=sync-status]').innerText),/未通过复核.*内容再次变化/);
         await press('close','.sc-sync');await no('.sc-sync');await seen('#dualFiles');
+        if(process.env.RDT_DOC_SCREENSHOTS)await exec(()=>{directoryQA.data.L['job.inp']='&GLOBAL\nRUN_TYPE MD\n&END';});
         await lang('en');await enter();await screenshot('sync-en','.sc-sync',true);
         assert.doesNotMatch(await exec(()=>document.querySelector('.sc-sync').innerText),/[\u4e00-\u9fff]/);
+        if(process.env.RDT_DOC_SCREENSHOTS){
+            await click('[data-item="job.inp"] [data-rs=sync-to-right]');await tap('preview');await seen('.ds-review');
+            await fit('.ds-review');await screenshot('sync-review-en','.ds-review',true);
+            await press('close','.ds-review');await no('.ds-review');
+        }
         await press('close','.sc-sync');await no('.sc-sync');
         console.log('PASS two-pane UI, linked navigation, conflict and name filters, text compare, recursive selection, approved replacements, responsive bilingual layouts');
     }catch(e){console.error(await exec(()=>document.querySelector('.sc-sync')?.innerText.slice(-660)??document.body.innerText.slice(-400)));throw e;}

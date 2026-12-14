@@ -98,8 +98,20 @@ module.exports=async ctx=>{
     await screenshot('phonon-en','.sc-phonon',true);
     await press('ph-participation');await fit('.sc-phonon');await press('ph-rank-1');
     await screenshot('participation-en','.sc-phonon',true);
-    await press('ph-track');await seen('[data-rs=ph-track-stats]');await fit('.sc-phonon');await screenshot('phonon-branch-en','.sc-phonon',true);
+    await press('ph-track');await seen('[data-rs=ph-track-stats]');await fit('.sc-phonon');
     assert.doesNotMatch(await exec(()=>document.querySelector('.sc-phonon').innerText),/[\u4e00-\u9fff]/);
+    if(process.env.RDT_DOC_SCREENSHOTS){
+        await click('.sc-ph-motion summary');await field('ph-repeat-0',2);await field('ph-amplitude',.4);await field('ph-arrows',true);
+        await settle();await screenshot('phonon-vector-en','.sc-phonon',true);
+        await click('.sc-ph-motion summary');await press('ph-density');await seen('[data-rs=ph-plot]');
+        await settle();await screenshot('phonon-dos-en','.sc-phonon',true);
+    }
     await press('ph-play');await close();
+    if(process.env.RDT_DOC_SCREENSHOTS&&!ref){
+        await open('band.follow.yaml');await ready();await press('ph-track');await seen('[data-rs=ph-track-stats]');
+        await field('ph-track-group','element');await field('ph-track-element','He');await press('ph-track-run');
+        await seen('[data-rs=ph-track-slider]');await fit('.sc-phonon');await screenshot('phonon-branch-en','.sc-phonon',true);
+        assert.match(await info('track-stats'),/18–34/);await close();
+    }
     console.log('Phonon DOS, sorted flags, mass-aware playback, companion checks, exports and OUTCAR passed',!!ref);
 };

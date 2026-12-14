@@ -98,6 +98,8 @@ module.exports=async function evolution(ctx){
         await press('close','.ne-study');await no('.ne-study');
         await lang('en');await wait('localized network','document.querySelector(".ne-title").innerText.startsWith("Frame")');
         assert.match(await txt('log-summary'),/Matched 150 .*run 1/);
+        await wait('current network available','!!document.querySelector("[data-net=counts]")?.innerText.trim()');
+        await scroll('.ne-title');await screenshot('network-en','.swb',true);
         await scroll('[data-net=log-summary]');await screenshot('evolution-en','.swb',true);
         await tap('md');await seen('[data-rs=md-summary] strong');
         await screenshot('equilibration-en','.ne-study',true);

@@ -62,6 +62,7 @@ module.exports=async ctx=>{
         await tap('step-static');await field('flow-tick-static',true);await field('flow-tick-phonon',true);
         await screenshot('flow-en','.sc-flow',true);await tap('preview');await seen('.sc-flow-review');
         assert.equal(await exec(()=>document.querySelectorAll('.fw-review').length),2);
+        await screenshot('flow-review-en','.sc-flow-review',true);
         await press('close','.sc-flow-review');await press('close','.sc-flow');await no('.sc-flow');
         assert.equal(await exec(()=>runQA.jobs.length),1);
         await exec(()=>settings());await click('#jobNotify');await wait('watch preferences','runQA.options.enabled');

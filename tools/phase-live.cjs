@@ -60,13 +60,15 @@ module.exports=async ctx=>{
         await field('phase-v-unit','A3');await press('phase-use');await field('phase-accept',true);
         await press('phase-run');await seen('.sc-fit');
         assert.match(await exec(()=>document.querySelector('.sc-fit').innerText),/260 GPa/);
-        await field('phase-view','ev');await settle();await screenshot('phase-eos-zh','.sc-phase',true);
+        await fit('.sc-phase');await settle();await screenshot('phase-eos-zh','.sc-phase',true);
+        await field('phase-view','ev');await settle();
         await press('phase-studio');await seen('.rs-studio img');await press('close','.rs-studio');await no('.rs-studio');
         await press('close','.sc-phase');await no('.sc-phase');await press('close','.rs-cases');await no('.rs-cases');
         await lang('en');await click('.local-controls .case-summary-open');await seen('.rs-cases[open]');await press('phases');
         await seen('[data-rs=phase-text]');await field('phase-text','B 10 24 -12 4');await press('phase-use');
         assert.match(await exec(()=>document.querySelector('[data-rs=phase-table-error]').textContent),/Line 1.*Per cell/);
         await field('phase-text',lines.join('\n'));await press('phase-use');
+        await screenshot('phase-table-en','.sc-phase',true);
         await fit('.sc-phase');await field('phase-accept',true);await press('phase-run');
         await seen('.sc-fit');await fit('.sc-phase');await settle();await screenshot('phase-eos-en','.sc-phase',true);
         assert.ok(!/[\u4e00-\u9fff]/.test(await exec(()=>document.querySelector('.sc-phase').innerText)));

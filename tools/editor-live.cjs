@@ -44,6 +44,14 @@ module.exports=async({cdp,assert,f,sid,click,wait,seen,no,lang,exec,fit,screensh
         await screenshot('editor-en','.sheet',true);await fit('.sheet');
         await exec(()=>{void askPassword('structure-fixture');});await seen('#pwInput');await click('.ed-auth #edClose');await no('.ed-auth');
         assert.equal(await exec(()=>document.querySelector('#editArea').value),patch(650,70).replaceAll('\r',''));
+        if(process.env.RDT_DOC_SCREENSHOTS){
+            await set(patch(720,70));await click('#editDiff');await seen('.ed-compare');
+            await fit('.ed-compare');await screenshot('editor-diff-en','.ed-compare',true);await click('.ed-compare #edClose');await no('.ed-compare');
+            f.files.set(name,patch(760,70));await click('#editSave');await seen('#editMerge');
+            await click('#editMerge');await seen('#edPick-draft');await click('#edPick-draft');
+            await fit('.ed-merge');await screenshot('editor-conflict-en','.ed-merge',true);await click('#edApply');await no('.ed-merge');
+            await click('#editSave');await wait('saved English draft','document.querySelector("#editNotice").textContent.toLowerCase().includes("saved")');
+        }
         await click('#closeSheet');await no('#editArea');
         console.log('PASS remote editor syntax, jump, compare, repeated conflicts, guarded save, reauthentication and responsive layouts');
     }catch(e){console.error(await exec(()=>document.querySelector('#modal')?.innerText.slice(-680)));throw e;}

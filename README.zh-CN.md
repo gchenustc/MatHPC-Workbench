@@ -4,9 +4,18 @@
 
 [中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-**[下载 Windows x64 版 2.2.0](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.2.0)** · [查看本次更新](CHANGELOG.md#220--2026-12-12) · [升级说明](docs/使用手册.md#upgrade)
+## Windows x64 · 2.3.0
 
-2.2.0 支持直接打开本机算例、比较多组计算、绘制曲线，并从重新设计的三维工作台导出 SVG 和 PDF。首次使用可从「本地 → 选择算例目录」开始。
+| 下载 | 适用情况 | 校验文件 |
+| --- | --- | --- |
+| **[安装版 EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/MatHPC-Workbench-2.3.0-Windows-x64-Setup.exe)** | 希望从开始菜单启动。仅为当前用户安装，自带独立的 Java 21。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/MatHPC-Workbench-2.3.0-Windows-x64-Setup.exe.sha256) |
+| **[便携版 ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/MatHPC-Workbench-2.3.0-Windows-x64.zip)** | 本机已有 Java 11 或更高版本，希望解压即用。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/MatHPC-Workbench-2.3.0-Windows-x64.zip.sha256) |
+
+[安装与升级](docs/使用手册.md#upgrade) · [发布说明](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.3.0) · [更新日志](CHANGELOG.md#230--2026-12-14)
+
+**从手头的算例开始。** 打开「本地 → 选择算例目录 → 材料分析」。用弹性张量检查不同方向的刚度，用声子路径追踪振动模态，或用 COHP 曲线对比两组化学键。无需连接超算即可分析已有输出。
+
+两个版本都附带[三组离线练习](docs/examples/README.md)。从程序目录打开 `docs/examples` 下的一个子目录，按手册对照弹性模量、声子分支或跨晶胞的键。
 
 MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）集成 SSH 连接、结构编辑、作业管理和结果分析。主要用途包括第一性原理计算的结构构建与编辑、VASP 和 CP2K 输出分析，以及 LAMMPS 等分子动力学轨迹的可视化与统计。你可以在本地桌面构建超胞与晶面、设置原子约束、准备 CP2K 输入、绘制能量、力、应力和温度曲线，并导出结构、图片和 DAT 数据。文件、终端和作业通过 SSH/SFTP 使用所选远程服务器。通过 **设置 → 外观与语言 → 界面语言** 切换简体中文和 English。
 
@@ -83,7 +92,17 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）集成 SSH 
 
 ![CP2K 预检逐个 KIND 核对基组和赝势](docs/images/182-cp2k-kind-library.png)
 
-## 当前分支的材料分析
+## 内置材料分析
+
+| 从什么文件开始 | 可以核对什么 | 操作示例 |
+| --- | --- | --- |
+| OUTCAR 或 ELASTIC_TENSOR.in | 各方向刚度、横向极值、符号和稳定性判据 | [三维弹性方向图](docs/使用手册.md#elastic) |
+| 含本征矢的 band.yaml 或力常数 | 原子振动、参与率、分支匹配疑点 | [声子与准谐近似](docs/使用手册.md#phonons) |
+| COHPCAR.lobster 或局域哈密顿量 | 成键和反键贡献、两组共有的键以及按键长分段的差值 | [COHP 组间比较](docs/使用手册.md#cohp) |
+
+![在三维弹性方向图上选择加载方向并读取横向范围](docs/images/v230-elastic-space-zh.png)
+
+[算例和批量任务](docs/使用手册.md#workflows) · [结构演化与科研出图](docs/使用手册.md#figures) · [VASP 输入与能带分析](docs/使用手册.md#vasp-project)
 
 在「本地」或「文件」中选择算例目录，点击「材料分析」。也可从「结构工作台 → 分析 → 相互作用 → 成键、能带与热力学」进入。先选原子或键可定位对应投影或周期键。关联结果前请核对参考晶胞和原子顺序。分析标记只改变显示，工作副本与源文件保持原样。
 
@@ -105,7 +124,7 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）集成 SSH 
 
 ## 运行与构建
 
-下载并解压桌面包，双击 `MatHPC-Workbench.exe` 或同目录的启动脚本。运行需要 Java 11 或更高版本。主程序与配套文件需要放在同一目录。 [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
+安装版可从开始菜单启动。便携版请完整解压并运行 `MatHPC-Workbench.exe`，主程序和配套文件请保留在一起。升级前从托盘完全退出。两个版本默认各自保存连接数据。[查看安装、卸载和数据保留说明](docs/使用手册.md#upgrade)
 
 从本仓库打包时，需要 Windows、JDK 11 或更高版本、Node.js 22 或更高版本，以及已解压的 Electron Windows 运行时。将示例路径改为本机路径后，在 PowerShell 中执行。
 
@@ -118,6 +137,18 @@ node tools/test_package.js
 ```
 
 若从完整桌面包中取得 Electron 运行时，将 `RDT_ELECTRON_EXE` 设为包内的可执行文件名。新版为 `MatHPC-Workbench.exe`，旧版为 `RemoteDrive-Term.exe`。构建完成后，在 `build-desktop-release` 运行 `MatHPC-Workbench.exe`。
+
+构建安装版时，请在干净、已提交的源码目录中使用上一步验收过的便携版。准备 [NSIS 3.13](https://nsis.sourceforge.io/)，将 [Temurin 21.0.13.1+2](https://github.com/adoptium/temurin21-binaries/releases/tag/jdk-21.0.13.1%2B2) 的 Windows x64 HotSpot JRE 与 `OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz` 放在同一目录。脚本会核验两份文件的 SHA-256，并将对应源码包复制到发行目录。
+
+```powershell
+git rev-parse HEAD | Set-Content -Encoding ascii -LiteralPath (Join-Path $env:RDT_PACKAGE_OUT 'RELEASE-COMMIT.txt')
+$env:RDT_MAKENSIS = 'C:\tools\nsis-3.13\makensis.exe'
+$env:RDT_JRE_ARCHIVE = 'C:\tools\java\OpenJDK21U-jre_x64_windows_hotspot_21.0.13.1_2.zip'
+$env:RDT_INSTALLER_OUT = Join-Path $PWD 'build-install-local'
+node tools/build_installer.js
+```
+
+在尚未登记安装版的独立 Windows 测试账户中，用 64 位 PowerShell 运行 `tools/test_installer.ps1 -Setup <安装器路径> -Portable <便携版目录>`。测试会安装、升级和卸载程序，核对文件哈希以及合成数据的保留情况。发布时随安装版附上[匹配的 Java 源码](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz)和校验文件。
 
 日常语法与科学功能回归可直接运行。最后一条使用本机 Edge，所有文件与连接均由回环演示提供。
 

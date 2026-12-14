@@ -59,6 +59,7 @@ module.exports=async ctx=>{
     await exec(()=>[...document.querySelectorAll('.swb button')].find(n=>n.textContent.includes('VASP')&&n.textContent.toLowerCase().includes('input')).click());
     await seen('.sc-vasp');await fit('.sc-vasp');await screenshot('vasp-project-en','.sc-vasp',true);
     assert.doesNotMatch(await exec(()=>document.querySelector('.sc-vasp').innerText),/[\u4e00-\u9fff]/);
+    await press('vg-potential');await fit('.sc-vasp');await screenshot('vasp-pot-en','.sc-vasp',true);
     assert.equal(await fs.readFile(path.join(demo,'POSCAR'),'utf8'),pos);
     console.log('VASP visual input, constraints, order, tags and five-file ZIP passed');
 };

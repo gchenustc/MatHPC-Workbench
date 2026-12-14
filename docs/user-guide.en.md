@@ -4,20 +4,50 @@
 
 MatHPC Workbench is a local Windows workbench for visualizing and working with remote calculation files and results. Use the desktop interface to examine structures, analyze trajectories and outputs, edit working copies, prepare inputs, and export figures or data. The Files, Terminal, and Jobs pages connect directly to the selected server over SSH/SFTP. Actions such as upload, remote save, and job cancellation act on the server.
 
-Use the language button at the top of Overview or go to **Settings → Appearance & language**. Screenshots use synthetic structures, logs, files and jobs in an isolated demo. Some specialized examples retain earlier layouts or Chinese labels.
+Use the language button at the top of Overview or go to **Settings → Appearance & language**. Screenshots use synthetic structures, logs, files and jobs in an isolated demo. Some specialist views use an earlier layout. Original file contents, filenames and user-entered text retain their source language.
 
 ![First launch with local files, case folders and server setup](images/231-welcome-en.png)
 
 <a name="upgrade"></a>
 
-## Getting started with 2.2.0
+## Installing and upgrading 2.3.0
 
-1. Download the Windows x64 ZIP and its `.sha256` file from [the 2.2.0 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.2.0). In PowerShell, run `Get-FileHash -Algorithm SHA256 .\MatHPC-Workbench-2.2.0-Windows-x64.zip` in the download folder. Compare the hash with the first field in the checksum file.
-2. Save any edits, finish transfers, then quit the earlier version from the system tray. Extract the whole ZIP into a writable folder. When updating in place, keep the existing `resources/app/runtime/data` folder with your settings. The ZIP includes an empty data directory.
-3. Run `MatHPC-Workbench.exe` with Java 11 or newer. To start offline, choose [Local → Choose case folder](#offline). To use a cluster, [add or select a server](#connection).
-4. On the first read, some older indexes are rebuilt. Confirm old LAMMPS column or trajectory mappings if prompted. If a manual edit leaves both file size and modification time unchanged, refresh the file explicitly.
+Both editions use the same analysis code. Choose one of the two Windows x64 downloads on the [2.3.0 release page](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.3.0). GitHub also offers source archives for developers.
 
-[Structure lighting](#appearance) · [Vector export](#images) · [Case summary](#case-summary) · [Plot studio](#plot-studio) · [Job progress](#job-progress)
+| Choose | Requirements | Start and remove |
+| --- | --- | --- |
+| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/MatHPC-Workbench-2.3.0-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/MatHPC-Workbench-2.3.0-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
+| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/MatHPC-Workbench-2.3.0-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/MatHPC-Workbench-2.3.0-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
+
+**Verify the download.** Place the package and its matching `.sha256` side by side. In PowerShell, open that folder and run the commands below. For the portable package use `MatHPC-Workbench-2.3.0-Windows-x64.zip` on line 1. A result of `True` means that the bytes match the published checksum. Stop if they differ. The installer has no Authenticode signature.
+
+```powershell
+$file = 'MatHPC-Workbench-2.3.0-Windows-x64-Setup.exe'
+$expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
+(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
+```
+
+**First installation**
+
+1. Run the EXE, choose English or Simplified Chinese and read the welcome page. The wizard installs for the current account. It leaves system Java and environment variables alone.
+2. Accept `%LOCALAPPDATA%\Programs\MatHPC Workbench` or choose an empty local folder. Prefer a short, writable path with no semicolons, symbolic links or junctions. Choosing an existing portable folder stops setup to protect it.
+3. Finish setup. You can opt into a separate desktop shortcut labeled **MatHPC Workbench (Installed)**. The wizard language and the language under **Settings → Appearance & language** in the app are separate.
+4. Open [Local](#offline) to try a calculation without a server or [add a connection](#connection). Open a folder containing all the related inputs and outputs to let the program locate companion files.
+
+![Windows installation wizard](images/v230-setup-en.png)
+
+![Choose an empty folder. The path and disk usage are illustrative.](images/v230-setup-folder-en.png)
+
+**Upgrading or removing a copy**
+
+1. Save edits, finish transfers, then fully quit from the system tray. Closing a window can leave the process running. For an installed copy, run the new installer and keep the registered location. If a file is in use, close the program and retry.
+2. For a portable upgrade, extract into a fresh folder first. Preserve `resources/app/runtime/data` in the old tree. Replace only the program files in your original copy or transfer your own settings to a new copy while both are closed. Keep private data off public drives and out of shared ZIPs.
+3. The two editions keep separate runtime folders by default. Installing the EXE will not import existing servers from a ZIP. Uninstallation leaves connection data on disk. Reinstall in the same location to reuse retained data. Review what is there before deleting anything. Removing the app has no effect on remote jobs or files.
+4. After updating, allow old indexes to rebuild. Review LAMMPS column mappings and trajectory associations if prompted. Refresh files that were edited without changing size or modification time.
+
+[Elasticity](#elastic) · [Phonons](#phonons) · [COHP](#cohp) · [Generated inputs](#vasp-project) · [Cases and batches](#workflows) · [Figure export](#figures)
+
+<a name="contents"></a>
 
 ## Contents
 
@@ -33,6 +63,14 @@ Use the language button at the top of Overview or go to **Settings → Appearanc
 7. [Exports, help, and maintenance](#export-help)
    - [Plot studio, overlays and reusable styles](#plot-studio)
 8. [LAMMPS logs and linked structures](#lammps-analysis)
+9. [Cases, verified transfers and job dependencies](#workflows)
+10. [Structural changes and publication figures](#figures)
+11. [VASP inputs, pressure and electronic structure](#vasp-project)
+12. [Elastic tensors and directional response](#elastic)
+13. [Phonon modes, branch tracking and thermal properties](#phonons)
+14. [COHP, periodic bond groups and A/B differences](#cohp)
+
+[Try three offline examples](examples/README.md) · [Install, update and uninstall](#upgrade)
 
 <a name="workspace"></a>
 
@@ -131,6 +169,8 @@ In **Manage favorite**, enter one relative path per line under **File shortcuts*
 
 ### 1.5 Upload, download, batch actions, and paths
 
+[Remote editing and directory sync](#remote-review)
+
 1. Use Upload to select local files and review the remote destination and conflict choice.
 2. The context menu downloads to the default location or lets you save as.
 3. Use the directory toolbar or context menu to create folders, rename, delete, or copy paths.
@@ -157,9 +197,9 @@ The default uses the save location in Transfers. If two selected files resolve t
 
 Downloads to the default location, batch downloads, and repeat downloads keep existing files. If `OUTCAR` already exists, the next copy becomes `OUTCAR (1)`. Check the final name in the download history under Transfers. To replace an existing copy, use **Save As** and confirm the replacement in Windows.
 
-![Upload conflict choices](images/87-upload-conflict.png)
+![Upload conflict choices](images/87-upload-conflict-en.png)
 
-![Batch download destination](images/88-batch-download.png)
+![Batch download destination](images/88-batch-download-en.png)
 
 [Reading filesystem capacity](images/181-remote-capacity-en.png)
 
@@ -191,7 +231,7 @@ When a saved reading position is unavailable, the preview opens at the end. Use 
 
 The text editor preserves a file's line endings when the file consistently uses CRLF, LF, or CR. Text comparison ignores differences in the newline sequence. Search treats the entered text literally and highlights the original characters.
 
-![Search and highlights while following a log](images/86-follow-search.png)
+![Search and highlights while following a log](images/86-follow-search-en.png)
 
 **Locate a message.** Open **Find warnings** and filter by ERROR, WARNING, ZBRENT or FATAL. Results show the line number within the loaded block and nearby text. Load up to 200 more at a time. Select a result to pause live updates and return to its source. Check the surrounding calculation before concluding that a run failed.
 
@@ -249,6 +289,8 @@ Changing the server or scheduler clears the visible results. Run the query again
 
 #### Calculation progress in a job
 
+[Check dependencies and submit the next batch](#workflow-jobs)
+
 1. In **Jobs**, choose a server and Slurm or PBS, query current jobs, then open **Details / Actions**. Check the working directory, output file and state. Queued jobs skip older output in their directory.
 2. One candidate can load automatically. If both scheduler output and a calculation log exist, choose the file for this job and click **Read**. Use **Other filename** for custom CP2K names. Enter a file name inside the job directory and select the engine if needed. Check **Open analysis** for an older run in a reused folder.
 3. The cards show the latest step, energy, temperature and available force, moment, SCF and optimization evidence. During an unfinished VASP electronic iteration, the metrics refer to the previous recorded ionic step. Check SCF convergence, geometry convergence and termination separately.
@@ -268,6 +310,8 @@ Changing the server or scheduler clears the visible results. Run the query again
 
 ### 1.9 Transfers, history, and structure tasks
 
+[Pause, verify and resume a large file](#verified-transfer)
+
 1. Set the download location in Transfers.
 2. Use **Cancel** next to an active upload or download. An upload canceled before it is put in place preserves any existing destination file.
 3. Use download history to locate local files and upload history to reopen remote folders.
@@ -282,7 +326,7 @@ While a cancellation request is pending, the active row shows **Canceling…**. 
 
 ![An active upload with a pending cancellation](images/123-transfer-canceling-en.png)
 
-![Transfers, history, and structure tasks, figure 2](images/64-structure-tasks.png)
+![Transfers, history, and structure tasks, figure 2](images/64-structure-tasks-en.png)
 
 
 <a name="cases"></a>
@@ -316,6 +360,8 @@ In **Local**, start with structures and trajectories, calculation results, input
 <a name="case-summary"></a>
 
 ### 1.12 Case summary
+
+[Case timeline](#timeline) · [Batch results](#batch) · [Phase stability](#phase-pressure)
 
 **Example.** Three silicon MD runs, a CP2K calculation and a LAMMPS run share one parent folder. First check termination across the folder, then compare the energy traces of the silicon runs.
 
@@ -407,7 +453,7 @@ To change the size of text and controls, choose **Settings → Appearance & lang
 
 ![Interface scale in Settings](images/177-interface-scale-en.png)
 
-![Rotation, panning, projection, and cell lines, figure 2](images/18-cell-appearance.png)
+![Rotation, panning, projection, and cell lines, figure 2](images/18-cell-appearance-en.png)
 
 
 <a name="appearance"></a>
@@ -465,9 +511,9 @@ When multiple workbench windows are open, saving or deleting a style updates the
 
 ![Combined appearance tools with HSL and selected-atom opacity](images/108-atom-bond-appearance-en.png)
 
-![Atom and element appearance, material, and lighting, figure 1](images/20-materials.png)
+![Atom and element appearance, material, and lighting, figure 1](images/20-materials-en.png)
 
-![Atom and element appearance, material, and lighting, figure 2](images/28-attribute-colors.png)
+![Atom and element appearance, material, and lighting, figure 2](images/28-attribute-colors-en.png)
 
 
 <a name="bonds-measure"></a>
@@ -481,9 +527,9 @@ When multiple workbench windows are open, saving or deleting a style updates the
 5. Follow Measure to pick two, three, or four atoms for a distance, angle, or dihedral.
 6. Pick visible periodic images directly. **Direct Cartesian** uses the displayed positions and shows each image's lattice offset. **Minimum image (MIC)** uses the shortest periodic displacement. If hiding an object or changing a boundary threshold removes a point from view, the measurement drops that point.
 
-![Bonds, bond lengths, bond styles, and measurement, figure 1](images/75-bonds-and-measurement.png)
+![Bonds, bond lengths, bond styles, and measurement, figure 1](images/75-bonds-and-measurement-en.png)
 
-[Screenshot 20](images/20-materials.png)
+[Screenshot 20](images/20-materials-en.png)
 
 
 <a name="periodic"></a>
@@ -529,7 +575,7 @@ When multiple workbench windows are open, saving or deleting a style updates the
 
 ![Atom table showing hidden and deleted rows with individual restoration controls](images/131-atom-operations-en.png)
 
-![Atom table, element groups, Shift selection, and constraints, figure 2](images/44-canvas-selection.png)
+![Atom table, element groups, Shift selection, and constraints, figure 2](images/44-canvas-selection-en.png)
 
 ![Single-atom and batch controls under Edit → Atom constraints](images/127-workbench-constraints-en.png)
 
@@ -548,9 +594,9 @@ When multiple workbench windows are open, saving or deleting a style updates the
 
 ![Operation history with a selected step and the restore-initial control](images/135-structure-history-en.png)
 
-![Coordinates, cell matrix, frame copies, and undo, figure 1](images/12-coordinate-edit.png)
+![Coordinates, cell matrix, frame copies, and undo, figure 1](images/12-coordinate-edit-en.png)
 
-![Coordinates, cell matrix, frame copies, and undo, figure 2](images/13-cell-edit.png)
+![Coordinates, cell matrix, frame copies, and undo, figure 2](images/13-cell-edit-en.png)
 
 
 <a name="lammps"></a>
@@ -562,9 +608,9 @@ When multiple workbench windows are open, saving or deleting a style updates the
 3. Confirm units and image flags before creating a supercell or exporting.
 4. Review the format warning for unsupported properties.
 
-![LAMMPS types, units, periodicity, and image flags, figure 1](images/76-lammps-metadata.png)
+![LAMMPS types, units, periodicity, and image flags, figure 1](images/76-lammps-metadata-en.png)
 
-[Screenshot 13](images/13-cell-edit.png)
+[Screenshot 13](images/13-cell-edit-en.png)
 
 
 <a name="planes"></a>
@@ -578,9 +624,9 @@ When multiple workbench windows are open, saving or deleting a style updates the
 5. These view filters help inspection.
 6. Check the actual atom count before exporting geometry.
 
-![Plane and layer views, normals, and coordination polyhedra, figure 1](images/14-planes.png)
+![Plane and layer views, normals, and coordination polyhedra, figure 1](images/14-planes-en.png)
 
-![Plane and layer views, normals, and coordination polyhedra, figure 2](images/15-coordination.png)
+![Plane and layer views, normals, and coordination polyhedra, figure 2](images/15-coordination-en.png)
 
 
 <a name="modeling"></a>
@@ -599,7 +645,7 @@ When multiple workbench windows are open, saving or deleting a style updates the
 
 ![Resulting slab with vacuum on the upper side](images/112-slab-vacuum-en.png)
 
-![Slabs, terminations, vacuum, and matrix supercells, figure 2](images/31-matrix-supercell.png)
+![Slabs, terminations, vacuum, and matrix supercells, figure 2](images/31-matrix-supercell-en.png)
 
 
 <a name="symmetry"></a>
@@ -611,7 +657,7 @@ When multiple workbench windows are open, saving or deleting a style updates the
 3. Compare the original, conventional, and primitive cells and lattice transformation.
 4. Export the selected cell separately and recompute after changing tolerances.
 
-![Space groups and cell standardization, figure 1](images/27-standard-cell.png)
+![Space groups and cell standardization, figure 1](images/27-standard-cell-en.png)
 
 
 <a name="compare"></a>
@@ -627,9 +673,9 @@ Choose **Compare with original** in **Analysis → Structure and trajectory comp
 3. When linking by step or physical time, review the matched values and residual and verify time step and atom count.
 4. Changing a source, frame, pairing, or alignment clears the previous view and displacement table. Select Load comparison to refresh. Step and time linking update automatically when you change the A frame or time step.
 
-![Split and overlay comparison, figure 1](images/23-comparison-split.png)
+![Split and overlay comparison, figure 1](images/23-comparison-split-en.png)
 
-![Split and overlay comparison, figure 2](images/24-comparison-overlay.png)
+![Split and overlay comparison, figure 2](images/24-comparison-overlay-en.png)
 
 
 <a name="structure-changes"></a>
@@ -658,11 +704,11 @@ During a structural edit preview, the legend above the canvas shows the proposed
 4. Structural editing operates on the frame copy.
 5. Export generates a structure file at the chosen destination.
 
-![Quick sessions, named sessions, and drafts, figure 1](images/43-session-manager.png)
+![Quick sessions, named sessions, and drafts, figure 1](images/43-session-manager-en.png)
 
 ![Saving the camera view and edited copy together](images/137-session-with-draft-en.png)
 
-![Quick sessions, named sessions, and drafts, figure 2](images/21-saved-view.png)
+![Quick sessions, named sessions, and drafts, figure 2](images/21-saved-view-en.png)
 
 
 <a name="export"></a>
@@ -680,11 +726,11 @@ If cell dimensions or angles become invalid at PDB precision, choose CIF or Exte
 7. Review the names, conflict behavior, and destination before starting.
 8. Check the checkpoint to resume an interrupted batch.
 
-![Single frame, batch ranges, precision, and names, figure 1](images/41-format-review.png)
+![Single frame, batch ranges, precision, and names, figure 1](images/41-format-review-en.png)
 
-![Single frame, batch ranges, precision, and names, figure 2](images/22-batch-export.png)
+![Single frame, batch ranges, precision, and names, figure 2](images/22-batch-export-en.png)
 
-![Single frame, batch ranges, precision, and names, figure 3](images/51-cp2k-structure-export.png)
+![Single frame, batch ranges, precision, and names, figure 3](images/51-cp2k-structure-export-en.png)
 
 | Format | Review before exporting |
 | --- | --- |
@@ -699,6 +745,8 @@ If cell dimensions or angles become invalid at PDB precision, choose CIF or Exte
 <a name="images"></a>
 
 ### 2.15 Save PNG, TIFF, SVG or PDF
+
+[Slices and annotations](#illustrate) · [Movies](#movie) · [Figure layout](#figure-layout)
 
 1. Set the camera, background, cell and visible objects. Leave any temporary marking mode that you want to exclude. Open **Export → Image**.
 2. Choose a format and scale, or select **Custom pixel dimensions** and enter an exact size such as `2400 × 1800`. Lock the aspect ratio to link the two fields. The dashed outline marks the centered crop. Pan, rotate or zoom to compose the figure.
@@ -759,6 +807,8 @@ Open **Analysis** and use **Choose analysis by purpose** to jump to a group. Che
 
 ### 3.1 MSD, unwrapping, drift correction, and diffusion
 
+[Check MD equilibration](#equilibration) · [Identify bond events](#bond-events)
+
 Element, atom ID, type, and molecule filters apply together. If an element has no matching atoms, the message identifies it. Adjust the filters and recalculate. Check the actual elements and counts on the chart. The DAT comments record the selection and the composition of each exported group.
 
 The calculation controls show the source, frame range, filters, and length unit. MSD reads the original trajectory. Its chart shows the unwrapping method, drift correction, time basis, and units used for the calculation. Single-frame tools identify the active frame or working copy.
@@ -770,9 +820,9 @@ The calculation controls show the source, frame range, filters, and length unit.
 5. Fit the diffusive interval and check dimension, slope, and fit statistics.
 6. Export selected curves, fits, and DAT/SVG.
 
-![MSD, unwrapping, drift correction, and diffusion, figure 1](images/04-msd.png)
+![MSD, unwrapping, drift correction, and diffusion, figure 1](images/04-msd-en.png)
 
-![MSD, unwrapping, drift correction, and diffusion, figure 2](images/25-msd-fit.png)
+![MSD, unwrapping, drift correction, and diffusion, figure 2](images/25-msd-fit-en.png)
 
 
 <a name="rdf"></a>
@@ -790,7 +840,7 @@ Check the frame range, atom pairs, and length unit beside the calculation button
 
 Coordination statistics include center atoms with zero selected neighbors. The normalized g(r) uses frames with a defined neighbor density. Cumulative coordination includes the zero-neighbor frames.
 
-![RDF, coordination statistics, and presets, figure 1](images/26-rdf.png)
+![RDF, coordination statistics, and presets, figure 1](images/26-rdf-en.png)
 
 
 <a name="attributes"></a>
@@ -804,11 +854,11 @@ Coordination statistics include center atoms with zero selected neighbors. The n
 4. A canceled read can preserve the previous result.
 5. Export path DAT with original step IDs.
 
-[Screenshot 28](images/28-attribute-colors.png)
+[Screenshot 28](images/28-attribute-colors-en.png)
 
 ![Blue selection-set rings on a primary atom and its visible periodic image](images/163-selection-periodic-copies-en.png)
 
-![Atom sets, property colors, and migration paths, figure 2](images/29-paths.png)
+![Atom sets, property colors, and migration paths, figure 2](images/29-paths-en.png)
 
 For variable-cell trajectories with boundary crossings, save each cell, stable atom IDs and unwrapped positions or image flags. A LAMMPS example is `dump traj all custom 100 traj.lammpstrj id type xu yu zu`. Use `x y z ix iy iz` to write wrapped positions with image flags. Open the dump, use **Return to original trajectory** if editing a copy, and select **Auto unwrap** or **Use unwrapped data from file**. Use **Raw coordinates** when you have confirmed that the positions in the file are continuous. [LAMMPS dump documentation](https://docs.lammps.org/dump.html)
 
@@ -823,9 +873,9 @@ For a CP2K PDB trajectory, select the CP2K time axis to use the times recorded i
 2. Check coordinate provenance and periodic treatment, then read event entry/exit, duration, and peak.
 3. Jump to the corresponding frame and export the events or keyframes for review.
 
-![Trajectory events, intervals, and keyframes, figure 1](images/77-events.png)
+![Trajectory events, intervals, and keyframes, figure 1](images/77-events-en.png)
 
-[Screenshot 29](images/29-paths.png)
+[Screenshot 29](images/29-paths-en.png)
 
 
 <a name="hydrogen"></a>
@@ -838,7 +888,7 @@ For a CP2K PDB trajectory, select the CP2K time axis to use the times recorded i
 4. Choose the trajectory range and sampling interval, then export bond and occupancy DAT.
 5. Occupancy is based on sampled frames.
 
-![Hydrogen bonds and occupancy, figure 1](images/09-hydrogen.png)
+![Hydrogen bonds and occupancy, figure 1](images/09-hydrogen-en.png)
 
 
 <a name="multiwfn"></a>
@@ -851,9 +901,9 @@ For a CP2K PDB trajectory, select the CP2K time axis to use the times recorded i
 4. Inspect the scatter plot and export DAT or PNG.
 5. Run the upstream calculation in Multiwfn.
 
-![Multiwfn charges, QTAIM, bond orders, and weak interactions, figure 1](images/10-multiwfn.png)
+![Multiwfn charges, QTAIM, bond orders, and weak interactions, figure 1](images/10-multiwfn-en.png)
 
-![Multiwfn charges, QTAIM, bond orders, and weak interactions, figure 2](images/78-multiwfn-topology.png)
+![Multiwfn charges, QTAIM, bond orders, and weak interactions, figure 2](images/78-multiwfn-topology-en.png)
 
 
 <a name="vasp"></a>
@@ -889,7 +939,7 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 
 ![Run segments, curves and sources in VASP analysis](images/249-vasp-en.png)
 
-![Incremental indexing, run settings, and source audit, figure 2](images/33-source-audit.png)
+![Incremental indexing, run settings, and source audit, figure 2](images/33-source-audit-en.png)
 
 ![VASP output analysis in English](images/83-vasp-english.png)
 
@@ -905,13 +955,13 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 5. Select an entry in the force and moment table to locate the atom in the structure.
 6. Missing values remain blank.
 
-[Screenshot 05](images/05-vasp-outcar.png)
+[Screenshot 05](images/05-vasp-outcar-en.png)
 
-![Energy, temperature, pressure, forces, moments, and per-step SCF, figure 2](images/34-force-history.png)
+![Energy, temperature, pressure, forces, moments, and per-step SCF, figure 2](images/34-force-history-en.png)
 
-![Energy, temperature, pressure, forces, moments, and per-step SCF, figure 3](images/36-vasp-atom-view.png)
+![Energy, temperature, pressure, forces, moments, and per-step SCF, figure 3](images/36-vasp-atom-view-en.png)
 
-![Energy, temperature, pressure, forces, moments, and per-step SCF, figure 4](images/79-vasp-scf.png)
+![Energy, temperature, pressure, forces, moments, and per-step SCF, figure 4](images/79-vasp-scf-en.png)
 
 
 <a name="vasp-links"></a>
@@ -923,9 +973,9 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 3. Jump back to the corresponding output step from the workbench.
 4. Matched atom properties can carry force and magnetic moment.
 
-[Screenshot 36](images/36-vasp-atom-view.png)
+[Screenshot 36](images/36-vasp-atom-view-en.png)
 
-[Screenshot 33](images/33-source-audit.png)
+[Screenshot 33](images/33-source-audit-en.png)
 
 
 <a name="vasp-md"></a>
@@ -937,9 +987,9 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 3. Compare appropriate intervals for the ensemble and question.
 4. Export statistics, fit curves and figures, and save analysis presets.
 
-![MD interval statistics, energy drift, and presets, figure 1](images/35-md-statistics.png)
+![MD interval statistics, energy drift, and presets, figure 1](images/35-md-statistics-en.png)
 
-[Screenshot 05](images/05-vasp-outcar.png)
+[Screenshot 05](images/05-vasp-outcar-en.png)
 
 
 <a name="vasp-compare"></a>
@@ -951,14 +1001,16 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 3. Confirm complete static records and check controls, especially a changing k mesh in an ENCUT sweep or a changing ENCUT in a k-mesh sweep.
 4. Export DAT/SVG after checking energy and force differences and provenance.
 
-![Run comparison and ENCUT/k-mesh convergence, figure 1](images/40-convergence.png)
+![Run comparison and ENCUT/k-mesh convergence, figure 1](images/40-convergence-en.png)
 
-[Screenshot 32](images/32-cases.png)
+[Screenshot 32](images/32-cases-en.png)
 
 
 <a name="electronic"></a>
 
 ### 4.6 Bands, DOS/PDOS, projections, gaps, and integration
+
+[Band projections and mass](#mass-fit) · [Elasticity](#elastic) · [Phonons](#phonons) · [COHP](#cohp)
 
 1. Open Bands and DOS from a case.
 2. Link EIGENVAL, DOSCAR, KPOINTS, PROCAR, and applicable files.
@@ -969,7 +1021,7 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 
 ![Band and DOS plot controls](images/255-bands-dos-en.png)
 
-![Bands, DOS/PDOS, projections, gaps, and integration, figure 2](images/37-dos-integrals.png)
+![Bands, DOS/PDOS, projections, gaps, and integration, figure 2](images/37-dos-integrals-en.png)
 
 
 <a name="band-compare"></a>
@@ -980,9 +1032,9 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 2. Pick bands to inspect matching positions and energy differences.
 3. Choose curves or projections and export multi-column Origin DAT, SVG, or the offered image format.
 
-![Band overlays, split views, and Origin columns, figure 1](images/38-band-comparison.png)
+![Band overlays, split views, and Origin columns, figure 1](images/38-band-comparison-en.png)
 
-[Screenshot 06](images/06-electronic.png)
+[Screenshot 06](images/06-electronic-en.png)
 
 
 <a name="vacuum"></a>
@@ -993,7 +1045,7 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 2. Review automatically detected plateaus or brush separate regions on both sides.
 3. Verify region width, plateau slope, and Fermi reference before reading vacuum potential minus Fermi energy for each side and exporting DAT.
 
-![LOCPOT planar potential, vacuum, and work function, figure 1](images/39-work-function.png)
+![LOCPOT planar potential, vacuum, and work function, figure 1](images/39-work-function-en.png)
 
 
 <a name="cp2k-analysis"></a>
@@ -1029,7 +1081,7 @@ Before reusing an index, the reader checks the previous content of CP2K logs, OU
 5. Inspect source coverage, link ancillary files, and read or refresh. When CP2K identifies a unique thermodynamics file, the status shows the linked filename.
 6. Brush the range for visible-range or all-column DAT export.
 
-![Custom log names, data sources, and incremental plotting, figure 1](images/45-cp2k-md.png)
+![Custom log names, data sources, and incremental plotting, figure 1](images/45-cp2k-md-en.png)
 
 ![Energy against time from a CP2K run](images/251-cp2k-en.png)
 
@@ -1050,9 +1102,9 @@ In VASP, electronic structure, CP2K and LAMMPS analysis, use **Widen plot** to h
 4. Match records by observed step or time.
 5. If a complete matching frame is absent, switch to the independent coordinate sequence and use View this step in the workbench after checking it.
 
-![PDB/XYZ geometry, cells, and independent frame browsing, figure 1](images/63-pdb-link.png)
+![PDB/XYZ geometry, cells, and independent frame browsing, figure 1](images/63-pdb-link-en.png)
 
-[Screenshot 07](images/07-cp2k-output.png)
+[Screenshot 07](images/07-cp2k-output-en.png)
 
 
 <a name="cp2k-atomic"></a>
@@ -1065,9 +1117,9 @@ In VASP, electronic structure, CP2K and LAMMPS analysis, use **Widen plot** to h
 4. Unprinted values are missing.
 5. Export rows with their original step IDs.
 
-![Atom forces, populations, charges, SCF, and source text, figure 1](images/46-cp2k-atomic.png)
+![Atom forces, populations, charges, SCF, and source text, figure 1](images/46-cp2k-atomic-en.png)
 
-![Atom forces, populations, charges, SCF, and source text, figure 2](images/47-cp2k-scf.png)
+![Atom forces, populations, charges, SCF, and source text, figure 2](images/47-cp2k-scf-en.png)
 
 
 <a name="cp2k-restarts"></a>
@@ -1080,9 +1132,9 @@ In VASP, electronic structure, CP2K and LAMMPS analysis, use **Widen plot** to h
 4. The last MD log entry may follow the last written coordinate frame.
 5. Verify the chosen complete geometry and restart state before exporting the timeline or generating an input.
 
-![Restart files, timelines, and run comparison, figure 1](images/48-cp2k-restart.png)
+![Restart files, timelines, and run comparison, figure 1](images/48-cp2k-restart-en.png)
 
-![Restart files, timelines, and run comparison, figure 2](images/49-cp2k-timeline.png)
+![Restart files, timelines, and run comparison, figure 2](images/49-cp2k-timeline-en.png)
 
 
 <a name="cp2k-scan"></a>
@@ -1094,9 +1146,9 @@ In VASP, electronic structure, CP2K and LAMMPS analysis, use **Widen plot** to h
 3. Inspect energy, per-atom differences, force differences, and convergence.
 4. Keep missing items visible for follow-up and export the convergence DAT.
 
-![Parameter sweeps and convergence summaries, figure 1](images/56-scan-results.png)
+![Parameter sweeps and convergence summaries, figure 1](images/56-scan-results-en.png)
 
-![Parameter sweeps and convergence summaries, figure 2](images/52-cp2k-scan-builder.png)
+![Parameter sweeps and convergence summaries, figure 2](images/52-cp2k-scan-builder-en.png)
 
 
 <a name="cp2k-electronic"></a>
@@ -1110,9 +1162,9 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 3. Load bands and PDOS for a joint view, verify energy references, offsets, and k path, then export DAT with aligned energies.
 4. If an interrupted spin-polarized band sweep has a k-point set missing one spin channel, the status reports the skipped set. Remaining complete sets are available for plotting.
 
-![CP2K PDOS, bands, and joint aligned plots, figure 1](images/50-cp2k-pdos.png)
+![CP2K PDOS, bands, and joint aligned plots, figure 1](images/50-cp2k-pdos-en.png)
 
-![CP2K PDOS, bands, and joint aligned plots, figure 2](images/60-joint-bands.png)
+![CP2K PDOS, bands, and joint aligned plots, figure 2](images/60-joint-bands-en.png)
 
 
 <a name="cube"></a>
@@ -1125,7 +1177,7 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 4. Read the color scale and spatial values.
 5. Slice DAT includes real-space coordinates.
 
-![CUBE isosurfaces and slices, figure 1](images/58-cube.png)
+![CUBE isosurfaces and slices, figure 1](images/58-cube-en.png)
 
 
 <a name="neb-vibration"></a>
@@ -1137,9 +1189,9 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 3. In vibration analysis, select a frequency, mode, or IR curve and animate displacement.
 4. Export signed frequencies and available printed intensities.
 
-![NEB paths, vibrations, and IR spectra, figure 1](images/57-neb.png)
+![NEB paths, vibrations, and IR spectra, figure 1](images/57-neb-en.png)
 
-![NEB paths, vibrations, and IR spectra, figure 2](images/59-vibrations.png)
+![NEB paths, vibrations, and IR spectra, figure 2](images/59-vibrations-en.png)
 
 
 <a name="metad"></a>
@@ -1151,9 +1203,9 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 3. For a free-energy estimate, set method and range, review split-half diagnostics and coverage, then export DAT.
 4. For well-tempered metadynamics, enter the system temperature `T` and bias temperature increment `ΔT`. Both free-energy curves use `-V × (T + ΔT)/ΔT` and are shifted to their respective minima. `bias_eV` in the DAT records the original summed bias `V`. Recompute estimates made with older versions if you need the corrected energy scale. [Barducci et al., Eq. (6)](https://arxiv.org/pdf/0803.3861)
 
-![Enhanced sampling, COLVAR distributions, and free energy, figure 1](images/61-colvar.png)
+![Enhanced sampling, COLVAR distributions, and free energy, figure 1](images/61-colvar-en.png)
 
-![Enhanced sampling, COLVAR distributions, and free energy, figure 2](images/62-metad.png)
+![Enhanced sampling, COLVAR distributions, and free energy, figure 2](images/62-metad-en.png)
 
 
 <a name="cp2k-input"></a>
@@ -1179,7 +1231,7 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 
 ![Opening a CP2K input from the remote file menu](images/291-input-commands-en.png)
 
-![Import geometry and constraints from INP/INC, figure 2](images/53-project-sync.png)
+![Import geometry and constraints from INP/INC, figure 2](images/53-project-sync-en.png)
 
 
 <a name="cp2k-export"></a>
@@ -1194,7 +1246,7 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 
 ![CP2K structure fragment options and file review](images/150-cp2k-export-options-en.png)
 
-[Screenshot 41](images/41-format-review.png)
+[Screenshot 41](images/41-format-review-en.png)
 
 
 <a name="builder"></a>
@@ -1239,7 +1291,7 @@ In **System**, check the run type and periodic boundaries. Three shortcuts open 
 
 ![CP2K input builder shortcuts and preview](images/269-cp2k-builder-en.png)
 
-![Build CP2K inputs and configure printing, figure 2](images/80-builder-controls.png)
+![Build CP2K inputs and configure printing, figure 2](images/80-builder-controls-en.png)
 
 
 <a name="project"></a>
@@ -1253,9 +1305,9 @@ In **System**, check the run type and periodic boundaries. Three shortcuts open 
 5. Undo staged edits and review individual project files.
 6. In **Fragment library → Whole-project templates**, give the input a name and save it with its readable relative files. Choose **Reuse local CP2K template** from the generator’s System tab. Select coordinates, cell, and fixed axes as needed, and enter a new project name if desired. Review the file-by-file diff and export a copy. When replacing a structure with a different atom count or order, rebuild fixed-atom indices and inspect any remaining indexed references.
 
-[Screenshot 53](images/53-project-sync.png)
+[Screenshot 53](images/53-project-sync-en.png)
 
-![Project editor, parameter tree, source, and structure sync, figure 2](images/54-project-source.png)
+![Project editor, parameter tree, source, and structure sync, figure 2](images/54-project-source-en.png)
 
 Check the status beside the title. **Source unchanged** means there are no staged changes. With **Unstaged edits**, stage the source edits in the working copy first. When it reads **Changes staged**, review the differences, run preflight and save the project ZIP. Staging leaves the original files intact.
 
@@ -1276,13 +1328,13 @@ Check the status beside the title. **Source unchanged** means there are no stage
 
 ![Basis set and pseudopotential checks by KIND](images/183-cp2k-kind-library-en.png)
 
-![Preflight, error navigation, and version checks, figure 1](images/55-project-preflight.png)
+![Preflight, error navigation, and version checks, figure 1](images/55-project-preflight-en.png)
 
 When the WSL check cannot enter the directory or find CP2K, correct that field and run the check again. Once CP2K starts, syntax errors and file coverage appear in its preflight result.
 
-![WSL preflight shows the working directory error](images/89-wsl-preflight.png)
+![WSL preflight shows the working directory error](images/89-wsl-preflight-en.png)
 
-[Screenshot 54](images/54-project-source.png)
+[Screenshot 54](images/54-project-source-en.png)
 
 
 <a name="package"></a>
@@ -1296,9 +1348,9 @@ When the WSL check cannot enter the directory or find CP2K, correct that field a
 
 ![CP2K project export and dependency review](images/179-cp2k-project-export-en.png)
 
-[Screenshot 52](images/52-cp2k-scan-builder.png)
+[Screenshot 52](images/52-cp2k-scan-builder-en.png)
 
-[Screenshot 56](images/56-scan-results.png)
+[Screenshot 56](images/56-scan-results-en.png)
 
 
 <a name="export-help"></a>
@@ -1319,16 +1371,18 @@ When the WSL check cannot enter the directory or find CP2K, correct that field a
 4. Assign the documented time, step, energy, distance, or k path to X and curve values to Y.
 5. Supported plots can export SVG/PDF, and the structure canvas exports PNG/TIFF.
 
-[Screenshot 06](images/06-electronic.png)
+[Screenshot 06](images/06-electronic-en.png)
 
-[Screenshot 04](images/04-msd.png)
+[Screenshot 04](images/04-msd-en.png)
 
-[Screenshot 45](images/45-cp2k-md.png)
+[Screenshot 45](images/45-cp2k-md-en.png)
 
 
 <a name="plot-studio"></a>
 
 #### Plot studio, overlays and reusable styles
+
+[Error bars and plot packages](#plot-package) · [Panels and structure insets](#figure-layout)
 
 Already have a numeric DAT, CSV, TSV or TXT file? In **Local**, choose files or a case folder. Set the file's opening mode to **Plot studio** and click **Open**. The first column supplies X in ascending or descending order. Only the first Y column is checked initially. Check units before selecting additional columns. No server connection is required.
 
@@ -1355,7 +1409,7 @@ Already have a numeric DAT, CSV, TSV or TXT file? In **Local**, choose files or 
 4. For frame-match warnings, verify complete frames, step IDs, and related files.
 5. For SSH failures, check VPN, credentials or passphrase, diagnostics, and connection history.
 
-[Screenshot 21](images/21-saved-view.png)
+[Screenshot 21](images/21-saved-view-en.png)
 
 [View the Settings page](images/247-preferences-en.png)
 
@@ -1371,7 +1425,7 @@ Already have a numeric DAT, CSV, TSV or TXT file? In **Local**, choose files or 
 
 [See backup and export controls](images/247-preferences-en.png)
 
-[Screenshot 03](images/03-workbench.png)
+[Screenshot 03](images/03-workbench-en.png)
 
 <a name="lammps-analysis"></a>
 
@@ -1403,7 +1457,7 @@ A column assigned the time role uses the selected run segment’s time unit in p
 3. Click **Open matched frame**. When thermo sampled a step with no complete frame, a notice appears. **Open nearby step**, where available, displays the actual step it will open. For a static `data` file, use **Open reference structure**.
 4. In the workbench, choose **View LAMMPS log for this frame** to find the frame's unique record in the linked run. Select an atom and expand **Edit → Atoms** to inspect the available velocity, charge, force, and molecule ID. These fields come from `vx/vy/vz`, `q`, `fx/fy/fz`, and `mol` when present in the dump.
 
-![Matched dump frame with atom properties](images/91-lammps-frame.png)
+![Matched dump frame with atom properties](images/91-lammps-frame-en.png)
 
 ### 8.3 Export for Origin
 
@@ -1414,7 +1468,7 @@ Select **Plotted columns** or **All columns in segment**, then click **Export .d
 1. If coordinate names were changed, opening the trajectory offers a column mapping. Available trajectories can also be mapped through **Map dump columns** in log analysis or **Edit → LAMMPS metadata** in the workbench.
 2. Select Cartesian or fractional coordinates and choose wrapped or unwrapped based on the dump command. Assign the three coordinate columns and the available atom ID, type, and element fields. Select all three image flag columns when they are available. Applying the map reindexes the file. A malformed frame leaves a diagnostic and preserves the previously validated frames.
 
-![Column mapping for a renamed dump](images/92-lammps-column-mapping.png)
+![Column mapping for a renamed dump](images/92-lammps-column-mapping-en.png)
 
 ### 8.5 Use recorded time for MSD
 
@@ -1422,7 +1476,7 @@ Select **Plotted columns** or **All columns in segment**, then click **Export .d
 2. For files that omit time, enter the actual fs/step after confirming the timestep is constant. Use single-origin MSD with variable timesteps. Multi-origin averaging requires equally spaced frames.
 3. The plot, diffusion fit, and DAT include the time source and unit. Physical time is converted to fs. Reduced LJ time uses τ.
 
-![LAMMPS MSD calculated with recorded time](images/93-lammps-msd-time.png)
+![LAMMPS MSD calculated with recorded time](images/93-lammps-msd-time-en.png)
 
 ### 8.6 Plot and export per-atom property histories
 
@@ -1443,3 +1497,432 @@ Select **Plotted columns** or **All columns in segment**, then click **Export .d
 - **RDF and coordination.** Set **Group by** to **By type** and enter pairs such as `1/2, 1/1` or click **Use current types**. The type on the left is the center and the type on the right is the neighbor. Labels are case-sensitive. The recorded `type` takes precedence over `typelabel` when both are present. Export RDF and coordination as separate DAT files. These statistics use geometry and the configured periodic boundaries, so types assigned to the same chemical element can be distinguished.
 
 ![RDF calculated with LAMMPS type pairs](images/99-lammps-type-rdf-en.png)
+
+<a name="workflows"></a>
+
+## 9. Cases, verified transfers and job dependencies
+
+[9.1 Find a tool and resolve remote edits](#remote-review) · [9.2 Resume a transfer or compare two folders](#verified-transfer) · [9.3 Trace a plotted point and review a restart](#timeline) · [9.4 Plan a batch and test convergence](#batch) · [9.5 Review dependent jobs and receive notifications](#workflow-jobs)
+
+<a name="remote-review"></a>
+
+### 9.1 Find a tool and resolve remote edits
+
+1. Press **Ctrl+K** outside the editor or terminal. Search for the page or task, then check the server and path in the destination. Inside Files, **Ctrl+F** puts the cursor in the file filter. Click a column heading again to reverse its sort order.
+2. In Files, read **File system used / total** for the current path. Several folders may share one file system. The capacity figure cannot tell you the size of a selected folder or your personal quota.
+
+![Quick access while browsing the synthetic remote file system](images/v230-quick-files-en.png)
+
+1. Use **Edit** for a remote text file. Choose the matching VASP, CP2K, LAMMPS or shell syntax. Jump with **Ctrl+G**, find with **Ctrl+F** and review the draft against the opened version before saving.
+2. If another writer changed the file, compare the new remote revision to your draft. Resolve each conflicting part, then apply the choices to the draft. Review the entire result. **Ctrl+S** writes the reviewed text to the server. A second change can require a new comparison.
+
+![Compare changed CP2K parameters before saving](images/v230-editor-diff-en.png)
+
+![Select which revision to use for a conflicting parameter](images/v230-editor-conflict-en.png)
+
+<a name="verified-transfer"></a>
+
+### 9.2 Resume a transfer or compare two folders
+
+1. In **Transfers → Active**, find the source, destination and partial progress. Regular downloads and desktop uploads from disk of at least 8 MiB support verified resume. Use **Pause** to keep a checkpoint.
+2. After a disconnect or restart, reconnect and choose **Resume**. Allow time for SHA-256 reads of the source and partial copy, especially over SFTP-only connections. If verification fails, check whether the file was still being written. A new destination conflict may produce a numbered copy. Check the final path.
+3. Use cancel or discard only if you no longer want that partial copy. Completed files remain in place.
+
+![Paused transfer and the controls for the partial copy](images/v230-transfer-en.png)
+
+1. Choose **Files → Two panes**. Set a local or remote folder on the left and a remote folder on the right. Check both root paths. Enable recursion only when you need subfolders. Linked navigation follows the same relative path.
+2. Start with name, size and time. Use hash comparison or text diff to resolve uncertain rows. Select individual arrows for the intended direction and review every proposed overwrite. A copy keeps its source. Extra files on either side remain.
+3. Confirm the preview to write the targets. Stopping keeps completed items. Refresh and compare again if the files changed or the one-use preview expired after ten minutes. Each side can list 20,000 entries. Review up to 2,000 at a time. Links and invalid target names are blocked.
+
+![Compare rows by relative path and choose a direction](images/v230-sync-en.png)
+
+![Review copies and replacements before writing](images/v230-sync-review-en.png)
+
+<a name="timeline"></a>
+
+### 9.3 Trace a plotted point and review a restart
+
+1. Open **Case timeline** from the case folder, job details or an analyzer. Refresh the file list. Select the output and its run segment. Verify what input, structure, submission, restart and export events actually exist.
+2. Hover for values and select a point. Expand the source and original record. Verify the step, time unit, segment and value. A repeated step after a restart may refer to several records. Use a linked structure only when its frame is matched.
+3. Check the input differences, termination text, last complete record and restart candidates. For CP2K, compare the output stride with those of coordinates and restart files. Choose a restart supported by all the required files. The last printed step alone is insufficient.
+4. Reopening a bookmark checks the file version and record evidence. If the target has changed, refresh and locate it again. Export names and references stay on this PC. The timeline by itself never launches a restart.
+
+![Run selection, curve and record evidence in the case timeline](images/v230-timeline-en.png)
+
+<a name="batch"></a>
+
+### 9.4 Plan a batch and test convergence
+
+1. Start from a working structure, selected dopants, slab terminations or the CP2K input generator. Select candidates and supply a VASP ENCUT or CP2K grid series. Keep the other settings fixed. The plan supports up to 128 directories.
+2. Review file differences, task count, cores per task and wall time. Save a local ZIP to inspect the generated inputs and `mathpc-batch.json`. Supply licensed POTCAR files in element order or the referenced CP2K basis sets and potentials separately.
+3. Creating remote directories writes files on the selected server. Submitting the jobs requires a separate review. Verify the script, partition, paths and upper bound on concurrent resources before confirming.
+
+![Review the input series, directory names and resources](images/v230-batch-plan-en.png)
+
+1. Open **Batch results** beside the manifest. Refresh after results arrive. Group by structural variant, choose a tolerance in meV/atom and inspect ΔE against the reference. Check actual cutoffs printed by the solver. In CP2K, use PRINT_LEVEL MEDIUM or higher when grid evidence is needed.
+2. Expand excluded points. Missing, conflicting or indistinguishable cutoffs cannot support a recommendation. Use comparable static results. Check force and stress evidence separately before adopting a setting for relaxation. Save DAT with the comparisons and exclusions.
+
+![Verified cutoff points and the energy tolerance](images/v230-batch-results-en.png)
+
+<a name="workflow-jobs"></a>
+
+### 9.5 Review dependent jobs and receive notifications
+
+1. Open **Jobs → Calculation workflow**. Set the case root, solver and pass criteria. Assign directories and scripts to steps and specify which steps must finish first. Save the plan locally.
+2. Refresh. Inspect scheduler state, new log evidence and required products for each dependency. Prepare transfers such as CONTCAR or CHGCAR between directories in your scripts. The dependency graph only checks the stated conditions.
+3. Preview the ready steps, confirm that batch, then check the returned job IDs. If a receipt is missing, check the queue and accounting records before retrying to avoid duplicate jobs. Each new batch needs confirmation.
+
+![Inspect the dependency graph and pass criteria](images/v230-flow-plan-en.png)
+
+![Review the ready steps for this submission](images/v230-flow-review-en.png)
+
+1. In **Settings → Reminders & background checks**, enable Windows job notifications for watched Slurm or PBS jobs if needed. The option starts off. Keep the server connected and enable background checks for minimized operation. A verified transition triggers a notification. Disappearance from the queue alone may leave the result unknown.
+
+[Back to contents](#contents)
+
+<a name="figures"></a>
+
+## 10. Structural changes and publication figures
+
+[10.1 Choose an analysis and inspect a density difference](#analysis-route) · [10.2 Track order and local strain](#local-strain) · [10.3 Locate a change in a periodic network](#bond-events) · [10.4 Choose an MD averaging interval](#equilibration) · [10.5 Slice a view and anchor annotations](#illustrate) · [10.6 Make a trajectory or rotation movie](#movie) · [10.7 Add uncertainty and reopen the plot](#plot-package) · [10.8 Compose panels and link a structure inset](#figure-layout)
+
+<a name="analysis-route"></a>
+
+### 10.1 Choose an analysis and inspect a density difference
+
+1. In the structure workbench, open **Analysis**. Choose **Structure** for a snapshot, **Trajectory** for changes over time, **Interactions** for fields or bonds, or **Compare** for two structures. Return to the list to switch tasks. For a compact window, collapse the view controls or use the task list instead of scrolling through every form.
+2. Open CHGCAR, CHG or CUBE, or choose **Interactions → Charge density difference**. Assign the complete system to A. For a two-fragment example choose A − B − C and load both fragments in the same positions they have in A. Use A − B to compare a pair.
+3. Check the field, units, origin, grid and cell before calculating. The first total [CHGCAR density grid](https://vasp.at/wiki/CHGCAR) is used. For CUBE, check that the scalar represents electron density and confirm its units. Review electron counts, potentials and charge states separately.
+4. Use matching positive and negative isovalues. Positive Δρ here means electron accumulation. Inspect the planar average along the plane normal and the integral. Export DAT, a plot or a difference CUBE. The limits are 24 million grid points and 64 MiB for the exported CUBE. Reduce the input grid consistently if necessary.
+
+![The selected fields, sign convention and planar density profile](images/v230-charge-en.png)
+
+<a name="local-strain"></a>
+
+### 10.2 Track order and local strain
+
+1. Choose **Analysis → Structure → Local order & strain**. Set the neighbor cutoff and inspect a known reference frame. Compare the FCC, HCP, BCC and icosahedral labels with Q₄ and Q₆. Recheck the cutoff if many sites have no label.
+2. Choose the reference and current frame. Use stable IDs or explicitly verify row order where IDs are missing. A local deformation fit requires at least three noncoplanar reference neighbor vectors. An unavailable fit stays missing.
+3. Color by strain or D²min, select a flagged site and compare its neighbors with the reference. D²min describes the residual after fitting local deformation. Scan frames and export per-site and per-frame tables. Check temperature and cutoff sensitivity before inferring a phase change.
+
+![Local environment labels and strain relative to a reference frame](images/v230-local-order-en.png)
+
+<a name="bond-events"></a>
+
+### 10.3 Locate a change in a periodic network
+
+1. Choose **Structure networks and evolution**. Use the visible cutoff settings or enter a common distance. Select a component or ring to highlight its atoms. The rank of independent periodic translations distinguishes finite molecules, chains, sheets and three-dimensional frameworks. A geometric contact alone cannot establish bond order.
+2. Hiding an atom or drawing extra images changes the view. The calculation uses the underlying periodic structure. Compare the component list and shortest-path rings before changing cutoffs.
+
+![Periodic components, ring sizes and selected sites](images/v230-network-en.png)
+
+1. Choose **Scan structure evolution**. Set the frame interval, stride and required consecutive samples. Verify IDs or row order. Select OUTCAR, a CP2K output or .ener file, or a LAMMPS log and confirm the run segment and step mapping.
+2. Scrub a curve or select an event to return to the corresponding frame. Missing log matches remain blank. Lifetimes run from first presence to first absence. Intervals truncated at the sampling boundaries are excluded from the mean. Contacts with a self-image or multiple images count only in instantaneous statistics.
+3. Export the frame, population, site, bond or event DAT table as needed. Record the stride and persistence with the result.
+
+![Structural events aligned with thermodynamic records](images/v230-evolution-en.png)
+
+<a name="equilibration"></a>
+
+### 10.4 Choose an MD averaging interval
+
+1. Open **MD equilibration checks** from a structure scan or the VASP, CP2K or LAMMPS analyzer. Choose one run and a quantity such as temperature, energy or volume.
+2. Inspect the rolling mean, drift, block standard error and autocorrelation. Compare several quantities before accepting a suggested starting point. Return to the source record or frame to check for a restart or event.
+3. A short, irregular or drifting series may have no candidate. Inspect the missing samples and obtain more data before reporting a mean. Effective sample counts are estimates.
+
+![Sampling interval, drift and correlated data checks](images/v230-equilibration-en.png)
+
+<a name="illustrate"></a>
+
+### 10.5 Slice a view and anchor annotations
+
+1. Under **Display → Slice and inspect**, choose a Miller plane or Cartesian normal. Retain one side or a slab between two planes. Change the offset while watching the surface. The test uses each displayed atom center, including each periodic image. A bond remains when both ends are inside.
+2. Turn the slice off to recover the original view. For an exported slab with new coordinates use the [slab builder](#planes).
+
+![Cut through a periodic view without deleting atoms](images/v230-slice-en.png)
+
+1. Open **Figure annotations**. Add a label, arrow, dashed line, angle arc, scale bar or magnified inset. Pin it to the frame for a fixed caption, or attach it to an identifiable site so it moves with the structure. Rotate once to check the anchor.
+2. Use orthographic projection for quantitative scale bars. A perspective scale depends on depth. Preview the [image export](#images) at the intended size and save a session if you want to edit the annotations later.
+
+![Inspect labels and atom anchors before saving the image](images/v230-annotation-en.png)
+
+<a name="movie"></a>
+
+### 10.6 Make a trajectory or rotation movie
+
+1. Choose **Export → Movie**. Select camera rotation, trajectory playback or both. Set the frame range, stride, camera motion, zoom, frame rate and size. Verify atom identity before playing a file without stable IDs.
+2. Preview the first and last frame. Confirm the time label against the original trajectory. Output frame rate controls the playback speed. Use the physical simulation step when labeling elapsed time.
+3. Save WebM for video or APNG for a transparent animation. Choose a new local filename and test playback in the intended viewer. Rendering uses a separate scene.
+
+![Preview camera motion, frame labels and output settings](images/v230-movie-en.png)
+
+<a name="plot-package"></a>
+
+### 10.7 Add uncertainty and reopen the plot
+
+1. In [Plot studio](#plot-studio), select the target series and open **Error bars**. Assign X or Y uncertainties, lower and upper bounds, or independent replicate columns with matching X values. Check whether columns contain widths or absolute bounds.
+2. Sample SD describes variation across replicates. SEM describes uncertainty of the mean under independence. Check the error source after renaming or removing a column. A new column with the same name does not reassign an existing error series.
+3. Choose **Plot package ZIP**. Review all checked series, including points outside the visible axis limits. The `.mathpc.zip` contains values, errors, styles, SVG and checksums. Open the original package from Local to verify it and redraw. Editing or repacking its contents can invalidate it.
+
+![Bind uncertainties to the selected series](images/v230-plot-errors-en.png)
+
+<a name="figure-layout"></a>
+
+### 10.8 Compose panels and link a structure inset
+
+1. Open **Figure layout** from Plot studio or structure image export. Add up to six panels. Reorder them and align the titles, labels and legends. Link axis ranges only for comparable quantities and units.
+2. Select a plotted sample to read its matched VASP, CP2K or LAMMPS frame. When no matching coordinates exist, choose a manual snapshot and label it. A phase crossing links to a nearby calculated structure.
+3. Drag the inset or use **Avoid curves** after rearranging the panels. Save a local draft to continue in another window. Reopen the sources before requesting new frames from a restored draft.
+4. Export PNG, SVG or PDF. Curves in SVG and PDF remain vector paths. The structure inset is embedded as a PNG, so check its resolution at final print size.
+
+![Selected panel, title, inset and shared layout controls](images/v230-layout-en.png)
+
+[Back to contents](#contents)
+
+<a name="vasp-project"></a>
+
+## 11. VASP inputs, pressure and electronic structure
+
+[11.1 Export a VASP project from the working copy](#vasp-files) · [11.2 Compare static enthalpy and fit an equation of state](#phase-pressure) · [11.3 Read VASPKIT tables or compute bands and DOS](#bands-native) · [11.4 Inspect a reciprocal path](#kpath) · [11.5 Check projections and a directional effective mass](#mass-fit)
+
+<a name="vasp-files"></a>
+
+### 11.1 Export a VASP project from the working copy
+
+1. In **Structure workbench → Export → Generate VASP inputs**, check the current frame, cell and atom count. Review deletions in [Structure changes](#structure-changes). Hiding a site for illustration leaves it in POSCAR.
+2. Choose static SCF, atomic relaxation, variable cell with pressure, NVT, NVE, DOS, non-self-consistent bands or Γ phonons. Check ENCUT, the k mesh or path, electronic tolerance, spin and output settings after switching tasks. Some settings are shared across tasks.
+3. Compare the generated species order with [POTCAR](https://www.vasp.at/wiki/POTCAR), selective dynamics flags and the site order in MAGMOM. Verify any manual tags in the preview. For a restart, check the prerequisite files and calculation settings yourself.
+4. Save the ZIP locally. It contains INCAR, KPOINTS, POSCAR, POTCAR.spec and a checklist. Provide the licensed potentials yourself, in order. For a non-self-consistent run, check that the matching CHGCAR is available. Uploading and submitting are separate actions.
+
+![Task, k mesh and preview for the current structure](images/v230-vasp-project-en.png)
+
+![Potential order and site checks before export](images/v230-vasp-pot-en.png)
+
+<a name="phase-pressure"></a>
+
+### 11.2 Compare static enthalpy and fit an equation of state
+
+1. Choose **Case summary → High-pressure phase stability**. Select static or relaxed cases of the same composition or paste rows in the order phase, pressure, volume, energy. For whole-cell values add the atom count in column five. Keep the blank pressure column when pasting E–V data as tab-separated rows.
+2. Choose per-atom or per-cell units. Confirm whether each pressure is an external target, a calculated value or a manual override. Check the energy convention and [PSTRESS](https://www.vasp.at/wiki/PSTRESS). Do not add PV twice.
+
+![Inspect pressure sources and normalization before comparing phases](images/v230-phase-table-en.png)
+
+1. For pressure samples compare H–P, ΔH and volume. To fit an E–V series, choose third-order Birch–Murnaghan and examine residuals and sampled volumes. With energy in eV, pressure in GPa and volume in Å³ the workbench evaluates `H = E + P × V / 160.2176634` on a consistent basis.
+2. Change the reference phase to inspect a crossing in the shared pressure range. Check for a third phase with lower enthalpy. Select the crossing to inspect the nearest computed cases and their structures. Refine the sampling and check dynamical stability before drawing a conclusion. Save the fit or comparison as DAT.
+
+![Fit results, their common pressure range and a candidate crossing](images/v230-phase-eos-en.png)
+
+<a name="bands-native"></a>
+
+### 11.3 Read VASPKIT tables or compute bands and DOS
+
+1. Use **Local → Choose case folder → Materials analysis → Electrons and elasticity**. Choose **Read results** for existing [VASPKIT tables](https://vaspkit.com/tutorials.html). Open BAND, reformatted bands or PBAND with matching KLABELS and DOS files. Check the energy zero before applying any shift.
+
+![Projected bands with a linked DOS and energy reference](images/v230-vk-en.png)
+
+1. For raw VASP data use **Calculate**. Choose EIGENVAL and KPOINTS, check the Fermi reference, then add matching PROCAR and POSCAR for site and orbital weights. Validate spin, electron count, point order and band count. Inspect the reported sampled gap, VBM and CBM. A plotted path leaves unsampled regions of reciprocal space.
+2. For DOSCAR, select the projected sites and energy window. For a Gaussian DOS, use a weighted k mesh and vary the broadening to check sensitivity. Zero-weight path points do not enter the mesh integral. Export selected series or integrals as DAT.
+
+![Built-in electronic analysis and sampled edges](images/v230-electronic-en.png)
+
+<a name="kpath"></a>
+
+### 11.4 Inspect a reciprocal path
+
+1. Choose **Brillouin zone, paths and inputs**. Select the cell and KPATH.in or enter fractional waypoints in the reciprocal basis. Check each segment and label against the actual primitive basis and atomic symmetry. A lattice-metric example needs review.
+2. Rotate the first Brillouin zone and select a segment. Save the diagram as SVG or save the path bundle with optional SCF and band templates. Supply the potentials and check the mesh and convergence settings before execution.
+
+![Reciprocal lattice, selected segment and path export](images/v230-brillouin-en.png)
+
+<a name="mass-fit"></a>
+
+### 11.5 Check projections and a directional effective mass
+
+1. Open PROCAR, EIGENVAL or DOSCAR in [VASP electronic structure](#electronic). Group by element, site range and orbital, then compare two groups. Select a point on the band plot to read the DOS at the same energy. Selecting an energy in DOS shows intersections with the displayed bands.
+
+![Compare projection weights on the plotted bands](images/v230-projected-bands-en.png)
+
+1. Open **Band edges and directional mass**. Start at VBM, CBM or a selected point. Supply a matching cell and line-mode KPOINTS. Select the band, spin, path direction and nearby samples within one continuous segment.
+2. Compare curvature, fit residuals and the mass in units of the electron mass. Change the window and check the stability of the result. Inspect crossings and degeneracies visually. Treat the result as a directional estimate. Export the fit DAT to retain the points and residuals.
+
+![Selected band, fit window and residuals](images/v230-effective-mass-en.png)
+
+[Back to contents](#contents)
+
+<a name="elastic"></a>
+
+## 12. Elastic tensors and directional response
+
+[12.1 Verify the tensor before using it](#elastic-source) · [12.2 Compare averages and plane sections](#elastic-plane) · [12.3 Read the 3D surface and test refinement](#elastic-space)
+
+<a name="elastic-source"></a>
+
+### 12.1 Verify the tensor before using it
+
+1. Try the [synthetic elastic example](examples/README.md). Open the `docs/examples/elastic` folder under **Local**, then `ELASTIC_TENSOR.in`. Alternatively, choose **VASP analysis → Elastic properties** or **Materials analysis → Electrons and elasticity → Calculate → Elastic tensor and directional moduli**.
+2. Select an OUTCAR run and a complete block, or load or paste six matrix rows. Distinguish the [rigid-ion tensor, ionic correction and total tensor](https://www.vasp.at/wiki/Phonons_from_finite_differences). A correction term alone cannot give the relaxed-ion response. If the last block is incomplete, inspect its message before explicitly selecting an earlier one.
+3. Confirm GPa or kbar and the printed shear order. The example is in GPa with **XX YY ZZ YZ XZ XY**. Match both rows and columns. The solver uses engineering shear strain. A stiffness matrix and a compliance matrix have different units.
+4. Read the stability message before interpreting the moduli. Excess asymmetry above 1% of the largest absolute entry, a negative Kelvin eigenvalue or a near-singular response can block the calculation. Recheck units, ordering and convergence. This check applies to three-dimensional bulk material at zero initial stress. Slabs with vacuum, 2D sheets and finite-pressure stability need separate treatment.
+
+<a name="elastic-plane"></a>
+
+### 12.2 Compare averages and plane sections
+
+1. Read the Voigt, Reuss and Hill values for K, G, E and ν. Hill averages the Voigt and Reuss bulk and shear estimates. Compare the universal anisotropy index with the directional behavior.
+2. Choose **Plane sections**, a property and an angle. Compare XY, XZ and YZ. Use Cartesian n for loading and a perpendicular m for a specific transverse response. Crystallographic indices may require conversion in a nonorthogonal cell.
+3. Export the summary or angular table as DAT. Use the header to distinguish GPa, TPa⁻¹ and dimensionless ratios.
+
+![Plane curves and the polycrystalline estimates](images/v230-elastic-en.png)
+
+<a name="elastic-space"></a>
+
+### 12.3 Read the 3D surface and test refinement
+
+1. For a valid positive-definite tensor choose **3D response**. Start with E, then inspect linear compressibility β, shear modulus G and Poisson’s ratio ν. Rotate the surface and select a visible point. To inspect the back, rotate that side into view.
+2. For the example set **n = (1, 0, 0)**. Expect E ≈ **147.9661 GPa**, β ≈ **3.150057 TPa⁻¹** and a transverse G range of **50–65 GPa**. Inspect the m reported for each minimum and maximum. G and ν can reach their limits at different m. Copy n and m to the inputs to check a particular orientation.
+3. Read the color scale for signs. For mixed signs, the unit sphere keeps positive and negative values distinguishable. Compare **866 → 3,458 → 9,602** directions. The changes between grids describe sampled extrema. They cannot certify a global extremum or bound the numerical error.
+4. Save the surface PNG and the DAT for sampled directions. Include the input block, units, n, the chosen transverse rule and the sampling level when reporting a value.
+
+![The synthetic matrix with n along X and 3,458 directions](images/v230-elastic-space-en.png)
+
+[Back to contents](#contents)
+
+<a name="phonons"></a>
+
+## 13. Phonon modes, branch tracking and thermal properties
+
+[13.1 Open a spectrum and animate one mode](#phonon-source) · [13.2 Find which sites and directions move](#phonon-participation) · [13.3 Track one branch and review ambiguous matches](#phonon-trace) · [13.4 Generate displacements and compute harmonic results](#harmonic) · [13.5 Compare thermal data and fit QHA](#qha)
+
+<a name="phonon-source"></a>
+
+### 13.1 Open a spectrum and animate one mode
+
+1. Open the [sample folder](examples/README.md) `docs/examples/phonons` in Local, then open `band.yaml`. For your own data, choose a [Phonopy output](https://phonopy.github.io/phonopy/output-files.html) or the vibration analysis in VASP. Check the q count, branches, units and source cell.
+2. Use `band.yaml` for a path, `mesh.yaml` for a sampled grid and `qpoints.yaml` for a list. A vibrational OUTCAR covers Γ of the cell used. Frequency-only data still allow a spectrum and a check for negative frequencies. A clean sampled path cannot rule out instabilities away from that path.
+3. Pick a point and mode. Check any flagged negative frequencies with the chosen threshold. Inspect the eigenvectors and match the primitive cell, site order and masses. If only frequencies are present, obtain a file containing eigenvectors to enable motion.
+
+![Selected q point, signed frequency and displacement preview](images/v230-phonon-en.png)
+
+1. Pause the animation and change phase, amplitude, arrows and repeat counts. For a fractional q, choose cell repeats compatible with its components to see the phase continue across the boundary. An imaginary mode illustrates a displacement pattern. Its playback speed and amplitude have no physical time or temperature interpretation.
+2. Switch to **Vibrational DOS** for `total_dos.dat` or `projected_dos.dat`. A click on the DOS finds a nearby sampled frequency when modes are available. Multiple modes may share that frequency. Export mode frequencies, flagged points, vectors or DOS from the DAT selector.
+
+![The DOS and the nearest sampled mode](images/v230-phonon-dos-en.png)
+
+<a name="phonon-participation"></a>
+
+### 13.2 Find which sites and directions move
+
+1. Select **Participation**. Compare **Squared displacement** with eigenvector power. For mass-weighted [Phonopy eigenvectors](https://phonopy.github.io/phonopy/formulation.html), squared motion uses the squared magnitude divided by the atomic mass. The reader distinguishes VASP tables that already include a mass correction.
+2. Read the contributions by site, element or Cartesian component. Select a row to locate a site. The structure must match the cell and ordering before markers can be applied. Changing playback amplitude does not affect the weights.
+3. With normalized site weights w and N input sites, `IPR = Σw²`, `effective sites = 1/IPR` and `PR = 1/(N × IPR)`. Equal weight on all sites gives PR = 1. One active site gives PR = 1/N. Compare results on the same cell and weighting convention.
+4. For nearly degenerate modes at one q, inspect the grouped contribution. The grouped subspace is more informative when individual eigenvectors can rotate within it. Playback and the spectrum-wide export still refer to individual modes. Save the selected contribution table separately.
+
+![Site weights, directions, effective count and participation ratio](images/v230-participation-en.png)
+
+<a name="phonon-trace"></a>
+
+### 13.3 Track one branch and review ambiguous matches
+
+1. Open `band.follow.yaml` in the sample folder. Select **q 25** and a mode, then choose **Trace branch**. Inspect the range **q 18–34**. A path with eigenvectors is required. An isolated q list, a grid or a Γ-only file has no continuous branch to follow.
+2. From the seed the tracker looks in both directions for the largest squared normalized complex overlap at the next q. It stops at a segment boundary or repeated distance. A mode number can change between points. Following the same index can miss a crossing.
+3. Change the group to element **He** or enter selected sites. Recompute and switch between frequency, overlap, overall PR and X/Y/Z contributions. The group share uses the whole input cell as denominator. Select a point or move the slider to inspect that mode and its motion.
+
+![One continuous segment and the currently inspected q point](images/v230-phonon-branch-en.png)
+
+1. Check the lowest overlap and **Next flag**. The defaults flag a near-degeneracy within 0.0001 THz, a squared overlap below 0.7 or a lead over the runner-up of 0.1 or less. Also inspect reverse matches and the sum of overlaps. Warnings propagate away from the seed.
+2. Try another seed near an ambiguous crossing and review the nearly degenerate group. Changing a threshold changes the review flags. It cannot guarantee a unique eigenvector. Export **Branch and review flags** to retain the seed, frequencies, weights, best and alternate matches and the flags along the path.
+
+<a name="harmonic"></a>
+
+### 13.4 Generate displacements and compute harmonic results
+
+1. In **Materials analysis → Phonons and thermal → Calculate**, select the reference POSCAR and the displacement task. Set supercell dimensions and displacement magnitude. Step through the preview, confirming site order and the actual displacement. Preview magnification is only for visibility.
+2. Save the displacement bundle locally. Run consistent static force calculations separately with your authorized software and potentials. Keep the corresponding displacement IDs and directories. The generator does not supply POTCAR or start a calculation on a cluster.
+
+![Review each displaced atom before saving the local bundle](images/v230-harmonic-displacements-en.png)
+
+1. Collect forces using `phonopy_disp.yaml` and matched `vasprun.xml` files. Alternatively, load type-1 `FORCE_SETS` or text `FORCE_CONSTANTS` with matching structural information. Inspect residual forces and dimensional checks before continuing.
+2. For a dispersion choose a path and samples per segment. For example, enter `Γ 0 0 0; X 1/2 0 0` when that path fits the basis. Select a branch and choose **Motion and participation**. A complete primitive-cell BORN dataset supports a directional correction at Γ only.
+3. For DOS and thermodynamics, use a converged q mesh or load a compatible `mesh.yaml`. Check weights, mesh offsets, negative modes and the excluded low-frequency interval. Review the DOS and heat capacity before saving the data bundle.
+
+![Dispersion computed from a matched force set](images/v230-harmonic-result-en.png)
+
+<a name="qha"></a>
+
+### 13.5 Compare thermal data and fit QHA
+
+1. Read `thermal_properties.yaml` or a supported QHA table. Choose a quantity, basis and unit. Move the temperature slider and check the actual sampled temperature. Compare runs only after matching the reference cell and normalization.
+
+![Free energy at the nearest sampled temperature](images/v230-thermal-en.png)
+
+1. For a local quasi-harmonic fit, place `e-v.dat` beside at least five indexed structure and thermal pairs such as `POSCAR-1` and `thermal_properties.yaml-1`. Match compositions, cell normalization, volumes and temperature grids.
+2. Choose pressure and compare the Vinet and third-order Birch–Murnaghan fits. Check that the minimum stays inside the sampled volume range. If a valid minimum is missing, expand the volume grid or reduce the requested range. Review the fitted volumes before interpreting derivatives. The linked snapshot is an input structure near the fitted volume.
+
+![QHA volume curve and the nearest input structure](images/v230-qha-built-in-en.png)
+
+[Back to contents](#contents)
+
+<a name="cohp"></a>
+
+## 14. COHP, periodic bond groups and A/B differences
+
+[14.1 Check sources and identify one periodic contact](#cohp-input) · [14.2 Compare groups across all pages](#cohp-groups) · [14.3 Compare A and B in the same snapshot](#cohp-ab) · [14.4 Compare lengths and element pairs in bins](#cohp-bins) · [14.5 Compute from a localized Hamiltonian](#cohp-model)
+
+<a name="cohp-input"></a>
+
+### 14.1 Check sources and identify one periodic contact
+
+1. Open [the COHP example](examples/README.md) from `docs/examples/cohp`. Select `COHPCAR.lobster`. In **Materials analysis → Bonds and COHP → Read results**, verify the curve file, `ICOHPLIST.lobster`, POSCAR and `lobsterout`. Inspect energy zero, spin channels, projection quality and site order.
+2. A list supplies the reported integrated values. Window integration and spectral comparison require curves. If a companion file cannot be matched, inspect the available data and reselect the matching calculation. Avoid combining results from different structures merely because their labels match.
+3. Choose **Individual bonds**. Find records **11** and **17**. Both connect N1 and N2 at 1.5 Å. Their translations are (0, 0, 0) and (−1, 0, 0). The latter crosses the cell boundary. Pin one curve, select the other and check the two spin channels. Their listed spin sums at EF are −2.0 eV and −2.6 eV.
+4. Choose the total bond or an available orbital pair. Read the vertical-axis sign before interpreting [bonding and antibonding contributions](https://digimatchem.github.io/LobsterPy/fundamentals/index.html). In raw COHP, negative values indicate bonding. The −COHP display reverses the plotted sign. A window integral need not equal the reported ICOHP at EF.
+
+![Individual bonds, energy window, spin and linked structure](images/v230-cohp-en.png)
+
+<a name="cohp-groups"></a>
+
+### 14.2 Compare groups across all pages
+
+1. Choose **Group analysis**. Filter total bond records by element pair, sites, IDs or length. Review the number of matched records and the number of unique periodic bonds. The selection covers all pages. Average and orbital rows are excluded from total-bond counts.
+2. When translations and spectra agree, the reversed endpoints with reversed translation can be counted once. Without translation data use record counts. Avoid interpreting repeated labels or a legacy multiplicity as individually resolved contacts.
+3. Set the spin and common energy window relative to EF. Choose a sum to compare total contributions or a mean to compare typical contacts. Check the counts with the result. Inspect **Ranking**, select a bond and locate the translated endpoint in the matched structure.
+4. Compare **Combine first** with **Split first**. Combining curves can cancel contributions of opposite sign at the same energy. Splitting each bond into positive and negative parts before summing preserves these contributions. Save the spectrum, integral summary and ranked bond table as separate DAT files.
+
+![Compare the two integration orders and review counts](images/v230-cohp-groups-en.png)
+
+<a name="cohp-ab"></a>
+
+### 14.3 Compare A and B in the same snapshot
+
+1. Choose **A/B comparison**. Inspect the example split before interpreting it. Open the filters. Clear the default criteria for each group, including length filters, and enter record IDs `11,20` for A and `17,20` for B. Select all endpoints unless a site filter is intended. Apply the filters.
+2. For a site-based comparison specify whether either endpoint, both endpoints or exactly one must belong to the set. With matched coordinates choose the target group and click sites in the structure. Recheck the group definition after changing the target.
+
+![Group membership, common window and aligned difference curves](images/v230-cohp-ab-en.png)
+
+1. Keeping shared contacts gives two bonds in each group with one in common. Excluding shared contacts from both leaves 11 versus 17. Check the membership export for the status of record 20. The example compares groups within a single snapshot. It does not align two unrelated output files.
+2. Keep the shared bond, sum both spins (↑+↓), set `[-2, 0] eV`, count unique bonds, and select **Sum** and **Combine first**. The net values for A and B are −1.071 and −1.449 eV. **A − B** is +0.378 eV. Swap the two groups and verify that it becomes −0.378 eV. Differences between antibonding shares are in percentage points. Export the curves, members and summary DAT files together.
+
+<a name="cohp-bins"></a>
+
+### 14.4 Compare lengths and element pairs in bins
+
+1. Keep the swapped groups and choose **Binned statistics**. Group by element pair, length or both. Record the bin width. The lower edge is included, the upper edge excluded. For a bin width of 1.5 Å, a bond at exactly 1.5 Å enters [1.5, 3.0).
+2. Each bond is integrated separately. Compare counts, sums, means and sample standard deviations. With only one member there is no sample deviation. A bin missing one group has no A − B. Keep missing values as missing when plotting in Origin.
+
+![Binned counts and statistics for each group](images/v230-cohp-ab-bins-en.png)
+
+1. Switch between the mean plot and the aligned table. Select a bin to inspect its members. The chart shows the current page. Export all nonempty bins and the paired difference table for a complete comparison.
+
+![A and B means in the displayed bins](images/v230-cohp-ab-chart-en.png)
+
+<a name="cohp-model"></a>
+
+### 14.5 Compute from a localized Hamiltonian
+
+1. Choose **Bonds and COHP → Calculate**. Load an orthogonal Wannier `*_hr.dat` file, a matching structure and the correct Fermi energy. Include matching `*_wsvec.dat` corrections when required by the model. For separate spin files, verify the orbital order and energy reference in both.
+2. Review any proposed orbital-to-site mapping from the centers. Resolve ambiguous sites, then choose the mesh, broadening, energy window and contact range. Enable orbital detail if needed. Test mesh and broadening sensitivity.
+3. Use the same individual, group and A/B views to inspect the result. Report the basis and model with the exported data. This calculation uses the supplied localized Hamiltonian. It cannot recover LOBSTER PAW projections from WAVECAR.
+
+![Inspect localized-model spectra and the translation convention](images/v230-cohp-built-in-en.png)
+
+[Back to contents](#contents)

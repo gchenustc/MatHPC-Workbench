@@ -32,7 +32,7 @@ module.exports=async function testComputations(ctx){
     await open('ELASTIC_TENSOR.in');await seen('[data-rs=calc-elasticMatrix]');
     await run('el-plot');await field('el-angle',52);
     assert.match(await inspect('[data-rs=el-readout]'),/52°.*XY.*XZ.*YZ/);
-    await fit(root);await compact('elastic-zh');
+    await fit(root);await screenshot('elastic-zh',root);await compact('elastic-small');
     await save('elastic-summary',/Hill\t/);await save('elastic-angles',/XY_E_GPa/);
     await field('el-metric','G');await field('el-angle',0);
     assert.match(await inspect('[data-rs=el-readout]'),/XY\s+65.*XZ\s+50.*YZ\s+45/);
@@ -50,7 +50,7 @@ module.exports=async function testComputations(ctx){
     await field('el-steps','12');await ready('el-envelope');
     await save('elastic-surface',/866 directions/);
     await field('el-field','E');await field('el-style','radial');await press('el-reset');await settle();
-    await screenshot('elastic-space-zh',root);await compact('elastic-space-small');
+    await compact('elastic-space-small');
     const images=await exec(()=>window.fixture.images.length);
     await press('el-png');await wait('3D elastic figure','window.fixture.images.length>'+images);
     await press('el-planes');await ready('el-plot');
@@ -65,6 +65,11 @@ module.exports=async function testComputations(ctx){
     await task('elastic');await field('calc-elasticSource','paste');
     await field('calc-stiffness','1 2 3');await failure();
     await field('calc-stiffness',ctx.inputs['ELASTIC_TENSOR.in']);await run('el-plot');await close();
+    if(process.env.RDT_DOC_SCREENSHOTS){
+        await open('ELASTIC_TENSOR.in');await seen('[data-rs=calc-elasticMatrix]');
+        await run('el-plot');await press('el-3d');await ready('el-envelope');await field('el-field','beta');
+        await fit(root);await screenshot('elastic-space-zh',root);await close();
+    }
     await lang('en');await open('ELASTIC_TENSOR.in');await seen('[data-rs=calc-elasticMatrix]');
     await run('el-plot');await fit(root);await screenshot('elastic-en',root);
     await press('el-3d');await ready('el-envelope');await field('el-field','beta');
@@ -72,7 +77,7 @@ module.exports=async function testComputations(ctx){
     assert.doesNotMatch(await inspect(),/[\u4e00-\u9fff]/);await close();await lang('zh-CN');
     await open('FORCE_SETS');await seen('[data-rs=calc-path]');
     assert.equal(await value('calc-task'),'path');await fit(root);
-    await compact('harmonic-settings');
+    await screenshot('harmonic-settings-zh',root);await compact('harmonic-settings-small');
     await field('calc-force','FORCE_CONSTANTS.gz');
     assert.equal(await value('calc-input'),'constants');
     assert.ok(await exec(()=>document.querySelector('[data-rs=calc-drift]').parentElement.hidden));
@@ -84,7 +89,7 @@ module.exports=async function testComputations(ctx){
     await field('calc-path','Γ 0 0 0; X 1/2 0 0');
     await field('calc-samples','41');
     await run('calc-dispersion');await fit(root);
-    await compact('harmonic-result');
+    await screenshot('harmonic-result-zh',root);await compact('harmonic-result-small');
     assert.match(await inspect(),/41 × 3/);
     await save('harmonic-modes',/THz/);
     const outputs=await bundle();
@@ -106,11 +111,11 @@ module.exports=async function testComputations(ctx){
     await run('calc-plan');await field('calc-slider',2);
     assert.match(await inspect('[data-rs=calc-readout]'),/2 \/ 12/);
     await press('calc-next');assert.equal(await value('calc-index'),'3');
-    await fit(root);await compact('harmonic-displacements');
+    await fit(root);await screenshot('harmonic-displacements-zh',root);await compact('harmonic-displacements-small');
     const zip=await bundle();assert.ok(zip['disp-012/POSCAR']&&zip['disp-012/INCAR']);
     assert.ok(!Object.keys(zip).some(x=>/POTCAR|\.(sh|py|exe)$/i.test(x)));
     await task('qha');await field('calc-eos','bm3');await run('calc-eos');
-    await fit(root);await save('qha-pairs',/POSCAR-5/);await compact('qha-built-in');
+    await fit(root);await save('qha-pairs',/POSCAR-5/);await screenshot('qha-built-in-zh',root);await compact('qha-built-in-small');
     await task('qha');await field('calc-pressure',100);await failure();
     await field('calc-task','mesh');await field('calc-mesh','60 40 30');
     await press('sp-read');await press('sp-stop');await settle();
@@ -119,17 +124,28 @@ module.exports=async function testComputations(ctx){
     await close();
     await lang('en');await click('.local-controls .rs-open-materials');
     await seen('[data-rs=sp-thermal]:enabled');await press('sp-thermal');await press('sp-compute');
-    await seen('[data-rs=calc-task]');await field('calc-task','path');await run('calc-dispersion');
+    await seen('[data-rs=calc-task]');await field('calc-task','path');await screenshot('harmonic-settings-en',root);
+    await run('calc-dispersion');
     assert.doesNotMatch(await inspect(),/[\u4e00-\u9fff]/);
-    await screenshot('harmonic-built-in-en',root);await close();await lang('zh-CN');
+    await screenshot('harmonic-built-in-en',root);
+    if(process.env.RDT_DOC_SCREENSHOTS){
+        await task('displace');await field('calc-dim','2 1 1');await run('calc-plan');await press('calc-next');
+        await fit(root);await screenshot('harmonic-displacements-en',root);
+        await task('qha');await field('calc-eos','bm3');await run('calc-eos');await fit(root);await screenshot('qha-built-in-en',root);
+        await close();
+        await open('sample_hr.dat');await seen('[data-rs=calc-centers]');await press('calc-centers');await ready('calc-use-map');
+        await press('calc-use-map');await field('calc-fermi','0');await field('calc-mesh','6 1 1');await field('calc-orbitalResolved',true);
+        await screenshot('cohp-built-in-settings-en',root);await run('co-plot');await fit(root);await screenshot('cohp-built-in-en',root);
+    }
+    await close();await lang('zh-CN');
     await open('sample_hr.dat');await seen('[data-rs=calc-centers]');
     await fit(root);await press('calc-centers');await ready('calc-use-map');
     assert.match(await inspect(),/1 2/);await press('calc-wf-2');await fit(root);
     await press('calc-use-map');assert.equal(await value('calc-mapping'),'1 2');
     await press('sp-read');await seen('[data-rs=sp-status].rs-problem');
     await field('calc-fermi','0');await field('calc-mesh','6 1 1');await field('calc-orbitalResolved',true);
-    await compact('cohp-built-in-settings');
-    await run('co-plot');await fit(root);await compact('cohp-built-in');
+    await screenshot('cohp-built-in-settings-zh',root);await compact('cohp-built-in-settings-small');
+    await run('co-plot');await fit(root);await screenshot('cohp-built-in-zh',root);await compact('cohp-built-in-small');
     assert.match(await inspect(),/2 \/ 2/);
     await press('co-pin');await press('co-bond-2');
     await click('[data-rs=co-window]>summary');await field('co-low',-3);await press('co-integrate');
@@ -149,13 +165,13 @@ module.exports=async function testComputations(ctx){
     await press('sp-import');await ready('co-plot');await close();
     await open('KPATH.in');await seen('[data-rs=calc-pathFile]');await field('calc-prepare',true);
     await field('calc-poscar','POSCAR.elec');
-    await run('calc-zone');await fit(root);await compact('brillouin-zh');
+    await run('calc-zone');await fit(root);await screenshot('brillouin-zh',root);await compact('brillouin-zh-small');
     await press('calc-segment-1');await settle();
     assert.match(await inspect('[data-rs=calc-path-line]'),/Y .*Γ/);
     await press('calc-zone-svg');await wait('BZ SVG save','window.fixture.saves.at(-1)?.text.includes("<svg")');
     const kfiles=await bundle();assert.ok(kfiles['scf/INCAR']&&kfiles['bands/KPOINTS']&&kfiles['path.conf']);
     await task('bands');await field('calc-bandProjection',true);await field('calc-elements','O');
-    await run('vk-plot');await fit(root);await compact('electronic-bands');
+    await run('vk-plot');await fit(root);await screenshot('electronic-bands-zh',root);await compact('electronic-bands-small');
     assert.match(await inspect('[data-rs=calc-electron-info]'),/2\.7 eV/);
     assert.match(await inspect('[data-rs=vk-map]'),/1 个原子/);
     await save('band-edges',/VBM/);await save('electronic-bands-1',/weight_sum/);

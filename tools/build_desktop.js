@@ -121,7 +121,8 @@ else console.log('no existing data found; starting with an empty configuration')
 console.log('writing README…');
 fs.writeFileSync(path.join(OUT, 'README.txt'), [
     'MatHPC Workbench ' + version + ' — Windows desktop',
-    'Launch MatHPC-Workbench.exe. Java 11 or newer is required.',
+    'Launch MatHPC-Workbench.exe. The portable ZIP requires Java 11 or newer.',
+    'The Windows installer includes its own Java 21 runtime. Uninstalling keeps runtime data.',
     'SSH access, structure editing, job management and results analysis.',
     'Choose English or Simplified Chinese in Settings → Appearance & language → Display language.',
     'Keep resources/app/runtime/data when updating an existing installation.',
@@ -134,7 +135,7 @@ fs.writeFileSync(path.join(OUT, 'README.txt'), [
     '中文 README：README.zh-CN.md',
     '中文图文手册：docs/使用手册.md',
     '',
-    '需要 Java 11 或更高版本（未内置 JRE）。',
+    '便携版需要本机安装 Java 11 或更高版本。安装版自带 Java 21，卸载时保留运行数据。',
     '数据保存在 resources/app/runtime/data 下。',
     ''
 ].join('\r\n'), 'utf8');

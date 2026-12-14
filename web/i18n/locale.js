@@ -51,6 +51,21 @@
     function translateKey(key) {
         if (!cjk.test(key)) return key;
         if (Object.hasOwn(dictionary, key)) return dictionary[key];
+        // Match the whole scientific label so numbers, ranges and user names
+        // never fall through a generic "steps", "row" or "atoms" template.
+        const cell=key.match(/^(保持(?:笛卡尔|分数)坐标)：(\d+) \/ (\d+) 个原子的笛卡尔位置变化。周期边界：([^。]+)。(?:\s*(固定轴仍按新晶胞的 a\/b\/c 定义。))?$/u);
+        if(cell){
+            const axes=cell[4].split('，').map(s=>s.replace(/^([abc])=(.*)$/u,(_,axis,value)=>axis+'='+(dictionary[value]||value))).join(', ');
+            return dictionary[cell[1]]+'. Sites with changed Cartesian positions · '+cell[2]+'/'+cell[3]+'. Boundaries · '+axes+'.'+(cell[5]?' '+dictionary[cell[5]]:'');
+        }
+        const interval=key.match(/^([+\-−.\deE]+) 至 ([+\-−.\deE]+)( eV)?$/u);
+        if(interval)return interval[1]+' to '+interval[2]+(interval[3]||'');
+        const focus=key.match(/^中心原子 #(\d+)\s*(\S+)?$/u);
+        if(focus)return 'Central atom #'+focus[1]+(focus[2]?' '+focus[2]:'');
+        if(/^\d+ 帧$/u.test(key))return 'Frames · '+key.split(' ')[0];
+        if(/^\d+ 点$/u.test(key))return 'Points · '+key.split(' ')[0];
+        const sites=key.match(/^已选 (\d+) 个原子、(\d+) 条键$/u);
+        if(sites)return 'Selected · atoms '+sites[1]+' · bonds '+sites[2];
         const duration=key.match(/^(?:(\d+) 天 )?(?:(\d+) 时 )?(?:(\d+) 分 )?(\d+) 秒$/u);
         if(duration)return duration.slice(1).map((n,i)=>n ? n+['d','h','m','s'][i] : '').filter(Boolean).join(' ');
         // Only localize known metric names. Numeric values, units, and paths

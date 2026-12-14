@@ -88,7 +88,7 @@ module.exports=async function testSpectra(ctx){
         await settings();await press('co-a-clear');await press('co-b-clear');
         await field('co-a-ids',a);await field('co-b-ids',b);await press('co-run');
     };
-    await screenshot('cohp-ab-zh',root);await compact('cohp-ab-small');
+    await compact('cohp-ab-small');
     await save('cohp-ab-summary',/A = 2, B = 1/);
     await press('co-bins');await field('co-bin-view','paired');await ready('co-bin-paired');
     const unmatched=await save('cohp-ab-paired',/mean_diff_eV/);
@@ -134,13 +134,13 @@ module.exports=async function testSpectra(ctx){
     const delta=dat=>Number(dat.split('\n').find(s=>s.startsWith('-1\t')).split('\t')[3]);
     assert.ok(delta(diff)!==0&&delta(diff)===-delta(rev));
     await press('co-bins');await ready('co-bin-table');await field('co-bin-by','length');await field('co-bin-width',1.5);
-    await fit(root);await screenshot('cohp-ab-bins-zh',root);
+    await fit(root);
     assert.equal((await save('cohp-ab-bins',/mean_net_eV/)).split('\n').filter(s=>/^[AB]\t/.test(s)).length,4);
     await press('co-bin-bond-1');assert.match(await inspect('[data-rs=co-selection]'),/-1, 0, 0/);
     await field('co-bin-view','paired');await ready('co-bin-paired');await press('co-bin-bond-B-1');
     assert.match(await inspect('[data-rs=co-selection]'),/#11/);await save('cohp-ab-paired',/anti_diff_pp/);
     await field('co-bin-view','mean');await ready('co-bin-chart');
-    await fit(root);await screenshot('cohp-ab-chart-zh',root);await compact('cohp-ab-chart-small');
+    await fit(root);await compact('cohp-ab-chart-small');
     await exec(()=>{const c=document.querySelector('[data-rs=co-bin-chart]');c.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));});
     assert.match(await inspect('[data-rs=co-selection]'),/-1, 0, 0/);
     await press('sp-studio');await seen('.rs-studio');await press('close','.rs-studio');await no('.rs-studio');
@@ -168,13 +168,32 @@ module.exports=async function testSpectra(ctx){
     await open('gibbs-temperature.dat');await ready('th-plot');await save('phonopy-thermal',/G/);await close();
     await open('band.yaml');await seen('.sc-phonon');await press('ph-thermal');await ready('th-plot');await close();
     await press('close','.sc-phonon');await no('.sc-phonon');
-    await lang('en');await open('COHPCAR.lobster');await ready();await press('co-batch');await ready('co-group-plot');
+    const illustrateAB=async suffix=>{
+        await groups('11,20','17,20');await ready('co-group-plot');await fit(root);
+        assert.match(await inspect(),/0\.378\b/);
+        await screenshot('cohp-ab-'+suffix,root,true);
+        await settings();await press('co-ab-swap');await press('co-run');await ready('co-group-plot');
+        assert.match(await inspect(),/[−-]0\.378\b/);
+        await press('co-bins');await ready('co-bin-table');await field('co-bin-by','length');await field('co-bin-width',1.5);
+        await fit(root);await screenshot('cohp-ab-bins-'+suffix,root,true);
+        await field('co-bin-view','mean');await ready('co-bin-chart');await screenshot('cohp-ab-chart-'+suffix,root,true);
+    };
+    if(process.env.RDT_DOC_SCREENSHOTS){
+        await open('COHPCAR.lobster');await ready();await press('co-ab');await ready('co-group-plot');
+        await illustrateAB('zh');await close();
+    }
+    await lang('en');await open('COHPCAR.lobster');await ready();await screenshot('cohp-en',root,true);await press('co-batch');await ready('co-group-plot');
     await fit(root);await screenshot('cohp-groups-en',root);assert.doesNotMatch(await inspect(),/[\u4e00-\u9fff]/);
-    await press('co-ab');await ready('co-group-plot');await fit(root);await screenshot('cohp-ab-en',root);
+    await press('co-ab');await ready('co-group-plot');await fit(root);
     await settings();await screenshot('cohp-ab-filters-en',root);await compact('cohp-ab-filters-small');
     assert.doesNotMatch(await inspect(),/[\u4e00-\u9fff]/);
     await field('co-a-atoms','1');await field('co-a-rule','cross');await press('co-run');await ready('co-group-plot');
     await press('co-bins');await ready('co-bin-table');assert.doesNotMatch(await inspect(),/[\u4e00-\u9fff]/);
+    if(process.env.RDT_DOC_SCREENSHOTS){
+        await press('co-spectra');await ready('co-group-plot');await illustrateAB('en');
+        await press('sp-thermal');await ready('th-plot');await field('th-temperature',440);
+        await field('th-basis','atom');await field('th-ev',true);await fit(root);await screenshot('thermal-en',root,true);
+    }
     await close();
     await open('COHPCAR.lobster');await ready();
     await click('.sp-source summary');await field('sp-file-geometry','');await field('sp-file-list','');
@@ -214,7 +233,10 @@ module.exports=async function testSpectra(ctx){
     for(const [name,key] of [['thermal_properties.yaml','th-plot'],['ICOHPLIST.lobster.gz','co-plot']]){
         await open(name);await ready(key);assert.doesNotMatch(await inspect(),/[\u4e00-\u9fff]/);await close();
     }
-    await lang('zh-CN');await open('POSCAR');await seen('.swb-canvas');
+    await lang('zh-CN');if(process.env.RDT_DOC_SCREENSHOTS){
+        await open('PBAND_A2.dat');await ready('vk-plot');await fit(root);await screenshot('vk-zh',root,true);await close();
+    }
+    await open('POSCAR');await seen('.swb-canvas');
     await clickText('.swb [role=tab]','分析');await click('.swb-section-choice[data-section=interaction]');
     await click('.swb-spectra>summary');await click('[data-spectrum=cohp]');await ready();
     await press('co-batch');await ready('co-group-plot');await press('co-ranks');await press('co-rank-17');await press('sp-mark');await no(root);

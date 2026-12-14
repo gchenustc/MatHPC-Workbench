@@ -9,7 +9,7 @@ const defaults=[
     {op:'fixBottom',count:2,tolerance:.15},
     {op:'adsorb',adsorbate:'CO',site:'top',height:1.85,candidate:1}
 ];
-const stepDefaults={placement:'center',region:'bottom',mode:'layers'};
+const stepDefaults={termination:'0',placement:'center',region:'bottom',mode:'layers'};
 const template={version:1,steps:defaults.filter(s=>s.op!=='supercell')};
 const exampleIds=ids=>ids.slice(0,12).join(', ')+(ids.length>12?' …':'');
 const triple=value=>Array.isArray(value) ? value.join(' ') : String(value);
@@ -53,10 +53,11 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
     }
     const vacuumHelp=tr('居中时真空层由两侧平分；放在底部时，真空层仅在上方（+c）。','Center splits the vacuum equally. Bottom places all vacuum above the slab.');
     row('slab',tr('切面与真空','Slab & vacuum'),
-        tr('沿指定晶面切割，终止偏移为 0。','Cut along the selected plane with zero termination offset. ')+vacuumHelp,
-        {indices:tripleInput('recipeIndices'),layers:decimal('recipeLayers',1,64,1),vacuum:decimal('recipeVacuum',.1,200),
+        tr('沿指定晶面切割，可调整切面偏移以比较终止层。','Cut along the selected plane. Change the cut offset to compare surface terminations. ')+vacuumHelp,
+        {indices:tripleInput('recipeIndices'),termination:decimal('recipeTermination',0,1),layers:decimal('recipeLayers',1,64,1),vacuum:decimal('recipeVacuum',.1,200),
             placement:select('recipePlacement',[['center',tr('居中','Center')],['bottom',tr('放在底部','Bottom')]])},
-        {indices:[tr('晶面 h k l','Plane h k l')],layers:[tr('重复层数','Repeats'),tr('按晶面周期重复，实际原子层数见切面预览。','Repeat by plane period. See the slab preview for the number of atomic planes.')],
+        {indices:[tr('晶面 h k l','Plane h k l')],
+            termination:[tr('切面偏移（0–1）','Cut offset (0–1)'),tr('范围为 0 ≤ 偏移 < 1。0.25 表示沿晶面法向移动四分之一个晶面周期。','Use 0 ≤ offset < 1. An offset of 0.25 moves the cut by one quarter of the plane period along the normal.')],layers:[tr('重复层数','Repeats'),tr('按晶面周期重复，实际原子层数见切面预览。','Repeat by plane period. See the slab preview for the number of atomic planes.')],
             vacuum:[tr('总真空厚度 (Å)','Total vacuum (Å)')],
             placement:[tr('结构位置','Slab position'),vacuumHelp]});
     row('supercell',tr('扩胞','Supercell'),
@@ -96,13 +97,13 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
             height:decimal('recipeHeight',.1,8),candidate:decimal('recipeCandidate',1,16,1)},
         {adsorbate:[tr('吸附物','Adsorbate')],site:[tr('位点','Site')],height:[tr('C 端高度 (Å)','C height (Å)')],candidate:[tr('同类位点序号','Site # within type')]});
     const sweep=select('recipeSweep',[['',tr('单组','Single')],['layers',tr('切面重复数','Slab repeats')],
-        ['indices',tr('晶面','Miller indices')],['vacuum',tr('总真空 (Å)','Total vacuum (Å)')],['height',tr('吸附高度 (Å)','Adsorption height (Å)')]]);
+        ['indices',tr('晶面','Miller indices')],['termination',tr('切面偏移（0–1）','Cut offset (0–1)')],['vacuum',tr('总真空 (Å)','Total vacuum (Å)')],['height',tr('吸附高度 (Å)','Adsorption height (Å)')]]);
     const values=input('text',{name:'recipeValues',maxLength:256,required:true});
     const valuesLabel=field(tr('批量值','Values'),values);
     const status=el('p','swb-measure'), identity=el('p','swb-hint');
     status.setAttribute('role','status');
-    const sweepHelp=tr('批量值替换对应参数，最多 8 组，如 4,5,6。晶面用分号分组，如 1 1 1;1 0 0。每组从同一源结构开始。',
-        'Up to 8 values replace the chosen parameter, e.g. 4,5,6. Separate planes with “;”, e.g. 1 1 1;1 0 0. Every model starts from the same source.');
+    const sweepHelp=tr('批量值替换对应参数，最多 8 组，如 4,5,6。切面偏移示例为 0,0.25,0.5。晶面用分号分组，如 1 1 1;1 0 0。每组从同一源结构开始。',
+        'Up to 8 values replace the chosen parameter, e.g. 4,5,6. For cut offset use e.g. 0,0.25,0.5. Separate planes with “;”, e.g. 1 1 1;1 0 0. Every model starts from the same source.');
     form.append(bar(field(tr('批量参数','Vary'),sweep,sweepHelp),valuesLabel));
     const more=el('details','swb-advanced-controls'), json=el('textarea');
     Object.assign(json,{name:'recipeJson',rows:9,spellcheck:false,maxLength:MAX_RECIPE_BYTES});
@@ -155,7 +156,7 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
             for(const control of Object.values(row.controls)) control.disabled=row.group.hidden;
         }
         syncFixed();
-        values.placeholder=sweep.value==='indices'?'1 1 1;1 0 0':'4,5,6';
+        values.placeholder=sweep.value==='indices'?'1 1 1;1 0 0':sweep.value==='termination'?'0,0.25,0.5':'4,5,6';
         values.disabled=valuesLabel.hidden=!sweep.value;
         submit.disabled=busy || !ready() || !valid;
         rebind.hidden=!sourceId;
@@ -177,6 +178,8 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
         const layers=message.match(/^仅识别出 (\d+) 层，/u);
         if(layers) return 'Detected '+layers[1]+' layers. Leave at least one layer unfixed.';
         const messages={
+            '切面偏移须在 [0,1) 内。':'Cut offset must be at least 0 and less than 1.',
+            '批量参数须对应已启用的晶面、切面偏移、重复数、真空或吸附高度。':'Select a batch parameter from an enabled step.',
             '结构位置须为居中或置底。':'Choose Center or Bottom for the slab.',
             '固定区域须为底部或中间。':'Choose Bottom or Middle as the region.',
             '请选择按层数、原子比例或原子个数固定。':'Choose Layers, Atom % or Atom count.',
@@ -223,7 +226,7 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
         const steps=rows.filter(r=>r.enabled.checked).map(({op,controls})=>{
             const s={op};
             for(const [name,control] of Object.entries(controls)) {
-                if(control.value===stepDefaults[name]) continue;
+                if(control.value===stepDefaults[name] && name!=='termination') continue;
                 const value=control.type==='number' ? control.valueAsNumber :
                     ['indices','repeats'].includes(name) ? split(control.value) : control.value;
                 // An incomplete layer input must not block a non-layer mode.
@@ -265,7 +268,7 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
     function stageSummary({step:s,details:d,summary,before,after}) {
         if(!english) return summary;
         let label;
-        if(s.op==='slab') label='Slab ('+d.indices.join(' ')+') · '+d.planes+' planes · '+s.vacuum+' Å vacuum · '+(d.placement==='bottom'?'bottom':'centered');
+        if(s.op==='slab') label='Slab ('+d.indices.join(' ')+') · offset '+d.termination+' · '+d.planes+' planes · '+s.vacuum+' Å vacuum · '+(d.placement==='bottom'?'bottom':'centered');
         else if(s.op==='supercell') label='Supercell '+s.repeats.join(' × ');
         else if(s.op==='fixBottom') {
             const amount=d.mode==='layers'?s.count+' / '+d.heights.length+' layers':d.mode==='percent'?s.count+'%':s.count+' atoms';

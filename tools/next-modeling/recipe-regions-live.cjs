@@ -173,6 +173,25 @@ module.exports=async function recipeRegions({fs,path,assert,cdp,click,open,wait,
     assert.deepEqual(await controls(),['bottom','middle','atoms','3']);
     await replay();
     await checkArchive(true,[0,3,0,0]);
+
+    // Offset accepts fractional cuts, rejects 1, and is available as a batch parameter.
+    await edit('Termination',1);
+    assert.ok(await cdp.eval(visible(run+':disabled')));
+    await edit('Termination',0.25);
+    await replay();
+    assert.equal(await call(s=>JSON.parse(document.querySelector(s).value).steps[0].termination,field('Json')),0.25);
+    await edit('Sweep','termination');
+    await edit('Values','0,0.25,0.75');
+    await replay();
+    const count=await cdp.eval('fixture.archives.length');
+    await click(zip);
+    await wait('offset-model ZIP','fixture.archives.length==='+String(count+1));
+    const offsetFiles=zipEntries(await cdp.eval('fixture.regionZip'));
+    const offsetRecipe=JSON.parse(offsetFiles.get('recipe.json'));
+    const offsetManifest=JSON.parse(offsetFiles.get('manifest.json'));
+    assert.deepEqual(offsetRecipe.sweep.values,[0,0.25,0.75]);
+    assert.deepEqual(offsetManifest.models.map(m=>m.steps[0].details.termination),[0,0.25,0.75]);
+    assert.deepEqual(offsetManifest.models.map(m=>m.steps[0].details.lowerGap),[0,0,0]);
     await clickText('.swb-edit-review button','取消预览');
     await button('关闭工作台');
     await seen(source);
@@ -181,5 +200,5 @@ module.exports=async function recipeRegions({fs,path,assert,cdp,click,open,wait,
     assert.deepEqual(f.calls.slice(start).filter(c=>c.args?.server || /^structure/.test(c.action)),[]);
     assert.deepEqual(cdp.errors,[]);
     assert.deepEqual(f.unexpected,[]);
-    console.log('PASS: narrow recipe labels and tooltips, both vacuum gaps, six fixing modes, ExtXYZ/POSCAR masks, v1 replay.');
+    console.log('PASS: narrow recipe labels and tooltips, both vacuum gaps, six fixing modes, ExtXYZ/POSCAR masks, v1 replay and offset sweep.');
 };

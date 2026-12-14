@@ -50,8 +50,8 @@ export const featureGroups=Object.freeze([
     ]),
     group('model','cube','结构建模','Modeling',[
         feature('recipes','structure','建模配方','Modeling recipes',
-            '编辑 → 建模配方：组合切面、真空、扩胞、固定和吸附等步骤。切面可居中或放在底部；固定底层或中间，可按层数、原子比例或个数选取。保存含 recipe.json 的 ZIP，或改变单个参数批量生成结构。',
-            'Edit → Modeling recipes: combine cuts, vacuum, replication, constraints and adsorption. Center the slab or place it at the bottom; fix bottom or middle sites by layers, atom percentage or count. Save a ZIP with recipe.json or vary one parameter across a batch.','脚本 批量建模 底部 中间 固定 比例 原子数 slab matrix CO CHO placement middle percent',
+            '编辑 → 建模配方：组合切面、真空、扩胞、固定和吸附等步骤。可设置或批量扫描切面偏移；结构可居中或放在底部。固定底层或中间，可按层数、原子比例或个数选取。保存含 recipe.json 的 ZIP，或改变单个参数批量生成结构。',
+            'Edit → Modeling recipes: combine cuts, vacuum, replication, constraints and adsorption. Set or sweep the cut offset. Center the slab or place it at the bottom; fix bottom or middle sites by layers, atom percentage or count. Save a ZIP with recipe.json or vary one parameter across a batch.','脚本 批量建模 切面偏移 终止层 底部 中间 固定 比例 原子数 slab matrix CO CHO placement middle percent termination cut offset',
             before('先复制到工作副本。复用之前的步骤时，展开「导入或编辑配方 JSON」。',
                 'Create a working copy. To reuse previous steps, expand Import or edit recipe JSON.')),
         feature('water','structure','显式水层与电解质','Explicit water and electrolyte',

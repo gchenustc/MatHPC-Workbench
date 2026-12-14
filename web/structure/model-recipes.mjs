@@ -43,13 +43,15 @@ function checkStep(step,i) {
     const op=step && Object.getOwnPropertyDescriptor(step,'op')?.value;
     requireThat(order.includes(op),label+'不在允许的操作中。');
     if(op==='slab') {
-        fields(step,['op','indices','layers','vacuum','placement'],label);
+        fields(step,['op','indices','layers','vacuum','placement','termination'],label);
+        const termination=own(step,'termination') ? step.termination : 0;
+        requireThat(Number.isFinite(termination) && termination>=0 && termination<1,'切面偏移须在 [0,1) 内。');
         const placement=own(step,'placement') ? step.placement : 'center';
         requireThat(['center','bottom'].includes(placement),'结构位置须为居中或置底。');
         const indices=array(step.indices,3,3,'晶面指数').map(n=>number(n,-12,12,'晶面指数',true));
         requireThat(indices.some(Boolean),'晶面指数不能全为 0。');
         return {op,indices,layers:number(step.layers,1,64,'晶面重复数',true),vacuum:number(step.vacuum,0.1,200,'总真空 (Å)'),
-            ...(placement!=='center' && {placement})};
+            ...(placement!=='center' && {placement}),...(termination!==0 && {termination})};
     }
     if(op==='supercell') {
         fields(step,['op','repeats'],label);
@@ -103,11 +105,13 @@ export function validateModelRecipe(input) {
         const sweep=input.sweep;
         fields(sweep,['step','field','values'],'批量参数');
         const step=number(sweep.step,1,steps.length,'批量步骤序号',true), field=sweep.field;
-        requireThat(['layers','indices','vacuum','height'].includes(field) && own(steps[step-1],field),
-            '批量参数须对应所选步骤的晶面、重复数、真空或吸附高度。');
+        const target=steps[step-1];
+        requireThat((['layers','indices','vacuum','height'].includes(field) && own(target,field)) ||
+            (field==='termination' && target.op==='slab'),
+            '批量参数须对应已启用的晶面、切面偏移、重复数、真空或吸附高度。');
         const values=array(sweep.values,1,MAX_VARIANTS,'批量值');
         recipe.sweep={step,field,values};
-        const clean=variantsOf(recipe).map(group=>group[step-1][field]);
+        const clean=variantsOf(recipe).map(group=>group[step-1][field] ?? 0);
         requireThat(new Set(clean.map(x=>JSON.stringify(x))).size===clean.length,'请移除重复的批量值。');
         recipe.sweep.values=clean;
     }
@@ -275,14 +279,15 @@ function delta(before,after) {
 async function replayStep(source,step,constraintBasis,reservedIds,signal) {
     if(step.op==='slab') {
         const placement=step.placement??'center', bottom=placement==='bottom';
-        const cut=buildSlab(source,{...step,vacuumSide:bottom?'upper':'split',termination:0,constraintBasis});
+        const termination=step.termination??0;
+        const cut=buildSlab(source,{...step,vacuumSide:bottom?'upper':'split',termination,constraintBasis});
         const frame=protectIds(source,cut.frame,reservedIds);
         const {normal,lowerGap,upperGap}=slabProfile(frame), lower=bottom?0:step.vacuum/2;
         requireThat(Math.abs(lowerGap-lower)<1e-7 && Math.abs(upperGap-(step.vacuum-lower))<1e-7,
             '切面后的实际真空位置与配方不符，请检查晶胞和坐标。');
         return {frame,details:{planes:cut.planes,indices:cut.indices,spacing:cut.spacing,thickness:cut.thickness,gap:cut.gap,
-            placement,normal,lowerGap:cut.lowerGap,upperGap:cut.upperGap},
-            note:'切面 ('+cut.indices.join(' ')+') · '+cut.planes+' 个原子面 · 真空 '+step.vacuum+' Å · '+(bottom?'结构置底':'结构居中')};
+            placement,termination,bottom:cut.bottom,top:cut.top,normal,lowerGap:cut.lowerGap,upperGap:cut.upperGap},
+            note:'切面 ('+cut.indices.join(' ')+') · 偏移 '+termination+' · '+cut.planes+' 个原子面 · 真空 '+step.vacuum+' Å · '+(bottom?'结构置底':'结构居中')};
     }
     if(step.op==='supercell') {
         const {frame,wrapped}=buildSupercell(source,step.repeats,{reservedIds});
@@ -377,7 +382,7 @@ export async function packModelRecipes(run,{format='extxyz',confirmPeriodic=fals
         }
         const manifest={version:1,sourceId:record.sourceId,format,units:'angstrom',constraintBasis:run.constraintBasis,
             note:'Initial geometries only, not relaxed. Verify vacuum, masks, contact distances and POTCAR order. No jobs submitted.',
-            conventions:'Slab: termination 0; center splits vacuum (default), bottom puts it above. '+
+            conventions:'Slab: termination offset is a fraction of one plane period in [0,1), default 0; center splits vacuum (default), bottom puts it above. '+
                 'Fix: a/b normal toward +c; bottom (default) or nearest the midpoint of atomic extrema. '+
                 'Layers (default): full planes ranked by mean height. Atoms or ceil(percent of all atoms) may split planes. '+
                 'Ties: lower height then input order. Existing constraints are retained. Adsorbate: one C-bound molecule, tilt/azimuth 0, top layer 0.35 Å, cutoff 3.4 Å, 1-based site index within type.',

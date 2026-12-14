@@ -1982,7 +1982,7 @@ For a first run, try [15.2](#new-structure) and [15.3](#model-recipes). Use the 
 ### 15.3 Cu(111): put vacuum above the slab and fix the middle two layers
 
 1. In the Cu working copy, open **Edit → Modeling recipes**. For a read-only trajectory, [copy a frame](#edit) first. Enable only **Slab & vacuum** and the constraint step. **Turn off Supercell and Place adsorbate** for this example.
-2. Set the plane to `1 1 1`, repeats to `4`, total vacuum to `15` Å and slab position to **Bottom**. Select **Region → Middle**, **Select by → Layers**, two layers and a layer tolerance of `0.15` Å. Click **Replay & preview**.
+2. Set the plane to `1 1 1`, repeats to `4`, **Cut offset** to `0`, total vacuum to `15` Å and slab position to **Bottom**. Select **Region → Middle**, **Select by → Layers**, two layers and a layer tolerance of `0.15` Å. Click **Replay & preview**.
 3. Expect 16 Cu atoms in four planes of four atoms each. Before applying anything, change placement or selection and replay. Each row below starts from the **same unconstrained Cu cell**.
 
 | Slab position | Region and selection | Vacuum below / above | Fixed atoms |
@@ -1993,6 +1993,8 @@ For a first run, try [15.2](#new-structure) and [15.3](#model-recipes). Use the 
 | Bottom | Middle, five atoms | 0 / 15 Å | 5, which can include part of a plane |
 
 **Middle** starts halfway between the slab surfaces regardless of vacuum placement. Equal distances favor the lower side. **Bottom** starts at the lowest site along the normal to a and b pointing toward +c. Plane repeats in a cut are not necessarily the number of atomic layers. Choose layers to hold complete planes. Existing constraints remain in place. Leave at least one atom mobile.
+
+**Compare terminations.** The cut offset is a fraction of the plane period along its normal: `0.25` moves the cut by one quarter of a period. Enter a value from `0` up to but not including `1`. To compare several cuts, choose **Vary → Cut offset (0–1)** and enter `0,0.25,0.5`, then replay and inspect the top and bottom faces of each model. Different offsets need not produce different surfaces for every crystal. Older recipes without an offset replay at zero.
 
 **Reuse the recipe.** Inspect intermediate results with **Show step**. Enable **Supercell** and enter `2 2 1` for in-plane replication. Vary one parameter, such as total vacuum with `12,15,18`, for up to eight variants from the same source. To replay a saved recipe, choose **Save recipe ZIP**, extract `recipe.json` and select it under **Import or edit recipe JSON**. If the source differs, check the cell, atom order and constraints. **Export models ZIP** saves the final structures. For POSCAR, review the conversion to 3D periodicity and a zero origin. To keep editing, preview the desired step and apply the change to the working copy. The source file stays unchanged.
 

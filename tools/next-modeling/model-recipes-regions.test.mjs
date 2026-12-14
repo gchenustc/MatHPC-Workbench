@@ -133,3 +133,25 @@ test('reject all-frozen models, insufficient periodic gap, degenerate cells and 
         await assert.rejects(select(bad,{region:'middle',mode:'percent',count:25}));
     }
 });
+
+
+test('offset batch replays both actual terminations, includes zero and preserves the legacy encoding',async()=>{
+    const source={units:'angstrom',origin:[0,0,0],pbc:[true,true,true],cell:[[3,0,0],[0,3,0],[0,0,4]],
+        atoms:[{id:1,element:'Si',position:[0,0,0]},{id:2,element:'Ge',position:[1,1,2.2]}]};
+    const base={...slab,indices:[0,0,1],layers:2,placement:'bottom'};
+    assert.deepEqual(validateModelRecipe(recipe({...base,termination:0})),recipe(base));
+    for(const n of [1,-.01,'0.25',null,NaN,Infinity]) assert.throws(()=>validateModelRecipe(recipe({...base,termination:n})));
+    const sweep={...recipe(base),sweep:{step:1,field:'termination',values:[0,.25,.75]}};
+    assert.deepEqual(validateModelRecipe(sweep),sweep);
+    assert.throws(()=>validateModelRecipe({...sweep,sweep:{...sweep.sweep,values:[0,0]}}));
+    assert.throws(()=>validateModelRecipe({...sweep,steps:[fixed]}));
+    const run=await replayModelRecipe(source,sweep);
+    assert.deepEqual(run.variants.map(v=>v.steps[0].details.termination),[0,.25,.75]);
+    assert.deepEqual(run.variants.map(v=>v.steps[0].details.bottom),[[['Si',1]],[['Ge',1]],[['Si',1]]]);
+    assert.deepEqual(run.variants.map(v=>v.steps[0].details.top),[[['Ge',1]],[['Si',1]],[['Ge',1]]]);
+    for(const {steps:[{details:d}]} of run.variants){near(d.lowerGap,0);near(d.upperGap,15);}
+    const single=await replayModelRecipe(source,recipe({...base,termination:.25}));
+    const replay=await replayModelRecipe(source,JSON.stringify(single.recipe));
+    assert.deepEqual(single.variants[0].frame,replay.variants[0].frame);
+    assert.equal(replay.recipe.steps[0].termination,.25);
+});

@@ -506,14 +506,33 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     }
     recordCamera(before);
   });
-  const rotationAxis=choices([['0','X（水平）'],['1','Y（竖直）'],['2','Z（垂直屏幕）']]);
+  // Numeric values in saved sessions are the original screen-relative axes.
+  const rotationAxis=choices([
+    ['X','结构 X'],['Y','结构 Y'],['Z','结构 Z'],
+    ['a','晶胞 a'],['b','晶胞 b'],['c','晶胞 c'],
+    ['0','屏幕 X'],['1','屏幕 Y'],['2','屏幕 Z']
+  ]);
+  function rotationCell(frame) {
+    if (!frame?.cell) return;
+    try {coordinateTransform(frame.cell);return frame.cell;}
+    catch {return;} // Invalid cells must not silently fall back to a Cartesian axis.
+  }
   const customAngle=input('number',{step:'any',required:true,placeholder:'例如 5'});
   const customAngleField=field('自定义角度 (°)',customAngle);
   customAngleField.classList.add('swb-custom-angle');
   const rotateFixed=button('旋转视图',()=>{
     const angle=customAngle.valueAsNumber;
     if (!Number.isFinite(angle)) {customAngle.reportValidity();return;}
-    if (angle%360) cameraAction(()=>viewport.rotateAboutScreenAxis(Number(rotationAxis.value),(angle%360)*Math.PI/180));
+    const radians=(angle%360)*Math.PI/180,axis=rotationAxis.value;
+    if (!radians) return;
+    if (['0','1','2'].includes(axis)) {
+      cameraAction(()=>viewport.rotateAboutScreenAxis(Number(axis),radians));
+      return;
+    }
+    const vector=AXES.includes(axis) ? AXES.map(name=>Number(axis===name))
+      : rotationCell(editReview?.showFrame ? editReview.frame : active())?.[CELL_AXES.indexOf(axis)];
+    if (!vector) {message('当前结构没有有效晶胞，请选择结构轴或屏幕轴。',true);return;}
+    cameraAction(()=>viewport.rotateAboutStructureAxis(vector,radians));
   });
   customAngle.addEventListener('keydown',event=>{
     if (event.key==='Enter' && !event.isComposing) {event.preventDefault();rotateFixed.click();}
@@ -877,7 +896,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const resetCamera=button('重置视图', () => cameraAction(()=>viewport.reset()));
   cameraControls.append(pickTools,rotatePan,zoomIn,zoomOut,fitView,resetCamera,historyTools);
   displayControls.append(field('显示模式', renderMode), field('投影', projection), field('定向观察', direction),
-    field('屏幕旋转轴',rotationAxis,'X 沿屏幕向右，Y 沿屏幕向上，Z 指向观察者。可旋转有晶胞或无晶胞的结构。'),
+    field('旋转轴',rotationAxis,'轴线穿过当前旋转中心，平移时中心随结构移动。结构 X/Y/Z 是笛卡尔轴，晶胞 a/b/c 沿晶格矢量。屏幕 X/Y/Z 分别向右、向上、指向观察者。正角按右手定则旋转，负角反向。'),
     customAngleField,rotateFixed);
   const hint=el('p','swb-hint swb-view-hint');
   const legend = el('details', 'swb-legend'); legend.open = true;
@@ -3490,6 +3509,10 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     const periodic = knownPeriodicAxes(frame), allowImages = !geometryPreview || editReview.showImages;
     direction.disabled = !frame?.cell;
     rotationAxis.disabled=customAngle.disabled=rotateFixed.disabled=!frame;
+    const noCellAxis=!rotationCell(frame);
+    for (const item of rotationAxis.options) {
+      if (CELL_AXES.includes(item.value) && item.disabled!==noCellAxis) item.disabled=noCellAxis;
+    }
     viewWrap.disabled = !frame?.cell || !periodic.some(Boolean);
     wrapStatus.textContent = wrapped.error || (viewWrap.checked && !viewWrap.disabled ? `回卷 ${wrapped.moved} 个原子。` : '');
     wrapStatus.hidden = !wrapStatus.textContent;

@@ -2107,12 +2107,16 @@ function leaveStructure(force=false) {
     else if (old) openDir(old.server, parent(old.path), false);
     else { page = 'home'; render(); }
 }
-function askStructureExportName(session, proposal) {
+function askStructureExportName(session, proposal, allowReplace=false) {
     return new Promise(resolve => {
         const dialog = document.createElement('dialog');
         dialog.className = 'swb-export-dialog';
         dialog.setAttribute('aria-labelledby', 'structureExportTitle');
         dialog.innerHTML = '<form><h2 id="structureExportTitle">导出到远程目录</h2><p>在源文件的目录中新建文件，不会覆盖已有文件。</p><label for="structureExportName">文件名</label><input id="structureExportName" type="text" required maxlength="180"><div class="toolbar"><button type="button">取消</button><button type="submit" class="primary">保存新文件</button></div></form>';
+        if (allowReplace) {
+            dialog.querySelector('p').textContent='在源文件的目录中保存当前帧。同名文件需另行确认才会覆盖。';
+            dialog.querySelector('button[type=submit]').textContent='继续';
+        }
         const field = dialog.querySelector('input');
         field.value = proposal;
         const finish = name => {
@@ -2130,12 +2134,35 @@ function askStructureExportName(session, proposal) {
             if (!name || name === '.' || name === '..' || /[\\/\x00-\x1f\x7f]/.test(name)) {
                 field.setCustomValidity('请输入不包含路径分隔符的有效文件名。');
                 field.reportValidity();
+            } else if (allowReplace && name===basename(session.path)) {
+                field.setCustomValidity('不能覆盖打开的源文件，请选择另一个文件名。');
+                field.reportValidity();
             } else finish(name);
         };
         field.oninput = () => field.setCustomValidity('');
         document.body.append(dialog);
         dialog.showModal();
         field.select();
+    });
+}
+function confirmStructureOverwrite(session, targetPath) {
+    if (structureSession!==session || session.abort.signal.aborted) return Promise.resolve(false);
+    return new Promise(resolve=>{
+        const dialog=document.createElement('dialog');
+        dialog.className='swb-export-dialog swb-overwrite-dialog';
+        dialog.setAttribute('aria-labelledby','structureOverwriteTitle');
+        dialog.innerHTML='<form><h2 id="structureOverwriteTitle">覆盖已有结构文件？</h2><p>以下文件将替换为当前帧，原内容不会保留。</p><code data-rdt-verbatim></code><div class="toolbar"><button type="button" autofocus>取消</button><button type="submit" class="primary">覆盖保存</button></div></form>';
+        dialog.querySelector('code').textContent=targetPath;
+        const finish=confirmed=>{
+            if (session.cancelExportName===cancel) session.cancelExportName=null;
+            dialog.remove();resolve(confirmed);
+        };
+        const cancel=()=>finish(false);
+        session.cancelExportName=cancel;
+        dialog.querySelector('button[type=button]').onclick=cancel;
+        dialog.oncancel=event=>{event.preventDefault();cancel();};
+        dialog.querySelector('form').onsubmit=event=>{event.preventDefault();finish(true);};
+        document.body.append(dialog);dialog.showModal();
     });
 }
 function structureFileStem(source) {
@@ -2317,6 +2344,16 @@ function trackStructureTask(session,kind,run) {
     structureTaskApi ||= import('/structure/task-ledger.mjs');
     return structureTaskApi.then(api => api.trackStructureJob(window,session,kind,run));
 }
+function structureReplacementName(format,name) {
+    switch (format) {
+        case 'xyz': case 'extxyz': return /\.(?:xyz|extxyz)$/i.test(name);
+        case 'poscar': return /^(?:poscar|contcar)(?:[._-].*)?$/i.test(name) || /\.(?:vasp|poscar|contcar)$/i.test(name);
+        case 'cif': return /\.cif$/i.test(name);
+        case 'pdb': return /\.(?:pdb|ent)$/i.test(name);
+        case 'lammps-data': return /\.data$/i.test(name);
+        default: return false;
+    }
+}
 async function saveStructureFile(session, data) {
     const {server: srv, path: source} = session;
     if (structureSession !== session) return {cancelled: true};
@@ -2333,16 +2370,34 @@ async function saveStructureFile(session, data) {
     }
     const {text, extension, destination, suffix = 'derived'} = data;
     const proposal = data.name || structureFileStem(source) + '-' + suffix + extension;
+    const allowReplace=['extxyz','xyz','poscar','cif','pdb','lammps-data'].includes(data.format);
     if (destination === 'remote') {
-        const name = await askStructureExportName(session, proposal);
+        const name = await askStructureExportName(session, proposal, allowReplace);
         if (name == null || structureSession !== session) return {cancelled: true};
-        const result = await rpc('structureExport', {server: srv, source, name, text});
-        toast('已导出到远程：' + result.path);
+        const signal=session.abort.signal, target={server:srv,source,name};
+        let approval;
+        if (allowReplace) {
+            const existing=await rpc('structureExportProbe',target,signal);
+            if (structureSession!==session || signal.aborted) return {cancelled:true};
+            if (typeof existing?.exists!=='boolean' || existing.path!==source.slice(0,source.lastIndexOf('/')+1)+name)
+                throw Error('无法核对远程保存目标，请重试。');
+            if (existing.exists) {
+                if (!structureReplacementName(data.format,name))
+                    throw Error('已有文件与导出格式不匹配，请使用新的文件名。');
+                if (!existing.canReplace || typeof existing.expected!=='string' || !existing.expected)
+                    throw Error(existing.reason || '目标文件不能安全覆盖，请使用新的文件名。');
+                if (!await confirmStructureOverwrite(session,existing.path) || structureSession!==session || signal.aborted)
+                    return {cancelled:true};
+                approval={replaceConfirmed:true,expected:existing.expected};
+            }
+        }
+        const result = await rpc('structureExport', {...target,text,...approval},signal);
+        toast((result.replaced ? '已覆盖远程文件：' : '已导出到远程：') + result.path);
         return result;
     }
     if (destination !== 'local') throw Error('无效的导出目标');
     if (window.rdtNative?.saveStructure) {
-        const result = await window.rdtNative.saveStructure(proposal, text);
+        const result = await window.rdtNative.saveStructure(proposal, text, allowReplace ? {allowReplace:true} : undefined);
         if (result?.error) throw Error(result.error);
         if (result?.path) toast('已保存到 ' + result.path);
         return result;

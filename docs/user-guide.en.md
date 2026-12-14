@@ -456,7 +456,7 @@ If a trajectory opens before any frame has been indexed, the first complete fram
 2. Choose **View** for an axis direction and perspective or orthographic projection.
 3. Under **Display → Cell**, set the outline, color, line type, width and opacity.
 4. Set the background from the viewport toolbar.
-5. In **Screen rotation axis**, choose horizontal X, vertical Y, or screen-normal Z. Type an angle in **Custom angle**, such as `5` or `-37.5`, and press Enter or select **Rotate view**. The axes are fixed to the screen, including for structures without a cell.
+5. Under **View → Rotation axis**, choose **Structure X/Y/Z** for a Cartesian axis fixed to the structure, or **Cell a/b/c** for a lattice vector when the cell is valid. **Screen X/Y/Z** stay fixed to the screen (right, up and toward you). Enter an angle such as `5` or `-37.5` in **Custom angle (°)** and press Enter or select **Rotate view**. Positive angles follow the right-hand rule. The axis passes through the camera’s current rotation center, which moves with the structure when you pan. Rotating the view never changes atomic coordinates.
    Select **Collapse canvas tools** to free space over the canvas and **Expand canvas tools** to restore the controls.
 6. The **Element legend** in the toolbar above the canvas shows element colors and counts. Click the heading to collapse or expand it, and scroll horizontally when the list exceeds the available space. It stays available when the side tools are collapsed.
 7. Resize the window without reopening the structure. At 960 × 700 the five tool tabs sit beside the canvas. At smaller widths use **Go to structure tools** to open the floating inspector, then **Back to structure view** or Escape to return.
@@ -741,6 +741,7 @@ During a structural edit preview, the legend above the canvas shows the proposed
 If cell dimensions or angles become invalid at PDB precision, choose CIF or Extended XYZ. PDB connectivity follows the selected atom when alternative conformations represent the same site. LAMMPS data keeps numeric type identifiers. `Masses` and `Atom Type Labels` require complete per-type sections, so check the export review and supply any required masses in the LAMMPS input. If the two printed bounds of an axis coincide, increase the number of decimal places and export again. [LAMMPS data format](https://docs.lammps.org/read_data.html)
 
 1. Check the current-frame export source, atom count, and supercell dimensions. Choose a format, coordinate decimal precision, and destination.
+   To replace a single structure file on this computer (desktop app) or in the remote source folder, choose an existing file whose name matches the export format. Check the full path and explicitly select **Replace file**. Only the current frame is written; other frames and omitted properties in that file will be lost. Choose a new name to keep them. The open remote source, batch exports and multi-file exports do not allow replacement.
 2. Check whether the cell, periodicity, constraints, forces, charges, and other properties survive.
 3. VASP preserves supported selective-dynamics flags.
 4. Plain XYZ mainly stores elements and positions.

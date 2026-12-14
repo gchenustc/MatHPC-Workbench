@@ -467,6 +467,14 @@ function fixture() {
                         value={text:'CP2K version 9.1\ncp2kflags: omp libint\nSUCCESS, the input could be parsed correctly\nRDT_CP2K_EXIT=0\nRDT_DEP_0=ok\nRDT_DEP_1=ok\n'+checks.join('\n')};
                         break;
                     }
+                    case 'structureExportProbe': {
+                        assert.equal(args.source,source);
+                        assert.equal(args.name,remoteName);
+                        const target=path.posix.join(root,args.name);
+                        assert.ok(!files.has(target),'the general fixture only tests new-file exports');
+                        value={path:target,exists:false};
+                        break;
+                    }
                     case 'structureExport': {
                         assert.equal(args.source, source);
                         assert.ok(args.name === remoteName || /^stru-([23])\.vasp$/.test(args.name) || /^resume-[123]\.vasp$/.test(args.name));
@@ -742,7 +750,9 @@ async function exercise(cdp, f) {
     if (process.env.RDT_DIRECTORY_SEARCH_ONLY==='1') return require('./directory-search-live.cjs')({cdp,wait,assert,click,sid,screenshot});
     if (process.env.RDT_SELECTION_BOX_HISTORY_ONLY==='1') return require('./selection-box-history-live.cjs')({cdp,wait,nav,assert,button,click,field});
     if (process.env.RDT_SOURCE_FAMILY_HIGHLIGHT_ONLY==='1') return require('./source-family-highlight-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
+    if (process.env.RDT_STRUCTURE_AXIS_ROTATION_ONLY==='1') return require('./structure-axis-rotation-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_MEASUREMENT_SCOPE_ONLY==='1') return require('./measurement-scope-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
+    if (process.env.RDT_STRUCTURE_OVERWRITE_ONLY==='1') return require('./structure-overwrite-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,source,sid,listing,openSource,frame});
     if (process.env.RDT_ATOM_NUMBERS_ONLY==='1') return require('./atom-numbers-live.cjs')({cdp,wait,nav,assert,click,clickText,button,set,field,atomTableTab,setRanges});
     if (process.env.RDT_DYNAMICS_ONLY==='1') return require('./dynamics-review-live.cjs')({cdp,wait,nav,assert,click,button,set,saves});
     if (process.env.RDT_NEW_STRUCTURE_ONLY==='1') return require('./new-structure-live.cjs')({cdp,f,wait,nav,assert,click});
@@ -2168,7 +2178,7 @@ async function exercise(cdp, f) {
         })()`);
         assert.equal(legendAboveCanvas,true,'element legend is expanded above the canvas by default');
         assert.equal(await cdp.eval(field('自定义角度 (°)')+'.value'),'');
-        await set('屏幕旋转轴','2');await set('自定义角度 (°)',10);
+        await set('旋转轴','2');await set('自定义角度 (°)',10);
         const original=await canvasImage();await button('旋转视图');const turned=await canvasImage();
         assert.ok(turned!==original);
         await button('撤销');assert.equal((await canvasImage())===original,true);
@@ -2247,7 +2257,7 @@ async function exercise(cdp, f) {
         assert.equal(await cdp.eval(presetList+'.selectedOptions[0].textContent'),'SrTiO3 system');
 
         await click('.swb-legend > summary');
-        await set('屏幕旋转轴','1');await set('自定义角度 (°)',-7.5);
+        await set('旋转轴','1');await set('自定义角度 (°)',-7.5);
         await cdp.eval('window.rdtLocale.setLanguage("en")');
         const quickKey='rdt.structure.session.v1:'+JSON.stringify([sid,perovskitePath]);
         await button('Save session');
@@ -2271,7 +2281,7 @@ async function exercise(cdp, f) {
         assert.match(await cdp.eval('document.querySelector(".swb-periodic").textContent'),/额外显示 2 个晶胞/);
         assert.equal(await cdp.eval(`document.querySelector('${actions}').open`),true,'older English panel keys reopen in Chinese');
         assert.equal(await cdp.eval('document.querySelector(".swb-view-controls .swb-legend").open'),false,'session restores the legend collapse state at its new location');
-        assert.equal(await cdp.eval(field('屏幕旋转轴')+'.value'),'1');
+        assert.equal(await cdp.eval(field('旋转轴')+'.value'),'1');
         assert.equal(await cdp.eval(field('自定义角度 (°)')+'.valueAsNumber'),10,'a saved angle preset migrates to the field');
         assert.equal(await cdp.eval(field('自定义角度 (°)')+'.closest("[hidden]")===null'),true);
         await button('会话管理');await set('会话名称','显示');await button('保存命名会话');
@@ -2286,7 +2296,7 @@ async function exercise(cdp, f) {
         await load(noCellPath,'extxyz');
         assert.equal(await cdp.eval(field('定向观察')+'.disabled'),true);
         const moleculeView=await canvasImage();
-        await set('屏幕旋转轴','1');await set('自定义角度 (°)',5);await button('旋转视图');
+        await set('旋转轴','1');await set('自定义角度 (°)',5);await button('旋转视图');
         assert.notEqual(await canvasImage(),moleculeView,'numeric rotation works without a cell');
         await button('关闭工作台');
         f.files.set(slabPath,perovskite.replace('1.0\n','1.5\n').replace('1 1 3','1 1 2').replace('0 0.5 0.5\n',''));
@@ -3453,7 +3463,7 @@ async function exercise(cdp, f) {
     await button('接受警告并导出');
     await wait('remote export filename dialog reopened', '!!document.querySelector(".swb-export-dialog[open]")');
     await cdp.eval(`document.querySelector('#structureExportName').value = ${q(remoteName)}`);
-    await clickText('.swb-export-dialog button', '保存新文件');
+    await clickText('.swb-export-dialog button', '继续');
     await wait('remote export completed', 'document.querySelector(".swb-status").textContent.includes("已导出")');
     assert.deepEqual(exports(), [{ server: sid, source, name: remoteName, text: local[0].text }]);
     assert.deepEqual([...f.files], [[source, xdatcar], [lammpsPath, lammpsData], [slabPath, slab], [cifPath, symmetryCif],

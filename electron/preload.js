@@ -26,7 +26,7 @@ contextBridge.exposeInMainWorld('rdtNative', {
     testJobNotice: () => ipcRenderer.invoke('rdt-job-test'),
     setUiScale: percent => ipcRenderer.invoke('rdt-set-ui-scale', percent),
     saveAs: name => ipcRenderer.invoke('rdt-save-as', name),
-    saveStructure: (name, text) => ipcRenderer.invoke('rdt-save-structure', {name, text}),
+    saveStructure: (name, text, options) => ipcRenderer.invoke('rdt-save-structure', {name, text, allowReplace:options?.allowReplace===true}),
     saveStructureBatch: files => ipcRenderer.invoke('rdt-save-structure-batch', files),
     beginStructureBatch: names => ipcRenderer.invoke('rdt-structure-batch-begin', names),
     writeStructureBatchFile: file => ipcRenderer.invoke('rdt-structure-batch-write', file),

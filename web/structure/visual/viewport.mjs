@@ -1395,6 +1395,15 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
       orientation=fromAngles(radial ? Math.atan2(-x,z) : 0,Math.atan2(y,radial));
       fit();
     },
+    rotateAboutStructureAxis(vector,angle) {
+      if (!Array.isArray(vector) || vector.length!==3 || !vector.every(Number.isFinite) || !Number.isFinite(angle) || !angle) return;
+      const scale=Math.max(...vector.map(Math.abs));
+      if (!Number.isFinite(scale) || !scale) return;
+      const scaled=vector.map(n=>n/scale),length=Math.hypot(...scaled);
+      // Projection uses orientation * (point - center). Right multiplication
+      // fixes every point on center + t * vector, even after dragging the view.
+      orientation=compose(orientation,rotation(scaled.map(n=>n/length),angle));schedule();
+    },
     rotateAboutScreenAxis(axisIndex,angle) {
       const axis=IDENTITY[axisIndex];
       if (!axis || !Number.isFinite(angle)) return;

@@ -179,7 +179,8 @@ public final class Bridge {
             case "structureChunk": return structureChunk(p);
             case "structureDigest": return structureDigest(p);
             case "structureClose": return structureClose(p);
-            case "structureExport": return structureExport(p);
+            case "structureExportProbe": return structureExport(p,true);
+            case "structureExport": return structureExport(p,false);
             case "cp2kCheck": return cp2kCheck(p);
             case "analysisRead": return analysisRead(p);
             case "syncPick": {
@@ -934,44 +935,14 @@ public final class Bridge {
         } finally { channel.disconnect(); }
     }
 
-    private Object structureExport(LinkedHashMap<String,Object> p) throws Exception {
-        String srv = Json.opt(p, "server"), source = Json.opt(p, "source"), name = Json.opt(p, "name");
-        String text = Json.opt(p, "text");
-        if (srv.isEmpty() || !source.startsWith("/") || source.indexOf('\0') >= 0 || !validUploadName(name)
-                || name.matches("(?s).*[\\p{Cntrl}].*") || name.getBytes(StandardCharsets.UTF_8).length > 240)
-            throw new IOException("无效的导出文件名或源路径");
-        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
-        if (bytes.length == 0 || bytes.length > STRUCTURE_LIMIT || text.indexOf('\0') >= 0)
-            throw new IOException("导出内容为空、不是文本或超过 64 MiB");
-        int slash = source.lastIndexOf('/');
-        if (name.equals(source.substring(slash + 1))) throw new IOException("不能覆盖源文件，请使用新文件名");
-        String parent = source.substring(0, slash + 1), dest = parent + name;
-        ChannelSftp check = transferChannel(srv);
+    private Object structureExport(LinkedHashMap<String,Object> p, boolean probe) throws Exception {
+        StructureExport request = new StructureExport(p,probe,STRUCTURE_LIMIT);
+        ChannelSftp channel = transferChannel(request.server);
         try {
-            SftpATTRS attrs = check.lstat(sftpLiteral(source));
-            if (!attrs.isReg()) throw new IOException("远程源文件不再是普通文件");
-        } finally { check.disconnect(); }
-        // On OpenSSH the link is atomic and fails if the final name already exists. A
-        // check-then-put or POSIX rename would silently replace a racing writer's file.
-        ChannelSftp channel = transferChannel(srv);
-        String staging = null;
-        try {
-            if (channel.getExtension("hardlink@openssh.com") == null)
-                throw new IOException("此服务器不支持安全的不覆盖导出，请改用「保存到本机」");
-            String dir = parent + ".rdt-structure-" + UUID.randomUUID();
-            channel.mkdir(dir);
-            staging = dir;
-            channel.put(new ByteArrayInputStream(bytes), sftpLiteral(dir + "/content"));
-            channel.hardlink(sftpLiteral(dir + "/content"), sftpLiteral(dest));
-            invalidateListCache(srv);
-            return Json.object().put("path", dest).put("size", bytes.length);
-        } finally {
-            if (staging != null) {
-                try { channel.rm(sftpLiteral(staging + "/content")); } catch (SftpException ignored) {}
-                try { channel.rmdir(sftpLiteral(staging)); } catch (SftpException ignored) {}
-            }
-            channel.disconnect();
-        }
+            JsonObject result = request.execute(channel,TransferChecks.peer(channel));
+            if (!probe) invalidateListCache(request.server);
+            return result;
+        } finally { channel.disconnect(); }
     }
 
     private Object cp2kCheck(LinkedHashMap<String,Object> p) throws Exception {
@@ -1937,6 +1908,21 @@ public final class Bridge {
             this.raw=record.uploadPart();
         }
 
+        // Only confirmed structure replacement opts into this stricter path.
+        // A private target must not become readable through a permissive server umask.
+        private boolean restricted, emptyAtStart;
+        void restrictDirectory() throws SftpException, IOException {
+            restricted = true;
+            if (!channel.lstat(directory).isDir()) throw new IOException("暂存目录不是普通目录。");
+            channel.chmod(0700,directory);
+            SftpATTRS attrs = channel.lstat(directory);
+            if (!attrs.isDir() || (attrs.getPermissions() & 0777) != 0700)
+                throw new IOException("无法确认暂存目录仅本人可读写，未覆盖原文件。");
+            if (remoteAttrsIfPresent(channel,raw) != null) throw new IOException("暂存路径已被占用。");
+            emptyAtStart = true;
+        }
+
+        String stagedPath() { return raw; }
         OutputStream open() throws SftpException { return channel.put(content); }
         boolean verify(long size,String expected,TransferChecks.Progress op)throws Exception{
             SftpATTRS attrs=channel.lstat(content);
@@ -1970,7 +1956,14 @@ public final class Bridge {
         }
 
         @Override public void close() {
-            try { channel.rm(content); } catch (SftpException ignored) {}
+            if (restricted) {
+                // Do not walk through a substituted link or remove a pre-existing file.
+                try { if (!channel.lstat(directory).isDir()) return; }
+                catch (SftpException ignored) { return; }
+            }
+            if (!restricted || emptyAtStart) {
+                try { channel.rm(content); } catch (SftpException ignored) {}
+            }
             try { channel.rmdir(directory); } catch (SftpException ignored) {}
         }
     }

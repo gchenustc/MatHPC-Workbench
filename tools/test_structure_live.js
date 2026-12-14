@@ -752,6 +752,7 @@ async function exercise(cdp, f) {
     if (process.env.RDT_SOURCE_FAMILY_HIGHLIGHT_ONLY==='1') return require('./source-family-highlight-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_SELECTION_VISIBILITY_HISTORY_ONLY==='1') return require('./selection-visibility-history-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_VIEW_CUBE_ONLY==='1') return require('./view-cube-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
+    if (process.env.RDT_STYLE_CUTOFF_ONLY==='1') return require('./style-cutoff-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field});
     if (process.env.RDT_STRUCTURE_RECOVERY_ONLY==='1') return require('./structure-recovery-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,source,sid,listing,openSource,frame});
     if (process.env.RDT_DIRECTED_VIEWS_ONLY==='1') return require('./directed-views-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_STRUCTURE_AXIS_ROTATION_ONLY==='1') return require('./structure-axis-rotation-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});

@@ -49,7 +49,7 @@ import {mountPowderXrd} from './powder-xrd-panel.mjs';
 import {mountDopingPanel} from './doping-panel.mjs';
 import {mountOpacityEditor,readOpacityOverrides} from './opacity-controls.mjs';
 import {mountElementColor} from './element-color.mjs';
-import {mountStylePresets,styleFamily,atomLayoutKey} from './style-presets.mjs';
+import {mountStylePresets,styleFamily,atomLayoutKey,styleCutoffUnits,readStyleCutoffs} from './style-presets.mjs';
 import {createPeriodicVisibility,remapPeriodicOverrides,visibilityAtomKey} from './periodic-visibility.mjs';
 
 const AXES = ['X', 'Y', 'Z'];
@@ -4382,7 +4382,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     }
     delete state.appearance.wrap;
     const {fixedLayer,...appearance}=state.appearance;
-    return {display:{appearance,fields:readSessionFields(basicDisplayFields)}};
+    return {display:{appearance,fields:readSessionFields(basicDisplayFields)},
+      bondCutoffs:{units:styleCutoffUnits(frame),uniform:uniformCutoff[unitKey()],pairs:[...cutoffs()]}};
   }
   function applyStyle({kind,style}) {
     const frame=active(), system=kind==='system';
@@ -4395,7 +4396,17 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (system && !compatible && state.illustration) state.illustration={...state.illustration,items:
       state.illustration.items?.filter?.(item=>item?.points?.every?.(p=>!p?.key))||[]};
     if (compatible && Array.isArray(state.colors)) state.colors=state.colors.map(record=>({...record,ordinal:draftView ? draft.ordinal : ordinal}));
+    const profile=!system && readStyleCutoffs(style.bondCutoffs,frame);
+    if (profile && (uniformCutoff[unitKey()]!==profile.uniform || cutoffs().size!==profile.pairs.size ||
+        [...profile.pairs].some(([pair,value])=>cutoffs().get(pair)!==value))) {
+      before.visibility=visibilityState();
+      const key=unitKey();
+      uniformCutoff[key]=profile.uniform;
+      cutoffByUnits[key]=profile.pairs;
+      bondCache={};
+    }
     applyDisplay(state);
+    if (!system && before.visibility) renderCutoff('uniform');
     if (system) {
       const visibility=style.visibility;
       const current=visibilityState();
@@ -4411,6 +4422,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     lastDisplay=displayState();
     if (before.camera || before.visibility || JSON.stringify(before.display)!==JSON.stringify(lastDisplay))
       recordHistory({...before,label:'应用样式'});
+    if (!system && style.bondCutoffs && !profile) return '已应用基础外观。成键阈值因单位不匹配或数据无效而保留原值。';
     return system && !compatible ? '已应用体系样式。逐原子、逐键和保留对象需要相同的原子编号与顺序。' : '已应用所选样式。';
   }
   function visibilityState() {

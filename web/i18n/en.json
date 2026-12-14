@@ -1,5 +1,8 @@
 {
   "strings": {
+    "基础样式保存外观和成键截断；仅在长度单位相同时应用成键截断。体系样式还保存晶胞外原子样式、镜像设置和当前视角（旋转、缩放、平移）。": "A basic style saves appearance and bond cutoffs. Cutoffs apply only when length units match. A system style also saves outside-cell atom styles, periodic images, and rotation, zoom, and pan.",
+    "基础样式（含成键阈值）": "Basic style (with bond cutoffs)",
+    "已应用基础外观。成键阈值因单位不匹配或数据无效而保留原值。": "Applied basic appearance. Bond cutoffs were kept because the units do not match or the saved values are invalid.",
     "选区": "Selection",
     "恢复失败：未收到恢复结果。": "Restore failed: No restore result was returned.",
     "恢复本机上一版": "Restore previous local version",

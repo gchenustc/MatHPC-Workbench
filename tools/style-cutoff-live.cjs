@@ -1,0 +1,62 @@
+'use strict';
+module.exports=async ({cdp,wait,nav,assert,button,click,clickText,set,field})=>{
+    await wait('homepage','!!document.querySelector("#downloadsHome")');
+    await nav('文件');
+    await cdp.eval(`(async()=>{
+        const {mountWorkbench}=await import('/structure/workbench.mjs');
+        const host=document.createElement('div');document.querySelector('#app').replaceChildren(host);
+        const atoms=[{id:1,element:'Si',position:[0,0,0]},{id:2,element:'O',position:[1.9,0,0]}];
+        fixture.styleAtoms=atoms;fixture.styleOriginal=JSON.stringify(atoms);
+        fixture.openCutoff=units=>{
+            fixture.closeCutoff?.();
+            fixture.closeCutoff=mountWorkbench(host,{path:'cutoffs.xyz',sessionKey:'cutoff-'+units,
+                source:{format:'xyz',count:1,getFrame:async()=>({atoms,units,cell:null})},onClose(){}});
+        };
+        fixture.openCutoff('angstrom');
+    })()`);
+    const tab=()=>clickText('.swb [role=tab]','显示');
+    const open=async tool=>{await tab();await click('.swb-task-option[data-work-tool='+tool+']');};
+    const ready=()=>wait('structure frame','document.querySelector(".swb-frame-label")?.textContent.includes("2 个原子")');
+    const read=label=>cdp.eval(field(label)+'.valueAsNumber');
+    async function configure(global,pair) {
+        await open('cutoff');
+        await set('统一成键截断',global);await button('应用统一截断');
+        await set('元素 A','O');await set('元素 B','Si');
+        await set('距离上限',pair);await button('应用截断');
+    }
+    async function expect(global,pair) {
+        await open('cutoff');
+        await set('元素 A','O');await set('元素 B','Si');
+        assert.equal(await read('统一成键截断'),global);
+        assert.equal(await read('距离上限'),pair);
+    }
+    await ready();await configure(2.7,0);
+    await open('presets');await set('样式名称','Saved basic cutoff');await button('保存样式');
+    const storage="rdt.structure.style-presets.v1";
+    const preset=await cdp.eval(`JSON.parse(localStorage.getItem(${JSON.stringify(storage)}))[0]`);
+    assert.equal(preset.kind,'basic');
+    assert.deepEqual(preset.style.bondCutoffs,{units:'angstrom',uniform:2.7,pairs:[['O–Si',0]]});
+    await configure(3.2,2.5);
+    await open('presets');await button('应用样式');
+    const bondCount=()=>cdp.eval('document.querySelector(".swb-bond-status").textContent');
+    await expect(2.7,0);assert.match(await bondCount(),/^0 个推断键/);
+    await button('撤销');await expect(3.2,2.5);assert.match(await bondCount(),/^1 个推断键/);
+    await button('重做');await expect(2.7,0);assert.match(await bondCount(),/^0 个推断键/);
+    await configure(4,3.5);
+    await cdp.eval(`(()=>{
+        const key=${JSON.stringify(storage)};
+        const [saved]=JSON.parse(localStorage.getItem(key));
+        const style={...saved.style};delete style.bondCutoffs;
+        localStorage.setItem(key,JSON.stringify([saved,{...saved,style,id:'legacy-basic',name:'Legacy basic'}]));
+    })()`);
+    await open('presets');
+    await set('已保存样式','legacy-basic');await button('应用样式');
+    await expect(4,3.5);
+    await cdp.eval("fixture.openCutoff('native')");
+    await ready();await configure(5,4.5);await open('presets');
+    await set('已保存样式',preset.id);await button('应用样式');
+    assert.match(await cdp.eval('document.querySelector(".swb-style-presets [role=status]").textContent'),/单位不匹配/);
+    await expect(5,4.5);
+    assert.equal(await cdp.eval('JSON.stringify(fixture.styleAtoms)===fixture.styleOriginal'),true);
+    console.log('PASS basic style: uniform and zero pair cutoff, undo/redo, legacy preset, and incompatible units');
+};

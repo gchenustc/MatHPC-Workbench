@@ -1,4 +1,23 @@
 import {knownPeriodicAxes} from './geometry-edit.mjs';
+import {isAngstrom} from './periodic-distance.mjs';
+
+export function styleCutoffUnits(frame) {
+  return isAngstrom(frame) ? 'angstrom' : 'native:'+(frame?.units ?? '');
+}
+
+// A basic preset is reusable across materials, but not across different
+// length units. Old presets have no profile and must not reset cutoffs.
+export function readStyleCutoffs(profile,frame) {
+  if (!profile || profile.units!==styleCutoffUnits(frame) ||
+      !Number.isFinite(profile.uniform) || profile.uniform<0 || !Array.isArray(profile.pairs)) return;
+  const pairs=new Map();
+  for (const pair of profile.pairs) {
+    if (!Array.isArray(pair) || pair.length!==2 || typeof pair[0]!=='string' ||
+        !pair[0].includes('–') || !Number.isFinite(pair[1]) || pair[1]<0) return;
+    pairs.set(pair[0],pair[1]);
+  }
+  return {uniform:profile.uniform,pairs};
+}
 
 const storageKey='rdt.structure.style-presets.v1';
 
@@ -53,7 +72,7 @@ export function mountStylePresets({doc,el,button,field,input,choices,onSubmit,he
   const status=el('p','swb-hint');status.setAttribute('role','status');
   const scope=el('p','swb-hint');
   const title=el('summary','','样式预设');
-  help.add(title,'基础样式可用于任意结构。体系样式还保存成键、晶胞外原子样式、镜像设置和当前视角（旋转、缩放、平移）。');
+  help.add(title,'基础样式保存外观和成键截断；仅在长度单位相同时应用成键截断。体系样式还保存晶胞外原子样式、镜像设置和当前视角（旋转、缩放、平移）。');
   panel.append(title,form,confirmation,actions,scope,status);
   function rows() {
     try {
@@ -65,7 +84,7 @@ export function mountStylePresets({doc,el,button,field,input,choices,onSubmit,he
   function availability() {save.disabled=replace.disabled=!ready();activate.disabled=!ready() || !list.value;remove.disabled=!list.value;}
   function describe() {
     const row=selected();
-    scope.textContent=!row ? '' : row.kind==='basic' ? '基础样式' : row.style.view ? '体系样式（含视角）' : '体系样式（旧预设，未保存视角）';
+    scope.textContent=!row ? '' : row.kind==='basic' ? (row.style.bondCutoffs ? '基础样式（含成键阈值）' : '基础样式') : row.style.view ? '体系样式（含视角）' : '体系样式（旧预设，未保存视角）';
   }
   function refresh(id=list.value) {
     const data=rows();

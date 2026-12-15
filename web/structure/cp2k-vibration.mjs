@@ -76,7 +76,7 @@ export function joinVibrationData(molden,groups) {
   const same=groups.filter(rows=>rows.length===molden.rows.length &&
     rows.every((row,i)=>Math.abs(row.frequency-molden.rows[i].frequency)<=.08));
   if (same.length!==1) throw Error('日志和 Molden 未找到唯一、完整的频率序列匹配。');
-  return {...molden,rows:molden.rows.map((row,i)=>({...same[0][i],...row,
+  return {...molden,logSegment:groups.indexOf(same[0])+1,rows:molden.rows.map((row,i)=>({...same[0][i],...row,
     intensity:same[0][i].intensity ?? row.intensity,intensityUnit:same[0][i].intensityUnit ?? row.intensityUnit}))};
 }
 
@@ -87,8 +87,9 @@ export function displacedVibration(frame,mode,amplitude,phase) {
     position:atom.position.map((value,j)=>value+ratio*mode.vectors[i][j])}))};
 }
 
-export function vibrationDat(rows,source,withIr) {
+export function vibrationDat(rows,source,withIr,logSegment) {
   return ['# CP2K vibration · source '+source.replace(/[\r\n\t]+/g,' '),
+    ...(Number.isSafeInteger(logSegment)&&logSegment>0 ? ['# log_segment '+logSegment] : []),
     'mode\tfrequency_cm^-1\timaginary\tir_intensity\tintensity_unit\treduced_mass_au\tforce_constant_au',
     ...rows.map(row=>[row.id,row.frequency,Number(row.frequency<0),withIr ? row.intensity : '',
       withIr ? row.intensityUnit : '',row.mass,row.forceConstant].join('\t')),''].join('\n');

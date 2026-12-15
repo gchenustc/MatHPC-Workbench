@@ -1,3 +1,4 @@
+import {requireCp2kOccupancy} from './site-occupancy.mjs';
 import {readCp2kInput,exportCp2kPair} from './cp2k-input.mjs';
 import {cp2kArchivePath,cp2kCollectiveText} from './cp2k-workflows.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
@@ -318,6 +319,7 @@ function indexedReferences(index) {
 export async function stageCp2kGeometry({project,index,system,frame,baseline,read,options,groups=[],fixedGroups=[],collective=[]}) {
   if (!index.systems.includes(system)) throw Error('请选择要更新的 SUBSYS。');
   if (!frame?.atoms?.length || frame.units && frame.units!=='angstrom') throw Error('请选择长度单位明确的结构。');
+  if (options.coordinates) requireCp2kOccupancy(frame);
   const writeFixed=options.fixed || fixedGroups.length;
   if (!options.coordinates && !options.cell && !writeFixed && !groups.length && !collective.length && !options.projectName)
     throw Error('请选择要更新的内容。');

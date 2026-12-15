@@ -462,6 +462,8 @@ In **Local**, start with structures and trajectories, calculation results, input
 
 If a trajectory opens before any frame has been indexed, the first complete frame appears as soon as it is available. Dragging the slider back to the displayed frame cancels a pending jump. If a link is invalid in a newly opened workbench, the warning remains visible and the first readable frame opens.
 
+**Reopening a local structure.** In the desktop app, opening the same path within the same local file selection retries a failed load. You can also click **Read structure again** on the error page. If a working copy is open, the app checks the source SHA-256 without replacing your edits. If the file changed or cannot be verified, save your changes separately, close the child window and reopen the file. This check runs only on reopening, not in the background or for remote, linked or live trajectories.
+
 **Reopening exports.** A recognized structure extension takes precedence over the original filename prefix. For example, `XDATCAR-1.vasp` opens as POSCAR and `POSCAR.xyz` as XYZ. Names without a recognized structure extension, such as `XDATCAR.large` or `dump.production`, keep their usual interpretation. The same extension rule applies when comparing the previous local version. A name does not validate the contents or expand overwrite permissions. Decompress archives first.
 
 **Start at the canvas**
@@ -787,6 +789,8 @@ Restoring a session clears unconfirmed single-frame and batch export previews. P
 
 **PDB.** Export uses standard right-handed cell axes. Even with a left-handed source cell, the transformation can rotate and translate a molecule but does not mirror it. Compare distances and handedness rather than individual coordinate columns. If rounding collapses the cell or obscures nearby sites, use ExtXYZ or, where suitable, CIF. When a site has competing alternate-location labels, the reader chooses by occupancy. Supercell copies sharing the retained label stay distinct. Supercells copy only explicit `CONECT` links, matching endpoints by minimum image because the records lack image indices. Cutting a slab removes links across the cut. Bonds inferred for display are not written automatically.
 
+**Partial occupancy.** If the reader finds a site that is not fully occupied, build an ordered, fully occupied structure before generating a CP2K coordinate fragment or complete input, or syncing coordinates to a project. For CP2K PDB files, check whether `CHARGE_OCCUP` put charge in the occupancy column. Choose PDB to retain occupancies for the selected sites. Workbench XYZ and extended XYZ exports omit occupancy and write one whole atom per site. You can cancel at the warning for a single frame, a batch or event frames. Earlier writes remain in place.
+
 **LAMMPS data** keeps numeric type identifiers. `Masses` and `Atom Type Labels` require complete per-type sections, so check the export review and supply any required masses in the LAMMPS input. If the two printed bounds of an axis coincide, increase the number of decimal places and export again. [LAMMPS data format](https://docs.lammps.org/read_data.html)
 
 1. Check the current-frame export source, atom count, and supercell dimensions. Choose a format, coordinate decimal precision, and destination.
@@ -802,6 +806,8 @@ Restoring a session clears unconfirmed single-frame and batch export previews. P
 6. The prefix stru yields names such as stru-1.vasp.
 7. Review the names, conflict behavior, and destination before starting.
 8. A new local batch that writes no files because it was canceled, skipped every output or failed entirely does not replace an earlier valid audit record.
+
+**Remote batches.** A new plan replaces the previous checkpoint only after its first successful write. Canceling, skipping all files, failing to list a directory or failing the first write preserves the old checkpoint. If none exists, an initial failure can still leave a new plan to resume.
 
 **Resume an interrupted batch.** Resume requires a single supported trajectory of at most 64 MiB with a full-file SHA-256 recorded at opening. The digest, size, modification time, format and column mapping must still match the original record. For older records without a digest, oversized files or inputs with an external structure or supplementary cell, start a new batch. Existing local outputs can still be audited. The checks do not lock the source throughout export. Do not modify it while files are being written.
 
@@ -889,6 +895,8 @@ Open **Analysis** and use **Choose analysis by purpose** to jump to a group. Che
 ### 3.1 MSD, unwrapping, drift correction, and diffusion
 
 [Check MD equilibration](#equilibration) · [Identify bond events](#bond-events)
+
+**Check atom identity.** Do not mix explicit atom IDs with generated row numbers in an event scan, a migration path for selected atoms or a two-frame displacement comparison. Analyze ranges separately or supply stable IDs. If no frame has IDs, verify the elements and order. Migration paths check the frame used for selection, the start frame and all frames actually read. Use stride 1 to detect brief changes between samples.
 
 **Select one run at a time.** MSD and migration paths cannot cross known run boundaries or a repeated or decreasing source step or timestamp. Narrow the frame range and unwrap each run separately. Switching to frame intervals does not remove these boundaries. If no source clock or run information is available, check for restarts yourself.
 
@@ -1294,6 +1302,8 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 3. In vibration analysis, select a frequency, mode, or IR curve and animate displacement.
 4. Export signed frequencies and available printed intensities.
 
+Changing either the Molden or frequency log path clears the plot and animation and disables DAT/PNG export until you read again. Switching log segments recalculates the modes and imaginary frequencies; confirm the IR settings again. The app combines files only if exactly one segment has a complete frequency list of the same length as Molden’s, with each pair differing by at most 0.08 cm⁻¹. Otherwise it prefers valid Molden data. If one file is empty, a warning identifies the single usable source. No usable data means no plot. The DAT identifies the sources used and, for a log, its 1-based `log_segment`.
+
 ![NEB paths, vibrations, and IR spectra, figure 1](images/57-neb-en.png)
 
 ![NEB paths, vibrations, and IR spectra, figure 2](images/59-vibrations-en.png)
@@ -1682,6 +1692,8 @@ Select **Plotted columns** or **All columns in segment**, then click **Export .d
    If a prerequisite fails a preview or pre-submit check, a required output is missing or scheduler evidence is unavailable, the list, counts and receipts update. Blocked dependents are unchecked; independent ready branches remain available. After fixing the issue, choose **Recheck after repair** or **Check progress**, then select, preview and confirm again. There is no automatic submission or rollback of jobs already sent.
 
 **Reset step record** and **Confirm link** after verifying job ownership change only the target step’s local receipt. Other steps’ edits remain drafts. Discarding drafts on reload does not undo a confirmed receipt action. If another window changed the record, reload and verify it. **Preview submission** still saves the current plan, without automatically resubmitting jobs.
+
+During submission or an update for the same server and root, other windows cannot save a workflow (including before preview), reset a receipt or confirm a link. Rejected actions are not queued or retried. Reload when the operation finishes and check the scheduler manually if the outcome is uncertain. Cross-window protection requires Web Locks and the same origin. Without Web Locks it covers only one renderer. It does not lock other devices or the remote directory.
 
 When switching roots, choose **Cancel** at the discard prompt to keep the original root, unsaved edits and receipts. After editing a saved workflow’s path, choose **Load root**. Receipt actions apply only to the loaded root.
 

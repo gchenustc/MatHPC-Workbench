@@ -5,7 +5,7 @@ import {createLammpsTimeline} from '../web/structure/lammps-timeline.mjs';
 import {computeMsd} from '../web/structure/msd.mjs';
 import {trajectoryEvents} from '../web/structure/trajectory-events.mjs';
 import {applyLammpsSettings} from '../web/structure/lammps-settings.mjs';
-import {computePaths} from '../web/structure/particle-analysis.mjs';
+import {computePaths,atomDisplacements} from '../web/structure/particle-analysis.mjs';
 import {hydrogenBondStats,hydrogenDefaults,hydrogenBondsDat} from '../web/structure/hydrogen-bonds.mjs';
 
 const trajectory=[9,9.5,.5,1];
@@ -51,7 +51,7 @@ test('stride cannot bridge an unsampled reset even when endpoint clocks are incr
         const history=await occupancy(source,{stride:3});
         assert.deepEqual(history.histories.map(r=>[r.frame,r.segment]),[[1,1],[4,2]]);
         assert.equal(history.occupancy[0].longest,1);
-        await assert.rejects(computePaths(source,{...path,coordinates:'raw',stride:3}),/同一运行段/);
+        await assert.rejects(computePaths(source,{...path,explicit:source===lammps,coordinates:'raw',stride:3}),/同一运行段/);
     }
 });
 
@@ -62,7 +62,7 @@ test('large sparse ranges use compact index including ties; unindexed gaps fail 
     const source={count:end+1,getFrame:i=>{
         sampled.push(i);return {...lammps.getFrame(0),step:i,time:i};
     },...index.snapshot()};
-    const settings={end,stride:5000};
+    const settings={end,stride:5000,explicit:true};
     assert.deepEqual(source.getLammpsSegments()[0].continuityBreaks,[33000]);
     const history=await occupancy(source,settings);
     assert.equal(history.occupancy[0].longest,7);
@@ -143,3 +143,42 @@ test('H-bond checks cover frames already read for continuity and do not force a 
     await hydrogenBondStats(read,hydrogenDefaults,{...range,stride:3,segments:source.getLammpsSegments()});
     assert.deepEqual(reads,[0,3]);
 });
+
+// Same file-row order and coordinates throughout. LAMMPS frames containing
+// explicit IDs are sorted by ID on import; row numbers must never be joined to
+// them, even if both O atoms have the same label. Synthetic, not a simulation.
+const identitySeries=flags=>parseStructure('ITEM: UNITS\nmetal\n'+flags.map((flag,i)=>
+    'ITEM: TIMESTEP\n'+i+'\nITEM: NUMBER OF ATOMS\n3\nITEM: BOX BOUNDS pp pp pp\n0 10\n0 10\n0 10\nITEM: ATOMS '+
+    (flag?'id element x y z\n3 O 4 0 0\n2 H 1 0 0\n1 O 0 0 0\n':'element x y z\nO 4 0 0\nH 1 0 0\nO 0 0 0\n')).join(''),'lammps-dump');
+const oxygenPath={...path,items:[{id:'1',index:0,element:'O'}]};
+
+for(const explicit of [false,true]){
+    test('cannot mix row numbers and explicit IDs, starting with '+(explicit?'IDs':'rows'),async()=>{
+        const source=identitySeries([explicit,explicit,!explicit,!explicit]);
+        const first=source.getFrame(0),last=source.getFrame(3);
+        assert.equal(first.atoms[0].position[0],explicit?0:4);
+        assert.equal(last.atoms[0].position[0],explicit?4:0);
+        assert.deepEqual(first.atoms.map(a=>a.element),last.atoms.map(a=>a.element));
+        await assert.rejects(distances(source),/第 3 帧.*显式原子 ID.*行号/);
+        await assert.rejects(computePaths(source,{...oxygenPath,explicit}),/第 3 帧.*显式原子 ID.*行号/);
+        // The selection itself can have been created outside the requested range.
+        await assert.rejects(computePaths(source,{...oxygenPath,explicit,start:2}),/第 3 帧.*显式原子 ID.*行号/);
+        assert.throws(()=>atomDisplacements(first,last,{assumeOrder:true,reference:3}),/第 4 帧.*显式原子 ID.*行号/);
+        assert.throws(()=>atomDisplacements(first,last,{assumeOrder:true}),/显式原子 ID.*行号/);
+        for(const start of [0,2]){
+            const window={start,end:start+1},frame=source.getFrame(start),next=source.getFrame(start+1);
+            const events=await distances(source,window);
+            assert.deepEqual(events.events,[]);
+            const x=frame.explicitIds?0:4;
+            assert.deepEqual(events.rows.map(row=>row.value),[Math.abs(x-1),Math.abs(x-1)]);
+            const local=await computePaths(source,{...oxygenPath,...window,explicit:!!frame.explicitIds});
+            assert.deepEqual([...local.tracks[0].points],[x,0,0,x,0,0]);
+            assert.deepEqual([...atomDisplacements(frame,next,{assumeOrder:true}).values],[0,0,0]);
+            if(!frame.explicitIds){
+                await assert.rejects(distances(source,{...window,assumeOrder:false}),/顺序一致/);
+                await assert.rejects(computePaths(source,{...oxygenPath,...window,assumeOrder:false}),/顺序始终一致/);
+                assert.throws(()=>atomDisplacements(frame,next),/顺序始终一致/);
+            }
+        }
+    });
+}

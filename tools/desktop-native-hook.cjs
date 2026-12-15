@@ -34,6 +34,7 @@ module.exports=function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,
     assert.ok(Number.isSafeInteger(port)&&port>1024&&port<=65535&&![18763,18764].includes(port));
     const origin='http://127.0.0.1:'+port+'/',childURL=origin+'?structureWindow=1';
     const source=path.join(scratchDir,'input',sourceName);
+    const reopenFile=path.join(scratchDir,'input','Cu-reopen.vasp');
     const marker='Cu-QA-'+token.slice(0,10);
     const report={phase,token,pid:process.pid,steps:[],pickCount:0,saves:[],ok:false};
     let main,child,expectedDialog,finished=false,stage='startup',timer;
@@ -87,12 +88,14 @@ module.exports=function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,
     }
     dialog.showErrorBox=()=>finish({qaReason:'startup error dialog blocked'});
     dialog.showOpenDialog=async(owner,opts)=>{
-        if(phase!==1||owner!==main||!checked(owner,origin)||expectedDialog!=='pick'||
-            !opts?.properties?.includes('openFile')||opts.properties.includes('openDirectory')||report.pickCount)
+        const first=report.pickCount===0;
+        if(phase!==1||owner!==main||!checked(owner,origin)||expectedDialog!==(first?'pick':'reopen')||
+            !opts?.properties?.includes('openFile')||opts.properties.includes('openDirectory')||report.pickCount>=3)
             return pickerMismatch();
         expectedDialog=null;report.pickCount++;
-        guard(source,path.join(scratchDir,'input',sourceName));
-        return {canceled:false,filePaths:[source]};
+        const picked=first?source:reopenFile;
+        guard(picked,path.join(scratchDir,'input',first?sourceName:'Cu-reopen.vasp'));
+        return {canceled:false,filePaths:[picked]};
     };
     dialog.showSaveDialog=async(owner,opts)=>{
         const planned=expectedDialog;
@@ -242,7 +245,8 @@ module.exports=function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,
         await until('return home',()=>evaluate(main,()=>!!document.querySelector('#downloadsHome')));
     }
 
-    async function openRecipe(){
+    async function pickRecipe(kind){
+        const count=report.pickCount;
         stage='Ctrl+K';
         assert.equal(main.isVisible(),false);
         await evaluate(main,()=>{
@@ -257,17 +261,22 @@ module.exports=function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,
             const option=document.querySelector('#quickOptions .rdt-quick-item[aria-selected=true] strong');
             return /建模配方|Modeling recipes/i.test(option?.textContent||'');
         }));
-        assert.equal(report.pickCount,0);
-        expectedDialog='pick';
+        assert.equal(report.pickCount,count);
+        expectedDialog=kind;
         await evaluate(main,()=>{
             document.querySelector('.rdt-quick[open] input').dispatchEvent(
                 new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true,cancelable:true}));
         });
+        await until('local picker answered',()=>report.pickCount===count+1);
         child=await until('detached BrowserWindow',()=>BrowserWindow.getAllWindows().find(w=>
             w!==main&&checked(w,childURL)),22000);
-        assert.equal(report.pickCount,1);
+        assert.equal(report.pickCount,count+1);
         assert.notEqual(main.id,child.id);
         assert.notEqual(main.webContents.id,child.webContents.id);
+        assert.equal(child.isVisible(),false);
+    }
+    async function openRecipe(){
+        await pickRecipe('pick');
         await visible(child,'.swb-model-recipes[open].is-current-task [data-action=run-recipe]');
         stage='detached context verification';
         assert.equal(child.isVisible(),false);
@@ -306,6 +315,67 @@ module.exports=function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,
         }
         child.close();
         await until('child closed',()=>child.isDestroyed());
+    }
+    async function reopenSource(){
+        stage='retry incomplete local structure without closing';
+        const original=fs.readFileSync(source,'utf8');
+        const partial=original.split('\n').slice(0,9).join('\n')+'\n';
+        assert.ok(original.startsWith(partial)&&partial.length<original.length);
+        fs.writeFileSync(reopenFile,partial,{flag:'wx'});
+        guard(reopenFile,reopenFile);
+        await pickRecipe('reopen');
+        await visible(child,'#structureRetry');
+        const prior=child;
+        const again=async()=>{
+            await click(main,'.local-row .local-name');
+            await visible(main,'#localFiles');
+        };
+        fs.appendFileSync(reopenFile,original.slice(partial.length));
+        await again();
+        await visible(child,'.swb canvas');
+        const inspect=()=>evaluate(child,()=>{
+            const current=structureSession?.unmount?.currentFrame?.();
+            const notice=document.querySelector('#localStructureRevision');
+            return {count:current?.atoms.length,element:current?.atoms[0]?.element,a:current?.cell?.[0]?.[0],
+                notice:notice?.getClientRects().length?notice.dataset.state:null,unchanged:window.qaReadFrame===current};
+        });
+        await until('Cu appears after retry',async()=> (await inspect()).element==='Cu');
+        assert.ok(await evaluate(child,()=>{
+            window.qaReadFrame=structureSession.unmount.currentFrame();
+            return window.qaReadFrame.atoms.length===4;
+        }));
+        assert.equal(BrowserWindow.getAllWindows().length,2);
+        report.steps.push('failed-detached-read-retried');
+        stage='same-sized replacement keeps the old local workbench';
+        const before=fs.statSync(reopenFile);
+        const revision=original.replaceAll('Cu','Ag').replaceAll('3.6','4.0');
+        assert.equal(Buffer.byteLength(revision),before.size);
+        fs.writeFileSync(reopenFile,revision);
+        fs.utimesSync(reopenFile,before.atime,before.mtime);
+        await pickRecipe('reopen');
+        assert.equal(child,prior);
+        await until('detect local Ag file without changing Cu canvas',async()=> (await inspect()).notice==='changed');
+        assert.deepEqual(await inspect(),{count:4,element:'Cu',a:3.6,notice:'changed',unchanged:true});
+        assert.equal(BrowserWindow.getAllWindows().length,2);
+        report.steps.push('local-change-protected-working-copy');
+        fs.writeFileSync(reopenFile,original);
+        await again();
+        await until('original content reused without warning',async()=> (await inspect()).notice===null);
+        assert.deepEqual(await inspect(),{count:4,element:'Cu',a:3.6,notice:null,unchanged:true});
+        child.close();
+        await until('previous child closed',()=>prior.isDestroyed());
+        fs.writeFileSync(reopenFile,revision);
+        await again();
+        child=await until('new child for revised Ag input',()=>BrowserWindow.getAllWindows()
+            .find(win=>win!==main&&checked(win,childURL)),22000);
+        assert.notEqual(child,prior);
+        await visible(child,'.swb canvas');
+        await until('reopen actual Ag file after close',async()=> (await inspect()).element==='Ag');
+        assert.deepEqual(await inspect(),{count:4,element:'Ag',a:4,notice:null,unchanged:false});
+        assert.equal(fs.readFileSync(reopenFile,'utf8'),revision);
+        child.close();
+        await until('reopened child closed',()=>child.isDestroyed());
+        report.steps.push('same-bytes-reused-and-fresh-after-close');
     }
     async function draft(){
         const editor='.rs-reaction-energy[open] ',item=k=>editor+'[data-rs=custom-'+k+']';
@@ -384,7 +454,7 @@ module.exports=function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,
         report.steps.push('owned-main-empty-servers');
         if(process.env.MATHPC_QA_DRAFT_ONLY!=='1'){
             await inspectRuntime();
-            if(phase===1)await openRecipe();
+            if(phase===1){await openRecipe();await reopenSource();}
         }
         await draft();
         main.webContents.session.flushStorageData();

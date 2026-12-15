@@ -240,3 +240,25 @@ test('Log refresh around CRLF, multi-line and YAML boundaries is equivalent to a
     await fs.writeFile(file,'#'.repeat(4*1048576+1)+'\n');
     await assert.rejects(readLammpsLog(options),/单行过长/);
 });
+test('local reopen compares complete original bytes even at equal size and mtime',async t=>{
+    const {dir,rpc,server}=await demo(t);
+    const file=path.join(dir,'Cu.vasp');
+    const text='Cu FCC\r\n1\r\n3 0 0\r\n0 3 0\r\n0 0 3\r\nCu\r\n1\r\nDirect\r\n0 0 0\r\n';
+    // Include a BOM and enough harmless trailing whitespace to span two reads.
+    const bytes=Buffer.from('\ufeff'+text+' '.repeat(1024*1024));
+    const payload={server,path:'/Cu.vasp'};
+    const stamp=new Date(1700000000000);
+    await fs.writeFile(file,bytes);await fs.utimes(file,stamp,stamp);
+    const regular=await rpc('structureRead',payload);
+    assert.equal(regular.localSha256,undefined);
+    const first=await rpc('structureRead',{...payload,localReopen:true});
+    assert.equal(first.localSha256,createHash('sha256').update(bytes).digest('hex'));
+    const {compareLocalInput}=await import('../web/structure/local-reopen.mjs');
+    const baseline={...payload,size:first.size,hash:first.localSha256};
+    assert.equal(await compareLocalInput(baseline,rpc),'same');
+    const other=Buffer.from(bytes.toString().replaceAll('Cu','Ag'));
+    await fs.writeFile(file,other);await fs.utimes(file,stamp,stamp);
+    const updated=await rpc('structureRead',payload);
+    assert.equal(updated.size,first.size);assert.equal(updated.mtime,first.mtime);
+    assert.equal(await compareLocalInput(baseline,rpc),'changed');
+});

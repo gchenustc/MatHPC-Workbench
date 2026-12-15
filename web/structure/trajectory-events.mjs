@@ -2,7 +2,7 @@ import {sub,knownPeriodicAxes,nearestImageSolver,imagesWithinSolver} from './vis
 import {trajectoryClock,scanRunBoundaries,reachedDwell} from './trajectory-clock.mjs';
 import {coordinationLimit,insideDistanceBand} from './periodic-distance.mjs';
 import {scanInput} from './trajectory-scan-input.mjs';
-import {periodicAxisGuard} from './trajectory-continuity.mjs';
+import {periodicAxisGuard,requireIdentityMode} from './trajectory-continuity.mjs';
 
 const finite=Number.isFinite;
 const counts={distance:2,angle:3,coordination:1,transfer:3};
@@ -31,6 +31,7 @@ export async function trajectoryEvents(read,settings,{signal,onProgress,segments
       if (identity.some(atom=>!atom)) throw Error('首帧找不到指定的原子编号。');
       if (kind==='transfer' && identity[1].element!=='H') throw Error('质子转移按供体、H、受体的顺序指定原子。');
     }
+    requireIdentityMode(reference.explicitIds,frame,index);
     if (!frame.explicitIds && !assumeOrder) throw Error('轨迹无显式原子 ID，请确认各帧的原子顺序一致。');
     if (!frame.explicitIds && (frame.atoms.length!==reference.atoms.length ||
         frame.atoms.some((atom,i)=>atom.element!==reference.atoms[i].element || atom.label!==reference.atoms[i].label)))

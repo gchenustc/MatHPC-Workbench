@@ -1,3 +1,4 @@
+import {requireCp2kOccupancy} from './site-occupancy.mjs';
 import {cellFromParameters} from './vasp.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
 import {elementStyle} from './visual/elements.mjs';
@@ -377,6 +378,7 @@ export function useCp2kXyzCell(frame,{matchedCell,initialCell}={}) {
 
 export function exportCp2kPair(frame,{precision,constraintBasis,includeCell=true,includeFixed=true,includeKinds=false,scaled=false}={}) {
   if (!frame?.atoms?.length || frame.units && frame.units!=='angstrom') throw Error('CP2K 导出需要长度单位明确的结构。');
+  requireCp2kOccupancy(frame);
   const n=decimalFormatter(precision);
   let transform;
   if (scaled) {

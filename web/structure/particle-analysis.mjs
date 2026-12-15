@@ -1,5 +1,5 @@
 import {add,sub,norm,knownPeriodicAxes,nearestImageSolver,imagesWithinSolver,nearbyPairs} from './visual/bonds.mjs';
-import {continuityPlan} from './trajectory-continuity.mjs';
+import {continuityPlan,requireIdentityMode} from './trajectory-continuity.mjs';
 import {coordinationLimit} from './periodic-distance.mjs';
 
 const pause = () => new Promise(resolve => setTimeout(resolve,0));
@@ -71,7 +71,8 @@ function matchById(reference,frame,order) {
     return (_atom,i) => i;
 }
 
-export function atomDisplacements(frame,reference,{coordinates = 'auto',assumeOrder = false} = {}) {
+export function atomDisplacements(frame,reference,{coordinates = 'auto',assumeOrder = false,reference:referenceIndex} = {}) {
+    requireIdentityMode(frame.explicitIds,reference,referenceIndex);
     const mode = positionMode(reference,coordinates);
     validateCoordinates(reference,frame,mode,coordinates);
     const getReference = matchById(frame,reference,assumeOrder);
@@ -143,7 +144,7 @@ export async function computePaths(source,settings,{signal,progress} = {}) {
         throw Error('从第 '+(start+1)+' 帧追踪需要原子 ID。若各帧的原子行顺序始终一致，请勾选确认。');
     signal?.throwIfAborted();
     const reference = await source.getFrame(start);
-    if (explicit && !reference.explicitIds) throw Error('参考帧缺少显式原子 ID。');
+    requireIdentityMode(explicit,reference,start);
     const indexes = explicit ? keys(reference.atoms) : null;
     if (indexes && indexes.size !== reference.atoms.length) throw Error('参考帧存在重复的原子 ID。');
     let mode;
@@ -169,7 +170,8 @@ export async function computePaths(source,settings,{signal,progress} = {}) {
         continuity.requireContinuous(frame,index);
         try { validateCoordinates(reference,frame,mode,settings.coordinates); }
         catch (error) { throw Error('第 '+(index+1)+' 帧 · '+error.message); }
-        if (explicit && !frame.explicitIds || !explicit && frame.atoms.length !== reference.atoms.length)
+        requireIdentityMode(explicit,frame,index);
+        if (!explicit && frame.atoms.length !== reference.atoms.length)
             throw Error('第 '+(index+1)+' 帧的原子 ID 或数量发生变化。');
         const byId = explicit && keys(frame.atoms);
         if (byId && byId.size !== frame.atoms.length) throw Error('第 '+(index+1)+' 帧存在重复原子 ID。');

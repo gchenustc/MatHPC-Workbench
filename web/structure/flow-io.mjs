@@ -178,6 +178,26 @@ async function watch(api,plan,node,job){
         return true;
     }catch{return false;}
 }
+// A pending scheduler reply owns the version of the saved graph, not
+// just one step. Never queue an old dialog's edit behind that reply.
+const writing=new Set();
+async function withFlowWrite(api,plan,signal,write){
+    const key=savedFlowKey(api.server,plan.root);
+    signal?.throwIfAborted();
+    // Always return a promise, including when a synchronous storage check throws.
+    if(globalThis.navigator?.locks)return navigator.locks.request(key,{ifAvailable:true},async lock=>{
+        signal?.throwIfAborted();
+        if(!lock)flowError('busy');
+        return write();
+    });
+    // Without Web Locks, protect at least the dialogs in this renderer.
+    if(writing.has(key))flowError('busy');
+    writing.add(key);
+    try{return await write();}finally{writing.delete(key);}
+}
+export function saveFlow(api,plan,signal){
+    return withFlowWrite(api,plan,signal,()=>storeFlow(api.storage,api.server,plan));
+}
 export async function submitFlow(api,plan,prepared,signal,report=()=>{},onEvidence){
     const start=async()=>{
         const {storage,server}=api;
@@ -217,8 +237,7 @@ export async function submitFlow(api,plan,prepared,signal,report=()=>{},onEviden
             report(node,job,ok);
         }
     };
-    if(globalThis.navigator?.locks)return navigator.locks.request(savedFlowKey(api.server,plan.root),{signal},start);
-    return start();
+    return withFlowWrite(api,plan,signal,start);
 }
 // Compare submission, not execution start: queue time can be much longer than this window.
 const receiptWindow=120000;
@@ -253,7 +272,10 @@ function storeReceipt(api,plan,node,next){
     apply(plan);
     plan.version=saved.version;
 }
-export async function associateFlow(api,plan,node,job,signal,review){
+export function associateFlow(api,plan,node,job,signal,review){
+    return withFlowWrite(api,plan,signal,()=>linkReceipt(api,plan,node,job,signal,review));
+}
+async function linkReceipt(api,plan,node,job,signal,review){
     const r=plan.receipts[node.id];
     const checked=await reviewFlowReceipt(api,plan,node,job,signal);
     if(checked.issue)flowError(checked.issue);
@@ -267,6 +289,6 @@ export async function associateFlow(api,plan,node,job,signal,review){
     storeReceipt(api,plan,node,{...r,uncertain:false,job,match});
     await watch(api,plan,node,job);
 }
-export function resetReceipt(api,plan,node){
-    storeReceipt(api,plan,node);
+export function resetReceipt(api,plan,node,signal){
+    return withFlowWrite(api,plan,signal,()=>storeReceipt(api,plan,node));
 }

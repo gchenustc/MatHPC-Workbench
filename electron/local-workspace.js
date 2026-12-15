@@ -138,14 +138,15 @@ function createLocalWorkspace() {
             if (range && (![length,offset].every(Number.isSafeInteger) || offset<0 || length<1 ||
                 offset+length>expected.size || !digest && length>block)) throw Error('无效的结构文件读取区间');
             if (!range && length>64*block) throw Error('单结构文本读取上限为 64 MiB。请用轨迹或日志分析打开大文件。');
-            const hash=digest && createHash('sha256');
+            const revision=action==='structureRead' && args.localReopen===true;
+            const hash=(digest || revision) && createHash('sha256');
             const bytes=Buffer.alloc(digest ? Math.min(length,block) : length);
             for (let read=0;read<length;) {
                 const {bytesRead}=await file.read(bytes,digest ? 0 : read,Math.min(length-read,block),offset+read);
                 if (!bytesRead) throw Error(changed);
                 if (hash) {
-                    if (!sources.has(source)) throw Error(missing);
-                    hash.update(bytes.subarray(0,bytesRead));
+                    if (digest && !sources.has(source)) throw Error(missing);
+                    hash.update(bytes.subarray(digest ? 0 : read,digest ? bytesRead : read+bytesRead));
                 }
                 read+=bytesRead;
             }
@@ -157,7 +158,8 @@ function createLocalWorkspace() {
                 if(rooms.get(server)!==room)throw Error(missing);
                 return previewPage(bytes,offset,info);
             }
-            return {text:new TextDecoder().decode(bytes,{stream:length<size}),size,mtime,truncated:length<size};
+            return {text:new TextDecoder().decode(bytes,{stream:length<size}),size,mtime,truncated:length<size,
+                ...(revision ? {localSha256:hash.digest('hex')} : {})};
         } finally {await file.close();}
     }
     return {select,read,release,discard};

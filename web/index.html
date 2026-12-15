@@ -2644,11 +2644,43 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
     $('#structureBack').textContent = detachedStructure ? '关闭工作台' : '‹ 返回目录';
     $('#structurePath').textContent = p;
     $('#structureBack').onclick = leaveStructure;
+    let reopen,opened;
     try {
         const dump=format==='lammps-dump';
+        if (detachedStructure && isLocalWorkspace(id) && !reference && (!focus || focus.kind==='catalog') &&
+            !dump && format!=='xdatcar' && format!=='cp2k-pdb') {
+            // A second open can arrive even while the original parser is loading.
+            let queued;
+            session.reopenLocal=next=>{queued={next};};
+            const {watchLocalReopen,compareLocalInput}=await import('/structure/local-reopen.mjs');
+            if (!isActive()) return;
+            let notice;
+            reopen=watchLocalReopen({
+                active:isActive,
+                retry:next=>void openStructure(id,p,format,reference,next,preferredMappings),
+                check:()=>compareLocalInput(opened,rpc,signal),
+                reveal:next=>session.unmount?.revealFeature?.(next.featureId),
+                show:state=>{
+                    if (state==='same') {notice?.remove();return;}
+                    if (!notice) {
+                        notice=document.createElement('div');
+                        notice.id='localStructureRevision';
+                        notice.setAttribute('role','alert');
+                        notice.style.cssText='color:var(--warn);font-size:13px;font-weight:600;line-height:1.4';
+                    }
+                    notice.dataset.state=state;
+                    notice.textContent=state==='checking' ? '正在核对重新选择的本机文件，当前工作副本保持不变。'
+                        : state==='changed' ? '本机文件已变化。当前窗口仍用旧副本，请先另存所需修改，再关闭此窗口并重新打开文件。'
+                        : '无法核对本机文件。已保留当前副本，请先另存所需修改，再关闭此窗口并重新打开文件。';
+                    if (!notice.isConnected) ($('#app .swb-workspace-top') || $('#app')).prepend(notice);
+                }
+            });
+            session.reopenLocal=reopen.request;
+            if (queued) reopen.request(queued.next);
+        }
         const lammpsState=dump ? await import('/structure/lammps-session.mjs') : null;
         const dumpMappings=dump ? preferredMappings ?? lammpsState.readLammpsPreference(localStorage,'columns',id,p) ?? [] : undefined;
-        const payload = {server: id, path: p,...(dump && {lammpsLive:true})};
+        const payload = {server: id, path: p,...(dump && {lammpsLive:true}),...(reopen && {localReopen:true})};
         const supportsStream = canStreamStructure(format);
         structureTaskApi ||= import('/structure/task-ledger.mjs');
         const [{mountWorkbench}, reply] = await Promise.all([
@@ -2691,7 +2723,9 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
             releaseScientificSource(staged?.owner.sourceToken);
             current=staged=null;
         };
-        const inputText=streaming ? null : reply.text ?? (await rpc('structureRead', payload, signal)).text;
+        const input=streaming ? null : reply.text!=null ? reply : await rpc('structureRead',payload,signal);
+        const inputText=input?.text;
+        if (reopen && input) opened={server:id,path:p,size:input.size,hash:input.localSha256};
         const source = streaming
             ? await parser.request('openStream', {size:reply.size,mtime:reply.mtime,format,reference,cacheKey,followable,requireTerminatedDump:linkedLammpsDump,
                 recoverDumpPrefix:dump,dumpMappings,
@@ -2868,7 +2902,7 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
         source.trackNetwork=run=>trackStructureTask(session,'结构网络与演化',run);
         events.remember({type:'structure'});
         // The native window may have been focused again while companions loaded.
-        const initialFocus=waitingFocus || focus;waitingFocus=undefined;
+        const initialFocus=waitingFocus || (reopen?.pending() ? undefined : focus);waitingFocus=undefined;
         session.linkedOutcar=initialFocus?.path;
         session.unmount = mountWorkbench(workbench, {path:p,source,offline:isLocalWorkspace(id),sessionKey:JSON.stringify([id,p]),onClose:leaveStructure,
             onCaseTimeline:()=>openCaseTimeline(id,parent(p),{name:basename(p)}),
@@ -2921,6 +2955,7 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
                     report(done,total); data.onProgress?.(done,total,written);
                 }}))});
         app.replaceChildren(workbench);
+        reopen?.settle(streaming ? 'stream' : 'mounted');
     } catch (e) {
         if (structureSession !== session || page !== 'structure') return;
         session.stop?.();
@@ -2928,6 +2963,13 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
         const raw = document.createElement('button'); raw.textContent = '用原有文本阅读器打开';
         raw.onclick = () => task(() => loadFile(id, p));
         $('#structureStatus').after(raw);
+        if (reopen) {
+            const retry=document.createElement('button');
+            retry.id='structureRetry';retry.textContent='重新读取结构';
+            retry.onclick=()=>reopen.request(focus);
+            raw.before(retry);
+            reopen.settle('failed');
+        }
         if (format==='lammps-dump' && e.dumpColumns) {
             const map=document.createElement('button');map.textContent='映射 LAMMPS dump 列';
             map.onclick=()=>task(async ()=>{
@@ -6537,6 +6579,11 @@ task(async () => {
             disposeStructurePage();
         });
         window.rdtNative.onScientificFocus?.(target=>{
+            if (target.kind==='local-reopen') {
+                if (structureSession?.reopenLocal) { structureSession.reopenLocal(target.focus); return; }
+                if (!target.focus) return;
+                target=target.focus;
+            }
             if (target.kind==='catalog' && structureSession?.unmount?.revealFeature) {
                 structureSession.unmount.revealFeature(target.featureId);
             } else if (target.kind==='frame' && structureSession?.unmount?.focusFrame) {

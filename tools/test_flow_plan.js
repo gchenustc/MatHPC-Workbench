@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {orderedPlan,initialFlow,reviewOutcome,flowStates,storeFlow,loadFlow,savedFlowKey,flowDirectives,flowJob} from '../web/structure/flow-plan.mjs';
-import {prepareFlow,submitFlow,checkFlow,reviewFlowReceipt,associateFlow,resetReceipt} from '../web/structure/flow-io.mjs';
+import {prepareFlow,saveFlow,submitFlow,checkFlow,reviewFlowReceipt,associateFlow,resetReceipt} from '../web/structure/flow-io.mjs';
 
 const signal=new AbortController().signal;
 function mock(){
@@ -76,7 +76,7 @@ test('unchanged output cannot pass, changed ancestor invalidates reviewed child 
     await assert.rejects(submitFlow(api,plan,next,signal),/changed/);
     contents.set('/qa/relax/OUTCAR','QA finished');
     await submitFlow(api,plan,next,signal);assert.equal(jobs.length,3);
-    assert.throws(()=>resetReceipt(api,plan,plan.nodes[0]),/downstream/);
+    await assert.rejects(resetReceipt(api,plan,plan.nodes[0]),/downstream/);
 });
 test('recheck after repair verifies products, markers and ancestors again, without dispatching',async()=>{
     const {api,plan,contents,jobs}=mock();plan.nodes[0].products='CONTCAR';
@@ -108,7 +108,7 @@ test('linking or resetting one receipt keeps unrelated edits in the draft and al
         const before=read();
         const [parent,draft]=plan.nodes;
         draft.script='draft-never-reviewed.sh';draft.title='Unsaved title';
-        if(action==='reset')resetReceipt(api,plan,parent);
+        if(action==='reset')await resetReceipt(api,plan,parent);
         else{
             const result=await reviewFlowReceipt(api,plan,parent,'988',signal);
             await associateFlow(api,plan,parent,'988',signal,result);
@@ -159,6 +159,50 @@ test('receipt edits refuse a newer workflow version and leave a draft intact on 
         assert.deepEqual(plan.receipts,before.receipts);
         assert.equal(plan.nodes[1].title,'Draft');
         assert.equal(plan.version,before.version);
+        assert.equal(jobs.length,1);
+    }
+});
+test('a second workflow view cannot edit a receipt awaiting its submission reply',async()=>{
+    for(const ambiguous of [false,true]){
+        const {api,plan,jobs}=mock(),rpc=api.rpc;
+        const read=()=>loadFlow(api.storage,api.server,plan.root);
+        const sent=Promise.withResolvers(),reply=Promise.withResolvers();
+        api.ambiguous=ambiguous;
+        api.rpc=async(...args)=>{
+            const response=await rpc(...args);
+            if(args[0]==='submitJob'){sent.resolve();await reply.promise;}
+            return response;
+        };
+        storeFlow(api.storage,api.server,plan);
+        const preview=await prepareFlow(api,plan,['relax'],signal);
+        const sending=submitFlow(api,plan,preview,signal);
+        await sent.promise;
+        const other=read(),node=other.nodes[0],snapshot=read();
+        assert.equal(other.receipts.relax.uncertain,true);
+        try{
+            await assert.rejects(resetReceipt(api,other,node,signal),/busy/);
+            await assert.rejects(saveFlow(api,other,signal),/busy/);
+            await assert.rejects(submitFlow(api,other,preview,signal),/busy/);
+            const review=await reviewFlowReceipt(api,other,node,'988',signal);
+            await assert.rejects(associateFlow(api,other,node,'988',signal,review),/busy/);
+            const elsewhere=initialFlow('/another');
+            await saveFlow(api,elsewhere,signal);
+            assert.deepEqual(loadFlow(api.storage,api.server,elsewhere.root),elsewhere);
+            await saveFlow({...api,server:'other'},initialFlow(plan.root),signal);
+            assert.equal(loadFlow(api.storage,'other',plan.root).version,1);
+            assert.deepEqual(other,snapshot);assert.deepEqual(read(),snapshot);
+        }finally{reply.resolve();await sending.catch(()=>{});}
+        if(ambiguous){
+            await assert.rejects(sending,/uncertain/);
+            assert.deepEqual(read(),snapshot);
+            await resetReceipt(api,other,node);
+            assert.equal(flowStates(read()).get('relax').state,'ready');
+        }else{
+            await sending;
+            assert.equal(read().receipts.relax.job,'712');
+            await assert.rejects(resetReceipt(api,other,node,signal),/replaced/);
+            assert.equal(read().receipts.relax.job,'712');
+        }
         assert.equal(jobs.length,1);
     }
 });

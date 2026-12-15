@@ -26,7 +26,11 @@ module.exports=async ctx=>{
             if(action==='structureStat')return {size:qa.files[basename(data.path)].length,mtime:5,source:'fake'};
             if(action==='structureChunk')return {bytes:new TextEncoder().encode(qa.files[basename(data.path)].slice(data.offset,data.offset+data.length))};
             if(action==='structureClose')return {};
-            if(action==='submitJob'){qa.jobs.push(data);return {text:'Submitted batch job '+(1140+qa.jobs.length)};}
+            if(action==='submitJob'){
+                qa.jobs.push(data);
+                if(qa.jobs.length===1)await new Promise(resolve=>qa.releaseSubmit=resolve);
+                return {text:'Submitted batch job '+(1140+qa.jobs.length)};
+            }
             if(action==='jobDetail'){
                 if(qa.disconnect)throw Error('Connection reset');
                 return {text:'JobId=1141 JobState=RUNNING NumCPUs=8'};
@@ -60,7 +64,55 @@ module.exports=async ctx=>{
         assert.equal(await exec(()=>document.querySelector('[data-rs=flow-submit]').disabled),true);
         await fit('.sc-flow-review');await screenshot('flow-review-zh','.sc-flow-review',true);
         await field('flow-consent',true);await tap('submit');
+        // A second workflow view shares the same origin and localStorage.
+        // Saving, linking, resetting and preview's implicit save must not
+        // advance its version while the first submission is awaiting a reply.
+        await wait('mock submission held','!!runQA.releaseSubmit');
+        const pendingRecord=await exec(async sid=>{
+            const {showFlow}=await import('./structure/flow-view.mjs');
+            const frame=document.createElement('iframe');document.body.append(frame);
+            const key='mathpc.flow.1:'+JSON.stringify([sid,'/flow']);
+            const storage=frame.contentWindow.localStorage;
+            const raw=storage.getItem(key),receipt=JSON.parse(raw).receipts.relax;
+            runQA.identity={directory:'/flow/relax',submittedAt:receipt.at};
+            frame.contentWindow.confirm=()=>{runQA.confirmed=true;return true;};
+            const panel=showFlow(frame.contentDocument,{server:sid,folder:'/flow',title:'QA',storage,
+                active:()=>true,rpc,join:(a,b)=>a+'/'+b});
+            runQA.contender={frame,key,control:id=>panel.querySelector('[data-rs=flow-'+id+']')};
+            return raw;
+        },sid);
+        assert.equal(JSON.parse(pendingRecord).receipts.relax.uncertain,true);
+        const otherAction=async(id,expected)=>{
+            assert.equal(await exec(id=>{
+                const button=runQA.contender.control(id);
+                if(!button||button.disabled||button.closest('[inert]'))return false;
+                button.click();return true;
+            },id),true,id);
+            await wait('second view '+id,'!runQA.contender.control("refresh").disabled');
+            assert.match(await exec(()=>runQA.contender.control('status').innerText),expected);
+        };
+        const busy=async id=>{
+            await otherAction(id,/正在提交或更新/);
+            assert.equal(await exec(()=>localStorage.getItem(runQA.contender.key)),pendingRecord);
+        };
+        await busy('save');await busy('reset');
+        assert.equal(await exec(()=>runQA.confirmed),true);
+        await exec(()=>{runQA.contender.control('jobid').value='1155';});
+        await otherAction('verify',/目录和提交时间相符/);
+        await busy('associate');
+        await exec(()=>{
+            const c=runQA.contender.control;
+            c('step-static').click();c('need-relax').click();c('tick-static').click();
+        });
+        await busy('preview');
+        await exec(()=>{runQA.contender.control('step-relax').click();runQA.releaseSubmit();});
         await wait('mock dispatch','document.querySelector("[data-rs=flow-status]").textContent.includes("1141")');
+        await otherAction('reset',/其他窗口已修改流程/);
+        assert.equal(await exec(()=>{
+            const {key,frame}=runQA.contender;
+            frame.remove();delete runQA.contender;delete runQA.identity;
+            return JSON.parse(localStorage.getItem(key)).receipts.relax.job;
+        }),'1141');
         assert.equal(await exec(()=>runQA.jobs[0].directory),'/flow/relax');
         await exec(()=>runQA.outputs['/flow/relax']={CONTCAR:'demo'});
         await tap('refresh');await wait('logs checked','!document.querySelector("[data-rs=flow-refresh]").disabled');

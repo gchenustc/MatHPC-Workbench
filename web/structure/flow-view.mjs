@@ -1,7 +1,7 @@
 import {researchUI,setNote,resultLabels,convergenceText} from './research-ui.mjs';
 import {vaspDuplicateReview} from './vasp-duplicate-view.mjs';
-import {initialFlow,nodeSpec,validRoot,flowStates,flowPath,flowDirectives,storeFlow,loadFlow,flowDirectories,orderedPlan,flowEngines,gates} from './flow-plan.mjs';
-import {checkFlow,prepareFlow,submitFlow,reviewFlowReceipt,associateFlow,resetReceipt} from './flow-io.mjs';
+import {initialFlow,nodeSpec,validRoot,flowStates,flowPath,flowDirectives,loadFlow,flowDirectories,orderedPlan,flowEngines,gates} from './flow-plan.mjs';
+import {checkFlow,saveFlow,prepareFlow,submitFlow,reviewFlowReceipt,associateFlow,resetReceipt} from './flow-io.mjs';
 
 export function showFlow(doc,api,scheduler='slurm'){
     const {tr,text,win,el,ref,btn,field,row,select,input,dialog}=researchUI(doc);
@@ -37,6 +37,7 @@ export function showFlow(doc,api,scheduler='slurm'){
         identityFolder:tr('作业目录不匹配，未放行。','Working directory does not match. Blocked.'),
         identityTime:tr('提交时间不匹配，未放行。','Submission time does not match. Blocked.'),
         replaced:tr('其他窗口已修改流程，请重新载入。','Workflow changed in another window. Reload first.'),
+        busy:tr('此流程正在提交或更新，未执行本次操作。请稍后重新载入。','This workflow is being submitted or updated. Action not performed. Reload when finished.'),
         downstream:tr('后续步骤已有回执，不能移除这条依赖。','A dependent step already has a receipt.')
     };
     const goals={job:tr('仅调度器成功','Scheduler success only'),end:tr('程序正常结束','Normal program exit'),
@@ -56,8 +57,8 @@ export function showFlow(doc,api,scheduler='slurm'){
     const summary=el('span','rs-sub'),banner=el('div','fw-banner');
     const add=btn(tr('添加步骤','Add step'),'flow-add',addStep,'plain');
     const grid=el('div','fw-grid');
-    const persist=btn(tr('保存流程','Save plan'),'flow-save',()=>run(async()=>{
-        save();msg(tr('已保存至本机。脚本和日志仍在服务器。','Saved locally. Scripts and logs remain on the server.'));
+    const persist=btn(tr('保存流程','Save plan'),'flow-save',()=>run(async signal=>{
+        await save(signal);msg(tr('已保存至本机。脚本和日志仍在服务器。','Saved locally. Scripts and logs remain on the server.'));
     }),'plain');
     const refresh=btn(tr('核对进度','Check progress'),'flow-refresh',()=>run(check),'plain');
     const preview=btn(tr('预览提交','Preview submission'),'flow-preview',()=>run(prepare));
@@ -149,8 +150,8 @@ export function showFlow(doc,api,scheduler='slurm'){
         if(root.value.trim()!==plan.root)throw Error(label.root);
         return orderedPlan(plan);
     };
-    function save(){
-        verify();storeFlow(api.storage,api.server,plan);dirty=false;links();
+    async function save(signal){
+        verify();await saveFlow(api,plan,signal);dirty=false;links();
     }
     function change(rebuild=false){
         dirty=true;evidence={};msg('');
@@ -286,9 +287,9 @@ export function showFlow(doc,api,scheduler='slurm'){
             commands.append(btn(tr('修复后复核','Recheck after repair'),'flow-recheck',()=>run(check),'plain'));
         }
         if(r.uncertain||['stopped','failed','cancelled','timeout','memory','incomplete','problem','electronic','ionic','stale','spliced','ended'].includes(state)){
-            commands.append(btn(tr('重置此步记录','Reset step record'),'flow-reset',()=>run(async()=>{
+            commands.append(btn(tr('重置此步记录','Reset step record'),'flow-reset',()=>run(async signal=>{
                 if(!win.confirm(tr('请先确认调度器中没有正在排队或运行的同名任务。仅移除本机回执，不会取消远程作业。再次提交会启动新作业。','Verify no matching job is queued or running. This removes only the local receipt. It cannot cancel a remote job. Another submission starts a new job.')))return;
-                resetReceipt(api,plan,n);render();msg(tr('已重置本机记录。','Local receipt reset.'));
+                await resetReceipt(api,plan,n,signal);render();msg(tr('已重置本机记录。','Local receipt reset.'));
             }),'plain'));
         }
         box.append(commands);edit.append(box);
@@ -305,7 +306,7 @@ export function showFlow(doc,api,scheduler='slurm'){
         const states=flowStates(plan,evidence);
         const ids=plan.nodes.filter(n=>states.get(n.id)?.state==='ready'&&selected.has(n.id)).map(n=>n.id);
         if(!ids.length)return msg(label.selection,true);
-        if(!plan.version||dirty)save();
+        if(!plan.version||dirty)await save(signal);
         const data=await prepareFlow(api,plan,ids,signal,
             n=>msg(tr('核对脚本与依赖 ','Verifying scripts and dependencies · ')+n.title),observeDependencies(signal));
         if(!panel.open||signal.aborted)return;

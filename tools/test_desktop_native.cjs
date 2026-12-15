@@ -40,7 +40,7 @@ function checkSource(root){
     assert.equal(fs.readdirSync(data).length,0,'Refusing a nonempty runtime profile');
     assert.ok(!fs.existsSync(path.join(root,'resources','app.asar')),'Unexpected second application');
     for(const name of ['electron/main.js','electron/preload.js','electron/local-workspace.js','electron/runtime-evidence.js',
-        'web/structure/handoff-audit-view.mjs','web/structure/reaction-free-energy-view.mjs',
+        'web/structure/local-reopen.mjs','web/structure/handoff-audit-view.mjs','web/structure/reaction-free-energy-view.mjs',
         'web/index.html','web/structure/model-recipes-panel.mjs','web/structure/model-recipes.mjs']){
         const packaged=path.join(name.startsWith('web/')?runtime:app,name);
         real(packaged);
@@ -135,7 +135,9 @@ async function runPhase({qa,scratchDir,packageDir,phase,token,draftOnly}){
     }
     if(phase===1&&!draftOnly){
         assert.ok(report.steps.includes('ctrl-k-detached-recipes'));
-        assert.equal(report.pickCount,1);
+        for(const step of ['failed-detached-read-retried','local-change-protected-working-copy',
+            'same-bytes-reused-and-fresh-after-close'])assert.ok(report.steps.includes(step),step);
+        assert.equal(report.pickCount,3);
         assert.deepEqual(report.saves,['model-recipe.zip','model-recipes.zip'].flatMap(name=>[{name,cancel:true},{name,cancel:false}]));
     }else{
         assert.equal(report.pickCount,0);assert.deepEqual(report.saves,[]);

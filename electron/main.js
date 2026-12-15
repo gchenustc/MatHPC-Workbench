@@ -489,7 +489,12 @@ async function openStructureWindow(ev,payload) {
             (context.focus?.fingerprint!==focus.fingerprint || context.focus?.mappingKey!==focus.mappingKey)) continue;
         if (context.win.isMinimized()) context.win.restore();
         context.win.show(); context.win.focus();
-        if (focus) context.win.webContents.send('rdt-scientific-focus',focus);
+        if (mode==='structure' && server.startsWith('local:') && isAppFrame(ev) &&
+            (!context.focus || context.focus.kind==='catalog') && (!focus || focus.kind==='catalog')) {
+            // Before the first context handshake there is no listener yet.
+            if (!context.received) context.focus=focus;
+            else context.win.webContents.send('rdt-scientific-focus',{kind:'local-reopen',focus});
+        } else if (focus) context.win.webContents.send('rdt-scientific-focus',focus);
         return true;
     }
     const display = displayForContents(ev.sender);
@@ -705,6 +710,7 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('rdt-open-structure-window',openStructureWindow);
     ipcMain.handle('rdt-structure-window-context',ev => {
         const context = structureContext(ev);
+        if (context) context.received=true;
         return context ? {server:context.server,path:context.path,...(context.mode!=='structure' ? {mode:context.mode} : {}),
             ...(context.focus ? {focus:context.focus} : {})} : null;
     });

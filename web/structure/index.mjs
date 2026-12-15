@@ -1,4 +1,5 @@
 import {parseVasp, parseCif, writePoscar, writeCif} from './vasp.mjs';
+import {nonUnitOccupancy,xyzOccupancyWarning} from './site-occupancy.mjs';
 import * as md from './md.mjs';
 import {parsePdb,writePdb,pdbSerials} from './pdb.mjs';
 import {cp2kInitialSource,exportCp2kPair,readCp2kInput} from './cp2k-input.mjs';
@@ -67,6 +68,7 @@ export function exportStructure(frame,format,{constraintBasis,precision,allowCon
     if (targetBasis && atoms.some(a => a.movable != null) && atoms.some(a => a.movable == null)) {
         warnings.add('目标格式需要为每个原子写入固定标志；没有记录约束的原子会被写为可移动。');
     }
+    if ((format==='xyz' || format==='extxyz') && atoms.some(nonUnitOccupancy)) warnings.add(xyzOccupancyWarning);
     if (format === 'xyz') {
         if (frame.cell || frame.pbc?.some(Boolean)) warnings.add('普通 XYZ 不保存晶胞、原点和周期边界。');
         if (constrained) warnings.add('普通 XYZ 不保存固定约束。');

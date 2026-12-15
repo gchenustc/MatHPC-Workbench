@@ -1,6 +1,7 @@
 import {mountIllustrations} from './illustration-tools.mjs';
 import {restrictLayer} from './visual/section.mjs';
 import {exportStructure, exportWorkbenchStructure, canWriteLammps} from './index.mjs';
+import {xyzOccupancyWarning} from './site-occupancy.mjs';
 import {structureNotice} from './structure-notices.mjs';
 import {mountLammpsSettings, applyLammpsSettings, isLammpsMetadataWarning} from './lammps-settings.mjs';
 import {collectSparseBonds,bondImagePlacement, imageAtomShown, mountViewport, PRIMARY_IMAGE} from './visual/viewport.mjs';
@@ -1758,13 +1759,21 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       stopPlayback();return loadFrame(index,++frameRequest,undefined,{showSource:true});
     },save:onExportAnalysis,saveFrames:onExport && (async (samples,clock)=>{
       const records=[];
+      let losesOccupancy=false;
       for (const {index,segment,time} of samples) {
         const frame=await readAdjustedFrame(index);
-        const {text}=exportStructure(frame,'xyz',{allowConstraintLoss:true});
+        const {text,warnings}=exportStructure(frame,'xyz',{allowConstraintLoss:true});
+        if (warnings.includes(xyzOccupancyWarning)) losesOccupancy=true;
         const rows=text.trimEnd().split('\n');
         rows[1]='Frame='+String(index+1)+(Number.isSafeInteger(frame.step) ? ' Step='+frame.step : '')+
           ' Segment='+segment+(clock==='frame' ? '' : ' Time_fs='+time)+(frame.title ? ' '+rows[1] : '');
         records.push(rows.join('\n')+'\n');
+      }
+      if (disposed) return {cancelled:true};
+      if (losesOccupancy) {
+        const question=englishAudit() ? (win.rdtLocale?.text?.(xyzOccupancyWarning) ?? xyzOccupancyWarning)+' Export the event frames anyway?'
+          : xyzOccupancyWarning+' 仍要导出事件前后结构吗？';
+        if (!win.confirm(question)) return {cancelled:true};
       }
       return onExport({text:records.join(''),destination:'local',extension:'.xyz',suffix:'event'});
     })});
@@ -5156,7 +5165,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       const result = cached && entry.index === cached.index ? cached.result : await convertedBatchFrame(entry.index,plan);
       const extra = warningText(result.warnings).filter(note => !warnings.has(note));
       if (extra.length) {
-        const question = '第 '+(entry.index+1)+' 帧有额外的转换警告\n\n'+extra.join('\n')+'\n\n继续导出？';
+        const question = englishAudit() && extra.includes(xyzOccupancyWarning)
+          ? 'Additional conversion warnings for frame '+(entry.index+1)+'\n\n'+extra.map(note=>win.rdtLocale?.text?.(note) ?? note).join('\n')+'\n\nContinue exporting?'
+          : '第 '+(entry.index+1)+' 帧有额外的转换警告\n\n'+extra.join('\n')+'\n\n继续导出？';
         if (!win.confirm(question)) throw new DOMException('用户结束了批次。','AbortError');
         extra.forEach(note => warnings.add(note));
       }
@@ -5186,7 +5197,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       await verifyBatchSource(plan,source,job.signal);
       job.signal.throwIfAborted();
       batchJob=null;
-      await writeBatch(batchPayload(plan,entries));
+      await writeBatch(batchPayload(plan,entries),{resuming:true});
     } catch (error) {
       if (!disposed) batchOutput.textContent=job.signal.aborted ? '批量导出已停止。' : errorText(error);
     } finally {
@@ -5245,12 +5256,13 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     }
     if (!signal.aborted && batchPending && batchReview.hidden) await writeBatch(batchPending);
   }
-  async function writeBatch(payload) {
+  async function writeBatch(payload,{resuming=false}={}) {
     if (batchWriting || disposed) return;
     clearBatchReview(); clearAudit(); batchWriting = true;
     const {signal} = batchJob = new AbortController();
     const {plan,repair} = payload;
-    const newLocal=plan.destination==='local' && !plan.directory && !repair;
+    const newBatch=!resuming && !repair;
+    let awaitingListing=newBatch && plan.destination==='remote';
     async function verifyBeforeWriting() {
       signal.throwIfAborted();
       if (sourceFileChanged || plan.fingerprint!==source.fingerprint) throw Error(auditSourceError);
@@ -5264,6 +5276,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       changes=[];
     }
     async function savePlan(directory,directoryId) {
+      awaitingListing=false;
       if (plan.destination==='local' && plan.directory && !sameBatchDirectory(plan,{directory,directoryId}))
         throw Error(auditFolderError);
       if (repair) {
@@ -5272,13 +5285,13 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         signal.throwIfAborted();
         return; // Filling never replaces or downgrades the original receipts.
       }
-      if (directory || plan.destination==='local') await verifyBeforeWriting();
+      await verifyBeforeWriting();
       if (plan.directory && directory && (plan.destination === 'local'
         ? plan.directory.replace(/\\/g,'/').toLowerCase() !== directory.replace(/\\/g,'/').toLowerCase()
         : plan.directory !== directory)) throw Error('请选回上次的目标目录：'+plan.directory);
       if (directory) plan.directory = directory;
       if (directoryId) plan.directoryId=directoryId;
-      if (!batchJournal || !plan.fingerprint || newLocal) return;
+      if (!batchJournal || !plan.fingerprint || newBatch) return;
       await startJournal();
     }
     async function checkpoint() {
@@ -5290,15 +5303,14 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     batchStop.hidden = false; renderNav();
     batchOutput.textContent = '正在检查目标目录 · '+payload.entries.length+' 个结构文件';
     try {
-      if (plan.destination === 'remote') await savePlan();
       const outcome = await onExportBatch({...payload,signal,onDestination:savePlan,onOutcome:async result => {
         const proof=payload.pending.get(result.name);
         payload.pending.delete(result.name);
-        if (!journalFailed && (journalReady || (newLocal && plan.directory && batchJournal && plan.fingerprint))) {
+        if (!journalFailed && (journalReady || (newBatch && plan.directory && batchJournal && plan.fingerprint))) {
           changes.push(result.status==='written' && proof ? {...result,...proof} : result);
-          // Picking a directory does not commit a new local batch. Keep the
-          // last receipts until the first write, including any leading skips
-          // or failures in that same transaction. Cancellation may write none.
+          // Neither a remote listing nor a local picker commits a new batch.
+          // The first write commits the plan and any leading skips or failures
+          // in one transaction. A zero-write attempt must not replace a prior job.
           if (!journalReady) {
             if (result.status!=='written') return;
             await startJournal();
@@ -5322,9 +5334,14 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       reportLines.value = [...written.map(name => '成功\t'+name),...skipped.map(name => '跳过同名\t'+name),
         ...failed.map(({name,error}) => '失败\t'+name+'\t'+error)].join('\n');
       batchReport.hidden = !reportLines.value;
-    } catch (error) { if (!disposed) batchOutput.textContent = signal.aborted ? '批量导出已停止。' : errorText(error); }
-    finally {
-      if (newLocal && !journalReady && !journalFailed && changes.some(row=>row.status==='failed'))
+    } catch (error) {
+      // A first connection failure can still offer a retry. Do not save a
+      // cancelled request or an invalid source that failed verification.
+      if (awaitingListing && !signal.aborted && error?.name!=='AbortError' && batchJournal && plan.fingerprint)
+        await startJournal(true);
+      if (!disposed) batchOutput.textContent = signal.aborted ? '批量导出已停止。' : errorText(error);
+    } finally {
+      if (newBatch && !journalReady && !journalFailed && changes.some(row=>row.status==='failed'))
         await startJournal(true);
       await checkpoint();
       batchWriting = false; batchJob = null; batchStop.hidden = true;

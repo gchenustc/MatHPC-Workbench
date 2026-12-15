@@ -1,5 +1,15 @@
 import {trajectoryClock,runBoundary} from './trajectory-clock.mjs';
 
+// Some readers sort by explicit ID but generate row IDs in file order when
+// IDs are absent. Equal numbers, elements and even identical file-row order
+// are not evidence that those two namespaces identify the same atom.
+export function requireIdentityMode(explicit,frame,index) {
+    if (Boolean(explicit)===Boolean(frame.explicitIds)) return;
+    if (Number.isSafeInteger(index))
+        throw Error('第 '+(index+1)+' 帧的原子标识不匹配。不能混用显式原子 ID 和行号，请分段选取或补齐 ID。');
+    throw Error('当前帧与参考帧不能混用显式原子 ID 和行号，请选择标识方式一致的参考帧。');
+}
+
 // Active periodic axes define the distance metric. Compare the axes actually
 // applied after source overrides, not the dimensions of a deforming cell.
 export function periodicAxisGuard() {

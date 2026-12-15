@@ -1,3 +1,4 @@
+import {nonUnitOccupancy,xyzOccupancyWarning} from './site-occupancy.mjs';
 import {normalizeElementSymbol} from './md.mjs';
 import {MAX_DECIMALS} from './precision.mjs';
 import {cross,dot,norm} from './periodic-distance.mjs';
@@ -65,7 +66,7 @@ function checkAtoms(atoms,format,options,add) {
             else if(last!==element)regroup=true;
             last=element;
         }
-        if(atom?.occupancy!==undefined&&(!Number.isFinite(atom.occupancy)||Math.abs(atom.occupancy-1)>1e-8))disordered.push(i);
+        if(nonUnitOccupancy(atom))disordered.push(i);
         const m=atom?.movable;
         if(m===undefined)continue;
         if(!flags(m))badFlags.push(i);
@@ -75,7 +76,9 @@ function checkAtoms(atoms,format,options,add) {
     if(missingId.length)add('warning','missing-id','部分原子缺少 ID；下方使用源行号。','Some IDs are missing; links use source rows.',at(missingId));
     if(badPosition.length)add('error','coordinates','笛卡尔坐标必须是三个有限数。','Each Cartesian position needs three finite numbers.',at(badPosition));
     if(badSpecies.length)add(format==='lammps-data'?'warning':'error','species','请核对未映射或非标准元素符号。','Review unresolved or nonstandard element symbols.',at(badSpecies));
-    if(disordered.length&&['poscar','cif'].includes(format))add('error','occupancy','此导出不支持部分占位。','This writer does not support partial occupancy.',at(disordered));
+    if(disordered.length&&['poscar','cif','cp2k'].includes(format))add('error','occupancy','此导出不支持部分占位。','This writer does not support partial occupancy.',at(disordered));
+    if(disordered.length&&['xyz','extxyz'].includes(format))add('warning','occupancy-loss',xyzOccupancyWarning,
+        'Site occupancies are lost. One whole atom is written per site. Use PDB to retain occupancy.',at(disordered));
     if(badFlags.length)add('error','flags','每个约束标记须为三个布尔值。','Constraint flags must be three booleans per atom.',at(badFlags));
     const {basis,includeFixed=true}=options;
     const target=format==='poscar'?'lattice':format==='extxyz'?'cartesian':format==='cp2k'&&includeFixed?'cp2k':null;

@@ -64,3 +64,23 @@ test('Vector annotations keep text escaped, scale calibrated, dashed paths and a
     assert.match(svg,/&lt;test&gt;/);assert.match(svg,/1 Å/);assert.match(svg,/M75 150L125 150/);
     assert.doesNotMatch(svg,/data:image|<image|<test>|NaN/);
 });
+
+test('Axis ranges use inclusive absolute Cartesian bounds and clip only display edges',()=>{
+    const original={cell:[[4,0,0],[0,4,0],[1,0,8]],origin:[0,0,-1],units:'angstrom',
+        atoms:[0,1,3,5,6].map((z,i)=>({id:i+1,element:'C',position:[2,2,z]}))};
+    const untouched=structuredClone(original);
+    const cut=structureSection(original,{basis:'axis-range',axis:'z',min:1,max:5,enabled:true});
+    assert.deepEqual([...cut.matching],[1,2,3]);
+    assert.equal(cut.at([0,0,1]),1);
+    assert.ok(cut.contains([2,2,1])&&cut.contains([2,2,5]));
+    assert.equal(cut.contains([2,2,0.99]),false);
+    assert.deepEqual(cut.clipEdge([0,0,0],[8,0,8]),[[1,0,1],[5,0,5]]);
+    assert.deepEqual(cut.clipEdge([8,0,8],[0,0,0]),[[5,0,5],[1,0,1]]);
+    assert.equal(cut.clipEdge([0,0,0],[4,0,0]),null);
+    assert.deepEqual(cut.clipEdge([0,0,3],[4,0,3]),[[0,0,3],[4,0,3]]);
+    assert.deepEqual(cut.polygons.map(poly=>[...new Set(poly.map(p=>p[2]))]),[[1],[5]]);
+    assert.deepEqual(original,untouched);
+    assert.deepEqual([...structureSection({atoms:original.atoms},{basis:'axis-range',axis:'x',min:1,max:3}).matching],[0,1,2,3,4]);
+    for(const v of [{min:5,max:5},{min:6,max:1},{min:NaN,max:5},{axis:'abc'}])
+        assert.throws(()=>structureSection(original,{basis:'axis-range',axis:'z',min:1,max:5,...v}));
+});

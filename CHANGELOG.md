@@ -4,6 +4,40 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
+## 2.5.4 · 2026-12-15
+
+### English
+
+#### New features
+
+1. Coordinate-range slicing
+   - Under **Display → Section and local view → Coordinate range**, choose X, Y or Z and enter absolute Cartesian bounds in Å. For example, Z = 1–5 Å keeps atoms whose centers lie in that inclusive interval.
+2. Figure output
+   - Cell edges stop at the section boundaries; bonds appear only when both endpoints pass the filter. Turn off slicing to restore the full view. The underlying structure and coordinate exports are unchanged.
+
+#### Fixes
+
+1. CP2K restart imports
+   - Join valid backslash-continued lines before parsing `FIXED_ATOMS LIST`. Inclusive ranges such as `25..28` and constraints on subsequent lines are retained.
+2. Input diagnostics
+   - Report dangling continuations and invalid atom indices rather than silently dropping constraints.
+
+### 简体中文
+
+#### 新增功能
+
+1. 按坐标区间裁切
+   - 在「显示 → 剖切与局部观察 → 坐标区间」选择 X、Y 或 Z，输入以 Å 为单位的绝对笛卡尔坐标上下限。例如 Z = 1–5 Å 会保留原子中心落在该区间（含边界）的原子。
+2. 局部出图
+   - 晶胞线框在边界截断，只有两端都符合条件的键才会显示。关闭剖切即可恢复完整视图；实际结构和坐标导出不变。
+
+#### 问题修复
+
+1. CP2K restart 导入
+   - 先合并合法的反斜杠续行，再读取 `FIXED_ATOMS LIST`；保留 `25..28` 这样的闭区间及后续行中的固定约束。
+2. 输入诊断
+   - 未完成的续行和无效的原子编号会明确报错，不会静默丢弃约束。
+
 ## 2.5.3 · 2026-12-15
 
 ### English

@@ -3963,7 +3963,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     viewport.update(frame, geometryPreview ? -1 : selected, points ?? [], {
       vacuumCompression:preview ? null : vacuum.get(),pinnedMeasurements,localPlane,
       atomNumbers:numberHint.hidden ? null : {mode:atomNumberMode.value,element:atomNumberElement.value},
-      notes:ink.notes,pendingNotes:ink.pendingNotes,placingNote:ink.placingNote,sectionGuides:ink.section?.polygons,
+      notes:ink.notes,pendingNotes:ink.pendingNotes,placingNote:ink.placingNote,sectionGuides:ink.section?.polygons,sectionClip:ink.section?.clipEdge,
       ...scene, renderMode:render, overlays:overlays.checked, bonds, selectedBond:preview ? null : selectedBond, angstrom:isAngstrom(frame), units,
       fixedLayer:water && !water.reason ? {...water,includeBonds,liquidColor:liquid,atomTint:tint} : null,fixedRing:appearance.fixedRing,
       mirrorStyle:mirrorStyle.value,isOutsideAtom:outside.isOutside,

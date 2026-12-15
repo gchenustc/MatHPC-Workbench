@@ -2,9 +2,9 @@
 
 **English** · [中文 README](README.zh-CN.md)
 
-[English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md#253--2026-12-15) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
+[English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md#254--2026-12-15) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-**Current version: [2.5.3](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.3)** · [Windows x64 downloads and checksums](#windows-downloads) · [Local updates and release notes](docs/local-update-notes.md#english)
+**Current version: [2.5.4](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.4)** · [Windows x64 downloads and checksums](#windows-downloads) · [Local updates and release notes](docs/local-update-notes.md#english)
 
 [Open the illustrated guide](docs/user-guide.en.md). Start at **Features** to find tools by task, or open **Local → Structure and trajectory** to create or open a model. The guide also covers surface placement, atom constraints, phonon animations and in-place updates.
 
@@ -14,10 +14,10 @@
 
 | Download | Choose this edition if… | Verify |
 | --- | --- | --- |
-| **[Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.3/MatHPC-Workbench-2.5.3-Windows-x64-Setup.exe)** | You want a Start menu entry and a private Java 21 runtime. Setup runs under your Windows account. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.3/MatHPC-Workbench-2.5.3-Windows-x64-Setup.exe.sha256) |
-| **[Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.3/MatHPC-Workbench-2.5.3-Windows-x64.zip)** | You already have Java 11 or newer and prefer to run from an extracted folder. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.3/MatHPC-Workbench-2.5.3-Windows-x64.zip.sha256) |
+| **[Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.4/MatHPC-Workbench-2.5.4-Windows-x64-Setup.exe)** | You want a Start menu entry and a private Java 21 runtime. Setup runs under your Windows account. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.4/MatHPC-Workbench-2.5.4-Windows-x64-Setup.exe.sha256) |
+| **[Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.4/MatHPC-Workbench-2.5.4-Windows-x64.zip)** | You already have Java 11 or newer and prefer to run from an extracted folder. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.4/MatHPC-Workbench-2.5.4-Windows-x64.zip.sha256) |
 
-[Installation and upgrades](docs/user-guide.en.md#upgrade) · [Release notes](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.3) · [Changelog](CHANGELOG.md#253--2026-12-15)
+[Installation and upgrades](docs/user-guide.en.md#upgrade) · [Release notes](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.4) · [Changelog](CHANGELOG.md#254--2026-12-15)
 
 **Try it locally.** Choose **Local → Choose case folder → Materials analysis**. Open an elastic tensor to explore stiffness by direction, a phonon path to follow a mode, or COHP curves to compare two sets of bonds. Work with your existing outputs without setting up SSH.
 
@@ -154,7 +154,7 @@ $env:RDT_INSTALLER_OUT = Join-Path $PWD 'build-install-local'
 node tools/build_installer.js
 ```
 
-Use `tools/test_installer.ps1 -Setup <installer-path> -Portable <portable-directory>` in 64-bit PowerShell on a separate Windows test account without a registered copy. This test installs, upgrades and uninstalls the app, checks file hashes and exercises retention of synthetic data. Publish the [matching Java sources](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.3/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz) and [its SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.3/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256) alongside the installer.
+Use `tools/test_installer.ps1 -Setup <installer-path> -Portable <portable-directory>` in 64-bit PowerShell on a separate Windows test account without a registered copy. This test installs, upgrades and uninstalls the app, checks file hashes and exercises retention of synthetic data. Publish the [matching Java sources](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.4/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz) and [its SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.4/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256) alongside the installer.
 
 Run the parser tests and the isolated renderer regression. The renderer uses local Edge and a loopback fixture with synthetic files and connections.
 

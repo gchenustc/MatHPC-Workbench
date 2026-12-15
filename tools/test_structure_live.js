@@ -757,6 +757,7 @@ async function exercise(cdp, f) {
     if (process.env.RDT_SELECTION_BOX_HISTORY_ONLY==='1') return require('./selection-box-history-live.cjs')({cdp,wait,nav,assert,button,click,field});
     if (process.env.RDT_SOURCE_FAMILY_HIGHLIGHT_ONLY==='1') return require('./source-family-highlight-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_SELECTION_UNIFIED_ONLY==='1') return require('./selection-unified-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
+    if (process.env.RDT_AXIS_RANGE_ONLY==='1') return require('./axis-range-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set});
     if (process.env.RDT_VACUUM_DISPLAY_ONLY==='1') return require('./vacuum-display-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_SELECTION_VISIBILITY_HISTORY_ONLY==='1') return require('./selection-visibility-history-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_SELECTION_PREVIEW_ONLY==='1') return require('./selection-preview-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});

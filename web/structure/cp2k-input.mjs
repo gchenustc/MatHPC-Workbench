@@ -17,6 +17,40 @@ function strip(line) {
   const token=/("(?:\\.|[^"])*"|'(?:\\.|[^'])*')|([!#].*$)/g;
   return line.replace(token,(all,quote)=>quote ?? '').trim();
 }
+
+// CP2K's input parser reads a trailing, unquoted backslash as a
+// continuation marker, not a token in the keyword's value list.
+function hasContinuation(text) {
+  if (!text.endsWith('\\')) return false;
+  let quote;
+  for (let i=0; i<text.length-1; i++) {
+    const ch=text[i];
+    if (quote) {
+      if (ch==='\\') i++;
+      else if (ch===quote) quote=undefined;
+    } else if (ch==='"' || ch==="'") quote=ch;
+  }
+  return !quote;
+}
+function* logicalLines(text) {
+  let pending;
+  const missing=start=>Error('CP2K 输入第 '+(start+1)+' 行的续行缺少后续内容。');
+  for (const [index,raw] of lines(text).entries()) {
+    const value=strip(raw);
+    if (!value) continue;
+    if (pending && /^[&@]/.test(value)) throw missing(pending.index);
+    const continued=hasContinuation(value);
+    if (continued) {
+      pending ??= {index,raw,parts:[]};
+      pending.parts.push(value.slice(0,-1).trimEnd());
+    } else if (pending) {
+      pending.parts.push(value);
+      yield {index:pending.index,raw:pending.raw,value:pending.parts.join(' ')};
+      pending=undefined;
+    } else yield {index,raw,value};
+  }
+  if (pending) throw missing(pending.index);
+}
 const section=(node,name)=>node?.sections.find(child=>child.name===name);
 const sections=(node,name)=>node?.sections.filter(child=>child.name===name) ?? [];
 const keyword=(node,...names)=>node?.rows.findLast(row=>names.includes(row[0].toUpperCase()))?.slice(1) ?? [];
@@ -66,11 +100,9 @@ function cellGeometry(node) {
   return {cell,pbc:['X','Y','Z'].map(key=>periodic.includes(key) && periodic!=='NONE'),file:keyword(node,'CELL_FILE_NAME')[0]};
 }
 
-export function parseCp2kInputTree(text,{locations}={}) {
+export function parseCp2kInputTree(source,{locations}={}) {
   const root={name:'',rows:[],sections:[]}, stack=[root], warnings=[];
-  for (const [i,raw] of lines(text).entries()) {
-    const text=strip(raw);
-    if (!text) continue;
+  for (const {index:i,value:text} of logicalLines(source)) {
     if (text.startsWith('@') || /\$\{[^}]+\}/.test(text)) {
       warnings.push('存在未展开的 CP2K 预处理指令或变量。');
       continue;
@@ -289,9 +321,7 @@ export async function expandCp2kInput(path,read,{maxDepth=12,maxChars=8_000_000,
     length+=content.length;if (length>maxChars) throw Error('CP2K 输入和包含文件超过读取上限。');
     onFile?.(file,content);
     active.add(file);
-    for (const [index,raw] of lines(content).entries()) {
-      const line=strip(raw);
-      if (!line) continue;
+    for (const {index,raw,value:line} of logicalLines(content)) {
       const directive=/^@(SET|INCLUDE)\s+(.+)$/i.exec(line);
       if (directive?.[1].toUpperCase()==='SET') {
         const [name,...fields]=words(directive[2]);

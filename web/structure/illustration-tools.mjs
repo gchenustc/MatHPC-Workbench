@@ -21,31 +21,44 @@ export function mountIllustrations({doc,el,button,field,input,choices,help,canva
     const rounded=x=>String(Number(x.toPrecision(10)));
     const cut=panel('剖切与局部观察'),notes=panel('科研图片标注');
     const enabled=checkbox('enabled',false),guide=checkbox('guide',true);
-    const basis=choose('basis',[['hkl','米勒指数'],['normal','笛卡尔法向']]);
+    const basis=choose('basis',[['hkl','米勒指数'],['normal','笛卡尔法向'],['axis-range','坐标区间']]);
     const side=choose('side',[['below','保留负侧'],['above','保留正侧'],['slab','两平面之间']]);
     const vector=[0,1,2].map(i=>number('v'+i,+(i===2),-1e6,1e6));
     const vectorFields=vector.map((v,i)=>field('hkl'[i],v));
     const pos=number('offset',.5,-1e10,1e10),width=number('width',2,1e-8,1e10);
+    const rangeAxis=choose('range-axis',[['x','X'],['y','Y'],['z','Z']]);rangeAxis.value='z';
+    const lower=number('range-min',1,-1e10,1e10),upper=number('range-max',5,-1e10,1e10);
+    const lowerField=field('坐标下限',lower),upperField=field('坐标上限',upper);
+    const axisRow=group(field('坐标轴',rangeAxis),lowerField,upperField);
+    const sideField=field('保留区域',side),vectorRow=group(...vectorFields);
     const slider=tag('slider',input('range',{min:0,max:1000,step:1,value:500}));
     slider.setAttribute('aria-label','移动剖切面');
-    const positionHint=()=>basis.value==='hkl'?'hu + kv + lw = t。t 为分数坐标平面位置，厚度沿法向取实际长度。':
+    const positionHint=()=>basis.value==='axis-range'?'上下限是所选轴的绝对笛卡尔坐标，包含边界。':basis.value==='hkl'?'hu + kv + lw = t。t 为分数坐标平面位置，厚度沿法向取实际长度。':
         '法向自动归一化。位置从晶胞原点沿法向量取有符号距离。';
     const posField=field('t',pos,positionHint),widthField=field(tr('总厚度','Full thickness'),width);
+    const positionRow=group(posField,widthField);
     const status=tag('cut-status',el('p','swb-ink-status'));
     status.setAttribute('role','status');
     let cfg=defaultSection(),cache,editing=false,invalid=false;
     const issues={
         cell:'缺少有效晶胞，请选择笛卡尔法向。',
+        axisRange:'请输入有效的坐标上下限，下限必须小于上限。',
         limits:'请填写有限的位置和正的薄层厚度。',
         normal:'法向需要三个数，且不能同时为零。',
         hkl:'米勒指数需要三个整数，绝对值不超过 9999。'
     };
     function read(){
+        if(basis.value==='axis-range')return sectionConfig({basis:basis.value,axis:rangeAxis.value,
+            min:lower.valueAsNumber,max:upper.valueAsNumber,enabled:enabled.checked,guide:guide.checked});
         return sectionConfig({basis:basis.value,vector:vector.map(v=>v.valueAsNumber),enabled:enabled.checked,
             offset:pos.valueAsNumber,width:side.value==='slab'?width.valueAsNumber:cfg.width,side:side.value,guide:guide.checked});
     }
     function labels(){
-        const m=basis.value==='hkl',u=units(frame())||'';
+        const m=basis.value==='hkl',u=units(frame())||'',r=basis.value==='axis-range';
+        axisRow.hidden=!r;
+        sideField.hidden=vectorRow.hidden=positionRow.hidden=slider.hidden=fromSelected.hidden=camera.hidden=r;
+        lowerField.firstElementChild.textContent=tr('坐标下限','Lower bound')+(u?' ('+u+')':'');
+        upperField.firstElementChild.textContent=tr('坐标上限','Upper bound')+(u?' ('+u+')':'');
         vectorFields.forEach((v,i)=>v.firstChild.textContent=(m?tr('剖切','Cut'):tr('法向','Normal'))+' '+(m?'hkl':'XYZ')[i]);
         widthField.hidden=side.value!=='slab';widthField.firstChild.textContent=tr('总厚度','Full thickness')+' ('+u+')';
         posField.firstChild.textContent=m?tr('剖切位置 t','Cut position t'):tr('法向位置','Offset')+' ('+u+')';
@@ -54,6 +67,7 @@ export function mountIllustrations({doc,el,button,field,input,choices,help,canva
         basis.value=cfg.basis;side.value=cfg.side;
         vector.forEach((v,i)=>v.value=String(cfg.vector[i]));
         enabled.checked=cfg.enabled;guide.checked=cfg.guide;pos.value=String(cfg.offset);width.value=String(cfg.width);
+        rangeAxis.value=cfg.axis??'z';lower.value=String(cfg.min??1);upper.value=String(cfg.max??5);
         invalid=false;labels();
     }
     function refresh(f){
@@ -71,8 +85,9 @@ export function mountIllustrations({doc,el,button,field,input,choices,help,canva
                 const [a,b]=s.range;
                 slider.value=String(Math.round(1000*(cfg.offset-a)/(b-a||1)));
                 const n=s.matching.size;
+                const coordinate=cfg.basis==='axis-range' ? cfg.axis.toUpperCase()+' '+fmt(cfg.min)+'–'+fmt(cfg.max) : fmt(s.offset);
                 say(status,(cfg.enabled?tr('剖切已开启','Section on'):tr('预览范围','Preview'))+' · '+n+' / '+f.atoms.length+
-                    tr(' 个源原子',' source atoms')+' · '+fmt(s.offset)+' '+units(f)+(n?'':tr(' · 该范围内无源原子',' · No source atoms in range')),!n);
+                    tr(' 个源原子',' source atoms')+' · '+coordinate+' '+units(f)+(n?'':tr(' · 该范围内无源原子',' · No source atoms in range')),!n);
             }else say(status,cache.error,true);
         }
         return cfg.enabled?s:undefined;
@@ -86,7 +101,8 @@ export function mountIllustrations({doc,el,button,field,input,choices,help,canva
             changed(groupKey,'调整结构剖切');
         }catch(e){
             invalid=true;slider.disabled=true;
-            say(status,(issues[e.issue]||issues.limits)+tr(' 保留上次有效范围。',' Keeping the last valid range.'),true);
+            say(status,(e.issue==='axisRange' ? tr(issues.axisRange,'Enter finite bounds with the lower bound below the upper bound.') : (issues[e.issue]||issues.limits))+
+                tr(' 保留上次有效范围。',' Keeping the last valid range.'),true);
         }
     }
     const fromSelected=tag('through',button('经过选中原子',()=>{
@@ -110,11 +126,11 @@ export function mountIllustrations({doc,el,button,field,input,choices,help,canva
         fill();update();
     }));
     cut.append(group(field('启用剖切',enabled),field('显示参考面',guide)),
-        group(field('定义方式',basis),field('保留区域',side)),
-        group(...vectorFields),group(posField,widthField),slider,status,group(fromSelected,camera,align,reset));
+        group(field('定义方式',basis),sideField),
+        vectorRow,positionRow,axisRow,slider,status,group(fromSelected,camera,align,reset));
     help.add(cut.firstElementChild,()=>localized(positionHint())+' '+
         localized('按原子中心筛选，每个周期镜像独立判断。键的两端都在范围内才显示。只影响画布、图片和动画，结构文件保持完整。'));
-    for(const c of [side,enabled,basis,guide,pos,width,...vector])c.addEventListener('change',()=>{
+    for(const c of [side,enabled,basis,guide,pos,width,...vector,rangeAxis,lower,upper])c.addEventListener('change',()=>{
         if(c===basis){
             if(basis.value==='normal'&&cache?.section&&cfg.basis==='hkl'){
                 vector.forEach((v,i)=>v.value=rounded(cache.section.normal[i]));pos.value=rounded(cache.section.offset);
@@ -126,7 +142,7 @@ export function mountIllustrations({doc,el,button,field,input,choices,help,canva
         labels();update();
     });
     slider.oninput=()=>{
-        if(!cache?.section)return;
+        if(!cache?.section || cfg.basis==='axis-range')return;
         const [a,b]=cache.section.range;
         pos.value=String(fmt(a+(b-a)*slider.valueAsNumber/1000));enabled.checked=true;
         editing=true;update(slider);editing=false;

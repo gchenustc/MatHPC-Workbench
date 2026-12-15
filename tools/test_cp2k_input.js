@@ -152,3 +152,44 @@ test('CP2K retains same-element aliases and explicit mappings for distinct kinds
   assert.throws(()=>exportCp2kPair(frame,{precision:8,includeKinds:true}),/KIND 标签存在冲突/);
   assert.ok(structurePreflight(frame,{format:'cp2k',includeKinds:true}).errors.some(e=>e.code==='cp2k-kind'));
 });
+
+test('CP2K restart line continuations preserve every fixed atom and mask', async()=>{
+  const [{readCp2kInput,parseCp2kInputTree,loadCp2kModelWithSource,cp2kInitialSource},{parseStructure}]=await modules;
+  const slash=String.fromCharCode(92);
+  const rows=['&FORCE_EVAL',' &SUBSYS','  &CELL','   ABC 8 9 10','  &END CELL','  &COORD',
+    ...Array.from({length:8},(_,i)=>'   H '+i+' 0 0'),'  &END COORD',' &END SUBSYS','&END FORCE_EVAL',
+    '&MOTION',' &CONSTRAINT','  &FIXED_ATOMS','   COMPONENTS_TO_FIX XZ',
+    '   LIST 2..3 '+slash+'  ! trailing comment','   # ignored while retrieving the next value',
+    '    5..6 '+slash,'     7','   LIST 8','  &END FIXED_ATOMS',' &END CONSTRAINT','&END MOTION'];
+  const expected=[2,3,5,6,7,8], flags=f=>f.atoms.flatMap((atom,i)=>atom.movable?.includes(false)?[i+1]:[]);
+  for(const sep of ['\n','\r\n','\r']){
+    const text=rows.join(sep);
+    const model=readCp2kInput(text);
+    assert.deepEqual(model.fixed,[{mode:'XZ',ranges:[[2,3],[5,6],[7,7],[8,8]]}]);
+    const frame=cp2kInitialSource(model).getFrame(0);
+    assert.deepEqual(flags(frame),expected);
+    assert.deepEqual(frame.atoms[6].movable,[false,true,false]);
+    assert.deepEqual(frame.atoms[3].movable,[true,true,true]);
+    assert.deepEqual(flags(await parseStructure(text,'cp2k-input').getFrame(0)),expected);
+    const viaReader=await loadCp2kModelWithSource('/case/run-1.restart',async()=>text);
+    assert.deepEqual(flags(cp2kInitialSource(viaReader).getFrame(0)),expected);
+    const locations=new WeakMap(),{root}=parseCp2kInputTree(text,{locations});
+    const constraint=root.sections[1].sections[0].sections[0];
+    assert.equal(locations.get(constraint.rows[1]),rows.findIndex(r=>r.startsWith('   LIST')));
+    assert.equal(locations.get(constraint.rows[2]),rows.indexOf('   LIST 8'));
+  }
+});
+
+test('CP2K continuation keeps quoted backslashes and rejects incomplete or malformed lists',async()=>{
+  const [{readCp2kInput,parseCp2kInputTree,expandCp2kInput}]=await modules;
+  const slash=String.fromCharCode(92);
+  const quoted='NAME "C:'+slash+'data'+slash+'"';
+  assert.equal(parseCp2kInputTree(quoted).root.rows[0][1],'C:'+slash+'data'+slash);
+  for(const tail of ['', '\n # comment only', '\n&END FIXED_ATOMS']) {
+    const text='&FIXED_ATOMS\n LIST 1 '+slash+tail;
+    assert.throws(()=>readCp2kInput(text),/第 2 行.*续行/);
+    await assert.rejects(expandCp2kInput('/case/fixed.inp',async()=>text),/第 2 行.*续行/);
+  }
+  assert.throws(()=>readCp2kInput('&FIXED_ATOMS\n LIST 2..1\n&END FIXED_ATOMS'),/2\.\.1/);
+  assert.throws(()=>readCp2kInput('&FIXED_ATOMS\n LIST 2 '+slash+' 3\n&END FIXED_ATOMS'),/原子编号/);
+});

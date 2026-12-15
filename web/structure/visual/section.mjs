@@ -8,6 +8,14 @@ const triple=v=>Array.isArray(v)&&v.length===3&&v.every(x=>coord(x));
 export const defaultSection=()=>({basis:'hkl',vector:[0,0,1],side:'below',offset:.5,width:2,guide:true,enabled:false});
 export function sectionConfig(raw){
     const c={...defaultSection(),...raw};
+    if(c.basis==='axis-range'){
+        const index=['x','y','z'].indexOf(c.axis);
+        if(index<0)fail('normal');
+        if(!coord(c.min) || !coord(c.max) || c.min>=c.max)fail('axisRange');
+        return {basis:c.basis,axis:c.axis,min:c.min,max:c.max,side:'slab',
+            vector:zero.map((_,i)=>+(i===index)),offset:c.min+(c.max-c.min)/2,width:c.max-c.min,
+            guide:c.guide===true,enabled:c.enabled===true};
+    }
     if(!['hkl','normal'].includes(c.basis)||!['below','above','slab'].includes(c.side)||
         !triple(c.vector)||norm(c.vector)<1e-12)fail('normal');
     if(c.basis==='hkl' && c.vector.some(x=>!Number.isInteger(x)||Math.abs(x)>9999))fail('hkl');
@@ -48,7 +56,8 @@ export function sectionContour(corners,distance,normal,level){
 // The reciprocal normal has no 2π factor. Cartesian offsets are signed distances
 // from the cell origin. Only visible copies whose own centers pass the test survive.
 export function structureSection(frame,raw){
-    const c=sectionConfig(raw),miller=c.basis==='hkl',origin=frame.origin||zero;
+    const c=sectionConfig(raw),miller=c.basis==='hkl',axisRange=c.basis==='axis-range';
+    const origin=axisRange ? zero : frame.origin||zero;
     if(miller&&!frame.cell)fail('cell');
     let vector=c.vector,corners;
     try{
@@ -61,7 +70,8 @@ export function structureSection(frame,raw){
     const length=norm(vector),normal=vector.map(x=>x/length),spacing=miller?1/length:1;
     const offset=c.offset*spacing,half=c.side==='slab'?c.width/2:0;
     if(!normal.every(Number.isFinite)||!Number.isFinite(offset))fail('limits');
-    const lo=c.side==='below'?-Infinity:offset-half,hi=c.side==='above'?Infinity:offset+half;
+    const lo=axisRange ? c.min : c.side==='below'?-Infinity:offset-half;
+    const hi=axisRange ? c.max : c.side==='above'?Infinity:offset+half;
     const distance=p=>(p[0]-origin[0])*normal[0]+(p[1]-origin[1])*normal[1]+(p[2]-origin[2])*normal[2];
     const contains=p=>{
         const d=distance(p),tol=Math.max(1e-9,32*Number.EPSILON*(Math.abs(d)+Math.abs(offset)));
@@ -77,7 +87,18 @@ export function structureSection(frame,raw){
     }
     if(!Number.isFinite(lower)||!Number.isFinite(upper))fail('limits');
     const polygons=c.guide?[lo,hi].filter(Number.isFinite).map(v=>sectionContour(corners,distance,normal,v)).filter(p=>p.length):[];
-    return {normal,offset,spacing,matching,contains,polygons,range:[lower/spacing,upper/spacing],at:p=>distance(p)/spacing};
+    // Intersect display edges in the original coordinates before camera or vacuum mapping.
+    const clipEdge=axisRange ? (a,b)=>{
+        const u=distance(a),v=distance(b),d=v-u;
+        if(!Number.isFinite(u) || !Number.isFinite(v))return null;
+        if(!d)return contains(a) ? [a,b] : null;
+        const t0=(lo-u)/d,t1=(hi-u)/d;
+        const from=Math.max(0,Math.min(t0,t1)),to=Math.min(1,Math.max(t0,t1));
+        if(from>=to)return null;
+        const point=t=>t===0?a:t===1?b:a.map((x,i)=>x+t*(b[i]-x));
+        return [point(from),point(to)];
+    } : undefined;
+    return {normal,offset,spacing,matching,contains,polygons,clipEdge,range:[lower/spacing,upper/spacing],at:p=>distance(p)/spacing};
 }
 
 export function restrictLayer(layer,section){

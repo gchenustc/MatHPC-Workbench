@@ -136,13 +136,19 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
     const vacuum=options.vacuumCompression;
     const include=vacuum ? (point,atom,sampled)=>accept(vacuum.mapPoint(point),atom,sampled) : accept;
     function includeCell(vertices) {
-      for(const point of vertices)include(point);
-      if(!vacuum)return;
+      const clip=options.sectionClip;
+      if(!clip)for(const point of vertices)include(point);
+      if(!vacuum && !clip)return;
       // On an oblique cell, a break can project farther than both ends of
       // the compressed edge. Fit the same mapped vertices used by paint().
       for(let i=0;i<8;i++)for(const bit of [1,2,4])if(!(i&bit)&&vertices[i|bit]){
-        const parts=vacuum.splitEdge(vertices[i],vertices[i|bit]);
-        for(let j=1;j<parts.length;j++)accept(parts[j].a);
+        const edge=clip ? clip(vertices[i],vertices[i|bit]) : [vertices[i],vertices[i|bit]];
+        if(!edge)continue;
+        if(clip)for(const point of edge)include(point);
+        if(vacuum){
+          const parts=vacuum.splitEdge(...edge);
+          for(let j=1;j<parts.length;j++)accept(parts[j].a);
+        }
       }
     }
     if(points){
@@ -325,8 +331,11 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
       });
       const mirror={color:cellStyle.mirrorColor || '#657990',
         dash:Object.hasOwn(dashes,cellStyle.mirrorLine)?dashes[cellStyle.mirrorLine]:[2,4]};
+      const clip=options.sectionClip;
+      const worldEdges=Boolean(vacuum||clip);
       const edge=(a,b,style)=>{
-        if (!vacuum) return addWire(a,b,style.color,style.dash,r,opacity);
+        if(clip){const part=clip(a,b);if(!part)return;[a,b]=part;}
+        if (!vacuum) return addWire(clip?project(a):a,clip?project(b):b,style.color,style.dash,r,opacity);
         // splitEdge returns display-space endpoints: applying mapPoint here
         // again would shrink the gap twice. Keep the material portion solid
         // even when a non-periodic axis would normally be drawn dashed.
@@ -335,7 +344,7 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
         for(const part of parts)
           addWire(projectDisplay(part.a),projectDisplay(part.b),style.color,part.dashed?[6,4]:normalDash,r,opacity);
       };
-      const wirePoint=vacuum ? point=>point : project;
+      const wirePoint=worldEdges ? point=>point : project;
       const grid=options.cellGrid;
       if (grid) {
         const {cell,origin=[0,0,0],bounds}=grid;
@@ -355,7 +364,7 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
           }
         }
       } else if (options.showPrimary!==false) {
-        const projected=vacuum?corners:corners.map(project);
+        const projected=corners.map(wirePoint);
         for (let i=0;i<8;i++) for (let axis=0;axis<3;axis++) {
           const bit=1<<axis;
           if (i&bit) continue;
@@ -369,7 +378,7 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
         for (let i = 0; i < 8; i++) for (const bit of [1, 2, 4]) {
           if (!(i & bit)) edge(shifted[i], shifted[i | bit],mirror);
         }
-        mirrorLabels.push({shift,p:vacuum?project(shifted[0]):shifted[0]});
+        if(!clip || options.layer?.contains?.(shifted[0]))mirrorLabels.push({shift,p:worldEdges?project(shifted[0]):shifted[0]});
       }
     }
     function drawMirrorLabels() {

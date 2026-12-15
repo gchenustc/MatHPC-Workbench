@@ -5,22 +5,33 @@ const zero=[0,0,0];
 const fail=key=>{throw Object.assign(new Error(key),{issue:key});};
 const coord=(v,limit=1e10)=>Number.isFinite(v)&&Math.abs(v)<=limit;
 const triple=v=>Array.isArray(v)&&v.length===3&&v.every(x=>coord(x));
-export const defaultSection=()=>({basis:'hkl',vector:[0,0,1],side:'below',offset:.5,width:2,guide:true,enabled:false});
+export const defaultSectionStyle=()=>({line:'dash',width:1.6,color:null,opacity:.22});
+export function sectionStyle(raw){
+    const d=defaultSectionStyle();
+    if(!raw || typeof raw!=='object')return d;
+    return {
+        line:['solid','dash','dot'].includes(raw.line)?raw.line:d.line,
+        width:Number.isFinite(raw.width)&&raw.width>=.5&&raw.width<=8?raw.width:d.width,
+        color:typeof raw.color==='string'&&/^#[0-9a-f]{6}$/i.test(raw.color)?raw.color.toLowerCase():null,
+        opacity:Number.isFinite(raw.opacity)&&raw.opacity>=0&&raw.opacity<=1?raw.opacity:d.opacity
+    };
+}
+export const defaultSection=()=>({basis:'hkl',vector:[0,0,1],side:'below',offset:.5,width:2,guide:true,enabled:false,style:defaultSectionStyle()});
 export function sectionConfig(raw){
-    const c={...defaultSection(),...raw};
+    const c={...defaultSection(),...raw},style=sectionStyle(c.style);
     if(c.basis==='axis-range'){
         const index=['x','y','z'].indexOf(c.axis);
         if(index<0)fail('normal');
         if(!coord(c.min) || !coord(c.max) || c.min>=c.max)fail('axisRange');
         return {basis:c.basis,axis:c.axis,min:c.min,max:c.max,side:'slab',
             vector:zero.map((_,i)=>+(i===index)),offset:c.min+(c.max-c.min)/2,width:c.max-c.min,
-            guide:c.guide===true,enabled:c.enabled===true};
+            guide:c.guide===true,enabled:c.enabled===true,style};
     }
     if(!['hkl','normal'].includes(c.basis)||!['below','above','slab'].includes(c.side)||
         !triple(c.vector)||norm(c.vector)<1e-12)fail('normal');
     if(c.basis==='hkl' && c.vector.some(x=>!Number.isInteger(x)||Math.abs(x)>9999))fail('hkl');
     if(!coord(c.offset)||!coord(c.width)||c.width<0||c.side==='slab'&&c.width===0)fail('limits');
-    return {basis:c.basis,side:c.side,vector:[...c.vector],offset:c.offset,width:c.width,guide:c.guide===true,enabled:c.enabled===true};
+    return {basis:c.basis,side:c.side,vector:[...c.vector],offset:c.offset,width:c.width,guide:c.guide===true,enabled:c.enabled===true,style};
 }
 function cornersOf(frame) {
     if(frame.cell){
@@ -98,7 +109,7 @@ export function structureSection(frame,raw){
         const point=t=>t===0?a:t===1?b:a.map((x,i)=>x+t*(b[i]-x));
         return [point(from),point(to)];
     } : undefined;
-    return {normal,offset,spacing,matching,contains,polygons,clipEdge,range:[lower/spacing,upper/spacing],at:p=>distance(p)/spacing};
+    return {normal,offset,spacing,matching,contains,polygons,style:c.style,clipEdge,range:[lower/spacing,upper/spacing],at:p=>distance(p)/spacing};
 }
 
 export function restrictLayer(layer,section){

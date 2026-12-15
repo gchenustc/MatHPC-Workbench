@@ -84,7 +84,7 @@ export function movieScene(source,base,config){
         (isAngstrom(frame)?displayRadius(atom.element,base.renderMode,base.radiusProfile):.035*spacing)*base.size*(base.styles.get(atom.element)?.size??1)}):null;
     const settings={...base,images,showPrimary,layer,bonds,
         hiddenBonds:hidden.size?new Set(bonds.filter(b=>hidden.has(bondKey(frame,b)))):null,
-        sectionGuides:cut?.polygons,sectionClip:cut?.clipEdge,outside:filter,isOutsideAtom:outsideMask.isOutside,requiredMirrorAtoms:filter?.required,
+        sectionGuides:cut?.polygons,sectionGuideStyle:cut?.style,sectionClip:cut?.clipEdge,outside:filter,isOutsideAtom:outsideMask.isOutside,requiredMirrorAtoms:filter?.required,
         allowImplicitEndpoints:!edges,repeatImageBonds:keepOnly||sampled*bonds.length<=12000,
         cellGrid:region.images.length?{cell:frame.cell,origin:frame.origin,bounds:region.bounds}:undefined,
         mirrorSample:mirrorAtomSample(frame.atoms.length,sampled,base.visible,-1),physicalGrid:false,

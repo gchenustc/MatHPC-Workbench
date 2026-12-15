@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {coordinateTransform} from '../web/structure/geometry-edit.mjs';
-import {structureSection,restrictLayer} from '../web/structure/visual/section.mjs';
+import {structureSection,restrictLayer,sectionConfig,defaultSectionStyle} from '../web/structure/visual/section.mjs';
 import {PRIMARY_IMAGE,bondImagePlacement} from '../web/structure/visual/viewport.mjs';
 import {createVectorContext} from '../web/structure/visual/vector-context.mjs';
 import {noteTargets,atomAnchor,noteAngle,checkedNote,paintNotes} from '../web/structure/visual/illustration.mjs';
@@ -11,6 +11,17 @@ const cell=[[5,0,0],[1,4,0],[-1,2,6]],origin=[2,3,-4];
 const {toCartesian,toFractional}=coordinateTransform(cell,origin);
 const atoms=[[.1,.1,.2],[.2,.2,.3],[.2,.1,.4],[.7,.7,.5]].map((p,i)=>({id:i+1,element:'C',position:toCartesian(p)}));
 const frame={cell,origin,atoms};
+test('Section style is independent of geometry and safely restores legacy sessions',()=>{
+    const raw={basis:'axis-range',axis:'z',min:-4,max:1,enabled:true};
+    assert.deepEqual(sectionConfig(raw).style,defaultSectionStyle());
+    assert.deepEqual(sectionConfig({...raw,style:{line:'invalid',width:Infinity,opacity:-1,color:'url(bad)'}}).style,defaultSectionStyle());
+    const styled=sectionConfig({...raw,style:{line:'solid',width:3,opacity:0,color:'#A030B0'}});
+    const original=structureSection(frame,raw),changed=structureSection(frame,JSON.parse(JSON.stringify(styled)));
+    assert.deepEqual(changed.style,{line:'solid',width:3,opacity:0,color:'#a030b0'});
+    assert.deepEqual(changed.matching,original.matching);
+    assert.deepEqual(changed.polygons,original.polygons);
+    assert.deepEqual(changed.clipEdge([0,0,-10],[0,0,10]),original.clipEdge([0,0,-10],[0,0,10]));
+});
 test('Miller sections use reciprocal normals, two separate contours and a translated origin',()=>{
     const slab=structureSection(frame,{vector:[1,1,0],side:'slab',offset:.3,width:.8});
     assert.deepEqual([...slab.matching],[0,1,2]);near(slab.at(atoms[1].position),.4);

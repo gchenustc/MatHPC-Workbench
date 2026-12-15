@@ -1778,6 +1778,7 @@ When switching roots, choose **Cancel** at the discard prompt to keep the origin
 
 1. Under **Display → Slice and inspect**, choose a Miller plane or Cartesian normal. Retain one side or a slab between two planes. Change the offset while watching the surface. The test uses each displayed atom center, including each periodic image. A bond remains when both ends are inside.
 2. For exact Cartesian limits, choose **Coordinate range**, select **Z**, enter lower and upper bounds such as **1** and **5 Å**, then enable the slice. The endpoints are included; atoms outside are hidden and the cell wire stops at the boundaries. The origin is the Cartesian coordinate zero, not the cell origin.
+   With **Show planes** on, choose solid, dashed or dotted outlines, set the outline width and use **Custom section color** to give both the outline and fill a color. Set fill opacity to 0% for an outline only. These settings do not change the clipping limits or the cell wires.
 3. Turn the slice off to recover the original view. The original coordinates, cell and structure exports remain complete. For an exported slab with new coordinates use the [slab builder](#planes).
 
 ![Cut through a periodic view without deleting atoms](images/v230-slice-en.png)

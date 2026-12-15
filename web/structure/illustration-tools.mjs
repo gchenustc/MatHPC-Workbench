@@ -21,6 +21,13 @@ export function mountIllustrations({doc,el,button,field,input,choices,help,canva
     const rounded=x=>String(Number(x.toPrecision(10)));
     const cut=panel('剖切与局部观察'),notes=panel('科研图片标注');
     const enabled=checkbox('enabled',false),guide=checkbox('guide',true);
+    const guideLine=choose('guide-line',[['solid','实线'],['dash','虚线'],['dot','点线']]);
+    const guideWidth=number('guide-width',1.6,.5,8,.1);
+    const guideOpacity=number('guide-opacity',22,0,100,1);
+    const customGuideColor=checkbox('guide-custom-color',false);
+    const guideColor=tag('guide-color',input('color',{value:'#28bbd0'}));
+    const guideStyleRow=group(field('剖切线型',guideLine),field('剖切线宽 (px)',guideWidth),field('剖切面不透明度 (%)',guideOpacity));
+    const guideColorRow=group(field('自定义剖切面颜色',customGuideColor),field('剖切面颜色',guideColor));
     const basis=choose('basis',[['hkl','米勒指数'],['normal','笛卡尔法向'],['axis-range','坐标区间']]);
     const side=choose('side',[['below','保留负侧'],['above','保留正侧'],['slab','两平面之间']]);
     const vector=[0,1,2].map(i=>number('v'+i,+(i===2),-1e6,1e6));
@@ -48,14 +55,18 @@ export function mountIllustrations({doc,el,button,field,input,choices,help,canva
         hkl:'米勒指数需要三个整数，绝对值不超过 9999。'
     };
     function read(){
+        const style={line:guideLine.value,width:guideWidth.valueAsNumber,
+            opacity:guideOpacity.valueAsNumber/100,color:customGuideColor.checked?guideColor.value:null};
         if(basis.value==='axis-range')return sectionConfig({basis:basis.value,axis:rangeAxis.value,
-            min:lower.valueAsNumber,max:upper.valueAsNumber,enabled:enabled.checked,guide:guide.checked});
+            min:lower.valueAsNumber,max:upper.valueAsNumber,enabled:enabled.checked,guide:guide.checked,style});
         return sectionConfig({basis:basis.value,vector:vector.map(v=>v.valueAsNumber),enabled:enabled.checked,
-            offset:pos.valueAsNumber,width:side.value==='slab'?width.valueAsNumber:cfg.width,side:side.value,guide:guide.checked});
+            offset:pos.valueAsNumber,width:side.value==='slab'?width.valueAsNumber:cfg.width,side:side.value,guide:guide.checked,style});
     }
     function labels(){
         const m=basis.value==='hkl',u=units(frame())||'',r=basis.value==='axis-range';
         axisRow.hidden=!r;
+        guideStyleRow.hidden=guideColorRow.hidden=!guide.checked;
+        guideColor.disabled=!customGuideColor.checked;
         sideField.hidden=vectorRow.hidden=positionRow.hidden=slider.hidden=fromSelected.hidden=camera.hidden=r;
         lowerField.firstElementChild.textContent=tr('坐标下限','Lower bound')+(u?' ('+u+')':'');
         upperField.firstElementChild.textContent=tr('坐标上限','Upper bound')+(u?' ('+u+')':'');
@@ -68,6 +79,9 @@ export function mountIllustrations({doc,el,button,field,input,choices,help,canva
         vector.forEach((v,i)=>v.value=String(cfg.vector[i]));
         enabled.checked=cfg.enabled;guide.checked=cfg.guide;pos.value=String(cfg.offset);width.value=String(cfg.width);
         rangeAxis.value=cfg.axis??'z';lower.value=String(cfg.min??1);upper.value=String(cfg.max??5);
+        guideLine.value=cfg.style.line;guideWidth.value=String(cfg.style.width);
+        guideOpacity.value=rounded(cfg.style.opacity*100);
+        customGuideColor.checked=Boolean(cfg.style.color);guideColor.value=cfg.style.color??'#28bbd0';
         invalid=false;labels();
     }
     function refresh(f){
@@ -127,10 +141,13 @@ export function mountIllustrations({doc,el,button,field,input,choices,help,canva
     }));
     cut.append(group(field('启用剖切',enabled),field('显示参考面',guide)),
         group(field('定义方式',basis),sideField),
-        vectorRow,positionRow,axisRow,slider,status,group(fromSelected,camera,align,reset));
+        vectorRow,positionRow,axisRow,guideStyleRow,guideColorRow,slider,status,group(fromSelected,camera,align,reset));
     help.add(cut.firstElementChild,()=>localized(positionHint())+' '+
         localized('按原子中心筛选，每个周期镜像独立判断。键的两端都在范围内才显示。只影响画布、图片和动画，结构文件保持完整。'));
-    for(const c of [side,enabled,basis,guide,pos,width,...vector,rangeAxis,lower,upper])c.addEventListener('change',()=>{
+    for(const c of [side,enabled,basis,guide,pos,width,...vector,rangeAxis,lower,upper,guideLine,guideWidth,guideOpacity,customGuideColor,guideColor])c.addEventListener('change',()=>{
+        if((c===guideWidth||c===guideOpacity)&&(!Number.isFinite(c.valueAsNumber)||c.valueAsNumber<Number(c.min)||c.valueAsNumber>Number(c.max))){
+            c.value=String(c===guideWidth?cfg.style.width:cfg.style.opacity*100);return;
+        }
         if(c===basis){
             if(basis.value==='normal'&&cache?.section&&cfg.basis==='hkl'){
                 vector.forEach((v,i)=>v.value=rounded(cache.section.normal[i]));pos.value=rounded(cache.section.offset);

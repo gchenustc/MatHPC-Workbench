@@ -4,6 +4,10 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
+> **Unreleased.** Customize section plane outlines, color, and fill opacity without changing the structure.
+>
+> **未发布。** 剖切参考面支持线型、线宽、自定义颜色及填充不透明度，不改变实际结构。
+
 ## 2.5.4 · 2026-12-15
 
 ### English

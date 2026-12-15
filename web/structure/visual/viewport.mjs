@@ -699,20 +699,22 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
     const shellPoint = i => project(coordination.neighbors[i].position);
     const projectable = p => [p.x, p.y, p.z].every(Number.isFinite);
     if (fixedLayer?.polygon.length===4) drawWaterVolume();
-    for(const guide of [options.plane,...(options.sectionGuides||[])]){
-      const slice=guide!==options.plane,plane=guide?.map(project);
+    for(const [i,guide] of [options.plane,...(options.sectionGuides||[])].entries()){
+      const slice=i>0,style=slice?options.sectionGuideStyle:null,plane=guide?.map(project);
       if (plane?.length && plane.every(projectable)) {
-        const faceColor=slice?'#28bbd0':options.cutPlane ? '#2dd4bf' : '#a78bfa';
-        const lineColor=slice?(light?'#0c748b':'#86eaff'):options.cutPlane ? (light ? '#087b75' : '#5eead4') : '#b8a8fa';
-        if (plane.length>2) addFace(plane,faceColor,.22);
+        const faceColor=style?.color??(slice?'#28bbd0':options.cutPlane ? '#2dd4bf' : '#a78bfa');
+        const lineColor=style?.color??(slice?(light?'#0c748b':'#86eaff'):options.cutPlane ? (light ? '#087b75' : '#5eead4') : '#b8a8fa');
+        const opacity=style?.opacity??.22;
+        const dash=slice?(style?.line==='solid'?[]:style?.line==='dot'?[1,4]:[6,3]):options.cutPlane?[6,3]:[];
+        if (plane.length>2 && opacity>0) addFace(plane,faceColor,opacity);
         objects.push({z:plane.reduce((sum, p) => sum + p.z, 0) / plane.length, draw:() => {
-          ctx.save();ctx.beginPath(); ctx.strokeStyle = lineColor; ctx.lineWidth = 1.6;
-          if (slice || options.cutPlane) ctx.setLineDash([6,3]);
+          ctx.save();ctx.beginPath(); ctx.strokeStyle = lineColor; ctx.lineWidth = style?.width??1.6;
+          ctx.setLineDash(dash);
           if (plane.length === 1) ctx.arc(plane[0].x, plane[0].y, 4, 0, 2 * Math.PI);
           else {
             ctx.moveTo(plane[0].x, plane[0].y);
             for (const p of plane.slice(1)) ctx.lineTo(p.x, p.y);
-            if (plane.length > 2) {ctx.closePath();if (!useDepth) {ctx.fillStyle=faceColor+'39';ctx.fill();}}
+            if (plane.length > 2) {ctx.closePath();if (!useDepth && opacity>0) {ctx.save();ctx.fillStyle=faceColor;ctx.globalAlpha=opacity;ctx.fill();ctx.restore();}}
           }
           ctx.stroke();ctx.restore();
         }});

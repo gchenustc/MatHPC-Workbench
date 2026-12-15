@@ -11,10 +11,10 @@ module.exports=async({cdp,wait,nav,assert,button,click,clickText,set})=>{
         const frame={units:'angstrom',cell:[[4,0,0],[0,4,0],[0,0,8]],origin:[0,0,0],
             pbc:[true,true,true],pbcKnown:[true,true,true],
             atoms:[.5,1,3,5,6.5].map((z,i)=>({element:'H',position:[2,2,z],id:i+1}))};
-        const state=fixture.axisRange={frame,original:JSON.stringify(frame),labels:[],images:[],files:[]};
-        const proto=CanvasRenderingContext2D.prototype,{clearRect,fillText}=proto;
+        const state=fixture.axisRange={frame,original:JSON.stringify(frame),labels:[],strokes:[],images:[],files:[]};
+        const proto=CanvasRenderingContext2D.prototype,{clearRect,fillText,stroke}=proto;
         proto.clearRect=function(...args){
-            if(this.canvas.matches('.swb-canvas'))state.labels=[];
+            if(this.canvas.matches('.swb-canvas')){state.labels=[];state.strokes=[];}
             return clearRect.apply(this,args);
         };
         proto.fillText=function(text,x,y,...args){
@@ -22,7 +22,12 @@ module.exports=async({cdp,wait,nav,assert,button,click,clickText,set})=>{
                 state.labels.push(Number(text));
             return fillText.call(this,text,x,y,...args);
         };
-        state.restore=()=>Object.assign(proto,{clearRect,fillText});
+        proto.stroke=function(...args){
+            if(this.canvas.matches('.swb-canvas')&&this.strokeStyle==='#a030b0')
+                state.strokes.push({width:this.lineWidth,dash:this.getLineDash()});
+            return stroke.apply(this,args);
+        };
+        state.restore=()=>Object.assign(proto,{clearRect,fillText,stroke});
         state.close=mountWorkbench(host,{path:'axis-range.vasp',offline:true,sessionKey:'axis-range-test',
             source:{format:'poscar',count:1,getFrame:async()=>frame},onClose(){},
             onExport:async data=>{state.files.push(data);return {path:'memory.vasp'};},
@@ -76,6 +81,23 @@ module.exports=async({cdp,wait,nav,assert,button,click,clickText,set})=>{
         await labels([2,3,4]);
         const cutHeight=await svgHeight();
         assert.ok(Math.abs(cutHeight/baseHeight-.5)<.015,'4/8 Å edge ratio, actual '+cutHeight/baseHeight);
+        await enter();
+        await click(control('guide'));await click(control('guide-custom-color'));
+        await change('guide-color','#a030b0');await change('guide-line','dot');await change('guide-width',3);
+        await change('guide-opacity',0);
+        await wait('custom canvas outline','fixture.axisRange.strokes.some(s=>s.width===3&&s.dash.join()==="1,4")');
+        await svgHeight();
+        const svgStyle=()=>call(()=>{
+            const d=new DOMParser().parseFromString(fixture.axisRange.images.at(-1),'image/svg+xml');
+            return {paths:[...d.querySelectorAll('path[stroke="#a030b0"]')].map(p=>[p.getAttribute('stroke-width'),p.getAttribute('stroke-dasharray')]),
+                fills:[...d.querySelectorAll('path[fill="#a030b0"]')].map(p=>p.getAttribute('opacity')??p.getAttribute('fill-opacity'))};
+        });
+        const outline=await svgStyle();
+        assert.deepEqual(outline,{paths:[['3','1 4'],['3','1 4']],fills:[]});
+        await enter();
+        await change('guide-line','solid');await change('guide-opacity',35);
+        await svgHeight();
+        assert.deepEqual(await svgStyle(),{paths:[['3',null],['3',null]],fills:['0.35','0.35']});
         assert.equal(await structure(),original,'structure export unaffected');
         await enter();await change('range-min',5);
         await wait('invalid interval keeps old view','document.querySelector(\'[data-ink="cut-status"]\').textContent.includes("下限必须小于上限")');

@@ -142,13 +142,15 @@ export async function verifySnapshot(snapshot,{hasServer,reader},signal,progress
     let done=0;
     for(const indices of groups.values()) {
         signal.throwIfAborted();
-        const {server,path,name}=snapshot.results[indices[0]];
+        const {server,path,name,engine}=snapshot.results[indices[0]];
         progress?.(++done,groups.size,path,name);
         let source;
         try {
             if(!hasServer(server))throw Error('offline');
             source=reader(server);
-            const rows=await source.read({folder:path,name},signal);
+            // Preserve the reviewed parser: neither a custom filename nor
+            // the first 64 KiB of a scheduler log must identify the engine.
+            const rows=await source.read({folder:path,name,engine},signal);
             signal.throwIfAborted();
             for(const i of indices)out[i]=compareResult(snapshot.results[i],rows);
         } catch {

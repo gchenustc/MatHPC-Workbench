@@ -69,9 +69,27 @@ test('On-demand verification reads exact files once per server, isolates offline
     const controller=new AbortController();
     const report=await verifySnapshot(snapshot,api,controller.signal);
     assert.deepEqual(report.map(x=>x.changes),[[],['missing'],['offline'],['offline']]);
-    assert.deepEqual(calls,[server,'B'].map(id=>[id,{folder:path,name:'OUTCAR'}]));
+    assert.deepEqual(calls,[server,'B'].map(id=>[id,{folder:path,name:'OUTCAR',engine:'VASP'}]));
     assert.deepEqual(stops,[server,'B']);
     controller.abort();
     await assert.rejects(verifySnapshot(snapshot,api,controller.signal),{name:'AbortError'});
     assert.equal(calls.length,2);
+});
+test('custom filenames use the frozen parser, not an empty or conflicting filename hint',async()=>{
+    for(const engine of ['VASP','CP2K','LAMMPS']){
+        const original={...row,name:engine==='LAMMPS'?'OUTCAR.7':'slurm-93251.out',engine};
+        const snapshot={results:[reviewedResult(server,original,'energy')]};
+        const reread=async returned=>{
+            const reads=[];
+            const report=await verifySnapshot(snapshot,{hasServer:()=>true,reader:()=>({
+                async read(file){reads.push(file);return [returned];},
+                stop(){}
+            })},new AbortController().signal);
+            assert.deepEqual(reads,[{folder:path,name:original.name,engine}]);
+            return report[0].changes;
+        };
+        assert.deepEqual(await reread(original),[]);
+        assert.deepEqual(await reread({...original,engine:engine==='VASP'?'CP2K':'VASP'}),['missing']);
+        assert.deepEqual(await reread({...original,segment:2}),['missing']);
+    }
 });

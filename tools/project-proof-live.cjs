@@ -107,6 +107,7 @@ module.exports=async({cdp,f,wait,nav,assert,click,sid})=>{
     try{
         await duplicates();
         await projects();
+        await customLog();
         assert.deepEqual(await exec(()=>fixture.proof.violations),[]);
         assert.equal(await exec(()=>fixture.proof.handles.size),0);
         assert.deepEqual(f.calls.filter(c=>/submitJob|upload|editorSave|structureExport|fileOperation/i.test(c.action)),[]);
@@ -201,6 +202,48 @@ module.exports=async({cdp,f,wait,nav,assert,click,sid})=>{
         const plan=await exec((s,p)=>JSON.parse(localStorage.getItem('mathpc.flow.1:'+JSON.stringify([s,p]))),sid,folder);
         assert.deepEqual(plan.receipts,{});
         console.log('PASS workflow: 7 nodes, ENCUT grouping vs exact bytes, same-size POSCAR edit, missing KPOINTS/WAVECAR, explicit prior, zh/en, no submit');
+    }
+
+    async function customLog(){
+        // A scheduler may print a preamble larger than the guesser's 64 KiB
+        // window. The user explicitly selected the VASP parser at scan time.
+        const name='slurm-93251.out',prefix='# analysis environment ready.\n'.repeat(2250);
+        assert.ok(Buffer.byteLength(prefix)>65536);
+        assert.equal(Buffer.byteLength(first),Buffer.byteLength(changed));
+        await exec(()=>window.rdtLocale.setLanguage('zh-CN'));
+        await nav('文件');await seen('.case-summary-open');
+        const server=await exec(()=>document.querySelector('#fileList').fileScope.server);
+        assert.ok([sid,other].includes(server));
+        const setFile=text=>exec((s,p,n,v)=>{fixture.proof.servers[s][p][n]=v;},server,folder,name,text);
+        await setFile(prefix+first);
+        await click('.case-summary-open');await seen('.rs-cases');
+        await tap('no-folders');await tap('folder');
+        await field('engine','VASP');await field('exact-name',name);await tap('scan');
+        await wait('explicit parser','document.querySelectorAll(".rs-cases .rs-file").length===1&&!document.querySelector("[data-rs=scan]").disabled');
+        await field('quantity','energy');await tap('case-projects','.rs-cases');await seen('.rs-case-projects');
+        await field('project-note','manual VASP');await tap('project-reviewed');await tap('project-freeze');
+        await wait('custom source frozen','document.querySelector("[data-rs=project-snapshot]")?.innerText.includes("manual VASP")');
+        const stored=()=>exec(()=>localStorage.getItem('rdt.case.projects.v1')),original=await stored();
+        const [r]=JSON.parse(original).projects[0].snapshots[0].results;
+        assert.deepEqual([r.server,r.path,r.name,r.engine,r.segment,r.signature,r.value,r.unit],
+            [server,folder,name,'VASP',1,hash(prefix+first),-10.25,'eV']);
+        const verify=async(expected,pattern)=>{
+            const before=(await calls()).length;
+            await tap('project-reread');
+            await wait('custom log compared','document.querySelector("[data-rs=project-difference] p")&&!document.querySelector("[data-rs=project-reread]").disabled');
+            const reads=(await calls()).slice(before);
+            assert.equal(reads.filter(c=>c.action==='structureStat').length,1);
+            assert.ok(reads.every(c=>c.server===server&&c.path===folder+'/'+name&&c.action!=='list'));
+            const result=await exec(()=>document.querySelector('[data-rs=project-difference] p').innerText);
+            assert.equal(await exec(()=>document.querySelector('[data-rs=project-difference] p').dataset.changes),expected);
+            assert.match(result,pattern);assert.equal(await stored(),original);
+        };
+        await verify('',/未发现变化/);
+        await setFile(prefix+changed);await verify('signature value',/-10\.5 eV/);
+        await setFile('LAMMPS (29 Aug 2024)\nunits metal\nStep Temp PotEng\n0 300 -10.25\n');
+        await verify('offline',/无法读取/);
+        await close('.rs-case-projects');await close('.rs-cases');
+        console.log('PASS frozen manual VASP parser after 64 KiB: same bytes, equal-size drift, replacement with another engine');
     }
 
     async function projects(){

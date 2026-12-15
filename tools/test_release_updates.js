@@ -23,7 +23,7 @@ const sidecar={name:file+'.sha256',size:checksum.length,state:'uploaded',browser
 function metadata(version=tag,assets=[asset]){
     return {tag_name:version,draft:false,prerelease:false,html_url:base+'tag/'+version,assets};
 }
-function fixture(t,request){
+function fixture(t,request,updater){
     const handlers={},calls=[],progress=[],opened=[],shown=[];
     const folder=fs.mkdtempSync(path.join(os.tmpdir(),'mathpc-release-'));
     t.after(()=>{
@@ -41,6 +41,7 @@ function fixture(t,request){
     });
     const event={sender:{send:(name,value)=>{assert.equal(name,'rdt-release-progress');progress.push(value);}}};
     registerReleaseUpdates({
+        updater,
         app:{getVersion:()=>current,getPath:key=>{assert.equal(key,'downloads');return folder;}},
         shell:{openExternal:async target=>opened.push(target),showItemInFolder:target=>shown.push(target)},
         ipcMain:{handle:(name,fn)=>{handlers[name]=fn;}},isAppFrame:ev=>ev===event,
@@ -64,6 +65,43 @@ test('only strictly newer, stable, official semantic versions trigger an offer',
     for(const old of ['v2.3.0','2.3.0+build10','v2.2.42','1.100.100'])assert.equal(status(metadata(old)),'current');
     for(const next of ['2.3.1','v2.10.0','v3.0.0+abc.12'])assert.equal(status(metadata(next)),'available');
     assert.equal(parseRelease(metadata(),'not-a-version').status,'invalid');
+});
+test('only a validated newer stable release supplies bounded, literal, well-formed display notes',()=>{
+    const notes=body=>parseRelease({...metadata(),body},current).notes;
+    for(const value of [undefined,null,[],{},17,false,'  \r\n\t '])assert.equal(notes(value),'');
+    assert.equal(notes('  更新\r\n- A\r- B\t🧪\u2028C\u2029D\n '),'更新\n- A\n- B\t🧪\nC\nD');
+    assert.equal(notes('\0A\u0007\u007f\u009fB\u202eC\u2069D\ud800Z'),'ABCD\ufffdZ');
+    const literal='<b>Changes</b> [notes](https://example.invalid/info)';
+    assert.equal(notes(literal),literal);
+    assert.equal(notes('a'.repeat(8192)),'a'.repeat(8192));
+    assert.equal(notes('a'.repeat(8193)),'a'.repeat(8191)+'…');
+    assert.equal(notes('a'.repeat(8190)+'🧪!'),'a'.repeat(8190)+'…');
+    for(const override of [{draft:true},{prerelease:true},{html_url:'https://example.invalid/info'},metadata(current)])
+        assert.equal(parseRelease({...metadata(),body:literal,...override},current).notes,undefined);
+    const absent=parseRelease({...metadata(tag,[]),body:literal},current);
+    assert.equal(absent.notes,literal);assert.equal(absent.file,null);assert.equal(absent.zip,null);
+});
+test('IPC notes are display-only on either installation path, not a link, asset or cached fallback',async t=>{
+    const body='## 更新\r\n[Read more](https://example.invalid/info)';
+    for(const mode of ['installed','portable',undefined]){
+        const zip={...asset,name:file.replace('-Setup.exe','.zip'),browser_download_url:url.replace('-Setup.exe','.zip')};
+        let withBody=true;
+        const f=fixture(t,()=>Response.json({...metadata(tag,[asset,zip]),body:withBody?body:null}),
+            mode?{installation:async()=>({mode})}:undefined);
+        const offered=await f.invoke('check');
+        assert.equal(offered.notes,body.replace('\r\n','\n'));
+        assert.equal(offered.mode,mode);assert.equal(offered.total,bytes.length);
+        assert.equal(await f.invoke('open',body),false);
+        assert.deepEqual(f.opened,[]);assert.deepEqual(f.calls,[endpoint]);
+        assert.equal(await f.invoke('open',tag),true);assert.deepEqual(f.opened,[base+'tag/'+tag]);
+        withBody=false;
+        assert.equal((await f.invoke('check')).notes,'');
+        assert.deepEqual(f.calls,[endpoint,endpoint]);assert.deepEqual(fs.readdirSync(f.folder),[]);
+    }
+    const f=fixture(t,target=>target===endpoint?new Response(null,{status:429}):Response.redirect(base+'tag/'+tag,302));
+    const fallback=await f.invoke('check');
+    assert.equal(fallback.status,'available');assert.equal(fallback.notes,'');assert.equal(fallback.total,0);
+    assert.deepEqual(f.calls,[endpoint,base+'latest']);
 });
 test('refuse missing checksum, duplicate, untrusted, oversized or malformed assets',()=>{
     for(const list of [[{...asset,digest:null}],[asset,asset],[{...asset,browser_download_url:'https://evil.invalid/'+file}],
@@ -102,7 +140,7 @@ test('explicit download streams verified bytes; sidecar fallback and official CD
     for(const withChecksum of [false,true]){
         const assets=withChecksum?[{...asset,digest:null},sidecar]:[asset];
         const f=fixture(t,target=>{
-            if(target===endpoint)return Response.json(metadata(tag,assets));
+            if(target===endpoint)return Response.json({...metadata(tag,assets),body:'Download: https://example.invalid/another.zip'});
             if(target===url+'.sha256')return new Response(checksum);
             if(target===url)return Response.redirect(cdn,302);
             assert.equal(target,cdn);

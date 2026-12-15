@@ -2,22 +2,132 @@
 
 **English** · [中文 README](README.zh-CN.md)
 
-[English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
+[English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md#252--2026-12-15) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-## Source version · 2.5.0
+**Current version: [2.5.2](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.2)** · [Windows x64 downloads and checksums](#windows-downloads) · [Local updates and release notes](docs/local-update-notes.md#english)
 
 [See what’s new and how to use it](docs/user-guide.en.md). Start at **Features** to find tools by task, or open **Local → Structure and trajectory** to create or open a model. The guide also covers surface placement, atom constraints, phonon animations and in-place updates.
 
-**[2.5.0 source changes](docs/source-changes-2.5.0.md)** · [2.4.4 source changes](docs/source-changes-2.4.4.md) · [2.4.3 source changes](docs/source-changes-2.4.3.md) · [2.4.2 source changes](docs/source-changes-2.4.2.md) · [Number atoms, check recipes and choose water and salt counts](docs/user-guide.en.md#modeling-242) · [2.4.1 source changes](docs/source-changes-2.4.1.md). The downloads below are for 2.3.0.
+<!-- Release-note format: use New features and Fixes as H2 sections, two H3 categories per section, and an H4 with a brief action and outcome for each change. Keep both languages in the same order. -->
 
-## Published downloads · Windows x64 · 2.3.0
+## New features
+
+### Structure, trajectories and convergence
+
+#### Pin several measurements
+
+Pin up to 32 distances, angles or dihedrals. Show, hide or copy each reading and export the list before closing.
+
+#### Measure height above a local plane
+
+Pick A, B and C in order, then D to see its signed height and projection. Swapping B and C reverses the sign.
+
+#### Move a selection as a rigid group
+
+Preview the move on a working copy, inspect close contacts and undo the whole change in one step.
+
+#### Track solvent exchange and residence
+
+Set entry and exit distances and a minimum stay. Separate complete visits from those cut off by the sampled interval.
+
+#### Check ENCUT and k-mesh convergence together
+
+Compare energy per atom, force and available pressure across the sampled grid. Missing or unverified results block recommendations.
+
+### Files, projects and desktop updates
+
+#### Fill gaps in a local batch export
+
+Compare the output folder against saved SHA-256 digests. Regenerate only verified missing files after confirmation, without replacing existing ones.
+
+#### Save a previous local version separately
+
+Compare a single-frame file with its previous version. Save the earlier version in the same format without changing the current file.
+
+#### Freeze reviewed results across servers
+
+Add cases to a local project. A manual reread shows what changed or could not be verified without replacing the original snapshot.
+
+#### Spot duplicate VASP inputs before submission
+
+Review matches in a batch or workflow preview. A match does not skip or submit a job automatically.
+
+#### Verify a handoff ZIP and check the running version
+
+Inspect a handoff without extracting or running it. In About, compare the desktop, page and backend versions and see which could not be verified.
+
+#### Preview the release notes before installing
+
+In **Settings → About → Check for updates**, a newer version shows its release notes first. Checking does not download it. **Download and install** appears only for a matching package with verification data.
+
+## Fixes
+
+### Structure files and scientific results
+
+#### Preserve handedness and explicit PDB bonds
+
+Exporting a left-handed cell no longer mirrors the molecule. Supercells map explicit bonds to the right copies, and slab cuts remove bonds across the cut.
+
+#### Keep CP2K element labels unambiguous
+
+A PDB alpha carbon and a calcium ion can both be named `CA`. Preflight identifies the rows, and fragment export stops until different elements have distinct KIND labels.
+
+#### Flag partial occupancy before conversion
+
+CP2K input generation rejects known partial occupancy. XYZ and extended XYZ exports warn before writing each site as a whole atom.
+
+#### Respect trajectory restarts and changes of identity
+
+Event and solvent-shell analyses respect known run boundaries even on a frame axis. Migration paths do not match file IDs to temporary row numbers.
+
+#### Avoid undefined dihedrals and missed neighbors
+
+Coincident or nearly collinear points no longer produce a spurious dihedral. Rounding after a translation no longer drops a neighbor exactly at the coordination cutoff.
+
+#### Check the evidence behind convergence
+
+VASP grid checks compare input and output structures. A CP2K force evaluation without an SCF result no longer counts as proof that the run converged.
+
+#### Use the correct source for a CP2K spectrum
+
+Changing a frequency log or Molden file invalidates the old plot and exports. The DAT identifies the sources used and, when applicable, the matching log segment.
+
+#### Check which side of the slab a vacuum window covers
+
+A LOCPOT selection on the wrong side or spanning both sides no longer yields a work function for that side, even when the curve is flat.
+
+### Desktop sessions, exports and jobs
+
+#### Reopen without losing unsaved work
+
+Launching again with the same desktop profile brings back the existing window. Canceling a discard prompt keeps the unsaved new structure open.
+
+#### Discard stale previews, not current work
+
+Failed structure previews cannot be applied. Restoring a session clears pending export confirmations so the previous coordinates cannot be sent by mistake.
+
+#### Preserve evidence for interrupted exports
+
+A new batch that writes nothing no longer displaces a previous local audit or remote checkpoint. Resume requires verified source content.
+
+#### Keep job details tied to the current server
+
+After a server or scheduler switch, a late reply cannot replace the new list’s details, even when both clusters use the same job number.
+
+#### Recheck dependencies before submission
+
+A missing prerequisite removes the blocked step from the selection without clearing unrelated ready branches. An uncertain submission receipt is not retried automatically.
+
+<a name="windows-downloads"></a>
+
+## Windows x64 downloads
 
 | Download | Choose this edition if… | Verify |
 | --- | --- | --- |
-| **[Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/MatHPC-Workbench-2.3.0-Windows-x64-Setup.exe)** | You want a Start menu entry and a private Java 21 runtime. Setup runs under your Windows account. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/MatHPC-Workbench-2.3.0-Windows-x64-Setup.exe.sha256) |
-| **[Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/MatHPC-Workbench-2.3.0-Windows-x64.zip)** | You already have Java 11 or newer and prefer to run from an extracted folder. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/MatHPC-Workbench-2.3.0-Windows-x64.zip.sha256) |
+| **[Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.2/MatHPC-Workbench-2.5.2-Windows-x64-Setup.exe)** | You want a Start menu entry and a private Java 21 runtime. Setup runs under your Windows account. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.2/MatHPC-Workbench-2.5.2-Windows-x64-Setup.exe.sha256) |
+| **[Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.2/MatHPC-Workbench-2.5.2-Windows-x64.zip)** | You already have Java 11 or newer and prefer to run from an extracted folder. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.2/MatHPC-Workbench-2.5.2-Windows-x64.zip.sha256) |
 
-[Installation and upgrades](docs/user-guide.en.md#upgrade) · [Release notes](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.3.0) · [Changelog](CHANGELOG.md#230--2026-12-14)
+[Installation and upgrades](docs/user-guide.en.md#upgrade) · [Release notes](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.2) · [Changelog](CHANGELOG.md#252--2026-12-15)
 
 **Try it locally.** Choose **Local → Choose case folder → Materials analysis**. Open an elastic tensor to explore stiffness by direction, a phonon path to follow a mode, or COHP curves to compare two sets of bonds. Work with your existing outputs without setting up SSH.
 
@@ -128,6 +238,13 @@ Choose **Read results** for existing curves or **Calculate** for the built-in to
 | Trace a mode | In **Phonons and dynamical stability → Trace branch**, start at a q point and mode in a band.yaml with eigenvectors or a computed dispersion path. Follow one [eigenvector-based connection](https://phonopy.github.io/phonopy/setting-tags.html#band-connection) in both directions within the same continuous segment. | Inspect the best and next-best squared overlaps, frequency, whole-cell PR and element or site weights along X, Y and Z. Select a point to animate it. Near degeneracy, weak or ambiguous matches need review. Later points inherit warnings. Export the trace and flags as DAT. Meshes, isolated q points and Γ-only files have no path to follow. |
 | Thermal expansion | Read thermal_properties.yaml or QHA tables. For a local fit pair e-v.dat with at least five indexed POSCAR and thermal_properties.yaml files, e.g. POSCAR-1 and thermal_properties.yaml-1. | Match cells and temperature grids. Compare Vinet and third-order Birch–Murnaghan fits at the chosen pressure. Inspect sampled equilibrium volumes before using derivatives. |
 
+<details>
+<summary>Development history and examples</summary>
+
+[2.5.0 source changes](CHANGELOG.md#source-250-en) · [2.4.4 source changes](CHANGELOG.md#source-244-en) · [2.4.3 source changes](CHANGELOG.md#source-243-en) · [2.4.2 source changes](CHANGELOG.md#source-242-en) · [Number atoms, check recipes and choose water and salt counts](docs/user-guide.en.md#modeling-242) · [2.4.1 source changes](CHANGELOG.md#source-241-en)
+
+</details>
+
 ## Run or build
 
 Start the installed app from the Start menu. For the portable edition, extract all files together and run `MatHPC-Workbench.exe`. Quit from the tray before upgrading. The editions have separate data folders by default. [Read about installation, uninstallation and retained data](docs/user-guide.en.md#upgrade).
@@ -154,7 +271,7 @@ $env:RDT_INSTALLER_OUT = Join-Path $PWD 'build-install-local'
 node tools/build_installer.js
 ```
 
-Use `tools/test_installer.ps1 -Setup <installer-path> -Portable <portable-directory>` in 64-bit PowerShell on a separate Windows test account without a registered copy. This test installs, upgrades and uninstalls the app, checks file hashes and exercises retention of synthetic data. Publish the [matching Java sources](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz) and checksums alongside the installer.
+Use `tools/test_installer.ps1 -Setup <installer-path> -Portable <portable-directory>` in 64-bit PowerShell on a separate Windows test account without a registered copy. This test installs, upgrades and uninstalls the app, checks file hashes and exercises retention of synthetic data. Publish the [matching Java sources](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.2/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz) and [its SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.2/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256) alongside the installer.
 
 Run the parser tests and the isolated renderer regression. The renderer uses local Edge and a loopback fixture with synthetic files and connections.
 

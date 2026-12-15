@@ -107,11 +107,16 @@ export function vacuumGap(axis) {
     return gap;
 }
 
+// The midpoint belongs to the negative side. Allow only round-off in the
+// wrapped fractional coordinate so e.g. 0 and 1 period classify identically.
+const fractionEps=8*Number.EPSILON;
+const halfGap=gap=>gap.width/2-fractionEps;
+
 export function vacuumSurfaces(axis,{tolerance=.05,minWidth=2,gap=vacuumGap(axis)}={}) {
     const {length,x,potential,spinSpread}=axis;
     if (!gap || gap.width*length<2*minWidth+1.6)
         return {reason:'所选法向的最大无原子区间不足以核对两侧真空平台。',gap:gap?.width*length,surfaces:[]};
-    const margin=Math.min(.8/length,gap.width/8),mid=gap.width/2;
+    const margin=Math.min(.8/length,gap.width/8),mid=halfGap(gap);
     const points=Array.from(x,(distance,i)=>({x:distance,i,v:potential[i],f:wrap(distance/length-gap.start)}))
         .sort((a,b)=>a.f-b.f);
     const sides=[['+ 法向',margin,mid],['− 法向',mid,gap.width-margin]];
@@ -130,7 +135,13 @@ export function manualVacuumWindow(axis,range,side,{tolerance=.05,minWidth=2,gap
         return {...base,reason:'请在图表范围内指定递增的上下限。'};
     const {x,potential,spinSpread,length}=axis;
     const indices=[],margin=gap ? Math.min(.8/length,gap.width/8) : 0;
-    let minimum=Infinity,maximum=-Infinity,inside=!!gap,split=false,sx=0,sy=0,sxx=0,sxy=0,origin;
+    // Unwrap the complete requested range from the gap start. Testing samples
+    // alone can miss a midpoint crossed between a bound and the first grid point.
+    const first=gap ? wrap(lo/length-gap.start) : NaN,last=first+(hi-lo)/length;
+    const mid=gap ? halfGap(gap) : NaN;
+    let sameSide=!!gap && (side==='plus' ? last<=gap.width/2+fractionEps : side==='minus' && first>=mid);
+    let inside=!!gap && last<=gap.width+fractionEps;
+    let minimum=Infinity,maximum=-Infinity,split=false,sx=0,sy=0,sxx=0,sxy=0,origin;
     for (let i=0;i<x.length;i++) {
         if (x[i]<lo-1e-9) continue;
         if (x[i]>hi+1e-9) break;
@@ -138,6 +149,7 @@ export function manualVacuumWindow(axis,range,side,{tolerance=.05,minWidth=2,gap
         origin ??=y;
         const dy=y-origin;
         inside &&=f>=margin && f<=gap.width-margin;
+        sameSide &&=side==='plus' ? f<mid : f>=mid;
         split ||= (spinSpread?.[i] || 0)>tolerance;
         indices.push(i);minimum=Math.min(minimum,y);maximum=Math.max(maximum,y);
         sx+=dx;sy+=dy;sxx+=dx*dx;sxy+=dx*dy;
@@ -146,7 +158,9 @@ export function manualVacuumWindow(axis,range,side,{tolerance=.05,minWidth=2,gap
     const average=n ? origin+sy/n : undefined,variance=n*sxx-sx*sx;
     const slope=variance>0 ? (n*sxy-sx*sy)/variance : undefined;
     const reason=n<3 || width+1e-8<minWidth ? '实际采样未达到最短平台长度。' :
-        !inside ? '选区接近原子层或超出无原子区间。' : split ? '选区的两自旋势差超出允许值。' :
+        !inside ? '选区接近原子层或超出无原子区间。' :
+        !sameSide ? '选区不在所选法向对应的半个真空间隙内，请核对表面和选区。' :
+        split ? '选区的两自旋势差超出允许值。' :
         spread>tolerance ? '选区峰谷差超出允许值。' : '';
     return {...base,indices,start,end,width,spread,average,slope,reason,level:reason ? undefined : average};
 }

@@ -755,6 +755,7 @@ async function exercise(cdp, f) {
     if (process.env.RDT_RESERVED_ATOMS_ONLY==='1') return require('./reserved-atoms-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,atomTableTab});
     if (process.env.RDT_ATOM_SUBSTITUTION_ONLY==='1') return require('./atom-substitution-live.cjs')({cdp,wait,nav,assert,button,clickText,set});
     if (process.env.RDT_SITE_OCCUPANCY_ONLY==='1') return require('./site-occupancy-live.cjs')({cdp,wait,nav,assert,button,clickText,set,until});
+    if (process.env.RDT_CP2K_KIND_CONFLICT_ONLY==='1') return require('./cp2k-kind-conflict-live.cjs')({cdp,wait,nav,assert,button,clickText,set});
     if (process.env.RDT_EXPORT_GEOMETRY_ONLY==='1') return require('./export-geometry-live.cjs')({cdp,wait,nav,assert,button,clickText,set});
     if (process.env.RDT_VIEW_CUBE_ONLY==='1') return require('./view-cube-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_STYLE_CUTOFF_ONLY==='1') return require('./style-cutoff-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field});
@@ -766,10 +767,12 @@ async function exercise(cdp, f) {
     if (process.env.RDT_LOCAL_PLANE_ONLY==='1') return require('./local-plane-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_VASP_CONVERGENCE_ONLY==='1') return require('./vasp-convergence-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,sid,screenshot,source,listing,openSource,frame});
     if (process.env.RDT_DENSE_ELECTRONIC_ONLY==='1') return require('./dense-electronic-live.cjs')({cdp,f,wait,clickText,assert,sid,root,electronicFiles});
+    if (process.env.RDT_VACUUM_SIDE_ONLY==='1') return require('./vacuum-side-live.cjs')({cdp,f,wait,clickText,assert,sid,root,electronicFiles});
     if (process.env.RDT_CP2K_SCF_COVERAGE_ONLY==='1') return require('./cp2k-scf-coverage-live.cjs')({cdp,f,wait,nav,assert,click,sid,root});
     if (process.env.RDT_CP2K_BAND_SOURCE_ONLY==='1') return require('./cp2k-band-source-live.cjs')({cdp,f,wait,nav,assert,click,clickText,saves,root,cp2kFiles});
     if (process.env.RDT_CP2K_VIBRATION_SOURCE_ONLY==='1') return require('./cp2k-vibration-source-live.cjs')({cdp,f,wait,nav,assert,click,clickText,saves,root,cp2kFiles});
     if (process.env.RDT_PINNED_MEASUREMENTS_ONLY==='1') return require('./pinned-measurements-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
+    if (process.env.RDT_DRAFT_RECOVERY_ONLY==='1') return require('./draft-recovery-race-live.cjs')({cdp,f,wait,nav,assert,button,click,set,field,source,listing,openSource,frame,chooseAtom,xyz});
     if (process.env.RDT_SESSION_EXPORT_ONLY==='1') return require('./session-export-review-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,source,listing,openSource,frame,chooseAtom,xyz,saves});
     if (process.env.RDT_REMOTE_BATCH_JOURNAL_ONLY==='1') return require('./remote-batch-journal-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,source,listing,openSource,frame});
     if (process.env.RDT_BATCH_AUDIT_ONLY==='1') return require('./batch-audit-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,sid,screenshot,source,listing,openSource,frame});

@@ -34,11 +34,11 @@ test('English and Chinese guides have matching destinations and working screensh
     const figures=guides.map(file=>[...read(file).matchAll(/images\/(v230-.*?)-(?:en|zh)\.png/g)].map(m=>m[1]));
     assert.deepEqual(figures[0],figures[1]);
 });
-test('guides name the source version and link the latest published downloads with checksums',()=>{
+test('README shows the public version and documentation links matching downloads with checksums',()=>{
     assert.ok(published,'A published version is required');
     for(const file of [...start,...guides]){
         const doc=read(file);
-        assert.ok(doc.includes(version),file+' source version');
+        if(guides.includes(file))assert.ok(doc.includes(version),file+' guide version');
         for(const ext of ['-Setup.exe','.zip']){
             const url='/releases/download/v'+published+'/MatHPC-Workbench-'+published+'-Windows-x64'+ext;
             assert.ok(doc.includes(url+')')&&doc.includes(url+'.sha256)'),file+' '+url);
@@ -67,4 +67,47 @@ test('offline lessons ship the synthetic inputs exercised by the analysis tests'
     for(const name of ['POSCAR','ICOHPLIST.lobster','COHPCAR.lobster','lobsterout'])inputs['cohp/'+name]=s[name];
     const normalize=s=>s.replace(/\r/g,'').replace(/[ \t]+$/gm,'').trim();
     for(const [path,text] of Object.entries(inputs))assert.equal(normalize(read('docs/examples/'+path)),normalize(text),path);
+});
+
+test('README changelogs separate features and fixes, with two categories and concrete entries',()=>{
+    const headings=[[/^New features$/i,/^Fixes$/i],[/^(?:新功能|新增功能)$/u,/^(?:修复|问题修复)$/u]];
+    for(const [i,file] of start.entries()){
+        const doc=read(file), sections=doc.split(/^## +/m).slice(1);
+        const order=headings[i].map(label=>{
+            const found=sections.filter(section=>label.test(section.split('\n',1)[0].trim()));
+            assert.equal(found.length,1,file+' must have one section for '+label);
+            const section=found[0], groups=section.split(/^### +/m).slice(1);
+            assert.equal(groups.length,2,file+' needs two categories under '+label);
+            for(const group of groups){
+                const entries=group.split(/^#### +/m).slice(1);
+                assert.ok(entries.length,file+' needs concrete entries in '+group.split('\n',1)[0]);
+                for(const entry of entries){
+                    const [title,...description]=entry.split('\n');
+                    assert.ok(title.trim()&&description.join('\n').trim(),file+' has an incomplete change entry');
+                }
+            }
+            return sections.indexOf(section);
+        });
+        assert.ok(order[0]<order[1],file+' should show new features before fixes');
+        const releaseLink='/releases/tag/v'+published;
+        assert.ok(doc.includes(releaseLink),file+' should retain a link to the actual public release');
+        assert.ok(doc.includes(published),file+' should show the formal public version');
+        assert.doesNotMatch(doc,/^#{1,3}.*(?:Source version|源码版本|公开下载版本)/imu,file+' should not promote separate version badges');
+    }
+});
+
+test('historical release notes only live in the changelog and retain bilingual anchors',()=>{
+    const master=read('CHANGELOG.md');
+    for(const ver of ['2.4.1','2.4.2','2.4.3','2.4.4','2.5.0']){
+        assert.ok(!fs.existsSync(path.join(root,'docs','source-changes-'+ver+'.md')));
+        const head='source-'+ver.replaceAll('.','')+'-';
+        for(const locale of ['en','zh']){
+            const matches=master.match(new RegExp('(?:name|id)="'+head+locale+'"','g'))||[];
+            assert.equal(matches.length,1,head+locale);
+        }
+    }
+    for(const file of [...start,...guides,'HANDOFF.md','CHANGELOG.md']){
+        const doc=read(file);
+        assert.doesNotMatch(doc,/\]\([^)]*source-changes-\d+\.\d+\.\d+\.md/,file+' retains a link to a removed page');
+    }
 });

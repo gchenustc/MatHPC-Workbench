@@ -1,6 +1,6 @@
 'use strict';
 // Never point this at an installation. The only accepted input is a freshly
-// built, empty test package under %TEMP%\mathpc-qa-XXXXXX\build-desktop-qa-250.
+// built, empty test package under %TEMP%\mathpc-qa-XXXXXX\build-desktop-qa-<VERSION without dots>.
 // --preflight creates a private second copy and validates it without launching.
 // --run exercises the suite. --draft-only uses an independent, fresh profile
 // for the two-start autosave proof even when an earlier ZIP check failed.
@@ -10,7 +10,9 @@ const net=require('node:net'),crypto=require('node:crypto');
 const {spawn}=require('node:child_process');
 const assert=require('node:assert/strict');
 const {bulk,zipEntries}=require('./next-modeling/modeling-acceptance-fixtures.cjs');
-const version='2.5.0',appName='MatHPC-Workbench.exe';
+const {prepareQa,sourceVersion}=require('./desktop-qa-isolation.cjs');
+const version=sourceVersion(),appName='MatHPC-Workbench.exe';
+const buildName='build-desktop-qa-'+version.replaceAll('.','');
 const sourceRoot=path.resolve(__dirname,'..');
 const readJson=file=>JSON.parse(fs.readFileSync(file,'utf8'));
 const same=(a,b)=>path.relative(a,b)==='';
@@ -18,7 +20,7 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 function permittedPackage(temp,dir,paths=path){
     const parts=paths.relative(temp,dir).split(paths.sep);
-    return paths.isAbsolute(dir)&&parts.length===2&&/^mathpc-qa-[\w-]{6}$/.test(parts[0])&&parts[1]==='build-desktop-qa-250';
+    return paths.isAbsolute(dir)&&parts.length===2&&/^mathpc-qa-[\w-]{6}$/.test(parts[0])&&parts[1]===buildName;
 }
 function real(file){
     const stat=fs.lstatSync(file);
@@ -27,7 +29,8 @@ function real(file){
     return true;
 }
 function checkSource(root){
-    if(!permittedPackage(os.tmpdir(),root))throw Error('Refusing anything other than a fresh 2.5.0 build in the QA temporary tree');
+    assert.equal(sourceVersion(),version,'Source version changed during QA');
+    if(!permittedPackage(os.tmpdir(),root))throw Error('Refusing anything other than a fresh '+version+' build in the QA temporary tree');
     real(path.dirname(root));real(root);
     const app=path.join(root,'resources','app'),runtime=path.join(app,'runtime');
     const data=path.join(runtime,'data');
@@ -40,7 +43,7 @@ function checkSource(root){
     assert.equal(fs.readdirSync(data).length,0,'Refusing a nonempty runtime profile');
     assert.ok(!fs.existsSync(path.join(root,'resources','app.asar')),'Unexpected second application');
     for(const name of ['electron/main.js','electron/preload.js','electron/local-workspace.js','electron/runtime-evidence.js',
-        'web/structure/local-reopen.mjs','web/structure/handoff-audit-view.mjs','web/structure/reaction-free-energy-view.mjs',
+        'web/structure/local-workspace.mjs','web/structure/local-reopen.mjs','web/structure/handoff-audit-view.mjs','web/structure/reaction-free-energy-view.mjs',
         'web/index.html','web/structure/model-recipes-panel.mjs','web/structure/model-recipes.mjs']){
         const packaged=path.join(name.startsWith('web/')?runtime:app,name);
         real(packaged);
@@ -129,13 +132,14 @@ async function runPhase({qa,scratchDir,packageDir,phase,token,draftOnly}){
         ['.rs-handoff-audit','.rs-handoff-audit','.rs-reaction-energy']);
     for(const x of report.closures)assert.ok(Number.isInteger(x.pendingCleanup)&&x.pendingCleanup>=0);
     if(!draftOnly){
-        for(const step of ['about-2.5.0-aligned-isolated-desktop','local-handoff-zip-entry',
+        for(const step of ['about-'+version+'-aligned-isolated-desktop','local-handoff-zip-entry',
             'ordinary-research-zip-two-matches','busy-second-retry-cleared','ordinary-artifact-zip-one-match',
             'zip-close-reopen-next-action'])assert.ok(report.steps.includes(step),step);
     }
     if(phase===1&&!draftOnly){
         assert.ok(report.steps.includes('ctrl-k-detached-recipes'));
-        for(const step of ['failed-detached-read-retried','local-change-protected-working-copy',
+        for(const step of ['local-failed-structure-text-reopened','local-text-refresh-and-retry-clean',
+            'failed-detached-read-retried','local-change-protected-working-copy',
             'same-bytes-reused-and-fresh-after-close'])assert.ok(report.steps.includes(step),step);
         assert.equal(report.pickCount,3);
         assert.deepEqual(report.saves,['model-recipe.zip','model-recipes.zip'].flatMap(name=>[{name,cancel:true},{name,cancel:false}]));
@@ -162,13 +166,12 @@ async function main(args){
     real(scratchDir);
     const packageDir=path.join(scratchDir,'package');
     fs.cpSync(source,packageDir,{recursive:true,force:false,errorOnExist:true,filter:real});
-    const {prepareQa}=require('./desktop-qa-isolation.cjs');
     const qa=await prepareQa({packageDir,scratchDir});
     validateReady(qa,packageDir,scratchDir);
     fs.mkdirSync(path.join(scratchDir,'input'));
     fs.writeFileSync(path.join(scratchDir,'input','Cu-native.vasp'),bulk,{flag:'wx'});
     await requireUnusedPort(qa.port);
-    console.log('PASS private 2.5.0 copy, empty data, isolated profile, temporary loopback port, synthetic input');
+    console.log('PASS private '+version+' copy, empty data, isolated profile, temporary loopback port, synthetic input');
     if(args[2]==='--preflight')return;
     const draftOnly=args[2]==='--draft-only';
     const token=crypto.randomBytes(16).toString('hex');

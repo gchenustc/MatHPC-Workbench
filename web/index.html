@@ -2960,8 +2960,18 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
         if (structureSession !== session || page !== 'structure') return;
         session.stop?.();
         $('#structureStatus').textContent = '无法打开结构：' + e.message;
-        const raw = document.createElement('button'); raw.textContent = '用原有文本阅读器打开';
-        raw.onclick = () => task(() => loadFile(id, p));
+        const raw = document.createElement('button');
+        if (isLocalWorkspace(id)) {
+            raw.id='localStructureText';
+            raw.textContent='文本预览';
+            raw.onclick=()=>task(async()=>{
+                const {previewLocalStructure}=await import('/structure/local-workspace.mjs');
+                await previewLocalStructure({container:$('#app'),server:id,path:p,rpc,signal,active:isActive});
+            });
+        } else {
+            raw.textContent='用原有文本阅读器打开';
+            raw.onclick=()=>task(()=>loadFile(id,p));
+        }
         $('#structureStatus').after(raw);
         if (reopen) {
             const retry=document.createElement('button');

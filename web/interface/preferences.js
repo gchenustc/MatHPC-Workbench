@@ -22,13 +22,19 @@
               <div class="rdt-setting-choice"><h3>${lang('软件更新','Software updates')}</h3>
                 <div class="toolbar">
                   <button id="releaseCheck" data-glyph="refresh">${lang('检查更新','Check for updates')}</button>
-                  <button hidden id="releaseOpen">${lang('查看发布页','View release')}</button>
-                  <button hidden id="releaseApply" data-glyph="download" class="primary">${lang('立即更新','Update now')}</button>
                   <button hidden id="releaseCancel">${lang('取消更新','Cancel update')}</button>
                 </div>
               </div>
               <p class="muted" id="releaseStatus" role="status"></p>
               <progress id="releaseProgress" hidden style="width:100%;accent-color:var(--green)" aria-label="${lang('更新进度','Update progress')}"></progress>
+              <div id="releaseReview" hidden>
+                <h4 id="releaseNotesTitle"></h4>
+                <div id="releaseNotes" role="region" aria-labelledby="releaseNotesTitle" tabindex="0" data-rdt-verbatim></div>
+                <div class="toolbar">
+                  <button hidden id="releaseOpen">${lang('查看发布页','View release')}</button>
+                  <button hidden id="releaseApply" data-glyph="download" class="primary" aria-describedby="releaseNotesTitle">${lang('下载并安装','Download and install')}</button>
+                </div>
+              </div>
               <label class="rdt-motion-pref" for="releaseAuto"><span>${lang('启动时检查 GitHub 正式版（每天最多一次）','Check stable GitHub releases on startup (at most once a day)')}</span>
                 <input type="checkbox" id="releaseAuto"></label>
             </section>`:'';
@@ -53,6 +59,7 @@
         switch(status){
         case 'idle':return lang('来源：项目官方 GitHub Releases。','Source: the project’s official GitHub Releases.');
         case 'checking':return lang('正在检查正式版…','Checking stable releases…');
+        case 'checkCancelled':return lang('已取消等待检查结果。','Stopped waiting for the update check.');
         case 'available':return lang('发现新版本 ','New version: ')+tag+
             (total?' · '+edition+' · '+mib(total):lang('。暂未取得可校验的更新包。','. A verifiable update package is not available yet.')+' '+retryHint());
         case 'current':return lang('已是最新正式版。','You have the latest stable version.');
@@ -71,14 +78,62 @@
         default:return lang('暂时无法检查更新，请稍后重试。','Unable to check for updates. Try again later.');
         }
     }
+    function checkedRelease(result){
+        if(result?.status!=='available'){
+            const status=['current','missing','invalid','limited'].includes(result?.status)?result.status:'offline';
+            return {status,retryAt:result?.retryAt};
+        }
+        const {tag,mode,notes,retryAt}=result;
+        const version=typeof tag==='string'&&tag.length<=80&&
+            /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(tag);
+        if(!version||!version.slice(1).every(n=>Number.isSafeInteger(Number(n))))return {status:'invalid'};
+        const hasPackage=['portable','installed'].includes(mode)&&!tag.includes('+')&&
+            Number.isSafeInteger(result.total)&&result.total>0;
+        return {status:'available',tag,mode,retryAt,total:hasPackage?result.total:0,notes:typeof notes==='string'?notes:''};
+    }
+    function renderReview(get){
+        const review=get('Review'),body=get('Notes'),title=get('NotesTitle');
+        review.hidden=!release.tag;
+        if(review.hidden){
+            delete review.dataset.tag;
+            title.textContent='';body.replaceChildren();
+            return;
+        }
+        // Don't reset the reader's scroll position on download progress.
+        if(review.dataset.tag===release.tag)return;
+        review.dataset.tag=release.tag;
+        title.textContent=lang('更新内容','Release notes')+' · '+release.tag;
+        body.scrollTop=0;
+        body.replaceChildren();
+        const notes=release.notes.replace(/\r\n?/g,'\n');
+        if(!notes.trim()){
+            body.textContent=lang('未获取到更新说明。请查看官方发布页了解详情。','Release notes are unavailable. See the official release page for details.');
+            return;
+        }
+        // Format only stand-alone headings. All release text, including URLs
+        // and inline markup, stays literal and never becomes HTML or a link.
+        let offset=0;
+        for(const match of notes.matchAll(/^ {0,3}(#{1,4})[ \t]+(\S.*)$/gm)){
+            const heading=document.createElement(match[1].length<=2?'h5':'h6');
+            heading.textContent=match[2];
+            body.append(notes.slice(offset,match.index),heading);
+            offset=match.index+match[0].length;
+        }
+        body.append(notes.slice(offset));
+    }
+    function canApply(){
+        return ['available','blocked','cancelled','failed'].includes(release.status)&&Boolean(release.tag&&release.total&&window.rdtNative?.applyRelease);
+    }
     function refreshRelease(){
         if(!document.getElementById('releaseSettings'))return;
         const get=id=>document.getElementById('release'+id);
         get('Status').textContent=statusText();
         get('Check').disabled=running();
-        get('Open').hidden=!release.tag||release.status==='current';
-        get('Apply').hidden=!release.total||!release.mode||!window.rdtNative.applyRelease||running();
-        get('Cancel').hidden=!['preparing','downloading','verifying','staging'].includes(release.status);
+        renderReview(get);
+        get('Open').hidden=!release.tag||!window.rdtNative.openRelease;
+        get('Apply').hidden=!canApply();
+        get('Cancel').hidden=!running()||release.status==='applying';
+        get('Cancel').textContent=release.status==='checking'?lang('取消等待','Stop waiting'):lang('取消更新','Cancel update');
         const progress=get('Progress');
         progress.hidden=!running()||release.status==='checking';
         if(release.status==='downloading'){progress.max=release.total;progress.value=release.received;}
@@ -86,20 +141,28 @@
     }
     async function checkRelease(automatic=false){
         if(running())return;
-        release={status:'checking'};
+        const request=release={status:'checking'};
         refreshRelease();
-        try{release=await window.rdtNative.checkRelease();}
-        catch{release={status:'offline'};}
+        let result;
+        try{result=await window.rdtNative.checkRelease();}
+        catch{result={status:'offline'};}
+        if(release!==request)return;
+        release=checkedRelease(result);
         refreshRelease();
         if(automatic&&autoEnabled()&&release.status==='available')
             notify(lang('发现新版本 ','Update available: ')+release.tag+lang('，请在「设置 → 关于」查看。','. See Settings → About.'));
     }
     async function applyRelease(){
-        if(running()||!release.total||!release.mode)return;
+        if(!canApply())return;
+        const {tag}=release;
         release={...release,status:'preparing'};
         refreshRelease();
-        try{release={...release,...await window.rdtNative.applyRelease(release.tag)};}
-        catch{release={...release,status:'failed'};}
+        let result;
+        try{result=await window.rdtNative.applyRelease(tag);}
+        catch{result={status:'failed'};}
+        if(release.tag!==tag)return;
+        const valid=(result?.tag===undefined||result.tag===tag)&&['applying','blocked','cancelled','unavailable','failed'].includes(result?.status);
+        release={...release,status:valid?result.status:'failed'};
         refreshRelease();
         if(!document.getElementById('releaseSettings'))notify(statusText());
     }
@@ -113,10 +176,18 @@
             catch{e.target.checked=autoEnabled();notify(lang('无法保存检查偏好。','Could not save the update preference.'));}
         };
         get('Check').onclick=()=>checkRelease();
-        get('Apply').onclick=e=>{if(e.isTrusted)void applyRelease();};
+        get('Apply').onclick=e=>{
+            if(e.isTrusted&&e.currentTarget.isConnected&&get('Review').dataset.tag===release.tag)void applyRelease();
+        };
         for(const [id,action] of [['Open',()=>window.rdtNative.openRelease(release.tag)],['Cancel',()=>window.rdtNative.cancelRelease()]]){
             get(id).onclick=async e=>{
-                if(!e.isTrusted)return;
+                if(!e.isTrusted||!e.currentTarget.isConnected||e.currentTarget.hidden)return;
+                if(id==='Cancel'&&release.status==='checking'){
+                    // The native metadata call may be shared. Ignore its late result.
+                    release={status:'checkCancelled'};
+                    refreshRelease();
+                    return;
+                }
                 if(!await action().catch(()=>false))notify(lang('操作未完成，请重试。','Could not complete the action. Try again.'));
             };
         }
@@ -132,8 +203,11 @@
         });
         if(!window.rdtNative?.checkRelease)return;
         window.rdtNative.onReleaseProgress?.(event=>{
-            if(!running()||release.status==='checking')return;
-            release={...release,...event};
+            if(!running()||release.status==='checking'||release.status==='applying')return;
+            if(!['preparing','downloading','verifying','staging','applying'].includes(event?.status)||
+                event.tag!==undefined&&event.tag!==release.tag||event.total!==undefined&&event.total!==release.total)return;
+            if(event.status==='downloading'&&(!Number.isSafeInteger(event.received)||event.received<0||event.received>release.total))return;
+            release={...release,status:event.status,received:event.received};
             refreshRelease();
         });
         if(!autoEnabled())return;

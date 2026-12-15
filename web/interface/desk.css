@@ -352,6 +352,16 @@ body[data-workspace="files"] #app { container:explorer / inline-size; }
 :root body .rdt-themes button { min-height:62px; padding:6px; flex-direction:column; font-size:12px; font-weight:540; }
 :root body .rdt-themes button.primary { background:var(--soft); color:var(--green); border-color:currentColor; }
 .rdt-pref-wide { grid-column:1/-1; }
+#releaseReview { margin:12px 0; padding:13px; border:1px solid var(--line); border-radius:11px; background:var(--rdt-secondary); }
+#releaseNotesTitle { margin:0 0 8px; font-size:14px; overflow-wrap:anywhere; }
+#releaseNotes {
+  max-height:clamp(9rem,32dvh,21rem); overflow:auto; overflow-wrap:anywhere; white-space:pre-wrap;
+  user-select:text; font-size:13px; line-height:1.65; padding-right:6px;
+}
+#releaseNotes :is(h5,h6) { display:inline; font-size:inherit; font-weight:650; line-height:2; }
+#releaseNotes h5 { color:var(--green); font-size:14px; }
+#releaseReview .toolbar { justify-content:flex-end; margin-top:11px; }
+#releaseReview button { flex:none; max-width:100%; white-space:normal; }
 #settingsServers:empty { display:none; }
 #settingsServers .card { padding:12px; background:var(--rdt-secondary); border:0; border-radius:11px; box-shadow:none; }
 #settingsServers .row { flex-wrap:wrap; }

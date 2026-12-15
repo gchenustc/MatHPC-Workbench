@@ -42,7 +42,7 @@ export function mountLammpsPropertyPanel({doc,el,button,field,input,choices,onSu
     saved.addEventListener('change',()=>{
         if (!saved.value) return;
         const group=savedGroups().find(group=>group.name===saved.value);
-        fillIds(group?.ids || []);
+        fillIds(group?.ids || [],true);
         if (group?.ids.length && group.missing) status.textContent=`当前帧有 ${group.missing} 个组成员无法核对。`;
         saved.value='';
     });
@@ -139,8 +139,13 @@ export function mountLammpsPropertyPanel({doc,el,button,field,input,choices,onSu
         const groups=savedGroups();
         replaceOptions(saved,[['','选择已保存原子组'],...groups.map(group=>[group.name,group.name])]);
     }
-    function fillIds(ids) {
-        if (!ids.length) {status.textContent='请在原始轨迹帧中选中带文件 ID 的原子。';return;}
+    function fillIds(ids,fromGroup=false) {
+        if (!ids.length) {
+            keys.value=''; context.update();
+            status.textContent=fromGroup ? '此组在当前帧没有可核对的原子 ID。已清空编号，请重新选择。'
+                : '请在原始轨迹帧中选中带文件 ID 的原子。';
+            return;
+        }
         if (grouping.value==='atom' && ids.length>24) formerGroup=grouping.value='selection';
         keys.value=ids.join(', ');
         syncGrouping(); status.textContent='';

@@ -41,6 +41,17 @@ function packageAsset(release,portable=false) {
     const checksum=asset(name+'.sha256',512);
     return checksum?{...file,checksum}:null;
 }
+// Display only. Keep Markdown and URLs literal; none of this text is used
+// to select an asset, form a link or instruct the installer.
+function releaseNotes(body) {
+    if(typeof body!=='string')return '';
+    const text=body.replace(/\r\n?|[\u2028\u2029]/g,'\n')
+        .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\p{Bidi_Control}\ufeff]/gu,'')
+        .replace(/\p{Cs}/gu,'\ufffd').trim();
+    // Bound the IPC payload without splitting a UTF-16 surrogate pair.
+    const limit=8192;
+    return text.length<=limit?text:text.slice(0,limit-1).replace(/[\ud800-\udbff]$/,'').trimEnd()+'…';
+}
 function parseRelease(data,current) {
     const local=version(current),remote=version(data?.tag_name);
     if(!local||!remote||data.draft!==false||data.prerelease!==false||
@@ -48,7 +59,7 @@ function parseRelease(data,current) {
         return {status:'invalid'};
     const newer=remote.findIndex((n,i)=>n!==local[i]);
     if(newer<0||remote[newer]<local[newer])return {status:'current'};
-    return {status:'available',tag:data.tag_name,file:packageAsset(data),zip:packageAsset(data,true)};
+    return {status:'available',tag:data.tag_name,file:packageAsset(data),zip:packageAsset(data,true),notes:releaseNotes(data.body)};
 }
 async function bounded(response,limit) {
     const chunks=[];
@@ -168,6 +179,7 @@ function registerReleaseUpdates({ipcMain,app,shell,isAppFrame,updater,request=gl
                     }else response={status:result.status,tag:result.tag,total:result.file?.size||0,
                         zipTotal:result.zip?.size||0,saved:!!saved&&[result.file?.name,result.zip?.name].includes(saved.file),
                         portable:!!result.zip&&saved?.file===result.zip.name};
+                    response.notes=result.notes??'';
                 }
                 if(result.retryAt){response={...response,retryAt:result.retryAt,source:result.source};cooldown=response;}
                 return response;

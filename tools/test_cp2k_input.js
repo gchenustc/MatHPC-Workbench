@@ -109,3 +109,46 @@ test('CP2K variable cell trajectory requires a time-matched cell and preserves t
   const linked=decorateCp2kFrame(frame,prepareCp2kReference({model,expected,cells:[{step:2,time:1.0001,cellVectors}]}));
   assert.deepEqual(linked.cell,cellVectors);assert.deepEqual(linked.atoms[1].movable,[false,true,false]);
 });
+
+// Hand fixture: the fixed-width PDB name CA may denote the alpha carbon
+// (element C) or calcium (Ca). Its two sites here are exactly 4 Å apart.
+test('a CP2K coordinate label identifies one element with or without a KIND include',async()=>{
+  const [{exportCp2kPair},{parseStructure,exportWorkbenchStructure}]=await modules;
+  const {structurePreflight}=await import('../web/structure/structure-preflight.mjs');
+  const frame=parseStructure("CRYST1   10.000   10.000   10.000  90.00  90.00  90.00 P 1           1\nATOM      1  CA  ALA A   1       1.000   2.000   1.000  1.00  0.00           C  \nHETATM    2 CA    CA B   2       5.000   2.000   1.000  1.00  0.00          CA  \nEND\n",'pdb').getFrame(0);
+  assert.deepEqual(frame.atoms.map(a=>[a.id,a.label,a.element]),[[1,'CA','C'],[2,'CA','Ca']]);
+  const before=structuredClone(frame);
+  const check=(frame,options)=>structurePreflight(frame,{format:'cp2k',...options}).errors.find(e=>e.code==='cp2k-kind');
+  for(const includeKinds of [false,true])for(const scaled of [false,true]){
+    const options={precision:10,includeKinds,scaled};
+    for(const label of ['CA','Ca',undefined,'!']){
+      const variant=structuredClone(frame);
+      variant.atoms[1].label=label; // Fallback symbol "Ca" also collides.
+      assert.deepEqual(check(variant,options).indices,[0,1]);
+      assert.throws(()=>exportCp2kPair(variant,options),/KIND 标签存在冲突/);
+      assert.throws(()=>exportWorkbenchStructure(variant,'cp2k',options),/KIND 标签存在冲突/);
+    }
+  }
+  assert.equal(check(frame,{format:'pdb'}),undefined);
+  assert.deepEqual(frame,before);
+});
+
+test('CP2K retains same-element aliases and explicit mappings for distinct kinds',async()=>{
+  const [{readCp2kInput,exportCp2kPair}]=await modules;
+  const {structurePreflight}=await import('../web/structure/structure-preflight.mjs');
+  const frame={units:'angstrom',atoms:[['C','C_alpha'],['C','C_alpha'],['C','C_beta'],['Ca','Ca_ion']]
+    .map(([element,label],i)=>({id:i+1,element,label,position:[i*2,0,0]}))};
+  for(const includeKinds of [false,true]){
+    const pack=exportCp2kPair(frame,{precision:8,includeKinds,includeFixed:false});
+    assert.equal(pack.files.length,includeKinds ? 2 : 1);
+    assert.deepEqual(readCp2kInput(pack.files.map(f=>f.text).join('\n')).atoms.map(a=>[a.element,a.label]),
+      frame.atoms.map(a=>[a.element,a.label]));
+    assert.ok(!structurePreflight(frame,{format:'cp2k',includeKinds}).errors.some(e=>e.code==='cp2k-kind'));
+    if(includeKinds)assert.equal((pack.files[1].text.match(/^&KIND /gm)||[]).length,3);
+  }
+  // Preserve the existing spelling rule specifically for an emitted mapping file.
+  frame.atoms[0].label='c_Alpha';
+  assert.doesNotThrow(()=>exportCp2kPair(frame,{precision:8,includeKinds:false}));
+  assert.throws(()=>exportCp2kPair(frame,{precision:8,includeKinds:true}),/KIND 标签存在冲突/);
+  assert.ok(structurePreflight(frame,{format:'cp2k',includeKinds:true}).errors.some(e=>e.code==='cp2k-kind'));
+});

@@ -2038,6 +2038,15 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const recoveryChoices = choices([]);
   const recoveryField = field('恢复点',recoveryChoices,'自动保留最近 8 次已应用的修改或撤销、重做。选择时间和帧号后，可恢复独立编辑副本。');
   const recoverCopy = button('恢复编辑副本',recoverDraft);
+  // A dialog can close and reopen before the same source read completes.
+  // Keep list requests scoped to the visit and restore requests to the choice.
+  let sessionVisit=0, recoveryAttempt=0;
+  const visiting=visit=>!disposed && sessionDialog.open && visit===sessionVisit;
+  function cancelRecovery() {
+    recoveryAttempt++;
+    recoverCopy.disabled=!recoveryChoices.value;
+  }
+  recoveryChoices.addEventListener('change',cancelRecovery);
   const sessionStatus = el('p','swb-measure'); sessionStatus.setAttribute('role','status');
   sessionControls.append(field('会话名称',sessionName),field('包含当前编辑副本',includeSessionDraft,
     '勾选后，恢复会话会同时打开当时的结构副本、外观和视角。'),saveNamed,saveQuick);
@@ -2437,6 +2446,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       win.localStorage.removeItem(storageKey);
     } catch { sessionStatus.textContent = '当前无法清除快速保存的设置。'; return; }
     if (savedCopy) void drafts.deleteSession(storageKey,savedCopy).catch(()=>{});
+    cancelRecovery();
     pendingSession=null;
     clearScrub(); stopPlayback();
     if (deletingQuick) {
@@ -2486,12 +2496,16 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   }
   async function openSessions() {
     if (sessionDialog.open || !storageKey || !active()) return;
+    const visit=++sessionVisit;
     refreshSessionList(sessionList.value); sessionStatus.textContent = '';
+    recoveryChoices.replaceChildren(); recoveryField.hidden=true;
     recoveryInfo.textContent = '正在检查自动保存的编辑副本…'; recoverCopy.disabled = true;
     sessionDialog.showModal();
     try {
       await draftSave;
+      if (!visiting(visit)) return;
       const points = await drafts.list(storageKey);
+      if (!visiting(visit)) return;
       recoveryChoices.replaceChildren(...points.map(point => {
         const label = new Date(point.saved).toLocaleString()+' · 第 '+(point.ordinal+1)+' 帧 · '+point.note;
         const option = el('option','',label); option.value = point.id; return option;
@@ -2499,7 +2513,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       recoveryInfo.textContent = points.length ? '已保存 '+points.length+' 个编辑恢复点（最多保留最近 8 个）。'
         : '此文件暂无自动保存的编辑副本。';
       recoverCopy.disabled = !points.length; recoveryField.hidden = !points.length;
-    } catch { recoveryInfo.textContent = '当前无法读取编辑副本存储。'; }
+    } catch { if (visiting(visit)) recoveryInfo.textContent = '当前无法读取编辑副本存储。'; }
   }
   function queueDraftSave(note) {
     if (!storageKey || !draft?.base) return;
@@ -2515,30 +2529,41 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     });
   }
   async function recoverDraft() {
-    recoverCopy.disabled = true;
+    if (disposed || !sessionDialog.open || recoverCopy.disabled || !recoveryChoices.value) return;
+    clearScrub(); stopPlayback();
+    const visit=sessionVisit, attempt=++recoveryAttempt, request=frameRequest, id=recoveryChoices.value;
+    const owns=()=>visiting(visit) && attempt===recoveryAttempt;
+    const current=()=>owns() && id===recoveryChoices.value && request===frameRequest;
+    sessionStatus.textContent=''; recoverCopy.disabled = true;
     try {
-      const record = await drafts.load(storageKey,recoveryChoices.value);
+      const record = await drafts.load(storageKey,id);
+      if (!current()) return;
       if (!Array.isArray(record?.frame?.atoms) || !Number.isSafeInteger(record.ordinal) || record.ordinal < 0)
         throw Error('该恢复点已不可用。');
       if (record.ordinal >= count)
         throw Error(indexing ? '请等这帧索引完成后再恢复。' : '当前轨迹已没有该帧。');
       const raw = await readFrame(record.ordinal);
+      if (!current()) return;
       const currentHash = record.hash && await sourceFrameHash(raw,win.crypto);
+      if (!current()) return;
       const knownFile = record.source && source.fingerprint;
       const changed = Boolean(knownFile && record.source !== source.fingerprint ||
         (record.hash ? currentHash !== record.hash : !knownFile));
       if (changed && !win.confirm('源帧已经变化或无法确认版本。仍将保存的几何恢复为独立编辑副本？')) return;
       if (draft?.edited && !win.confirm('用自动保存的工作副本替换当前编辑？')) return;
+      if (!current()) return;
       discardExportReviews();
-      sessionDialog.close(); clearScrub(); stopPlayback(); pendingSession = null;
-      if (!await loadFrame(record.ordinal,undefined,raw,{settings:record.settings,showSource:true})) return;
+      sessionDialog.close(); pendingSession = null;
+      const target=++frameRequest;
+      if (!await loadFrame(record.ordinal,target,raw,{settings:record.settings,showSource:true}) ||
+          disposed || target!==frameRequest || visit!==sessionVisit || attempt!==recoveryAttempt) return;
       draft=newDraft(sourceFrame,record.ordinal,raw);draftView=true;
       resetSelection();render();
       change(record.frame,-1,[],false,'恢复编辑副本',{removed:record.removed instanceof Map ? record.removed : new Map(),
         expansion:record.expansion?.copyIds instanceof Map ? record.expansion : null,fit:true,save:false});
       message(changed ? '已恢复旧几何为独立编辑副本。' : '已恢复自动保存的编辑副本：'+(record.note || '已保存版本'));
-    } catch (error) { sessionStatus.textContent = errorText(error); }
-    finally { recoverCopy.disabled = false; }
+    } catch (error) { if (current()) sessionStatus.textContent = errorText(error); }
+    finally { if (owns()) recoverCopy.disabled = false; }
   }
   function syncAppearanceControls() {
     const percent = fraction => String(Number((fraction*100).toPrecision(12)));

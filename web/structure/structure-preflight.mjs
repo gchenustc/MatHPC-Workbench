@@ -1,4 +1,5 @@
 import {nonUnitOccupancy,xyzOccupancyWarning} from './site-occupancy.mjs';
+import {registerCp2kCoordKind} from './cp2k-input.mjs';
 import {normalizeElementSymbol} from './md.mjs';
 import {MAX_DECIMALS} from './precision.mjs';
 import {cross,dot,norm} from './periodic-distance.mjs';
@@ -49,6 +50,7 @@ function compareSpec(spec,groups,add) {
 function checkAtoms(atoms,format,options,add) {
     const ids=new Map(),duplicates=new Set(),groups=new Map(),badPosition=[],badSpecies=[],missingId=[],
         badFlags=[],partial=[],fixed=[],disordered=[];
+    const kinds=format==='cp2k'?new Map():null,kindConflicts=new Set();
     let regroup=false,last;
     for(let i=0;i<atoms.length;i++){
         const atom=atoms[i],id=atom?.id;
@@ -62,6 +64,10 @@ function checkAtoms(atoms,format,options,add) {
         const element=normalizeElementSymbol(atom?.element);
         if(!element||atom.element!==element)badSpecies.push(i);
         else{
+            if(kinds){
+                const {conflict}=registerCp2kCoordKind(kinds,atom,element,options.includeKinds,i);
+                if(conflict)kindConflicts.add(conflict.index).add(i);
+            }
             if(!groups.has(element))groups.set(element,i);
             else if(last!==element)regroup=true;
             last=element;
@@ -76,6 +82,8 @@ function checkAtoms(atoms,format,options,add) {
     if(missingId.length)add('warning','missing-id','部分原子缺少 ID；下方使用源行号。','Some IDs are missing; links use source rows.',at(missingId));
     if(badPosition.length)add('error','coordinates','笛卡尔坐标必须是三个有限数。','Each Cartesian position needs three finite numbers.',at(badPosition));
     if(badSpecies.length)add(format==='lammps-data'?'warning':'error','species','请核对未映射或非标准元素符号。','Review unresolved or nonstandard element symbols.',at(badSpecies));
+    if(kindConflicts.size)add('error','cp2k-kind','CP2K KIND 标签存在冲突。请为不同元素使用不同标签，同一标签请统一大小写。',
+        'CP2K KIND labels conflict. Give different elements distinct labels and use consistent spelling for each label.',at([...kindConflicts]));
     if(disordered.length&&['poscar','cif','cp2k'].includes(format))add('error','occupancy','此导出不支持部分占位。','This writer does not support partial occupancy.',at(disordered));
     if(disordered.length&&['xyz','extxyz'].includes(format))add('warning','occupancy-loss',xyzOccupancyWarning,
         'Site occupancies are lost. One whole atom is written per site. Use PDB to retain occupancy.',at(disordered));

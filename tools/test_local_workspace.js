@@ -262,3 +262,34 @@ test('local reopen compares complete original bytes even at equal size and mtime
     assert.equal(updated.size,first.size);assert.equal(updated.mtime,first.mtime);
     assert.equal(await compareLocalInput(baseline,rpc),'changed');
 });
+test('failed local structure preview ignores late replies after closing or retrying the file',async()=>{
+    const {previewLocalStructure}=await import('../web/structure/local-workspace.mjs');
+    for(const fail of [false,true])for(const abort of [false,true]){
+        const controller=new AbortController(),calls=[];
+        let settle,alive=true;
+        const rpc=(action,args,signal)=>{
+            calls.push({action,args});
+            assert.equal(signal,controller.signal);
+            return new Promise((resolve,reject)=>{
+                settle=()=>fail?reject(Error('late read')):resolve({text:'incomplete file'});
+            });
+        };
+        const input={server:'local:fixture',path:'/POSCAR',rpc,active:()=>alive,signal:controller.signal,
+            container:{get isConnected(){assert.fail('must not inspect the replacement page');}}};
+        const result=previewLocalStructure(input);
+        if(abort)controller.abort();else alive=false;
+        settle();
+        await result;
+        await previewLocalStructure(input);
+        assert.deepEqual(calls,[{action:'localPreview',args:{server:'local:fixture',path:'/POSCAR',position:'start',offset:0}}]);
+    }
+});
+test('a current preview read failure remains visible to its caller, without a remote fallback',async()=>{
+    const {previewLocalStructure}=await import('../web/structure/local-workspace.mjs');
+    let calls=0;
+    const input={server:'local:fixture',path:'/POSCAR',active:()=>true,signal:new AbortController().signal,
+        rpc:async action=>{calls++;assert.equal(action,'localPreview');throw Error('unavailable');}};
+    await assert.rejects(previewLocalStructure(input),/unavailable/);
+    await previewLocalStructure({...input,server:'remote'});
+    assert.equal(calls,1);
+});

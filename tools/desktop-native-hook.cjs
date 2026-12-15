@@ -23,14 +23,15 @@ function closedDialog(selector,next){
     return {pendingCleanup:retained.length};
 }
 
-module.exports=function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,port}){
+module.exports=function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,port,version}){
     const phase=Number(process.env.MATHPC_QA_PHASE),token=process.env.MATHPC_QA_TOKEN;
     assert.ok(phase===1||phase===2);
     assert.match(token||'',/^[a-f0-9]{32}$/);
     assert.match(path.basename(scratchDir),/^mathpc-qa-[\w-]{6}$/);
     assert.equal(path.relative(scratchDir,outputDir),'output');
     assert.equal(path.relative(scratchDir,path.dirname(process.execPath)),'package');
-    assert.equal(app.getVersion(), '2.5.0');
+    assert.match(version,/^\d+\.\d+\.\d+$/);
+    assert.equal(app.getVersion(),version);
     assert.ok(Number.isSafeInteger(port)&&port>1024&&port<=65535&&![18763,18764].includes(port));
     const origin='http://127.0.0.1:'+port+'/',childURL=origin+'?structureWindow=1';
     const source=path.join(scratchDir,'input',sourceName);
@@ -139,12 +140,12 @@ module.exports=function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,
         await click(main,'#sidebar [data-nav=settings]');
         await visible(main,'#rdtAbout #runtimeCheck');
         stage='native about entry';
-        assert.equal(await evaluate(main,()=>document.querySelector('#rdtAbout').dataset.version),'2.5.0');
+        assert.equal(await evaluate(main,()=>document.querySelector('#rdtAbout').dataset.version),version);
         await click(main,'#runtimeCheck');
         await until('native runtime report',()=>evaluate(main,()=>!['idle','checking'].includes(document.querySelector('#runtimeReport')?.dataset.status)));
         stage='native report aligned';
         assert.equal(await evaluate(main,()=>document.querySelector('#runtimeReport').dataset.status),'aligned');
-        assert.ok(await evaluate(main,()=>document.querySelector('#runtimeReport').innerText.includes('2.5.0')));
+        assert.ok(await evaluate(main,v=>document.querySelector('#runtimeReport').innerText.includes(v),version));
         const answer=await evaluate(main,async()=>({
             data:await window.rdtNative.runtimeEvidence(),
             index:document.querySelector('meta[name=mathpc-index-sha256]')?.content
@@ -152,7 +153,7 @@ module.exports=function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,
         stage='production reader SHA check';
         const e=answer.data;
         const hash=file=>require('node:crypto').createHash('sha256').update(fs.readFileSync(path.join(__dirname,'..',file))).digest('hex');
-        for(const k of ['nativeVersion','runtimeVersion','packageVersion','backendVersion'])assert.equal(e[k],'2.5.0');
+        for(const k of ['nativeVersion','runtimeVersion','packageVersion','backendVersion'])assert.equal(e[k],version);
         for(const k of ['shortcut','installedShortcut'])assert.equal(e[k],'missing');
         assert.equal(e.localCommit,'');assert.equal(e.releaseCommit,'');
         assert.equal(answer.index,e.indexSha256);
@@ -164,7 +165,7 @@ module.exports=function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,
         assert.equal(e.bridgeSha256,e.backendBridgeSha256);
         assert.equal(e.bridgeSha256,hash('runtime/build/cn/hpc/term/Bridge.class'));
         report.evidence={version:e.nativeVersion,index:e.indexSha256,main:e.mainSha256,server:e.serverSha256,bridge:e.bridgeSha256};
-        report.steps.push('about-2.5.0-aligned-isolated-desktop');
+        report.steps.push('about-'+version+'-aligned-isolated-desktop');
         await click(main,'#sidebar [data-nav=local]');
         await click(main,'#localHandoffAudit');
         await visible(main,'.rs-handoff-audit[open] [data-rs=close]');
@@ -325,14 +326,42 @@ module.exports=function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,
         guard(reopenFile,reopenFile);
         await pickRecipe('reopen');
         await visible(child,'#structureRetry');
+        stage='local text preview from the failed child';
+        const reader='.local-preview.local-log[open] ';
+        await click(child,'#localStructureText');
+        await visible(child,reader+'pre');
+        assert.ok(await evaluate(child,(s,text)=> {
+            const panel=document.querySelector(s.trim());
+            return panel?.matches(':modal') && panel.querySelector('pre').textContent===text &&
+                panel.querySelector('[data-log="range"]').textContent.includes(String(text.length)) &&
+                !panel.querySelector('textarea,[contenteditable="true"]');
+        },reader,partial));
+        await evaluate(child,s=>{
+            const search=document.querySelector(s+'input[type=search]');
+            search.value='Direct';search.dispatchEvent(new Event('input',{bubbles:true}));
+        },reader);
+        await click(child,reader+'[data-log=find]');
+        assert.equal(await evaluate(child,s=>document.querySelector(s+'pre mark')?.textContent,reader),'Direct');
+        await click(child,reader+'header button');
+        await until('return to failed structure after text preview',()=>evaluate(child,()=>
+            !document.querySelector('.local-preview[open]') && !!document.querySelector('#structureRetry')?.getClientRects().length &&
+            !!document.querySelector('#structureStatus')?.textContent && !document.querySelector('.swb')));
+        await click(child,'#localStructureText');
+        await visible(child,reader+'pre');
+        report.steps.push('local-failed-structure-text-reopened');
         const prior=child;
         const again=async()=>{
             await click(main,'.local-row .local-name');
             await visible(main,'#localFiles');
         };
         fs.appendFileSync(reopenFile,original.slice(partial.length));
+        await click(child,reader+'[data-log=refresh]');
+        await until('completed local segment in the same child',()=>evaluate(child,(s,text)=>
+            document.querySelector(s+'pre')?.textContent===text,reader,original));
         await again();
         await visible(child,'.swb canvas');
+        assert.ok(await evaluate(child,()=>!document.querySelector('.local-preview[open],dialog:modal')));
+        report.steps.push('local-text-refresh-and-retry-clean');
         const inspect=()=>evaluate(child,()=>{
             const current=structureSession?.unmount?.currentFrame?.();
             const notice=document.querySelector('#localStructureRevision');

@@ -39,6 +39,21 @@ function button(text,fn,cls='small',icon) {
 function raw(tag,text,cls) {
     const el=node(tag,text,cls);el.dataset.rdtVerbatim='';return el;
 }
+const localText=(zh,en)=>(window.rdtLocale?.language||document.documentElement.lang||'').startsWith('en')?en:zh;
+
+// Keep the failed structure and its retry controls behind the same bounded,
+// read-only text dialog as the local file list. Never route it to remote read.
+export async function previewLocalStructure({container,server,path,rpc,signal,active}) {
+    if (!server.startsWith('local:') || signal.aborted || !active()) return;
+    const read=(position,offset)=>rpc('localPreview',{server,path,position,offset},signal);
+    try {
+        const first=await read('start',0);
+        if (!signal.aborted && active() && container.isConnected)
+            preview(container,path.split('/').at(-1),first,read,localText);
+    } catch (error) {
+        if (!signal.aborted && active()) throw error;
+    }
+}
 function preview(container,name,value,read,t) {
     const dialog=node('dialog',null,'local-preview local-log'),bar=node('header',null,'row between');
     dialog.dataset.rdtVerbatim='';dialog.setAttribute('aria-label',name);
@@ -70,7 +85,7 @@ function preview(container,name,value,read,t) {
         const offset=action==='previous'?value.previousOffset:action==='next'?value.nextOffset:value.pageOffset;
         try{
             const result=await read(position,offset);
-            if(!dialog.open||!container.isConnected)return;
+            if(!dialog.open||!dialog.isConnected)return;
             const replaced=result.fileId!==value.fileId;
             status.textContent=replaced?t('文件已替换。显示重新读取的片段。','File replaced. Showing a fresh segment.'):
                 result.size<value.size?t('文件已截断。显示重新读取的片段。','File truncated. Showing a fresh segment.'):
@@ -79,7 +94,7 @@ function preview(container,name,value,read,t) {
             value=result;content.textContent=value.text;results();
             content.scrollTop=action==='end'?content.scrollHeight:0;content.scrollLeft=0;
         }catch(e){
-            if(!dialog.open)return;
+            if(!dialog.open||!dialog.isConnected)return;
             status.textContent=t('读取失败。以下仍为上次片段：','Read failed. Still showing the previous segment: ')+
                 (window.rdtLocale?.text?.(e.message)||e.message);
         }finally{
@@ -148,7 +163,7 @@ export function mountLocalWorkspace(container,api) {
     root.append(tools,helper,status,desk);
     container.append(root);
     let busy=false,request=0;
-    const t=(zh,en)=>(window.rdtLocale?.language||document.documentElement.lang||'').startsWith('en')?en:zh;
+    const t=localText;
     function openStructureHub(){
         if(!root.isConnected||root.querySelector('#localStructureHub[open]'))return;
         const hub=node('dialog',null,'local-preview');hub.id='localStructureHub';

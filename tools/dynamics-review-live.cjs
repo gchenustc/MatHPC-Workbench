@@ -84,4 +84,5 @@ module.exports = async ({cdp,wait,nav,assert,click,button,set,saves}) => {
     await require('./trajectory-rdf-live.cjs')({cdp,wait,assert,button});
     await require('./trajectory-gaps-live.cjs')({cdp,wait,assert,click,button,set});
     await require('./trajectory-identity-live.cjs')({cdp,wait,assert,click,button,set});
+    await require('./trajectory-fixed-groups-live.cjs')({cdp,wait,assert,click,button,set});
 };

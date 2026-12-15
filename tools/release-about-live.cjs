@@ -7,11 +7,18 @@
 function mockRelease() {
     const state = window.fixture.release = {calls:[],attempts:0,tag:'v91.2.4',total:4*1024*1024};
     state.mode = new URL(location.href).searchParams.get('mode') || 'portable';
+    state.notes='## Science QA\n1. <em>Slab</em> & 1 < 2\n2. [Guide](guide.txt)\n### Workbench QA\n3. Preserve lines.';
     Object.assign(window.rdtNative,{
         onReleaseProgress: listener => { state.progress=listener; },
         async checkRelease() {
             state.calls.push('check');
-            return {status:'available',tag:state.tag,total:state.total,mode:state.mode};
+            const result={status:'available',tag:state.tag,total:state.total,mode:state.mode};
+            if ('notes' in state) result.notes=state.notes;
+            if (!state.hold) return result;
+            state.hold=false;
+            return new Promise(resolve=>{
+                state.reply=()=>{ delete state.reply; resolve(result); };
+            });
         },
         async openRelease(tag) { state.calls.push('open:'+tag); return true; },
         async applyRelease(...args) {
@@ -62,6 +69,27 @@ module.exports = async function about({cdp,f,wait,nav,assert}) {
         await wait('one update action','document.querySelectorAll("#releaseApply").length===1 && !!document.getElementById("releaseApply").offsetWidth && !document.getElementById("releaseApply").disabled');
         await noManualUpgrade();
     };
+    const text = id => cdp.eval('document.getElementById('+JSON.stringify(id)+').innerText.trim()');
+    const review = async (tag,english=false) => {
+        assert.equal(await shown('releaseReview'),true);
+        assert.equal(await text('releaseNotesTitle'),(english?'Release notes':'更新内容')+' · '+tag);
+        assert.ok((await status()).includes(tag));
+        assert.equal(await shown('releaseOpen'),true);
+        if(await shown('releaseApply')) {
+            assert.equal(await text('releaseApply'),english?'Download and install':'下载并安装');
+            assert.ok(await cdp.eval('document.getElementById("releaseNotes").getBoundingClientRect().bottom<='+
+                'document.getElementById("releaseApply").getBoundingClientRect().top+1'),'notes precede the action');
+        }
+    };
+    const literalNotes = async () => {
+        const content=await text('releaseNotes');
+        assert.match(content,/1\. <em>Slab<\/em> & 1 < 2\n2\. \[Guide\]\(guide\.txt\)/);
+        assert.match(content,/3\. Preserve lines\./);
+        assert.equal(await cdp.eval('document.querySelectorAll("#releaseNotes :is(em,a,button)").length'),0,
+            'plain release text must not create elements or links');
+        assert.deepEqual(await cdp.eval('[...document.querySelectorAll("#releaseNotes h5,#releaseNotes h6")].map(n=>n.innerText)'),
+            ['Science QA','Workbench QA']);
+    };
     const press = async id => {
         // Click through the rendered surface. A scripted element.click() is not
         // trusted and must never trigger an update.
@@ -86,12 +114,14 @@ module.exports = async function about({cdp,f,wait,nav,assert}) {
     assert.deepEqual(await cdp.eval('[...document.querySelectorAll("#rdtAbout a")].map(a=>a.href)'),[project,project+'/issues']);
     assert.ok(await cdp.eval('[...document.querySelectorAll("#rdtAbout a")].every(a=>a.relList.contains("noopener")&&a.relList.contains("noreferrer"))'));
     assert.equal(await cdp.eval('document.getElementById("releaseAuto").checked'),false);
-    for (const id of ['releaseApply','releaseCancel','releaseProgress']) assert.equal(await shown(id),false);
+    for (const id of ['releaseReview','releaseApply','releaseCancel','releaseProgress']) assert.equal(await shown(id),false);
     await noManualUpgrade();
     assert.deepEqual(await calls(),[],'visiting About does not initiate a request');
     await press('releaseCheck');
     await available();
     assert.match(await status(),/v91\.2\.4.*绿色版.*4\.00 MiB/);
+    await review('v91.2.4');
+    await literalNotes();
     await cdp.eval('document.querySelector("#releaseApply").click()');
     assert.equal(await cdp.eval('fixture.release.attempts'),0,'scripted clicks cannot reach native IPC');
     assert.deepEqual(await calls(),['check'],'only a trusted click can request the update');
@@ -146,6 +176,7 @@ module.exports = async function about({cdp,f,wait,nav,assert}) {
     assert.match(await status(),/25%.*1\.00 MiB.*4\.00 MiB/);
     assert.equal(await shown('releaseProgress'),true);
     assert.equal(await cdp.eval('document.getElementById("releaseProgress").position'),.25);
+    await literalNotes();
     assert.equal(await cdp.eval('document.getElementById("releaseCheck").disabled'),true);
     await emit('verifying');
     assert.match(await status(),/校验.*SHA-256/);
@@ -173,6 +204,8 @@ module.exports = async function about({cdp,f,wait,nav,assert}) {
     await nav('设置');
     await available();
     assert.match(await status(),/v91\.2\.4.*安装版.*4\.00 MiB/);
+    await review('v91.2.4');
+    await literalNotes();
     await press('releaseApply');
     await wait('installer update started','!!fixture.release.finish');
     await emit('verifying');
@@ -205,7 +238,64 @@ module.exports = async function about({cdp,f,wait,nav,assert}) {
     await wait('missing verified package','document.getElementById("releaseStatus").innerText.includes("v91.2.4")');
     assert.equal(await shown('releaseApply'),false,'no update action without a verifiable asset');
     assert.deepEqual(await calls(),['check']);
+    await review('v91.2.4');
+    await literalNotes();
+
+    // Neither an empty release body nor an older bridge lacking notes can
+    // borrow text from a previously displayed release.
+    await cdp.eval('Object.assign(fixture.release,{total:4194304,tag:"v91.2.5",notes:""})');
+    await press('releaseCheck');
+    await available();
+    await review('v91.2.5');
+    assert.match(await text('releaseNotes'),/未获取到更新说明.*官方发布页/);
+    assert.doesNotMatch(await text('releaseNotes'),/Science QA/);
+    await cdp.eval('window.rdtLocale.setLanguage("en")');
+    await wait('English release notes','document.getElementById("releaseNotesTitle").innerText.includes("Release notes")');
+    await review('v91.2.5',true);
+    assert.match(await text('releaseNotes'),/Release notes are unavailable.*official release page/);
+    await cdp.eval('delete fixture.release.notes; fixture.release.tag="v91.2.6"');
+    await press('releaseCheck');
+    await available();
+    await review('v91.2.6',true);
+    assert.match(await text('releaseNotes'),/Release notes are unavailable/);
+    await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+    await wait('Chinese review restored','document.getElementById("releaseNotesTitle").innerText.includes("更新内容")');
+    assert.deepEqual(await calls(),['check','check','check'],'reading a release never requests an update or opens a URL');
+
+    // Cancel only the wait for metadata A. It can still arrive after B; it
+    // must not restore A's notes, stale action or previously reviewed tag.
+    await cdp.eval('Object.assign(fixture.release,{hold:true,tag:"v91.2.7",notes:"obsolete-A"})');
+    await press('releaseCheck');
+    await wait('metadata A held','!!fixture.release.reply');
+    for (const id of ['releaseReview','releaseOpen','releaseApply']) assert.equal(await shown(id),false,id);
+    await press('releaseCancel');
+    await wait('cancelled check can be retried','!document.getElementById("releaseCheck").disabled');
+    assert.equal(await shown('releaseApply'),false);
+    assert.equal(await cdp.eval('fixture.release.attempts'),0);
+    assert.deepEqual(await calls(),['check','check','check','check'],'a cancelled check makes no native update request');
+
+    const longNotes='## Release B\n'+('An example line.\n'.repeat(75))+'x'.repeat(320)+'\nLast line B.';
+    await cdp.eval('Object.assign(fixture.release,{tag:"v91.2.8",notes:'+JSON.stringify(longNotes)+'})');
+    await press('releaseCheck');
+    await available();
+    await review('v91.2.8');
+    await cdp.eval('fixture.release.reply(); new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
+    await review('v91.2.8');
+    const current=await text('releaseNotes');
+    assert.match(current,/Release B/);
+    assert.match(current,/Last line B\./);
+    assert.doesNotMatch(current,/obsolete-A/);
+    assert.ok(await cdp.eval('(()=>{const n=document.getElementById("releaseNotes"); n.scrollTop=n.scrollHeight;'+
+        'return n.scrollTop>0 && n.scrollWidth<=n.clientWidth+1;})()'),'long notes scroll vertically and wrap unbroken text');
+    assert.equal(await cdp.eval('fixture.release.attempts'),0);
+    await press('releaseApply');
+    await wait('reviewed release B requested','!!fixture.release.finish');
+    assert.deepEqual(await calls(),['check','check','check','check','check',['apply','v91.2.8']]);
+    await press('releaseCancel');
+    await wait('new release download cancelled','document.getElementById("releaseStatus").textContent.includes("已取消")');
+    assert.equal(await cdp.eval('fixture.release.attempts'),1);
+    assert.equal(await cdp.eval('document.body.inert'),false);
     assert.deepEqual(cdp.errors,[]);
     assert.deepEqual(f.unexpected,[]);
-    console.log('PASS About: trusted one-click portable/installed updates, busy guards, opt-in frequency, cancellation, verification, retry, staging and restart feedback (mock IPC only).');
+    console.log('PASS About: release notes, missing text fallback, cancelled and stale checks, trusted one-click portable/installed updates, busy guards, opt-in frequency, cancellation, verification, retry, staging and restart feedback (mock IPC only).');
 };

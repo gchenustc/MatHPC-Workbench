@@ -376,6 +376,17 @@ export function useCp2kXyzCell(frame,{matchedCell,initialCell}={}) {
     [...(frame.warnings ?? []),'当前 XYZ 使用关联计算的初始晶胞。']};
 }
 
+// COORD always uses kind names, even without a separate -kind.inc. A main
+// input can define only one element for a given case-insensitive name.
+// Keep the existing stricter spelling check when we write the KIND blocks.
+export function registerCp2kCoordKind(kinds,atom,symbol,includeKinds,index) {
+  const label=atom.label && /^[A-Za-z][\w+-]*$/.test(atom.label) ? atom.label : symbol;
+  const key=label.toUpperCase(),first=kinds.get(key);
+  if (!first) kinds.set(key,{label,symbol,index});
+  else if (first.symbol!==symbol || (includeKinds && first.label!==label)) return {label,conflict:first};
+  return {label};
+}
+
 export function exportCp2kPair(frame,{precision,constraintBasis,includeCell=true,includeFixed=true,includeKinds=false,scaled=false}={}) {
   if (!frame?.atoms?.length || frame.units && frame.units!=='angstrom') throw Error('CP2K 导出需要长度单位明确的结构。');
   requireCp2kOccupancy(frame);
@@ -411,14 +422,8 @@ export function exportCp2kPair(frame,{precision,constraintBasis,includeCell=true
   for (const atom of frame.atoms) {
     const symbol=element(atom.element);
     if (!symbol) throw Error('请先补齐未识别的原子元素。');
-    const label=atom.label && /^[A-Za-z][\w+-]*$/.test(atom.label) ? atom.label : symbol;
-    if (includeKinds) {
-      const key=label.toUpperCase();
-      const current=kinds.get(key);
-      if (current && (current.symbol!==symbol || current.label!==label))
-        throw Error('CP2K KIND 标签存在冲突，请先统一标签与元素。');
-      if (!current) kinds.set(key,{label,symbol});
-    }
+    const {label,conflict}=registerCp2kCoordKind(kinds,atom,symbol,includeKinds);
+    if (conflict) throw Error('CP2K KIND 标签存在冲突，请先统一标签与元素。');
     const position=transform ? transform.toFractional(atom.position) : atom.position;
     structure.push('  '+label+' '+position.map(n).join(' '));
   }

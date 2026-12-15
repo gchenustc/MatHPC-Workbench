@@ -256,9 +256,12 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         }
         fromIndices([...indexes],current,include ? '加入选择集原子' : '移出选择集原子');
     }
+    // Row numbers are local to the reader's ordering. Explicit IDs can sort
+    // two identical-looking sites into the opposite order in another frame.
+    const incompatibleIds=(current,record)=>original() && Boolean(record.explicit)!==Boolean(current.explicitIds);
     function match(current,record) {
         if (!record || !current || !record.explicit && !(original() && record.trajectory || ordinal()===record.ordinal)) return new Set();
-        if (record.explicit && !current.explicitIds && original()) return new Set();
+        if (incompatibleIds(current,record)) return new Set();
         return matchSelection(current.atoms,record.items,record.explicit);
     }
     const currentMatches=current=>match(current,working);
@@ -278,8 +281,9 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         changed();
     }
     function matchStatus() {
-        const total = working?.items.length || 0, matched = currentMatches(frame()).size;
+        const current=frame(), total = working?.items.length || 0, matched = currentMatches(current).size;
         status.textContent = rule && !working ? '正在获取此帧的筛选结果。'
+            : total && current && incompatibleIds(current,working) ? '当前帧匹配 0 个原子：显式原子 ID 与行号不能混用。请在当前帧重新选择。'
             : total ? '当前帧匹配 '+matched+' 个原子 · '+(rule ? '随帧筛选' : '选择集共 '+total+' 个') : '当前选择集为空。';
         badge(total ? '已选 '+matched+' 个原子' : '');
         trace.disabled = !matched || !tracked()?.items.length;
@@ -494,7 +498,7 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
             if (!current) return [];
             return records().filter(row=>!row.rule && row.items?.length && (!row.fingerprint || row.fingerprint===fingerprint))
                 .map(row=>{
-                    const sameFrame=ordinal()===row.ordinal;
+                    const sameFrame=ordinal()===row.ordinal && !incompatibleIds(current,row);
                     const indices=[...(sameFrame ? matchSelection(current.atoms,row.items,true) : match(current,row))];
                     return {name:row.name,indices,missing:row.items.length-indices.length};
                 });

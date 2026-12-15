@@ -12,6 +12,14 @@ function cleanNode(file,directory){
     assert.ok(!stat.isSymbolicLink()&&(directory?stat.isDirectory():stat.isFile()&&stat.nlink===1),'Link or unexpected file type in disposable copy');
     assert.equal(path.relative(path.resolve(file),fs.realpathSync.native(file)),'','Unexpected redirection in disposable copy');
 }
+// All three QA stages must agree with the source, not a version supplied by the package.
+function sourceVersion(){
+    const file=path.join(__dirname,'../VERSION');
+    cleanNode(file,false);
+    const version=fs.readFileSync(file,'utf8').trim();
+    assert.match(version,/^\d+\.\d+\.\d+$/,'Invalid source VERSION');
+    return version;
+}
 function verifyTree(folder){
     cleanNode(folder,true);
     for(const item of fs.readdirSync(folder,{withFileTypes:true})){
@@ -156,7 +164,7 @@ function instrument(original,qa){
         validPort.toString(),owns.toString(),allowed.toString(),isolate.toString(),qaBackend.toString(),
         'const qaReady=isolate(qa);',
         'const qaOpen=dialog.showOpenDialog,qaSave=dialog.showSaveDialog;',
-        "require('./desktop-qa-hook.cjs')({app,BrowserWindow,dialog,scratchDir:qa.scratchDir,outputDir:qa.paths.downloads,port:qa.port});",
+        "require('./desktop-qa-hook.cjs')({app,BrowserWindow,dialog,scratchDir:qa.scratchDir,outputDir:qa.paths.downloads,port:qa.port,version:qa.version});",
         "if(qaOpen===dialog.showOpenDialog||qaSave===dialog.showSaveDialog)throw Error('Synthetic file dialogs missing');"
     ].join('\n');
     // The real lock must use only this test's disposable userData path.
@@ -180,7 +188,10 @@ async function prepareQa({packageDir,scratchDir}){
     const manifest=path.join(appDir,'package.json'),metadata=JSON.parse(fs.readFileSync(manifest,'utf8'));
     const data=path.join(appDir,'runtime','data');
     assert.equal(metadata.name,'remotedrive-term');assert.equal(metadata.main,'electron/main.js');
-    assert.equal(metadata.version,'2.5.0');assert.deepEqual(fs.readdirSync(data),[],'QA requires an empty runtime/data');
+    const version=sourceVersion();
+    assert.equal(metadata.version,version);
+    assert.equal(fs.readFileSync(path.join(appDir,'runtime','VERSION'),'utf8').trim(),version);
+    assert.deepEqual(fs.readdirSync(data),[],'QA requires an empty runtime/data');
     const original=fs.readFileSync(main,'utf8');
     assert.ok(original.replace(/\r\n/g,'\n')===fs.readFileSync(path.join(__dirname,'../electron/main.js'),'utf8').replace(/\r\n/g,'\n'),
         'Packaged main.js does not match the audited checkout');
@@ -201,7 +212,7 @@ async function prepareQa({packageDir,scratchDir}){
     const localAppData=path.join(state,'localAppData');fs.mkdirSync(localAppData);
     const javaEnv=environment({...paths,localAppData},java);
     const port=await allocate(),run=require('node:crypto').randomUUID();
-    const qa={java,javaEnv,port,paths,state,scratchDir,packageDir,run};
+    const qa={java,javaEnv,port,paths,state,scratchDir,packageDir,run,version};
     const code=instrument(original,qa);
     fs.copyFileSync(hook,path.join(appDir,'electron','desktop-qa-hook.cjs'),fs.constants.COPYFILE_EXCL);
     fs.writeFileSync(path.join(appDir,'electron','desktop-qa-main.cjs'),code,{flag:'wx'});
@@ -211,7 +222,7 @@ async function prepareQa({packageDir,scratchDir}){
         '--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'];
     return {port,args,env:{...javaEnv,MATHPC_QA_RUN:run},executable,profileDir:paths.userData,outputDir};
 }
-module.exports={prepareQa};
+module.exports={prepareQa,sourceVersion};
 
 // No real ports, processes, browser, installation or user configuration accessed in this self-test.
 if(require.main===module){
@@ -233,7 +244,8 @@ if(require.main===module){
     assert.ok(rpc('state')&&rpc('transferSnapshot'));
     for(const action of ['prewarm','connect','pickPath','submitJob','pollWatches','list'])assert.ok(!rpc(action));
     const original=fs.readFileSync(path.join(__dirname,'../electron/main.js'),'utf8');
-    const copy=instrument(original,{port:57777});
+    const copy=instrument(original,{port:57777,version:sourceVersion()});
+    assert.ok(copy.includes('version:qa.version'));
     assert.throws(()=>instrument(original.replace('const PORT = 18763;','const PORT = 5;'),{port:57777}));
     assert.ok(copy.indexOf('const qaReady=isolate(qa);')<copy.indexOf('if (!app.requestSingleInstanceLock())'));
     assert.ok(copy.includes("app.on('second-instance'")&&copy.includes('if (!quitting && !appExiting) showWindow();'));

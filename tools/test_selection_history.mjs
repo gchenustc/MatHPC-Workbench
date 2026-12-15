@@ -40,6 +40,18 @@ function fixture() {
     }
     return {
         panel,history,requests,timers,tick,
+        setSource(explicitIds,index,swap=false){
+            ordinal=index;
+            frame={explicitIds,atoms:['C','O','O'].map((element,i)=>({id:(swap && i ? 3-i : i)+1,element}))};
+            panel.update();
+        },
+        saveOxygen(){
+            panel.fromPicked([1]);
+            fields.get('选择集名称').value='oxygen';
+            submit();
+            buttons.get('给选中组着色')();
+        },
+        colorAt:index=>panel.visual(frame).color?.(frame.atoms[index],index),
         start(){
             const {property,lower}=panel.settingsFields;
             property.value='coordination';property.change();
@@ -61,6 +73,28 @@ function fixture() {
             await Promise.resolve();
         }
     };
+}
+
+for(const explicit of [true,false]) {
+    test('fixed '+(explicit?'ID':'row')+' group and color require compatible identifiers even at the same ordinal',t=>{
+        const f=fixture();
+        t.after(()=>f.panel.dispose());
+        f.setSource(explicit,0);
+        f.saveOxygen();
+        assert.deepEqual(f.matches(),[1]);
+        assert.equal(f.colorAt(1),'#e8873c');
+        for(const index of [0,1]){
+            f.setSource(!explicit,index);
+            assert.deepEqual(f.matches(),[]);
+            assert.equal(f.colorAt(1),undefined);
+            assert.deepEqual(f.panel.projectGroups(),[{name:'oxygen',indices:[],missing:1}]);
+        }
+        f.setSource(explicit,1,explicit);
+        const expected=explicit?2:1; // Stable ID 2 follows the swapped O rows.
+        assert.deepEqual(f.matches(),[expected]);
+        assert.equal(f.colorAt(expected),'#e8873c');
+        assert.deepEqual(f.panel.projectGroups(),[{name:'oxygen',indices:[expected],missing:0}]);
+    });
 }
 
 test('first zero-hit criterion isolates an empty set, not the entire frame',t=>{

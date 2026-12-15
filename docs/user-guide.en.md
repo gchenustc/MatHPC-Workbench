@@ -1,4 +1,4 @@
-# MatHPC Workbench 2.5.0 illustrated user guide
+# MatHPC Workbench illustrated user guide
 
 [简体中文](使用手册.md) · **English** · [README](../README.md)
 
@@ -31,19 +31,19 @@ Start tasks 1–5 in the structure workbench. Tasks 2 and 3 require local export
 
 ## Installation and updates
 
-This guide covers the [**2.5.0 source**](source-changes-2.5.0.md). [Explore the ten workflows](#workflows-250) or [check for updates in the app](#updates-240). A push to the main branch updates the source and guide, not the stable release. Check the version and assets on [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases/latest). A source archive is not a Windows package.
+[Ten workflows](#workflows-250) · [Check for updates in the app](#updates-240) · [What changed](../CHANGELOG.md#252--2026-12-15)
 
-**Published download example: [2.3.0](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.3.0).** These links and checksums are for 2.3.0, not 2.5.0. For a later release, use that release’s matching package and checksum.
+Download the Windows package and matching `.sha256` file from the [2.5.2 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.2). A source archive is not an installer.
 
 | Choose | Requirements | Start and remove |
 | --- | --- | --- |
-| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/MatHPC-Workbench-2.3.0-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/MatHPC-Workbench-2.3.0-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
-| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/MatHPC-Workbench-2.3.0-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.3.0/MatHPC-Workbench-2.3.0-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
+| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.2/MatHPC-Workbench-2.5.2-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.2/MatHPC-Workbench-2.5.2-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
+| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.2/MatHPC-Workbench-2.5.2-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.2/MatHPC-Workbench-2.5.2-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
 
-**Verify the download.** Place the package and its matching `.sha256` side by side. In PowerShell, open that folder and run the commands below. For the portable package use `MatHPC-Workbench-2.3.0-Windows-x64.zip` on line 1. A result of `True` means that the bytes match the published checksum. Stop if they differ. The installer has no Authenticode signature.
+**Verify the download.** Place the package and its matching `.sha256` side by side. In PowerShell, open that folder and run the commands below. For the portable package use `MatHPC-Workbench-2.5.2-Windows-x64.zip` on line 1. A result of `True` means that the bytes match the published checksum. Stop if they differ. The installer has no Authenticode signature.
 
 ```powershell
-$file = 'MatHPC-Workbench-2.3.0-Windows-x64-Setup.exe'
+$file = 'MatHPC-Workbench-2.5.2-Windows-x64-Setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
@@ -63,9 +63,10 @@ $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
 
 ### Updating from 2.4.0 in the app
 
-1. Open **Settings → About → Software updates**. Check the installed version and select **Check for updates**. Optional startup checks look for stable releases at most once a day. Checking does not install anything.
-2. When a newer, verifiable release is available, save edits, finish transfers and close detached windows and terminals. Choose **Update now**. The app matches the portable ZIP or installed Setup to the current edition, displays progress and verifies SHA-256. Program files are updated in place. Settings and runtime data are retained.
-3. Restart when prompted, then verify the version in **About**. If GitHub limits access, the app may show the version but not offer an update until it can verify the package. Wait until the indicated retry time or check the official release page.
+1. Open **Settings → About → Software updates**. Check the installed version and select **Check for updates**. Optional startup checks look for stable GitHub releases at most once a day. Checking does not download or install a package.
+2. Starting with 2.5.2, the app displays **Release notes** when a newer version is found. **View release** only opens the official release page. If notes are missing or you see only a version number, see [Local updates and release notes](local-update-notes.md#english).
+3. When a matching package with verification information is available, save edits, finish transfers and close detached windows and terminals. Selecting **Download and install** (**Update now** in earlier builds) authorizes the update. The app selects the appropriate portable ZIP or installed Setup, shows progress and verifies SHA-256 before updating program files in place. Settings and runtime data are retained.
+4. Restart when prompted, then verify the version in **About**. If the package cannot be verified, try later or check the official release page.
 
 **Manual upgrades from older builds, switching editions and removal**
 
@@ -378,7 +379,7 @@ While a cancellation request is pending, the active row shows **Canceling…**. 
 1. In **Project library**, enter a name and comma-separated tags, then choose **Create project**. Use **Add** on individual folders. Search by project, tag, server or path. Identical paths on different servers are distinct. References store stable server IDs and absolute folders, not credentials or copies of remote directories.
 2. In a remote [Case summary](#case-summary), select a metric, filter and check the rows, then open **Project library**. Select the project and check the values, units, source files, runs, steps and convergence. Expand a source for its size, modification time and any summary block signature. This signature is not necessarily a whole-file SHA-256.
 3. Add an optional note, check **I reviewed these values and sources**, then choose **Freeze results**. This adds the corresponding folders and saves only available values. Missing results are not zero. Each snapshot holds up to 100 readings, with up to 30 snapshots per project. Freezing does not certify convergence.
-4. Opening a project does not scan servers. Use **Reread and compare** on a snapshot to check the original server, file, engine and run. Changes to signatures, values, units or status are distinguished from unavailable evidence. Cancellation or failure leaves the snapshot intact. Removing a reference keeps snapshots. Confirming deletion of a project removes its local records.
+4. Opening a project does not scan servers. Use **Reread and compare** on a snapshot to check the original server, file, engine and run. The app uses the output type saved at freezing (VASP, CP2K or LAMMPS) rather than guessing from a custom filename or the start of the log. A parse failure or a different run is not a match. Changes to signatures, values, units or status are distinguished from unavailable evidence. Cancellation or failure leaves the snapshot intact. Removing a reference keeps snapshots. Confirming deletion of a project removes its local records.
 
 ![Resuming work with structures, results, inputs and job files](images/265-case-en.png)
 
@@ -462,7 +463,7 @@ In **Local**, start with structures and trajectories, calculation results, input
 
 If a trajectory opens before any frame has been indexed, the first complete frame appears as soon as it is available. Dragging the slider back to the displayed frame cancels a pending jump. If a link is invalid in a newly opened workbench, the warning remains visible and the first readable frame opens.
 
-**Reopening a local structure.** In the desktop app, opening the same path within the same local file selection retries a failed load. You can also click **Read structure again** on the error page. If a working copy is open, the app checks the source SHA-256 without replacing your edits. If the file changed or cannot be verified, save your changes separately, close the child window and reopen the file. This check runs only on reopening, not in the background or for remote, linked or live trajectories.
+**Reopening a local structure.** In the desktop app, opening the same path within the same local file selection retries a failed load. You can also click **Read structure again** on the error page. In a separate local structure window, use **Text preview** to inspect the selected file read-only (up to 256 KiB per view). Close the preview to return to the error page. If a working copy is open, the app checks the source SHA-256 without replacing your edits. If the file changed or cannot be verified, save your changes separately, close the child window and reopen the file. This check runs only on reopening, not in the background or for remote, linked or live trajectories.
 
 **Reopening exports.** A recognized structure extension takes precedence over the original filename prefix. For example, `XDATCAR-1.vasp` opens as POSCAR and `POSCAR.xyz` as XYZ. Names without a recognized structure extension, such as `XDATCAR.large` or `dump.production`, keep their usual interpretation. The same extension rule applies when comparing the previous local version. A name does not validate the contents or expand overwrite permissions. Decompress archives first.
 
@@ -774,6 +775,8 @@ During a structural edit preview, the legend above the canvas shows the proposed
 
 Restoring a session clears unconfirmed single-frame and batch export previews. Preview again using the restored structure, format, frame range and destination. This does not undo confirmed writes.
 
+While an edit recovery point is loading, closing the session manager, choosing a different point or restoring another session cancels the pending recovery. The previous copy will not be applied to the new selection or frame. Click **Recover working copy** again to retry.
+
 ![Quick sessions, named sessions, and drafts, figure 1](images/43-session-manager-en.png)
 
 ![Saving the camera view and edited copy together](images/137-session-with-draft-en.png)
@@ -942,7 +945,7 @@ Coordination statistics include center atoms with zero selected neighbors. The n
 
 ### 3.3 Atom sets, property colors, and migration paths
 
-1. Build a set from elements, atoms, or rules in Analysis and save it for other frames.
+1. Build a set from elements, atoms, or rules in Analysis and save it for other frames. Fixed sets and assigned colors on the original trajectory do not match explicit IDs to temporary row numbers. Saved filters can still be evaluated on each frame. In LAMMPS property history, choosing a fixed group with no verifiable IDs clears the ID field. Select them again on a frame with stable IDs.
    Pick a primary atom or a periodic image on the canvas, then choose **Advanced settings → Add Current Atom** or **Remove Current Atom**. Blue rings mark all visible images of each site in the active set. Virtual images count once per site. Copies in a physical supercell are added or removed together.
 2. Choose displacement, coordination, force, or moment and check property availability and color scale.
 3. Apply the set to migration paths, choose a range within one run, set the stride and highlight an atom. Minimum-image unwrapping still reads every frame.
@@ -1153,7 +1156,7 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 ### 4.8 LOCPOT planar potential, vacuum, and work function
 
 1. Load LOCPOT and select the normal and energy reference.
-2. Review automatically detected plateaus or brush separate regions on both sides.
+2. Review automatically detected plateaus or brush separate regions on both sides. Each manual region must lie entirely in the corresponding half of the largest periodic gap between atom centers. A region on the wrong side or crossing the midpoint is diagnostic only, even if flat. It cannot supply that side’s vacuum level, work function or vacuum reference. The midpoint is a geometric convention, not evidence of zero field.
 3. Verify region width, plateau slope, and Fermi reference before reading vacuum potential minus Fermi energy for each side and exporting DAT.
 
 ![LOCPOT planar potential, vacuum, and work function, figure 1](images/39-work-function-en.png)
@@ -1357,6 +1360,7 @@ Changing either the Molden or frequency log path clears the plot and animation a
 2. Choose Cartesian (Å) or fractional coordinates (`SCALED TRUE`). Fractional export requires a valid cell. If you omit the cell from the fragment, use the same cell in the main input. You can name all files with a shared prefix.
 3. Include `.inc` under `&SUBSYS`. If selected, include `-fixed.inp` under `&MOTION / &CONSTRAINT`. The fixed-atom indices follow the exported atom order.
 4. The optional `-kind.inc` maps coordinate labels to elements. Merge these KIND definitions into `&SUBSYS` and supply basis sets, potentials and other method parameters.
+   Even without the mapping file, one KIND label cannot denote different elements, regardless of case. For example, if a PDB alpha carbon and a calcium ion are both named `CA`, change the carbon label to `C_alpha` under **Element, Type and Label**, then rerun preflight and export. Verify each label’s `ELEMENT` in the main input.
 5. Select **Export** and review the files before writing them to a local or remote folder. Use **Generate CP2K input** for a complete input.
 
 ![CP2K structure fragment options and file review](images/150-cp2k-export-options-en.png)
@@ -2167,7 +2171,7 @@ Apply the change. Open **Export → Export preflight**, choose a close-contact t
 
 ### 15.10 Resume unfinished work
 
-Sections 15.10 and 15.11 describe the [2.4.1 source](source-changes-2.4.1.md), not the 2.3.0 downloads.
+See the [2.4.1 change history](../CHANGELOG.md#source-241-en) for the origins of the workflows in sections 15.10 and 15.11.
 
 **From search to the tool.** In the main window, press **Ctrl+K**, type `XRD` and press Enter. Choose a POSCAR, CIF or trajectory with a cell. The workbench reveals **Analysis → Structure → Powder XRD**. Check Å units and periodic boundaries on all three axes before starting a simulation yourself. If you select several files, open the intended structure in the list. For a folder, follow the instructions above the list to find the matching inputs. Buttons in **Features** follow the same route. Cancel the picker, dismiss the hint or open an unrelated file to clear this choice. Searching does not calculate, export or submit anything.
 
@@ -2208,7 +2212,7 @@ Sections 15.10 and 15.11 describe the [2.4.1 source](source-changes-2.4.1.md), n
 
 ### 15.12 Number atoms, check a recipe and choose water and salt counts
 
-These examples use the [2.4.2 source](source-changes-2.4.2.md). They do not require a server.
+These examples do not require a server. See the [2.4.2 change history](../CHANGELOG.md#source-242-en).
 
 **Which oxygen is O2?** In the structure workbench, open **Display → Atom → Atom numbers**. The default is **Off**. For a structure ordered `O, H, O, H`:
 

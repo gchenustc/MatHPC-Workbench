@@ -1,5 +1,12 @@
 # MatHPC Workbench 开发交接
 
+## 日常开发与正式发布 / Local development and public releases（2026-12-15）
+
+- **日常功能与修复。** 在唯一主工作仓库 `lammps-work` 中完成复现、修复、回归及本地 Git 提交，然后更新 Windows 桌面端。更新前确认应用及其后端已退出；不强关旧实例，保留用户设置与数据，并核对安装后实际运行的桌面、页面和后端。日常只构建和验证桌面更新所需的程序，不预备正式 Release、安装发行附件或公开标签；不自动推送。
+- **明确要求 push 才正式发布。** 此处 push 到云端意味着发布 GitHub 新版本的 Release，不只是更新 `main`。从 `lammps-work` 直推 GitHub，不走旧镜像。版本号以用户明确指定的为准；未指定时，对照上一次已发布标签与本次候选提交，按两次 push 之间累计的功能升级、修复与兼容性变化选择版本号。
+- **发布前后。** 明确 push 后才准备正式版本号、双语 CHANGELOG、必要的中英文手册/README、发布标签及发行包；清理或排除不应推送的文件。从同一提交构建、回归并核对本机和云端。发布后核实远端分支、标签、提交号、关键文件以及实际可下载附件与校验值。已发布标签不重写，除非用户明确要求。
+- **In English.** Routine work ends with a verified local commit and a safe Windows desktop update, not a public release. When the owner explicitly asks to push, release the accumulated changes since the last public tag from `lammps-work` directly to GitHub. Use the requested version or choose one based on the accumulated scope, update the bilingual release metadata, and verify the remote refs, key files and downloadable assets.
+
 ## 2.5.8 source handoff / 2.5.8 源码交接（2026-12-15）
 
 - Base: public `v2.5.7` at `e6cd8b1`. The canonical active checkout pushes directly to GitHub; the old local mirror is not in the publishing path.

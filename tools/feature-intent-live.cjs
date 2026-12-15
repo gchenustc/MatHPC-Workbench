@@ -183,6 +183,34 @@ module.exports=async({assert,cdp,click,wait,open,screenshot})=>{
                 await key('Escape',27);
                 assert(await cdp.eval('document.activeElement.id==="featureSearch" && !document.activeElement.value'));
                 assert.deepEqual(await cdp.eval(allIds),beforeSearch);
+                await click('[data-category=model]');
+                await cdp.eval('document.querySelector("#featureSearch").focus()');
+                await cdp.send('Input.insertText',{text:'RDF'});
+                assert(await cdp.eval('!!document.querySelector(".fc-empty") && document.querySelector("[data-category=trajectory]").dataset.matches==="1"'));
+                await click('[data-category=trajectory]');
+                await click('[data-feature=rdf] summary');
+                await click('[data-category=trajectory]');
+                assert(await cdp.eval('document.querySelector("[data-feature=rdf]").open'),'reselecting a category keeps the card open');
+                await cdp.eval('fixture.catalogAction=document.querySelector("[data-feature=rdf] button");fixture.catalogSearch=document.querySelector("#featureSearch");fixture.catalogSearch.focus();fixture.catalogSearch.setSelectionRange(1,2)');
+                for(const choice of [language==='en'?'zh-CN':'en',language]){
+                    await cdp.eval('window.rdtLocale.setLanguage('+q(choice)+')');
+                    const state=await cdp.eval('('+(()=>{
+                        const input=document.querySelector('#featureSearch'),cards=document.querySelectorAll('[data-feature]');
+                        const filters=[...document.querySelectorAll('.fc-filters button')];
+                        return [input===fixture.catalogSearch && document.activeElement===input,input.value,input.selectionStart,input.selectionEnd,
+                            filters.find(b=>b.getAttribute('aria-pressed')==='true')?.dataset.category,
+                            filters.every(b=>b.scrollWidth<=b.clientWidth+1 && b.scrollHeight<=b.clientHeight+1),
+                            filters.find(b=>b.dataset.category==='trajectory')?.getAttribute('aria-label'),
+                            fixture.catalogAction===cards[0].querySelector('button'),cards.length,cards[0].dataset.feature,cards[0].open,cards[0].querySelector('strong').textContent,
+                            document.querySelector('.fc-count').textContent,document.documentElement.scrollWidth<=innerWidth+1];
+                    })+')()');
+                    assert.deepEqual(state,[true,'RDF',1,2,'trajectory',true,
+                        choice==='en'?'Trajectories and MD · 1 feature':'轨迹与动力学 · 1 项功能',true,1,'rdf',true,
+                        choice==='en'?'RDF, coordination and hydrogen bonds':'RDF、配位与氢键',choice==='en'?'1 feature':'1 项功能',true],
+                        choice+' '+width+'px: relabel without losing the search, category, keyboard selection or card');
+                }
+                await key('Escape',27);
+                assert.deepEqual(await cdp.eval(allIds),beforeSearch);
             }
         }finally{await cdp.send('Emulation.clearDeviceMetricsOverride');}
         await click('[data-feature=structure] summary');

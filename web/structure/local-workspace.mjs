@@ -137,7 +137,10 @@ export function mountLocalWorkspace(container,api) {
     files.id='localFiles';
     const folder=button('选择算例目录',()=>choose('folder'),'','folderOpen');
     folder.id='localFolder';
-    const refresh=button('刷新',()=>load(state.folder),'plain','refresh');
+    // A failed first visit displays its own path. Keep the last successful
+    // folder and filters in state until a new listing actually arrives.
+    let displayedFolder=state.folder;
+    const refresh=button('刷新',()=>load(displayedFolder),'plain','refresh');
     const clear=button('关闭工作区',()=>choose('close'),'plain','close');
     const structureHub=button('结构与轨迹',openStructureHub,'small','cube');structureHub.id='localStructureTools';
     const t=localText;
@@ -289,6 +292,7 @@ export function mountLocalWorkspace(container,api) {
         }
     }
     async function load(dir,intent) {
+        displayedFolder=dir;
         clearHint();
         const room=state.room, current=++request;
         report('正在读取本地目录…');lock(true);
@@ -415,8 +419,9 @@ export function mountLocalWorkspace(container,api) {
         const guide=node('p','点击文件名打开，或在右侧更改打开方式。DAT、CSV 等数值表可选「科研绘图」。','muted local-guide');
         desk.replaceChildren(head,controls,rows,more,guide);
         let limit=100;
+        const byName=new Intl.Collator(undefined,{numeric:true});
         const list=entries.map(e=>({...e,kind:e.dir ? 'dir' : classify(e.name,api)}))
-            .sort((a,b)=>Number(b.dir)-Number(a.dir) || a.name.localeCompare(b.name,undefined,{numeric:true}));
+            .sort((a,b)=>Number(b.dir)-Number(a.dir) || byName.compare(a.name,b.name));
         function update() {
             state.query=search.value;state.filter=filter.value;
             const needle=state.query.trim().toLowerCase();

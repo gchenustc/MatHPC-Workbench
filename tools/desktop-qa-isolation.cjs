@@ -164,7 +164,7 @@ function instrument(original,qa){
         validPort.toString(),owns.toString(),allowed.toString(),isolate.toString(),qaBackend.toString(),
         'const qaReady=isolate(qa);',
         'const qaOpen=dialog.showOpenDialog,qaSave=dialog.showSaveDialog;',
-        "require('./desktop-qa-hook.cjs')({app,BrowserWindow,dialog,scratchDir:qa.scratchDir,outputDir:qa.paths.downloads,port:qa.port,version:qa.version});",
+        "require('./desktop-qa-hook.cjs')({app,BrowserWindow,dialog,scratchDir:qa.scratchDir,outputDir:qa.paths.downloads,port:qa.port,version:qa.version,expected:qa.expected});",
         "if(qaOpen===dialog.showOpenDialog||qaSave===dialog.showSaveDialog)throw Error('Synthetic file dialogs missing');"
     ].join('\n');
     // The real lock must use only this test's disposable userData path.
@@ -179,7 +179,7 @@ function environment(paths,java){
         TEMP:paths.temp,TMP:paths.temp,USERPROFILE:paths.home,HOME:paths.home,APPDATA:paths.appData,
         LOCALAPPDATA:paths.localAppData,HOMEDRIVE:path.parse(paths.home).root.slice(0,2),HOMEPATH:paths.home.slice(2)};
 }
-async function prepareQa({packageDir,scratchDir}){
+async function prepareQa({packageDir,scratchDir,expected}){
     assert.equal(process.platform,'win32');
     checkPaths(scratchDir,packageDir);
     cleanNode(scratchDir,true);
@@ -212,7 +212,7 @@ async function prepareQa({packageDir,scratchDir}){
     const localAppData=path.join(state,'localAppData');fs.mkdirSync(localAppData);
     const javaEnv=environment({...paths,localAppData},java);
     const port=await allocate(),run=require('node:crypto').randomUUID();
-    const qa={java,javaEnv,port,paths,state,scratchDir,packageDir,run,version};
+    const qa={java,javaEnv,port,paths,state,scratchDir,packageDir,run,version,expected};
     const code=instrument(original,qa);
     fs.copyFileSync(hook,path.join(appDir,'electron','desktop-qa-hook.cjs'),fs.constants.COPYFILE_EXCL);
     fs.writeFileSync(path.join(appDir,'electron','desktop-qa-main.cjs'),code,{flag:'wx'});

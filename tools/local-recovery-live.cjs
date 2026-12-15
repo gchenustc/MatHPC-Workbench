@@ -14,6 +14,8 @@ module.exports=async({assert,cdp,click,open,wait,screenshot})=>{
         window.rdtNative.readLocal=async(action,data)=>{
             if(action!=='list')return read(action,data);
             fixture.lists.push(data.path);
+            if(fixture.hold)await new Promise(resolve=>{fixture.release=resolve;});
+            if(fixture.sortNames)return {entries:fixture.sortNames.map(name=>({name,dir:name==='z-dir',size:1}))};
             if(fixture.missing && data.path==='/reference')return {error:'Folder unavailable (synthetic fixture)'};
             const result=await read(action,data);
             if(fixture.batch && data.path==='/')result.entries.push({name:'mathpc-batch.json',dir:false,size:2});
@@ -45,8 +47,28 @@ module.exports=async({assert,cdp,click,open,wait,screenshot})=>{
     assert.equal(await cdp.eval('fixture.lists.at(-1)'),'/');
     assert.equal(await cdp.eval('!!document.querySelector(".local-controls .rs-open-batch")'),false);
     // A failed first visit has a different requested and last successful path.
+    await cdp.eval('('+(()=>{
+        const query=document.querySelector('.local-controls input'),filter=document.querySelector('.local-filter-row select');
+        query.value='reference';filter.value='geometry';query.oninput();
+    })+')()');
     await open('reference');await fail();
-    await cdp.eval('fixture.missing=false');await click(retry);await listed(1);
+    await language('en');
+    await click(refresh);await fail();
+    assert.equal(await cdp.eval('fixture.lists.at(-1)'),'/reference','Refresh uses the path shown, even on a failed first visit');
+    await click('.local-trail button');await listed(1);
+    const filters='[document.querySelector(".local-controls input").value,document.querySelector(".local-filter-row select").value]';
+    assert.deepEqual(await cdp.eval(filters),['reference','geometry'],'return to the last successful folder retains its filters');
+    await open('reference');await fail();
+    await click(retry);await fail();
+    assert.equal(await cdp.eval('fixture.lists.at(-1)'),'/reference');
+    await language('zh-CN');
+    await cdp.eval('fixture.missing=false;fixture.hold=true');await click(refresh);
+    await wait('slow listing','!!fixture.release && document.querySelector(".local-desk").inert');
+    assert.equal(await cdp.eval('document.querySelector(".local-file-actions [data-glyph=refresh]").disabled'),true);
+    assert.equal(await cdp.eval('!!document.querySelector(".local-row,.local-controls")'),false);
+    await cdp.eval('fixture.hold=false;fixture.release()');await listed(1);
+    assert.deepEqual(await cdp.eval(filters),['','all'],'a successful folder change clears old filters');
+    assert.equal(await cdp.eval('document.querySelector(".local-filename").textContent'),'SrTiO3.vasp');
     assert.equal(await cdp.eval('fixture.lists.at(-1)'),'/reference');
     await cdp.eval('fixture.batch=true');await click('.local-trail button');await listed(9);
     for(const code of ['zh-CN','en']){
@@ -73,5 +95,15 @@ module.exports=async({assert,cdp,click,open,wait,screenshot})=>{
             scope:code==='en'?'Current Directory':'当前目录',actions:['rs-open-timeline','rs-open-materials','rs-open-batch','case-summary-open']});
         if(process.env.RDT_DOC_SCREENSHOTS)await screenshot('local-analysis-'+code,'.local-controls',true);
     }
-    console.log('PASS Local: missing folder, retry, root escape, preserved choice, scope groups, 5 widths × 2 locales.');
+    // Synthetic entries: directories first; preserve browser-locale order and equal-key input order.
+    const names=['run-10','run-02','run-2','B','b','é','e','样品3','样品20','z-dir'];
+    const shown='[...document.querySelectorAll(".local-filename")].map(e=>e.textContent)';
+    const expected=await cdp.eval('fixture.sortNames='+JSON.stringify(names)+';["z-dir",...fixture.sortNames.slice(0,-1).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))]');
+    await click(refresh);await listed(names.length);
+    assert.deepEqual(await cdp.eval(shown),expected);
+    // 7919 is coprime to 20,000, so every index occurs once. Only the first page is rendered.
+    await cdp.eval('fixture.sortNames=Array.from({length:20000},(_,i)=>"run-"+(i*7919%20000)+".xyz");true');
+    await click(refresh);await listed(100);
+    assert.deepEqual(await cdp.eval(shown),Array.from({length:100},(_,i)=>'run-'+i+'.xyz'));
+    console.log('PASS Local: failed first visit, slow refresh, retry, root escape, filters, scope groups, 5 widths × 2 locales, 20k synthetic sort.');
 };

@@ -1,5 +1,14 @@
 # MatHPC Workbench 开发交接
 
+## 本地第四轮预览 / Local round-four preview (2026-12-15)
+
+- 基线 / Base: `1af133e` (2.5.6 source). The 2.5.7 desktop candidate preserves data formats and is not a GitHub release. Desktop replacement requires an idle installation and independent version checks. 原工作区和原有桌面实例不动。
+- 本轮 / This round: keep Features category, query and relevant expanded details across an in-place language switch; refresh and retry the visible Local folder after a failed read; preserve the natural name order while caching its comparison rules. 保留原功能入口与现有数据格式。
+- 粉末 XRD / Powder XRD: measured angle headers use degrees, omitted units still mean degrees, and explicitly non-degree units must be converted outside the tool. Hand fixture: 20 and 40 mrad are about 1.146° and 2.292°, not 20° and 40°. The overlay is not a refinement or phase identification. 这是手算输入夹具，不是实测谱。
+- 手动 MSD 拟合 / Manual MSD fitting: include endpoint samples within floating-point roundoff, without changing the time axis. Four synthetic positions x = 0, 1, 2, 3 Å at 0.1 fs intervals yield MSD 0, 1, 4, 9 Å²; [0, 0.3] fs includes four points with slope 30 Å²/fs. The ballistic fixture does not represent diffusion. 只验证选点和线性拟合，不是扩散系数验证。
+- 公开复算 / Public reference: [NIST SRM 640f certificate](https://tsapps.nist.gov/srmext/certificates/archives/640f.pdf), p. 1 cell 5.431144 Å, p. 3 Table 1 wavelength 1.5405929 Å. Independently computed all 11 informational positions with `d = a / sqrt(h²+k²+l²)` and `2θ = 2 asin(λ/(2d))`; maximum absolute deviation from the printed table is 0.000496°. 不复现实测强度、仪器峰形或材料精修。
+- Undo and desktop QA: retain the existing `1af133e` test distinction between the restored selected bond (gold) and the same bond after deselection (green). When Undo or Redo disables its own focused button, focus stays inside the workbench so the next keyboard shortcut works. Native package verification checks an explicitly expected embedded commit; this does not affect the application. All native or browser test profiles, ports and data are isolated from the installed application.
+
 ## 2.5.6 源码与本地桌面版 · 2026-12-15（北京时间）
 
 - 版本范围：以公开版 `v2.5.5`（`ffa2568`）为起点，合并三轮界面整理（`34e0cee`、`d2bd6c8`、`0ef203a`）。下方三轮预览记录描述当时的状态；第二轮记录的窄屏 RDF 初始焦点已在第三轮修正。当前操作以[中文手册](docs/使用手册.md#offline)和[英文手册](docs/user-guide.en.md#offline)为准。

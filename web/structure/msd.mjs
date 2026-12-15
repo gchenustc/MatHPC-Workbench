@@ -286,7 +286,7 @@ function diffusiveWindow({slope,rSquared},exponent) {
 export function fitDiffusion(result, selected, start, end) {
     if (![start,end].every(Number.isFinite) || start < 0 || end <= start)
         throw new Error('请填写有效的拟合时间范围。');
-    const left = lowerBound(result.times,start), right = lowerBound(result.times,end,true)-1;
+    const left = fitBound(result.times,start), right = fitBound(result.times,end,true);
     const count = right-left+1;
     if (count < 3) throw new Error('拟合区间至少需要 3 个采样点。');
     const growth = Math.max(1,Math.round((right-left)*.1));
@@ -309,13 +309,20 @@ export function fitDiffusion(result, selected, start, end) {
         origins:result.averageOrigins ? [result.times.length-right,result.times.length-left] : [1,1]};
 }
 
-function lowerBound(values,target,strict = false) {
+function fitBound(values,target,upper = false) {
     let lo = 0, hi = values.length;
     while (lo < hi) {
         const mid = (lo+hi)>>>1;
-        if (values[mid] < target || strict && values[mid] === target) lo = mid+1; else hi = mid;
+        if (values[mid] < target || upper && values[mid] === target) lo = mid+1; else hi = mid;
     }
-    return lo;
+    // Manual decimal bounds need not round like i*dt. Include at most one
+    // adjacent sample on either side, only for roundoff and never in
+    // preference to an exact or closer match. Do not round the time axis.
+    const inside = upper ? lo-1 : lo, outside = upper ? lo : lo-1;
+    if (outside < 0 || outside >= values.length) return inside;
+    const distance = Math.abs(values[outside]-target);
+    return distance <= 2*Number.EPSILON*target &&
+        (values[inside] == null || distance < Math.abs(values[inside]-target)) ? outside : inside;
 }
 
 function linearFit(times,values,left,right) {

@@ -5088,6 +5088,35 @@ async function exercise(cdp, f) {
     await cdp.eval('openStructure('+q(sid)+','+q(overlapPath)+',"extxyz")');
     await wait('overlap fixture rendered','document.querySelector(".swb-path")?.textContent.endsWith("/overlap.extxyz") && document.querySelector(".swb-frame-label").textContent.includes("3 个原子")');
     await clickText('.swb summary','晶胞线框');
+    // Browser input, not node.click() or events forced onto the canvas: the
+    // focused toolbar button becomes disabled at either end of the history.
+    const historyKey=async(key,shift=false)=>{
+        for (const type of ['keyDown','keyUp']) await cdp.send('Input.dispatchKeyEvent',{
+            type,key,code:'Key'+key.toUpperCase(),windowsVirtualKeyCode:key.toUpperCase().charCodeAt(0),modifiers:shift?10:2});
+    };
+    const clickHistory=async shortcut=>{
+        const {x,y}=await cdp.eval(`(() => {
+            const node=document.querySelector('.swb-edit-history button[aria-keyshortcuts~="${shortcut}"]');
+            const r=node.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+            if (node.disabled || !node.contains(document.elementFromPoint(x,y))) throw Error('Unavailable history control: ${shortcut}');
+            return {x,y};
+        })()`);
+        await mouse('mousePressed',x,y,{button:'left',buttons:1,clickCount:1});
+        await mouse('mouseReleased',x,y,{button:'left',clickCount:1});
+        await canvasImage();
+    };
+    const cellShown=()=>cdp.eval(field('显示晶胞')+'.checked'),initialCellShown=await cellShown();
+    await cdp.eval(field('显示晶胞')+'.click()');
+    assert.equal(await cellShown(),!initialCellShown);
+    await clickHistory('Control+Z');
+    assert.equal(await cellShown(),initialCellShown);
+    await historyKey('y');
+    assert.equal(await cellShown(),!initialCellShown,'Ctrl+Y works immediately after clicking the last Undo');
+    await historyKey('z');
+    await clickHistory('Control+Y');
+    assert.equal(await cellShown(),!initialCellShown);
+    await historyKey('z');
+    assert.equal(await cellShown(),initialCellShown,'Ctrl+Z works immediately after clicking the last Redo');
     await cdp.eval('(()=>{const cell='+field('显示晶胞')+';if(cell.checked)cell.click();})()');
     await set('定向观察','2'); await set('投影','orthographic'); await button('适应窗口');
     await clickText('.swb summary','原子外观');
@@ -5134,7 +5163,6 @@ async function exercise(cdp, f) {
     assert.deepEqual(await centerPixel(),selectedBondPixel,'removing the override restores the selected bond highlight');
     await click('.swb-selection-status button[aria-keyshortcuts=Delete]');
     await canvasImage(); assert.deepEqual(await centerPixel(),[219,0,41,255]);
-    const historyKey=(key,shift=false)=>cdp.eval(`document.querySelector('.swb-view > canvas').dispatchEvent(new KeyboardEvent('keydown',{key:${q(key)},ctrlKey:true,shiftKey:${shift},bubbles:true,cancelable:true}))`);
     await historyKey('z');
     await canvasImage();
     assert.equal(await selectionStatus(),pickedBondStatus,'Ctrl+Z restores the same selected foreground bond');

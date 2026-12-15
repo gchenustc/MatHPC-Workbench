@@ -91,7 +91,7 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save}) {
     clear.dataset.action='remove-xrd';
     const status=el('p','swb-measure'),note=el('p','swb-hint'),assumptions=el('details','swb-advanced-controls');
     status.setAttribute('role','status');status.dataset.role='xrd-status';
-    const example=el('pre','swb-hint','2theta,intensity\n43.32,250\n50.45,110');
+    const example=el('pre','swb-hint','2theta [deg],intensity\n43.32,250\n50.45,110');
     example.dataset.role='xrd-example';
     help.add(title,()=>tr('打开三维周期结构（如 POSCAR 或 CIF），按实验光源设置波长，再模拟当前帧。默认 Cu Kα，λ = 1.5406 Å。',
         'Open a 3D periodic structure (e.g. POSCAR or CIF), match the wavelength to your source and simulate the active frame. Default: Cu Kα, λ = 1.5406 Å.'));
@@ -99,6 +99,7 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save}) {
     help.add(format,()=>tr('可选 TXT、CSV、TSV、XY 或 DAT 纯文本。每行一个点，用空格、逗号、分号或 Tab 分隔。2θ 在 0–180° 内，按升序或降序排列，不重复。',
         'Use plain TXT, CSV, TSV, XY or DAT. One point per line, separated by spaces, commas, semicolons or tabs. Keep 2θ within 0–180°, strictly increasing or decreasing.'));
     assumptions.append(format,example,
+        hint('2θ 只接受度（°）。未标单位时按度读取，不自动换算弧度。','Use degrees (°) for 2θ. Unlabeled angles are read as degrees. Radians are not converted.'),
         hint('仅计窗口内峰中心。未计双线、热振动、织构、吸收、背景或反常散射。非精修、非自动鉴相。',
             'Only peaks centered in the window are included. No doublet, thermal motion, texture, absorption, background or anomalous scattering. No refinement or automatic phase ID.'),
         hint('限 2,048 原子，20,001 模拟点，3,000 合并峰；过大任务会停止。',
@@ -209,7 +210,8 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save}) {
         if (!enabled) notes.push(tr('请打开以 Å 为单位、三个方向均为周期边界的晶胞。','Open a cell in Å with periodic boundaries along all three axes.'));
         if (issue) notes.push(issue);
         if (reading) notes.push(tr('正在本地读取实验谱…','Reading experimental trace locally…'));
-        if (fileIssue) notes.push(fileIssue,tr('请按下方示例修正后重新选择文件。','Correct the file using the example below, then select it again.'));
+        if (fileIssue) notes.push(fileIssue.labels ? tr(...fileIssue.labels) : fileIssue.message,
+            tr('请按示例修正后重新选择文件。','Correct the file using the example, then select it again.'));
         if (result) {
             notes.push(result.peaks.length ? result.peaks.length+tr(' 个模拟峰',' simulated peaks') : tr('范围内没有非消光反射，请核对波长或扩大 2θ 范围后重新模拟。','No allowed reflections in range. Check the wavelength or widen the 2θ window and simulate again.'));
             overlay=[];
@@ -263,7 +265,7 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save}) {
             if (disposed || id!==token) return;
             experiment=parseXrdExperiment(text,{tr});
         } catch (error) {
-            if (!disposed && id===token) {file.value='';fileIssue=error.message;}
+            if (!disposed && id===token) {file.value='';fileIssue=error;}
         } finally {if (!disposed && token===id) {reading=false;render();}}
     }
     async function write(kind) {

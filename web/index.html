@@ -1315,7 +1315,7 @@ let capacityRead;
 window.addEventListener('rdt-language-change',()=>{
     const root=$('#fileCrumbRoot');
     if (root) root.textContent=window.rdtLocale.text('根目录');
-    if (page==='features') void renderFeatureCatalog();
+    if (page==='features') $('#app .rdt-features')?.dispatchEvent(new Event('catalog-language'));
     if (page==='files' && $('#directoryScope')) drawFiles();
 });
 function abortCapacityRead() {

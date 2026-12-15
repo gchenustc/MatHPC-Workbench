@@ -101,6 +101,25 @@ test('local experiment: optional headers, descending data, no interpolation or o
     assert.deepEqual(parse('20 1\n 21.5 3 '),[[20,1],[21.5,3]]);
 });
 
+test('experimental header: degrees only, never relabel radians or reciprocal lengths in TSV',()=>{
+    // Hand fixture: 20 and 40 mrad are about 1.146 and 2.292 degrees, both outside 10–90.
+    const rows='\n20,100\n40,50';
+    for (const label of ['2theta [mrad],counts','2θ (rad),I','angle [radians];intensity',
+        'x [1/Å]\tcounts','2theta [rad] intensity','2theta [deg] [rad],counts']) {
+        assert.throws(()=>parse(label+rows,{tr:(_,en)=>en}),/degrees/);
+        assert.throws(()=>parse(label+rows),/角度/);
+    }
+    for (const label of ['2theta [deg],counts','2θ (°),I','angle [degrees];intensity',
+        'x [度]\tcounts','2theta [deg] intensity','2-theta (degree),I (counts)','2Theta°,counts']) {
+        assert.deepEqual(parse(label+rows),[[20,100],[40,50]]);
+    }
+    assert.throws(()=>parse('2theta [deg],counts,sigma'+rows));
+    for (const heading of ['# 2theta [mrad], counts','! 2θ (rad) intensity','% angle radians\tI'])
+        assert.throws(()=>parse(heading+rows),/角度/);
+    const comments='# angle calibrated, counts\n# 2theta [deg], counts\n';
+    assert.deepEqual(parse(comments+'2theta,intensity'+rows),[[20,100],[40,50]]);
+});
+
 test('malformed, nonmonotone or oversized experimental traces cannot be silently truncated',()=>{
     for (const input of ['', '1 2','1 2\n1 3','1 2\n2 3\n1 4','-1 2\n2 3','0 1\n182 3',
         '1 2\n2 NaN','1,2,3\n2,3,4','1,2\n2,','1 2\n2 1E400','1 0\n2 -1',

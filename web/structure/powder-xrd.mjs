@@ -151,6 +151,25 @@ export function simulatePowderXrd(frame,{wavelength=1.5406,min=10,max=90,fwhm=.1
 }
 
 const decimal=/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+// Plain two-column data and unitless angle headers are in degrees. A declared
+// unit must agree with both the plot and exp_2theta_deg in the TSV export.
+function experimentHeader(line,tr,comment=false) {
+    const angle=line.match(/^(?:2[ _-]?(?:theta|θ|th)|angle|two[ _-]?theta|x)(?=\s|[,;[(°])/i);
+    if (!angle) return false;
+    const pair=line.match(/^([^,;\t]+?)(?: *[,;\t] *| +)(?:i(?:ntensity)?|counts?|cps|y)(?:\s*(?:\([^,;\t]*\)|\[[^,;\t]*\]))?$/i);
+    if (!pair) return false;
+    const suffix=pair[1].slice(angle[0].length).trim();
+    if (!suffix) return true;
+    // Distinguish commented headings from prose such as "# angle calibrated, counts".
+    if (comment && !/^(?:\(\s*[^\s()]+\s*\)|\[\s*[^\s[\]]+\s*\]|m?rad(?:ians?)?)$/i.test(suffix)) return false;
+    const unit=suffix.replace(/^\((.*)\)$|^\[(.*)\]$/,'$1$2').trim();
+    if (!/^(?:°|deg\.?|degrees?|度)$/i.test(unit)) {
+        const labels=['实验谱的 2θ 角度必须以度（°）表示。请先换算角度并更新表头。',
+            'Experimental 2θ must be in degrees (°). Convert the angles and update the header first.'];
+        throw Object.assign(Error(tr(...labels)),{labels});
+    }
+    return true;
+}
 export function parseXrdExperiment(text,{tr=zh}={}) {
     if (typeof text!=='string' || text.length>XRD_FILE_LIMIT || new TextEncoder().encode(text).length>XRD_FILE_LIMIT)
         throw Error(tr('实验谱文件限制为 2 MiB。','Experimental file limit: 2 MiB.'));
@@ -159,10 +178,13 @@ export function parseXrdExperiment(text,{tr=zh}={}) {
     for (const line of text.replace(/^\uFEFF/,'').split(/\r\n?|\n/)) {
         if (++rows>60000 || line.length>1024) throw Error(tr('文件行数或单行长度超限。','Too many lines or a line exceeds 1,024 characters.'));
         const clean=line.trim();
-        if (!clean || /^[#!%]/.test(clean)) continue;
+        if (!clean) continue;
+        if (/^[#!%]/.test(clean)) {
+            if (!points.length) experimentHeader(clean.replace(/^[#!%]+\s*/,''),tr,true);
+            continue;
+        }
+        if (!header && !points.length && experimentHeader(clean,tr)) {header=true;continue;}
         const columns=clean.split(/[,;\t]/.test(clean) ? /[,;\t]/ : /\s+/).map(c=>c.trim());
-        if (!header && !points.length && /^(?:2[ _-]?(?:theta|θ|th)|angle|two[ _-]?theta|x)(?:\s*[\[(°]|$)/i.test(columns[0]) &&
-            /^(?:i(?:ntensity)?|counts?|cps|y)(?:\s*[\[(]|$)/i.test(columns[1]??'')) {header=true;continue;}
         const x=Number(columns[0]),y=Number(columns[1]);
         if (columns.length!==2 || !columns.every(v=>decimal.test(v)) || !inside(x,0,180) || !inside(y,-1e30,1e30))
             throw Error(tr('第 '+rows+' 行无效；请提供两列数值：2θ (°)、强度。','Invalid row '+rows+'. Expected two numeric columns: 2θ (°), intensity.'));

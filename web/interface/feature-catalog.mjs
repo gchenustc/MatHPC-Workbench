@@ -386,7 +386,8 @@ const styles=`
 .rdt-features .fc-search .rdt-symbol {position:absolute;left:13px;color:var(--muted);pointer-events:none}
 .rdt-features .fc-search input[type=search] {padding-left:38px;min-width:0;width:100%;min-height:42px}
 .rdt-features .fc-filters {display:flex;flex-wrap:wrap;gap:6px;margin:18px 0 10px}
-.rdt-features .fc-filters button {background:var(--card);font-size:13px;min-height:34px;border-radius:20px}
+.rdt-features .fc-filters button {display:inline-flex;align-items:center;justify-content:center;gap:6px;max-width:100%;background:var(--card);font-size:13px;min-height:34px;border-radius:20px;padding:6px 10px}
+.rdt-features .fc-filters button::after {content:attr(data-matches);font-size:12px;font-variant-numeric:tabular-nums;background:color-mix(in srgb,currentColor 9%,transparent);border-radius:10px;min-width:2em;padding:2px}
 .rdt-features .fc-filters button[aria-pressed=true] {background:var(--green);border-color:var(--green);color:var(--rdt-primary-text,#fff)}
 .rdt-features .fc-count {color:var(--muted);font-size:13px}
 .rdt-features h2 {display:flex;align-items:center;gap:8px;font-size:16px;margin:22px 0 10px}
@@ -414,12 +415,19 @@ const styles=`
     .rdt-features .fc-search {margin-top:12px}
     .rdt-features .fc-filters button {min-height:40px}
 }
+@container features (max-width: 480px) {
+    .rdt-features .fc-filters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:10px 0 6px}
+    .rdt-features .fc-filters button {justify-content:space-between;gap:4px;min-height:36px;padding:4px 8px;border-radius:9px;text-align:left;line-height:1.25;white-space:normal}
+    .rdt-features .fc-filters button::after {text-align:center;flex-shrink:0}
+    .rdt-features .fc-filters button:first-child {grid-column:1/-1}
+    .rdt-features h2 {margin:12px 0 8px}
+}
 `;
 
 export function mountFeatureCatalog(container,options={}){
     const doc=container.ownerDocument;
     const locale=typeof options.language==='function' ? options.language() : options.language;
-    const en=String(locale || doc.documentElement.lang).startsWith('en');
+    let en=String(locale || doc.documentElement.lang).startsWith('en');
     const tr=(zh,eng)=>en?eng:zh;
     function node(tag,cls,text){
         const el=doc.createElement(tag);
@@ -442,53 +450,84 @@ export function mountFeatureCatalog(container,options={}){
 
     const root=node('section','rdt-features');
     root.dataset.rdtVerbatim='';
-    root.lang=en?'en':'zh-CN';
-    const header=node('header','fc-head'),title=node('div');
-    title.append(node('h1','',tr('功能','Features')),
-        node('p','',tr('点开功能查看用法，再按入口按钮前往。','Expand a feature for instructions, then use its button to open it.')));
+    const header=node('header','fc-head'),title=node('div'),name=node('h1'),intro=node('p');
+    title.append(name,intro);
     const field=node('label','fc-search'),input=node('input');
     input.type='search';input.id='featureSearch';input.autocomplete='off';input.spellcheck=false;input.maxLength=160;
-    input.placeholder=tr('搜功能或文件名，如 NEB、LOCPOT','Find a feature or file type: NEB, LOCPOT…');
-    input.setAttribute('aria-label',tr('搜索功能','Search features'));
     field.append(glyph('search'),input);
     header.append(title,field);
     const filters=node('div','fc-filters'),count=node('div','fc-count'),results=node('div','fc-results');
     filters.setAttribute('role','group');
-    filters.setAttribute('aria-label',tr('功能分类','Categories'));
     count.setAttribute('role','status');
     let category='all';
     const groups=[{id:'all',title:['全部','All']},...featureGroups];
     const buttons=groups.map(group=>{
-        const filter=button(tr(...group.title),()=>{category=group.id;render();});
+        const filter=button('',()=>{
+            if(category===group.id)return;
+            category=group.id;render();
+        });
         filter.dataset.category=group.id;
         return filter;
     });
     filters.append(...buttons);
     root.append(node('style','',styles),header,filters,count,results);
 
+    // Only the current results own labels. A locale change must not replace
+    // the search input, collapse details or re-enable a pending action.
+    const resultLabels=[];
+    function localize(){
+        root.lang=en?'en':'zh-CN';
+        name.textContent=tr('功能','Features');
+        intro.textContent=tr('展开查看用法和入口。','Expand for instructions and shortcuts.');
+        input.placeholder=tr('搜功能或文件名，如 NEB、LOCPOT','Find a feature or file type: NEB, LOCPOT…');
+        input.setAttribute('aria-label',tr('搜索功能','Search features'));
+        filters.setAttribute('aria-label',tr('功能分类','Categories'));
+        buttons.forEach((filter,i)=>{filter.textContent=tr(...groups[i].title);});
+        for(const label of resultLabels)label();
+    }
+    root.addEventListener?.('catalog-language',()=>{
+        en=doc.documentElement.lang.startsWith('en');
+        localize();
+    });
+    localize();
+
     function disclosure(item){
         const detail=node('details'),summary=node('summary'),entry=resolve(item,options,en);
+        const title=node('strong'),tag=node('small'),steps=node('p');
+        const guide=item.guide && node('p','fc-guide'),note=entry.note && node('p','fc-note');
         detail.dataset.feature=item.id;
-        summary.append(node('strong','',tr(...item.title)),node('small','',entry.tag));
-        detail.append(summary,node('p','',tr(...item.steps)));
-        if(item.guide)detail.append(node('p','fc-guide',tr(...item.guide)));
-        if(entry.note)detail.append(node('p','fc-note',entry.note));
+        summary.append(title,tag);
+        detail.append(summary,steps);
+        if(guide)detail.append(guide);
+        if(note)detail.append(note);
         let issue;
-        const go=button(entry.label,async()=>{
+        const failure=()=>tr('暂时无法打开，请按上方路径进入。','Unable to open. Follow the steps above instead.');
+        const go=button('',async()=>{
             if(!detail.open || !detail.isConnected || go.disabled || !entry.run)return;
             go.disabled=true;
             issue?.remove();
             try {await entry.run();}
             catch {
-                issue=node('span','',tr('暂时无法打开，请按上方路径进入。','Unable to open. Follow the steps above instead.'));
+                issue=node('span','',failure());
                 issue.setAttribute('role','alert');
                 detail.append(issue);
             } finally {go.disabled=false;}
         },'primary');
         go.disabled=!entry.run;
         go.dataset.target=entry.id;
-        go.setAttribute('aria-label',entry.label+' · '+tr(...item.title));
-        go.append(glyph('right'));
+        function label(copy){
+            title.textContent=tr(...item.title);
+            steps.textContent=tr(...item.steps);
+            tag.textContent=copy.tag;
+            if(guide)guide.textContent=tr(...item.guide);
+            if(note)note.textContent=copy.note;
+            if(issue)issue.textContent=failure();
+            go.textContent=copy.label;
+            go.setAttribute('aria-label',copy.label+' · '+title.textContent);
+            go.append(glyph('right'));
+        }
+        label(entry);
+        resultLabels.push(()=>label(resolve(item,options,en)));
         detail.append(go);
         return detail;
     }
@@ -497,21 +536,46 @@ export function mountFeatureCatalog(container,options={}){
         input.value='';category='all';render();input.focus();
     }
     function render(){
-        const matches=searchFeatures(input.value,category);
-        const total=matches.reduce((n,group)=>n+group.items.length,0);
-        count.textContent=tr(total+' 项功能',total+(total===1?' feature':' features'));
-        for(const filter of buttons)filter.setAttribute('aria-pressed',String(filter.dataset.category===category));
+        resultLabels.length=0;
+        // Show where this query matches even when the active group has none.
+        const all=searchFeatures(input.value);
+        const sizes=new Map(all.map(group=>[group.id,group.items.length]));
+        sizes.set('all',all.reduce((n,group)=>n+group.items.length,0));
+        const matches=category==='all'?all:all.filter(group=>group.id===category);
+        const total=sizes.get(category) || 0;
+        for(const filter of buttons){
+            filter.setAttribute('aria-pressed',String(filter.dataset.category===category));
+            filter.dataset.matches=String(sizes.get(filter.dataset.category) || 0);
+        }
+        const amount=n=>tr(n+' 项功能',n+(n===1?' feature':' features'));
+        function updateCounts(){
+            count.textContent=amount(total);
+            for(const filter of buttons)filter.setAttribute('aria-label',filter.textContent+' · '+amount(Number(filter.dataset.matches)));
+        }
+        updateCounts();
+        resultLabels.push(updateCounts);
         results.replaceChildren();
         for(const group of matches){
             const section=node('section'),heading=node('h2'),grid=node('div','fc-grid');
-            heading.append(glyph(group.icon),node('span','',tr(...group.title)),node('small','',group.items.length));
+            const label=node('span','',tr(...group.title));
+            resultLabels.push(()=>{label.textContent=tr(...group.title);});
+            heading.id='fc-group-'+group.id;
+            section.setAttribute('aria-labelledby',heading.id);
+            heading.append(glyph(group.icon),label,node('small','',group.items.length));
             grid.append(...group.items.map(disclosure));
             section.append(heading,grid);results.append(section);
         }
         if(!matches.length){
-            const empty=node('div','fc-empty');
-            empty.append(node('p','',tr('没有匹配的功能，请更换关键词或清除分类。','No matches. Try another keyword or clear the filters.')),
-                button(tr('查看全部功能','Show all features'),reset));
+            const empty=node('div','fc-empty'),message=node('p'),clear=button('',reset);
+            function label(){
+                message.textContent=all.length?
+                    tr('当前分类没有匹配项。可选择上方有结果的分类。','No matches in this category. Choose a category with results above.'):
+                    tr('没有匹配的功能，请更换关键词或清除分类。','No matches. Try another keyword or clear the filters.');
+                clear.textContent=tr('查看全部功能','Show all features');
+            }
+            label();
+            resultLabels.push(label);
+            empty.append(message,clear);
             results.append(empty);
         }
     }

@@ -4,6 +4,9 @@
 // --preflight creates a private second copy and validates it without launching.
 // --run exercises the suite. --draft-only uses an independent, fresh profile
 // for the two-start autosave proof even when an earlier ZIP check failed.
+// For stamped packages append --local-commit <SHA> or --release-commit <SHA>
+// to --preflight or --run. Supply the independent full Git commit; never
+// derive it from the package itself. By default neither stamp may exist.
 // Both launch only the hidden QA copy. No shell or debugging port.
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const net=require('node:net'),crypto=require('node:crypto');
@@ -28,10 +31,29 @@ function real(file){
         throw Error('The test build must contain only physical files and directories');
     return true;
 }
-function checkSource(root){
+function expectedCommits(args){
+    const expected={localCommit:'',releaseCommit:''};
+    if(!args.length)return expected;
+    const [option,sha]=args;
+    if(args.length!==2||!['--local-commit','--release-commit'].includes(option)||!/^[a-f0-9]{40}$/i.test(sha))
+        throw Error('Expected exactly one local or release commit with its full 40-digit Git SHA');
+    expected[option==='--local-commit'?'localCommit':'releaseCommit']=sha.toLowerCase();
+    return expected;
+}
+function checkStamps(root,expected){
+    for(const [name,sha] of [['LOCAL-SOURCE-COMMIT.txt',expected.localCommit],['RELEASE-COMMIT.txt',expected.releaseCommit]]){
+        const file=path.join(root,name);
+        const stat=fs.lstatSync(file,{throwIfNoEntry:false});
+        if(!sha){assert.ok(!stat,'Unexpected build stamp: '+name);continue;}
+        assert.ok(stat?.isFile()&&stat.nlink===1&&stat.size<=128,'Missing or invalid build stamp: '+name);
+        assert.equal(fs.readFileSync(file,'utf8').trim().toLowerCase(),sha,'Wrong build stamp: '+name);
+    }
+}
+function checkSource(root,expected=expectedCommits([])){
     assert.equal(sourceVersion(),version,'Source version changed during QA');
     if(!permittedPackage(os.tmpdir(),root))throw Error('Refusing anything other than a fresh '+version+' build in the QA temporary tree');
     real(path.dirname(root));real(root);
+    checkStamps(root,expected);
     const app=path.join(root,'resources','app'),runtime=path.join(app,'runtime');
     const data=path.join(runtime,'data');
     for(const file of [path.join(root,appName),app,runtime,data,path.join(app,'package.json'),path.join(runtime,'VERSION')])real(file);
@@ -156,22 +178,26 @@ async function runPhase({qa,scratchDir,packageDir,phase,token,draftOnly}){
     return {pid:proc.pid,...owned};
 }
 async function main(args){
-    if(args.length!==3||args[0]!=='--package'||!['--preflight','--run','--draft-only'].includes(args[2])||!path.isAbsolute(args[1]))
-        throw Error('Usage: node tools/test_desktop_native.cjs --package <absolute temporary static QA build> --preflight|--run|--draft-only');
+    if(args.length<3||args[0]!=='--package'||!['--preflight','--run','--draft-only'].includes(args[2])||!path.isAbsolute(args[1]))
+        throw Error('Usage: node tools/test_desktop_native.cjs --package <absolute temporary static QA build> --preflight|--run|--draft-only [--local-commit SHA|--release-commit SHA]');
+    const expected=expectedCommits(args.slice(3));
+    if(args.length>3&&args[2]==='--draft-only')throw Error('Use --run for stamped runtime checks');
     assert.equal(process.platform,'win32');assert.ok(Number(process.versions.node.split('.')[0])>=22);
     const source=path.resolve(args[1]);
-    checkSource(source);
+    checkSource(source,expected);
     const scratchDir=fs.mkdtempSync(path.join(os.tmpdir(),'mathpc-qa-'));
     console.log('Native QA scratch (retained): '+scratchDir);
     real(scratchDir);
     const packageDir=path.join(scratchDir,'package');
     fs.cpSync(source,packageDir,{recursive:true,force:false,errorOnExist:true,filter:real});
-    const qa=await prepareQa({packageDir,scratchDir});
+    checkStamps(packageDir,expected);
+    const qa=await prepareQa({packageDir,scratchDir,expected});
     validateReady(qa,packageDir,scratchDir);
     fs.mkdirSync(path.join(scratchDir,'input'));
     fs.writeFileSync(path.join(scratchDir,'input','Cu-native.vasp'),bulk,{flag:'wx'});
     await requireUnusedPort(qa.port);
     console.log('PASS private '+version+' copy, empty data, isolated profile, temporary loopback port, synthetic input');
+    console.log('PASS package commit markers: '+JSON.stringify(expected));
     if(args[2]==='--preflight')return;
     const draftOnly=args[2]==='--draft-only';
     const token=crypto.randomBytes(16).toString('hex');
@@ -185,8 +211,9 @@ async function main(args){
     assert.equal(first.build,second.build);
     if(draftOnly)assert.deepEqual(fs.readdirSync(qa.outputDir),[]);
     else await verifyArchives(qa.outputDir);
-    checkSource(source);
+    checkSource(source,expected);
+    checkStamps(packageDir,expected);
     console.log('PASS clean restart with a fresh application and backend; saved draft reopened unconfirmed. Hidden windows; DOM keys and simulated picker responses in the full suite.');
 }
-module.exports={permittedPackage,checkSource,validateReady,verifyArchives};
+module.exports={expectedCommits,checkStamps,permittedPackage,checkSource,validateReady,verifyArchives};
 if(require.main===module)main(process.argv.slice(2)).catch(e=>{console.error(e.message);process.exitCode=1;});

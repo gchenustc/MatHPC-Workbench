@@ -8,9 +8,9 @@ Use the language button at the top of Overview or go to **Settings → Appearanc
 
 <a name="workbench-256"></a>
 
-## Finding your way around 2.5.6
+## Finding your way around 2.5.7
 
-This guide covers **2.5.6 in the source tree and local desktop build**. [Installation and updates](#upgrade) links to the **2.5.5** packages and checksums on GitHub Releases. Some controls are in different places. If you have 2.5.6, you do not need to reinstall 2.5.5.
+This guide covers **2.5.7 in the source tree and local desktop build**. [Installation and updates](#upgrade) links to the **2.5.5** packages and checksums on GitHub Releases. Some controls are in different places. If you have 2.5.7, you do not need to reinstall 2.5.5.
 
 | Task | Start here |
 | --- | --- |
@@ -408,6 +408,8 @@ While a cancellation request is pending, the active row shows **Canceling…**. 
 - **File handoff**: [prepare a calculation file handoff or check a handoff ZIP](#handoff-240). You can also search for the NEB path, thermal corrections or ZIP check with `Ctrl+K` in the main window.
 
 ![File actions, three tool groups and folder filters in a narrow Local workspace with a synthetic case](images/v256-local-en.png)
+
+If a folder cannot be read, **Refresh** and **Retry** both read the folder shown in the breadcrumb, not the last folder that opened successfully.
 
 **Filter files or analyze a folder.** The name filter, type filter and count refer to the file list. Under **Current Directory**, use **Case timeline**, **Materials analysis** or **Case summary** for the folder. **Batch results** appears only for a regular file named `mathpc-batch.json`. If a subfolder moves, the obsolete rows and analysis actions disappear. Follow the breadcrumb back to a parent or retry once the directory is available again.
 
@@ -976,6 +978,8 @@ If MSD, atom paths, RDF, per-atom displacement or LAMMPS atom-property history i
 ![MSD, unwrapping, drift correction, and diffusion, figure 1](images/04-msd-en.png)
 
 ![MSD, unwrapping, drift correction, and diffusion, figure 2](images/25-msd-fit-en.png)
+
+A manual MSD fit includes both endpoints when they differ from a sample time only by floating-point rounding. The interval still needs at least three samples. This does not establish a physical diffusion coefficient.
 
 
 <a name="rdf"></a>
@@ -2147,6 +2151,8 @@ For a first run, try [15.2](#new-structure) and [15.3](#model-recipes). Use the 
 
 ### 15.1 Find a tool in Features
 
+Selecting the current category again does not close expanded tool details. Switching languages keeps the category, search text and expanded results. Category badges show where the search has matches; keywords in either language still work.
+
 1. Choose **Features** between **Transfers** and **Settings** in the sidebar. Search for `vacuum`, `COD` or `CHE`. Expand a title to see its purpose and route. Use the button inside to go there. Searching and expanding a result do not run the tool.
 2. If the button opens a picker or a parent page, follow the prerequisites to select a structure, case folder or job. Clear the category or press Esc in the search field to reset an empty search.
 3. In the structure workbench, hover over a heading or field label for help. Move away to dismiss it, or focus with Tab and dismiss with Esc. Warnings that affect the result, input errors and current status stay visible.
@@ -2214,6 +2220,8 @@ Apply the change. Open **Export → Export preflight**, choose a close-contact t
 You can inspect or export simulated peaks without experimental data. Overlaying or refreshing a measured trace and exporting data keep the current page of the peak table. For a numerical example, see the [independent Si peak calculation](ui-round2-si-reference.md).
 
 - **Powder XRD:** Open a 3D periodic crystal, such as the original Cu cell rather than the slab with vacuum. Choose **Analysis → Structure → Powder XRD** and match the wavelength to the source. The Cu Kα default is 1.5406 Å. Supply two measured columns in increasing angle order: 2θ (degrees), intensity. Click a peak or curve for hkl, then export peaks or traces as TSV. The simulated blue and measured orange traces each scale to 100. The overlay cannot give phase fractions or replace refinement.
+
+Experimental input without a header or unit is interpreted in degrees. If the angle header explicitly specifies another unit, convert the values to degrees and update the header. The workbench does not convert angular units automatically.
 - **Mode animation:** In [Phonons and dynamical stability](#phonon-source), choose a q point and a mode with eigenvectors. Verify the cell, masses and site order. Preview replication, amplitude and arrows. Choose **Mode animation**, render and save GIF or WebM. Frequencies alone cannot animate a mode. An imaginary mode illustrates displacement directions, not a physical oscillation period.
 
 <a name="vasp-prep"></a>

@@ -221,13 +221,13 @@ module.exports=async function researchExtension({assert,cdp,f,fs,path,demo,open,
             assert.ok(Math.abs(d-spacing)<1e-6);
             assert.ok(Math.abs(angle-360/Math.PI*Math.asin(1.5406/(2*spacing)))<1e-5);
         }
-        const upload=data=>call((selector,text)=>{
+        const upload=(data,name='private-experiment.tsv')=>call((selector,text,filename)=>{
             const dt=new DataTransfer();
-            dt.items.add(new File([text],'private-experiment.tsv'));
+            dt.items.add(new File([text],filename));
             const field=document.querySelector(selector);
             field.files=dt.files;
             field.dispatchEvent(new Event('change',{bubbles:true}));
-        },panel+' [name=xrdExperiment]',data);
+        },panel+' [name=xrdExperiment]',data,name);
         await upload('40\t0\n43.5\t250\n50.7\t110\n74.5\t60\n88\t0\n');
         await wait('both diffraction traces','document.querySelectorAll(".swb-powder-xrd svg [data-trace]").length===2');
         const traces=(await save(action('export-xrd-profile'))).text.trimEnd().split(/\r?\n/).filter(row=>/^\d/.test(row));
@@ -235,6 +235,23 @@ module.exports=async function researchExtension({assert,cdp,f,fs,path,demo,open,
         assert.deepEqual(traces.slice(0,5).map(row=>row.split('\t').slice(2).map(Number)),
             [[40,0],[43.5,250],[50.7,110],[74.5,60],[88,0]],'keep the experimental angular grid and raw intensities');
         await screenshot('extension-powder-xrd',panel,true);
+        // Synthetic values only: 20/40 mrad would fall outside the displayed 10–90 degree range.
+        const state=panel+' [data-role=xrd-status]';
+        await upload('2theta [mrad]\tcounts\n20\t100\n40\t50\n','synthetic-mrad.tsv');
+        await wait('experimental file read complete','!document.querySelector(".swb-powder-xrd [data-action=export-xrd-profile]").disabled');
+        assert.match(await text(state),/角度/);
+        assert.equal(await cdp.eval('document.querySelectorAll(".swb-powder-xrd svg [data-trace=experimental]").length'),0);
+        await cdp.eval('window.rdtLocale.setLanguage("en")');
+        assert.match(await text(state),/degrees/);
+        const rejected=(await save(action('export-xrd-profile'))).text.split('\n').filter(row=>/^\d/.test(row));
+        assert.equal(rejected.length,4001);
+        assert.ok(rejected.every(row=>row.endsWith('\t\t')),'never export rejected input disguised as degrees');
+        await upload('2theta [deg]\tcounts\n20\t100\n40\t50\n','synthetic-degrees.tsv');
+        await wait('valid degree replacement','!!document.querySelector(".swb-powder-xrd svg [data-trace=experimental]")');
+        assert.match(await text(state),/Experimental overlay: 2 \/ 2/);
+        const accepted=(await save(action('export-xrd-profile'))).text.split('\n').filter(row=>/^\d/.test(row));
+        assert.deepEqual(accepted.slice(0,2).map(row=>row.split('\t').slice(2).map(Number)),[[20,100],[40,50]]);
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
         await upload('40\t1\n40\t2\n50\t3\n');
         await wait('old overlay removed on invalid replacement','!document.querySelector(".swb-powder-xrd svg [data-trace=experimental]") && !document.querySelector(".swb-powder-xrd [data-action=export-xrd-profile]").disabled');
         await edit(panel+' [name=xrdWavelength]',1.6);

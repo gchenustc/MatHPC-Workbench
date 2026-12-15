@@ -393,8 +393,16 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const frameLabel = el('div', 'swb-frame-label'); frameLabel.setAttribute('aria-live', 'polite');
   const copy = button('复制当前帧', copyFrame, 'swb-primary');
   const switchView = button('查看原始帧', switchFrameView);
-  const undo = button('撤销', () => restore('undo', 'redo'));
-  const redo = button('重做', () => restore('redo', 'undo'));
+  const undo = button('撤销', () => stepHistory('undo', 'redo'));
+  const redo = button('重做', () => stepHistory('redo', 'undo'));
+  function stepHistory(from,to) {
+    const focused=doc.activeElement;
+    restore(from,to);
+    // At the end of a stack the clicked button becomes disabled. Keep the
+    // opposite shortcut scoped to this workbench, without taking focus from edits.
+    if ((focused===undo || focused===redo) && focused.disabled &&
+        (doc.activeElement===focused || doc.activeElement===doc.body)) canvas.focus({preventScroll:true});
+  }
   const historyPane=el('section','swb-history-pane');historyPane.hidden=true;
   historyPane.setAttribute('aria-label','操作历史');
   const historyList=el('ol','swb-history-list');

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {computeMsd,msdData} from '../web/structure/msd.mjs';
+import {computeMsd,fitDiffusion,msdData} from '../web/structure/msd.mjs';
 import {parseLammps} from '../web/structure/md.mjs';
 import {applyLammpsSettings} from '../web/structure/lammps-settings.mjs';
 import {exportStructure} from '../web/structure/index.mjs';
@@ -11,6 +11,37 @@ const frame = (step,atoms,other = {}) => ({cell,pbc:[true,true,true],units:'angs
 const source = (list,format = 'extxyz') => ({count:list.length,format,getFrame:i => list[i]});
 const settings = {start:0,end:2,dt:1,stepsPerFrame:1,timeBasis:'auto',coordinates:'auto',groups:['all','element','atom'],
     directions:['total','x','y'],elements:[],ids:[],defaultDt:true};
+
+test('manual MSD fit includes both decimal endpoints without rounding measured times',async()=>{
+    // Synthetic ballistic motion: x = i, MSDx = i^2. The fitted slope is a
+    // regression check, not a physical diffusion coefficient.
+    const rows=source([0,1,2,3,4,5].map(i=>frame(i,[atom(1,'Si',i,0)])));
+    const options={...settings,groups:['all'],directions:['x'],coordinates:'raw',defaultDt:false,timeBasis:'frames'};
+    const selected=new Set(['all:x']);
+    const result=await computeMsd(rows,{...options,dt:.1,end:3});
+    assert.deepEqual([...result.channels[0].values],[0,1,4,9]);
+    const fit=fitDiffusion(result,selected,0,.3);
+    assert.equal(fit.points,4);
+    assert.equal(fit.end,3*.1);
+    assert.ok(Math.abs(fit.fits[0].slope-30)<1e-12);
+    assert.equal(fit.fits[0].review,true);
+    assert.match(msdData(result,selected,fit),/; 4 points/);
+    assert.equal(fitDiffusion(result,selected,.1,.3).points,3);
+    assert.equal(fitDiffusion(result,selected,0,.3-1e-12).points,3);
+    assert.throws(()=>fitDiffusion(result,selected,.1,.3-1e-12));
+    const below=await computeMsd(rows,{...options,dt:.3,end:5});
+    assert.equal(fitDiffusion(below,selected,.9,1.5).start,3*.3);
+    assert.throws(()=>fitDiffusion(below,selected,.9+1e-12,1.5));
+});
+
+test('MSD fit keeps distinct samples near zero and exact neighboring endpoints',async()=>{
+    const selected=new Set(['all:x']);
+    const fit=(times,from,to)=>fitDiffusion({times,channels:[{key:'all:x',direction:'x',values:times}]},selected,from,to);
+    assert.equal(fit([0,1e-20,2e-20,3e-20],1e-22,3e-20).points,3);
+    const adjacent=[0,.1,.2,.3,3*.1,.4,.5];
+    assert.equal(fit(adjacent,.1,.3).points,3);
+    assert.equal(fit(adjacent,3*.1,.5).points,3);
+});
 
 test('MSD validates every requested element after all filters and reports the measured population',async()=>{
     const frames=source([0,1].map(i=>frame(i,[atom(1,'Li',i,0),atom(2,'O',2*i,1)])));

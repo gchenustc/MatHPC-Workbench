@@ -23,7 +23,7 @@ function closedDialog(selector,next){
     return {pendingCleanup:retained.length};
 }
 
-module.exports=function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,port,version}){
+module.exports=function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,port,version,expected}){
     const phase=Number(process.env.MATHPC_QA_PHASE),token=process.env.MATHPC_QA_TOKEN;
     assert.ok(phase===1||phase===2);
     assert.match(token||'',/^[a-f0-9]{32}$/);
@@ -155,7 +155,8 @@ module.exports=function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,
         const hash=file=>require('node:crypto').createHash('sha256').update(fs.readFileSync(path.join(__dirname,'..',file))).digest('hex');
         for(const k of ['nativeVersion','runtimeVersion','packageVersion','backendVersion'])assert.equal(e[k],version);
         for(const k of ['shortcut','installedShortcut'])assert.equal(e[k],'missing');
-        assert.equal(e.localCommit,'');assert.equal(e.releaseCommit,'');
+        assert.equal(e.localCommit,expected.localCommit);
+        assert.equal(e.releaseCommit,expected.releaseCommit);
         assert.equal(answer.index,e.indexSha256);
         assert.equal(e.indexSha256,hash('runtime/web/index.html'));
         assert.equal(e.startupMainSha256,e.mainSha256);
@@ -164,7 +165,8 @@ module.exports=function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,
         assert.equal(e.serverSha256,hash('runtime/build/cn/hpc/term/Server.class'));
         assert.equal(e.bridgeSha256,e.backendBridgeSha256);
         assert.equal(e.bridgeSha256,hash('runtime/build/cn/hpc/term/Bridge.class'));
-        report.evidence={version:e.nativeVersion,index:e.indexSha256,main:e.mainSha256,server:e.serverSha256,bridge:e.bridgeSha256};
+        report.evidence={version:e.nativeVersion,localCommit:e.localCommit,releaseCommit:e.releaseCommit,
+            index:e.indexSha256,main:e.mainSha256,server:e.serverSha256,bridge:e.bridgeSha256};
         report.steps.push('about-'+version+'-aligned-isolated-desktop');
         await click(main,'#sidebar [data-nav=local]');
         await click(main,'#localHandoffAudit');

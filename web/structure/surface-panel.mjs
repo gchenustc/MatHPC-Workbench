@@ -2,6 +2,7 @@ import {buildSlab,matrixSupercell,slabCandidateProfile,slabCutPlane,slabPlaneFam
 import {advancedControls,cardStatus} from './panel-controls.mjs';
 import {dot,cross,norm} from './visual/bonds.mjs';
 import {researchUI} from './research-ui.mjs';
+import {compareTerminations} from './surface-compare.mjs';
 
 const display = number => Number(number.toPrecision(6));
 const formula = parts => parts.map(([element,count])=>element+' '+count).join(', ');
@@ -39,7 +40,20 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
     });
     showCut.setAttribute('aria-pressed','false');
     const cutStatus=el('p','swb-hint');cutStatus.setAttribute('role','status');
-    cutActions.append(recommend,showCut);
+    let comparison;
+    const compare=button('比较终止面',()=>{
+        if (comparison?.open || !slab.reportValidity() || !findCandidates()) return;
+        const source=frame();
+        const config={indices:indices(),layers:layers.valueAsNumber,vacuum:vacuum.valueAsNumber,vacuumSide:vacuumSide.value};
+        const selected=options.find(o=>Math.abs(o.offset-termination.valueAsNumber)<1e-10);
+        comparison=compareTerminations(panel,family,config,selected ?? recommended,option=>{
+            if (source===frame() && editable() && options.includes(option)) chooseCut(option);
+        });
+        comparison.addEventListener('close',event=>{
+            if (comparison===event.currentTarget) comparison=undefined;
+        },{once:true});
+    },'swb-compare-terminations');
+    cutActions.append(recommend,showCut,compare);
     const slabSettings = el('section','swb-slab-stage');
     const slabValues = el('div','swb-toolbar');
     slabValues.append(
@@ -125,6 +139,7 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
         model = previewSource = undefined; profile.hidden = true; message.textContent = ''; badge('');
     }
     function clearCandidates() {
+        comparison?.close();
         options=[];candidateSource=recommended=family=undefined;candidateList.replaceChildren();
         pager.hidden = true;
     }
@@ -288,7 +303,7 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
             showCut.setAttribute('aria-pressed','false');showCut.textContent='在原晶胞上预览切面';cutStatus.textContent='';
             refreshProfile();
         }
-        recommend.disabled=showCut.disabled=slabButton.disabled=matrixButton.disabled=!frame()?.cell || !editable();
+        compare.disabled=recommend.disabled=showCut.disabled=slabButton.disabled=matrixButton.disabled=!frame()?.cell || !editable();
         guidance.hidden = !frame()?.cell || editable();
-    },clearPreview:clearProfile,dispose(){observer?.disconnect();}};
+    },clearPreview:clearProfile,dispose(){comparison?.close();observer?.disconnect();}};
 }

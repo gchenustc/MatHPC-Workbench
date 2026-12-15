@@ -129,19 +129,26 @@
         }
         return {db,start,bind,event,reconcile,change,dispatch,busy};
     }
-    function matchingFiles(rows,files){
+    function retryRows(rows,failedOnly=false){
+        // A namesake may already be complete or pending. Never use a retry to
+        // decide which original was meant, even if their file sizes differ.
+        const counts=new Map();
+        for(const r of rows)counts.set(r.path,(counts.get(r.path)||0)+1);
+        return rows.filter(r=>counts.get(r.path)===1&&(failedOnly?r.status==='failed':retryable(r)));
+    }
+    function matchingFiles(rows,files,allowed=retryRows(rows)){
         // The browser cannot recover a File handle on restart. Re-pick explicitly
         // and disallow ambiguous matches instead of silently using a namesake.
         const matching=(f,r)=>f.name===r.path&&f.size===r.size&&f.lastModified===r.modified;
         const selected=[];
         for(const file of files){
             const found=rows.filter(r=>matching(file,r));
-            if(found.length!==1||!retryable(found[0])||selected.some(p=>p.row===found[0]))return null;
+            if(found.length!==1||!allowed.includes(found[0])||!retryable(found[0])||selected.some(p=>p.row===found[0]))return null;
             selected.push({file,row:found[0]});
         }
         return selected;
     }
-    const api={directoryViews,receipts,ledger,retryable,matchingFiles,note};
+    const api={directoryViews,receipts,ledger,retryable,retryRows,matchingFiles,note};
     if(typeof module!=='undefined')module.exports=api;
     if(typeof window!=='undefined')window.rdtFiles=api;
 })();

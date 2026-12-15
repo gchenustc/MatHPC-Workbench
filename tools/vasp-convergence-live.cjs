@@ -83,6 +83,12 @@ module.exports=async({cdp,f,wait,assert,click,clickText,set,sid})=>{
             }
             const file=bytes[path];
             if(!file)throw Error('unavailable companion: '+path);
+            if(action==='getPosition')return {};
+            if(action==='read'&&args.position==='end'){
+                const tail=file.slice(-65536);
+                return {text:new TextDecoder().decode(tail),offset:file.length-tail.length,
+                    length:tail.length,size:file.length,modified:1700000000000};
+            }
             if(action==='structureStat'){
                 const source=(++seq).toString(16).padStart(64,'0');tokens.set(source,path);
                 return {source,size:file.length,mtime:1700000000};

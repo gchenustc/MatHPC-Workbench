@@ -2,6 +2,7 @@ import {mountViewport} from './visual/viewport.mjs';
 import {add, sub, norm, nearestImageSolver, isAngstrom} from './visual/bonds.mjs';
 import {knownPeriodicAxes} from './geometry-edit.mjs';
 import {matchByElement,correspondenceRows} from './atom-correspondence.mjs';
+import {physicalAlignment} from './trajectory-alignment-view.mjs';
 import {researchUI} from './research-ui.mjs';
 
 const A = '#65a8ff', B = '#fc9a63';
@@ -95,7 +96,7 @@ export function compareWorkingCopy({original,frame,replicaIds,removedIds},{perio
     return {...result,draftChanges:{before,after,counts}};
 }
 
-export function mountComparison({el,button,field,input,choices,onSubmit,help,available,current,read,openExternal,stepAt,nearestStep,adjustExternal,save,workingCopy,offline=false}) {
+export function mountComparison({el,button,field,input,choices,onSubmit,help,available,current,read,openExternal,stepAt,nearestStep,adjustExternal,save,workingCopy,offline=false,getSegments,indexing=()=>false}) {
     const panel = el('details','swb-compare');
     const name = el('summary','','结构与轨迹对比');
     help.add(name,offline ? '对比当前文件的两帧或本机的其他结构。' : '对比此文件的两帧，也可与本机文件或同一服务器上的结构对比。');
@@ -115,7 +116,9 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     const frameA = input('number',{min:1,step:1,required:true});
     const frameB = input('number',{min:1,step:1,required:true});
     const target = choices([['current','同一文件'],['local','本机文件'],['remote',offline ? '本地工作区' : '同服务器文件']]);
-    const link = choices([['manual','分别选帧'],['step','按原始步号联动'],['time','按经过时间联动']]);
+    const link = choices([['manual','分别选帧'],['step','按原始步号联动'],['physical',''],['time','按经过时间联动']]);
+    link.dataset.rs='comparison-link';
+    const physical=physicalAlignment({el,field,choices,button,input,tr,link,frameA,frameB,save,load,invalidate:invalidateSettings});
     const dtA = input('number',{min:0,step:'any',value:'1',required:true});
     const dtB = input('number',{min:0,step:'any',value:'1',required:true});
     const timeA = field('A 步长 (fs/step)',dtA,'按各自第一帧的原始步号作为零点。默认 1 fs/step，请以模拟设置为准。');
@@ -162,7 +165,7 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     });
     for (const node of [frameA,frameB,dtA,dtB,anchor,targetAnchor,cutoff,tolerance]) node.addEventListener('input',() => invalidateSettings());
     for (const node of [order,periodic,inherit]) node.addEventListener('change',() => invalidateSettings());
-    form.append(controls,matchHint);
+    form.append(controls,physical.controls,matchHint);
     onSubmit(form,load);
     const tools = el('div','swb-toolbar');
     const layout = choices([['split','并排'],['overlay','叠加']]);
@@ -196,6 +199,7 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
         'Indices start at 1. Arrows point to candidate indices and distances (Å) on the other side.'));
     const excludedWarning=el('p','swb-hint');
     function localizeWarnings() {
+        physical.localize();
         matchHint.textContent=tr('两结构应已同向，不推断旋转或应变。','Orient both structures alike. Rotation and strain are not inferred.');
         excludedWarning.textContent=tr('以下原子不计入 RMS 和位移箭头。','These atoms are excluded from RMS and displacement arrows.');
     }
@@ -238,7 +242,7 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     const rows = el('tbody'); table.append(header,rows);
     const selectionStatus = el('p','swb-hint'); selectionStatus.setAttribute('role','status');
     movement.append(dataTools,selectionStatus,table);
-    dialog.append(head,form,indexingStatus,matchingStatus,summary,exclusions,tools,draftLegend,stage,status,movement); panel.append(dialog);
+    dialog.append(head,form,indexingStatus,physical.results,matchingStatus,summary,exclusions,tools,draftLegend,stage,status,movement); panel.append(dialog);
     const changedHint = '对比参数已更改，请重新载入对比。';
     let currentResult, serial = 0, picked, page = 0, requested = false;
     let secondary, waiting, retry;
@@ -246,6 +250,7 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
     tools.hidden = stage.hidden = true;
     dialog.addEventListener('close',() => { if (!dialog.open) closeSecondary(); });
     function clearResult(note = '') {
+        physical.clear(false);
         serial++; waiting = null; win.clearTimeout(retry); retry = undefined;
         currentResult = picked = undefined;
         tools.hidden = stage.hidden = movement.hidden = true;
@@ -265,6 +270,7 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
         if (reload) void load();
     }
     function closeSecondary(sourceChanged = false) {
+        physical.clear(true);
         clearResult(sourceChanged && dialog.open ? changedHint : '');
         requested = false;
         secondary?.controller.abort();
@@ -272,6 +278,7 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
         indexingStatus.textContent = '';
     }
     function syncFields() {
+        physical.sync();
         localField.hidden = target.value !== 'local';
         remoteField.hidden = target.value !== 'remote';
         const maximum = available();
@@ -370,10 +377,25 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
             if (token !== serial) return;
             const readiness = () => other ? other.info() : {count:available(),indexing:false};
             let ready = readiness();
-            if (linking !== 'manual') {
+            if (linking === 'physical') {
+                if (indexing()) throw Error(tr('请等 A 索引完成后再对齐。','Finish indexing A before alignment.'));
+                if (ready.indexing) {
+                    waiting={index:Infinity,count:ready.count};
+                    status.textContent=tr('等待 B 索引完成后对齐。','Waiting for B to finish indexing.');return;
+                }
+                if (ready.indexError) throw Error(tr('B 索引不完整，请核对文件。','Incomplete B index. Check the file.'));
+                const source={read,count:available(),runs:getSegments};
+                const right=other ? {count:ready.count,runs:ready.format==='lammps-dump' ? other.getLammpsSegments : undefined,
+                    read:async index=>{const raw=await other.frame(index);return inherit.checked ? adjustExternal(raw) : raw;}} : source;
+                const aligned=await physical.align({from,left:source,right,inherit:inherit.checked,progress:(side,n,total)=>{
+                    if (token===serial) status.textContent=tr('核对时钟 ','Reading clocks ')+side+' '+n+' / '+total;
+                }});
+                if (token!==serial) return;
+                to=aligned.index;frameB.value=String(to+1);matchingStatus.textContent=aligned.message;
+            } else if (linking !== 'manual') {
                 const stepA = left.step;
                 if (!Number.isSafeInteger(stepA)) throw Error('A 的这一帧没有原始步号，可切换到「分别选帧」。');
-                let wanted = stepA, elapsed;
+                let wanted = stepA, elapsed, baseB;
                 if (linking === 'time') {
                     const a = await stepAt(0);
                     if (token !== serial) return;
@@ -382,7 +404,7 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
                     if (![a,b].every(Number.isSafeInteger) || stepSizeA <= 0 || stepSizeB <= 0)
                         throw Error('按时间联动需要两个文件的首帧步号和正的步长。');
                     elapsed = (stepA-a)*stepSizeA;
-                    wanted = b+elapsed/stepSizeB;
+                    baseB=b;wanted = b+elapsed/stepSizeB;
                 }
                 let match, checkedCount;
                 do {
@@ -399,6 +421,8 @@ export function mountComparison({el,button,field,input,choices,onSubmit,help,ava
                 matchingStatus.textContent = (elapsed === undefined ? 'A 步号 '+stepA : 'A 已经过 '+number(elapsed)+' fs')+
                     ' → B 第 '+(to+1)+' 帧 · 实际步号 '+match.step+
                     (match.step === wanted ? '' : '（最接近目标 '+number(wanted)+'）');
+                if (elapsed!==undefined) matchingStatus.textContent+=' · B '+number((match.step-baseB)*stepSizeB)+' fs'+
+                    tr('（按步长估算，最近帧，不插值）',' (derived from step durations; nearest sample, no interpolation)');
             }
             if (to >= ready.count && ready.indexing) {
                 waiting = {index:to,count:ready.count}; status.textContent = '等待 B 索引第 '+(to+1)+' 帧…'; return;

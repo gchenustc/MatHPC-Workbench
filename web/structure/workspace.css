@@ -247,7 +247,26 @@ body.rdt-structure-window #app:has(.swb) { max-width:none; }
 .swb .swb-inspector .swb-studio-caption select { width:auto; min-width:0; max-width:52%; }
 .swb .swb-studio-caption :is(button,select) { padding:3px 5px; font-size:12px; min-height:27px; }
 .swb .swb-studio-caption button { background:none; border-color:transparent; color:var(--swb-accent); }
-.swb .swb-material-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px; }
+.swb .swb-material-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; }
+.swb .swb-compare-finishes { margin-top:8px; width:100%; white-space:normal; }
+.swb .swb-compare-terminations { white-space:normal; }
+dialog.rs-space.swb-pair-view { width:min(1080px,96vw); height:fit-content; max-height:91dvh; }
+dialog.rs-space.swb-pair-view[data-compare="termination"] { width:min(820px,96vw); }
+.swb-pair-view .swb-pair-columns { flex:none; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.swb-pair-view .swb-pair-columns:has(> :only-child) { grid-template-columns:minmax(0,1fr); }
+.swb-pair-view .rs-card { display:flex; flex-direction:column; gap:12px; font-variant-numeric:tabular-nums; }
+.swb-pair-view .rs-card button { white-space:normal; margin-top:auto; }
+.swb-pair-view canvas { width:100%; height:auto; max-height:52dvh; object-fit:contain; border-radius:5px; }
+.swb-pair-view dl { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); margin:0; gap:6px; overflow-wrap:anywhere; }
+.swb-pair-view dt { color:var(--muted); }
+.swb-pair-view dd { margin:0; text-align:end; font-weight:600; }
+@media (max-width:620px) {
+  .swb-pair-view .rs-card { padding:7px; gap:6px; }
+  .swb-pair-view .rs-main { padding:7px; }
+  .swb-pair-view dl { display:block; font-size:12px; }
+  .swb-pair-view dd { text-align:start; margin-bottom:6px; }
+  .swb-pair-view .swb-pair-columns { gap:6px; }
+}
 .swb .swb-material-grid .swb-swatch {
   display:flex; flex-direction:column; justify-content:flex-start; align-items:center; gap:5px; padding:7px 1px 6px;
   min-width:0; line-height:1.25; font-size:11.5px; border:1px solid transparent; background:var(--swb-soft); border-radius:8px;

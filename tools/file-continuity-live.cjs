@@ -80,6 +80,44 @@ module.exports=async({exec,sid,wait,assert,click,seen,settle})=>{
         assert.deepEqual(await exec(()=>rdtFiles.ledger(localStorage).db.all().map(b=>b.rows.map(r=>r.status))),
             [['completed','completed','completed'],['completed','completed']]);
         console.log('PASS file list filter, anchor, multi-selection, changed files, batch results, download retry and fresh upload conflict dialog');
+
+        // A mixed synthetic report: preserve prior completions, skips and
+        // non-failures. A repeated path must not become a second output.
+        await exec(()=>{
+            const batch=fileQA.mixed=transferBook.start('download',fileQA.server,'/receipts',
+                ['keep','omit','redo','later','cancel','retry2','unknown','collision','collision'].map(p=>'/receipts/'+p));
+            ['completed','skipped','failed','unstarted','cancelled','failed','unknown','completed','failed']
+                .forEach((status,i)=>transferBook.change(batch,batch.rows[i],status,status==='failed'?'fixture disk full':''));
+            transfersPage();
+        });
+        const mixed=await exec(()=>fileQA.mixed.id),scope='[data-batch="'+mixed+'"] ';
+        await seen(scope+'[data-retry-failed]');
+        const lines=await exec(sel=>document.querySelector(sel).innerText,scope.trim());
+        assert.match(lines,/fixture disk full/);
+        assert.match(lines,/Duplicate path|路径重复/);
+        assert.match(lines,/Existing file kept|同名文件已保留/);
+        await click(scope+'[data-retry-row="/receipts/retry2"]');
+        await wait('only the chosen failure','fileQA.downloads.length===3&&!transferBook.busy.size&&!busyCount');
+        await click(scope+'[data-retry-failed]');
+        await wait('remaining failure only','fileQA.downloads.length===4&&!transferBook.busy.size&&!busyCount');
+        assert.deepEqual(await exec(()=>fileQA.downloads.slice(2).map(x=>x.paths)),[['/receipts/retry2'],['/receipts/redo']]);
+        assert.deepEqual(await exec(()=>fileQA.mixed.rows.map(r=>r.status)),
+            ['completed','skipped','completed','unstarted','cancelled','completed','unknown','completed','failed']);
+        assert.equal(await exec(sel=>!!document.querySelector(sel),scope+'[data-retry-failed]'),false);
+        const upload=await exec(()=>{
+            const batch=fileQA.extra=transferBook.start('upload',fileQA.server,'/receipts',fileQA.files);
+            transferBook.change(batch,batch.rows[0],'failed','fixture');
+            transfersPage();return batch.id;
+        });
+        const failure='[data-batch="'+upload+'"] [data-retry-failed]';
+        await seen(failure);await click(failure);await settle();
+        assert.equal(await exec(()=>fileQA.plans),2,'a failed + unstarted mixed selection must not be queued');
+        await exec(()=>{fileQA.files=fileQA.files.slice(0,1);});
+        await click(failure);await seen('#upSkip');
+        assert.equal(await exec(()=>!!document.querySelector('#upOverwrite')),false,'retries cannot overwrite namesakes');
+        await click('#upSkip');await wait('skip retained','!transferBook.busy.size&&fileQA.extra.rows[0].status==="skipped"');
+        assert.deepEqual(await exec(()=>[fileQA.uploads.length,fileQA.extra.rows.map(r=>r.status)]),[4,['skipped','unstarted']]);
+        console.log('PASS synthetic failed-only retry: per-row reason, selected retry, prior outputs, duplicate path, upload reselection and no overwrite');
     }finally{
         await exec(()=>{
             const q=fileQA;rpc=q.previous;window.confirm=q.confirm;window.rdtNative.queueUpload=q.queue;HTMLInputElement.prototype.click=q.pick;

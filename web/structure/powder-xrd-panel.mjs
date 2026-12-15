@@ -1,3 +1,4 @@
+import {mountXrdComparison} from './powder-xrd-comparison-panel.mjs';
 import {simulatePowderXrd,parseXrdExperiment,xrdOverlay,xrdData,XRD_FILE_LIMIT} from './powder-xrd.mjs';
 import {cardStatus} from './panel-controls.mjs';
 import {mountFigureExport} from './analysis-figure.mjs';
@@ -178,6 +179,9 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save,saveCh
 
     let source=Symbol('initial'),result,experiment=[],overlay=[],token=0,reading=false,saving=false,disposed=false;
     let selected=0,page=0,issue='',fileIssue='',record,experimentName='',previous;
+    const stack=mountXrdComparison({doc,input,field,button,save,saveChart,
+        current:()=>({result:source===frame() ? result : null,record,experiment,experimentName,reading})});
+    panel.append(stack.panel);
     function remember() {
         if (result) previous={model:result,trace:overlay,record,selected,experimentName:overlay.length ? experimentName : ''};
     }
@@ -234,6 +238,7 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save,saveCh
     }
     function render() {
         if (disposed) return;
+        stack.available();
         const enabled=available(frame());
         run.disabled=!enabled || saving;
         clear.disabled=!experiment.length && !fileIssue && !reading;
@@ -345,5 +350,5 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save,saveCh
     panel.addEventListener('toggle',update);
     win.addEventListener('rdt-language-change',translate);
     results.hidden=true;clear.disabled=true;
-    return {panel,update,dispose(){disposed=true;token++;win.removeEventListener('rdt-language-change',translate);}};
+    return {panel,update,dispose(){disposed=true;token++;stack.dispose();win.removeEventListener('rdt-language-change',translate);}};
 }

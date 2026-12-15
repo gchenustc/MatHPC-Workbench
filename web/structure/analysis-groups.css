@@ -78,6 +78,65 @@
 }
 .swb .swb-powder-xrd [data-role=xrd-peaks] :is(th,td):nth-child(2) {text-align:center}
 .swb .swb-powder-xrd [data-role=xrd-peaks] th {color:var(--swb-muted);font-weight:600}
+/* Local comparisons share the narrow analysis drawer. Tables can scroll
+   independently; the input controls and the chart must not widen the drawer. */
+.swb :is(.swb-charge-compare,.swb-xrd-stack) .swb-form {
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    gap:6px;
+    min-width:0;
+}
+.swb :is(.swb-charge-compare,.swb-xrd-stack) :is(button,input,textarea,select) {
+    min-inline-size:0;
+    max-inline-size:100%;
+    box-sizing:border-box;
+}
+.swb .swb-charge-compare :is(.swb-hint,.swb-measure) {overflow-wrap:anywhere}
+.swb .swb-charge-compare > .swb-form {
+    border-block-start:1px solid var(--swb-border);
+    padding-block:9px;
+    margin-block-start:6px;
+}
+.swb .swb-charge-compare .swb-field>span {font-weight:650}
+.swb .swb-charge-compare textarea {
+    width:100%;
+    resize:vertical;
+    font-family:ui-monospace,monospace;
+    font-size:12px;
+    line-height:1.4;
+    background:var(--card);
+    color:var(--ink);
+    border:1px solid var(--swb-border);
+    border-radius:5px;
+    padding:5px;
+}
+.swb .swb-charge-compare .swb-atom-table-scroll {
+    max-height:320px;
+    min-width:0;
+    overflow:auto;
+}
+.swb .swb-charge-compare table {
+    white-space:nowrap;
+    border-collapse:collapse;
+    font-size:12px;
+    font-variant-numeric:tabular-nums;
+}
+.swb .swb-charge-compare :is(th,td) {
+    border-block-end:1px solid var(--swb-border);
+    padding:4px 6px;
+    text-align:right;
+}
+.swb .swb-charge-compare th {position:sticky;top:0;background:var(--card)}
+.swb .swb-charge-compare :is(th,td):first-child {text-align:left}
+.swb .swb-xrd-stack .swb-xrd-trace {
+    border-inline-start:3px solid;
+    padding-inline-start:7px;
+}
+.swb .swb-xrd-stack .swb-xrd-trace .swb-field {flex:1 1 72px}
+.swb .swb-xrd-stack .swb-xrd-trace input {width:100%}
+.swb .swb-xrd-stack .swb-xrd-heading {overflow-wrap:anywhere}
+.swb .swb-xrd-stack img {max-width:100%;width:100%;background:white}
+
 /* Keep the user's current drawer and form nodes while pinning primary
    analysis actions in the same scrolling region. Source/advanced controls
    remain in the document order and do not push the graph footer off-screen. */

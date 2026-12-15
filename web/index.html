@@ -480,7 +480,7 @@ function readFileBase64(f) {
         r.readAsDataURL(f);
     });
 }
-function askUploadConflicts(names) {
+function askUploadConflicts(names, allowOverwrite = true) {
     return new Promise(resolve => {
         const shown = names.slice(0, 8).map(n => '<li>' + esc(n) + '</li>').join('');
         const more = names.length > 8 ? `<p class="muted">另有 ${names.length - 8} 个同名文件</p>` : '';
@@ -493,7 +493,8 @@ function askUploadConflicts(names) {
         $('#sheetTitle').textContent = '发现同名文件';
         const done = value => { choice = value; closeSheet(); };
         $('#upRename').onclick = () => done('rename');
-        $('#upOverwrite').onclick = () => done('overwrite');
+        if (allowOverwrite) $('#upOverwrite').onclick = () => done('overwrite');
+        else $('#upOverwrite').remove();
         $('#upSkip').onclick = () => done('skip');
     });
 }
@@ -524,7 +525,7 @@ async function uploadFiles(fileList, target = {server: serverId, folder: path}, 
     }
     let policy = 'rename';
     if (existing.length) {
-        policy = await askUploadConflicts(existing);
+        policy = await askUploadConflicts(existing,!retry);
         if (!policy) return;
     }
     const batch=retry?.batch||transferBook.start('upload',server,folder,files);
@@ -1317,6 +1318,8 @@ window.addEventListener('rdt-language-change',()=>{
     if (root) root.textContent=window.rdtLocale.text('根目录');
     if (page==='features') $('#app .rdt-features')?.dispatchEvent(new Event('catalog-language'));
     if (page==='files' && $('#directoryScope')) drawFiles();
+    if (page==='reader' && $('#readMeta') && readState) {updateReadMeta();updateFollowControls();}
+    if (page==='transfers' && $('#trBody')) transfersPage();
 });
 function abortCapacityRead() {
     capacityRead?.controller.abort();
@@ -1865,7 +1868,7 @@ function fileMenu(p) {
     };
     $('#previewFile').onclick = () => {
         closeSheet();
-        openFile(owner, p);
+        openFile(owner,p,true);
     };
     $('#downloadFile').onclick = () => {
         closeSheet();
@@ -2019,21 +2022,33 @@ function openTransfers() {
     transferTab = 'active'; page = 'transfers'; render();
     refreshTransferHistory(); refreshTransferSnapshot();
 }
-async function loadFile(id, p) {
+function remoteLog(path){
+    return isVaspOutput(path)||isLammpsLog(path)||/^(?:OSZICAR(?:[._-].*)?|.*\.(?:log|out|stdout|stderr)(?:\.\d+)?)$/i.test(basename(path));
+}
+async function loadFile(id, p, analyzeSmall=null) {
+    const log=remoteLog(p);
     const opened = await readForPage(async signal => {
         let saved;
         try { saved = await rpc('getPosition', {server:id, path:p}, signal); }
         catch (error) { if (signal.aborted || error.name === 'AbortError') throw error; }
         saved ||= {};
-        const result = await rpc('read', {server:id, path:p, position:saved.offset!==undefined?'offset':'end',
-            ...(saved.offset!==undefined?{offset:saved.offset}:{})}, signal);
-        return {result, scroll:saved.scroll};
+        // A cached listing may predate a long run. Use the bounded text read
+        // itself for the decision, never an estimated or remembered file size.
+        const restore=!log&&saved.offset!==undefined;
+        const result = await rpc('read', {server:id, path:p, position:restore?'offset':'end',
+            ...(restore?{offset:saved.offset}:{})}, signal);
+        return {result,saved};
     });
     if (!opened) return;
-    const {result, scroll} = opened;
+    const {result,saved} = opened;
     stopFollow();
+    if(analyzeSmall && result.size<=65536 && result.offset===0 && result.length===result.size && !result.hasNext)
+        return analyzeSmall();
     rememberRecent(id, result.path || p, false);
-    result.restoreScroll=scroll;
+    result.checkedAt=Date.now();
+    if(!log || result.size<=65536)result.restoreScroll=saved.scroll;
+    else if(Number.isSafeInteger(saved.offset)&&saved.offset>=0&&saved.offset<result.size)
+        result.resume=saved;
     serverId = id;
     readState = {
         path: p,
@@ -2552,7 +2567,7 @@ async function renderCasePins() {
             const note=document.createElement('span');note.className='muted';note.textContent=detail;note.title=detail;
             const resume=document.createElement('button');
             resume.type='button';resume.className='plain small';resume.textContent='继续分析';
-            resume.onclick=()=>openFile(row.server,row.lastPath);
+            resume.onclick=()=>openFile(row.server,row.lastPath,true);
             card.append(note,resume);
         }
         target.append(card);
@@ -2582,7 +2597,8 @@ async function openCase(server,folder) {
                 timeline:()=>openCaseTimeline(server,path),
                 jobs:()=>{page='jobs';render();},
                 pin:pinned=>module.rememberCase(window.localStorage,server,path,{pinned}),
-                resume:target=>openFile(server,target),open:name=>openFile(server,join(path,name))}});
+                resume:target=>openFile(server,target,true),
+                open:(name,explicitAnalysis)=>openFile(server,join(path,name),explicitAnalysis)}});
     } catch (error) {
         if (request.signal.aborted || page!=='case') return;
         wait.textContent=error.message;
@@ -4121,22 +4137,23 @@ async function renderLocal(pickNow,feature) {
             }});
     } catch (err) {if (page==='local') toast(err.message);}
 }
-function loadRecognizedFile(id,p,run=action=>action()) {
+function loadRecognizedFile(id,p,run=action=>action(),explicitAnalysis=false) {
     setOverviewHidden('recent',overviewLocationKey({server:id,path:p}),false);
     if (spectraFamily(p)) return task(()=>openSpectra(id,p));
-    if (isLammpsLog(p)) return openLammpsFromFiles(id,p);
+    const log=analyze=>explicitAnalysis?analyze():run(()=>loadFile(id,p,analyze));
+    if (isLammpsLog(p)) return log(()=>openLammpsFromFiles(id,p));
     if (cp2kExtraKind(p)==='volume') return openCp2kFromFiles(id,p);
     const format = structureFormat(p);
     if (format) return openStructureFromFiles(id,p,format);
-    if (isVaspOutput(p)) return openVaspOutputFromFiles(id,p);
+    if (isVaspOutput(p)) return log(()=>openVaspOutputFromFiles(id,p));
     if (electronicSource(p)) return openElectronicFromFiles(id,p);
     if (phononSource(p)) return task(()=>openPhonons(id,p));
     if (isCp2kInput(p)) return run(()=>smartCp2kOpen(id,p));
     return run(()=>loadFile(id,p));
 }
-function openFile(id,p) {
+function openFile(id,p,explicitAnalysis=false) {
     stopFollow();
-    return loadRecognizedFile(id,p,task);
+    return loadRecognizedFile(id,p,task,explicitAnalysis);
 }
 
 /**
@@ -4386,11 +4403,12 @@ function renderReader() {
         </div>
         <div class="rdt-read-source">
           <div class="path" data-rdt-verbatim>${esc(sname(serverId))} · ${esc(parent(r.path))}</div>
-          <div id="readMeta" class="muted"></div>
+          <div id="readMeta" class="muted" data-rdt-verbatim></div>
           <div id="readNotice" class="muted" role="status" data-rdt-verbatim hidden></div>
         </div>
         <div class="toolbar rdt-reader-tools">
           <button id="analysisBtn" data-glyph="chart">科研概览 / 图表</button>
+          <button id="readerResume" data-glyph="back" hidden></button>
           <button id="warningsBtn" data-glyph="alert">异常定位</button>
           <button id="siblings" data-glyph="compare">同组计算</button>
           <button id="copyPath" data-glyph="copy">复制路径</button>
@@ -4415,11 +4433,24 @@ function renderReader() {
         </div>`;
     $('#readerFileHeading').oncontextmenu=event=>{event.preventDefault();fileMenu(r.path);};
     $('#editText').onclick=()=>{openEditor(serverId,r.path)};
-    // Desktop: always analyse the WHOLE remote file, never just the visible chunk.
-    $('#analysisBtn').onclick = () => isLammpsLog(r.path) ? openLammpsFromFiles(serverId,r.path) : task(async () => {
+    $('#readerResume').onclick=()=>{
+        const saved=readState?.resume;
+        if(!saved)return;
+        stopFollow();
+        refreshRead('offset',saved.offset,false,saved.scroll);
+    };
+    // A whole-file analysis must come from this explicit action, not a
+    // segment search, a reader refresh or a log-follow tick.
+    const overview=()=>task(async () => {
         const result = await readForPage(signal => rpc('analysisRead', {server: serverId, path: r.path}, signal));
         if (result) await scienceView(result);
     });
+    $('#analysisBtn').onclick=isVaspOutput(r.path)||isLammpsLog(r.path)?()=>openFile(serverId,r.path,true):overview;
+    if(isVaspOutput(r.path)){
+        // Keep the original cross-format text charts available for OUTCAR.
+        const charts=document.createElement('button');charts.id='readerCharts';
+        charts.dataset.glyph='chart';charts.onclick=overview;$('#analysisBtn').after(charts);
+    }
     $('#warningsBtn').onclick = warningView;
     $('#copyPath').onclick = () => { navigator.clipboard.writeText(r.path).then(()=>toast('路径已复制')).catch(()=>toast('无法复制')); };
     $('#readerBack').onclick = () => {
@@ -4472,8 +4503,11 @@ function renderReader() {
     showRead(r.restoreScroll===undefined);
     if(r.restoreScroll!==undefined)$('#reader').scrollTop=r.restoreScroll;
     const reader = $('#reader');
+    const initialTop=reader.scrollTop;
     reader.addEventListener('scroll', () => {
         if (!reader.isConnected || !readState || readState.newOnly) return;
+        // Do not replace a saved position just by displaying the tail.
+        if (readState===r && r.resume && reader.scrollTop===initialTop) return;
         clearTimeout(window.positionTimer);
         const pos = {server:serverId, path:readState.path, offset:readState.pageOffset ?? readState.offset, scroll:reader.scrollTop};
         window.positionTimer = setTimeout(() => rpc('position', pos).catch(() => {}), 600);
@@ -4551,10 +4585,28 @@ function colorReaderWarnings() {
     fragments.append(document.createTextNode(content.slice(last)));
     target.replaceChildren(fragments);
 }
+function updateReadMeta(){
+    const r=readState, tr=fileText;
+    const range=r.length?(r.offset+1).toLocaleString()+'–'+(r.offset+r.length).toLocaleString():tr('空','empty');
+    const log=remoteLog(r.path)&&!r.image&&!r.pdf;
+    const partial=(r.offset>0||r.length<r.size);
+    const scope=log&&partial?(r.newOnly?tr('轻读 · 新增','Preview · New text'):
+        r.hasNext||r.offset+r.length<r.size?tr('轻读 · 片段','Preview · Segment'):tr('轻读 · 末尾','Preview · Tail')):'';
+    const checked=new Date(r.checkedAt).toLocaleTimeString('en-GB',{hour12:false});
+    $('#readMeta').textContent=[scope,size(r.size),tr('本段字节 ','Segment bytes ')+range+' / '+r.size.toLocaleString(),
+        tr('修改 ','Modified ')+date(r.modified),tr('刷新 ','Refreshed ')+checked].filter(Boolean).join(' · ');
+    $('#readerResume').hidden=!r.resume;
+    $('#readerResume').textContent=tr('上次位置','Resume reading');
+    if(log){
+        $('#analysisBtn').textContent=tr('分析完整日志','Analyze full log');
+        if($('#readerCharts'))$('#readerCharts').textContent=tr('全文图表','Full-text charts');
+        $('#analysisBtn').title=tr('按原有大小限制读取完整日志，可能需要等待。','Read the full log within existing size limits. This may take time.');
+        $('#warningsBtn').textContent=tr('本段异常定位','Find alerts in segment');
+    }
+}
 function showRead(bottom) {
     let r = readState;
-    const range=r.length?(r.offset+1).toLocaleString()+'–'+(r.offset+r.length).toLocaleString():'0';
-    $('#readMeta').textContent=size(r.size)+fileText(' · 本段字节 ',' · Segment bytes ')+range+' · '+date(r.modified??r.time);
+    updateReadMeta();
     $('#app').classList.toggle('rdt-reading-media',Boolean(r.image || r.pdf));
     colorReaderWarnings();
 
@@ -4576,7 +4628,7 @@ function showRead(bottom) {
     searchRead.q = '';
     searchRead.pos = 0;
 }
-async function refreshRead(position, offset, automatic = false) {
+async function refreshRead(position, offset, automatic = false, scroll) {
     if (page !== 'reader' || !readState || busyCount || (automatic && (!follow || readerRead))) return;
     const previous = readState, server = serverId;
     const newOnly=automatic&&followNewOnly,cursor=followCursor;
@@ -4597,10 +4649,13 @@ async function refreshRead(position, offset, automatic = false) {
             if (automatic && ['size','offset','length','pageOffset','nextOffset','hasNext','modified','text','pdf','image','newOnly']
                     .every(key => result[key] === previous[key])) {
                 previous.watchProof=result.watchProof;
+                previous.checkedAt=Date.now();
+                updateReadMeta();
                 return;
             }
-            readState = {path:previous.path, ...result};
+            readState = {path:previous.path, ...result,checkedAt:Date.now()};
             showRead(position === 'end');
+            if(Number.isFinite(scroll)&&result.pageOffset===offset)$('#reader').scrollTop=scroll;
         } catch (e) {
             if (!stillCurrent()) return;
             if(automatic)stopFollow();
@@ -4837,31 +4892,38 @@ function transferRow(record, direction) {
     return card;
 }
 
-function retryTransferBatch(batch){
-    const tr=fileText,rows=batch.rows.filter(rdtFiles.retryable);
-    if(!rows.length||transferBook.busy.has(batch.id)||!transferBook.db.has(batch))return;
+function retryTransferBatch(batch,failedOnly=false,one=null){
+    const tr=fileText,rows=rdtFiles.retryRows(batch.rows,failedOnly).filter(r=>!one||r===one);
+    const snapshot=rows.map(r=>[r.status,r.id]);
+    const current=()=>transferBook.db.has(batch)&&!transferBook.busy.has(batch.id)&&
+        !batch.rows.some(r=>['sending','queued','running'].includes(r.status))&&
+        rows.every((r,i)=>r.status===snapshot[i][0]&&r.id===snapshot[i][1]);
+    if(!rows.length||!current())return;
     const srv=db.servers.find(s=>s.id===batch.server);
     if(!srv)return toast(tr('原服务器不可用。','Original server unavailable.'));
     const execute=fn=>task(async()=>{
-        if(!transferBook.db.has(batch)||rows.some(r=>!rdtFiles.retryable(r)))return;
+        if(!current())return toast(tr('批次状态已变，请重新选择。','Batch changed. Select again.'));
         try{await transferBook.dispatch(batch,fn);}
         finally{if(page==='transfers'&&$('#trBody'))transfersPage();}
     });
     const context=(srv.name||srv.id)+' · '+batch.folder+'\n'+rows.slice(0,8).map(r=>r.path).join('\n')+(rows.length>8?'\n…':'');
     if(batch.direction==='upload'){
-        if(!confirm(tr('请重新选择未完成的原文件。将重新检查同名冲突。','Choose the original unfinished files again. Name conflicts will be rechecked.')+'\n'+context))return;
+        const instruction=failedOnly?tr('请只选择下列失败的原文件。','Choose only the failed originals listed below.'):
+            tr('请重新选择未完成的原文件。','Choose the original unfinished files again.');
+        if(!confirm(instruction+tr('同名文件只能改名或跳过。',' Name conflicts can only be renamed or skipped.')+'\n'+context))return;
         const input=document.createElement('input');
         input.type='file';input.multiple=true;
         input.onchange=()=>{
-            const pairs=rdtFiles.matchingFiles(batch.rows,Array.from(input.files));
-            if(!pairs)return toast(tr('文件不匹配、已完成或重名。请核对文件名、大小和修改时间。','Mismatched, completed or ambiguous file. Check names, sizes and modification times.'));
+            const pairs=rdtFiles.matchingFiles(batch.rows,Array.from(input.files),rows);
+            if(!pairs)return toast(tr('请只选清单中的文件，并核对名称、大小和修改时间。','Choose only listed files. Check names, sizes and modification times.'));
             if(pairs.length)execute(()=>uploadFiles(pairs.map(p=>p.file),batch,{batch,rows:pairs.map(p=>p.row)}));
         };
         input.click();return;
     }
     if(batch.direction!=='download')return;
     const where=batch.target==='default'?db.downloadDir||tr('默认目录','Default folder'):tr('重新选择位置','Choose destination again');
-    if(!confirm(tr('仅重试未完成的下载：','Retry unfinished downloads only: ')+rows.length+' · '+where+'\n'+context))return;
+    const prompt=failedOnly?tr('仅重试失败的下载：','Retry failed downloads only: '):tr('仅重试未完成的下载：','Retry unfinished downloads only: ');
+    if(!confirm(prompt+rows.length+' · '+where+'\n'+context))return;
     execute(async()=>{
         if(batch.target==='save'){
             const name=basename(rows[0].path);
@@ -4894,7 +4956,7 @@ function renderTransferReceipts(body){
         body.append(note);
     }
     for(const [i,batch] of receipts.entries()){
-        const rows=batch.rows, retry=rows.filter(rdtFiles.retryable);
+        const rows=batch.rows, retry=rdtFiles.retryRows(rows), failed=retry.filter(r=>r.status==='failed');
         const pending=rows.some(r=>['queued','running','sending'].includes(r.status))||transferBook.busy.has(batch.id);
         const summary=Object.entries(labels).map(([k,label])=>{
             const n=rows.filter(r=>r.status===k).length;
@@ -4910,9 +4972,22 @@ function renderTransferReceipts(body){
         card.append(header);
         const list=document.createElement('div');list.style.cssText='max-height:15rem;overflow:auto;overflow-wrap:anywhere;margin:8px 0';
         list.dataset.rdtVerbatim='';
+        const reasons={skipped:tr('同名文件已保留，未覆盖','Existing file kept; no overwrite'),
+            failed:tr('未返回具体原因','No reason returned'),
+            unstarted:tr('本批次尚未处理到此文件','Batch has not reached this file'),
+            unknown:tr('结果未确认，请先核对目标','Check destination before taking action')};
         for(const r of rows){
             const line=document.createElement('div');line.dataset.status=r.status;
-            line.textContent=[labels[r.status],r.path,r.error].filter(Boolean).join(' · ');list.append(line);
+            const duplicate=rdtFiles.retryable(r)&&!retry.includes(r);
+            line.textContent=[labels[r.status],r.path,r.error||reasons[r.status],
+                duplicate?tr('路径重复，请单独核对原文件','Duplicate path; check the original separately'):''].filter(Boolean).join(' · ');
+            if(failed.length>1&&failed.includes(r)){
+                const button=document.createElement('button');button.className='small plain';
+                button.textContent=tr('重试此项','Retry this file');button.dataset.retryRow=r.path;
+                button.setAttribute('aria-label',button.textContent+' · '+r.path);
+                button.disabled=pending;button.onclick=()=>retryTransferBatch(batch,true,r);line.append(' ',button);
+            }
+            list.append(line);
         }
         card.append(list);
         if(rows.some(r=>r.status==='unknown')){
@@ -4920,8 +4995,14 @@ function renderTransferReceipts(body){
             note.textContent=tr('未收到结果的项目不会自动重试，请先核对目标文件。','Check destination files first. Unconfirmed items are excluded from retry.');
             card.append(note);
         }
-        if(retry.length){
-            const button=document.createElement('button');button.className='small primary';button.dataset.retryBatch=batch.id;
+        if(failed.length){
+            const button=document.createElement('button');button.className='small primary';button.dataset.retryFailed=batch.id;
+            if(failed.length===retry.length)button.dataset.retryBatch=batch.id;
+            button.textContent=tr('只重试失败项','Retry failed only')+' ('+failed.length+')';
+            button.disabled=pending;button.onclick=()=>retryTransferBatch(batch,true);card.append(button);
+        }
+        if(retry.length>failed.length){
+            const button=document.createElement('button');button.className='small plain';button.dataset.retryBatch=batch.id;
             button.textContent=tr('只重试未完成项','Retry unfinished only')+' ('+retry.length+')';
             button.disabled=pending;button.onclick=()=>retryTransferBatch(batch);card.append(button);
         }

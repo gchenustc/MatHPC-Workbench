@@ -4,6 +4,7 @@
 module.exports = async ({cdp,wait,nav,assert,click,button,set,saves}) => {
     await wait('homepage','!!document.querySelector("#downloadsHome")');
     await nav('概览');
+    if (process.env.RDT_ANALYSIS_WINDOWS_ONLY==='1') return require('./analysis-windows-live.cjs')({cdp,wait,assert,click,button});
     await cdp.eval(`(async()=>{
         const {mountWorkbench}=await import('/structure/workbench.mjs');
         const {computeMsd}=await import('/structure/msd.mjs');
@@ -95,6 +96,7 @@ module.exports = async ({cdp,wait,nav,assert,click,button,set,saves}) => {
     await wait('manual fit review','document.querySelector(".swb-fit-result")?.textContent.includes("不宜直接解释")');
     console.log('PASS: per-curve MSD windows skip a stationary element, export diagnostics and flag manual fits');
     await cdp.eval('window.closeDynamics()');
+    await require('./analysis-windows-live.cjs')({cdp,wait,assert,click,button});
     await require('./trajectory-cancel-live.cjs')({cdp,wait,assert,click,set});
     await require('./trajectory-continuity-live.cjs')({cdp,wait,assert,click,button});
     await require('./trajectory-worker-cancel-live.cjs')({cdp,assert});

@@ -276,6 +276,7 @@ module.exports=async function researchExtension({assert,cdp,f,fs,path,demo,open,
         await wait('previous simulated trace is visible','document.querySelector(".swb-powder-xrd .swb-xrd-previous[open] svg [data-trace=simulated]")?.getBoundingClientRect().width>0');
         assert.match(await text(panel+' .swb-xrd-previous .swb-analysis-receipt'),/λ=1\.5406 Å/);
         assert.match(await text(panel+' .swb-xrd-previous summary'),/未按当前设置重算/);
+        await require('./charge-xrd-comparison-live.cjs')({assert,cdp,call,seen,click,text,edit,save,wait,disabled});
         assert.ok(await cdp.eval('document.querySelector(".swb-edit-review").hidden'));
         await button('关闭工作台');
         await seen('.local-name[title="private-cu.vasp"]');

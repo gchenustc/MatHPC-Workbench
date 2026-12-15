@@ -1,6 +1,7 @@
 import {projectLibrary,stableRef,reviewedResult,verifySnapshot,limits} from './case-projects.mjs';
 import {calculationSource} from './calculation-source.mjs';
 import {caseKey,loadCases} from './case-overview.mjs';
+import {proofCard} from './case-proof.mjs';
 import {caseHistory} from './case-ledger.mjs';
 import {researchUI,setNote,resultLabels,resultStatus} from './research-ui.mjs';
 
@@ -143,7 +144,9 @@ export function showCaseProjects(doc,api) {
             info.append(where,el('p','rs-sub',tr('文件大小','File size')+' '+(r.size ?? '—')+' B · mtime '+(r.mtime ?? '—')+
                 ' · '+tr('汇总分块签名（非整文件 SHA 保证）','Summary block signature (not necessarily a whole-file SHA)')+': '+
                 (r.signature || tr('不可用','Unavailable'))));
-            item.append(row(el('strong','',scalar(r)),el('span','rs-sub',summary(r))),info);box.append(item);
+            item.append(row(el('strong','',scalar(r)),el('span','rs-sub',summary(r))),info);
+            if(results===values && api.proofs?.has(r.path))item.append(proofCard(doc,api.proofs.get(r.path),r));
+            box.append(item);
         }
         return box;
     }

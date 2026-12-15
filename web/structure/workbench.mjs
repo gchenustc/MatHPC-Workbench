@@ -1090,6 +1090,12 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   appearancePanel.append(el('summary','','原子与键外观'),atomAppearanceCard,bondAppearanceCard,constraintAppearance);
   for (const card of [appearancePanel,atomAppearanceCard,bondAppearanceCard]) card.addEventListener('toggle',refreshOpacityEditors);
   const studio=mountSurfaceEditor({el,button,field,choices,input,commitNumber,appearance,
+    captureView:()=>{
+      if (loading || !active() || canvasUnavailable) return message('当前没有可导出的结构画面。',true);
+      if (editReview) return message('请先确认或取消结构预览。',true);
+      stopPlayback();clearScrub();
+      return viewport.publicationView();
+    },
     save:group=>saveAppearance(false,group)});
   const lightingPanel=studio.panel;
   percentage(atomOpacity,appearance,'atomOpacity');
@@ -1825,7 +1831,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   solventShell.panel.hidden=!isTrajectory;
   const xrd=mountPowderXrd({...mountControls,frame:active,sourceName:analysisSource,saveChart:onChart,
     frameInfo:()=>({index:draftView ? draft?.ordinal : ordinal,draft:draftView}),
-    save:onExportAnalysis && ((name,bytes)=>onExportAnalysis(name.includes('peak')?'powder-xrd-peaks':'powder-xrd-profile',new TextDecoder('utf-8',{fatal:true}).decode(bytes)))});
+    save:onExportAnalysis && ((name,bytes)=>onExportAnalysis(name==='powder-xrd-comparison.tsv'?'powder-xrd-comparison':name.includes('peak')?'powder-xrd-peaks':'powder-xrd-profile',new TextDecoder('utf-8',{fatal:true}).decode(bytes)))});
   const rdf = mountRdfPanel({...mountControls,sourceName:analysisSource,currentUnit:analysisUnit,
     run:source.computeRdf && ((settings,progress) => runAnalysis(source.computeRdf,settings,lammpsSettings,progress)),
     cancel:source.cancelRdf,save:onExportAnalysis,saveChart:onChart,frame:()=>sourceFrame,lammps:sourceIsLammps,
@@ -1854,6 +1860,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const spectraPanel=spectraLink?.panel;
   const comparison = mountComparison({...mountControls,offline,available:() => count,current:() => ordinal,
     read:readAdjustedFrame,openExternal:source.openComparison,stepAt:source.stepAt,nearestStep:source.nearestStep,
+    getSegments:()=>source.getLammpsSegments?.(),indexing:()=>indexing,
     adjustExternal:frame => frame.lammps ? applyLammpsSettings(frame,lammpsSettings) : frame,save:onExportAnalysis,
     workingCopy:currentWorkingCopy});
   const symmetry = mountSymmetryPanel({...mountControls,frame:active,run:source.identifySymmetry,onChange:renderAtomTable,
@@ -2137,7 +2144,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   win.addEventListener('storage',refreshTaskStorage); win.addEventListener(jobEvent,showTaskProgress);
   const features = {
     appearance:{label:'结构外观',hint:'调整半径、颜色与不透明度，显示总序号或元素内序号。',keywords:'颜色 半径 大小 原子序号 编号 radius size color atom number index',target:atomAppearanceCard},
-    surface:{label:'材质与光照',hint:'同步调整原子和键的质感、阴影、轮廓光和景深。',keywords:'渲染 模糊 材质 光照 立体感 render focus blur lighting material',target:lightingPanel},
+    surface:{label:'材质与光照',hint:'同步调整原子和键的质感、阴影、轮廓光和景深。',keywords:'渲染 模糊 材质 光照 立体感 同视角比较材质 金属 线稿 柔哑光 render focus blur lighting material compare finishes ink soft matte',target:lightingPanel},
     bondLook:{label:'键外观',hint:'设置键的颜色、宽度、线型和不透明度。',target:bondAppearanceCard},
     marker:{label:'原子约束外观',hint:'调整固定原子的约束圈和浸没颜色。',target:constraintAppearance},
     wire:{label:'晶胞线框',hint:'设置晶胞的线型、颜色和内部子胞分界。',target:cellLines},
@@ -2155,7 +2162,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     changes:{label:'结构差异报告',hint:'核对工作副本中的原子、约束和晶胞变化。',action:showChanges,disabled:()=>!editable() || Boolean(editReview)},
     metadata:{label:'LAMMPS 补充信息',hint:'设置单位、元素和原子类型映射。',target:lammpsCard},
     frame:{label:'导出当前帧',hint:'选择结构格式，检查导出精度、约束和原子属性。',keywords:'CP2K VASP POSCAR XYZ CIF PDB LAMMPS',target:exportCard},
-    modeling:{label:'晶面建模与矩阵超胞',short:'晶面建模',hint:'按晶面切 slab、设置真空和终止层，或做非对角扩胞。',target:modeling.panel},
+    modeling:{label:'晶面建模与矩阵超胞',short:'晶面建模',hint:'按晶面切 slab、设置真空和终止层，或做非对角扩胞。',keywords:'比较终止面 暴露元素 compare terminations vacuum exposed elements',target:modeling.panel},
     ...(doping && {doping:{label:'替位掺杂',hint:'替换画布选中的原子，或生成、预览和导出多种掺杂分布。',keywords:'掺杂 替换 dopant substitution',target:doping.panel}}),
     ...(onNebBuilder && {vaspNeb:{label:'VASP NEB 初始路径',hint:'核对初末态原子配对，预览并导出线性插值像。',keywords:'NEB interpolation diffusion 插值 反应路径',action:onNebBuilder}}),
     ...(onVaspThermal && {vaspThermal:{label:'VASP 热修正',hint:'核对频率和模型，查看零点能、焓和熵修正。',keywords:'thermal corrections ZPE entropy 热力学',action:onVaspThermal}}),
@@ -2169,18 +2176,18 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     atomColors:{label:'手动着色',hint:'为当前选择的原子指定颜色。清空选择不会清除颜色。',target:selectionTools.colorPanel},
     vacuum:{label:'真空压缩',hint:'沿识别出的真空层法向压缩留白。显示厚度必须小于实际真空厚度。',keywords:'slab vacuum',target:vacuum.panel},
     paths:{label:'原子迁移轨迹线',hint:'沿原子 ID 追踪迁移路径和跨周期位移。',target:paths.panel,disabled:() => !isTrajectory},
-    compare:{label:'并排或叠加对比',short:'结构对比',hint:'打开另一条轨迹，手动选帧或按步号和时间联动。',keywords:'位移 RMS 同步 atom mapping reordered correspondence',target:comparison.panel},
+    compare:{label:'并排或叠加对比',short:'结构对比',hint:'对照两条轨迹：分别选帧、按步号联动，或按物理时间精确配对。',keywords:'位移 RMS 同步 物理时间 时钟 时间对齐 physical time atom mapping reordered correspondence',target:comparison.panel},
     rdf:{label:'RDF 与配位统计',short:'RDF 与配位',hint:sourceIsLammps ? '选择元素对或类型对，比较局部配位或导出 DAT。'
       : '选择元素对和帧范围，比较局部配位或导出 DAT。',keywords:'径向 薄膜 近邻',target:rdf.panel},
-    powderXrd:{label:'粉末 XRD 对比',short:'粉末 XRD',hint:'模拟当前晶体的粉末衍射，叠加本地实验谱并查看峰的 hkl。',keywords:'XRD powder diffraction hkl 衍射 物相 Bragg',target:xrd.panel},
+    powderXrd:{label:'粉末 XRD 对比',short:'粉末 XRD',hint:'模拟当前晶体的粉末衍射，叠加本地实验谱并查看峰的 hkl。',keywords:'XRD powder diffraction hkl 衍射 物相 Bragg overlay 多谱 峰差 峰位差 叠加',target:xrd.panel},
     hydrogen:{label:'氢键分析',hint:'设置距离与角度阈值，在结构中用虚线显示氢键，或统计轨迹占据率。',keywords:'氢键 H-bond 供体 受体',target:hydrogen.panel},
-    electronic:{label:'电子结构结果',hint:'导入 Multiwfn 电荷、临界点、键路径、键级和弱相互作用网格。',keywords:'Multiwfn 电荷 临界点 拓扑 RDG 键级 IGMH',target:electronic.panel},
+    electronic:{label:'电子结构结果',hint:'导入 Multiwfn 电荷、临界点、键路径、键级和弱相互作用网格。',keywords:'Multiwfn 电荷 临界点 拓扑 RDG 键级 IGMH Bader Mulliken site ID 净电荷 分组 电荷对照',target:electronic.panel},
     environment:{label:'局部晶型与应变',hint:'识别局部环境，比较参考帧并定位候选变化帧。',keywords:'相变 应变 剪切 CNA FCC HCP BCC Q4 Q6 D2min',target:environment.panel},
     network:{label:'结构网络与演化',hint:'识别分子、团簇和环，跟踪成断键，同步观察日志曲线并检查 MD 平衡性。',
       keywords:'网络 维度 链 层 环 分子 团簇 成断键 寿命 协同 平衡 轨迹 RDF MD ring molecule cluster bond lifetime equilibration',target:network.panel},
     ...(densityPanel && {density:{label:'差分电荷密度',hint:'对齐密度网格，查看差分和积分',keywords:'CHGCAR CHG CUBE',target:densityPanel}}),
     ...(spectraPanel && {spectra:{label:'成键、能带与热力学',hint:'计算电子结构、局域成键和声子，联动原子与周期键',keywords:'声子 位移 态密度 轨道 积分 带隙 布里渊区 声子谱 力常数 Wannier LOBSTER ICOHP COHP VASPKIT Phonopy QHA DOS BAND BORN KPATH FORCE_SETS',target:spectraPanel}}),
-    ...(isTrajectory && {events:{label:'轨迹事件与局部几何',short:'轨迹事件',hint:'跟踪距离、键角、配位，定位成键或质子转移候选。',keywords:'键长 反应 断键 质子',target:trajectoryEventPanel.panel}}),
+    ...(isTrajectory && {events:{label:'轨迹事件与局部几何',short:'轨迹事件',hint:'按时间查看接触进出、配位变化、距离突变和团簇，定位前后帧。',keywords:'距离突变 接触 团簇 事件时间线 jump cluster contact timeline 质子',target:trajectoryEventPanel.panel}}),
     ...(isTrajectory && {shell:{label:'溶剂壳层交换与驻留',short:'溶剂壳层交换与驻留',hint:'按中心与邻居的距离追踪几何交换，不判断化学反应。',keywords:'solvent shell residence 驻留',target:solventShell.panel}}),
     msd:{label:'MSD 与扩散系数',hint:'计算位移曲线并检查扩散系数的拟合区间。',target:msd.panel},
     ...(lammpsProperties && {lammpsProperties:{label:'LAMMPS 原子属性历史',hint:'查看力、速度、电荷及 dump 自定义列的历史曲线，可按原子、类型和分子分组。',
@@ -2728,7 +2735,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       if (typeof key === 'string') hiddenPrimaryBonds.add(key);
     mode = Number(measureMode.value);
     customBatchEnd = batchEnd.value !== String(count);
-    updateBatchRange(); msd.restore(); rdf.restore();paths.restore();lammpsProperties?.restore(snapshot.fields?.['lammpsProperties-property']);
+    updateBatchRange(); msd.restore(); rdf.restore(snapshot.fields?.['rdf-thirds']);paths.restore();lammpsProperties?.restore(snapshot.fields?.['lammpsProperties-property']);
     outside.restore(snapshot.outsideOverrides);selectionTools.restore(snapshot.particleColors);
     selected=active().atoms.findIndex(atom=>String(atom.id)===snapshot.picked?.id && atom.element===snapshot.picked?.element);
     const savedAtoms=new Set(Array.isArray(snapshot.pickedAtoms) ? snapshot.pickedAtoms : []);
@@ -5585,6 +5592,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     win.removeEventListener('rdt-language-change',renderAudit);
     win.removeEventListener('rdt-language-change',refreshHistoryLanguage);
     win.removeEventListener('storage',refreshTaskStorage); win.removeEventListener(jobEvent,showTaskProgress);
+    studio.dispose();
     movieDialog?.close();
     boardDialog?.close();
     pins.dispose();illustrations.dispose();

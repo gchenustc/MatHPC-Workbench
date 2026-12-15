@@ -7,6 +7,12 @@
 - **发布前后。** 明确 push 后才准备正式版本号、双语 CHANGELOG、必要的中英文手册/README、发布标签及发行包；清理或排除不应推送的文件。从同一提交构建、回归并核对本机和云端。发布后核实远端分支、标签、提交号、关键文件以及实际可下载附件与校验值。已发布标签不重写，除非用户明确要求。
 - **In English.** Routine work ends with a verified local commit and a safe Windows desktop update, not a public release. When the owner explicitly asks to push, release the accumulated changes since the last public tag from `lammps-work` directly to GitHub. Use the requested version or choose one based on the accumulated scope, update the bilingual release metadata, and verify the remote refs, key files and downloadable assets.
 
+## Local workflow round 8 / 第八轮本地扩展
+
+- Base: `d6e3b36` from the prior local workflow round. Approved: proposal 3 and 5–17; proposal 4 is not included. Formal VERSION, CHANGELOG and GitHub remain unchanged.
+- This round extends surface/material comparison, trajectory events and time alignment, RDF and MSD comparison, generic charge tables and multi-trace XRD, case and restart evidence, bounded log review and failed-only retry, and the existing figure board.
+- Testing distinguishes public-lattice/geometry checks and hand-checkable or simulated inputs from real cluster or experimental fitting. Display/analysis helpers do not establish chemical bonding, structure stability, phase identity or remote job completion.
+
 ## Local workflow round 7 / 第七轮本地工作流
 
 - Base: `f4d61aa` (local publication policy) above public `v2.5.8`. This is a local desktop build, not a release. The formal version and changelog are unchanged. Identify the desktop revision by the local source marker.

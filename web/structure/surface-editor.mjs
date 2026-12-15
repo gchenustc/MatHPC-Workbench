@@ -1,4 +1,5 @@
 import {defaultSurface,lamps,lightDirections,materialOptions,paintSwatch,renderStyles} from './visual/materials.mjs';
+import {compareFinishes} from './surface-compare.mjs';
 
 const defaults={...defaultSurface,depthBlur:0,depthSlope:1,depthClear:.08,shadows:false};
 export const surfaceDefaults=()=>({...defaults,radiusProfile:'balanced'});
@@ -26,7 +27,7 @@ export function lightingFor(appearance) {
     atomOpacity,depthBlur,depthSlope,depthClear};
 }
 
-export function mountSurfaceEditor({el,button,field,choices,input,commitNumber,appearance,save}) {
+export function mountSurfaceEditor({el,button,field,choices,input,commitNumber,appearance,save,captureView}) {
   const panel=el('details','swb-bond-settings swb-surface-controls swb-studio');
   const doc=panel.ownerDocument;
   const grid=el('div','swb-material-grid');
@@ -104,7 +105,21 @@ export function mountSurfaceEditor({el,button,field,choices,input,commitNumber,a
     slider('景深模糊 (%)','depthBlur','控制远处原子和键的最大模糊范围。0% 关闭景深。'),
     slider('清晰范围 (%)','depthClear','从前向后保持清晰的深度比例。增加此值可让前面更多层原子保持清晰。',95),
     slider('景深模糊斜率 (%)','depthSlope','100% 是默认增长速度。降低数值会让模糊随深度变化得更缓，增大数值会更快达到最大强度。',400));
-  panel.append(el('summary','','材质与光照'),header,grid,status,rig,lighting,focus);
+  const compare=button('同视角比较材质',()=>{
+    if (comparison?.open) return;
+    const view=captureView?.();
+    if (!view) return;
+    comparison=compareFinishes(panel,view,key=>{
+      material.value=key;
+      material.dispatchEvent(new doc.defaultView.Event('change',{bubbles:true}));
+    });
+    comparison.addEventListener('close',event=>{
+      if (comparison===event.currentTarget) comparison=undefined;
+    },{once:true});
+  },'swb-compare-finishes');
+  let comparison;
+  compare.hidden=!captureView;
+  panel.append(el('summary','','材质与光照'),header,grid,compare,status,rig,lighting,focus);
   let previewKey;
   function updateSamples() {
     const next=[appearance.light,appearance.renderStyle,appearance.intensity,appearance.ambient,appearance.highlights,appearance.rim].join();
@@ -126,5 +141,5 @@ export function mountSurfaceEditor({el,button,field,choices,input,commitNumber,a
     updateSamples();
   }
   sync();
-  return {panel,sync};
+  return {panel,sync,dispose:()=>comparison?.close()};
 }

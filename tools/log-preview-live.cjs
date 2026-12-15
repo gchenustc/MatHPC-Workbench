@@ -39,6 +39,49 @@ module.exports=async({exec,wait,seen,no,fit,lang,click,open,sid,assert,fs,demo,p
     await click('.local-log header button');await no('.local-log');
     console.log('PASS read-only local log paging, UTF-8 tail, segment-only literal search, truncation, failed refresh and bilingual controls');
 
+    // Synthetic 2 MiB log: 2,097,152 - 65,536 = 2,031,616 (zero-based).
+    // The directory deliberately under-reports the size to simulate growth.
+    await exec(async id=>{
+        const q=window.skimQA={rpc,open:window.rdtNative.openStructureWindow,reads:[],full:[]};
+        window.rdtNative.openStructureWindow=async(_,name,kind)=>{q.full.push([name,kind]);return true;};
+        rpc=async(action,p,...args)=>{
+            if(action==='list'&&p.path==='/skim')return {path:'/skim',entries:['log.lammps','OUTCAR'].map(name=>({name,dir:false,size:28}))};
+            if(!p?.path?.startsWith('/skim/'))return q.rpc(action,p,...args);
+            if(action==='getPosition')return {offset:20,scroll:7};
+            if(action==='read'){
+                q.reads.push([p.path,p.position,p.offset??null]);
+                const at=p.offset??2031616;
+                return {text:'x'.repeat(65535)+'\n',offset:at,pageOffset:at,length:65536,size:2097152,
+                    hasNext:at<2031616,modified:1700000000000};
+            }
+            if(['analysisRead','structureStat','structureRead'].includes(action))throw Error('unexpected whole-log read');
+            return q.rpc(action,p,...args);
+        };
+        await loadDir(id,'/skim');
+    },sid);
+    try{
+        await click('[data-file-name="log.lammps"] button.open');await seen('#readerResume');
+        const meta=()=>exec(()=>document.querySelector('#readMeta').textContent);
+        assert.match((await meta()).replace(/[,\s.]/g,''),/Preview·Tail.*2031617–2097152\/2097152.*Modified.*Refreshed\d\d:\d\d:\d\d/);
+        assert.deepEqual(await exec(()=>[skimQA.reads,skimQA.full]),[[['/skim/log.lammps','end',null]],[]]);
+        await fit('.rdt-read-source',[[1280,800,1],[390,740,1.25]]);
+        await click('#readerResume');await wait('explicit bookmark','readState.offset===20&&!readerRead');
+        assert.match(await meta(),/Preview · Segment/);
+        assert.deepEqual(await exec(()=>skimQA.reads.at(-1)),['/skim/log.lammps','offset',20]);
+        await click('#analysisBtn');await wait('explicit LAMMPS analysis','skimQA.full.length===1');
+        await click('#readerBack');await seen('[data-file-name="OUTCAR"] button.open');
+        await click('[data-file-name="OUTCAR"] button.open');await seen('#readerResume');
+        assert.deepEqual(await exec(()=>skimQA.reads.at(-1)),['/skim/OUTCAR','end',null]);
+        assert.equal(await exec(()=>skimQA.full.length),1);
+        await lang('zh');assert.match(await meta(),/轻读 · 末尾.*刷新/);
+        await click('#analysisBtn');await wait('explicit OUTCAR analysis','skimQA.full.length===2');
+        assert.deepEqual(await exec(()=>skimQA.full),[['/skim/log.lammps','lammps-output'],['/skim/OUTCAR','vasp-output']]);
+        console.log('PASS synthetic remote 2 MiB: bounded tail, exact byte range, bookmark, refresh clock, explicit analysis and bilingual layout');
+    }finally{
+        await exec(()=>{rpc=skimQA.rpc;window.rdtNative.openStructureWindow=skimQA.open;});
+        await lang('en');
+    }
+
     await exec(async server=>{
         const room=window.logQA={original:rpc,events:[],next:'baseline',size:20,origin:20};
         rpc=async(action,p,...args)=>{

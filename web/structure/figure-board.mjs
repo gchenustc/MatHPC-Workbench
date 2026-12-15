@@ -7,7 +7,7 @@ const short=(s,n=200)=>String(s??'').slice(0,n);
 const finite=(v,min,max)=>Number.isFinite(v)&&v>=min&&v<=max;
 const array=a=>Float64Array.from(a,n=>Number.isFinite(n)?n:NaN);
 const defaultGrid={layout:'1x2',font:'Arial',size:20,legend:'top',grid:true,width:1024,height:740,
-    shareX:false,shareY:false,labels:'abc',transparent:false,notes:true};
+    shareX:false,shareY:false,labels:'abc',transparent:false,notes:true,legendOrder:'panel'};
 export const boardGrids=['1x1','1x2','2x1','2x2','1x3','3x1','2x3','3x2'];
 export const blankBoard=()=>({panels:[],settings:{...defaultGrid}});
 export function gridCount(layout){
@@ -58,10 +58,11 @@ function picture(shot,x,y,w,h){
         !/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(shot.png))fail('image');
     return '<image x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" preserveAspectRatio="xMidYMid meet" href="'+shot.png+'"/>';
 }
-function words(s,x,y,f,limit){
+function words(s,x,y,f,limit,truncated){
     const chars=Array.from(String(s??''));
     const n=Math.max(1,Math.floor(limit/(chars.some(c=>c.charCodeAt(0)>255)?f:.61*f)));
     const label=chars.length<=n?chars.join(''):chars.slice(0,n-1).join('')+'…';
+    if(chars.length>n) truncated?.();
     return '<text x="'+x+'" y="'+y+'" font-size="'+f+'" text-anchor="middle">'+xml(label)+'</text>';
 }
 function insetBounds(plot,a,f){
@@ -165,7 +166,14 @@ export function composeBoard({panels,settings:s},{preview=false}={}){
         common[k+'min']=Math.min(...ranges.map(r=>r[k+'min']));
         common[k+'max']=Math.max(...ranges.map(r=>r[k+'max']));common[k+'step']='';
     }
-    const f=cfg.size,positions=[];
+    const f=cfg.size,positions=[],preflight=[];
+    const matches=label=>String(label??'').trim().normalize('NFKC');
+    const legendRanks=new Map();
+    if(s.legendOrder==='shared') for(const p of plots) for(const c of p.model.curves) {
+        const label=matches(c.label);
+        if (c.visible!==false && label && !legendRanks.has(label)) legendRanks.set(label,legendRanks.size);
+    }
+    const rank=label=>legendRanks.get(matches(label))??Infinity;
     let svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'">'+
         (cfg.transparent?'':'<rect width="100%" height="100%" fill="white"/>')+
         '<g font-family="'+cfg.font+',Microsoft YaHei,sans-serif" fill="#14263b">';
@@ -181,7 +189,14 @@ export function composeBoard({panels,settings:s},{preview=false}={}){
         if(p.kind==='plot'){
             const config={...p.config,width:cfg.width,height:cfg.height,font:cfg.font,size:f,
                 legend:cfg.legend,grid:cfg.grid,transparent:true,...common};
-            const chart=publicationSvg({...p.model,note:s.notes?p.model.note:''},config,plot=>rec.plot=plot);
+            const plotted=p.model.curves.filter(c=>c.visible!==false);
+            const legendIndices=s.legendOrder==='shared' ? plotted.map((_,j)=>j)
+                .sort((a,b)=>(rank(plotted[a].label)-rank(plotted[b].label))||a-b) : undefined;
+            const warnings=new Map();
+            const chart=publicationSvg({...p.model,note:s.notes?p.model.note:''},config,plot=>rec.plot=plot,{
+                legendIndices,warning:(code,count=1)=>warnings.set(code,(warnings.get(code)??0)+count)
+            });
+            for (const [code,count] of warnings) preflight.push({panel:i,code,count});
             svg+=chart.replace('id="plot"','id="plot-'+i+'"').replaceAll('url(#plot)','url(#plot-'+i+')');
             if(p.insets.length>8)fail('limit');
             rec.boxes=p.insets.map(a=>insetBounds(rec.plot,a,f));
@@ -189,7 +204,7 @@ export function composeBoard({panels,settings:s},{preview=false}={}){
         }else if(p.kind==='structure'){
             const title=p.shot.label;
             svg+=picture(p.shot,0,title?2.3*f:0,cfg.width,cfg.height-(title?2.3*f:0));
-            if(title)svg+=words(title,cfg.width/2,f*1.55,f*1.25,cfg.width-6*f);
+            if(title)svg+=words(title,cfg.width/2,f*1.55,f*1.25,cfg.width-6*f,()=>preflight.push({panel:i,code:'title',count:1}));
         }else fail('image');
         if(s.labels!=='none'){
             const a=s.labels==='123'?i+1:String.fromCharCode(97+i);
@@ -198,7 +213,7 @@ export function composeBoard({panels,settings:s},{preview=false}={}){
         svg+='</g>';
         if(svg.length>20*1024*1024)fail('limit');
     }
-    return {svg:svg+'</g></svg>',width,height,positions};
+    return {svg:svg+'</g></svg>',width,height,positions,preflight};
 }
 
 // Only an explicit save writes the draft. An empty revisioned record prevents stale windows from resurrecting it.

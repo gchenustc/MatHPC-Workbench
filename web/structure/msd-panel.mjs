@@ -1,4 +1,5 @@
 import {MSD_DIRECTIONS, fitDiffusion, msdData, suggestDiffusionRange, fitRecommendedDiffusion} from './msd.mjs';
+import {compareMsdWindows,comparisonTable,msdWindowNotes,withWindowNotes} from './analysis-windows.mjs';
 import {researchUI} from './research-ui.mjs';
 import {advancedControls,cardStatus,resultContext} from './panel-controls.mjs';
 import {mountFigureExport} from './analysis-figure.mjs';
@@ -235,6 +236,80 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     for (const node of [lower,upper]) node.addEventListener('input',clearFit);
     const fitStatus = el('div','swb-fit-result'); fitStatus.setAttribute('role','status');
     const fitHint = el('p','swb-hint'); fitHint.setAttribute('role','status');
+    const comparison=el('details','rdt-result-settings');
+    comparison.dataset.rs='msd-windows';
+    comparison.dataset.rdtVerbatim='';
+    const compareTitle=el('summary'), compareHint=el('p','swb-hint');
+    const compareForm=el('form','swb-toolbar');
+    const otherWindows=['B','C'].map(name=>{
+        const bounds=['start','end'].map(edge=>{
+            const node=input('number',{min:0,step:'any'});
+            node.dataset.rs='msd-'+name+'-'+edge;
+            node.addEventListener('input',clearComparison);
+            compareForm.append(field(name+' '+edge,node));
+            return node;
+        });
+        return bounds;
+    });
+    const compareButton=el('button','swb-primary');
+    compareButton.type='submit';
+    compareForm.append(compareButton);
+    const comparisonResult=el('div');
+    comparisonResult.dataset.rs='msd-window-stats';
+    comparisonResult.setAttribute('role','status');
+    comparison.append(compareTitle,compareHint,compareForm,comparisonResult);
+    let report;
+    function clearComparison() {
+        report=null;
+        comparisonResult.replaceChildren();
+    }
+    function renderComparison() {
+        compareTitle.textContent=tr('手选拟合窗口对照','Compare manual fit windows');
+        compareButton.textContent=tr('比较斜率和残差','Compare slopes and residuals');
+        compareHint.textContent=tr('A 用上方的拟合起止值，另填 B，C 可选。每窗至少 3 点。比较会替换原拟合，不选最佳窗口，也不推断扩散系数。',
+            'A uses the fit limits above. Enter B and optionally C (≥3 points each). Comparison replaces the fit; it neither ranks windows nor estimates diffusivity.');
+        const unit=result?.timeUnit ?? 'fs';
+        otherWindows.forEach((bounds,i)=>bounds.forEach((node,j)=>{
+            node.parentElement.firstElementChild.textContent='BC'[i]+(j ? tr(' 终点',' end') : tr(' 起点',' start'))+' ('+unit+')';
+        }));
+        comparisonResult.replaceChildren();
+        if (!report) return;
+        const hint=value=>el('p','swb-hint',value);
+        if (report.error) {
+            const errors={
+                selection:tr('请至少选择一条曲线。','Select at least one curve.'),
+                bounds:tr('请在当前曲线范围内填写递增的起止时间。','Enter increasing limits within the curve.'),
+                short:tr('样本不足，每个窗口至少需要 3 个点。','Insufficient samples: each window needs ≥3 points.'),
+                duplicate:tr('与前窗覆盖相同的采样点，请调整范围。','Same samples as a previous window. Adjust the limits.'),
+                overflow:tr('拟合超出数值范围。','Fit outside the numeric range.')
+            };
+            comparisonResult.append(hint((report.window ? report.window+': ' : '')+errors[report.error]));
+            return;
+        }
+        const {rows}=report.curves[0];
+        const labels=rows.map(row=>row.window+' '+row.start+'–'+row.end+' '+unit+
+            (result.averageOrigins ? tr(' · 起点数 ',' · origins ')+row.origins.join('–') : ''));
+        comparisonResult.append(hint(labels.join(' / ')));
+        for (const curve of report.curves) {
+            const table=comparisonTable(el,text(curve.label),[tr('窗口','Window'),'n',tr('斜率','Slope')+' ('+result.unit+'/'+unit+')',
+                'RMSE ('+result.unit+')'],curve.rows.map(row=>[row.window,row.points,readable(row.slope),readable(row.rmse)]));
+            const flagged=curve.rows.filter(row=>row.review).map(row=>row.window);
+            const span=tr('斜率极差 ','Slope span ')+readable(curve.span)+' '+result.unit+'/'+unit;
+            comparisonResult.append(table,hint(span+(curve.relative==null ? '' : ' ('+readable(curve.relative*100)+'%)')+
+                (curve.relative>=.1 ? tr(' · 对窗口敏感',' · Window-sensitive') : '')+
+                (flagged.length ? ' · '+flagged.join('/')+tr(' 请核对线性与增长趋势',' check linearity and growth') : '')));
+        }
+        comparisonResult.append(hint(tr('RMSE 为残差均方根。极差达到最大绝对斜率的 10% 时提示敏感，仅供比较，不代表统计显著性。',
+            'RMSE is the root mean squared residual. A span ≥10% of the largest absolute slope is flagged for review, not statistical significance.')));
+    }
+    onSubmit(compareForm,()=>{
+        if (!result) return;
+        const windows=[[lower.valueAsNumber,upper.valueAsNumber],...otherWindows.filter((bounds,i)=>!i || bounds.some(n=>n.value!==''))
+            .map(bounds=>bounds.map(n=>n.valueAsNumber))];
+        report=compareMsdWindows(result,selected,windows);
+        if (!report.error) {fit=null;fitHint.textContent=fitStatus.textContent='';refreshPlot();}
+        renderComparison();
+    });
     const figure=mountFigureExport(doc,()=>{
         if (!result) return;
         const curves=result.channels.flatMap((row,i)=>selected.has(row.key) ? [{label:row.label,color:seriesColor(i),x:result.times,y:row.values}] : []);
@@ -246,7 +321,7 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
         }
         return {kind:'msd',title:'均方位移 (MSD)',xLabel:'时间 ('+result.timeUnit+')',yLabel:'MSD ('+result.unit+')',analysisRecord:true,note:analysisNote(record),curves};
     },saveChart);
-    mountAnalysisLayout(dialog,{heading:head,chart:[summary,plot,readings,selection,chartContext],sidebar:[fitHint,fitStatus],
+    mountAnalysisLayout(dialog,{heading:head,chart:[summary,plot,readings,selection,chartContext],sidebar:[fitHint,fitStatus,comparison],
         footer:[dialogExport,figure,saveStatus],controls:[fitControls],controlsName:'扩散系数拟合',controlsOpen:true});
     panel.append(dialog);
     const win = doc.defaultView;
@@ -256,7 +331,7 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     form.addEventListener('input',context.update);
     form.addEventListener('change',context.update);
     function clearFit() {
-        fit=null;fitHint.textContent='';fitStatus.textContent='';refreshPlot();
+        clearComparison();fit=null;fitHint.textContent='';fitStatus.textContent='';refreshPlot();
     }
     function suggestFit() {
         if (!result) return;
@@ -273,6 +348,7 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     }
     function applyFit(perCurve=false) {
         if (!result) return;
+        clearComparison();
         fitHint.textContent='';
         try {
             fit=perCurve ? fitRecommendedDiffusion(result,selected)
@@ -347,6 +423,8 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
             if (disposed) return;
             if (stop.disabled) { status.textContent = '已取消计算。'+(result ? ' 保留上一次 MSD 结果。' : ''); return; }
             result = computed; fit = null; fitStatus.textContent = fitHint.textContent = '';
+            for (const node of otherWindows.flat()) node.value='';
+            clearComparison();renderComparison();
             const chosen=result.channels.map(c=>c.key).filter(key=>template?.selected?.includes(key));
             selected=new Set(chosen.length ? chosen : result.channels.map(c=>c.key));
             record=msdRecord(source,result);
@@ -385,7 +463,8 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     async function exportData() {
         if (!save || !result) return;
         try {
-            const outcome = await save(withAnalysisNote(msdData(result,selected,fit),analysisNote(record)));
+            const data=withWindowNotes(msdData(result,selected,fit),msdWindowNotes(result,report));
+            const outcome = await save(withAnalysisNote(data,analysisNote(record)));
             const text = outcome?.cancelled ? '已取消导出。' : '已保存选中的 MSD 曲线。';
             if (dialog.open) saveStatus.textContent = text; else status.textContent = text;
         } catch (error) {
@@ -400,6 +479,7 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
     panel.append(recipes);
     function localizeRecord() {
         recipes.refreshRecipeLanguage?.();
+        renderComparison();
         retry.textContent=tr('重试 MSD','Retry MSD');
         displayReceipt(receipt,record,tr);
         context.update();

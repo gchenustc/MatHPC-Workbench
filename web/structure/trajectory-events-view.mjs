@@ -1,26 +1,34 @@
-import {trajectoryEvents,trajectoryEventDat,trajectorySegments,nearestEventRow,eventStructureRows} from './trajectory-events.mjs';
+import {eventLabel,trajectoryEvents,trajectoryEventDat,trajectorySegments,nearestEventRow,eventStructureRows} from './trajectory-events.mjs';
 import {researchUI} from './research-ui.mjs';
 import {scanInput} from './trajectory-scan-input.mjs';
 import {paintOutcarPlot,plotColors} from './vasp-output-plot.mjs';
 import {bindCp2kBrush} from './cp2k-analysis-state.mjs';
 
 export function mountTrajectoryEvents({doc,el,button,field,input,choices,help,frame,selected,available,read,seek,save,saveFrames,currentIndex,getSegments}) {
-  const {tr,text}=researchUI(doc);
+  const {tr,text,win}=researchUI(doc);
   const panel=el('details','swb-tool-card'), summary=el('summary','','轨迹事件与局部几何');
   const form=el('div','swb-toolbar'), resultTools=el('div','swb-toolbar');
-  const kind=choices([['distance','键长与成键 / 断键'],['angle','键角'],['coordination','局部配位'],['transfer','质子转移候选']]);
+  const kind=choices([['distance',''],['jump',''],['coordination','局部配位'],['clusters',''],['angle','键角'],['transfer','质子转移候选']]);
+  kind.dataset.rs='event-kind';
+  const explanation=el('p','swb-hint');explanation.dataset.rs='event-limit';
   const ids=input('text',{placeholder:'原子 ID，例如 3 7 9'});
   const first=input('number',{value:1,min:1,step:1}),last=input('number',{min:2,step:1,placeholder:'最后已索引帧'});
-  const clock=choices([['frame','帧序号'],['cp2k','CP2K 注释时间（fs）'],['step','原始步 × fs/step']]);
-  const dt=input('number',{value:1,min:0,step:'any'});
+  const clock=choices([['frame','帧序号'],['source',''],['cp2k','CP2K 注释时间（fs）'],['step','原始步 × fs/step']]);
+  const dt=input('number',{min:0,step:'any'});
+  const maxGap=input('number',{min:0,step:'any'});
+  const gapField=field('',maxGap);
   const timeStep=field('fs/step',dt);
   const assume=input('checkbox',{}),periodic=input('checkbox',{checked:Boolean(frame()?.pbc?.some(Boolean))});
   const near=input('number',{value:1.25,min:0,step:'any'}),far=input('number',{value:1.55,min:0,step:'any'});
   const dwell=input('number',{value:1,min:0,step:'any'});
   const cutoff=input('number',{value:2.7,min:0,step:'any'}),element=input('text',{placeholder:'留空统计全部元素'});
-  const thresholds=el('div','swb-toolbar'),coordination=el('div','swb-toolbar');
-  thresholds.append(field('成键距离（Å）',near),field('断键距离（Å）',far),field('最短持续量',dwell));
-  coordination.append(field('事件配位截断（Å）',cutoff),field('事件配位的邻居元素',element));
+  const thresholds=el('div','swb-toolbar');
+  const jumpSize=input('number',{value:0.5,min:0,step:'any'}),minimum=input('number',{value:2,min:2,max:256,step:1});
+  const innerField=field('',near),outerField=field('',far),jumpField=field('',jumpSize),dwellField=field('最短持续量',dwell),dwellUnit=el('small','swb-hint');
+  dwellField.append(dwellUnit);
+  const cutoffField=field('',cutoff),elementField=field('事件配位的邻居元素',element),minimumField=field('',minimum);
+  thresholds.append(innerField,outerField,jumpField,cutoffField,minimumField,elementField,dwellField,gapField);
+  for (const [key,node] of Object.entries({cutoff,minimum,dwell,jump:jumpSize,ids,clock,dt,maxGap})) node.dataset.rs='event-'+key;
   help.add(summary,'在画布按顺序多选或手动输入原子。键角为 A–B–C，质子转移为供体–H–受体。');
   const status=el('p','swb-hint');
   status.setAttribute('role','status');
@@ -32,6 +40,29 @@ export function mountTrajectoryEvents({doc,el,button,field,input,choices,help,fr
   runs.dataset.rs='event-segment';
   const location=el('p','swb-hint');location.dataset.rs='event-location';
   const jump=button('定位事件帧',()=>void act(()=>seek(current.events[+events.value].start.index)));
+  const nearby=el('div','swb-toolbar');nearby.dataset.rs='event-nearby';
+  events.dataset.rs='event-pick';
+  events.addEventListener('change',()=>{showNearby();if (current?.events.length) jump.click();});
+  function showNearby() {
+    nearby.replaceChildren();
+    const item=current?.events[+events.value];
+    nearby.hidden=!item;
+    if (!item) return;
+    const start=item.start.index,confirmed=item.confirmed.index;
+    const label=eventLabel(item,tr,text);
+    const info=el('span','swb-hint',label+' · '+tr('起始帧 ','Start frame ')+(start+1)+
+      tr('，确认帧 ', ' · Confirmed at ')+(confirmed+1)+(results.clock==='frame'?'':' · '+item.start.time+' → '+item.confirmed.time+' fs'));
+    info.style.overflowWrap='anywhere';
+    nearby.append(info);
+    for (const i of new Set([start-2,start-1,start,start+1,start+2,confirmed])) {
+      if (i<current.rows[0].index || i>current.rows.at(-1).index) continue;
+      const b=button((i===start?'● ':'')+(i+1),()=>void act(()=>seek(i)));
+      b.dataset.rs='event-frame-'+(i+1);
+      b.setAttribute('aria-label',tr('查看原始帧 ','View source frame ')+(i+1));
+      b.setAttribute('aria-pressed',String(i===active?.index));b.disabled=busy;
+      nearby.append(b);
+    }
+  }
   const frames=button('导出事件前后结构',()=>void act(async()=>{
     const response=await saveFrames(eventStructureRows(current,current.events[+events.value]),results.clock);
     if (!response?.cancelled) status.textContent='已按原顺序导出事件附近的已有帧。';
@@ -44,7 +75,7 @@ export function mountTrajectoryEvents({doc,el,button,field,input,choices,help,fr
     field('事件起始帧',first),field('事件结束帧',last),field('事件时间轴',clock),timeStep,
     field('使用已知周期边界',periodic),field('无显式 ID 时确认原子顺序一致',assume));
   resultTools.append(runField,eventField,jump,frames,dat);
-  panel.append(summary,form,thresholds,coordination,el('div','swb-toolbar'),status,progress,canvas,resultTools);
+  panel.append(summary,form,thresholds,explanation,el('div','swb-toolbar'),status,progress,canvas,resultTools,nearby);
   status.previousElementSibling.append(run,stop);
   canvas.after(location);
   let controller,results,drawing,active,current,segments,disposed=false,busy=false;
@@ -55,19 +86,39 @@ export function mountTrajectoryEvents({doc,el,button,field,input,choices,help,fr
   }));
   const observer=new doc.defaultView.ResizeObserver(draw);observer.observe(canvas);
   function options() {
-    thresholds.hidden=!['distance','transfer'].includes(kind.value);coordination.hidden=kind.value!=='coordination';
-    timeStep.hidden=clock.value!=='step';dwell.title=clock.value==='frame' ? '单位为帧间隔' : '单位为 fs';
+    const mode=kind.value,cluster=mode==='clusters',coord=mode==='coordination';
+    innerField.hidden=outerField.hidden=!['distance','transfer'].includes(mode);
+    jumpField.hidden=mode!=='jump';minimumField.hidden=!cluster;cutoffField.hidden=!coord && !cluster;
+    elementField.hidden=!coord;dwellField.hidden=mode==='angle';timeStep.hidden=clock.value!=='step';
+    gapField.hidden=clock.value==='frame';
+    kind.options[0].textContent=tr('距离与接触进出','Distance and contact');
+    kind.options[1].textContent=tr('距离突变','Distance jumps');
+    kind.options[3].textContent=tr('团簇出现与消失','Cluster appearance and loss');
+    clock.options[1].textContent=tr('文件物理时间（fs）','Source time (fs)');
+    innerField.firstElementChild.textContent=tr('进入接触 ≤（Å）','Enter ≤ (Å)');
+    outerField.firstElementChild.textContent=tr('退出接触 ≥（Å）','Exit ≥ (Å)');
+    jumpField.firstElementChild.textContent=tr('相邻帧 |Δd| ≥（Å）','Adjacent |Δd| ≥ (Å)');
+    cutoffField.firstElementChild.textContent=tr('接触截断 ≤（Å）','Contact cutoff ≤ (Å)');
+    minimumField.firstElementChild.textContent=tr('最小团簇原子数','Minimum cluster size');
+    dwellUnit.textContent=clock.value==='frame' ? tr('帧间隔','Frame intervals') : 'fs';
+    gapField.firstElementChild.textContent=tr('超过此间隔分段（fs，可选）','Split above gap (fs, optional)');
+    explanation.textContent=(cluster ? tr('选择 2–256 个 ID。按接触连通分组，成员变化也记录；曲线为最大连通分量原子数，含孤立原子。','Select 2–256 IDs. Components use distance contacts. Membership changes count; the curve shows the largest component size, including isolated atoms.') :
+      mode==='jump' ? tr('选择两个 ID。相邻帧距离突变后，相对突变前的距离须在同方向持续达到阈值。','Choose two IDs. After a jump the distance must stay beyond the threshold in the same direction relative to the pre-jump value.') :
+      coord ? tr('选择一个中心 ID。统计截断内的邻居（含周期像），标出持续的配位数变化。','Choose one central ID. Count neighbors within the cutoff, including periodic images, and mark persistent changes.') :
+      mode==='distance' ? tr('选择两个 ID。进入距离须小于退出距离。','Choose two IDs. Entry distance must be below exit distance.') : '')+
+      tr(' 仅为已采样帧的几何判据，不判定化学成键。',' Sampled geometry only, not evidence of chemical bonding.');
   }
   function controls() {
     run.disabled=busy || available()<2;stop.disabled=!controller;
     runs.disabled=busy;
+    for (const b of nearby.children) if (b.tagName==='BUTTON') b.disabled=busy;
     jump.disabled=events.disabled=busy || !current?.events.length;
     frames.disabled=jump.disabled || !saveFrames;
     dat.disabled=busy || !current || !save;resultTools.hidden=!current;
   }
   function clear() {
     controller?.abort(Error('分析设置已更改。'));
-    results=segments=current=active=undefined;canvas.hidden=true;drawing=undefined;location.textContent='';status.textContent='';controls();
+    results=segments=current=active=undefined;canvas.hidden=true;drawing=undefined;location.textContent='';status.textContent='';nearby.replaceChildren();nearby.hidden=true;controls();
   }
   function followFrame() {
     if (!results) return;
@@ -77,12 +128,13 @@ export function mountTrajectoryEvents({doc,el,button,field,input,choices,help,fr
     if (current!==segment) {
       current=segment;runs.value=String(current.id);
       events.replaceChildren(...current.events.map((item,i)=>Object.assign(el('option','',
-        text(item.kind)+' · '+tr('第 '+(item.start.index+1)+' 帧','Frame '+(item.start.index+1))),{value:String(i)})));
+        eventLabel(item,tr,text).slice(0,100)+' · '+tr('第 '+(item.start.index+1)+' 帧','Frame '+(item.start.index+1))),{value:String(i)})));
       controls();
     }
     active=row;
     const matches=active?.event && current.events.findIndex(item=>item.start===active);
     if (Number.isInteger(matches) && matches>=0) events.value=String(matches);
+    showNearby();
     location.textContent=(segments.length>1 ? tr('当前段 ','Segment ')+current.id+' · '+tr('仅导出本段','Exports this segment only')+' · ' : '')+
       (active ? tr('原始帧 ','Source frame ')+(active.index+1)+
         (Number.isSafeInteger(active.step) ? tr(' · 步号 ',' · Step ')+active.step : '')+
@@ -106,6 +158,8 @@ export function mountTrajectoryEvents({doc,el,button,field,input,choices,help,fr
       if (end>=available()) throw Error('结束帧尚未索引。');
       const computed=await trajectoryEvents(read,{start,end,kind:kind.value,ids:ids.value.trim().split(/[\s,，]+/).filter(Boolean),
         clock:clock.value,dt:dt.valueAsNumber,near:near.valueAsNumber,far:far.valueAsNumber,dwell:dwell.valueAsNumber,
+        jump:jumpSize.valueAsNumber,minimum:minimum.valueAsNumber,
+        maxGap:clock.value!=='frame' && (maxGap.value || maxGap.validity.badInput) ? maxGap.valueAsNumber : undefined,
         cutoff:cutoff.valueAsNumber,element:element.value.trim(),periodic:periodic.checked,assumeOrder:assume.checked},
       {signal,segments:(await scanInput(signal,()=>getSegments?.()))??[],onProgress:(n,total)=>{progress.max=total;progress.value=n;}});
       if (disposed || signal.aborted) return;
@@ -118,7 +172,7 @@ export function mountTrajectoryEvents({doc,el,button,field,input,choices,help,fr
       canvas.hidden=false;followFrame();
       status.textContent=results.rows.length+' 帧 · '+results.events.length+' 个候选事件'+
         (kind.value==='transfer' ? ' · 蓝色为供体–H，橙色为受体–H' : '')+'。事件结构用 XYZ 保存。';
-    } catch(error) {if (!disposed) status.textContent=error.message;}
+    } catch(error) {if (!disposed) status.textContent=translateEventError(error.message);}
     finally {controller=undefined;progress.hidden=true;busy=false;if (!disposed) controls();}
   }
   async function act(fn) {
@@ -132,9 +186,29 @@ export function mountTrajectoryEvents({doc,el,button,field,input,choices,help,fr
     const row=nearestEventRow(current.rows,at);
     if (row) void act(()=>seek(row.index));
   },()=>{},()=>{});
-  for (const node of [kind,ids,first,last,clock,dt,periodic,assume,near,far,dwell,cutoff,element])
+  function translateEventError(message) {
+    const translations={
+      '团簇分析需选择 2–256 个原子；最小团簇原子数应在 2 与选中数量之间。':'Choose 2–256 IDs and a minimum size from 2 to the number selected.',
+      '团簇搜索超过 500 万对，请减少选中原子或缩小帧范围。':'Over 5 million pairs. Select fewer IDs or a shorter frame range.',
+      '距离突变阈值必须大于零。':'Enter a positive distance jump.',
+      '最短持续量必须为非负数。':'Minimum dwell must be non-negative.',
+      '最大采样间隔须为正的物理时间。':'Enter a positive sampling gap in fs.',
+      '距离无效。':'Invalid distance.', '原子 ID 重复。':'Duplicate atom ID.',
+      '请给出正的成键距离、较大的断键距离和有效的最短持续时间。':'Choose a positive entry distance, a larger exit distance, and nonnegative dwell.'
+    };
+    const missing=/^第 (\d+) 帧没有所选时间信息。$/.exec(message);
+    if (missing) return tr(message,'No selected clock available for frame '+missing[1]+'.');
+    if (message==='请给出正的成键距离、较大的断键距离和有效的最短持续时间。')
+      return tr('请输入正的接触距离、更大的退出距离和非负的最短持续量。',translations[message]);
+    return tr(message,translations[message]??text(message));
+  }
+  for (const node of [kind,ids,first,last,clock,dt,periodic,assume,near,far,dwell,cutoff,element,minimum,jumpSize,maxGap]) {
+    node.addEventListener('input',clear);
     node.addEventListener('change',()=>{clear();options();});
+  }
+  function localize() {options();if(results) {current=undefined;followFrame();}}
+  win.addEventListener('rdt-language-change',localize);
   panel.addEventListener('toggle',()=>{controls();draw();});
   options();controls();
-  return {panel,update(){followFrame();controls();},invalidate:clear,dispose(){disposed=true;controller?.abort();observer.disconnect();}};
+  return {panel,update(){followFrame();controls();},invalidate:clear,dispose(){win.removeEventListener('rdt-language-change',localize);disposed=true;controller?.abort();observer.disconnect();}};
 }

@@ -109,10 +109,48 @@ function evidence(row,key){
     return {row,metric,formula,p,issues,fields};
 }
 
+// A plot group only checks the overlay rules. Display exact *reported*
+// conditions separately: e.g. equal volumes are not equal lattice shapes,
+// and a converged outcome does not identify the threshold used.
+export function caseConditions(row,key){
+    const raw=row.metrics?.[key],volume=row.metrics?.volume,cell=row.finalCell;
+    const limit=row.mode==='relaxation',vasp=row.engine==='VASP';
+    const energy=row.metrics?.energy;
+    const basis=energy?.basis ?? (row.engine==='LAMMPS'?row.normalization:
+        ['VASP','CP2K'].includes(row.engine) && energy?'total':undefined);
+    const unit=known(raw?.unit) && known(raw?.quantity)?raw.quantity+' ['+raw.unit+']':undefined;
+    const shape=cell && cell.values.join(', ')+' ('+cell.unit+', °)';
+    const volumeLabel=positive(volume?.value) && known(volume.unit)?
+        volume.quantity+'='+volume.value+' '+volume.unit:
+        positive(row.phaseData?.volume)?'V='+row.phaseData.volume+' Å³':undefined;
+    const convergence=vasp?{EDIFF:row.phaseData?.ediff,NELM:row.nelm,...(limit?{EDIFFG:row.ediffg}:{})}:{};
+    const fields={
+        unit:{raw:unit,complete:!!comparisonMetric(row,key)},
+        basis:{energy:basis,complete:['total','per-atom'].includes(basis) && (!energy || !!comparisonMetric(row,'energy'))},
+        cell:{shape,volume:volumeLabel,complete:!!shape},
+        convergence:{...convergence,SCF:row.scf,optimization:row.optimization,
+            complete:vasp && positive(convergence.EDIFF) && positive(convergence.NELM) &&
+                row.scf==='converged' && (!limit || finite(row.ediffg) && row.optimization==='converged')}
+    };
+    return fields;
+}
+
+export function reviewConditions(fields,reference){
+    const differences=[],missing=[];
+    for(const [name,values] of Object.entries(fields)){
+        const base=reference[name];
+        if(!base.complete || !values.complete)missing.push(name);
+        if(Object.keys(values).some(k=>k!=='complete' && values[k]!=null && base[k]!=null &&
+            base[k]!=='unknown' && values[k]!=='unknown' && base[k]!==values[k]))differences.push(name);
+    }
+    return {differences,missing};
+}
+
 export function groupComparisons(rows,key){
     const entries=new Map(),groups=[],buckets=new Map();
     for(const row of rows){
         const item=evidence(row,key);
+        item.conditions=caseConditions(row,key);
         entries.set(row,item);
         if(item.issues.length)continue;
         const signature=JSON.stringify(item.fields);
@@ -129,7 +167,9 @@ export function groupComparisons(rows,key){
             group.rows.push(item.row);group.max=item.p.value;item.group=group;
         }
     }
-    return {entries,groups};
+    const reference=rows.find(r=>r.metrics?.[key]) ?? rows[0];
+    for(const item of entries.values())item.review=reviewConditions(item.conditions,entries.get(reference).conditions);
+    return {entries,groups,reference};
 }
 
 export function groupDifferences(item,group){

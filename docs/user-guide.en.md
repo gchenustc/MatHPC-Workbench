@@ -21,6 +21,19 @@ This guide covers **MatHPC Workbench 2.5.8**. See [Installation and updates](#up
 
 ![First launch with local files, case folders and server setup](images/231-welcome-en.png)
 
+<a name="local-workflow-8"></a>
+
+### Extended local workflows (unreleased)
+
+These desktop enhancements do not change the public release version. Start from the existing Structure, Analysis, Case or Local/Files tool that you already use.
+
+- **Surface and appearance.** Compare terminations by layers, vacuum on each side, and exposed elements before choosing one to build. The comparison is geometric, not a stability ranking. Compare material appearances at the same camera and representation without changing the working structure. There are 12 selectable finishes, including soft matte and outline illustration.
+- **Trajectory and fitting.** Timeline events use geometric thresholds and a persistence rule; distances and connected components are not chemical bond assignments. Align two trajectories using explicit physical-time information when available, without automatically interpolating across missing frames. RDF segmented comparisons describe within-trajectory variation, not uncertainty from independent replicates. MSD window comparisons report the slope, sample count and residual for each selected range without choosing a preferred fit.
+  For exact physical-time matching, use up to 8,192 indexed frames per trajectory. The tool reports unmatched frames and does not join a clock across a restart. For a geometric connected-component event, select 2–256 tracked atom IDs; oversized pair scans are refused rather than sampled silently. RDF requires enough valid frames in each third to report variation; the same full-trajectory reference cutoff is used across thirds. A manual MSD fit window needs at least three distinct times; compare A and B, and optionally C.
+- **Charge and powder diffraction.** Match Bader and Mulliken entries to geometry using declared site identities. The charge definition and coverage matter; a difference between final-state charge partitions is not an electron-transfer measurement. Overlay up to six raw measured or captured simulated XRD traces (100,000 samples in total). The original arrays are kept separate from display normalization and manual shifts. Peak offsets are comparisons, not automatic identification or refinement.
+- **Case and remote workflows.** Check whether units, normalization, cell and convergence information support comparing outcomes. Modification times are evidence of possible staleness, not proof of which input produced a result. Inspect restart segments for resets, overlaps and gaps before choosing to join them (2–64 selected runs, up to 200,000 total rows). Align reported units and quantities; unresolved conflicts block export. The ordinary open action for a large supported remote log shows a tail of about 64 KiB, its byte range and the last refresh time. Choose Analyze full log or a dedicated case analysis entry for a complete read within the existing safety limits. A failed-only retry is separate from ordinary continuation and keeps completed items out of the retry selection.
+- **Figure layout.** Use the existing Figure layout to assemble labeled panels, set a common font and share limits only between like axes and units. Choose **Match order by first appearance** to align legend order by identical displayed names without changing curves or colors. The pre-export review lists out-of-range samples/error bars and shortened text. Intentional clipping requires confirmation before exporting.
+
 <a name="local-workflow-7"></a>
 
 ### Local desktop improvements (unreleased)

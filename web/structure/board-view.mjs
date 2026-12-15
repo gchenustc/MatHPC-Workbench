@@ -60,7 +60,8 @@ export function openBoard(doc,parent,source,save){
     const stage=el('section','fb-stage'),rail=el('aside','fb-rail'),view=el('div','fb-paper');
     const img=ref(el('img'),'board-image');img.alt=tr('组合图预览','Layout preview');img.draggable=false;
     const meta=note(''),tabs=el('div','fb-tabs');
-    view.append(img);stage.append(tabs,view,problem,meta,status);main.append(stage,rail);
+    const checks=ref(el('div','rs-note'),'board-preflight');checks.setAttribute('role','status');checks.hidden=true;
+    view.append(img);stage.append(tabs,view,problem,checks,meta,status);main.append(stage,rail);
     let board=blankBoard(),index=0,revision,rendered,url,frozen=true,pending,arm=false,timer,version=0;
     const readers=new WeakMap();
     const capture=()=>{
@@ -74,6 +75,9 @@ export function openBoard(doc,parent,source,save){
         font:select('board-font',plotFonts.map(x=>[x,x])),size:num('size',20,8,80),width:num('width',1024,400,5000),height:num('height',740,400,5000),
         legend:select('board-legend',[['top',tr('顶部','Top')],['bottom',tr('底部','Bottom')],['upper-left',tr('图内左上','Inside left')],
             ['upper-right',tr('图内右上','Inside right')],['none',tr('隐藏','None')]]),
+        legendOrder:select('board-legend-order',[
+            ['panel',tr('各子图原顺序','Keep each panel’s order')],
+            ['shared',tr('按首次出现统一顺序','Match order by first appearance')]]),
         labels:select('board-labels',[['abc','(a) (b) (c)'],['123','(1) (2) (3)'],['none',tr('无','None')]]),
         ...Object.fromEntries(['shareX','shareY','grid','transparent','notes'].map(k=>[k,input('checkbox','board-'+k)]))
     };
@@ -102,6 +106,9 @@ export function openBoard(doc,parent,source,save){
         row(field(tr('单图宽 px','Panel width'),controls.width),field(tr('单图高 px','Panel height'),controls.height)),
         row(field(tr('字体','Font'),controls.font),field(tr('字号','Size'),controls.size)),
         row(field(tr('图例','Legends'),controls.legend),field(tr('网格','Grid'),controls.grid),field(tr('注释','Notes'),controls.notes)),
+        field(tr('图例顺序','Legend order'),controls.legendOrder),
+        note(tr('图例按相同名称排序，不改变曲线、颜色或数据。共享坐标需要相同的轴标签和单位，不做单位换算。',
+            'Matching series names use a consistent legend order. Curves, colors and data are unchanged. Shared axes require matching labels and units; values are not converted.')),
         row(field(tr('共用 X','Share X'),controls.shareX),field(tr('共用 Y','Share Y'),controls.shareY),field(tr('透明','Transparent'),controls.transparent)));
     const choose=select('board-curve',[]),point=num('point',1,1,1),values=ref(note(''),'board-values');
     const auto=btn(tr('读取对应结构','Read linked structure'),'board-auto',loadFrame);
@@ -120,6 +127,30 @@ export function openBoard(doc,parent,source,save){
         frozen=on;rail.inert=on;tabs.inert=on;store.disabled=on||revision===undefined;erase.disabled=store.disabled;
         exportBtn.disabled=on||!save||!rendered;
     }
+    function showPreflight(items=[]) {
+        checks.replaceChildren();
+        checks.hidden=!items.length;
+        if(!items.length)return;
+        const groups=new Map();
+        for(const {panel:idx,code,count} of items) {
+            const row=groups.get(idx)??[];
+            groups.set(idx,row);
+            const help={
+                samples:()=>tr(count+' 个样本超出坐标范围',count+' samples outside the displayed limits'),
+                bars:()=>tr(count+' 个误差棒超出坐标范围',count+' error bars outside the displayed limits'),
+                title:()=>tr('标题缩略','title shortened'),
+                xLabel:()=>tr('X 轴标签缩略','X-axis label shortened'),
+                yLabel:()=>tr('Y 轴标签缩略','Y-axis label shortened'),
+                legend:()=>tr(count+' 条图例文字缩略',count+' legend entries shortened'),
+                note:()=>tr('注释缩略','note shortened')
+            };
+            if(help[code]) row.push(help[code]());
+        }
+        checks.append(el('strong','',tr('导出前检查','Export preflight')));
+        const list=el('ul');
+        for(const [idx,row] of groups) list.append(el('li','',tr('子图 ','Panel ')+(idx+1)+': '+row.join('; ')));
+        checks.append(list);
+    }
     function schedule(){
         win.clearTimeout(timer);rendered=undefined;exportBtn.disabled=true;
         setNote(status,'');timer=win.setTimeout(draw,100);
@@ -127,10 +158,11 @@ export function openBoard(doc,parent,source,save){
     function draw(){
         win.clearTimeout(timer);
         rendered=undefined;exportBtn.disabled=true;
-        if(url)URL.revokeObjectURL(url);url=undefined;img.hidden=true;meta.textContent='';
+        if(url)URL.revokeObjectURL(url);url=undefined;img.hidden=true;meta.textContent='';showPreflight();
         try{
             if(!current()){setNote(problem,tr('添加一张图开始排版。','Add a panel to start.'));return;}
             rendered=composeBoard(board,{preview:true});
+            showPreflight(rendered.preflight);
             url=URL.createObjectURL(new Blob([rendered.svg],{type:'image/svg+xml;charset=utf-8'}));
             img.src=url;img.hidden=false;exportBtn.disabled=frozen||!save;
             meta.textContent=rendered.width+' × '+rendered.height+' px · '+board.panels.length+' / '+gridCount(settings.layout)+
@@ -323,7 +355,8 @@ export function openBoard(doc,parent,source,save){
     async function exportBoard(){
         busy(true);
         try{
-            const {svg,width,height}=composeBoard(board);
+            const {svg,width,height,preflight}=composeBoard(board);
+            if (preflight.some(({code})=>code==='samples'||code==='bars') && !win.confirm(tr('部分数值或误差棒超出当前坐标范围。保留此范围并导出？','Some samples or error bars are outside the displayed limits. Export with these limits?'))) return;
             const data=await makeFigure({renderSvg:()=>svg},{format:format.value,width,height},doc);
             if(signal.aborted)return;
             const saved=await save({...data,kind:'figure-layout'});

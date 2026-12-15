@@ -93,7 +93,7 @@ export function publicationRange(model,raw={}) {
     if (xmin>highX || xmax<lowX || ymin>highY || ymax<lowY) fail('outside');
     return {curves,xmin,xmax,ymin,ymax};
 }
-export function publicationSvg(model,raw={},onGeometry) {
+export function publicationSvg(model,raw={},onGeometry,options={}) {
     const cfg=plotSettings(raw);
     const {width,height,size:f,font,lineWidth,legend}=cfg;
     const {title='',note='',xLabel='',yLabel='',guides=[],regions=[]}=model;
@@ -120,6 +120,25 @@ export function publicationSvg(model,raw={},onGeometry) {
         ...(inside?{legendBox:{x:legendX,y:legendY,w:col,h:legendH}}:{})});
     if (yt.length>1 && py(yt[0].value)-py(yt[1].value)<1.15*f ||
         xt.some((t,i)=>i && px(t.value)-px(xt[i-1].value)<(measure(t.label,f)+measure(xt[i-1].label,f))/2+f*.36)) fail('ticks');
+    const report=options.warning;
+    const display=(kind,s,space,size)=>{
+        const visible=fit(s,space,size);
+        if (report && visible!==String(s??'')) report(kind);
+        return visible;
+    };
+    if (report) {
+        let samples=0,bars=0;
+        for (const c of curves) for (let i=0;i<c.x.length;i++) {
+            const x=c.x[i],y=c.y[i];
+            if (!Number.isFinite(x)||!Number.isFinite(y)) continue;
+            if (x<xmin||x>xmax||y<ymin||y>ymax) {samples++;continue;}
+            if (!c.errors || i%Math.max(1,c.errors.stride||1)) continue;
+            const [xa,xb]=c.errors.x?extents(c,'x',i):[x,x], [ya,yb]=c.errors.y?extents(c,'y',i):[y,y];
+            if (xa<xmin||xb>xmax||ya<ymin||yb>ymax) bars++;
+        }
+        if(samples) report('samples',samples);
+        if(bars) report('bars',bars);
+    }
     const label=(s,x,y,a='middle',attr='')=>'<text x="'+x+'" y="'+y+'" text-anchor="'+a+'" '+attr+'>'+escapeXml(s)+'</text>';
     const ink='#18283e';
     const svg=['<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'">',
@@ -127,7 +146,7 @@ export function publicationSvg(model,raw={},onGeometry) {
         cfg.transparent ? '' : '<rect width="100%" height="100%" fill="white"/>',
         '<defs><clipPath id="plot"><rect x="'+left+'" y="'+top+'" width="'+w+'" height="'+h+'"/></clipPath></defs>',
         '<g font-family="'+font+',Microsoft YaHei,sans-serif" font-size="'+f+'" fill="'+ink+'">'];
-    if (title) svg.push(label(fit(title,width-f*2,1.3*f),width/2,1.55*f,'middle','font-size="'+(f*1.3)+'" font-weight="bold"'));
+    if (title) svg.push(label(display('title',title,width-f*2,1.3*f),width/2,1.55*f,'middle','font-size="'+(f*1.3)+'" font-weight="bold"'));
     for (const t of yt) {
         const y=py(t.value);
         if (cfg.grid) svg.push('<path stroke="#dae1ea" d="M'+left+' '+y+'h'+w+'"/>');
@@ -139,8 +158,8 @@ export function publicationSvg(model,raw={},onGeometry) {
         svg.push('<path stroke="'+ink+'" d="M'+x+' '+(top+h)+'v'+f*.3+'"/>',label(t.label,x,top+h+f*1.43));
     }
     svg.push('<rect x="'+left+'" y="'+top+'" width="'+w+'" height="'+h+'" fill="none" stroke="'+ink+'" stroke-width="1.4"/>',
-        label(fit(xLabel,w,f),left+w/2,top+h+f*2.97),
-        label(fit(yLabel,h,f),f*1.22,top+h/2,'middle','transform="rotate(-90 '+f*1.22+' '+(top+h/2)+')"'),
+        label(display('xLabel',xLabel,w,f),left+w/2,top+h+f*2.97),
+        label(display('yLabel',yLabel,h,f),f*1.22,top+h/2,'middle','transform="rotate(-90 '+f*1.22+' '+(top+h/2)+')"'),
         '<g clip-path="url(#plot)">');
     for (const r of regions) if (Number.isFinite(r.lo) && Number.isFinite(r.hi) && r.hi>r.lo) {
         svg.push('<rect x="'+px(r.lo)+'" y="'+top+'" width="'+(px(r.hi)-px(r.lo))+'" height="'+h+'" fill="'+(hex(r.color) ? r.color : '#498ba5')+'" fill-opacity=".13"/>');
@@ -157,17 +176,24 @@ export function publicationSvg(model,raw={},onGeometry) {
     if (legend!=='none') {
         const origin=legendY,start=legendX;
         if (inside) svg.push('<rect x="'+start+'" y="'+origin+'" width="'+col+'" height="'+legendH+'" fill="white" fill-opacity=".89" rx="4"/>');
-        curves.forEach((c,i)=>{
-            const x=start+col*(i%columns)+f*.38,y=origin+(1+Math.floor(i/columns)*1.46)*f;
+        // The board can provide an order for legend entries only. Curve order,
+        // colors, inset references and numerical samples remain untouched.
+        const defaultOrder=curves.map((_,i)=>i);
+        const requested=options.legendIndices;
+        const legendIndices=Array.isArray(requested) && requested.length===curves.length &&
+            new Set(requested).size===curves.length && requested.every(i=>Number.isInteger(i)&&i>=0&&i<curves.length)
+            ? requested : defaultOrder;
+        legendIndices.forEach((i,slot)=>{
+            const c=curves[i], x=start+col*(slot%columns)+f*.38,y=origin+(1+Math.floor(slot/columns)*1.46)*f;
             if(!c.pointsOnly)svg.push('<path d="M'+x+' '+(y-f*.3)+'h'+f*1.9+'" stroke="'+color(c,i)+'" stroke-width="'+lineWidth+'"'+(c.dash ? ' stroke-dasharray="7 5"' : '')+'/>');
-                svg.push(label(fit(c.label,col-3.1*f,f),x+f*2.4,y,'start'));
+                svg.push(label(display('legend',c.label,col-3.1*f,f),x+f*2.4,y,'start'));
             const center=x+.95*f,mid=y-.3*f,r=f*.42;
             if(c.errors?.y)svg.push('<path d="M'+center+' '+(mid-r)+'v'+r*2+' M'+(center-r/2)+' '+(mid-r)+'h'+r+' M'+(center-r/2)+' '+(mid+r)+'h'+r+'" stroke="'+color(c,i)+'" stroke-width="'+Math.max(.7,lineWidth*.7)+'"/>');
             if(c.errors?.x)svg.push('<path d="M'+(center-r)+' '+(mid-r/2)+'v'+r+' M'+(center+r)+' '+(mid-r/2)+'v'+r+'" stroke="'+color(c,i)+'" stroke-width="'+Math.max(.7,lineWidth*.7)+'"/>');
             if(c.markers||c.pointsOnly)svg.push('<circle cx="'+center+'" cy="'+mid+'" r="'+Math.max(2,f*.16)+'" fill="'+color(c,i)+'"/>');
         });
     }
-    if (note) svg.push(label(fit(note,width-2*f,f*.86),width/2,height-.6*f,'middle','font-size="'+f*.86+'" fill="#50667e"'));
+    if (note) svg.push(label(display('note',note,width-2*f,f*.86),width/2,height-.6*f,'middle','font-size="'+f*.86+'" fill="#50667e"'));
     svg.push('</g></svg>');
     return svg.join('');
 }

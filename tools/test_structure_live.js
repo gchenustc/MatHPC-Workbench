@@ -363,7 +363,10 @@ function fixture() {
                         }
                         const body=files.get(args.path) || '';
                         const size=Buffer.byteLength(body);
-                        value={text:body,size,offset:0,length:size,modified:1700000000000};
+                        // The synthetic OUTCAR is ASCII and may exceed 2 MiB.
+                        // Match the bounded initial reader without indexing it.
+                        const offset=args.path===outcarPath&&args.position==='end'?Math.max(0,size-65536):0;
+                        value={text:body.slice(offset),size,offset,length:size-offset,modified:1700000000000};
                         break;
                     }
                     case 'uploadPlan': value={existing:args.names.filter(name=>files.has(path.posix.join(args.dir,name)))}; break;
@@ -753,6 +756,7 @@ async function exercise(cdp, f) {
             tabs.every(tab=>tab.width>0 && tab.left>=tools.left && tab.right<=tools.right+1 && tab.bottom<innerHeight-100);
     })()`;
 
+    if (process.env.RDT_TRAJECTORY_MILESTONES_ONLY==='1') return require('./trajectory-milestones-live.cjs')({cdp,wait,assert,click,set,button});
     if (process.env.RDT_ENTRY_REFRESH_ONLY==='1') return require('./entry-refresh-live.cjs')({cdp,wait,assert,f,clickText});
     if (process.env.RDT_DIRECTORY_SEARCH_ONLY==='1') return require('./directory-search-live.cjs')({cdp,wait,assert,click,sid,screenshot});
     if (process.env.RDT_SELECTION_BOX_HISTORY_ONLY==='1') return require('./selection-box-history-live.cjs')({cdp,wait,nav,assert,button,click,field});
@@ -4343,6 +4347,10 @@ async function exercise(cdp, f) {
     f.files.set(linkPath,linkedXdatcar);
     await cdp.eval(`loadDir(${q(sid)},${q(root)},false,true)`);
     await listing();
+    await cdp.eval(`openFile(${q(sid)},${q(outcarPath)})`);
+    await wait('ordinary remote OUTCAR opens a bounded preview before analysis',
+        '!!document.querySelector("#analysisBtn")&&readState.length===65536&&readState.offset+readState.length===readState.size&&readState.offset>0');
+    await click('#readerBack');await listing();
     f.deferTail();
     const vbutton = label => clickText('.vout button',label);
     const vfield = label => `([...document.querySelectorAll('.vout label')].find(n=>n.firstElementChild?.textContent===${q(label)})?.control)`;
@@ -6012,8 +6020,8 @@ async function exercise(cdp, f) {
         title.parentElement.open=true;title.closest(".swb-tool-group").open=true;})()`);
     await set('原子 ID（按顺序）','1 2');
     await button('分析轨迹');
-    await wait('sustained rupture appears on the workbench trajectory',
-        '[...document.querySelectorAll(".swb select option")].some(node=>node.textContent.includes("断键候选 · 第 3 帧"))');
+    await wait('sustained contact loss appears on the workbench trajectory',
+        '[...document.querySelectorAll(".swb select option")].some(node=>node.textContent.includes("退出接触 · 第 3 帧"))');
     await screenshot('77-events', null, true);
     await button('导出事件和曲线 DAT');
     await wait('event and curve table exported','window.fixture.saves.at(-1)?.name.endsWith("-trajectory-events.dat")');

@@ -1,4 +1,5 @@
 import {paintChart,bindCurveReadout,curveLegend,seriesColor} from './msd-panel.mjs';
+import {rdfThirds,rdfSegmentStats,rdfWindowNotes,withWindowNotes,comparisonTable} from './analysis-windows.mjs';
 import {researchUI} from './research-ui.mjs';
 import {mountFigureExport} from './analysis-figure.mjs';
 import {rdfRecord,analysisNote,withAnalysisNote,analysisReceipt,displayReceipt} from './analysis-record.mjs';
@@ -29,7 +30,18 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
     const cutoff = input('number',{min:0,step:'any',required:true,value:'3'});
     const mode = choices(Object.entries(modes));
     const windows = Object.assign(el('textarea'),{rows:2,maxLength:230,placeholder:'升温: 1-50\n平衡: 51-100'});
-    const settingsFields = {start,end,stride,pairs,...(lammps && {basis,typePairs}),range,bins,cutoff,mode,windows};
+    const thirds=input('checkbox');
+    thirds.dataset.rs='rdf-thirds';
+    const thirdsField=field('全程与前、中、后段对照',thirds);
+    const thirdPreview=el('p','swb-hint');
+    thirdsField.dataset.rdtVerbatim=thirdPreview.dataset.rdtVerbatim='';
+    const phases=()=>[tr('全程','Overall'),tr('前段','Early'),tr('中段','Middle'),tr('后段','Late')];
+    // Stable identifiers keep selections and DAT headers independent of UI language.
+    const phaseIds=['Overall','Early','Middle','Late'];
+    const sampledThirds=()=>rdfThirds(start.valueAsNumber-1,end.valueAsNumber-1,stride.valueAsNumber,phaseIds);
+    const tooShort=()=>tr('样本不足：三分段至少需要 3 个采样帧。请减小采样间隔或取消分段。',
+        'Insufficient samples: thirds require at least 3 sampled frames. Reduce the stride or turn off thirds.');
+    const settingsFields = {start,end,stride,pairs,...(lammps && {basis,typePairs}),range,bins,cutoff,mode,windows,thirds};
     const frameFields = el('div','swb-toolbar');
     frameFields.append(field('RDF 起始帧',start),field('RDF 结束帧',end),field('采样间隔 (帧)',stride,'每隔指定帧数取一帧。'));
     const controls = el('div','swb-toolbar');
@@ -80,14 +92,21 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
     const requestInfo=el('p','swb-hint swb-analysis-source');
     function requestCaption() {
         const source=originalLabel?.() ?? '原始轨迹';
-        const frameRange=windows.value.trim() ? '采用指定的帧区间' : `第 ${start.value || '—'}–${end.value || '—'} 帧`;
+        windows.disabled=thirds.checked;
+        thirdPreview.hidden=!thirds.checked;
+        if (thirds.checked) {
+            const parts=sampledThirds();
+            thirdPreview.textContent=(parts ? parts.slice(1).map((w,i)=>phases()[i+1]+' '+(w.start+1)+'–'+(w.end+1)).join(' · ') : tooShort())+
+                (windows.value.trim() ? tr(' · 暂不使用手填区间',' · Custom windows paused') : '');
+        }
+        const frameRange=!thirds.checked && windows.value.trim() ? '采用指定的帧区间' : `第 ${start.value || '—'}–${end.value || '—'} 帧`;
         const basisField=basis?.value==='type' ? typePairs : pairs;
         const chosenPairs=basisField.value.trim() || '请填写原子对';
         const unit=frame?.()?.units==='angstrom' ? 'Å' : '原始长度单位';
         const caption=[source,frameRange,chosenPairs,unit].join(' · ');
         if (requestInfo.dataset.caption!==caption) {requestInfo.textContent=caption;requestInfo.dataset.caption=caption;}
     }
-    form.append(actions,frameFields,controls,helpers,radiusHint,requestInfo,advancedControls(el,windowField));
+    form.append(actions,frameFields,controls,helpers,radiusHint,thirdsField,thirdPreview,requestInfo,advancedControls(el,windowField));
     form.addEventListener('input',requestCaption);
     form.addEventListener('change',requestCaption);
     range.addEventListener('input',refreshRadius);
@@ -104,6 +123,47 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
     const conditions = el('p','swb-hint'), readings = el('p','swb-hint swb-msd-readout');
     const contextStatus = el('p','swb-result-context'), chartContext = el('p','swb-result-context');
     const summary = el('div','swb-fit-result');
+    const comparison=el('div');
+    comparison.dataset.rs='rdf-segment-stats';
+    comparison.dataset.rdtVerbatim='';
+    comparison.hidden=true;
+    let comparing=false;
+    const seriesLabel=row=>comparing ? phases()[phaseIds.indexOf(row.window)]+row.label.slice(row.window.length) : row.label;
+    function renderLabels() {
+        const previous=shellCurve.value;
+        shellCurve.replaceChildren(...result.series.map(row=>{
+            const option=el('option','',seriesLabel(row)); option.value=row.label; return option;
+        }));
+        if (result.series.some(row=>row.label===previous)) shellCurve.value=previous;
+        legend.replaceChildren(...curveLegend({el,input,field},result.series.map(row=>({key:row.label,label:seriesLabel(row)})),selected,repaint));
+        summary.replaceChildren(...result.series.map(row=>el('p','',seriesLabel(row)+' · '+tr('平均配位数 ','Mean CN ')+row.average.toPrecision(4)+
+            ' · '+row.centers+tr(' 个中心样本 · 截断 ',' centers · Cutoff ')+result.cutoff+' '+result.units)));
+    }
+    function renderComparison() {
+        comparison.hidden=!comparing;
+        comparison.replaceChildren();
+        if (!comparing) return;
+        const note=value=>el('p','swb-hint',value);
+        comparison.append(note(tr('n 为分布/配位有效帧数。段间极差仅描述波动，不是独立样本误差。',
+            'n counts valid distribution/CN frames. Segment spans describe variation, not independent-sample errors.')));
+        for (const row of result.series) {
+            if (row.window!==result.windows[0].name) continue;
+            const stats=rdfSegmentStats(result,row);
+            const name=row.a+(result.basis==='type' ? ' / ' : '–')+row.b;
+            const label=stats.firstShell ? tr('第一壳配位：全程第一谷','First-shell CN: overall first minimum')
+                : result.mode==='counts' ? tr('距离计数，按设定截断','Counts at user cutoff')
+                : tr('无清晰第一谷，按设定截断','No clear first minimum; user cutoff');
+            const title=name+' · '+label+' '+number(stats.cutoff)+' '+result.units;
+            const names=phases();
+            const table=comparisonTable(el,title,[tr('分段','Phase'),'n',tr('第一峰','Peak')+' ('+result.units+')',tr('配位数','CN')],
+                stats.rows.map((part,i)=>[names[i],part.samples+'/'+part.coordSamples,
+                    part.peak==null ? '—' : number(part.peak),number(part.cn)]));
+            comparison.append(table,note(stats.enough
+                ? tr('三段配位极差 ','Segment CN span ')+number(stats.cnSpan)+(stats.peakSpan==null ? ''
+                    : tr(' · 峰位极差 ',' · Peak span ')+number(stats.peakSpan)+' '+result.units)
+                : tr('样本不足：每段至少需 2 个有效采样帧才显示极差。','Insufficient samples: spans need ≥2 valid frames per segment.')));
+        }
+    }
     const graph = choices([['rdf','径向分布'],['integral','累计配位数']]);
     const chartRadii = () => graph.value === 'integral' ? result.coordinationRadii : result.radii;
     graph.addEventListener('change',repaint);
@@ -131,11 +191,11 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
             xLabel:'距离 ('+result.units+')',yLabel:integral ? '累计配位数' : result.mode==='counts' ? '每中心的邻居数 / 箱' : 'g(r)',
             analysisRecord:true,note:analysisNote(record,integral ? {normalization:'cumulative neighbors/center · '+result.mode} : {}),guides:[{x:result.cutoff,color:'#92a0b5'},
                 {x:shell?.peak,color:'#de8134'},{x:shell?.valley,color:'#39b79e'}],
-            curves:result.series.flatMap((item,i)=>selected.has(item.label) ? [{label:item.label,color:seriesColor(i),
+            curves:result.series.flatMap((item,i)=>selected.has(item.label) ? [{label:seriesLabel(item),color:seriesColor(i),
                 x:chartRadii(),y:integral ? item.integral : item.values}] : [])};
     },saveChart);
     mountAnalysisLayout(dialog,{heading,chart:[field('图表内容',graph),plot,readings,legend,conditions,chartContext],
-        sidebar:[summary,cutoffStatus,shellStatus],footer:[dataActions,figure,exportStatus],
+        sidebar:[comparison,summary,cutoffStatus,shellStatus],footer:[dataActions,figure,exportStatus],
         controls:[shellActions],controlsName:'配位截断与峰谷参考'});
     panel.append(title,form,progress,status,retry,contextStatus,receipt,dialog);
     const win = doc.defaultView;
@@ -145,10 +205,13 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
     let record, count = 0, running = false, disposed = false, manualEnd = false, result, geometry;
     let selected = new Set(), chartSeries = [], template;
     const recipes=mountAnalysisPresets(doc,'rdf',{currentUnit,capture:()=>({fields:captureFields(settingsFields),lengthUnit:currentUnit() || '',graph:graph.value,selected:[...selected]}),
-        restore:value=>{applyFields(settingsFields,value.fields);template=value;restoreInputs();refreshRadius();}});
+        restore:value=>{applyFields(settingsFields,{thirds:false,...value.fields});template=value;restoreInputs();refreshRadius();}});
     panel.append(recipes);
     function localizeRecord() {
         recipes.refreshRecipeLanguage?.();
+        thirdsField.firstElementChild.textContent=tr('全程与前、中、后段对照','Compare overall, early, middle and late');
+        requestCaption(); renderComparison();
+        if (comparing) renderLabels();
         retry.textContent=tr('重试 RDF','Retry RDF');
         displayReceipt(receipt,record,tr);
         context.update();
@@ -204,7 +267,7 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
         const guides = [{value:result.cutoff,color:'#92a0b5'}];
         if (shell && !integral) guides.push({value:shell.peak,color:'#de8134'});
         if (shell?.valley != null && !integral) guides.push({value:shell.valley,color:'#39b79e'});
-        chartSeries = result.series.map(row=>({key:row.label,label:row.label,values:integral ? row.integral : row.values}));
+        chartSeries = result.series.map(row=>({key:row.label,label:seriesLabel(row),values:integral ? row.integral : row.values}));
         geometry = paintChart(plot,{times:chartRadii(),xMax:result.range,xLabel:'距离 ('+result.units+')',guides,
             yLabel:integral ? '累计配位数' : result.mode === 'counts' ? '每中心的邻居数 / 箱' : 'g(r)',channels:chartSeries},selected,win);
     }
@@ -230,11 +293,13 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
                 return /\s\/\s/.test(pair) ? pair.split(/\s+\/\s+/) : pair.split('/').map(label=>label.trim());
             }) : pairs.value.trim().split(/[,\uFF0C;\uFF1B\s]+/).map(pair=>pair.split(/[-–:]/)
                 .map(element=>element.charAt(0).toUpperCase()+element.slice(1).toLowerCase()));
-            const segments = windows.value.trim().split('\n').filter(line => line.trim()).map(line => {
+            const split=thirds.checked;
+            const segments = split ? sampledThirds() : windows.value.trim().split('\n').filter(line => line.trim()).map(line => {
                 const match = /^\s*([^:：]+)\s*[:：]\s*(\d+)\s*[-–]\s*(\d+)\s*$/.exec(line);
                 if (!match) throw Error('比较区间格式应为“名称: 起始帧-结束帧”。');
                 return {name:match[1].trim(),start:Number(match[2])-1,end:Number(match[3])-1};
             });
+            if (!segments) throw Error(tooShort());
             const computed = await run({start:start.valueAsNumber-1,end:end.valueAsNumber-1,stride:stride.valueAsNumber,
                 range:range.valueAsNumber,bins:bins.valueAsNumber,cutoff:cutoff.valueAsNumber,mode:mode.value,pairs:parsed,
                 basis:types ? 'type' : 'element',windows:segments},({done,total}) => {
@@ -244,6 +309,8 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
             if (disposed) return;
             if (stop.disabled) { status.textContent = '已取消计算。'+(result ? ' 保留上一次 RDF 结果。' : ''); return; }
             result = computed; completed = true;
+            comparing=split && result.windows?.length===4;
+            renderComparison();
             record=rdfRecord(source,result);
             displayReceipt(receipt,record,tr);
             succeeded=true;
@@ -252,23 +319,16 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
             selected=new Set(chosen.length ? chosen : result.series.map(row=>row.label));
             if (template?.graph==='integral' || template?.graph==='rdf') graph.value=template.graph;
             template=null;
-            const previous = shellCurve.value;
-            shellCurve.replaceChildren(...result.series.map(row => {
-                const option = el('option','',row.label); option.value = row.label; return option;
-            }));
-            if (selected.has(previous)) shellCurve.value = previous;
+            renderLabels();
             cutoffStatus.replaceChildren(el('span','','配位截断'),' '+number(result.cutoff)+' '+result.units);
-            legend.replaceChildren(...curveLegend({el,input,field},result.series.map(row=>({key:row.label,label:row.label})),selected,repaint));
             conditions.textContent = (originalLabel?.() ?? '原始轨迹')+' · 第 '+(result.start+1)+'–'+(result.end+1)+' 帧 · 每 '+result.stride+' 帧采样 · '+modes[result.mode]+
                 ' · 最大半径 '+number(result.range)+' '+result.units+' · '+result.bins+' 箱 · 截断 '+number(result.cutoff)+' '+result.units;
             if (types) conditions.textContent+=' · 按类型';
             if (record.source) conditions.prepend(Object.assign(el('span','',record.source+' · '),{dir:'auto'}));
             badge(result.series.length+' 条曲线');
             readings.textContent = '';
-            summary.replaceChildren(...result.series.map(row => el('p','',row.label+' · 平均配位数 '+row.average.toPrecision(4)+
-                ' · '+row.centers+' 个中心样本 · 截断 '+result.cutoff+' '+result.units)));
             status.textContent = result.series.length+' 条曲线 · 实际读取 '+result.uniqueFrames+' 帧'+
-                (result.total !== result.uniqueFrames ? ' · 分段样本 '+result.total+' 帧' : ''); show.hidden = false;
+                (!comparing && result.total !== result.uniqueFrames ? ' · 分段样本 '+result.total+' 帧' : ''); show.hidden = false;
         } catch (error) { if (!disposed) status.textContent = (stop.disabled ? '已取消计算。' : error.message)+
             (result ? ' 保留上一次 RDF 结果。' : ''); }
         finally {
@@ -282,13 +342,14 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
         const series = result.series.filter(row => selected.has(row.label));
         if (!series.length) { exportStatus.textContent = result.basis==='type' ? '请勾选要导出的类型对。' : '请勾选要导出的元素对。'; return; }
         try {
-            const outcome = await save(coordination ? 'coordination' : 'rdf',withAnalysisNote(rdfData({...result,series},coordination),
+            const data=withWindowNotes(rdfData({...result,series},coordination),comparing ? rdfWindowNotes(result,selected) : []);
+            const outcome = await save(coordination ? 'coordination' : 'rdf',withAnalysisNote(data,
                 analysisNote(record,coordination ? {normalization:'coordination histogram / center samples · '+result.mode} : {})));
             exportStatus.textContent = outcome?.cancelled ? '已取消导出。' : '已保存 DAT。';
         } catch (error) { exportStatus.textContent = error.message; }
     }
     function restoreInputs() {manualEnd=end.value!==String(count);syncBasis();requestCaption();}
-    return {panel,settingsFields,restore:restoreInputs,
+    return {panel,settingsFields,restore(value){thirds.checked=value===true;restoreInputs();},
         sourceChanged(note){context.sourceChanged(note); if (running) stop.click();},update(available) {
         refreshRadius();
         if (count === available) {requestCaption();return;}

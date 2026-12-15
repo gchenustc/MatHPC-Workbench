@@ -22,7 +22,7 @@ export function applyFields(fields,values) {
 const PORTABLE_RECIPE='mathpc.analysis-recipe';
 export const analysisRecipeSize=48*1024;
 const kindFields={
-    rdf:'start end stride pairs basis typePairs range bins cutoff mode windows',
+    rdf:'start end stride pairs basis typePairs range bins cutoff mode windows thirds',
     msd:'start end dt timeBasis timeStyle interval elements ids types molecules coordinates drift assumeOrder averageOrigins',
     xrd:'wavelength lower upper fwhm step'
 };

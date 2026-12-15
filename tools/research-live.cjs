@@ -62,6 +62,10 @@ module.exports=async function phaseThree({fs,path,assert,cdp,click,open,wait,scr
         await fs.mkdir(path.join(reference,dir));
         await fs.writeFile(path.join(reference,dir,file),data);
     }
+    // Hand fixture: the input was edited after the selected output.
+    const changedInput=path.join(reference,'Si-310','INCAR');
+    await fs.writeFile(changedInput,'EDIFF = 1E-7\n');
+    await fs.utimes(changedInput,new Date(),new Date(Date.now()+60000));
     const initialCalls=f.calls.length;
     await open('reference');await visible('.local-name[title="Si-300"]');
     const cases='.rs-cases',studio='.rs-studio',changes='.rs-changes',job='#jobProgress';
@@ -91,6 +95,10 @@ module.exports=async function phaseThree({fs,path,assert,cdp,click,open,wait,scr
     for (const english of [false,true]) {
         await lang(english ? 'en':'zh-CN');
         await scan();
+        assert.equal(await exec(()=>document.querySelectorAll('.rs-cases [data-rs=condition-review]').length),5);
+        const stale='.rs-cases [data-rs=case-evidence-card][data-state=older]';
+        await click(stale+' summary');
+        await assertion('newer input linked to output','document.querySelector(".rs-cases [data-rs=case-evidence-card][open]")?.innerText.includes("INCAR")',cases);
         await press(cases,'sort-energy');
         await fit(cases);
         await screenshot(english ? '201-case-summary-en':'200-case-summary',cases,true);
@@ -100,6 +108,12 @@ module.exports=async function phaseThree({fs,path,assert,cdp,click,open,wait,scr
         assert.match(dat.text,/TOTEN/);assert.match(dat.text,/energy_unit/);
         await field(cases,'all-runs',true);
         assert.equal(await exec(()=>document.querySelectorAll('.rs-cases tbody tr').length),6);
+        await field(cases,'filter','Alloy');
+        await press(cases,'case-chain');
+        await visible('.rs-restart-chain[open]');
+        assert.equal(await exec(()=>document.querySelector('.rs-restart-chain [data-rs=chain-confirm]').disabled),true);
+        await close('.rs-restart-chain');
+        await field(cases,'filter','');
         await field(cases,'all-runs',false);
         await press(cases,'plot');
         assert.match(await exec(()=>document.querySelector('.rs-cases [data-rs=notice]').textContent),/单位|units/);
@@ -156,6 +170,27 @@ module.exports=async function phaseThree({fs,path,assert,cdp,click,open,wait,scr
         }
         await close(cases);
     }
+    // Two hand-written log segments: 0,10,20 + 20,30,50. Keep one 20;
+    // mark the 30 → 50 gap, never interpolate or infer completion.
+    const log=['LAMMPS (22 Jul 2025)','units metal','dimension 3','thermo_style custom step temp pe',
+        'run 20','Step Temp PotEng','0 300 -5','10 300 -4','20 300 -3',
+        'Loop time of 1 on 1 procs for 20 steps with 2 atoms','run 30','Step Temp PotEng',
+        '20 300 -3','30 300 -2','50 300 -1','Loop time of 1 on 1 procs for 30 steps with 2 atoms',''].join('\n');
+    await fs.writeFile(path.join(reference,'Alloy','log.lammps'),log);
+    await scan();await field(cases,'filter','Alloy');await field(cases,'all-runs',true);
+    await press(cases,'case-chain');
+    const chain='.rs-restart-chain';await visible(chain+'[open]');
+    await fit(chain);
+    assert.equal(await exec(()=>document.querySelector('.rs-restart-chain [data-rs=chain-save]').disabled),true);
+    await field(chain,'chain-confirm',true);
+    await press(chain,'chain-down');
+    assert.equal(await exec(()=>document.querySelector('.rs-restart-chain [data-rs=chain-confirm]').checked),false);
+    await press(chain,'chain-down');await field(chain,'chain-confirm',true);await press(chain,'chain-save');
+    await assertion('confirmed restart projection','fixture.saves.at(-1)?.name.endsWith("restart-chain.dat")',chain);
+    const dat=await exec(()=>fixture.saves.at(-1).text);
+    assert.equal(dat.split('\n').filter(l=>l.startsWith('20\t')).length,1);
+    assert.match(dat,/50\t-1\t2\t3\t1/);
+    await close(chain);await close(cases);
     await lang('zh-CN');
     await open('SrTiO3.vasp');await visible('.swb-canvas');
     await wait('structure loaded','!document.querySelector(".swb-export .rs-changes-open, .swb .rs-changes-open")?.disabled');

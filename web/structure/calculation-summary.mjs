@@ -1,6 +1,7 @@
 import {thermoTable,metricsFor} from './evolution-thermo.mjs';
 import {phaseEvidence} from './phase-data.mjs';
-import {parseOutcar} from './vasp-output.mjs';
+import {reviewConditions} from './case-comparability.mjs';
+import {parseOutcar,cellMetrics} from './vasp-output.mjs';
 import {getAxis} from './vasp-output-series.mjs';
 import {parseCp2k} from './cp2k-output.mjs';
 import {createThermoParser,lammpsReviewEvidence} from './lammps-thermo.mjs';
@@ -98,8 +99,32 @@ function convergence(engine,run,rows) {
         /(?:energy|force) tolerance/i.test(stop) ? 'converged' : /max(imum)? (?:iter|force eval)/i.test(stop) ? 'limit' : 'unknown' : undefined};
 }
 
+// Final reported lengths/angles only. A header is not the final state of
+// a variable-cell calculation, and LAMMPS lx/ly/lz can be tilt projections.
+function finalCell(engine,run,last){
+    if(!last)return;
+    const keys=['a','b','c','alpha','beta','gamma'];
+    let source=engine==='VASP'?last.data:last,unit='Å';
+    if(engine==='VASP' && run.kind==='static' && !last.geometryCell && run.headerLattice)
+        source=cellMetrics(run.headerLattice);
+    if(engine==='LAMMPS'){
+        if(run.dimension!==3)return;
+        source={};
+        for(const key of keys){
+            const indices=run.columns.flatMap((c,i)=>c.key==='cell'+key?[i]:[]);
+            if(indices.length!==1)return;
+            const i=indices[0];
+            if(key==='a')unit=run.columns[i].unit;
+            if(!unit || run.columns[i].unit!==(key.length===1?unit:'°'))return;
+            source[key]=last.values[i];
+        }
+    }
+    const values=keys.map(k=>source[k]);
+    if(values.every((v,i)=>finite(v) && v>0 && (i<3 || v<180)))return {unit,values};
+}
+
 function comparisonMetadata(engine,run,rows){
-    if(engine==='VASP')return {electrons:run.settings.NELECT,timestep:run.settings.POTIM};
+    if(engine==='VASP')return {electrons:run.settings.NELECT,timestep:run.settings.POTIM,ediffg:run.settings.EDIFFG,nelm:run.settings.NELM};
     if(engine==='CP2K')return {species:run.meta.species,timestep:run.meta.timestep,ensemble:run.meta.ensemble};
     // The final count alone cannot certify a run with insertions/deletions.
     const i=run.columns.findIndex(c=>c.key==='atoms');
@@ -136,7 +161,7 @@ function summary(engine,run,rows,segment,trace) {
             prior=row.step;i++;
         }
         curve={x,y,gaps,byStep};
-        if(trace.locate){
+        if(trace.locate || trace.chain){
             const lines=new Float64Array(rows.length),offsets=new Float64Array(rows.length),times=new Float64Array(rows.length);
             const steps=new Float64Array(rows.length);
             const vasp=engine==='VASP'?getAxis(run,'fs',rows[0]?.step):null;
@@ -161,7 +186,7 @@ function summary(engine,run,rows,segment,trace) {
         relativeCutoffRadius:run.meta?.relativeCutoffRadius,project:run.meta?.project,version:run.meta?.version ?? run.version,
         conflictingHeader:run.conflictingHeader || run.meta?.conflictingHeader,firstStep:rows[0]?.step,mode:run.meta?.type || run.kind || last?.type || 'unknown',step:last?.step,
         count:rows.length,metrics,curve,failed:Boolean(run.failed),failureLine:run.failureLine,
-        phaseData:phaseEvidence(engine,run,last),...comparisonMetadata(engine,run,rows),
+        phaseData:phaseEvidence(engine,run,last),finalCell:finalCell(engine,run,last),...comparisonMetadata(engine,run,rows),
         ended:Boolean(run.ended || run.finished || run.complete),
         partial:Boolean(run.partial || run.meta?.incompleteSummaries || last?.partial),
         ...convergence(engine,run,rows),timing:timing(engine,run,rows)};
@@ -229,7 +254,12 @@ export function resultsDat(results,comparison) {
     const headings=['directory','file','engine','segment','mode','step','records',
         ...metricNames.flatMap(k=>[k,k+'_quantity',k+'_unit']),
         'SCF','SCF_failures','SCF_reports','optimization','stop_reason','termination','error_line','partial','note'];
-    if(comparison)headings.push('plot_group','comparison_issues','comparison_quantity','pressure_source','pressure_GPa','atoms','composition');
+    if(comparison)headings.push('plot_group','comparison_issues','comparison_quantity','pressure_source','pressure_GPa','atoms','composition',
+        'condition_reference','reported_quantity','energy_basis','cell_abc_angles','convergence_conditions','condition_differences','condition_unverified');
+    // The visible reference may be unchecked. Never export an excluded
+    // source's identity; compare to the first exported row in that case.
+    const ref=comparison && (results.includes(comparison.reference)?comparison.reference:results[0]);
+    const reference=comparison?.entries.get(ref)?.conditions;
     const lines=['# Last recorded values per segment. Missing numbers are NaN. Compare matching quantities and units only.',
         headings.join('\t')];
     for (const r of results) {
@@ -243,9 +273,13 @@ export function resultsDat(results,comparison) {
             r.failureLine,r.partial ? 1 : 0,r.error || (r.outside ? 'error outside table at '+r.outside.join(',') :
                 r.evaluations ? 'force evaluations only' : ''));
         if(comparison){
-            const item=comparison.entries.get(r);
+            const item=comparison.entries.get(r),c=item?.conditions;
+            const review=c && reference && reviewConditions(c,reference);
             row.push(item?.group?.id || '-',item?.issues.join(',') || '-',item?.metric?.label,
-                item?.p?.source,item?.p?.value??'NaN',r.atoms??'NaN',item?.formula);
+                item?.p?.source,item?.p?.value??'NaN',r.atoms??'NaN',item?.formula,
+                ref && [ref.folder,ref.name,'#'+ref.segment].join(' / '),c?.unit.raw,c?.basis.energy,c?.cell.shape,
+                c && Object.entries(c.convergence).filter(([k,v])=>k!=='complete' && v!=null).map(([k,v])=>k+'='+v).join(';'),
+                review?.differences.join(','),review?.missing.join(','));
         }
         lines.push(row.map(clean).join('\t'));
     }

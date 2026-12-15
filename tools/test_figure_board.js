@@ -78,3 +78,25 @@ test('automatic insets avoid a line even across a sparse interval, the legend, o
     p.insets[0].x=41;p.insets[0].y=33;
     composeBoard(b);composeBoard(b,{preview:true});assert.deepEqual([p.insets[0].x,p.insets[0].y],[41,33]);
 });
+test('shared legend order is based on the first appearance of an identical name and does not reorder data',()=>{
+    const a={...curve,label:'first',color:'#112233'},b={...curve,label:'second',color:'#774433'};
+    const first=chart({curves:[a,b]}), second=chart({curves:[b,a]});
+    const previous=second.model.curves.map(c=>[c.label,c.color,[...c.x]]);
+    const groups=svg=>svg.split(/<svg xmlns=/).slice(2);
+    function order(panel){return [...panel.matchAll(/>(first|second)<\/text>/g)].map(x=>x[1]);}
+    assert.deepEqual(groups(composeBoard(build([first,second])).svg).map(order),[['first','second'],['second','first']]);
+    assert.deepEqual(groups(composeBoard(build([first,second],{legendOrder:'shared'})).svg).map(order),[['first','second'],['first','second']]);
+    assert.deepEqual(second.model.curves.map(c=>[c.label,c.color,[...c.x]]),previous);
+});
+test('preflight separates real samples outside the view from shortened title and figure annotations',()=>{
+    const a=chart({title:'A very long figure heading '.repeat(10),note:'A long annotation '.repeat(15)});
+    a.config.xmax=1.5;
+    const b=build([a],{layout:'1x1',width:650,height:540});
+    const active=composeBoard(b);
+    assert.deepEqual(active.preflight.filter(x=>x.code==='samples'),[{panel:0,code:'samples',count:1}]);
+    assert.ok(active.preflight.some(x=>x.code==='title'));
+    assert.ok(active.preflight.some(x=>x.code==='note'));
+    assert.equal(a.model.curves[0].x[2],2,'preflight cannot change a value or axis limits');
+    a.config.xmax='';
+    assert.equal(composeBoard(b).preflight.filter(x=>x.code==='samples').length,0);
+});

@@ -1,6 +1,8 @@
 import {researchUI,resultLabels,convergenceText,prettyNumber} from './research-ui.mjs';
 import {caseHistory,pointQuantity,recordCase,caseName,clearCaseHistory,timelineRows,inputSummary,changedParameters,runWarnings} from './case-ledger.mjs';
-import {readEvidence,engineFor,restartChecks,diagnoseText,diagnosticLabels} from './case-evidence.mjs';
+import {caseProof,proofCard} from './case-proof.mjs';
+import {showRestartChain} from './restart-chain-view.mjs';
+import {jobEpoch,readEvidence,engineFor,restartChecks,diagnoseText,diagnosticLabels} from './case-evidence.mjs';
 import {calculationSource} from './calculation-source.mjs';
 import {metricIdentity,metricNames} from './calculation-summary.mjs';
 import {showCaseTrace} from './case-trace.mjs';
@@ -63,7 +65,8 @@ export function showCaseTimeline(doc,api,initial={}){
     const historyLabel=el('p','rs-sub',tr('文件时间为修改时间，作业状态取自查询时刻。两者均不代表提交时间。','File times show modification. Job status is timestamped at query time. Only a submitted event records submission.'));
     const count=el('span','rs-sub'),reset=btn(tr('清除本机记录','Clear local history'),'timeline-clear',clear,'plain');
     left.append(search,list,row(count,reset),historyLabel);
-    detail.append(preview,tools,toolbar,status);
+    const evidence=el('div','rs-sub');
+    detail.append(preview,tools,toolbar,evidence,status);
     const content=ref(el('div','rs-event-content'),'timeline-content');detail.append(content);
     layout.append(left,detail);main.append(layout);
     const refresh=btn(tr('刷新','Refresh'),'timeline-refresh',load);
@@ -255,7 +258,7 @@ export function showCaseTimeline(doc,api,initial={}){
                 content.append(el('strong','rs-alert',label+diags[hit.kind]),el('pre','rs-evidence-line',hit.text));
             }
             content.append(el('h3','',tr('续算前核对','Restart checks')));
-            const time=api.local?tail.mtime:tail.mtime*1000;
+            const time=jobEpoch(tail.mtime);
             for(const {kind:key,latest,status,found} of restartChecks(kind,entries,{modified:time})){
                 const item=el('div','rs-restart-row');
                 item.append(el('strong','',diags[key]),el('span',status==='candidate'?'rs-sub':'rs-alert',diags[status]));
@@ -319,7 +322,13 @@ export function showCaseTimeline(doc,api,initial={}){
             const chart=btn(tr('读取曲线','Read curve'),'timeline-curve',
                 ()=>readRuns(quantity.value,runs[0].signature,+segments.value,currentPoint?.()));
             chart.dataset.glyph='chart';
-            const options=row(field(labels.segment,segments),field(tr('物理量','Quantity'),quantity),chart);
+            const chain=btn(tr('重启链','Restart chain'),'timeline-chain',()=>{
+                if(runs.some(r=>r.curve && r.curve.name!==quantity.value))
+                    return note(tr('请先读取所选物理量的曲线。','Read the selected curve first.'),true);
+                showRestartChain(doc,runs,quantity.value,api.save);
+            },'plain');
+            chain.hidden=runs.length<2;
+            const options=row(field(labels.segment,segments),field(tr('物理量','Quantity'),quantity),chart,chain);
             options.classList.add('rs-runs');
             content.append(options,trace);
             function selectRun(){
@@ -358,6 +367,7 @@ export function showCaseTimeline(doc,api,initial={}){
             note(tr('读取算例目录…','Reading case folder…'));
             const listing=await reader.list(folder,s);
             s.throwIfAborted();entries=listing.entries || [];truncated=!!listing.truncated;
+            evidence.replaceChildren(proofCard(doc,caseProof(entries,truncated)));
             campaign.hidden=!api.campaign || !exists('mathpc-batch.json');
             redraw();
             const focus=selected?.name || initial.name;

@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {directoryViews,ledger,receipts,retryable,matchingFiles}=require('../web/interface/file-continuity.js');
+const {directoryViews,ledger,receipts,retryable,retryRows,matchingFiles}=require('../web/interface/file-continuity.js');
 const sync=import('../web/structure/sync-receipts.mjs');
 const paths=(dir,name)=>dir+'/'+name;
 function storage(){
@@ -66,6 +66,21 @@ test('uploads retain only original file metadata and reject ambiguous, changed, 
     for(const file of [files[0],{...files[1],size:4},{...files[1],lastModified:5}])assert.equal(matchingFiles(rows,[file]),null);
     assert.equal(matchingFiles(rows,[files[1],files[1]]),null);
     assert.equal(matchingFiles([...rows,rows[2]],[files[2]]),null);
+});
+test('failed-only retry excludes cancelled, unknown, skipped, unstarted and ambiguous rows',()=>{
+    const rows=['failed','completed','cancelled','unstarted','skipped','unknown','paused','failed','failed']
+        .map((status,i)=>({status,path:i>6?'duplicate':'file-'+i,size:i,modified:100}));
+    const rejected=rows.filter(r=>r.status!=='failed'||r.path==='duplicate');
+    const allowed=retryRows(rows,true);
+    assert.deepEqual(allowed,[rows[0]]);
+    assert.deepEqual(retryRows(rows),[rows[0],rows[2],rows[3]]);
+    const file=r=>({name:r.path,size:r.size,lastModified:r.modified});
+    for(const row of rejected)assert.equal(matchingFiles(rows,[file(row)],allowed),null);
+    assert.deepEqual(matchingFiles(rows,[file(rows[0])],allowed).map(p=>p.row),allowed);
+    const namesakes=[rows[0],{...rows[0],status:'completed',size:22}];
+    assert.equal(matchingFiles(namesakes,[file(rows[0])]),null);
+    rows[0].status='completed';
+    assert.equal(matchingFiles(rows,[file(rows[0])],allowed),null);
 });
 test('double dispatch coalesces; persistence failure does not lose the current report',async()=>{
     const book=ledger(null),batch=book.start('download','S','/',['file']);

@@ -2,7 +2,8 @@
 // same camera-space light rig. Directions have screen Y pointing down.
 export const materialOptions=[
   ['resin','柔光树脂'],['ceramic','缎面陶瓷'],['pearl','珍珠釉'],['lacquer','亮漆'],['gloss','光泽'],
-  ['matte','哑光'],['velvet','丝绒'],['metal','金属感'],['alloy','镜面合金'],['flat','平面原色']
+  ['matte','哑光'],['velvet','丝绒'],['metal','金属感'],['alloy','镜面合金'],['flat','平面原色'],
+  ['soft','柔哑光'],['ink','线稿']
 ];
 export const renderStyles=[
   ['studio','影棚柔光'],['daylight','自然漫射'],['dramatic','侧逆光'],['illustration','轮廓插画'],['classic','经典光照']
@@ -17,6 +18,7 @@ const classic={matte:[.13,12,.64],gloss:[.44,29,.44],ceramic:[.34,24,.66],metal:
 const finishes={
   resin:  [.44, 62,.24,.53,0,0,.045],
   matte:  [.03, 12,.02,.16,0,0,.16],
+  soft:   [.02,  7,.07,.27,0,0,.52],
   ceramic:[.20, 18,.28,.31,0,0,.24],
   pearl:  [.42, 70,.32,.86,0,.60,.25],
   gloss:  [.64, 48,.025,.29,0,0,.02],
@@ -36,7 +38,7 @@ const softPeak=(cosine,sharpness)=>{
 export function createSurfaceLighting({lamp=lamps.left,intensity=defaultSurface.intensity,ambient=defaultSurface.ambient,
     renderStyle='studio',highlights=1,rim=defaultSurface.rim}={}) {
   const original=renderStyle==='classic',day=renderStyle==='daylight',low=renderStyle==='dramatic',
-    ink=renderStyle==='illustration';
+    illustration=renderStyle==='illustration';
   const [x,y]=lamp, length=Math.hypot(x,y);
   const gain=length && !original ? (low ? .976 : day ? .605 : .79)/length : 1;
   const lx=x*gain,ly=y*gain,lz=Math.sqrt(Math.max(0,1-lx*lx-ly*ly));
@@ -47,6 +49,14 @@ export function createSurfaceLighting({lamp=lamps.left,intensity=defaultSurface.
   const edgeScale=rim*(low ? 1.56 : day ? .66 : 1);
   function colorOf(base,nx,ny,nz,key,visibility=1) {
     if (!intensity || key==='flat') return base[0]|base[1]<<8|base[2]<<16;
+    // Screen-space ink: retain the element tint and darken only grazing edges.
+    // This is a finish, independent of the chosen representation and light rig.
+    if (key==='ink') {
+      const contour=clamp((.39-nz)*14), body=1-.86*intensity*contour;
+      const paper=.24*intensity*(1-contour);
+      return byte(base[0]*(body-paper)+255*paper) | byte(base[1]*(body-paper)+255*paper)<<8 |
+        byte(base[2]*(body-paper)+255*paper)<<16;
+    }
     const light=nx*lx+ny*ly+nz*lz,half=nx*hx+ny*hy+nz*hz;
     const edge=1-nz;
     if (original && Object.hasOwn(classic,key)) {
@@ -91,7 +101,7 @@ export function createSurfaceLighting({lamp=lamps.left,intensity=defaultSurface.
       edgeLight+=edgeScale*.22*edge;
       level*=.90;
     }
-    if (ink) {
+    if (illustration) {
       level=.49+.23*clamp(dot*16-2)+.24*clamp(dot*16-9);
       spec=glossScale*clamp(spec*6-1.5)*.26;
       const outline=clamp((.34-nz)*11);

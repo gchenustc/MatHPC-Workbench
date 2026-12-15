@@ -47,7 +47,7 @@ const runInfo = run => ({id:run.id,version:run.version,settings:run.settings,spe
     kind:run.kind,count:run.count,kmesh:run.kmesh,finished:run.finished,ionicConverged:run.ionicConverged,
     partial:run.partial,missingSteps:run.missingSteps,failed:run.failed,failureLine:run.failureLine});
 
-function cellMetrics(vectors) {
+export function cellMetrics(vectors) {
     const [a,b,c] = vectors;
     const lengths = vectors.map(v=>Math.hypot(...v));
     if (lengths.some(value=>!value)) return {};

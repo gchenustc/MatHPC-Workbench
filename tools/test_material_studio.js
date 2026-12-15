@@ -6,6 +6,7 @@ import {bondTilt,createSurfaceBuffer} from '../web/structure/visual/surface-dept
 import {createSurfaceLighting,lamps,materialOptions,renderStyles,surfaceRGB} from '../web/structure/visual/materials.mjs';
 import {createVectorContext} from '../web/structure/visual/vector-context.mjs';
 import {lightingFor,loadSurface,surfaceDefaults} from '../web/structure/surface-editor.mjs';
+import {drawFinish} from '../web/structure/surface-compare.mjs';
 
 test('display scales for all elements stay separate from physical and bond radii',()=>{
   for (let z=0;z<=118;z++) {
@@ -47,12 +48,35 @@ test('finish, direction, rim and light rig affect the shared shader, flat colors
     return [[-.3,-.32],[-.65,.02],[.28,.76],[.65,.7],[.69,-.72],[0,0]].map(([x,y])=>
       rig.colorOf(base,x,y,Math.sqrt(1-x*x-y*y),key)).join();
   };
-  assert.equal(new Set(materialOptions.map(([key])=>sample({},key))).size,10);
+  assert.equal(new Set(materialOptions.map(([key])=>sample({},key))).size,12);
+  for (const material of ['soft','ink']) {
+    const style=surfaceDefaults();
+    loadSurface(style,{...style,material});
+    assert.equal(style.material,material);
+    assert.equal(sample({intensity:0},material),sample({},'flat'));
+  }
+  const ink=createSurfaceLighting();
+  const inkAt=z=>ink.colorOf(base,Math.sqrt(1-z*z),0,z,'ink');
+  assert.equal(inkAt(1),inkAt(.6));
+  assert.ok((inkAt(.1)&255)<(inkAt(1)&255));
   assert.equal(new Set(renderStyles.map(([renderStyle])=>sample({renderStyle}))).size,5);
   assert.equal(new Set(Object.values(lamps).map(lamp=>sample({lamp}))).size,6);
   assert.notEqual(sample({rim:0}),sample({rim:1}));
   assert.notEqual(sample({highlights:0}),sample({highlights:1}));
   assert.equal(sample({intensity:0}),sample({},'flat'));
+});
+
+test('finish comparison preserves the captured camera, representation and selection callbacks',()=>{
+  for (const renderMode of ['ball-stick','atoms','spacefill']) {
+    const lighting=Object.freeze({material:'flat',intensity:.9,renderStyle:'daylight'});
+    const settings=Object.freeze({lighting,renderMode,isAtomSelected:i=>i===1,projection:'orthographic'});
+    const view=Object.freeze({w:920,h:550,settings,draw(canvas,options){
+      assert.deepEqual(options,{settings:{...settings,lighting:{...lighting,material:'ink'}},contain:true});
+      assert.deepEqual(canvas,{width:1080,height:646});
+    }});
+    drawFinish(view,{},'ink');
+    assert.equal(view.settings.lighting.material,'flat');
+  }
 });
 
 const lighting={...lightingFor(surfaceDefaults()),lamp:lamps.left,scale:100,contactRadius:5};

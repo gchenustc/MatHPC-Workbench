@@ -24,8 +24,8 @@ module.exports=async({cdp,wait,assert,click,button,set})=>{
  try{
    await wait('loaded','document.querySelector(".swb-frame-label")?.textContent.includes("第 1 / 6")');
    await set('原子 ID（按顺序）','1 2');
-   await set('成键距离（Å）','2.8');
-   await set('断键距离（Å）','3.2');
+   await set('进入接触 ≤（Å）','2.8');
+   await set('退出接触 ≥（Å）','3.2');
    await call(()=>{const card=document.querySelector('[data-rs=event-segment]').closest('details');
      const labelled=(title)=>[...card.querySelectorAll('label')].find(l=>l.textContent.trim()===title).control;
      labelled('无显式 ID 时确认原子顺序一致').click();});
@@ -41,8 +41,8 @@ module.exports=async({cdp,wait,assert,click,button,set})=>{
    await button('导出事件和曲线 DAT');
    await wait('second segment DAT','fixture.gap.exports.length===2');
    const second=await cdp.eval('fixture.gap.exports[1]');
-   assert.doesNotMatch(second,/成键候选/);
-   assert.match(second,/\n5\t4\t5\t4\t4\t\t断键候选\t6\t2\n/);
+   assert.doesNotMatch(second,/Contact entered|成键候选|断键候选/);
+   assert.match(second,/\n5\t4\t5\t4\t4\t\tContact exited\t6\t2\n/);
    await click('[data-work-tool=solvent-shell]');
    await wait('shell visible','document.querySelector("[data-shell=run]")?.offsetWidth');
    await call(()=>{

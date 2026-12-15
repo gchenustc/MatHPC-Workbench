@@ -81,7 +81,7 @@ export function mountCaseOverview(container,{title,path,buckets,current,actions,
     if (current?.lastPath) quick.append(button('继续上次分析',()=>actions.resume(current.lastPath),'primary'));
     const best=buckets[0].files.find(row=>/^OUTCAR$/i.test(row.name)) || buckets[0].files.find(row=>/^OUTCAR[._-]/i.test(row.name));
     const bestFrame=buckets[1].files.find(row=>/^XDATCAR$/i.test(row.name)) || buckets[1].files.find(row=>/^CONTCAR$/i.test(row.name));
-    if (best) quick.append(actionIcon(button('分析 '+best.name,()=>actions.open(best.name)),'plot'));
+    if (best) quick.append(actionIcon(button('分析 '+best.name,()=>actions.open(best.name,true)),'plot'));
     const electronic=buckets[0].files.find(row=>/^(EIGENVAL|DOSCAR|LOCPOT)$/i.test(row.name));
     if (electronic) quick.append(button('能带与态密度',()=>actions.open(electronic.name)));
     if (bestFrame) {

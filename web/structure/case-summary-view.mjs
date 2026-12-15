@@ -4,6 +4,10 @@ import {researchUI,metricText,resultStatus,convergenceText,resultLabels,setNote}
 import {plotColors} from './vasp-output-plot.mjs';
 import {groupComparisons,groupDifferences,pressureTolerance} from './case-comparability.mjs';
 
+import {caseProof,proofCard} from './case-proof.mjs';
+import {chainAllowed} from './restart-chain.mjs';
+import {chainHelp,showRestartChain} from './restart-chain-view.mjs';
+
 const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
 const base=path=>path.split('/').at(-1) || '/';
 export function sortResults(rows,key,direction) {
@@ -23,7 +27,7 @@ export function showCaseSummary(doc,api) {
     const reader=calculationSource(api);
     const {panel,main,signal}=dialog('rs-cases',tr('多算例汇总','Case summary'),api.title+' · '+api.folder);
     const nameOf=path=>path===api.folder ? base(path) : path.substring(api.folder==='/' ? 1 : api.folder.length+1);
-    const folderSet=new Map(),checked=new Set();
+    const folderSet=new Map(),checked=new Set(),proofs=new Map();
     const current=api.folder;
     const layout=el('div','rs-cases-layout'),filters=el('aside','rs-card rs-case-folders'),right=el('section','rs-case-results');
     const folderTools=el('div','rs-folder-options'),folderList=el('div','rs-folder-list');
@@ -41,7 +45,7 @@ export function showCaseSummary(doc,api) {
     const exportData=btn(tr('导出 DAT','Export DAT'),'export',save);
     const metric=select('quantity',metricNames.map(k=>[k,labels[k]]));
     const projects=api.projects && btn(tr('项目库','Project library'),'case-projects',()=>{
-        if(!job)api.projects({folders:[...checked],rows:selection(),metric:metric.value});
+        if(!job)api.projects({folders:[...checked],rows:selection(),metric:metric.value,proofs});
     });
     const units=select('metric-group',[]);
     const unitsLabel=field(tr('量与单位','Quantity and unit'),units);
@@ -67,6 +71,30 @@ export function showCaseSummary(doc,api) {
         return '#'+group.id+' · '+row.engine+' · '+formula+' · '+pressureSource[p.source]+' '+
             Number(group.min.toPrecision(7))+(group.max===group.min?'':'…'+Number(group.max.toPrecision(7)))+' GPa';
     }
+    function conditionDetails(item){
+        const {conditions:c,review:{differences,missing}}=item;
+        const refRow=comparison.reference;
+        const names={unit:tr('量与单位','Quantity/unit'),basis:tr('能量归一','Energy basis'),
+            cell:tr('晶胞','Cell'),convergence:tr('收敛','Convergence')};
+        const namesOf=keys=>keys.map(k=>names[k]).join(' / ');
+        const basis={total:tr('总量','Total'),'per-atom':tr('每原子','Per atom')}[c.basis.energy];
+        const details=ref(el('details'),'condition-review');
+        const title=el('summary',differences.length?'rs-problem':'',[
+            item.row===refRow?tr('对照基准','Reference'):'',
+            differences.length?tr('差异：','Different: ')+namesOf(differences):'',
+            missing.length?tr('待核实：','Unverified: ')+namesOf(missing):'',
+            !missing.length && !differences.length?tr('条件匹配','Conditions match'):''
+        ].filter(Boolean).join(' · '));
+        title.style.cursor='pointer';
+        const scope=[refRow.label,refRow.name,'#'+(refRow.segment??'—')].join(' / ');
+        const settings=Object.entries(c.convergence).filter(([k,v])=>k!=='complete' && v!=null)
+            .map(([k,v])=>k+'='+(labels[v] || v)).join(' · ');
+        details.append(title,el('small','',tr('对照：','Reference: ')+scope));
+        for(const [key,value] of [['unit',c.unit.raw],['basis',basis],
+            ['cell',[c.cell.shape,c.cell.volume].filter(Boolean).join(' · ')],['convergence',settings]])
+            details.append(el('div',differences.includes(key)?'rs-problem':'',names[key]+': '+(value || '—')));
+        return details;
+    }
     function comparisonCell(td,r){
         const item=comparison.entries.get(r),group=item.group;
         const anchor=comparison.groups.find(g=>g.id===groups.value) || comparison.groups[0];
@@ -78,11 +106,13 @@ export function showCaseSummary(doc,api) {
             differences.length ? tr('与 #','vs #')+anchor.id+': '+differences.map(k=>reasons[k]).join(' · '):
                 groupName(group).split(' · ').slice(2).join(' · ');
         ref(td,'comparison-state');td.className='rs-state';td.dataset.state=!group?'limit':excluded?'other':'checked';
-        td.append(el('strong','',label),el('small','',detail));
+        td.append(el('strong','',label),el('small','',detail),conditionDetails(item));
         td.title=[label,detail,group && groupName(group),item.metric?.label,
             r.cutoff && (r.engine==='VASP'?'ENCUT ':'CUTOFF ')+r.cutoff,r.phaseData?.method,r.phaseData?.mesh].filter(Boolean).join('\n');
     }
-    const overlay=btn(tr('叠加曲线','Overlay curves'),'plot',plot,'primary');
+    const overlay=btn(tr('叠加曲线','Overlay curves'),'plot',()=>plot(),'primary');
+    const chain=btn(tr('重启链','Restart chain'),'case-chain',()=>plot(true),'plain');
+    chain.title=chainHelp(tr);
     const count=el('strong','rs-count');
     const phases=btn(tr('高压相稳定性','Phase stability'),'phases',async()=>{
         try{
@@ -105,7 +135,7 @@ export function showCaseSummary(doc,api) {
         }catch(e){note(text(e.message),true);}
     });
     const options=el('div','rs-case-actions');
-    options.append(row(count,field(tr('所有运行段','All runs'),allRuns),filter,exportData,...(projects?[projects]:[])),
+    options.append(row(count,field(tr('所有运行段','All runs'),allRuns),filter,chain,exportData,...(projects?[projects]:[])),
         row(field(tr('对比量','Compare'),metric),unitsLabel,groupField,overlay,phases,adsEnergy,reaction));
     const tableHost=el('div','rs-table-box'),empty=el('div','rs-case-empty');
     const help=ref(el('details','rs-sub'),'case-guide'),next=ref(el('summary'),'case-next');
@@ -117,10 +147,12 @@ export function showCaseSummary(doc,api) {
             '② Check SCF, relaxation and termination. A dash means unreported, not zero. Only checked rows matching the filters feed analyses and DAT.')),
         el('p','',tr('③ 看趋势选同组曲线。比较位点需选裸表面、单分子气相和吸附态；自由能图默认手填自定义路径；切到 CO₂RR 模板可从勾选的 VASP 算例取电子能。',
             '③ Overlay matching runs for trends. For sites select a clean slab, one gas molecule and adsorbed states. Enter a custom free-energy path manually. The CO₂RR template can link checked VASP energies.')));
+    help.append(el('p','',tr('④ 「可比性」中按扫描原序对照首条有值的可见记录，排序不改变基准。逐项核对原始单位、能量归一、末步晶胞（a,b,c 和 α,β,γ）与收敛条件。仅体积相同不等于晶胞相同，同绘图组也不代表科学等价。',
+        '④ Comparability checks the first visible value in scan order, independent of sorting. Review raw units, energy basis, final cell (a,b,c and α,β,γ) and convergence. Equal volume does not imply equal cells; a plot group does not establish scientific equivalence.')));
     const hint=el('p','rs-sub',tr('默认显示最后一段末步。仅叠加程序、原子数、组成、单位基准和关键设置一致的同组曲线。压力须同来源，组内极差 ≤ ',
         'Last run and record by default. Overlays require matching engine, atom counts, composition, basis and settings. Same pressure source, span ≤ ')+
-        pressureTolerance+tr(' GPa。优先目标压力，其次 Pulay 或末步实测值。选组仅影响绘图，DAT 保留勾选的原值。',
-            ' GPa. Target first, then Pulay or last measured pressure. Groups affect plots only; DAT retains checked raw values.'));
+        pressureTolerance+tr(' GPa。优先目标压力，其次末步实测值，不以 Pulay 修正作压力。选组仅影响绘图，DAT 保留勾选的原值。',
+            ' GPa. Use target or last measured pressure, not Pulay corrections. Groups affect plots only; DAT retains checked raw values.'));
     const legend=el('p','rs-sub',tr('TOTEN 为自由能，Epot 为势能，Etot 为总能。Pext 为外压。max |Fᵢ| 是最大分量，max |F| 是最大原子力模。SCF 分数为 CP2K 明确报告的收敛次数 / 报告总数。',
         'TOTEN is free energy, Epot potential energy, Etot total energy and Pext external pressure. max |Fᵢ| is the largest force component and max |F| the largest atomic force magnitude. CP2K SCF fractions count converged results out of explicit reports.'));
     const pages=row();pages.classList.add('rs-pages');
@@ -225,6 +257,7 @@ export function showCaseSummary(doc,api) {
         if(projects)projects.disabled=Boolean(job);
         phases.disabled=adsEnergy.disabled=reaction.disabled=Boolean(job);
         overlay.disabled=Boolean(job) || !plotRows(selected).some(r=>r.metrics?.[metric.value]);
+        chain.disabled=Boolean(job) || !selected.length;
         groups.disabled=Boolean(job);
         tableHost.querySelectorAll('button.rs-file').forEach(b=>b.disabled=Boolean(job));
     }
@@ -294,7 +327,10 @@ export function showCaseSummary(doc,api) {
             line.insertCell().append(cb);
             for (const key of columns) {
                 const td=line.insertCell(),m=r.metrics?.[key];
-                if(key==='comparison')comparisonCell(td,r);
+                if(key==='folder' && proofs.has(r.folder)){
+                    td.className='rs-state';td.title=r.folder;
+                    td.append(el('strong','',r.label),proofCard(doc,proofs.get(r.folder),r.error?null:r));
+                }else if(key==='comparison')comparisonCell(td,r);
                 else if (key==='name' && r.path && !r.error) {
                     const open=btn(r.name,'open-file',()=>{panel.close();api.open(r.engine,r.path);},'rs-file plain');
                     open.disabled=Boolean(job);open.title=r.path;
@@ -331,7 +367,7 @@ export function showCaseSummary(doc,api) {
         const filename=exact.value.trim(),engine=format.value;
         if (filename && !validBasename(filename)) return note(tr('文件名请勿包含目录。','Enter a filename without a path.'),true);
         const dirs=[...checked];
-        results=[];picked.clear();page=0;scanned=false;filter.value='';units.value='';
+        results=[];proofs.clear();picked.clear();page=0;scanned=false;filter.value='';units.value='';
         job=new AbortController();
         const s=job.signal;
         busy(true);paint();
@@ -347,6 +383,7 @@ export function showCaseSummary(doc,api) {
                     const listing=await reader.list(folder,s);
                     s.throwIfAborted();
                     const entries=listing.entries || [];
+                    proofs.set(folder,caseProof(entries,!!listing.truncated));
                     const files=filename ? entries.filter(e=>!e.dir && !e.link && e.name===filename) : outputCandidates(entries);
                     if (listing.truncated) skipped++;
                     if (filename && listing.truncated && !files.length) files.push({name:filename});
@@ -391,16 +428,19 @@ export function showCaseSummary(doc,api) {
         } catch(e) {note(text(e.message),true);}
         finally {enable();}
     }
-    async function plot() {
+    async function plot(chainOnly=false) {
         if (job) return;
-        const key=metric.value,selected=selection(),rows=plotRows(selected);
+        const key=metric.value,selected=selection(),chosen=new Set(selected);
+        const rows=chainOnly?results.filter(r=>chosen.has(r)):plotRows(selected);
+        if(chainOnly && (!chainAllowed(rows) || rows.some(r=>r.error || !r.signature)))
+            return note(chainHelp(tr)+tr(' 请排除未读取的日志。',' Exclude unread logs.'),true);
         if (!rows.length) return;
         const assessment=comparison.entries,first=assessment.get(rows[0]),multi=rows.length>1;
-        if(multi && (!first.group || rows.some(r=>assessment.get(r).group!==first.group)))
+        if(!chainOnly && multi && (!first.group || rows.some(r=>assessment.get(r).group!==first.group)))
             return note(tr('不能混合不同组或未核实的记录。请检查单位和可比性列，再选一个可比组。',
                 'Different groups or unverified rows cannot share a plot. Check units and comparability, then select a plot group.'),true);
-        const unit=multi?first.metric.label:metricIdentity(rows[0].metrics[key]);
-        if (rows.length>24) return note(tr('一次最多叠加 24 条曲线。','Select up to 24 curves at a time.'),true);
+        const unit=chainOnly?'':multi?first.metric.label:metricIdentity(rows[0].metrics[key]);
+        if (!chainOnly && rows.length>24) return note(tr('一次最多叠加 24 条曲线。','Select up to 24 curves at a time.'),true);
         job=new AbortController();const s=job.signal;busy(true);
         const curves=[];let byStep;
         try {
@@ -413,8 +453,12 @@ export function showCaseSummary(doc,api) {
             for (const group of files.values()) {
                 const r=group[0];
                 note(tr('核对曲线 ','Verifying series ')+r.label+' / '+r.name);
-                const next=await reader.read(r,s,{trace:{metric:key,segments:group.map(item=>item.segment)}});
+                const next=await reader.read(r,s,{trace:{metric:key,chain:chainOnly,segments:group.map(item=>item.segment)}});
                 for (const row of group) traces.set(row,next.find(item=>item.segment===row.segment)?.curve);
+            }
+            if(chainOnly){
+                s.throwIfAborted();
+                showRestartChain(doc,rows.map(r=>({...r,curve:traces.get(r)})),key,api.save);note();return;
             }
             for (const r of rows) {
                 const data=traces.get(r);

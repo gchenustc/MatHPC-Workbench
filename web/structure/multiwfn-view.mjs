@@ -1,3 +1,4 @@
+import {mountChargeComparison} from './charge-comparison-panel.mjs';
 import {readCube} from './cube-field.mjs';
 import {add,knownPeriodicAxes,nearestImageSolver,sub} from './visual/bonds.mjs';
 import {canvasPng} from './scientific-tools-ui.mjs';
@@ -130,6 +131,8 @@ export function mountMultiwfnResults({doc,el,button,field,input,choices,help,fra
   card('原子电荷',grid(...chargeSource.labels),grid(field('电荷布居方法',chargeMethod,'选择生成 .chg 时实际使用的布居方法，供导出时记录。'),
     field('按电荷着色原子',chargeMode,'用蓝色显示负电荷、红色显示正电荷。关闭后恢复原有的原子着色。'),chargeLoad,chargeDat),
     chargeStats,chargeScale.scale,chargeTable);
+  const comparison=mountChargeComparison({doc,field,button,input,save});
+  panel.append(comparison.panel);
   function chargeColor(value,max) {
     const t=Math.min(1,Math.abs(value)/(max || 1)),end=value>=0 ? [207,67,49] : [62,125,238];
     return '#'+end.map(n=>Math.round(238+(n-238)*t).toString(16).padStart(2,'0')).join('');
@@ -430,5 +433,5 @@ export function mountMultiwfnResults({doc,el,button,field,input,choices,help,fra
     }
     return result;
   }
-  return {panel,visual,dispose(){disposed=true;observer.disconnect();for (const controller of controllers) controller.abort();}};
+  return {panel,visual,dispose(){disposed=true;comparison.dispose();observer.disconnect();for (const controller of controllers) controller.abort();}};
 }

@@ -1,0 +1,70 @@
+'use strict';
+// Synthetic, hand-checkable fixture: three inert points, one varying contact.
+// The real workbench is mounted; no remote server or simulation is involved.
+module.exports=async function({cdp,wait,assert,click,set,button}) {
+    await wait('fixture homepage','!!document.querySelector("#downloadsHome")');
+    await cdp.eval(`(async()=>{
+        const {mountWorkbench}=await import('/structure/workbench.mjs');
+        const host=document.createElement('div');document.querySelector('#app').replaceChildren(host);
+        const at=(step,time,d)=>({units:'angstrom',step,time,explicitIds:true,pbc:[false,false,false],
+            atoms:[0,d,6].map((x,i)=>({id:i+1,element:'He',position:[x,0,0]}))});
+        const frames=[3,3,1,1,3,3].map((d,i)=>at(2*i,i*0.5,d));
+        const other=[0,1,2,4].map((i)=>at(i,undefined,3));
+        const fixture=window.evt={exports:[]};
+        fixture.close=mountWorkbench(host,{path:'inert.xyz',offline:true,sessionKey:'inert',
+            source:{format:'xyz',trajectory:true,count:frames.length,getFrame:i=>frames[i],
+                async openComparison(path,signal,notify) {
+                    const info={format:'xyz',count:other.length,indexing:false};
+                    notify(info);return {info:()=>info,frame:i=>other[i]};
+                }},
+            onExportAnalysis:(name,data)=>{fixture.exports.push([name,data]);},onClose:()=>{}});
+    })()`);
+    await wait('first frame available','document.querySelector(".swb-frame-label")?.textContent.includes("1 / 6")');
+    const open=async id=>cdp.eval(`(()=>{
+        const node=document.querySelector('[data-rs=${id}]');
+        for(let parent=node;parent;parent=parent.parentElement) {
+            if(parent.matches('details')) parent.open=true;
+            if(parent.getAttribute('role')==='tabpanel') document.getElementById(parent.getAttribute('aria-labelledby'))?.click();
+        }
+    })()`);
+    const change=(id,value)=>cdp.eval(`(()=>{
+        const e=document.querySelector('[data-rs=${id}]');e.value=${JSON.stringify(String(value))};
+        for (const type of ['input','change']) e.dispatchEvent(new Event(type,{bubbles:true}));
+    })()`);
+    await open('event-kind');
+    await change('event-kind','clusters');await change('event-ids','1 2 3');await change('event-cutoff',1.5);
+    await button('分析轨迹');
+    await wait('cluster enters and exits','document.querySelector("[data-rs=event-pick]").options.length===2');
+    await change('event-pick',1);
+    await wait('click a timeline entry to seek to frame 5','document.querySelector(".swb-frame-label").textContent.includes("5 / 6")');
+    await click('[data-rs=event-frame-4]');
+    await wait('inspect frame preceding the event','document.querySelector(".swb-frame-label").textContent.includes("4 / 6")');
+    await change('event-kind','jump');await change('event-ids','1 2');await change('event-jump',1.5);
+    await button('分析轨迹');
+    await wait('positive and negative jumps','document.querySelector("[data-rs=event-pick]").textContent.includes("距离增大")');
+    await button('导出事件和曲线 DAT');
+    assert.match(await cdp.eval('evt.exports.at(-1)[1]'),/Distance decreased/);
+    await change('event-kind','coordination');await change('event-ids','1');
+    await button('分析轨迹');
+    await wait('zero to one neighbor','document.querySelector("[data-rs=event-pick]").textContent.includes("0 → 1")');
+    await open('comparison-link');await button('打开结构对比');
+    await set('B 来源','remote');await set('对比路径','other.xyz');
+    await change('comparison-link','physical');await change('clock-b','step');await change('clock-dtB',0.5);
+    await set('A 帧序号',4);
+    await button('载入对比');
+    await wait('unmatched A cannot borrow a nearest frame','document.querySelector(".swb-compare .swb-measure").textContent.includes("无同一采样时刻")');
+    assert.equal(await cdp.eval('document.querySelector(".swb-compare-stage").hidden'),true);
+    assert.equal(await cdp.eval('document.querySelector("[data-rs=clock-pick]").options.length'),5);
+    await change('clock-pick',3);
+    await wait('pair 2 fs despite different steps','document.querySelector(".swb-compare-match").textContent.includes("A 帧 5 · 步号 8 · 2 fs") && !document.querySelector(".swb-compare-stage").hidden');
+    assert.match(await cdp.eval('document.querySelector(".swb-compare-match").textContent'),/B 帧 4 · 步号 4 · 2 fs/);
+    await click('[data-rs=clock-dat]');
+    assert.match(await cdp.eval('evt.exports.at(-1)[1]'),/unmatched/);
+    await change('clock-dtB','');
+    assert.equal(await cdp.eval('document.querySelector(".swb-compare-stage").hidden'),true);
+    await cdp.eval('window.rdtLocale.setLanguage("en")');
+    await wait('physical mode relocalized','document.querySelector("[data-rs=comparison-link]").textContent.includes("Exact physical time")');
+    await wait('geometry warning relocalized','document.querySelector("[data-rs=event-limit]").textContent.includes("Sampled geometry only")');
+    await cdp.eval('evt.close()');
+    console.log('PASS: hand fixture, trajectory events and strict physical time in the live workbench');
+};

@@ -42,6 +42,7 @@ module.exports=async function workflows(ctx){
     if(test==='plot')return require('./plot-package-live.cjs')(ctx);
     if(test==='ink')return require('./illustration-live.cjs')(ctx);
     if(test==='movie')return require('./illustration-live.cjs')(ctx);
+    if(test==='figure-preflight')return require('./figure-preflight-live.cjs')(ctx);
     if(test==='inset')return require('./inset-live.cjs')(ctx);
     if(test==='editor')return require('./editor-live.cjs')(ctx);
     if(test==='chain')return require('./chain-live.cjs')(ctx);

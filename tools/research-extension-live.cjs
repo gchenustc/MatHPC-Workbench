@@ -251,17 +251,19 @@ module.exports=async function researchExtension({assert,cdp,f,fs,path,demo,open,
         assert.match(await text(state),/Experimental overlay: 2 \/ 2/);
         const accepted=(await save(action('export-xrd-profile'))).text.split('\n').filter(row=>/^\d/.test(row));
         assert.deepEqual(accepted.slice(0,2).map(row=>row.split('\t').slice(2).map(Number)),[[20,100],[40,50]]);
-        // Synthetic count-rate headings must not hide a non-degree coordinate.
-        await upload('# 2theta [mrad], counts/s\n20,100\n40,50\n','synthetic-rate.csv');
-        await wait('commented XRD header handled','!document.querySelector(".swb-powder-xrd [data-action=export-xrd-profile]").disabled');
-        assert.match(await text(state),/2θ.*degrees/);
-        assert.equal(await cdp.eval('document.querySelectorAll(".swb-powder-xrd svg [data-trace=experimental]").length'),0);
-        const rejectedRate=(await save(action('export-xrd-profile'))).text.split('\n').filter(row=>/^\d/.test(row));
-        assert.equal(rejectedRate.length,4001);
-        assert.ok(rejectedRate.every(row=>row.endsWith('\t\t')));
-        await upload('# 2theta [deg], counts/s\n20,100\n40,50\n','synthetic-rate-deg.csv');
-        await wait('degree count-rate file accepted','!!document.querySelector(".swb-powder-xrd svg [data-trace=experimental]")');
-        assert.match(await text(state),/Experimental overlay: 2 \/ 2/);
+        // Hand fixtures only: neither count-rate labels nor omitted units turn another coordinate into 2θ degrees.
+        for (const [bad,good] of [['2theta [mrad], counts/s','2theta [deg], counts/s'],['theta,intensity','2theta,intensity']]) {
+            await upload('# '+bad+'\n20,100\n40,50\n','synthetic-axis.csv');
+            await wait('commented XRD header handled','!document.querySelector(".swb-powder-xrd [data-action=export-xrd-profile]").disabled');
+            assert.match(await text(state),/2θ.*degrees/);
+            assert.equal(await cdp.eval('document.querySelectorAll(".swb-powder-xrd svg [data-trace=experimental]").length'),0);
+            const rejectedAxis=(await save(action('export-xrd-profile'))).text.split('\n').filter(row=>/^\d/.test(row));
+            assert.equal(rejectedAxis.length,4001);
+            assert.ok(rejectedAxis.every(row=>row.endsWith('\t\t')));
+            await upload('# '+good+'\n20,100\n40,50\n','synthetic-axis-deg.csv');
+            await wait('degree file accepted','!!document.querySelector(".swb-powder-xrd svg [data-trace=experimental]")');
+            assert.match(await text(state),/Experimental overlay: 2 \/ 2/);
+        }
         await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
         await upload('40\t1\n40\t2\n50\t3\n');
         await wait('old overlay removed on invalid replacement','!document.querySelector(".swb-powder-xrd svg [data-trace=experimental]") && !document.querySelector(".swb-powder-xrd [data-action=export-xrd-profile]").disabled');

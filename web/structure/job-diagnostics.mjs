@@ -33,6 +33,7 @@ export function observeJob(job,run,{now,schedulerAt,previous,cached=false}) {
         modified:run.mtime*1000,size:run.size,signature:run.signature,
         step:run.step,count:run.count,pending:run.pending?.step,cycles:run.pending?.cycles
     };
+    if (run.trailingFailureLine) return {...point,kind:'failed',trailingFailureLine:run.trailingFailureLine};
     if (run.failed || run.error) return {...point,kind:'failed'};
     if (run.ended) return {...point,kind:'ended'};
     if (run.outside?.length || run.conflictingHeader || run.timing?.conflict) return {...point,kind:'conflict'};
@@ -94,6 +95,8 @@ export function diagnosticText(tr,observation,duration) {
         if (d.kind==='stalled') detail+=tr('请核对写出间隔与标准输出。',' Check the write interval and stdout.');
     }
     if (d.kind==='failed' || d.kind==='ended') detail=tr('仅指所选日志，不代表作业状态。','Log marker only, not scheduler status.');
+    if (d.kind==='failed' && d.trailingFailureLine) detail=tr('最后一张热力学表之后出现错误，见 L','Error after the last thermo table at L')+d.trailingFailureLine+
+        tr('。当前步未知，请核对调度状态。','. Current step unknown. Check scheduler status.');
     if (d.kind==='ended' && d.engine==='LAMMPS') detail=tr('一段计算结束，不一定是程序退出。','A run can end without exiting LAMMPS.');
     if (d.kind==='auth' || d.kind==='disconnected') detail=tr('请重新连接后刷新，不能据此判断程序退出。','Reconnect and refresh. This does not indicate program exit.');
     return {label:names[d.kind],detail};

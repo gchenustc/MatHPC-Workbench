@@ -72,6 +72,43 @@ module.exports=async ({cdp,wait,nav,assert})=>{
     await press('runtimeCopy');
     await wait('manual copy on denial','!document.getElementById("runtimeCopyText").hidden');
     assert.equal(await cdp.eval('document.getElementById("runtimeCopyText").value'),copied);
+    // A pending clipboard prompt may complete after a second local check.
+    // Neither a late denial nor a late success belongs to the fresh report.
+    for(const reject of [true,false]){
+        await call(()=>{
+            navigator.clipboard.writeText=()=>new Promise((resolve,reject)=>{
+                fixture.runtime.completeCopy=fail=>fail?reject(Error('synthetic denial')):resolve();
+            });
+        });
+        await press('runtimeCopy');
+        await wait('clipboard pending','!!fixture.runtime.completeCopy');
+        await check('mismatch',{nativeVersion:'72.0.0'});
+        const stale=await call(async fail=>{
+            const q=fixture.runtime;
+            q.completeCopy(fail);delete q.completeCopy;
+            await new Promise(r=>requestAnimationFrame(()=>r()));
+            const box=document.getElementById('runtimeCopyText');
+            return [box.hidden,document.getElementById('runtimeCopyStatus').hidden,box===document.activeElement];
+        },reject);
+        assert.deepEqual(stale,[true,true,false],'old copy must not alter a new receipt');
+        await check('aligned');
+    }
+    // On the same receipt, only the newest copy may report its outcome.
+    await call(()=>{
+        navigator.clipboard.writeText=()=>new Promise((_,reject)=>{
+            fixture.runtime.failCopy=()=>reject(Error('old request'));
+        });
+    });
+    await press('runtimeCopy');
+    await wait('first copy pending','!!fixture.runtime.failCopy');
+    await call(()=>{navigator.clipboard.writeText=async()=>{};});
+    await press('runtimeCopy');
+    await wait('second copy succeeded','!document.getElementById("runtimeCopyStatus").hidden');
+    assert.equal(await call(async()=>{
+        fixture.runtime.failCopy();delete fixture.runtime.failCopy;
+        await new Promise(r=>requestAnimationFrame(()=>r()));
+        return document.getElementById('runtimeCopyText').hidden;
+    }),true,'old denial must not replace a newer successful copy');
     for(const delta of [
         {nativeVersion:'72.0.0'}, {packageVersion:'73.0.0'},
         {backendVersion:'70.8.1'}, {runtimeVersion:'71.0.1'}, {mainSha256:'9'.repeat(64)},

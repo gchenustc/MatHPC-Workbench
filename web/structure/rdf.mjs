@@ -1,7 +1,7 @@
 import {coordinateTransform, knownPeriodicAxes} from './geometry-edit.mjs';
-import {cross, dot, norm, nearestImageSolver, nearbyPairs, isAngstrom} from './visual/bonds.mjs';
+import {cross, dot, norm, nearbyPairs, isAngstrom} from './visual/bonds.mjs';
 import {lammpsAtomGroup} from './lammps-columns.mjs';
-import {coordinationDelta,coordinationLimit} from './periodic-distance.mjs';
+import {coordinationDistanceSolver,coordinationLimit} from './periodic-distance.mjs';
 
 const pause = () => new Promise(resolve => setTimeout(resolve,0));
 
@@ -119,14 +119,14 @@ async function collectRdf(source, {stride,range,bins,cutoff,mode,pairs,basis='el
             if (centers.length) participating.set(i,{centers,neighbors,
                 histogram:new Float64Array(bins),coordination:new Float64Array(coordinationRadii.length),nearest:new Uint32Array(atoms.length)});
         }
-        const nearest = nearestImageSolver(frame.cell,axes);
+        const pairDistance = coordinationDistanceSolver(frame.cell,axes);
         let checked = 0;
         if (participating.size) for (const [i,j] of nearbyPairs(atoms,axes,frame.cell,range*(1+1e-12))) {
             if (++checked % 32768 === 0) { await pause(); signal?.throwIfAborted(); yieldAt = performance.now()+25; }
             const a=atomGroups[i], b=atomGroups[j];
             const matching=a<=b ? byGroups.get(a)?.get(b) : byGroups.get(b)?.get(a);
             if (!matching) continue;
-            const distance = nearest(coordinationDelta(atoms[i].position,atoms[j].position))?.length;
+            const distance = pairDistance(atoms[i].position,atoms[j].position);
             if (!Number.isFinite(distance)) throw new Error(label+'无法确定最小镜像。');
             if (distance > rangeLimit) continue;
             // [left, right), except the inclusive outer endpoint. A decimal

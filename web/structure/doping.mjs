@@ -1,3 +1,4 @@
+import {requireOrderedOccupancy} from './site-occupancy.mjs';
 import {coordinateTransform,knownPeriodicAxes} from './geometry-edit.mjs';
 import {normalizeElementSymbol} from './md.mjs';
 import {detectStructure,exportWorkbenchStructure,parseStructure} from './index.mjs';
@@ -217,8 +218,7 @@ export async function generateDoping(frame,settings,{signal,progress}={}) {
     const replacements=mode==='manual' ? pool.length : count;
     if (!Number.isInteger(replacements) || replacements<1 || replacements>pool.length)
         throw Error('替换数量须介于 1 和可用位点数之间。');
-    if (frame.atoms.some(atom=>atom.occupancy!=null && Math.abs(atom.occupancy-1)>1e-8))
-        throw Error('替位掺杂需要有序结构。请先处理部分占位。');
+    requireOrderedOccupancy(frame);
     signal?.throwIfAborted();
     const match=symmetry || references.length ? siteLookup(frame,tolerance) : undefined;
     const maps=symmetry ? await symmetryPermutations(frame,host,tolerance,basis,match,signal) : [];

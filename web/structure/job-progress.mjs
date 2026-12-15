@@ -96,7 +96,8 @@ export function mountJobProgress(root,api) {
         card('job-log',tr('日志进展','Log progress'),label,detail,
             ['stalled','failed','conflict','auth','disconnected','unavailable'].includes(d.kind));
         if (d.readAt) {
-            card('job-last-step',d.historical ? tr('上次记录步号','Previous step') : tr('最后写出步号','Last recorded step'),
+            card('job-last-step',d.trailingFailureLine ? tr('前一张表的步号','Previous table step') :
+                d.historical ? tr('上次记录步号','Previous step') : tr('最后写出步号','Last recorded step'),
                 d.step ?? '—',tr('文件修改：','Modified: ')+time(d.modified));
         }
         caption.textContent=[d.engine,d.path,d.readAt && (d.historical?tr('上次读取：','Last read: '):tr('读取：','Read: '))+time(d.readAt),
@@ -145,7 +146,7 @@ export function mountJobProgress(root,api) {
         }
     }
     function showEstimate() {
-        if (!result || schedulerIssue && api.onCancelState) return;
+        if (!result || result.trailingFailureLine || schedulerIssue && api.onCancelState) return;
         const stalled=observation.kind==='stalled';
         const active=!schedulerIssue && !stalled && jobPhase(job.state)==='running';
         const manual=active && !result.ended && !result.failed && !result.timing?.conflict && !['static','relaxation','minimize','GEO_OPT','CELL_OPT','ENERGY','ENERGY_FORCE'].includes(result.mode) &&
@@ -161,6 +162,8 @@ export function mountJobProgress(root,api) {
         else if (!active) line=tr('仅运行中的作业估算剩余时间。','Estimates apply only to running jobs.');
         else if (result.failed || result.ended) line=tr('本段有终止标记。','This segment has a termination marker.');
         else if (result.timing?.conflict) line=tr('运行参数和记录类型不一致，无法估时。','The run parameters and record type disagree. No time estimate.');
+        else if (info.left===0) line=tr('已达到目标步 ','Target step ')+info.target+
+            tr('。这不代表整个作业已结束。',' reached. This does not confirm job completion.');
         else if (!manual && info.eta==null) line=tr('没有明确的目标步数，不估算结束时间。','No definite step target. Completion time is unknown.');
         else {
             const targetNote=info.target ? tr('还需 ','Remaining ')+info.left+tr(' 步',' steps')+
@@ -185,6 +188,14 @@ export function mountJobProgress(root,api) {
             box.append(el('span','',label),el('strong','',value));
             if (hint) box.append(el('small','',hint));summary.append(box);
         };
+        const warnings=[r.pending && tr('能量等取自上个已写出记录。','Metrics refer to the last recorded step.'),
+            r.partial && tr('末尾或中间有不完整记录。','Some records are incomplete.'),
+            r.evaluations && tr('仅有力评估，无法确认 MD 步。','Force evaluations only. MD steps are unconfirmed.'),
+            r.outside && tr('段外错误 L','Errors outside tables L')+r.outside.join(', '),
+            r.age==='unknown' && tr('未核实文件与本次作业的时间关系。','File timing could not be verified against the job start.'),
+            !r.stdout && tr('按工作目录选择，请核对该文件属于此作业。','Selected from the working directory. Verify that it belongs to this job.')];
+        note(warnings.filter(Boolean).join(' '),Boolean(r.failed || r.outside));
+        if (r.trailingFailureLine) return;
         const step=r.pending?.step ?? r.step;
         add(tr('当前步','Current step'),step ?? '—',r.pending ? tr('电子迭代中','Electronic iteration') :
             labels.segment+' '+r.segment+' · '+(labels[r.mode] || r.mode));
@@ -195,13 +206,6 @@ export function mountJobProgress(root,api) {
         if (r.scf) add('SCF',convergenceText(r,labels),r.scfReports ? tr('本段收敛 / 已报告','Converged / reported in run') : '');
         if (r.optimization) add(labels.optimization,labels[r.optimization],r.stop);
         add(labels.termination,labels[resultStatus(r)],r.failureLine && 'L'+r.failureLine);
-        const warnings=[r.pending && tr('能量等取自上个已写出记录。','Metrics refer to the last recorded step.'),
-            r.partial && tr('末尾或中间有不完整记录。','Some records are incomplete.'),
-            r.evaluations && tr('仅有力评估，无法确认 MD 步。','Force evaluations only. MD steps are unconfirmed.'),
-            r.outside && tr('段外错误 L','Errors outside tables L')+r.outside.join(', '),
-            r.age==='unknown' && tr('未核实文件与本次作业的时间关系。','File timing could not be verified against the job start.'),
-            !r.stdout && tr('按工作目录选择，请核对该文件属于此作业。','Selected from the working directory. Verify that it belongs to this job.')];
-        note(warnings.filter(Boolean).join(' '),Boolean(r.failed || r.outside));
         showEstimate();
     }
     function sync() {

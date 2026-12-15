@@ -1,6 +1,6 @@
-import {sub,knownPeriodicAxes,nearestImageSolver,imagesWithinSolver} from './visual/bonds.mjs';
+import {sub,knownPeriodicAxes,nearestImageSolver} from './visual/bonds.mjs';
 import {trajectoryClock,scanRunBoundaries,reachedDwell} from './trajectory-clock.mjs';
-import {coordinationDelta,coordinationLimit,insideDistanceBand} from './periodic-distance.mjs';
+import {coordinationImagesWithinSolver,coordinationLimit,insideDistanceBand} from './periodic-distance.mjs';
 import {scanInput} from './trajectory-scan-input.mjs';
 import {periodicAxisGuard,requireIdentityMode} from './trajectory-continuity.mjs';
 
@@ -54,10 +54,10 @@ export async function trajectoryEvents(read,settings,{signal,onProgress,segments
     row.segment=last ? last.segment+(reset ? 1 : 0) : 1;
     if (last && reset) {stable=pending=undefined;row.breakBefore=true;}
     if (kind==='coordination') {
-      const neighbors=imagesWithinSolver(frame.cell,axes);
+      const neighbors=coordinationImagesWithinSolver(frame.cell,axes);
       let total=0;
       for (const atom of frame.atoms) if (!element || atom.element?.toLowerCase()===element.toLowerCase()) {
-        neighbors(coordinationDelta(atom.position,a.position),limit,image=>{if (atom!==a || image.length>1e-8) total++;},()=>{
+        neighbors(atom.position,a.position,limit,image=>{if (atom!==a || image.length>1e-8) total++;},()=>{
           if (++searches>20_000_000) throw Error('配位搜索量过大，请缩小帧范围或截断半径。');
         });
       }

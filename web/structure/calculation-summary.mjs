@@ -54,7 +54,7 @@ export function estimateProgress(record,override) {
     const {step,ended,failed,mode,timing={}}=record;
     const manual=override!=='' && override!=null;
     if (manual && (!integer(+override) || +override<1 || +override<step)) return {invalid:true};
-    if (failed || ended || timing.conflict || ['static','ENERGY','ENERGY_FORCE','minimize','relaxation','GEO_OPT','CELL_OPT'].includes(mode))
+    if (failed || ended || record.trailingFailureLine || timing.conflict || ['static','ENERGY','ENERGY_FORCE','minimize','relaxation','GEO_OPT','CELL_OPT'].includes(mode))
         return {};
     const target=manual ? +override : timing.target;
     const result={};
@@ -62,6 +62,9 @@ export function estimateProgress(record,override) {
         result.target=target;
         result.left=target-step;
         result.source=manual ? 'manual' : timing.source;
+        // A step target is not a scheduler end marker. Never turn a residual
+        // CPULeft into a wall-time warning once this target has been reached.
+        if (result.left===0) return result;
         if (timing.seconds>0 && finite(timing.seconds*result.left))
             result.eta=timing.seconds*result.left;
     }
@@ -206,7 +209,13 @@ export async function summarizeCalculation(engine,{size,read,progress,signal,tra
     }
     const outside=lammpsReviewEvidence(report,0).unassignedFailureLines;
     const all=runs.map((run,i)=>summary(engine,run,run.rows,i+1,trace));
-    if (outside.length) all.at(-1).outside=outside.slice(0,8);
+    if (outside.length) {
+        all.at(-1).outside=outside.slice(0,8);
+        // A setup error can follow the last numeric table with no new rows.
+        // Keep the table's own outcome intact for analysis and export.
+        const line=outside.at(-1);
+        if (line>runs.at(-1).endLine) all.at(-1).trailingFailureLine=line;
+    }
     if (tail) all.at(-1).partial=true;
     return all;
 }

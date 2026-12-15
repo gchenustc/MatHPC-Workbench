@@ -1,35 +1,62 @@
 'use strict';
-// RDT_SITE_OCCUPANCY_ONLY=1; synthetic PDB models, in-memory exports only.
+// RDT_SITE_OCCUPANCY_ONLY=1; synthetic CIF and PDB models, in-memory exports only.
 module.exports=async ({cdp,wait,nav,assert,button,clickText,set,until})=>{
     await wait('fixture homepage','!!document.querySelector("#downloadsHome")');
     await nav('概览');
     const call=(fn,...args)=>cdp.eval('('+fn+')(...'+JSON.stringify(args)+')');
     const partial="CRYST1    8.000    8.000    8.000  90.00  90.00  90.00 P 1           1\nHETATM    1  C   MOL     1       1.000   2.000   1.000  0.25  0.00           C  \nHETATM    2  O   MOL     1       4.000   3.000   4.000  1.00  0.00           O  \nEND\n";
     const full=partial.replace('  0.25','  1.00');
-    const mount=async(text,events=false)=>{
-        await call(async(text,events)=>{
+    const mount=async(text,events=false,format='pdb')=>{
+        await call(async(text,events,format)=>{
             const {mountWorkbench}=await import('/structure/workbench.mjs');
             const {parseStructure}=await import('/structure/index.mjs');
             const host=document.createElement('div');
             document.querySelector('#app').replaceChildren(host);
-            const source=parseStructure(text,'pdb');
+            const source=parseStructure(text,format);
             const state=fixture.occ={saves:[],batch:[],source,parseStructure};
-            state.close=mountWorkbench(host,{path:'occupancy.pdb',source,
+            if(format==='cif'){
+                state.worker=structureWorker();
+                source.identifySymmetry=(frame,tolerance)=>state.worker.request('symmetry',{frame,tolerance});
+            }
+            state.close=mountWorkbench(host,{path:'occupancy.'+format,source,
                 initialFocus:events?'events':undefined,onClose(){},onExportAnalysis:()=>true,
                 onExport:x=>{state.saves.push(x);return true;},
                 onExportBatch:async({entries,read})=>{
                     for(const entry of entries)state.batch.push(await read(entry));
                     return {written:entries.map(e=>e.name),skipped:[],failed:[]};
                 }});
-        },text,events);
-        await wait('two PDB sites','document.querySelector(".swb-frame-label")?.textContent.includes("2 个原子")');
+        },text,events,format);
+        await wait('two structure sites','document.querySelector(".swb-frame-label")?.textContent.includes("2 个原子")');
         if(!events)await clickText('.swb [role=tab]','导出');
     };
-    const close=()=>cdp.eval('fixture.occ.close();delete fixture.occ;true');
+    const close=()=>cdp.eval('fixture.occ.close();fixture.occ.worker?.stop();delete fixture.occ;true');
     const exportFrame=async format=>{await set('格式',format);await button('导出');};
     const writes=()=>call(()=>fixture.occ.saves.map(x=>x.format));
     const warning=()=>call(()=>document.querySelector('.swb-export .swb-review').innerText);
     const weights=()=>call(()=>fixture.occ.close.currentFrame().atoms.map(a=>a.occupancy));
+    const cif=['data_test','_cell_length_a 6','_cell_length_b 6','_cell_length_c 22',
+        '_cell_angle_alpha 90','_cell_angle_beta 90','_cell_angle_gamma 90',"_space_group_name_H-M_alt 'P 1'",
+        'loop_','_atom_site_type_symbol','_atom_site_fract_x','_atom_site_fract_y','_atom_site_fract_z',
+        '_atom_site_occupancy','Si 0 0 .25 ?','O .5 .5 .25 1'].join('\n');
+    for(const marker of ['?','1']){
+        await mount(cif.replace('?',marker),false,'cif');
+        try{
+            await clickText('.swb [role=tab]','分析');
+            await clickText('.swb summary','空间群与标准晶胞');await button('识别空间群');
+            if(marker==='?'){
+                const status='document.querySelector(".swb-symmetry [role=status]").textContent';
+                await wait('unknown site blocks standard cells',status+'.includes("占有率未知")');
+                assert.equal(await call(()=>!!document.querySelector('.swb-standard-dialog[open]')),false);
+                await cdp.eval('window.rdtLocale.setLanguage("en")');
+                await wait('localized occupancy explanation',status+'.includes("partial or unknown")');
+                await cdp.eval('window.rdtLocale.setLanguage("zh")');
+            }else{
+                await wait('full occupancy restores symmetry preview','!!document.querySelector(".swb-standard-dialog[open]")');
+                await cdp.eval('document.querySelector(".swb-standard-dialog[open]").close()');
+            }
+            assert.deepEqual(await writes(),[]);
+        }finally{await close();}
+    }
     await mount(partial);
     try{
         assert.deepEqual(await weights(),[.25,1]);
@@ -99,5 +126,5 @@ module.exports=async ({cdp,wait,nav,assert,button,clickText,set,until})=>{
         await wait('stopped','!document.querySelector(".swb-batch-export button[type=submit]").disabled');
         assert.equal(await call(()=>fixture.occ.batch.length),1,'No loss accepted for frame 2; only the complete first frame may pass.');
     }finally{await close();}
-    console.log('PASS: CP2K occupancy guard, partial XYZ reviews and cancellation, PDB retained, full controls, and a multi-model event prompt.');
+    console.log('PASS: bilingual CIF standard-cell guard, CP2K occupancy guard, partial XYZ reviews and cancellation, PDB retained, full controls, and a multi-model event prompt.');
 };

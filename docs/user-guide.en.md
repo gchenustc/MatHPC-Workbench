@@ -8,9 +8,9 @@ Use the language button at the top of Overview or go to **Settings → Appearanc
 
 <a name="workbench-256"></a>
 
-## Finding your way around 2.5.7
+## Finding your way around 2.5.8
 
-This guide covers **MatHPC Workbench 2.5.7**. See [Installation and updates](#upgrade) for the Windows installer, portable package and matching checksums.
+This guide covers **MatHPC Workbench 2.5.8**. See [Installation and updates](#upgrade) for the Windows installer, portable package and matching checksums.
 
 | Task | Start here |
 | --- | --- |
@@ -20,6 +20,19 @@ This guide covers **MatHPC Workbench 2.5.7**. See [Installation and updates](#up
 | Investigate an unexpected result or color | [Undo and selection](#edit) · [Vacuum reference](#vacuum) · [Reference checks and limitations](#checks-256) |
 
 ![First launch with local files, case folders and server setup](images/231-welcome-en.png)
+
+<a name="changes-258"></a>
+
+### Fixes and workflow changes in 2.5.8
+
+- **Structure tool search:** While the workbench's Ctrl+K search is open, you can switch between English and Chinese. Enter opens the highlighted result. If it is no longer available, the search refreshes without opening a different tool. Existing tool IDs and shortcuts are unchanged.
+- **Measured XRD overlay:** An explicit θ, q, or d column is not a 2θ column, even if no unit is given. Convert the source values to **2θ in degrees** and label them before importing. A headerless file still assumes 2θ degrees. The overlay compares curves; it does not identify or refine phases.
+- **Periodic coordination:** RDF coordination, per-atom coordination and trajectory coordination include a neighbor at the specified cutoff even if obtaining the minimum-image distance requires a periodic translation. This corrects roundoff, not the physical cutoff or the RDF normalization.
+- **Site occupancy:** You can still inspect the original geometry. Resolve unknown or partial occupancies before identifying the space group and creating an ordered primitive or conventional cell, enumerating defects, substituting a dopant, or adding a water layer. The program does not infer missing occupations or order disorder for you. Legacy inputs that do not declare occupancies retain their existing behavior.
+- **LAMMPS job progress:** An estimate for the current run is not the scheduler's final status. The estimate stops at the target step; failure before a later segment's first thermodynamic row is reported without deleting prior data.
+- **Local runtime verification:** In Settings → About, only the current check can show a copy fallback. While diagnosing a mismatch, recheck before sharing the receipt.
+
+[Validation examples and limits](ui-round6-reference.md) distinguish the independently calculated Si line positions from synthetic fixtures. Neither is a live-cluster or experimental-intensity test.
 
 <a name="changes-257"></a>
 
@@ -59,17 +72,17 @@ Start tasks 1–5 in the structure workbench. Tasks 2 and 3 require local export
 
 [Ten workflows](#workflows-250) · [Check for updates in the app](#updates-240) · [What changed](../CHANGELOG.md#257--2026-12-15)
 
-Download the Windows package and matching `.sha256` file from the [2.5.7 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.7). A source archive is not an installer.
+Download the Windows package and matching `.sha256` file from the [2.5.8 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.8). A source archive is not an installer.
 
 | Choose | Requirements | Start and remove |
 | --- | --- | --- |
-| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.7/MatHPC-Workbench-2.5.7-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.7/MatHPC-Workbench-2.5.7-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
-| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.7/MatHPC-Workbench-2.5.7-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.7/MatHPC-Workbench-2.5.7-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
+| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.8/MatHPC-Workbench-2.5.8-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.8/MatHPC-Workbench-2.5.8-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
+| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.8/MatHPC-Workbench-2.5.8-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.8/MatHPC-Workbench-2.5.8-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
 
-**Verify the download.** Place the package and its matching `.sha256` side by side. In PowerShell, open that folder and run the commands below. For the portable package use `MatHPC-Workbench-2.5.7-Windows-x64.zip` on line 1. A result of `True` means that the bytes match the published checksum. Stop if they differ. The installer has no Authenticode signature.
+**Verify the download.** Place the package and its matching `.sha256` side by side. In PowerShell, open that folder and run the commands below. For the portable package use `MatHPC-Workbench-2.5.8-Windows-x64.zip` on line 1. A result of `True` means that the bytes match the published checksum. Stop if they differ. The installer has no Authenticode signature.
 
 ```powershell
-$file = 'MatHPC-Workbench-2.5.7-Windows-x64-Setup.exe'
+$file = 'MatHPC-Workbench-2.5.8-Windows-x64-Setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
@@ -364,7 +377,7 @@ Changing the server or scheduler clears the list. Run a new query. When current 
 | --- | --- | --- |
 | VASP | MD [NSW](https://vasp.at/wiki/index.php/NSW) and `LOOP+` real time | An optimization step limit cannot predict convergence. Conflicting run parameters disable the estimate. |
 | CP2K | [MD steps](https://manual.cp2k.org/cp2k-9_1-branch/CP2K_INPUT/MOTION/MD.html) and time per MD step | Logs that start well into a run need an explicit endpoint. Force evaluations alone do not establish MD steps. |
-| LAMMPS | [Thermo output](https://docs.lammps.org/thermo_style.html) `CPULeft` takes precedence. An explicit `run N` or `run N upto` and CPU differences can also support an estimate. | `timeremain` reports time until a timer limit. It cannot predict when the calculation will finish. |
+| LAMMPS | [Thermo output](https://docs.lammps.org/thermo_style.html) `CPULeft` takes precedence while the current estimate has remaining steps. An explicit `run N` or `run N upto` and CPU differences can also support an estimate. Reaching the target stops the estimate and its wall-time warning, but does not indicate scheduler completion. An error after the last thermo table takes precedence in the log status; any previous step is historical. | `timeremain` reports time until a timer limit. It cannot predict when the calculation will finish. |
 
 ![Simulated PBS job showing the selected output, current step and estimated time left](images/207-job-progress-en.png)
 
@@ -2236,7 +2249,7 @@ You can inspect or export simulated peaks without experimental data. Overlaying 
 
 - **Powder XRD:** Open a 3D periodic crystal, such as the original Cu cell rather than the slab with vacuum. Choose **Analysis → Structure → Powder XRD** and match the wavelength to the source. The Cu Kα default is 1.5406 Å. Supply two measured columns in strictly increasing or decreasing angle order: 2θ (degrees), intensity. Click a peak or curve for hkl, then export peaks or traces as TSV. The simulated blue and measured orange traces each scale to 100. The overlay cannot give phase fractions or replace refinement.
 
-Experimental input without a header or unit is interpreted in degrees. In recognized headers, the axis declaration still applies when the signal has a different name, as in `# 2theta [mrad], I_obs`. Convert explicit radians, θ, q or d values to 2θ in degrees and update the header before importing. The workbench does not convert these axes automatically.
+Experimental input without a header, or with a 2θ header that omits the unit, is interpreted as 2θ in degrees. In recognized headers, the axis declaration still applies when the signal has a different name, as in `# 2theta [mrad], I_obs`. Convert explicit radians, θ, q or d values to 2θ in degrees and update the header before importing. The workbench does not convert these axes automatically.
 - **Mode animation:** In [Phonons and dynamical stability](#phonon-source), choose a q point and a mode with eigenvectors. Verify the cell, masses and site order. Preview replication, amplitude and arrows. Choose **Mode animation**, render and save GIF or WebM. Frequencies alone cannot animate a mode. An imaginary mode illustrates displacement directions, not a physical oscillation period.
 
 <a name="vasp-prep"></a>

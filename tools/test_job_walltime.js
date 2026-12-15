@@ -57,6 +57,33 @@ test('CPULeft can supply independent log evidence without per-step samples',()=>
     assert.equal(assess({run:report}).status,'risk');
     assert.equal(assess({run:{...report,engine:'VASP'}}).status,'unknown');
 });
+// Hand fixture: 100 recorded steps of 100, but a positive CPULeft in the same row.
+const atTarget='LAMMPS (29 Sep 2021)\nunits metal\nrun 100\nSetting up Verlet run ...\nStep Temp PotEng CPU CPULeft\n0 300 -102 0 0\n50 305 -103 5 5\n100 305 -103 10 2\n';
+const restartError='Loop time of 10 on 1 procs for 100 steps with 4 atoms\nrun 200\nERROR: Restart failed\n';
+const parse=log=>summarize('LAMMPS',{size:log.length,read:async(o,n)=>Buffer.from(log.slice(o,o+n))});
+test('a reached step target is neither an ETA nor evidence of job termination',async()=>{
+    const [r]=await parse(atTarget);
+    assert.equal(r.ended,false);assert.equal(r.timing.reported,2);
+    assert.deepEqual(estimate(r),{target:100,left:0,source:'run'});
+    assert.deepEqual(estimate(r,100),{target:100,left:0,source:'manual'});
+    assert.equal(estimate(r,120).eta,2);
+    const [ongoing]=await parse(atTarget.replace('run 100','run 101'));
+    assert.deepEqual(estimate(ongoing),{target:101,left:1,source:'run',reported:true,eta:2});
+});
+test('an error after the last thermo table does not turn the table itself into a failure',async()=>{
+    const rows=await parse(atTarget+restartError);
+    assert.equal(rows.length,1);
+    const [r]=rows;
+    assert.equal(r.ended,true);assert.equal(r.failed,false);assert.equal(r.step,100);
+    assert.equal(r.metrics.energy.value,-103);
+    assert.deepEqual(r.outside,[11]);assert.equal(r.trailingFailureLine,11);
+    const recovered=await parse(atTarget+restartError+atTarget);
+    assert.equal(recovered.length,2);
+    assert.deepEqual(recovered[1].outside,[11]);assert.equal(recovered[1].trailingFailureLine,undefined);
+    const [failed]=await parse(atTarget+'ERROR on proc 0: lost atoms\n');
+    assert.equal(failed.failed,true);assert.equal(failed.failureLine,9);
+    assert.equal(failed.trailingFailureLine,undefined);
+});
 test('no warning for ended, queued, suspended or unverified calculation progress',()=>{
     for(const state of ['Q','PENDING','SUSPENDED','COMPLETING','TIMEOUT','FAILED','CANCELLED','COMPLETED','?'])
         assert.equal(assess({job:{...job,state}}).status,'inactive');
@@ -94,7 +121,8 @@ for (const locale of ['zh-CN','en']) test('job details render risk and clear it 
         append(...nodes){this.children.push(...nodes);},replaceChildren(...nodes){this.children=nodes;}});
     const root=Object.assign(createElement(),{ownerDocument:{defaultView:win,createElement}});
     const lookup=(key,node=root)=>node.dataset?.rs===key?node:node.children?.map(n=>lookup(key,n)).find(Boolean);
-    const calls=[],log='LAMMPS (29 Sep 2021)\nunits metal\nrun 1000\nSetting up Verlet run ...\nStep Temp PotEng CPU\n0 300 -102 0\n100 305 -103 10\n200 305 -103 20\n';
+    const calls=[];
+    let log='LAMMPS (29 Sep 2021)\nunits metal\nrun 1000\nSetting up Verlet run ...\nStep Temp PotEng CPU\n0 300 -102 0\n100 305 -103 10\n200 305 -103 20\n';
     const dispose=mount(root,{server:'demo',scheduler:'slurm',jobId:'42',initial:{...job,state},join:(d,f)=>d+'/'+f,
         refresh:async()=>{if(offline)throw Error('socket closed');return {...job,state,schedulerText};},
         rpc:async(action,args)=>{
@@ -122,7 +150,25 @@ for (const locale of ['zh-CN','en']) test('job details render risk and clear it 
     assert.equal(box.dataset.status,'within');assert.equal(saved.textContent,'');
     assert.equal(calls.length,4);
     target.value='';target.oninput();assert.equal(box.dataset.status,'risk');
-    schedulerText='';await refresh();
+    const originalLog=log;
+    log=atTarget;schedulerText=slurm.replace('01:00:00','00:18:01');await refresh();
+    assert.equal(box.dataset.status,'unknown');
+    assert.equal(lookup('job-diagnostics').dataset.phase,'running');
+    assert.match(lookup('eta').textContent,locale==='en'?/Target step 100 reached/:/已达到目标步 100/);
+    assert.doesNotMatch(lookup('eta').textContent,/2 s|2 秒/);
+    assert.equal(lookup('job-progress').value,100);
+    log+=restartError;await refresh();
+    assert.equal(lookup('job-diagnostics').dataset.log,'failed');
+    assert.equal(lookup('job-diagnostics').dataset.phase,'running');
+    assert.match(lookup('job-log').children[2].textContent,/L11/);
+    assert.match(lookup('job-last-step').children[0].textContent,locale==='en'?/Previous table/:/前一张表/);
+    assert.equal(lookup('job-last-step').children[1].textContent,100);
+    assert.equal(lookup('job-progress').hidden,true);
+    assert.equal(lookup('open-job').hidden,false);
+    assert.equal(box.dataset.status,'unknown');
+    log=originalLog;schedulerText='';await refresh();
+    assert.equal(lookup('job-diagnostics').dataset.log,'observing');
+    assert.equal(lookup('job-progress').hidden,false);
     assert.equal(box.dataset.status,'unknown');
     assert.match(lookup('job-walltime-values').textContent,locale==='en'?/Unknown/:/未知/);
     assert.equal(saved.textContent,'');

@@ -1,6 +1,6 @@
-import {add,sub,norm,knownPeriodicAxes,nearestImageSolver,imagesWithinSolver,nearbyPairs} from './visual/bonds.mjs';
+import {add,sub,norm,knownPeriodicAxes,nearestImageSolver,nearbyPairs} from './visual/bonds.mjs';
 import {continuityPlan,requireIdentityMode} from './trajectory-continuity.mjs';
-import {coordinationDelta,coordinationLimit} from './periodic-distance.mjs';
+import {coordinationImagesWithinSolver,coordinationLimit} from './periodic-distance.mjs';
 
 const pause = () => new Promise(resolve => setTimeout(resolve,0));
 const keys = atoms => new Map(atoms.map((atom,i) => [String(atom.id),i]));
@@ -90,7 +90,7 @@ export function atomDisplacements(frame,reference,{coordinates = 'auto',assumeOr
 
 export async function atomCoordination(frame,{cutoff,neighbor = ''},{signal} = {}) {
     if (!Number.isFinite(cutoff) || cutoff <= 0) throw Error('配位截断必须大于零。');
-    const axes = periodicAxes(frame), enumerate = imagesWithinSolver(frame.cell,axes);
+    const axes = periodicAxes(frame), enumerate = coordinationImagesWithinSolver(frame.cell,axes);
     const atoms = frame.atoms, values = new Float64Array(atoms.length);
     let nodes = 0;
     const spend = () => {
@@ -98,7 +98,7 @@ export async function atomCoordination(frame,{cutoff,neighbor = ''},{signal} = {
     };
     let self = 0;
     const limit = coordinationLimit(cutoff);
-    enumerate([0,0,0],limit,image => { if (image.length > 0) self++; },spend);
+    enumerate([0,0,0],[0,0,0],limit,image => { if (image.length > 0) self++; },spend);
     for (const [i,atom] of atoms.entries()) if (!neighbor || neighbor === atom.element) values[i] = self;
     let checks = 0, yieldAt = performance.now()+25;
     for (const [i,j] of nearbyPairs(atoms,axes,frame.cell,cutoff*(1+1e-10))) {
@@ -106,7 +106,7 @@ export async function atomCoordination(frame,{cutoff,neighbor = ''},{signal} = {
         const a = atoms[i], b = atoms[j];
         if (!neighbor || a.element === neighbor || b.element === neighbor) {
             let count = 0;
-            enumerate(coordinationDelta(a.position,b.position),limit,() => { count++; },spend);
+            enumerate(a.position,b.position,limit,() => { count++; },spend);
             if (!neighbor || b.element === neighbor) values[i] += count;
             if (!neighbor || a.element === neighbor) values[j] += count;
         }

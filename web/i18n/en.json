@@ -216,6 +216,7 @@
     "请检查原子 ID、元素和坐标，ID 必须是唯一的整数。": "Check atom IDs, elements and coordinates. IDs must be unique integers.",
     "固定轴约束须包含三个布尔值。": "Each axis mask must contain three Boolean values.",
     "不支持部分占位，请先构建有序结构。": "Partial occupancy is not supported. Build an ordered structure first.",
+    "位点为部分占位或占有率未知。请核对源文件，先构建满占位的有序结构。": "Some site occupancies are partial or unknown. Check the source file and build an ordered, fully occupied structure first.",
     "一次最多导出 100 个缺陷构型，请分批勾选。": "Export up to 100 defect structures per batch.",
     "请先确认部分固定约束的坐标基。": "Confirm the basis of partial constraints first.",
     "单空位": "Single vacancy",

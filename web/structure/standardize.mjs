@@ -1,3 +1,4 @@
+import {requireOrderedOccupancy} from './site-occupancy.mjs';
 import {coordinateTransform, knownPeriodicAxes} from './geometry-edit.mjs';
 import {cross,dot,isAngstrom,nearestImageSolver,nearbyPairs,sub} from './visual/bonds.mjs';
 import {elementStyle} from './visual/elements.mjs';
@@ -27,6 +28,7 @@ export async function analyzeCrystalCell(frame, tolerance, siteKeys) {
         throw new Error('空间群识别需要已确认的 Å 坐标及三个周期轴。');
     if (!frame.atoms.length || frame.atoms.length > 10000)
         throw new Error('请选择包含 1–10000 个原子的三维周期结构。');
+    requireOrderedOccupancy(frame);
     const species = [...new Set(frame.atoms.map(atom => atom.element))];
     if (species.some(element => !element || elementStyle(element).covalent == null))
         throw new Error('空间群识别需要已知的元素，请先确认元素映射。');

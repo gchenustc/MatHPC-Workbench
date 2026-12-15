@@ -22,8 +22,9 @@ export function mountWorkbenchGuide({el,button,input,field,groups,quick,reveal})
     guide.append(field('查找功能',search),shortcuts,sections,empty);
     area.append(guide);
 
+    const unavailable=entry=>Boolean(entry.disabled?.() || entry.target?.hidden);
     function open(entry) {
-        if (entry.disabled?.()) return;
+        if (unavailable(entry)) return;
         if (entry.action) { entry.action(); return; }
         revealWorkbenchPanel(entry.target,reveal);
     }
@@ -47,6 +48,7 @@ export function mountWorkbenchGuide({el,button,input,field,groups,quick,reveal})
     }
     const columns=Array.from(sections.children);
     const normalized=value=>value.normalize('NFKC').trim().toLowerCase();
+    let shown;
     function filter() {
         const text=normalized(search.value);
         const query=text.split(/\s+/).filter(Boolean);
@@ -57,7 +59,7 @@ export function mountWorkbenchGuide({el,button,input,field,groups,quick,reveal})
             const {label,short,hint,keywords}=item.entry;
             const titles=[label,short].filter(Boolean).flatMap(s=>[s,translate(s)]).map(normalized);
             const haystack=normalized([...titles,hint,keywords,translate(hint)].join(' '));
-            item.control.disabled=Boolean(item.entry.disabled?.() || item.entry.target?.hidden);
+            item.control.disabled=unavailable(item.entry);
             const shortcut=shortcutsByEntry.get(item.entry);
             if (shortcut) shortcut.disabled=item.control.disabled;
             item.row.hidden=!query.every(token=>haystack.includes(token));
@@ -85,7 +87,7 @@ export function mountWorkbenchGuide({el,button,input,field,groups,quick,reveal})
         empty.hidden=visible.length!==0;
         const first=visible.find(item=>!item.control.disabled);
         if (text) first?.row.classList.add('is-first-match');
-        return first;
+        shown={text,first};
     }
     search.addEventListener('input',()=>{
         filter();
@@ -94,8 +96,15 @@ export function mountWorkbenchGuide({el,button,input,field,groups,quick,reveal})
     });
     search.addEventListener('keydown',event=>{
         if (event.key!=='Enter' || event.isComposing || event.keyCode===229 || event.defaultPrevented) return;
-        const first=filter();
-        if (first) { event.preventDefault(); open(first.entry); }
+        // A language change can relabel these same rows while search is open.
+        // Never rerank on Enter and silently activate a different command.
+        const {text,first}=shown;
+        if (text!==normalized(search.value) || !first || first.control.disabled || unavailable(first.entry)) {
+            filter();
+            return;
+        }
+        event.preventDefault();
+        open(first.entry);
     });
     guide.addEventListener('toggle',()=>{if (guide.open) filter();});
     for (const [i,entry] of quick.entries()) shortcutsByEntry.set(entry,shortcuts.children[i]);

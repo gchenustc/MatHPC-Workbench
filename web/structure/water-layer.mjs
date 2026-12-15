@@ -1,5 +1,6 @@
 // Initial geometry only. The input slab, simulation cell and constraints stay fixed.
 // Masses are in u, Cartesian lengths in Å. No charge or force-field assignment.
+import {requireOrderedOccupancy} from './site-occupancy.mjs';
 import {coordinateTransform,knownPeriodicAxes} from './geometry-edit.mjs';
 import {add,sub,norm,dot,cross,imagesWithinSolver,nearestImageSolver,isAngstrom} from './periodic-distance.mjs';
 import {normalizeElementSymbol} from './md.mjs';
@@ -48,6 +49,7 @@ function slab(frame,opts) {
     if (!validPoint(origin) || !(height>0) || Math.max(...frame.cell.map(norm))>1e5 ||
         norm(sub(c,scale(normal,height)))>1e-9*height || area<1e-5*norm(a)*norm(b))
         fail('需要右手晶胞，c 垂直于 a-b 表面。','Use a right-handed cell with c normal to the a-b plane.');
+    requireOrderedOccupancy(frame,tr);
     const ids=new Set(), z=[];
     for (const atom of frame.atoms) {
         if (!validPoint(atom.position) || !atom.element || normalizeElementSymbol(atom.element)!==atom.element ||
@@ -56,8 +58,6 @@ function slab(frame,opts) {
         if (atom.imageFlags || atom.unwrappedPosition || atom.pdb || atom.molecule!=null || atom.charge!=null ||
             atom.velocity || atom.force || atom.type!=null || atom.bonds || atom.moleculeId!=null)
             fail('请先转换为不含电荷、原子类型、拓扑或轨迹属性的纯几何结构。','Remove charge, atom-type, topology or trajectory metadata first.');
-        if (atom.occupancy!=null && (!Number.isFinite(atom.occupancy) || Math.abs(atom.occupancy-1)>1e-8))
-            fail('不支持部分占位，请先构建有序结构。','Order partially occupied sites before adding water.');
         if (atom.movable!==undefined && (!Array.isArray(atom.movable) || atom.movable.length!==3 ||
             atom.movable.some(flag=>typeof flag!=='boolean')))
             fail('基底约束标记无效。','Invalid slab constraint flags.');

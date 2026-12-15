@@ -15,21 +15,58 @@ const MAX_ENUMERATED = 2048;
 // Keep this local to coordination, not general bond/geometry tolerances.
 export const coordinationLimit = radius => Math.min(Number.MAX_VALUE, radius * (1 + 8 * Number.EPSILON));
 
+// For example, 33.94465 * 1e14 lands exactly halfway between two integers.
+// Math.round chooses the upper one; try the lower only if it round-trips.
+function gridUnits(value,scale) {
+  const scaled=value*scale, upper=Math.round(scaled);
+  if (upper/scale===value) return upper;
+  return upper-scaled===.5 && (upper-1)/scale===value ? upper-1 : NaN;
+}
+
 // A common offset can amplify input rounding beyond the distance's ULPs
 // (132.8 - 130 is 2.8000000000000114). For cancellation-prone components,
 // subtract on a decimal grid only if both coordinates round-trip unchanged.
 // Leave higher-precision inputs alone; never widen the cutoff with the origin.
-function coordinationComponent(a,b) {
-  const d=a-b, size=Math.max(Math.abs(a),Math.abs(b));
+function coordinationComponent(a,b,d=a-b,cell,shift,axis) {
+  let size=Math.max(Math.abs(a),Math.abs(b));
+  if (shift) for (let j=0;j<3;j++) if (shift[j]) size=Math.max(size,Math.abs(cell[j][axis]*shift[j]));
   if (!d || Math.abs(d)*8>=size || size>=2**52) return d;
   let scale=1e15;
   while (size*scale>=2**52) scale/=10;
-  const x=Math.round(a*scale), y=Math.round(b*scale);
-  return x/scale===a && y/scale===b ? (x-y)/scale : d;
+  let total=gridUnits(a,scale)-gridUnits(b,scale);
+  if (!Number.isSafeInteger(total)) return d;
+  if (shift) for (let j=0;j<3;j++) if (shift[j]) {
+    const term=gridUnits(cell[j][axis],scale)*shift[j];
+    if (!Number.isSafeInteger(term) || !Number.isSafeInteger(total+term)) return d;
+    total+=term;
+  }
+  return total/scale;
 }
 export const coordinationDelta = (a,b) => [
   coordinationComponent(a[0],b[0]),coordinationComponent(a[1],b[1]),coordinationComponent(a[2],b[2])
 ];
+
+// Wrapping may cancel large terms a second time: 0.2 - 32.8 + 34.
+// Recompute the chosen image from the original inputs, not a rounded delta.
+// Do not change the lattice search, general geometry or the physical cutoff.
+function coordinationImage(image,shift,a,b,cell) {
+  return image.map((d,i)=>coordinationComponent(a[i],b[i],d,cell,shift,i));
+}
+
+export function coordinationDistanceSolver(cell,pbc) {
+  const nearest=nearestImageSolver(cell,pbc);
+  return (a,b)=>{
+    const result=nearest(coordinationDelta(a,b));
+    if (!result || !result.shift.some(Boolean)) return result?.length;
+    return norm(coordinationImage(result.delta,result.shift,a,b,cell));
+  };
+}
+
+export function coordinationImagesWithinSolver(cell,pbc) {
+  const enumerate=imagesWithinSolver(cell,pbc);
+  return (a,b,cutoff,visit,spend)=>enumerate(coordinationDelta(a,b),cutoff,visit,spend,
+    (image,shift)=>coordinationImage(image,shift,a,b,cell));
+}
 
 // Shared inclusive crossing rule for event and solvent-shell scans. The
 // undecided band must survive even when the thresholds are very close.
@@ -175,7 +212,7 @@ export function imagesWithinSolver(cell, pbc) {
   const basis = periodicBasis(cell, axes);
   if (!basis) throw issue();
   const {q, r, transform, scale} = basis;
-  function translated(delta, coords) {
+  function translated(delta, coords, refine) {
     const shift = [0, 0, 0];
     for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
       const term = coords[i] * transform[i][j];
@@ -185,10 +222,11 @@ export function imagesWithinSolver(cell, pbc) {
     }
     let image = delta;
     for (const axis of axes) if (shift[axis]) image = add(image, mul(cell[axis], shift[axis]));
+    if (refine && image !== delta) image = refine(image, shift);
     if (!finite3(image)) throw issue();
     return {delta:image, shift};
   }
-  return (delta, cutoff, visit, spend) => {
+  return (delta, cutoff, visit, spend, refine) => {
     if (!finite3(delta)) throw issue();
     const scaled = delta.map(n => n / scale);
     const projected = q.map(a => dot(a, scaled));
@@ -201,7 +239,7 @@ export function imagesWithinSolver(cell, pbc) {
     for (let k = m - 1; k >= 0; k--) seed[k] = Math.round(remainder(projected, k, seed) / r[k][k]);
     // Recenter in Cartesian coordinates before projecting to keep the search
     // small even when the input atom lies several cells outside the origin.
-    const local = translated(delta, seed).delta.map(n => n / scale);
+    const local = translated(delta, seed, refine).delta.map(n => n / scale);
     const y = q.map(a => dot(a, local));
     let perpendicular = 0;
     if (m < 3) perpendicular = norm(q.reduce((v, a, i) => sub(v, mul(a, y[i])), local));
@@ -214,7 +252,7 @@ export function imagesWithinSolver(cell, pbc) {
     const coords = Array(m).fill(0);
     function search(k, used) {
       if (k < 0) {
-        const image = translated(delta, seed.map((n, i) => n + coords[i]));
+        const image = translated(delta, seed.map((n, i) => n + coords[i]), refine);
         const length = norm(image.delta);
         if (length <= cutoff) visit({...image, length});
         return;

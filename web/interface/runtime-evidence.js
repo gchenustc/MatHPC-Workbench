@@ -93,7 +93,11 @@
         report.replaceChildren();
         check.disabled=state.busy;
         copy.hidden=state.busy || !state.receipt;
+        // Redrawing (including a new check or a locale change) retires any
+        // pending clipboard feedback, even when the summary text is identical.
+        state.copyRequest=null;
         get('CopyStatus').hidden=get('CopyText').hidden=true;
+        get('CopyText').value='';
         report.dataset.status=state.busy?'checking':state.receipt?.status??'idle';
         if (state.busy) {report.textContent=tr('正在核对本机…','Checking local runtime…');return;}
         if (!state.receipt) return;
@@ -131,11 +135,14 @@
         get('Copy').onclick=async()=>{
             if (state.busy || !state.receipt) return;
             const status=get('CopyStatus'),box=get('CopyText'),summary=state.summary;
-            box.hidden=true;
-            try {
-                await navigator.clipboard.writeText(summary);
+            const request=state.copyRequest={};
+            box.hidden=status.hidden=true;
+            let copied=false;
+            try {await navigator.clipboard.writeText(summary);copied=true;} catch {}
+            if (state.copyRequest!==request || !card.isConnected) return;
+            if (copied) {
                 status.textContent=tr('核对摘要已复制。','Summary copied.');
-            } catch {
+            } else {
                 box.value=summary;box.hidden=false;box.select();
                 status.textContent=tr('不能自动复制，请手动复制下方摘要。','Automatic copy unavailable. Copy the summary below.');
             }

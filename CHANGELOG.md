@@ -4,6 +4,46 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
+## 2.5.8 · 2026-12-15
+
+### English
+
+#### New features
+
+1. Workbench workflow refinements
+   - Switching the display language while structure-tool search is open keeps Enter aligned with the highlighted item.
+2. Validation references
+   - The user guides link to independently calculated NIST SRM 640g line positions and separate hand-checkable fixtures.
+
+#### Fixes
+
+1. Scientific inputs and results
+   - Explicit θ, q and d columns and unsupported angular units no longer slip through misleading XRD headers.
+   - Periodic translations no longer drop boundary neighbors from RDF and coordination at the exact cutoff.
+   - Standard cells, defect enumeration, doping and water layers no longer silently turn unknown or partial occupancy into full occupancy.
+2. Job and desktop state
+   - Suppress stale LAMMPS segment estimates at the target and expose failures before a later segment's first record without discarding historical rows.
+   - Obsolete clipboard results no longer overwrite the current local version check in About.
+
+### 简体中文
+
+#### 新增功能
+
+1. 工作台操作完善
+   - 结构工具搜索打开时切换中英文，回车仍作用于当前高亮项。
+2. 验证案例
+   - 双语手册提供 NIST SRM 640g 硅峰位独立复算，另列可手算的合成夹具。
+
+#### 问题修复
+
+1. 科学输入与结果
+   - 修复实测 XRD 将明确的 θ、q、d 列或不支持的单位误作 2θ（度）读取的问题。
+   - 修复周期平移舍入造成 RDF 与配位在恰好等于截断值时漏计的问题。
+   - 标准胞、缺陷枚举、掺杂和水层不再默默将未知或部分占位当作满占位。
+2. 作业与桌面状态
+   - 到达目标步后不再显示过期的 LAMMPS 分段估时，后续段首条记录前报错会明确显示并保留历史数据。
+   - 过期的复制请求不再覆盖「关于」里的当前本机版本核对结果。
+
 ## 2.5.7 · 2026-12-15
 
 ### English

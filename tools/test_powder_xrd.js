@@ -135,6 +135,21 @@ test('commented XRD coordinates: do not infer degrees from the signal column or 
     }
 });
 
+test('angle columns: an omitted unit does not turn an explicit theta, q or d axis into 2theta',()=>{
+    // Hand fixture: theta=20/40 degrees means 2theta=40/80, not 20/40.
+    const rows='\n20,100\n40,50';
+    for (const heading of ['# theta,intensity','! θ;I','% theta\tcounts','# theta I','# q,counts',
+        '# d-spacing,counts','# d I','# d_A,I','# q_A^-1,I','# 2theta_rad,intensity',
+        '# 2theta (rad), counts per second','# 2theta (rad)\t\tmeasured counts','# 2theta (rad), normalized intensity (a.u.)']) {
+        assert.throws(()=>parse(heading+rows,{tr:(_,en)=>en}),/2θ.*degrees/,heading);
+        assert.throws(()=>parse(heading+rows),/2θ.*度/,heading);
+    }
+    for (const heading of ['# 2theta,I','# 2theta_deg,I','# d spacing from a fit','# theta calibrated, counts',
+        '# q range: 1 to 5','# 2theta [mrad], converted to degrees','# x_axis,y_axis','# angle_calibrated, counts']) {
+        assert.deepEqual(parse(heading+rows),[[20,100],[40,50]],heading);
+    }
+});
+
 test('malformed, nonmonotone or oversized experimental traces cannot be silently truncated',()=>{
     for (const input of ['', '1 2','1 2\n1 3','1 2\n2 3\n1 4','-1 2\n2 3','0 1\n182 3',
         '1 2\n2 NaN','1,2,3\n2,3,4','1,2\n2,','1 2\n2 1E400','1 0\n2 -1',

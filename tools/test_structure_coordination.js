@@ -129,3 +129,49 @@ test('public SPC/E geometry, analytic single-water placement across tilted c: tw
         assert.equal((await atomCoordination(water,{cutoff,neighbor:'H'})).values[0],expected);
     }
 });
+
+test('hand fixture: wrapping the same 1.4 A Li-O pair through a large periodic box preserves coordination',async()=>{
+    // LAMMPS: a=(34,0,0), b=(2,10,0). Subtract a, 2a or a+b before
+    // comparing with the 1.4 A cutoff. These are synthetic distances, not an RDF measurement.
+    const cases=[
+        [.2,1.6,0,14,1], [.2,32.8,0,14,1], [.1,66.7,0,14,1], [.2,34.8,10,14,1],
+        [.2,32.8000000001,0,13,1], [.2,32.7999999999,0,14,0], [.2,32.79999999999999,0,14,0]
+    ];
+    const dump='ITEM: UNITS\nmetal\n'+cases.map(([liX,oX,oY],i)=>
+        'ITEM: TIMESTEP\n'+i+'\nITEM: NUMBER OF ATOMS\n2\nITEM: BOX BOUNDS xy xz yz pp pp pp\n0 36 2\n0 10 0\n0 10 0\n'+
+        'ITEM: ATOMS id element xu yu zu\n1 Li '+liX+' 0 0\n2 O '+oX+' '+oY+' 0\n').join('');
+    const trajectory=parseStructure(dump,'lammps-dump'), cutoff=1.4;
+    const events=await trajectoryEvents(i=>trajectory.getFrame(i),{start:0,end:cases.length-1,kind:'coordination',
+        ids:['1'],clock:'frame',cutoff,element:'O',periodic:true});
+    for(const [i,[,,,bin,count]] of cases.entries()){
+        const opts={...settings,start:i,end:i,mode:'bulk',cutoff,bins:40};
+        const result=await computeRdf(trajectory,opts);
+        const row=result.series[0], label='frame '+i;
+        assert.equal(row.average,count,label);
+        assert.equal(row.integral[result.coordinationRadii.indexOf(cutoff)],count,label);
+        assert.equal(row.values.findIndex(Boolean),bin,label);
+        const endpoint=await computeRdf(trajectory,{...opts,range:cutoff,bins:14});
+        assert.equal(endpoint.series[0].values.findIndex(Boolean),count ? 13 : -1,label);
+        const atoms=await atomCoordination(trajectory.getFrame(i),{cutoff});
+        assert.deepEqual([...atoms.values],[count,count],label);
+        assert.equal(events.rows[i].value,count,label);
+    }
+});
+
+test('NIST SRM 640f lattice parameter: ideal Si tetrahedron, translated and wrapped',async()=>{
+    // https://www.nist.gov/publications/certification-srm-640f-line-position-and-line-shape-standard-powder-diffraction
+    // Central a = 5.431144 A. Keep one site at (0,6a,6a) and its four
+    // nearest neighbors (+/-a/4 per component) in a 7a box. The coordination
+    // is analytical, not an experimental RDF or a complete crystal.
+    const length=38.018008, first=5.431144*Math.sqrt(3)/4;
+    const atoms=[[0,32.586864,32.586864],[1.357786,31.229078,31.229078],[1.357786,33.94465,33.94465],
+        [36.660222,31.229078,33.94465],[36.660222,33.94465,31.229078]].map(position=>({element:'Si',position}));
+    const f={...frame(...atoms),cell:[[length,0,0],[0,length,0],[0,0,length]],pbc:[true,true,true]};
+    for(const [cutoff,count] of [[first,4],[first-1e-9,0]]){
+        const {values}=await atomCoordination(f,{cutoff});
+        assert.equal(values[0],count);
+        const result=await computeRdf(source(f),{...settings,pairs:[['Si','Si']],cutoff});
+        // Each center-neighbor pair is counted in both directions; five sampled centers.
+        assert.equal(result.series[0].average,2*count/5);
+    }
+});

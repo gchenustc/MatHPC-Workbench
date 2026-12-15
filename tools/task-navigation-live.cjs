@@ -17,6 +17,25 @@ module.exports=async({cdp,wait,pointer,key,size,settle,language,assert,screensho
         await settle();await pointer(selector);
     };
     const focused=selector=>cdp.eval('document.activeElement.matches('+JSON.stringify(selector)+')');
+    async function checkLocaleMatch(w,lang){
+        // A language change can arrive from another window while typing.
+        // Enter must activate the visible match, not a newly ranked keyword.
+        const [query,title,to,translated,panel]=lang==='en'
+            ? ['bond','Bond appearance','zh-CN','键外观','bonds']
+            : ['atom','结构外观','en','Structure appearance','atoms'];
+        const label=lang+' '+w+' '+query;
+        await search(query);
+        assert.equal(await firstTitle(),title,label);
+        await language(to);
+        assert.ok(await focused('.swb-feature-guide input[type=search]'),label);
+        assert.equal(await cdp.eval('document.activeElement.value'),query,label);
+        assert.equal(await firstTitle(),translated,label);
+        await key('Enter');
+        assert.deepEqual(await state(),['display',panel],label);
+        assert.equal(await guideOpen(),false,label);
+        await key('Escape');
+        await language(lang);
+    }
     async function checkAnalysisFocus(w,lang){
         const label=lang+' '+w+' RDF',drawer=w!==1360;
         assert.equal(await visible('.swb-find-tools'),drawer,label+' layout');
@@ -90,6 +109,7 @@ module.exports=async({cdp,wait,pointer,key,size,settle,language,assert,screensho
             await size(w,h,dpr);await settle();
             const drawer=await visible('.swb-find-tools');
             if([1360,520,390].includes(w))await checkAnalysisFocus(w,lang);
+            if(w===1360 || w===390)await checkLocaleMatch(w,lang);
             if(drawer)await pointer('.swb-find-tools');
             for(const [index,ids] of Object.entries(expected)){
                 await pointer(tab(index));
@@ -131,5 +151,5 @@ module.exports=async({cdp,wait,pointer,key,size,settle,language,assert,screensho
     await key('Escape');
     assert.equal(await cdp.eval('document.querySelector(".swb-view").inert'),false);
     assert.deepEqual(cdp.errors,[]);
-    console.log('PASS synthetic structure navigation: grouped tasks, IME, RDF/XRD focus/Tab/Escape, short aliases, full-width search, bilingual narrow layouts, clicks',clicks);
+    console.log('PASS synthetic structure navigation: grouped tasks, IME, locale-safe Enter, RDF/XRD focus/Tab/Escape, short aliases, full-width search, bilingual narrow layouts, clicks',clicks);
 };

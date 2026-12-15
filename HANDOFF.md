@@ -1,5 +1,12 @@
 # MatHPC Workbench 开发交接
 
+## 2.5.8 source handoff / 2.5.8 源码交接（2026-12-15）
+
+- Base: public `v2.5.7` at `e6cd8b1`. The canonical active checkout pushes directly to GitHub; the old local mirror is not in the publishing path.
+- Six parallel reviews isolated reproducible XRD axis detection, periodic coordination roundoff, ordered modeling occupancy checks, structure tool search, LAMMPS segment progress, and asynchronous local runtime receipt issues. See the bilingual change log and [validation references](docs/ui-round6-reference.md).
+- These fixes do not change the user's storage schema or remote calculation inputs. The modeling guards can require resolving an explicit unknown/partial occupation before writing an ordered structure. No live-cluster operation is covered by these fixture results.
+- The installed portable copy uses the existing Desktop shortcut. Close all app and backend processes without force before replacing program files, preserve user data, rehearse rollback on an isolated fixture, and compare the running About receipt, served page, backend, and packaged commit separately.
+
 ## Local round-five preview / 第五轮本地预览 (2026-12-15)
 
 - Base: `8661eeb`, version 2.5.7. Initially verified as a local preview without changing storage formats or the installed build. The public 2.5.7 release is tracked separately in CHANGELOG.md. 本轮预览未改数据格式或已安装版，正式发布以变更日志为准。

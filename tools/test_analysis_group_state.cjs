@@ -264,6 +264,20 @@ for (const lang of ['zh','en'])test('Synthetic FCC '+lang+': preserve peak page 
     await load(example);
     assert.equal(comparison.hidden,false);
     assert.match(comparison.textContent,lang==='zh'?/不代表物相含量/:/not phase fractions/);
+    // Hand fixture: substituting a theta file must clear the previous 2theta overlay and TSV values.
+    const hasTrace=()=>nodes.find(n=>n.tag==='svg').children.some(c=>c['data-trace']==='experimental');
+    const exported=async()=>{
+        await find('export-xrd-profile').onclick();
+        return saved.at(-1).split('\n').filter(s=>/^\d/.test(s)).map(s=>s.split('\t').slice(2));
+    };
+    assert.ok(hasTrace());
+    await load('# theta,intensity\n20,100\n40,50');
+    assert.match(status.textContent,lang==='zh'?/2θ.*度/:/2θ.*degrees/);
+    assert.ok(comparison.hidden && !hasTrace());
+    assert.ok((await exported()).every(cols=>cols.length===2 && cols.every(v=>v==='')));
+    await load('# 2theta,intensity\n40,100\n80,50');
+    assert.ok(!comparison.hidden && hasTrace());
+    assert.deepEqual((await exported()).slice(0,2),[['40','100'],['80','50']]);
     // Two identical angles are invalid; two distinct points below the window are out of range.
     await load('40,1\n40,2');
     assert.ok(comparison.hidden);

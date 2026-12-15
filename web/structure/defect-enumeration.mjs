@@ -1,3 +1,4 @@
+import {requireOrderedOccupancy} from './site-occupancy.mjs';
 import {knownPeriodicAxes,coordinateTransform} from './geometry-edit.mjs';
 import {isAngstrom} from './periodic-distance.mjs';
 import {normalizeElementSymbol} from './md.mjs';
@@ -20,6 +21,7 @@ function validate(frame,kind,host,tolerance) {
     if (!Array.isArray(frame.atoms) || !frame.atoms.length || frame.atoms.length>10000)
         throw Error('请选择包含 1–10000 个原子的三维周期结构。');
     if (kind==='vacancy' && frame.atoms.length===1) throw Error('不能移除结构中唯一的原子。');
+    requireOrderedOccupancy(frame);
     coordinateTransform(frame.cell,frame.origin);
     const ids=new Set();
     for (const atom of frame.atoms) {
@@ -32,8 +34,6 @@ function validate(frame,kind,host,tolerance) {
         ids.add(String(id));
         if (atom.movable!==undefined && !vector(atom.movable,n=>typeof n==='boolean'))
             throw Error('固定轴约束须包含三个布尔值。');
-        if (atom.occupancy!=null && (!Number.isFinite(atom.occupancy) || Math.abs(atom.occupancy-1)>1e-8))
-            throw Error('不支持部分占位，请先构建有序结构。');
     }
     if (!frame.atoms.some(atom=>atom.element===host)) throw Error('所选位点须属于待替换元素。');
 }

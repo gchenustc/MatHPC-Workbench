@@ -4,6 +4,10 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
+> The 2.5.6 source tree and local desktop build include the [revised workspace layout](docs/user-guide.en.md#offline). The latest public downloads are still for 2.5.5.
+>
+> 2.5.6 源码和本地桌面版采用了[新的工作区布局](docs/使用手册.md#offline)。当前公开下载的版本仍为 2.5.5。
+
 ## 2.5.5 · 2026-12-15
 
 ### English

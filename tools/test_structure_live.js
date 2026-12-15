@@ -5103,8 +5103,8 @@ async function exercise(cdp, f) {
         const c=document.querySelector('.swb-view > canvas');
         return Array.from(c.getContext('2d').getImageData(Math.floor(c.width/2),Math.floor(c.height/2),1,1).data);
     })()`);
-    const pickCenter=async()=>{
-        const {x,y}=await cdp.eval(`(() => {const r=document.querySelector('.swb-view > canvas').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
+    const pickOverlap=async(fraction=0.5)=>{
+        const {x,y}=await cdp.eval(`(() => {const r=document.querySelector('.swb-view > canvas').getBoundingClientRect();return {x:r.left+r.width*${fraction},y:r.top+r.height*${fraction}};})()`);
         await mouse('mousePressed',x,y,{button:'left',buttons:1,clickCount:1});
         await mouse('mouseReleased',x,y,{button:'left',clickCount:1});
     };
@@ -5114,7 +5114,7 @@ async function exercise(cdp, f) {
     await set('表面材质','ceramic'); await canvasImage();
     assert.notDeepEqual(await centerPixel(),[5,255,49,255],'shared ceramic material changes the foreground bond');
     await set('表面材质','flat'); await canvasImage();
-    await pickCenter();
+    await pickOverlap();
     assert.match(await selectionStatus(),/#1 Si – #2 Si/,'a foreground bond beats the atom behind it');
     const oneBond='.swb-appearance .swb-tool-card:has(> .swb-tool-card-body > .swb-surface-controls) .swb-opacity-editor';
     await cdp.eval(`document.querySelector('.swb-appearance').open=true;document.querySelector('${oneBond}').closest('details').open=true;`);
@@ -5127,15 +5127,34 @@ async function exercise(cdp, f) {
     assert.notDeepEqual(await centerPixel(),[219,0,41,255],'the same ceramic material changes the atom surface');
     await set('表面材质','flat'); await canvasImage();
     await clickText(oneBond+' button','沿用总体设置');
-    await canvasImage();assert.deepEqual(await centerPixel(),[252,226,130,255],'removing the override restores the selected bond highlight');
+    await mouse('mouseMoved',2,2,{buttons:0}); // Exclude hover from the selection and history checks.
+    await canvasImage();
+    const pickedBondStatus=await selectionStatus(),selectedBondPixel=[252,226,130,255];
+    assert.match(pickedBondStatus,/#1 Si – #2 Si/);
+    assert.deepEqual(await centerPixel(),selectedBondPixel,'removing the override restores the selected bond highlight');
     await click('.swb-selection-status button[aria-keyshortcuts=Delete]');
     await canvasImage(); assert.deepEqual(await centerPixel(),[219,0,41,255]);
     const historyKey=(key,shift=false)=>cdp.eval(`document.querySelector('.swb-view > canvas').dispatchEvent(new KeyboardEvent('keydown',{key:${q(key)},ctrlKey:true,shiftKey:${shift},bubbles:true,cancelable:true}))`);
     await historyKey('z');
-    await canvasImage();assert.deepEqual(await centerPixel(),[5,255,49,255],'Ctrl+Z restores the deleted foreground bond');
+    await canvasImage();
+    assert.equal(await selectionStatus(),pickedBondStatus,'Ctrl+Z restores the same selected foreground bond');
+    assert.deepEqual(await centerPixel(),selectedBondPixel,'the restored selection is highlighted');
     await historyKey('Z',true);
-    await canvasImage();assert.deepEqual(await centerPixel(),[219,0,41,255],'Ctrl+Shift+Z deletes the foreground bond again');
-    await pickCenter();
+    await canvasImage();
+    assert.doesNotMatch(await selectionStatus(),/#1 Si – #2 Si/);
+    assert.deepEqual(await centerPixel(),[219,0,41,255],'Ctrl+Shift+Z hides the foreground bond again');
+
+    // The uniform green belongs to the unselected bond, not to the restored selection.
+    await historyKey('z');
+    await pickOverlap(0.25); // Empty space above and to the left of the Si–Si bond.
+    await canvasImage();
+    assert.doesNotMatch(await selectionStatus(),/#1 Si – #2 Si/);
+    assert.deepEqual(await centerPixel(),[5,255,49,255],'clearing the selection reveals the original bond color');
+    await pickOverlap();
+    assert.equal(await selectionStatus(),pickedBondStatus,'the restored bond is still pickable');
+    await click('.swb-selection-status button[aria-keyshortcuts=Delete]');
+    await canvasImage();
+    await pickOverlap();
     assert.match(await selectionStatus(),/原子 #3/,'the atom is selectable once the foreground bond is hidden');
     await atomTableTab();
     await click('.swb-selection-status button[aria-keyshortcuts=Delete]');
@@ -5152,7 +5171,7 @@ async function exercise(cdp, f) {
         await canvasImage();
         const [red,green]=await centerPixel();
         assert.ok(green>2*red,'the fallback also paints the front bond across the antialiased join');
-        await pickCenter();
+        await pickOverlap();
         assert.match(await selectionStatus(),/#1 Si – #2 Si/);
     } finally {
         await cdp.eval('CanvasRenderingContext2D.prototype.putImageData=window.fixture.originalPutImageData; delete window.fixture.originalPutImageData');
@@ -5312,10 +5331,17 @@ async function exercise(cdp, f) {
     await set('成键方式','mic');await set('键着色','uniform'); await set('键颜色','#157aaf');
     await set('统一成键截断',2);await button('应用统一截断');
     await canvasImage();
+    // Orthographic +c: O at x=7.1 Å has its −a image at −0.9 Å. Auto-fit includes
+    // the image; use the saved camera, not the center and radius of the bare cell.
+    await button('保存会话');
     const endpoint=await cdp.eval(`(() => {
+      const key='rdt.structure.session.v1:'+JSON.stringify([${q(sid)},${q(crossingPath)}]);
+      const camera=JSON.parse(localStorage.getItem(key)).camera;
       const canvas=document.querySelector('.swb-view > canvas'),rect=canvas.getBoundingClientRect();
-      const fromLeft=canvas.clientWidth/2+Math.min(canvas.clientWidth,canvas.clientHeight)*.36*(-.9-4)/Math.sqrt(48);
-      return {x:rect.left+fromLeft,y:rect.top+canvas.clientHeight/2,px:fromLeft*canvas.width/canvas.clientWidth,py:canvas.height/2};
+      const scale=Math.min(rect.width,rect.height)*.36*camera.zoom/camera.extent;
+      const x=rect.width/2+camera.panX+scale*(7.1-8-camera.center[0]);
+      const y=rect.height/2+camera.panY-scale*(4-camera.center[1]);
+      return {x:rect.left+x,y:rect.top+y,px:x*canvas.width/rect.width,py:y*canvas.height/rect.height};
     })()`);
     const endpointInk=()=>cdp.eval(`(() => {
       const c=document.querySelector('.swb-view > canvas');

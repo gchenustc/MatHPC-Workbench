@@ -198,6 +198,32 @@ test('Synthetic path: reselecting the current phonon view preserves the trace se
     assert.equal(find('ph-thermal').hidden,true,'computed data must not open its parent again');
 });
 
+test('Synthetic phonons: missing eigenvectors and primitive data lead to different recovery fields',async()=>{
+    const {parsePhonopy,parseVaspPhonon}=await import(moduleURL('phonon-data'));
+    const {showPhonons}=await phonons();
+    async function check(file,data,reason,target,lang='en'){
+        const {doc,find}=controls(lang);
+        const panel=showPhonons(doc,{local:true,read:()=>data},file);
+        await settled();
+        assert.equal(find('ph-status').textContent,'');
+        assert.match(find('ph-unavailable').textContent,reason);
+        assert.ok(find('ph-movie').hidden);
+        const review=find('ph-review-source');
+        assert.equal(review.hidden,false);
+        review.onclick();
+        assert.ok(find(target),target);
+        assert.equal(doc.activeElement,find(target));
+        panel.onclose();
+    }
+    const noVectors=parsePhonopy(fixtures.data({vectors:false}));
+    await check('band.yaml',noVectors,/EIGENVECTORS = \.TRUE\./,'ph-source','zh');
+    const noPrimitive=parsePhonopy(fixtures.data({points:false,bands:false}));
+    await check('qpoints.yaml',noPrimitive,/phonopy.yaml/,'ph-primitive');
+    await check('qpoints.yaml',{...noPrimitive,reciprocal:[]},/complete YAML/,'ph-source');
+    const partial={...parseVaspPhonon(fixtures.outcar()),structure:undefined};
+    await check('OUTCAR',partial,/完整 OUTCAR/,'ph-source','zh');
+});
+
 for (const lang of ['zh','en'])test('Synthetic FCC '+lang+': preserve peak page through export and local trace changes',async()=>{
     const {buildNewStructure,newStructureTemplate}=await import(moduleURL('new-structure'));
     const {mountPowderXrd}=await import(moduleURL('powder-xrd-panel'));
@@ -228,11 +254,28 @@ for (const lang of ['zh','en'])test('Synthetic FCC '+lang+': preserve peak page 
     const expected=3.615/Math.sqrt(3);
     assert.ok(Math.abs(d-expected)<1e-6);
     assert.ok(Math.abs(theta-360/Math.PI*Math.asin(.6/(2*expected)))<1e-5);
-    const file=find('xrdExperiment');
-    file.files=[{size:16,text:async()=>'20 1\n30 2\n'}];await file.onchange();
-    assert.equal(current(),anchor);
-    assert.equal(find('xrd-comparison').hidden,false);
+    const file=find('xrdExperiment'),comparison=find('xrd-comparison'),status=find('xrd-status');
+    const load=async text=>{
+        file.files=[{size:text.length,text:async()=>text}];
+        await file.onchange();
+        assert.equal(current(),anchor,'changing local traces should not reset peak selection');
+    };
+    const example=find('xrd-example').textContent;
+    await load(example);
+    assert.equal(comparison.hidden,false);
+    assert.match(comparison.textContent,lang==='zh'?/不代表物相含量/:/not phase fractions/);
+    // Two identical angles are invalid; two distinct points below the window are out of range.
+    await load('40,1\n40,2');
+    assert.ok(comparison.hidden);
+    assert.match(status.textContent,lang==='zh'?/重新选择文件/:/select it again/);
+    await load('1,1\n2,2');
+    assert.ok(comparison.hidden);
+    assert.match(status.textContent,lang==='zh'?/上下限/:/limits/);
+    await load('20 1\n30 2\n');
+    assert.equal(comparison.hidden,false);
+    assert.doesNotMatch(status.textContent,/重新选择文件|上下限|select it again|limits/);
     find('remove-xrd').onclick();assert.equal(current(),anchor);
+    assert.ok(comparison.hidden);
     const button=body.children[0].children[1].children[0];
     button.onclick();assert.ok(find('xrd-detail').textContent.includes(button.textContent));
     const graph=nodes.find(n=>n.tag==='svg');

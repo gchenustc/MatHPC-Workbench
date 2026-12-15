@@ -4,9 +4,11 @@
 
 [中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md#255--2026-12-15) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-**当前版本：[2.5.5](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.5)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
+**公开发行版：[2.5.5](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.5)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
 
-[查看图文操作手册](docs/使用手册.md)。从侧栏「功能」搜索入口，或进入「本地 → 结构与轨迹」新建、打开结构。手册也覆盖切面真空位置、原子约束、声子动画和原位更新。
+[图文操作手册](docs/使用手册.md#offline)适用于 2.5.6 源码和本地桌面版。下方下载的是 2.5.5，部分操作入口的位置有所不同。
+
+要[新建结构或打开文件](docs/使用手册.md#new-structure)，请进入「本地 → 结构与轨迹」。在 2.5.6 中，这个入口位于「模型与轨迹」组，也可以在「功能」页点「打开结构与轨迹」。
 
 <a name="windows-downloads"></a>
 

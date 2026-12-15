@@ -6,6 +6,19 @@ MatHPC Workbench is a local Windows workbench for visualizing and working with r
 
 Use the language button at the top of Overview or go to **Settings → Appearance & language**. Screenshots use synthetic structures, logs, files and jobs in an isolated demo. Some specialist views use an earlier layout. Original file contents, filenames and user-entered text retain their source language.
 
+<a name="workbench-256"></a>
+
+## Finding your way around 2.5.6
+
+This guide covers **2.5.6 in the source tree and local desktop build**. [Installation and updates](#upgrade) links to the **2.5.5** packages and checksums on GitHub Releases. Some controls are in different places. If you have 2.5.6, you do not need to reinstall 2.5.5.
+
+| Task | Start here |
+| --- | --- |
+| Open files or create a structure | [Features → Open structures and trajectories](#features-240). To include companion files, use [Local → Choose case folder](#offline). |
+| Find tools, switch tasks or export several frames | [Five workbench tabs](#open-structure). In a narrow window, use `Ctrl+K` to reach an [analysis tool](#analysis-route). |
+| Check settings across languages or window sizes | [Slabs and vacuum](#modeling) · [Model recipes](#model-recipes) · [Phonon sources](#phonon-source) · [Powder XRD](#xrd-modes) |
+| Investigate an unexpected result or color | [Undo and selection](#edit) · [Vacuum reference](#vacuum) · [Reference checks and limitations](#checks-256) |
+
 ![First launch with local files, case folders and server setup](images/231-welcome-en.png)
 
 <a name="workflows-250"></a>
@@ -388,11 +401,15 @@ While a cancellation request is pending, the active row shows **Canceling…**. 
 
 ### 1.11 Open files or a case folder offline
 
-**Unreleased UI preview:** File and folder actions remain at the top. Tools are grouped under **Models & trajectories**, **Analysis tools**, and **File handoff**. Groups wrap at narrow widths. Use `Ctrl+K` to find the initial NEB path, VASP thermal corrections, or the handoff ZIP check.
+**Choose data, then a tool.** The top row opens files or a case folder, refreshes the list or closes the workspace. Below it, tools wrap into separate groups as the window narrows:
 
-[Create a structure or open files](#new-structure) · [Stitch trajectories and hand off files](#handoff-240)
+- **Models & trajectories**: [create a structure or open files](#new-structure) and [stitch trajectories](#handoff-240).
+- **Analysis tools**: [VASP initial NEB path and thermal corrections](#vasp-prep), plus the custom reaction free-energy diagram.
+- **File handoff**: [prepare a calculation file handoff or check a handoff ZIP](#handoff-240). You can also search for the NEB path, thermal corrections or ZIP check with `Ctrl+K` in the main window.
 
-**Second preview pass:** **Open structures and trajectories** first asks whether to create a structure or open existing files. In an open local case, use the breadcrumb and filters to find files or the separate directory-level analysis actions. If a folder has moved, the breadcrumb remains available so you can go back or retry.
+![File actions, three tool groups and folder filters in a narrow Local workspace with a synthetic case](images/v256-local-en.png)
+
+**Filter files or analyze a folder.** The name filter, type filter and count refer to the file list. Under **Current Directory**, use **Case timeline**, **Materials analysis** or **Case summary** for the folder. **Batch results** appears only for a regular file named `mathpc-batch.json`. If a subfolder moves, the obsolete rows and analysis actions disappear. Follow the breadcrumb back to a parent or retry once the directory is available again.
 
 In **Local**, start with structures and trajectories, calculation results, inputs and supporting files, or **Plot studio**. Choose a case folder when you need companion files. To plot a numeric table, start with a DAT, CSV, TSV or TXT file.
 
@@ -457,7 +474,17 @@ In **Local**, start with structures and trajectories, calculation results, input
 
 ### 2.1 Open structures, detached windows, and frame navigation
 
-**Unreleased UI preview:** The workbench keeps **Display, Atoms, Edit, Analysis, and Export**. Under **Display**, find appearance, bond and marker, cell, and view controls in separate groups. Look under **Edit** for modeling tools. Workbench search takes you to a control without applying settings or changing the structure.
+Pick a tab, then look for the group heading. The headings are labels, not extra menus. Available tools depend on the file, frame and working copy.
+
+| Tab | Where to look |
+| --- | --- |
+| Display | **Appearance** for materials and colors; **Bonds & markers** for connectivity and constraints; **Cell** for periodic images and display-only vacuum compression; **View** for sections, annotations and measurements. |
+| Atom table | Filter rows, select atoms in the table and viewport, or color by property. |
+| Edit | **Geometry** for positions, rigid selections, constraints and the cell; **Crystal models** for slabs, doping and defects; **Interfaces** for adsorption, interface matching and water layers; **Model tools** for recipes. |
+| [Analysis](#analysis-route) | Choose Structure, Trajectory, Interactions or Compare, then a specific tool. |
+| Export | **Structure** for the current frame, preflight and batch export; **Graphics** for images and movies. |
+
+**Search by name.** In the workbench, press `Ctrl+K` and enter a title, short name or keyword. Full-width letters work too. For `RDF`, **RDF and coordination** ranks ahead of the network tool, which only mentions RDF in its keywords. Press Enter to open the first available match. Enter while composing text with an input method only confirms the text. Opening a panel does not apply edits.
 
 1. Open a recognized POSCAR/CONTCAR, XDATCAR, LAMMPS dump or data, XYZ/ExtXYZ, CIF, or PDB.
 2. The desktop app opens the workbench in a separate window so you can keep browsing in the main window.
@@ -468,6 +495,8 @@ In **Local**, start with structures and trajectories, calculation results, input
 7. Jumping back to the displayed frame preserves hidden objects, selection, and undo history. If a link from calculation analysis fails validation, the current working copy stays open.
 
 If a trajectory opens before any frame has been indexed, the first complete frame appears as soon as it is available. Dragging the slider back to the displayed frame cancels a pending jump. If a link is invalid in a newly opened workbench, the warning remains visible and the first readable frame opens.
+
+**Only one frame available?** Check indexing progress. Shortcuts for migration paths, MSD and batch export update when multiple frames become available. If the source trajectory has changed, reopen it before working across frames. Batch export reads original frames. To save edits, use **Export → Current frame**.
 
 **Reopening a local structure.** In the desktop app, opening the same path within the same local file selection retries a failed load. You can also click **Read structure again** on the error page. In a separate local structure window, use **Text preview** to inspect the selected file read-only (up to 256 KiB per view). Close the preview to return to the error page. If a working copy is open, the app checks the source SHA-256 without replacing your edits. If the file changed or cannot be verified, save your changes separately, close the child window and reopen the file. This check runs only on reopening, not in the background or for remote, linked or live trajectories.
 
@@ -504,7 +533,7 @@ If a trajectory opens before any frame has been indexed, the first complete fram
 6. The **Element legend** in the toolbar above the canvas shows element colors and counts. Click the heading to collapse or expand it, and scroll horizontally when the list exceeds the available space. It stays available when the side tools are collapsed.
 7. Resize the window without reopening the structure. At 960 × 700 the five tool tabs sit beside the canvas. At smaller widths use **Go to structure tools** to open the floating inspector, then **Back to structure view** or Escape to return.
 
-**Shorten vacuum in an illustration (unreleased)**
+**Shorten vacuum in an illustration**
 
 1. View the slab from the side. Under **Display → Vacuum compression**, check the detected axis and actual gap, then select **Enable vacuum compression**. It is off by default.
 2. Enter any positive value smaller than the actual gap in **Displayed vacuum (Å)**. **5 Å and 10 Å are shortcuts only.** For example, a cell height of 25 Å normal to the slab, with 5 Å between the outermost atomic layers, leaves a 20 Å gap. Enter `7.5` to show 5 Å of material and 7.5 Å of vacuum, a displayed height of 12.5 Å. Dashed cell edges mark the compressed region.
@@ -533,7 +562,7 @@ To change the size of text and controls, choose **Settings → Appearance & lang
 1. In **Display → Atom**, set the overall scale or choose an element and set its size. Expand **Element color** to see the palette and both RGB and HSL. Changing either set of values or picking a color updates the other controls and the structure.
 2. Under **Display → Atom**, set the overall opacity. It starts at 100%. Use **Selected atoms**, **Current element**, or **Atom table filter results** to apply a separate value to the matching atoms. **Use overall setting** clears those overrides.
 
-   **Manual colors (unreleased).** Select atoms in the [atom table or viewport](#selection). Go to **Display → Manual colors**, set **Custom atom color**, then choose **Apply to selected atoms**. To color just two oxygen atoms, for example, check those two rows instead of changing the element color. Checkboxes for restoring hidden or deleted rows do not select atoms for coloring.
+   **Manual colors.** Select atoms in the [atom table or viewport](#selection). Go to **Display → Manual colors**, set **Custom atom color**, then choose **Apply to selected atoms**. To color just two oxygen atoms, for example, check those two rows instead of changing the element color. Checkboxes for restoring hidden or deleted rows do not select atoms for coloring.
 
    Clearing the selection keeps the colors. Reselect those atoms and choose **Clear colors for selected atoms** to remove just those overrides. **Clear all custom colors** removes every manual override. Property coloring still applies if enabled.
 
@@ -638,7 +667,7 @@ When multiple workbench windows are open, saving or deleting a style updates the
 ### 2.6 Atom table, element groups, Shift selection, and constraints
 
 1. Select **Atom table** beside **Display**. If the sidebar is collapsed, choose **Expand tools** first.
-2. Expand an element group to check the whole group or individual rows. **Unreleased:** The table and viewport share one current selection. A plain click on an atom replaces the selection. Shift-click atoms or toggle checkboxes to adjust it. For rules, expand **Atom sets and property coloring** at the top of the table. See [§3.3](#attributes).
+2. Expand an element group to check the whole group or individual rows. The table and viewport share one current selection. A plain click on an atom replaces the selection. Shift-click atoms or toggle checkboxes to adjust it. For rules, expand **Atom sets and property coloring** at the top of the table. See [§3.3](#attributes).
 3. Switch between picking and box selection in the viewport toolbar. Hold Shift to add or toggle selection. A picked atom shows Cartesian coordinates and, with a valid cell, fractional coordinates below the canvas. Select **Pick** or **Box select** to exit a geometry preview and resume picking. Dashed cyan rings mark visible copies of the same site that are not selected, such as periodic images or supercell atoms traced to that site. These rings do not increase the selection count. To include the copies in the selection, see step 9.
 4. Use **Hide** in the status bar or press Delete on the canvas to hide selected atoms and bonds. They disappear from the canvas and image exports. The atoms remain in structure files.
 5. In the **Atom actions** column, use **Delete** to remove an atom from the working copy and subsequent structure exports. The deleted row stays in its original group position. Use **Restore** on a deleted or hidden row to reverse its action.
@@ -675,6 +704,8 @@ When multiple workbench windows are open, saving or deleting a style updates the
 4. Use **Undo** and **Redo** above the canvas, or press **Ctrl+Z** and **Ctrl+Y** (also **Ctrl+Shift+Z**). Camera gestures, appearance, bond cutoffs, visibility and structure edits share one history. Open **Operation history** to scroll through steps and select one while keeping the canvas in view. Camera drags count as one step and consecutive wheel events are grouped. Ctrl+Z closes a pending preview.
    Point selection, box selection and clearing the selection are undoable. If you clear the selection by mistake, press **Ctrl+Z** to reselect those objects.
    **Operation history** labels steps as **Selection**, **Display**, **Structure**, or **View**. Jumping to a step restores the canvas, atom table, bonds and selection together. You can redo the steps you skipped.
+
+   **A bond is highlighted after Undo.** If the bond was selected when you deleted it, Undo restores both the bond and its selection. Check the two atom IDs, then click empty space in the viewport to see the normal bond color. The highlight does not indicate a second bond or a change to a file on disk.
 
    **Recover a selection after changing the display.** Under **Display → Periodic images and supercell**, choose **Show surrounding cells** and pick an image visible only in the neighboring cells. Click **Show surrounding cells** again to hide them. The image disappears and is deselected. **Undo** brings back both the image and its selection. **Redo** clears that selection again. The same rule applies when filtering or narrowing the display range hides an atom, image or bond. Manually widening a filter does not reselect objects. Returning to an earlier display step does not bring back measurement points that you cleared or discarded by changing measurement mode.
 5. **Restore initial structure** returns the copy and view to their initial state. The reset itself can be undone. The open workbench retains the latest 40 history steps and a separate initial state. Edits affect the working copy only. To write a file, [export the structure](#export).
@@ -720,11 +751,15 @@ When multiple workbench windows are open, saving or deleting a style updates the
 
 ### 2.10 Slabs, terminations, vacuum, and matrix supercells
 
-**Third preview pass:** Check the actual vacuum on both sides in the side profile, labeled **Lower vacuum** and **Upper vacuum**. Changing language leaves the selected split, above-only or below-only placement intact and does not apply edits.
+**Check the direction as well as the total.** Under **Edit → Crystal models → Slabs**, vacuum placement follows the c axis of the cut cell. At a window width of about 520 pixels, the selector still shows the full **Above only (+c)** label. Changing languages preserves the choice without applying the preview. In the side profile, check **Lower vacuum** and **Upper vacuum** separately.
+
+![Slabs and Above only in a narrow window, with 12 Å entered for a synthetic structure](images/v256-slab-en.png)
+
+**Entering 0 Å does not force both margins to zero.** It retains the height of the original plane repeats. One repeat can contain several atomic planes. See [three Cu cuts and a hand-checkable one-site cell](ui-round3-surface-reference.md). To shorten an illustration without changing the model, use vacuum compression under **Display → Cell** instead.
 
 [Worked example: vacuum above Cu(111) and constraints in the middle](#model-recipes)
 
-1. Open **Edit → Slab and matrix supercell** on a working copy. In **Cut position**, enter the Miller indices `(h k l)`. The offset moves a plane along the normal over one repeat of the reduced Miller indices.
+1. Open **Edit → Crystal models → Slabs** on a working copy. In **Cut position**, enter the Miller indices `(h k l)`. The offset moves a plane along the normal over one repeat of the reduced Miller indices.
 2. **Suggest a cut between layers** fills the midpoint of the widest gap between projected atom layers. Expand **Candidate terminations** to compare offsets, gap widths, and the elements exposed on each surface. Selecting a candidate marks its plane on the original cell. Edit the offset directly while **Preview cut on original cell** is active to watch it move. The suggestion is geometric. Use the surface compositions to choose the termination you need.
    The side view shows the cut and its neighboring layers on the upper row, and the proposed slab, its two terminations, and vacuum on the lower row. **Lock side-view scale** is on by default for comparing candidates. After **Preview slab**, the lower row uses the generated structure.
 3. In **Slab and vacuum**, set the repeat count and total vacuum. Choose **Split equally**, **Above only (+c)**, or **Below only (−c)**. **Preview slab** shows the resulting cell in 3D and reports the two vacuum gaps in the side profile. **Apply edits** updates the working copy for structure export.
@@ -967,7 +1002,7 @@ Coordination statistics include center atoms with zero selected neighbors. The n
 
 ### 3.3 Atom sets, property colors, and migration paths
 
-**Unreleased: select by condition.** Expand **Atom sets and property coloring** at the top of **Atom table**. Applying a rule selects the matches in both the [table and viewport](#selection). Periodic images share one atom row. Physical supercell copies have separate rows. A dashed ring is a hint, not a selection.
+**Select by condition.** Expand **Atom sets and property coloring** at the top of **Atom table**. Applying a rule selects the matches in both the [table and viewport](#selection). Periodic images share one atom row. Physical supercell copies have separate rows. A dashed ring is a hint, not a selection.
 
 1. Enter `Li` under **Select elements**. Editing the element, layer or range leaves the selection unchanged. Choose **Apply selection criteria** to replace the selection with the matches. No matches leave it empty. Use **Clear current selection** to deselect.
 2. For displacement or coordination, set the reference frame or cutoff and choose **Calculate atomic properties**. This updates the values and property colors without selecting atoms. Drag across the histogram, or enter a range and apply the criteria. Before comparing frames, check that the property exists and whether the color scale is locked.
@@ -1177,6 +1212,8 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 1. Load LOCPOT and select the normal and energy reference.
 2. Review automatically detected plateaus or brush separate regions on both sides. Each manual region must lie entirely in the corresponding half of the largest periodic gap between atom centers. A region on the wrong side or crossing the midpoint is diagnostic only, even if flat. It cannot supply that side’s vacuum level, work function or vacuum reference. The midpoint is a geometric convention, not evidence of zero field.
 3. Verify region width, plateau slope, and Fermi reference before reading vacuum potential minus Fermi energy for each side and exporting DAT.
+
+**Check alignment one case at a time.** A missing k-mesh reference in one case does not invalidate a verified LOCPOT vacuum zero in another. Inspect the value and source for each row. Supply the missing case’s own mesh output rather than copying another case’s reference.
 
 ![LOCPOT planar potential, vacuum, and work function, figure 1](images/39-work-function-en.png)
 
@@ -1738,7 +1775,20 @@ When switching roots, choose **Cancel** at the discard prompt to keep the origin
 
 ### 10.1 Choose an analysis and inspect a density difference
 
-**Third preview pass:** On a narrow window, opening an analysis from `Ctrl+K` puts keyboard focus on **Back to analysis**. Use Tab to move within the panel or Esc to return to structure tools. After restoring a saved session, the Back button returns to the original category, even when another category links to the same panel.
+**Choose an analysis by purpose.** With focus on a category button, use `←` or `→` to switch categories and `Home` or `End` to go to the first or last one.
+
+| Category | Groups and examples |
+| --- | --- |
+| Structure | **Planes and coordination** for spacings and neighbors; **Symmetry and diffraction** for space groups or powder XRD; **Local order and networks** for clusters, rings and local changes. |
+| Trajectory | **Motion and diffusion** for paths or MSD; **Events and properties** for local geometry, solvent shells, atom properties and structure evolution. |
+| Interactions | **Coordination and hydrogen bonds** for RDF and hydrogen bonds; **Electronic structure and spectra** for electronic results, bonding, phonons or density differences. |
+| Compare | Align two structures by frame or time before comparing them. |
+
+![Two groups for a synthetic trajectory and the Scan structure evolution shortcut](images/v256-motion-en.png)
+
+**Keyboard navigation in a narrow window.** Open RDF or powder XRD with `Ctrl+K`. The drawer opens before focus moves to **Back to analysis**. Press `Tab` to enter the form, `Enter` on the back button to return to the catalog, or `Esc` to close the drawer and return to the structure view. Restoring a session does not force focus onto the back button.
+
+**Return to the same category.** Open the shared network panel from **Trajectory → Scan structure evolution**. Even after saving and restoring the session, the back button returns to **Trajectory**. If an older session lacks a category or records an incompatible one, the panel uses its default category.
 
 1. In the structure workbench, open **Analysis**. Choose **Structure** for a snapshot, **Trajectory** for changes over time, **Interactions** for fields or bonds, or **Compare** for two structures. Return to the list to switch tasks. For a compact window, collapse the view controls or use the task list instead of scrolling through every form.
 2. Open CHGCAR, CHG or CUBE, or choose **Interactions → Charge density difference**. Assign the complete system to A. For a two-fragment example choose A − B − C and load both fragments in the same positions they have in A. Use A − B to compare a pair.
@@ -1949,11 +1999,11 @@ When switching roots, choose **Cancel** at the discard prompt to keep the origin
 
 ### 13.1 Open a spectrum and animate one mode
 
-**Unreleased UI preview:** The phonon panel separates the data source, spectrum and branch views, and thermal tools. Data requirements and calculation limits are unchanged. Selecting the current view again does not reset its results.
+**Check the source before changing views.** The phonon panel separates file selection from the views. Use `←`, `→`, `Home` or `End` to move focus among available views, then press `Enter` to switch. Choosing the active view again does not reset it. For example, inspecting another point and clicking **Trace branch** again does not use that point as a new trace origin.
 
 [Export a mode as GIF or WebM](#xrd-modes)
 
-**Second preview pass:** A late directory listing does not replace a manually loaded source. **Thermal & compute** uses the last successfully loaded phonon source.
+**Changing files before a thermal calculation.** Once you select or load a file manually, a late folder listing adds choices without replacing yours. To switch from `band.yaml` to `mesh.yaml`, load the new file successfully before opening **Thermal & compute**. This separate dialog uses the most recently loaded primary file, then the loaded DOS file, falling back to the initial source. Typing a filename or failing to load it does not switch sources. The direct preview of a built-in result does not offer this shortcut.
 
 1. Open the [sample folder](examples/README.md) `docs/examples/phonons` in Local, then open `band.yaml`. For your own data, choose a [Phonopy output](https://phonopy.github.io/phonopy/output-files.html) or the vibration analysis in VASP. Check the q count, branches, units and source cell.
 2. Use `band.yaml` for a path, `mesh.yaml` for a sampled grid and `qpoints.yaml` for a list. A vibrational OUTCAR covers Γ of the cell used. Frequency-only data still allow a spectrum and a check for negative frequencies. A clean sampled path cannot rule out instabilities away from that path.
@@ -2101,6 +2151,10 @@ For a first run, try [15.2](#new-structure) and [15.3](#model-recipes). Use the 
 2. If the button opens a picker or a parent page, follow the prerequisites to select a structure, case folder or job. Clear the category or press Esc in the search field to reset an empty search.
 3. In the structure workbench, hover over a heading or field label for help. Move away to dismiss it, or focus with Tab and dismiss with Esc. Warnings that affect the result, input errors and current status stay visible.
 
+**Create or open?** Choose **Open structures and trajectories** to decide whether to create a structure or open existing files. It no longer launches a file picker immediately. In a window about 390 pixels wide, the search icon leaves room for the text you type.
+
+**Using `Ctrl+K` in the main window.** Type a query, highlight a command with the arrow keys or mouse, then press Enter or click it. If you highlight **VASP thermal corrections**, late catalog results will not move the selection to NEB. Editing the query resets the selection. Without an explicit choice, the first result may change. An old search result cannot run a command that has become hidden or unavailable.
+
 <a name="new-structure"></a>
 
 ### 15.2 Create a cell or import from COD
@@ -2117,7 +2171,9 @@ For a first run, try [15.2](#new-structure) and [15.3](#model-recipes). Use the 
 
 ### 15.3 Cu(111): put vacuum above the slab and fix the middle two layers
 
-1. In the Cu working copy, open **Edit → Modeling recipes**. For a read-only trajectory, [copy a frame](#edit) first. Enable only **Slab & vacuum** and the constraint step. **Turn off Supercell and Place adsorbate** for this example.
+**Change languages without reopening the recipe.** Under **Edit → Model tools → Model recipes**, changing the interface language updates the title and field labels in place. Focus, parameters, filenames, original JSON and generated results stay intact. The workbench does not translate imported data or replay the recipe automatically.
+
+1. In the Cu working copy, open **Edit → Model tools → Model recipes**. For a read-only trajectory, [copy a frame](#edit) first. Enable only **Slab & vacuum** and the constraint step. **Turn off Supercell and Place adsorbate** for this example.
 2. Set the plane to `1 1 1`, repeats to `4`, **Cut offset** to `0`, total vacuum to `15` Å and slab position to **Bottom**. Select **Region → Middle**, **Select by → Layers**, two layers and a layer tolerance of `0.15` Å. Click **Replay & preview**.
 3. Expect 16 Cu atoms in four planes of four atoms each. Before applying anything, change placement or selection and replay. Each row below starts from the **same unconstrained Cu cell**.
 
@@ -2153,7 +2209,9 @@ Apply the change. Open **Export → Export preflight**, choose a close-contact t
 
 ### 15.5 Compare powder XRD and export a phonon mode
 
-**Unreleased UI preview:** The powder XRD panel groups simulation settings, optional measured comparison, and results. You can still inspect or export simulated peaks without a measured trace.
+**Start with the simulation. A measured trace is optional.** Use a cell in Å with confirmed periodicity in all three directions and 1–2,048 atoms. Set the wavelength to 0.5–3 Å and select at least 1° of 2θ within 0–179°. For example, 127.2°–128.2° is valid. A span of 0.999999° is still rejected and clears the old peaks. If there are too many candidate reflections, use a smaller cell or lower the upper angle.
+
+You can inspect or export simulated peaks without experimental data. Overlaying or refreshing a measured trace and exporting data keep the current page of the peak table. For a numerical example, see the [independent Si peak calculation](ui-round2-si-reference.md).
 
 - **Powder XRD:** Open a 3D periodic crystal, such as the original Cu cell rather than the slab with vacuum. Choose **Analysis → Structure → Powder XRD** and match the wavelength to the source. The Cu Kα default is 1.5406 Å. Supply two measured columns in increasing angle order: 2θ (degrees), intensity. Click a peak or curve for hkl, then export peaks or traces as TSV. The simulated blue and measured orange traces each scale to 100. The overlay cannot give phase fractions or replace refinement.
 - **Mode animation:** In [Phonons and dynamical stability](#phonon-source), choose a q point and a mode with eigenvectors. Verify the cell, masses and site order. Preview replication, amplitude and arrows. Choose **Mode animation**, render and save GIF or WebM. Frequencies alone cannot animate a mode. An imaginary mode illustrates displacement directions, not a physical oscillation period.
@@ -2250,7 +2308,7 @@ These examples do not require a server. See the [2.4.2 change history](../CHANGE
 
 Hiding O1 leaves O2 unchanged. Periodic images reuse the source number. A new frame, deletion or reordering can change the numbers: they reflect the current list, not permanent atom IDs. Up to 300 labels fit in one view. Zoom or rotate to separate crowded or obscured labels. The labels appear in exported pictures, not in the structure data.
 
-**Why did replay stop?** On a working copy, open **Edit → Modeling recipes → Import or edit recipe JSON**. Select `recipe.json` from a recipe or models ZIP and click **Check source**.
+**Why did replay stop?** On a working copy, open **Edit → Model tools → Model recipes → Import or edit recipe JSON**. Select `recipe.json` from a recipe or models ZIP and click **Check source**.
 
 1. A different source fingerprint blocks replay. Check the cell and origin, periodic boundaries, atom IDs and order, elements, coordinates, constraints and their basis, other atom properties and reserved IDs. Matching is exact, not a test of physical equivalence. If the ID sets differ, comparisons of atom properties are unordered and cannot identify a specific changed atom.
 2. Choose **Keep original binding** to return to the original source, or **Confirm current source** to change the binding in this recipe. The latter does not edit the structure. Select **Replay & preview**, then review adsorption sites, batch variants and export checks again.
@@ -2262,5 +2320,13 @@ Hiding O1 leaves O2 unchanged. Periodic images reuse the source number. A new fr
 2. Compare the nearby integer combinations and signed differences (candidate minus target). For example, 144 Å² × 4 Å gives 576 Å³. At a target of 1 g/cm³, 16 waters and one pair give about 0.99944 g/cm³, but **2.88288 mol/L**. Zero pairs give 0 mol/L. For exactly 1 mol/L with one pair, the layer would need about 1,660.54 Å³. The tool does not resize the cell.
 3. **Use counts** fills the fields without placing atoms. The limits are 1–128 waters, 0–16 NaCl pairs and at most 1.6 g/cm³. Collapse the target panel for manual counts. Select **Build and preview** to check placement with the chosen seed. A suggested count can still fail the contact checks.
 4. **Apply edits** affects only the working copy. **Export placement JSON** saves a separate local report including the adopted targets and deviations. This is an unequilibrated starting geometry, not a prediction of solution properties.
+
+<a name="checks-256"></a>
+
+## Reference checks and limitations
+
+- **Published data and independent calculations.** [Cu and CuO](ui-science-reference.md) cover eight published Cu spacings and the ideal peak positions and extinctions of a specified CuO cell. For [Si](ui-round2-si-reference.md), the NIST SRM 640f lattice parameter yields 11 powder lines and 238 signed reflections for each of two origin choices. The certificate lists calculated reference positions, not a measured pattern. These checks do not validate intensities, line widths, phase identification, quantification or refinement. [Cu(111), (001) and (110)](ui-round3-surface-reference.md) check ideal cuts, spacings, vacuum placement and a structure round trip, not relaxation, surface energy or vacuum convergence.
+- **Hand-checkable synthetic fixtures.** In the [two-atom phonon example](ui-science-reference.md), equal x eigenvector components with masses 1 and 4 give normalized squared-displacement weights of 4/5 and 1/5 and a participation ratio of 25/34. This is neither a measured spectrum nor an independent phonon solution. A [one-site cube](ui-round3-surface-reference.md) of side 2 Å repeated three times retains 1 Å on each side at zero added vacuum. Splitting 10 Å equally gives 5 Å on each side.
+- **Interface comparisons.** With the same synthetic inputs, adjacent builds showed the English vacuum direction correctly and restored the bond with its selection after Undo. The vacuum test now checks the visible slab panel. The lower label was corrected to **Lower vacuum**. The LOCPOT check distinguishes verified values, missing references and cache reuse. The Undo check distinguishes selection highlighting from the normal bond color. These test corrections do not change vacuum calculations, LOCPOT reads or Undo behavior. Synthetic folders, trajectories and loopback services do not establish performance on a live cluster.
 
 [Back to contents](#contents) · [Check for updates](#updates-240)

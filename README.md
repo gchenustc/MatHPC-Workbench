@@ -4,9 +4,11 @@
 
 [English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md#255--2026-12-15) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-**Current version: [2.5.5](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.5)** · [Windows x64 downloads and checksums](#windows-downloads) · [Local updates and release notes](docs/local-update-notes.md#english)
+**Public release: [2.5.5](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.5)** · [Windows x64 downloads and checksums](#windows-downloads) · [Local updates and release notes](docs/local-update-notes.md#english)
 
-[Open the illustrated guide](docs/user-guide.en.md). Start at **Features** to find tools by task, or open **Local → Structure and trajectory** to create or open a model. The guide also covers surface placement, atom constraints, phonon animations and in-place updates.
+The [guide](docs/user-guide.en.md#offline) covers the 2.5.6 source tree and local desktop build. The downloads below are for 2.5.5, so some controls appear in different places.
+
+To [create a model or open a file](docs/user-guide.en.md#new-structure), choose **Local → Structures and trajectories**. In 2.5.6, look under **Models & trajectories** or choose **Open structures and trajectories** on the **Features** page.
 
 <a name="windows-downloads"></a>
 

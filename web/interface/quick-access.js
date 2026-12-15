@@ -38,11 +38,11 @@
     const normalize=value=>value.normalize('NFKC').toLowerCase().trim().replace(/[ \s_-]+/g,' ');
     const descriptions={
         home:['算例、收藏与最近使用','Cases, favorites and recent items','概览 工作台 dashboard overview recent'],
-        local:['结构、轨迹、计算输出和图包','Structures, trajectories, results and plots','本地 文件 晶体 工作台 结构 轨迹 计算结果 分析 绘图 数据 图包 CIF PDB xyz VASP CP2K LAMMPS table plot structure analysis charge CHGCAR'],
-        files:['访问服务器目录和远程算例','Server folders and remote cases','目录 文件 远程 收藏 文件夹 SFTP SSH remote browse cases'],
+        local:['结构、轨迹、计算输出和图包','Structures, trajectories, results and plots','local 本地 文件 晶体 工作台 结构 轨迹 计算结果 分析 绘图 数据 图包 CIF PDB xyz VASP CP2K LAMMPS table plot structure analysis charge CHGCAR'],
+        files:['访问服务器目录和远程算例','Server folders and remote cases','files 目录 文件 远程 收藏 文件夹 SFTP SSH remote browse cases'],
         jobs:['查看队列、历史与核时','Queue, history and core hours','作业 调度器 核时 时间 slurm pbs jobs queue'],
         terminal:['使用 SSH 命令行','SSH command line','终端 命令行 shell terminal ssh'],
-        transfers:['跟踪传输与校验续传','Transfer activity and verified resume','上传 下载 传输 续传 校验 transfer resume download upload'],
+        transfers:['跟踪传输与校验续传','Transfer activity and verified resume','上传 下载 传输 续传 校验 transfer transfers resume download upload'],
         features:['浏览功能简介和使用入口','Browse tools and where to start','功能 简介 指南 工具 features guide directory catalog'],
         settings:['服务器、主题、语言与缩放','Servers, theme, language and scaling','偏好 设置 添加服务器 登录 主题 语言 缩放 动画 备份 language server theme scale animation settings']
     };
@@ -54,11 +54,15 @@
     ).catch(()=>[]);
     function entries(){
         const items=[];
-        function append(symbol,zh,en,hintZh,hintEn,terms,action,section){
-            const name=tr(zh,en),description=tr(hintZh,hintEn);
-            items.push({symbol,name,description,section,action,haystack:normalize([zh,en,hintZh,hintEn,terms].join(' '))});
+        // Keep action identity and the original availability checks when a
+        // language preference changes in another window.
+        function append(symbol,zh,en,hintZh,hintEn,terms,action,section,link){
+            items.push({symbol,action,haystack:normalize([zh,en,hintZh,hintEn,terms].join(' ')),
+                get name(){return link ? link.textContent : tr(zh,en);},
+                get description(){return tr(hintZh,hintEn);},
+                get section(){return tr(...section);}});
         }
-        const here=tr('当前页面','On this page');
+        const here=['当前页面','On this page'];
         const selectors=[
             ['#filter,.local-controls input[type=search]','filter','筛选当前目录','Filter folder','定位到文件搜索框','Focus file search','filter search 筛选 名称'],
             ['#jump','jump','输入路径直达','Go to path','输入服务器上的目录','Enter a remote folder','path 跳转'],
@@ -97,7 +101,7 @@
             const entry=document.querySelector('#sidebar [data-nav="'+id+'"]');
             if(!entry)continue;
             const [zh,en,terms]=descriptions[id];
-            append(id==='features'?'layers':id,entry.textContent,entry.textContent,zh,en,terms,()=>config.navigate(id),tr('前往','Go to'));
+            append(id==='features'?'layers':id,entry.textContent,entry.textContent,zh,en,terms,()=>config.navigate(id),['前往','Go to'],entry);
         }
         return items;
     }
@@ -108,19 +112,24 @@
         let tools=[];
         const panel=element('dialog','rdt-quick');
         panel.dataset.rdtVerbatim='';
-        panel.setAttribute('aria-label',tr('快速前往','Quick access'));
         const top=element('div','rdt-quick-search');
         top.innerHTML=glyph('search');
         const input=element('input');input.type='text';input.autocomplete='off';input.spellcheck=false;
-        input.placeholder=tr('搜索功能或跳转页面','Find a tool or page');
-        input.setAttribute('role','combobox');input.setAttribute('aria-label',input.placeholder);
+        input.setAttribute('role','combobox');
         input.setAttribute('aria-controls','quickOptions');input.setAttribute('aria-expanded','true');
         input.setAttribute('aria-autocomplete','list');
         const close=element('button','plain','Esc');
-        close.setAttribute('aria-label',tr('关闭','Close'));close.onclick=()=>panel.close();
+        close.onclick=()=>panel.close();
         top.append(input,close);
         const list=element('div','rdt-quick-list');list.setAttribute('role','listbox');list.id='quickOptions';
-        const note=element('div','rdt-quick-hint',tr('↑ ↓ 选择     Enter 打开     Esc 返回','↑ ↓ Select     Enter Open     Esc Return'));
+        const note=element('div','rdt-quick-hint');
+        function localize(){
+            panel.setAttribute('aria-label',tr('快速前往','Quick access'));
+            input.placeholder=tr('搜索功能或跳转页面','Find a tool or page');
+            input.setAttribute('aria-label',input.placeholder);
+            close.setAttribute('aria-label',tr('关闭','Close'));
+            note.textContent=tr('↑ ↓ 选择     Enter 打开     Esc 返回','↑ ↓ Select     Enter Open     Esc Return');
+        }
         panel.append(top,list,note);
         let index=0,active=[],buttons=[],chosen,preferred;
         function highlight(n,scroll=true){
@@ -140,7 +149,7 @@
             if(!active[i] || chosen || !panel.open)return;
             chosen=active[i];panel.close();
         }
-        function render(){
+        function render(keep=preferred){
             const terms=normalize(input.value).split(' ').filter(Boolean);
             active=(terms.length ? commands.concat(tools) : commands).filter(item=>terms.every(s=>item.haystack.includes(s)));
             if(terms.length)active.sort((a,b)=>Number(normalize(b.name).includes(terms[0]))-Number(normalize(a.name).includes(terms[0])));
@@ -164,17 +173,18 @@
                 option.onpointermove=e=>{if(e.pointerType==='mouse' && (e.movementX||e.movementY))move(i,false);};
                 buttons.push(option);list.append(option);
             });
-            const kept=active.indexOf(preferred);
+            const kept=active.indexOf(keep);
             highlight(Math.max(0,kept),kept>=0);
         }
         if(owner.pickFeature)catalog.then(rows=>{
             if(!panel.open || owner!==config)return;
             tools=rows.map(row=>{
-                const name=tr(...row.title),folder=row.target==='folder';
-                return {name,symbol:folder?'folderOpen':'fileAdd',haystack:normalize([...row.title,row.aliases,row.id].join(' ')),
-                    description:folder?tr('选择算例目录，查看下一步','Choose a folder for next steps'):
+                const folder=row.target==='folder';
+                return {symbol:folder?'folderOpen':'fileAdd',haystack:normalize([...row.title,row.aliases,row.id].join(' ')),
+                    get name(){return tr(...row.title);},
+                    get description(){return folder?tr('选择算例目录，查看下一步','Choose a folder for next steps'):
                         row.target==='file'?tr('选择本地文件，查看下一步','Choose files for next steps'):
-                        tr('选择结构或轨迹，定位工具','Choose a structure or trajectory to find this tool'),
+                        tr('选择结构或轨迹，定位工具','Choose a structure or trajectory to find this tool');},
                     action:()=>{if(owner===config)owner.pickFeature(row);}};
             }).filter(tool=>!commands.some(command=>command.name===tool.name));
             if(input.value)render();
@@ -186,7 +196,14 @@
                 e.preventDefault();move(index+(e.key==='ArrowDown'?1:-1));
             }else if(e.key==='Enter'){e.preventDefault();choose(index);}
         };
+        function refreshLanguage(){
+            if(!panel.open)return;
+            localize();
+            render(active[index]);
+        }
+        window.addEventListener('rdt-language-change',refreshLanguage);
         panel.addEventListener('close',()=>{
+            window.removeEventListener('rdt-language-change',refreshLanguage);
             panel.remove();
             if(prev?.isConnected)prev.focus({preventScroll:true});
             chosen?.action();
@@ -196,7 +213,7 @@
             const r=panel.getBoundingClientRect();
             if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom)panel.close();
         });
-        document.body.append(panel);render();panel.showModal();input.focus();
+        document.body.append(panel);localize();render();panel.showModal();input.focus();
     }
     document.addEventListener('keydown',e=>{
         if(!config || e.defaultPrevented || e.isComposing || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey ||

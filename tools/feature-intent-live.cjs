@@ -242,6 +242,34 @@ module.exports=async({assert,cdp,click,wait,open,screenshot})=>{
     await wait('catalog appended','document.querySelectorAll("#quickOptions button").length>2');
     assert.equal(await cdp.eval(currentCommand),thermal,'loading tools must preserve keyboard choice');
     assert.equal(await cdp.eval('document.activeElement.matches(".rdt-quick input")'),true);
+    // A second window can change the language while this modal owns focus.
+    // Re-label the existing palette; don't restart the search or pick an item.
+    const sync=async lang=>{
+        await cdp.eval('window.dispatchEvent(new StorageEvent("storage",{key:"rdt-language",newValue:'+q(lang)+'}))');
+        await wait('shared language '+lang,'document.documentElement.lang==='+q(lang));
+    };
+    await cdp.eval('fixture.quickInput=document.activeElement;fixture.quickInput.setSelectionRange(1,3)');
+    try{
+        for(const [width,height,deviceScaleFactor] of [[390,640,2],[1360,860,1]]){
+            await cdp.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor,mobile:false});
+            for(const lang of ['en','zh-CN']){
+                await sync(lang);
+                const en=lang==='en';
+                assert.equal(await cdp.eval(currentCommand),en?'VASP thermal corrections':thermal);
+                const observed=await cdp.eval('('+(()=>{
+                    const field=fixture.quickInput,dialog=field.closest('dialog');
+                    const item=document.getElementById(field.getAttribute('aria-activedescendant'));
+                    return [field===document.activeElement,field.value,field.selectionStart,field.selectionEnd,
+                        dialog.getAttribute('aria-label'),field.placeholder,field.getAttribute('aria-label'),
+                        dialog.querySelector('button').getAttribute('aria-label'),item?.getAttribute('aria-selected'),
+                        item?.querySelector('small')?.textContent,dialog.querySelector('.rdt-quick-hint').textContent.includes('Select')];
+                })+')()');
+                const placeholder=en?'Find a tool or page':'搜索功能或跳转页面';
+                assert.deepEqual(observed,[true,'VASP',1,3,en?'Quick access':'快速前往',placeholder,placeholder,
+                    en?'Close':'关闭','true',en?'Review vibrational thermal corrections':'查看振动热修正',en]);
+            }
+        }
+    }finally{await cdp.send('Emulation.clearDeviceMetricsOverride');}
     await key('Enter',13);
     await visible('.rs-thermal[open]');
     await click('.rs-thermal [data-rs=close]');

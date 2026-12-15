@@ -1,4 +1,4 @@
-import {nonUnitOccupancy,xyzOccupancyWarning} from './site-occupancy.mjs';
+import {nonUnitOccupancy,unknownOccupancyIssue,xyzOccupancyWarning} from './site-occupancy.mjs';
 import {registerCp2kCoordKind} from './cp2k-input.mjs';
 import {normalizeElementSymbol} from './md.mjs';
 import {MAX_DECIMALS} from './precision.mjs';
@@ -84,9 +84,12 @@ function checkAtoms(atoms,format,options,add) {
     if(badSpecies.length)add(format==='lammps-data'?'warning':'error','species','请核对未映射或非标准元素符号。','Review unresolved or nonstandard element symbols.',at(badSpecies));
     if(kindConflicts.size)add('error','cp2k-kind','CP2K KIND 标签存在冲突。请为不同元素使用不同标签，同一标签请统一大小写。',
         'CP2K KIND labels conflict. Give different elements distinct labels and use consistent spelling for each label.',at([...kindConflicts]));
-    if(disordered.length&&['poscar','cif','cp2k'].includes(format))add('error','occupancy','此导出不支持部分占位。','This writer does not support partial occupancy.',at(disordered));
+    const unknown=disordered.filter(i=>atoms[i].occupancy===null);
+    if(unknown.length&&!['xyz','extxyz'].includes(format))add('error','occupancy',unknownOccupancyIssue,
+        'Site occupancy is unknown. Check the source file before exporting fully occupied sites.',at(unknown));
+    else if(disordered.length&&['poscar','cif','cp2k','lammps-data'].includes(format))add('error','occupancy','此导出不支持部分占位。','This writer does not support partial occupancy.',at(disordered));
     if(disordered.length&&['xyz','extxyz'].includes(format))add('warning','occupancy-loss',xyzOccupancyWarning,
-        'Site occupancies are lost. One whole atom is written per site. Use PDB to retain occupancy.',at(disordered));
+        'XYZ and ExtXYZ exports omit occupancy and write one whole atom per site for geometry review only. Use PDB to retain known partial occupancies. Check unknown values in the source file.',at(disordered));
     if(badFlags.length)add('error','flags','每个约束标记须为三个布尔值。','Constraint flags must be three booleans per atom.',at(badFlags));
     const {basis,includeFixed=true}=options;
     const target=format==='poscar'?'lattice':format==='extxyz'?'cartesian':format==='cp2k'&&includeFixed?'cp2k':null;

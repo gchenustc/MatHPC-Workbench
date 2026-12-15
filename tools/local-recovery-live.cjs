@@ -18,6 +18,11 @@ module.exports=async({assert,cdp,click,open,wait,screenshot})=>{
             if(fixture.sortNames)return {entries:fixture.sortNames.map(name=>({name,dir:name==='z-dir',size:1}))};
             if(fixture.missing && data.path==='/reference')return {error:'Folder unavailable (synthetic fixture)'};
             const result=await read(action,data);
+            // Synthetic chooser race: one selected file disappears before listing.
+            if(fixture.partial){
+                result.entries=result.entries.filter(e=>e.name==='XDATCAR');
+                result.skipped=1;
+            }
             if(fixture.batch && data.path==='/')result.entries.push({name:'mathpc-batch.json',dir:false,size:2});
             return result;
         };
@@ -105,5 +110,32 @@ module.exports=async({assert,cdp,click,open,wait,screenshot})=>{
     await cdp.eval('fixture.sortNames=Array.from({length:20000},(_,i)=>"run-"+(i*7919%20000)+".xyz");true');
     await click(refresh);await listed(100);
     assert.deepEqual(await cdp.eval(shown),Array.from({length:100},(_,i)=>'run-'+i+'.xyz'));
-    console.log('PASS Local: failed first visit, slow refresh, retry, root escape, filters, scope groups, 5 widths × 2 locales, 20k synthetic sort.');
+    // One surviving file is not a single selection. Keep the warning and
+    // wait for an explicit click, including when launched with an XRD intent.
+    await cdp.eval('('+(()=>{
+        fixture.sortNames=null;fixture.batch=false;fixture.partial=true;fixture.opened=[];
+        window.rdtNative.openStructureWindow=async(_server,path,mode,focus)=>{
+            fixture.opened.push([path,mode,focus]);return false;
+        };
+    })+')()');
+    const checkPartial=async()=>{
+        await wait('partial listing or unexpected handoff','fixture.opened.length || (document.querySelectorAll(".local-row").length===1 && !document.querySelector(".local-desk").inert)');
+        assert.deepEqual(await cdp.eval('fixture.opened'),[],'never auto-open a partially readable selection');
+        assert.deepEqual(await cdp.eval(shown),['XDATCAR']);
+        await wait('missing-file warning','document.querySelector(".local-status:not([hidden])")?.textContent.includes("missing files")');
+    };
+    await click('#localStructureTools');await click('#localOpenStructureFiles');
+    await checkPartial();
+    await click('#sidebar [data-nav=features]');
+    await wait('XRD catalog entry','!!document.querySelector("[data-feature=powder-xrd] summary")?.offsetWidth');
+    await click('[data-feature=powder-xrd] summary');
+    await click('[data-feature=powder-xrd] button');
+    await wait('XRD intent kept','!!document.querySelector("[data-local-feature=powder-xrd]")');
+    await checkPartial();
+    await open('XDATCAR');
+    await wait('explicit XRD open','!!document.querySelector(".swb-powder-xrd.is-current-task[open]")?.offsetWidth');
+    assert.deepEqual(await cdp.eval('fixture.opened'),[['/XDATCAR','structure',{kind:'catalog',featureId:'powder-xrd'}]]);
+    await cdp.eval('leaveStructure()');
+    await wait('worker released','fixture.activeWorkers===0');
+    console.log('PASS Local: failed first visit, slow refresh, retry, root escape, filters, scope groups, 5 widths × 2 locales, 20k synthetic sort, partial selection recovery (synthetic).');
 };

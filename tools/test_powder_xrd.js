@@ -120,6 +120,21 @@ test('experimental header: degrees only, never relabel radians or reciprocal len
     assert.deepEqual(parse(comments+'2theta,intensity'+rows),[[20,100],[40,50]]);
 });
 
+test('commented XRD coordinates: do not infer degrees from the signal column or tab spacing',()=>{
+    // Synthetic only: 20/40 mrad are approximately 1.15/2.29 degrees, not 20/40 degrees.
+    const rows='\n20\t100\n40\t50';
+    for (const label of ['# 2theta [mrad], counts/s','! 2θ (rad)\t\tcounts','% 2theta [mrad], I_obs',
+        '# 2theta [mrad], signal (a.u.)','# 2theta [mrad]\tI (counts/s)',
+        '# 2theta (mrad) I_obs','# theta [deg],intensity','# theta deg,counts','# θ (°) I','# q [1/Å],counts','# d [A],intensity']) {
+        assert.throws(()=>parse(label+rows,{tr:(_,en)=>en}),/2θ.*degrees/,label);
+        assert.throws(()=>parse(label+rows),/2θ.*度/,label);
+    }
+    for (const label of ['# 2theta [deg], counts/s','# 2θ (°)\t\tI_obs','# angle calibrated, counts',
+        '# 2theta [mrad] converted','# 2theta [mrad] converted to degrees','# q range: 1 to 5','# d spacing from a fit']) {
+        assert.deepEqual(parse(label+rows),[[20,100],[40,50]],label);
+    }
+});
+
 test('malformed, nonmonotone or oversized experimental traces cannot be silently truncated',()=>{
     for (const input of ['', '1 2','1 2\n1 3','1 2\n2 3\n1 4','-1 2\n2 3','0 1\n182 3',
         '1 2\n2 NaN','1,2,3\n2,3,4','1,2\n2,','1 2\n2 1E400','1 0\n2 -1',

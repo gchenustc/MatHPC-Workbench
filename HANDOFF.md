@@ -1,5 +1,15 @@
 # MatHPC Workbench 开发交接
 
+## Local round-five preview / 第五轮本地预览 (2026-12-15)
+
+- Base: `8661eeb`, version 2.5.7. Local only; unchanged storage formats, installed desktop and GitHub. 本轮不改已安装版本及云端。
+- Quick access: switching language with Ctrl+K open keeps the query and intentional result selection while refreshing labels. 搜索词与已选命令不会随界面语言丢失。
+- Local multiselect: when a file disappears between selection and listing, retain the surviving rows and the missing-file notice without automatically opening a survivor.
+- Powder XRD: a recognized axis declaration should not be overridden by an unfamiliar intensity label. Convert explicit radians, θ, q or d input to 2θ degrees outside the application. Headerless/unlabeled legacy input still assumes degrees; comparison is not refinement or identification.
+- RDF and local coordination: compensate coordinate-rounding error at a numerical boundary, not a change in the physical cutoff. Hand fixture: the same 2.8 Å pair at (0, 2.8) and (130, 132.8) Å; a deliberately longer pair must still be excluded. This checks numerical translation invariance, not a measured radial distribution.
+- CIF: keep source readability, surface coincident P1 sites and explicit unknown occupancies before writing an ordered computational structure. Synthetic crystal inputs test conversion safeguards, not chemical stability or refinement.
+- Public reference scope remains geometry and line positions in [Cu / CuO](docs/ui-science-reference.md), [NIST Si](docs/ui-round2-si-reference.md) and [ideal Cu surfaces](docs/ui-round3-surface-reference.md). Performance, remote cluster sessions and actual experimental intensities are not inferred from synthetic tests.
+
 ## 本地第四轮预览 / Local round-four preview (2026-12-15)
 
 - 基线 / Base: `1af133e` (2.5.6 source). The 2.5.7 desktop candidate preserves data formats and is not a GitHub release. Desktop replacement requires an idle installation and independent version checks. 原工作区和原有桌面实例不动。

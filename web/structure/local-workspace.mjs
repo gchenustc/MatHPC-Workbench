@@ -311,7 +311,8 @@ export function mountLocalWorkspace(container,api) {
                 result.skipped ? '已跳过链接、缺失或无法读取的文件。' : '');
             const hint=feature && showHint(feature);
             draw(room,result.entries,result.truncated,structure ? {hint,id:feature.id} : null);
-            if((intent==='structure'||structure)&&room.kind==='files'&&!result.truncated){
+            // A partial listing can leave just one survivor of a multi-file choice.
+            if((intent==='structure'||structure)&&room.kind==='files'&&!result.truncated&&!result.skipped){
                 const row=result.entries.length===1?result.entries[0]:null;
                 if(row&&!row.dir&&api.structureFormat(row.name)){
                     // Parsing may fail after the listing succeeded. Keep the file and its other open modes usable.
@@ -325,7 +326,7 @@ export function mountLocalWorkspace(container,api) {
                         if(root.isConnected&&state.room===room&&request===current)
                             report((e?.message||t('结构未能打开。','Could not open the structure.'))+' '+t('可在下方重试，或改用「文本预览」检查文件。','Retry from the list or select Text preview to inspect the file.'),true);
                     }
-                }else if(!result.skipped&&!result.entries.some(entry=>!entry.dir&&api.structureFormat(entry.name))){
+                }else if(!result.entries.some(entry=>!entry.dir&&api.structureFormat(entry.name))){
                     report(result.entries.length?t('未识别到结构或轨迹。请检查文件名或选择「文本预览」。','No structure or trajectory recognized. Check the file name or select Text preview.'):
                         t('没有可用文件，请重新选择。','No files available. Choose files again.'),true);
                 }

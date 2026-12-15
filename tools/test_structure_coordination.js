@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseStructure} from '../web/structure/index.mjs';
+import {trajectoryEvents} from '../web/structure/trajectory-events.mjs';
 import {atomCoordination} from '../web/structure/particle-analysis.mjs';
 import {computeRdf,computeRdfWindows,rdfData,rdfRadiusLimit,rdfRadiusSettings} from '../web/structure/rdf.mjs';
 
@@ -80,6 +81,34 @@ test('translated Li-O at a decimal edge keeps its RDF bin, inclusive cutoff, end
     for(const [index,count] of expected.entries()){
         const {values}=await atomCoordination(trajectory.getFrame(index),{cutoff,neighbor:'O'});
         assert.deepEqual([...values],[count,0]);
+    }
+});
+
+test('hand fixture: Li-O coordination under large translations and across a periodic face',async()=>{
+    // The direct distance is y-x; for the periodic rows it is 10-(y-x).
+    // Use decimal literals, including representable neighbors on both sides.
+    const cutoff=2.8;
+    for (const [x,y,periodic,bin,count] of [
+        [130,132.8,false,28,1], [512,514.8,false,28,1],
+        [130,132.79999999999998,false,27,1], [130,132.80000000000004,false,28,0],
+        [130,137.2,true,28,1], [512,519.2,true,28,1],
+        [130,137.2000000001,true,27,1], [130,137.1999999999,true,28,0],
+    ]) {
+        const f=frame({...atom('Li',x),id:1},{...atom('O',y),id:2});
+        f.explicitIds=true;
+        if (periodic) Object.assign(f,{cell:[[10,0,0],[0,10,0],[0,0,10]],pbc:[true,true,true]});
+        const label=x+' / '+y, opts={...settings,cutoff,bins:40};
+        const r=await computeRdf(source(f),opts);
+        const [row]=r.series;
+        assert.equal(row.values.findIndex(Boolean),bin,label);
+        assert.equal(row.average,count,label);
+        assert.equal(row.integral[r.coordinationRadii.indexOf(cutoff)],count,label);
+        const endpoint=await computeRdf(source(f),{...opts,range:cutoff,bins:28});
+        assert.equal(endpoint.series[0].integral.at(-1),count,label);
+        assert.deepEqual([...(await atomCoordination(f,{cutoff})).values],[count,count],label);
+        const events=await trajectoryEvents(()=>f,{start:0,end:1,kind:'coordination',ids:['1'],
+            clock:'frame',cutoff,element:'O',periodic});
+        assert.deepEqual(events.rows.map(row=>row.value),[count,count],label);
     }
 });
 

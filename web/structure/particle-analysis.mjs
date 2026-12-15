@@ -1,6 +1,6 @@
 import {add,sub,norm,knownPeriodicAxes,nearestImageSolver,imagesWithinSolver,nearbyPairs} from './visual/bonds.mjs';
 import {continuityPlan,requireIdentityMode} from './trajectory-continuity.mjs';
-import {coordinationLimit} from './periodic-distance.mjs';
+import {coordinationDelta,coordinationLimit} from './periodic-distance.mjs';
 
 const pause = () => new Promise(resolve => setTimeout(resolve,0));
 const keys = atoms => new Map(atoms.map((atom,i) => [String(atom.id),i]));
@@ -106,7 +106,7 @@ export async function atomCoordination(frame,{cutoff,neighbor = ''},{signal} = {
         const a = atoms[i], b = atoms[j];
         if (!neighbor || a.element === neighbor || b.element === neighbor) {
             let count = 0;
-            enumerate(sub(a.position,b.position),limit,() => { count++; },spend);
+            enumerate(coordinationDelta(a.position,b.position),limit,() => { count++; },spend);
             if (!neighbor || b.element === neighbor) values[i] += count;
             if (!neighbor || a.element === neighbor) values[j] += count;
         }

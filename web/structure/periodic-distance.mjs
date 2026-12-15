@@ -15,6 +15,22 @@ const MAX_ENUMERATED = 2048;
 // Keep this local to coordination, not general bond/geometry tolerances.
 export const coordinationLimit = radius => Math.min(Number.MAX_VALUE, radius * (1 + 8 * Number.EPSILON));
 
+// A common offset can amplify input rounding beyond the distance's ULPs
+// (132.8 - 130 is 2.8000000000000114). For cancellation-prone components,
+// subtract on a decimal grid only if both coordinates round-trip unchanged.
+// Leave higher-precision inputs alone; never widen the cutoff with the origin.
+function coordinationComponent(a,b) {
+  const d=a-b, size=Math.max(Math.abs(a),Math.abs(b));
+  if (!d || Math.abs(d)*8>=size || size>=2**52) return d;
+  let scale=1e15;
+  while (size*scale>=2**52) scale/=10;
+  const x=Math.round(a*scale), y=Math.round(b*scale);
+  return x/scale===a && y/scale===b ? (x-y)/scale : d;
+}
+export const coordinationDelta = (a,b) => [
+  coordinationComponent(a[0],b[0]),coordinationComponent(a[1],b[1]),coordinationComponent(a[2],b[2])
+];
+
 // Shared inclusive crossing rule for event and solvent-shell scans. The
 // undecided band must survive even when the thresholds are very close.
 export function insideDistanceBand(distance,inner,outer) {

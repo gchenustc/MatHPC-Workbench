@@ -4,7 +4,9 @@ const IDENTITY = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const ZERO = [0, 0, 0];
 const TRANSLATION_TOLERANCE = 1e-6;
 const SITE_TOLERANCE = 2e-6;
-const SITE_BINS = Math.floor(1 / (2 * SITE_TOLERANCE));
+// Bins are wider than 2 × tolerance, so only the nearer face per axis
+// can lead to a match. Three 17-bit bin indices fit exactly in a JS number.
+const SITE_BINS = 2 ** 17;
 const wrap = value => {
     const reduced = value - Math.floor(value);
     return reduced === 1 ? 0 : reduced;
@@ -121,33 +123,49 @@ export function validateCifOperations(entries, cell, declarations) {
     return [identity, ...operations.filter(op => op !== identity)];
 }
 
+// Both paths compare wrapped fractional coordinates with the same periodic tolerance.
+// The index is disposable: P1 input coordinates are never wrapped in the source frame.
+function createCifSiteIndex() {
+    const bins = new Map();
+    const key = (x, y, z) => (x * SITE_BINS + y) * SITE_BINS + z;
+    const adjacent = n => {
+        const value = n * SITE_BINS, index = Math.floor(value);
+        return [index, (index + (value - index < .5 ? SITE_BINS - 1 : 1)) % SITE_BINS];
+    };
+    return image => {
+        const {fractional} = image;
+        const [xs, ys, zs] = fractional.map(adjacent);
+        for (const x of xs) for (const y of ys) for (const z of zs) {
+            const existing = bins.get(key(x, y, z))?.find(other => closePeriodic(other.fractional, fractional, SITE_TOLERANCE));
+            if (existing) return existing;
+        }
+        const bin = key(xs[0], ys[0], zs[0]);
+        if (!bins.has(bin)) bins.set(bin, []);
+        bins.get(bin).push(image);
+    };
+}
+
+export function hasCoincidentCifSites(sites) {
+    const insert = createCifSiteIndex();
+    return sites.some(site => insert({fractional:site.fractional.map(wrap)}));
+}
+
 /** Deduplicate special-position images within a site, and flag coincident distinct sites. */
 export function expandCifSites(sites, operations, maxAtoms) {
     if (sites.length * operations.length > 16 * maxAtoms) throw new RangeError('CIF symmetry expansion exceeds the work limit');
-    const bins = new Map(), images = [];
-    const key = (x, y, z) => `${x},${y},${z}`;
-    const adjacent = index => [(index + SITE_BINS - 1) % SITE_BINS, index, (index + 1) % SITE_BINS];
+    const insert = createCifSiteIndex(), images = [];
     for (const site of sites) {
         const before = images.length;
         const position = site.fractional.map(wrap);
         for (const op of operations) {
             const fractional = op.matrix.map((row, i) => wrap(dot(row, position) + op.vector[i]));
-            const [ix, iy, iz] = fractional.map(n => Math.floor(n * SITE_BINS) % SITE_BINS);
-            let existing;
-            search: for (const x of adjacent(ix)) for (const y of adjacent(iy)) for (const z of adjacent(iz)) {
-                const nearby = bins.get(key(x, y, z));
-                existing = nearby?.find(image => closePeriodic(image.fractional, fractional, SITE_TOLERANCE));
-                if (existing) break search;
-            }
+            const image = {site, fractional, operation:op.id};
+            const existing = insert(image);
             if (existing) {
                 if (existing.site !== site) throw new Error(`CIF sites ${existing.site.name} and ${site.name} overlap after symmetry expansion`);
                 continue;
             }
             if (images.length >= maxAtoms) throw new RangeError(`CIF expansion exceeds the ${maxAtoms} atom limit`);
-            const image = {site, fractional, operation:op.id};
-            const bin = key(ix, iy, iz);
-            if (!bins.has(bin)) bins.set(bin, []);
-            bins.get(bin).push(image);
             images.push(image);
         }
         checkCifMultiplicity(site, images.length - before, operations.length);

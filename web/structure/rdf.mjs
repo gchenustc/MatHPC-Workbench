@@ -1,7 +1,7 @@
 import {coordinateTransform, knownPeriodicAxes} from './geometry-edit.mjs';
-import {cross, dot, norm, sub, nearestImageSolver, nearbyPairs, isAngstrom} from './visual/bonds.mjs';
+import {cross, dot, norm, nearestImageSolver, nearbyPairs, isAngstrom} from './visual/bonds.mjs';
 import {lammpsAtomGroup} from './lammps-columns.mjs';
-import {coordinationLimit} from './periodic-distance.mjs';
+import {coordinationDelta,coordinationLimit} from './periodic-distance.mjs';
 
 const pause = () => new Promise(resolve => setTimeout(resolve,0));
 
@@ -126,7 +126,7 @@ async function collectRdf(source, {stride,range,bins,cutoff,mode,pairs,basis='el
             const a=atomGroups[i], b=atomGroups[j];
             const matching=a<=b ? byGroups.get(a)?.get(b) : byGroups.get(b)?.get(a);
             if (!matching) continue;
-            const distance = nearest(sub(atoms[i].position,atoms[j].position))?.length;
+            const distance = nearest(coordinationDelta(atoms[i].position,atoms[j].position))?.length;
             if (!Number.isFinite(distance)) throw new Error(label+'无法确定最小镜像。');
             if (distance > rangeLimit) continue;
             // [left, right), except the inclusive outer endpoint. A decimal

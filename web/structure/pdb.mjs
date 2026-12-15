@@ -1,3 +1,4 @@
+import {unknownOccupancyIssue} from './site-occupancy.mjs';
 import {cellFromParameters} from './vasp.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
 import {cross} from './periodic-distance.mjs';
@@ -196,6 +197,7 @@ export function writePdb(frame,{precision}={}) {
     }
     for (const [i,atom] of atoms.entries()) {
         if (!elements.has(atom.element)) throw Error('PDB 导出需要明确的元素。');
+        if (atom.occupancy===null) throw Error(unknownOccupancyIssue);
         const p=atom.pdb || {}, atomName=p.name?.length===4 ? p.name :
             cleaned(atom.label || atom.element,4).padStart(atom.element.length===1 ? 2 : 1).padEnd(4);
         const seq=Number.isSafeInteger(p.sequence) && p.sequence>=-999 && p.sequence<=9999 ? p.sequence : 1;

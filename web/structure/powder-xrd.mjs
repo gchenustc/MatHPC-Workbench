@@ -155,15 +155,19 @@ const decimal=/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 // unit must agree with both the plot and exp_2theta_deg in the TSV export.
 function experimentHeader(line,tr,comment=false) {
     const angle=line.match(/^(?:2[ _-]?(?:theta|θ|th)|angle|two[ _-]?theta|x)(?=\s|[,;[(°])/i);
-    if (!angle) return false;
-    const pair=line.match(/^([^,;\t]+?)(?: *[,;\t] *| +)(?:i(?:ntensity)?|counts?|cps|y)(?:\s*(?:\([^,;\t]*\)|\[[^,;\t]*\]))?$/i);
+    const axis=angle || (comment && line.match(/^(?:theta|θ|q|d(?:[ _-]?spacing)?)(?=\s|[[(°])/i));
+    if (!axis) return false;
+    // A delimited comment can name the signal independently (e.g. I_obs or counts/s).
+    // In prose without a delimiter, require a recognizable intensity label.
+    const pair=(comment && line.match(/^([^,;\t]+)[,;\t]\s*[\p{L}_][^\s,;]*(?:\s*(?:\([^,;\t]*\)|\[[^,;\t]*\]))?$/u))
+        || line.match(/^([^,;\t]+?)(?: *[,;\t] *| +)(?:i(?:ntensity|_obs)?|counts?(?:\/s)?|cps|y|signal)(?:\s*(?:\([^,;\t]*\)|\[[^,;\t]*\]))?$/i);
     if (!pair) return false;
-    const suffix=pair[1].slice(angle[0].length).trim();
-    if (!suffix) return true;
+    const suffix=pair[1].slice(axis[0].length).trim();
+    if (!suffix) return !!angle;
     // Distinguish commented headings from prose such as "# angle calibrated, counts".
-    if (comment && !/^(?:\(\s*[^\s()]+\s*\)|\[\s*[^\s[\]]+\s*\]|m?rad(?:ians?)?)$/i.test(suffix)) return false;
+    if (comment && !/^(?:\(\s*[^\s()]+\s*\)|\[\s*[^\s[\]]+\s*\]|m?rad(?:ians?)?|°|deg\.?|degrees?|度)$/i.test(suffix)) return false;
     const unit=suffix.replace(/^\((.*)\)$|^\[(.*)\]$/,'$1$2').trim();
-    if (!/^(?:°|deg\.?|degrees?|度)$/i.test(unit)) {
+    if (!angle || !/^(?:°|deg\.?|degrees?|度)$/i.test(unit)) {
         const labels=['实验谱的 2θ 角度必须以度（°）表示。请先换算角度并更新表头。',
             'Experimental 2θ must be in degrees (°). Convert the angles and update the header first.'];
         throw Object.assign(Error(tr(...labels)),{labels});

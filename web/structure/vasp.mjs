@@ -1,7 +1,7 @@
 // Geometry-only I/O. Coordinates in the frame model are Cartesian 脜; cell vectors are rows.
 // File titles, trajectory histories, generated row IDs and arbitrary source metadata are not
 // portable through a single-frame export. Critical unsupported geometry is rejected instead.
-import {checkCifMultiplicity, expandCifSites, validateCifOperations} from './cif-symmetry.mjs';
+import {checkCifMultiplicity, expandCifSites, hasCoincidentCifSites, validateCifOperations} from './cif-symmetry.mjs';
 import {decimalFormatter, vectorColumns} from './precision.mjs';
 
 const MAX_TEXT = 64 * 1024 * 1024;
@@ -581,7 +581,7 @@ function cifOperations(scalars, loops) {
     return operations;
 }
 
-function cifSites(loops) {
+function cifSites(loops, scalars) {
     const candidates = loops.filter(loop => loop.headers.some(tag => /^_atom_site_(?:fract|cartn)_[xyz]$/.test(tag)));
     if (candidates.length !== 1 || !candidates[0].headers.includes('_atom_site_fract_x')) {
         throw new Error('CIF requires one fractional atom-site loop');
@@ -596,6 +596,9 @@ function cifSites(loops) {
     const componentCol = headers.indexOf('_atom_site_label_component_0');
     const coordinates = ['x', 'y', 'z'].map(axis => required(`_atom_site_fract_${axis}`));
     const labelCol=headers.indexOf('_atom_site_label'),occupancyCol=headers.indexOf('_atom_site_occupancy');
+    // An occupancy outside this loop cannot safely be assigned by row number.
+    const unmatchedOccupancy = scalars.has('_atom_site_occupancy') ||
+        loops.some(loop => loop !== candidates[0] && loop.headers.includes('_atom_site_occupancy'));
     const bCol=headers.indexOf('_atom_site_b_iso_or_equiv'),uCol=headers.indexOf('_atom_site_u_iso_or_equiv');
     const symmetryColumns = [['multiplicity', '_atom_site_site_symmetry_multiplicity'],
         ['order', '_atom_site_site_symmetry_order'], ['legacyMultiplicity', '_atom_site_symmetry_multiplicity']]
@@ -619,6 +622,8 @@ function cifSites(loops) {
         if (!elementCode) throw new Error(`CIF site ${name} needs a type symbol or an element-prefixed label`);
         const site = {element:cifSymbol(elementCode),label,name,
             fractional:coordinates.map(column=>cifNumber(values[i+column],`site ${name}`))};
+        // null is explicit but unresolved; undefined keeps legacy files without this column unchanged.
+        if (unmatchedOccupancy || (occupancyCol >= 0 && !cifPresent(values[i+occupancyCol]))) site.occupancy = null;
         if (bCol>=0 && cifPresent(values[i+bCol])) site.temperature=cifNumber(values[i+bCol],`B factor at site ${name}`);
         else if (uCol>=0 && cifPresent(values[i+uCol])) site.temperature=8*Math.PI**2*cifNumber(values[i+uCol],`U factor at site ${name}`);
         for (const [field, column] of symmetryColumns) {
@@ -637,6 +642,8 @@ export function readCifRecords(input) {
     const ts = cifTokens(checkedText(input).replace(/\r\n?/g, '\n'));
     return {...readCifBlock(ts), id:ts[0].value.slice(5)};
 }
+
+export const cifOverlapWarning = '原始 P1 CIF 中有位点在周期边界下重合（各分数坐标容差 2×10⁻⁶）。未合并或移动原子，请在计算前核对。';
 
 /** Parse ordered CIF geometry using the explicit symmetry operations of the supplied cell setting. */
 export function parseCif(input) {
@@ -662,7 +669,7 @@ export function parseCif(input) {
         throw new Error('CIF requires an explicitly declared P1 group or a complete symmetry operation list for the file’s cell setting');
     }
     const operations = explicit ? validateCifOperations(explicit, cell, group) : null;
-    const sites = cifSites(loops), expanded = operations?.length > 1;
+    const sites = cifSites(loops, scalars), expanded = operations?.length > 1;
     const images = expanded ? expandCifSites(sites, operations, MAX_ATOMS) : sites.map(site => {
         checkCifMultiplicity(site, 1);
         return {site, fractional:site.fractional};
@@ -671,10 +678,13 @@ export function parseCif(input) {
         const position = toCart(fractional, cell);
         if (!finite3(position)) throw new Error(`CIF site ${site.name} has a non-finite Cartesian position`);
         return {id:i+1,element:site.element,position,...(site.label && {label:site.label}),
+            ...(site.occupancy === null && {occupancy:null}),
             ...(Number.isFinite(site.temperature) && {temperature:site.temperature}),
             ...(expanded && {cifSite:site.name, cifOperation:operation})};
     });
     const warnings=['CIF 保留晶胞、元素、位点标签及已记录的各向同性热参数。衍射数据和各向异性热参数未导入。'];
+    if (!expanded && hasCoincidentCifSites(sites)) warnings.unshift(cifOverlapWarning);
+    if (sites.some(site => site.occupancy === null)) warnings.unshift('CIF 中有位点的占有率未知或无法对应。仅供查看几何，请先核对源文件。');
     if (expanded) warnings.unshift(`CIF${group.label ? ' ' + group.label : ''} 对称展开：${sites.length} 个位点 → ${atoms.length} 个晶胞原子（${operations.length} 个操作）。`);
     return source('cif', ts[0].value.slice(5), 1, false, warnings,
         () => frameOf(atoms.map(atom => ({...atom, position:[...atom.position]})), cell, warnings));

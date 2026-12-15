@@ -9,4 +9,5 @@ export function requireCp2kOccupancy(frame) {
     if (frame.atoms.some(nonUnitOccupancy)) throw Error('CP2K 输入需要完整占位。请核对占有率字段并先构建有序结构。');
 }
 
-export const xyzOccupancyWarning='当前结构含非完整占位。此处导出 XYZ 或 ExtXYZ 会丢失占有率，每个位点都会写成一个完整原子。要保留占有率，请改用 PDB。';
+export const unknownOccupancyIssue='位点占有率未知，不能按完整占位导出。请先核对源文件。';
+export const xyzOccupancyWarning='导出 XYZ 或 ExtXYZ 会丢失占有率，每个位点都会写成一个完整原子，仅供查看几何。已知的部分占有率可用 PDB 保留；未知值请核对源文件。';

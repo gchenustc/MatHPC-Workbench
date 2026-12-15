@@ -1,5 +1,5 @@
-import {parseVasp, parseCif, writePoscar, writeCif} from './vasp.mjs';
-import {nonUnitOccupancy,xyzOccupancyWarning} from './site-occupancy.mjs';
+import {parseVasp, parseCif, writePoscar, writeCif, cifOverlapWarning} from './vasp.mjs';
+import {nonUnitOccupancy,unknownOccupancyIssue,xyzOccupancyWarning} from './site-occupancy.mjs';
 import * as md from './md.mjs';
 import {parsePdb,writePdb,pdbSerials} from './pdb.mjs';
 import {cp2kInitialSource,exportCp2kPair,readCp2kInput} from './cp2k-input.mjs';
@@ -49,13 +49,20 @@ function conversionReview(frame,format,constrained,plan) {
     return undefined;
 }
 export function exportStructure(frame,format,{constraintBasis,precision,allowConstraintLoss=false,includeCell,includeFixed,includeKinds,scaled}={}) {
-    if (format==='cp2k') return exportCp2kPair(frame,{precision,constraintBasis,includeCell,includeFixed,includeKinds,scaled});
+    const overlap = frame?.warnings?.includes(cifOverlapWarning);
+    if (format==='cp2k') {
+        const result=exportCp2kPair(frame,{precision,constraintBasis,includeCell,includeFixed,includeKinds,scaled});
+        if (overlap) result.warnings.push(cifOverlapWarning);
+        return result;
+    }
     if (!frame?.atoms?.length) throw Error('结构至少需要一个原子');
     if (frame.units && frame.units!=='angstrom' && !(format==='lammps-data' && frame.lammps)) throw Error('长度单位未确定，不能当作 Å 导出');
     if (!['xyz','lammps-data'].includes(format) && (frame.pbcKnown || frame.lammps) && [0, 1, 2].some(i => frame.pbcKnown?.[i] !== true)) {
         throw Error('此格式不能保留未知周期边界，请先在工作台确认各方向的边界条件，或导出不包含边界信息的普通 XYZ。');
     }
     const warnings = new Set(Array.isArray(frame.losses) ? frame.losses : []);
+    if (overlap) warnings.add(cifOverlapWarning);
+    if (format!=='xyz' && format!=='extxyz' && frame.atoms.some(atom=>atom.occupancy===null)) throw Error(unknownOccupancyIssue);
     const atoms = frame.atoms, typed = atoms.some(a => a.type != null), labelled = atoms.some(a => a.label);
     if (format!=='lammps-data' && atoms.some(a=>!a.element || a.element==='X')) throw Error('存在未映射的原子类型，请补齐元素再导出');
     if (format !== 'extxyz' && frame.step != null) warnings.add('仅导出当前帧结构，不保存原始步号或轨迹。');

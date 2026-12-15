@@ -10,7 +10,7 @@ Use the language button at the top of Overview or go to **Settings → Appearanc
 
 ## Finding your way around 2.5.7
 
-This guide covers **2.5.7 in the source tree and local desktop build**. [Installation and updates](#upgrade) links to the **2.5.5** packages and checksums on GitHub Releases. Some controls are in different places. If you have 2.5.7, you do not need to reinstall 2.5.5.
+This guide covers **MatHPC Workbench 2.5.7**. See [Installation and updates](#upgrade) for the Windows installer, portable package and matching checksums.
 
 | Task | Start here |
 | --- | --- |
@@ -25,11 +25,12 @@ This guide covers **2.5.7 in the source tree and local desktop build**. [Install
 
 ### What changed in 2.5.7 and the preceding interface rounds
 
-- **Find and open tools.** [Features](#features-240) groups tools by task. At narrow widths, All uses a full row and the other categories use two columns. Counts show which categories match the search; selecting the current category again keeps its details open. Switching languages keeps the filters, search and keyboard focus. Structure and trajectory entry points show create/open options before the picker. `Ctrl+K` keeps a manually selected result when late matches arrive; changing the query starts a new search.
-- **Work with local files.** [Local](#offline) separates file actions, the Structure and Trajectory / Analysis / File handoff groups, and directory filters. If a folder fails to load, its breadcrumb remains visible; **Refresh** and **Retry** reread that folder. Natural sorting of big lists is faster without changing the order or saved filters. Trajectory shortcuts update when the selected source changes or becomes unavailable.
+- **Find and open tools.** [Features](#features-240) groups tools by task. At narrow widths, All uses a full row and the other categories use two columns. Counts show which categories match the search; selecting the current category again keeps its details open. Switching languages keeps the filters, search and keyboard focus. Structure and trajectory entry points show create/open options before the picker. `Ctrl+K` keeps a manually selected result when late matches arrive; changing the query starts a new search. If the language changes from another window while quick access is open, labels refresh without clearing the query or moving the selection.
+- **Work with local files.** [Local](#offline) separates file actions, the **Models & trajectories**, **Analysis tools** and **File handoff** groups, and directory filters. If a folder fails to load, its breadcrumb remains visible; **Refresh** and **Retry** reread that folder. Natural sorting of big lists is faster without changing the order or saved filters. Trajectory shortcuts update when the selected source changes or becomes unavailable. If any selected file is missing or unreadable, review the remaining list and the warning before opening a structure. The only remaining file does not open automatically.
 - **Navigate the structure workbench.** Use the workbench task bar and [analysis groups](#analysis-route) to separate structure, motion and interactions. On a narrow screen, opening RDF or XRD by keyboard opens the drawer before moving focus; Tab enters the controls and Esc returns to the structure. Reopening the phonon tool retains its selected view. Switching the recipe language does not change inputs, focus or results.
 - **Check edits and imported results.** Undo restores the selected bond in its highlight color; dismiss the selection to see its normal color. A final toolbar Undo or Redo no longer drops the focus required by the opposite keyboard shortcut. In [surface construction](#modeling), check **Above only (+c)** and the upper vacuum for a one-sided slab. The [vacuum-potential comparison](#vacuum) can show a valid curve alongside a case missing required reference metadata; a missing reference is not a stale cache entry.
 - **Use the right data and units.** [Phonon tools](#phonon-source) keep a manual file selection when an older directory scan finishes, and thermal analysis uses the last successfully loaded phonon source. [Powder XRD](#xrd-modes) accepts an exact one-degree range, rejects a genuinely smaller range and will not label explicitly non-degree input as degrees. Unlabeled values are still assumed to be degrees. [MSD](#msd) includes both manual fit endpoints subject only to numerical roundoff; it needs at least three samples, and a fitted slope alone is not proof of diffusion.
+- **Review structure inputs and cutoff results.** [CIF import and export](#structure-occupancy) flag coincident P1 sites without moving or merging them; explicitly unknown occupancy is not treated as full occupancy. [RDF and coordination](#rdf) compensate for coordinate roundoff at the numerical cutoff without increasing the physical cutoff.
 
 See [reference checks and limitations](#checks-256). Public Cu, CuO and Si references check geometry or peak positions, not measured intensities, phase identification, or refinement. Ideal slab checks do not predict reconstruction or surface energies. Synthetic workflows and hand-calculable inputs check behavior and numerical boundaries; they are not real HPC jobs. Existing sessions and data formats are unchanged.
 
@@ -56,19 +57,19 @@ Start tasks 1–5 in the structure workbench. Tasks 2 and 3 require local export
 
 ## Installation and updates
 
-[Ten workflows](#workflows-250) · [Check for updates in the app](#updates-240) · [What changed](../CHANGELOG.md#255--2026-12-15)
+[Ten workflows](#workflows-250) · [Check for updates in the app](#updates-240) · [What changed](../CHANGELOG.md#257--2026-12-15)
 
-Download the Windows package and matching `.sha256` file from the [2.5.5 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.5). A source archive is not an installer.
+Download the Windows package and matching `.sha256` file from the [2.5.7 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.7). A source archive is not an installer.
 
 | Choose | Requirements | Start and remove |
 | --- | --- | --- |
-| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.5/MatHPC-Workbench-2.5.5-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.5/MatHPC-Workbench-2.5.5-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
-| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.5/MatHPC-Workbench-2.5.5-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.5/MatHPC-Workbench-2.5.5-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
+| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.7/MatHPC-Workbench-2.5.7-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.7/MatHPC-Workbench-2.5.7-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
+| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.7/MatHPC-Workbench-2.5.7-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.7/MatHPC-Workbench-2.5.7-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
 
-**Verify the download.** Place the package and its matching `.sha256` side by side. In PowerShell, open that folder and run the commands below. For the portable package use `MatHPC-Workbench-2.5.5-Windows-x64.zip` on line 1. A result of `True` means that the bytes match the published checksum. Stop if they differ. The installer has no Authenticode signature.
+**Verify the download.** Place the package and its matching `.sha256` side by side. In PowerShell, open that folder and run the commands below. For the portable package use `MatHPC-Workbench-2.5.7-Windows-x64.zip` on line 1. A result of `True` means that the bytes match the published checksum. Stop if they differ. The installer has no Authenticode signature.
 
 ```powershell
-$file = 'MatHPC-Workbench-2.5.5-Windows-x64-Setup.exe'
+$file = 'MatHPC-Workbench-2.5.7-Windows-x64-Setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
@@ -863,7 +864,9 @@ While an edit recovery point is loading, closing the session manager, choosing a
 
 **PDB.** Export uses standard right-handed cell axes. Even with a left-handed source cell, the transformation can rotate and translate a molecule but does not mirror it. Compare distances and handedness rather than individual coordinate columns. If rounding collapses the cell or obscures nearby sites, use ExtXYZ or, where suitable, CIF. When a site has competing alternate-location labels, the reader chooses by occupancy. Supercell copies sharing the retained label stay distinct. Supercells copy only explicit `CONECT` links, matching endpoints by minimum image because the records lack image indices. Cutting a slab removes links across the cut. Bonds inferred for display are not written automatically.
 
-**Partial occupancy.** If the reader finds a site that is not fully occupied, build an ordered, fully occupied structure before generating a CP2K coordinate fragment or complete input, or syncing coordinates to a project. For CP2K PDB files, check whether `CHARGE_OCCUP` put charge in the occupancy column. Choose PDB to retain occupancies for the selected sites. Workbench XYZ and extended XYZ exports omit occupancy and write one whole atom per site. You can cancel at the warning for a single frame, a batch or event frames. Earlier writes remain in place.
+<a name="structure-occupancy"></a>
+
+**Occupancy and coincident sites.** A CIF with explicit unknown occupancy can be viewed as geometry, but not exported as a fully occupied calculation structure. Check the original CIF for occupancies that are unknown or cannot be matched to a site. If the original P1 CIF has coincident sites across periodic boundaries, the workbench warns without moving or merging atoms. Review the sites before calculations. Build an ordered, fully occupied model before generating CP2K inputs, syncing coordinates to a CP2K project, or exporting to formats that require full occupancy. PDB can retain known partial occupancies; for CP2K PDB files, check whether `CHARGE_OCCUP` wrote charge in that column. XYZ and ExtXYZ omit occupancy and write one whole atom per site for geometry review only. You can cancel at the warning for a single frame, a batch or event frames; earlier writes remain in place.
 
 **LAMMPS data** keeps numeric type identifiers. `Masses` and `Atom Type Labels` require complete per-type sections, so check the export review and supply any required masses in the LAMMPS input. If the two printed bounds of an axis coincide, increase the number of decimal places and export again. [LAMMPS data format](https://docs.lammps.org/read_data.html)
 
@@ -1000,7 +1003,7 @@ A manual MSD fit includes both endpoints when they differ from a sample time onl
 
 Applying the current frame’s radius limit also lowers any cutoff above that limit. Cumulative coordination counts neighbors at distances up to and including the labeled radius. Extra DAT rows give the exact cutoff and maximum radius when these fall outside the bin centers. Histogram entries are blank on those rows. Compare coordination statistics at the exact cutoff.
 
-Equal-width RDF bins include the left edge but exclude the right, except that the last bin includes the maximum radius. RDF and per-atom coordination compensate for floating-point rounding, not a physical tolerance. At a cutoff of 2.8 Å, positions at 0 and 2.8 Å or at 0.3 and 3.1 Å on the same line both qualify. A distance of 2.8000000001 Å does not.
+Equal-width RDF bins include the left edge but exclude the right, except that the last bin includes the maximum radius. RDF, per-atom coordination and coordination-event scans compensate for coordinate roundoff, not a physical tolerance. In a hand-calculable check at a 2.8 Å cutoff, the pairs (0, 2.8) Å and (130, 132.8) Å on the same axis both qualify; a distance of 2.8000000001 Å does not. This is a numerical check, not a measured RDF.
 
 Check the frame range, atom pairs, and length unit beside the calculation button. RDF reads the source structure or trajectory, which also supplies atom-pair suggestions and the radius hint. Use local coordination to inspect neighbors in the current working copy.
 
@@ -2171,7 +2174,7 @@ Selecting the current category again does not close expanded tool details. Switc
 
 **Create or open?** Choose **Open structures and trajectories** to decide whether to create a structure or open existing files. It no longer launches a file picker immediately. In a window about 390 pixels wide, the search icon leaves room for the text you type.
 
-**Using `Ctrl+K` in the main window.** Type a query, highlight a command with the arrow keys or mouse, then press Enter or click it. If you highlight **VASP thermal corrections**, late catalog results will not move the selection to NEB. Editing the query resets the selection. Without an explicit choice, the first result may change. An old search result cannot run a command that has become hidden or unavailable.
+**Using `Ctrl+K` in the main window.** Type a query, highlight a command with the arrow keys or mouse, then press Enter or click it. If you highlight **VASP thermal corrections**, late catalog results will not move the selection to NEB. Editing the query resets the selection. Without an explicit choice, the first result may change. An old search result cannot run a command that has become hidden or unavailable. If another window changes the language, the open results update in place and retain the query, selection and keyboard focus.
 
 <a name="new-structure"></a>
 
@@ -2233,7 +2236,7 @@ You can inspect or export simulated peaks without experimental data. Overlaying 
 
 - **Powder XRD:** Open a 3D periodic crystal, such as the original Cu cell rather than the slab with vacuum. Choose **Analysis → Structure → Powder XRD** and match the wavelength to the source. The Cu Kα default is 1.5406 Å. Supply two measured columns in strictly increasing or decreasing angle order: 2θ (degrees), intensity. Click a peak or curve for hkl, then export peaks or traces as TSV. The simulated blue and measured orange traces each scale to 100. The overlay cannot give phase fractions or replace refinement.
 
-Experimental input without a header or unit is interpreted in degrees. A recognized header in a comment, such as `# 2theta [mrad], counts`, also declares a unit. If the angle header explicitly specifies another unit, convert the values to degrees and update the header. The workbench does not convert angular units automatically.
+Experimental input without a header or unit is interpreted in degrees. In recognized headers, the axis declaration still applies when the signal has a different name, as in `# 2theta [mrad], I_obs`. Convert explicit radians, θ, q or d values to 2θ in degrees and update the header before importing. The workbench does not convert these axes automatically.
 - **Mode animation:** In [Phonons and dynamical stability](#phonon-source), choose a q point and a mode with eigenvectors. Verify the cell, masses and site order. Preview replication, amplitude and arrows. Choose **Mode animation**, render and save GIF or WebM. Frequencies alone cannot animate a mode. An imaginary mode illustrates displacement directions, not a physical oscillation period.
 
 <a name="vasp-prep"></a>

@@ -2,7 +2,7 @@
 
 ## Local round-five preview / 第五轮本地预览 (2026-12-15)
 
-- Base: `8661eeb`, version 2.5.7. Local only; unchanged storage formats, installed desktop and GitHub. 本轮不改已安装版本及云端。
+- Base: `8661eeb`, version 2.5.7. Initially verified as a local preview without changing storage formats or the installed build. The public 2.5.7 release is tracked separately in CHANGELOG.md. 本轮预览未改数据格式或已安装版，正式发布以变更日志为准。
 - Quick access: switching language with Ctrl+K open keeps the query and intentional result selection while refreshing labels. 搜索词与已选命令不会随界面语言丢失。
 - Local multiselect: when a file disappears between selection and listing, retain the surviving rows and the missing-file notice without automatically opening a survivor.
 - Powder XRD: a recognized axis declaration should not be overridden by an unfamiliar intensity label. Convert explicit radians, θ, q or d input to 2θ degrees outside the application. Headerless/unlabeled legacy input still assumes degrees; comparison is not refinement or identification.

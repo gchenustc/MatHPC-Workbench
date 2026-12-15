@@ -4,9 +4,39 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
-> The 2.5.6 source tree and local desktop build include the [revised workspace layout](docs/user-guide.en.md#offline). The latest public downloads are still for 2.5.5.
->
-> 2.5.6 源码和本地桌面版采用了[新的工作区布局](docs/使用手册.md#offline)。当前公开下载的版本仍为 2.5.5。
+## 2.5.7 · 2026-12-15
+
+### English
+
+#### New features
+
+1. Grouped workspace and quick access
+   - Local separates file actions from Models and trajectories, Calculation analysis, and File handoff. Features shows search matches by category. The structure workbench groups tools by task, and narrow RDF and XRD drawers keep the keyboard route usable.
+2. Guided scientific tools
+   - Surface building identifies vacuum placement, phonons separate the data source, views and thermal analysis, and powder XRD separates simulation, measured overlay and results. The bilingual guides include examples and limitations.
+
+#### Fixes
+
+1. Navigation, recovery and preserved choices
+   - Language changes keep searches and selections, including an open Ctrl+K menu. Folder retry keeps its visible target; when a selected file disappears, choose a surviving file manually. Phonon source selection and model-recipe inputs are preserved, and Undo/Redo do not lose keyboard focus at a history endpoint.
+2. Scientific input and numerical boundaries
+   - Powder XRD checks explicitly labeled coordinates, accepts degree-based 2θ and an exact one-degree interval, and will not mislabel other units. MSD includes fit endpoints affected only by roundoff; RDF and coordination preserve boundary counts under the tested translations. CIF flags coincident P1 sites and does not treat unknown occupancy as full. Public and hand-calculable cases check geometry, peak positions and numerical boundaries, not measured intensities, phase refinement, physical diffusivity or live cluster operation.
+
+### 简体中文
+
+#### 新增功能
+
+1. 工作区分组与快速入口。
+   - 本地页分开文件操作、「模型与轨迹」「计算分析」和「文件交接」；功能目录按分类显示搜索命中数。结构工作台按任务分组，窄屏 RDF 和 XRD 抽屉保留可用的键盘导航。
+2. 科研工具引导。
+   - 表面构建标清真空位置，声子工具分开来源、视图与热分析，粉末 XRD 分开模拟、实测叠图及结果。双语手册补充了算例与适用边界。
+
+#### 问题修复
+
+1. 导航、恢复和状态保留。
+   - 切换语言保留搜索和选中项，包括已打开的 Ctrl+K 菜单。重试读取屏幕显示的目录；多选中有文件失效时，由用户确认打开剩余文件。保留手选声子来源和建模配方输入，撤销与重做到历史末端时不丢失键盘焦点。
+2. 科研输入与数值边界。
+   - 粉末 XRD 核对明确标注的坐标单位，接受以度为单位的 2θ 与恰好 1° 的区间，不再把其他单位误标为度。MSD 拟合包含仅受舍入影响的端点；RDF 与配位在测试平移下保留边界计数。CIF 提示 P1 重合位点，不把未知占有率当成满占位。公开算例和手算夹具核对几何、峰位和数值边界，不验证实测峰强、物相精修、物理扩散系数或真实集群。
 
 ## 2.5.5 · 2026-12-15
 

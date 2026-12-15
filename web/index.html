@@ -767,11 +767,15 @@ function navigateAppPage(id) {
 }
 
 function openLocalFeature(row) {
+    openLocalDestination(row.target==='folder'?'folder':'files',row);
+}
+
+function openLocalDestination(pickNow,feature) {
     cancelPageRead();
     stopFollow();
     page='local';
     nav();
-    void renderLocal(row.target==='folder'?'folder':'files',row);
+    void renderLocal(pickNow,feature);
 }
 
 async function renderFeatureCatalog() {
@@ -793,7 +797,7 @@ async function renderFeatureCatalog() {
             thermal:()=>openVaspThermalView(current),
             artifactHandoff:()=>openArtifactHandoff(current),
             newStructure:()=>openNewStructureDialog(current),
-            structureHub:()=>openLocal('structure-hub'),
+            structureHub:()=>{if(current())openLocalDestination('structure-hub');},
             reaction:()=>openReactionFreeEnergy(current),
             cod:()=>openNewStructureDialog(current,true),
             about:()=>{

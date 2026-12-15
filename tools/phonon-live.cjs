@@ -95,6 +95,18 @@ module.exports=async ctx=>{
     await field('ph-verify',true);await press('ph-load');await ready();await seen('[data-rs=ph-canvas]');
     await close();await open('mesh.yaml');await ready();assert.match(await info('unavailable'),/EIGENVECTORS/);await press('ph-participation');
     assert.match(await info('pr-note'),/EIGENVECTORS/);await close();
+    // Synthetic sources. A change in the phonon viewer must change the independent thermal entry.
+    if(!ref)for(const [start,next] of [['band.yaml','mesh.yaml'],['mesh.yaml','band.yaml']]){
+        await open(start);await ready();await click('.sc-ph-sources summary');
+        await field('ph-source',next);await press('ph-load');await ready();
+        await press('ph-thermal');
+        if(next==='mesh.yaml'){
+            await seen('.sp-dialog [data-rs=calc-meshFile]');
+            assert.equal(await exec(()=>document.querySelector('[data-rs=calc-meshFile]').value),next);
+            assert.equal(await exec(()=>document.querySelector('[data-rs=calc-task]').value),'mesh-file');
+        }else await seen('.sp-dialog [data-rs=sp-import][aria-pressed="true"]');
+        await press('close','.sp-dialog');await no('.sp-dialog');await close();
+    }
     await open('total_dos.dat');await ready();assert.equal(await exec(()=>document.querySelector('.sc-ph-mode').hidden),true);
     await close();
     await exec(()=>{

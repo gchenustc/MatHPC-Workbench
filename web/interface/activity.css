@@ -46,6 +46,19 @@
 .local-launch i:first-child { --symbol-size:27px; width:55px; height:55px; border-radius:16px; background:color-mix(in srgb,var(--tile) 10%,var(--card)); }
 .local-launch i:last-child { color:var(--muted); }
 .local-launch:hover i:last-child { color:var(--tile); }
+.local-space .local-controls { gap:10px 18px; }
+.local-filter-row,.local-case-actions { display:flex; align-items:center; flex-wrap:wrap; gap:7px; min-width:0; max-width:100%; }
+.local-filter-row { flex:1 1 320px; }
+.local-filter-row .muted { white-space:nowrap; }
+.local-case-actions .local-tool-heading { padding:0; }
+:root body .local-case-actions button { margin:0; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+.local-head .local-trail { min-width:0; max-width:100%; }
+:root body .local-trail button { min-width:0; white-space:normal; overflow-wrap:anywhere; }
+:root body :is(.local-case-actions,.local-recovery,.local-trail) button:focus-visible { outline:2px solid var(--rdt-focus,var(--green)); outline-offset:2px; }
+@container local-files (max-width:510px) {
+  .local-case-actions .local-tool-heading { flex-basis:100%; }
+  :root body .local-case-actions button { flex:1 1 118px; }
+}
 :root body .local-controls input[type=search] { width:auto; min-width:0; flex:1 1 184px; }
 :root body .local-controls select { max-width:100%; width:auto; }
 .local-row { padding-block:5px; gap:8px; }

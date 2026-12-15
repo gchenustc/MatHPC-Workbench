@@ -794,6 +794,7 @@ async function exercise(cdp, f) {
     if (process.env.RDT_STRUCTURE_OVERWRITE_ONLY==='1') return require('./structure-overwrite-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,source,sid,listing,openSource,frame});
     if (process.env.RDT_ATOM_NUMBERS_ONLY==='1') return require('./atom-numbers-live.cjs')({cdp,wait,nav,assert,click,clickText,button,set,field,atomTableTab,setRanges});
     if (process.env.RDT_DYNAMICS_ONLY==='1') return require('./dynamics-review-live.cjs')({cdp,wait,nav,assert,click,button,set,saves});
+    if (process.env.RDT_ROUND2_SI_ONLY==='1') return require('./si-reference-live.cjs')({cdp,f,wait,nav,assert,click});
     if (process.env.RDT_NEW_STRUCTURE_ONLY==='1') return require('./new-structure-live.cjs')({cdp,f,wait,nav,assert,click});
     if (process.env.RDT_ARTIFACT_HANDOFF_ONLY==='1') return require('./artifact-handoff-live.cjs')({cdp,f,wait,nav,assert});
     if (process.env.RDT_RELEASE_ABOUT_ONLY==='1') return require('./release-about-live.cjs')({cdp,f,wait,nav,assert});
@@ -849,6 +850,7 @@ async function exercise(cdp, f) {
             await click('#localFolder');await ready();
             if (process.env.RDT_STRUCTURE_ROUNDTRIP_ONLY==='1')
                 return await require('./structure-roundtrip-live.cjs')({fs,path,assert,cdp,click,open,wait,button,clickText,set,demo});
+            if (process.env.RDT_LOCAL_RECOVERY_ONLY==='1') return await require('./local-recovery-live.cjs')({assert,cdp,click,open,wait,screenshot});
             if (process.env.RDT_PHASE3_ONLY==='1') {
                 await require(process.env.RDT_FEATURE_INTENT_ONLY==='1' ? './feature-intent-live.cjs' : process.env.RDT_WORKBENCH_TIPS_ONLY==='1' ? './workbench-tips-live.cjs' : process.env.RDT_RECIPE_REGIONS_ONLY==='1' ? './next-modeling/recipe-regions-live.cjs' : process.env.RDT_RESEARCH_EXTENSION_ONLY==='1' ? './research-extension-live.cjs' : process.env.RDT_REACTION_FREE_ENERGY_ONLY==='1' ? './reaction-free-energy-live.cjs' : process.env.RDT_WALLTIME_ONLY==='1' ? './job-walltime-live.cjs' : process.env.RDT_ADSORPTION_ENERGY_ONLY==='1' ? './adsorption-energy-live.cjs' : process.env.RDT_PHONON_MOVIE_ONLY==='1' ? './phonon-movie-live.cjs' : process.env.RDT_NEXT_MODELING_ONLY==='1' ? './next-modeling/modeling-acceptance-live.cjs' : process.env.RDT_MODELING_ONLY==='1' ? './structure-modeling-live.cjs' : process.env.RDT_UPGRADES_ONLY==='1' ? './upgrades-live.cjs' : process.env.RDT_FLOWS_ONLY ? './workflows-live.cjs':'./research-live.cjs')({fs,path,assert,cdp,click,open,wait,screenshot,button,clickText,set,atomTableTab,setRanges,nav,
                     demo,back,f,sid,refOutcar,outcarStep,testOutcar,cp2k:cp2kFiles[cp2kLog],lammps:lammpsTranscript});

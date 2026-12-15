@@ -92,7 +92,9 @@ const order=(a,b)=>negatives(a)-negatives(b) || b[0]-a[0] || b[1]-a[1] || b[2]-a
 const invert=hkl=>hkl.map(n=>n===0 ? 0 : -n);
 
 export function simulatePowderXrd(frame,{wavelength=1.5406,min=10,max=90,fwhm=.15,step=.02,tr=zh}={}) {
-    if (!inside(wavelength,.5,3) || !inside(min,0,178) || !inside(max,1,179) || max-min<1)
+    // Decimal endpoints such as 127.2 and 128.2 can differ by just under 1 in binary.
+    // Allow only roundoff at the upper endpoint's scale, not a fraction of a scan step.
+    if (!inside(wavelength,.5,3) || !inside(min,0,178) || !inside(max,1,179) || max-min<1-Number.EPSILON*max)
         throw Error(tr('波长 0.5–3 Å，2θ 为 0–179°，跨度至少 1°。','Use λ = 0.5–3 Å and a 2θ window of at least 1° within 0–179°.'));
     if (!inside(fwhm,.02,5) || !inside(step,.001,.2) || step>fwhm/2 || (max-min)/step>20000+1e-7)
         throw Error(tr('半高宽 0.02–5°，步长 0.001–0.2° 且不超过半高宽的一半，最多 20,001 点。',

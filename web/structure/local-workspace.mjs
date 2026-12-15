@@ -327,7 +327,13 @@ export function mountLocalWorkspace(container,api) {
                 }
             }
         } catch (e) {
-            if (state.room===room && request===current) {desk.replaceChildren();report(e.message,true);}
+            if (!root.isConnected || state.room!==room || request!==current) return;
+            // Discard stale entries and their actions. Keep the failed path
+            // navigable without silently switching the last successful folder.
+            const recovery=node('div',null,'local-recovery');
+            recovery.append(button('重试',()=>load(dir),'small','refresh'));
+            desk.replaceChildren(folderHead(room,dir),recovery);
+            report(e.message,true);
         } finally {if (request===current) lock(false);}
     }
     async function launch(room,path,kind,size,featureId) {
@@ -360,20 +366,27 @@ export function mountLocalWorkspace(container,api) {
         } catch (e) {report(e.message,true);}
         finally {lock(false);}
     }
-    function draw(room,entries,truncated,hint) {
+    function folderHead(room,folderPath) {
         const head=node('div',null,'local-head');
         const trail=node('nav',null,'local-trail');
         const home=button(room.label,()=>load('/'),'plain small','folderOpen');
         home.dataset.rdtVerbatim='';trail.append(home);
         let path='';
-        for (const part of state.folder.slice(1).split('/').filter(Boolean)) {
+        for (const part of folderPath.slice(1).split('/').filter(Boolean)) {
             path+='/'+part;const dir=path;
             const crumb=button(part,()=>load(dir),'plain small');crumb.dataset.rdtVerbatim='';
             trail.append(raw('span','/'),crumb);
         }
         const badge=node('span',room.kind==='folder' ? '仅限所选目录' : '仅限所选文件','local-scope');
         head.append(trail,badge);
+        return head;
+    }
+    function draw(room,entries,truncated,hint) {
+        const head=folderHead(room,state.folder);
         const controls=node('div',null,'local-controls');
+        const filters=node('div',null,'local-filter-row');
+        filters.setAttribute('role','search');
+        filters.setAttribute('aria-label',room.kind==='folder' ? '筛选当前目录' : '筛选文件名');
         const search=node('input');search.type='search';search.placeholder='筛选文件名';search.value=state.query;
         search.setAttribute('aria-label',search.placeholder);
         const filter=node('select');filter.setAttribute('aria-label','文件分类');
@@ -381,12 +394,22 @@ export function mountLocalWorkspace(container,api) {
             filter.append(new Option(text,value));
         filter.value=state.filter;
         const count=raw('span','','muted');
-        controls.append(search,filter,count);
-        if(api.timeline)controls.append(button('算例时间线',()=>api.timeline(room.server,state.folder),'rs-open-timeline','history'));
-        if(api.spectra)controls.append(button('材料分析',()=>api.spectra(room.server,state.folder),'rs-open-materials','chart'));
+        filters.append(search,filter,count);
+        controls.append(filters);
+        const actions=node('div',null,'local-case-actions');
+        if(api.timeline)actions.append(button('算例时间线',()=>api.timeline(room.server,state.folder),'rs-open-timeline','history'));
+        if(api.spectra)actions.append(button('材料分析',()=>api.spectra(room.server,state.folder),'rs-open-materials','chart'));
         if(api.campaign && entries.some(e=>!e.dir && !e.link && e.name==='mathpc-batch.json'))
-            controls.append(button('批量结果',()=>api.campaign(room.server,state.folder),'rs-open-batch','chart'));
-        if (api.summary) controls.append(button('多算例汇总',()=>api.summary(room.server,state.folder,entries,truncated),'case-summary-open','compare'));
+            actions.append(button('批量结果',()=>api.campaign(room.server,state.folder),'rs-open-batch','chart'));
+        if (api.summary) actions.append(button('多算例汇总',()=>api.summary(room.server,state.folder,entries,truncated),'case-summary-open','compare'));
+        if (actions.childElementCount) {
+            const scope=node('strong',room.kind==='folder' ? '当前目录' : '分析','local-tool-heading');
+            scope.id='local-group-scope';
+            actions.setAttribute('role','group');
+            actions.setAttribute('aria-labelledby',scope.id);
+            actions.prepend(scope);
+            controls.append(actions);
+        }
         const rows=node('div',null,'local-list');
         const more=button('显示更多',()=>{limit+=100;update();},'plain');
         const guide=node('p','点击文件名打开，或在右侧更改打开方式。DAT、CSV 等数值表可选「科研绘图」。','muted local-guide');

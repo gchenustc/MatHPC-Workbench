@@ -122,13 +122,19 @@
         const list=element('div','rdt-quick-list');list.setAttribute('role','listbox');list.id='quickOptions';
         const note=element('div','rdt-quick-hint',tr('↑ ↓ 选择     Enter 打开     Esc 返回','↑ ↓ Select     Enter Open     Esc Return'));
         panel.append(top,list,note);
-        let index=0,active=[],buttons=[],chosen;
+        let index=0,active=[],buttons=[],chosen,preferred;
         function highlight(n,scroll=true){
             if(!buttons.length)return;
             index=(n+buttons.length)%buttons.length;
             buttons.forEach((item,i)=>item.setAttribute('aria-selected',String(i===index)));
             input.setAttribute('aria-activedescendant',buttons[index].id);
             if(scroll)buttons[index].scrollIntoView({block:'nearest'});
+        }
+        // Only an explicit navigation choice should survive the catalog's
+        // asynchronous re-sort. An automatic first result may still improve.
+        function move(n,scroll=true){
+            highlight(n,scroll);
+            preferred=active[index];
         }
         function choose(i){
             if(!active[i] || chosen || !panel.open)return;
@@ -155,10 +161,11 @@
                 const copy=element('span');copy.append(element('strong','',item.name),element('small','',item.description));
                 option.append(copy,element('kbd','','Enter'));
                 option.onclick=()=>choose(i);
-                option.onpointermove=e=>{if(e.pointerType==='mouse' && (e.movementX||e.movementY))highlight(i,false);};
+                option.onpointermove=e=>{if(e.pointerType==='mouse' && (e.movementX||e.movementY))move(i,false);};
                 buttons.push(option);list.append(option);
             });
-            highlight(0,false);
+            const kept=active.indexOf(preferred);
+            highlight(Math.max(0,kept),kept>=0);
         }
         if(owner.pickFeature)catalog.then(rows=>{
             if(!panel.open || owner!==config)return;
@@ -172,11 +179,11 @@
             }).filter(tool=>!commands.some(command=>command.name===tool.name));
             if(input.value)render();
         });
-        input.oninput=render;
+        input.oninput=()=>{preferred=undefined;render();};
         input.onkeydown=e=>{
             if(e.isComposing || e.keyCode===229)return;
             if(e.key==='ArrowDown'||e.key==='ArrowUp'){
-                e.preventDefault();highlight(index+(e.key==='ArrowDown'?1:-1));
+                e.preventDefault();move(index+(e.key==='ArrowDown'?1:-1));
             }else if(e.key==='Enter'){e.preventDefault();choose(index);}
         };
         panel.addEventListener('close',()=>{

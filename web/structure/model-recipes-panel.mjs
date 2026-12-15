@@ -17,14 +17,34 @@ const triple=value=>Array.isArray(value) ? value.join(' ') : String(value);
 
 export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubmit,help,frame,editable,
     basis=()=>undefined,reservedIds=()=>[],preview,invalidate,save}) {
-    const {tr,text,english}=researchUI(doc);
+    const ui=researchUI(doc), {tr,text,win}=ui;
+    // The panel is verbatim because it hosts editable JSON and source identifiers.
+    // Bind only authored captions, never derive translations from displayed data.
+    const translations=[];
+    const local=(zh,en)=>()=>tr(zh,en);
+    const valueOf=caption=>typeof caption==='function'?caption():caption;
+    function bind(node,caption) {
+        if(typeof caption==='function') translations.push(()=>{node.firstChild.data=caption();});
+        return node;
+    }
+    const labelled=(caption,control,tip)=>{
+        const wrapper=field(valueOf(caption),control,tip);
+        bind(wrapper.firstElementChild,caption);
+        return wrapper;
+    };
+    const literal=(tag,cls,caption)=>bind(el(tag,cls,caption()),caption);
+    const command=(caption,action)=>bind(button(caption(),action),caption);
     const panel=el('details','swb-model-recipes');
     panel.dataset.rdtVerbatim='';
-    const title=el('summary','',tr('建模配方','Modeling recipes')), badge=cardStatus(title,el);
-    help.add(title,tr('对同一工作副本按顺序重放，原文件保持不变。','Replay on the same working copy without changing the original file.'));
-    const hint=(zh,en)=>el('p','swb-hint',tr(zh,en));
+    const title=literal('summary','',local('建模配方','Modeling recipes')), badge=cardStatus(title,el);
+    help.add(title,local('对同一工作副本按顺序重放，原文件保持不变。','Replay on the same working copy without changing the original file.'));
+    const hint=(zh,en)=>literal('p','swb-hint',local(zh,en));
     const bar=(...children)=>{const div=el('div','swb-toolbar');div.append(...children);return div;};
-    const select=(name,entries)=>Object.assign(choices(entries),{name});
+    const select=(name,entries)=>{
+        const node=choices(entries.map(([id,caption])=>[id,valueOf(caption)]));
+        entries.forEach(([,caption],i)=>bind(node.options[i],caption));
+        return Object.assign(node,{name});
+    };
     const decimal=(name,min,max,step='any')=>input('number',{name,min,max,step,required:true});
     const tripleInput=name=>input('text',{name,maxLength:24,required:true});
     const action=(node,key)=>{node.dataset.action=key;return node;};
@@ -34,7 +54,7 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
     const rows=[];
     function row(op,title,description,controls,labels) {
         const enabled=input('checkbox',{name:'recipeEnable_'+op});
-        const toggle=field(title,enabled,description);
+        const toggle=labelled(title,enabled,description);
         // Keep each heading together, even inside a narrow inspector.
         Object.assign(toggle.style,{width:'100%',whiteSpace:'nowrap',justifyContent:'flex-end'});
         Object.assign(toggle.firstElementChild.style,{flex:'none',fontWeight:'650'});
@@ -42,7 +62,7 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
         const fields={};
         for(const [key,control] of Object.entries(controls)) {
             const [caption,tip]=labels[key];
-            fields[key]=field(caption,control,tip);
+            fields[key]=labelled(caption,control,tip);
             Object.assign(control.style,{width:'100%',minWidth:'0',boxSizing:'border-box'});
         }
         const group=bar(...Object.values(fields));
@@ -52,63 +72,66 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
         form.append(toggle,group);
         return item;
     }
-    const vacuumHelp=tr('居中时真空层由两侧平分；放在底部时，真空层仅在上方（+c）。','Center splits the vacuum equally. Bottom places all vacuum above the slab.');
-    row('slab',tr('切面与真空','Slab & vacuum'),
-        tr('沿指定晶面切割，可调整切面偏移以比较终止层。','Cut along the selected plane. Change the cut offset to compare surface terminations. ')+vacuumHelp,
+    const vacuumHelp=local('居中时真空层由两侧平分；放在底部时，真空层仅在上方（+c）。','Center splits the vacuum equally. Bottom places all vacuum above the slab.');
+    row('slab',local('切面与真空','Slab & vacuum'),
+        ()=>tr('沿指定晶面切割，可调整切面偏移以比较终止层。','Cut along the selected plane. Change the cut offset to compare surface terminations. ')+vacuumHelp(),
         {indices:tripleInput('recipeIndices'),termination:decimal('recipeTermination',0,1),layers:decimal('recipeLayers',1,64,1),vacuum:decimal('recipeVacuum',.1,200),
-            placement:select('recipePlacement',[['center',tr('居中','Center')],['bottom',tr('放在底部','Bottom')]])},
-        {indices:[tr('晶面 h k l','Plane h k l')],
-            termination:[tr('切面偏移（0–1）','Cut offset (0–1)'),tr('范围为 0 ≤ 偏移 < 1。0.25 表示沿晶面法向移动四分之一个晶面周期。','Use 0 ≤ offset < 1. An offset of 0.25 moves the cut by one quarter of the plane period along the normal.')],layers:[tr('重复层数','Repeats'),tr('按晶面周期重复，实际原子层数见切面预览。','Repeat by plane period. See the slab preview for the number of atomic planes.')],
-            vacuum:[tr('总真空厚度 (Å)','Total vacuum (Å)')],
-            placement:[tr('结构位置','Slab position'),vacuumHelp]});
-    row('supercell',tr('扩胞','Supercell'),
-        tr('按 a、b、c 三个晶格方向依次输入整数倍数，例如 2 2 1 只沿 a、b 扩胞。','Enter integer factors along a, b and c. For example, 2 2 1 repeats only along a and b.'),
-        {repeats:tripleInput('recipeRepeats')},{repeats:[tr('倍数 a b c','Factors a b c')]});
+            placement:select('recipePlacement',[['center',local('居中','Center')],['bottom',local('放在底部','Bottom')]])},
+        {indices:[local('晶面 h k l','Plane h k l')],
+            termination:[local('切面偏移（0–1）','Cut offset (0–1)'),local('范围为 0 ≤ 偏移 < 1。0.25 表示沿晶面法向移动四分之一个晶面周期。','Use 0 ≤ offset < 1. An offset of 0.25 moves the cut by one quarter of the plane period along the normal.')],layers:[local('重复层数','Repeats'),local('按晶面周期重复，实际原子层数见切面预览。','Repeat by plane period. See the slab preview for the number of atomic planes.')],
+            vacuum:[local('总真空厚度 (Å)','Total vacuum (Å)')],
+            placement:[local('结构位置','Slab position'),vacuumHelp]});
+    row('supercell',local('扩胞','Supercell'),
+        local('按 a、b、c 三个晶格方向依次输入整数倍数，例如 2 2 1 只沿 a、b 扩胞。','Enter integer factors along a, b and c. For example, 2 2 1 repeats only along a and b.'),
+        {repeats:tripleInput('recipeRepeats')},{repeats:[local('倍数 a b c','Factors a b c')]});
     const fixedHeading=region=>region==='middle'?tr('固定中间','Fix middle'):tr('固定底层','Fix bottom');
-    const regionHelp=tr('沿垂直于 a、b 且指向 +c 的法向选取。底部从最低处向上选，中间从结构上下表面的中点向两侧选，等距时优先下方。',
+    const regionHelp=local('沿垂直于 a、b 且指向 +c 的法向选取。底部从最低处向上选，中间从结构上下表面的中点向两侧选，等距时优先下方。',
         'Use the a/b normal toward +c. Start at the bottom or work out from halfway between the two surfaces, preferring the lower side on ties.');
-    const modeHelp=tr('按层数固定完整原子层。按原子比例计算时，原子数向上取整。按比例或个数可选中部分层内原子。保留已有约束，至少留一个可动原子。',
+    const modeHelp=local('按层数固定完整原子层。按原子比例计算时，原子数向上取整。按比例或个数可选中部分层内原子。保留已有约束，至少留一个可动原子。',
         'Layers hold complete planes. Percent rounds up to whole atoms. Percent and count can select part of a layer. Existing masks are preserved; leave at least one atom mobile.');
-    const fixed=row('fixBottom',fixedHeading('bottom'),regionHelp+tr('',' ')+modeHelp,
-        {region:select('recipeRegion',[['bottom',tr('底部','Bottom')],['middle',tr('中间','Middle')]]),
-            mode:select('recipeFixedMode',[['layers',tr('按层数','Layers')],['percent',tr('按原子比例','Atom %')],['atoms',tr('按原子个数','Atom count')]]),
+    const fixed=row('fixBottom',fixedHeading('bottom'),()=>regionHelp()+tr('',' ')+modeHelp(),
+        {region:select('recipeRegion',[['bottom',local('底部','Bottom')],['middle',local('中间','Middle')]]),
+            mode:select('recipeFixedMode',[['layers',local('按层数','Layers')],['percent',local('按原子比例','Atom %')],['atoms',local('按原子个数','Atom count')]]),
             count:decimal('recipeFixed',1,64,1),tolerance:decimal('recipeTolerance',0,2)},
-        {region:[tr('固定区域','Region'),regionHelp],mode:[tr('固定方式','Select by'),modeHelp],
+        {region:[local('固定区域','Region'),regionHelp],mode:[local('固定方式','Select by'),modeHelp],
             count:[tr('固定层数','Layers to fix'),modeHelp],
-            tolerance:[tr('分层容差 (Å)','Layer tolerance (Å)'),tr('同层原子相对该层最低原子的最大法向高度差。','Maximum height difference from the lowest atom in each plane.')]});
+            tolerance:[local('分层容差 (Å)','Layer tolerance (Å)'),local('同层原子相对该层最低原子的最大法向高度差。','Maximum height difference from the lowest atom in each plane.')]});
     const countModes={
-        layers:{caption:tr('固定层数','Layers to fix'),min:1,max:64,step:1},
-        percent:{caption:tr('原子比例 (%)','Atom share (%)'),min:0,max:100,step:'any'},
-        atoms:{caption:tr('原子个数','Atoms to fix'),min:1,max:4096,step:1}
+        layers:{caption:local('固定层数','Layers to fix'),min:1,max:64,step:1},
+        percent:{caption:local('原子比例 (%)','Atom share (%)'),min:0,max:100,step:'any'},
+        atoms:{caption:local('原子个数','Atoms to fix'),min:1,max:4096,step:1}
     };
     let modeCounts;
+    function fixedLabels() {
+        fixed.heading.textContent=fixedHeading(fixed.controls.region.value);
+        fixed.fields.count.firstElementChild.textContent=countModes[fixed.controls.mode.value].caption();
+    }
     function syncFixed() {
-        const {region,mode,count,tolerance}=fixed.controls;
-        const {caption,min,max,step}=countModes[mode.value];
-        fixed.heading.textContent=fixedHeading(region.value);
-        fixed.fields.count.firstElementChild.textContent=caption;
+        const {mode,count,tolerance}=fixed.controls;
+        const {min,max,step}=countModes[mode.value];
+        fixedLabels();
         Object.assign(count,{min,max,step});
         fixed.fields.tolerance.hidden=mode.value!=='layers';
         tolerance.disabled=fixed.group.hidden || fixed.fields.tolerance.hidden;
     }
-    const adsorb=row('adsorb',tr('放置吸附物','Place adsorbate'),
-        tr('默认按序号放置单分子，角度为 0°。也可从「吸附构型」带入选中的分子朝向、数量和支撑位点。','Default: one molecule by index at 0°. Use Adsorption to transfer a selected pose, count and support sites.'),
+    const adsorb=row('adsorb',local('放置吸附物','Place adsorbate'),
+        local('默认按序号放置单分子，角度为 0°。也可从「吸附构型」带入选中的分子朝向、数量和支撑位点。','Default: one molecule by index at 0°. Use Adsorption to transfer a selected pose, count and support sites.'),
         {adsorbate:select('recipeAdsorbate',[['CO','CO'],['CHO','CHO']]),
-            site:select('recipeSite',[['top',tr('顶位','Atop')],['bridge',tr('桥位','Bridge')],['hollow',tr('空位','Hollow')]]),
+            site:select('recipeSite',[['top',local('顶位','Atop')],['bridge',local('桥位','Bridge')],['hollow',local('空位','Hollow')]]),
             height:decimal('recipeHeight',.1,8),candidate:decimal('recipeCandidate',1,16,1)},
-        {adsorbate:[tr('吸附物','Adsorbate')],site:[tr('位点','Site')],height:[tr('C 端高度 (Å)','C height (Å)')],candidate:[tr('同类位点序号','Site # within type')]});
+        {adsorbate:[local('吸附物','Adsorbate')],site:[local('位点','Site')],height:[local('C 端高度 (Å)','C height (Å)')],candidate:[local('同类位点序号','Site # within type')]});
     // Keep the selected pose separate from the legacy ordinal fields. Only
     // height (and its sweep) can be edited without choosing new sites.
     const boundInfo=el('section'), pose=el('p','swb-measure'), hosts=el('p','swb-hint');
     boundInfo.dataset.role='recipe-adsorption-binding';
     boundInfo.style.overflowWrap='anywhere';
-    const undoCarry=action(button(tr('撤回带入','Undo transfer'),()=>{
+    const undoCarry=action(command(local('撤回带入','Undo transfer'),()=>{
         if(!prior || operation) return;
         const previous=prior;
         load(previous.json,previous.edited);
         status.textContent=tr('已恢复带入前的配方，尚未重放。','Previous recipe restored. Replay to preview.');
     }),'undo-adsorption-transfer');
-    const onlyPose=action(button(tr('仅保留此吸附步骤','Keep only this adsorption step'),()=>{
+    const onlyPose=action(command(local('仅保留此吸附步骤','Keep only this adsorption step'),()=>{
         if(operation || !valid) return;
         const recipe=validateModelRecipe(json.value), step=recipe.steps.find(s=>s.binding);
         if(!step) return;
@@ -118,7 +141,7 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
         status.textContent=tr('已移除前置步骤及批量参数。重放时将对当前工作副本核对位点。',
             'Earlier steps and sweep removed. Replay to verify the sites on the current working copy.');
     }),'only-recipe-adsorption');
-    const unlock=action(button(tr('改用单分子序号模式（角度归零）','Switch to one molecule by index (reset angles)'),()=>{
+    const unlock=action(command(local('改用单分子序号模式（角度归零）','Switch to one molecule by index (reset angles)'),()=>{
         if(operation || !binding) return;
         binding=undefined;
         adsorb.controls.candidate.value='1';
@@ -126,41 +149,41 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
     }),'unbind-recipe-sites');
     boundInfo.append(pose,hosts,bar(undoCarry,onlyPose,unlock));
     form.append(boundInfo);
-    const sweep=select('recipeSweep',[['',tr('单组','Single')],['layers',tr('切面重复数','Slab repeats')],
-        ['indices',tr('晶面','Miller indices')],['termination',tr('切面偏移（0–1）','Cut offset (0–1)')],['vacuum',tr('总真空 (Å)','Total vacuum (Å)')],['height',tr('吸附高度 (Å)','Adsorption height (Å)')]]);
+    const sweep=select('recipeSweep',[['',local('单组','Single')],['layers',local('切面重复数','Slab repeats')],
+        ['indices',local('晶面','Miller indices')],['termination',local('切面偏移（0–1）','Cut offset (0–1)')],['vacuum',local('总真空 (Å)','Total vacuum (Å)')],['height',local('吸附高度 (Å)','Adsorption height (Å)')]]);
     const values=input('text',{name:'recipeValues',maxLength:256,required:true});
-    const valuesLabel=field(tr('批量值','Values'),values);
+    const valuesLabel=labelled(local('批量值','Values'),values);
     const status=el('p','swb-measure'), identity=el('p','swb-hint');
     status.setAttribute('role','status');
-    const sweepHelp=tr('批量值替换对应参数，最多 8 组，如 4,5,6。切面偏移示例为 0,0.25,0.5。晶面用分号分组，如 1 1 1;1 0 0。每组从同一源结构开始。',
+    const sweepHelp=local('批量值替换对应参数，最多 8 组，如 4,5,6。切面偏移示例为 0,0.25,0.5。晶面用分号分组，如 1 1 1;1 0 0。每组从同一源结构开始。',
         'Up to 8 values replace the chosen parameter, e.g. 4,5,6. For cut offset use e.g. 0,0.25,0.5. Separate planes with “;”, e.g. 1 1 1;1 0 0. Every model starts from the same source.');
-    form.append(bar(field(tr('批量参数','Vary'),sweep,sweepHelp),valuesLabel));
+    form.append(bar(labelled(local('批量参数','Vary'),sweep,sweepHelp),valuesLabel));
     const more=el('details','swb-advanced-controls'), json=el('textarea');
     Object.assign(json,{name:'recipeJson',rows:9,spellcheck:false,maxLength:MAX_RECIPE_BYTES});
     json.style.width='100%';
     const file=input('file',{name:'recipeFile',accept:'.json,application/json'});
-    const reset=button(tr('载入示例','Reset example'),()=>load(template,false));
-    const rebind=action(button(tr('核对源结构','Check source'),inspectSource),'check-recipe-source');
+    const reset=command(local('载入示例','Reset example'),()=>load(template,false));
+    const rebind=action(command(local('核对源结构','Check source'),inspectSource),'check-recipe-source');
     const sourceChanges=el('section'), sourceNotes=el('div');
     sourceChanges.dataset.role='recipe-source-difference';
     sourceChanges.style.overflowWrap='anywhere';
     sourceChanges.hidden=true;
-    const keepSource=action(button(tr('保留原绑定','Keep original binding'),()=>{
+    const keepSource=action(command(local('保留原绑定','Keep original binding'),()=>{
         if(operation) return;
         dismissSource();
         status.textContent=tr('已保留原绑定。请恢复原结构后再重放。','Original binding kept. Restore that source before replay.');
         sync();
     }),'keep-recipe-source');
-    const adoptSource=action(button(tr('确认改用当前结构','Confirm current source'),confirmSource),'adopt-recipe-source');
+    const adoptSource=action(command(local('确认改用当前结构','Confirm current source'),confirmSource),'adopt-recipe-source');
     sourceChanges.append(sourceNotes,
         hint('确认仅更新本地配方的源绑定。不会写回结构；请再次重放，原有吸附位点仍需逐个核对。',
             'Only the local recipe binding changes. No structure is written. Replay again to verify every bound adsorption site.'),
         bar(keepSource,adoptSource));
-    const importTitle=el('summary','',tr('导入或编辑配方 JSON','Import or edit recipe JSON'));
-    help.add(importTitle,tr('从 ZIP 解压 recipe.json 后选择文件，或直接粘贴。指纹防止误用其他晶胞、原子顺序或约束。','Extract recipe.json from the ZIP, then choose it or paste JSON. Fingerprints guard against mismatched cells, atom order or constraints.'));
-    more.append(importTitle,field(tr('本地配方','Local recipe'),file),field('JSON',json),bar(reset));
-    const submit=action(Object.assign(el('button','swb-primary',tr('重放并预览','Replay & preview')),{type:'submit'}),'run-recipe');
-    const stop=button(tr('取消','Cancel'),()=>operation?.abort());
+    const importTitle=literal('summary','',local('导入或编辑配方 JSON','Import or edit recipe JSON'));
+    help.add(importTitle,local('从 ZIP 解压 recipe.json 后选择文件，或直接粘贴。指纹防止误用其他晶胞、原子顺序或约束。','Extract recipe.json from the ZIP, then choose it or paste JSON. Fingerprints guard against mismatched cells, atom order or constraints.'));
+    more.append(importTitle,labelled(local('本地配方','Local recipe'),file),labelled('JSON',json),bar(reset));
+    const submit=action(Object.assign(literal('button','swb-primary',local('重放并预览','Replay & preview')),{type:'submit'}),'run-recipe');
+    const stop=command(local('取消','Cancel'),()=>operation?.abort());
     form.append(more,identity,bar(submit,stop,rebind),status,sourceChanges);
 
     const results=el('section','swb-doping-results');
@@ -168,23 +191,23 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
     const comparison=el('div');
     comparison.style.minWidth='0';
     const variant=select('recipeVariant',[]), step=select('recipeStep',[]);
-    const show=button(tr('查看此步','Show step'),display);
+    const show=command(local('查看此步','Show step'),display);
     const summary=el('p','swb-measure'), stats=el('p','swb-hint'), changes=el('p','swb-hint');
     const format=select('recipeFormat',[['extxyz','ExtXYZ'],['poscar','VASP POSCAR']]);
     const confirm=input('checkbox',{name:'recipeConfirmPeriodic'});
-    const review=field(tr('仅在 POSCAR 副本中转为三维周期并平移至零原点','Set 3D PBC and zero origin only on POSCAR copies'),confirm);
+    const review=labelled(local('仅在 POSCAR 副本中转为三维周期并平移至零原点','Set 3D PBC and zero origin only on POSCAR copies'),confirm);
     const confirmExclusions=input('checkbox',{name:'recipeConfirmExclusions'});
-    const exclusions=field(tr('排除重放失败或体检有错误的构型，只导出其余组','Exclude failed or blocked models and export the rest'),confirmExclusions);
-    const saveRecipe=action(button(tr('保存配方 ZIP','Save recipe ZIP'),()=>write(true)),'save-recipe');
+    const exclusions=labelled(local('排除重放失败或体检有错误的构型，只导出其余组','Exclude failed or blocked models and export the rest'),confirmExclusions);
+    const saveRecipe=action(command(local('保存配方 ZIP','Save recipe ZIP'),()=>write(true)),'save-recipe');
     const archive=action(button(tr('导出全部构型 ZIP','Export models ZIP'),()=>write(false)),'export-recipes');
     const exports=el('div');
     exports.hidden=!save;
-    exports.append(bar(saveRecipe),bar(field(tr('构型格式','Format'),format),review),exclusions,bar(archive),
+    exports.append(bar(saveRecipe),bar(labelled(local('构型格式','Format'),format),review),exclusions,bar(archive),
         hint('批量包包含可导出的最终构型、配方及每组体检记录。仅做几何建模，不继承能量、力或电荷。警告和未核验项需要人工复核。',
             'The ZIP includes eligible final models, recipe and per-model checks. Geometry only; no energies, forces or charges. Review warnings and skipped checks manually.'));
-    const stepHelp=tr('“应用修改”只应用当前预览步骤的累计结果，可在工作副本中撤销。请先按需保存批量包。',
+    const stepHelp=local('“应用修改”只应用当前预览步骤的累计结果，可在工作副本中撤销。请先按需保存批量包。',
         'Apply commits only the previewed cumulative step and is undoable. Save your batch ZIP first.');
-    results.append(bar(field(tr('构型','Model'),variant),field(tr('预览步骤','Preview step'),step,stepHelp),show),
+    results.append(bar(labelled(local('构型','Model'),variant),labelled(local('预览步骤','Preview step'),step,stepHelp),show),
         summary,stats,changes,comparison,exports);
     panel.append(title,guide,form,results);
     let run,operation,disposed=false,sourceId,valid=true,fileTicket=0,checks=[];
@@ -230,13 +253,16 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
         exclusions.hidden=!live || !eligible || eligible===checks.length;
         confirm.disabled=confirmExclusions.disabled=busy;
         for(const node of comparison.querySelectorAll('input,button')) node.disabled=busy||!live;
+        archive.disabled=busy || !live || !eligible || (!review.hidden && !confirm.checked) || (!exclusions.hidden && !confirmExclusions.checked);
+        exportLabels(eligible);
+    }
+    function exportLabels(eligible) {
         archive.textContent=eligible===checks.length ? tr('导出全部构型 ZIP','Export models ZIP') :
             tr('导出可用构型 ZIP','Export eligible ZIP')+' ('+eligible+'/'+checks.length+')';
-        archive.disabled=busy || !live || !eligible || (!review.hidden && !confirm.checked) || (!exclusions.hidden && !confirmExclusions.checked);
         identity.textContent=sourceId ? tr('已绑定源结构 · ','Bound source · ')+sourceId.slice(0,12) : tr('未绑定 · 将使用当前工作副本','Unbound · uses current working copy');
     }
     function errorText(message) {
-        if(!english || typeof message!=='string') return message;
+        if(!ui.english || typeof message!=='string') return message;
         const at=message.match(/^第 (\d+) 组，第 (\d+) 步：(.*)$/u);
         if(at) return 'Model '+at[1]+', step '+at[2]+': '+errorText(at[3]);
         const site=message.match(/^吸附位点 (\d+) 的支撑 ID/u);
@@ -475,7 +501,7 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
         } catch {if(!disposed && ticket===fileTicket) status.textContent=tr('读取配方失败。','Could not read recipe.');}
     });
     function stageSummary({step:s,details:d,summary,before,after}) {
-        if(!english) return summary;
+        if(!ui.english) return summary;
         let label;
         if(s.op==='slab') label='Slab ('+d.indices.join(' ')+') · offset '+d.termination+' · '+d.planes+' planes · '+s.vacuum+' Å vacuum · '+(d.placement==='bottom'?'bottom':'centered');
         else if(s.op==='supercell') label='Supercell '+s.repeats.join(' × ');
@@ -618,7 +644,17 @@ export function mountModelRecipesPanel({doc,el,button,input,choices,field,onSubm
     confirm.addEventListener('change',sync);
     onSubmit(form,execute);
     load(template,false);
-    return {panel,update,takeAdsorption,dispose(){disposed=true;operation?.abort();run=undefined;fileTicket++;}};
+    function translate() {
+        for(const refresh of translations) refresh();
+        title.dataset.panelTitle=title.firstChild.data;
+        fixedLabels();
+        exportLabels(checks.filter(c=>c.canExport).length);
+    }
+    win.addEventListener('rdt-language-change',translate);
+    return {panel,update,takeAdsorption,dispose(){
+        win.removeEventListener('rdt-language-change',translate);
+        disposed=true;operation?.abort();run=undefined;fileTicket++;
+    }};
 }
 
 // Put models in columns so the comparison remains legible in the narrow

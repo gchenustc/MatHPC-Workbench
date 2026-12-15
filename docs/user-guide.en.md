@@ -392,6 +392,8 @@ While a cancellation request is pending, the active row shows **Canceling…**. 
 
 [Create a structure or open files](#new-structure) · [Stitch trajectories and hand off files](#handoff-240)
 
+**Second preview pass:** **Open structures and trajectories** first asks whether to create a structure or open existing files. In an open local case, use the breadcrumb and filters to find files or the separate directory-level analysis actions. If a folder has moved, the breadcrumb remains available so you can go back or retry.
+
 In **Local**, start with structures and trajectories, calculation results, inputs and supporting files, or **Plot studio**. Choose a case folder when you need companion files. To plot a numeric table, start with a DAT, CSV, TSV or TXT file.
 
 ![Local tasks and file pickers](images/239-local-start-en.png)
@@ -1946,6 +1948,8 @@ When switching roots, choose **Cancel** at the discard prompt to keep the origin
 **Unreleased UI preview:** The phonon panel separates the data source, spectrum and branch views, and thermal tools. Data requirements and calculation limits are unchanged. Selecting the current view again does not reset its results.
 
 [Export a mode as GIF or WebM](#xrd-modes)
+
+**Second preview pass:** A late directory listing does not replace a manually loaded source. **Thermal & compute** uses the last successfully loaded phonon source.
 
 1. Open the [sample folder](examples/README.md) `docs/examples/phonons` in Local, then open `band.yaml`. For your own data, choose a [Phonopy output](https://phonopy.github.io/phonopy/output-files.html) or the vibration analysis in VASP. Check the q count, branches, units and source cell.
 2. Use `band.yaml` for a path, `mesh.yaml` for a sampled grid and `qpoints.yaml` for a list. A vibrational OUTCAR covers Γ of the cell used. Frequency-only data still allow a spectrum and a check for negative frequencies. A clean sampled path cannot rule out instabilities away from that path.

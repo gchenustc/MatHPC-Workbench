@@ -158,4 +158,54 @@ module.exports=async({assert,cdp,click,wait,open,screenshot})=>{
     assert.equal(await cdp.eval('fixture.opened.length'),4);
     assert.equal(await cdp.eval('fixture.saves.length+fixture.archives.length'),0);
     console.log('Feature intent: first open, cancel, unrelated open, catalog multi-file, English folder guidance passed.');
+    // The catalog's Structure entry is a hub, not a file picker. Cancel
+    // must leave both the current folder and previous picker counts alone.
+    await cdp.eval('fixture.choice="cancel"');
+    for(const language of ['en','zh-CN']){
+        await cdp.eval('window.rdtLocale.setLanguage('+q(language)+')');
+        await click('#sidebar [data-nav=features]');
+        await visible('[data-feature=structure] summary');
+        await click('[data-feature=structure] summary');
+        await click('[data-feature=structure] button');
+        await wait('hub destination','!!document.querySelector("#localStructureHub[open]") || fixture.picks.length>5');
+        assert.equal(await cdp.eval('fixture.picks.length'),5,'Structure opens the hub without choosing files');
+        await visible('#localStructureHub[open] #localNewStructure:enabled');
+        await visible('#localStructureHub[open] #localOpenStructureFiles:enabled');
+        await click('#localStructureHub header button');
+        await wait('hub cancelled','!document.querySelector("#localStructureHub")');
+        await listed(8);
+    }
+    assert.equal(await cdp.eval('fixture.opened.length'),4);
+    assert.equal(await cdp.eval('fixture.saves.length+fixture.archives.length'),0);
+    console.log('Structure catalog: bilingual hub, both choices and non-destructive cancellation passed.');
+    // Dispatch the input and selection in the same task as opening the palette:
+    // even a cached catalog then arrives at a deterministic microtask boundary.
+    const thermal='VASP 热修正';
+    const currentCommand='document.querySelector("#quickOptions [aria-selected=true] strong")?.textContent';
+    const before=await cdp.eval('('+(()=>{
+        document.activeElement.blur();
+        document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));
+        const input=document.querySelector('.rdt-quick[open] input');
+        input.value='VASP';input.dispatchEvent(new Event('input',{bubbles:true}));
+        input.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
+        return document.querySelector('#quickOptions [aria-selected=true] strong')?.textContent;
+    })+')()');
+    assert.equal(before,thermal);
+    await wait('catalog appended','document.querySelectorAll("#quickOptions button").length>2');
+    assert.equal(await cdp.eval(currentCommand),thermal,'loading tools must preserve keyboard choice');
+    assert.equal(await cdp.eval('document.activeElement.matches(".rdt-quick input")'),true);
+    await key('Enter',13);
+    await visible('.rs-thermal[open]');
+    await click('.rs-thermal [data-rs=close]');
+    await wait('thermal closed','!document.querySelector(".rs-thermal[open]")');
+    await find('VASP');
+    await key('ArrowDown',40);
+    assert.equal(await cdp.eval(currentCommand),thermal);
+    await key('Backspace',8);
+    assert.equal(await cdp.eval('document.querySelector(".rdt-quick input").value'),'VAS');
+    assert.equal(await cdp.eval(currentCommand),'VASP NEB 初始路径','a new query starts at its first result');
+    await key('Escape',27);
+    await wait('palette dismissed','!document.querySelector(".rdt-quick")');
+    assert.equal(await cdp.eval('fixture.picks.length'),5);
+    console.log('Quick access: asynchronous catalog keeps the selected command and input focus.');
 };

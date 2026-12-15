@@ -22,7 +22,7 @@ function controls(lang) {
         append(...items){this.children.push(...items);}
         prepend(...items){this.children.unshift(...items);}
         replaceChildren(...items){this.children=items;}
-        before(){} after(){} showModal(){}
+        before(){} after(){} showModal(){} remove(){}
         setAttribute(k,v){this[k]=v;}
         getAttribute(k){return this[k]??null;}
         addEventListener(k,v){this['on'+k]=v;}
@@ -51,15 +51,116 @@ async function phonons(){
         .replace("import {mountViewport} from './visual/viewport.mjs';",
             'const mountViewport=()=>({update(){},fit(){},dispose(){}});')
         .replace("import {parseScienceFile,scienceEntries} from './science-file.mjs';",
-            "const scienceEntries=async()=>({files:[]}),parseScienceFile=async()=>{throw Error('Synthetic invalid source');};")
+            "const scienceEntries=api=>api.list?.()??{files:[]},parseScienceFile=(api,name,kind,signal)=>api.read(name,signal);")
+        .replace("await import('./spectra-view.mjs')","({showSpectra:(doc,api,options)=>api.thermal(options)})")
         .replaceAll("from './","from '"+pathToFileURL(root+path.sep).href);
     return import('data:text/javascript;base64,'+Buffer.from(body).toString('base64'));
 }
 
+function pending(){
+    let resolve;
+    const promise=new Promise(r=>{resolve=r;});
+    return {promise,resolve};
+}
+const settled=()=>new Promise(setImmediate);
+
+async function sources(initial,{list,read}={}){
+    const {doc,find,nodes}=controls('en'),{showPhonons}=await phonons();
+    const {parsePhonopy,parsePhononDos}=await import(moduleURL('phonon-data'));
+    const reads=[],writes=[],handoffs=[];
+    const parse=name=>{
+        if(name==='broken.yaml')throw Error('Synthetic invalid source');
+        if(name==='total_dos.dat')return parsePhononDos(fixtures.dos());
+        const raw=fixtures.data({bands:name==='band.yaml',n:5});
+        return parsePhonopy(name==='qpoints.yaml'?raw.replace(/^  weight: 2\n/gm,''):raw);
+    };
+    const panel=showPhonons(doc,{local:true,list,read:(name,signal)=>{
+        reads.push(name);return read?read(name,signal,parse):parse(name);
+    },save:async(_,body)=>writes.push(body),thermal:({name,compute})=>handoffs.push([name,compute])},initial);
+    const edit=(name,k='ph-source')=>{const n=find(k);n.value=name;n.oninput();};
+    const load=()=>find('ph-load').onclick();
+    const save=async()=>{await find('ph-save').onclick();return writes.at(-1);};
+    const thermal=async()=>{await find('ph-thermal').onclick();return handoffs.at(-1);};
+    return {find,nodes,reads,panel,edit,load,save,thermal};
+}
+
+test('Synthetic phonons: a late directory listing must not supersede a manually loaded file or its DAT',async()=>{
+    const list=pending(),s=await sources('band.yaml',{list:()=>list.promise});
+    s.edit('qpoints.yaml');await s.load();
+    const first=await s.save();
+    assert.match(first,/^# qpoints\.yaml\n/);
+    list.resolve({files:[{name:'total_dos.dat'},{name:'mesh.yaml'}],truncated:true});await settled();
+    assert.deepEqual(s.reads,['qpoints.yaml']);
+    assert.equal(s.find('ph-source').value,'qpoints.yaml');
+    assert.equal(s.find('ph-dos').value,'');
+    assert.equal(await s.save(),first);
+    assert.match(s.find('ph-source').title,/partial/);
+    assert.ok(s.nodes.find(n=>n.tag==='datalist').options.some(o=>o.value==='mesh.yaml'));
+});
+
+test('Synthetic phonons: preserve pending unit edits, and skip auto-load after an explicit request',async()=>{
+    const list=pending(),s=await sources('band.yaml',{list:()=>list.promise});
+    s.edit('meV','ph-original');
+    list.resolve({files:[{name:'total_dos.dat'}]});await settled();
+    assert.deepEqual(s.reads,[]);
+    assert.equal(s.find('ph-source').value,'band.yaml');
+    assert.equal(s.find('ph-original').value,'meV');
+    assert.match(s.find('ph-status').textContent,/Sources changed/);
+    const other=pending(),manual=await sources('band.yaml',{list:()=>other.promise});
+    await manual.load();other.resolve({files:[{name:'total_dos.dat'}]});await settled();
+    assert.deepEqual(manual.reads,['band.yaml']);
+});
+
+test('Synthetic phonons: untouched openings still pair a DOS once; direct DOS remains DOS-only',async()=>{
+    for(const name of ['band.yaml','total_dos.dat']){
+        const s=await sources(name,{list:()=>({files:[{name:'total_dos.dat'}]})});await settled();
+        assert.deepEqual(s.reads,name==='band.yaml'?[name,'total_dos.dat']:[name]);
+        assert.equal(s.find('ph-density').disabled,false);
+        assert.equal(s.find('ph-export-type').value,name==='band.yaml'?'modes':'dos');
+        assert.ok((await s.save()).startsWith('# '+name+'\n'));
+    }
+});
+
+test('Synthetic phonons: an older in-flight file cannot replace a newer file, including after close',async()=>{
+    const old=pending();let aborted;
+    const s=await sources('band.yaml',{read:(name,signal,parse)=>{
+        if(name!=='band.yaml')return parse(name);
+        aborted=signal;return old.promise.then(()=>parse(name));
+    }});await settled();
+    s.edit('mesh.yaml');await s.load();
+    assert.equal(aborted.aborted,true);
+    const latest=await s.save();assert.match(latest,/^# mesh\.yaml\n/);
+    old.resolve();await settled();assert.equal(await s.save(),latest);
+    const list=pending(),closed=await sources('band.yaml',{list:()=>list.promise});
+    closed.panel.onclose();list.resolve({files:[]});await settled();
+    assert.deepEqual(closed.reads,[]);
+    const file=pending(),loading=await sources('band.yaml',{read:(name,signal,parse)=>{
+        aborted=signal;return file.promise.then(()=>parse(name));
+    }});await settled();
+    loading.panel.onclose();assert.equal(aborted.aborted,true);
+    file.resolve();await settled();assert.equal(loading.find('ph-save').hidden,true);
+});
+
+test('Synthetic thermal handoff uses the most recent loaded source, not drafts or failed reads',async()=>{
+    for(const initial of ['band.yaml','mesh.yaml']){
+        const s=await sources(initial);await settled();
+        const next=initial==='band.yaml'?'mesh.yaml':'band.yaml';
+        s.edit(next);await s.load();
+        const expected=[next,next==='mesh.yaml'];
+        assert.deepEqual(await s.thermal(),expected);
+        s.edit(initial);assert.deepEqual(await s.thermal(),expected);
+        s.edit('broken.yaml');await s.load();
+        assert.equal(s.find('ph-thermal').hidden,false);
+        assert.deepEqual(await s.thermal(),expected);
+        s.edit('');s.edit('total_dos.dat','ph-dos');await s.load();
+        assert.deepEqual(await s.thermal(),['total_dos.dat',false]);
+    }
+});
+
 test('Failed synthetic file: independent thermal dialog stays accessible in the regular phonon view',async()=>{
     const {doc,find,nodes}=controls('en');
     const {showPhonons}=await phonons();
-    showPhonons(doc,{local:true},'band.yaml');
+    showPhonons(doc,{local:true,read:()=>{throw Error('Synthetic invalid source');}},'band.yaml');
     await new Promise(setImmediate);
     assert.match(find('ph-status').textContent,/Synthetic invalid source/);
     const thermal=find('ph-thermal');

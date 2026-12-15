@@ -111,7 +111,8 @@ export function showPhonons(doc,api,initial,direct){
         setPlaying(false);
         try{
             const {showSpectra}=await import('./spectra-view.mjs');
-            if(!signal.aborted)await showSpectra(doc,api,{family:'thermal',parent:panel,name:initial,compute:/^mesh\./i.test(initial)});
+            const name=primaryName||dosName||initial;
+            if(!signal.aborted)await showSpectra(doc,api,{family:'thermal',parent:panel,name,compute:/^mesh\.ya?ml$/i.test(name)});
         }catch(e){if(!signal.aborted)setNote(notice,nameOf(e),true);}
     },'plain');
     thermal.title=tr('打开独立的热力学与计算窗口','Open thermodynamics and calculations in a separate dialog');
@@ -216,7 +217,7 @@ export function showPhonons(doc,api,initial,direct){
     actions.prepend(exportType,save,studio);
     let data,dos,stats,dosName='',unitScale=1,scale=1,threshold=.1,onlyDos=false,job;
     let qi=0,mi=0,mode,viewport,raf,playing=false,angle=0,time=0,selected=-1,bonds=[],shown=false;
-    let files=[],primaryName='';
+    let autoLoad=true,primaryName='';
     let showPR=false,showTrack=false,highlight,tint,saving;
     function updateTint(){
         highlight=mode&&(showTrack?branch.highlights(mode.sites):participation.highlights(mode.sites));
@@ -430,6 +431,7 @@ export function showPhonons(doc,api,initial,direct){
         finally{if(saving===ac){save.disabled=showTrack&&!branch.result;saving=null;}}
     }
     async function load(){
+        autoLoad=false;
         job?.abort();const local=job=new AbortController();
         const stop=AbortSignal.any([signal,local.signal]);
         saving?.abort();branch.leave(true);showTrack=showPR=false;highlight=tint=undefined;
@@ -483,19 +485,19 @@ export function showPhonons(doc,api,initial,direct){
         }finally{if(job===local)job=null;}
     }
     async function start(){
+        if(dosNames.test(initial))dosFile.value=initial;
+        else disp.value=initial;
         let info;
         try{info=await scienceEntries(api,api.folder,signal);}
         catch{if(signal.aborted)return;}
         if(signal.aborted)return;
-        files=(info?.files||[]).map(f=>f.name);
+        const files=(info?.files||[]).map(f=>f.name);
         for(const name of files.filter(n=>sourceNames.test(n)||dosNames.test(n)||/^phonopy.*\.ya?ml$/i.test(n)).slice(0,250))
             names.append(new win.Option(name,name));
-        if(dosNames.test(initial))dosFile.value=initial;
-        else{
-            disp.value=initial;
-            if(/^(?:band|mesh|qpoints)\.yaml$/i.test(initial))dosFile.value=files.find(n=>/^total_dos\.dat$/i.test(n))||'';
-        }
         if(info?.truncated)disp.title=tr('目录条目不全，可手动填文件名。','Listing is partial. Enter filenames manually.');
+        // A late directory reply may still supply suggestions, never overwrite edits or an explicit load.
+        if(!autoLoad)return;
+        if(/^(?:band|mesh|qpoints)\.yaml$/i.test(initial))dosFile.value=files.find(n=>/^total_dos\.dat$/i.test(n))||'';
         await load();
     }
     toggle(false);
@@ -512,6 +514,7 @@ export function showPhonons(doc,api,initial,direct){
     amplitude.onchange=speed.onchange=()=>motionData();
     for(const n of [speed,amplitude])n.oninput=()=>{if(!n.value||!n.checkValidity())setPlaying(false);};
     for(const n of [disp,dosFile,primitive,rawUnit,verify])n.addEventListener('input',()=>{
+        autoLoad=false;
         if(n===disp || n===primitive)verify.checked=false;
         job?.abort();saving?.abort();branch.leave(true);setPlaying(false);toggle(false);
         setNote(notice,tr('来源已更改，请载入数据。','Sources changed. Load data to apply.'));

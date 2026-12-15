@@ -6795,6 +6795,7 @@
     ["属性表头覆盖 QZ0ZQ / QZ1ZQ 帧", "Property columns available in {0} / {1} frames"],
     ["显式 ID 覆盖 QZ0ZQ / QZ1ZQ 帧", "Explicit IDs available in {0} / {1} frames"],
     ["有 QZ0ZQ 个原子样本的类型或元素变化，已跳过。", "Skipped {0} atom samples because the type or element changed."],
+    ["第 QZ0ZQ 帧的周期轴已变化。请分区间分析，或取消勾选“使用已知周期边界”以计算直接距离。", "Periodic axes changed at frame {0}. Analyze separate ranges or uncheck “Use known periodic boundaries” for direct distances."],
     ["第 QZ0ZQ 帧的原子 QZ1ZQ 类型或分子归属变化。请选择归属稳定的帧范围。", "The type or molecule of atom {1} changed in frame {0}. Choose a range with stable membership."],
     ["帧 QZ0ZQ · Step QZ1ZQ", "Frame {0} · Step {1}"],
     ["QZ0ZQ 条曲线", "{0} curves"],

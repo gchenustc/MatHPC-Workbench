@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {orderedPlan,initialFlow,reviewOutcome,flowStates,storeFlow,loadFlow,flowDirectives,flowJob} from '../web/structure/flow-plan.mjs';
+import {orderedPlan,initialFlow,reviewOutcome,flowStates,storeFlow,loadFlow,savedFlowKey,flowDirectives,flowJob} from '../web/structure/flow-plan.mjs';
 import {prepareFlow,submitFlow,checkFlow,reviewFlowReceipt,associateFlow,resetReceipt} from '../web/structure/flow-io.mjs';
 
 const signal=new AbortController().signal;
@@ -98,6 +98,69 @@ test('recheck after repair verifies products, markers and ancestors again, witho
     contents.delete('/qa/relax/CONTCAR');
     await assert.rejects(submitFlow(api,plan,next,signal),/blocked/);
     await check('product','CONTCAR');
+});
+test('linking or resetting one receipt keeps unrelated edits in the draft and allows a later save',async()=>{
+    for(const action of ['reset','link']){
+        const {api,plan,jobs}=mock();
+        api.ambiguous=true;
+        await assert.rejects(submitFlow(api,plan,await prepareFlow(api,plan,['relax'],signal),signal),/uncertain/);
+        const read=()=>loadFlow(api.storage,api.server,plan.root);
+        const before=read();
+        const [parent,draft]=plan.nodes;
+        draft.script='draft-never-reviewed.sh';draft.title='Unsaved title';
+        if(action==='reset')resetReceipt(api,plan,parent);
+        else{
+            const result=await reviewFlowReceipt(api,plan,parent,'988',signal);
+            await associateFlow(api,plan,parent,'988',signal,result);
+        }
+        const stored=read();
+        assert.deepEqual(stored.nodes,before.nodes);
+        assert.deepEqual(stored.receipts,plan.receipts);
+        assert.equal(stored.receipts.relax?.job,action==='reset'?undefined:'988');
+        assert.equal(stored.version,before.version+1);
+        assert.equal(stored.version,plan.version);
+        assert.equal(draft.script,'draft-never-reviewed.sh');
+        assert.equal(draft.title,'Unsaved title');
+        assert.throws(()=>storeFlow(api.storage,api.server,before),/replaced/);
+        storeFlow(api.storage,api.server,plan);
+        assert.deepEqual(read().nodes,plan.nodes);
+        assert.equal(jobs.length,1);
+    }
+});
+test('receipt edits refuse a newer workflow version and leave a draft intact on failed storage',async()=>{
+    for(const action of ['reset','link']){
+        const {api,plan,jobs}=mock();
+        api.ambiguous=true;
+        await assert.rejects(submitFlow(api,plan,await prepareFlow(api,plan,['relax'],signal),signal),/uncertain/);
+        const read=()=>loadFlow(api.storage,api.server,plan.root);
+        const before=read();
+        plan.nodes[1].title='Draft';
+        const node=plan.nodes[0];
+        const review=action==='link'?await reviewFlowReceipt(api,plan,node,'988',signal):undefined;
+        const attempt=async()=>action==='reset'?resetReceipt(api,plan,node):associateFlow(api,plan,node,'988',signal,review);
+        const set=api.storage.setItem;
+        api.storage.setItem=()=>{throw Error('quota');};
+        await assert.rejects(attempt(),/quota/);
+        api.storage.setItem=set;
+        assert.deepEqual(read(),before);
+        assert.deepEqual(plan.receipts,before.receipts);
+        assert.equal(plan.version,before.version);
+        // Same version but not the reviewed attempt: never replace that receipt.
+        const key=savedFlowKey(api.server,plan.root),changed=read();
+        changed.receipts.relax.at++;
+        api.storage.setItem(key,JSON.stringify(changed));
+        await assert.rejects(attempt(),/replaced/);
+        assert.deepEqual(read(),changed);
+        api.storage.setItem(key,JSON.stringify(before));
+        const other=read();other.nodes[2].title='Another window';
+        storeFlow(api.storage,api.server,other);
+        await assert.rejects(attempt(),/replaced/);
+        assert.deepEqual(read(),other);
+        assert.deepEqual(plan.receipts,before.receipts);
+        assert.equal(plan.nodes[1].title,'Draft');
+        assert.equal(plan.version,before.version);
+        assert.equal(jobs.length,1);
+    }
 });
 test('uncertain receipt survives a restart, requires reconciliation and cannot resubmit on refresh',async()=>{
     const {api,plan,jobs}=mock();api.ambiguous=true;

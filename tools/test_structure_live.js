@@ -753,6 +753,7 @@ async function exercise(cdp, f) {
     if (process.env.RDT_SELECTION_VISIBILITY_HISTORY_ONLY==='1') return require('./selection-visibility-history-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_SELECTION_PREVIEW_ONLY==='1') return require('./selection-preview-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_RESERVED_ATOMS_ONLY==='1') return require('./reserved-atoms-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,atomTableTab});
+    if (process.env.RDT_ATOM_SUBSTITUTION_ONLY==='1') return require('./atom-substitution-live.cjs')({cdp,wait,nav,assert,button,clickText,set});
     if (process.env.RDT_EXPORT_GEOMETRY_ONLY==='1') return require('./export-geometry-live.cjs')({cdp,wait,nav,assert,button,clickText,set});
     if (process.env.RDT_VIEW_CUBE_ONLY==='1') return require('./view-cube-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_STYLE_CUTOFF_ONLY==='1') return require('./style-cutoff-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field});

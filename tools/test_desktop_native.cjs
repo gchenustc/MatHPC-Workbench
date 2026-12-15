@@ -1,14 +1,16 @@
 'use strict';
 // Never point this at an installation. The only accepted input is a freshly
-// built, empty test package under %TEMP%\mathpc-qa-XXXXXX\build-desktop-qa-242.
+// built, empty test package under %TEMP%\mathpc-qa-XXXXXX\build-desktop-qa-250.
 // --preflight creates a private second copy and validates it without launching.
-// --run is a separate, explicitly approved operation. No shell or debugging port.
+// --run exercises the suite. --draft-only uses an independent, fresh profile
+// for the two-start autosave proof even when an earlier ZIP check failed.
+// Both launch only the hidden QA copy. No shell or debugging port.
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const net=require('node:net'),crypto=require('node:crypto');
 const {spawn}=require('node:child_process');
 const assert=require('node:assert/strict');
 const {bulk,zipEntries}=require('./next-modeling/modeling-acceptance-fixtures.cjs');
-const version='2.4.2',appName='MatHPC-Workbench.exe';
+const version='2.5.0',appName='MatHPC-Workbench.exe';
 const sourceRoot=path.resolve(__dirname,'..');
 const readJson=file=>JSON.parse(fs.readFileSync(file,'utf8'));
 const same=(a,b)=>path.relative(a,b)==='';
@@ -16,7 +18,7 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 function permittedPackage(temp,dir,paths=path){
     const parts=paths.relative(temp,dir).split(paths.sep);
-    return paths.isAbsolute(dir)&&parts.length===2&&/^mathpc-qa-[\w-]{6}$/.test(parts[0])&&parts[1]==='build-desktop-qa-242';
+    return paths.isAbsolute(dir)&&parts.length===2&&/^mathpc-qa-[\w-]{6}$/.test(parts[0])&&parts[1]==='build-desktop-qa-250';
 }
 function real(file){
     const stat=fs.lstatSync(file);
@@ -25,7 +27,7 @@ function real(file){
     return true;
 }
 function checkSource(root){
-    if(!permittedPackage(os.tmpdir(),root))throw Error('Refusing anything other than a fresh 2.4.2 build in the QA temporary tree');
+    if(!permittedPackage(os.tmpdir(),root))throw Error('Refusing anything other than a fresh 2.5.0 build in the QA temporary tree');
     real(path.dirname(root));real(root);
     const app=path.join(root,'resources','app'),runtime=path.join(app,'runtime');
     const data=path.join(runtime,'data');
@@ -37,7 +39,8 @@ function checkSource(root){
     assert.equal(fs.readFileSync(path.join(runtime,'VERSION'),'utf8').trim(),version);
     assert.equal(fs.readdirSync(data).length,0,'Refusing a nonempty runtime profile');
     assert.ok(!fs.existsSync(path.join(root,'resources','app.asar')),'Unexpected second application');
-    for(const name of ['electron/main.js','electron/preload.js','electron/local-workspace.js',
+    for(const name of ['electron/main.js','electron/preload.js','electron/local-workspace.js','electron/runtime-evidence.js',
+        'web/structure/handoff-audit-view.mjs','web/structure/reaction-free-energy-view.mjs',
         'web/index.html','web/structure/model-recipes-panel.mjs','web/structure/model-recipes.mjs']){
         const packaged=path.join(name.startsWith('web/')?runtime:app,name);
         real(packaged);
@@ -94,12 +97,12 @@ async function verifyArchives(outputDir){
     assert.equal(frame.atoms.filter(a=>a.movable?.every(v=>v===false)).length,8);
     return {entries:models.size,atoms:frame.atoms.length};
 }
-async function runPhase({qa,scratchDir,packageDir,phase,token}){
+async function runPhase({qa,scratchDir,packageDir,phase,token,draftOnly}){
     const reportFile=path.join(scratchDir,'phase'+phase+'.json');
     assert.ok(!fs.existsSync(reportFile));
     await requireUnusedPort(qa.port);
     const proc=spawn(qa.executable,qa.args,{cwd:packageDir,windowsHide:true,shell:false,
-        env:{...qa.env,MATHPC_QA_PHASE:String(phase),MATHPC_QA_TOKEN:token},stdio:['ignore','pipe','pipe']});
+        env:{...qa.env,MATHPC_QA_PHASE:String(phase),MATHPC_QA_TOKEN:token,MATHPC_QA_DRAFT_ONLY:draftOnly?'1':'0'},stdio:['ignore','pipe','pipe']});
     proc.stdout.resume();proc.stderr.resume();
     const code=await new Promise((resolve,reject)=>{
         const limit=setTimeout(()=>{
@@ -120,12 +123,21 @@ async function runPhase({qa,scratchDir,packageDir,phase,token}){
     assert.equal(owned.port,qa.port);
     assert.ok(Number.isInteger(owned.javaPid)&&owned.javaPid>0&&owned.javaPid!==proc.pid&&owned.build);
     assert.ok(report.steps.includes('owned-main-empty-servers'));
-    if(phase===1){
-        assert.ok(report.steps.includes('ctrl-k-detached-recipes')&&report.steps.includes('draft-autosave'));
+    assert.ok(report.steps.includes(phase===1?'draft-autosave':'draft-restored-unconfirmed'));
+    assert.deepEqual(report.handCheck,[[1,0.75,0.95,0.95],[-1,-0.50,-0.70,0.25]]);
+    assert.deepEqual(report.closures.map(x=>x.selector),draftOnly?['.rs-reaction-energy']:
+        ['.rs-handoff-audit','.rs-handoff-audit','.rs-reaction-energy']);
+    for(const x of report.closures)assert.ok(Number.isInteger(x.pendingCleanup)&&x.pendingCleanup>=0);
+    if(!draftOnly){
+        for(const step of ['about-2.5.0-aligned-isolated-desktop','local-handoff-zip-entry',
+            'ordinary-research-zip-two-matches','busy-second-retry-cleared','ordinary-artifact-zip-one-match',
+            'zip-close-reopen-next-action'])assert.ok(report.steps.includes(step),step);
+    }
+    if(phase===1&&!draftOnly){
+        assert.ok(report.steps.includes('ctrl-k-detached-recipes'));
         assert.equal(report.pickCount,1);
         assert.deepEqual(report.saves,['model-recipe.zip','model-recipes.zip'].flatMap(name=>[{name,cancel:true},{name,cancel:false}]));
     }else{
-        assert.ok(report.steps.includes('draft-restored-unconfirmed'));
         assert.equal(report.pickCount,0);assert.deepEqual(report.saves,[]);
     }
     for(let i=0;;i++){
@@ -133,12 +145,13 @@ async function runPhase({qa,scratchDir,packageDir,phase,token}){
         catch(e){if(i>=40||e.code!=='EADDRINUSE')throw e;await wait(125);}
     }
     assert.equal(fs.readFileSync(path.join(scratchDir,'input','Cu-native.vasp'),'utf8'),bulk);
-    console.log('PASS desktop phase '+phase+': '+report.steps.join(', ')+', owned backend released');
+    console.log('PASS desktop phase '+phase+': '+report.steps.join(', ')+', pending cleanup: '+
+        report.closures.map(x=>x.pendingCleanup).join('/')+', owned backend released');
     return {pid:proc.pid,...owned};
 }
 async function main(args){
-    if(args.length!==3||args[0]!=='--package'||!['--preflight','--run'].includes(args[2])||!path.isAbsolute(args[1]))
-        throw Error('Usage: node tools/test_desktop_native.cjs --package <absolute temporary static QA build> --preflight|--run');
+    if(args.length!==3||args[0]!=='--package'||!['--preflight','--run','--draft-only'].includes(args[2])||!path.isAbsolute(args[1]))
+        throw Error('Usage: node tools/test_desktop_native.cjs --package <absolute temporary static QA build> --preflight|--run|--draft-only');
     assert.equal(process.platform,'win32');assert.ok(Number(process.versions.node.split('.')[0])>=22);
     const source=path.resolve(args[1]);
     checkSource(source);
@@ -153,18 +166,22 @@ async function main(args){
     fs.mkdirSync(path.join(scratchDir,'input'));
     fs.writeFileSync(path.join(scratchDir,'input','Cu-native.vasp'),bulk,{flag:'wx'});
     await requireUnusedPort(qa.port);
-    console.log('PASS private 2.4.2 copy, empty data, isolated profile, temporary loopback port, synthetic input');
+    console.log('PASS private 2.5.0 copy, empty data, isolated profile, temporary loopback port, synthetic input');
     if(args[2]==='--preflight')return;
+    const draftOnly=args[2]==='--draft-only';
     const token=crypto.randomBytes(16).toString('hex');
-    const first=await runPhase({qa,scratchDir,packageDir,phase:1,token});
-    const zip=await verifyArchives(qa.outputDir);
-    console.log('PASS ZIP paths, CRC, recipe parity, '+zip.entries+' model entries, '+zip.atoms+' Cu atoms, 8 constrained');
-    const second=await runPhase({qa,scratchDir,packageDir,phase:2,token});
+    const first=await runPhase({qa,scratchDir,packageDir,phase:1,token,draftOnly});
+    if(!draftOnly){
+        const zip=await verifyArchives(qa.outputDir);
+        console.log('PASS ZIP paths, CRC, recipe parity, '+zip.entries+' model entries, '+zip.atoms+' Cu atoms, 8 constrained');
+    }
+    const second=await runPhase({qa,scratchDir,packageDir,phase:2,token,draftOnly});
     assert.notEqual(first.pid,second.pid);assert.notEqual(first.javaPid,second.javaPid);
     assert.equal(first.build,second.build);
-    await verifyArchives(qa.outputDir);
+    if(draftOnly)assert.deepEqual(fs.readdirSync(qa.outputDir),[]);
+    else await verifyArchives(qa.outputDir);
     checkSource(source);
-    console.log('PASS clean restart with a fresh application and backend; saved draft reopened unconfirmed. Hidden windows, synthetic DOM keys and OS picker responses.');
+    console.log('PASS clean restart with a fresh application and backend; saved draft reopened unconfirmed. Hidden windows; DOM keys and simulated picker responses in the full suite.');
 }
 module.exports={permittedPackage,checkSource,validateReady,verifyArchives};
 if(require.main===module)main(process.argv.slice(2)).catch(e=>{console.error(e.message);process.exitCode=1;});

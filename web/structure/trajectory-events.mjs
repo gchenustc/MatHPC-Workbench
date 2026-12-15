@@ -2,6 +2,7 @@ import {sub,knownPeriodicAxes,nearestImageSolver,imagesWithinSolver} from './vis
 import {trajectoryClock,scanRunBoundaries,reachedDwell} from './trajectory-clock.mjs';
 import {coordinationLimit,insideDistanceBand} from './periodic-distance.mjs';
 import {scanInput} from './trajectory-scan-input.mjs';
+import {periodicAxisGuard} from './trajectory-continuity.mjs';
 
 const finite=Number.isFinite;
 const counts={distance:2,angle:3,coordination:1,transfer:3};
@@ -18,6 +19,7 @@ export async function trajectoryEvents(read,settings,{signal,onProgress,segments
   if (clock==='step' && (!finite(dt) || dt<=0)) throw Error('请输入正的 fs/step。');
   const rows=[],events=[],boundary=scanRunBoundaries(segments,start,end);
   const limit=kind==='coordination' ? coordinationLimit(cutoff) : undefined;
+  const checkAxes=periodic && periodicAxisGuard();
   let reference,identity,last,stable,pending,searches=0,yieldAt=performance.now()+25;
   for (let index=start;index<=end;index++) {
     const frame=await scanInput(signal,()=>read(index));
@@ -37,6 +39,7 @@ export async function trajectoryEvents(read,settings,{signal,onProgress,segments
     if (atoms.some((atom,i)=>!atom || atom.element!==identity[i].element || atom.label!==identity[i].label))
       throw Error('第 '+(index+1)+' 帧的原子编号或种类已变化。');
     const axes=periodic ? knownPeriodicAxes(frame) : [false,false,false];
+    if (periodic) checkAxes(axes,index);
     if (periodic && (!frame.cell || frame.pbcKnown?.some(known=>!known) || !axes.some(Boolean)))
       throw Error('最小镜像需要已知的周期晶胞。无周期分析请选择直接距离。');
     const closest=nearestImageSolver(frame.cell,axes);

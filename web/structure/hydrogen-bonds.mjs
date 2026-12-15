@@ -1,5 +1,5 @@
 import {add,dot,sub,isAngstrom,knownPeriodicAxes,nearestImageSolver,imagesWithinSolver,nearbyPairs} from './visual/bonds.mjs';
-import {continuityPlan} from './trajectory-continuity.mjs';
+import {continuityPlan,periodicAxisGuard} from './trajectory-continuity.mjs';
 import {scanInput} from './trajectory-scan-input.mjs';
 
 export const hydrogenDefaults={donors:['N','O','F'],acceptors:['N','O','F'],dh:1.25,ha:2.5,da:3.5,angle:135,periodic:true};
@@ -77,18 +77,21 @@ export function findHydrogenBonds(frame,options=hydrogenDefaults,{limit=24000}={
   return {bonds,ambiguous,periodic:axes,truncated};
 }
 
-export async function hydrogenBondStats(read,options,{start,end,stride,assumeOrder,signal,onProgress,segments}) {
+export async function hydrogenBondStats(read,options=hydrogenDefaults,{start,end,stride,assumeOrder,signal,onProgress,segments}) {
   if (![start,end,stride].every(Number.isSafeInteger) || start<0 || end<start || stride<1) throw Error('请选择有效的轨迹帧范围。');
   const n=Math.floor((end-start)/stride)+1;
   if (n>20000) throw Error('每批最多统计 20,000 个采样帧。');
   const histories=[],summary=new Map();
   const lastSample=start+(n-1)*stride;
   const continuity=continuityPlan({start,end:lastSample,stride,segments});
+  const checkAxes=options.periodic && periodicAxisGuard();
   let first,identity,reset=false,segment=1,deadline=performance.now()+25;
   for (let frameIndex=start;frameIndex<=lastSample;frameIndex+=continuity.inspectGaps?1:stride) {
     signal?.throwIfAborted();
     const frame=await scanInput(signal,()=>read(frameIndex));
     signal?.throwIfAborted();
+    // Include gaps already read for continuity, without scanning extra frames.
+    if (checkAxes) checkAxes(knownPeriodicAxes(frame),frameIndex);
     if (continuity.observe(frame,frameIndex)) reset=true;
     if ((frameIndex-start)%stride!==0) {
       if (performance.now()>=deadline) {

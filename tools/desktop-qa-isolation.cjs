@@ -133,7 +133,8 @@ function instrument(original,qa){
     const lock='if (!app.requestSingleInstanceLock()) {';
     replace('function trayIcon()', lock,'function updateTrayMenu(){}\nfunction showWindow(){}\n');
     replace("    ipcMain.handle('rdt-queue-upload',queueUpload);",null,'');
-    replace("    const updater=require('./update-apply')","    ipcMain.handle('rdt-save-cp2k-archive'",
+    replace("    const updater=require('./update-apply')","    require('./runtime-evidence').registerRuntimeEvidence",'');
+    replace("    require('./update-release').registerReleaseUpdates","    ipcMain.handle('rdt-save-cp2k-archive'",
         "    ipcMain.handle('rdt-release-check',()=>({status:'current'}));\n");
     replace("    ipcMain.handle('rdt-save-as'","    createWindow();\n    app.on('second-instance'",
         "    try {await qaReady;await qaBackend();}catch(e){console.error('QA startup failed:',e.message);stopBackend();app.exit(1);return;}\n");
@@ -147,6 +148,8 @@ function instrument(original,qa){
     replace('    if (ownedServer && serverProc && !serverProc.killed) {',null,
         '    if (ownedServer && serverProc && serverProc.exitCode==null && serverProc.signalCode==null && !serverProc.killed) {');
     assert.doesNotMatch(text,/\b1876[34]\b|replaceStaleBackend|process\.kill|portAlive\(|startDialogService\(|\bshell\.\w|\.(?:show|focus|restore)\(|update-release|createTray\(|registerCodIpc|await checkCp2kInWsl/);
+    assert.equal((text.match(/registerRuntimeEvidence\(/g)||[]).length,1);
+    assert.ok(text.includes('appDir:APP_DIR,root:ROOT,health:()=>backendHealth(true)'));
     // The driver supplies only synthetic paths via dialog.showOpenDialog/showSaveDialog.
     const boot=[
         'const qa='+JSON.stringify(qa)+';',
@@ -177,7 +180,7 @@ async function prepareQa({packageDir,scratchDir}){
     const manifest=path.join(appDir,'package.json'),metadata=JSON.parse(fs.readFileSync(manifest,'utf8'));
     const data=path.join(appDir,'runtime','data');
     assert.equal(metadata.name,'remotedrive-term');assert.equal(metadata.main,'electron/main.js');
-    assert.equal(metadata.version,'2.4.2');assert.deepEqual(fs.readdirSync(data),[],'QA requires an empty runtime/data');
+    assert.equal(metadata.version,'2.5.0');assert.deepEqual(fs.readdirSync(data),[],'QA requires an empty runtime/data');
     const original=fs.readFileSync(main,'utf8');
     assert.ok(original.replace(/\r\n/g,'\n')===fs.readFileSync(path.join(__dirname,'../electron/main.js'),'utf8').replace(/\r\n/g,'\n'),
         'Packaged main.js does not match the audited checkout');

@@ -1,5 +1,16 @@
 import {trajectoryClock,runBoundary} from './trajectory-clock.mjs';
 
+// Active periodic axes define the distance metric. Compare the axes actually
+// applied after source overrides, not the dimensions of a deforming cell.
+export function periodicAxisGuard() {
+    let first;
+    return (axes,index)=>{
+        first??=axes;
+        if (axes.some((active,i)=>active!==first[i]))
+            throw Error('第 '+(index+1)+' 帧的周期轴已变化。请分区间分析，或取消勾选“使用已知周期边界”以计算直接距离。');
+    };
+}
+
 // Sampling changes the output density, not the continuity of the trajectory.
 // LAMMPS indexes include resets and duplicate clocks, even at skipped frames.
 // Without such an index, bound additional reads and never certify a wide gap.

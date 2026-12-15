@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {parseStructure} from '../web/structure/index.mjs';
 import {createLammpsTimeline} from '../web/structure/lammps-timeline.mjs';
 import {computeMsd} from '../web/structure/msd.mjs';
+import {trajectoryEvents} from '../web/structure/trajectory-events.mjs';
+import {applyLammpsSettings} from '../web/structure/lammps-settings.mjs';
 import {computePaths} from '../web/structure/particle-analysis.mjs';
 import {hydrogenBondStats,hydrogenDefaults,hydrogenBondsDat} from '../web/structure/hydrogen-bonds.mjs';
 
@@ -85,4 +87,59 @@ test('one continuous tilted cell unwraps a real crossing without creating a fals
     assert.ok(Math.abs(Math.hypot(...[0,1,2].map(i=>vector[3+i]-vector[i]))-2.7)<1e-11);
     const curve=await computeMsd(source,msd);
     for(const [i,value] of curve.channels[0].values.entries())assert.ok(Math.abs(value-(.9*i)**2)<1e-10);
+});
+
+// Synthetic change_box boundary control; geometry below is analytical, not a
+// published simulation. Only x toggles, with no change to positions or step order.
+// https://docs.lammps.org/dump.html  https://docs.lammps.org/change_box.html
+const boxSeries=(flags,length=()=>10)=>parseStructure('ITEM: UNITS\nmetal\n'+flags.map((pbc,i)=>
+    'ITEM: TIMESTEP\n'+i+'\nITEM: NUMBER OF ATOMS\n3\nITEM: BOX BOUNDS '+pbc+
+    '\n0 '+length(i)+'\n0 10\n0 10\nITEM: ATOMS id element x y z\n1 O 0.1 0 0\n2 H 9.1 0 0\n3 O 7.3 0 0\n').join(''),'lammps-dump');
+const xyzPbc='pp pp pp',yzPbc='ff pp pp';
+const eventSettings={...range,kind:'distance',ids:['1','2'],clock:'frame',periodic:true,near:1.25,far:1.55,dwell:1};
+const distances=(source,options={})=>trajectoryEvents(i=>source.getFrame(i),{...eventSettings,...options},
+    {segments:source.getLammpsSegments?.()});
+
+test('changed periodic axes cannot masquerade as a change in bonding or occupancy',async()=>{
+    const source=boxSeries([xyzPbc,xyzPbc,yzPbc,yzPbc]);
+    assert.equal(source.getLammpsSegments().length,1);
+    for(const [kind,ids] of [['distance',['1','2']],['transfer',['1','2','3']],['angle',['1','2','3']],['coordination',['1']]]){
+        await assert.rejects(distances(source,{kind,ids,cutoff:1.25}),/第 3 帧的周期轴/);
+    }
+    await assert.rejects(occupancy(source),/第 3 帧的周期轴/);
+    const direct=await distances(source,{periodic:false});
+    assert.deepEqual(direct.rows.map(r=>r.distanceA),[9,9,9,9]);
+    assert.equal(direct.events.length,0);
+    const h=await hydrogenBondStats(i=>source.getFrame(i),{...hydrogenDefaults,periodic:false},range);
+    assert.deepEqual(h.histories.map(r=>r.bonds),[0,0,0,0]);
+    const first=await occupancy(source,{end:1}),last=await occupancy(source,{start:2});
+    assert.equal(first.occupancy[0].percent,100);
+    assert.equal(first.occupancy[0].angle,180);
+    assert.ok(Math.abs(first.occupancy[0].ha-1.8)<1e-12);
+    assert.equal(last.occupancy.length,0);
+    // Use the adjusted flags the user explicitly chose, not raw dump flags.
+    const fixed={getFrame:i=>applyLammpsSettings(source.getFrame(i),{pbc:[true,null,null]})};
+    assert.deepEqual((await distances(fixed)).rows.map(r=>r.distanceA),[1,1,1,1]);
+    assert.equal((await occupancy(fixed)).occupancy[0].percent,100);
+    assert.equal(source.getFrame(2).pbc[0],false);
+});
+
+test('a deforming box with consistent periodic axes and unchanged sampled identity remains usable',async()=>{
+    const source=boxSeries(Array(4).fill(xyzPbc),i=>10+i*.05);
+    const result=await distances(source);
+    assert.equal(result.events.length,0);
+    for(const [i,row] of result.rows.entries())assert.ok(Math.abs(row.distanceA-(1+.05*i))<1e-12);
+    assert.equal((await occupancy(source)).occupancy[0].percent,100);
+});
+
+test('H-bond checks cover frames already read for continuity and do not force a new full scan',async()=>{
+    const source=boxSeries([xyzPbc,yzPbc,xyzPbc,xyzPbc]);
+    const reads=[],read=i=>{reads.push(i);return source.getFrame(i);};
+    await assert.rejects(hydrogenBondStats(read,hydrogenDefaults,{...range,stride:3}),/第 2 帧的周期轴/);
+    assert.deepEqual(reads,[0,1]);
+    reads.length=0;
+    // The compact LAMMPS clock index has no axis information. Sparse mode only
+    // checks actual reads; use stride 1 to catch every transient change.
+    await hydrogenBondStats(read,hydrogenDefaults,{...range,stride:3,segments:source.getLammpsSegments()});
+    assert.deepEqual(reads,[0,3]);
 });

@@ -234,6 +234,25 @@ export async function reviewFlowReceipt(api,plan,node,job,signal){
         directory!==expected?'identityFolder':Math.abs(submittedAt-current.at)>receiptWindow?'identityTime':'';
     return {job,scheduler,step:node.id,server:api.server,expected,attemptedAt:current.at,directory,submittedAt,issue};
 }
+// A receipt action is not Save plan. Apply only the reviewed change to
+// the persisted graph, keeping unrelated edits in the open draft.
+function storeReceipt(api,plan,node,next){
+    const saved=loadFlow(api.storage,api.server,plan.root);
+    const id=node.id;
+    if(!saved||saved.version!==plan.version||saved.scheduler!==plan.scheduler||
+        saved.nodes.find(n=>n.id===id)?.dir!==node.dir||!saved.receipts[id]||
+        !same(saved.receipts[id],plan.receipts[id]))flowError('replaced');
+    if(!next&&[saved,plan].some(p=>p.nodes.some(n=>p.receipts[n.id]&&n.needs.includes(id))))flowError('downstream');
+    orderedPlan(plan);
+    const apply=p=>{
+        if(next)p.receipts[id]=next;
+        else delete p.receipts[id];
+    };
+    apply(saved);
+    storeFlow(api.storage,api.server,saved);
+    apply(plan);
+    plan.version=saved.version;
+}
 export async function associateFlow(api,plan,node,job,signal,review){
     const r=plan.receipts[node.id];
     const checked=await reviewFlowReceipt(api,plan,node,job,signal);
@@ -245,14 +264,9 @@ export async function associateFlow(api,plan,node,job,signal,review){
     bind(api,plan,node);
     if(r!==plan.receipts[node.id]||!r?.uncertain)flowError('changed');
     const match={directory:checked.directory,submittedAt:checked.submittedAt};
-    plan.receipts[node.id]={...r,uncertain:false,job,match};
-    try{storeFlow(api.storage,api.server,plan);}catch(e){plan.receipts[node.id]=r;throw e;}
+    storeReceipt(api,plan,node,{...r,uncertain:false,job,match});
     await watch(api,plan,node,job);
 }
 export function resetReceipt(api,plan,node){
-    const previous=loadFlow(api.storage,api.server,plan.root);
-    if(!previous||previous.version!==plan.version)flowError('replaced');
-    if(plan.nodes.some(n=>plan.receipts[n.id]&&n.needs.includes(node.id)))flowError('downstream');
-    const r=plan.receipts[node.id];delete plan.receipts[node.id];
-    try{storeFlow(api.storage,api.server,plan);}catch(e){plan.receipts[node.id]=r;throw e;}
+    storeReceipt(api,plan,node);
 }

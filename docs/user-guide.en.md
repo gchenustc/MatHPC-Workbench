@@ -644,6 +644,7 @@ When multiple workbench windows are open, saving or deleting a style updates the
 ### 2.7 Coordinates, cell matrix, frame copies, and undo
 
 1. Choose Copy current frame, select an atom, enter Cartesian X/Y/Z or fractional a/b/c, then preview and apply.
+   When changing one recognized element to another in **Position & Properties → Element, Type and Label**, choose **Preview atom edits** first. For example, changing C to Au removes the carbon mass without guessing a gold mass. Applying keeps the ID, constraints and any new type or label entered in that edit. It clears the old site type, label, charge and velocity, plus forces and magnetic moments for the whole frame. Editing only coordinates or identifying an unresolved X is not a substitution. For LAMMPS data, supply masses separately if the mass table is incomplete. A partial charge column blocks export.
    In **Rigid selection**, select only primary atoms on a working copy. Deselect replicas and bonds. Define a rotation axis by atom numbers A → B, coordinates P → Q or a positive X, Y or Z axis through P. Preview the affected physical atom IDs, displacement or rotation, any fixed-site warnings, and checks for close contacts before applying. Coordinates are transformed as stored; this does not unwrap a group split across periodic boundaries or change constraints. One undo reverts the whole edit.
 2. For an XYZ without a cell, add and confirm three lattice vectors before using fractional coordinates or periodic tools.
 3. When editing the cell, choose whether to preserve Cartesian or fractional positions. Preview the cell edit or periodic wrapping in the canvas. If the preview fails to render, the edit cannot be applied and the working copy stays unchanged. Canceling restores selected bonds, including image bonds, that still exist and are visible. Applying an edit does not reselect a deleted bond.
@@ -958,6 +959,8 @@ For a CP2K PDB trajectory, select the CP2K time axis to use the times recorded i
 1. Set the participating atoms or pairs, reference frame, threshold, and sampling window.
 2. Check coordinate provenance and periodic treatment, then read event entry/exit, duration, and peak.
 3. Jump to the corresponding frame and export the events or keyframes for review.
+
+**Check periodic axes.** For trajectory events and hydrogen-bond statistics with **Use known periodic boundaries** enabled, the effective periodic axes must match across the frames read. Cell lengths may vary. If the axes change, analyze each range separately or uncheck the option for direct distances. Sparse LAMMPS hydrogen-bond sampling does not force a full frame scan. Use stride 1 to check for brief changes.
 
 Local coordination includes distances at the cutoff. Bond-length and transfer events use ≤ for the near threshold and ≥ for the far threshold. The band between them does not trigger an event. As for RDF, only roundoff is compensated; this is not a physical tolerance.
 
@@ -1677,6 +1680,8 @@ Select **Plotted columns** or **All columns in segment**, then click **Export .d
 2. Refresh. Inspect scheduler state, new log evidence and required products for each dependency. Prepare transfers such as CONTCAR or CHGCAR between directories in your scripts. The dependency graph only checks the stated conditions.
 3. Preview the ready steps, confirm that batch, then check the returned job IDs. If a receipt is missing, check the queue and accounting records before retrying to avoid duplicate jobs. Each new batch needs confirmation.
    If a prerequisite fails a preview or pre-submit check, a required output is missing or scheduler evidence is unavailable, the list, counts and receipts update. Blocked dependents are unchecked; independent ready branches remain available. After fixing the issue, choose **Recheck after repair** or **Check progress**, then select, preview and confirm again. There is no automatic submission or rollback of jobs already sent.
+
+**Reset step record** and **Confirm link** after verifying job ownership change only the target step’s local receipt. Other steps’ edits remain drafts. Discarding drafts on reload does not undo a confirmed receipt action. If another window changed the record, reload and verify it. **Preview submission** still saves the current plan, without automatically resubmitting jobs.
 
 When switching roots, choose **Cancel** at the discard prompt to keep the original root, unsaved edits and receipts. After editing a saved workflow’s path, choose **Load root**. Receipt actions apply only to the loaded root.
 

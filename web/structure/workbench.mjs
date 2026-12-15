@@ -54,6 +54,8 @@ import {mountRigidMotionPanel} from './rigid-motion-panel.mjs';
 import {mountStructurePreflight} from './structure-preflight-panel.mjs';
 import {mountPowderXrd} from './powder-xrd-panel.mjs';
 import {mountDopingPanel} from './doping-panel.mjs';
+import {substituteSites} from './doping.mjs';
+import {normalizeElementSymbol} from './md.mjs';
 import {mountOpacityEditor,readOpacityOverrides} from './opacity-controls.mjs';
 import {mountElementColor} from './element-color.mjs';
 import {mountStylePresets,styleFamily,atomLayoutKey,styleCutoffUnits,readStyleCutoffs} from './style-presets.mjs';
@@ -4765,18 +4767,23 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       message('请输入有限的坐标和 1–3 个英文字母组成的元素符号。', true); return;
     }
     const unchanged = displayedPosition?.every((value, i) => pos.values[i].value === value);
-    let position,atom;
+    const element=sameElement ? old.element : raw[0].toUpperCase()+raw.slice(1).toLowerCase();
+    // Identifying an unresolved type (e.g. X → Fe) is not a chemical substitution.
+    const replacing=element!==old.element && old.element && normalizeElementSymbol(old.element)===old.element &&
+      Boolean(normalizeElementSymbol(element));
+    let position,atom,model;
     try {
       position=unchanged ? old.position : atomBasis==='fractional' ? atomTransform.toCartesian(values) : values;
-      atom=moveAtom(frame,old,position);
+      model=replacing ? substituteSites(frame,old.element,element,[selected]) : frame;
+      atom=moveAtom(model,model.atoms[selected],position);
     } catch (error) { message(errorText(error),true); return; }
-    const element=sameElement ? old.element : raw[0].toUpperCase()+raw.slice(1).toLowerCase();
     atom.element=element;
     const type = atomType.value.trim(), label = atomLabel.value.trim();
     if (!type) delete atom.type;
-    else if (type !== String(old.type ?? '')) atom.type = /^\d+$/.test(type) && Number.isSafeInteger(Number(type)) ? Number(type) : type;
-    if (label) atom.label = label; else delete atom.label;
-    const atoms = frame.atoms.slice(); atoms[selected] = atom;
+    else if (type !== String(old.type ?? '').trim()) atom.type = /^\d+$/.test(type) && Number.isSafeInteger(Number(type)) ? Number(type) : type;
+    if (label && (!replacing || label!==String(old.label ?? '').trim())) atom.label = label;
+    else delete atom.label;
+    const atoms = model.atoms.slice(); atoms[selected] = atom;
     const coordinates = point => `(${point.map(fmt).join(', ')})`;
     const positionDiff = position.some((n, i) => n !== old.position[i]);
     const detail = [
@@ -4786,8 +4793,16 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       atom.label !== old.label && `标签 ${old.label ?? '无'} → ${atom.label ?? '无'}`,
     ].filter(Boolean);
     if (!detail.length) { message('原子属性没有变化。'); return; }
-    previewEdit({...frame, atoms, speciesChanged:frame.speciesChanged || element !== old.element},
-      `原子 #${selected + 1}：${detail.join('；')}。`,{showFrame:true,anchor:atomForm});
+    let summary=`原子 #${selected + 1}：${detail.join('；')}。`;
+    if (replacing) {
+      if (englishAudit()) {
+        const changes=detail.map(item=>win.rdtLocale?.text?.(item) ?? item);
+        summary=`Atom #${selected + 1}: ${changes.join('; ')}. `+
+          'Substitution clears the old site type, label, mass, charge and velocity, and all forces and magnetic moments. No new mass is inferred.';
+      } else summary+='替位会清除该位点原有的类型、标签、质量、电荷和速度，以及全帧的力和磁矩。不会自动填入新质量。';
+    }
+    previewEdit({...model, atoms, speciesChanged:model.speciesChanged || element !== old.element},
+      summary,{showFrame:true,anchor:atomForm});
   }
   function applyCell() {
     if (!editable()) return;

@@ -57,4 +57,73 @@ module.exports=async({cdp,wait,assert,click,button})=>{
             await cdp.eval('fixture.continuity.close();fixture.continuity.worker.stop()');
         }
     }
+
+    // A fixed O/H/O arrangement straddles x. Changing only the effective
+    // periodic axis must not invent a broken bond or silently pool occupancy.
+    await call(async()=>{
+        const {mountWorkbench}=await import('/structure/workbench.mjs');
+        const host=document.createElement('div');
+        document.querySelector('#app').replaceChildren(host);
+        const q=fixture.axisProbe={exports:[]};
+        const text='ITEM: UNITS\nmetal\n'+['pp','pp','ff','ff'].map((x,i)=>
+            'ITEM: TIMESTEP\n'+i+'\nITEM: NUMBER OF ATOMS\n3\nITEM: BOX BOUNDS '+x+
+            ' pp pp\n0 10\n0 10\n0 10\nITEM: ATOMS id element x y z\n1 O 0.1 0 0\n2 H 9.1 0 0\n3 O 7.3 0 0\n').join('');
+        q.worker=structureWorker();const {request}=q.worker;
+        const format='lammps-dump',info=await request('open',{format,text});
+        q.close=mountWorkbench(host,{path:'change-box.dump',initialFocus:'events',onClose(){},offline:true,
+            source:{format,count:info.count,trajectory:true,getLammpsSegments:()=>request('lammpsSegments'),
+                getFrame:index=>request('frame',{index})},
+            onExportAnalysis:async(k,d)=>{q.exports.push(d);return {path:'only.dat'};}});
+        q.field=(card,label)=>[...card.querySelectorAll('label')].find(l=>l.textContent.trim()===label).control;
+        q.set=(card,label,value)=>{
+            const input=q.field(card,label);
+            input.value=value;input.dispatchEvent(new Event('change',{bubbles:true}));
+        };
+    });
+    try{
+        await wait('four fixed frames','document.querySelector(".swb-frame-label")?.textContent.includes("第 1 / 4")');
+        await call(()=>{
+            const q=fixture.axisProbe,card=q.event=document.querySelector('[data-rs=event-segment]').closest('details');
+            q.set(card,'原子 ID（按顺序）','1 2');
+            const check=q.field(card,'使用已知周期边界');
+            if(!check.checked)check.click();
+        });
+        await button('分析轨迹');
+        await wait('event warning','fixture.axisProbe.event.querySelector("[role=status]").textContent.includes("第 3 帧的周期轴")');
+        const english=await call(async()=>{
+            const q=fixture.axisProbe;
+            if([...q.event.querySelectorAll('button')].some(b=>b.textContent.includes('导出事件')&&!b.disabled))
+                throw Error('event export enabled after rejection');
+            const lookup=await window.rdtLocale.englishLookup();
+            return lookup(q.event.querySelector('[role=status]').textContent);
+        });
+        assert.match(english,/Periodic axes changed at frame 3.*direct distances/);
+        await call(()=>{const q=fixture.axisProbe;q.field(q.event,'使用已知周期边界').click();});
+        await button('分析轨迹');
+        await wait('direct retry','fixture.axisProbe.event.querySelector("[role=status]").textContent.includes("0 个候选事件")');
+        await button('导出事件和曲线 DAT');
+        await wait('direct DAT','fixture.axisProbe.exports.length===1');
+        const dat=await cdp.eval('fixture.axisProbe.exports[0]');
+        assert.deepEqual(dat.trim().split('\n').slice(2).map(s=>+s.split('\t')[3]),[9,9,9,9]);
+        await click('.swb-section-choice[data-section=interaction]');
+        await click('[data-work-tool=hbond]');
+        await call(()=>{
+            const q=fixture.axisProbe;
+            const title=[...document.querySelectorAll('summary')].find(x=>x.textContent.includes('轨迹占据率与氢键数'));
+            q.h=title.parentElement;q.h.open=true;
+            q.set(q.h,'氢键统计结束帧',2);
+        });
+        await button('统计轨迹氢键');
+        await wait('one compatible range','fixture.axisProbe.h.querySelector("tbody tr")?.textContent.includes("100%")');
+        await call(()=>{const q=fixture.axisProbe;q.set(q.h,'氢键统计结束帧',4);});
+        await button('统计轨迹氢键');
+        await wait('occupancy warning','fixture.axisProbe.h.innerText.includes("第 3 帧的周期轴")');
+        assert.ok(await call(()=>{
+            const {h}=fixture.axisProbe;
+            return !h.querySelector('tbody tr') && [...h.querySelectorAll('button')].find(b=>b.textContent.includes('导出轨迹氢键')).disabled;
+        }));
+        console.log('PASS: change of x periodicity blocked in event and H-bond scans; direct and same-axis retries work');
+    }finally{
+        await call(()=>{const q=fixture.axisProbe;q.close();q.worker.stop();delete fixture.axisProbe;});
+    }
 };

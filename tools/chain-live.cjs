@@ -170,7 +170,27 @@ module.exports=async ctx=>{
         assert.equal(await exec(()=>document.querySelector('[data-rs=flow-identity]').textContent),'');
         assert.deepEqual(await recordViews(),originals);
         assert.equal(await exec(()=>runQA.jobs.length),1);
+        // Neither receipt action may implicitly save an unrelated draft.
+        const draft=async()=>{
+            await tap('step-static');await field('flow-title','Unsaved edit');
+            await field('flow-script','draft-only.sh');await tap('step-relax');
+        };
+        const discardDraft=async(root,job)=>{
+            const key='mathpc.flow.1:'+JSON.stringify([sid,root]);
+            const saved=JSON.parse((await recordViews())[key]);
+            assert.deepEqual(saved.nodes,JSON.parse(originals[key]).nodes);
+            if(job)assert.equal(saved.receipts.relax.job,job);
+            else assert.equal(saved.receipts.relax,undefined);
+            const script=()=>exec(()=>document.querySelector('[data-rs=flow-script]').value);
+            await tap('step-static');assert.equal(await script(),'draft-only.sh');
+            await tap('load');await tap('step-static');assert.equal(await script(),'run.sh');
+        };
+        await exec(()=>{window.confirm=message=>{runQA.discards.push(message);return true;};});
+        await draft();await tap('reset');
+        await wait('reset pending receipt','!document.querySelector("[data-rs=flow-refresh]").disabled');
+        await discardDraft('/flow/other');
         await field('flow-saved','/flow');
+        await draft();
         const disabled=()=>exec(()=>document.querySelector('[data-rs=flow-associate]').disabled);
         await field('flow-jobid','1141');assert.equal(await disabled(),true);
         await tap('verify');await wait('mismatched directory','document.querySelector("[data-rs=flow-identity]").textContent.includes("/flow/other")');
@@ -182,6 +202,9 @@ module.exports=async ctx=>{
         await wait('confirmed candidate','!document.querySelector("[data-rs=flow-associate]").disabled');
         await tap('associate');await wait('linked','!document.querySelector("[data-rs=flow-refresh]").disabled');
         assert.equal(await state('relax'),'passed');assert.equal(await state('static'),'ready');assert.equal(await state('dos'),'blocked');
+        await discardDraft('/flow','1141');
+        assert.equal(await exec(()=>runQA.discards.filter(m=>m.includes('Discard unsaved')).length),4);
+        await exec(()=>{window.confirm=runQA.oldConfirm;});
         assert.equal(await exec(()=>runQA.jobs.length),1);
         await press('close','.sc-flow');await no('.sc-flow');
         await exec(()=>settings());await click('#jobNotify');await wait('watch preferences','runQA.options.enabled');

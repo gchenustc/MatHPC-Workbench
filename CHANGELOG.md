@@ -4,9 +4,39 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
-> **Unreleased.** Customize section plane outlines, color, and fill opacity without changing the structure.
->
-> **未发布。** 剖切参考面支持线型、线宽、自定义颜色及填充不透明度，不改变实际结构。
+## 2.5.5 · 2026-12-15
+
+### English
+
+#### New features
+
+1. Section outlines
+   - In **Display → Slice and inspect**, turn on **Show planes**. Choose solid, dashed or dotted outlines and set their width.
+2. Section color and fill
+   - Enable **Custom section color** to set both the outline and the fill. Set **Section fill opacity** to 0% to keep only the outline. These options apply to Miller, Cartesian normal and coordinate-range sections.
+
+#### Fixes
+
+1. Older workbench sessions
+   - Sessions without section styling retain the original dashed, theme-colored guide. Invalid stored style values fall back without resetting the cut.
+2. Figure and structure separation
+   - The Canvas and exported figures share the same guide appearance. The style does not change the clipping bounds, the cell wires, or the structure export.
+
+### 简体中文
+
+#### 新增功能
+
+1. 剖切线型
+   - 在「显示 → 剖切与局部观察」勾选「显示参考面」后，可选择实线、虚线或点线，并设置线宽。
+2. 剖切颜色与填充
+   - 勾选「自定义剖切面颜色」可同时调整轮廓和填充颜色；「剖切面不透明度」设为 0% 时只显示轮廓。米勒指数、笛卡尔法向和坐标区间三种剖切方式均可使用。
+
+#### 问题修复
+
+1. 旧会话兼容
+   - 未保存样式的旧会话仍沿用原来的虚线和主题配色；无效的样式值回退时不会重置原剖切范围。
+2. 出图与结构独立
+   - 画布和导出图沿用同一套参考面样式；不会改变裁切边界、晶胞线框或结构导出。
 
 ## 2.5.4 · 2026-12-15
 

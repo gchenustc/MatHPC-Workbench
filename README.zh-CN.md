@@ -2,9 +2,9 @@
 
 **简体中文** · [English](README.md)
 
-[中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md#254--2026-12-15) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
+[中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md#255--2026-12-15) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-**当前版本：[2.5.4](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.4)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
+**当前版本：[2.5.5](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.5)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
 
 [查看图文操作手册](docs/使用手册.md)。从侧栏「功能」搜索入口，或进入「本地 → 结构与轨迹」新建、打开结构。手册也覆盖切面真空位置、原子约束、声子动画和原位更新。
 
@@ -14,10 +14,10 @@
 
 | 下载 | 适用情况 | 校验文件 |
 | --- | --- | --- |
-| **[安装版 EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.4/MatHPC-Workbench-2.5.4-Windows-x64-Setup.exe)** | 希望从开始菜单启动。仅为当前用户安装，自带独立的 Java 21。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.4/MatHPC-Workbench-2.5.4-Windows-x64-Setup.exe.sha256) |
-| **[便携版 ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.4/MatHPC-Workbench-2.5.4-Windows-x64.zip)** | 本机已有 Java 11 或更高版本，希望解压即用。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.4/MatHPC-Workbench-2.5.4-Windows-x64.zip.sha256) |
+| **[安装版 EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.5/MatHPC-Workbench-2.5.5-Windows-x64-Setup.exe)** | 希望从开始菜单启动。仅为当前用户安装，自带独立的 Java 21。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.5/MatHPC-Workbench-2.5.5-Windows-x64-Setup.exe.sha256) |
+| **[便携版 ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.5/MatHPC-Workbench-2.5.5-Windows-x64.zip)** | 本机已有 Java 11 或更高版本，希望解压即用。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.5/MatHPC-Workbench-2.5.5-Windows-x64.zip.sha256) |
 
-[安装与升级](docs/使用手册.md#upgrade) · [发布说明](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.4) · [更新日志](CHANGELOG.md#254--2026-12-15)
+[安装与升级](docs/使用手册.md#upgrade) · [发布说明](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.5) · [更新日志](CHANGELOG.md#255--2026-12-15)
 
 **从手头的算例开始。** 打开「本地 → 选择算例目录 → 材料分析」。用弹性张量检查不同方向的刚度，用声子路径追踪振动模态，或用 COHP 曲线对比两组化学键。无需连接超算即可分析已有输出。
 
@@ -154,7 +154,7 @@ $env:RDT_INSTALLER_OUT = Join-Path $PWD 'build-install-local'
 node tools/build_installer.js
 ```
 
-在尚未登记安装版的独立 Windows 测试账户中，用 64 位 PowerShell 运行 `tools/test_installer.ps1 -Setup <安装器路径> -Portable <便携版目录>`。测试会安装、升级和卸载程序，核对文件哈希以及合成数据的保留情况。发布时随安装版附上[匹配的 Java 源码](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.4/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz)和[校验文件](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.4/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256)。
+在尚未登记安装版的独立 Windows 测试账户中，用 64 位 PowerShell 运行 `tools/test_installer.ps1 -Setup <安装器路径> -Portable <便携版目录>`。测试会安装、升级和卸载程序，核对文件哈希以及合成数据的保留情况。发布时随安装版附上[匹配的 Java 源码](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.5/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz)和[校验文件](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.5/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256)。
 
 日常语法与科学功能回归可直接运行。最后一条使用本机 Edge，所有文件与连接均由回环演示提供。
 

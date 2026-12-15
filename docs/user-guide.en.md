@@ -31,19 +31,19 @@ Start tasks 1–5 in the structure workbench. Tasks 2 and 3 require local export
 
 ## Installation and updates
 
-[Ten workflows](#workflows-250) · [Check for updates in the app](#updates-240) · [What changed](../CHANGELOG.md#254--2026-12-15)
+[Ten workflows](#workflows-250) · [Check for updates in the app](#updates-240) · [What changed](../CHANGELOG.md#255--2026-12-15)
 
-Download the Windows package and matching `.sha256` file from the [2.5.4 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.4). A source archive is not an installer.
+Download the Windows package and matching `.sha256` file from the [2.5.5 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.5). A source archive is not an installer.
 
 | Choose | Requirements | Start and remove |
 | --- | --- | --- |
-| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.4/MatHPC-Workbench-2.5.4-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.4/MatHPC-Workbench-2.5.4-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
-| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.4/MatHPC-Workbench-2.5.4-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.4/MatHPC-Workbench-2.5.4-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
+| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.5/MatHPC-Workbench-2.5.5-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.5/MatHPC-Workbench-2.5.5-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
+| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.5/MatHPC-Workbench-2.5.5-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.5/MatHPC-Workbench-2.5.5-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
 
-**Verify the download.** Place the package and its matching `.sha256` side by side. In PowerShell, open that folder and run the commands below. For the portable package use `MatHPC-Workbench-2.5.4-Windows-x64.zip` on line 1. A result of `True` means that the bytes match the published checksum. Stop if they differ. The installer has no Authenticode signature.
+**Verify the download.** Place the package and its matching `.sha256` side by side. In PowerShell, open that folder and run the commands below. For the portable package use `MatHPC-Workbench-2.5.5-Windows-x64.zip` on line 1. A result of `True` means that the bytes match the published checksum. Stop if they differ. The installer has no Authenticode signature.
 
 ```powershell
-$file = 'MatHPC-Workbench-2.5.4-Windows-x64-Setup.exe'
+$file = 'MatHPC-Workbench-2.5.5-Windows-x64-Setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
@@ -1778,8 +1778,8 @@ When switching roots, choose **Cancel** at the discard prompt to keep the origin
 
 1. Under **Display → Slice and inspect**, choose a Miller plane or Cartesian normal. Retain one side or a slab between two planes. Change the offset while watching the surface. The test uses each displayed atom center, including each periodic image. A bond remains when both ends are inside.
 2. For exact Cartesian limits, choose **Coordinate range**, select **Z**, enter lower and upper bounds such as **1** and **5 Å**, then enable the slice. The endpoints are included; atoms outside are hidden and the cell wire stops at the boundaries. The origin is the Cartesian coordinate zero, not the cell origin.
-   With **Show planes** on, choose solid, dashed or dotted outlines, set the outline width and use **Custom section color** to give both the outline and fill a color. Set fill opacity to 0% for an outline only. These settings do not change the clipping limits or the cell wires.
-3. Turn the slice off to recover the original view. The original coordinates, cell and structure exports remain complete. For an exported slab with new coordinates use the [slab builder](#planes).
+3. Enable **Show planes** to style the section guides. Choose the **Section outline style** (solid, dashed or dotted) and set **Section outline width (px)**. To replace the theme colors, check **Custom section color** and choose a **Section color**. This color is used for both the line and the face. Set **Section fill opacity (%)** to 0 for an outline without a fill. Save the workbench session if you want to reuse the settings.
+4. Turn the slice off to recover the original view. The original coordinates, cell and structure exports remain complete. For an exported slab with new coordinates use the [slab builder](#planes).
 
 ![Cut through a periodic view without deleting atoms](images/v230-slice-en.png)
 

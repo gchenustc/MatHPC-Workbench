@@ -44,7 +44,7 @@ export function workbenchEntryPlan({
   } else if (crystal) {
     analysis=['先选中原子查看近邻，或用当前三维周期晶胞模拟衍射峰。','coordination','powder-xrd'];
   } else {
-    analysis=['在画布上选中中心原子，按距离查看近邻；也可按元素着色。','coordination','selection'];
+    analysis=['在画布选中中心原子查看近邻，或到原子表按条件选择原子。','coordination','selection'];
   }
   if (original) {
     edit=['原始轨迹只读。先点「复制当前帧」，再选择原子调整坐标。'];
@@ -76,7 +76,7 @@ export function workbenchEntryPlan({
 }
 
 const labels={
-  coordination:'配位分析',selection:'原子选择集',metadata:'LAMMPS 补充信息',
+  coordination:'配位分析',selection:'按条件选择原子',metadata:'LAMMPS 补充信息',
   paths:'原子迁移轨迹线',msd:'MSD 与扩散系数',events:'轨迹事件','powder-xrd':'粉末 XRD',
   constraints:'原子约束','edit-cell':'修改晶胞',preflight:'导出前体检',batch:'批量导出'
 };
@@ -119,7 +119,7 @@ export function mountWorkbenchEntries({el,button,help,overview,atomCard,exportCa
                 !workbenchEntryPlan(now)[key]?.slice(1).includes(id)) return;
             reveal(panel);
             // Analysis navigation already focuses the back control.
-            if (key!=='analysis' || id==='metadata') panel.firstElementChild?.focus({preventScroll:true});
+            if (key!=='analysis' || id==='metadata' || id==='selection') panel.firstElementChild?.focus({preventScroll:true});
           });
           link.dataset.entryTool=id;
           link.setAttribute('aria-controls',panel.id);

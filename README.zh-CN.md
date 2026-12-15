@@ -2,121 +2,11 @@
 
 **简体中文** · [English](README.md)
 
-[中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md#252--2026-12-15) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
+[中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md#253--2026-12-15) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-**当前版本：[2.5.2](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.2)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
+**当前版本：[2.5.3](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.3)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
 
-[查看新版操作手册](docs/使用手册.md)。从侧栏「功能」搜索入口，或进入「本地 → 结构与轨迹」新建、打开结构。手册也覆盖切面真空位置、原子约束、声子动画和原位更新。
-
-<!-- 后续发版沿用此结构：二级标题「新增功能」「问题修复」，各设两个三级分类，每项具体变更用四级标题，正文写明操作与结果。两种语言保持同序。 -->
-
-## 新增功能
-
-### 结构、轨迹与收敛分析
-
-#### 同时保留多组测量
-
-最多固定 32 条距离、夹角或二面角。各条可单独显隐或复制，关闭工作台前可导出列表。
-
-#### 测量原子到局部平面的有向高度
-
-依次点 A、B、C 定面，再点 D 查看有向高度和垂足。调换 B、C 会使高度反号。
-
-#### 整体平移或旋转选区
-
-在工作副本中预览刚体变换，检查原子是否过近。应用后可一步撤销整次修改。
-
-#### 追踪溶剂壳层交换与驻留
-
-设置进出距离和最短停留时间，区分完整驻留与被采样起点或终点截断的记录。
-
-#### 联合检查 VASP 截断能与 k 网格收敛
-
-在 ENCUT × k 网格上对比每原子能量、力和可用的压力。结果缺失或未经核实时不给出推荐。
-
-### 文件、项目与桌面更新
-
-#### 补齐本机批量导出中缺失的文件
-
-选择原输出目录，按已存的 SHA-256 验收。只有来源与生成内容均能核实的缺失文件才可补齐，不覆盖已有文件。
-
-#### 将本机上一版结构另存为新文件
-
-本机单帧结构被覆盖后，可先比较两版，再将上一版按原格式另存，当前文件不变。
-
-#### 跨服务器整理算例并冻结结果
-
-手动把算例加入本机项目。重读时分别列出变化与无法核实的内容，不替换原快照。
-
-#### 提交前检查 VASP 输入是否重复
-
-在批量或计算流程的提交预览中核对重复提示。即使命中，也不会自动跳过或提交作业。
-
-#### 离线验收交接 ZIP 并核对运行版本
-
-不解压、不运行即可检查交接包。在「关于」对照桌面端、页面和后端版本，区分版本不一致和证据不足。
-
-#### 安装前预览更新内容
-
-在「设置 → 关于 → 检查更新」发现新版时，先显示该版更新内容。检查本身不会下载；有匹配且可校验的安装包时，才会提供「下载并安装」。
-
-## 问题修复
-
-### 结构文件与计算结果
-
-#### 保留 PDB 手性和显式连接
-
-左手晶胞导出时不再镜像分子。扩胞后，显式键连接到正确的原子副本；切面时去掉穿过切面的连接。
-
-#### 防止 CP2K 同名标签混淆元素
-
-PDB 中的 α 碳和钙离子都可能叫 `CA`。导出前体检会指出冲突行，须为不同元素指定不同的 KIND 标签才能导出片段。
-
-#### 转换结构前检查部分占位
-
-已知部分占位时不能直接生成 CP2K 输入。XYZ 和扩展 XYZ 会丢失占有率、把位点写成完整原子，导出前需确认。
-
-#### 避免跨运行段或混用原子身份
-
-轨迹事件和溶剂壳层分析即使按帧序号计算，也会识别已知运行段边界。迁移轨迹线不再把文件 ID 与临时行号混为一谈。
-
-#### 拒绝无定义的二面角，避免漏计临界邻居
-
-点重合或近乎共线时，不再给出无定义的二面角。恰在配位截断半径上的原子，不会仅因平移带来的舍入误差而漏计。
-
-#### 核对收敛结论的依据
-
-VASP 联合收敛会核对输入和输出结构。CP2K 的力评估缺少 SCF 结论时，不再凭其他步骤的收敛记录判定整段收敛。
-
-#### 切换 CP2K 频谱来源时清除旧图
-
-更换频率日志或 Molden 文件后，旧图和导出随即失效。DAT 标明实际采用的来源，使用日志时还会标明对应的运行段。
-
-#### 核对真空平台位于薄膜哪一侧
-
-LOCPOT 手选区位于错误半侧或跨越两侧时，即使曲线平坦也不再给出该侧功函数。
-
-### 桌面会话、导出与作业
-
-#### 重新打开时保留未保存的编辑
-
-使用同一桌面配置再次启动会唤回原窗口。若提示是否放弃新建结构，选择「取消」即可保留工作副本继续编辑。
-
-#### 作废过期预览，保护当前副本
-
-结构预览失败后不能应用。恢复会话会清除尚未确认的导出预览，避免误写恢复前的坐标。
-
-#### 保留中断批次的验收记录和断点
-
-新批次没有写出任何文件时，不再替换上一份本机验收记录或远程断点。续跑仍需核实源文件内容。
-
-#### 作业详情只对应当前服务器
-
-切换服务器或调度器后，旧请求迟到的详情不会再覆盖当前列表，即使两边作业号相同。
-
-#### 提交前重新核对前置任务
-
-前置条件失效时取消受阻步骤的勾选，保留仍就绪的独立分支。提交回执不明时不会自动重投。
+[查看图文操作手册](docs/使用手册.md)。从侧栏「功能」搜索入口，或进入「本地 → 结构与轨迹」新建、打开结构。手册也覆盖切面真空位置、原子约束、声子动画和原位更新。
 
 <a name="windows-downloads"></a>
 
@@ -124,10 +14,10 @@ LOCPOT 手选区位于错误半侧或跨越两侧时，即使曲线平坦也不�
 
 | 下载 | 适用情况 | 校验文件 |
 | --- | --- | --- |
-| **[安装版 EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.2/MatHPC-Workbench-2.5.2-Windows-x64-Setup.exe)** | 希望从开始菜单启动。仅为当前用户安装，自带独立的 Java 21。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.2/MatHPC-Workbench-2.5.2-Windows-x64-Setup.exe.sha256) |
-| **[便携版 ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.2/MatHPC-Workbench-2.5.2-Windows-x64.zip)** | 本机已有 Java 11 或更高版本，希望解压即用。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.2/MatHPC-Workbench-2.5.2-Windows-x64.zip.sha256) |
+| **[安装版 EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.3/MatHPC-Workbench-2.5.3-Windows-x64-Setup.exe)** | 希望从开始菜单启动。仅为当前用户安装，自带独立的 Java 21。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.3/MatHPC-Workbench-2.5.3-Windows-x64-Setup.exe.sha256) |
+| **[便携版 ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.3/MatHPC-Workbench-2.5.3-Windows-x64.zip)** | 本机已有 Java 11 或更高版本，希望解压即用。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.3/MatHPC-Workbench-2.5.3-Windows-x64.zip.sha256) |
 
-[安装与升级](docs/使用手册.md#upgrade) · [发布说明](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.2) · [更新日志](CHANGELOG.md#252--2026-12-15)
+[安装与升级](docs/使用手册.md#upgrade) · [发布说明](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.3) · [更新日志](CHANGELOG.md#253--2026-12-15)
 
 **从手头的算例开始。** 打开「本地 → 选择算例目录 → 材料分析」。用弹性张量检查不同方向的刚度，用声子路径追踪振动模态，或用 COHP 曲线对比两组化学键。无需连接超算即可分析已有输出。
 
@@ -238,13 +128,6 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）集成 SSH 
 | 追踪振动分支 | 在「声子与动力学稳定性 → 分支追踪」选择含本征矢的 band.yaml 或内置计算的色散路径。从当前 q 点和模态出发，按[相邻本征矢的相似性](https://phonopy.github.io/phonopy/setting-tags.html#band-connection)在同一连续段内向两侧追踪一个分支。 | 比较最佳与次选重叠度、频率、全胞 PR 和所选元素或原子组的 X、Y、Z 贡献。点选路径联动振动动画。近简并、低重叠或匹配有歧义时需复核，后续点会继承提示。可导出分支与复核标记 DAT。网格、独立 q 点和单 Γ 文件不参与追踪。 |
 | 热膨胀 | 可直接读取 thermal_properties.yaml 或 QHA 表。本机拟合需 e-v.dat 和至少五组同编号的 POSCAR 与 thermal_properties.yaml，例如 POSCAR-1 和 thermal_properties.yaml-1。 | 先核对晶胞口径与温度网格。按外压比较 Vinet 和三阶 Birch–Murnaghan 拟合，在使用导数前核对平衡体积是否落在采样范围内。 |
 
-<details>
-<summary>历史开发记录与操作示例</summary>
-
-[2.5.0 源码变更](CHANGELOG.md#source-250-zh) · [2.4.4 源码变更](CHANGELOG.md#source-244-zh) · [2.4.3 源码变更](CHANGELOG.md#source-243-zh) · [2.4.2 源码变更](CHANGELOG.md#source-242-zh) · [显示原子序号、核对配方来源和反算水盐数量](docs/使用手册.md#modeling-242) · [2.4.1 源码变更](CHANGELOG.md#source-241-zh)
-
-</details>
-
 ## 运行与构建
 
 安装版可从开始菜单启动。便携版请完整解压并运行 `MatHPC-Workbench.exe`，主程序和配套文件请保留在一起。升级前从托盘完全退出。两个版本默认各自保存连接数据。[查看安装、卸载和数据保留说明](docs/使用手册.md#upgrade)
@@ -271,7 +154,7 @@ $env:RDT_INSTALLER_OUT = Join-Path $PWD 'build-install-local'
 node tools/build_installer.js
 ```
 
-在尚未登记安装版的独立 Windows 测试账户中，用 64 位 PowerShell 运行 `tools/test_installer.ps1 -Setup <安装器路径> -Portable <便携版目录>`。测试会安装、升级和卸载程序，核对文件哈希以及合成数据的保留情况。发布时随安装版附上[匹配的 Java 源码](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.2/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz)和[校验文件](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.2/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256)。
+在尚未登记安装版的独立 Windows 测试账户中，用 64 位 PowerShell 运行 `tools/test_installer.ps1 -Setup <安装器路径> -Portable <便携版目录>`。测试会安装、升级和卸载程序，核对文件哈希以及合成数据的保留情况。发布时随安装版附上[匹配的 Java 源码](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.3/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz)和[校验文件](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.3/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256)。
 
 日常语法与科学功能回归可直接运行。最后一条使用本机 Edge，所有文件与连接均由回环演示提供。
 
@@ -372,7 +255,7 @@ A. P. Thompson 等，*Computer Physics Communications* **271**, 108171 (2022)。
 
 ## 结构工作台和 VASP 本地工具
 
-结构工作台新增吸附初始构型、双材料界面匹配和按元素与距离的原子配对。吸附预览是几何候选，不预测吸附能。界面导出前核对固定侧、应变、碰撞和周期边界；原子配对会报告歧义，不能据此认定原子身份。
+结构工作台支持吸附初始构型、双材料界面匹配和按元素与距离的原子配对。吸附预览是几何候选，不预测吸附能。界面导出前核对固定侧、应变、碰撞和周期边界；原子配对会报告歧义，不能据此认定原子身份。
 
 在本地工具栏或工具搜索可打开 VASP 初始 NEB 路径和热修正。NEB 只导出检查过的线性插值 POSCAR，不设置计算参数或提交作业。热修正区分吸附态和理想气体，并保留虚频、排除频率的提示。不等价缺陷面板只准备空位和替位候选，不自动设置电荷态或计算形成能。
 

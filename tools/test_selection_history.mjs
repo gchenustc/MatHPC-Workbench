@@ -20,7 +20,7 @@ function fixture() {
             change(){listeners.get('change')?.({target:this,type:'change'});},
             get valueAsNumber(){return this.value===''?NaN:Number(this.value);}};
     }
-    let submit,ordinal=0;
+    let submit,ordinal=0,picks=[],writing=false;
     let frame={explicitIds:true,atoms:['C','O','O'].map((element,i)=>({id:i+1,element}))};
     const panel=mountSelectionPanel({
         doc:{defaultView:win,documentElement:{lang:'zh'}},el,help:{add(){}},
@@ -32,7 +32,15 @@ function fixture() {
         frame:()=>frame,ordinal:()=>ordinal,available:()=>2,original:()=>true,
         layer:()=>null,picked:()=>-1,sessionKey:'synthetic',fingerprint:'fixture',sourceFormat:'xyz',
         compute:(_frame,options)=>new Promise(resolve=>requests.push({options,resolve})),
-        onSelectionHistory:before=>history.push(before)
+        getSelection:()=>picks,
+        replaceSelection(indices,label,before){
+            assert.equal(writing,false,'selection projection must not recursively select');
+            writing=true;
+            try {
+                if(label)history.push({before,picks});
+                picks=[...new Set(indices)];
+            }finally{writing=false;}
+        }
     });
     panel.update();
     function tick() {
@@ -40,29 +48,42 @@ function fixture() {
     }
     return {
         panel,history,requests,timers,tick,
+        action:label=>buttons.get(label)(),
+        manual(indices){
+            history.push({picks,before:panel.captureSelection()});
+            picks=[...new Set(indices)];
+            panel.manualSelectionChanged();
+        },
         setSource(explicitIds,index,swap=false){
             ordinal=index;
             frame={explicitIds,atoms:['C','O','O'].map((element,i)=>({id:(swap && i ? 3-i : i)+1,element}))};
             panel.update();
         },
         saveOxygen(){
-            panel.fromPicked([1]);
+            this.manual([1]);
             fields.get('选择集名称').value='oxygen';
             submit();
-            buttons.get('给选中组着色')();
+            buttons.get('应用到选中原子')();
         },
         colorAt:index=>panel.visual(frame).color?.(frame.atoms[index],index),
         start(){
             const {property,lower}=panel.settingsFields;
             property.value='coordination';property.change();
             lower.value='2';
-            fields.get('选择集名称').value='Automatic coordination';
+            this.saveRule('Automatic coordination');tick();
+        },
+        saveRule(name){
+            fields.get('选择集名称').value=name;
             fields.get('保存方式').value='rule';
-            submit();tick();
+            submit();
         },
         clear:()=>buttons.get('清空当前选择')(),
-        undo:()=>panel.restoreSelection(history.pop()),
-        matches:()=>[...panel.visual(frame).highlight],
+        undo(){
+            const entry=history.pop();
+            picks=entry.picks;
+            panel.restoreSelection(entry.before);
+        },
+        matches:()=>[...picks],
         visible:()=>panel.visual(frame).visible,
         next(){frame={...frame};ordinal++;panel.update();tick();},
         async finish(values) {
@@ -103,11 +124,91 @@ test('first zero-hit criterion isolates an empty set, not the entire frame',t=>{
     const {isolate,elements}=f.panel.settingsFields;
     isolate.checked=true;isolate.change();
     elements.value='Xe';elements.change();
+    assert.equal(f.visible(),undefined);
+    assert.equal(f.history.length,0);
+    f.action('应用原子选择条件');
     assert.deepEqual(f.visible(),new Set());
     elements.change();
+    f.action('应用原子选择条件');
     assert.equal(f.history.length,1);
     f.undo();
     assert.equal(f.visible(),undefined);
+});
+
+test('manual sites, saved groups and overlapping color edits have independent lifetimes',t=>{
+    const f=fixture();
+    t.after(()=>f.panel.dispose());
+    f.saveOxygen();
+    const first=f.panel.captureColors(),saved=structuredClone(first);
+    f.manual([1,2,1]); // multiple displayed occurrences of one site
+    assert.deepEqual(f.panel.tracked().items.map(x=>x.id),['2','3']);
+    f.panel.settingsFields.colorPick.value='#34abef';
+    f.action('应用到选中原子');
+    assert.deepEqual(first,saved,'a previous session snapshot remains immutable');
+    assert.equal(f.colorAt(1),'#34abef');assert.equal(f.colorAt(2),'#34abef');
+    f.clear();assert.deepEqual(f.matches(),[]);
+    assert.equal(f.colorAt(1),'#34abef','selection clear does not clear paint');
+    f.undo();assert.deepEqual(f.matches(),[1,2]);
+    f.manual([1]);const prior=f.history.length;
+    f.action('清除选中原子颜色');
+    assert.equal(f.colorAt(1),undefined);assert.equal(f.colorAt(2),'#34abef');
+    assert.deepEqual(f.matches(),[1]);assert.equal(f.history.length,prior);
+    f.manual([0]);f.action('载入选择集');
+    assert.deepEqual(f.matches(),[1]);
+    f.undo();assert.deepEqual(f.matches(),[0]);
+    f.action('清除全部自定义着色');
+    assert.deepEqual(f.matches(),[0]);assert.equal(f.colorAt(2),undefined);
+});
+
+test('editing bounds and completing a manual computation require explicit selection',async t=>{
+    const f=fixture();
+    t.after(()=>f.panel.dispose());
+    const {property,lower}=f.panel.settingsFields;
+    property.value='coordination';property.change();
+    f.action('计算原子属性');
+    f.manual([0]);
+    await f.finish([1,2,3]);
+    lower.value='2';lower.change();
+    assert.deepEqual(f.matches(),[0]);assert.equal(f.history.length,1);
+    f.action('应用原子选择条件');assert.deepEqual(f.matches(),[1,2]);
+    f.undo();assert.deepEqual(f.matches(),[0]);
+});
+
+test('a late automatic rule cannot reclaim a manual selection or resume on the next frame',async t=>{
+    const f=fixture();
+    t.after(()=>f.panel.dispose());
+    f.start();f.manual([0]);
+    await f.finish([1,2,3]);f.tick();
+    assert.deepEqual(f.matches(),[0]);
+    f.next();
+    assert.equal(f.requests.length,0);
+    assert.equal(f.panel.captureSelection().rule,undefined);
+});
+
+test('only the last adopted rule claims a compatible result already in flight',async t=>{
+    const f=fixture();
+    t.after(()=>f.panel.dispose());
+    f.start();
+    const {lower}=f.panel.settingsFields;
+    assert.equal(f.history.length,1);
+    lower.value='3';lower.change();
+    f.saveRule('Coordination at least three');
+    assert.equal(f.history.length,2);
+    await f.finish([1,2,3]);f.tick();
+    assert.deepEqual(f.matches(),[2]);
+    assert.equal(f.timers.size,0);
+    assert.equal(f.requests.length,0);
+    assert.equal(f.history.length,2,'the worker completion is not a separate user action');
+});
+
+test('undo to a pending rule does not resurrect it over a newer manual choice',async t=>{
+    const f=fixture();
+    t.after(()=>f.panel.dispose());
+    f.start();f.clear();await f.finish([1,2,3]);
+    f.undo();f.manual([0]);f.tick();
+    assert.deepEqual(f.matches(),[0]);
+    assert.equal(f.requests.length,0);
+    assert.equal(f.panel.captureSelection().rule,undefined);
 });
 
 for(const completedFirst of [true,false]) {

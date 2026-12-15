@@ -22,7 +22,7 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
     const settings = el('div','swb-toolbar');
     const coordinate = choices([['auto','自动解缠'],['file','使用文件解缠信息'],['mic','逐帧最小镜像'],['raw','原始坐标']]);
     const assume = input('checkbox');
-    range.append(field('跟踪原子来源',source,'选择集可在「原子选择集与属性着色」中创建，也可只跟踪当前选中的一个原子。'),
+    range.append(field('跟踪原子来源',source,'可直接使用画布或原子表的选择，也可载入已保存的选择集。'),
         field('轨迹起始帧',start),field('轨迹结束帧',end),field('轨迹采样间隔',stride,'隔几帧画一个采样点；始末帧都包含。逐帧解缠仍会检查中间帧。'));
     settings.append(field('轨迹坐标',coordinate,'自动模式优先读取文件提供的解缠坐标。若只能用最小镜像，相邻帧位移应落在最近周期镜像内。'),
         field('确认轨迹原子按顺序对应',assume,'缺少显式原子 ID 的轨迹需要确认原子行顺序一致。'));
@@ -67,8 +67,9 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
     onSubmit(form,calculate);
     for (const control of [colors,follow]) control.addEventListener('change',()=>{syncLegend();onChange?.();});
     let result, customEnd = false, disposed = false, running = false, generation = 0, sourceVersion = 0;
+    const countGroup=group=>group?.count ?? group?.items.length ?? 0;
     const context = resultContext(stale,[source,start,end,stride,coordinate,assume],()=>Boolean(result),
-        ()=>source.value === 'set' ? selection() : frame()?.atoms[selected()]?.id);
+        ()=>source.value === 'set' ? selection(true) : frame()?.atoms[selected()]?.id);
     inspect.addEventListener('change',()=>onChange?.());
     form.addEventListener('input',context.update);
     form.addEventListener('change',context.update);
@@ -85,7 +86,7 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
         const current=frame();
         const requirement=workingCopy ? '迁移路径需要读取原始轨迹。可先返回原始轨迹。' : count<2 ? '需要至少两帧来绘制迁移路径。'
             : source.value==='atom' && !current?.atoms[selected()] ? '先在画布或原子表选中一个原子，再选择帧范围。'
-            : source.value==='set' && !selection()?.items.length ? '请先从原始轨迹帧建立一个选择集。'
+            : source.value==='set' && !countGroup(selection(true)) ? '请先从原始轨迹帧建立一个选择集。'
             : current && !current.explicitIds && !assume.checked ? '这个文件没有显式原子 ID。确认各帧的原子顺序一致后，再勾选顺序对应。' : '';
         if (prerequisites.dataset.caption!==requirement) {
             prerequisites.dataset.caption=requirement;
@@ -108,13 +109,13 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
     }
     async function calculate() {
         if (!compute || running || available()<2 || !original()) return;
-        let group = selection();
+        let group = source.value==='set' ? selection(true) : null;
         if (source.value === 'atom') {
             const current = frame(), index = selected();
             group = current?.atoms[index] && original() ? {items:selectionKeys(current.atoms,[index]),explicit:Boolean(current.explicitIds)} : null;
         }
-        if (!group?.items.length) { status.textContent = '请从原始轨迹帧创建选择集，或在视图里选中一个原子。'; return; }
-        if (group.items.length > 128) { status.textContent = '每次可追踪 128 个原子，请缩小选择范围。'; return; }
+        if (!countGroup(group)) { status.textContent = '请从原始轨迹帧创建选择集，或在视图里选中一个原子。'; return; }
+        if (countGroup(group) > 128) { status.textContent = '每次可追踪 128 个原子，请缩小选择范围。'; return; }
         if (!form.reportValidity()) return;
         const recipe = {start:start.valueAsNumber-1,end:end.valueAsNumber-1,stride:stride.valueAsNumber,
             coordinates:coordinate.value,assumeOrder:assume.checked,items:group.items,explicit:group.explicit};

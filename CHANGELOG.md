@@ -4,6 +4,46 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
+## 2.5.3 · 2026-12-15
+
+### English
+
+#### New features
+
+1. Unified atom selection
+   - The viewport and atom table now use one current selection. In the atom table, apply conditions or drag a histogram range, then refine the same selection by clicking atoms. Clear and undo are still available.
+   - Apply a manual color to the selected atoms from **Display → Manual coloring**. Clearing the selection keeps the colors. Saved fixed sets and per-frame rules are not overwritten by manual picks.
+2. Vacuum compression for figures
+   - Under **Display → Vacuum compression**, enter a positive display thickness smaller than the detected vacuum. 5 Å and 10 Å are shortcuts, not limits; 7.5 Å is valid for a 20 Å gap.
+   - Dashed cell edges and the figure annotation identify the compressed region. Measurement values, the actual cell, atomic coordinates, and structure exports remain unchanged. Ambiguous gaps stay uncompressed.
+
+#### Fixes
+
+1. Selection history and updates
+   - Editing conditions or calculating properties no longer replaces the current selection by itself. A late property result cannot reclaim a selection that was manually edited or cleared.
+   - Periodic images count once per site. Undoing or redoing manual colors preserves the active selection rule.
+2. View and export safeguards
+   - Static figures retain the compression annotation; the display scale bar is hidden while compressed. Turn off compression before making a multi-frame animation.
+
+### 简体中文
+
+#### 新增功能
+
+1. 统一原子选择
+   - 画布与原子表共用当前选择。可以在原子表应用条件或拖选直方图，再用画布点击或表格勾选增减；保留清空和撤销。
+   - 「显示 → 手动着色」直接给当前选中的原子上色；清空选择不会清除颜色，手动改选不会改写已保存的固定选择集或随帧规则。
+2. 真空层压缩显示
+   - 「显示 → 真空压缩」可输入小于实际真空厚度的正值。5 Å 和 10 Å 只是快捷值，例如 20 Å 可显示为 7.5 Å。
+   - 晶胞虚线和图中标注说明压缩位置；测量值、实际晶胞、原子坐标和结构导出保持原样。不能可靠识别真空层时保留原图。
+
+#### 问题修复
+
+1. 选区历史与更新
+   - 编辑条件或计算属性本身不会替换当前选择。手动改选或清空后，迟到的计算结果不再覆盖选择。
+   - 周期镜像按位点去重；撤销或重做手动着色不会作废正在使用的选择规则。
+2. 显示及导出保护
+   - 静态出图保留压缩说明；压缩期间不显示统一比例尺。制作多帧动画前请先关闭压缩。
+
 ## 2.5.2 · 2026-12-15
 
 ### English

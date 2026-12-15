@@ -323,9 +323,38 @@ button:where(:not(.swb-task-option,.swb-swatch,.swb-section-choice,.swb-history-
     flex:1 1 calc(33.33% - 2px); padding-block:5px;
   }
 }
-.swb .swb-inspector-shell[data-tab=display] .swb-task-options .swb-task-option{flex-basis:calc(15.8% - 4px)}
-.swb .swb-inspector-shell[data-tab=display] [data-work-tool=periodic]{flex-grow:1.6;min-width:4.3em}
-html[lang^=en] .swb .swb-inspector-shell[data-tab=display] .swb-task-options .swb-task-option{flex-basis:calc(25% - 4px)}
-@media(max-width:720px){
-  .swb .swb-inspector-shell[data-tab=display] .swb-task-options .swb-task-option{flex-basis:calc(24% - 4px)}
+/* Size each Display shortcut by its localized title. Leave room for the
+   actual form even on short screens and at large text sizes. */
+.swb .swb-inspector-shell[data-tab=display] .swb-task-options .swb-task-option {
+  flex:1 0 max-content; max-width:100%; padding-inline:6px;
 }
+.swb .swb-inspector-shell[data-tab=display] .swb-task-nav {
+  max-height:40%; overflow-y:auto; scrollbar-width:thin;
+}
+.swb .swb-inspector .swb-atom-table .swb-particle-selection { margin-bottom:12px; }
+.swb .swb-inspector .swb-particle-selection > summary { row-gap:3px; }
+.swb .swb-inspector .swb-atom-table .swb-particle-selection .swb-field:has(select),
+.swb .swb-inspector .swb-particle-selection .swb-measure {
+  flex-basis:100%; overflow-wrap:anywhere;
+}
+.swb .swb-inspector .swb-particle-selection form {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch;
+  padding-block-start:10px; border-top:1px solid var(--ui-border);
+}
+.swb .swb-inspector .swb-particle-selection form > :is(.swb-field,[type=submit]) { grid-column:1/-1; }
+.swb .swb-inspector .swb-particle-selection form > button { justify-self:stretch; }
+.swb .swb-inspector .swb-particle-selection button { flex:1 1 auto; }
+.swb .swb-inspector .swb-atom-color-overrides .swb-toolbar {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:8px;
+}
+.swb .swb-inspector .swb-atom-color-overrides .swb-toolbar button { justify-self:stretch; }
+.swb .swb-inspector .swb-atom-color-overrides input[type=color] {
+  width:100%; min-height:36px; padding:3px; cursor:pointer;
+}
+.swb .swb-inspector .swb-vacuum-compression [data-vacuum-status] {
+  padding:8px; color:var(--ui-data); background:var(--ui-data-bg);
+  border-radius:6px; font-variant-numeric:tabular-nums;
+}
+.swb .swb-inspector .swb-vacuum-compression .swb-toolbar { align-items:end; gap:6px; }
+.swb .swb-inspector .swb-vacuum-compression input[type=number] { width:100%; }
+.swb .swb-inspector .swb-vacuum-compression input[aria-invalid=true] { border-color:var(--swb-warning); }

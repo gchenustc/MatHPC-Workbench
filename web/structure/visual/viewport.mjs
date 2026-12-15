@@ -132,7 +132,19 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
     }
     else for (let i = 0; i < (source?.atoms.length ?? 0); i++) yield i;
   }
-  function visitFit(points,include){
+  function visitFit(points,accept){
+    const vacuum=options.vacuumCompression;
+    const include=vacuum ? (point,atom,sampled)=>accept(vacuum.mapPoint(point),atom,sampled) : accept;
+    function includeCell(vertices) {
+      for(const point of vertices)include(point);
+      if(!vacuum)return;
+      // On an oblique cell, a break can project farther than both ends of
+      // the compressed edge. Fit the same mapped vertices used by paint().
+      for(let i=0;i<8;i++)for(const bit of [1,2,4])if(!(i&bit)&&vertices[i|bit]){
+        const parts=vacuum.splitEdge(vertices[i],vertices[i|bit]);
+        for(let j=1;j<parts.length;j++)accept(parts[j].a);
+      }
+    }
     if(points){
       // Explicit local framing (e.g. a coordination shell) excludes the rest of the cell.
       const shell=options.coordination,atoms=new Map();
@@ -160,12 +172,11 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
         else transparentAtoms=true;
       }
       if(showCell&&(!ghost?!grid:!options.primaryCellOnly&&(!grid||options.physicalGrid)&&!image.retainedOnly&&!image.boundaryAtoms))
-        for(const point of corners)include(ghost?add(point,image.delta):point);
+        includeCell(ghost ? corners.map(point=>add(point,image.delta)) : corners);
     }
     if(showCell&&grid&&corners.length){
-      // All projected grid segments are contained by the eight outer vertices.
-      for(let mask=0;mask<8;mask++)include(grid.cell.reduce((point,axis,i)=>
-        add(point,axis.map(c=>c*grid.bounds[i][(mask>>i)&1])),grid.origin??[0,0,0]));
+      includeCell(Array.from({length:8},(_,mask)=>grid.cell.reduce((point,axis,i)=>
+        add(point,axis.map(c=>c*grid.bounds[i][(mask>>i)&1])),grid.origin??[0,0,0])));
     }
     // Visible bonds still span the centers of transparent atoms. Use the same
     // placement as paint() for hidden, repeated and implicit periodic endpoints.
@@ -264,7 +275,7 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
   }
   const snapshot=()=>({frame,corners,selected,marks,showCell,options,...camera()});
   let numberCache;
-  function paint(ctx,w,h,transparent,live,scene=snapshot()) {
+  function paint(ctx,w,h,transparent,live,scene=snapshot(),crop={x:0,y:0,width:w,height:h}) {
     const {frame,corners,selected,marks,showCell,options,orientation,zoom,panX,panY,center,extent}=scene;
     ctx.clearRect(0, 0, w, h);
     const {background, styles, size = 1, bondLabels} = options;
@@ -283,11 +294,15 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
 
     const rotate = ([x,y,z]) => orientation.map(([a,b,c])=>a*x+b*y+c*z);
     const scale = Math.min(w, h) * VIEW_SCALE * zoom;
-    const project = point => {
+    // Coordinates used for matching, measurement and export remain untouched.
+    // All pick/depth geometry is derived from the same display transform.
+    const vacuum=options.vacuumCompression;
+    const projectDisplay = point => {
       const [x, y, z] = rotate(point.map((n, i) => (n - center[i]) / extent));
       const depth = options.projection === 'orthographic' ? 1 : 1 / (1 - clamp(z / 4, -0.7, 0.7));
       return {x:w / 2 + panX + scale * x * depth, y:h / 2 + panY - scale * y * depth, z, depth};
     };
+    const project=vacuum ? point=>projectDisplay(vacuum.mapPoint(point)) : projectDisplay;
     const line = (a, b) => { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); };
     const {images = [], repeatImageBonds = true, mirrorSample, cellStyle = {}} = options;
     const wires=[],mirrorLabels=[];
@@ -310,11 +325,21 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
       });
       const mirror={color:cellStyle.mirrorColor || '#657990',
         dash:Object.hasOwn(dashes,cellStyle.mirrorLine)?dashes[cellStyle.mirrorLine]:[2,4]};
-      const edge=(a,b,style)=>addWire(a,b,style.color,style.dash,r,opacity);
+      const edge=(a,b,style)=>{
+        if (!vacuum) return addWire(a,b,style.color,style.dash,r,opacity);
+        // splitEdge returns display-space endpoints: applying mapPoint here
+        // again would shrink the gap twice. Keep the material portion solid
+        // even when a non-periodic axis would normally be drawn dashed.
+        const parts=vacuum.splitEdge(a,b);
+        const normalDash=parts.some(part=>part.dashed) ? null : style.dash;
+        for(const part of parts)
+          addWire(projectDisplay(part.a),projectDisplay(part.b),style.color,part.dashed?[6,4]:normalDash,r,opacity);
+      };
+      const wirePoint=vacuum ? point=>point : project;
       const grid=options.cellGrid;
       if (grid) {
         const {cell,origin=[0,0,0],bounds}=grid;
-        const position=point=>project(cell.reduce((value,axis,i)=>add(value,axis.map(n=>n*point[i])),origin));
+        const position=point=>wirePoint(cell.reduce((value,axis,i)=>add(value,axis.map(n=>n*point[i])),origin));
         const divisions=cellStyle.divisions!==false;
         const latticeValues=bounds.map(([lo,hi])=>divisions ? Array.from({length:hi-lo+1},(_,i)=>lo+i) : [lo,hi]);
         const containsPrimary=bounds.every(([lo,hi])=>lo<=0 && hi>=1);
@@ -330,7 +355,7 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
           }
         }
       } else if (options.showPrimary!==false) {
-        const projected=corners.map(project);
+        const projected=vacuum?corners:corners.map(project);
         for (let i=0;i<8;i++) for (let axis=0;axis<3;axis++) {
           const bit=1<<axis;
           if (i&bit) continue;
@@ -340,11 +365,11 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
 
       for (const {delta,shift,retainedOnly,boundaryAtoms} of options.primaryCellOnly || grid && !options.physicalGrid ? [] : images) {
         if (retainedOnly || boundaryAtoms) continue;
-        const shifted = corners.map(point => project(add(point, delta)));
+        const shifted = corners.map(point => wirePoint(add(point, delta)));
         for (let i = 0; i < 8; i++) for (const bit of [1, 2, 4]) {
           if (!(i & bit)) edge(shifted[i], shifted[i | bit],mirror);
         }
-        mirrorLabels.push({shift,p:shifted[0]});
+        mirrorLabels.push({shift,p:vacuum?project(shifted[0]):shifted[0]});
       }
     }
     function drawMirrorLabels() {
@@ -362,7 +387,9 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
     if (!numbered) numberCache=undefined;
     else if (numberCache?.atoms!==atoms || numberCache.style!==options.atomNumbers)
       numberCache={atoms,style:options.atomNumbers,lookup:atomNumberLookup(atoms,options.atomNumbers)};
-    const notes=options.notes||[],pending=live?options.pendingNotes||[]:[];
+    // A single scale bar cannot describe a piecewise-compressed image.
+    const notes=vacuum ? (options.notes||[]).filter(item=>item.kind!=='scale') : options.notes||[];
+    const pending=live?options.pendingNotes||[]:[];
     const targets=notes.length||pending.length?noteTargets(notes,pending,atoms):null;
     let useDepth=false, compositedBase=false;
     const addFace=(points,color,opacity)=>{
@@ -1213,6 +1240,21 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
     }
     if(targets)paintNotes(ctx,{items:notes,preview:pending,targets,w,h,project,pxPerUnit:scale/extent,
       unitName:options.units,angstrom:options.angstrom,live,projection:options.projection});
+    if (vacuum) {
+      const length=n=>Number(n.toPrecision(5));
+      const caption='Vacuum '+length(vacuum.original)+' Å → '+length(vacuum.target)+' Å (display only)';
+      ctx.save();
+      ctx.globalAlpha=1;ctx.font='600 12px system-ui';ctx.textAlign='right';ctx.textBaseline='alphabetic';
+      const measured=ctx.measureText(caption).width || caption.length*7;
+      const size=Math.min(12,Math.max(1,(crop.width-16)*12/measured),Math.max(1,crop.height*.22));
+      const width=measured*size/12,right=crop.x+crop.width-6,bottom=crop.y+crop.height-5;
+      ctx.font='600 '+size+'px system-ui';
+      ctx.fillStyle=light?'rgba(255,255,255,.9)':'rgba(12,21,34,.9)';
+      ctx.fillRect(right-width-4,bottom-size-5,width+8,size+6);
+      ctx.fillStyle=light?'#25374a':'#dbeafe';
+      ctx.fillText(caption,right,bottom-2);
+      ctx.restore();
+    }
     if (!atoms.length) {
       ctx.fillStyle = '#bccbdf'; ctx.font = '14px system-ui'; ctx.textAlign = 'center';
       ctx.fillText(frame ? '此帧没有原子' : '暂无可显示的结构', w / 2, h / 2); ctx.textAlign = 'start';
@@ -1402,6 +1444,8 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
       const state=snapshot(),w=canvas.clientWidth,h=canvas.clientHeight;
       return {frame,settings:options,w,h,
         draw(output,{source=state.frame,settings=state.options,axis=1,angle=0,magnification=1,transparent=false,clean=false,contain=false}={}){
+          if(source!==state.frame && (state.options.vacuumCompression || settings.vacuumCompression))
+            throw Error('制作动画前请先关闭真空压缩。');
           const {width,height}=output;
           const {crop,valid}=imageCaptureGeometry(w,h,1,{width,height});
           const target=output.getContext('2d');
@@ -1415,7 +1459,7 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
             target.setTransform(sx,0,0,sy,contain?0:-crop.x*sx,contain?0:-crop.y*sy);
             paint(target,cw,ch,transparent,false,{...state,frame:source,corners:cellCorners(source),options:settings,
               orientation:angle?compose(rotation(IDENTITY[axis],angle),state.orientation):state.orientation,
-              zoom:clamp(state.zoom*magnification,.05,100)*fitZoom,selected:clean?-1:state.selected,marks:clean?[]:state.marks});
+              zoom:clamp(state.zoom*magnification,.05,100)*fitZoom,selected:clean?-1:state.selected,marks:clean?[]:state.marks},contain?undefined:crop);
           }finally{target.restore();}
         }};
     },
@@ -1427,7 +1471,7 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
       }
       if (format==='svg' || format==='pdf') {
         const vector=createVectorContext({width,height,crop},ctx,format==='pdf' ? 16*1024*1024 : undefined);
-        paint(vector,w,h,transparent && format==='svg',false);
+        paint(vector,w,h,transparent && format==='svg',false,snapshot(),crop);
         return new Blob([vector.finish()],{type:'image/svg+xml;charset=utf-8'});
       }
       const output = canvas.ownerDocument.createElement('canvas');
@@ -1436,7 +1480,7 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
       if (!target) throw new Error('无法创建图片画布。');
       const sx=width/crop.width,sy=height/crop.height;
       target.setTransform(sx,0,0,sy,-crop.x*sx,-crop.y*sy);
-      paint(target, w, h, transparent, false);
+      paint(target, w, h, transparent, false,snapshot(),crop);
       if (format === 'tiff') return new Blob([encodeTiff(target.getImageData(0,0,width,height), transparent)], {type:'image/tiff'});
       return new Promise((resolve, reject) => output.toBlob(blob => blob ? resolve(blob) : reject(new Error('无法编码 PNG。')), 'image/png'));
     },
@@ -1458,7 +1502,10 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
         if(lastFit?.points)lastFit=undefined;
         frame=value; corners=cellCorners(frame);
       }
-      selected = index; marks = measured; options = settings; schedule();
+      const previous=options.vacuumCompression, next=settings.vacuumCompression;
+      selected = index; marks = measured; options = settings;
+      if ((previous || next) && previous!==next && frame) fit();
+      else schedule();
     },
     fit, camera, setCamera, captureRelativeView, applyRelativeView,
     lookAlong([x, y, z]) {
@@ -1481,7 +1528,7 @@ export function mountViewport(canvas, {onPlace,onPick,onBondPick,onImagePick,onP
       if (!axis || !Number.isFinite(angle)) return;
       orientation=compose(rotation(axis,angle),orientation);schedule();
     },
-    centerOn(point) { center = [...point]; panX = panY = 0; schedule(); },
+    centerOn(point) { center = options.vacuumCompression?.mapPoint(point) ?? [...point]; panX = panY = 0; schedule(); },
     reset() { orientation=initialOrientation();fit(); },
     zoom: updateZoom,
     showCell(value) { showCell = value; schedule(); },

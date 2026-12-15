@@ -30,8 +30,10 @@ module.exports=async({cdp,wait,assert,click,button,set})=>{
  const pickTab=label=>call(name=>[...document.querySelectorAll('.swb [role=tab]')].find(n=>n.textContent.trim()===name).click(),label);
  const status=()=>cdp.eval('document.querySelector(".swb-particle-selection [role=status]").textContent');
  const select=async()=>{
-   await click('.swb-section-choice[data-section=structure]');
-   await click('[data-work-tool=selection]');
+   await pickTab('原子表');
+   if(!await call(()=>document.querySelector('.swb-particle-selection').open))
+     await click('.swb-particle-selection > summary');
+   await wait('selection controls','document.querySelector(".swb-particle-selection[open] input")?.offsetWidth');
  };
  const save=async(name,mode='fixed')=>{
    await set('选择集名称',name);
@@ -43,12 +45,17 @@ module.exports=async({cdp,wait,assert,click,button,set})=>{
    await pickTab('原子表');
    await wait('rows','document.querySelectorAll(".swb-atom-table input[data-atom-check]").length===3');
    await click('.swb-atom-table input[data-atom-check="'+index+'"]');
-   await pickTab('分析');
    await select();
-   await button('使用画布或原子表选中的原子');
+   assert.equal(await call(()=>[...document.querySelectorAll('.swb-particle-selection button')]
+     .some(b=>b.textContent.trim()==='使用画布或原子表选中的原子')),false);
    await save(name);
+   const record=await call(name=>JSON.parse(localStorage.getItem('rdt.particle-sets.v1:synthetic-fixed-groups'))
+     .find(group=>group.name===name),name);
+   assert.equal(record.explicit,name==='x4-ids');
+   assert.deepEqual(record.items,[{index,id:String(index+1),element:'O'}]);
  };
  const history=async()=>{
+   await pickTab('分析');
    await click('.swb-section-choice[data-section=motion]');
    await click('[data-work-tool=atom-history]');
    await wait('history page','document.querySelector(".swb-lammps-properties[open]")');
@@ -85,6 +92,7 @@ module.exports=async({cdp,wait,assert,click,button,set})=>{
    await frame(1);
    assert.match(await status(),/匹配 0 个原子.*显式原子 ID/);
    await set('选择元素','O');
+   await button('应用原子选择条件');
    await save('both-O','rule');
    await frame(4);
    assert.match(await status(),/匹配 2 个原子.*随帧筛选/);

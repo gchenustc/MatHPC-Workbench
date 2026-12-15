@@ -13,7 +13,7 @@
 ## 维护者：让首页、说明和程序包对应同一版
 
 1. 以同一提交和正式版本号准备发布。用 `vX.Y.Z` 标记该提交；`VERSION`、运行版本及包名用 `X.Y.Z`。仅推送到主分支不会创建正式 Release，草稿和预发布也不会触发正式版更新。
-2. 每次推送正式改动时，同步源码、[更新日志](../CHANGELOG.md)和 Release。把本版双语说明写在日志顶部，以版本和日期为标题，不另建按版本拆分的说明页。将该标题下、上一版标题前的正文用于 **Release 正文**。按 README 的顺序先写「新增功能」，再写「问题修复」，每节两个分类，中英同序。下面演示 README 的标题层级；日志按语言分节，在每节下将分类编号。只改 README、提交说明或标题不会填充更新预览。
+2. 每次推送正式改动时，同步源码、[更新日志](../CHANGELOG.md)和 Release。把本版双语说明写在日志顶部，以版本和日期为标题，不另建按版本拆分的说明页。将该标题下、上一版标题前的正文用于 **Release 正文**。日志按语言分节，先写「新增功能」，再写「问题修复」，每节两个分类、中英同序。README 只链接更新日志，不重复列改动。只改 README、提交说明或标题不会填充更新预览。
 3. 从该提交构建并测试 `MatHPC-Workbench-X.Y.Z-Windows-x64.zip` 和 `MatHPC-Workbench-X.Y.Z-Windows-x64-Setup.exe`。为每个包附上同名加 `.sha256` 的文件，单行写 64 位十六进制摘要、两个空格和完整文件名。核对附件、版本、校验值和说明后，一并发布为正式版。**在正式版和附件可用之前，不提前改公开首页的版本号或下载链接。** 发布时同步更新首页并核对两个下载入口。
 
 ### 双语正文示例
@@ -21,43 +21,39 @@
 下面仅演示写法，不是发布公告。
 
 ```markdown
-# 简体中文
-## 新增功能
-### 结构、轨迹与收敛分析
-#### 结构测量
-固定一次测量后可继续选点，同时对照多个结果。
+## X.Y.Z · YYYY-MM-DD
 
-### 文件、项目与桌面更新
-#### 先看更新内容
-在「设置 → 关于」阅读说明，再决定是否下载并安装。
+### English
 
-## 问题修复
-### 结构文件与计算结果
-#### 固定选择集
-LAMMPS 原子属性历史无法核对任何组成员时清空编号。请在带显式 ID 的帧重新选择。
+#### New features
 
-### 桌面会话、导出与作业
-#### 恢复会话
-恢复后旧导出确认失效，请核对当前结构再导出。
+1. Structure, trajectories and convergence
+   - Describe a concrete change and when to use it.
+2. Files, projects and desktop updates
+   - Describe a concrete change and when to use it.
 
-# English
-## New features
-### Structure, trajectories and convergence
-#### Structure measurements
-Pin one measurement and keep picking points to compare multiple results.
+#### Fixes
 
-### Files, projects and desktop updates
-#### Preview release notes
-In Settings → About, read the changes before deciding whether to install.
+1. Structure files and scientific results
+   - Describe what was wrong and how it now behaves.
+2. Desktop sessions, exports and jobs
+   - Describe what was wrong and how it now behaves.
 
-## Fixes
-### Structure files and scientific results
-#### Fixed selections
-LAMMPS atom history clears the ID field when no group members can be verified. Reselect on a frame with explicit IDs.
+### 简体中文
 
-### Desktop sessions, exports and jobs
-#### Restored sessions
-Restoring a session invalidates pending export confirmations. Review the current structure before exporting.
+#### 新增功能
+
+1. 结构、轨迹与收敛分析
+   - 写明具体改动和适用情形。
+2. 文件、项目与桌面更新
+   - 写明具体改动和适用情形。
+
+#### 问题修复
+
+1. 结构文件与计算结果
+   - 写明原有问题和修复后的行为。
+2. 桌面会话、导出与作业
+   - 写明原有问题和修复后的行为。
 ```
 
 ## English
@@ -75,5 +71,5 @@ Restoring a session invalidates pending export confirmations. Review the current
 ### Maintainers: publish one consistent version
 
 1. Use one release commit. Tag it `vX.Y.Z`; use `X.Y.Z` in `VERSION`, the running app and package names. Pushing to the main branch does not create a stable release. Drafts and prereleases are excluded from stable update checks.
-2. With each release push, update the code, [changelog](../CHANGELOG.md) and Release together. Add one dated bilingual entry at the top of the changelog, not a separate file per version. Use the text between that version heading and the previous one as the **Release description**. Follow the README order: New features first, then Fixes, each with two categories in the same order in both languages. The example above shows the README heading levels. In the changelog, group by language and number the categories. Editing only a README, commit message or title will not populate the preview.
+2. With each release push, update the code, [changelog](../CHANGELOG.md) and Release together. Add one dated bilingual entry at the top of the changelog, not a separate file per version. Use the text between that version heading and the previous one as the **Release description**. Within the changelog, group by language and list New features before Fixes, with two numbered categories in the same order in both languages. The README links to the changelog rather than repeating the changes. Editing only a README, commit message or title will not populate the preview.
 3. Build and test `MatHPC-Workbench-X.Y.Z-Windows-x64.zip` and `MatHPC-Workbench-X.Y.Z-Windows-x64-Setup.exe` from that commit. For each package, append `.sha256` to its name for the checksum file. Write one line containing the 64-digit hexadecimal digest, two spaces and the full filename. Verify both assets, their versions, checksums and notes, then publish them together as one stable release. **Do not announce a new version or change download links on the public homepage before the release and assets are available.** Update the homepage as part of the release and check both download links.

@@ -69,30 +69,31 @@ test('offline lessons ship the synthetic inputs exercised by the analysis tests'
     for(const [path,text] of Object.entries(inputs))assert.equal(normalize(read('docs/examples/'+path)),normalize(text),path);
 });
 
-test('README changelogs separate features and fixes, with two categories and concrete entries',()=>{
-    const headings=[[/^New features$/i,/^Fixes$/i],[/^(?:新功能|新增功能)$/u,/^(?:修复|问题修复)$/u]];
-    for(const [i,file] of start.entries()){
-        const doc=read(file), sections=doc.split(/^## +/m).slice(1);
-        const order=headings[i].map(label=>{
-            const found=sections.filter(section=>label.test(section.split('\n',1)[0].trim()));
-            assert.equal(found.length,1,file+' must have one section for '+label);
-            const section=found[0], groups=section.split(/^### +/m).slice(1);
-            assert.equal(groups.length,2,file+' needs two categories under '+label);
-            for(const group of groups){
-                const entries=group.split(/^#### +/m).slice(1);
-                assert.ok(entries.length,file+' needs concrete entries in '+group.split('\n',1)[0]);
-                for(const entry of entries){
-                    const [title,...description]=entry.split('\n');
-                    assert.ok(title.trim()&&description.join('\n').trim(),file+' has an incomplete change entry');
-                }
-            }
-            return sections.indexOf(section);
-        });
-        assert.ok(order[0]<order[1],file+' should show new features before fixes');
-        const releaseLink='/releases/tag/v'+published;
-        assert.ok(doc.includes(releaseLink),file+' should retain a link to the actual public release');
-        assert.ok(doc.includes(published),file+' should show the formal public version');
+test('README links to CHANGELOG instead of repeating release changes',()=>{
+    const heading=read('CHANGELOG.md').match(/^## (\d+\.\d+\.\d+) · (\d{4}-\d{2}-\d{2})$/m);
+    assert.ok(heading,'Missing dated release');
+    const anchor=heading[1].replaceAll('.','')+'--'+heading[2];
+    for(const file of start){
+        const doc=read(file);
+        assert.doesNotMatch(doc,/^#{1,6}\s+(?:new features|fixes|新增功能|新功能|问题修复|修复)\s*$/imu,file+' repeats release notes');
+        assert.ok(doc.includes('(CHANGELOG.md#'+anchor+')'),file+' should link to the release notes');
+        assert.ok(doc.includes('/releases/tag/v'+published),file+' should retain a link to the actual public release');
         assert.doesNotMatch(doc,/^#{1,3}.*(?:Source version|源码版本|公开下载版本)/imu,file+' should not promote separate version badges');
+    }
+});
+
+test('CHANGELOG keeps bilingual new features and fixes in two categories each',()=>{
+    const entry=read('CHANGELOG.md').split(/^## /m)[1];
+    const languages=entry.split(/^### /m).slice(1);
+    for(const [i,language] of languages.entries()){
+        const expected=i===0?['New features','Fixes']:['新增功能','问题修复'];
+        const blocks=language.split(/^#### /m).slice(1);
+        assert.deepEqual(blocks.map(block=>block.split('\n',1)[0]),expected);
+        for(const block of blocks){
+            const groups=block.split(/^[12]\. /m).slice(1);
+            assert.equal(groups.length,2);
+            for(const group of groups)assert.match(group,/^ {2,}- \S/m);
+        }
     }
 });
 

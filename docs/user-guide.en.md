@@ -31,19 +31,19 @@ Start tasks 1–5 in the structure workbench. Tasks 2 and 3 require local export
 
 ## Installation and updates
 
-[Ten workflows](#workflows-250) · [Check for updates in the app](#updates-240) · [What changed](../CHANGELOG.md#252--2026-12-15)
+[Ten workflows](#workflows-250) · [Check for updates in the app](#updates-240) · [What changed](../CHANGELOG.md#253--2026-12-15)
 
-Download the Windows package and matching `.sha256` file from the [2.5.2 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.2). A source archive is not an installer.
+Download the Windows package and matching `.sha256` file from the [2.5.3 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.3). A source archive is not an installer.
 
 | Choose | Requirements | Start and remove |
 | --- | --- | --- |
-| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.2/MatHPC-Workbench-2.5.2-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.2/MatHPC-Workbench-2.5.2-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
-| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.2/MatHPC-Workbench-2.5.2-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.2/MatHPC-Workbench-2.5.2-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
+| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.3/MatHPC-Workbench-2.5.3-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.3/MatHPC-Workbench-2.5.3-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
+| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.3/MatHPC-Workbench-2.5.3-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.3/MatHPC-Workbench-2.5.3-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
 
-**Verify the download.** Place the package and its matching `.sha256` side by side. In PowerShell, open that folder and run the commands below. For the portable package use `MatHPC-Workbench-2.5.2-Windows-x64.zip` on line 1. A result of `True` means that the bytes match the published checksum. Stop if they differ. The installer has no Authenticode signature.
+**Verify the download.** Place the package and its matching `.sha256` side by side. In PowerShell, open that folder and run the commands below. For the portable package use `MatHPC-Workbench-2.5.3-Windows-x64.zip` on line 1. A result of `True` means that the bytes match the published checksum. Stop if they differ. The installer has no Authenticode signature.
 
 ```powershell
-$file = 'MatHPC-Workbench-2.5.2-Windows-x64-Setup.exe'
+$file = 'MatHPC-Workbench-2.5.3-Windows-x64-Setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
@@ -498,6 +498,15 @@ If a trajectory opens before any frame has been indexed, the first complete fram
 6. The **Element legend** in the toolbar above the canvas shows element colors and counts. Click the heading to collapse or expand it, and scroll horizontally when the list exceeds the available space. It stays available when the side tools are collapsed.
 7. Resize the window without reopening the structure. At 960 × 700 the five tool tabs sit beside the canvas. At smaller widths use **Go to structure tools** to open the floating inspector, then **Back to structure view** or Escape to return.
 
+**Shorten vacuum in an illustration (unreleased)**
+
+1. View the slab from the side. Under **Display → Vacuum compression**, check the detected axis and actual gap, then select **Enable vacuum compression**. It is off by default.
+2. Enter any positive value smaller than the actual gap in **Displayed vacuum (Å)**. **5 Å and 10 Å are shortcuts only.** For example, a cell height of 25 Å normal to the slab, with 5 Å between the outermost atomic layers, leaves a 20 Å gap. Enter `7.5` to show 5 Å of material and 7.5 Å of vacuum, a displayed height of 12.5 Å. Dashed cell edges mark the compressed region.
+3. Detection requires units in Å and a known cell with either full periodicity or just the slab normal open. The estimate uses atom centers projected onto the face normal, not atomic radii or the sloping edge length of a skew cell. It uses the largest periodic gap or adds the two margins on a nonperiodic axis.
+4. Only a single clear gap of at least about 8 Å qualifies. The view stays uncompressed if the next gap on that axis is at least half as large, if a secondary or transverse gap exceeds 6 Å, during a structure edit preview, or if the requested thickness is out of range.
+
+Compression affects only the viewport and still images. A caption in the lower right shows the actual and displayed thicknesses. The scale bar is temporarily hidden. Do not measure across the dashed region on the image. Measurements, analyses and exported structures use the original cell and coordinates. Turn compression off before making a movie. To change the actual gap, use the [slab builder](#modeling).
+
 ![Trajectory tools in a narrow window](images/223-studio-narrow-en.png)
 
 ![Structure workbench in a 960 × 700 window](images/175-compact-workbench-en.png)
@@ -516,7 +525,12 @@ To change the size of text and controls, choose **Settings → Appearance & lang
 ### 2.3 Atom and element appearance, material, and lighting
 
 1. In **Display → Atom**, set the overall scale or choose an element and set its size. Expand **Element color** to see the palette and both RGB and HSL. Changing either set of values or picking a color updates the other controls and the structure.
-2. Under **Display → Atom**, set the overall opacity. It starts at 100%. Use **Selected atoms**, **Current element**, or **Atom table filter results** to apply a separate value to the matching atoms. **Use overall setting** clears those overrides. Apply or clear selected-atom color overrides in the same section.
+2. Under **Display → Atom**, set the overall opacity. It starts at 100%. Use **Selected atoms**, **Current element**, or **Atom table filter results** to apply a separate value to the matching atoms. **Use overall setting** clears those overrides.
+
+   **Manual colors (unreleased).** Select atoms in the [atom table or viewport](#selection). Go to **Display → Manual colors**, set **Custom atom color**, then choose **Apply to selected atoms**. To color just two oxygen atoms, for example, check those two rows instead of changing the element color. Checkboxes for restoring hidden or deleted rows do not select atoms for coloring.
+
+   Clearing the selection keeps the colors. Reselect those atoms and choose **Clear colors for selected atoms** to remove just those overrides. **Clear all custom colors** removes every manual override. Property coloring still applies if enabled.
+
    Open **Display → Markers** to toggle the constraint rings and set their color and width. Fully and partly fixed atoms have yellow rings by default. Opaque foreground atoms hide the parts of rings they cover. Periodic images and image exports use the same rule.
    Under **Markers → Fixed-layer immersion**, enable **Show immersed fixed atoms**. A valid cell and at least one confirmed periodic axis are required. The surface runs parallel to the other two lattice vectors. Auto uses the nonperiodic axis of a two-dimensional periodic slab, or c for other cells. The liquid surface rises above the highest upper edge of the atoms included in immersion. Translucent liquid fills the space below.
    Choose **Turquoise water**, **Ice-blue gel**, **Amber resin**, or **Lavender gel**, then adjust **Liquid color** and **Immersed atom color** independently. By default the tint applies to fully fixed atoms. Enable **Tint partly fixed atoms** to include them in the tint and the automatic liquid level. Mobile atoms at the same height keep their colors. Visible periodic images inherit the tint, including outside-cell endpoints drawn by periodic bonds. PNG and TIFF use the current appearance. Structure exports write coordinates and constraints according to the chosen format.
@@ -618,7 +632,7 @@ When multiple workbench windows are open, saving or deleting a style updates the
 ### 2.6 Atom table, element groups, Shift selection, and constraints
 
 1. Select **Atom table** beside **Display**. If the sidebar is collapsed, choose **Expand tools** first.
-2. Expand element groups and use group or per-atom checks to sync with the viewport.
+2. Expand an element group to check the whole group or individual rows. **Unreleased:** The table and viewport share one current selection. A plain click on an atom replaces the selection. Shift-click atoms or toggle checkboxes to adjust it. For rules, expand **Atom sets and property coloring** at the top of the table. See [§3.3](#attributes).
 3. Switch between picking and box selection in the viewport toolbar. Hold Shift to add or toggle selection. A picked atom shows Cartesian coordinates and, with a valid cell, fractional coordinates below the canvas. Select **Pick** or **Box select** to exit a geometry preview and resume picking. Dashed cyan rings mark visible copies of the same site that are not selected, such as periodic images or supercell atoms traced to that site. These rings do not increase the selection count. To include the copies in the selection, see step 9.
 4. Use **Hide** in the status bar or press Delete on the canvas to hide selected atoms and bonds. They disappear from the canvas and image exports. The atoms remain in structure files.
 5. In the **Atom actions** column, use **Delete** to remove an atom from the working copy and subsequent structure exports. The deleted row stays in its original group position. Use **Restore** on a deleted or hidden row to reverse its action.
@@ -653,7 +667,7 @@ When multiple workbench windows are open, saving or deleting a style updates the
 3. When editing the cell, choose whether to preserve Cartesian or fractional positions. Preview the cell edit or periodic wrapping in the canvas. If the preview fails to render, the edit cannot be applied and the working copy stays unchanged. Canceling restores selected bonds, including image bonds, that still exist and are visible. Applying an edit does not reselect a deleted bond.
    **Preview periodic wrapping** translates atoms by whole lattice vectors along confirmed periodic axes. On a periodic a axis, fractional 1.12 becomes 0.12. Applying updates the working copy and structure exports. The display wrap option affects the viewport.
 4. Use **Undo** and **Redo** above the canvas, or press **Ctrl+Z** and **Ctrl+Y** (also **Ctrl+Shift+Z**). Camera gestures, appearance, bond cutoffs, visibility and structure edits share one history. Open **Operation history** to scroll through steps and select one while keeping the canvas in view. Camera drags count as one step and consecutive wheel events are grouped. Ctrl+Z closes a pending preview.
-   Picking or box-selecting atoms, periodic images, or bonds and changing the active atom selection set also count as history steps. If you accidentally clear the viewport selection, press **Ctrl+Z** to reselect those objects.
+   Point selection, box selection and clearing the selection are undoable. If you clear the selection by mistake, press **Ctrl+Z** to reselect those objects.
    **Operation history** labels steps as **Selection**, **Display**, **Structure**, or **View**. Jumping to a step restores the canvas, atom table, bonds and selection together. You can redo the steps you skipped.
 
    **Recover a selection after changing the display.** Under **Display → Periodic images and supercell**, choose **Show surrounding cells** and pick an image visible only in the neighboring cells. Click **Show surrounding cells** again to hide them. The image disappears and is deselected. **Undo** brings back both the image and its selection. **Redo** clears that selection again. The same rule applies when filtering or narrowing the display range hides an atom, image or bond. Manually widening a filter does not reselect objects. Returning to an earlier display step does not bring back measurement points that you cleared or discarded by changing measurement mode.
@@ -879,7 +893,7 @@ Open **Analysis** and use **Choose analysis by purpose** to jump to a group. Che
 
 | Question | Group | Tools |
 | --- | --- | --- |
-| What is the geometry, local coordination or symmetry of this frame? | Inspect the current structure | Atom sets and colors, planes and layers, coordination analysis, space group and standard cell |
+| What is the geometry, local coordination or symmetry of this frame? | Inspect the current structure | Planes and layers, coordination analysis, space group and standard cell. For selection criteria, see the [atom table](#attributes). |
 | Where did atoms move, how fast did they diffuse, or when did a change occur? | Motion, diffusion and events | Migration paths, MSD and diffusion, trajectory events, LAMMPS per-atom history |
 | How are neighbors and hydrogen bonds distributed? What do the electronic results show? | Coordination, hydrogen bonds and electronic structure | RDF, hydrogen bonds, imported electronic results |
 | What differs between two frames, structures or cases? | Compare structures and trajectories | Side-by-side, overlay and working-copy comparison |
@@ -945,16 +959,13 @@ Coordination statistics include center atoms with zero selected neighbors. The n
 
 ### 3.3 Atom sets, property colors, and migration paths
 
-1. Build a set from elements, atoms, or rules in Analysis and save it for other frames. Fixed sets and assigned colors on the original trajectory do not match explicit IDs to temporary row numbers. Saved filters can still be evaluated on each frame. In LAMMPS property history, choosing a fixed group with no verifiable IDs clears the ID field. Select them again on a frame with stable IDs.
-   Pick a primary atom or a periodic image on the canvas, then choose **Advanced settings → Add Current Atom** or **Remove Current Atom**. Blue rings mark all visible images of each site in the active set. Virtual images count once per site. Copies in a physical supercell are added or removed together.
-2. Choose displacement, coordination, force, or moment and check property availability and color scale.
-3. Apply the set to migration paths, choose a range within one run, set the stride and highlight an atom. Minimum-image unwrapping still reads every frame.
-4. A canceled read can preserve the previous result.
-5. Export path DAT with original step IDs.
+**Unreleased: select by condition.** Expand **Atom sets and property coloring** at the top of **Atom table**. Applying a rule selects the matches in both the [table and viewport](#selection). Periodic images share one atom row. Physical supercell copies have separate rows. A dashed ring is a hint, not a selection.
 
-[Screenshot 28](images/28-attribute-colors-en.png)
-
-![Blue selection-set rings on a primary atom and its visible periodic image](images/163-selection-periodic-copies-en.png)
+1. Enter `Li` under **Select elements**. Editing the element, layer or range leaves the selection unchanged. Choose **Apply selection criteria** to replace the selection with the matches. No matches leave it empty. Use **Clear current selection** to deselect.
+2. For displacement or coordination, set the reference frame or cutoff and choose **Calculate atomic properties**. This updates the values and property colors without selecting atoms. Drag across the histogram, or enter a range and apply the criteria. Before comparing frames, check that the property exists and whether the color scale is locked.
+3. Give the set a name, choose a save mode and click **Save selection set**. **Keep these atom IDs** saves the current members. **Save filter criteria** reruns the rule on each frame. Changing the selection manually pauses this filtering without editing any saved set or rule. Choose the rule and click **Load selection set** to resume.
+4. On the original trajectory, fixed groups and manual colors do not treat explicit file IDs as temporary row numbers. If LAMMPS property history cannot verify a fixed group’s IDs, it clears the ID field. Select the atoms again on a frame with stable IDs.
+5. For migration paths, choose the frame range within one run, stride and highlighted atoms. Minimum-image unwrapping still reads every frame. You can cancel a read. Exported path DAT retains the original step numbers.
 
 ![Atom sets, property colors, and migration paths, figure 2](images/29-paths-en.png)
 

@@ -3,6 +3,12 @@
 // two add IDs 3,2,1, triggering sorting by the actual LAMMPS parser.
 module.exports=async({cdp,wait,assert,click,button,set})=>{
  const call=(fn,...args)=>cdp.eval('('+fn+')(...'+JSON.stringify(args)+')');
+ const selection=async()=>{
+   await call(()=>[...document.querySelectorAll('.swb [role=tab]')].find(n=>n.textContent.trim()==='原子表').click());
+   if(!await call(()=>document.querySelector('.swb-particle-selection').open))
+     await click('.swb-particle-selection > summary');
+   await wait('selection controls','document.querySelector(".swb-particle-selection[open] input")?.offsetWidth');
+ };
  await call(async()=>{
    const {mountWorkbench}=await import('/structure/workbench.mjs');
    const host=document.createElement('div');document.querySelector('#app').replaceChildren(host);
@@ -48,8 +54,7 @@ module.exports=async({cdp,wait,assert,click,button,set})=>{
    await wait('event DAT','fixture.idProbe.exports.length===1');
    const events=await cdp.eval('fixture.idProbe.exports[0]');
    assert.deepEqual(events.trim().split('\n').slice(2).map(row=>Number(row.split('\t')[3])),[3,3]);
-   await click('.swb-section-choice[data-section=structure]');
-   await click('[data-work-tool=selection]');
+   await selection();
    await set('选择元素','O');
    await button('应用原子选择条件');
    await button('将选择集用于轨迹线');
@@ -65,8 +70,7 @@ module.exports=async({cdp,wait,assert,click,button,set})=>{
    await wait('path DAT','fixture.idProbe.exports.length===2');
    const paths=await cdp.eval('fixture.idProbe.exports[1]');
    assert.deepEqual(paths.trim().split('\n').slice(3).map(row=>Number(row.split('\t')[4])),[4,0,4,0]);
-   await click('.swb-section-choice[data-section=structure]');
-   await click('[data-work-tool=selection]');
+   await selection();
    await set('原子属性','displacement');
    await set('位移参考帧',4);
    await call(()=>fixture.idProbe.check(document.querySelector('.swb-particle-selection'),'确认参考帧原子顺序一致'));

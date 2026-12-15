@@ -1,6 +1,6 @@
 import {matchSelection,selectionKeys} from './particle-analysis.mjs';
 import {crystalLayer,wrapPeriodic} from './geometry-edit.mjs';
-import {advancedControls,cardStatus} from './panel-controls.mjs';
+import {cardStatus} from './panel-controls.mjs';
 import {researchUI} from './research-ui.mjs';
 
 export function valueColor(fraction) {
@@ -11,16 +11,16 @@ export function valueColor(fraction) {
     return '#'+palette[i].map((n,j)=>Math.round(n+(palette[i+1][j]-n)*blend).toString(16).padStart(2,'0')).join('');
 }
 
-export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,help,frame,ordinal,available,layer,picked,sourceFamily,original,
-    sessionKey,fingerprint,sourceFormat,compute,cancel,onChange,onSelectionHistory,onTrace}) {
+export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,help,frame,ordinal,available,layer,picked,original,
+    sessionKey,fingerprint,sourceFormat,compute,cancel,onChange,getSelection,replaceSelection,onTrace}) {
     const win = doc.defaultView;
     const panel = el('details','swb-particle-selection');
     const title = el('summary','','原子选择集与属性着色');
     const badge = cardStatus(title,el);
     const {tr}=researchUI(doc);
     help.add(title,()=>tr(
-        '按元素、当前晶层和数值筛选原子，保存选择集后可用于跟踪轨迹。如需按配位数或位移筛选，先计算属性，再在直方图上拖选范围。蓝圈标记选择集，一个位点的周期镜像只计一次。',
-        'Filter atoms by element, layer or value and save the selection for tracking. For coordination or displacement, calculate properties before dragging a histogram range. Blue rings mark selected sites. Periodic images count only once.'));
+        '条件筛选和拖选直方图会替换画布与原子表的当前选择。手动改选会暂停随帧筛选，不会改写已保存的选择集。周期镜像只计一次。',
+        'Filters and histogram drags replace the current canvas and table selection. Manual changes pause live rules without changing saved sets. Periodic images count only once.'));
     const elements = input('text',{placeholder:'全部元素，例如 Li, O',maxLength:120});
     const onlyLayer = input('checkbox');
     const property=choices([['none','元素与晶层'],['displacement','相对参考帧位移'],['coordination','局部配位数'],
@@ -46,15 +46,13 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
     const coord = el('div','swb-toolbar');
     coord.append(field('着色配位截断',cutoff,'最大邻居距离，使用当前结构长度单位。周期镜像也计入配位。'),field('配位邻居元素',neighbor));
     const computeButton = button('计算原子属性',computeProperty,'swb-primary');
-    const apply = button('应用原子选择条件',select);
-    const add = button('加入当前原子',()=>changePicked(true));
-    const remove = button('移出当前原子',()=>changePicked(false));
-    help.add(add,'可点原胞原子或胞外镜像。周期镜像共享一个选择位点，超胞中的同源原子也一并加入。');
-    help.add(remove,'移出当前位点及同源超胞原子，也会清除其显示镜像的蓝圈。');
+    const apply = button('应用原子选择条件',()=>select());
     const clear = button('清空当前选择',() => {
-        if (!rule && !working) return;
-        onSelectionHistory?.(captureSelection(),'清空当前选择集');
-        rule = working = appliedCriteria = undefined; activeRevision++; changed();
+        if (!rule && !working && !live().size) return;
+        const before=captureSelection();
+        if (replaceSelection([],'清空当前选择集',before)===null) return;
+        rule=working=appliedCriteria=undefined;
+        changed();
     });
     const action = el('div','swb-toolbar');
     const stop = button('取消属性计算',() => {
@@ -64,19 +62,20 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         void cancel?.().catch(()=>{});
     });
     stop.hidden = true;
-    action.append(computeButton,apply,stop);
+    action.append(computeButton,apply,clear,stop);
     const color = input('checkbox',{checked:true}), isolate = input('checkbox'), lock = input('checkbox');
     const appearance = el('div','swb-toolbar');
     appearance.append(field('按属性着色',color),field('只显示当前选择集',isolate,'只过滤当前视图，完整结构导出仍可使用。'));
     const colorMin=input('number',{step:'any'}),colorMax=input('number',{step:'any'});
-    const custom=el('details','swb-atom-color-overrides'),customRow=el('div','swb-toolbar');
+    const colorPanel=el('details','swb-atom-color-overrides'),customRow=el('div','swb-toolbar');
     const colorPick=input('color',{value:'#e8873c'}),colorStatus=el('p','swb-hint');
-    const colorOne=button('给当前原子着色',()=>setOverride('atom')),
-        colorGroup=button('给选中组着色',()=>setOverride('group')),
-        clearOne=button('清除当前原子着色',clearAtomOverride),
+    colorStatus.setAttribute('role','status');
+    const colorGroup=button('应用到选中原子',()=>editColors(true)),
+        clearGroup=button('清除选中原子颜色',()=>editColors(false)),
         clearColors=button('清除全部自定义着色',()=>{overrides=[];changed();});
-    customRow.append(field('自定义原子颜色',colorPick),colorOne,colorGroup,clearOne,clearColors);
-    custom.append(el('summary','','单原子与选中组着色'),customRow,colorStatus);
+    customRow.append(field('自定义原子颜色',colorPick),colorGroup,clearGroup,clearColors);
+    colorPanel.append(el('summary','','手动着色'),customRow,colorStatus,
+        el('p','swb-hint','自定义颜色优先于属性着色，清除后恢复原有配色。'));
     const limits = el('div','swb-toolbar'); limits.hidden = true;
     limits.append(field('色标下限',colorMin),field('色标上限',colorMax));
     appearance.append(field('锁定色标范围',lock,'默认锁定这一帧的范围。换帧重新着色时沿用该范围；超出范围的值显示为端点颜色。'));
@@ -85,7 +84,7 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
     const range = el('div','swb-toolbar'); range.hidden = true;
     const lower = input('number',{step:'any'}), upper = input('number',{step:'any'});
     range.append(field('属性最小值',lower),field('属性最大值',upper),button('重置属性范围',() => {
-        lower.value = upper.value = ''; select();
+        lower.value = upper.value = ''; pauseRule();
     }));
     hist.append(plot); hist.hidden = true;
     const saved = choices([]);
@@ -100,9 +99,8 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
     onSubmit(form,saveNamed);
     const status = el('p','swb-measure'); status.setAttribute('role','status');
     const progress = el('p','swb-hint');
-    const edits = el('div','swb-toolbar'); edits.append(add,remove,clear);
     const next = el('div','swb-toolbar'); next.append(status,trace);
-    panel.append(title,filters,disp,coord,measured,action,appearance,limits,hist,range,next,progress,form,custom,advancedControls(el,edits));
+    panel.append(title,filters,disp,coord,measured,action,appearance,limits,hist,range,next,progress,form);
     const legend = el('div','swb-particle-key'); legend.hidden = true;
     legend.setAttribute('aria-label','逐原子属性色标');
     const colorCaption = el('span','');
@@ -111,7 +109,7 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
     legend.append(colorCaption,gradient,colorRange);
     const pickedInfo = el('div','swb-selection-pick swb-hint');
     const storageKey = sessionKey && 'rdt.particle-sets.v1:'+sessionKey;
-    let working, rule, appliedCriteria, result, activeRevision = 0, serial = 0, busy = false, disposed = false, visualCache, domain, drag, displayed;
+    let working, rule, appliedCriteria, result, serial = 0, busy = false, disposed = false, visualCache, domain, drag, displayed;
     let timer,attemptedFrame,cancelled=false,overrides=[];
     const validColor=value=>/^#[0-9a-f]{6}$/i.test(value || '');
     const settingsFields={elements,onlyLayer,property,refFrame,coordinates,order,cutoff,neighbor,color,isolate,lock,colorMin,colorMax,lower,upper,
@@ -141,8 +139,8 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         if (options.some(row => row.name === value)) saved.value = value;
     }
     function saveNamed() {
-        if (saveKind.value === 'fixed' && !working?.items.length) { status.textContent = '请先选择要保存的原子。'; return; }
-        let record = working;
+        let record=snapshot(frame(),live());
+        if (saveKind.value === 'fixed' && !record?.items.length) { status.textContent = '请先选择要保存的原子。'; return; }
         if (saveKind.value === 'rule') {
             const current = frame(), currentLayer = onlyLayer.checked ? rule?.layer || layer() : null;
             if (!current) return;
@@ -162,7 +160,12 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         if (current.some(row => row.name === label) && !win.confirm('更新选择集「'+label+'」？')) return;
         try {
             win.localStorage.setItem(storageKey,JSON.stringify([{...record,name:label},...current.filter(row => row.name !== label)]));
-            if (record.rule) { rule = record.rule; refreshRule(); }
+            if (record.rule) {
+                const before=captureSelection();
+                rule=record.rule;appliedCriteria=rule.fields;
+                refreshRule('保存选择集',before);
+            }
+            else {working=record;rule=undefined;syncPicks();}
             syncChoices(label); status.textContent = '已保存选择集「'+label+'」 · '+(record.rule ? '随帧筛选。' : record.items.length+' 个原子。');
         } catch { status.textContent = '本机选择集存储空间不足。'; }
     }
@@ -172,16 +175,20 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         if (row.fingerprint && fingerprint && row.fingerprint !== fingerprint &&
             !win.confirm('源文件已变化。是否仍尝试匹配此选择集？')) return;
         const same=row.rule ? JSON.stringify(rule)===JSON.stringify(row.rule) : !rule && sameSelection(working,row);
-        if (!same) onSelectionHistory?.(captureSelection(),'载入选择集');
+        const before=captureSelection();
         name.value = row.name;
         saveKind.value = row.rule ? 'rule' : 'fixed';
         if (same) return;
-        if (!row.rule) { rule = appliedCriteria = undefined; working = row; activeRevision++; changed(); return; }
+        if (!row.rule) {
+            if (replaceSelection([...match(frame(),row)],'载入选择集',before)===null) return;
+            rule = appliedCriteria = undefined; working = row;
+            changed(); return;
+        }
         if (row.rule.fields.property !== property.value) colorMin.value = colorMax.value = '';
         rule = row.rule; appliedCriteria=rule.fields;
         for (const [key,node] of Object.entries(filterFields)) setField(node,rule.fields[key]);
         resetProperty(false);
-        refreshRule();
+        refreshRule('载入选择集',before);
     }
     function deleteNamed() {
         const label = saved.value;
@@ -214,25 +221,26 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         const keys=new Set(a.items.map(key));
         return b.items.every(item=>keys.has(key(item)));
     }
-    function fromIndices(indexes,current,label,notify=true,criteria) {
-        const before=captureSelection();
-        const next = {items:selectionKeys(current.atoms,indexes),explicit:current.explicitIds === true,ordinal:ordinal(),
+    // The canvas/table owns the live picks. Retain only the projection source
+    // needed to follow a fixed group or a saved rule across trajectory frames.
+    const live=()=>{const rows=getSelection(); return rows instanceof Set ? rows : new Set(rows);};
+    function snapshot(current,indexes) {
+        if (!current) return;
+        const valid=[...indexes].filter(i=>current.atoms[i]);
+        return {items:selectionKeys(current.atoms,valid),explicit:current.explicitIds===true,ordinal:ordinal(),
             trajectory:original(),fingerprint};
-        if (label) {
-            const sameCriteria=!criteria || JSON.stringify(appliedCriteria)===JSON.stringify(criteria);
-            if (!rule && (working ? sameSelection(working,next) && sameCriteria : !criteria && !indexes.length)) {
-                if (notify) changed();
-                return;
-            }
-            if (working || indexes.length || rule || criteria) onSelectionHistory?.(before,label);
-            rule=undefined;
-            if (criteria) appliedCriteria=criteria;
-        }
-        working=next;
-        activeRevision++; refreshSelectionVisuals();
-        if (notify) onChange?.();
     }
-    function select(keepRule = false,notify=true) {
+    let lastStatus;
+    function syncPicks() {
+        matchStatus(true);
+    }
+    function manualSelectionChanged() {
+        const hadProjection=Boolean(working || rule || appliedCriteria);
+        rule=working=appliedCriteria=undefined;
+        matchStatus();
+        return hadProjection;
+    }
+    function select(keepRule=false,label=keepRule?null:'应用原子选择条件',before=captureSelection()) {
         const current = frame();
         if (!current) return;
         try {
@@ -244,18 +252,20 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
                 if (Number.isNaN(min) || Number.isNaN(max) || min > max) throw Error('属性最小值不能大于最大值。');
                 indexes = indexes.filter(i => Number.isFinite(result.values[i]) && result.values[i] >= min && result.values[i] <= max);
             }
-            fromIndices(indexes,current,keepRule===true ? undefined : '应用原子选择条件',notify,readCriteria());
+            const next=snapshot(current,indexes);
+            if (!keepRule) {
+                const criteria=readCriteria(),selected=live();
+                if (!rule && working && sameSelection(working,next) &&
+                    JSON.stringify(appliedCriteria)===JSON.stringify(criteria) &&
+                    selected.size===indexes.length && indexes.every(i=>selected.has(i))) return;
+                if (replaceSelection(indexes,label,before)===null) return;
+                rule=undefined;appliedCriteria=criteria;
+            } else if (replaceSelection(indexes,label,before)===null) return;
+            working=next;
+            changed();
         } catch (error) { status.textContent = error.message; }
     }
-    function changePicked(include) {
-        const current = frame(), i = picked();
-        if (!current?.atoms[i]) { status.textContent = '请在结构图中先点击一个原子。'; return; }
-        const indexes = currentMatches(current);
-        for (const index of sourceFamily?.(i) ?? [i]) {
-            if (include) indexes.add(index); else indexes.delete(index);
-        }
-        fromIndices([...indexes],current,include ? '加入选择集原子' : '移出选择集原子');
-    }
+
     // Row numbers are local to the reader's ordering. Explicit IDs can sort
     // two identical-looking sites into the opposite order in another frame.
     const incompatibleIds=(current,record)=>original() && Boolean(record.explicit)!==Boolean(current.explicitIds);
@@ -264,29 +274,36 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         if (incompatibleIds(current,record)) return new Set();
         return matchSelection(current.atoms,record.items,record.explicit);
     }
-    const currentMatches=current=>match(current,working);
-    function clearAtomOverride() {
-        const current=frame(),index=picked();
-        overrides=overrides.filter(record=>record.kind!=='atom' || !match(current,record).has(index));
-        changed();
-    }
-    function setOverride(kind) {
-        const current=frame(),index=picked();
-        const indexes=kind==='atom' ? current?.atoms[index] ? [index] : [] : [...currentMatches(current)];
-        if (!indexes.length) {colorStatus.textContent='先选择要着色的原子。';return;}
-        if (kind==='atom') overrides=overrides.filter(record=>record.kind!=='atom' || !match(current,record).has(index));
-        overrides.push({kind,color:colorPick.value,items:selectionKeys(current.atoms,indexes),ordinal:ordinal(),
-            explicit:current.explicitIds===true,trajectory:original()});
+    function editColors(applyColor) {
+        const current=frame(),selected=live();
+        const record=snapshot(current,selected);
+        if (!record?.items.length) {colorStatus.textContent='先选择要着色的原子。';return;}
+        // A session can contain overlapping atom and group overrides. Remove
+        // only the live members from every matching record; never mutate a
+        // stored snapshot, and do not reveal an older override on clear.
+        const ids=new Map(record.items.map(item=>[item.id,item.element]));
+        overrides=overrides.flatMap(old=>{
+            if (!old.items.length || incompatibleIds(current,old) ||
+                !old.explicit && !(original() && old.trajectory || ordinal()===old.ordinal)) return [old];
+            const items=old.items.filter(item=>old.explicit ?
+                !ids.has(String(item.id)) || ids.get(String(item.id))!==item.element :
+                !selected.has(item.index) || current.atoms[item.index]?.element!==item.element);
+            return items.length ? [{...old,items}] : [];
+        });
+        if (applyColor) overrides.push({...record,kind:'group',color:colorPick.value});
         if (overrides.length>80) overrides.shift();
         changed();
     }
-    function matchStatus() {
-        const current=frame(), total = working?.items.length || 0, matched = currentMatches(current).size;
+    function matchStatus(onlyChanged=false) {
+        const current=frame(), matched=live().size, total=working?.items.length ?? matched;
+        if (onlyChanged && lastStatus?.current===current && lastStatus?.matched===matched &&
+            lastStatus.working===working && lastStatus.rule===rule) return;
+        lastStatus={current,matched,working,rule};
         status.textContent = rule && !working ? '正在获取此帧的筛选结果。'
-            : total && current && incompatibleIds(current,working) ? '当前帧匹配 0 个原子：显式原子 ID 与行号不能混用。请在当前帧重新选择。'
+            : total && working && current && incompatibleIds(current,working) ? '当前帧匹配 0 个原子：显式原子 ID 与行号不能混用。请在当前帧重新选择。'
             : total ? '当前帧匹配 '+matched+' 个原子 · '+(rule ? '随帧筛选' : '选择集共 '+total+' 个') : '当前选择集为空。';
         badge(total ? '已选 '+matched+' 个原子' : '');
-        trace.disabled = !matched || !tracked()?.items.length;
+        trace.disabled = !matched || !original();
     }
     function refreshSelectionVisuals() {
         visualCache = undefined;
@@ -297,7 +314,7 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         refreshSelectionVisuals();
         onChange?.();
     }
-    async function computeProperty(automatic = false) {
+    async function computeProperty() {
         const current = frame(), kind = property.value;
         if (!current || busy || kind === 'none' || !compute) return;
         const token = ++serial;
@@ -326,7 +343,9 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
             }
             progress.textContent=kind==='displacement' ? '位移以第 '+(options.reference+1)+' 帧为参考。' :
                 data.provenance ? '来源 '+data.provenance : '';
-            if (rule || automatic !== true) select(Boolean(rule)); else changed();
+            // A completed calculation is not a request to select atoms.
+            // Only an adopted, still-active rule can replace live picks.
+            if (rule) select(true); else changed();
         } catch (error) { if (!disposed && token === serial) progress.textContent = error.message; }
         finally {
             busy = false; stop.hidden = true;
@@ -342,10 +361,14 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
             !rule && !lock.checked || validResult(frame()) || attemptedFrame === frame()) return;
         timer = win.setTimeout(()=>{ if (rule || lock.checked) void computeProperty(true); },130);
     }
-    function refreshRule() {
+    function refreshRule(label=null,before) {
         if (!rule) return;
-        if (property.value === 'none' || validResult(frame())) select(true);
-        else { working = undefined; activeRevision++; changed(); scheduleProperty(); }
+        if (property.value === 'none' || validResult(frame())) select(true,label,before);
+        else {
+            working=undefined;
+            replaceSelection([],label,before);
+            changed();scheduleProperty();
+        }
     }
     function resetProperty(clearScale = true) {
         serial++; result = attemptedFrame = undefined;
@@ -414,15 +437,23 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         plot.setPointerCapture?.(event.pointerId); repaint();
     });
     plot.addEventListener('pointermove',event => {
-        if (drag?.pointer === event.pointerId) { drag.end = draggedValue(event); repaint(); }
+        if (domain && drag?.pointer === event.pointerId) { drag.end = draggedValue(event); repaint(); }
     });
     plot.addEventListener('pointercancel',()=>{drag = null; repaint();});
     plot.addEventListener('pointerup',event => {
-        if (drag?.pointer !== event.pointerId) return;
+        if (drag?.pointer !== event.pointerId || !domain) {drag=null;return;}
         const values = [drag.start,draggedValue(event)].sort((a,b)=>a-b);
         drag = null; lower.value = String(values[0]); upper.value = String(values[1]); select();
     });
-    for (const control of [elements,onlyLayer,lower,upper]) control.addEventListener('change',() => select());
+    function pauseRule() {
+        if (!rule) return;
+        rule=working=appliedCriteria=undefined;
+        syncPicks();
+    }
+    for (const control of [elements,onlyLayer,lower,upper]) {
+        control.addEventListener('input',pauseRule);
+        control.addEventListener('change',pauseRule);
+    }
     lock.addEventListener('change',() => {
         if (lock.checked && validResult(frame()) && colorMin.value === '' && colorMax.value === '') {
             colorMin.value = String(result.min); colorMax.value = String(result.max);
@@ -437,7 +468,7 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
     });
     for (const control of [color,isolate]) control.addEventListener('change',changed);
     for (const control of [property,refFrame,coordinates,order,cutoff,neighbor,component,outcarPath]) control.addEventListener('change',()=>{
-        rule = undefined; resetProperty(control === property);
+        pauseRule(); resetProperty(control === property);
     });
     panel.addEventListener('toggle',repaint);
     const observe = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(repaint) : null;
@@ -446,8 +477,12 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         const current = frame();
         const frameChanged = current !== displayed;
         if (frameChanged) {
-            displayed = current;
-            if (rule) refreshRule(); else if (working) matchStatus();
+            displayed = current;drag=null;
+            if (rule) refreshRule();
+            else {
+                if (working && current) replaceSelection([...match(current,working)],null);
+                syncPicks();
+            }
             scheduleProperty();
         }
         if (Number(refFrame.max) < refFrame.valueAsNumber && refFrame.valueAsNumber <= available()) {
@@ -466,10 +501,28 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
         apply.disabled = !current || property.value !== 'none' && !validResult(current);
         lock.disabled = property.value === 'none';
     }
-    const tracked = () => working?.trajectory ? working : undefined;
+    function restoreColors(savedColors) {
+        overrides=Array.isArray(savedColors) ? savedColors.filter(record=>['atom','group'].includes(record?.kind) &&
+            validColor(record.color) && Array.isArray(record.items)).slice(-80) : [];
+        visualCache=undefined;
+    }
+    let trackedGroup;
+    function tracked(brief=false) {
+        const current=frame();
+        if (!original() || !current) return;
+        const selected=live();
+        // The path form needs a stable result identity, not a fresh array on
+        // every repaint. Never build a large, unusable group for its preflight.
+        if (brief && selected.size>128) return {count:selected.size};
+        if (trackedGroup?.items.length===selected.size && trackedGroup.explicit===Boolean(current.explicitIds) &&
+            trackedGroup.items.every(item=>selected.has(item.index) && current.atoms[item.index]?.element===item.element &&
+                (!trackedGroup.explicit || String(current.atoms[item.index].id)===item.id))) return trackedGroup;
+        trackedGroup=snapshot(current,selected);
+        return trackedGroup;
+    }
     syncChoices();
     trace.disabled = true;
-    return {panel,legend,pickedInfo,update,settingsFields,
+    return {panel,colorPanel,legend,pickedInfo,update,settingsFields,syncPicks,manualSelectionChanged,
         captureColors:()=>overrides,captureSelection,
         restoreSelection(state) {
             working=state.working;rule=state.rule;appliedCriteria=state.appliedCriteria;
@@ -481,56 +534,55 @@ export function mountSelectionPanel({doc,el,button,field,input,choices,onSubmit,
                 }
                 for (const [key,node] of Object.entries(filterFields)) setField(node,criteria[key]);
             }
-            if (rule) {
-                if (!working && (property.value==='none' || validResult(frame()))) select(true,false);
-                if (!working && !busy) attemptedFrame=undefined;
+            if (rule && !working && !busy) attemptedFrame=undefined;
+            updateControls(frame());refreshSelectionVisuals();scheduleProperty();
+            if (rule && !working && (property.value==='none' || validResult(frame()))) {
+                const pendingRule=rule;
+                timer=win.setTimeout(()=>{
+                    if (!disposed && rule===pendingRule && !working) select(true);
+                },0);
             }
-            activeRevision++;updateControls(frame());refreshSelectionVisuals();scheduleProperty();
-        },
-        fromPicked(indexes) {
-            const current=frame();
-            if (!current || !indexes.length) {status.textContent='请先在画布或原子表中选中原子。';return;}
-            fromIndices(indexes,current,'从画布或原子表创建选择集');
-            name.focus({preventScroll:true});
         },
         projectGroups() {
             const current=frame();
             if (!current) return [];
             return records().filter(row=>!row.rule && row.items?.length && (!row.fingerprint || row.fingerprint===fingerprint))
                 .map(row=>{
-                    const sameFrame=ordinal()===row.ordinal && !incompatibleIds(current,row);
+                    const sameFrame=!original() && ordinal()===row.ordinal;
                     const indices=[...(sameFrame ? matchSelection(current.atoms,row.items,true) : match(current,row))];
                     return {name:row.name,indices,missing:row.items.length-indices.length};
                 });
         },
+        restoreColors,
         restore(savedColors) {
-            overrides=Array.isArray(savedColors) ? savedColors.filter(record=>['atom','group'].includes(record?.kind) &&
-                validColor(record.color) && Array.isArray(record.items)).slice(-80) : [];
-            rule=appliedCriteria=undefined;resetProperty(false);
+            restoreColors(savedColors);
+            rule=working=appliedCriteria=undefined;resetProperty(false);
         },
         sourceChanged() { resetProperty(); refreshRule(); },
         visual(current) {
             if (!current) return {};
-            if (visualCache?.current!==current || visualCache.revision!==activeRevision) {
+            if (visualCache?.current!==current) {
                 const customColors=new Map();
                 for (const kind of ['group','atom']) for (const record of overrides) if (record.kind===kind)
                     for (const index of match(current,record)) customColors.set(index,record.color);
-                visualCache={current,revision:activeRevision,matched:currentMatches(current),customColors};
+                visualCache={current,customColors};
             }
-            const matched = visualCache.matched, filtered = isolate.checked && working;
+            const matched=live(), filtered=isolate.checked && (working || matched.size);
             const reading = validResult(current) && result;
             const i=picked(),atom=current.atoms[i],custom=visualCache.customColors;
-            colorOne.disabled=!atom;colorGroup.disabled=!matched.size;clearOne.disabled=!atom || !custom.has(i);
-            clearColors.disabled=!overrides.length;colorStatus.textContent=custom.size ?
-                '当前帧 '+custom.size+' 个原子有自定义着色 · 单原子覆盖优先于组选色。' : '';
-            pickedInfo.textContent=atom && (working || reading || custom.has(i)) ? atom.element+' · ID '+atom.id+
+            colorGroup.disabled=!matched.size;
+            clearGroup.disabled=!custom.size || ![...custom.keys()].some(index=>matched.has(index));
+            clearColors.disabled=!overrides.length;
+            colorStatus.textContent=custom.size ? '当前帧 '+custom.size+' 个原子有自定义着色。' :
+                matched.size ? '' : '先选择要着色的原子。';
+            pickedInfo.textContent=atom && (working || matched.size || reading || custom.has(i)) ? atom.element+' · ID '+atom.id+
                 (reading && Number.isFinite(reading.values[i]) ? ' · '+metricNames[reading.kind]+' '+
                     readable(reading.values[i])+' '+reading.units : '')+
-                (working ? matched.has(i) ? ' · 已入选' : ' · 未入选' : '')+
+                (working || matched.size ? matched.has(i) ? ' · 已入选' : ' · 未入选' : '')+
                 (custom.has(i) ? ' · 自定义颜色 '+custom.get(i) : '') : '';
             const properties = color.checked && reading;
             const bounds = properties && scale();
-            return {highlight:matched,visible:filtered ? matched : undefined,
+            return {highlight:new Set(),visible:filtered ? matched : undefined,
                 color:properties || custom.size ? (_atom,i)=>{
                     if (custom.has(i)) return custom.get(i);
                     if (!properties) return undefined;

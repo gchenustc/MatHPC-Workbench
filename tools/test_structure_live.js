@@ -672,6 +672,12 @@ async function exercise(cdp, f) {
     })()`);
     const button = label => clickText('.swb button:not([role=tab])', label);
     const atomTableTab=()=>clickText('.swb [role=tab]','原子表');
+    const openAtomCriteria=async()=>{
+        await atomTableTab();
+        const panel='.swb-atom-table .swb-particle-selection';
+        if(!await cdp.eval('document.querySelector("'+panel+'")?.open'))await click(panel+' > summary');
+        await wait('criteria visible in atom table','!!document.querySelector("'+panel+' [role=status]")?.offsetWidth');
+    };
     const restoreQuick=async()=>{
         await wait('workbench can open session manager','[...document.querySelectorAll(".swb button")].some(node=>node.textContent==="会话管理" && !node.disabled)');
         await button('会话管理');await set('已保存会话','quick');await button('恢复所选会话');
@@ -750,6 +756,8 @@ async function exercise(cdp, f) {
     if (process.env.RDT_DIRECTORY_SEARCH_ONLY==='1') return require('./directory-search-live.cjs')({cdp,wait,assert,click,sid,screenshot});
     if (process.env.RDT_SELECTION_BOX_HISTORY_ONLY==='1') return require('./selection-box-history-live.cjs')({cdp,wait,nav,assert,button,click,field});
     if (process.env.RDT_SOURCE_FAMILY_HIGHLIGHT_ONLY==='1') return require('./source-family-highlight-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
+    if (process.env.RDT_SELECTION_UNIFIED_ONLY==='1') return require('./selection-unified-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
+    if (process.env.RDT_VACUUM_DISPLAY_ONLY==='1') return require('./vacuum-display-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_SELECTION_VISIBILITY_HISTORY_ONLY==='1') return require('./selection-visibility-history-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_SELECTION_PREVIEW_ONLY==='1') return require('./selection-preview-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_RESERVED_ATOMS_ONLY==='1') return require('./reserved-atoms-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,atomTableTab});
@@ -1362,7 +1370,8 @@ async function exercise(cdp, f) {
         await atomTableTab();
         await click('[data-atom-check="1"]');
         await button('选中同源原子');
-        assert.match(await cdp.eval('document.querySelector(".swb-status").textContent'),/已选 2 个原子/);
+        assert.match(await cdp.eval('document.querySelector(".swb-status").textContent'),/已选 1 个原子/);
+        assert.deepEqual(await cdp.eval('[...document.querySelectorAll(".swb-atom-table [data-atom-check]:checked")].map(n=>n.dataset.atomCheck)'),['1']);
         assert.match(await cdp.eval('document.querySelector(".swb-frame-label").textContent'),/6 个原子/);
         await button('全不选');
         await set('投影','orthographic');
@@ -1379,18 +1388,17 @@ async function exercise(cdp, f) {
         await cdp.send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',buttons:1,clickCount:1,...mirror});
         await cdp.send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',buttons:0,clickCount:1,...mirror});
         await wait('implicit periodic occurrence can be picked','document.querySelector(".swb-selection-status").textContent.includes("晶胞外原子")');
-        await clickText('.swb summary','原子选择集与属性着色');
-        await clickText('.swb-particle-selection details.swb-advanced-controls > summary','高级设置');
-        await button('加入当前原子');
+        await openAtomCriteria();
         assert.match(await cdp.eval('document.querySelector(".swb-particle-selection").innerText'),/当前帧匹配 1 个原子/);
-        await button('移出当前原子');
+        await button('清空当前选择');
         assert.match(await cdp.eval('document.querySelector(".swb-particle-selection").innerText'),/当前选择集为空/);
-        await button('加入当前原子');
-        await screenshot('162-selection-periodic-copies','.swb-particle-selection .swb-advanced-controls',true);
+        await button('撤销');
+        await wait('undo restores one outside-cell site','document.querySelector(".swb-selection-status").textContent.includes("晶胞外原子")');
+        await screenshot('162-selection-periodic-copies','.swb-particle-selection [role=status]',true);
         await cdp.eval('window.rdtLocale.setLanguage("en")');
         await wait('English selection status and mirror label',
             'document.querySelector(".swb-particle-selection").innerText.includes("Matches on this frame: 1 · Sites in set: 1") && document.querySelector(".swb-selection-status").textContent.includes("Outside-cell atom")');
-        await screenshot('163-selection-periodic-copies-en','.swb-particle-selection .swb-advanced-controls',true);
+        await screenshot('163-selection-periodic-copies-en','.swb-particle-selection [role=status]',true);
         await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
         await atomTableTab();await button('全不选');
 
@@ -1447,7 +1455,9 @@ async function exercise(cdp, f) {
         await wait('fixed demo static opens','document.querySelector(".swb-frame-label")?.textContent.includes("6 个原子")');
         await clickText('.swb [role=tab]','分析');
         assert.match(await cdp.eval('document.querySelector(".swb-analysis-overview").innerText'),/显示单帧结构/);
-        assert.match(await cdp.eval('document.querySelector(".swb-analysis-note").innerText'),/打开多帧轨迹/);
+        const motion='document.querySelector(".swb-section-choice[data-section=motion]")';
+        assert.ok(await cdp.eval(motion+'.disabled'));
+        assert.match(await cdp.eval(motion+'.title'),/打开多帧轨迹/);
         await cdp.eval('stopFixedFixture()');
         assert.deepEqual(cdp.errors,[]);assert.deepEqual(f.unexpected,[]);
         console.log('PASS fixed-layer rendering, undo, original structure export, bilingual analysis categories and guide search');
@@ -4233,13 +4243,14 @@ async function exercise(cdp, f) {
 
     await listing(); await openSource(); await frame(1,4);
     await button('下一帧'); await frame(2,17);
-    await clickText('.swb summary','原子选择集与属性着色');
+    await openAtomCriteria();
     await set('选择元素','Si');
     await set('原子属性','displacement');
     await set('位移参考帧',1);
     await button('计算原子属性');
+    await wait('displacement histogram ready','!document.querySelector(".swb-selection-hist").hidden');
+    await set('属性最小值',2.5);await button('应用原子选择条件');
     await wait('displacement histogram and one matching silicon atom','document.querySelector(".swb-particle-selection [role=status]").textContent.includes("当前帧匹配 1 个") && !document.querySelector(".swb-selection-hist").hidden');
-    await set('属性最小值',2.5);
     assert.equal(await cdp.eval('document.querySelector(".swb-particle-key").hidden'),false);
     await set('选择集名称','迁移 Si');
     await button('保存选择集');
@@ -4257,7 +4268,7 @@ async function exercise(cdp, f) {
     await screenshot("28-attribute-colors", ".swb-selection-pick", true);
     await button('关闭工作台'); await listing(); await openSource(); await frame(1,4);
     await button('下一帧'); await frame(2,17);
-    await clickText('.swb summary','原子选择集与属性着色');
+    await openAtomCriteria();
     await set('已保存选择集','迁移 Si'); await button('载入选择集');
     await button('将选择集用于轨迹线');
     await set('轨迹起始帧',1); await set('轨迹结束帧',3);
@@ -4450,7 +4461,7 @@ async function exercise(cdp, f) {
     await vset('轨迹路径','XDATCAR.link');
     await vbutton('定位到轨迹');
     await wait('OUTCAR step 4 matches XDATCAR configuration 2 geometrically','document.querySelector(".swb-status")?.textContent.includes("已匹配 OUTCAR 第 4 步 · XDATCAR 配置 2")',28000);
-    await tab('分析');await clickText('.swb summary','原子选择集与属性着色');
+    await openAtomCriteria();
     await set('原子属性','force');await button('计算原子属性');
     await wait('linked XDATCAR colors from geometrically verified OUTCAR forces',
         'document.querySelector(".swb-particle-key").textContent.includes("eV/Å") && document.querySelector(".swb").innerText.includes("/fixture/OUTCAR · 第 1 段 · 离子步 4")');
@@ -4780,8 +4791,7 @@ async function exercise(cdp, f) {
     const pdb=(await saves()).at(-1).text;
     assert.match(pdb,/^CRYST1/m);
     f.files.set(pdbRoundtrip,pdb);
-    await tab('分析');
-    await clickText('.swb summary','原子选择集与属性着色');
+    await openAtomCriteria();
     await set('原子属性','force');
     await button('计算原子属性');
     await wait('atom forces show in the color legend','document.querySelector(".swb-particle-key").textContent.includes("eV/Å")');
@@ -4790,10 +4800,11 @@ async function exercise(cdp, f) {
     await wait('signed magnetic moments show in the color legend','document.querySelector(".swb-particle-key").textContent.includes("-2") && document.querySelector(".swb-particle-key").textContent.includes("μB")');
     await set('原子属性','none');
     await set('选择元素','O');await button('应用原子选择条件');
-    await clickText('.swb summary','单原子与选中组着色');
-    await set('自定义原子颜色','#287dc4');await button('给选中组着色');
-    await chooseAtom();
-    await set('自定义原子颜色','#ff6432');await button('给当前原子着色');
+    await tab('显示');await click('[data-work-tool=atom-colors]');
+    await set('自定义原子颜色','#287dc4');await button('应用到选中原子');
+    await tab('编辑');await chooseAtom();
+    await tab('显示');await click('[data-work-tool=atom-colors]');
+    await set('自定义原子颜色','#ff6432');await button('应用到选中原子');
     await wait('picked atom reports its independent color','document.querySelector(".swb-selection-pick").textContent.includes("#ff6432")');
     await tab('显示');
     assert.ok(await cdp.eval(`![...document.querySelectorAll('.swb-display-controls button')].some(b=>b.textContent==='晶胞外原子和键')`));

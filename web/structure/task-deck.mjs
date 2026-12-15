@@ -148,7 +148,7 @@ export function mountTaskDeck({el,button,shell,inspector,tabs,pages,tools,appear
       appearance.open=show;
     }
     if (tab==='analysis') {
-      catalogue.enter(selected?.group);
+      catalogue.enter(selected?.group,refresh ? undefined : selected?.id);
       analysisOverview.classList.toggle('is-browsing',!selected);
       for (const region of analysisGroups) {
         region.classList.toggle('is-browsing',!selected);

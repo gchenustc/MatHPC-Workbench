@@ -214,6 +214,7 @@ body.rdt-structure-window #app:has(.swb) { max-width:none; }
 .swb .swb-inspector :is(input,button,select,textarea) { max-width:100%; min-width:0; }
 .swb .swb-inspector :is(button,.swb-hint,.swb-field) { white-space:normal; overflow-wrap:anywhere; }
 .swb .swb-inspector .swb-field:not(:has(input[type=checkbox])) { flex:1 1 8em; }
+.swb .swb-inspector [data-work-panel=slab] .swb-slab-stage .swb-field:has(> select) { flex-basis:12em; }
 .swb .swb-inspector .swb-toolbar,.swb .swb-inspector .swb-inline { min-width:0; }
 .swb .swb-inspector .swb-draft-tools { gap:4px; padding:0 0 8px; border-bottom:1px solid var(--swb-border); }
 .swb .swb-inspector .swb-draft-tools button { flex:auto; padding:4px 6px; font-size:12px; }

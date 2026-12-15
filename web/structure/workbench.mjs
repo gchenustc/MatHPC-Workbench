@@ -1232,9 +1232,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (!historyPane.hidden) setHistoryOpen(false,false);
     showInspector(true);
     inspectorTabs.reveal(target);
+    // Task selection focuses the analysis back button and measures the task rail.
+    // Both need a visible drawer; keep this synchronous so Tab and Escape win.
+    openTaskDrawer();
     taskDeck.reveal(target);
     if (selectionTools.panel.contains(target)) selectionTools.panel.open=true;
-    openTaskDrawer();
   }
   function setHistoryOpen(open,focus=true) {
     historyPane.hidden=!open;inspector.hidden=open;inspectorTabs.tablist.hidden=open;

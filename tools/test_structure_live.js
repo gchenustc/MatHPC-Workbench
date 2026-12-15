@@ -783,6 +783,7 @@ async function exercise(cdp, f) {
     if (process.env.RDT_CP2K_VIBRATION_SOURCE_ONLY==='1') return require('./cp2k-vibration-source-live.cjs')({cdp,f,wait,nav,assert,click,clickText,saves,root,cp2kFiles});
     if (process.env.RDT_PINNED_MEASUREMENTS_ONLY==='1') return require('./pinned-measurements-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_DRAFT_RECOVERY_ONLY==='1') return require('./draft-recovery-race-live.cjs')({cdp,f,wait,nav,assert,button,click,set,field,source,listing,openSource,frame,chooseAtom,xyz});
+    if (process.env.RDT_ANALYSIS_CATALOGUE_ONLY==='1') return require('./analysis-catalogue-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,listing,openSource,frame});
     if (process.env.RDT_SESSION_EXPORT_ONLY==='1') return require('./session-export-review-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,source,listing,openSource,frame,chooseAtom,xyz,saves});
     if (process.env.RDT_REMOTE_BATCH_JOURNAL_ONLY==='1') return require('./remote-batch-journal-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,source,listing,openSource,frame});
     if (process.env.RDT_BATCH_AUDIT_ONLY==='1') return require('./batch-audit-live.cjs')({cdp,f,wait,nav,assert,button,click,clickText,set,field,sid,screenshot,source,listing,openSource,frame});
@@ -2579,7 +2580,7 @@ async function exercise(cdp, f) {
         await wait('candidate has a combined side view before 3D preview','!document.querySelector(".swb-slab-profile").hidden && document.querySelector(".swb-slab-profile").textContent.includes("切面两侧层间距")');
         assert.match(await cdp.eval('document.querySelector(".swb-slab-profile").textContent'),/下方真空 5 Å.*上方真空 5 Å.*下表面.*上表面/);
         assert.equal(await cdp.eval(field('锁定侧视比例')+'.checked'),true);
-        await screenshot('143-slab-candidate-profile','.swb-surface-builder',true);
+        await screenshot('143-slab-candidate-profile','[data-work-panel="slab"]',true);
         const selectedCut=await cdp.eval(field('切面偏移（0–1）')+'.valueAsNumber');
         assert.ok(selectedCut>=0 && selectedCut<1);
         const recommendedSlabView=await canvasImage();
@@ -2592,7 +2593,7 @@ async function exercise(cdp, f) {
         await cdp.eval('window.rdtLocale.setLanguage("en")');
         await wait('the crystal cutting controls switch language','(() => {const text=document.querySelector(".swb-slab-option-list button[aria-pressed=true]")?.innerText;return text?.includes("Widest layer gap") && text.includes("Lower surface") && text.includes("layer gap");})()');
         await screenshot('110-cut-plane-en','.swb-slab-candidates',true);
-        await screenshot('144-slab-candidate-profile-en','.swb-surface-builder',true);
+        await screenshot('144-slab-candidate-profile-en','[data-work-panel="slab"]',true);
         await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
         await button('预览 slab');
         await wait('surface profile shows centered vacuum and selected termination','document.querySelector(".swb-slab-profile").textContent.includes("下方真空 5 Å") && document.querySelector(".swb-slab-profile").textContent.includes("上方真空 5 Å") && !!document.querySelector(".swb-slab-candidates button[aria-pressed=true]")');
@@ -2602,9 +2603,19 @@ async function exercise(cdp, f) {
         await wait('upper-only vacuum appears in side profile','document.querySelector(".swb-slab-profile").textContent.includes("下方真空 0 Å") && document.querySelector(".swb-slab-profile").textContent.includes("上方真空 10 Å")');
         await screenshot('111-slab-vacuum','.swb-slab-profile',true);
         await cdp.eval('window.rdtLocale.setLanguage("en")');
-        await wait('vacuum placement switches language','document.querySelector(".swb-surface-builder").innerText.includes("Above only (+c)") && document.querySelector(".swb-slab-profile").innerText.includes("Upper vacuum 10 Å")');
+        // Other tools share the surface builder's styling. Check the visible slab control, not a hidden panel or an unselected option.
+        const checkVacuum = (label,below,above) => wait('vacuum placement switches language: '+label, `(() => {
+            const panel=document.querySelector('[data-work-panel="slab"]');
+            const side=panel?.querySelector('.swb-slab-stage select:has(option[value="upper"])');
+            const profile=panel?.querySelector('.swb-slab-profile');
+            return side?.getClientRects().length && side.value==='upper' &&
+                side.selectedOptions[0]?.textContent===${JSON.stringify(label)} && profile?.getClientRects().length &&
+                profile.innerText.includes(${JSON.stringify(below)}) && profile.innerText.includes(${JSON.stringify(above)});
+        })()`);
+        await checkVacuum('Above only (+c)','Lower vacuum 0 Å','Upper vacuum 10 Å');
         await screenshot('112-slab-vacuum-en','.swb-slab-profile',true);
         await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+        await checkVacuum('仅上方（+c）','下方真空 0 Å','上方真空 10 Å');
         await wait('slab preview contains surface composition and vacuum','document.querySelector(".swb-edit-review").textContent.includes("真空间隔 10 Å") && document.querySelector(".swb-edit-review").textContent.includes("下表面")');
         await button('应用修改');
         await wait('slab has doubled atom count','document.querySelector(".swb-frame-label").textContent.includes("10 个原子")');
@@ -4713,7 +4724,23 @@ async function exercise(cdp, f) {
     await wait('applied vacuum zero is retained in DOS data','window.fixture.saves.at(-1)?.text.includes("各算例真空能级")');
     assert.match((await saves()).at(-1).text,/\t5\.25[0-9]*\t\/fixture\/scf\/LOCPOT · c \+ 法向 · .+ Å\tvacuum/);
     await ebutton('读取各算例参考');
-    await wait('manual zero is verified through the same cached LOCPOT profile','document.querySelector(".electronic .vout-status").textContent.includes("各算例参考已核对")');
+    // The path-only EIGENVAL.peer has no grid Fermi source. Its missing reference
+    // must stay excluded without invalidating the two independent, usable zeros.
+    const referenceHealth='就绪 2 · 旧值 0（已确认 0）· 缺失 1 · 未使用 1';
+    await wait('manual zero checked; peer without a grid reference excluded',
+        'document.querySelector(".electronic .vout-status").textContent==='+q(referenceHealth));
+    const checkedReferences=await cdp.eval(`(() => {
+        const panel=document.querySelector('.electronic-case-alignment');
+        const rows=[...panel.querySelectorAll('.electronic-case-reference')];
+        const status=path=>rows.find(row=>row.querySelector('strong').title.split('\\n').includes(path))
+            ?.querySelector('.vout-caption').innerText;
+        return {health:panel.querySelector('.electronic-reference-health').innerText,
+            band:status('/fixture/EIGENVAL'),peer:status('/fixture/EIGENVAL.peer'),scf:status('/fixture/scf/DOSCAR')};
+    })()`);
+    assert.equal(checkedReferences.health,referenceHealth);
+    assert.match(checkedReferences.band,/^E₀ = -1\.6 eV · \/fixture\/EIGENVAL · /);
+    assert.equal(checkedReferences.peer,'请指定此算例的 k 点网格计算输出。');
+    assert.match(checkedReferences.scf,/^E₀ = 5\.25 eV · \/fixture\/scf\/LOCPOT · c \+ 法向 · .+ 至 .+ Å/);
     assert.equal(fileReads('/fixture/scf/LOCPOT'),vacuumReadCount);
     await clickText('.electronic summary','电子分析会话');
     await ebutton('保存电子分析会话');

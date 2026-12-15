@@ -165,6 +165,26 @@ module.exports=async({assert,cdp,click,wait,open,screenshot})=>{
         await cdp.eval('window.rdtLocale.setLanguage('+q(language)+')');
         await click('#sidebar [data-nav=features]');
         await visible('[data-feature=structure] summary');
+        const allIds='[...document.querySelectorAll("[data-feature]")].map(n=>n.dataset.feature)';
+        const beforeSearch=await cdp.eval(allIds);
+        try{
+            for(const [width,height,deviceScaleFactor] of [[390,640,2],[520,720,1.25],[1360,860,1]]){
+                await cdp.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor,mobile:false});
+                const gap=await cdp.eval('('+(()=>{
+                    const field=document.querySelector('#featureSearch'),icon=document.querySelector('.fc-search .rdt-symbol');
+                    const start=field.getBoundingClientRect().left+field.clientLeft+parseFloat(getComputedStyle(field).paddingLeft);
+                    return start-icon.getBoundingClientRect().right;
+                })+')()');
+                assert(gap>=4,language+' '+width+'px: search text must clear the icon; gap '+gap+'px');
+                await cdp.eval('document.querySelector("#featureSearch").focus()');
+                await cdp.send('Input.insertText',{text:'XRD'});
+                const matches=await cdp.eval(allIds);
+                assert(matches.includes('powder-xrd') && matches.length<beforeSearch.length);
+                await key('Escape',27);
+                assert(await cdp.eval('document.activeElement.id==="featureSearch" && !document.activeElement.value'));
+                assert.deepEqual(await cdp.eval(allIds),beforeSearch);
+            }
+        }finally{await cdp.send('Emulation.clearDeviceMetricsOverride');}
         await click('[data-feature=structure] summary');
         await click('[data-feature=structure] button');
         await wait('hub destination','!!document.querySelector("#localStructureHub[open]") || fixture.picks.length>5');

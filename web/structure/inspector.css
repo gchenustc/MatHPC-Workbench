@@ -193,7 +193,15 @@ button:where(:not(.swb-task-option,.swb-swatch,.swb-section-choice,.swb-history-
 .swb .swb-analysis-category[data-section=interaction] { --ui-tone:var(--rdt-plum); }
 .swb .swb-analysis-category[data-section=compare] { --ui-tone:var(--rdt-gold); }
 .swb .swb-inspector .swb-analysis-category.is-browsing { display:block; margin:0; padding:0; }
-.swb .swb-inspector .swb-analysis-links { display:grid; gap:8px; }
+.swb .swb-inspector .swb-analysis-links { display:grid; gap:12px; }
+.swb .swb-inspector .swb-analysis-link-group { display:grid; gap:7px; min-width:0; }
+.swb .swb-inspector .swb-analysis-group-name {
+  display:flex; align-items:center; gap:8px; margin:0; color:var(--ui-note);
+  font-size:12px; line-height:1.4; font-weight:650; overflow-wrap:anywhere;
+}
+.swb .swb-inspector .swb-analysis-group-name::after {
+  content:''; flex:1 1 1rem; border-top:1px solid var(--ui-border);
+}
 .swb .swb-inspector .swb-analysis-links .swb-task-option {
   display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:11px; align-items:center;
   width:100%; background:var(--ui-choice); border:1px solid var(--ui-border); border-radius:10px;

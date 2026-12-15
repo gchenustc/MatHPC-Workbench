@@ -16,6 +16,34 @@ module.exports=async({cdp,wait,pointer,key,size,settle,language,assert,screensho
         await cdp.eval('document.querySelector('+JSON.stringify(selector)+').scrollIntoView({block:"nearest"})');
         await settle();await pointer(selector);
     };
+    const focused=selector=>cdp.eval('document.activeElement.matches('+JSON.stringify(selector)+')');
+    async function checkAnalysisFocus(w,lang){
+        const label=lang+' '+w+' RDF',drawer=w!==1360;
+        assert.equal(await visible('.swb-find-tools'),drawer,label+' layout');
+        assert.equal(await visible('.swb-inspector-shell'),!drawer,label+' initial drawer');
+        // A search from the canvas must focus the same control as a wide layout.
+        // Repeating it with the drawer open must not leave a pending refocus.
+        for(let pass=0;pass<2;pass++){
+            await search('RDF');await key('Enter');
+            assert.deepEqual(await state(),['analysis','rdf'],label);
+            assert.equal(await guideOpen(),false,label);
+            assert.ok(await focused('.swb-analysis-back'),label+' focus, pass '+pass);
+        }
+        for(const type of ['keyDown','keyUp'])
+            await cdp.send('Input.dispatchKeyEvent',{type,key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+        await settle();
+        assert.ok(await focused('.swb-analysis-bar .swb-help-anchor'),label+' Tab after RDF');
+        await key('Escape');
+        assert.equal(await cdp.eval('document.querySelector(".swb-view").inert'),false,label);
+        assert.ok(await focused(drawer?'.swb-find-tools':'.swb-analysis-bar .swb-help-anchor'),label+' Escape');
+        if(drawer){
+            await search('XRD');await key('Enter');
+            assert.deepEqual(await state(),['analysis','powder-xrd'],lang+' '+w+' XRD');
+            assert.ok(await focused('.swb-analysis-back'),lang+' '+w+' XRD focus');
+            await key('Escape');
+            assert.ok(await focused('.swb-find-tools'),lang+' '+w+' XRD Escape');
+        }
+    }
     await screenshot('task-nav-display');
     await search('RDF');
     const before=await state();
@@ -58,9 +86,10 @@ module.exports=async({cdp,wait,pointer,key,size,settle,language,assert,screensho
     for(const lang of ['zh-CN','en']){
         await language(lang);
         await cdp.eval('document.documentElement.dataset.theme='+JSON.stringify(lang==='en'?'dark':'light'));
-        for(const [w,h,dpr] of [[1360,850,1],[800,600,1.5],[720,540,1.25],[390,640,2]]){
+        for(const [w,h,dpr] of [[1360,850,1],[800,600,1.5],[720,540,1.25],[520,720,1.25],[390,640,2]]){
             await size(w,h,dpr);await settle();
             const drawer=await visible('.swb-find-tools');
+            if([1360,520,390].includes(w))await checkAnalysisFocus(w,lang);
             if(drawer)await pointer('.swb-find-tools');
             for(const [index,ids] of Object.entries(expected)){
                 await pointer(tab(index));
@@ -102,5 +131,5 @@ module.exports=async({cdp,wait,pointer,key,size,settle,language,assert,screensho
     await key('Escape');
     assert.equal(await cdp.eval('document.querySelector(".swb-view").inert'),false);
     assert.deepEqual(cdp.errors,[]);
-    console.log('PASS synthetic structure navigation: grouped tasks, IME, RDF, short aliases, full-width search, bilingual narrow layouts, clicks',clicks);
+    console.log('PASS synthetic structure navigation: grouped tasks, IME, RDF/XRD focus/Tab/Escape, short aliases, full-width search, bilingual narrow layouts, clicks',clicks);
 };

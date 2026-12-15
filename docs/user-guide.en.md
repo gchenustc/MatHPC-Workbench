@@ -720,6 +720,8 @@ When multiple workbench windows are open, saving or deleting a style updates the
 
 ### 2.10 Slabs, terminations, vacuum, and matrix supercells
 
+**Third preview pass:** Check the actual vacuum on both sides in the side profile, labeled **Lower vacuum** and **Upper vacuum**. Changing language leaves the selected split, above-only or below-only placement intact and does not apply edits.
+
 [Worked example: vacuum above Cu(111) and constraints in the middle](#model-recipes)
 
 1. Open **Edit → Slab and matrix supercell** on a working copy. In **Cut position**, enter the Miller indices `(h k l)`. The offset moves a plane along the normal over one repeat of the reduced Miller indices.
@@ -1735,6 +1737,8 @@ When switching roots, choose **Cancel** at the discard prompt to keep the origin
 <a name="analysis-route"></a>
 
 ### 10.1 Choose an analysis and inspect a density difference
+
+**Third preview pass:** On a narrow window, opening an analysis from `Ctrl+K` puts keyboard focus on **Back to analysis**. Use Tab to move within the panel or Esc to return to structure tools. After restoring a saved session, the Back button returns to the original category, even when another category links to the same panel.
 
 1. In the structure workbench, open **Analysis**. Choose **Structure** for a snapshot, **Trajectory** for changes over time, **Interactions** for fields or bonds, or **Compare** for two structures. Return to the list to switch tasks. For a compact window, collapse the view controls or use the task list instead of scrolling through every form.
 2. Open CHGCAR, CHG or CUBE, or choose **Interactions → Charge density difference**. Assign the complete system to A. For a two-fragment example choose A − B − C and load both fragments in the same positions they have in A. Use A − B to compare a pair.

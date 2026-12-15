@@ -384,7 +384,7 @@ const styles=`
 .rdt-features .fc-head p {margin:6px 0 0;color:var(--muted);font-size:13px}
 .rdt-features .fc-search {display:flex;align-items:center;position:relative;min-width:0;flex:0 1 380px}
 .rdt-features .fc-search .rdt-symbol {position:absolute;left:13px;color:var(--muted);pointer-events:none}
-.rdt-features .fc-search input {padding-left:38px;min-width:0;width:100%;min-height:42px}
+.rdt-features .fc-search input[type=search] {padding-left:38px;min-width:0;width:100%;min-height:42px}
 .rdt-features .fc-filters {display:flex;flex-wrap:wrap;gap:6px;margin:18px 0 10px}
 .rdt-features .fc-filters button {background:var(--card);font-size:13px;min-height:34px;border-radius:20px}
 .rdt-features .fc-filters button[aria-pressed=true] {background:var(--green);border-color:var(--green);color:var(--rdt-primary-text,#fff)}

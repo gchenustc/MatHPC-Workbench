@@ -42,6 +42,41 @@ const shapes = {
   compare:'M9 4H3V20H9Z M15 4H21V20H15Z M12 3V21'
 };
 
+// Section keys and cards also serve search, history and restored sessions.
+// Group only the links. Optional tools and new, unclassified links stay usable.
+const linkGroups = {
+  structure:[
+    ['晶面与配位',['plane','coordination']],
+    ['对称性与衍射',['symmetry','powder-xrd']],
+    ['局部环境与网络',['environment','network']]
+  ],
+  motion:[
+    ['运动与扩散',['paths','msd']],
+    ['轨迹事件与属性',['events','solvent-shell','atom-history','network-trajectory']]
+  ],
+  interaction:[
+    ['配位与氢键',['rdf','hbond']],
+    ['电子结构与谱学',['electronic','spectra','density']]
+  ]
+};
+
+function groupLinks(el,section,list,items) {
+  const links=new Map(items.map(({control})=>[control.dataset.workTool,control]));
+  for(const [label,ids] of linkGroups[section.dataset.section] || []){
+    const cards=ids.map(id=>links.get(id)).filter(Boolean);
+    if(!cards.length)continue;
+    const group=el('div','swb-analysis-link-group');
+    const title=el('h4','swb-analysis-group-name',label);
+    title.id=section.id+'-'+ids[0]+'-group';
+    group.setAttribute('role','group');
+    group.setAttribute('aria-labelledby',title.id);
+    group.append(title,...cards);
+    list.append(group);
+    for(const id of ids)links.delete(id);
+  }
+  list.append(...links.values());
+}
+
 function pictogram(el,id) {
   const mark=el('span','swb-analysis-symbol');
   mark.setAttribute('aria-hidden','true');
@@ -98,8 +133,8 @@ export function mountAnalysisIndex({el,button,overview,sections,rows,inspector,h
       link.removeAttribute('title');
       link.removeAttribute('aria-pressed');
       link.setAttribute('aria-labelledby',title.id);
-      list.append(link);
     }
+    groupLinks(el,section,list,items);
     section.append(list);
   }
   function choose(name,resetScroll=true){
@@ -121,16 +156,24 @@ export function mountAnalysisIndex({el,button,overview,sections,rows,inspector,h
     choose(entries[next]);
     tabs.get(selected).control.focus({preventScroll:true});
   });
+  function backTarget(id){
+    return id==='network' && selected==='motion' ? shortcut : null;
+  }
   choose(null,false);
   return {
     describe:id=>descriptions[id]||'',
-    enter(section){
+    enter(section,restoredId){
       if(!section)return;
       if(overview.classList.contains('is-browsing'))offset=inspector.scrollTop;
-      if(!fromMotion && selected!==section.dataset.section){choose(section.dataset.section,false);offset=0;}
+      // Only honor a saved alternate route if its shortcut exists here.
+      // Direct search/reveal still follows the actual panel's category.
+      if(!fromMotion && !backTarget(restoredId) && selected!==section.dataset.section){
+        choose(section.dataset.section,false);
+        offset=0;
+      }
     },
     resume(){inspector.scrollTop=offset;},
-    backTarget:id=>id==='network' && selected==='motion'?shortcut:null,
+    backTarget,
     current:()=>selected,
     restore(name){choose(name,false);offset=0;}
   };

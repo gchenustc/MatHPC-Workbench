@@ -19,7 +19,7 @@ module.exports = async ({cdp,wait,nav,assert,click,button,set,saves}) => {
             },computeMsd(settings){return computeMsd(source,settings);}};
             const save=(name,text)=>window.rdtNative.saveStructure(name,text);
             window.closeDynamics=mountWorkbench(host,{path:'review.xyz',sessionKey:'review-'+initialFocus,
-                initialFocus,source,onClose(){},onExportAnalysis:save,
+                initialFocus,source,onClose(){},onExportAnalysis:save,onChart:g=>{window.currentChart=g;},
                 onExport:({text})=>save('event.xyz',text),onExportMsd:text=>save('msd.dat',text)});
         };
         window.openDynamics('events');
@@ -74,6 +74,23 @@ module.exports = async ({cdp,wait,nav,assert,click,button,set,saves}) => {
     const msd=(await saves()).at(-1).text;
     assert.match(msd,/not fitted: no-linear-window/);
     assert.match(msd,/; window=.+; origins=1 to 1/);
+    assert.match(msd,/frames 1–51 .*Å², fs .*atom mean, ref 1/);
+    assert.doesNotMatch(msd,/review\.xyz/);
+    const before=await cdp.eval(`(()=>{
+        const panel=document.querySelector('.swb-msd');
+        const range=panel.querySelector('.swb-msd-frames').querySelectorAll('input')[1];
+        range.value=11;range.dispatchEvent(new Event('input',{bubbles:true}));
+        const view=panel.querySelector('dialog .rdt-figure-export');
+        view.open=true;view.querySelector('select').value='svg';
+        view.querySelector('button').click();
+        return [panel.querySelector('.swb-analysis-receipt').textContent,panel.querySelector('.swb-result-context').textContent];
+    })()`);
+    assert.match(before[0],/review\.xyz.*1–51/);
+    assert.match(before[1],/未按当前设置重算/);
+    await wait('MSD SVG snapshot','window.currentChart?.format==="svg"');
+    const svg=await cdp.eval('window.currentChart.text');
+    assert.match(svg,/<desc>frames 1–51 .*Å², fs .*atom mean, ref 1/);
+    assert.doesNotMatch(svg,/review\.xyz|frames 1–11/);
     await button('拟合扩散系数');
     await wait('manual fit review','document.querySelector(".swb-fit-result")?.textContent.includes("不宜直接解释")');
     console.log('PASS: per-curve MSD windows skip a stationary element, export diagnostics and flag manual fits');

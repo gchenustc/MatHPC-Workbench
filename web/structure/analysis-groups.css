@@ -78,3 +78,27 @@
 }
 .swb .swb-powder-xrd [data-role=xrd-peaks] :is(th,td):nth-child(2) {text-align:center}
 .swb .swb-powder-xrd [data-role=xrd-peaks] th {color:var(--swb-muted);font-weight:600}
+/* Keep the user's current drawer and form nodes while pinning primary
+   analysis actions in the same scrolling region. Source/advanced controls
+   remain in the document order and do not push the graph footer off-screen. */
+@media (max-width:720px), (max-height:620px) {
+    .swb .swb-analysis-commands, .swb .swb-analysis-downloads {
+        position:sticky;
+        z-index:2;
+        gap:5px;
+        align-items:center;
+        background:var(--swb-panel,var(--card,#fff));
+        padding:5px 3px;
+        margin-block:0;
+    }
+    .swb .swb-analysis-commands {inset-block-start:0;border-block-end:1px solid var(--swb-border)}
+    .swb .swb-analysis-downloads {inset-block-end:0;border-block-start:1px solid var(--swb-border)}
+    .swb .swb-analysis-commands button, .swb .swb-analysis-downloads button {
+        flex:1 1 min-content;min-inline-size:5em;max-inline-size:100%;
+    }
+    .swb .swb-inspector:has(.swb-analysis-commands) {scroll-padding-block:4rem}
+    .swb .rdt-result-layout .rdt-result-footer {padding-block:5px}
+    .swb .rdt-result-layout .rdt-result-footer .rdt-figure-export {margin-inline-start:0}
+}
+.rdt-analysis-presets .rdt-figure-controls {flex-wrap:wrap}
+.rdt-analysis-presets :is(button,input,select) {max-inline-size:100%;min-inline-size:0}

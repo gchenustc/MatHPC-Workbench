@@ -47,6 +47,15 @@
 .local-launch i:last-child { color:var(--muted); }
 .local-launch:hover i:last-child { color:var(--tile); }
 .local-space .local-controls { gap:10px 18px; }
+.local-pair { min-width:0; display:grid; gap:6px; padding:10px; border:1px solid var(--line); border-radius:10px; }
+.local-pair p { margin:0; line-height:1.5; }
+.local-pair .row { flex-wrap:wrap; }
+.local-pair-records { max-height:12rem; overflow:auto; }
+.local-pair-records label { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding-block:3px; }
+.local-pair-records label span:first-child { flex:1 1 180px; min-width:0; overflow-wrap:anywhere; }
+:root body .local-pair-records select { width:13rem; max-width:100%; min-width:0; min-height:32px; padding:4px 6px; font-size:12px; }
+.local-pair .issue { color:var(--red); }
+.local-pair [role=status]:empty { display:none; }
 .local-filter-row,.local-case-actions { display:flex; align-items:center; flex-wrap:wrap; gap:7px; min-width:0; max-width:100%; }
 .local-filter-row { flex:1 1 320px; }
 .local-filter-row .muted { white-space:nowrap; }

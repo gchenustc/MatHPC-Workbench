@@ -55,6 +55,10 @@ module.exports=async({cdp,wait,assert,button})=>{
    const dat=await cdp.eval('fixture.rdfProbe.dat[0]');
    assert.match(summary,/initial .*平均配位数 1\.000.*translated .*平均配位数 1\.000.*outside .*平均配位数 0\.000/);
    assert.deepEqual(dat.trim().split('\n').slice(-3),['initial\tLi-O\t1\t1\t1','translated\tLi-O\t1\t1\t1','outside\tLi-O\t0\t1\t1']);
+   assert.match(dat,/frames 1–1, 2–2, 3–3 .*coordination histogram \/ center samples/);
+   assert.doesNotMatch(dat,/probe\.dump/);
+   const receipt=await cdp.eval('document.querySelector(".swb-rdf .swb-analysis-receipt").textContent');
+   assert.match(receipt,/probe\.dump.*1–1, 2–2, 3–3.*rc=2\.8/);
    await call(()=>fixture.rdfProbe.release());
    await call(()=>fixture.rdfProbe.worker.request('frame',{index:1}).then(result=>result.step));
    assert.equal(await cdp.eval('document.querySelector(".swb-rdf dialog[open] .swb-fit-result").textContent'),summary);

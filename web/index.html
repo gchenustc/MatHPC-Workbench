@@ -2638,18 +2638,36 @@ async function openComparisonStructure(session,where,requestSignal,notify,explic
     }
 }
 
-async function openStructure(id, p, format, reference, focus, preferredMappings) {
-    const returnToCase=page==='case' && currentCase?.server===id ? currentCase.folder : undefined;
+async function openStructure(id, p, format, reference, focus, preferredMappings, retryCase) {
+    const returnToCase=page==='case' && currentCase?.server===id ? currentCase.folder : retryCase;
     disposeStructurePage();
     page = 'structure'; nav(); termStopPolling();
     const session = structureSession = {server: id, path: p, returnToCase, abort: new AbortController()};
     const {signal} = session.abort;
-    const isActive = () => structureSession === session && page === 'structure';
+    const isActive = () => structureSession === session && page === 'structure' && !signal.aborted;
     $('#app').innerHTML = '<div class="toolbar"><button id="structureBack"></button></div><h1>结构工作台</h1><p class="path" id="structurePath"></p><p id="structureStatus">正在读取并索引结构…</p>';
     $('#structureBack').textContent = detachedStructure ? '关闭工作台' : '‹ 返回目录';
     $('#structurePath').textContent = p;
     $('#structureBack').onclick = leaveStructure;
     let reopen,opened;
+    const readAgain=(next=focus)=>void openStructure(id,p,format,reference,next,preferredMappings,returnToCase);
+    const retry=document.createElement('button'),cancelRead=document.createElement('button');
+    retry.id='structureRetry';retry.textContent='重新读取结构';retry.hidden=true;
+    retry.onclick=()=>{
+        if (structureSession!==session || page!=='structure') return;
+        if (reopen && !signal.aborted) reopen.request(focus);
+        else readAgain();
+    };
+    cancelRead.id='structureCancelRead';cancelRead.textContent='取消结构读取';
+    cancelRead.onclick=()=>{
+        if (!isActive() || session.unmount || cancelRead.hidden) return;
+        session.abort.abort();session.stop?.();
+        if (session.sourceToken) {releaseScientificSource(session.sourceToken);session.sourceToken=null;}
+        if (session.reopenLocal) session.reopenLocal=readAgain;
+        cancelRead.hidden=true;retry.hidden=false;
+        $('#structureStatus').textContent='已取消结构读取。';
+    };
+    $('#structureStatus').after(cancelRead,retry);
     try {
         const dump=format==='lammps-dump';
         if (detachedStructure && isLocalWorkspace(id) && !reference && (!focus || focus.kind==='catalog') &&
@@ -2705,10 +2723,11 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
             const reader=makeRemoteRangeReader(rpc,payload,snapshot,owner,signal,{allowGrowth:followable || dump});
             return {snapshot,owner,read:observeBatchReads(reader,snapshot.size)};
         }
-        let current=streaming ? snapshotOf(reply) : null;
+        let current=streaming ? snapshotOf(reply) : null, indexRead=new AbortController();
         signal.throwIfAborted();
         const parser = structureWorker({
-            read:streaming ? (offset,length,version)=>(staged && version===staged.generation ? staged : current).read(offset,length) : undefined,
+            read:streaming ? (offset,length,version)=>(staged && version===staged.generation ? staged : current)
+                .read(offset,length,version==='index' ? {signal:indexRead.signal} : undefined) : undefined,
             prefixDigest:(length,version)=>(staged && version===staged.generation ? staged : current).read.prefixDigest(length),
             progress({loaded, total}) {
                 const status = isActive() && $('#structureStatus');
@@ -2881,7 +2900,18 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
         source.openComparison = (where,signal,notify) => openComparisonStructure(session,where,signal,notify);
         if (source.indexedSteps) source.findStep = step => parser.request('findStep', {step});
         source.batchOrdinals = (start,end,stride) => parser.request('batchOrdinals',{start,end,stride});
-        if (streaming) source.watchIndex = update => { updateIndex = update; update(latestIndex, latestProgress); };
+        if (streaming) {
+            source.watchIndex = update => { updateIndex = update; update(latestIndex, latestProgress); };
+            source.cancelIndex = async () => {
+                const currentRead=indexRead;
+                if (await parser.request('cancelIndex')) currentRead.abort();
+            };
+            source.retryIndex = () => {
+                latestProgress=undefined;
+                indexRead=new AbortController();
+                return parser.request('retryIndex');
+            };
+        }
         const app = $('#app');
         const workbench = document.createElement('div');
         app.append(workbench);
@@ -2962,8 +2992,9 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
         app.replaceChildren(workbench);
         reopen?.settle(streaming ? 'stream' : 'mounted');
     } catch (e) {
-        if (structureSession !== session || page !== 'structure') return;
+        if (!isActive()) return;
         session.stop?.();
+        cancelRead.hidden=true;retry.hidden=false;
         $('#structureStatus').textContent = '无法打开结构：' + e.message;
         const raw = document.createElement('button');
         if (isLocalWorkspace(id)) {
@@ -2977,14 +3008,8 @@ async function openStructure(id, p, format, reference, focus, preferredMappings)
             raw.textContent='用原有文本阅读器打开';
             raw.onclick=()=>task(()=>loadFile(id,p));
         }
-        $('#structureStatus').after(raw);
-        if (reopen) {
-            const retry=document.createElement('button');
-            retry.id='structureRetry';retry.textContent='重新读取结构';
-            retry.onclick=()=>reopen.request(focus);
-            raw.before(retry);
-            reopen.settle('failed');
-        }
+        retry.after(raw);
+        reopen?.settle('failed');
         if (format==='lammps-dump' && e.dumpColumns) {
             const map=document.createElement('button');map.textContent='映射 LAMMPS dump 列';
             map.onclick=()=>task(async ()=>{

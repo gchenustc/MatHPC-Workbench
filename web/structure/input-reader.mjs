@@ -5,7 +5,7 @@ export function makeRemoteRangeReader(rpc,source,snapshot,owner,signal,{allowGro
         const entry = recent.find(({start,bytes}) => offset >= start && offset+length <= start+bytes.byteLength);
         return entry?.bytes.slice(offset-entry.start,offset-entry.start+length);
     };
-    async function fetchRange(offset,length) {
+    async function fetchRange(offset,length,signal) {
         signal.throwIfAborted();
         const request = () => rpc('structureChunk',{...source,source:owner.sourceToken,
             size:snapshot.size,mtime:snapshot.mtime,offset,length,...(allowGrowth ? {allowGrowth:true} : {})},signal);
@@ -25,15 +25,19 @@ export function makeRemoteRangeReader(rpc,source,snapshot,owner,signal,{allowGro
             return request();
         }
     }
-    const read=async (offset,length) => {
-        signal.throwIfAborted();
+    const read=async (offset,length,options) => {
+        // A cancelled index must not poison the session used by the viewer.
+        // The parser bridge also uses this argument for a generation id.
+        const active=options?.signal ? AbortSignal.any([signal,options.signal]) : signal;
+        active.throwIfAborted();
         const hit = cached(offset,length);
         if (hit) return hit;
         const task = queue.then(async () => {
-            signal.throwIfAborted();
+            active.throwIfAborted();
             const hit = cached(offset,length);
             if (hit) return hit;
-            const result = await fetchRange(offset,length);
+            const result = await fetchRange(offset,length,active);
+            active.throwIfAborted();
             let bytes=result.bytes;
             if (!bytes) {
                 const binary = atob(result.base64);

@@ -6,13 +6,19 @@ module.exports=async ({cdp,wait,nav,assert,button,clickText,set,until})=>{
     const call=(fn,...args)=>cdp.eval('('+fn+')(...'+JSON.stringify(args)+')');
     const partial="CRYST1    8.000    8.000    8.000  90.00  90.00  90.00 P 1           1\nHETATM    1  C   MOL     1       1.000   2.000   1.000  0.25  0.00           C  \nHETATM    2  O   MOL     1       4.000   3.000   4.000  1.00  0.00           O  \nEND\n";
     const full=partial.replace('  0.25','  1.00');
-    const mount=async(text,events=false,format='pdb')=>{
-        await call(async(text,events,format)=>{
+    const mount=async(text,events=false,format='pdb',mixed=false)=>{
+        await call(async(text,events,format,mixed)=>{
             const {mountWorkbench}=await import('/structure/workbench.mjs');
             const {parseStructure}=await import('/structure/index.mjs');
             const host=document.createElement('div');
             document.querySelector('#app').replaceChildren(host);
             const source=parseStructure(text,format);
+            if(mixed){
+                // Hand fixture: the quarter site, unspecified length units and one unconfirmed axis.
+                const original=source.getFrame(0);
+                source.getFrame=()=>({...original,units:'unknown',pbcKnown:[true,false,true]});
+            }
+            source.researchApi={archive:async()=>{throw Error('Unexpected VASP export');}};
             const state=fixture.occ={saves:[],batch:[],source,parseStructure};
             if(format==='cif'){
                 state.worker=structureWorker();
@@ -25,7 +31,7 @@ module.exports=async ({cdp,wait,nav,assert,button,clickText,set,until})=>{
                     for(const entry of entries)state.batch.push(await read(entry));
                     return {written:entries.map(e=>e.name),skipped:[],failed:[]};
                 }});
-        },text,events,format);
+        },text,events,format,mixed);
         await wait('two structure sites','document.querySelector(".swb-frame-label")?.textContent.includes("2 个原子")');
         if(!events)await clickText('.swb [role=tab]','导出');
     };
@@ -42,13 +48,17 @@ module.exports=async ({cdp,wait,nav,assert,button,clickText,set,until})=>{
         await mount(cif.replace('?',marker),false,'cif');
         try{
             await clickText('.swb [role=tab]','分析');
-            await clickText('.swb summary','空间群与标准晶胞');await button('识别空间群');
+            await clickText('.swb summary','空间群与标准晶胞');
+            if(marker==='?')await wait('standard cell preflight before submit',
+                'document.querySelector(".swb-symmetry [data-check=errors] [data-issue=occupancy]")?.offsetWidth>0');
+            await button('识别空间群');
             if(marker==='?'){
                 const status='document.querySelector(".swb-symmetry [role=status]").textContent';
                 await wait('unknown site blocks standard cells',status+'.includes("占有率未知")');
                 assert.equal(await call(()=>!!document.querySelector('.swb-standard-dialog[open]')),false);
                 await cdp.eval('window.rdtLocale.setLanguage("en")');
                 await wait('localized occupancy explanation',status+'.includes("partial or unknown")');
+                await wait('localized preflight','document.querySelector(".swb-symmetry .swb-operation-check").innerText.includes("Must fix")');
                 await cdp.eval('window.rdtLocale.setLanguage("zh")');
             }else{
                 await wait('full occupancy restores symmetry preview','!!document.querySelector(".swb-standard-dialog[open]")');
@@ -57,16 +67,41 @@ module.exports=async ({cdp,wait,nav,assert,button,clickText,set,until})=>{
             assert.deepEqual(await writes(),[]);
         }finally{await close();}
     }
+    await mount(partial,false,'pdb',true);
+    try{
+        await set('格式','poscar');
+        await wait('all three issues before writing',
+            'document.querySelectorAll(".swb-export [data-check=errors] [data-issue]").length===3');
+        assert.deepEqual(await call(()=>[...document.querySelectorAll('.swb-export [data-check=errors] [data-issue]')].map(n=>n.dataset.issue)),
+            ['occupancy','units','axes']);
+        await set('格式','xyz');
+        await wait('unit blocker plus geometry advisories',
+            'document.querySelector(".swb-export [data-check=errors] [data-issue=units]")?.offsetWidth>0&&document.querySelector(".swb-export [data-check=warnings] [data-issue=occupancy]")?.offsetWidth>0');
+        assert.deepEqual(await writes(),[]);
+    }finally{await close();}
     await mount(partial);
     try{
         assert.deepEqual(await weights(),[.25,1]);
+        const check=(severity,scope='.swb-export')=>wait('preflight '+severity+' '+scope,
+            'document.querySelector('+JSON.stringify(scope+' [data-check='+severity+'] [data-issue=occupancy]')+')?.offsetWidth>0');
+        await check('warnings');
+        for(const type of ['VASP','CP2K']){
+            await button('生成 '+type+' 输入');
+            await check('errors','dialog[open]');
+            await cdp.eval('document.querySelector("dialog[open]").close()');
+        }
+        await clickText('.swb [role=tab]','编辑');
+        await clickText('.swb summary','不等价点缺陷');
+        await check('errors','.swb-defects');
+        await clickText('.swb [role=tab]','导出');
         for(const format of ['extxyz','xyz']){
             await exportFrame(format);
             assert.match(await warning(),/丢失占有率.*完整原子/);
             assert.deepEqual(await writes(),[]);
             await button('取消导出');
         }
-        await exportFrame('cp2k');
+        await set('格式','cp2k');await check('errors');
+        await button('导出');
         assert.deepEqual(await writes(),[]);
         assert.match(await call(()=>document.querySelector('.swb-status').textContent),/CP2K 输入需要完整占位/);
         assert.equal(await call(()=>document.querySelector('.swb-export .swb-review').hidden),true);
@@ -126,5 +161,5 @@ module.exports=async ({cdp,wait,nav,assert,button,clickText,set,until})=>{
         await wait('stopped','!document.querySelector(".swb-batch-export button[type=submit]").disabled');
         assert.equal(await call(()=>fixture.occ.batch.length),1,'No loss accepted for frame 2; only the complete first frame may pass.');
     }finally{await close();}
-    console.log('PASS: bilingual CIF standard-cell guard, CP2K occupancy guard, partial XYZ reviews and cancellation, PDB retained, full controls, and a multi-model event prompt.');
+    console.log('PASS: grouped metadata checks in defects, export and VASP/CP2K dialogs, bilingual CIF standard-cell guard, CP2K occupancy guard, partial XYZ reviews and cancellation, PDB retained, full controls, and a multi-model event prompt.');
 };

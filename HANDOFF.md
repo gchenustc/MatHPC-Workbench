@@ -7,6 +7,12 @@
 - **发布前后。** 明确 push 后才准备正式版本号、双语 CHANGELOG、必要的中英文手册/README、发布标签及发行包；清理或排除不应推送的文件。从同一提交构建、回归并核对本机和云端。发布后核实远端分支、标签、提交号、关键文件以及实际可下载附件与校验值。已发布标签不重写，除非用户明确要求。
 - **In English.** Routine work ends with a verified local commit and a safe Windows desktop update, not a public release. When the owner explicitly asks to push, release the accumulated changes since the last public tag from `lammps-work` directly to GitHub. Use the requested version or choose one based on the accumulated scope, update the bilingual release metadata, and verify the remote refs, key files and downloadable assets.
 
+## Local workflow round 7 / 第七轮本地工作流
+
+- Base: `f4d61aa` (local publication policy) above public `v2.5.8`. This is a local desktop build, not a release. The formal version and changelog are unchanged. Identify the desktop revision by the local source marker.
+- Approved scope: (1) analysis source and staleness; (2) scheduler/log/estimate separation; (3) classified preflight warnings and blockers; (4) cancellation and retry; (5) consistent figure/data receipts; (6) explicit multi-file roles; (7) descriptive edit history; (8) narrow analysis actions; (9) bounded indexing progress; (10) portable analysis parameter recipes.
+- No analysis solver or storage migration is intended. Ready-to-view files are not necessarily ready for a scientific calculation. See the bilingual guide under local desktop improvements. Do not stage a Release or push without a separate explicit instruction.
+
 ## 2.5.8 source handoff / 2.5.8 源码交接（2026-12-15）
 
 - Base: public `v2.5.7` at `e6cd8b1`. The canonical active checkout pushes directly to GitHub; the old local mirror is not in the publishing path.

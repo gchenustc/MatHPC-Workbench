@@ -121,6 +121,9 @@ dialog.rs-dialog[open] {display:flex;flex-direction:column}
 .rs-job .rs-job-numbers:empty,.rs-job .rs-sub:empty {display:none}
 .rs-job .rs-job-numbers :is(span,small) {font-size:11px;color:var(--muted)}
 .rs-job .rs-job-numbers strong {display:block;font-size:14px;font-weight:650;line-height:1.45;font-variant-numeric:tabular-nums}
+.rs-job [data-rs=job-last-step] {margin-top:6px;border-top:1px solid var(--line);padding-top:5px}
+.rs-job [data-rs=job-last-step] strong {display:inline;margin-inline-start:6px}
+.rs-job [data-rs=job-last-step] small {display:block}
 .rs-job progress {width:100%}
 @media(max-width:900px),(max-height:620px){
   .rs-space .rs-head {padding:9px 12px}

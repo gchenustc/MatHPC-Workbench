@@ -55,6 +55,7 @@ module.exports=async({cdp,wait,click,button,clickText,field,set,screenshot,asser
     const tab=name=>clickText('.swb [role=tab]',name);
     const capture=async name=>{await settle();await screenshot(name);};
     const language=async name=>{await cdp.eval('window.rdtLocale.setLanguage('+JSON.stringify(name)+')');await settle();};
+    if(process.env.RDT_ANALYSIS_RECIPE_ONLY==='1')return require('./analysis-recipes-live.cjs')({cdp,wait,key,assert,size,settle,language});
     if(process.env.RDT_RECIPE_LANGUAGE_ONLY==='1')return require('./recipe-language-live.cjs')({cdp,wait,pointer,size,settle,language,assert,screenshot});
     if(process.env.RDT_TASK_NAV_ONLY==='1'){
         return require('./task-navigation-live.cjs')({cdp,wait,pointer,key,size,settle,language,assert,screenshot});

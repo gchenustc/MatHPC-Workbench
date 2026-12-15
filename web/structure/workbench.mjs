@@ -3,6 +3,7 @@ import {restrictLayer} from './visual/section.mjs';
 import {exportStructure, exportWorkbenchStructure, canWriteLammps} from './index.mjs';
 import {xyzOccupancyWarning} from './site-occupancy.mjs';
 import {structureNotice} from './structure-notices.mjs';
+import {scanInput} from './trajectory-scan-input.mjs';
 import {mountLammpsSettings, applyLammpsSettings, isLammpsMetadataWarning} from './lammps-settings.mjs';
 import {collectSparseBonds,bondImagePlacement, imageAtomShown, mountViewport, PRIMARY_IMAGE} from './visual/viewport.mjs';
 import {coordinateTransform, crystalLayer, knownPeriodicAxes, MAX_DISPLAY_OFFSET, mirrorAtomSample, moveAtom, periodicBoundaryImages, resizeSupercell,
@@ -53,10 +54,12 @@ import {mountDefectEnumeration} from './defect-enumeration-panel.mjs';
 import {mountModelRecipesPanel} from './model-recipes-panel.mjs';
 import {mountWaterLayerPanel} from './water-layer-panel.mjs';
 import {mountRigidMotionPanel} from './rigid-motion-panel.mjs';
+import {mountOperationPreflight} from './operation-preflight.mjs';
 import {mountStructurePreflight} from './structure-preflight-panel.mjs';
 import {mountPowderXrd} from './powder-xrd-panel.mjs';
 import {mountDopingPanel} from './doping-panel.mjs';
 import {substituteSites} from './doping.mjs';
+import {describeEdit, editHistoryText} from './edit-history.mjs';
 import {normalizeElementSymbol} from './md.mjs';
 import {mountOpacityEditor,readOpacityOverrides} from './opacity-controls.mjs';
 import {mountElementColor} from './element-color.mjs';
@@ -386,7 +389,15 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const indexStatus = el('span', 'swb-hint swb-index-status');
   indexStatus.setAttribute('role', 'status');
   indexStatus.hidden = true;
-  nav.append(indexStatus);
+  const readTools=el('div','swb-toolbar swb-read-tools');
+  const partialNotice=el('span','swb-hint','仅含已索引帧，非全量');
+  const indexCancel=button('取消索引',()=>void changeIndex(true),'swb-index-cancel');
+  const indexRetry=button('重新索引',()=>void changeIndex(false),'swb-index-retry');
+  const frameCancel=button('取消读帧',cancelFrameRead,'swb-frame-cancel');
+  const frameRetry=button('重试读帧',retryFrameRead,'swb-frame-retry');
+  let readAttempt, indexRetryable=false, indexBusy=false;
+  readTools.append(indexStatus,partialNotice,indexCancel,indexRetry,frameCancel,frameRetry);
+  readTools.hidden=true;
   nav.hidden = !isTrajectory;
 
   const summaryBar = el('div', 'swb-toolbar swb-summary');
@@ -466,7 +477,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const draftTools = el('div', 'swb-toolbar swb-draft-tools');
   draftTools.append(copy, switchView);
   const status = el('div', 'swb-status'); status.setAttribute('role', 'status'); status.hidden = true;
-  let statusMessage = '';
+  let statusMessage = '', historyNotice;
   const notices = el('ul', 'swb-warnings'); notices.setAttribute('aria-label', '结构警告');
 
   const columns = el('div', 'swb-columns');
@@ -661,10 +672,10 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         if (next || !old)
           nextRemoved.set(id,next && result.keptAtom ? {...record,atom:result.keptAtom(record.atom,old,next)} : record);
       }
-      const label='设定超胞范围 · '+ranges.map(([lo,hi])=>hi-lo).join(' × ');
+      const size=ranges.map(([lo,hi])=>hi-lo).join(' × '), label='设定超胞范围 · '+size;
       change(result.frame,result.frame.atoms.findIndex(atom=>atom.id===current.atoms[selected]?.id),[],false,label,
         {expansion:ranges.every(([lo,hi])=>lo===0 && hi===1) ? null : result.expansion,removed:nextRemoved,resetMirrors:true,
-          outsideRecords:migrated?.rows,
+          outsideRecords:migrated?.rows,historyAction:{kind:'range',size},
           framing:viewport.captureRelativeView()});
       if (migrated) message(`继承 ${migrated.rows.length} 项晶胞外设置 · ${migrated.inside} 项已进入晶胞内 · ${migrated.unmatched} 项无法对应`);
     } catch (error) {periodicError(imageError,errorText(error));}
@@ -1621,7 +1632,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   dumpMap.hidden=!onDumpMap;
   const lammpsCard = toolCard('LAMMPS 补充信息',[lammpsMount,dumpMap]);
   lammpsCard.hidden = lammpsMount.hidden;
-  const msd = mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,lammps:sourceIsLammps,
+  const analysisSource=()=>path;
+  const analysisUnit=()=>sourceFrame?.units;
+  const msd = mountMsdPanel({doc,el,sourceName:analysisSource,currentUnit:analysisUnit,button,field,input,choices,onSubmit,help,lammps:sourceIsLammps,
     run:typeof source.computeMsd === 'function' && ((settings,progress) => runAnalysis(source.computeMsd,settings,lammpsSettings,progress)),
     cancel:source.cancelMsd,save:onExportMsd,saveChart:onChart,lengthUnit:()=>sourceFrame && unitsLabel(sourceFrame)});
   const mountControls = {doc,el,button,field,input,choices,onSubmit,help};
@@ -1668,7 +1681,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     }});
   const reservedModelIds=()=>[...(draft?.removed?.keys()??[]),...(expansion()?.base?.atoms?.map(atom=>atom.id)??[])];
   const modeling = mountSurfacePanel({...mountControls,onCampaign,frame:active,editable,reservedIds:reservedModelIds,basis:() => latticeConstraints ? 'lattice' : 'cartesian',
-    preview:(model,report) => previewEdit(model,report,{index:-1,showFrame:true,anchor:modeling.panel}),
+    preview:(model,report,historyAction) => previewEdit(model,report,{index:-1,showFrame:true,anchor:modeling.panel,historyAction}),
     invalidate:()=>{if (editReview?.anchor===modeling.panel) clearEdit();},
     redrawCut:opening=>{if (opening) clearEdit();renderVisual();}});
   const modelingBasis=()=>latticeConstraints ? 'lattice' : 'cartesian';
@@ -1692,7 +1705,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       original.atoms.forEach((atom,index)=>{if(!kept.has(atom.id)){vacancy=true;
         removed.set(atom.id,{atom,index,nextId:original.atoms[index+1]?.id});}});
       previewEdit(model,report,{index:vacancy ? -1 : sites[0]??-1,showFrame:true,
-        removed:vacancy ? removed : undefined,highlighted:vacancy ? undefined : new Set(sites),anchor:defects.panel});
+        removed:vacancy ? removed : undefined,highlighted:vacancy ? undefined : new Set(sites),anchor:defects.panel,
+        historyAction:{kind:vacancy ? 'deletion' : 'substitution'}});
     },invalidate:()=>{if(editReview?.anchor===defects.panel)clearEdit();}});
   const recipes=mountModelRecipesPanel({...mountControls,frame:active,editable,basis:modelingBasis,reservedIds:reservedModelIds,
     preview:(model,report)=>previewEdit(model,report,{index:-1,showFrame:true,anchor:recipes.panel}),
@@ -1724,7 +1738,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const doping=source.computeDoping && mountDopingPanel({...mountControls,onCampaign,frame:active,editable,picked:selectedAtomIndices,
     basis:()=>latticeConstraints ? 'lattice' : 'cartesian',run:source.computeDoping,cancel:source.cancelDoping,save:onExportDoping,
     precision:()=>exportPrecision.valueAsNumber,pack:source.packDoping,cancelPack:source.cancelPackDoping,
-    preview:(frame,report,sites)=>previewEdit(frame,report,{index:sites[0],showFrame:true,showImages:true,highlighted:new Set(sites),anchor:doping.previewAnchor}),
+    preview:(frame,report,sites)=>previewEdit(frame,report,{index:sites[0],showFrame:true,showImages:true,highlighted:new Set(sites),anchor:doping.previewAnchor,
+      historyAction:{kind:'substitution'}}),
     invalidate:()=>{if (editReview?.anchor===doping.previewAnchor) clearEdit();}});
   const editTools = toolGroup('编辑',false,draftTools,lammpsCard,atomCard,rigid.panel,constraintsCard,cellCard,...(doping ? [doping.panel] : []),modeling.panel,adsorption.panel,matching.panel,defects.panel,recipes.panel,water.panel);
   const isOriginalTrajectory = () => isTrajectory && !draftView && Boolean(sourceFrame);
@@ -1808,9 +1823,10 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       stopPlayback();return loadFrame(index,++frameRequest,undefined,{showSource:true});
     }});
   solventShell.panel.hidden=!isTrajectory;
-  const xrd=mountPowderXrd({...mountControls,frame:active,
+  const xrd=mountPowderXrd({...mountControls,frame:active,sourceName:analysisSource,saveChart:onChart,
+    frameInfo:()=>({index:draftView ? draft?.ordinal : ordinal,draft:draftView}),
     save:onExportAnalysis && ((name,bytes)=>onExportAnalysis(name.includes('peak')?'powder-xrd-peaks':'powder-xrd-profile',new TextDecoder('utf-8',{fatal:true}).decode(bytes)))});
-  const rdf = mountRdfPanel({...mountControls,
+  const rdf = mountRdfPanel({...mountControls,sourceName:analysisSource,currentUnit:analysisUnit,
     run:source.computeRdf && ((settings,progress) => runAnalysis(source.computeRdf,settings,lammpsSettings,progress)),
     cancel:source.cancelRdf,save:onExportAnalysis,saveChart:onChart,frame:()=>sourceFrame,lammps:sourceIsLammps,
     originalLabel:()=>isTrajectory ? '原始轨迹' : '原始结构',
@@ -1886,6 +1902,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     auditResult=undefined;fillButton.hidden=true;renderAudit();
   }
   win.addEventListener('rdt-language-change',renderAudit);
+  win.addEventListener('rdt-language-change',refreshHistoryLanguage);
   const batchStop = button('停止批量导出',() => batchJob?.abort()); batchStop.hidden = true;
   batchSettings.append(field('范围依据',batchMode,'按轨迹记录的步号筛选区间内已索引的帧。文件名使用从 1 开始的帧序号。'),
     batchStartCaption,batchEndCaption,field('导出间隔 (帧)',batchStride,'例如填 2，每隔一帧导出一次。'),
@@ -1940,6 +1957,13 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const measurementCard=toolCard('测量',[measurePanel]);
   measurementCard.addEventListener('toggle',syncMeasurementVisibility);
   const exportCard=toolCard('导出当前帧',[exportPanel],true);
+  const exportChecks=mountOperationPreflight({doc,owner:exportCard,frame:()=>loading||editReview ? null : active(),
+    options:()=>({target:exportFormat.value,includeCell:cp2kIncludeCell.checked,includeFixed:cp2kFixed.checked,scaled:cp2kCoordinates.value==='fractional'})});
+  exportActions.before(exportChecks.panel);
+  for(const control of [exportFormat,cp2kIncludeCell,cp2kFixed,cp2kCoordinates]){
+    control.addEventListener('change',exportChecks.update);
+    control.addEventListener('input',exportChecks.update);
+  }
   help.add(atomTablePage.firstElementChild,'隐藏影响画布和图片。删除会从工作副本和结构导出移除原子，表中保留该行供还原。画布上的 Delete 键只隐藏。');
   help.add(measurementCard.firstElementChild,'按顺序拾取原子，或输入原子序号。MIC 只折算已确认的周期方向。');
   help.add(exportCard.firstElementChild,'只导出当前显示的帧或副本，不会直接修改源文件。');
@@ -1956,6 +1980,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const inspectorTabs=mountPaneTabs(inspectorShell,'结构工作台工具',toolPages.map(pane=>({name:pane.firstElementChild.textContent,pane})),
     {onSelect:index=>{
       toolPages[index].open=true; inspector.scrollTop=0;
+      if (root.isConnected) {symmetry.update();defects.update();exportChecks.update();}
       taskDeck?.sync();
       if (root.isConnected && vacuum.panel.open) vacuum.update(displayedFrame(),Boolean(editReview?.showFrame));
       if (root.isConnected) placeEditPreview();
@@ -2199,7 +2224,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     clearEdit();
   });
   const workspaceTop=el('div','swb-workspace-top');
-  workspaceTop.append(heading,summaryBar);
+  workspaceTop.append(heading,summaryBar,readTools);
   shellUI=mountWorkbenchShell({el,button,onCaseTimeline,root,heading,intro,frameLabel,headActions,guide:featureGuide,findTools,backToView,
     save:saveSessionButton,manage:manageSessions,toggleControls:toggleCanvasTools,toggleTools,close,
     openDrawer:openTaskDrawer,closeDrawer:closeTaskDrawer,inspectorShell,tabs:inspectorTabs,view,controls,
@@ -2238,6 +2263,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   applyToolHelp();
 
   function message(text = '', error = false) {
+    historyNotice=undefined;
     statusMessage = text;
     status.hidden = !text; status.textContent = text; status.classList.toggle('swb-error', error);
   }
@@ -2773,11 +2799,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   function syncEditDecision() {
     acceptEdit.disabled=!editReview?.ready || editReview.anchor===rigid.panel && !rigid.canApply();
   }
-  function previewEdit(frame,text,{index=selected,showFrame=false,showImages=false,highlighted,anchor,removed}={}) {
+  function previewEdit(frame,text,{index=selected,showFrame=false,showImages=false,highlighted,anchor,removed,historyAction}={}) {
     clearReview();
     const base=active();
     const camera=editReview?.showFrame && editReview.base===base ? editReview.camera : viewport.camera();
-    const pending=editReview={base,frame,index,showFrame,showImages,highlighted,anchor,camera,removed,ready:false};
+    const pending=editReview={base,frame,index,showFrame,showImages,highlighted,anchor,camera,removed,historyAction,ready:false};
     acceptEdit.disabled=true;
     try {
       editSummary.textContent = text;
@@ -2808,7 +2834,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     const addedCell=!pending.base.cell && Boolean(pending.frame.cell);
     if (doping && pending.anchor===doping.previewAnchor) doping.applied(pending.frame);
     change(pending.frame,pending.index,[],false,pending.anchor===cellForm ? '修改晶胞或周期坐标' : editSummary.textContent.slice(0,100),
-      {removed:pending.removed,fit:pending.anchor===cellForm || pending.anchor===rigid.panel,beforeCamera:pending.camera});
+      {removed:pending.removed,historyAction:pending.historyAction,fit:pending.anchor===cellForm || pending.anchor===rigid.panel,beforeCamera:pending.camera});
     if (addedCell) {
       appearance.cell.visible=cellToggle.checked=true;
       viewport.showCell(true);
@@ -2840,6 +2866,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     } catch (error) { positionBasis.value = atomBasis; message(errorText(error), true); }
   }
   function renderNav() {
+    renderReadTools();
     stylePresets.update();
     trajectoryEventPanel.update();
     solventShell.update();
@@ -2882,7 +2909,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     xrd.update();
     lammpsProperties?.update(count);
     doping?.update();
-    selectionTools.update(); paths.update(); modeling.update(); adsorption.update(); matching.update(); defects.update(); recipes.update(); water.update(); preflight.update(); environment.update(); network.update();
+    selectionTools.update(); paths.update(); modeling.update(); adsorption.update(); matching.update(); defects.update(); recipes.update(); water.update(); symmetry.update(); exportChecks.update(); preflight.update(); environment.update(); network.update();
     updateBatchRange();
     const showingCopy=draftView && (isTrajectory || draft?.edited);
     const analysisCaption=!active() ? '正在准备结构数据。' : showingCopy && isTrajectory
@@ -4121,13 +4148,41 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (isTrajectory && !draftView && ['recipes','water','surface','adsorption','interface','defects','doping','atoms'].includes(id))
       hint('请先复制当前帧进行编辑，原始轨迹不会被改写。','Copy this frame for editing first. The original trajectory stays unchanged.');
   }
+  function renderReadTools() {
+    if (readAttempt && (readAttempt.request!==frameRequest || draftView || disposed)) {
+      readAttempt.controller.abort();
+      readAttempt=null;
+    }
+    partialNotice.hidden=!indexing && !source.indexError;
+    indexCancel.hidden=!indexing || !source.cancelIndex;
+    indexRetry.hidden=indexing || !indexRetryable || !source.retryIndex || sourceFileChanged;
+    indexCancel.disabled=indexRetry.disabled=indexBusy;
+    frameCancel.hidden=!readAttempt || !loading;
+    frameRetry.hidden=!readAttempt || loading || sourceFileChanged;
+    if (!frameRetry.hidden) {
+      const {index,step}=readAttempt;
+      const en=(win.rdtLocale?.language || doc.documentElement.lang || '').startsWith('en');
+      frameRetry.textContent=step!==undefined ? (en ? 'Retry step '+step : '重试步号 '+step)
+        : (en ? 'Retry frame '+(index+1) : '重试第 '+(index+1)+' 帧');
+    }
+    readTools.hidden=[...readTools.children].every(node=>node.hidden);
+  }
+  win.addEventListener('rdt-language-change',renderReadTools);
+  async function changeIndex(cancel) {
+    if (disposed || indexBusy || cancel!==indexing || (!cancel && (!indexRetryable || sourceFileChanged))) return;
+    indexBusy=true;renderReadTools();
+    try { await (cancel ? source.cancelIndex() : source.retryIndex()); }
+    catch (error) { if (!disposed) message(errorText(error),true); }
+    finally { indexBusy=false; if (!disposed) renderReadTools(); }
+  }
   function updateIndex(info, progress) {
     if (disposed) return;
     if (info) {
       const wasEmpty=!count;
       const motionChanged=(count>=2)!==(info.count>=2);
       count = info.count;
-      indexing = info.indexing;
+      indexing = Boolean(info.indexing);
+      indexRetryable=Boolean(info.indexRetryable);
       source.warnings = info.warnings;
       if (info.dumpColumns) {
         source.dumpColumns=info.dumpColumns;source.unmappedDumpColumns=info.unmappedDumpColumns;
@@ -4157,6 +4212,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     indexStatus.textContent = source.indexError ? `索引在第 ${count} 帧后停止 · ${source.indexError}`
       : indexing ? `后台索引中${percent} · 可查看第 1–${count} 帧` : warm;
     slider.title = count ? `可查看第 1–${count} 帧` : '等待首帧';
+    renderReadTools();
   }
   function render(keepAtomFields = false) {
     clearEdit();
@@ -4245,7 +4301,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   }
   function checkSourceVersion(issue) {
     if (!sourceFileChanged && /轨迹源文件已变化/.test(issue || '')) {
-      sourceFileChanged = true; invalidateAnalysisSource('轨迹源文件已变化。以下是此前的结果。请重新打开轨迹后计算。');
+      sourceFileChanged = true; renderReadTools(); invalidateAnalysisSource('轨迹源文件已变化。以下是此前的结果。请重新打开轨迹后计算。');
       entryGuidance.update();
       renderVisual();
     }
@@ -4269,10 +4325,36 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     resetSelection();periodicRange=SINGLE_CELL_RANGE;outside.restore([]);syncPeriodicControls();message();render();
     if (draftView && draft.suspended) applyHistoryState(draft.suspended);
   }
-  async function readFrame(index) {
+  function startFrameRead(request,target) {
+    readAttempt?.controller.abort();
+    readAttempt=isTrajectory && !draftView && !playing
+      ? {request,controller:new AbortController(),...target} : null;
+    return readAttempt?.controller.signal;
+  }
+  function restoreFrameControls() {
+    ordinalInput.value=slider.value=String(ordinal+1);
+    stepInput.value=stepLabel(sourceFrame);
+    renderNav();
+  }
+  function cancelFrameRead() {
+    if (disposed || !loading || readAttempt?.request!==frameRequest) return;
+    // Only abandon our own wait. A late frame cannot update the view or
+    // invalidate another analysis still using the same worker.
+    readAttempt.controller.abort();readAttempt.request=++frameRequest;
+    requestedLink=pendingSession=null;
+    clearScrub();loading=false;stopPlayback();restoreFrameControls();
+    message('已取消读帧。');
+  }
+  function retryFrameRead() {
+    if (disposed || loading || sourceFileChanged || draftView || readAttempt?.request!==frameRequest) return;
+    const {index,step}=readAttempt;
+    if (step!==undefined) { stepInput.value=step;void seekStep(step); }
+    else jump(index);
+  }
+  async function readFrame(index,waitSignal) {
     let frame;
-    try { frame = await source.getFrame(index); }
-    catch (error) { if (!disposed) checkSourceVersion(error.message); throw error; }
+    try { frame = await scanInput(waitSignal,()=>source.getFrame(index)); }
+    catch (error) { if (!disposed && !waitSignal?.aborted) checkSourceVersion(error.message); throw error; }
     if (!frame || !Array.isArray(frame.atoms)) throw new Error(`第 ${index + 1} 帧不可用`);
     return frame.units == null && source.units ? {...frame, units:source.units} : frame;
   }
@@ -4283,16 +4365,18 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   async function loadFrame(index,request=++frameRequest,supplied,{settings=lammpsSettings,showSource=false}={}) {
     if (disposed || request!==frameRequest) return false;
     if (!supplied && !showSource && !draftView && sourceFrame && index===ordinal && settings===lammpsSettings) {
+      readAttempt?.controller.abort();readAttempt=null;
       loading=false;
       ordinalInput.value=slider.value=String(ordinal+1);
       stepInput.value=stepLabel(sourceFrame);
       renderNav(); message();
       return true;
     }
+    const waitSignal=startFrameRead(request,{index});
     loading = true; clearReview(); renderNav();
     if (!playing) message(`正在读取第 ${index + 1} 帧…`);
     try {
-      const raw = supplied || await readFrame(index);
+      const raw = supplied || await readFrame(index,waitSignal);
       if (disposed || request !== frameRequest) return false;
       if (sourceIsLammps && settings.companion!==source.lammpsContext)settings={...settings,companion:source.lammpsContext};
       const frame=sourceIsLammps ? applyLammpsSettings(raw,settings) : raw;
@@ -4303,14 +4387,14 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       if (showSource) draftView=false;
       if (!isTrajectory) { draft=newDraft(frame,index); draftView=true; }
       if (metadataChanged) invalidateAnalysisSource();
-      loading=false; resetSelection(); message(); render();
+      readAttempt=null;loading=false; resetSelection(); message(); render();
       if (requestedFeature) revealFeature(requestedFeature);
       if (pendingSession && (!indexing || pendingSession.ordinal < count)) void restoreSession();
       return true;
     } catch (error) {
       if (disposed || request !== frameRequest) return false;
       loading = false; stopPlayback();
-      message(`无法读取帧：${errorText(error)}`, true); render();
+      message(`无法读取帧：${errorText(error)}`, true);restoreFrameControls();
       return false;
     }
   }
@@ -4445,13 +4529,14 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     requestedLink = pendingSession = null;
     clearScrub(); stopPlayback(); clearReview();
     const request = ++frameRequest;
+    const waitSignal=startFrameRead(request,{step});
     loading = true; renderNav(); message(`正在查找原始步号 ${step}…`);
     let index = 0;
     try {
       // Scan lazily, without parsing or keeping every trajectory frame in memory.
       // Cache the first matching ordinal so duplicate step IDs always resolve consistently.
       if (typeof source.findStep === 'function') {
-        const found = await source.findStep(step);
+        const found = await scanInput(waitSignal,()=>source.findStep(step));
         if (disposed || request !== frameRequest) return;
         if (found >= 0) { await loadFrame(found, request); return; }
         index = count;
@@ -4459,7 +4544,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       if (stepCache.has(step)) { await loadFrame(stepCache.get(step), request); return; }
       while (index < count) {
         if (disposed || request !== frameRequest) return;
-        const frame = await readFrame(index);
+        const frame = await readFrame(index,waitSignal);
         if (disposed || request !== frameRequest) return;
         const label = stepLabel(frame);
         if (label && stepCache.size < 4096 && !stepCache.has(label)) stepCache.set(label, index);
@@ -4474,7 +4559,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         }
       }
       if (disposed || request !== frameRequest) return;
-      loading = false; renderNav(); message(indexing ? `已读取的帧中没有步号 ${step}，后台仍在索引。`
+      readAttempt=null;loading = false; renderNav(); message(indexing ? `已读取的帧中没有步号 ${step}，后台仍在索引。`
         : `找不到原始步号 ${step}。请核对步号或使用帧序号。`, true);
     } catch (error) {
       if (disposed || request !== frameRequest) return;
@@ -4487,7 +4572,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     const layoutChanged=JSON.stringify([frame.cell,frame.origin,frame.pbc,frame.pbcKnown])!==
       JSON.stringify([previous.cell,previous.origin,previous.pbc,previous.pbcKnown]);
     const viewChanged=opts.resetMirrors || opts.fit || layoutChanged;
-    recordHistory({...structureHistoryState(),label:note,
+    const operation=describeEdit(opts.historyAction,previous,frame);
+    if (operation) note=editHistoryText(operation,englishAudit());
+    recordHistory({...structureHistoryState(),label:note,operation,
       ...(viewChanged && {camera:opts.beforeCamera ?? viewport.camera(),display:displayState()}),
       ...((viewChanged || opts.unhide) && {visibility:visibilityState()})});
     draft.frame=frame; draft.edited=frame!==draft.original; selected=index; marks=nextMarks;
@@ -4575,6 +4662,14 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     return {frame:draft.frame,removed:draft.removed,expansion:draft.expansion,picks:pickHistoryState()};
   }
   function currentHistory() {return draftView ? draft : sourceHistory;}
+  function showHistoryNotice(operation,direction) {
+    message(editHistoryText(operation,englishAudit(),direction));
+    historyNotice={operation,direction};
+  }
+  function refreshHistoryLanguage() {
+    if (!historyPane.hidden) renderHistory();
+    if (historyNotice) showHistoryNotice(historyNotice.operation,historyNotice.direction);
+  }
   function renderHistory() {
     const history=currentHistory();
     undo.disabled=loading || !active() || !(editReview || history?.undo.length);
@@ -4584,12 +4679,16 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       draft.frame===draft.original && !draft.undo.length && !draft.start && !editReview;
     if (historyPane.hidden) return;
     const scroll=historyList.scrollTop;
+    const focused=historyList.contains(doc.activeElement) ? doc.activeElement : null;
+    const focusedIndex=focused ? [...historyList.querySelectorAll('.swb-history-step')].indexOf(focused) : -1;
     const steps=[...history.undo,...history.redo.slice().reverse()];
     const current=history.undo.length;
     const rows=[null,...steps].map((entry,index)=>{
       const item=el('li');
-      const label=entry?.label ?? (index ? '编辑结构' : history.start ? '保留历史的起点' : '初始状态');
+      const label=entry?.operation ? editHistoryText(entry.operation,englishAudit())
+        : entry?.label ?? (index ? '编辑结构' : history.start ? '保留历史的起点' : '初始状态');
       const step=button(`${history.start+index} · ${label}`,()=>jumpHistory(index),'swb-history-step');
+      if (entry?.operation) step.dataset.rdtVerbatim='';
       if (entry) {
         const kind=entry.frame ? '结构' : entry.display || entry.visibility ? '显示' : entry.picks || entry.condition ? '选区' : '视角';
         item.classList.add('swb-history-event');
@@ -4601,6 +4700,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     });
     historyList.replaceChildren(...rows);
     historyList.scrollTop=scroll;
+    // Keep the next shortcut inside the workbench after replacing focused rows.
+    if (focusedIndex>=0) {
+      const target=focused.getAttribute('aria-current')==='true' ? current : focusedIndex;
+      (rows[target] ?? rows[current]).querySelector('button').focus({preventScroll:true});
+    }
   }
   let historyGroup;
   function recordHistory(entry,group) {
@@ -4737,7 +4841,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     const entry=history?.[from].at(-1);
     if (!entry || entry.frame && !editable()) return;
     historyGroup=undefined;
-    history[to].push({label:entry.label,...(entry.frame && structureHistoryState()),
+    history[to].push({label:entry.label,operation:entry.operation,...(entry.frame && structureHistoryState()),
       picks:(entry.picks || entry.frame) && pickHistoryState(),
       condition:entry.condition && selectionTools.captureSelection(),
       visibility:entry.visibility && visibilityState(),display:entry.display && displayState(),
@@ -4747,7 +4851,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (!deferred) {
       if (entry.frame) queueDraftSave(from==='undo' ? '撤销结构修改' : '重做结构修改');
       const onlySelection=entry.picks && !entry.frame && !entry.visibility && !entry.display;
-      message(onlySelection ? (from==='undo' ? '已撤销选择。' : '已重做选择。')
+      if (entry.operation) showHistoryNotice(entry.operation,from);
+      else message(onlySelection ? (from==='undo' ? '已撤销选择。' : '已重做选择。')
         : (from==='undo' ? '已撤销修改。' : '已重做修改。'));
     }
   }
@@ -4842,7 +4947,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     });
     const hidden=deleted.filter(atomHidden);
     change({...frame,atoms,speciesChanged:true},atoms.indexOf(frame.atoms[selected]),[],false,
-      atomActionLabel('删除原子',deleted),{removed,unhide:hidden.length ? hidden : undefined});
+      atomActionLabel('删除原子',deleted),{removed,unhide:hidden.length ? hidden : undefined,
+        historyAction:{kind:'deletion',element:deleted.every(a=>a.element===deleted[0].element) ? deleted[0].element : undefined}});
   }
   function restoreAtoms(indices) {
     if (loading || editReview) return;
@@ -4920,7 +5026,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       } else summary+='替位会清除该位点原有的类型、标签、质量、电荷和速度，以及全帧的力和磁矩。不会自动填入新质量。';
     }
     previewEdit({...model, atoms, speciesChanged:model.speciesChanged || element !== old.element},
-      summary,{showFrame:true,anchor:atomForm});
+      summary,{showFrame:true,anchor:atomForm,historyAction:replacing ? {kind:'substitution'} : undefined});
   }
   function applyCell() {
     if (!editable()) return;
@@ -5347,7 +5453,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       plan.entries = entries; plan.warnings = [...warnings];
       batchPending = batchPayload(plan,entries,{index:indexes[0],result:first});
       batchOutput.textContent = '共 '+entries.length+' 个文件 · '+entries[0].name+' 至 '+entries.at(-1).name+
-        (indexing ? ' · 仅包含当前已索引的帧' : '');
+        (indexing || source.indexError ? ' · 仅包含当前已索引的帧' : '');
       batchWarning.textContent=batchResumeIssue(plan,source);
       batchWarning.hidden=!batchWarning.textContent;
       if (warnings.size || first.review?.length || !batchWarning.hidden) {
@@ -5473,14 +5579,17 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     closeCp2kProject?.();
     if (disposed) return;
     disposed = true; frameRequest++; clearScrub();
+    readAttempt?.controller.abort();
+    win.removeEventListener('rdt-language-change',renderReadTools);
     batchJob?.abort();
     win.removeEventListener('rdt-language-change',renderAudit);
+    win.removeEventListener('rdt-language-change',refreshHistoryLanguage);
     win.removeEventListener('storage',refreshTaskStorage); win.removeEventListener(jobEvent,showTaskProgress);
     movieDialog?.close();
     boardDialog?.close();
     pins.dispose();illustrations.dispose();
     solventShell.dispose();
-    selectionTools.dispose(); paths.dispose(); modeling.dispose();adsorption.dispose();matching.dispose();defects.dispose();recipes.dispose();water.dispose();rigid.dispose();preflight.dispose();trajectoryEventPanel.dispose();hydrogen.dispose();electronic.dispose();environment.dispose();network.dispose();
+    selectionTools.dispose(); paths.dispose(); modeling.dispose();adsorption.dispose();matching.dispose();defects.dispose();recipes.dispose();water.dispose();rigid.dispose();exportChecks.dispose();preflight.dispose();trajectoryEventPanel.dispose();hydrogen.dispose();electronic.dispose();environment.dispose();network.dispose();
     spectraLink?.dispose();
     stopPlayback(); help.dispose(); msd.dispose(); rdf.dispose(); xrd.dispose(); lammpsProperties?.dispose(); doping?.dispose();
     comparison.dispose(); symmetry.dispose(); stylePresets.dispose(); lammpsPanel?.dispose(); viewport.dispose(); root.remove();

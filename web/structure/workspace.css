@@ -61,6 +61,9 @@ body.rdt-structure-window #app:has(.swb) { max-width:none; }
 .swb .swb-summary { background:none; border:none; padding:0; gap:5px; min-width:0; }
 .swb .swb-summary:not(:has(> :not([hidden]))),.swb .swb-follow-status:empty { display:none; }
 .swb .swb-index-status,.swb .swb-follow-status:not(:empty) { font-size:12px; max-width:19ch; max-height:3em; overflow:auto; }
+.swb .swb-read-tools { min-width:0; gap:6px; flex-wrap:wrap; }
+.swb .swb-read-tools .swb-index-status { flex:1 1 14em; min-width:0; max-width:none; overflow-wrap:anywhere; }
+.swb .swb-read-tools button { min-height:28px; padding:3px 8px; overflow-wrap:anywhere; }
 .swb .swb-timeline .swb-seek-menu,.swb .swb-camera-controls .swb-extra-menu { display:contents; }
 .swb .swb-timeline .swb-seek-toggle,.swb .swb-camera-controls .swb-extra-toggle { display:none; }
 .swb > .swb-warnings:not(:empty),.swb > .swb-edit-review { flex:none; margin:0; max-height:15%; overflow:auto; }

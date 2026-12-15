@@ -1,3 +1,5 @@
+import {zipCrc32} from './batch.mjs';
+
 const esc=value=>String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'})[c]);
 const number=n=>String(Number(n.toPrecision(7)));
 const ink='#18283e',grid='#d8e1eb';
@@ -122,6 +124,16 @@ export function curveSvg(curve,px,py,k,{lineWidth=1.65*k,markers:showPoints=fals
         (curve.dash ? ' stroke-dasharray="7 5"' : '')+'/>'+markers.join('');
 }
 
+// The visible footer is intentionally abbreviated for small charts. Store its
+// full UTF-8 text as a standard uncompressed PNG iTXt chunk before IEND.
+export function annotatePng(blob,description) {
+    const bytes=new TextEncoder().encode('iTXtDescription\0\0\0\0\0'+description);
+    const size=new DataView(new ArrayBuffer(4)),crc=new DataView(new ArrayBuffer(4));
+    size.setUint32(0,bytes.length-4);
+    crc.setUint32(0,zipCrc32(bytes));
+    return new Blob([blob.slice(0,-12),size,bytes,crc,blob.slice(-12)],{type:'image/png'});
+}
+
 export async function makeFigure(model,settings,doc=document) {
     const svg=model.renderSvg ? model.renderSvg(settings) : figureSvg(model,settings);
     if (settings.format==='pdf') return {format:'pdf',text:svg,width:settings.width,height:settings.height};
@@ -135,7 +147,7 @@ export async function makeFigure(model,settings,doc=document) {
         const canvas=doc.createElement('canvas');canvas.width=settings.width;canvas.height=settings.height;
         canvas.getContext('2d').drawImage(image,0,0);
         const blob=await new Promise((resolve,reject)=>canvas.toBlob(result=>result ? resolve(result) : reject(Error('无法生成 PNG。')),'image/png'));
-        return {format:'png',blob};
+        return {format:'png',blob:model.analysisRecord && model.note ? annotatePng(blob,model.note) : blob};
     } finally {URL.revokeObjectURL(url);}
 }
 
@@ -155,36 +167,45 @@ export function figureStudioButton(doc,model,save) {
     return button;
 }
 
-export function mountFigureExport(doc,model,save,{studio=true}={}) {
+export function mountFigureExport(doc,model,save,{studio=true,tr}={}) {
     const box=doc.createElement('details');box.className='rdt-figure-export';
     if (!save) {box.hidden=true;return box;}
     const formats=doc.defaultView.rdtNative?.saveAnalysisPdf ? ['PNG','SVG','PDF'] : ['PNG','SVG'];
-    const title=doc.createElement('summary');title.textContent='导出图表 '+formats.join(' / ');
+    const title=doc.createElement('summary'),labels=[];
+    function labelText(node,zh,en) {
+        const refresh=()=>{node.textContent=tr ? tr(zh,en) : zh;};
+        labels.push(refresh);refresh();
+    }
+    box.refreshFigureLanguage=()=>{for (const refresh of labels) refresh();};
+    labelText(title,'导出图表 '+formats.join(' / '),'Export figure '+formats.join(' / '));
     const tools=doc.createElement('div');tools.className='rdt-figure-controls';
     const format=doc.createElement('select');
     for (const name of formats) format.append(Object.assign(doc.createElement('option'),{value:name.toLowerCase(),textContent:name}));
     const width=Object.assign(doc.createElement('input'),{type:'number',min:400,max:5000,value:'1600'});
     const height=Object.assign(doc.createElement('input'),{type:'number',min:400,max:5000,value:'940'});
     const transparent=Object.assign(doc.createElement('input'),{type:'checkbox'});
-    function field(text,node) {
+    function field(text,node,en) {
         const label=doc.createElement('label'),span=doc.createElement('span');
-        span.textContent=text;label.append(span,node);return label;
+        labelText(span,text,en);label.append(span,node);return label;
     }
-    const go=Object.assign(doc.createElement('button'),{type:'button',textContent:'保存图表'});
+    const go=Object.assign(doc.createElement('button'),{type:'button'});
+    labelText(go,'保存图表','Save figure');
     if(go.dataset)go.dataset.glyph='save';
     const status=doc.createElement('p');status.setAttribute('role','status');
     go.onclick=async()=>{
         go.disabled=true;status.textContent='';
         try {
             const data=model();
-            if (!data) throw Error('请先计算或勾选要导出的曲线。');
+            if (!data) throw Error(tr ? tr('请先计算或勾选要导出的曲线。','Calculate or select curves before exporting.') : '请先计算或勾选要导出的曲线。');
             const result=await save({...await makeFigure(data,{format:format.value,width:width.valueAsNumber,height:height.valueAsNumber,
                 transparent:transparent.checked},doc),kind:data.kind});
-            status.textContent=result?.cancelled ? '已取消保存。' : '已保存图表。';
+            status.textContent=result?.cancelled ? (tr ? tr('已取消保存。','Save cancelled.') : '已取消保存。')
+                : (tr ? tr('已保存图表。','Figure saved.') : '已保存图表。');
         } catch (error) {status.textContent=error.message;}
         finally {go.disabled=false;}
     };
-    tools.append(field('图表格式',format),field('宽度 (px)',width),field('高度 (px)',height),field('图表透明背景',transparent),go);
+    tools.append(field('图表格式',format,'Format'),field('宽度 (px)',width,'Width (px)'),
+        field('高度 (px)',height,'Height (px)'),field('图表透明背景',transparent,'Transparent background'),go);
     if (studio) tools.append(figureStudioButton(doc,model,save));
     box.append(title,tools,status);return box;
 }

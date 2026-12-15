@@ -1,3 +1,4 @@
+import {mountOperationPreflight} from './operation-preflight.mjs';
 import {mountViewport} from './visual/viewport.mjs';
 import {dot, norm} from './visual/bonds.mjs';
 import {researchUI} from './research-ui.mjs';
@@ -59,7 +60,8 @@ export function mountSymmetryPanel({el,button,field,input,choices,onSubmit,help,
         dialog.close(); save?.(chosen,'standard-'+mode.value);
     },'swb-primary');
     dialog.append(head,symmetry,field('预览晶胞',mode),metrics,stage,transformation,checks,warning,write);
-    panel.append(title,form,status,dialog);
+    const checksBefore=mountOperationPreflight({doc:panel.ownerDocument,frame,owner:panel,options:()=>({target:'standard'})});
+    panel.append(title,checksBefore.panel,form,status,dialog);
     let result,original,resolvedTolerance,disposed=false;
     const isCurrent=()=>Boolean(result && original===frame() && tolerance.valueAsNumber===resolvedTolerance);
     tolerance.addEventListener('input',()=>{
@@ -122,10 +124,10 @@ export function mountSymmetryPanel({el,button,field,input,choices,onSubmit,help,
         } catch (error) { if (!disposed) status.textContent = error.message || String(error); }
         finally {submit.disabled=false;if (!disposed) onChange?.();}
     }
-    return {panel,settingsFields:{tolerance},orbitsFor(current){
+    return {panel,update:checksBefore.update,settingsFields:{tolerance},orbitsFor(current){
         return current===original && isCurrent() && result.siteOrbits?.length===current.atoms.length ? result.siteOrbits : undefined;
     },dispose(){
-        disposed = true;
+        disposed = true;checksBefore.dispose();
         win.removeEventListener('rdt-language-change',exportWarning);
         if (dialog.open) dialog.close();
         for (const entry of views.values()) entry.viewport.dispose();

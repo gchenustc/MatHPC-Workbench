@@ -230,14 +230,16 @@ for (const lang of ['zh','en'])test('Synthetic FCC '+lang+': preserve peak page 
     const {doc,el,find,nodes}=controls(lang);
     const frame=buildNewStructure(newStructureTemplate('fcc')).frame, saved=[];
     const {update,dispose}=mountPowderXrd({doc,el,frame:()=>frame,help:{add(){}},
+        sourceName:()=>String.raw`C:\session\local\Cu.vasp`,frameInfo:()=>({index:2}),
         input:(type,attrs)=>Object.assign(el('input'),{type,...attrs}),
         field:(s,n)=>{const l=el('label');l.append(el('span','',s),n);return l;},
         button:(s,fn)=>Object.assign(el('button','',s),{onclick:fn}),
         save:async(name,b)=>saved.push(new TextDecoder().decode(b))});
     update();
     const settings=nodes.find(n=>n.className==='swb-xrd-settings');
-    assert.equal(settings.children.at(-1),find('simulate-xrd'));
-    assert.match(settings.children.at(-2).textContent,lang==='zh'?/三维周期.*精修/:/3D periodic.*refinement/);
+    const commands=nodes.find(n=>n.children.includes(find('simulate-xrd')));
+    assert.deepEqual(commands.children,[find('simulate-xrd'),find('export-xrd'),find('export-xrd-profile')]);
+    assert.match(settings.children.at(-1).textContent,lang==='zh'?/三维周期.*精修/:/3D periodic.*refinement/);
     find('xrdWavelength').value=.6;
     find('simulate-xrd').onclick();
     const next=nodes.find(n=>n.textContent===(lang==='zh'?'下一页':'Next'));
@@ -249,6 +251,8 @@ for (const lang of ['zh','en'])test('Synthetic FCC '+lang+': preserve peak page 
     await find('export-xrd').onclick();
     assert.equal(current(),anchor,'export must not jump back to the selected peak page');
     assert.ok(saved[0].includes('Not a refinement.'));
+    assert.match(saved[0],/frames 3 .*integrated peak weights, max=100/);
+    assert.doesNotMatch(saved[0],/session|Cu\.vasp/);
     const [theta,d]=saved[0].split('\n').find(s=>/^\d+(?:\.\d+)?\t/.test(s)).split('\t').map(Number);
     // Synthetic FCC Cu, a=3.615 Å, first allowed reflection (111).
     const expected=3.615/Math.sqrt(3);
@@ -295,6 +299,17 @@ for (const lang of ['zh','en'])test('Synthetic FCC '+lang+': preserve peak page 
     const graph=nodes.find(n=>n.tag==='svg');
     graph.getBoundingClientRect=()=>({left:0,width:560});
     graph.onclick({clientX:50});assert.equal(current(),first,'plot explicitly selects another peak and page');
+    const archive=nodes.find(n=>n.className==='swb-xrd-previous');
+    const wave=find('xrdWavelength');
+    wave.value=1.7;wave.oninput();
+    assert.equal(archive.hidden,false);
+    assert.equal(find('export-xrd').hidden,true);
+    archive.open=true;archive.ontoggle();
+    assert.ok(archive.children.at(-1).children.length>0);
+    assert.match(archive.children[1].textContent,/Cu\.vasp.*3 .*λ=0\.6 Å/);
+    find('simulate-xrd').onclick();
+    assert.equal(archive.hidden,true);
+    assert.equal(find('export-xrd').hidden,false);
     if(lang==='en')assert.doesNotMatch(nodes.map(n=>n.textContent).join(' '),/[\u4e00-\u9fff]/);
     dispose();
 });

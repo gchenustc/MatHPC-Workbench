@@ -1,3 +1,4 @@
+import {mountOperationPreflight} from './operation-preflight.mjs';
 import {vaspDefaults,vaspJobs,speciesPlan,potcarInfo,buildVaspProject,reviewPotentials} from './vasp-project.mjs';
 import {researchUI,setNote} from './research-ui.mjs';
 import {readScienceFile} from './science-file.mjs';
@@ -87,7 +88,9 @@ export function showVaspProject({doc,api,frame,basis,source,precision}){
     for(const g of groups)species.append(el('span','',g.element+' × '+g.count));
     const note=ref(tip(''),'vg-guide');
     const preset=row(field(tr('计算任务','Calculation'),job),btn(tr('重置参数','Reset settings'),'vg-reset',()=>presetFor(job.value,true),'plain'));
-    form.append(preset,tip(tr('切换任务时保留该任务的网格与收敛设置。ENCUT、自旋和附加项共用。','Each task remembers its mesh and electronic tolerance. ENCUT, spin and extra tags are shared.')),nav);
+    const checksBefore=mountOperationPreflight({doc,frame:()=>frame,options:()=>({target:'vasp-input',threeD:nodes.threeD.checked})});
+    signal.addEventListener('abort',checksBefore.dispose,{once:true});
+    form.append(checksBefore.panel,preset,tip(tr('切换任务时保留该任务的网格与收敛设置。ENCUT、自旋和附加项共用。','Each task remembers its mesh and electronic tolerance. ENCUT, spin and extra tags are shared.')),nav);
     tab('calculation',tr('任务','Task'),note,system,species,
         check('threeD',tr('已核对真空，按三维周期生成','Vacuum checked. Use 3D periodicity.')),
         row(num('encut','ENCUT (eV)'),list('prec','PREC',['Accurate','Normal','High'])),
@@ -187,6 +190,7 @@ export function showVaspProject({doc,api,frame,basis,source,precision}){
     function render(){
         clearTimeout(scheduled);scheduled=0;
         if(signal.aborted)return;
+        checksBefore.update();
         layout();project=undefined;suggestion=undefined;meta.textContent='';warning.replaceChildren();
         potList.replaceChildren(...(potentials||[]).map((p,i)=>tip((i+1)+'   '+p.family+'  '+p.potential+' · ENMAX '+p.enmax+' eV')));
         checkedFrom.hidden=!potentials;

@@ -110,6 +110,34 @@ module.exports=async({assert,cdp,click,open,wait,screenshot})=>{
     await cdp.eval('fixture.sortNames=Array.from({length:20000},(_,i)=>"run-"+(i*7919%20000)+".xyz");true');
     await click(refresh);await listed(100);
     assert.deepEqual(await cdp.eval(shown),Array.from({length:100},(_,i)=>'run-'+i+'.xyz'));
+    // A synthetic, named missing file plus two different logs. Do not
+    // silently choose one of them; apply the scope through the real room API.
+    const pairingDemo=on=>cdp.eval("fetch('/fixture-local',{method:'POST',body:JSON.stringify(['pair-fixture',"+on+"])}).then(r=>r.ok)");
+    await cdp.eval('fixture.sortNames=null;fixture.batch=false');
+    await pairingDemo(true);await click('#localFiles');await listed(4);
+    const roles='[...document.querySelectorAll(".local-pair-records select")].map(s=>[s.parentNode.firstChild.textContent,s.value])';
+    assert.deepEqual(await cdp.eval(roles),[['log.lammps','lammps'],['notes.txt','skip'],['OUTCAR','vasp'],['XDATCAR','trajectory']]);
+    await wait('two logs need review', 'document.querySelector("[data-pair=confirm]").disabled && document.querySelector(".local-pair .issue").textContent==="Missing or unreadable"');
+    assert.equal(await cdp.eval('document.querySelector(".local-pair .issue").parentNode.firstChild.textContent'),'missing.xyz');
+    for(const code of ['zh-CN','en']){
+        await language(code);
+        assert.equal(await cdp.eval('document.querySelector("[data-pair=confirm]").textContent'),code==='en'?'Confirm pairing':'确认配对');
+        assert.equal(await cdp.eval('('+(()=>{
+            const panel=document.querySelector('.local-pair'),host=panel.closest('.local-space'),old=host.style.width;
+            try{
+                host.style.width='320px';
+                return panel.scrollWidth<=panel.clientWidth+1 && [...panel.querySelectorAll('select,button')].every(n=>n.scrollWidth<=n.clientWidth+1);
+            }finally{host.style.width=old;}
+        })+')()'),true);
+    }
+    await cdp.eval('const roleDrop=document.querySelector(".local-pair select");roleDrop.value="skip";roleDrop.onchange()');
+    await click('[data-pair=confirm]');await listed(2);
+    assert.deepEqual(await cdp.eval(shown),['OUTCAR','XDATCAR']);
+    assert.deepEqual(await cdp.eval('[...document.querySelectorAll(".local-row select")].map(s=>s.value)'),['vasp','structure']);
+    await click(refresh);await listed(2);
+    await click('[data-pair=restore]');await listed(4);
+    assert.deepEqual(await cdp.eval(shown),['log.lammps','notes.txt','OUTCAR','XDATCAR']);
+    await pairingDemo(false);
     // One surviving file is not a single selection. Keep the warning and
     // wait for an explicit click, including when launched with an XRD intent.
     await cdp.eval('('+(()=>{
@@ -137,5 +165,5 @@ module.exports=async({assert,cdp,click,open,wait,screenshot})=>{
     assert.deepEqual(await cdp.eval('fixture.opened'),[['/XDATCAR','structure',{kind:'catalog',featureId:'powder-xrd'}]]);
     await cdp.eval('leaveStructure()');
     await wait('worker released','fixture.activeWorkers===0');
-    console.log('PASS Local: failed first visit, slow refresh, retry, root escape, filters, scope groups, 5 widths × 2 locales, 20k synthetic sort, partial selection recovery (synthetic).');
+    console.log('PASS Local: failed first visit, slow refresh, retry, root escape, filters, scope groups, 5 widths × 2 locales, 20k synthetic sort, scoped pairing + restore, partial selection recovery (synthetic).');
 };

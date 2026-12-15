@@ -1,4 +1,5 @@
 import {pathData,selectionKeys} from './particle-analysis.mjs';
+import {scanInput} from './trajectory-scan-input.mjs';
 import {valueColor} from './selection-panel.mjs';
 import {advancedControls,cardStatus,resultContext} from './panel-controls.mjs';
 
@@ -30,12 +31,18 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
     const originalButton=button('返回原始轨迹',()=>returnOriginal?.());
     originalButton.hidden=true;
     const run = el('button','swb-primary','绘制迁移轨迹'); run.type = 'submit';
-    const stop = button('取消轨迹读取',()=>{stop.disabled=true; status.textContent='正在取消轨迹读取…'; void cancel?.().catch(()=>{});});
+    let pending;
+    const stop = button('取消轨迹读取',()=>{
+        stop.disabled=true;status.textContent='正在取消轨迹读取…';
+        void cancel?.().catch(()=>{});pending?.abort();
+    });
+    const retry=button('按当前设置重试',calculate,'swb-path-retry');
+    retry.hidden=true;
     const view = button('适配轨迹范围',()=>fit?.());
     const save = button('导出轨迹 DAT',write);
     const clear = button('清除轨迹线',()=>{reset(); status.textContent='已清除轨迹线。';});
     stop.hidden = view.hidden = save.hidden = clear.hidden = true;
-    actions.append(run,originalButton,stop,view,save,clear);
+    actions.append(run,originalButton,stop,retry,view,save,clear);
     const display = el('div','swb-toolbar');
     const colors = choices([['time','按时间着色'],['atom','区分原子']]);
     const follow = input('checkbox');
@@ -82,7 +89,7 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
         if (!customEnd) end.value = String(Math.max(2,count));
         const workingCopy=Boolean(count>1 && frame() && !original());
         originalButton.hidden=!workingCopy || !returnOriginal;
-        run.disabled=count<2 || running || !compute || workingCopy;
+        retry.disabled=run.disabled=count<2 || running || !compute || workingCopy;
         const current=frame();
         const requirement=workingCopy ? '迁移路径需要读取原始轨迹。可先返回原始轨迹。' : count<2 ? '需要至少两帧来绘制迁移路径。'
             : source.value==='atom' && !current?.atoms[selected()] ? '先在画布或原子表选中一个原子，再选择帧范围。'
@@ -96,8 +103,8 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
         context.update();
     }
     function reset() {
-        generation++;
-        if (running) void cancel?.().catch(()=>{});
+        generation++;retry.hidden=true;
+        if (running) {void cancel?.().catch(()=>{});pending?.abort();}
         result = undefined; display.hidden = clear.hidden = view.hidden = save.hidden = markers.hidden = true;
         details.textContent = ''; badge(''); context.update(); syncLegend(); onChange?.();
     }
@@ -121,14 +128,16 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
             coordinates:coordinate.value,assumeOrder:assume.checked,items:group.items,explicit:group.explicit};
         const snapshot = context.start(), version = sourceVersion;
         const id = ++generation;
+        pending=new AbortController();retry.hidden=true;
         running = true; stop.hidden = false; stop.disabled = false; progress.hidden = false; progress.removeAttribute('value');
         status.textContent = '正在读取轨迹帧…'; update();
         try {
-            const paths = await compute(recipe,({done,total}) => {
+            const paths = await scanInput(pending.signal,()=>compute(recipe,({done,total}) => {
                 if (id !== generation || disposed || stop.disabled) return;
                 progress.max = total; progress.value = done; status.textContent = '已读取 '+done+' / '+total+' 帧';
-            });
+            }));
             if (id !== generation || disposed || stop.disabled || version !== sourceVersion) {
+                if (id===generation && !disposed && version===sourceVersion) retry.hidden=false;
                 if (id === generation && !disposed) status.textContent = result ? '已取消读取，保留上一次轨迹结果。' : '已取消读取。';
                 return;
             }
@@ -148,10 +157,11 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
                 (result.frames.length*result.tracks.length>16000 ? ' · 视图抽样，DAT 保留全部采样点' : '');
             syncLegend(); onChange?.(); fit?.();
         } catch (error) { if (!disposed && id === generation) {
+            retry.hidden=version!==sourceVersion;
             status.textContent=(stop.disabled ? '已取消读取。' : error.message)+(result ? ' 保留上一次轨迹结果。' : '');
             if (!stop.disabled && /变胞|解缠坐标|镜像标志/.test(error.message)) coordinateGuide.open=true;
         }}
-        finally { running = false; stop.hidden = progress.hidden = true; if (!disposed) update(); }
+        finally { pending=null;running = false; stop.hidden = progress.hidden = true; if (!disposed) update(); }
     }
     async function write() {
         if (!result || !exportData) return;
@@ -188,9 +198,9 @@ export function mountTrajectoryPanel({el,button,field,input,choices,onSubmit,hel
                     : valueColor((result.sample[j]-result.sample[0])/result.span)};
         },
         sourceChanged(note){
-            sourceVersion++; context.sourceChanged(note); view.disabled = true;
+            sourceVersion++;retry.hidden=true; context.sourceChanged(note); view.disabled = true;
             if (running) stop.click();
             onChange?.();
         },
-        reset,dispose(){disposed = true; generation++;}};
+        reset,dispose(){disposed = true; generation++;pending?.abort();}};
 }

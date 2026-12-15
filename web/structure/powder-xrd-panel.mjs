@@ -1,5 +1,8 @@
 import {simulatePowderXrd,parseXrdExperiment,xrdOverlay,xrdData,XRD_FILE_LIMIT} from './powder-xrd.mjs';
 import {cardStatus} from './panel-controls.mjs';
+import {mountFigureExport} from './analysis-figure.mjs';
+import {mountAnalysisPresets,captureFields,applyFields} from './analysis-presets.mjs';
+import {analysisBasename,xrdRecord,analysisNote,withAnalysisNote,analysisReceipt,displayReceipt} from './analysis-record.mjs';
 import {researchUI} from './research-ui.mjs';
 import {isAngstrom} from './periodic-distance.mjs';
 
@@ -67,7 +70,7 @@ function graph(doc,node,result,overlay,selected,tr) {
     }
 }
 
-export function mountPowderXrd({doc,el,input,field,button,help,frame,save}) {
+export function mountPowderXrd({doc,el,input,field,button,help,frame,save,saveChart,sourceName,frameInfo}) {
     const {tr,win}=researchUI(doc);
     const panel=el('details','swb-powder-xrd');
     panel.dataset.rdtVerbatim='';
@@ -82,12 +85,12 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save}) {
     const number=(name,value,min,max)=>input('number',{name,value,min,max,step:'any',required:true});
     const wavelength=number('xrdWavelength',1.5406,.5,3), lower=number('xrdMin',10,0,178);
     const upper=number('xrdMax',90,1,179), fwhm=number('xrdFwhm',.15,.02,5),step=number('xrdStep',.02,.001,.2);
-    const parameters=[wavelength,lower,upper,fwhm,step];
+    const fields={wavelength,lower,upper,fwhm,step},parameters=Object.values(fields);
     const file=input('file',{name:'xrdExperiment',accept:'.txt,.csv,.tsv,.xy,.dat'});
     file.style.maxWidth='100%';
     const run=local(button('',simulate,'swb-primary'),'模拟粉末 XRD','Simulate powder XRD');
     run.dataset.action='simulate-xrd';
-    const clear=local(button('',()=>{resetExperiment();render();}),'移除实验谱','Remove trace');
+    const clear=local(button('',()=>{if (result) previous=null;resetExperiment();render();}),'移除实验谱','Remove trace');
     clear.dataset.action='remove-xrd';
     const status=el('p','swb-measure'),note=el('p','swb-hint'),assumptions=el('details','swb-advanced-controls');
     status.setAttribute('role','status');status.dataset.role='xrd-status';
@@ -116,10 +119,12 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save}) {
     settings.append(local(el('legend'),'模拟参数','Simulation settings'),
         bar(field('λ (Å)',wavelength,sourceHelp),field('2θ min (°)',lower),field('2θ max (°)',upper)),
         bar(field('FWHM (°)',fwhm,widthHelp),field('Δ2θ (°)',step,widthHelp)),
-        hint('仅限三维周期晶胞（Å）。只作对照，不自动鉴相或精修。','3D periodic cells in Å only. For comparison, not automatic phase identification or refinement.'),run);
+        hint('仅限三维周期晶胞（Å）。只作对照，不自动鉴相或精修。','3D periodic cells in Å only. For comparison, not automatic phase identification or refinement.'));
     const trace=el('section','swb-xrd-trace');
     trace.append(bar(fileField,clear),assumptions);
-    stage.append(settings,trace,status);
+    const retry=local(button('',()=>file.click()),'重新选择实验谱','Choose trace again');
+    retry.hidden=true;
+    stage.append(settings,trace,status,retry);
     const results=el('section','swb-xrd-results'),plot=doc.createElementNS('http://www.w3.org/2000/svg','svg');
     plot.setAttribute('viewBox','0 0 560 268');plot.setAttribute('role','img');
     Object.assign(plot.style,{width:'100%',display:'block',cursor:'crosshair'});
@@ -142,21 +147,50 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save}) {
     const exportPeaks=local(button('',()=>write('peaks')),'导出峰表 TSV','Export peaks TSV');
     const exportProfile=local(button('',()=>write('profile')),'导出曲线 TSV','Export traces TSV');
     exportPeaks.dataset.action='export-xrd';exportProfile.dataset.action='export-xrd-profile';
-    const downloads=bar(exportPeaks,exportProfile);
-    downloads.hidden=!save;
-    const comparison=hint('蓝色为模拟谱，橙色为实验谱。两条曲线各自归一到 100，用于比对峰位和相对强度，不代表物相含量。',
-        'Blue: simulated. Orange: measured. Each trace peaks at 100. Compare peak positions and relative intensities, not phase fractions.');
+    const actions=bar(run,exportPeaks,exportProfile);
+    actions.classList.add('swb-analysis-commands');
+    exportPeaks.hidden=exportProfile.hidden=true;
+    const receipt=analysisReceipt(el), oldReceipt=analysisReceipt(el);
+    const archive=el('details','swb-xrd-previous');
+    const oldPlot=doc.createElementNS('http://www.w3.org/2000/svg','svg');
+    oldPlot.setAttribute('viewBox','0 0 560 268');oldPlot.style.width='100%';
+    archive.append(local(el('summary','swb-result-context'),'未按当前设置重算 · 查看上一次的图','Not recalculated for current settings · View previous plot'),oldReceipt,oldPlot);
+    archive.hidden=true;
+    archive.addEventListener('toggle',showPrevious);
+    const figure=mountFigureExport(doc,()=>{
+        if (!result || reading || source!==frame()) return;
+        const curve=(points,label,color)=>({label,color,x:points.map(p=>p[0]),y:points.map(p=>p[1])});
+        const curves=[curve(result.profile,tr('模拟','Simulated'),'#14659d')];
+        if (overlay.length) curves.push(curve(overlay,tr('实验','Experiment'),'#cc5917'));
+        return {kind:'powder-xrd',title:titleText(),xLabel:'2θ (°)',yLabel:'I (%)',curves,
+            analysisRecord:true,note:analysisNote(record)};
+    },saveChart,{tr,studio:false});
+    figure.classList.add('swb-analysis-downloads');
+    const recipes=mountAnalysisPresets(doc,'xrd',{currentUnit:()=>isAngstrom(frame()) ? 'angstrom' : '',
+        capture:()=>({fields:captureFields(fields),lengthUnit:'angstrom'}),
+        restore:value=>{applyFields(fields,value.fields);reset();}});
+    const comparison=hint('蓝色为模拟谱，橙色为实验谱。图中两条曲线各自归一到 100，不代表物相含量。曲线 TSV 保留实验谱原始角度和强度，不重采样。',
+        'Blue: simulated. Orange: measured. Each plotted trace peaks at 100. Compare relative intensities, not phase fractions. The trace TSV keeps raw experimental angles and intensities without resampling.');
     comparison.dataset.role='xrd-comparison';
-    results.append(plot,comparison,local(el('strong','swb-xrd-heading'),'衍射峰与晶面指数','Peaks and Miller indices'),
-        detail,holder,pages,downloads,note);
-    panel.append(title,stage,results);
+    results.append(receipt,plot,comparison,figure,local(el('strong','swb-xrd-heading'),'衍射峰与晶面指数','Peaks and Miller indices'),
+        detail,holder,pages,note);
+    panel.append(title,actions,stage,archive,results,recipes);
 
     let source=Symbol('initial'),result,experiment=[],overlay=[],token=0,reading=false,saving=false,disposed=false;
-    let selected=0,page=0,issue='',fileIssue='';
+    let selected=0,page=0,issue='',fileIssue='',record,experimentName='',previous;
+    function remember() {
+        if (result) previous={model:result,trace:overlay,record,selected,experimentName:overlay.length ? experimentName : ''};
+    }
+    function showPrevious() {
+        archive.hidden=!previous;
+        if (!previous || !archive.open) {oldPlot.replaceChildren();return;}
+        displayReceipt(oldReceipt,previous.record,tr,previous.experimentName);
+        graph(doc,oldPlot,previous.model,previous.trace,previous.selected,tr);
+    }
     const available=active=>isAngstrom(active) && active.cell && active.atoms?.length &&
         [0,1,2].every(i=>active.pbc?.[i]===true && (!active.pbcKnown ? !active.lammps : active.pbcKnown[i]===true));
     function resetExperiment() {
-        token++;reading=false;experiment=[];overlay=[];file.value='';fileIssue='';note.textContent='';
+        token++;reading=false;experimentName='';experiment=[];overlay=[];file.value='';fileIssue='';note.textContent='';
     }
     function renderTable() {
         const {peaks}=result;
@@ -205,6 +239,9 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save}) {
         clear.disabled=!experiment.length && !fileIssue && !reading;
         file.disabled=saving;
         results.hidden=!result;
+        retry.hidden=!fileIssue || reading || saving;
+        exportPeaks.hidden=exportProfile.hidden=!save || !result;
+        showPrevious();
         badge(result ? result.peaks.length+tr(' 个峰',' peaks') : '');
         const notes=[];
         if (!enabled) notes.push(tr('请打开以 Å 为单位、三个方向均为周期边界的晶胞。','Open a cell in Å with periodic boundaries along all three axes.'));
@@ -227,6 +264,7 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save}) {
             exportPeaks.disabled=saving || !result.peaks.length;
             exportProfile.disabled=saving || reading;
             plot.setAttribute('aria-label',tr('模拟粉末衍射与实验谱对比','Calculated and experimental XRD'));
+            displayReceipt(receipt,record,tr,experimentName);
             draw();
         } else if (experiment.length) {
             notes.push(tr('实验谱已读取：','Loaded samples: ')+experiment.length);
@@ -235,12 +273,13 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save}) {
         status.textContent=notes.join(' · ');
     }
     function reset() {
-        result=undefined;selected=page=0;issue='';note.textContent='';
+        remember();
+        result=record=undefined;selected=page=0;issue='';note.textContent='';
         plot.replaceChildren();body.replaceChildren();detail.textContent='';render();
     }
     function update() {
         if (disposed) return;
-        if (source!==frame()) {source=frame();resetExperiment();reset();}
+        if (source!==frame()) {source=frame();reset();resetExperiment();render();}
     }
     function simulate() {
         update();
@@ -250,6 +289,8 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save}) {
         try {
             result=simulatePowderXrd(source,{wavelength:wavelength.valueAsNumber,min:lower.valueAsNumber,
                 max:upper.valueAsNumber,fwhm:fwhm.valueAsNumber,step:step.valueAsNumber,tr});
+            record=xrdRecord(sourceName?.(),result,frameInfo?.());
+            previous=null;
             selected=Math.max(0,result.peaks.findIndex(p=>p.intensity>=99.999999));
             page=Math.floor(selected/pageSize);
         } catch (err) {issue=err.message;}
@@ -257,13 +298,16 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save}) {
     }
     async function load() {
         const chosen=file.files?.[0], id=++token;
-        experiment=[];overlay=[];fileIssue='';note.textContent='';reading=!!chosen;render();
+        if (chosen && overlay.length) remember();
+        experimentName='';experiment=[];overlay=[];fileIssue='';note.textContent='';reading=!!chosen;render();
         if (!chosen) return;
         try {
             if (chosen.size>XRD_FILE_LIMIT) throw Error(tr('实验谱文件超过 2 MiB。','File exceeds 2 MiB.'));
             const text=await chosen.text();
             if (disposed || id!==token) return;
             experiment=parseXrdExperiment(text,{tr});
+            experimentName=analysisBasename(chosen.name);
+            if (result) previous=null;
         } catch (error) {
             if (!disposed && id===token) {file.value='';fileIssue=error;}
         } finally {if (!disposed && token===id) {reading=false;render();}}
@@ -273,7 +317,9 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save}) {
         if (!model || disposed || !save || saving || source!==frame()) return;
         saving=true;render();
         try {
-            const bytes=new TextEncoder().encode(xrdData(model,kind,experiment));
+            const info=kind==='peaks' ? {normalization:'integrated peak weights, max=100'} :
+                {normalization:'simulated max=100 in range; experimental raw, original grid'};
+            const bytes=new TextEncoder().encode(withAnalysisNote(xrdData(model,kind,experiment),analysisNote(record,info)));
             const saved=await save('powder-xrd-'+kind+'.tsv',bytes);
             if (!disposed && model===result && token===version) note.textContent=saved?.cancelled || saved===false ?
                 tr('已取消保存。','Export cancelled.') : tr('已导出 TSV。','TSV saved.');
@@ -289,6 +335,8 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save}) {
     });
     function translate() {
         for (const refresh of labels) refresh();
+        recipes.refreshRecipeLanguage?.();
+        figure.refreshFigureLanguage?.();
         title.firstChild.textContent=titleText();title.dataset.panelTitle=titleText();
         render();
     }

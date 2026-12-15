@@ -1,3 +1,4 @@
+import {pairingReview,pairMode} from './local-pairing.mjs';
 import {showHandoffAudit} from './handoff-audit-view.mjs';
 
 const labels={package:'打开可复现图包',volume:'三维场与差分电荷密度',structure:'结构工作台',input:'CP2K 结构',project:'编辑 CP2K 输入',vasp:'VASP 计算分析',
@@ -310,9 +311,9 @@ export function mountLocalWorkspace(container,api) {
             report(result.truncated ? '目录过大，仅列出前 20000 项。' :
                 result.skipped ? '已跳过链接、缺失或无法读取的文件。' : '');
             const hint=feature && showHint(feature);
-            draw(room,result.entries,result.truncated,structure ? {hint,id:feature.id} : null);
+            draw(room,result.entries,result.truncated,structure ? {hint,id:feature.id,feature} : null,result.unavailable||[]);
             // A partial listing can leave just one survivor of a multi-file choice.
-            if((intent==='structure'||structure)&&room.kind==='files'&&!result.truncated&&!result.skipped){
+            if((intent==='structure'||structure)&&room.kind==='files'&&!result.truncated&&!result.skipped&&!result.unavailable?.length&&!room.paired){
                 const row=result.entries.length===1?result.entries[0]:null;
                 if(row&&!row.dir&&api.structureFormat(row.name)){
                     // Parsing may fail after the listing succeeded. Keep the file and its other open modes usable.
@@ -386,7 +387,33 @@ export function mountLocalWorkspace(container,api) {
         head.append(trail,badge);
         return head;
     }
-    function draw(room,entries,truncated,hint) {
+    async function changePair(room,pair,hint) {
+        if(busy || !pick || state.room!==room)return;
+        lock(true);
+        let changed=false;
+        try {
+            const next=await pick({server:room.server,pair:pair?.map(([name])=>name)??null});
+            if(state.room!==room)return;
+            if(!next?.server || next.kind!=='files')throw Error();
+            if(pair){
+                state.room={...next,paired:new Map(pair),beforePair:new Map(state.choices)};
+                for(const [name,role] of pair){
+                    const mode=pairMode(role);
+                    if(mode)state.choices.set(api.join('/',name),mode);
+                }
+            }else{
+                state.room=next;
+                state.choices=room.beforePair;
+            }
+            state.query='';state.filter='all';changed=true;
+        }catch{
+            if(root.isConnected)report('未能变更配对，请刷新或重新选择。',true);
+        }finally{
+            lock(false);
+            if(changed && root.isConnected)await load('/',hint?.hint.isConnected?hint.feature:null);
+        }
+    }
+    function draw(room,entries,truncated,hint,unavailable) {
         const head=folderHead(room,state.folder);
         const controls=node('div',null,'local-controls');
         const filters=node('div',null,'local-filter-row');
@@ -423,6 +450,10 @@ export function mountLocalWorkspace(container,api) {
         const byName=new Intl.Collator(undefined,{numeric:true});
         const list=entries.map(e=>({...e,kind:e.dir ? 'dir' : classify(e.name,api)}))
             .sort((a,b)=>Number(b.dir)-Number(a.dir) || byName.compare(a.name,b.name));
+        if(room.kind==='files' && (room.paired || list.length+unavailable.length>1 || unavailable.length)){
+            controls.before(pairingReview({files:list,unavailable,paired:room.paired,format:api.structureFormat,
+                change:pair=>changePair(room,pair,hint),node,button,raw}));
+        }
         function update() {
             state.query=search.value;state.filter=filter.value;
             const needle=state.query.trim().toLowerCase();

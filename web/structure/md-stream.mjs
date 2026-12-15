@@ -105,7 +105,7 @@ function parseFrame(text, dump, line, inheritedUnits,dumpMappings) {
  * Accepts xyz, extxyz, or lammps-dump. getFrame(index) re-reads and validates one
  * frame, with at most 1 MiB per read (64 MiB cap on the entire frame).
  */
-export async function openMdStream({size, read, format, progress, indexed, requireTerminatedDump=false,recoverDumpPrefix=false,dumpMappings}) {
+export async function openMdStream({size, read, scanRead=read, format, progress, indexed, requireTerminatedDump=false,recoverDumpPrefix=false,dumpMappings}) {
   if (!Number.isSafeInteger(size) || size < 0 || typeof read !== 'function') throw new TypeError('Invalid MD byte source.');
   if (!['xyz', 'extxyz', 'lammps-dump'].includes(format)) throw new Error(`Unsupported streaming MD format: ${format}.`);
   const dump = format === 'lammps-dump';
@@ -245,7 +245,7 @@ export async function openMdStream({size, read, format, progress, indexed, requi
   }
   let formatError;
   try {
-    await scanLines(size, read, (...row)=>{
+    await scanLines(size, scanRead, (...row)=>{
       try {accept(...row);}
       catch (error) {formatError=error;throw error;}
     }, (loaded, size) => { progress?.(loaded, size); publish(); });

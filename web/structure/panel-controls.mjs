@@ -12,7 +12,7 @@ export function advancedControls(el, ...controls) {
     return group;
 }
 
-export function resultContext(node, controls, hasResult, identity = () => undefined) {
+export function resultContext(node, controls, hasResult, identity = () => undefined, staleLabel) {
     const signature = () => JSON.stringify(controls.map(control =>
         control.type === 'checkbox' ? control.checked : control.value));
     let successful, sourceRevision = 0, sourceNote;
@@ -21,7 +21,7 @@ export function resultContext(node, controls, hasResult, identity = () => undefi
             ? sourceNote || '以下结果使用此前的源文件设置。请重新计算以应用当前设置。'
             : successful?.signature !== signature() || successful?.identity !== identity() ? '以下结果使用上一次计算的参数。' : '';
         for (const target of Array.isArray(node) ? node : [node]) {
-            target.textContent = text; target.hidden = !text;
+            target.textContent = text && staleLabel ? staleLabel(text,sourceNote) : text; target.hidden = !text;
         }
     }
     return {start:() => ({signature:signature(),sourceRevision,identity:identity()}), update,

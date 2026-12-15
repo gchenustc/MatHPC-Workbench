@@ -1,3 +1,4 @@
+import {mountOperationPreflight} from './operation-preflight.mjs';
 import {cardStatus} from './panel-controls.mjs';
 import {researchUI} from './research-ui.mjs';
 
@@ -50,12 +51,14 @@ export function mountDefectEnumeration({el,button,input,field,choices,help,onSub
         poscarWarning,report);
     files.hidden=!save;
     output.append(caution,bar(field('代表原子 ID · 重数',candidate),show),summary,files);
-    panel.append(title,guide,requirement,form,status,output);
+    const checksBefore=mountOperationPreflight({doc:panel.ownerDocument,frame,owner:panel,options:()=>({target:kind.value})});
+    panel.append(title,guide,requirement,checksBefore.panel,form,status,output);
 
     let source, result, api, job, disposed=false;
     const selection=new Set(),index=()=>Number(candidate.value);
     const current=()=>!disposed && result && result.source===frame() && editable();
     function sync() {
+        checksBefore.update();
         const busy=Boolean(job);
         guide.hidden=editable();
         dopantField.hidden=dopant.disabled=kind.value!=='substitution';
@@ -151,5 +154,5 @@ export function mountDefectEnumeration({el,button,input,field,choices,help,onSub
     format.addEventListener('change',()=>{report.textContent='';sync();});
     panel.addEventListener('toggle',update);
     sync();
-    return {panel,update,dispose(){disposed=true;job?.abort();win.removeEventListener('rdt-language-change',translate);}};
+    return {panel,update,dispose(){disposed=true;checksBefore.dispose();job?.abort();win.removeEventListener('rdt-language-change',translate);}};
 }

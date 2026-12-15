@@ -81,7 +81,7 @@ async function driveBytes(parser, lines) {
  *  Headerless input requires {text: POSCAR_or_CONTCAR, confirmSharedCell: true}.
  *  The confirmation covers every frame's cell, VASP scale and atom order.
  */
-export async function openVaspStream({size,read,reference,progress,indexed,cached,resume}) {
+export async function openVaspStream({size,read,scanRead=read,reference,progress,indexed,cached,resume}) {
     if (!Number.isSafeInteger(size) || size < 0) throw new RangeError('Invalid XDATCAR byte size');
     if (typeof read !== 'function') throw new TypeError('XDATCAR requires a byte reader');
     if (progress != null && typeof progress !== 'function') throw new TypeError('XDATCAR progress must be a function');
@@ -111,6 +111,6 @@ export async function openVaspStream({size,read,reference,progress,indexed,cache
     const onProgress = (loaded, size) => { progress?.(loaded, size); if (indexed) publish(); };
     if (cached) return makeSource(cached);
     if (base && indexed) { published=base.count; indexed(makeSource({...resume,index:resume.index.slice(0,base.count)})); }
-    const scan=await driveBytes(scanXdatcar(reference,onFrame,resume),new ByteLines(read,base?.offset || 0,size,base?.number || 1,onProgress));
+    const scan=await driveBytes(scanXdatcar(reference,onFrame,resume),new ByteLines(scanRead,base?.offset || 0,size,base?.number || 1,onProgress));
     return makeSource(scan);
 }

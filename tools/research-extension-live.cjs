@@ -230,7 +230,10 @@ module.exports=async function researchExtension({assert,cdp,f,fs,path,demo,open,
         },panel+' [name=xrdExperiment]',data,name);
         await upload('40\t0\n43.5\t250\n50.7\t110\n74.5\t60\n88\t0\n');
         await wait('both diffraction traces','document.querySelectorAll(".swb-powder-xrd svg [data-trace]").length===2');
-        const traces=(await save(action('export-xrd-profile'))).text.trimEnd().split(/\r?\n/).filter(row=>/^\d/.test(row));
+        const traceExport=(await save(action('export-xrd-profile'))).text;
+        assert.match(traceExport,/frames 1 .*2θ \(°\).*simulated max=100 in range; experimental raw/);
+        assert.match(await text(panel+' .swb-xrd-results .swb-analysis-receipt'),/private-cu\.vasp.*λ=1\.5406 Å.*private-experiment\.tsv/);
+        const traces=traceExport.trimEnd().split(/\r?\n/).filter(row=>/^\d/.test(row));
         assert.equal(traces.length,4001);
         assert.deepEqual(traces.slice(0,5).map(row=>row.split('\t').slice(2).map(Number)),
             [[40,0],[43.5,250],[50.7,110],[74.5,60],[88,0]],'keep the experimental angular grid and raw intensities');
@@ -269,6 +272,10 @@ module.exports=async function researchExtension({assert,cdp,f,fs,path,demo,open,
         await wait('old overlay removed on invalid replacement','!document.querySelector(".swb-powder-xrd svg [data-trace=experimental]") && !document.querySelector(".swb-powder-xrd [data-action=export-xrd-profile]").disabled');
         await edit(panel+' [name=xrdWavelength]',1.6);
         await gone(action('export-xrd'));
+        await click(panel+' .swb-xrd-previous > summary');
+        await wait('previous simulated trace is visible','document.querySelector(".swb-powder-xrd .swb-xrd-previous[open] svg [data-trace=simulated]")?.getBoundingClientRect().width>0');
+        assert.match(await text(panel+' .swb-xrd-previous .swb-analysis-receipt'),/λ=1\.5406 Å/);
+        assert.match(await text(panel+' .swb-xrd-previous summary'),/未按当前设置重算/);
         assert.ok(await cdp.eval('document.querySelector(".swb-edit-review").hidden'));
         await button('关闭工作台');
         await seen('.local-name[title="private-cu.vasp"]');

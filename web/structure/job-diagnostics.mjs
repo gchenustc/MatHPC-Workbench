@@ -31,7 +31,9 @@ export function observeJob(job,run,{now,schedulerAt,previous,cached=false}) {
         key:JSON.stringify([job.start,job.work,job.out,run.path,run.engine,run.segment,run.mode,run.firstStep]),
         now,readAt:cached ? previous?.readAt : now,path:run.path,engine:run.engine,
         modified:run.mtime*1000,size:run.size,signature:run.signature,
-        step:run.step,count:run.count,pending:run.pending?.step,cycles:run.pending?.cycles
+        // A pre-table error and CP2K force evaluations do not establish an MD step.
+        segment:counter(run.segment) && run.segment>0 && run.count>0 && !run.evaluations ? run.segment : undefined,
+        step:run.evaluations ? undefined : run.step,count:run.count,pending:run.pending?.step,cycles:run.pending?.cycles
     };
     if (run.trailingFailureLine) return {...point,kind:'failed',trailingFailureLine:run.trailingFailureLine};
     if (run.failed || run.error) return {...point,kind:'failed'};

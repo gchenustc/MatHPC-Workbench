@@ -5,7 +5,7 @@ import {verifiedLammpsClock} from './lammps-session.mjs';
 import {scanInput} from './trajectory-scan-input.mjs';
 
 let source, nextChunk = 0, xdatcarIndex;
-let analysis;
+let analysis, indexJob, interruptedStream;
 const chunks = new Map();
 function describe(source, format) {
     const {title, count, trajectory, warnings, units, sourceUnits, cellLayout, lammps, pbcKnown, explicitIds,constraintBasis,cp2kSettings} = source;
@@ -37,13 +37,30 @@ self.onmessage = async ({data}) => {
         else pending.resolve(new Uint8Array(data.buffer));
         return;
     }
+    // Cancel only the sequential index scan. Random frame reads and any
+    // analysis of already validated frames use the independent reader.
+    if (data.action==='cancelIndex') {
+        indexJob?.abort();
+        self.postMessage({id:data.id,value:Boolean(indexJob)});
+        return;
+    }
+    const restarting=data.action==='retryIndex';
+    if (restarting) {
+        if (indexJob || !source || !interruptedStream) {
+            self.postMessage({id:data.id,error:'无法重新索引，请重新打开轨迹。'});
+            return;
+        }
+        self.postMessage({id:data.id,value:true});
+        data=interruptedStream;
+    }
     const {id, action, text, format, index, step, size, reference} = data;
-    let opened = false;
+    let opened = restarting, scan;
     try {
         let value;
         if (action === 'open' || action === 'openStream') {
-            source = null;
-            xdatcarIndex = null;
+            if (!restarting) source = null;
+            xdatcarIndex = interruptedStream = null;
+            if (restarting) self.postMessage({indexing:{...describe(source,format),indexing:true,indexError:undefined}});
             const cp2k=reference?.cp2k && format!=='cp2k-input' ? prepareCp2kReference(reference.cp2k) : null;
             const cellFocus=format==='xyz' ? data.cellFocus : undefined;
             let firstElements;
@@ -64,15 +81,25 @@ self.onmessage = async ({data}) => {
             }} : current;
             if (action === 'open') source=decorate(parseStructure(text,format,{reference,dumpMappings:data.dumpMappings}));
             else {
-                const args = {size, read: readChunk, format, reference,coordinateUnit:data.coordinateUnit,requireTerminatedDump:data.requireTerminatedDump,
+                scan=indexJob=new AbortController();
+                const scanRead=(offset,length)=>scanInput(scan.signal,()=>readChunk(offset,length,'index'));
+                const args = {size, read: readChunk, scanRead, format, reference,coordinateUnit:data.coordinateUnit,requireTerminatedDump:data.requireTerminatedDump,
                     recoverDumpPrefix:data.recoverDumpPrefix,dumpMappings:data.dumpMappings,
                     progress: (loaded, total) => self.postMessage({progress: {loaded, total}}),
                     indexed(partial) {
+                        // A retry scans from the beginning, never replacing a longer
+                        // usable prefix with a shorter one.
+                        if (restarting && partial.count<=source.count) return;
                         source=decorate(partial);
                         const info = {...describe(source, format), trajectory:true, indexing:true};
                         if (opened) self.postMessage({indexing:info});
                         else { opened = true; self.postMessage({id, value:info}); }
                     }};
+                function install(next) {
+                    scan.signal.throwIfAborted();
+                    if (restarting && next.count<source.count) throw Error('轨迹源文件已变化，请重新打开后再读取。');
+                    source=decorate(next);
+                }
                 if (format === 'xdatcar') {
                     const key=!reference && size>=2*1024*1024 ? data.cacheKey : null;
                     const previous=key ? await readIndex(key) : null;
@@ -80,13 +107,13 @@ self.onmessage = async ({data}) => {
                     const mode=await compareSnapshot(previous,snapshot,readChunk);
                     const cached=mode==='cached' ? previous.scan : undefined;
                     const resume=mode==='append' && previous.scan?.checkpoint ? previous.scan : undefined;
-                    source=await (await import('./vasp-stream.mjs')).openVaspStream({...args,cached,resume});
+                    install(await (await import('./vasp-stream.mjs')).openVaspStream({...args,cached,resume}));
                     source.indexMode=mode;
                     if (!reference && data.followable)
                         xdatcarIndex=cached ? Promise.resolve(previous) : saveXdatcarIndex(snapshot,source.scan,readChunk,key);
                     else if (key && !cached) void saveXdatcarIndex(snapshot,source.scan,readChunk,key);
-                } else if (format==='cp2k-pdb') source=decorate(await (await import('./cp2k-pdb.mjs')).openCp2kPdbStream(args));
-                else source=decorate(await (await import('./md-stream.mjs')).openMdStream(args));
+                } else if (format==='cp2k-pdb') install(await (await import('./cp2k-pdb.mjs')).openCp2kPdbStream(args));
+                else install(await (await import('./md-stream.mjs')).openMdStream(args));
             }
             value = describe(source, format);
             if (opened) { self.postMessage({indexing:{...value, indexing:false}}); return; }
@@ -226,7 +253,12 @@ self.onmessage = async ({data}) => {
         self.postMessage({id, value});
     } catch (e) {
         const error = String(e.message || e);
-        if (opened) self.postMessage({indexing:{...describe(source, format), indexing:false, indexError:error}});
-        else self.postMessage({id, error, cellLayout: e.cellLayout,dumpColumns:e.dumpColumns});
+        if (opened) {
+            interruptedStream=data;
+            self.postMessage({indexing:{...describe(source, format), indexing:false,
+                indexError:scan?.signal.aborted ? '已取消索引。' : error,indexRetryable:true}});
+        } else self.postMessage({id, error, cellLayout: e.cellLayout,dumpColumns:e.dumpColumns});
+    } finally {
+        if (scan && indexJob===scan) indexJob=null;
     }
 };

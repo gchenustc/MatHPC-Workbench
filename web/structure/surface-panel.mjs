@@ -262,7 +262,10 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
                 model=result;refreshProfile();
             }
             badge(result.frame.atoms.length+' 个原子 · '+(result.planes ? result.planes+' 层' : '×'+Math.abs(result.determinant)));
-            message.textContent = report; preview(result.frame,report);
+            message.textContent = report;
+            preview(result.frame,report,result.layerHeights
+                ? {kind:'slab',hkl:result.indices.join(' '),planes:result.planes}
+                : {kind:'matrix',determinant:result.determinant});
         } catch (error) { message.textContent = error.message; }
     }
     onSubmit(slab,() => {

@@ -84,7 +84,7 @@ export function cp2kCoordinatesInAngstrom(frame,unit,{scaleCell=true}={}) {
     cell:scaleCell && frame.cell ? frame.cell.map(scale) : frame.cell};
 }
 
-export async function openCp2kPdbStream({size,read,progress,indexed,coordinateUnit}) {
+export async function openCp2kPdbStream({size,read,scanRead=read,progress,indexed,coordinateUnit}) {
   const refs=[],steps=new Map();
   const accept=createCp2kPdbFramer(row=>{
     const {step,trajectoryRef}=row;
@@ -100,7 +100,7 @@ export async function openCp2kPdbStream({size,read,progress,indexed,coordinateUn
       return cp2kCoordinatesInAngstrom(await readCp2kPdbFrame(read,ref),coordinateUnit);
     }});
   let lastReport=0;
-  await scanLines(size,read,(line,at,end,lineNumber)=>accept(line,at,end,lineNumber),(loaded,total)=>{
+  await scanLines(size,scanRead,(line,at,end,lineNumber)=>accept(line,at,end,lineNumber),(loaded,total)=>{
     progress?.(loaded,total);
     if (refs.length && Date.now()-lastReport>500) {lastReport=Date.now();indexed?.(source());}
   });

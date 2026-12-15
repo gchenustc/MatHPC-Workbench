@@ -30,6 +30,9 @@ test('scheduler states and log markers remain independent',()=>{
     for (const engine of ['CP2K','VASP']) assert.equal(en(sample(0,null,{engine,ended:true})).label,'Program end marker');
     assert.equal(sample(0,null,{age:'older',failed:true}).kind,'older');
     assert.equal(sample(0,null,{outside:[4]}).kind,'conflict');
+    for (const patch of [{count:0,failed:true},{evaluations:true},{segment:0},{segment:undefined}])
+        assert.equal(sample(0,null,patch).segment,undefined);
+    assert.equal(sample(0,null,{evaluations:true}).step,undefined);
     assert.equal(sample(0,null,{}, {schedulerAt:undefined}).kind,'snapshot');
 });
 test('actual step or VASP electronic cycle advance, not a file write or elapsed wall time',()=>{
@@ -86,7 +89,7 @@ test('password prompts, transport failures and file permission errors have diffe
 // Mount the production UI with in-memory elements, a real LAMMPS summary,
 // and a strictly read-only synthetic RPC. No DOM packages or server required.
 test('job detail uses existing reads only and keeps historical evidence distinct after disconnect',async t=>{
-    let clock=now,state='PENDING',issue='',timer,mtime=now/1000;
+    let clock=now,state='PENDING',issue='',timer,mtime=now/1000,cancelState;
     t.mock.method(Date,'now',()=>clock);
     const win={rdtLocale:{language:'en'},Option:class {},setTimeout:fn=>(timer=fn),clearTimeout:()=>{timer=undefined;}};
     const createElement=()=>({children:[],dataset:{},value:'',validity:{},classList:{toggle(){}},setAttribute(){},
@@ -97,6 +100,7 @@ test('job detail uses existing reads only and keeps historical evidence distinct
     let log='LAMMPS (29 Sep 2021)\nunits metal\nrun 1000\nSetting up Verlet run ...\nStep Temp PotEng CPU\n0 300 -102 0\n100 305 -103 10\n';
     const dispose=mountJobProgress(root,{
         server:'demo',scheduler:'slurm',jobId:'42',initial:{...job,state},join:(d,f)=>d+'/'+f,
+        onCancelState:listener=>{cancelState=listener;},
         refresh:async()=>{if (issue) throw Error(issue);return {...job,state};},
         rpc:async(action,args)=>{
             calls.push(action);
@@ -113,14 +117,30 @@ test('job detail uses existing reads only and keeps historical evidence distinct
     t.after(dispose);
     const status=lookup('job-diagnostics').dataset;
     const refresh=()=>lookup('refresh-job').onclick();
+    const basis=lookup('job-eta-basis'),headline=lookup('job-eta').children[1];
+    assert.deepEqual(lookup('job-diagnostics').children.map(n=>n.dataset.rs),['job-scheduler','job-log','job-eta']);
     assert.equal(status.phase,'waiting');assert.deepEqual(calls,[]);
+    assert.equal(headline.textContent,'No estimate');assert.match(basis.textContent,/Waiting/);
     state='RUNNING';await refresh();
     assert.equal(status.log,'observing');
     assert.match(lookup('job-source').textContent,/\/demo\/log\.lammps/);
     assert.equal(lookup('job-last-step').children[1].textContent,100);
+    assert.match(lookup('job-last-step',lookup('job-log')).children[0].textContent,/Last recorded step.*Log segment 1/);
+    // Hand check: (1000 − 100) × (10 / 100) = 90 s, not the scheduler budget.
+    assert.equal(headline.textContent,'1 min 30 s');
+    assert.match(basis.textContent,/run 1000.*median 0\.1 s\/step/);
     assert.equal(timer,undefined);
     assert.deepEqual(calls,['list','structureStat','structureChunk','structureClose']);
+    for (const pending of [true,false]) {
+        cancelState(pending);
+        assert.equal(status.phase,'unavailable');
+        assert.equal(lookup('refresh-job').disabled,pending);
+        assert.match(lookup('job-last-step').children[0].textContent,/Previous step/);
+        assert.equal(headline.textContent,'No estimate');
+        assert.equal(lookup('job-progress').hidden,true);
+    }
     clock+=15000;mtime+=15;log+='200 304 -101 20\n';await refresh();
+    assert.equal(headline.textContent,'1 min 20 s');
     assert.equal(status.log,'advancing');
     const follow=lookup('follow');
     follow.checked=true;follow.onchange();
@@ -130,9 +150,12 @@ test('job detail uses existing reads only and keeps historical evidence distinct
     assert.match(lookup('job-source').textContent,/Metadata checked/);
     clock+=600000;timer();await settle();
     assert.equal(status.log,'stalled');assert.match(lookup('eta').textContent,/paused/);
+    assert.equal(headline.textContent,'No estimate');assert.match(basis.textContent,/paused/);
     issue='NEED_PASSWORD';await refresh();
     assert.equal(status.phase,'unavailable');assert.equal(status.log,'auth');
     assert.match(lookup('job-source').textContent,/Last read/);
+    assert.match(lookup('job-last-step').children[0].textContent,/Previous step.*Log segment 1/);
+    assert.equal(headline.textContent,'No estimate');assert.match(basis.textContent,/unconfirmed/);
     assert.equal(follow.checked,false);assert.equal(timer,undefined);
     issue='';state='COMPLETED';await refresh();
     assert.equal(status.phase,'terminal');assert.equal(status.log,'snapshot');

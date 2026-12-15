@@ -35,8 +35,8 @@ export async function openedBatchDigest(data,size) {
 }
 export function observeBatchReads(reader,size) {
     if (size>maxBytes) return reader;
-    const read=async(offset,length)=>{
-        const bytes=await reader(offset,length);
+    const read=async(offset,length,options)=>{
+        const bytes=await reader(offset,length,options);
         if (offset===0 && length===size) read.openedDigest??=openedBatchDigest(bytes,size).catch(()=>null);
         return bytes;
     };

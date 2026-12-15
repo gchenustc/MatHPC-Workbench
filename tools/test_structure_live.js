@@ -763,6 +763,7 @@ async function exercise(cdp, f) {
     if (process.env.RDT_SELECTION_VISIBILITY_HISTORY_ONLY==='1') return require('./selection-visibility-history-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_SELECTION_PREVIEW_ONLY==='1') return require('./selection-preview-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
     if (process.env.RDT_RESERVED_ATOMS_ONLY==='1') return require('./reserved-atoms-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,atomTableTab});
+    if (process.env.RDT_EDIT_HISTORY_ONLY==='1') return require('./edit-history-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,atomTableTab,setRanges});
     if (process.env.RDT_ATOM_SUBSTITUTION_ONLY==='1') return require('./atom-substitution-live.cjs')({cdp,wait,nav,assert,button,clickText,set});
     if (process.env.RDT_SITE_OCCUPANCY_ONLY==='1') return require('./site-occupancy-live.cjs')({cdp,wait,nav,assert,button,clickText,set,until});
     if (process.env.RDT_CP2K_KIND_CONFLICT_ONLY==='1') return require('./cp2k-kind-conflict-live.cjs')({cdp,wait,nav,assert,button,clickText,set});
@@ -806,6 +807,7 @@ async function exercise(cdp, f) {
             nav,listing,sid,root,source,refFolder,testOutcar,outcarStep,outcarPath,cp2kLog,cp2kInput,cp2kFiles,lammpsLog});
         return;
     }
+    if (process.env.RDT_TRAJECTORY_RETRY_ONLY==='1') return require('./trajectory-retry-live.cjs')({cdp,f,wait,assert,click,button,set,chooseAtom,sid,largePath});
     if (process.env.RDT_STUDIO_ONLY==='1') {
         await require('./workspace-live.cjs')({cdp,wait,click,button,clickText,field,set,screenshot,assert,canvasImage});
         return;
@@ -821,7 +823,18 @@ async function exercise(cdp, f) {
                 'run-01.out':cp2kFiles[cp2kLog],'log.lammps':lammpsTranscript,'dump.production':lammpsSnapshots,
                 'notes.txt':'<b>plain text only</b>','reference/SrTiO3.vasp':perovskite}))
                 await fs.writeFile(path.join(demo,name),text);
+            let pairingDemo=false,original;
             localExercise=async(action,data)=>{
+                if(process.env.RDT_LOCAL_RECOVERY_ONLY==='1' && action==='pair-fixture'){
+                    pairingDemo=data;return {};
+                }
+                if(action==='pick' && data?.server){
+                    if(data.pair===null)return original;
+                    return room.group(data.server,data.pair);
+                }
+                if(action==='pick' && data==='files' && pairingDemo)
+                    return original=await room.select(['OUTCAR','XDATCAR','log.lammps','notes.txt','missing.xyz']
+                        .map(name=>path.join(demo,name)),'files');
                 if (action==='pick') return data==='close' ? {closed:true} : room.select(data==='files' ?
                     [path.join(demo,'OUTCAR'),path.join(demo,'XDATCAR')] : [demo],data);
                 return room.read(action,data,1);

@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {createLocalWorkspace} from '../electron/local-workspace.js';
+import {fileRoles,pairingIssue,pairMode} from '../web/structure/local-pairing.mjs';
+import {detectStructure} from '../web/structure/filename.mjs';
 import {detectLocalLog} from '../web/structure/local-workspace.mjs';
 import {readLammpsLog} from '../web/structure/lammps-source.mjs';
 import {exportLammpsDat,parseLammpsThermo} from '../web/structure/lammps-thermo.mjs';
@@ -21,6 +23,44 @@ async function demo(t) {
     const rpc=(a,d)=>workspace.read(a,d,42);
     return {root,dir,file,workspace,server,rpc};
 }
+test('Synthetic Local pairing: filename hints only, explicit ambiguous roles, one model/trajectory/log',()=>{
+    const role=(name,kind)=>fileRoles({name,kind},detectStructure(name))[0];
+    assert.equal(role('POSCAR','structure'),'model');
+    assert.equal(role('dump.production','structure'),'trajectory');
+    assert.equal(role('XDATCAR','structure'),'trajectory');
+    assert.equal(role('log.lammps','lammps'),'lammps');
+    for (const name of ['sample.xyz','a.pdb','data.out','log.lammps.gz','notes.txt'])
+        assert.equal(role(name,'detect'),'skip');
+    assert.ok(pairingIssue(['vasp','lammps']));
+    assert.ok(pairingIssue(['model','input']));
+    assert.ok(pairingIssue(['trajectory']));
+    assert.ok(pairingIssue(['support','support']));
+    assert.equal(pairingIssue(['trajectory','model','cp2k','support']),'');
+    assert.equal(pairMode('trajectory'),'structure');
+    assert.equal(pairMode('cp2k'),'cp2k');
+});
+test('Synthetic Local pairing: only confirmed names remain, original room and missing rows survive', async t=>{
+    const {workspace,server,dir,rpc}=await demo(t);
+    const names=['POSCAR','XDATCAR','OUTCAR','OUTCAR.old','missing.xyz'];
+    const paths=names.map(n=>path.join(dir,n));
+    await Promise.all(paths.slice(0,-1).map(file=>fs.writeFile(file,'fixture')));
+    const parent=await workspace.select(paths,'files');
+    const list=scope=>rpc('list',{...scope,path:'/'});
+    assert.deepEqual((await list(parent)).unavailable,['missing.xyz']);
+    const selected=names.slice(0,3);
+    assert.throws(()=>workspace.group(server,selected));
+    assert.throws(()=>workspace.group(parent.server,['POSCAR','POSCAR']));
+    assert.throws(()=>workspace.group(parent.server,['POSCAR','not-picked.xyz']));
+    const pair=workspace.group(parent.server,selected);
+    assert.notEqual(pair.server,parent.server);
+    assert.deepEqual((await list(pair)).entries.map(e=>e.name),selected);
+    await assert.rejects(rpc('structureRead',{...pair,path:'/OUTCAR.old'}));
+    assert.equal((await list(parent)).entries.length,4,'existing window still has its original scope');
+    await fs.rename(paths[1],path.join(dir,'changed'));
+    assert.deepEqual((await list(pair)).unavailable,['XDATCAR']);
+    assert.deepEqual((await list(parent)).unavailable,['XDATCAR','missing.xyz']);
+    assert.equal((await list({server})).unavailable,undefined);
+});
 test('Local workspace confines reads, listing and source handles to the selection and window',async t=>{
     const {root,dir,file,workspace,server,rpc}=await demo(t);
     await fs.writeFile(file,'step\n');

@@ -21,6 +21,17 @@ This guide covers **MatHPC Workbench 2.5.8**. See [Installation and updates](#up
 
 ![First launch with local files, case folders and server setup](images/231-welcome-en.png)
 
+<a name="local-workflow-7"></a>
+
+### Local desktop improvements (unreleased)
+
+These changes are available on the updated local desktop. The Windows downloads below still refer to the latest public release.
+
+1. **Analysis inputs and exports.** Use the source and conditions shown with an XRD, RDF or MSD result to identify what was actually calculated. A previous result marked stale is not a calculation for the new settings or source. Figure and data receipts record the parameters that produced the exported result without including private source names or paths. An XRD overlay normalizes both displayed traces to 100, but its experimental TSV columns preserve the original angle grid and raw intensities. RDF or MSD data may contain numeric series or columns not drawn in the chosen figure view.
+2. **Jobs and preparation.** Read scheduler state, last trustworthy log record and estimated remaining time separately. A target step is not a scheduler completion marker. The structure and calculation preparation checks distinguish required corrections from advisory items; they do not verify the physical validity of every calculation.
+3. **Readers and editing.** For explicit multi-file selections from one local folder (up to 100 files), review roles before opening. One confirmed set can include one model, one trajectory and one log, plus supporting files; role hints do not validate frame or atom correspondence. A missing file does not cause another file to open in its place. Keep the last valid analysis when retrying a canceled or failed read. The trajectory frame count shown during indexing is provisional; it is not a full-trajectory analysis. Edit history distinguishes atom operations and their undo/redo effects.
+4. **Narrow screens and recipes.** The primary analysis actions and result export controls remain accessible while scrolling. The XRD, RDF and MSD parameter recipes can be exchanged as JSON without an input path. Import does not overwrite names or start a calculation. After applying, verify the current source, compatible units, frame bounds and model assumptions before running.
+
 <a name="changes-258"></a>
 
 ### Fixes and workflow changes in 2.5.8

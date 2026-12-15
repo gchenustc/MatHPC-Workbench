@@ -57,6 +57,8 @@ export function mountJobProgress(root,api) {
     notice.setAttribute('role','status');
     const cards=ref(el('div','rs-job-numbers'),'job-diagnostics');
     cards.setAttribute('aria-live','polite');
+    const estimateCard=ref(el('div'),'job-eta'),remaining=el('strong'),basis=ref(el('small'),'job-eta-basis');
+    estimateCard.append(el('span','',tr('日志估计剩余时间','Log time estimate')),remaining,basis);
     const caption=ref(el('p','rs-sub'),'job-source');
     const budgetBox=ref(el('div','rs-job-numbers'),'job-walltime');
     const budgetCard=el('div'),budgetLine=ref(el('span'),'job-walltime-values'),
@@ -68,6 +70,10 @@ export function mountJobProgress(root,api) {
     let current,result,timer,sources=[],job=api.initial,closed=false,chosen='';
     let schedulerAt=Date.now(),schedulerIssue='',observation={kind:'unread'},workListing;
     const time=t=>Number.isFinite(t) && t>0 ? new Date(t).toLocaleString(english?'en-GB':'zh-CN',{hour12:false}) : '—';
+    function estimateSummary(value,reason) {
+        remaining.textContent=value || tr('暂不估时','No estimate');
+        basis.textContent=reason;
+    }
     function diagnose(kind,path,keep=false) {
         const phase=schedulerIssue?'unavailable':jobPhase(job.state);
         if (kind) observation=keep && observation.readAt && (!path || path===observation.path) ?
@@ -76,30 +82,38 @@ export function mountJobProgress(root,api) {
         cards.dataset.phase=phase;
         cards.dataset.log=d.kind;
         cards.replaceChildren();
-        const card=(id,title,value,detail,warning=false)=>{
+        const card=(id,title,value,detail,warning=false,parent=cards)=>{
             const node=ref(el('div'),id);
             node.append(el('span','',title),el('strong',warning?'rs-problem':'',value));
             if(detail) node.append(el('small','',detail));
-            cards.append(node);
+            parent.append(node);
+            return node;
         };
         const states={waiting:tr('排队中','Queued'),running:tr('运行中','Running'),terminal:tr('调度已结束','Job ended'),
             other:tr('调度状态','Scheduler state'),unavailable:tr('调度查询失败','Scheduler unavailable')};
-        const provider=api.scheduler==='pbs'?'PBS':api.scheduler==='slurm'?'Slurm':tr('调度器','Scheduler');
+        const provider=api.scheduler==='pbs'?'PBS':api.scheduler==='slurm'?'Slurm':'';
         const pending=schedulerIssue==='checking' ? tr('正在核对调度状态…','Checking scheduler…') :
             schedulerIssue==='cancelling' ? tr('正在等待取消回执。','Waiting for cancellation confirmation.') :
                 schedulerIssue==='cancelUnknown' ? tr('取消结果未确认，请刷新进度。','Cancellation unconfirmed. Refresh progress.') :
                     schedulerIssue==='stopped' ? tr('核对已停止，状态未核实','Check stopped. State unverified.') : '';
         const state=pending || [states[phase],!schedulerIssue && job.state].filter(Boolean).join(' · ');
         const stamp=schedulerIssue ? tr('上次 ','Last ')+(job.state || '—')+' · ' : '';
-        card('job-scheduler',[provider,api.jobId].filter(Boolean).join(' · '),state,stamp+time(schedulerAt),!!schedulerIssue);
+        card('job-scheduler',[tr('调度状态','Scheduler'),provider,api.jobId].filter(Boolean).join(' · '),
+            state,stamp+time(schedulerAt),!!schedulerIssue);
         const {label,detail}=diagnosticText(tr,d,s=>duration(s,english));
-        card('job-log',tr('日志进展','Log progress'),label,detail,
+        const log=card('job-log',tr('日志进展','Log progress'),label,detail,
             ['stalled','failed','conflict','auth','disconnected','unavailable'].includes(d.kind));
         if (d.readAt) {
-            card('job-last-step',d.trailingFailureLine ? tr('前一张表的步号','Previous table step') :
-                d.historical ? tr('上次记录步号','Previous step') : tr('最后写出步号','Last recorded step'),
-                d.step ?? '—',tr('文件修改：','Modified: ')+time(d.modified));
+            const stepLabel=d.trailingFailureLine ? tr('前一张表的步号','Previous table step') :
+                d.historical || schedulerIssue ? tr('上次记录步号','Previous step') : tr('最后写出步号','Last recorded step');
+            const segment=d.segment ? tr('（日志段 ',' (Log segment ')+d.segment+tr('）',')') : '';
+            card('job-last-step',stepLabel+segment,
+                d.step ?? '—',tr('文件修改：','Modified: ')+time(d.modified),false,log);
         }
+        cards.append(estimateCard);
+        estimateSummary('',schedulerIssue ? tr('调度状态待核实','Scheduler state unconfirmed') :
+            d.historical ? tr('仅有历史记录','Historical records only') :
+            d.trailingFailureLine ? tr('后续运行报错，当前步未知','Later run failed; current step unknown') : label);
         caption.textContent=[d.engine,d.path,d.readAt && (d.historical?tr('上次读取：','Last read: '):tr('读取：','Read: '))+time(d.readAt),
             !d.historical && d.readAt && d.readAt!==d.now && tr('元数据核对：','Metadata checked: ')+time(d.now)].filter(Boolean).join(' · ');
         auto.disabled=phase==='terminal' || !!schedulerIssue;
@@ -148,40 +162,53 @@ export function mountJobProgress(root,api) {
     function showEstimate() {
         if (!result || result.trailingFailureLine || schedulerIssue && api.onCancelState) return;
         const stalled=observation.kind==='stalled';
-        const active=!schedulerIssue && !stalled && jobPhase(job.state)==='running';
+        const conflict=observation.kind==='conflict';
+        const active=!schedulerIssue && !stalled && !conflict && !result.evaluations && jobPhase(job.state)==='running';
         const manual=active && !result.ended && !result.failed && !result.timing?.conflict && !['static','relaxation','minimize','GEO_OPT','CELL_OPT','ENERGY','ENERGY_FORCE'].includes(result.mode) &&
             Number.isSafeInteger(result.step);
-        const info=active ? estimateProgress(result,manual ? target.value : undefined) : {};
+        const info=manual && target.validity.badInput ? {invalid:true} :
+            active ? estimateProgress(result,manual ? target.value : undefined) : {};
         estimate.hidden=!manual;
         footer.hidden=false;
         scale.hidden=!info.target;
         if (info.target) { scale.max=info.target;scale.value=result.step; }
-        let line;
-        if (info.invalid || target.validity.badInput) line=tr('请填写不小于当前步的正整数。','Use an integer at least as large as the current step.');
+        let line,headline='',reason='';
+        if (info.invalid) line=tr('请填写不小于当前步的正整数。','Use an integer at least as large as the current step.');
         else if (stalled) line=tr('日志疑似停滞，暂不估时。','Estimate paused while the log may be stalled.');
+        else if (conflict) line=tr('运行记录存在冲突，请核对日志。','Conflicting run records. Check the log.');
+        else if (result.evaluations) line=tr('仅有力评估，无法确认 MD 步。','Force evaluations only. MD steps are unconfirmed.');
         else if (!active) line=tr('仅运行中的作业估算剩余时间。','Estimates apply only to running jobs.');
         else if (result.failed || result.ended) line=tr('本段有终止标记。','This segment has a termination marker.');
-        else if (result.timing?.conflict) line=tr('运行参数和记录类型不一致，无法估时。','The run parameters and record type disagree. No time estimate.');
         else if (info.left===0) line=tr('已达到目标步 ','Target step ')+info.target+
             tr('。这不代表整个作业已结束。',' reached. This does not confirm job completion.');
         else if (!manual && info.eta==null) line=tr('没有明确的目标步数，不估算结束时间。','No definite step target. Completion time is unknown.');
         else {
-            const targetNote=info.target ? tr('还需 ','Remaining ')+info.left+tr(' 步',' steps')+
-                ' · '+(info.source==='manual' ? tr('手动目标','Manual target') : info.source)+' '+info.target : '';
+            const goal=info.target ? (info.source==='manual' ? tr('手动目标','Manual target') : info.source)+' '+info.target : '';
+            const targetNote=goal ? tr('还需 ','Remaining ')+info.left+tr(' 步',' steps')+' · '+goal : '';
             const seconds=info.reported ? tr('日志报告的剩余时间','Time left reported in log') :
                 result.timing?.seconds ? tr('最近 ','Last ')+result.timing.samples+tr(' 个计时样本的中位数 ',' timing samples, median ')+
                     Number(result.timing.seconds.toPrecision(4))+' s/step' : '';
-            line=[targetNote,seconds,info.eta!=null ? tr('估计剩余 ','Estimated time left ')+duration(info.eta,english) :
+            if (info.eta!=null) {
+                headline=duration(info.eta,english);
+                reason=[goal,info.reported ? tr('日志直接报告 CPULeft','Log-reported CPULeft') : seconds,
+                    result.age==='unknown' && tr('文件时间未核实','File time unverified'),
+                    result.partial && tr('记录不完整','Incomplete records')].filter(Boolean).join(' · ');
+            }
+            line=[targetNote,seconds,info.eta!=null ? tr('估计剩余 ','Estimated time left ')+headline :
                 !info.target ? tr('缺少目标步号，可手动填写。','Enter a final step for an estimate.') :
                     tr('没有可靠的每步计时。','No reliable timing per step.')].filter(Boolean).join(' · ');
         }
+        estimateSummary(headline,reason || line);
         eta.textContent=line;
         eta.classList.toggle('rs-problem',!!info.invalid);
-        showBudget(target.validity.badInput?{}:info);
+        showBudget(info.invalid?{}:info);
     }
     function draw(r,cached=false) {
         reset();result=r;open.hidden=false;
-        observation=observeJob(job,r,{now:Date.now(),schedulerAt:schedulerIssue?null:schedulerAt,previous:observation,cached});
+        const previous=observation;
+        observation=observeJob(job,r,{now:Date.now(),schedulerAt:schedulerIssue?null:schedulerAt,previous,cached});
+        // Manual targets refer to one run only, not subsequent segments in the same file.
+        if (previous.key!==observation.key || observation.step<previous.step) target.value='';
         diagnose();
         const add=(label,value,hint='')=>{
             const box=el('div');
@@ -196,9 +223,9 @@ export function mountJobProgress(root,api) {
             !r.stdout && tr('按工作目录选择，请核对该文件属于此作业。','Selected from the working directory. Verify that it belongs to this job.')];
         note(warnings.filter(Boolean).join(' '),Boolean(r.failed || r.outside));
         if (r.trailingFailureLine) return;
-        const step=r.pending?.step ?? r.step;
-        add(tr('当前步','Current step'),step ?? '—',r.pending ? tr('电子迭代中','Electronic iteration') :
-            labels.segment+' '+r.segment+' · '+(labels[r.mode] || r.mode));
+        if (r.pending) add(tr('当前步','Current step'),r.pending.step ?? '—',tr('电子迭代中','Electronic iteration'));
+        else if (observation.segment) add(tr('记录步号','Recorded step'),observation.step ?? '—',
+            labels.segment+' '+observation.segment+' · '+(labels[r.mode] || r.mode));
         add(labels.energy,metricText(r.metrics.energy),r.metrics.energy?.quantity);
         add(labels.temperature,metricText(r.metrics.temperature));
         if (r.metrics.force) add(labels.force,metricText(r.metrics.force),r.metrics.force.quantity);

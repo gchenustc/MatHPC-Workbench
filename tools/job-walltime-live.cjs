@@ -94,18 +94,38 @@ module.exports=async function testWalltime({assert,cdp,click,wait,screenshot,f,s
         assert.match(await text(risk),/超时风险.*33 分/);
         assert.match(await text(candidate),/候选：CONTCAR.*完整性未知/);
         assert.match(await text(job('eta')),/NSW 83/);
+        assert.deepEqual(await call(s=>[...document.querySelector(s).children].map(n=>n.dataset.rs),job('job-diagnostics')),
+            ['job-scheduler','job-log','job-eta']);
+        assert.match(await text(job('job-log')+' [data-rs=job-last-step]'),/日志段 1/);
+        assert.equal(await text(job('job-eta')+' strong'),'1 小时 15 分');
+        assert.match(await text(job('job-eta-basis')),/NSW 83.*中位数 60 s\/step/);
         assert.ok(!await call(s=>document.querySelector(s).checked,job('follow')));
         await screenshot('walltime-risk',job('job-walltime'),true);
 
+        await cdp.send('Emulation.setDeviceMetricsOverride',{width:390,height:780,deviceScaleFactor:1,mobile:false});
+        try {
+            assert.ok(await call(s=>{
+                const group=document.querySelector(s);
+                return [...group.children].every(card=>{
+                    const rect=card.getBoundingClientRect();
+                    return rect.width>0 && rect.left>=0 && rect.right<=innerWidth && card.scrollWidth<=card.clientWidth+1;
+                });
+            },job('job-diagnostics')),'narrow scheduler, log and ETA cards stay on screen');
+        } finally {
+            await cdp.send('Emulation.clearDeviceMetricsOverride');
+        }
         const reads=f.calls.length;
         await field(job('target'),10);
         await status('within');
         assert.match(await text(values),/42 分.*2 分$/);
         assert.equal(await text(candidate),'');
         assert.equal(await text(risk),'');
+        assert.equal(await text(job('job-eta')+' strong'),'2 分');
+        assert.match(await text(job('job-eta-basis')),/手动目标 10/);
         await field(job('target'),7);
         await status('unknown');
         assert.doesNotMatch(await text(risk),/33 分/);
+        assert.equal(await text(job('job-eta')+' strong'),'暂不估时');
         await field(job('target'),'');
         await status('risk');
         assert.equal(f.calls.length,reads,'changing the ETA target must not reread a job or log');
@@ -124,6 +144,8 @@ module.exports=async function testWalltime({assert,cdp,click,wait,screenshot,f,s
         const waiting=await refresh('waiting','inactive');
         assert.deepEqual(waiting.map(c=>c.action),['jobDetail'],'queued jobs must not read old logs');
         assert.ok(await call(s=>document.querySelector(s).hidden,job('job-walltime')));
+        assert.equal(await text(job('job-eta')+' strong'),'暂不估时');
+        assert.match(await text(job('job-eta-basis')),/等待启动/);
         await click('#closeSheet');
         await wait('no running workers','fixture.activeWorkers===0');
         const calls=f.calls.slice(initial);

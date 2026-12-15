@@ -1,6 +1,7 @@
 import {paintChart,bindCurveReadout,curveLegend,seriesColor} from './msd-panel.mjs';
 import {researchUI} from './research-ui.mjs';
 import {mountFigureExport} from './analysis-figure.mjs';
+import {rdfRecord,analysisNote,withAnalysisNote,analysisReceipt,displayReceipt} from './analysis-record.mjs';
 import {mountAnalysisLayout} from './analysis-layout.mjs';
 import {mountAnalysisPresets,captureFields,applyFields} from './analysis-presets.mjs';
 import {advancedControls,cardStatus,resultContext} from './panel-controls.mjs';
@@ -9,7 +10,7 @@ import {lammpsAtomGroup} from './lammps-columns.mjs';
 
 const modes={bulk:'三维周期 RDF',plane:'二维平面投影 RDF',counts:'每个中心的距离计数'};
 
-export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,run,cancel,save,saveChart,selection,frame,originalLabel,lammps=false}) {
+export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,run,cancel,save,saveChart,sourceName,currentUnit=()=>'',selection,frame,originalLabel,lammps=false}) {
     const {tr}=researchUI(doc);
     const panel = el('details','swb-rdf');
     const title = el('summary','','径向分布与配位统计 (RDF)');
@@ -66,9 +67,16 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
     const stop = button('取消 RDF',() => { stop.disabled = true; status.textContent = '正在取消 RDF…'; void cancel?.().catch(() => {}); });
     const show = button('查看 RDF 图表',openChart);
     stop.hidden = show.hidden = true;
-    actions.append(calculate,suggested,suggestedTypes,useRadius,stop,show);
+    actions.append(calculate,stop,show);
+    const helpers=el('div','swb-toolbar');
+    helpers.append(suggested,suggestedTypes,useRadius);
     const windowField = field('比较的帧区间（可选）',windows,
         '每行填“名称: 起始帧-结束帧”，最多六段。填写后将这些区间叠加绘图，并对每段分别统计配位。');
+    const receipt=analysisReceipt(el);
+    const retry=button('',()=>form.requestSubmit());
+    retry.hidden=true;
+    retry.dataset.rdtVerbatim='';
+    actions.classList.add('swb-analysis-commands');
     const requestInfo=el('p','swb-hint swb-analysis-source');
     function requestCaption() {
         const source=originalLabel?.() ?? '原始轨迹';
@@ -79,7 +87,7 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
         const caption=[source,frameRange,chosenPairs,unit].join(' · ');
         if (requestInfo.dataset.caption!==caption) {requestInfo.textContent=caption;requestInfo.dataset.caption=caption;}
     }
-    form.append(frameFields,controls,radiusHint,requestInfo,actions,advancedControls(el,windowField));
+    form.append(actions,frameFields,controls,helpers,radiusHint,requestInfo,advancedControls(el,windowField));
     form.addEventListener('input',requestCaption);
     form.addEventListener('change',requestCaption);
     range.addEventListener('input',refreshRadius);
@@ -121,7 +129,7 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
         const shell=!integral && row ? rdfFirstShell(result,row) : null;
         return {kind:integral ? 'coordination' : 'rdf',title:integral ? '累计配位数' : '径向分布函数 (RDF)',
             xLabel:'距离 ('+result.units+')',yLabel:integral ? '累计配位数' : result.mode==='counts' ? '每中心的邻居数 / 箱' : 'g(r)',
-            note:conditions.textContent,guides:[{x:result.cutoff,color:'#92a0b5'},
+            analysisRecord:true,note:analysisNote(record,integral ? {normalization:'cumulative neighbors/center · '+result.mode} : {}),guides:[{x:result.cutoff,color:'#92a0b5'},
                 {x:shell?.peak,color:'#de8134'},{x:shell?.valley,color:'#39b79e'}],
             curves:result.series.flatMap((item,i)=>selected.has(item.label) ? [{label:item.label,color:seriesColor(i),
                 x:chartRadii(),y:integral ? item.integral : item.values}] : [])};
@@ -129,16 +137,26 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
     mountAnalysisLayout(dialog,{heading,chart:[field('图表内容',graph),plot,readings,legend,conditions,chartContext],
         sidebar:[summary,cutoffStatus,shellStatus],footer:[dataActions,figure,exportStatus],
         controls:[shellActions],controlsName:'配位截断与峰谷参考'});
-    panel.append(title,form,progress,status,contextStatus,dialog);
+    panel.append(title,form,progress,status,retry,contextStatus,receipt,dialog);
     const win = doc.defaultView;
     const observer = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(repaint) : null;
     observer?.observe(plot);
     win.addEventListener('rdt-language-change',repaint);
-    let count = 0, running = false, disposed = false, manualEnd = false, result, geometry;
+    let record, count = 0, running = false, disposed = false, manualEnd = false, result, geometry;
     let selected = new Set(), chartSeries = [], template;
-    panel.append(mountAnalysisPresets(doc,'rdf',{capture:()=>({fields:captureFields(settingsFields),graph:graph.value,selected:[...selected]}),
-        restore:value=>{applyFields(settingsFields,value.fields);template=value;restoreInputs();refreshRadius();}}));
-    const context = resultContext([contextStatus,chartContext],Object.values(settingsFields),()=>Boolean(result));
+    const recipes=mountAnalysisPresets(doc,'rdf',{currentUnit,capture:()=>({fields:captureFields(settingsFields),lengthUnit:currentUnit() || '',graph:graph.value,selected:[...selected]}),
+        restore:value=>{applyFields(settingsFields,value.fields);template=value;restoreInputs();refreshRadius();}});
+    panel.append(recipes);
+    function localizeRecord() {
+        recipes.refreshRecipeLanguage?.();
+        retry.textContent=tr('重试 RDF','Retry RDF');
+        displayReceipt(receipt,record,tr);
+        context.update();
+    }
+    win.addEventListener('rdt-language-change',localizeRecord);
+    const context = resultContext([contextStatus,chartContext],Object.values(settingsFields),()=>Boolean(result),undefined,
+        (text,note)=>note===text ? text : tr('未按当前设置重算，以下为上一次计算的结果。','Not recalculated for current settings. Showing the previous result.'));
+    localizeRecord();
     basis?.addEventListener('change',syncBasis);
     syncBasis();
     form.addEventListener('input',context.update);
@@ -199,7 +217,9 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
         if (!run || !count || running || !form.reportValidity()) return;
         running = true; calculate.disabled = true; stop.hidden = false; stop.disabled = false;
         if (dialog.open) dialog.close();
-        const snapshot = context.start();
+        retry.hidden=true;
+        const snapshot = context.start(), source=sourceName?.();
+        let succeeded=false;
         let completed = false;
         progress.hidden = false; progress.value = 0; progress.max = 1;
         status.textContent = '正在计算 RDF…';
@@ -224,6 +244,9 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
             if (disposed) return;
             if (stop.disabled) { status.textContent = '已取消计算。'+(result ? ' 保留上一次 RDF 结果。' : ''); return; }
             result = computed; completed = true;
+            record=rdfRecord(source,result);
+            displayReceipt(receipt,record,tr);
+            succeeded=true;
             context.complete(snapshot);
             const chosen=result.series.map(row=>row.label).filter(label=>template?.selected?.includes(label));
             selected=new Set(chosen.length ? chosen : result.series.map(row=>row.label));
@@ -239,6 +262,7 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
             conditions.textContent = (originalLabel?.() ?? '原始轨迹')+' · 第 '+(result.start+1)+'–'+(result.end+1)+' 帧 · 每 '+result.stride+' 帧采样 · '+modes[result.mode]+
                 ' · 最大半径 '+number(result.range)+' '+result.units+' · '+result.bins+' 箱 · 截断 '+number(result.cutoff)+' '+result.units;
             if (types) conditions.textContent+=' · 按类型';
+            if (record.source) conditions.prepend(Object.assign(el('span','',record.source+' · '),{dir:'auto'}));
             badge(result.series.length+' 条曲线');
             readings.textContent = '';
             summary.replaceChildren(...result.series.map(row => el('p','',row.label+' · 平均配位数 '+row.average.toPrecision(4)+
@@ -248,6 +272,7 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
         } catch (error) { if (!disposed) status.textContent = (stop.disabled ? '已取消计算。' : error.message)+
             (result ? ' 保留上一次 RDF 结果。' : ''); }
         finally {
+            retry.hidden=succeeded;
             running = false; calculate.disabled = !count; progress.hidden = stop.hidden = true; refreshRadius();
             if (completed && !disposed) openChart();
         }
@@ -257,7 +282,8 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
         const series = result.series.filter(row => selected.has(row.label));
         if (!series.length) { exportStatus.textContent = result.basis==='type' ? '请勾选要导出的类型对。' : '请勾选要导出的元素对。'; return; }
         try {
-            const outcome = await save(coordination ? 'coordination' : 'rdf',rdfData({...result,series},coordination));
+            const outcome = await save(coordination ? 'coordination' : 'rdf',withAnalysisNote(rdfData({...result,series},coordination),
+                analysisNote(record,coordination ? {normalization:'coordination histogram / center samples · '+result.mode} : {})));
             exportStatus.textContent = outcome?.cancelled ? '已取消导出。' : '已保存 DAT。';
         } catch (error) { exportStatus.textContent = error.message; }
     }
@@ -272,5 +298,5 @@ export function mountRdfPanel({doc,el,button,field,input,choices,onSubmit,help,r
         context.update();
         calculate.disabled = !count || !run || running;
         requestCaption();
-    },dispose(){disposed = true; win.removeEventListener('rdt-language-change',repaint); observer?.disconnect(); if (dialog.open) dialog.close();}};
+    },dispose(){disposed = true; win.removeEventListener('rdt-language-change',localizeRecord); win.removeEventListener('rdt-language-change',repaint); observer?.disconnect(); if (dialog.open) dialog.close();}};
 }

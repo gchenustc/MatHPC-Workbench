@@ -400,9 +400,14 @@ function isAppFrame(ev) {
 
 const structureWindows = new Map();
 const offline=require('./local-workspace.js').createLocalWorkspace();
-let selectedLocal;
+let selectedLocal,originalSelection;
+function clearOriginalSelection() {
+    const previous=originalSelection;
+    originalSelection=undefined;
+    forgetUnusedSelection(previous?.server);
+}
 function forgetUnusedSelection(id) {
-    if (id?.startsWith('local:') && id!==selectedLocal && ![...structureWindows.values()].some(w=>w.server===id))
+    if (id?.startsWith('local:') && id!==selectedLocal && id!==originalSelection?.server && ![...structureWindows.values()].some(w=>w.server===id))
         offline.discard(id);
 }
 const structureBatches = new Map();
@@ -679,10 +684,28 @@ if (!app.requestSingleInstanceLock()) {
     });
     ipcMain.handle('rdt-queue-upload',queueUpload);
     ipcMain.handle('rdt-local-pick',async (ev,kind)=>{
-        if (!isAppFrame(ev) || !['files','folder','close'].includes(kind)) return {cancelled:true};
+        if (!isAppFrame(ev)) return {cancelled:true};
         const old=selectedLocal;
+        if (kind && typeof kind==='object' && old && kind.server===old) {
+            try {
+                let choice;
+                if (kind.pair===null && originalSelection) {
+                    choice=originalSelection;
+                    originalSelection=undefined;
+                } else if (!originalSelection) {
+                    choice=offline.group(old,kind.pair);
+                    originalSelection={...choice,server:old};
+                } else return {cancelled:true};
+                selectedLocal=choice.server;
+                if (old!==selectedLocal) offline.release(ev.sender.id);
+                forgetUnusedSelection(old);
+                return choice;
+            } catch {return {cancelled:true};}
+        }
+        if (!['files','folder','close'].includes(kind)) return {cancelled:true};
         if (kind==='close') {
             selectedLocal=undefined;
+            clearOriginalSelection();
             offline.release(ev.sender.id);
             forgetUnusedSelection(old);
             return {closed:true};
@@ -695,6 +718,7 @@ if (!app.requestSingleInstanceLock()) {
         try {
             const choice=await offline.select(filePaths,kind);
             selectedLocal=choice.server;
+            clearOriginalSelection();
             if (old!==selectedLocal) offline.release(ev.sender.id);
             forgetUnusedSelection(old);
             return choice;

@@ -53,9 +53,20 @@ function createLocalWorkspace() {
         const root=await fs.realpath(dir);
         if (!(await fs.stat(root)).isDirectory()) throw Error(missing);
         const names=kind==='files' ? new Set(picked.map(p=>path.basename(p))) : null;
+        return register(root,names,kind);
+    }
+    function register(root,names,kind) {
         const server='local:'+createHash('sha256').update(JSON.stringify([identity(root),names && [...names].sort()])).digest('hex');
-        rooms.set(server,{root,names});
+        if (!rooms.has(server)) rooms.set(server,{root,names});
         return {server,kind,label:path.basename(root) || root};
+    }
+    // Keep the original selection immutable: open windows may still use it.
+    // A confirmed group is a subset of explicit file names, never a directory.
+    function group(server,pair) {
+        const room=rooms.get(server);
+        if (!room?.names || !Array.isArray(pair) || pair.length<2 || pair.length>100 ||
+            new Set(pair).size!==pair.length || pair.some(name=>!room.names.has(name))) throw Error(outside);
+        return register(room.root,new Set(pair),'files');
     }
     function release(owner) {
         for (const [id,source] of sources) if (source.owner===owner) sources.delete(id);
@@ -87,18 +98,23 @@ function createLocalWorkspace() {
     async function listing(room,virtual) {
         const folder=await resolve(room,virtual,true);
         const names=room.names ? [...room.names] : await fs.readdir(folder);
-        const entries=[];
+        const entries=[],unavailable=[];
         for (let i=0;i<Math.min(20000,names.length);i+=32) {
             const batch=await Promise.all(names.slice(i,Math.min(20000,i+32)).map(async name=>{
                 try {
                     const stat=await fs.lstat(path.join(folder,name));
                     if (!stat.isFile() && !(stat.isDirectory() && !room.names)) return;
+                    if (room.names) {
+                        const handle=await fs.open(path.join(folder,name),'r');
+                        await handle.close();
+                    }
                     return {name,dir:stat.isDirectory(),link:false,size:stat.size,modified:Math.trunc(stat.mtimeMs)};
                 } catch {return;}
             }));
+            if (room.names) batch.forEach((entry,index)=>{if(!entry)unavailable.push(names[i+index]);});
             entries.push(...batch.filter(Boolean));
         }
-        return {path:virtual,entries,truncated:names.length>20000,skipped:Math.min(names.length,20000)-entries.length};
+        return {path:virtual,entries,...(unavailable.length ? {unavailable} : {}),truncated:names.length>20000,skipped:Math.min(names.length,20000)-entries.length};
     }
     async function read(action,args,owner) {
         const {server,path:virtual,source}=args;
@@ -162,6 +178,6 @@ function createLocalWorkspace() {
                 ...(revision ? {localSha256:hash.digest('hex')} : {})};
         } finally {await file.close();}
     }
-    return {select,read,release,discard};
+    return {select,group,read,release,discard};
 }
 module.exports={createLocalWorkspace};

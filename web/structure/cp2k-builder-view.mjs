@@ -1,3 +1,4 @@
+import {mountOperationPreflight} from './operation-preflight.mjs';
 import {actionIcon} from './analysis-ui.mjs';
 import {buildCp2kInput,cp2kAuxiliaryNames,cp2kGeometryKinds,cp2kHybridRadiusLimit,cp2kIsHybrid,cp2kLibraryFor,defaultCp2kOptions} from './cp2k-builder.mjs';
 import {mountPaneTabs} from './analysis-layout.mjs';
@@ -237,6 +238,8 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   }
   const box=tuple('box','新晶胞边长（Å）',['a','b','c'],1,100000);
   box.hidden=Boolean(frame.cell);
+  const checksBefore=mountOperationPreflight({doc,frame:()=>frame,options:()=>({target:'cp2k-input',periodic:opts.periodic})});
+  system.append(checksBefore.panel);
   system.append(grid(param('project','项目名称',{type:'text',maxLength:64}),choice('run','计算任务',[
     ['ENERGY','单点能量'],['ENERGY_FORCE','单点能量与力'],['GEO_OPT','几何优化'],
     ['CELL_OPT','晶胞优化'],['MD','分子动力学'],['VIBRATIONAL_ANALYSIS','振动频率与模态']]),choice('periodic','周期边界',[
@@ -713,6 +716,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     fragments.disabled=!saveArchive || !opts.collective.length;
   }
   function compute() {
+    checksBefore.update();
     request=0;
     let result,error;
     try {result=buildCp2kInput(frame,opts,{constraintBasis});}
@@ -798,7 +802,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     catch {preview.focus();preview.select();status.textContent='已选中预览文本，可按 Ctrl+C 复制。';}
   }
   dialog.addEventListener('close',()=>{
-    disposed=true;
+    disposed=true;checksBefore.dispose();
     if (request) win.cancelAnimationFrame(request);
     closeComparison?.();closeAdvanced?.();closeNeb?.();closeTemplate?.();viewport.dispose();dialog.remove();
   },{once:true});

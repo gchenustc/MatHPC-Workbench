@@ -1,5 +1,6 @@
 import {add,dot,sub,isAngstrom,knownPeriodicAxes,nearestImageSolver,imagesWithinSolver,nearbyPairs} from './visual/bonds.mjs';
 import {continuityPlan} from './trajectory-continuity.mjs';
+import {scanInput} from './trajectory-scan-input.mjs';
 
 export const hydrogenDefaults={donors:['N','O','F'],acceptors:['N','O','F'],dh:1.25,ha:2.5,da:3.5,angle:135,periodic:true};
 const finite=Number.isFinite;
@@ -86,7 +87,7 @@ export async function hydrogenBondStats(read,options,{start,end,stride,assumeOrd
   let first,identity,reset=false,segment=1,deadline=performance.now()+25;
   for (let frameIndex=start;frameIndex<=lastSample;frameIndex+=continuity.inspectGaps?1:stride) {
     signal?.throwIfAborted();
-    const frame=await read(frameIndex);
+    const frame=await scanInput(signal,()=>read(frameIndex));
     signal?.throwIfAborted();
     if (continuity.observe(frame,frameIndex)) reset=true;
     if ((frameIndex-start)%stride!==0) {

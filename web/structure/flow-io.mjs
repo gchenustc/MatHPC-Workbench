@@ -152,10 +152,12 @@ function proof(evidence,parents){
         return [id,evidence[id].proof];
     });
 }
-export async function prepareFlow(api,plan,ids,signal,progress=()=>{}){
+export async function prepareFlow(api,plan,ids,signal,progress=()=>{},onEvidence){
     if(!ids.length||new Set(ids).size!==ids.length)flowError('selection');
     const parents=ancestors(plan,ids);
     const evidence=await checkFlow(api,plan,signal,progress,parents);
+    // Keep the observed prerequisite states even if they block this review.
+    if(parents.size&&!signal.aborted)onEvidence?.(evidence);
     const statuses=flowStates(plan,evidence),tasks=[];
     for(const id of ids){
         if(statuses.get(id)?.state!=='ready')flowError('blocked',id);
@@ -176,7 +178,7 @@ async function watch(api,plan,node,job){
         return true;
     }catch{return false;}
 }
-export async function submitFlow(api,plan,prepared,signal,report=()=>{}){
+export async function submitFlow(api,plan,prepared,signal,report=()=>{},onEvidence){
     const start=async()=>{
         const {storage,server}=api;
         if(server!==prepared.server||plan.version!==prepared.version||!prepared.tasks?.length||
@@ -186,14 +188,14 @@ export async function submitFlow(api,plan,prepared,signal,report=()=>{}){
         // per-job recheck because remote files may still change mid-batch.
         const later=prepared.tasks.slice(1).filter(t=>t.vasp && !t.vasp.identity);
         if(later.length){
-            const check=await prepareFlow(api,plan,later.map(t=>t.id),signal);
+            const check=await prepareFlow(api,plan,later.map(t=>t.id),signal,undefined,onEvidence);
             const changed=check.tasks.find(t=>t.vasp?.identity);
             if(changed)flowError('changed',changed.id);
         }
         for(const entry of prepared.tasks){
             signal.throwIfAborted();
             if(flowFingerprint(plan)!==prepared.graph||plan.receipts[entry.id])flowError('changed');
-            const [next]=(await prepareFlow(api,plan,[entry.id],signal)).tasks;
+            const [next]=(await prepareFlow(api,plan,[entry.id],signal,undefined,onEvidence)).tasks;
             const {vasp,...before}=entry,{vasp:now,...latest}=next;
             if(!same(before,latest) || (vasp?.identity || now?.identity) && !same(vasp,now))flowError('changed',entry.id);
             signal.throwIfAborted();

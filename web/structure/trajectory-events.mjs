@@ -1,5 +1,6 @@
 import {sub,knownPeriodicAxes,nearestImageSolver,imagesWithinSolver} from './visual/bonds.mjs';
-import {trajectoryClock,runBoundary,reachedDwell} from './trajectory-clock.mjs';
+import {trajectoryClock,scanRunBoundaries,reachedDwell} from './trajectory-clock.mjs';
+import {coordinationLimit,insideDistanceBand} from './periodic-distance.mjs';
 import {scanInput} from './trajectory-scan-input.mjs';
 
 const finite=Number.isFinite;
@@ -15,7 +16,8 @@ export async function trajectoryEvents(read,settings,{signal,onProgress,segments
     throw Error('请给出正的成键距离、较大的断键距离和有效的最短持续时间。');
   if (kind==='coordination' && (!finite(cutoff) || cutoff<=0)) throw Error('配位截断必须大于零。');
   if (clock==='step' && (!finite(dt) || dt<=0)) throw Error('请输入正的 fs/step。');
-  const rows=[],events=[],boundaries=new Set(segments.map(s=>s.start));
+  const rows=[],events=[],boundary=scanRunBoundaries(segments,start,end);
+  const limit=kind==='coordination' ? coordinationLimit(cutoff) : undefined;
   let reference,identity,last,stable,pending,searches=0,yieldAt=performance.now()+25;
   for (let index=start;index<=end;index++) {
     const frame=await scanInput(signal,()=>read(index));
@@ -40,18 +42,18 @@ export async function trajectoryEvents(read,settings,{signal,onProgress,segments
     const closest=nearestImageSolver(frame.cell,axes);
     const delta=(a,b)=>closest(sub(a.position,b.position)).delta;
     const [a,b,c]=atoms;
-    const {step,raw,fs}=trajectoryClock(frame);
+    const {step,raw,fs,origin}=trajectoryClock(frame);
     const time=clock==='frame' ? index+1 : clock==='step' ? step*dt : frame.lammps ? undefined : fs;
     if (!finite(time)) throw Error('第 '+(index+1)+' 帧没有所选时间信息。');
     const row={index,step,time,raw,sourceSegment:frame.segmentId??frame.segment};
-    const reset=last && runBoundary(last,row,boundaries);
-    row.segment=(last?.segment ?? 1)+(reset ? 1 : 0);
-    if (reset) {stable=pending=undefined;row.breakBefore=true;}
+    const reset=boundary(row,origin);
+    row.segment=last ? last.segment+(reset ? 1 : 0) : 1;
+    if (last && reset) {stable=pending=undefined;row.breakBefore=true;}
     if (kind==='coordination') {
       const neighbors=imagesWithinSolver(frame.cell,axes);
       let total=0;
       for (const atom of frame.atoms) if (!element || atom.element?.toLowerCase()===element.toLowerCase()) {
-        neighbors(sub(atom.position,a.position),cutoff,image=>{if (atom!==a || image.length>1e-8) total++;},()=>{
+        neighbors(sub(atom.position,a.position),limit,image=>{if (atom!==a || image.length>1e-8) total++;},()=>{
           if (++searches>20_000_000) throw Error('配位搜索量过大，请缩小帧范围或截断半径。');
         });
       }
@@ -64,8 +66,10 @@ export async function trajectoryEvents(read,settings,{signal,onProgress,segments
       row.distanceA=Math.hypot(...delta(a,b));
       if (kind==='transfer') row.distanceB=Math.hypot(...delta(c,b));
       row.value=kind==='distance' ? row.distanceA : row.distanceA-row.distanceB;
-      const state=kind==='distance' ? row.distanceA<=near ? 'bound' : row.distanceA>=far ? 'free' : undefined :
-        row.distanceA<=near && row.distanceB>=far ? 'donor' : row.distanceB<=near && row.distanceA>=far ? 'acceptor' : undefined;
+      const first=insideDistanceBand(row.distanceA,near,far);
+      const second=kind==='transfer' ? insideDistanceBand(row.distanceB,near,far) : undefined;
+      const state=kind==='distance' ? first===true ? 'bound' : first===false ? 'free' : undefined :
+        first===true && second===false ? 'donor' : second===true && first===false ? 'acceptor' : undefined;
       if (!state || state===stable) pending=undefined;
       else {
         if (pending?.state!==state) pending={state,row};

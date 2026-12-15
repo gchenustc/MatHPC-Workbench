@@ -1591,7 +1591,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const reviewWarnings=el('ul','swb-warnings'),reviewFields=el('dl','swb-export-fields');
   const reviewButtons = el('div', 'swb-toolbar');
   reviewButtons.append(button('接受警告并导出', () => {
-    if (exportReview) void sendExport(exportReview);
+    if (exportReview) void sendExport(exportReview.payload,exportReview.generatedFrame);
   }, 'swb-primary'), button('取消导出', clearReview));
   review.append(el('p','','核对本次导出能保存的内容。确认后才会写出文件。'),reviewFields,reviewWarnings,reviewButtons);
   exportPanel.append(exportSource,exportRow,cp2kExportFields,exportActions,review,exportCheck,
@@ -1643,12 +1643,12 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       const f=displayedFrame(),copy=pickedMirrorAtom,index=copy?.index??selected;
       return f?.atoms[index] && (copy?imagePosition(f,index,copy.shift):f.atoms[index].position);
     }});
-  const modeling = mountSurfacePanel({...mountControls,onCampaign,frame:active,editable,basis:() => latticeConstraints ? 'lattice' : 'cartesian',
+  const reservedModelIds=()=>[...(draft?.removed?.keys()??[]),...(expansion()?.base?.atoms?.map(atom=>atom.id)??[])];
+  const modeling = mountSurfacePanel({...mountControls,onCampaign,frame:active,editable,reservedIds:reservedModelIds,basis:() => latticeConstraints ? 'lattice' : 'cartesian',
     preview:(model,report) => previewEdit(model,report,{index:-1,showFrame:true,anchor:modeling.panel}),
     invalidate:()=>{if (editReview?.anchor===modeling.panel) clearEdit();},
     redrawCut:opening=>{if (opening) clearEdit();renderVisual();}});
   const modelingBasis=()=>latticeConstraints ? 'lattice' : 'cartesian';
-  const reservedModelIds=()=>[...(draft?.removed?.keys()??[]),...(expansion()?.base?.atoms?.map(atom=>atom.id)??[])];
   const adsorption=mountAdsorptionPanel({...mountControls,frame:active,editable,basis:modelingBasis,reservedIds:reservedModelIds,picked:selectedAtomIndices,
     toRecipe:(run,index)=>{
       recipes.takeAdsorption(run,index);
@@ -4727,8 +4727,19 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   function restoreAtoms(indices) {
     if (loading || editReview) return;
     const frame=active();
-    const records=editable() ? indices.map(i=>draft.removed.get(tableCatalog?.atoms[i]?.id)).filter(Boolean) : [];
+    const records=editable() ? indices.filter(i=>i>=frame.atoms.length).map(i=>draft.removed.get(tableCatalog?.atoms[i]?.id)).filter(Boolean) : [];
     if (!records.length) {setAtomsHidden(indices,false);return;}
+    // Older drafts may have reused an ID for a replica. Refuse the whole restore before changing state.
+    const occupied=new Set(frame.atoms.map(atom=>String(atom.id)));
+    for (const {atom} of records) {
+      const id=String(atom.id);
+      if (occupied.has(id)) {
+        message(englishAudit() ? 'Atom ID '+id+' is already in use. No atoms restored. Undo the expansion or return to an earlier copy.'
+          : '原子 ID '+id+' 已被占用。未还原任何原子，请先撤销扩胞或恢复较早的副本。',true);
+        return;
+      }
+      occupied.add(id);
+    }
     const removed=new Map(draft.removed);
     const hidden=indices.map(i=>frame.atoms[i]).filter(atom=>atom && atomHidden(atom));
     for (const {atom} of records) removed.delete(atom.id);
@@ -4895,9 +4906,11 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       const result = produceExport(frame,format,exportPrecision.valueAsNumber);
       const stem=format==='cp2k' && cp2kPrefix.value.trim() ? batchStem(cp2kPrefix.value) : undefined;
       const payload = {...result, format, suffix, stem, destination:destination.value};
+      // Keep the reviewed revision in memory only. A standard cell or input bundle is not a save of the working copy.
+      const generatedFrame = initialDraft && !suffix && !result.files && frame===active() ? frame : undefined;
       const warnings = warningText(result.warnings);
-      if (!warnings.length && !result.review?.length) {void sendExport(payload);return;}
-      exportReview = payload;
+      if (!warnings.length && !result.review?.length) {void sendExport(payload,generatedFrame);return;}
+      exportReview = {payload,generatedFrame};
       if (suffix) {
         revealInspector(exportPanel);
         exportPanel.closest('.swb-tool-card').open = true;
@@ -4911,13 +4924,14 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       message(`无法安全导出：${errorText(error)}`, true);
     }
   }
-  async function sendExport(payload) {
+  async function sendExport(payload,generatedFrame) {
     if (exporting || disposed) return;
     clearReview(); exporting = true; renderNav(); message('正在导出当前帧…');
     try {
-      const result = await onExport(payload);
+      const result = await onExport(payload,generatedFrame);
       if (!disposed) message(result === false || result?.cancelled ? '已取消导出。'
-        : result?.recoverable ? '已覆盖保存。已保存上一版，可在这里恢复。' : '已导出当前帧。');
+        : result?.recoverable ? '已覆盖保存。已保存上一版，可在这里恢复。'
+        : payload.suffix?.startsWith('standard-') ? '已导出所选晶胞。' : '已导出当前帧。');
     } catch (error) {
       if (!disposed) message(`导出失败：${errorText(error)}`, true);
     } finally {

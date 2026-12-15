@@ -1,9 +1,9 @@
 // One selected center; one distance per physical site, even if several images
 // are in range. These are geometric observations, not molecular identities or
 // reaction assignments. All internal frame indices are zero-based.
-import {nearestImageSolver,sub,isAngstrom} from './periodic-distance.mjs';
+import {nearestImageSolver,sub,isAngstrom,insideDistanceBand} from './periodic-distance.mjs';
 import {knownPeriodicAxes} from './geometry-edit.mjs';
-import {trajectoryClock,runBoundary,reachedDwell} from './trajectory-clock.mjs';
+import {trajectoryClock,scanRunBoundaries,reachedDwell} from './trajectory-clock.mjs';
 import {scanInput} from './trajectory-scan-input.mjs';
 
 const finite=Number.isFinite;
@@ -79,11 +79,7 @@ function tracker(segment,s,record) {
         site.pending=undefined;
     }
     function sample(id,distance,row,previous) {
-        // Respect inclusive thresholds despite round-off in e.g. 3.3 - 0.1.
-        // Keep the two comparison bands disjoint even for close thresholds.
-        const margin=(s.outer-s.inner)/4;
-        const state=distance-s.inner<=Math.min(margin,8*Number.EPSILON*s.inner) ? true :
-            s.outer-distance<=Math.min(margin,8*Number.EPSILON*s.outer) ? false : undefined;
+        const state=insideDistanceBand(distance,s.inner,s.outer);
         let site=sites.get(id);
         if (!site) {
             if (state===undefined) return; // no prior state to carry through the gap
@@ -136,7 +132,7 @@ function tracker(segment,s,record) {
 }
 
 export async function scanSolventShell(read,settings,{signal,onProgress,segments=[]}={}) {
-    const s=normalize(settings), runs=[],boundaries=new Set(segments.map(t=>t.start));
+    const s=normalize(settings), runs=[],boundary=scanRunBoundaries(segments,s.start,s.end);
     let previous,run,sites,identity,axes,origin,work=0,records=0,yieldAt=performance.now()+25;
     const record=()=>{if (++records>100000) fail('limit');};
     for (let index=s.start;index<=s.end;index++) {
@@ -157,7 +153,7 @@ export async function scanSolventShell(read,settings,{signal,onProgress,segments
         axes=periodic;
         const sourceSegment=frame.segmentId??frame.segment;
         const row={index,step,time,raw,sourceSegment,identified:0,delta:0};
-        const reset=runBoundary(previous,row,boundaries);
+        const reset=boundary(row,clock);
         if (reset) {
             if (runs.length>=1000) fail('limit',index);
             sites?.finish(previous);

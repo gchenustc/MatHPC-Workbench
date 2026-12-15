@@ -620,6 +620,7 @@ When multiple workbench windows are open, saving or deleting a style updates the
 4. Use **Hide** in the status bar or press Delete on the canvas to hide selected atoms and bonds. They disappear from the canvas and image exports. The atoms remain in structure files.
 5. In the **Atom actions** column, use **Delete** to remove an atom from the working copy and subsequent structure exports. The deleted row stays in its original group position. Use **Restore** on a deleted or hidden row to reverse its action.
    Select several rows to use the bulk actions above the table. The buttons show how many checked atoms in the current filter will be affected. Use the **Hidden**, **Deleted**, or **Selected only** filters to find specific rows. In a supercell, filter by lattice index, such as `[1, 0, 0]`.
+   Matrix supercells, slabs and termination batches reserve deleted atom IDs for restoration. If an older copy has already reused an ID, the entire restore is blocked without renumbering. Undo the expansion or recover an earlier copy first.
 6. Reapply bond detection to regenerate display bonds.
 7. To change a constraint, select the atom or group, then open **Edit → Atom constraints**. Use **Single-atom constraints** to set axial mobility. For a trajectory, copy the current frame before editing.
 8. In **Batch constraints**, choose **Selected atoms** or **Atom table matches** and check the target count before applying. The table displays the resulting constraint status.
@@ -958,7 +959,9 @@ For a CP2K PDB trajectory, select the CP2K time axis to use the times recorded i
 2. Check coordinate provenance and periodic treatment, then read event entry/exit, duration, and peak.
 3. Jump to the corresponding frame and export the events or keyframes for review.
 
-**Segments and dwell.** Even on a frame axis, trajectory events and solvent shells are split at known run boundaries or when recorded steps or times repeat or decrease. Dwell counts elapsed time or frame intervals from the first threshold crossing, never across segments. You can restart a canceled analysis. The interface can stop waiting before an underlying file read finishes.
+Local coordination includes distances at the cutoff. Bond-length and transfer events use ≤ for the near threshold and ≥ for the far threshold. The band between them does not trigger an event. As for RDF, only roundoff is compensated; this is not a physical tolerance.
+
+**Segments and dwell.** Even on a frame axis, trajectory events and solvent shells are split at known run boundaries or when recorded steps or times repeat or decrease. On a frame axis, a missing timestamp is neither zero nor a break by itself. The next known time is checked against the last comparable one. A recorded-time axis requires complete, valid physical times. Dwell counts elapsed time or frame intervals from the first threshold crossing, never across segments. You can restart a canceled analysis. The interface can stop waiting before an underlying file read finishes.
 
 **Solvent-shell exchange and residence** counts neighboring atoms, not molecules, in original frames. Distances must stay at or below the entry radius or at or above the exit radius for the minimum dwell. Between thresholds the old state persists and a pending crossing is interrupted. Confirmed arrivals and departures are grouped by the frame when each crossing began, without pairing individual atoms. Read complete events separately from the censored ends of each segment. Confirm stable row order explicitly if atom IDs are absent. This reports geometric membership, not chemical reactions.
 
@@ -976,6 +979,8 @@ For a CP2K PDB trajectory, select the CP2K time axis to use the times recorded i
 3. Use dashed bonds to inspect the current frame.
 4. Choose the trajectory range and sampling interval, then export bond and occupancy DAT.
 5. Occupancy and means combine samples across runs. The curve breaks at known boundaries. The longest run counts consecutive samples within one segment, not elapsed time. In the per-frame DAT table, `sampled_segment` numbers only segments with samples in the selected range, starting at 1.
+
+While waiting for a segment index or a frame, choose **Cancel Statistics** to stop waiting and retry. Shared reads can continue.
 
 Hydrogen-bond statistics and raw-coordinate paths check for boundaries even between sampled frames. They use a complete LAMMPS segment index when available. Without one, narrow the range if the check would require more than 4,096 additional frames.
 
@@ -1254,9 +1259,9 @@ In VASP, electronic structure, CP2K and LAMMPS analysis, use **Widen plot** to h
 
 If an appended PDOS file contains a damaged block, the read status reports it. You can still select and plot the usable blocks.
 
-1. Select PDOS files, states and orbitals, broadening, and reference.
+1. Select PDOS files, states and orbitals, broadening, and reference. Both standalone and joint plots sample PDOS at intervals no larger than one quarter of the Gaussian σ, up to 4,001 points per curve. If that limit is exceeded, narrow the energy window or increase σ (eV).
 2. Read and redraw before exporting.
-3. Load bands and PDOS for a joint view, verify energy references, offsets, and k path, then export DAT with aligned energies.
+3. Load bands and PDOS for a joint view, verify energy references, offsets, and k path, then export DAT with aligned energies. Selecting or typing a different band source invalidates the previous plot and export but keeps the PDOS file list. Read the new bands and confirm again that they come from the same calculation as the PDOS.
 4. If an interrupted spin-polarized band sweep has a k-point set missing one spin channel, the status reports the skipped set. Remaining complete sets are available for plotting.
 
 ![CP2K PDOS, bands, and joint aligned plots, figure 1](images/50-cp2k-pdos-en.png)
@@ -1671,6 +1676,7 @@ Select **Plotted columns** or **All columns in segment**, then click **Export .d
 1. Open **Jobs → Calculation workflow**. Set the case root, solver and pass criteria. Assign directories and scripts to steps and specify which steps must finish first. Save the plan locally.
 2. Refresh. Inspect scheduler state, new log evidence and required products for each dependency. Prepare transfers such as CONTCAR or CHGCAR between directories in your scripts. The dependency graph only checks the stated conditions.
 3. Preview the ready steps, confirm that batch, then check the returned job IDs. If a receipt is missing, check the queue and accounting records before retrying to avoid duplicate jobs. Each new batch needs confirmation.
+   If a prerequisite fails a preview or pre-submit check, a required output is missing or scheduler evidence is unavailable, the list, counts and receipts update. Blocked dependents are unchecked; independent ready branches remain available. After fixing the issue, choose **Recheck after repair** or **Check progress**, then select, preview and confirm again. There is no automatic submission or rollback of jobs already sent.
 
 When switching roots, choose **Cancel** at the discard prompt to keep the original root, unsaved edits and receipts. After editing a saved workflow’s path, choose **Load root**. Receipt actions apply only to the loaded root.
 
@@ -2053,7 +2059,8 @@ For a first run, try [15.2](#new-structure) and [15.3](#model-recipes). Use the 
 
 1. Choose **Local → Structures and trajectories**. For an existing POSCAR, CIF, PDB, XYZ, XDATCAR or LAMMPS trajectory, select **Open files**. One file opens directly. For several, choose from the file list. Retry there or inspect the text if a format is not recognized.
 2. Choose **New structure → Template → Cu · FCC**. Keep the default lattice constant of 3.615 Å. Space group 225 expands one independent Cu site at the origin. Select **Refresh preview** and check for **four Cu atoms** in the conventional cell. Select **Open in workbench** for an unsaved editable copy. Save a CIF or POSCAR first if you want to keep the original cell.
-   For an unsaved new structure, **Close workbench** asks for confirmation. Choose **Cancel** to keep editing on the same canvas. If you confirm, the workbench closes without saving. This describes only the in-app button, not the system window’s × or quitting from the tray.
+   Use **Analysis → Space group and standard cell** on this copy. In the desktop app, after a successful local export of the current frame as a single structure file (e.g. POSCAR or extended XYZ), you can close that unchanged copy without a prompt. Exporting a standardized cell, canceling the save or editing the structure during export does not mark the current frame as saved.
+   For an unsaved new structure in the main window, including one imported from COD, **Close workbench** asks for confirmation. Choose **Cancel** to keep editing. Discarding closes without saving. In the desktop app, × hides the main window when **Minimize to tray when closing** is on. With it off, × asks before discarding an unsaved new structure, as does **Quit MatHPC Workbench** from the tray. The default is to cancel.
 3. To build another crystal, start from a blank cell, Fe · BCC or NaCl. Choose the space group, then match the Hall setting, axes, origin and cell parameters to your source. The 230 space groups have 530 settings in total. A Hall serial is not a space-group number. Enter one independent site per row. Fractions such as `1/2` are valid. Check axes and angles if the cell is incompatible. Do not repeat symmetry equivalents. Partial and mixed occupancies can be saved as CIF only, not as an integer-occupancy POSCAR.
 
 **Online alternative.** In **New structure → Import from database**, enter a case-sensitive formula such as `TiO2` or a seven-digit COD ID. **Search COD** sends the query to the public Crystallography Open Database. Several structures can share a formula. Check the cell, space group and publication first. **Save original CIF** preserves the original record. **Import as P1 copy** uses expanded, fully occupied sites without reapplying the source symmetry. If expansion is unavailable, do not discard occupancy information to bypass the warning.

@@ -15,6 +15,14 @@ const MAX_ENUMERATED = 2048;
 // Keep this local to coordination, not general bond/geometry tolerances.
 export const coordinationLimit = radius => Math.min(Number.MAX_VALUE, radius * (1 + 8 * Number.EPSILON));
 
+// Shared inclusive crossing rule for event and solvent-shell scans. The
+// undecided band must survive even when the thresholds are very close.
+export function insideDistanceBand(distance,inner,outer) {
+  const margin=(outer-inner)/4;
+  return distance-inner<=Math.min(margin,8*Number.EPSILON*inner) ? true :
+    outer-distance<=Math.min(margin,8*Number.EPSILON*outer) ? false : undefined;
+}
+
 // Periodic vectors only: QR of the lattice (columns = cell rows). Reorthogonalize
 // once in 3D so tilted/poorly conditioned cells don't reduce to component wrapping.
 function qr(basis) {

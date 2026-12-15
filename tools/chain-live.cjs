@@ -35,7 +35,13 @@ module.exports=async ctx=>{
                 if(qa.delayReceipt)await new Promise(resolve=>qa.releaseReceipt=resolve);
                 return qa.identity||{};
             }
-            if(action==='jobObservation')return {outcome:'completed',state:'COMPLETED',exit:'0:0',source:'sacct'};
+            if(action==='jobObservation'){
+                if(qa.holdCheck){
+                    await new Promise(resolve=>qa.releaseCheck=resolve);
+                    throw Error('obsolete preflight');
+                }
+                return {outcome:'completed',state:'COMPLETED',exit:'0:0',source:'sacct'};
+            }
             if(action==='watchJob')return {watched:[data]};
             if(action==='jobNotifications'||action==='backgroundJobs')return {...db,[action]:data.enabled};
             if(action==='pollWatches')return {watched:db.watched,alerts:[{id:'1141',scheduler:'slurm',outcome:'completed'}]};
@@ -63,10 +69,52 @@ module.exports=async ctx=>{
         await seen('[data-rs=flow-recheck]');await tap('recheck');await wait('analyzed','!document.querySelector("[data-rs=flow-refresh]").disabled');
         assert.equal(await state('relax'),'passed');assert.equal(await state('static'),'ready');
         assert.equal(await state('phonon'),'ready');assert.equal(await state('dos'),'blocked');
-        await screenshot('flow-passed-zh','.sc-flow',true);await press('close','.sc-flow');await no('.sc-flow');
+        // A failed dependency reread must replace the old pass badge even
+        // when the review or submission is rejected before a job is sent.
+        const blocked=async(stateName,file)=>{
+            await wait('dependency rechecked','!document.querySelector("[data-rs=flow-refresh]").disabled');
+            assert.equal(await state('relax'),stateName);
+            for(const step of ['static','phonon']){
+                assert.equal(await state(step),'blocked');
+                assert.deepEqual(await exec(id=>{
+                    const tick=document.querySelector('[data-rs=flow-tick-'+id+']');
+                    return [tick.checked,tick.disabled];
+                },step),[false,true]);
+            }
+            assert.equal(await exec(()=>document.querySelector('[data-rs=flow-preview]').disabled),true);
+            assert.match(await exec(()=>document.querySelector('.fw-left .rs-sub').textContent),/^0 \/ 5 .* 0 /);
+            assert.ok(await exec(file=>document.querySelector('[data-rs=flow-receipt]').innerText.includes(file),file));
+            assert.equal(await exec(()=>runQA.jobs.length),1);
+            await seen('[data-rs=flow-recheck]');
+        };
+        const repaired=async()=>{
+            await tap('recheck');await wait('upstream recovered','!document.querySelector("[data-rs=flow-refresh]").disabled');
+            assert.equal(await state('relax'),'passed');assert.equal(await state('static'),'ready');
+            assert.equal(await exec(()=>document.querySelector('[data-rs=flow-tick-static]').checked),false);
+        };
+        await field('flow-tick-static',true);
+        await exec(()=>{delete runQA.outputs['/flow/relax'].CONTCAR;});
+        await tap('preview');await blocked('product','CONTCAR');
+        await exec(()=>{runQA.outputs['/flow/relax'].CONTCAR='demo';});await repaired();
+        await field('flow-tick-static',true);await tap('preview');await seen('.sc-flow-review');
+        await exec(()=>{delete runQA.outputs['/flow/relax'].OUTCAR;});
+        await field('flow-consent',true);await tap('submit');await blocked('missing','OUTCAR');
+        await exec(v=>{runQA.outputs['/flow/relax'].OUTCAR=v;},log);await repaired();
+        await screenshot('flow-passed-zh','.sc-flow',true);
+        // An older preview can finish after reopening this workflow. Its
+        // stale observation must not replace new evidence or open a review.
+        await exec(()=>{runQA.holdCheck=true;});
+        await field('flow-tick-static',true);await tap('preview');
+        await wait('old dependency query held','!!runQA.releaseCheck');
+        await press('close','.sc-flow');await no('.sc-flow');
+        await exec(()=>{runQA.holdCheck=false;});
         await lang('en');await click('#jobFlow');await seen('.sc-flow');
         assert.equal(await state('relax'),'unchecked');await tap('refresh');
         await wait('refreshed','!document.querySelector("[data-rs=flow-refresh]").disabled');
+        await exec(()=>runQA.releaseCheck());await settle();
+        assert.equal(await state('relax'),'passed');assert.equal(await state('static'),'ready');
+        assert.equal(await exec(()=>!!document.querySelector('.sc-flow-review[open]')),false);
+        assert.equal(await exec(()=>runQA.jobs.length),1);
         await tap('step-static');await field('flow-tick-static',true);await field('flow-tick-phonon',true);
         await screenshot('flow-en','.sc-flow',true);await tap('preview');await seen('.sc-flow-review');
         assert.equal(await exec(()=>document.querySelectorAll('.fw-review').length),2);

@@ -74,6 +74,19 @@ export function showFlow(doc,api,scheduler='slurm'){
     grid.append(left,edit);banner.append(status);
     main.append(projects,guide,banner,grid);
     let plan,active,evidence={},pending,review,dirty=false,selected=new Set(),submitting=false;
+    let receiptChanged=false;
+    function observeDependencies(signal){
+        const owner=plan;
+        return latest=>{
+            if(signal.aborted||pending?.signal!==signal||!panel.open||plan!==owner||rootChanged())return;
+            // Only the ancestors read by this check have new evidence. Leave
+            // other branches alone, and never carry a blocked selection over.
+            Object.assign(evidence,latest);
+            if(latest[active])receiptChanged=true;
+            const states=flowStates(plan,evidence);
+            for(const id of selected)if(states.get(id)?.state!=='ready')selected.delete(id);
+        };
+    }
     function links(){
         saved.replaceChildren(new win.Option(tr('选择目录','Choose a root'),''));
         for(const path of flowDirectories(api.storage,api.server))saved.add(new win.Option(path,path));
@@ -119,7 +132,10 @@ export function showFlow(doc,api,scheduler='slurm'){
         for(const n of [grid,projects,guide])n.inert=b;
         for(const n of [persist,refresh,preview])n.disabled=b;
         abort.hidden=!b||submitting;
-        if(!b)renderList();
+        if(!b){
+            if(receiptChanged)render();
+            else renderList();
+        }
     };
     async function run(action){
         if(pending)return;
@@ -174,6 +190,7 @@ export function showFlow(doc,api,scheduler='slurm'){
         add.disabled=plan.nodes.length>=24;
     }
     function render(){
+        receiptChanged=false;
         renderList();edit.replaceChildren();edit.scrollTop=0;
         const n=plan.nodes.find(row=>row.id===active);if(!n)return;
         const record=plan.receipts[n.id],e=evidence[n.id];
@@ -289,7 +306,8 @@ export function showFlow(doc,api,scheduler='slurm'){
         const ids=plan.nodes.filter(n=>states.get(n.id)?.state==='ready'&&selected.has(n.id)).map(n=>n.id);
         if(!ids.length)return msg(label.selection,true);
         if(!plan.version||dirty)save();
-        const data=await prepareFlow(api,plan,ids,signal,n=>msg(tr('核对脚本与依赖 ','Verifying scripts and dependencies · ')+n.title));
+        const data=await prepareFlow(api,plan,ids,signal,
+            n=>msg(tr('核对脚本与依赖 ','Verifying scripts and dependencies · ')+n.title),observeDependencies(signal));
         if(!panel.open||signal.aborted)return;
         msg('');
         review=dialog('sc-flow-review',tr('核对本批提交','Review this batch'),api.title+' · '+plan.scheduler,panel);
@@ -317,7 +335,7 @@ export function showFlow(doc,api,scheduler='slurm'){
                     msg(tr('正在逐项校验并提交…','Rechecking and submitting…'));
                     await submitFlow(api,plan,data,signal,(node,job,ok)=>{
                         selected.delete(node.id);jobs.push(node.title+' #'+job+(ok?'':tr('（未能关注）',' (watch failed)')));
-                    });
+                    },observeDependencies(signal));
                     msg(tr('已提交 ','Submitted ')+jobs.join(' · '));
                 }catch(e){msg([...jobs,describe(e)].join(' · '),true);}
                 finally{actions.querySelector('[data-rs=close]').disabled=false;render();}

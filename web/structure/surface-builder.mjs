@@ -72,6 +72,8 @@ export function matrixSupercell(frame,matrix,options = {}) {
     const {atoms:prepared,dropped,remapped} = options.remap === false ? {atoms,dropped:0,remapped:0}
         : remapMasks(atoms,basis,cell,options.constraintBasis,options.dropAmbiguous);
     const allIds = new Set(prepared.map(atom => String(atom.id)));
+    // Deleted sites may still be restored; assign final IDs before replicating file bonds.
+    for (const reserved of options.reservedIds ?? []) allIds.add(String(reserved));
     let id = 1;
     const origins = prepared.map(atom => next.toFractional(atom.position));
     const output = [];
@@ -202,7 +204,7 @@ function checkTermination(termination) {
     if (!Number.isFinite(termination) || termination < 0 || termination >= 1) throw Error('切面偏移须在 [0,1) 内。');
 }
 
-export function buildSlab(frame,{indices,layers,vacuum,vacuumSide = 'split',termination = 0,constraintBasis,dropAmbiguous = false}) {
+export function buildSlab(frame,{indices,layers,vacuum,vacuumSide = 'split',termination = 0,constraintBasis,dropAmbiguous = false,reservedIds}) {
     const transform = slabInputs(frame,indices), origin = frame.origin || zero;
     if (!Number.isSafeInteger(layers) || layers < 1 || layers > 500) throw Error('重复层数须为 1–500。');
     if (!Number.isFinite(vacuum) || vacuum < 0 || vacuum > 10000) throw Error('总真空厚度须为 0–10000 Å。');
@@ -212,7 +214,7 @@ export function buildSlab(frame,{indices,layers,vacuum,vacuumSide = 'split',term
     const {basis,indices:reduced} = orientedBasis(indices,transform.toCartesian);
     const step = transform.toCartesian(basis[2]);
     const cutOrigin = add(origin,scale(step,termination));
-    const {frame:oriented} = matrixSupercell(frame,[basis[0],basis[1],scale(basis[2],layers)],{origin:cutOrigin,remap:false});
+    const {frame:oriented} = matrixSupercell(frame,[basis[0],basis[1],scale(basis[2],layers)],{origin:cutOrigin,remap:false,reservedIds});
     cutFileBonds(oriented,2);
     let [a,b,c] = oriented.cell;
     let normal = cross(a,b);

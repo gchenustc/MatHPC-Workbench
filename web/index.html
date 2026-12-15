@@ -2091,11 +2091,14 @@ function structureWorker({read, prefixDigest, progress, indexing, module = '/str
         });
     }};
 }
-function confirmGeneratedStructureExit(){
+function hasUnsavedGeneratedStructure(){
     const session=structureSession;
-    if(!session?.transient)return true;
+    if(!session?.transient)return false;
     const active=session.unmount?.currentFrame?.();
-    if(active&&session.savedFrame===active)return true;
+    return !active || session.savedFrame!==active;
+}
+function confirmGeneratedStructureExit(){
+    if(!hasUnsavedGeneratedStructure())return true;
     return window.confirm(window.rdtLocale?.language==='en'?'This new structure has unsaved changes. Leave the workbench without saving?':'这个新建结构尚未保存，确认离开工作台？');
 }
 function leaveStructure(force=false) {
@@ -3959,17 +3962,23 @@ async function openGeneratedStructure({frame,source:origin},active=()=>true){
         if(index!==0||structureSession!==session)throw new DOMException('当前结构已关闭。','AbortError');
         return structuredClone(frame);
     };
+    let parser;
+    const identifySymmetry=(current,tolerance)=>{
+        session.abort.signal.throwIfAborted();
+        parser??=structureWorker();
+        return parser.request('symmetry',{frame:current,tolerance});
+    };
+    session.stop=()=>parser?.stop();
     const saveZip=(name,bytes,kind)=>structureSession===session ? saveStructureZip(name,bytes,kind) : {cancelled:true};
     try{
-        session.unmount=mountWorkbench(host,{path:p,source:{format:'poscar',count:1,trajectory:false,getFrame,units:'angstrom'},
+        session.unmount=mountWorkbench(host,{path:p,source:{format:'poscar',count:1,trajectory:false,getFrame,identifySymmetry,units:'angstrom'},
             offline:true,initialDraft:true,onClose:leaveStructure,onRestoreStructure:structureRecoveryAction(session),onInspectStructure:structureInspectionAction(session),
-            onExport:async data=>{
+            onExport:async (data,generatedFrame)=>{
                 if(data.destination!=='local')return {cancelled:true};
-                const snapshot=session.unmount?.currentFrame?.();
                 const payload=cod&&data.extension==='.cif'&&typeof data.text==='string'?{...data,text:'# COD '+cod+' — edited/exported by MatHPC Workbench\n'+data.text}:data;
                 const result=await saveStructureFile(session,payload);
-                if(result&&!result.cancelled&&snapshot&&['.vasp','.poscar','.cif','.xyz','.pdb','.data'].includes(data.extension))
-                    session.savedFrame=snapshot;
+                if(result?.path&&!result.cancelled&&generatedFrame&&structureSession===session&&session.unmount?.currentFrame?.()===generatedFrame)
+                    session.savedFrame=generatedFrame;
                 return result;
             },
             onExportImage:data=>saveStructureView(session,data),onChart:data=>saveAnalysisGraphic(session,data),

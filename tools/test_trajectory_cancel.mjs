@@ -5,9 +5,12 @@ import {setImmediate as tick} from 'node:timers/promises';
 import {scanInput} from '../web/structure/trajectory-scan-input.mjs';
 import {scanSolventShell} from '../web/structure/solvent-shell.mjs';
 import {trajectoryEvents} from '../web/structure/trajectory-events.mjs';
+import {hydrogenBondStats,hydrogenDefaults} from '../web/structure/hydrogen-bonds.mjs';
 
 const params={start:0,end:4,clock:'frame',dwell:1,periodic:false};
 const cases=[
+    ['hydrogen',(read,settings,options)=>hydrogenBondStats(read,hydrogenDefaults,{...settings,...options}),
+        {...params,stride:1}],
     ['shell',scanSolventShell,{...params,center:'1',element:'O',inner:2.8,outer:3.2}],
     ['events',trajectoryEvents,{...params,kind:'distance',ids:['1','2'],near:2.8,far:3.2}]
 ];
@@ -37,7 +40,7 @@ for (const [label,analyze,settings] of cases) {
             const prior=progress.slice();
             assert.equal(getEventListeners(ctrl.signal,'abort').length,0);
             const result=await analyze(i=>frame(i),settings,{signal:new AbortController().signal});
-            assert.equal((result.runs?.[0]??result).rows.length,5);
+            assert.equal((result.histories??result.runs?.[0].rows??result.rows).length,5);
             if(reject)source.reject(Error('late fixture read'));
             else source.resolve(frame(2));
             await tick();

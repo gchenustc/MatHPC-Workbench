@@ -269,6 +269,57 @@ function displayForContents(contents) {
     return window ? screen.getDisplayMatching(window.getBounds()) : screen.getPrimaryDisplay();
 }
 
+// The tray hides a live editor. A real close or quit must instead check the
+// same generated frame as the workbench, before closing any child or Java.
+let checkingDraft = null;
+let approvedExit = null;
+function deferDraftExit(event, quitApp) {
+    const win = mainWindow;
+    if (!win || win.isDestroyed() || appExiting) return false;
+    if (approvedExit?.win === win && approvedExit.quitApp === quitApp) {
+        approvedExit = null;
+        return false;
+    }
+    const page = win.webContents;
+    if (page.isCrashed() || page.getURL() !== 'http://127.0.0.1:' + PORT + '/') return false;
+    event.preventDefault();
+    if (checkingDraft === win) return true;
+    checkingDraft = win;
+    void (async () => {
+        let timer, unsaved;
+        try {
+            unsaved = await Promise.race([
+                page.executeJavaScript('typeof hasUnsavedGeneratedStructure === "function" && hasUnsavedGeneratedStructure()'),
+                new Promise(resolve => { timer = setTimeout(resolve, 4000); })
+            ]);
+        } catch { /* An unknown response must not silently discard work. */ }
+        finally { clearTimeout(timer); }
+        if (win !== mainWindow || win.isDestroyed() || appExiting) return;
+        if (unsaved !== false) {
+            if (!win.isVisible() || win.isMinimized()) showWindow();
+            const choice = dialog.showMessageBoxSync(win, {
+                type: 'warning', title: 'MatHPC Workbench',
+                message: unsaved === true
+                    ? saveText('这个新建结构尚未保存。', 'This new structure has unsaved changes.')
+                    : saveText('无法核实新建结构是否已经保存。', 'Unable to verify whether the new structure was saved.'),
+                detail: quitApp
+                    ? saveText('完全退出将关闭所有窗口并放弃未保存的更改。', 'Quitting closes all windows and discards unsaved changes.')
+                    : saveText('关闭主窗口将放弃未保存的更改。', 'Closing the main window discards unsaved changes.'),
+                buttons: [saveText('取消', 'Cancel'), quitApp
+                    ? saveText('放弃并完全退出', 'Discard and quit') : saveText('放弃并关闭', 'Discard and close')],
+                cancelId: 0, defaultId: 0, noLink: true
+            });
+            if (choice !== 1 || win !== mainWindow || win.isDestroyed()) return;
+        }
+        approvedExit = {win, quitApp};
+        if (quitApp) app.quit();
+        else win.close();
+    })().catch(() => { approvedExit = null; }).finally(() => {
+        if (checkingDraft === win) checkingDraft = null;
+    });
+    return true;
+}
+
 function createWindow() {
     const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     mainWindow = new BrowserWindow({
@@ -300,9 +351,13 @@ function createWindow() {
     // Closing the window keeps the app in the notification area so a running session is
     // not torn down by accident. "完全退出" in the tray menu really quits.
     mainWindow.on('close', ev => {
-        if (quitting || !closeToTray || !tray) return;
-        ev.preventDefault();
-        mainWindow.hide();
+        if (quitting) return;
+        if (closeToTray && tray) {
+            ev.preventDefault();
+            mainWindow.hide();
+            return;
+        }
+        deferDraftExit(ev, false);
     });
     mainWindow.on('closed', () => { mainWindow = null; });
 }
@@ -584,7 +639,7 @@ function updateTrayMenu() {
             click: item => { closeToTray = item.checked; }
         },
         { type: 'separator' },
-        { label: label('完全退出'), click: () => { quitting = true; app.quit(); } }
+        { label: label('完全退出'), click: () => app.quit() }
     ]);
     tray.setContextMenu(menu);
 }
@@ -905,7 +960,8 @@ app.on('window-all-closed', () => {
     stopBackend();
     app.quit();
 });
-app.on('before-quit', () => {
+app.on('before-quit', event => {
+    if (!quitting && deferDraftExit(event, true)) return;
     quitting = true;
     if (tray) { try { tray.destroy(); } catch (e) {} tray = null; }
     stopBackend();

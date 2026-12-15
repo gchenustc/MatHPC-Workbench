@@ -34,6 +34,29 @@ export function runBoundary(previous,row,boundaries) {
     return null;
 }
 
+// Track evidence separately from the result rows. A missing field is not a
+// timestamp or an inferred step, but cannot hide a later reset either.
+export function scanRunBoundaries(segments,start,end) {
+    const starts=new Set(),repeats=new Set();
+    for (const run of segments) {
+        if (run.start>end || run.end<start) continue;
+        starts.add(run.start);
+        for (const i of run.continuityBreaks??[]) if (i>start&&i<=end) repeats.add(i);
+    }
+    let previous;
+    return ({index,sourceSegment,step,time,raw},origin)=>{
+        const next={index,sourceSegment,step,time,raw,origin};
+        if (previous && finite(raw) && origin!==previous.origin) previous.raw=undefined;
+        const reset=runBoundary(previous,next,starts) ?? (repeats.has(index)?'time':null);
+        if (!reset) {
+            if (!finite(step)) next.step=previous.step;
+            if (!finite(raw)) {next.raw=previous.raw;next.origin=previous.origin;}
+        }
+        previous=next;
+        return reset;
+    };
+}
+
 export function reachedDwell(start,end,dwell) {
     // Decimal clocks such as 0.3 - 0.2 round just below 0.1. Allow a few
     // clock ULPs, never a material fraction of the requested dwell.

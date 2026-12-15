@@ -4,7 +4,8 @@ module.exports=async function newStructure({cdp,f,wait,nav,assert,click}){
     const start=f.calls.length;
     await cdp.eval("window.newStructureExports=[]; Object.assign(window.rdtNative,{saveStructure:async(name,text)=>{window.newStructureExports.push({name,text});return {name,path:'C:/synthetic/'+name}}})");
     const select='.swb-new-structure';
-    const change=async(sel,value)=>cdp.eval("(function(){const x=document.querySelector("+JSON.stringify(select+' '+sel)+");if(!x)throw Error('Missing control');x.value="+JSON.stringify(value)+";x.dispatchEvent(new Event('input',{bubbles:true}));x.dispatchEvent(new Event('change',{bubbles:true}));})()");
+    const setValue=async(sel,value)=>cdp.eval("(function(){const x=document.querySelector("+JSON.stringify(sel)+");if(!x)throw Error('Missing control');x.value="+JSON.stringify(value)+";x.dispatchEvent(new Event('input',{bubbles:true}));x.dispatchEvent(new Event('change',{bubbles:true}));})()");
+    const change=(sel,value)=>setValue(select+' '+sel,value);
     const has=sel=>'!!document.querySelector('+JSON.stringify(select+' '+sel)+')';
     const action=key=>select+' [data-action='+key+']';
     await nav('本地');
@@ -76,6 +77,48 @@ module.exports=async function newStructure({cdp,f,wait,nav,assert,click}){
     assert.ok(await cdp.eval('!window.editorCanvas.isConnected && !document.querySelector(".swb-canvas")'));
     assert.equal(await cdp.eval('window.newStructureExports.length'),3);
     console.log('PASS toolbar close: cancel retains the exact unsaved FCC editor; retry and explicit discard unmount it.');
+
+    // A standard cell is a derived export, not a save of the four-site working copy.
+    await cdp.eval('window.rdtLocale.setLanguage("zh-CN"); window.confirm=()=>true; window.exitWarning=0');
+    await click('#localStructureTools');
+    await wait('new FCC hub','!!document.querySelector("#localStructureHub[open] #localNewStructure")');
+    await click('#localNewStructure');
+    await wait('new FCC template',has('[name=template]'));
+    await change('[name=template]','fcc');
+    await wait('FCC ready','document.querySelector(".swb-new-structure [data-action=open]")?.matches(":enabled:not([hidden])")');
+    await click(action('open'));
+    await wait('FCC in memory','document.querySelector(".swb-frame-label")?.textContent.includes("4")');
+    await click('[data-work-tool=symmetry]');
+    await click('.swb-symmetry form button[type=submit]');
+    await wait('space group 225 from the generated copy','document.querySelector(".swb-standard-dialog[open] .swb-standard-symmetry")?.textContent.includes("225")');
+    await setValue('.swb-standard-dialog select','primitive');
+    const acceptWarnings=async()=>{
+        if(await cdp.eval('!document.querySelector(".swb-export .swb-review").hidden'))
+            await click('.swb-export .swb-review button.swb-primary');
+    };
+    await click('.swb-standard-dialog button.swb-primary');
+    await acceptWarnings();
+    await wait('primitive export','window.newStructureExports.length===4 && document.querySelector(".swb-status").textContent==="已导出所选晶胞。"');
+    await cdp.eval('window.confirm=()=>{window.exitWarning++;return false}');
+    await click(close);
+    await wait('primitive did not clear unsaved state','window.exitWarning===1 && !!document.querySelector("[data-action=close-workbench]:enabled")');
+    await click('[data-work-tool=frame]');
+    await setValue('.swb-export .swb-output-format select','extxyz');
+    const saveCurrent=async()=>{await click('.swb-export .swb-save-actions button.swb-primary');await acceptWarnings();};
+    await cdp.eval('window.savedWriter=window.rdtNative.saveStructure; window.rdtNative.saveStructure=async()=>({cancelled:true})');
+    await saveCurrent();
+    await wait('current export cancelled','document.querySelector(".swb-status").textContent==="已取消导出。"');
+    await click(close);
+    await wait('cancel did not clear unsaved state','window.exitWarning===2 && !!document.querySelector("[data-action=close-workbench]:enabled")');
+    await cdp.eval('window.rdtNative.saveStructure=window.savedWriter');
+    await saveCurrent();
+    await wait('current EXTXYZ saved','window.newStructureExports.length===5 && document.querySelector(".swb-status").textContent==="已导出当前帧。"');
+    assert.deepEqual(await cdp.eval('(async()=>{const m=await import("/structure/index.mjs"),[p,x]=window.newStructureExports.slice(-2);return [p.name,(await m.parseStructure(p.text,"poscar").getFrame(0)).atoms.length,x.name,(await m.parseStructure(x.text,"extxyz").getFrame(0)).atoms.length]})()'),
+        ['new-structure-standard-primitive.vasp',1,'new-structure-derived.extxyz',4]);
+    await click(close);
+    await wait('current EXTXYZ needs no discard','!!document.querySelector("#localStructureTools")');
+    assert.equal(await cdp.eval('window.exitWarning'),2);
+    console.log('PASS generated FCC: group 225; primitive and cancel keep the guard; saved four-site EXTXYZ closes without a discard.');
     assert.equal(f.calls.slice(start).some(x=>x.args?.server),false);
     assert.deepEqual(f.unexpected,[]);
     assert.deepEqual(cdp.errors,[]);

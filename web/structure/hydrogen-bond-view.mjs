@@ -1,5 +1,6 @@
 import {findHydrogenBonds,hydrogenBondStats,hydrogenBondsDat,hydrogenDefaults} from './hydrogen-bonds.mjs';
 import {elementStyle} from './visual/elements.mjs';
+import {scanInput} from './trajectory-scan-input.mjs';
 import {paintOutcarPlot,plotColors} from './vasp-output-plot.mjs';
 
 const fmt=n=>Number(n.toPrecision(6));
@@ -120,17 +121,24 @@ export function mountHydrogenBonds({doc,el,button,field,input,help,frame,availab
     try {
       const start=from.valueAsNumber-1,end=(last.value ? last.valueAsNumber : available())-1;
       if (end>=available()) throw Error('结束帧尚未索引。');
-      history=await hydrogenBondStats(read,settings(),{start,end,stride:stride.valueAsNumber,assumeOrder:ordered.checked,signal,
-        segments:await getSegments?.(),
-        onProgress:(done,n)=>{progress.max=n;progress.value=done;}});
-      if (disposed || signal.aborted) return;
+      const result=await hydrogenBondStats(read,settings(),{start,end,stride:stride.valueAsNumber,assumeOrder:ordered.checked,signal,
+        segments:await scanInput(signal,()=>getSegments?.()),
+        onProgress:(done,n)=>{
+          if (disposed || signal.aborted || controller?.signal!==signal) return;
+          progress.max=n;progress.value=done;
+        }});
+      if (disposed || signal.aborted || controller?.signal!==signal) return;
+      history=result;
       trajectoryStatus.textContent=history.histories.length+' 个采样帧 · '+history.occupancy.length+
         ' 组独立三元组。'+
         (history.clockReset ? ' 占据率和均值合并统计，最长连续占据只按各段内的采样帧计算。' : '');
       showOccupancy(history.occupancy);
       legend.hidden=plot.hidden=false;drawHistory();
-    } catch(error) {if (!disposed) trajectoryStatus.textContent=error.message;}
-    finally {controller=undefined;progress.hidden=true;if (!disposed) update();}
+    } catch(error) {
+      if (!disposed && controller?.signal===signal) trajectoryStatus.textContent=(signal.aborted?signal.reason:error).message;
+    } finally {
+      if (controller?.signal===signal) {controller=undefined;progress.hidden=true;if (!disposed) update();}
+    }
   }
   function showOccupancy(rows) {
     if (!rows.length) return;

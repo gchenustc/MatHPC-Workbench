@@ -7,7 +7,7 @@ const display = number => Number(number.toPrecision(6));
 const formula = parts => parts.map(([element,count])=>element+' '+count).join(', ');
 const volume = cell => Math.abs(dot(cell[0],cross(cell[1],cell[2])));
 
-export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,help,frame,editable,basis,preview,invalidate,redrawCut,onCampaign}) {
+export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,help,frame,editable,basis,preview,invalidate,redrawCut,onCampaign,reservedIds=()=>[]}) {
     const win = doc.defaultView;
     const panel = el('details','swb-surface-builder');
     const title = el('summary','','晶面建模与矩阵超胞');
@@ -64,7 +64,7 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
         if(!slab.reportValidity() || !findCandidates())return;
         const source=frame(),offsets=options.map(o=>o.offset);
         const config={indices:indices(),layers:layers.valueAsNumber,vacuum:vacuum.valueAsNumber,vacuumSide:vacuumSide.value,
-            constraintBasis:basis(),dropAmbiguous:drop.checked};
+            constraintBasis:basis(),dropAmbiguous:drop.checked,reservedIds:reservedIds()};
         onCampaign({kind:'slab',count:offsets.length,basis:config.constraintBasis,variant:i=>{
             const candidate=buildSlab(source,{...config,termination:offsets[i]});
             return {frame:candidate.frame,lost:candidate.dropped,
@@ -251,7 +251,7 @@ export function mountSurfacePanel({doc,el,button,input,field,choices,onSubmit,he
         try {
             clearProfile();
             const source = frame();
-            const result = build(source,{constraintBasis:basis(),dropAmbiguous:drop.checked});
+            const result = build(source,{constraintBasis:basis(),dropAmbiguous:drop.checked,reservedIds:reservedIds()});
             const fixed = result.frame.atoms.reduce((count,atom)=>count+Number(atom.movable?.some(flag=>!flag) ?? false),0);
             const report = describe(source,result)+' · '+fixed+' 个原子保留固定约束'+
                 (result.remapped ? ' · '+result.remapped+' 个原子的固定轴已换算' : '')+

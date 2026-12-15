@@ -33,13 +33,25 @@ export function parseCp2kPdos(text,name='') {
   return valid;
 }
 
-export function cp2kPdosCurves(traces,{sigma=.15,reference='fermi',min,max,step=.025}={}) {
+export function cp2kPdosCurves(traces,{sigma=.15,reference='fermi',min,max,step,preferredStep=.025}={}) {
   const normalization=1/(sigma*Math.sqrt(2*Math.PI));
+  // Both plots use automatic spacing. With h <= sigma/4, the nearest sample
+  // to an in-range Gaussian peak retains at least exp(-1/128) of its height.
+  const automatic=step===undefined;
+  if (automatic) step=Math.min(preferredStep,sigma/4);
   if (![sigma,step,min,max,normalization].every(Number.isFinite) || sigma<=0 || step<=0 ||
-      max<=min || min+step===min || (max-min)/step>4000)
+      max<=min || min+step===min || max-step===max)
     throw Error('请检查展宽、能量区间与步长。每条曲线最多 4001 个采样点。');
+  const ratio=(max-min)/step;
+  // Fit both endpoints, allowing for tiny cancellation after shifting by EF.
+  const intervals=automatic ? Math.max(1,Math.ceil(ratio-1e-9)) : Math.floor(ratio);
+  if (intervals>4000 || !automatic && ratio>4000) {
+    if (automatic && step===sigma/4) throw Error('按不超过 σ/4 的步长采样将超过 4001 个点。请缩小能量区间或增大高斯 σ。');
+    throw Error('请检查展宽、能量区间与步长。每条曲线最多 4001 个采样点。');
+  }
+  if (automatic) step=(max-min)/intervals;
   if (traces.reduce((n,trace)=>n+trace.block.rows.length,0)>2_000_000) throw Error('选定本征态过多，请缩小投影选择。');
-  const grid=Array.from({length:Math.floor((max-min)/step)+1},(_,i)=>({ev:min+i*step}));
+  const grid=Array.from({length:intervals+1},(_,i)=>({ev:automatic && i===intervals ? max : min+i*step}));
   let operations=0;
   for (const [series,trace] of traces.entries()) {
     const {block,indices}=trace, key='dos'+series;
@@ -49,6 +61,9 @@ export function cp2kPdosCurves(traces,{sigma=.15,reference='fermi',min,max,step=
       const weight=indices.reduce((total,i)=>total+weights[i],0)*normalization;
       const start=Math.max(0,Math.ceil((center-6*sigma-min)/step));
       const end=Math.min(grid.length-1,Math.floor((center+6*sigma-min)/step));
+      // An explicitly requested coarse grid must not erase a whole in-window state.
+      if (start>end && center>=min && center<=max && weight!==0)
+        throw Error('请检查展宽、能量区间与步长。每条曲线最多 4001 个采样点。');
       operations+=Math.max(0,end-start+1);
       if (operations>18_000_000) throw Error('本次投影计算量过大，请增大绘图步长或缩小能量区间。');
       for (let i=start;i<=end;i++) grid[i][key]+=weight*Math.exp(-.5*((grid[i].ev-center)/sigma)**2);

@@ -388,6 +388,8 @@ While a cancellation request is pending, the active row shows **Canceling…**. 
 
 ### 1.11 Open files or a case folder offline
 
+**Unreleased UI preview:** File and folder actions remain at the top. Tools are grouped under **Models & trajectories**, **Analysis tools**, and **File handoff**. Groups wrap at narrow widths. Use `Ctrl+K` to find the initial NEB path, VASP thermal corrections, or the handoff ZIP check.
+
 [Create a structure or open files](#new-structure) · [Stitch trajectories and hand off files](#handoff-240)
 
 In **Local**, start with structures and trajectories, calculation results, inputs and supporting files, or **Plot studio**. Choose a case folder when you need companion files. To plot a numeric table, start with a DAT, CSV, TSV or TXT file.
@@ -452,6 +454,8 @@ In **Local**, start with structures and trajectories, calculation results, input
 <a name="open-structure"></a>
 
 ### 2.1 Open structures, detached windows, and frame navigation
+
+**Unreleased UI preview:** The workbench keeps **Display, Atoms, Edit, Analysis, and Export**. Under **Display**, find appearance, bond and marker, cell, and view controls in separate groups. Look under **Edit** for modeling tools. Workbench search takes you to a control without applying settings or changing the structure.
 
 1. Open a recognized POSCAR/CONTCAR, XDATCAR, LAMMPS dump or data, XYZ/ExtXYZ, CIF, or PDB.
 2. The desktop app opens the workbench in a separate window so you can keep browsing in the main window.
@@ -1939,6 +1943,8 @@ When switching roots, choose **Cancel** at the discard prompt to keep the origin
 
 ### 13.1 Open a spectrum and animate one mode
 
+**Unreleased UI preview:** The phonon panel separates the data source, spectrum and branch views, and thermal tools. Data requirements and calculation limits are unchanged. Selecting the current view again does not reset its results.
+
 [Export a mode as GIF or WebM](#xrd-modes)
 
 1. Open the [sample folder](examples/README.md) `docs/examples/phonons` in Local, then open `band.yaml`. For your own data, choose a [Phonopy output](https://phonopy.github.io/phonopy/output-files.html) or the vibration analysis in VASP. Check the q count, branches, units and source cell.
@@ -2138,6 +2144,8 @@ Apply the change. Open **Export → Export preflight**, choose a close-contact t
 <a name="xrd-modes"></a>
 
 ### 15.5 Compare powder XRD and export a phonon mode
+
+**Unreleased UI preview:** The powder XRD panel groups simulation settings, optional measured comparison, and results. You can still inspect or export simulated peaks without a measured trace.
 
 - **Powder XRD:** Open a 3D periodic crystal, such as the original Cu cell rather than the slab with vacuum. Choose **Analysis → Structure → Powder XRD** and match the wavelength to the source. The Cu Kα default is 1.5406 Å. Supply two measured columns in increasing angle order: 2θ (degrees), intensity. Click a peak or curve for hkl, then export peaks or traces as TSV. The simulated blue and measured orange traces each scale to 100. The overlay cannot give phase fractions or replace refinement.
 - **Mode animation:** In [Phonons and dynamical stability](#phonon-source), choose a q point and a mode with eigenvectors. Verify the cell, masses and site order. Preview replication, amplitude and arrows. Choose **Mode animation**, render and save GIF or WebM. Frequencies alone cannot animate a mode. An imaginary mode illustrates displacement directions, not a physical oscillation period.

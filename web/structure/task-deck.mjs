@@ -1,5 +1,49 @@
 import {mountAnalysisIndex} from './analysis-index.mjs';
 
+// The keys below classify navigation controls only. Panel identities, element
+// references and persisted task ids are unchanged, including old sessions.
+const sectionsByPage={
+  display:[
+    ['外观',['material','atoms','atom-colors','presets']],
+    ['键与约束',['bonds','cutoff','markers']],
+    ['晶胞',['periodic','wire','vacuum-compression']],
+    ['视图',['section','annotations','measure']]
+  ],
+  edit:[
+    ['坐标与约束',['edit-atom','rigid','constraints','edit-cell']],
+    ['晶体建模',['slab','doping','defects']],
+    ['界面建模',['adsorption','interface-match','water-layer']],
+    ['建模工具',['recipes','metadata']]
+  ],
+  export:[
+    ['结构',['frame','preflight','batch']],
+    ['出图',['image','movie']]
+  ]
+};
+
+function groupTools(el,strip,tab,rows) {
+  const remaining=new Map(rows.map(row=>[row.id,row.control]));
+  // Keep future tools reachable, but never create empty groups for panels
+  // that are not mounted in the current file or runtime.
+  for (const [label,ids] of [...(sectionsByPage[tab] || []),['其他',remaining.keys()]]) {
+    const controls=[];
+    for (const id of ids) if (remaining.has(id)) {
+      controls.push(remaining.get(id));
+      remaining.delete(id);
+    }
+    if (!controls.length) continue;
+    const group=el('div','swb-task-group');
+    group.setAttribute('role','group');
+    group.setAttribute('aria-label',label);
+    const heading=el('span','swb-task-group-name',label);
+    heading.setAttribute('aria-hidden','true');
+    const buttons=el('div','swb-task-items');
+    buttons.append(...controls);
+    group.append(heading,buttons);
+    strip.append(group);
+  }
+}
+
 // One working surface per task. Preserve the underlying forms and their
 // listeners when switching pages (including long-running analyses).
 export function mountTaskDeck({el,button,shell,inspector,tabs,pages,tools,appearance,analysisGroups,analysisOverview,help,onChange}) {
@@ -43,7 +87,7 @@ export function mountTaskDeck({el,button,shell,inspector,tabs,pages,tools,appear
     byTab.set(tab,rows);
     if (tab!=='analysis' && rows.length) {
       const strip=el('div','swb-task-options');
-      strip.append(...rows.map(row=>row.control));
+      groupTools(el,strip,tab,rows);
       options.set(tab,strip);nav.append(strip);
     }
     initial.set(tab,tab==='analysis' ? null : rows[0]?.id ?? null);
@@ -73,6 +117,16 @@ export function mountTaskDeck({el,button,shell,inspector,tabs,pages,tools,appear
     help?.hide();
     shell.dataset.tab=tab;
     shell.dataset.current=active.get(tab) ?? '';
+    // A search or restored session may jump to an offscreen group. Scroll
+    // only this rail, not the canvas, containing dialog or window.
+    if (!analysis && !nav.hidden) {
+      const control=rows.find(t=>t.id===active.get(tab))?.control;
+      if (control && nav.scrollHeight>nav.clientHeight) {
+        const bounds=nav.getBoundingClientRect(),item=control.getBoundingClientRect();
+        if (item.top<bounds.top) nav.scrollTop+=item.top-bounds.top;
+        else if (item.bottom>bounds.bottom) nav.scrollTop+=item.bottom-bounds.bottom;
+      }
+    }
     inspector.scrollTop=0;
   }
   function select(tab,id,refresh=true) {

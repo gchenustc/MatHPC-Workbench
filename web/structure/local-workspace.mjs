@@ -140,30 +140,48 @@ export function mountLocalWorkspace(container,api) {
     const refresh=button('刷新',()=>load(state.folder),'plain','refresh');
     const clear=button('关闭工作区',()=>choose('close'),'plain','close');
     const structureHub=button('结构与轨迹',openStructureHub,'small','cube');structureHub.id='localStructureTools';
-    tools.append(structureHub,files,folder,refresh,clear);
-    if(api.stitch){
-        const lang=(window.rdtLocale?.language || document.documentElement.lang || 'zh-CN');
-        const stitch=button(lang.startsWith('en')?'Stitch trajectories':'多段轨迹拼接',api.stitch,'small','layers');
-        stitch.id='localTrajectoryStitch';
-        tools.append(stitch);
-    }
-    const lang=(window.rdtLocale?.language || document.documentElement.lang || 'zh-CN');
-    for(const [id,action,zh,en,icon] of [
-        ['localVaspNeb',api.neb,'VASP NEB 初始路径','VASP initial NEB path','layers'],
-        ['localVaspThermal',api.thermal,'VASP 热修正','VASP thermal corrections','pulse'],
-        ['localReactionFreeEnergy',api.reaction,'自定义反应自由能图','Custom reaction free-energy diagram','chart'],
-        ['localArtifactHandoff',api.artifactHandoff,'算例产物交接','Calculation file handoff','folderOpen'],
-        ['localHandoffAudit',()=>showHandoffAudit(document),'验收交接 ZIP','Check handoff ZIP','shield']
-    ])if(action){const tool=button(lang.startsWith('en')?en:zh,action,'small',icon);tool.id=id;tools.append(tool);}
+    const t=localText;
+    const fileActions=node('div',null,'local-file-actions');
+    fileActions.setAttribute('role','group');
+    fileActions.setAttribute('aria-label','打开与管理');
+    fileActions.append(files,folder,refresh,clear);
     const helper=node('p','选择目录可同时读取配套文件。只在本机打开，原文件保持不变。','muted local-help');
     helper.dataset.glyph='shield';
+    const groups=node('div',null,'local-tool-groups');
+    function group(key,label,items){
+        const actions=items.filter(Boolean);
+        if(!actions.length)return;
+        const group=node('div',null,'local-tool-group');
+        const heading=node('strong',label,'local-tool-heading');
+        heading.id='local-group-'+key;
+        group.setAttribute('role','group');
+        group.setAttribute('aria-labelledby',heading.id);
+        const row=node('div',null,'local-tool-actions');
+        row.append(...actions);group.append(heading,row);groups.append(group);
+    }
+    function tool(id,action,label,icon){
+        if(!action)return null;
+        const control=button(label,action,'small',icon);
+        control.id=id;return control;
+    }
+    // Direct controls are shared with the command palette and native shortcuts.
+    // Keep them mounted regardless of the current folder or filter.
+    group('models','模型与轨迹',[structureHub,
+        tool('localTrajectoryStitch',api.stitch,'多段轨迹拼接','layers')]);
+    group('analysis','计算分析',[
+        tool('localVaspNeb',api.neb,'VASP NEB 初始路径','layers'),
+        tool('localVaspThermal',api.thermal,'VASP 热修正','pulse'),
+        tool('localReactionFreeEnergy',api.reaction,'自定义反应自由能图','chart')]);
+    group('handoff','文件交接',[
+        tool('localArtifactHandoff',api.artifactHandoff,'算例产物交接','folderOpen'),
+        tool('localHandoffAudit',()=>showHandoffAudit(document),'验收交接 ZIP','shield')]);
+    tools.append(fileActions,helper,groups);
     const status=node('p','','local-status');
     status.setAttribute('role','status');
     const desk=node('section',null,'local-desk');
-    root.append(tools,helper,status,desk);
+    root.append(tools,status,desk);
     container.append(root);
     let busy=false,request=0;
-    const t=localText;
     function openStructureHub(){
         if(!root.isConnected||root.querySelector('#localStructureHub[open]'))return;
         const hub=node('dialog',null,'local-preview');hub.id='localStructureHub';

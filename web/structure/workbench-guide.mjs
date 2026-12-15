@@ -19,7 +19,7 @@ export function mountWorkbenchGuide({el,button,input,field,groups,quick,reveal})
     const sections = el('div','swb-feature-groups');
     const empty = el('p','swb-hint','没有找到匹配的功能。');
     empty.hidden = true;
-    guide.append(shortcuts,field('查找功能',search),sections,empty);
+    guide.append(field('查找功能',search),shortcuts,sections,empty);
     area.append(guide);
 
     function open(entry) {
@@ -45,27 +45,56 @@ export function mountWorkbenchGuide({el,button,input,field,groups,quick,reveal})
         }
         sections.append(column);
     }
+    const columns=Array.from(sections.children);
+    const normalized=value=>value.normalize('NFKC').trim().toLowerCase();
     function filter() {
-        const query = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-        const visible = [];
+        const text=normalized(search.value);
+        const query=text.split(/\s+/).filter(Boolean);
+        const translate=area.ownerDocument.defaultView.rdtLocale?.text ?? (value=>value);
+        const visible=[];
+        shortcuts.hidden=!!text;
         for (const item of items) {
-            const translate=area.ownerDocument.defaultView.rdtLocale?.text ?? (value=>value);
-            const {label,hint,keywords}=item.entry;
-            const haystack = [label,hint,keywords,translate(label),translate(hint)].join(' ').toLowerCase();
+            const {label,short,hint,keywords}=item.entry;
+            const titles=[label,short].filter(Boolean).flatMap(s=>[s,translate(s)]).map(normalized);
+            const haystack=normalized([...titles,hint,keywords,translate(hint)].join(' '));
             item.control.disabled=Boolean(item.entry.disabled?.() || item.entry.target?.hidden);
             const shortcut=shortcutsByEntry.get(item.entry);
             if (shortcut) shortcut.disabled=item.control.disabled;
-            item.row.hidden = !query.every(token => haystack.includes(token));
-            if (!item.row.hidden) visible.push(item);
+            item.row.hidden=!query.every(token=>haystack.includes(token));
+            item.row.classList.remove('is-first-match');
+            if (!item.row.hidden) {
+                // A direct title match must beat incidental words in a hint
+                // (e.g. "RDF" also appears in the network tool's keywords).
+                item.rank=!text?0:item.control.disabled?4:titles.includes(text)?0:
+                    titles.some(t=>t.startsWith(text))?1:titles.some(t=>t.includes(text))?2:3;
+                visible.push(item);
+            }
         }
-        for (const column of sections.children) column.hidden = !visible.some(item => item.column === column);
-        empty.hidden = visible.length !== 0;
-        return visible;
+        visible.sort((a,b)=>a.rank-b.rank);
+        // Reuse the same buttons. Keep DOM order, Tab order and the action
+        // on Enter aligned; clearing the query restores the catalogue order.
+        const byColumn=new Map(columns.map(column=>[column,[]]));
+        for (const item of visible) byColumn.get(item.column).push(item);
+        const rank=column=>byColumn.get(column)[0]?.rank ?? Infinity;
+        for (const column of [...columns].sort((a,b)=>rank(a)-rank(b))) {
+            const rows=byColumn.get(column);
+            column.hidden=!rows.length;
+            column.append(...rows.map(item=>item.row));
+            sections.append(column);
+        }
+        empty.hidden=visible.length!==0;
+        const first=visible.find(item=>!item.control.disabled);
+        if (text) first?.row.classList.add('is-first-match');
+        return first;
     }
-    search.addEventListener('input',filter);
-    search.addEventListener('keydown',event => {
-        if (event.key !== 'Enter') return;
-        const first = filter().find(item=>!item.control.disabled);
+    search.addEventListener('input',()=>{
+        filter();
+        const body=search.closest('.swb-search-body');
+        if (body) body.scrollTop=0;
+    });
+    search.addEventListener('keydown',event=>{
+        if (event.key!=='Enter' || event.isComposing || event.keyCode===229 || event.defaultPrevented) return;
+        const first=filter();
         if (first) { event.preventDefault(); open(first.entry); }
     });
     guide.addEventListener('toggle',()=>{if (guide.open) filter();});

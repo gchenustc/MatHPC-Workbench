@@ -753,6 +753,7 @@ async function exercise(cdp, f) {
             tabs.every(tab=>tab.width>0 && tab.left>=tools.left && tab.right<=tools.right+1 && tab.bottom<innerHeight-100);
     })()`;
 
+    if (process.env.RDT_ENTRY_REFRESH_ONLY==='1') return require('./entry-refresh-live.cjs')({cdp,wait,assert,f,clickText});
     if (process.env.RDT_DIRECTORY_SEARCH_ONLY==='1') return require('./directory-search-live.cjs')({cdp,wait,assert,click,sid,screenshot});
     if (process.env.RDT_SELECTION_BOX_HISTORY_ONLY==='1') return require('./selection-box-history-live.cjs')({cdp,wait,nav,assert,button,click,field});
     if (process.env.RDT_SOURCE_FAMILY_HIGHLIGHT_ONLY==='1') return require('./source-family-highlight-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});

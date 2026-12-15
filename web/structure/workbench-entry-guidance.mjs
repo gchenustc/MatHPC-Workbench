@@ -86,6 +86,7 @@ export function mountWorkbenchEntries({el,button,help,overview,atomCard,exportCa
   for (const key of ['analysis','edit','export']) {
     const box=el('div','swb-hint swb-entry-guide'+(key==='analysis'?' swb-analysis-note':''));
     box.dataset.entryGuide=key;
+    box.tabIndex=-1;
     const message=el('p','swb-hint'), links=el('div','swb-toolbar');
     box.append(message,links);
     if (key==='analysis') overview.append(box);
@@ -104,6 +105,8 @@ export function mountWorkbenchEntries({el,button,help,overview,atomCard,exportCa
       const keepVisible=!help||state.review||state.changed||(key==='edit'&&state.trajectory&&!state.draftView);
       const signature=[text,keepVisible,...targets].join('|');
       if (entry.signature!==signature) {
+        const focus=box.ownerDocument?.activeElement;
+        const previous=focus && links.contains(focus) ? focus.dataset.entryTool : null;
         entry.signature=signature;
         box.hidden=!text||(!keepVisible&&!targets.length);
         entry.tipText=keepVisible?'':text??'';
@@ -125,6 +128,12 @@ export function mountWorkbenchEntries({el,button,help,overview,atomCard,exportCa
           link.setAttribute('aria-controls',panel.id);
           return link;
         }));
+        // Indexing can finish with a shortcut focused. Preserve its identity,
+        // or focus the guide rather than redirecting Enter to a new action.
+        if (previous && !box.hidden && !state.loading) {
+          const replacement=[...links.children].find(link=>link.dataset.entryTool===previous);
+          (replacement ?? box).focus({preventScroll:true});
+        }
       }
       for (const link of links.children) link.disabled=Boolean(state.loading);
     }

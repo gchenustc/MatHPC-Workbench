@@ -68,6 +68,9 @@
             ['#logs .rdt-case-open','cube','打开算例主页','Open case','浏览该算例的文件','Browse this case','case 主页'],
             ['#localFiles','fileAdd','选择本地文件','Choose files','结构、输出、图包或数值表','Structure, output, plot package or data table','local plot .mathpc.zip'],
             ['#localFolder','folderOpen','选择算例目录','Choose a folder','同时读取配套文件','Open associated files together','folder 关联'],
+            ['#localVaspNeb','layers','VASP NEB 初始路径','VASP initial NEB path','从两个端点预览初始路径','Preview an initial path between endpoints','NEB elastic band images 构建 初态 末态 插值'],
+            ['#localVaspThermal','pulse','VASP 热修正','VASP thermal corrections','查看振动热修正','Review vibrational thermal corrections','VASP thermal 振动 自由能 热力学 entropy ZPE'],
+            ['#localHandoffAudit','shield','验收交接 ZIP','Check handoff ZIP','在本机核验交接包','Verify a handoff archive locally','audit verify check ZIP 验收 校验 归档'],
             ['#localReactionFreeEnergy','chart','自定义反应自由能图','Custom reaction free-energy diagram','自定义反应态、逐步 ΔG 和可选电位修正','Enter custom states and step energies, with optional CHE correction','CO2RR CHE Gibbs RHE 自由能'],
             ['#localStructureTools','cube','结构与轨迹','Structures and trajectories','新建结构，或打开已有文件','Create a structure or open an existing file','新建 打开 晶胞 晶体 VESTA create structure template trajectory'],
             ['#localArtifactHandoff','folderOpen','算例产物交接','Calculation file handoff','检查来源和结构后另存 ZIP','Check source and structure before saving a ZIP','产物 交接 CONTCAR CHGCAR POSCAR DOS'],
@@ -78,11 +81,13 @@
             ['#uiScale','sliders','界面缩放','Interface scale','调整界面大小','Change display scale','dpi 缩放'],
             ['#searchText','search','文内查找','Find in file','定位到文本搜索框','Focus text search','查找']
         ];
+        const available=node=>node?.isConnected && !node.disabled && !node.closest('[inert],[hidden]') &&
+            getComputedStyle(node).visibility==='visible' && node.getClientRects().length;
         for(const [selector,...args] of selectors){
             const node=document.getElementById('app')?.querySelector(selector);
-            if(!node || node.disabled || node.closest('[inert],[hidden]') || getComputedStyle(node).visibility!=='visible' || !node.getClientRects().length)continue;
+            if(!available(node))continue;
             append(...args,()=>{
-                if(!node.isConnected || node.disabled || !node.getClientRects().length)return;
+                if(!available(node))return;
                 if(node.matches('button'))node.click();
                 else {node.scrollIntoView({block:'nearest'});node.focus();node.select?.();}
             },here);

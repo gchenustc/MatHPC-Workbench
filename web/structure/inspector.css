@@ -323,14 +323,51 @@ button:where(:not(.swb-task-option,.swb-swatch,.swb-section-choice,.swb-history-
     flex:1 1 calc(33.33% - 2px); padding-block:5px;
   }
 }
-/* Size each Display shortcut by its localized title. Leave room for the
-   actual form even on short screens and at large text sizes. */
-.swb .swb-inspector-shell[data-tab=display] .swb-task-options .swb-task-option {
-  flex:1 0 max-content; max-width:100%; padding-inline:6px;
+/* The inspector is a task deck, not an accordion. Group related actions
+   without adding another click, and leave the selected form scroll space. */
+.swb .swb-inspector-shell .swb-task-options {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:5px;
 }
-.swb .swb-inspector-shell[data-tab=display] .swb-task-nav {
-  max-height:40%; overflow-y:auto; scrollbar-width:thin;
+.swb .swb-inspector-shell .swb-task-group {
+  display:grid; grid-template-columns:5em minmax(0,1fr); gap:6px;
+  align-items:center; font-size:11.5px; color:var(--ui-label);
 }
+.swb .swb-task-group-name {
+  font-weight:600; line-height:1.3; text-wrap:balance; overflow-wrap:anywhere;
+}
+.swb .swb-task-items {
+  display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:4px;
+}
+.swb .swb-inspector-shell .swb-task-options .swb-task-option {
+  white-space:normal; overflow-wrap:anywhere; padding-inline:2px;
+}
+.swb .swb-inspector-shell:is([data-tab=display],[data-tab=edit],[data-tab=export]) .swb-task-nav {
+  max-height:40%; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin;
+}
+.swb:lang(en) .swb-inspector-shell .swb-task-group { grid-template-columns:6em minmax(0,1fr); }
+.swb:lang(en) .swb-task-items:has(> :nth-child(4)) {
+  grid-auto-flow:row; grid-template-columns:repeat(2,minmax(0,1fr));
+}
+@container swb-tools (width < 320px) {
+  .swb .swb-inspector-shell .swb-task-group { column-gap:4px; }
+  .swb .swb-task-items { gap:3px; }
+  .swb:lang(en) .swb-inspector-shell .swb-task-group {
+    grid-template-columns:minmax(0,1fr); row-gap:3px;
+  }
+}
+/* Keep search visible even in a tall list of matches. The best enabled
+   result is the same one Enter opens; links still use their normal actions. */
+.swb .swb-search-body > .swb-field {
+  position:sticky; top:-14px; z-index:1; margin:0 0 8px; padding-block:6px;
+  background:var(--swb-panel);
+}
+.swb .swb-search-body .swb-feature-shortcuts { margin:0 0 12px; }
+.swb .swb-search-body .swb-feature-section h3 { color:var(--ui-title); }
+.swb .swb-search-body .swb-feature-entry { padding:7px 5px; overflow-wrap:anywhere; }
+.swb .swb-search-body .swb-feature-entry.is-first-match {
+  background:var(--swb-tint); border-radius:6px; box-shadow:inset 3px 0 var(--swb-accent);
+}
+.swb .swb-search-body .swb-feature-entry.is-first-match button { font-weight:700; }
 .swb .swb-inspector .swb-atom-table .swb-particle-selection { margin-bottom:12px; }
 .swb .swb-inspector .swb-particle-selection > summary { row-gap:3px; }
 .swb .swb-inspector .swb-atom-table .swb-particle-selection .swb-field:has(select),

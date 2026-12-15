@@ -48,7 +48,7 @@ module.exports=async({cdp,wait,click,button,tab,task,pointer,key,size,settle,lan
     };
     for(const dark of [true,false]){
         await languageTheme(dark,'zh-CN');
-        for(const [index,ids] of [[0,['material','atoms','bonds','markers','periodic','wire','cutoff','presets','measure']],[1,[null]],[2,['edit-atom','constraints','edit-cell','doping','slab']],[3,[null,'selection','plane','coordination','symmetry','paths','msd','events','rdf','hbond','electronic','compare']],[4,['frame','image','batch']]]){
+        for(const [index,ids] of [[0,['material','atoms','bonds','markers','periodic','wire','cutoff','presets','measure']],[1,[null]],[2,['edit-atom','constraints','edit-cell','doping','slab']],[3,[null,'plane','coordination','symmetry','paths','msd','events','rdf','hbond','electronic','compare']],[4,['frame','image','batch']]]){
             for(const id of ids){
                 const name=(dark?'dark-':'light-')+(id || (index===1?'table':'catalogue'));
                 await screen(index,id);
@@ -83,19 +83,36 @@ module.exports=async({cdp,wait,click,button,tab,task,pointer,key,size,settle,lan
         await cdp.eval('document.documentElement.dataset.theme='+q(w===720?'dark':'light'));
         await settle();
         await cdp.eval(`Promise.all(document.querySelector('[data-work-tool=msd]').getAnimations({subtree:true}).map(a=>a.finished.catch(()=>{}))).then(()=>true)`);
+        // Current analysis cards expose their purpose through the actual
+        // context tooltip rather than a permanently mounted paragraph.
+        await reveal(tool('msd'));
+        await cdp.eval('document.querySelector("[data-work-tool=msd]").focus({preventScroll:true})');
+        await wait('MSD purpose on keyboard focus','document.querySelector("[data-work-tool=msd]").getAttribute("aria-describedby")===document.querySelector(".swb-context-help:not([hidden])")?.id');
+        await settle();
+        await cdp.eval(`Promise.all(document.querySelector('[data-work-tool=msd]').getAnimations({subtree:true}).map(a=>a.finished.catch(()=>{}))).then(()=>true)`);
         const contrast=await cdp.eval(`(()=>{
             const card=document.querySelector('[data-work-tool=msd]');
-            const l=c=>c.match(/[0-9.]+/g).slice(0,3).reduce((v,x,i)=>{
-                x/=255;
-                return v+[.2126,.7152,.0722][i]*(x<=.04045?x/12.92:((x+.055)/1.055)**2.4);
-            },0);
-            const bg=l(getComputedStyle(card).backgroundColor);
-            return ['strong','.swb-analysis-purpose'].map(selector=>{
-                const fg=l(getComputedStyle(card.querySelector(selector)).color);
+            // Focus colors include color(srgb ...), whose channels are
+            // fractions, not the 0–255 numbers in rgb(...).
+            const pixel=new OffscreenCanvas(1,1).getContext('2d',{willReadFrequently:true});
+            const l=c=>{
+                pixel.clearRect(0,0,1,1);
+                pixel.fillStyle=c;pixel.fillRect(0,0,1,1);
+                const rgba=pixel.getImageData(0,0,1,1).data;
+                if(rgba[3]!==255) throw new Error('Unexpected translucent contrast color: '+c);
+                return rgba.slice(0,3).reduce((v,x,i)=>{
+                    x/=255;
+                    return v+[.2126,.7152,.0722][i]*(x<=.04045?x/12.92:((x+.055)/1.055)**2.4);
+                },0);
+            };
+            const tip=document.querySelector('.swb-context-help:not([hidden])');
+            return [[card,card.querySelector('strong')],[tip,tip]].map(([background,foreground])=>{
+                const bg=l(getComputedStyle(background).backgroundColor);
+                const fg=l(getComputedStyle(foreground).color);
                 return (Math.max(bg,fg)+.05)/(Math.min(bg,fg)+.05);
             });
         })()`);
-        assert.ok(contrast[0]>contrast[1] && contrast[1]>=4.5,JSON.stringify(contrast));
+        assert.ok(contrast.every(value=>value>=4.5),JSON.stringify({w,contrast}));
         await reveal(tool('msd'));await pointer(tool('msd'));
         await capture('english-msd-'+w);
         assert.equal(await active(),'msd');
@@ -105,7 +122,9 @@ module.exports=async({cdp,wait,click,button,tab,task,pointer,key,size,settle,lan
         assert.equal(await cdp.eval('document.activeElement.dataset.workTool'),'msd');
         await pointer(group('motion'));await key('End');
         assert.ok(await visible(tool('compare')));
-        await key('Home');assert.ok(await visible(tool('selection')));
+        await key('Home');assert.ok(await visible(tool('plane')));
+        await pointer('.swb-inspector-shell [role=tab]:nth-of-type(2)');
+        assert.ok(await visible('[data-work-panel=selection] > summary'));
         if(compact)await pointer('.swb-back-to-view');
     }
     await size(1360,850);await settle();

@@ -52,7 +52,7 @@ export function showPhonons(doc,api,initial,direct){
     const tip=s=>el('p','rs-sub',s);
     const nameOf=e=>e.issue?(msg[e.issue]||e.issue)+(e.subject?' · '+e.subject:''):text(e.message);
     const notice=ref(el('p','rs-note'),'ph-status');notice.setAttribute('role','status');
-    const source=el('details','sc-fold'),sourceBody=el('section','sc-box');
+    const source=el('details','sc-fold'),sourceBody=el('section','sc-box sc-ph-sources');
     const names=el('datalist');names.id='sc-ph-sources';
     const file=k=>{
         const n=input('text','ph-'+k,{maxLength:240});
@@ -67,34 +67,57 @@ export function showPhonons(doc,api,initial,direct){
     const reload=btn(tr('载入数据','Load data'),'ph-load',load,'primary');
     source.append(el('summary','',tr('数据来源与单位','Sources and units')),
         row(field(tr('声子文件','Phonon file'),disp),field(tr('态密度文件','DOS file'),dosFile),
-            field(tr('原始频率单位','Source frequencies'),rawUnit),reload),
-        row(field(tr('缺少原胞时可关联','Optional missing primitive'),primitive),accept),
+            field(tr('原始频率单位','Source frequencies'),rawUnit)),
+        row(field(tr('缺少原胞时可关联','Optional missing primitive'),primitive),accept,reload),
         tip(tr('路径选 band.yaml，网格选 mesh.yaml，指定 q 点选 qpoints.yaml（均为纯文本）。含振动表的 OUTCAR 仅读取当前晶胞 Γ 点的 THz 列。',
             'Use plain Phonopy YAML: band.yaml for paths, mesh.yaml for grids or qpoints.yaml for selected points. A vibrational OUTCAR gives Γ only, from its THz column.')),
         tip(tr('只看态密度：清空声子文件，选择 total_dos.dat 或 projected_dos.dat。首列频率递增，后接一列或多列态密度。',
             'For DOS alone, clear the phonon file and select total_dos.dat or projected_dos.dat. List increasing frequencies first, followed by one or more DOS columns.')),
         tip(tr('同目录，每个文件最多 96 MiB，长度用 Å。按原文件选择 THz、cm⁻¹ 或 meV 后载入。图中切换显示单位不会修正原始单位。',
             'Same folder, up to 96 MiB each. Lengths in Å. Set THz, cm⁻¹ or meV to match the source before loading. Changing display units cannot fix a wrong input unit.')),names);
-    sourceBody.append(source,notice);
     const card=(cls,...nodes)=>{const c=el('section','rs-card sc-box '+cls);c.append(...nodes);return c;};
     const kind=ref(el('strong','sc-count'),'ph-kind'),headline=ref(el('strong','sc-ph-result'),'ph-min');
     const alert=ref(el('p','sc-alert'),'ph-result'),scope=ref(tip(''),'ph-scope');
     const limit=input('number','ph-limit',{value:.1,min:0,step:'any'});
     const limitField=field(tr('虚频容差 (THz)','Tolerance (THz)'),limit,tr('低于负容差才标记。小负频仍可查阅。','Flags values below minus this tolerance. Small negatives remain visible.'));
-    const menu=el('nav','sc-tabs');
-    const bandButton=btn(tr('频率与模态','Frequencies'),'ph-bands',()=>switchTo(false),'plain');
-    const dosButton=btn(tr('振动态密度','Vibrational DOS'),'ph-density',()=>switchTo(true),'plain');
+    // Only these four controls switch views. Re-entering the current branch would
+    // silently use the point now under inspection as a new trace seed.
+    const menu=ref(el('nav','sc-tabs sc-ph-views'),'ph-views');
+    menu.setAttribute('aria-label',tr('声子分析视图','Phonon analysis views'));
+    function viewButton(label,key,...args){
+        const control=btn(label,key,()=>{
+            if(control.getAttribute('aria-pressed')!=='true')switchTo(...args);
+        },'plain');
+        return control;
+    }
+    const bandButton=viewButton(tr('频率与模态','Frequencies'),'ph-bands',false);
+    const dosButton=viewButton(tr('振动态密度','Vibrational DOS'),'ph-density',true);
     const columns=select('ph-columns',[]);
     const cols=field(tr('数据列','Columns'),columns);
-    const prButton=btn(tr('模态参与率','Participation'),'ph-participation',()=>switchTo(false,true),'plain');
-    const trackButton=btn(tr('分支追踪','Trace branch'),'ph-track',()=>switchTo(false,false,true),'plain');
-    menu.append(bandButton,prButton,trackButton,dosButton,btn(tr('热力学与内置计算','Thermal & compute'),'ph-thermal',async()=>{
+    const prButton=viewButton(tr('模态参与率','Participation'),'ph-participation',false,true);
+    const trackButton=viewButton(tr('分支追踪','Trace branch'),'ph-track',false,false,true);
+    const views=[bandButton,prButton,trackButton,dosButton];
+    menu.append(...views,kind);
+    menu.addEventListener('keydown',event=>{
+        if(event.altKey||event.ctrlKey||event.metaKey||event.isComposing)return;
+        const enabled=views.filter(b=>!b.disabled),i=enabled.indexOf(event.target);
+        if(i<0)return;
+        const n=enabled.length;
+        const next={Home:0,End:n-1,ArrowLeft:(i+n-1)%n,ArrowRight:(i+1)%n}[event.key];
+        if(next===undefined)return;
+        event.preventDefault();enabled[next].focus();
+    });
+    const thermal=btn(tr('热力学与内置计算','Thermal & compute'),'ph-thermal',async()=>{
         setPlaying(false);
         try{
             const {showSpectra}=await import('./spectra-view.mjs');
             if(!signal.aborted)await showSpectra(doc,api,{family:'thermal',parent:panel,name:initial,compute:/^mesh\./i.test(initial)});
         }catch(e){if(!signal.aborted)setNote(notice,nameOf(e),true);}
-    },'plain'),kind);
+    },'plain');
+    thermal.title=tr('打开独立的热力学与计算窗口','Open thermodynamics and calculations in a separate dialog');
+    thermal.setAttribute('aria-haspopup','dialog');
+    thermal.hidden=!!direct;
+    sourceBody.append(source,thermal,notice);
     const plot=sciencePlot(ui,{key:'ph-plot',signal,onPick:pick});
     const guide=el('details','sc-fold');
     guide.append(el('summary','',tr('如何判断虚频','Interpreting imaginary frequencies')),
@@ -497,7 +520,6 @@ export function showPhonons(doc,api,initial,direct){
     panel.showModal();
     if(direct){
         source.hidden=true;
-        menu.querySelector('[data-rs=ph-thermal]').hidden=true;
         data=direct.data;dos=direct.dos;primaryName=initial;
         dosName=dos?'DOS · σ '+dos.width+' THz':'';
         if(dos){

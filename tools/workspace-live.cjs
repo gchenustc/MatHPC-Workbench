@@ -55,6 +55,9 @@ module.exports=async({cdp,wait,click,button,clickText,field,set,screenshot,asser
     const tab=name=>clickText('.swb [role=tab]',name);
     const capture=async name=>{await settle();await screenshot(name);};
     const language=async name=>{await cdp.eval('window.rdtLocale.setLanguage('+JSON.stringify(name)+')');await settle();};
+    if(process.env.RDT_TASK_NAV_ONLY==='1'){
+        return require('./task-navigation-live.cjs')({cdp,wait,pointer,key,size,settle,language,assert,screenshot});
+    }
     if(process.env.RDT_INSPECTOR_ONLY==='1'){
         return require('./workspace-inspector-live.cjs')({cdp,wait,click,button,tab,task,pointer,key,size,settle,language,assert,screenshot});
     }
@@ -99,7 +102,9 @@ module.exports=async({cdp,wait,click,button,clickText,field,set,screenshot,asser
     await button('＋');
     await tab('分析');await capture('218-analysis-deck');
     await language('en');await capture('219-analysis-deck-en');await language('zh-CN');
-    await task('selection');await click('.swb-analysis-back');
+    await tab('原子表');
+    await click('[data-work-panel=selection] > summary');
+    assert.ok(await cdp.eval('document.querySelector("[data-work-panel=selection]").open'));
     await tab('显示');await task('material');
     for(const [w,h,dpr] of [[1140,760,1],[960,700,1.25],[800,600,1.5],[720,540,1],[640,480,1.5],[520,720,2],[390,640,1]]) {
         await size(w,h,dpr);await settle();

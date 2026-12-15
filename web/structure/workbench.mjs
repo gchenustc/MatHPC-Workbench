@@ -4115,6 +4115,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (disposed) return;
     if (info) {
       const wasEmpty=!count;
+      const motionChanged=(count>=2)!==(info.count>=2);
       count = info.count;
       indexing = info.indexing;
       source.warnings = info.warnings;
@@ -4131,6 +4132,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       lammpsProperties?.update(count);
       paths.update(); selectionTools.update(); environment.update(); network.update();
       updateBatchRange();
+      // Recompute shortcuts only at the single-/multi-frame boundary. Avoid
+      // a full render, which would reset the user's frame and step fields.
+      if (motionChanged && isTrajectory && !sourceFileChanged) entryGuidance.update();
       if (requestedLink && (!indexing || count > requestedLink.ordinal)) void applyLinkedFrame();
       else if (pendingSession && (!indexing || count > pendingSession.ordinal) && !loading) void restoreSession();
       else if (wasEmpty && count && !loading && !sourceFrame) void loadFrame(0);
@@ -4232,6 +4236,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   function checkSourceVersion(issue) {
     if (!sourceFileChanged && /轨迹源文件已变化/.test(issue || '')) {
       sourceFileChanged = true; invalidateAnalysisSource('轨迹源文件已变化。以下是此前的结果。请重新打开轨迹后计算。');
+      entryGuidance.update();
       renderVisual();
     }
   }

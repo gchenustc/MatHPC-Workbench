@@ -39,6 +39,68 @@ module.exports=async({assert,cdp,click,wait,open,screenshot})=>{
             openStructureWindow:async(_server,path,mode,focus)=>{fixture.opened.push([path,mode,focus]);return false;}
         });
     })+')()');
+    // The Local toolbar is UI-only: language switches and container resizing
+    // must not remount the controls, reopen a file or change the selected folder.
+    await cdp.eval('fixture.originalToolbar=document.querySelector(".local-toolbar");true');
+    for(const language of ['en','zh-CN']){
+        await cdp.eval('window.rdtLocale.setLanguage('+q(language)+')');
+        const en=language==='en';
+        const mounted=await cdp.eval('('+(()=>{
+            const bar=fixture.originalToolbar;
+            return {same:bar===document.querySelector('.local-toolbar'),
+                primary:bar.querySelector('.local-file-actions').getAttribute('aria-label'),
+                groups:[...bar.querySelectorAll('.local-tool-group[role=group]')].map(group=>[
+                    document.getElementById(group.getAttribute('aria-labelledby')).textContent,
+                    ...[...group.querySelectorAll('button')].map(b=>b.id)]),
+                text:bar.innerText};
+        })+')()');
+        assert(mounted.same);assert.equal(mounted.primary,en?'Open and manage':'打开与管理');
+        assert.deepEqual(mounted.groups,[
+            [en?'Models & trajectories':'模型与轨迹','localStructureTools','localTrajectoryStitch'],
+            [en?'Analysis tools':'计算分析','localVaspNeb','localVaspThermal','localReactionFreeEnergy'],
+            [en?'File handoff':'文件交接','localArtifactHandoff','localHandoffAudit']]);
+        if(en)assert.doesNotMatch(mounted.text,/[\u4e00-\u9fff]/);
+        else assert.match(mounted.text,/自定义反应自由能图/);
+        const align=await cdp.eval('('+(()=>{
+            const labels=[...document.querySelectorAll(".local-row .local-filename")];
+            const pos=labels.map(n=>n.getBoundingClientRect().left);
+            return labels.length===8 && Math.max(...pos)-Math.min(...pos)<1;
+        })+')()');
+        assert(align,'icons and type badges must not center the filenames');
+        const overflow=await cdp.eval('('+(()=>{
+            const bar=fixture.originalToolbar,host=bar.closest('.local-space'),old=host.style.width;
+            const faults=[];
+            try{
+                for(const width of [320,510,640,866,1160]){
+                    host.style.width=width+'px';
+                    const bounds=bar.getBoundingClientRect();
+                    for(const node of bar.querySelectorAll('button,.local-tool-heading')){
+                        const b=node.getBoundingClientRect();
+                        if(!b.width || b.left<bounds.left-1 || b.right>bounds.right+1 || node.scrollWidth>node.clientWidth+1)
+                            faults.push([width,node.id||node.textContent]);
+                    }
+                }
+            }finally{host.style.width=old;}
+            return faults;
+        })+')()');
+        assert.deepEqual(overflow,[],'visible toolbar actions fit without clipping');
+        if(process.env.RDT_DOC_SCREENSHOTS)await screenshot('local-toolbar-'+language,'.local-toolbar',true);
+    }
+    await listed(8);
+    // A command selected after its group became inert cannot launch a dialog.
+    await find('VASP NEB');
+    await cdp.eval('document.querySelector("#localVaspNeb").closest(".local-tool-group").inert=true');
+    await key('Enter',13);
+    await wait('stale action refused','!document.querySelector(".rdt-quick")');
+    assert.equal(await cdp.eval('!!document.querySelector("dialog[open]")'),false);
+    await cdp.eval('document.querySelector("#localVaspNeb").closest(".local-tool-group").inert=false');
+    for(const [term,selector] of [['VASP NEB','.rs-neb-builder'],['VASP 热修正','.rs-thermal'],['验收交接 ZIP','.rs-handoff-audit']]){
+        await find(term);await key('Enter',13);await visible(selector+'[open]');
+        await click(selector+' [data-rs=close]');
+        await wait('released '+term,'!document.querySelector('+q(selector+'[open]')+')');
+    }
+    assert.deepEqual(await cdp.eval('fixture.picks'),[]);
+    console.log('Local toolbar: live language switching, five widths, stale command and direct tool launches passed.');
     await find('XRD');
     assert.deepEqual(await cdp.eval('fixture.picks'),[]);
     assert.match(await cdp.eval('document.querySelector("#quickOptions strong").textContent'),/XRD/);

@@ -1,0 +1,80 @@
+/* Scoped to the two analysis tools: actions that open dialogs are not view switches. */
+.sc-phonon.rs-space .sc-ph-sources {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) auto;
+    align-items:start;
+    gap:7px 12px;
+}
+.sc-phonon .sc-ph-sources > .rs-note {grid-column:1/-1}
+.sc-phonon .sc-ph-sources > .sc-fold[open] {grid-column:1/-1}
+.sc-phonon .sc-ph-sources > .sc-fold[open] + button {justify-self:start}
+.sc-phonon .sc-ph-sources > .sc-fold .rs-row {align-items:end}
+.sc-phonon .sc-ph-sources > .sc-fold .rs-check {align-self:center}
+.sc-phonon .sc-ph-sources > [data-rs=ph-thermal] {
+    align-self:center;
+    color:var(--rdt-primary);
+    border:1px solid var(--line);
+    background:var(--card);
+}
+.sc-phonon .sc-ph-sources:not(:has(> :not([hidden]))) {display:none}
+.sc-phonon .sc-ph-views button.plain[aria-pressed=true] {
+    color:var(--rdt-primary);
+    background:var(--rdt-hover);
+    box-shadow:inset 0 -2px currentColor;
+}
+.sc-phonon .sc-ph-views button:focus-visible {outline:2px solid var(--rdt-primary);outline-offset:1px}
+.sc-phonon .sc-ph-views .sc-count {font-size:12px;color:var(--muted)}
+@media(max-width:560px){
+    .sc-phonon.rs-space .sc-ph-sources {grid-template-columns:minmax(0,1fr)}
+    .sc-phonon .sc-ph-sources > [data-rs=ph-thermal] {justify-self:start}
+}
+
+/* A narrow inspector must keep both limits visible and separate the optional
+   experimental file from the simulation settings and result controls. */
+.swb .swb-powder-xrd :is(.swb-form,.swb-xrd-results,.swb-xrd-trace) {
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    gap:8px;
+    min-width:0;
+}
+.swb .swb-powder-xrd .swb-xrd-settings {grid-template-columns:minmax(0,1fr)}
+.swb .swb-powder-xrd :is(legend,.swb-xrd-heading,.swb-xrd-trace .swb-field>span) {
+    font-size:12px;
+    font-weight:650;
+    line-height:1.4;
+    color:var(--ink);
+    padding:0;
+}
+.swb .swb-powder-xrd .swb-xrd-settings legend {margin-bottom:6px}
+.swb .swb-powder-xrd .swb-xrd-settings .swb-toolbar {
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,76px),1fr));
+    gap:6px;
+}
+.swb .swb-powder-xrd .swb-xrd-settings input {width:100%;min-width:0;box-sizing:border-box}
+.swb .swb-powder-xrd .swb-xrd-trace,
+.swb .swb-powder-xrd .swb-xrd-results {
+    border-top:1px solid var(--swb-border);
+    padding-top:10px;
+    margin-top:3px;
+}
+.swb .swb-powder-xrd .swb-xrd-trace .swb-field {flex:1 1 160px}
+.swb .swb-powder-xrd .swb-xrd-trace .swb-toolbar {align-items:end}
+.swb .swb-powder-xrd :is(.swb-measure,.swb-hint) {margin:0;overflow-wrap:anywhere}
+.swb .swb-powder-xrd :is(.swb-measure,.swb-hint):empty {display:none}
+.swb .swb-powder-xrd .swb-xrd-results .swb-atom-table-scroll {min-width:0;overflow:auto}
+.swb .swb-powder-xrd .swb-xrd-results .swb-toolbar button {flex:1 1 90px}
+.swb .swb-powder-xrd [data-role=xrd-peaks] {
+    width:100%;
+    border-collapse:collapse;
+    font-size:12px;
+    font-variant-numeric:tabular-nums;
+    white-space:nowrap;
+}
+.swb .swb-powder-xrd [data-role=xrd-peaks] :is(th,td) {
+    text-align:right;
+    padding:4px;
+    border-bottom:1px solid var(--swb-border);
+}
+.swb .swb-powder-xrd [data-role=xrd-peaks] :is(th,td):nth-child(2) {text-align:center}
+.swb .swb-powder-xrd [data-role=xrd-peaks] th {color:var(--swb-muted);font-weight:600}

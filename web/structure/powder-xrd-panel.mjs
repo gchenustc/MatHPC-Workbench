@@ -111,9 +111,14 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save}) {
         'FWHM is the fixed Gaussian peak width at half maximum. Use a sampling step Δ2θ no larger than half that width.');
     const sourceHelp=()=>tr('按当前晶胞计算单色、随机取向粉末的运动学衍射。按占位率加权，采用未偏振 Lorentz–偏振因子 (1 + cos²2θ)/(sin²θ cosθ)。',
         'Kinematic diffraction of the current cell for monochromatic, randomly oriented powder. Occupancy weighted. Unpolarized Lorentz–polarization factor (1 + cos²2θ)/(sin²θ cosθ).');
-    stage.append(bar(field('λ (Å)',wavelength,sourceHelp),field('2θ min (°)',lower),field('2θ max (°)',upper)),
-        bar(field('FWHM (°)',fwhm,widthHelp),field('Δ2θ (°)',step,widthHelp),run),
-        bar(fileField,clear),status,assumptions);
+    const settings=el('fieldset','swb-xrd-settings');
+    settings.append(local(el('legend'),'模拟参数','Simulation settings'),
+        bar(field('λ (Å)',wavelength,sourceHelp),field('2θ min (°)',lower),field('2θ max (°)',upper)),
+        bar(field('FWHM (°)',fwhm,widthHelp),field('Δ2θ (°)',step,widthHelp)),
+        hint('仅限三维周期晶胞（Å）。只作对照，不自动鉴相或精修。','3D periodic cells in Å only. For comparison, not automatic phase identification or refinement.'),run);
+    const trace=el('section','swb-xrd-trace');
+    trace.append(bar(fileField,clear),assumptions);
+    stage.append(settings,trace,status);
     const results=el('section','swb-xrd-results'),plot=doc.createElementNS('http://www.w3.org/2000/svg','svg');
     plot.setAttribute('viewBox','0 0 560 268');plot.setAttribute('role','img');
     Object.assign(plot.style,{width:'100%',display:'block',cursor:'crosshair'});
@@ -141,7 +146,8 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save}) {
     const comparison=hint('蓝色为模拟谱，橙色为实验谱。两条曲线各自归一到 100，用于比对峰位和相对强度，不代表物相含量。',
         'Blue: simulated. Orange: measured. Each trace peaks at 100. Compare peak positions and relative intensities, not phase fractions.');
     comparison.dataset.role='xrd-comparison';
-    results.append(plot,comparison,detail,holder,pages,downloads,note);
+    results.append(plot,comparison,local(el('strong','swb-xrd-heading'),'衍射峰与晶面指数','Peaks and Miller indices'),
+        detail,holder,pages,downloads,note);
     panel.append(title,stage,results);
 
     let source=Symbol('initial'),result,experiment=[],overlay=[],token=0,reading=false,saving=false,disposed=false;
@@ -163,7 +169,11 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save}) {
             const index=offset+j;
             const trNode=el('tr'), col=el('td');
             trNode.dataset.hkl=peak.hkl.join(',');
-            const show=button(hkl(peak.hkl),()=>select(index));
+            const show=button(hkl(peak.hkl),()=>{
+                const keepFocus=doc.activeElement===show;
+                select(index);
+                if(keepFocus)body.querySelector('button[aria-pressed="true"]')?.focus({preventScroll:true});
+            });
             show.setAttribute('aria-pressed',String(index===selected));
             show.style.whiteSpace='nowrap';
             if (index===selected) trNode.style.background='var(--soft)';
@@ -176,10 +186,15 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save}) {
     function select(i) {
         if (!result) return;
         selected=i;page=Math.floor(i/pageSize);
-        const p=result.peaks[i];
+        draw();
+    }
+    // Export, overlay changes and language refresh redraw the selected peak
+    // without moving a user who is browsing another page of reflections.
+    function draw() {
+        const p=result.peaks[selected];
         detail.textContent=p ? '2θ '+p.twoTheta.toFixed(4)+'° · d '+p.d.toFixed(5)+' Å · m '+p.multiplicity+
             ' · hkl '+p.hkls.map(hkl).join(' ') : '';
-        graph(doc,plot,result,overlay,i,tr);
+        graph(doc,plot,result,overlay,selected,tr);
         renderTable();
     }
     function render() {
@@ -210,7 +225,7 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save}) {
             exportPeaks.disabled=saving || !result.peaks.length;
             exportProfile.disabled=saving || reading;
             plot.setAttribute('aria-label',tr('模拟粉末衍射与实验谱对比','Calculated and experimental XRD'));
-            select(selected);
+            draw();
         } else if (experiment.length) {
             notes.push(tr('实验谱已读取：','Loaded samples: ')+experiment.length);
             if (enabled) notes.push(tr('点击「模拟粉末 XRD」叠加两条曲线。','Choose Simulate powder XRD to overlay both traces.'));
@@ -234,6 +249,7 @@ export function mountPowderXrd({doc,el,input,field,button,help,frame,save}) {
             result=simulatePowderXrd(source,{wavelength:wavelength.valueAsNumber,min:lower.valueAsNumber,
                 max:upper.valueAsNumber,fwhm:fwhm.valueAsNumber,step:step.valueAsNumber,tr});
             selected=Math.max(0,result.peaks.findIndex(p=>p.intensity>=99.999999));
+            page=Math.floor(selected/pageSize);
         } catch (err) {issue=err.message;}
         render();
     }

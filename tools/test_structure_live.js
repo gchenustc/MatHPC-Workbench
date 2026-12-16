@@ -882,6 +882,8 @@ async function exercise(cdp, f) {
                         .map(name=>path.join(demo,name)),'files');
                 if(action==='pick' && data==='files' && process.env.RDT_LOCAL_TASKS_ONLY==='1')
                     return room.select(localTaskFiles.map(name=>path.join(demo,name)),data);
+                if(action==='pick' && data==='files' && process.env.RDT_WB08_ENGINE_ENTRIES_ONLY==='1')
+                    return room.select(localTaskFiles.map(name=>path.join(demo,name)),data);
                 if (action==='pick') return data==='close' ? {closed:true} : room.select(data==='files' ?
                     [path.join(demo,'OUTCAR'),path.join(demo,'XDATCAR')] : [demo],data);
                 return room.read(action,data,1);
@@ -908,9 +910,12 @@ async function exercise(cdp, f) {
             await nav('本地');await wait('local file actions','!!document.querySelector("#localFolder")');
             if (process.env.RDT_LOCAL_TASKS_ONLY==='1')
                 return await require('./local-tasks-live.cjs')({cdp,wait,click,assert,screenshot,ready,localTaskSelection});
+            if (process.env.RDT_WB08_ENGINE_ENTRIES_ONLY==='1')
+                return await require('./wb08-engine-entries-live.cjs')({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection});
             await click('#localFiles');
             await wait('file scope','document.querySelectorAll(".local-row").length===2');
             await click('#localFolder');await ready();
+            if (process.env.RDT_WB08_FEATURES_ONLY==='1') return await require('./wb08-features-live.cjs')({assert,cdp,click,wait,f});
             if (process.env.RDT_STRUCTURE_ROUNDTRIP_ONLY==='1')
                 return await require('./structure-roundtrip-live.cjs')({fs,path,assert,cdp,click,open,wait,button,clickText,set,demo});
             if (process.env.RDT_LOCAL_RECOVERY_ONLY==='1') return await require('./local-recovery-live.cjs')({assert,cdp,click,open,wait,screenshot});

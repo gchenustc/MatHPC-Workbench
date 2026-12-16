@@ -376,9 +376,27 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     tune(numeric('pulayBeta','PULAY_BETA','any',0,1),'PULAY_BETA',
       'Pulay 展开中残差项的权重，默认为 1。','Residual weight in the Pulay expansion. Default: 1.')
   ],'仅导出当前方案。历史越长，保存旧密度所需的内存越多。','Only the selected scheme is written. A longer history needs more density storage.');
-  const smearingBlock=block('电子展宽',grid(toggle('smearing','费米–狄拉克展宽'),numeric('electronicTemperature','电子温度（K）'),
-    numeric('addedMos','额外轨道数','1',1)));
+  const smearingBlock=block('电子展宽',grid(
+    tune(toggle('smearing','费米–狄拉克展宽'),'Fermi–Dirac smearing',
+      '仅写入已开启的展宽。导入明确关闭的 SMEAR 不会开启此项。','Only enabled smearing is written. Importing an explicitly disabled SMEAR does not enable it.'),
+    tune(numeric('electronicTemperature','电子温度（K）'),'Electronic temperature (K)',
+      '费米占据展宽温度，不是离子温度。','Temperature for Fermi occupation smearing, not the ionic temperature.'),
+    tune(numeric('addedMos','额外轨道数','1',1),'Extra orbitals',
+      '占据展宽所需的额外空轨道。','Additional virtual orbitals for occupation smearing.')));
   translated(smearingBlock.firstElementChild,'电子展宽','Electronic smearing');
+  const dispersionTuning=tuningBlock('自旋与色散','Spin and dispersion',[
+    tune(toggle('unrestricted','启用 UKS'),'Enable UKS','允许自旋上下通道不同。','Allow separate spin-up and spin-down channels.'),
+    tune(toggle('dispersion','启用 D3 色散'),'Enable D3 dispersion',
+      '开启时默认采用原有的 D3(BJ)。不同时写入两个阻尼模型。','The existing D3(BJ) choice remains the default when enabled. Both damping models are never written together.'),
+    tune(choice('dispersionModel','阻尼模型',items(['DFTD3(BJ)','DFTD3'])),'Damping model',
+      'CP2K 9.1：DFTD3 为零阻尼；DFTD3(BJ) 为 Becke–Johnson 阻尼。','CP2K 9.1: DFTD3 is zero damping; DFTD3(BJ) is Becke–Johnson damping.'),
+    tune(param('dispersionFile','D3 参数文件',{type:'text',maxLength:1024}),'D3 parameter file',
+      '通常用 dftd3.dat。CP2K 9.1 此项不加引号，若路径含空格，请复制或链接到项目内的短文件名。',
+      'Usually dftd3.dat. This CP2K 9.1 path is unquoted; copy or link files with spaces to a short project-relative name.')
+  ],'PBE 或 BLYP。比较阻尼模型时固定结构、泛函与基组，并检查色散能和力。',
+    'PBE or BLYP. Keep the structure, functional and basis fixed when comparing dispersion energies and forces.');
+  translated(controls.dispersionModel.node.options[0],'D3(BJ) · BJ 阻尼','D3(BJ) · BJ damping');
+  translated(controls.dispersionModel.node.options[1],'D3 · 零阻尼','D3 · Zero damping');
   const kmesh=tuple('kpoints','k 点网格',['a*','b*','c*'],1,64);
   electronic.append(grid(choice('functional','交换关联泛函',[
     ['PBE','PBE'],['BLYP','BLYP'],['PADE','LDA · PADE'],['PBE0','PBE0'],['HSE06','HSE06']]),
@@ -386,11 +404,17 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     numeric('cutoff','CUTOFF（Ry）'),numeric('relativeCutoff','REL_CUTOFF（Ry）'),numeric('epsScf','EPS_SCF'),
     numeric('maxScf','MAX_SCF','1',1),numeric('charge','总电荷','1',-100000),numeric('multiplicity','自旋多重度','1',1)),
     adviceBlock,gridTuning,hybridBlock,kmesh,otTuning,mixTuning,outerTuning,
-    smearingBlock,
-    block('自旋与色散',grid(toggle('unrestricted','启用 UKS'),toggle('dispersion','D3(BJ) 色散修正'),
-      param('dispersionFile','D3 参数文件',{type:'text',maxLength:1024}))),
+    smearingBlock,dispersionTuning,
     parameterGuide(['cutoff','relativeCutoff','epsScf','maxScf','kpoints','electronicTemperature']),kindSection);
-  const optFields=grid(choice('optimizer','优化器',[['BFGS','BFGS'],['LBFGS','LBFGS'],['CG','CG']]),
+  const optFields=grid(
+    tune(choice('optimizer','优化器',[['BFGS','BFGS'],['LBFGS','LBFGS'],['CG','CG']]),'Optimizer',
+      '仅控制几何最小化或直接变胞优化的当前算法。','Select the algorithm for geometry minimization or direct cell optimization.'),
+    tune(numeric('bfgsTrustRadius','BFGS 信赖半径（Å）','any',.0001,10),'BFGS trust radius (Å)',
+      'TRUST_RADIUS：留空用 0.25 Å。步长振荡可试 0.10–0.15 Å，复核能量和力。',
+      'TRUST_RADIUS: blank uses 0.25 Å. If steps oscillate, try 0.10–0.15 Å and review energies and forces.'),
+    tune(numeric('lbfgsHistory','L-BFGS 历史长度','1',1,1000),'L-BFGS history length',
+      'MAX_H_RANK：留空用 5。可用 5 与 8 试算，比较迭代数、内存和最终力。',
+      'MAX_H_RANK: blank uses 5. Try 5 and 8; compare iterations, memory and final forces.'),
     numeric('iterations','最多优化步','1',1),numeric('maxForce','最大梯度阈值'),numeric('rmsForce','RMS 梯度阈值'),
     numeric('maxDr','最大位移阈值'),numeric('rmsDr','RMS 位移阈值'));
   const mdFields=grid(choice('ensemble','系综',[['NVE','NVE'],['NVT','NVT'],['NPT_I','NPT · 各向同性'],['NPT_F','NPT · 柔性晶胞']]),
@@ -407,14 +431,18 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
       'TIMECON：链耦合时间，默认 1000 fs。检查温度分布和守恒量。','TIMECON: chain response time; default 1000 fs. Check temperature statistics and the conserved quantity.')
   ],'仅新建 NVT 热浴。不可直接继承 CSVR 或已有热浴链状态。','New NVT baths only. Do not import a CSVR state or a previous chain state.');
   noseTuning.open=true;
-  for (const translate of tuningCopy) translate();
   const pressure=grid(numeric('pressure','外压（bar）','any',-100000000));
   const cellOpt=grid(choice('cellConstraint','约束晶胞分量',['NONE','X','Y','Z','XY','XZ','YZ'].map(axis=>[axis,axis])),
     toggle('keepAngles','保持晶胞夹角'),numeric('pressureTolerance','压力容差（bar）','any',0.000001));
   const optGuide=parameterGuide(['maxForce','rmsForce','maxDr','rmsDr']);
   const mdGuide=parameterGuide(['timestep','steps','temperature','thermostatTime','pressure','barostatTime']);
   const staticHint=create('p','cp2k-builder-subtle','单点任务的参数在「体系」和「电子结构」中设置。');
-  const vibration=grid(numeric('vibrationDx','有限差分步长（bohr）'),toggle('vibrationIr','无周期分子 IR 强度'));
+  const vibration=grid(
+    tune(numeric('vibrationDx','有限差分步长（bohr）'),'Finite-difference step (bohr)',
+      '源文件中等价的长度单位会转换到 bohr。','Equivalent source length units are converted to bohr.'),
+    tune(toggle('vibrationIr','无周期分子 IR 强度'),'IR intensities for isolated molecules',
+      '新输入同时开启 INTENSITIES 与无周期 MOMENTS。','New input enables both INTENSITIES and nonperiodic MOMENTS.'));
+  for (const translate of tuningCopy) translate();
   const constraintType=select([['DISTANCE','距离'],['ANGLE','键角'],['TORSION','二面角']]);
   const constraintTarget=Object.assign(create('input'),{type:'number',step:'any'});
   const constraintSpring=Object.assign(create('input'),{type:'number',min:0,step:'any',placeholder:'空白为刚性约束'});
@@ -779,7 +807,9 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     const pulay=opts.mixingMethod==='PULAY_MIXING';
     controls.broydenHistory.wrapper.hidden=pulay;
     controls.pulayHistory.wrapper.hidden=controls.pulayAlpha.wrapper.hidden=controls.pulayBeta.wrapper.hidden=!pulay;
-    controls.dispersionFile.wrapper.hidden=!opts.dispersion;
+    controls.dispersionFile.wrapper.hidden=controls.dispersionModel.wrapper.hidden=!opts.dispersion;
+    controls.bfgsTrustRadius.wrapper.hidden=!opt || opts.optimizer!=='BFGS';
+    controls.lbfgsHistory.wrapper.hidden=!opt || opts.optimizer!=='LBFGS';
     controls.thermostatType.wrapper.hidden=opts.ensemble!=='NVT';
     noseTuning.hidden=!md || opts.ensemble!=='NVT' || opts.thermostatType!=='NOSE';
     controls.thermostatTime.wrapper.hidden=opts.ensemble==='NVE' || !noseTuning.hidden;

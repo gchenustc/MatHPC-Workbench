@@ -13,6 +13,7 @@ const pressureBar={bar:1,kbar:1000,pa:1e-5,kpa:.01,mpa:10,gpa:10000,atm:1.01325}
 const energyRy={ry:1,rydberg:1,hartree:2,ha:2,au:2,'a.u.':2,ev:2/hartreeEv};
 const timeFs={fs:1,ps:1000,as:.001};
 const lengthBohr={bohr:1,au:1,'a.u.':1,angstrom:1/bohrAngstrom,ang:1/bohrAngstrom,nm:10/bohrAngstrom};
+const lengthAngstrom={bohr:bohrAngstrom,au:bohrAngstrom,'a.u.':bohrAngstrom,angstrom:1,ang:1,nm:10};
 const forceAtomic={au:1,'a.u.':1};
 for (const [energy,toRy] of Object.entries(energyRy)) for (const [length,toBohr] of Object.entries(lengthBohr)) {
   const factor=toRy/(2*toBohr);
@@ -57,6 +58,7 @@ export function suggestedCp2kBox(frame) {
 // Optional controls deliberately omit unspecified keywords so opening the new
 // panels does not change an existing Workbench calculation or its ZIP bytes.
 const tuningDefaults={
+  dispersionModel:'DFTD3(BJ)',bfgsTrustRadius:'',lbfgsHistory:'',
   ngrids:'',progressionFactor:'',epsDefault:'',epsPgfOrb:'',epsGvgRspace:'',
   otMinimizer:'DIIS',otLineSearch:'',otPreconditioner:'FULL_SINGLE_INVERSE',otEnergyGap:'',otGapUnit:'Ha',
   outerScf:false,outerEpsScf:1e-6,outerMaxScf:10,
@@ -64,6 +66,7 @@ const tuningDefaults={
   thermostatType:'CSVR',noseLength:3,noseMts:2,noseTime:1000
 };
 const choices={
+  dispersionModel:['DFTD3(BJ)','DFTD3'],
   otMinimizer:['CG','DIIS'],otLineSearch:['','2PNT','3PNT','GOLD'],
   otPreconditioner:['FULL_ALL','FULL_SINGLE_INVERSE','FULL_KINETIC'],
   otGapUnit:['Ha','eV'],mixingMethod:['BROYDEN_MIXING','PULAY_MIXING'],thermostatType:['CSVR','NOSE']
@@ -127,10 +130,21 @@ export function defaultCp2kOptions(frame,project='structure',previous) {
     print:['SILENT','LOW','MEDIUM','HIGH','DEBUG'],functional:functionals,optimizer:['BFGS','LBFGS','CG'],cellConstraint:cellConstraints};
   for (const [key,value] of Object.entries(values)) if (allowed[key].includes(value?.toUpperCase())) options[key]=value.toUpperCase();
   restoreTuning(options,previous.tuning);
+  for (const key of ['reviewDispersion','reviewOptimization','reviewVibration']) options[key]=previous[key]===true;
+  if (typeof previous.vibrationIr==='boolean') options.vibrationIr=previous.vibrationIr;
+  if (previous.dispersionModel!=null) {
+    if (choices.dispersionModel.includes(previous.dispersionModel)) options.dispersionModel=previous.dispersionModel;
+    else {
+      options.dispersion=false;
+      options.reviewDispersion=true;
+    }
+  }
   if (previous.keepAngles!=null) options.keepAngles=previous.keepAngles;
   if (previous.outputs) restorePrintOptions(options,previous.outputs);
-  for (const key of ['basisFile','potentialFile','solver','dispersionFile','unrestricted','smearing','dispersion','auxBasisFile','admm','hfxTable'])
+  for (const key of ['basisFile','potentialFile','solver','dispersionFile','unrestricted','smearing','auxBasisFile','admm','hfxTable'])
     if (previous[key]) options[key]=previous[key];
+  if (previous.dispersion===true && !(previous.dispersionModel!=null &&
+      !choices.dispersionModel.includes(previous.dispersionModel))) options.dispersion=true;
   for (const key of ['epsScf','charge','multiplicity','maxScf','steps','iterations','addedMos','mixingAlpha','broydenHistory','hfxMemory','hfxScreen']) {
     const value=previous[key];
     if (value==null || value==='') continue;
@@ -144,7 +158,8 @@ export function defaultCp2kOptions(frame,project='structure',previous) {
   for (const [key,units] of [['cutoff',energyRy],['relativeCutoff',energyRy],['temperature',{k:1}],['timestep',timeFs],
     ['electronicTemperature',{k:1}],['thermostatTime',timeFs],['barostatTime',timeFs],
     ['pressure',pressureBar],['pressureTolerance',pressureBar],['maxDr',lengthBohr],['rmsDr',lengthBohr],
-    ['maxForce',forceAtomic],['rmsForce',forceAtomic],['hfxRadius',{angstrom:1,bohr:bohrAngstrom}]]) {
+    ['maxForce',forceAtomic],['rmsForce',forceAtomic],['hfxRadius',{angstrom:1,bohr:bohrAngstrom}],
+    ['vibrationDx',lengthBohr],['bfgsTrustRadius',lengthAngstrom],['lbfgsHistory',{}]]) {
     if (previous[key]==null || previous[key]==='') continue;
     const value=withUnit(previous[key],units);
     if (Number.isFinite(value)) options[key]=value;
@@ -330,6 +345,16 @@ function templateFrame(frame,options) {
 // Machine-readable field and independent translations let the dialog locate
 // errors without guessing a field from a localized, sometimes reused keyword.
 const messages={
+  dispersionMethod:['D3 色散预设只支持 PBE 或 BLYP；其他方法请在项目编辑器核对配置。',
+    'The D3 preset supports PBE and BLYP only. Use the project editor for other methods.'],
+  dispersionFile:['CP2K 9.1 的 D3 文件路径须是无空格、引号或其他特殊分隔符的单个标记。推荐用项目内短文件名。',
+    'CP2K 9.1 needs a single D3 file path with no spaces, quotes or special separators. Prefer a short project-relative filename.'],
+  dispersionReview:['原输入的色散模式、参考泛函或自定义参数超出表单覆盖范围。请对照原文，需原样保留时请用项目编辑器。',
+    'The source dispersion model, reference functional or custom parameters exceed this form. Compare the original or keep it in the project editor.'],
+  optimizerReview:['原输入的优化模式或子节超出此最小化预设。请在项目编辑器保留自定义优化参数。',
+    'The source optimization mode or subsection exceeds this minimization preset. Use the project editor to retain custom optimization settings.'],
+  vibrationReview:['原输入的振动参数或 INTENSITIES／MOMENTS 组合超出无周期分子的表单覆盖范围。需原样保留时请用项目编辑器。',
+    'The source vibrational controls or INTENSITIES/MOMENTS combination exceed the isolated-molecule preset. Use the project editor to retain them.'],
   review:['部分原始网格、SCF 或恒温器选项超出生成器预设。导出前请对照原输入，需原样保留时请用项目编辑器。',
     'Some source grid, SCF or thermostat options are outside the presets. Compare the original before export; use the project editor to keep them.'],
   progression:['PROGRESSION_FACTOR 需大于 1，且至少使用两层网格。',
@@ -433,6 +458,9 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   if (!frame?.atoms?.length || frame.units && frame.units!=='angstrom') throw Error('请选择长度单位明确的结构。');
   const o=options, warnings=[];
   if (o.reviewTuning) warnings.push(messages.review[0]);
+  if (o.reviewDispersion) warnings.push(messages.dispersionReview[0]);
+  if (o.reviewOptimization) warnings.push(messages.optimizerReview[0]);
+  if (o.reviewVibration) warnings.push(messages.vibrationReview[0]);
   const original=o.sourceRun===o.run ? o.sourceOutputs : undefined;
   const mainForce=original ? o.mainForce ?? o.printForce : o.printForce;
   const mainStress=original ? o.mainStress ?? o.printStress : o.printStress;
@@ -452,7 +480,6 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   const hybrid=cp2kIsHybrid(o.functional), admm=hybrid && o.admm;
   if (hybrid && (!['ENERGY','ENERGY_FORCE'].includes(o.run) || km || o.band || o.smearing || !['NONE','XYZ'].includes(o.periodic)))
     throw Error('CP2K 9.1 的杂化预设用于 Γ 点分子或三维周期单点，需关闭展宽和能带路径。');
-  if (hybrid && o.dispersion) throw Error('杂化预设中的色散参数请在项目编辑器单独配置。');
   if (k.length!==3 || k.some((n,i)=>n>1 && !o.periodic.includes(axisKeys[i]))) throw Error('非周期方向的 k 点数要设为 1。');
   if (km && o.solver==='ot') throw Error('此版本的 k 点预设需要使用对角化。');
   if (km && o.pdos) throw Error('此处的 9.1 PDOS 预设使用 Γ 点，请关闭 PDOS 或将 k 点设为 1 × 1 × 1。');
@@ -533,10 +560,16 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   })) warnings.push('MT 求解器需要充足真空；至少一个非周期方向的盒长未超过原子跨度的两倍，电子密度所需空间还会更大。');
   const xc=hybrid ? hybridXC(o,geometry.cell,warnings) : section('XC_FUNCTIONAL '+o.functional,[]);
   if (o.dispersion) {
-    if (o.functional==='PADE') throw Error('D3(BJ) 预设支持 PBE 或 BLYP。');
+    if (!['PBE','BLYP'].includes(o.functional)) tuningError('dispersionModel',messages.dispersionMethod);
+    const model=selected(o,'dispersionModel');
+    let path;
+    try {path=checkedCp2kPath(o.dispersionFile,'D3 数据文件路径');}
+    catch {tuningError('dispersionFile',messages.dispersionFile);}
+    // Unlike the basis and potential paths, the 9.1 D3 parameter reader
+    // truncates a quoted filename to blanks, even for "dftd3.dat".
+    if (/[\s\\;[\]$@&<>|]/u.test(path)) tuningError('dispersionFile',messages.dispersionFile);
     xc.push(...section('VDW_POTENTIAL',['POTENTIAL_TYPE PAIR_POTENTIAL',...section('PAIR_POTENTIAL',[
-      'TYPE DFTD3(BJ)','REFERENCE_FUNCTIONAL '+o.functional,
-      'PARAMETER_FILE_NAME '+quoted(checkedCp2kPath(o.dispersionFile,'D3 数据文件路径'))])]));
+      'TYPE '+model,'REFERENCE_FUNCTIONAL '+o.functional,'PARAMETER_FILE_NAME '+path])]));
   }
   const dft=[...new Set([o.basisFile,...(admm ? [o.auxBasisFile] : [])].map(name=>'BASIS_SET_FILE_NAME '+quoted(name.trim()))),
     'POTENTIAL_FILE_NAME '+quoted(o.potentialFile.trim()),
@@ -642,6 +675,12 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
         opt.push('EXTERNAL_PRESSURE [bar] '+number(o.pressure,'外压',-100000000,100000000),
           'PRESSURE_TOLERANCE [bar] '+number(o.pressureTolerance ?? 100,'压力容差',1e-6,100000000),
           'CONSTRAINT '+cellConstraint,'KEEP_ANGLES '+(o.keepAngles ? 'TRUE' : 'FALSE'));
+      }
+      if (o.optimizer==='BFGS' && hasValue(o.bfgsTrustRadius)) {
+        opt.push(...section('BFGS',['TRUST_RADIUS [angstrom] '+tuningNumber(o,'bfgsTrustRadius','TRUST_RADIUS (Å)',.0001,10)]));
+      }
+      if (o.optimizer==='LBFGS' && hasValue(o.lbfgsHistory)) {
+        opt.push(...section('LBFGS',['MAX_H_RANK '+tuningNumber(o,'lbfgsHistory','MAX_H_RANK',1,1000,true)]));
       }
       motion.push(...section(o.run,opt));
     }

@@ -90,6 +90,16 @@
     "速度逐段独立保留，不跨段拼接。": "Velocity records stay in their original segments.",
     "速度单位不同或未确认，不叠加曲线。可逐帧核对原值或导出。": "Velocity units differ or are unconfirmed. Inspect or export raw values instead of overlaying curves.",
     "计算输入": "Calculation input",
+    "CP2K 9.1：设置 D3 阻尼、BFGS/LBFGS 细调及 OT/SCF。可固定 A/B 预览。": "CP2K 9.1: configure D3 damping, BFGS/LBFGS tuning and OT/SCF. Pin A/B previews for comparison.",
+    "VASP 默认 5.4.4：可设对称性容差及 Γ 点有限差分振动。只列 POTCAR 清单。": "VASP defaults to 5.4.4: set symmetry tolerance and Γ-point finite-difference vibrations. POTCAR manifest only.",
+    "LAMMPS 参考 22Jul2025 Update 4：设置异类对 LJ 覆盖或分数坐标轨迹。PPPM 需要 KSPACE 包；结构单独保存。": "LAMMPS reference: 22Jul2025 Update 4. Set unlike-pair LJ overrides or fractional-coordinate trajectories. PPPM requires KSPACE. The structure is separate.",
+    "使用当前帧或编辑副本生成输入。可固定 A/B 快照，逐文件比较、筛选或查找差异。不会修改源结构或提交作业。": "Use the current frame or working copy. Pin A/B snapshots to compare files, filter changes or search the diff. The source stays unchanged; no job is submitted.",
+
+    "功能收藏": "Feature favorites",
+    "查看功能收藏，不会打开文件。": "Show feature favorites without opening files.",
+    "查看功能与使用条件": "Browse features and requirements",
+    "按入口和当前条件查看功能，不会打开文件。": "Browse features by route and access without opening files.",
+
     "从结构生成 CP2K、VASP 或 LAMMPS 输入，固定快照比较参数改动。": "Generate CP2K, VASP or LAMMPS input from a structure. Pin a snapshot to compare parameter changes.",
     "生成 CP2K、VASP 或 LAMMPS 输入，比较快照或检查配套文件。": "Generate CP2K, VASP or LAMMPS input, compare snapshots or check related files.",
     "生成输入并比较快照，编辑 CP2K 输入或核对配套文件。": "Generate inputs and compare snapshots, edit CP2K or review related files.",

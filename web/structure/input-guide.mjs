@@ -451,8 +451,10 @@ function snapshotLines(text){
 }
 
 export function inputSnapshotDiff(before,after){
-    const left=snapshotLines(before),right=snapshotLines(after);
-    if(!left||!right)return null;
+    const left=snapshotLines(before);
+    if(!left)return null;
+    const right=snapshotLines(after);
+    if(!right)return null;
     let first=0,a=left.length,b=right.length;
     while(first<a&&first<b&&left[first]===right[first])first++;
     while(first<a&&first<b&&left[a-1]===right[b-1]){a--;b--;}
@@ -496,6 +498,18 @@ export function inputSnapshotDiff(before,after){
     return {rows,removed,added:rows.length-removed,coarse};
 }
 
+const snapshotKinds=['all','changed','added','removed','same'];
+const snapshotQueryLimit=128;
+export function inputSnapshotFilter(report,kind){
+    return snapshotKinds.includes(kind)&&kind!=='all'?report.filter(entry=>entry.kind===kind):report;
+}
+export function inputSnapshotMatchRows(result,query){
+    if(typeof query!=='string'||!query.length||query.length>snapshotQueryLimit||!result?.rows)return [];
+    const matches=[];
+    for(let i=0;i<result.rows.length;i++)if(result.rows[i].text.includes(query))matches.push(i);
+    return matches;
+}
+
 export function mountInputSnapshot({parent,engine,signal,english}){
     const doc=parent.ownerDocument,win=doc.defaultView;
     english??=()=>String(win.rdtLocale?.language||doc.documentElement.lang||'').startsWith('en');
@@ -507,128 +521,260 @@ export function mountInputSnapshot({parent,engine,signal,english}){
         if(tag==='button')node.type='button';
         return node;
     };
+    const panels=['A','B'];
     const panel=make('section','snapshot','ig-snapshot'),bar=make('div','','ig-snapshot-bar');
+    const bases=make('div','','ig-snapshot-bar'),slots=panels.map(name=>make('button','slot-'+name.toLowerCase(),'plain'));
     panel.dataset.rdtVerbatim='';panel.dataset.engine=engineKey(engine);
+    bases.setAttribute('role','group');bases.append(...slots);
     const pin=make('button','pin','plain'),compare=make('button','compare','plain'),clear=make('button','clear','plain');
     const status=make('div','snapshot-status','ig-snapshot-note'),files=make('select','diff-file');
+    const filter=make('select','diff-filter'),selectors=make('div','','ig-snapshot-pickers');
     const summary=make('div','diff-summary','ig-snapshot-note'),diff=make('div','diff','ig-diff');
     const pages=make('div','','ig-snapshot-bar'),prev=make('button','diff-prev','plain');
     const pageInfo=make('span','diff-page'),next=make('button','diff-next','plain');
-    status.setAttribute('role','status');summary.setAttribute('role','status');
+    const search=make('div','','ig-snapshot-search'),find=make('input','diff-query');
+    const backMatch=make('button','diff-match-prev','plain'),nextMatch=make('button','diff-match-next','plain');
+    const resetMatch=make('button','diff-match-clear','plain'),findInfo=make('div','diff-match-status','ig-snapshot-note');
+    const finderBar=make('div','','ig-snapshot-bar');
+    find.type='search';find.maxLength=snapshotQueryLimit;find.autocomplete='off';find.spellcheck=false;
+    for(const n of [status,summary,findInfo])n.setAttribute('role','status');
     diff.tabIndex=0;diff.setAttribute('role','region');
-    bar.append(pin,compare,clear);pages.append(prev,pageInfo,next);
-    panel.append(bar,status,files,summary,diff,pages);
+    finderBar.append(backMatch,nextMatch,resetMatch);search.append(find,finderBar,findInfo);
+    selectors.append(filter,files);bar.append(pin,compare,clear);pages.append(prev,pageInfo,next);
+    panel.append(bases,bar,status,selectors,summary,search,diff,pages);
     const pageSize=60;
-    let baseline,current,error='invalid',report,active,page=0,closed=false;
+    // At rest: at most two complete baselines and one current generated preview
+    // (3 × 16 files / 2 million UTF-16 units). Only one file has derived rows.
+    const baselines=[null,null],preferred=['',''];
+    let slot=0,current,error='invalid',report,entry,active,page=0,closed=false,kind='all';
+    let matches=[],match=-1,localeCheck,localeTimer;
+    const slotName=()=>panels[slot];
+    const baseline=()=>baselines[slot];
+    const label=(zh,en)=>tr(zh,en)+' '+slotName();
 
-    function showRows(){
-        diff.replaceChildren();diff.scrollTop=diff.scrollLeft=0;
+    function setPageFocus(previous){
+        // Chromium blurs a button when it becomes disabled. Transfer focus
+        // explicitly so a keyboard user can reverse direction at either edge.
+        if(previous===prev&&prev.disabled&&!next.disabled)next.focus({preventScroll:true});
+        if(previous===next&&next.disabled&&!prev.disabled)prev.focus({preventScroll:true});
+    }
+    function showRows({keepScroll=false,reveal=false}={}){
+        const x=diff.scrollLeft,y=diff.scrollTop,focus=doc.activeElement;
+        diff.replaceChildren();
         const rows=active?.rows||[],start=page*pageSize,end=Math.min(start+pageSize,rows.length);
         diff.hidden=!rows.length;pages.hidden=rows.length<=pageSize;
         prev.disabled=page===0;next.disabled=end>=rows.length;
         pageInfo.textContent=pages.hidden?'':(start+1)+'–'+end+' / '+rows.length;
-        for(const {change,line,text} of rows.slice(start,end)){
+        setPageFocus(focus);
+        let target;
+        for(let i=start;i<end;i++){
+            const {change,line,text}=rows[i];
             const row=make('div','','ig-diff-row'),num=make('span'),body=make('code'),mark=make('span');
             row.dataset.change=change;
             num.textContent=(change==='remove'?'− ':'+ ')+line;
             const eol=/\r\n?$|\n$/.exec(text)?.[0]||'';
-            body.textContent=text.slice(0,text.length-eol.length);
+            const content=text.slice(0,text.length-eol.length);
+            const hit=i===matches[match]?content.indexOf(find.value):-1;
+            if(hit>=0){
+                const highlight=make('mark');
+                highlight.textContent=content.slice(hit,hit+find.value.length);
+                body.append(doc.createTextNode(content.slice(0,hit)),highlight,doc.createTextNode(content.slice(hit+find.value.length)));
+                row.dataset.match='true';target=row;
+            }else body.textContent=content;
             mark.textContent=eol==='\r\n'?'CRLF':eol==='\n'?'LF':eol==='\r'?'CR':tr('无换行','No newline');
             row.append(num,body,mark);diff.append(row);
         }
+        diff.scrollTop=keepScroll?y:0;diff.scrollLeft=keepScroll?x:0;
+        if(reveal&&target){
+            const offset=target.getBoundingClientRect().top-diff.getBoundingClientRect().top;
+            if(offset<0||offset+target.offsetHeight>diff.clientHeight)diff.scrollTop+=offset-4;
+        }
     }
-    function showFile(){
-        const entry=report?.find(item=>item.name===files.value);
-        active=null;page=0;
-        summary.hidden=!entry;
-        summary.textContent='';
-        if(entry?.kind==='same')summary.textContent=tr('内容一致。','Identical text.');
-        else if(entry){
-            active=inputSnapshotDiff(baseline.get(entry.name)??'',current.get(entry.name)??'');
-            const limit=tr('文件超过 40,000 行或单行超过 65,536 字符，未展开行差异。',
-                'Line details unavailable: more than 40,000 lines or 65,536 characters on one line.');
+    function showMatchStatus(){
+        backMatch.disabled=nextMatch.disabled=!matches.length;
+        resetMatch.disabled=!find.value;
+        findInfo.textContent=!find.value?'':!matches.length?tr('未找到匹配的差异行。','No matching changed lines.'):
+            tr('匹配行 ','Matching line ')+(match+1)+' / '+matches.length;
+    }
+    function updateMatches(move=true){
+        matches=inputSnapshotMatchRows(active,find.value);match=matches.length?0:-1;
+        if(move&&match>=0)page=Math.floor(matches[match]/pageSize);
+        showMatchStatus();
+        if(move)showRows({reveal:match>=0});
+    }
+    function advanceMatch(step){
+        if(!matches.length)return;
+        match=(match+step+matches.length)%matches.length;
+        page=Math.floor(matches[match]/pageSize);showMatchStatus();showRows({reveal:true});
+    }
+    function clearQuery(){
+        find.value='';matches=[];match=-1;
+    }
+    function listFiles(preserve=''){
+        const entries=inputSnapshotFilter(report||[],kind),display=panel.dataset.state==='changed';
+        selectors.hidden=!display;files.replaceChildren();
+        for(const {name,kind:key} of display?entries:[]){
+            const option=make('option');
+            option.value=name;option.textContent=name+' · '+kindLabel(key);files.append(option);
+        }
+        files.hidden=!entries.length;
+        if(!display||!entries.length)return '';
+        const accepts=name=>entries.some(item=>item.name===name);
+        return files.value=accepts(preserve)?preserve:accepts(preferred[slot])?preferred[slot]:
+            (entries.find(item=>item.kind!=='same')||entries[0]).name;
+    }
+    function kindLabel(key){
+        return {all:tr('所有文件','All files'),added:tr('新增','Added'),removed:tr('移除','Removed'),
+            changed:tr('已修改','Modified'),same:tr('相同','Unchanged')}[key];
+    }
+    function describeFile(){
+        const none=!entry&&panel.dataset.state==='changed';
+        summary.hidden=!entry&&!none;
+        if(none)summary.textContent=tr('没有符合此筛选的文件。','No files match this filter.');
+        else if(!entry)summary.textContent='';
+        else if(entry.kind==='same')summary.textContent=tr('内容一致。','Identical text.');
+        else{
+            const limit=tr('文件超过 40,000 行或单行超过 65,536 字符，未展开或搜索行差异。',
+                'Line details and search unavailable: more than 40,000 lines or 65,536 characters on one line.');
             summary.textContent=!active?limit:!active.rows.length?tr('空文件。','Empty file.'):
                 tr('− 基准行：'+active.removed+'　+ 当前行：'+active.added,
                    '− Baseline: '+active.removed+'　+ Current: '+active.added)+
                 (active.coarse?tr(' · 大段变动按位置对齐，插入或删除可能使更多行显示为变动。',
                     ' · Large edit: positional alignment may count shifted lines as changes.'):'');
         }
-        showRows();
+        search.hidden=!active?.rows.length;find.disabled=search.hidden;
     }
-    function render(){
-        const last=files.value;
-        const changed=report?.filter(item=>item.kind!=='same')??[];
-        const state=error==='over-limit'?error:!current?(baseline?'stale':'invalid'):
-            !baseline?'ready':!report?'pinned':changed.length?'changed':'same';
-        panel.dataset.state=state;
+    function loadFile(name,keepQuery=false){
+        entry=name?report?.find(item=>item.name===name):undefined;
+        active=entry&&entry.kind!=='same'?inputSnapshotDiff(baseline().get(name)??'',current.get(name)??''):null;
+        page=0;
+        if(!keepQuery)clearQuery();
+        describeFile();
+        if(keepQuery)updateMatches();else{updateMatches(false);showRows();}
+    }
+    function render({translation=false,restoreFile=''}={}){
+        const last=entry?.name,changed=report?.filter(item=>item.kind!=='same')??[];
+        const state=error==='over-limit'?error:!current?(baselines.some(Boolean)?'stale':'invalid'):
+            !baseline()?'ready':!report?'pinned':changed.length?'changed':'same';
+        panel.dataset.state=state;panel.dataset.slot=slotName();
         panel.setAttribute('aria-label',tr('生成预览快照','Generated preview snapshot'));
+        bases.setAttribute('aria-label',tr('选择对比基准','Choose a baseline'));
+        slots.forEach((button,i)=>{
+            button.setAttribute('aria-pressed',String(slot===i));
+            button.dataset.pinned=String(Boolean(baselines[i]));
+            button.textContent=panels[i]+(baselines[i]?tr(' · 已固定',' · Pinned'):tr(' · 空',' · Empty'));
+        });
         pin.textContent=tr('固定快照','Pin snapshot');
+        pin.setAttribute('aria-label',label('固定快照','Pin snapshot'));
         compare.textContent=tr('比较差异','Compare');
+        compare.setAttribute('aria-label',label('与基准比较','Compare with baseline'));
         clear.textContent=tr('清除快照','Clear snapshot');
-        pin.disabled=!!baseline||!current;
-        compare.disabled=!baseline||!current;clear.disabled=!baseline;
+        clear.setAttribute('aria-label',label('清除快照','Clear snapshot'));
+        pin.disabled=!!baseline()||!current;
+        compare.disabled=!baseline()||!current;clear.disabled=!baseline();
+        filter.setAttribute('aria-label',tr('按文件变化类型筛选','Filter files by change type'));
+        for(const [i,key] of snapshotKinds.entries()){
+            const option=filter.options[i]??make('option');
+            option.value=key;option.textContent=kindLabel(key);
+            if(!option.parentNode)filter.append(option);
+        }
+        filter.value=kind;
         files.setAttribute('aria-label',tr('选择对比文件','Choose a file to compare'));
         diff.setAttribute('aria-label',tr('基准和当前文件的行差异','Line changes from baseline to current'));
         prev.textContent=tr('上一页','Previous');next.textContent=tr('下一页','Next');
+        find.placeholder=tr('查找差异行（区分大小写）','Find changed lines (case-sensitive)');
+        find.setAttribute('aria-label',find.placeholder);
+        backMatch.textContent=tr('上一个匹配','Previous match');
+        nextMatch.textContent=tr('下一个匹配','Next match');
+        resetMatch.textContent=tr('清除查找','Clear search');
         const notices={
-            invalid:tr('可在预览有效后固定快照。','Pin a snapshot once the preview is valid.'),
-            ready:tr('修改参数前固定当前生成结果，仅在此窗口内保留。','Pin the generated files before editing. Kept only in this window.'),
-            pinned:tr('已固定快照。修改参数后比较。','Snapshot pinned. Edit parameters, then compare.'),
-            stale:tr('已保留快照，请等预览有效后再比较。','Snapshot retained. Wait for a valid preview to compare.'),
-            'over-limit':tr('仅快照超限：最多 16 个文件，共 200 万字符。','Snapshot limit: 16 files and 2 million characters in total.')+
-                (baseline?tr(' 已保留原快照。',' Original snapshot retained.'):''),
+            invalid:tr('预览有效后可固定快照。','Pin a snapshot once the preview is valid.'),
+            ready:tr('修改参数前可固定此基准，只在此窗口保留。','Pin this baseline before editing. Kept only in this window.'),
+            pinned:label('已固定基准','Pinned baseline')+tr('。修改参数后比较。','. Edit parameters, then compare.'),
+            stale:tr('已保留快照，请等预览有效后再比较。','Snapshots retained. Wait for a valid preview to compare.'),
+            'over-limit':tr('仅快照超限：每套最多 16 个文件，共 200 万字符。','Snapshot limit: 16 files and 2 million characters per set.')+
+                (baselines.some(Boolean)?tr(' 已保留已固定的快照。',' Pinned snapshots retained.'):''),
             same:tr('文件名和内容均一致。','All file names and contents match.'),
             changed:tr('有差异的文件：','Files with differences: ')+changed.length+' / '+(report?.length??0)
         };
         status.textContent=notices[state];
-        const labels={added:tr('新增','Added'),removed:tr('移除','Removed'),changed:tr('已修改','Modified'),same:tr('相同','Unchanged')};
-        files.hidden=state!=='changed';
-        files.replaceChildren();
-        if(!files.hidden){
-            for(const {name,kind} of report){
-                const option=make('option');
-                option.value=name;option.textContent=name+' · '+labels[kind];
-                files.append(option);
-            }
-            files.value=report.some(item=>item.name===last)?last:changed[0].name;
+        const name=listFiles(translation?last:restoreFile);
+        if(translation&&name===(last??'')){describeFile();showMatchStatus();showRows({keepScroll:true});}
+        else loadFile(name);
+    }
+    function discardLocale(){
+        win.clearTimeout(localeTimer);localeCheck=null;
+    }
+    function changeLanguage(){
+        discardLocale();
+        // Some hosts regenerate even though only label language was changed.
+        // Hide rows during validation; restore only after exact file equality.
+        if(report&&current){
+            localeCheck={current,file:entry?.name,page,query:find.value,match,top:diff.scrollTop,left:diff.scrollLeft};
+            localeTimer=win.setTimeout(discardLocale,400);
         }
-        showFile();
+        render({translation:true});
     }
     function update(list){
         if(closed)return;
         ({files:current,error}=captureInputSnapshot(list,engine));
-        report=null;
-        render();
+        const replay=localeCheck;
+        if(current||error==='over-limit')discardLocale();
+        const same=replay&&current&&baseline()&&current.size===replay.current.size&&
+            [...current].every(([name,text])=>replay.current.get(name)===text);
+        report=same?inputSnapshotFiles(baseline(),current):null;
+        render({restoreFile:same?replay.file:''});
+        if(same&&files.value===replay.file&&active){
+            find.value=replay.query;updateMatches(false);
+            match=replay.match<matches.length?replay.match:match;
+            page=Math.min(replay.page,Math.max(0,Math.ceil(active.rows.length/pageSize)-1));
+            showMatchStatus();showRows();diff.scrollTop=replay.top;diff.scrollLeft=replay.left;
+        }
     }
+    slots.forEach((button,i)=>{button.onclick=()=>{
+        if(closed||slot===i)return;
+        discardLocale();slot=i;kind='all';report=null;render();
+    };});
     pin.onclick=()=>{
-        if(closed||!current||baseline)return;
-        baseline=current;render();compare.focus();
+        if(closed||!current||baseline())return;
+        discardLocale();baselines[slot]=current;render();compare.focus();
     };
     compare.onclick=()=>{
-        if(closed||!current||!baseline)return;
-        report=inputSnapshotFiles(baseline,current);
-        render();
+        if(closed||!current||!baseline())return;
+        discardLocale();report=inputSnapshotFiles(baseline(),current);render();
     };
     clear.onclick=()=>{
-        baseline=report=null;render();
-        if(current)pin.focus();
+        discardLocale();baselines[slot]=null;preferred[slot]='';kind='all';report=null;render();
+        if(current)pin.focus();else slots[slot].focus();
     };
-    files.onchange=showFile;
-    prev.onclick=()=>{if(page>0){page--;showRows();}};
-    next.onclick=()=>{if((page+1)*pageSize<active?.rows.length){page++;showRows();}};
+    files.onchange=()=>{discardLocale();preferred[slot]=files.value;loadFile(files.value,true);};
+    filter.onchange=()=>{discardLocale();kind=filter.value;loadFile(listFiles(entry?.name),true);};
+    find.oninput=()=>{discardLocale();updateMatches();};
+    find.onkeydown=event=>{
+        if(event.isComposing||(event.key==='Escape'&&!find.value))return;
+        if(event.key==='Enter'||event.key==='Escape'){
+            event.preventDefault();event.stopPropagation();
+            if(event.key==='Escape'){clearQuery();updateMatches();return;}
+            advanceMatch(event.shiftKey?-1:1);
+        }
+    };
+    backMatch.onclick=()=>advanceMatch(-1);nextMatch.onclick=()=>advanceMatch(1);
+    resetMatch.onclick=()=>{clearQuery();updateMatches();find.focus();};
+    prev.onclick=()=>{if(page>0){discardLocale();page--;showRows();}};
+    next.onclick=()=>{if((page+1)*pageSize<active?.rows.length){discardLocale();page++;showRows();}};
     for(const type of ['input','change','click'])panel.addEventListener(type,event=>event.stopPropagation());
     function dispose(){
         if(closed)return;
-        closed=true;
-        baseline=current=report=active=null;
+        closed=true;discardLocale();
+        baselines.fill(null);current=report=entry=active=null;clearQuery();
         files.replaceChildren();diff.replaceChildren();panel.remove();
-        win.removeEventListener('rdt-language-change',render);
+        win.removeEventListener('rdt-language-change',changeLanguage,true);
         signal?.removeEventListener('abort',dispose);
     }
     if(signal?.aborted)dispose();
     else{
         parent.append(panel);
-        win.addEventListener('rdt-language-change',render);
+        win.addEventListener('rdt-language-change',changeLanguage,true);
         signal?.addEventListener('abort',dispose,{once:true});
         render();
     }

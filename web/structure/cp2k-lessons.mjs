@@ -18,6 +18,9 @@ const vibrate=bi('含氢分子 · 频率计算','Hydrogen-containing molecule ·
 const gamma=bi('孤立水分子 · Γ 点','Isolated water molecule · Γ point');
 const otScope=bi('本表单只对无展宽的 Γ 点 OT 启用。','This form restricts OT to Γ without smearing.');
 const labels={
+  dispersionModel:bi('色散阻尼模型','Dispersion damping model'),
+  bfgsTrustRadius:bi('优化信赖半径','Optimization trust radius'),
+  lbfgsHistory:bi('有限内存历史','Limited-memory history'),
   ngrids:bi('网格层数','Grid levels'),epsDefault:bi('积分精度起点','Integral precision target'),
   otMinimizer:bi('轨道最小化','Orbital minimization'),otPreconditioner:bi('轨道预条件器','OT preconditioner'),
   otEnergyGap:bi('预条件能隙','Preconditioner gap'),outerEpsScf:bi('外层自洽','Outer convergence'),
@@ -50,6 +53,31 @@ function lesson(id,paths,key,unit,defaults,system,meaning,example,check,requirem
 // "defaults" is the engine default, not the generated input, the active
 // draft, or the convergence result. Keep overloaded keywords path-specific.
 export const cp2kLessons=[
+  lesson('dispersionModel',dft+'XC/VDW_POTENTIAL/PAIR_POTENTIAL','TYPE','','DFTD3',
+    bi('孤立水分子二聚体 · PBE','Isolated water dimer · PBE'),
+    bi('DFTD3（零阻尼）与 DFTD3(BJ) 在短距离采用不同阻尼。两者都用与所选泛函对应的参数。',
+      'DFTD3 (zero damping) and DFTD3(BJ) damp short-range corrections differently. Both use parameters for the chosen functional.'),
+    bi('勾选色散先用本表单默认的 BJ；保持几何、基组和截断不变，再用 D3 零阻尼试算，检查 dftd3.dat 在目标端可读。',
+      'Enabling dispersion starts with the form’s BJ preset. Keep the geometry, basis and cutoffs fixed, try zero damping, and verify dftd3.dat on the target.'),
+    bi('比较各模型下二聚体与两个单体的一致能量差和力。不要在同一输入内叠加两套色散。',
+      'Compare consistently computed dimer-minus-monomer energies and forces for each model. Do not stack the two corrections.'),
+    bi('Quickstep，表单支持 PBE / BLYP；匹配的参数文件使用无引号、无空格路径。','Quickstep, PBE / BLYP in this form; matching parameter file with an unquoted, space-free path.')),
+  lesson('bfgsTrustRadius',opt.map(path=>path+'/BFGS'),'TRUST_RADIUS','angstrom','0.25 Å',geometry,
+    bi('限制 BFGS 更新步长，单位为 Å。它不是最终几何收敛的 MAX_DR。',
+      'Limits BFGS update steps in Å. It is not the final geometry threshold MAX_DR.'),
+    bi('分子优化遇到振荡时可比较 0.10、0.15 与默认 0.25 Å。留空使用引擎默认值。',
+      'If molecular optimization oscillates, try 0.10 or 0.15 Å against the 0.25 Å default. Blank uses the engine default.'),
+    bi('记录被限制的步长、能量变化和最终力；变胞还应对照应力和晶格常数。',
+      'Inspect capped steps, energy changes and final forces; for cell optimization also inspect stresses and lattice parameters.'),
+    bi('BFGS，GEO_OPT 或直接 CELL_OPT；不用在 CG 或 L-BFGS 中。','BFGS, GEO_OPT or direct CELL_OPT; not for CG or L-BFGS.')),
+  lesson('lbfgsHistory',opt.map(path=>path+'/LBFGS'),'MAX_H_RANK','','5',si,
+    bi('限制 L-BFGS 保存的梯度与位移历史，用有限内存近似逆 Hessian。它不是优化步数上限。',
+      'Limits stored gradient and displacement history for the limited-memory inverse Hessian. It is not the iteration cap.'),
+    bi('较大的周期晶胞可先用 5 项，再试 8 项；以相同起始结构、力和应力条件对比。',
+      'For a larger periodic cell, try 5 and then 8 pairs, using identical initial structures, force and stress criteria.'),
+    bi('比较迭代数、峰值内存和最终晶格。加长历史不代替充分的电子收敛。',
+      'Compare iteration count, peak memory and final lattice. More history does not replace adequate SCF convergence.'),
+    bi('L-BFGS，GEO_OPT 或直接 CELL_OPT。','L-BFGS, GEO_OPT or direct CELL_OPT.')),
   lesson('cutoff',grid,'CUTOFF','Ry','280 Ry (GPW)',si,
     bi('最细实空间网格的截断能。增大时网格更密，通常也更耗内存。','Energy cutoff of the finest real-space grid. A higher cutoff means a finer grid and usually more memory.'),
     bi('新建表单预填 350 Ry。固定 REL_CUTOFF 为 60 Ry，依次试 300、400、500 Ry。','A new form starts at 350 Ry. Keep REL_CUTOFF at 60 Ry; try 300, 400 and 500 Ry.'),

@@ -123,3 +123,19 @@ dialog.rs-space.sc-lammps {width:min(1210px,97vw);height:min(815px,94dvh)}
 .ig-diff-row span:first-child {text-align:right;white-space:pre;font-weight:bold}
 .ig-diff-row code {font:inherit;white-space:break-spaces;overflow-wrap:anywhere;unicode-bidi:plaintext}
 .ig-diff-row span:last-child {color:var(--muted,#506173);font-size:11px}
+
+.ig-snapshot [aria-pressed=true] {
+    background:var(--rdt-hover,#edf4ff);box-shadow:inset 0 0 0 1px var(--rdt-primary,#245da5);
+}
+.ig-snapshot .ig-snapshot-pickers {
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:6px;min-width:0;
+}
+.ig-snapshot .ig-snapshot-search {display:grid;gap:6px;min-width:0}
+.ig-snapshot input[type=search] {
+    width:100%;min-width:0;box-sizing:border-box;padding:6px 8px;font:inherit;
+    color:inherit;background:var(--card,#fff);border:1px solid var(--line,#c8d6df);border-radius:7px;
+}
+.ig-snapshot .ig-diff mark {
+    background:var(--rdt-primary,#245da5);color:#fff;border-radius:2px;
+}
+.ig-diff-row[data-match=true] {outline:1px solid var(--rdt-primary,#245da5);outline-offset:-1px}

@@ -11,13 +11,31 @@ const group=(id,icon,zh,en,items)=>Object.freeze({id,icon,title:pair(zh,en),item
 
 // Keep one destination per engine. Keyword hits reveal controls only;
 // no query (including restart/output names) becomes a setting or file path.
+
+const engineAdditions=Object.freeze({
+    'cp2k-input':[
+        '电子结构 → 自旋与色散可选 D3 零阻尼或 BJ 阻尼（Quickstep PBE/BLYP，目标引擎需能读取 dftd3.dat 或所选参数文件）。GEO_OPT 或直接三维周期 CELL_OPT 的计算参数支持 BFGS 信赖半径及 LBFGS 历史长度。',
+        'Electronic structure → Spin and dispersion offers zero or BJ damping for D3 (Quickstep PBE/BLYP; the target engine needs dftd3.dat or the selected parameter file). Calculation parameters for GEO_OPT or direct three-dimensional periodic CELL_OPT include BFGS trust radius and LBFGS history.',
+        'DFTD3 DFTD3(BJ) D3 dispersion damping Becke-Johnson dftd3.dat 色散 阻尼 零阻尼 TRUST_RADIUS MAX_H_RANK BFGS LBFGS GEO_OPT CELL_OPT optimizer trust radius 信赖半径 历史长度 变胞'
+    ],
+    'vasp-input':[
+        '电子模型中可设对称性和识别容差；任务中可选 Γ 点有限差分振动。IBRION=5 仅支持精确映射到笛卡尔轴的冻结，IBRION=6 要求全自由。适用 5.4.4 与生成器所列 6.x，无需插件。',
+        'Set symmetry and recognition tolerance under Electronic model. Select Γ-point finite-difference vibrations under Task. IBRION=5 permits constraints exactly mappable to Cartesian axes; IBRION=6 requires all atoms free. Supported in 5.4.4 and the selected 6.x versions, with no additional plugin.',
+        'ISYM SYMPREC 对称性 识别 容差 AFM IBRION NFREE POTIM Γ 声子 有限差分 冻结 symmetry recognition tolerance phonon finite difference vibration'
+    ],
+    'lammps-input':[
+        '力场可设异类 LJ 对覆盖（至少两个导出类型）；动力学开启 dump 后可用分数坐标轨迹。以 22Jul2025 Update 4 为参考。基础文本轨迹不需新插件；PPPM 仍需 KSPACE、三维周期及电中性。',
+        'Force field offers unlike-pair LJ overrides (at least two exported types). Dynamics with dump enabled can output fractional coordinates. Reference: 22Jul2025 Update 4. Basic text dumps need no additional plugin; PPPM still needs KSPACE, 3D periodicity and charge neutrality.',
+        '异类对 交叉系数 覆盖 pair_coeff I J unlike-pair cross coefficient 分数坐标 盒内坐标 斜盒 xs ys zs fractional coordinates scaled dump'
+    ]
+});
 const calculationInput=(
     id,zh,en,shortZh,shortEn,stepZh,stepEn,aliases,readyZh,readyEn
 )=>Object.freeze({
     ...feature(id,'structure',zh,en,
-        '打开或新建结构 → 导出 → 计算输入：'+stepZh+' 固定预览快照后可逐文件比较改动；关闭生成器后清除。',
-        'Open or create a structure → Export → Calculation input: '+stepEn+' Pin a preview snapshot to compare changes by file. It clears on close.',
-        '计算输入 输入生成 教学 参数 预览快照 输入快照 快照对比 逐行差异 逐文件比较 基准 calculation input generator lessons preview snapshot pin compare diff baseline '+aliases,
+        '打开或新建结构 → 导出 → 计算输入：'+stepZh+' '+engineAdditions[id][0]+' 在预览中固定 A/B 快照，逐文件比较、筛选或查找差异；关闭生成器即清除。',
+        'Open or create a structure → Export → Calculation input: '+stepEn+' '+engineAdditions[id][1]+' Pin A/B snapshots in the preview to compare files, filter or search changes. Snapshots clear on close.',
+        '计算输入 输入生成 教学 参数 预览快照 输入快照 快照对比 逐行差异 逐文件比较 基准 对照 A/B 差异筛选 查找 行 文件 calculation input generator lessons preview snapshot pin compare diff filter find baseline '+aliases+' '+engineAdditions[id][2],
         before(readyZh,readyEn)),
     pickerHint:pair(shortZh,shortEn)
 });
@@ -85,6 +103,12 @@ export const featureGroups=Object.freeze([
         feature('plots-tools','plotsHub','科研绘图','Plot studio',
             '本地 → 科研绘图。导入数据表、打开图包或绘制自定义反应自由能图。',
             'Local → Plot studio. Import a table, reopen a plot package or draw a custom reaction free-energy diagram.','绘图工具 导入数据表 打开图包 plot tools'),
+        feature('feature-favorites','catalogFavorites','功能收藏','Feature favorites',
+            '功能 → 收藏。用卡片旁的星标添加或移除功能，再从收藏定位原入口。收藏与远程连接收藏分开。',
+            'Features → Favorites. Use the star beside a card to add or remove it, then find its original entry in Favorites. Separate from remote favorites.','星标 常用 功能收藏 favorite bookmark pin'),
+        feature('feature-filters','catalogFilters','按入口和使用条件筛选','Filter by route and access',
+            '功能 → 入口和当前条件：按结构、文件、算例目录、分析工具或服务器筛选。展开可核对真实入口；无匹配时可复位。',
+            'Features → Route and access: filter by structure, files, folders, analysis tools or servers. Expand to review the actual entry; reset if nothing matches.','入口 使用条件 无匹配 前置 Navigator route access availability'),
         feature('folder','folder','算例目录与配套文件','Case folder and related files',
             '打开整个算例目录，让输入文件、输出日志和轨迹能一起使用。可在列表右侧切换打开方式。',
             'Open a folder to use inputs, output logs and trajectories together. Change how each file opens in the list.','目录 文件夹 多选 case folder',
@@ -135,8 +159,8 @@ export const featureGroups=Object.freeze([
             '编辑 → 替位掺杂：手动替换选中的原子，或生成多种掺杂分布并批量导出。',
             'Edit → Doping: replace selected atoms or generate and export multiple substitution patterns.','掺杂 置换 dopant'),
         feature('atoms','structure','原子表、选择与约束','Atoms, selection and constraints',
-            '原子表和画布共用当前选择。展开「原子选择集与属性着色」按条件选择原子、保存选择集或按属性着色。进入「编辑」调整坐标、类型或固定方向。',
-            'The atom table and viewport share a selection. Expand Atom sets and property coloring to select by condition, save a set or color by property. Use Edit for coordinates, types and constraints.','固定原子 选择集 条件筛选 属性着色 坐标 直接坐标 笛卡尔 分数 selective dynamics selection criteria property coloring'),
+            '原子表和画布共用当前选择。展开「原子选择集与属性着色」按条件选择原子、保存选择集或按属性着色。进入「编辑」调整坐标、类型或固定方向。原始轨迹须先复制为工作副本；选择原子后可用「选区刚体」整体平移，或绕两点定义的轴转动。',
+            'The atom table and viewport share a selection. Expand Atom sets and property coloring to select by condition, save a set or color by property. Use Edit for coordinates, types and constraints. Copy an original trajectory frame first; select atoms and use Rigid selection to translate them as a unit or rotate around an axis defined by two points.','刚体 平移 绕轴 旋转 rigid translate rotate 固定原子 选择集 条件筛选 属性着色 坐标 直接坐标 笛卡尔 分数 selective dynamics selection criteria property coloring'),
         feature('symmetry','structure','空间群与标准晶胞','Space groups and standard cells',
             '在结构工作台按 Ctrl+K 搜索「空间群」，识别晶体对称性，预览原胞或常规胞。',
             'Press Ctrl+K in the workbench and search for “space group”. Inspect symmetry and preview primitive or conventional cells.','对称 识别 primitive conventional symmetry',
@@ -146,14 +170,14 @@ export const featureGroups=Object.freeze([
             '用 Ctrl+K 查找「距离」，按顺序选取原子。需要邻居列表或配位多面体时查找「配位分析」。',
             'Search for “distance” with Ctrl+K and select atoms in order. Use coordination analysis to inspect neighbors and polyhedra.','测量 键长 键角 配位 近邻 measurement'),
         feature('appearance','structure','原子序号、材质、成键与周期镜像','Atom indices, materials, bonds and periodic images',
-            '显示 → 原子 → 显示原子序号：选「总序号」或「元素内序号」，后者可指定编号元素。每幅最多显示 300 个序号，不改原子 ID。「手动着色」为选中原子指定颜色；「真空压缩」只改变视图和静态出图。',
-            'Display → Atom → Atom numbers: choose Overall index or Index within element. For the latter, pick an element to label. Up to 300 labels appear without changing atom IDs. Use Manual colors for selected atoms. Vacuum compression affects only the view and static images.','LAMMPS 渲染 键外观 颜色 手动着色 真空压缩 真空层 成键截断 约束圈 阴影 单胞 boundaries lighting manual colors vacuum compression slab bond cutoffs 原子序号 总序号 元素内序号 原子编号 按元素 标签 atom indices atom numbers atom numbering global index overall index index within element element labels'),
+            '显示 → 原子 → 显示原子序号：选「总序号」或「元素内序号」，后者可指定编号元素。每幅最多显示 300 个序号，不改原子 ID。「手动着色」为选中原子指定颜色；「真空压缩」只改变视图和静态出图；在「样式预设」保存或应用基础或体系样式。',
+            'Display → Atom → Atom numbers: choose Overall index or Index within element. For the latter, pick an element to label. Up to 300 labels appear without changing atom IDs. Use Manual colors for selected atoms. Vacuum compression affects only the view and static images. Save or apply base and system styles under Style presets.','样式预设 style presets LAMMPS 渲染 键外观 颜色 手动着色 真空压缩 真空层 成键截断 约束圈 阴影 单胞 boundaries lighting manual colors vacuum compression slab bond cutoffs 原子序号 总序号 元素内序号 原子编号 按元素 标签 atom indices atom numbers atom numbering global index overall index index within element element labels'),
         feature('recovery','structure','编辑恢复与结构差异','Recover edits and compare changes',
             '用 Ctrl+K 查找「会话与编辑恢复」，选择恢复点。导出前打开「结构差异报告」核对原子、约束与晶胞。',
             'Press Ctrl+K for sessions and recovery. Choose a restore point, then review Structure changes for atoms, constraints and the cell.','工作副本 自动保存 会话 差异报告 session restore'),
         feature('export','structure','结构转换与多帧导出','Structure conversion and frame export',
-            '导出 → 当前帧：选择结构格式并核对属性和精度。轨迹可按帧或步号范围批量导出。',
-            'Export → Current frame: select a structure format and check properties and precision. Export trajectory ranges by frame or step.','格式转换 导出 POSCAR XYZ CIF PDB LAMMPS')
+            '导出 → 当前帧：选择结构格式并核对属性和精度。轨迹可按帧或步号范围批量导出；在「任务进度」查看本结构的分析和导出进度。',
+            'Export → Current frame: select a structure format and check properties and precision. Export trajectory ranges by frame or step. See Task progress for analysis and export jobs for this structure.','任务进度 task progress 格式转换 导出 POSCAR XYZ CIF PDB LAMMPS')
     ]),
     group('trajectory','pulse','轨迹与动力学','Trajectories and MD',[
         feature('stitch','stitch','多段轨迹拼接','Stitch trajectories',
@@ -173,6 +197,12 @@ export const featureGroups=Object.freeze([
         feature('rdf','trajectory','RDF、配位与氢键','RDF, coordination and hydrogen bonds',
             '分析 → 相互作用：按元素对计算径向分布与配位数，或设置距离和角度阈值统计氢键。',
             'Analysis → Interactions: compute radial distribution and coordination by element pair, or set distance and angle cutoffs for hydrogen bonds.','径向分布函数 H-bond 氢键分析'),
+        feature('solvent-shell','trajectory','溶剂壳层交换与驻留','Solvent shell exchange and residence',
+            '结构工作台 → 分析 → 溶剂壳层交换与驻留：选择中心和邻居，设置内外距离及帧范围，比较进入、离开与驻留。只判断几何交换，不判定化学反应。',
+            'Workbench → Analysis → Solvent shell exchange and residence: choose centers and neighbors, set inner and outer distances and a frame range, then review entries, exits and residence. This measures geometric exchange, not reactions.',
+            '溶剂 水合壳 交换 驻留 停留时间 内外阈值 solvent shell hydration exchange residence',
+            before('使用已索引且至少两帧的原始轨迹，核对邻居映射和时间单位。',
+                'Use an indexed source trajectory with at least two frames. Check neighbor mapping and time units.')),
         feature('msd','trajectory','MSD 与扩散系数','MSD and diffusion',
             '分析 → MSD：核对原子、帧范围和时间步长。点「逐条推荐并拟合」，核对每条曲线的区间、斜率和不适合拟合的原因。',
             'Analysis → MSD: check atoms, frame range and time step. Request a fit for each curve, then review the interval, slope and reasons for any skipped fits.','均方位移 diffusion coefficient',
@@ -396,6 +426,9 @@ export function searchFeatures(query='',category='all'){
 // A missing native action always falls back to a real page, with its own label.
 const destinations={
     home:       ['home',null,'打开概览','Open Overview'],
+    features:   ['features',null,'前往功能','Go to Features'],
+    catalogFavorites:['features','catalogFavorites','查看功能收藏','Show feature favorites'],
+    catalogFilters:['features','catalogFilters','定位入口筛选','Focus route filters'],
     local:      ['local',null,'打开本地工作区','Open Local'],
     files:      ['files',null,'前往远程文件','Go to Files','选服务器','Server'],
     transfers:  ['transfers',null,'打开传输','Open Transfers'],
@@ -423,9 +456,89 @@ const destinations={
     folder:     ['local','localFolder','选择算例目录','Choose case folder','选目录','Folder']
 };
 
-function resolve(row,options,en){
+
+const knownFeatures=new Map(featureGroups.flatMap(g=>g.items.map(row=>[row.id,row])));
+export const FEATURE_FAVORITES_KEY='rdt.feature-favorites.v1';
+const favoriteLimit=96, favoriteTextLimit=4096;
+export function sanitizeFeatureFavorites(value){
+    if(!Array.isArray(value))return [];
+    const unique=new Set();
+    for(const id of value.slice(0,favoriteLimit)){
+        if(typeof id==='string' && knownFeatures.has(id))unique.add(id);
+    }
+    return [...unique];
+}
+function favoriteSnapshot(storage){
+    try{
+        const text=storage.getItem(FEATURE_FAVORITES_KEY);
+        return text && text.length<=favoriteTextLimit ? sanitizeFeatureFavorites(JSON.parse(text)) : [];
+    }catch{return null;}
+}
+
+// This describes the actual first step, not what the tool may do after entry.
+const routeKinds=Object.freeze({
+    structure:'structure',trajectory:'structure',file:'file',folder:'folder',
+    thermal:'analysis',reaction:'analysis',files:'remote',terminal:'remote',jobs:'remote',job:'remote'
+});
+export const featureRouteChoices=Object.freeze([
+    ['all',['所有入口','All routes']],['page',['页面与工具','Pages and tools']],
+    ['structure',['选择结构或轨迹','Structure or trajectory']],['file',['选择本地文件','Local files']],
+    ['folder',['选择算例目录','Case folders']],['analysis',['分析工具直达','Direct analysis tools']],
+    ['remote',['服务器与作业','Servers and jobs']]
+]);
+export function featureContext(win=globalThis){
+    let base;
+    try{base=win.rdtDesk?.featureContext?.();}catch{}
+    return {
+        nativePicker:typeof win.rdtNative?.pickLocal==='function',
+        nativeCod:typeof win.rdtNative?.codRequest==='function',
+        remoteConfigured:base?.remoteConfigured===true,
+        remoteSelected:base?.remoteSelected===true
+    };
+}
+export function featureAccess(row,context={},entryAvailable=true){
+    const route=Object.hasOwn(routeKinds,row.target)?routeKinds[row.target]:'page';
+    const picker=['structure','file','folder'].includes(route);
+    let ready=true, condition=['打开对应页面或工具。','Opens the corresponding page or tool.'];
+    if(picker){
+        ready=context.nativePicker===true && entryAvailable;
+        if(!ready)condition=['当前不能选择本地文件或目录。请在桌面程序中继续；可先查看用法。',
+            'Local file and folder pickers are unavailable here. Continue in the desktop app; the instructions are still available.'];
+        else if(row.target==='structure')condition=['选择支持的结构或轨迹；打开结构后定位功能。','Choose a supported structure or trajectory, then locate the tool in the workbench.'];
+        else if(row.target==='trajectory')condition=['选择支持的轨迹或结构。跨帧分析需包含有效的多个帧。','Choose a supported trajectory or structure. Across-frame analysis needs multiple valid frames.'];
+        else if(route==='folder')condition=['选择含所需配套文件的算例目录，然后按步骤打开对应工具。','Choose a case folder with the required files, then follow the steps to the matching tool.'];
+        else condition=['先选择所需文件，再按说明打开。搜索或展开不会读取文件。','Choose the required files, then follow the instructions to open them. Searching and expanding never reads files.'];
+    }else if(route==='remote'){
+        if(!context.remoteConfigured){
+            ready=false;condition=['尚未添加 SSH 服务器；先在设置中添加。','No SSH server is configured. Add one in Settings first.'];
+        }else if(row.target==='job'){
+            ready=false;condition=['先在作业页查到匹配的作业，再打开详情。','Find the matching job on Jobs before opening its details.'];
+        }else if(row.target==='files' && !context.remoteSelected){
+            ready=false;condition=['先选择已配置的服务器。','Choose a configured server first.'];
+        }else condition=['需要有权访问目标服务器；实际连接或查询由所选页面处理。','Requires access to the server. The destination page handles the connection or query.'];
+    }else if(row.target==='cod'){
+        ready=false;
+        condition=context.nativeCod ? ['查询 COD 需联网；打开入口本身不发送查询。','COD lookup needs internet access. Opening the entry does not send a query.'] :
+            ['COD 查询需有数据库访问能力的桌面程序。','COD lookup requires a desktop build with database access.'];
+    }else if(row.target==='thermal'){
+        condition=['直接打开热修正工具；随后选择 OUTCAR 或粘贴振动波数。','Opens thermal corrections directly. Then choose an OUTCAR or paste vibrational wavenumbers.'];
+    }else if(row.target==='reaction'){
+        condition=['直接打开反应自由能图；随后录入或导入数据。','Opens the free-energy diagram directly. Enter or import data next.'];
+    }else if(['neb','stitch','artifactHandoff','handoffAudit'].includes(row.target)){
+        condition=['先打开工具；在其中逐项核对所需输入或文件。','Opens the tool first. Review the required inputs or files there.'];
+    }
+    return {route,ready,condition,picker};
+}
+
+let requestedView;
+export function requestFeatureView(view){
+    if(view==='favorites' || view==='filters' || knownFeatures.has(view))requestedView=view;
+}
+function resolve(row,options,en,context){
     const [page,action,zhButton,enButton,zhTag,enTag]=destinations[row.target];
-    const useAction=action && Object.hasOwn(options.actions || {},action) && typeof options.actions[action]==='function';
+    const capable=action && Object.hasOwn(options.actions || {},action) && typeof options.actions[action]==='function';
+    const access=featureAccess(row,context,capable);
+    const useAction=capable && (!access.picker || access.ready) && (row.target!=='cod' || context.nativeCod);
     const [, ,zhFallback,enFallback]=destinations[page];
     const fallback=action && !useAction;
     const tag=fallback ? en?'Via page':'从页面进入' : en?enTag || 'Direct':zhTag || '直接打开';
@@ -438,7 +551,7 @@ function resolve(row,options,en){
     }else if(fallback && action==='localFolder'){
         note=en ? 'In Local, choose the case folder first.' : '先在「本地」点击「选择算例目录」。';
     }
-    return {tag,label,note,id:useAction ? action : page,
+    return {...access,tag,label,note,id:useAction ? action : page,
         run:useAction ? ()=>action==='localFiles' || action==='localFolder' ? options.actions[action](row) : options.actions[action]() :
             typeof options.navigate==='function' ? ()=>options.navigate(page) : null};
 }
@@ -475,6 +588,23 @@ const styles=`
 .rdt-features details button {margin:0 12px 12px;max-width:calc(100% - 24px);display:inline-flex;align-items:center;gap:6px}
 .rdt-features details [role=alert] {color:var(--warn);display:block;padding:0 12px 12px}
 .rdt-features .fc-empty {text-align:center;padding:24px 10px}
+.rdt-features .fc-options {display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin:12px 0 2px}
+.rdt-features .fc-options label {display:grid;gap:4px;font-size:12px;min-width:0;max-width:100%}
+.rdt-features .fc-options select {min-height:36px;max-width:100%}
+.rdt-features .fc-options button {display:inline-flex;align-items:center;gap:5px;min-height:36px}
+.rdt-features .fc-options [hidden] {display:none}
+.rdt-features .fc-favorite-view[aria-pressed=true],.rdt-features .fc-star[aria-pressed=true] {color:var(--green);background:var(--rdt-hover,var(--soft))}
+.rdt-features .fc-storage,.rdt-features details .fc-condition {font-size:13px;color:var(--muted)}
+.rdt-features .fc-card {min-width:0;position:relative}
+.rdt-features .fc-card summary {padding-inline-end:54px}
+.rdt-features .fc-star {position:absolute;inset-inline-end:7px;top:7px;width:37px;min-width:37px;height:37px;min-height:37px;padding:0;
+    display:inline-grid;place-items:center;border-radius:8px}
+.rdt-features .fc-card [data-access=setup] summary small {color:var(--warn,var(--muted))}
+@container features (max-width: 480px) {
+    .rdt-features .fc-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+    .rdt-features .fc-options :is(select,button) {width:100%;min-width:0}
+}
+
 .rdt-features :is(summary,button,input):focus-visible {outline:2px solid var(--rdt-focus,var(--green));outline-offset:2px}
 @container features (max-width: 680px) {
     .rdt-features .fc-head {display:block}
@@ -491,7 +621,7 @@ const styles=`
 `;
 
 export function mountFeatureCatalog(container,options={}){
-    const doc=container.ownerDocument;
+    const doc=container.ownerDocument,win=doc.defaultView;
     const locale=typeof options.language==='function' ? options.language() : options.language;
     let en=String(locale || doc.documentElement.lang).startsWith('en');
     const tr=(zh,eng)=>en?eng:zh;
@@ -514,102 +644,195 @@ export function mountFeatureCatalog(container,options={}){
         return el;
     }
 
+    let storage;
+    try{storage=win?.localStorage;}catch{}
+    let favorites=new Set(favoriteSnapshot(storage)||[]),storageIssue=false;
     const root=node('section','rdt-features');
     root.dataset.rdtVerbatim='';
     const header=node('header','fc-head'),title=node('div'),name=node('h1'),intro=node('p');
     title.append(name,intro);
     const field=node('label','fc-search'),input=node('input');
     input.type='search';input.id='featureSearch';input.autocomplete='off';input.spellcheck=false;input.maxLength=160;
-    field.append(glyph('search'),input);
-    header.append(title,field);
+    field.append(glyph('search'),input);header.append(title,field);
     const filters=node('div','fc-filters'),count=node('div','fc-count'),results=node('div','fc-results');
-    filters.setAttribute('role','group');
-    count.setAttribute('role','status');
-    let category='all';
+    const advanced=node('div','fc-options'),status=node('p','fc-storage');
+    status.hidden=true;status.setAttribute('role','status');
+    filters.setAttribute('role','group');count.setAttribute('role','status');
+    const initial=requestedView;
+    requestedView=undefined;
+    let category='all',route='all',access='all',favoritesOnly=initial==='favorites';
+    let reference=knownFeatures.has(initial)?initial:null;
+    const pending=new Set();
     const groups=[{id:'all',title:['全部','All']},...featureGroups];
     const buttons=groups.map(group=>{
         const filter=button('',()=>{
-            if(category===group.id)return;
-            category=group.id;render();
+            if(category===group.id && !reference)return;
+            category=group.id;reference=null;render();
         });
         filter.dataset.category=group.id;
         return filter;
     });
     filters.append(...buttons);
-    root.append(node('style','',styles),header,filters,count,results);
 
-    // Only the current results own labels. A locale change must not replace
-    // the search input, collapse details or re-enable a pending action.
+    function choice(id,records){
+        const label=node('label'),copy=node('span'),select=node('select');
+        select.id=id;label.append(copy,select);
+        for(const [value] of records){
+            const option=node('option');option.value=value;select.append(option);
+        }
+        return {label,copy,select,localize(zh,eng){
+            copy.textContent=tr(zh,eng);
+            Array.from(select.options).forEach((el,i)=>{el.textContent=tr(...records[i][1]);});
+        }};
+    }
+    const routeChoice=choice('featureRoute',featureRouteChoices);
+    const accessChoice=choice('featureAccess',[
+        ['all',['所有条件','All access conditions']],['ready',['当前可开始','Ready to start']],
+        ['setup',['需要满足条件','Needs a requirement']]
+    ]);
+    routeChoice.select.onchange=()=>{
+        route=routeChoice.select.value;reference=null;render();
+    };
+    accessChoice.select.onchange=()=>{
+        access=accessChoice.select.value;reference=null;render();
+    };
+    const favoriteView=button('',()=>{
+        favoritesOnly=!favoritesOnly;reference=null;render();
+    },'plain fc-favorite-view');
+    favoriteView.dataset.featureFavorites='';
+    const favoriteTitle=node('span'),favoriteCount=node('small');
+    favoriteView.append(glyph('star'),favoriteTitle,favoriteCount);
+    const clearView=button('',reset,'plain fc-reset');
+    clearView.dataset.featureReset='';
+    advanced.append(favoriteView,routeChoice.label,accessChoice.label,clearView);
+    root.append(node('style','',styles),header,advanced,filters,count,status,results);
+
+    const custom={
+        ...options,
+        actions:{
+            ...options.actions,
+            catalogFavorites:()=>{
+                reset(false);favoritesOnly=true;render();favoriteView.focus();
+            },
+            catalogFilters:()=>{routeChoice.select.focus();routeChoice.select.scrollIntoView({block:'nearest'});}
+        }
+    };
+    const getContext=()=>typeof options.context==='function' ? options.context() : options.context || featureContext(win);
+
+    // Relabel mounted controls in place; don't change filters, focus or disclosure.
     const resultLabels=[];
     function localize(){
         root.lang=en?'en':'zh-CN';
         name.textContent=tr('功能','Features');
-        intro.textContent=tr('展开查看用法和入口。','Expand for instructions and shortcuts.');
+        intro.textContent=tr('查看全部功能、使用条件及真实入口。搜索或展开不会读取文件。',
+            'Browse all features, requirements and actual entry points. Searching and expanding never reads files.');
         input.placeholder=tr('搜功能或文件名，如 NEB、LOCPOT','Find a feature or file type: NEB, LOCPOT…');
         input.setAttribute('aria-label',tr('搜索功能','Search features'));
+        advanced.setAttribute('aria-label',tr('按入口和条件筛选','Filter by route and access'));
         filters.setAttribute('aria-label',tr('功能分类','Categories'));
+        routeChoice.localize('入口方式','Route');
+        accessChoice.localize('当前使用条件','Current access');
+        favoriteTitle.textContent=tr('收藏','Favorites');
+        clearView.textContent=tr('清除筛选','Clear filters');
         buttons.forEach((filter,i)=>{filter.textContent=tr(...groups[i].title);});
         for(const label of resultLabels)label();
     }
-    root.addEventListener?.('catalog-language',()=>{
-        en=doc.documentElement.lang.startsWith('en');
-        localize();
+    root.addEventListener('catalog-language',()=>{
+        en=doc.documentElement.lang.startsWith('en');localize();
     });
     localize();
 
-    function disclosure(item){
-        const detail=node('details'),summary=node('summary'),entry=resolve(item,options,en);
+    function toggleFavorite(id){
+        const latest=favoriteSnapshot(storage);
+        if(latest && !storageIssue)favorites=new Set(latest);
+        if(favorites.has(id))favorites.delete(id);
+        else if(favorites.size<favoriteLimit)favorites.add(id);
+        try{
+            storage.setItem(FEATURE_FAVORITES_KEY,JSON.stringify([...favorites]));
+            storageIssue=false;
+        }catch{storageIssue=true;}
+        render(id);
+    }
+    function disclosure(item,open=false){
+        const card=node('div','fc-card'),detail=node('details'),summary=node('summary');
         const title=node('strong'),tag=node('small'),steps=node('p');
-        const guide=item.guide && node('p','fc-guide'),note=entry.note && node('p','fc-note');
-        detail.dataset.feature=item.id;
-        summary.append(title,tag);
-        detail.append(summary,steps);
+        const guide=item.guide && node('p','fc-guide'),note=node('p','fc-note'),condition=node('p','fc-condition');
+        detail.dataset.feature=item.id;card.dataset.featureCard=item.id;
+        const star=button('',()=>toggleFavorite(item.id),'plain fc-star');
+        star.append(glyph('star'));star.dataset.favoriteFeature=item.id;
+        detail.open=open;
+        summary.append(title,tag);detail.append(summary,steps,condition);
         if(guide)detail.append(guide);
-        if(note)detail.append(note);
-        let issue;
+        detail.append(note);
+        let issue,renderedEntry;
         const failure=()=>tr('暂时无法打开，请按上方路径进入。','Unable to open. Follow the steps above instead.');
         const go=button('',async()=>{
-            if(!detail.open || !detail.isConnected || go.disabled || !entry.run)return;
-            go.disabled=true;
-            issue?.remove();
+            const entry=resolve(item,custom,en,getContext());
+            if(!detail.open || !detail.isConnected || go.disabled || !entry.run || pending.has(item.id))return;
+            if(entry.id!==renderedEntry.id || entry.ready!==renderedEntry.ready){
+                label(entry);return; // condition changed: show the new next step first
+            }
+            pending.add(item.id);go.disabled=true;issue?.remove();
             try {await entry.run();}
             catch {
-                issue=node('span','',failure());
-                issue.setAttribute('role','alert');
-                detail.append(issue);
-            } finally {go.disabled=false;}
+                issue=node('span','',failure());issue.setAttribute('role','alert');detail.append(issue);
+            } finally {
+                pending.delete(item.id);
+                go.disabled=!resolve(item,custom,en,getContext()).run;
+                const mounted=results.querySelector('[data-feature="'+item.id+'"] button.primary');
+                if(mounted && mounted!==go)mounted.disabled=go.disabled;
+            }
         },'primary');
-        go.disabled=!entry.run;
-        go.dataset.target=entry.id;
-        function label(copy){
+        function label(copy=resolve(item,custom,en,getContext())){
+            renderedEntry=copy;
             title.textContent=tr(...item.title);
             steps.textContent=tr(...item.steps);
-            if(item.pickerHint)summary.title=tr(...item.pickerHint);
+            summary.title=(item.pickerHint && copy.ready ? tr(...item.pickerHint)+' · ' : '')+tr(...copy.condition);
             tag.textContent=copy.tag;
+            detail.dataset.route=copy.route;detail.dataset.access=copy.ready?'ready':'setup';
+            condition.textContent=tr(copy.ready?'入口：':'条件：',copy.ready?'Entry: ':'Requirement: ')+tr(...copy.condition);
             if(guide)guide.textContent=tr(...item.guide);
-            if(note)note.textContent=copy.note;
+            note.hidden=!copy.note;note.textContent=copy.note;
             if(issue)issue.textContent=failure();
+            go.disabled=!copy.run||pending.has(item.id);go.dataset.target=copy.id;
             go.textContent=copy.label;
             go.setAttribute('aria-label',copy.label+' · '+title.textContent);
             go.append(glyph('right'));
+            const selected=favorites.has(item.id);
+            const starLabel=selected?tr('移除功能收藏','Remove feature favorite'):tr('添加功能收藏','Add feature favorite');
+            star.title=starLabel;
+            star.setAttribute('aria-label',starLabel+' · '+title.textContent);
+            star.setAttribute('aria-pressed',String(selected));
         }
-        label(entry);
-        resultLabels.push(()=>label(resolve(item,options,en)));
-        detail.append(go);
-        return detail;
+        label();
+        resultLabels.push(()=>label());
+        detail.append(go);card.append(detail,star);
+        return card;
     }
 
-    function reset(){
-        input.value='';category='all';render();input.focus();
+    function reset(focus=true){
+        input.value='';category=route=access='all';favoritesOnly=false;reference=null;
+        routeChoice.select.value=accessChoice.select.value='all';
+        render();if(focus)input.focus();
     }
-    function render(){
+    function render(favoriteFocus){
+        const opened=new Set([...results.querySelectorAll('details[open]')].map(detail=>detail.dataset.feature));
         resultLabels.length=0;
-        // Show where this query matches even when the active group has none.
-        const all=searchFeatures(input.value);
+        const context=getContext();
+        const all=searchFeatures(input.value).map(group=>({...group,items:group.items.filter(row=>{
+            if((reference && reference!==row.id) || (favoritesOnly && !favorites.has(row.id)))return false;
+            const resolved=resolve(row,custom,en,context);
+            return (route==='all'||route===resolved.route) &&
+                (access==='all'||(access==='ready')===resolved.ready);
+        })})).filter(group=>group.items.length);
         const sizes=new Map(all.map(group=>[group.id,group.items.length]));
         sizes.set('all',all.reduce((n,group)=>n+group.items.length,0));
         const matches=category==='all'?all:all.filter(group=>group.id===category);
         const total=sizes.get(category) || 0;
+        const filtered=Boolean(input.value || reference || favoritesOnly || category!=='all' || route!=='all' || access!=='all');
+        clearView.hidden=!filtered;
+        favoriteView.setAttribute('aria-pressed',String(favoritesOnly));
+        favoriteCount.textContent=String(favorites.size);
         for(const filter of buttons){
             filter.setAttribute('aria-pressed',String(filter.dataset.category===category));
             filter.dataset.matches=String(sizes.get(filter.dataset.category) || 0);
@@ -618,9 +841,13 @@ export function mountFeatureCatalog(container,options={}){
         function updateCounts(){
             count.textContent=amount(total);
             for(const filter of buttons)filter.setAttribute('aria-label',filter.textContent+' · '+amount(Number(filter.dataset.matches)));
+            const favoriteState=tr('功能收藏','Feature favorites');
+            favoriteView.setAttribute('aria-label',favoriteState+' · '+amount(favorites.size));
+            favoriteView.title=tr('仅收藏功能入口，与远程位置收藏分开。','Saves feature entries only, separately from remote locations.');
+            status.hidden=!storageIssue;
+            status.textContent=tr('未能保存收藏，本次打开期间仍可使用。','Favorites could not be saved. They remain available in this view.');
         }
-        updateCounts();
-        resultLabels.push(updateCounts);
+        updateCounts();resultLabels.push(updateCounts);
         results.replaceChildren();
         for(const group of matches){
             const section=node('section'),heading=node('h2'),grid=node('div','fc-grid');
@@ -629,30 +856,32 @@ export function mountFeatureCatalog(container,options={}){
             heading.id='fc-group-'+group.id;
             section.setAttribute('aria-labelledby',heading.id);
             heading.append(glyph(group.icon),label,node('small','',group.items.length));
-            grid.append(...group.items.map(disclosure));
+            grid.append(...group.items.map(row=>disclosure(row,row.id===reference || opened.has(row.id))));
             section.append(heading,grid);results.append(section);
         }
         if(!matches.length){
             const empty=node('div','fc-empty'),message=node('p'),clear=button('',reset);
             function label(){
-                message.textContent=all.length?
-                    tr('当前分类没有匹配项。可选择上方有结果的分类。','No matches in this category. Choose a category with results above.'):
-                    tr('没有匹配的功能，请更换关键词或清除分类。','No matches. Try another keyword or clear the filters.');
+                message.textContent=favoritesOnly && !favorites.size ?
+                    tr('尚未收藏功能。可在全部功能中使用卡片旁的收藏按钮。','No feature favorites yet. Use the star beside a card in All features.') :
+                    all.length ? tr('当前分类没有匹配项。可选择上方有结果的分类。','No matches in this category. Choose a category with results above.') :
+                    tr('没有匹配的功能，请更换关键词或清除筛选。','No matches. Try another keyword or clear the filters.');
                 clear.textContent=tr('查看全部功能','Show all features');
             }
-            label();
-            resultLabels.push(label);
-            empty.append(message,clear);
-            results.append(empty);
+            label();resultLabels.push(label);empty.append(message,clear);results.append(empty);
         }
+        if(favoriteFocus)(results.querySelector('[data-favorite-feature="'+favoriteFocus+'"]')||favoriteView).focus({preventScroll:true});
     }
-    input.oninput=render;
+    input.oninput=()=>{reference=null;render();};
     input.onkeydown=event=>{
-        if(event.key==='Escape' && !event.isComposing && (input.value || category!=='all')){
+        if(event.key==='Escape' && !event.isComposing && !clearView.hidden){
             event.preventDefault();reset();
         }
     };
     render();
     container.replaceChildren(root);
+    if(reference)results.querySelector('[data-feature="'+reference+'"] summary')?.focus();
+    else if(initial==='favorites')favoriteView.focus();
+    else if(initial==='filters')routeChoice.select.focus();
     return root;
 }

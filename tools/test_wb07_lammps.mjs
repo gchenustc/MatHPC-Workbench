@@ -25,11 +25,17 @@ function blocked(settings,field,f=binary(),code){
     assert.throws(()=>make(settings,f),err=>err.field===field&&!!err.zh&&!!err.en&&(!code||code===err.code));
 }
 
-test('all five legacy jobs: 18 unmodified files match the v2.7.0 release byte for byte',()=>{
+test('all five legacy jobs: only the unsafe continuation command changes among the 18 files',()=>{
     const hash=createHash('sha256');
     for(const job of ['minimize','nve','nvt','npt','run0']){
         const p=make({...run,job});
-        for(const file of p.files)hash.update(file.name+'\0'+file.text+'\0');
+        for(const file of p.files){
+            const continuing=file.name==='CHECKLIST.txt'&&['nve','nvt','npt'].includes(job);
+            if(continuing)assert.match(file.text,/\blmp -log log\.continue\.lammps -in in\.continue\./);
+            const compared=continuing?file.text.replace('lmp -log log.continue.lammps -in in.continue.',
+                'lmp -in in.continue.'):file.text;
+            hash.update(file.name+'\0'+compared+'\0');
+        }
     }
     // Obtained with the same synthetic frame at release 3c7464b.
     assert.equal(hash.digest('hex'),'fafe67a644c21ab99d99864500698bf94ebffddb2b32ce6caabe22907a49d9ce');

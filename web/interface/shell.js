@@ -115,6 +115,7 @@
         return '<header class="rdt-home-title"><h1>概览</h1><div class="rdt-home-actions">'+
             '<button id="homeLanguage" type="button" title="切换界面语言">'+glyph('language')+'<span data-rdt-verbatim></span></button>'+
             '<button id="homeCustomize" type="button" title="调整顺序">'+glyph('sliders')+'<span>调整顺序</span></button>'+
+            '<button id="homeFeatureFavorites" type="button" title="查看功能收藏，不会打开文件。">'+glyph('star')+'<span>功能收藏</span></button>'+
             '<button id="add" type="button" class="primary" aria-label="添加服务器" title="添加服务器">'+glyph('plus')+'<span>添加服务器</span></button>'+
             '</div></header>'+
             '<section class="rdt-welcome '+(ready?'returning':'first-use')+'">'+
@@ -134,6 +135,21 @@
                     '从结构生成 CP2K、VASP 或 LAMMPS 输入，固定快照比较参数改动。')+
                 tile('plots-hub','plot','chart','科研绘图','导入数据表、打开图包或绘制反应自由能图。','绘图工具')+'</div></section>');
     }
+    // Read only capability and selection booleans; do not inspect or connect to a server.
+    function featureContext(){
+        if(typeof db==='undefined' || !Array.isArray(db.servers))return {};
+        return {remoteConfigured:db.servers.length>0,
+            remoteSelected:typeof serverId!=='undefined' && Boolean(serverId) && db.servers.some(server=>server.id===serverId)};
+    }
+    function openFeatureCatalog(view){
+        const owner=active;
+        if(!owner || owner.page==='structure')return;
+        void import('./feature-catalog.mjs').then(catalog=>{
+            if(active!==owner)return;
+            catalog.requestFeatureView(view);
+            owner.navigate('features');
+        }).catch(()=>{if(active===owner)owner.navigate('features');});
+    }
     function languageLabel(){
         const label=document.querySelector('#homeLanguage span');
         if(label)label.textContent=document.documentElement.lang==='en'?'中文':'English';
@@ -144,6 +160,7 @@
         const canvas=document.getElementById('welcomeCrystal');
         if(canvas)disposeCrystal=window.rdtCrystal.attach(canvas);
         document.getElementById('homeLanguage').onclick=language;
+        document.getElementById('homeFeatureFavorites').onclick=()=>openFeatureCatalog('favorites');
         languageLabel();
         for(const btn of document.querySelectorAll('[data-start]')) btn.onclick=()=>start(btn.dataset.start);
         if(ready) document.getElementById('resumeFiles').onclick=()=>active.navigate('files');
@@ -193,5 +210,5 @@
         input.addEventListener('keyup',update);input.addEventListener('keydown',update);
         input.addEventListener('blur',()=>{note.hidden=true;});
     }
-    window.rdtDesk=Object.freeze({navigate,overview,illustration,connectHome,releaseHome,fileIcon,focusDialog,capsHint});
+    window.rdtDesk=Object.freeze({navigate,overview,illustration,connectHome,releaseHome,fileIcon,focusDialog,capsHint,featureContext,openFeatureCatalog});
 })();

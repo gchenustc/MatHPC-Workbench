@@ -203,7 +203,76 @@ export async function loadCp2kModelWithSource(input,read) {
 
 // Only lift reviewed scalar fields into the form. Arbitrary source text, in
 // particular thermostat state, must never become a generated directive.
-const enabledSection=node=>Boolean(node && !/^(?:OFF|FALSE|F|NO|0|\.FALSE\.)$/i.test(node.args[0] ?? ''));
+const falseLogical=/^(?:OFF|FALSE|F|NO|0|\.FALSE\.)$/i;
+const trueLogical=/^(?:ON|TRUE|T|YES|1|\.TRUE\.)$/i;
+const enabledSection=node=>Boolean(node && !falseLogical.test(node.args[0] ?? ''));
+function extraRows(node,allowed) {
+  if (!node) return false;
+  const seen=new Set();
+  for (const [name] of node.rows) {
+    const key=name.toUpperCase();
+    if (!allowed.includes(key) || seen.has(key)) return true;
+    seen.add(key);
+  }
+  return false;
+}
+
+function generatorDispersion(xc,functional) {
+  const groups=sections(xc,'VDW_POTENTIAL'), group=groups[0];
+  if (!group) return {};
+  const pairs=sections(group,'PAIR_POTENTIAL'), pair=pairs[0];
+  const style=keyword(group,'POTENTIAL_TYPE','DISPERSION_FUNCTIONAL')[0]?.toUpperCase() || 'NONE';
+  const model=keyword(pair,'TYPE')[0]?.toUpperCase() || 'DFTD3';
+  const ref=keyword(pair,'REFERENCE_FUNCTIONAL')[0]?.toUpperCase();
+  const supported=groups.length===1 && style==='PAIR_POTENTIAL' && pairs.length===1 &&
+    ['DFTD3','DFTD3(BJ)'].includes(model) && ['PBE','BLYP'].includes(functional?.toUpperCase());
+  const mismatch=!supported || ref!==functional?.toUpperCase() ||
+    extraRows(group,['POTENTIAL_TYPE','DISPERSION_FUNCTIONAL']) ||
+    extraRows(pair,['TYPE','REFERENCE_FUNCTIONAL','PARAMETER_FILE_NAME']) || group.sections.length!==1 ||
+    pair?.sections.length;
+  return {
+    dispersion:supported,dispersionModel:supported ? model : undefined,
+    dispersionFile:supported ? keyword(pair,'PARAMETER_FILE_NAME')[0] || 'DISPERSION_PARAMETERS' : undefined,
+    // NONE without a dormant pair is simply disabled.
+    reviewDispersion:Boolean(mismatch && !(groups.length===1 && style==='NONE' && !group.sections.length))
+  };
+}
+
+function generatorOptimization(node,runType) {
+  if (!node) return {};
+  const type=keyword(node,'TYPE')[0]?.toUpperCase();
+  const supported=runType==='CELL_OPT' ? !type || type==='DIRECT_CELL_OPT' : !type || type==='MINIMIZATION';
+  const optimizer=keyword(node,'OPTIMIZER','MINIMIZER')[0]?.toUpperCase() || 'BFGS';
+  const bfgs=sections(node,'BFGS'), lbfgs=sections(node,'LBFGS');
+  return {
+    bfgsTrustRadius:supported && optimizer==='BFGS' ? keyword(bfgs[0],'TRUST_RADIUS').join(' ') : '',
+    lbfgsHistory:supported && optimizer==='LBFGS' ? keyword(lbfgs[0],'MAX_H_RANK').join(' ') : '',
+    reviewOptimization:Boolean(!supported || bfgs.length>1 || lbfgs.length>1 ||
+      bfgs.length && optimizer!=='BFGS' || lbfgs.length && optimizer!=='LBFGS' ||
+      extraRows(bfgs[0],['TRUST_RADIUS']) || extraRows(lbfgs[0],['MAX_H_RANK']) ||
+      bfgs[0]?.sections.length || lbfgs[0]?.sections.length)
+  };
+}
+
+function generatorVibration(root,dft,runType,cell) {
+  if (runType!=='VIBRATIONAL_ANALYSIS') return {};
+  const blocks=sections(root,'VIBRATIONAL_ANALYSIS'), block=blocks[0];
+  const moments=sections(section(dft,'PRINT'),'MOMENTS');
+  const intensity=block?.rows.findLast(([name])=>name.toUpperCase()==='INTENSITIES');
+  const token=intensity?.[1] ?? 'TRUE';
+  const ir=Boolean(intensity && trueLogical.test(token));
+  const moment=moments[0], periodic=keyword(moment,'PERIODIC')[0];
+  // Project-side print levels, periodic dipoles, and arbitrary MOMENTS options
+  // are not the isolated-molecule preset and must not be moved to a new path.
+  const simple=moments.length===1 && trueLogical.test(moment.args[0] ?? '') &&
+    falseLogical.test(periodic ?? '') && !extraRows(moment,['PERIODIC']) && !moment.sections.length;
+  const molecular=cell && !cell.pbc?.some(Boolean);
+  const generatedIr=Boolean(ir && simple && molecular);
+  const review=blocks.length>1 || extraRows(block,['DX','INTENSITIES','FULLY_PERIODIC']) ||
+    intensity && !trueLogical.test(token) && !falseLogical.test(token) ||
+    ir && !generatedIr || !ir && moments.some(enabledSection);
+  return {vibrationDx:keyword(block,'DX').join(' '),vibrationIr:generatedIr,reviewVibration:Boolean(review)};
+}
 function generatorTuning(dft,grid,scf,mixing,thermostat) {
   const qs=section(dft,'QS'),ot=section(scf,'OT'),outer=section(scf,'OUTER_SCF'),nose=section(thermostat,'NOSE');
   const scalar=(node,...keys)=>keyword(node,...keys).join(' ');
@@ -279,7 +348,7 @@ export function readCp2kInput(text,{allowBare=false}={}) {
   const global=section(root,'GLOBAL'), motion=section(root,'MOTION'), md=section(motion,'MD');
   const dft=section(force[0],'DFT'), grid=section(dft,'MGRID'), scf=section(dft,'SCF');
   const smear=section(scf,'SMEAR'), mixing=section(scf,'MIXING'), thermostat=section(md,'THERMOSTAT'), barostat=section(md,'BAROSTAT');
-  const xc=section(dft,'XC'), pair=section(section(xc,'VDW_POTENTIAL'),'PAIR_POTENTIAL');
+  const xc=section(dft,'XC');
   const xcFunctional=section(xc,'XC_FUNCTIONAL'), pbe=section(xcFunctional,'PBE'), xwpbe=section(xcFunctional,'XWPBE');
   const hf=section(xc,'HF'), interaction=section(hf,'INTERACTION_POTENTIAL');
   const kernel=keyword(interaction,'POTENTIAL_TYPE')[0]?.toUpperCase();
@@ -325,10 +394,13 @@ export function readCp2kInput(text,{allowBare=false}={}) {
     barostatTime:keyword(barostat,'TIMECON').join(' '),thermostatType:keyword(thermostat,'TYPE')[0],
     thermostatState:Boolean(section(section(thermostat,'CSVR'),'THERMOSTAT_ENERGY')),
     barostatState:Boolean(section(barostat,'VELOCITY') || keyword(barostat,'VELOCITY').length),
-    unrestricted:on(keyword(dft,'UKS')[0]),smearing:Boolean(smear && keyword(smear,'METHOD')[0]?.toUpperCase()==='FERMI_DIRAC' &&
-      !/^(?:OFF|FALSE|F|NO)$/i.test(smear.args[0] ?? '')),electronicTemperature:keyword(smear,'ELECTRONIC_TEMPERATURE').join(' '),
+    unrestricted:on(keyword(dft,'UKS')[0]),
+    smearing:enabledSection(smear) && keyword(smear,'METHOD')[0]?.toUpperCase()==='FERMI_DIRAC',
+    electronicTemperature:keyword(smear,'ELECTRONIC_TEMPERATURE').join(' '),
     addedMos:keyword(scf,'ADDED_MOS')[0],mixingAlpha:keyword(mixing,'ALPHA')[0],broydenHistory:keyword(mixing,'NBROYDEN','NBUFFER','NPULAY','NMULTISECANT')[0],
-    dispersion:keyword(pair,'TYPE')[0]?.toUpperCase()==='DFTD3(BJ)',dispersionFile:keyword(pair,'PARAMETER_FILE_NAME')[0],
+    ...generatorDispersion(xc,hybrid || xcFunctional?.args[0]),
+    ...generatorOptimization(optimization,runType),
+    ...generatorVibration(root,dft,runType,cell),
     optimizer:keyword(optimization,'OPTIMIZER','MINIMIZER')[0],iterations:keyword(optimization,'MAX_ITER')[0],
     maxDr:keyword(optimization,'MAX_DR').join(' '),rmsDr:keyword(optimization,'RMS_DR').join(' '),
     maxForce:keyword(optimization,'MAX_FORCE').join(' '),rmsForce:keyword(optimization,'RMS_FORCE').join(' '),

@@ -279,34 +279,53 @@ export function mountLocalWorkspace(container,api) {
     status.hidden=true;
     const desk=node('section',null,'local-desk');
     tools.append(fileActions,status,groups);
-    root.append(tools,desk);
+    let discover;
+    if(typeof window.rdtDesk?.openFeatureCatalog==='function'){
+        discover=button('查看功能与使用条件',()=>window.rdtDesk.openFeatureCatalog('filters'),'plain small','layers');
+        discover.id='localFeatureCatalog';discover.title='按入口和当前条件查看功能，不会打开文件。';
+    }
+    root.append(tools,...(discover?[discover]:[]),desk);
     container.append(root);
     let busy=false,request=0;
     function lock(value) {
         busy=value;
-        for (const b of [files,folder,refresh,clear]) b.disabled=value;
+        files.disabled=folder.disabled=value||!pick;
+        refresh.disabled=clear.disabled=value;
         desk.inert=value;
         groups.inert=value;
         desk.setAttribute('aria-busy',String(value));
     }
+    lock(false);
     function report(text,error=false) {
         status.hidden=!text;status.textContent=text;status.classList.toggle('issue',error);
     }
     // Scope a shortcut to this chooser/listing. Never save it in localState or
     // infer it later from a filename, a previous tab or the search text.
-    let clearHint=()=>{};
+    let clearHint=()=>{},relabelHint=()=>{};
+    const hintLanguage=new AbortController();
+    window.addEventListener('rdt-language-change',()=>relabelHint(),{signal:hintLanguage.signal});
+    const observeMount=new MutationObserver(()=>{
+        if(!root.isConnected){hintLanguage.abort();observeMount.disconnect();}
+    });
+    observeMount.observe(container,{childList:true});
     function showHint(row) {
         const note=raw('p',null,'local-guide');
-        note.setAttribute('role','status');
-        note.dataset.localFeature=row.id;
-        const dismiss=button(t('关闭提示','Dismiss'),()=>clearHint(),'plain small','close');
-        note.append(raw('strong',t(...row.title)+' · '),t(...row.steps));
-        if(row.guide)note.append(' '+t(...row.guide));
-        if(calculationInputFeatures.includes(row) && api.newStructure)
-            note.append(' ',button(t('新建结构','New structure'),api.newStructure,'plain small','cube'));
-        note.append(' ',dismiss);
-        desk.before(note);
-        clearHint=()=>{note.remove();clearHint=()=>{};};
+        note.setAttribute('role','status');note.dataset.localFeature=row.id;
+        const title=raw('strong'),steps=document.createTextNode(''),guide=document.createTextNode('');
+        const dismiss=button('',()=>clearHint(),'plain small','close');
+        const create=calculationInputFeatures.includes(row) && api.newStructure ?
+            button('',api.newStructure,'plain small','cube') : null;
+        note.append(title,steps,guide,' ');
+        if(create)note.append(create,' ');
+        note.append(dismiss);
+        relabelHint=()=>{
+            title.textContent=t(...row.title)+' · ';
+            steps.data=t(...row.steps);guide.data=row.guide?' '+t(...row.guide):'';
+            dismiss.textContent=t('关闭提示','Dismiss');
+            if(create)create.textContent=t('新建结构','New structure');
+        };
+        relabelHint();desk.before(note);
+        clearHint=()=>{note.remove();clearHint=relabelHint=()=>{};};
         return note;
     }
     function start(intent) {

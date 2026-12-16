@@ -15,6 +15,15 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         tr('分子动力学 · NVT','Molecular dynamics · NVT'),tr('分子动力学 · NVE','Molecular dynamics · NVE'),
         tr('态密度 · DOS','Density of states'),tr('非自洽能带','Non-SCF bands'),tr('有限差分 · Γ 点声子','Finite differences · Γ phonons')];
     const msg={
+        symmetryMode:tr('ISYM 须为 −1、0、1、2 或 3。','Choose ISYM −1, 0, 1, 2 or 3.'),
+        symmetryTolerance:tr('禁用空间对称性时，请留空容差并移除附加项 SYMPREC。','When spatial symmetry is disabled, omit the tolerance and remove extra SYMPREC.'),
+        restartTag:tr('附加 ISTART 须为 0、1、2 或 3 中的整数。','Extra ISTART must be the integer 0, 1, 2 or 3.'),
+        phononAxes:tr('原子的晶格自由方向不能准确写成笛卡尔 Hessian 分量，请在结构中核对约束。原子行','The lattice free directions cannot be represented as Cartesian Hessian components. Check the constraints on atom'),
+        phononNoDirections:tr('没有可位移的分量。请在结构中解冻至少一个方向。','No direction can move. Free at least one direction in the structure.'),
+        phononStencil:tr('差分模板只支持 1、2 或 4 个位移。','Choose 1, 2 or 4 displacements for this stencil.'),
+        phononOneSided:tr('NFREE = 1 是单边差分，官方不推荐。请与中心差分交叉核对。','NFREE = 1 is one-sided and discouraged. Cross-check against central differences.'),
+        phononSymmetry:tr('此不等价位移预设需要保留空间对称性。请移除附加的禁用或无效 ISYM，或选择 IBRION = 5。','This inequivalent-displacement preset needs spatial symmetry. Remove extra disabled or invalid ISYM or select IBRION = 5.'),
+        phononMapped:tr('为 IBRION = 5 将原晶格约束重排为等价的笛卡尔自由分量。','Mapped lattice constraints to equivalent Cartesian degrees of freedom for IBRION = 5.'),
         plusUTable:tr('每个 POSCAR 元素须有一行，指定不加 U 或 s/p/d/f 轨道。','Choose Off or an s/p/d/f channel for each POSCAR species.'),
         uInactive:tr('请至少指定一个需要校正的轨道，或关闭 DFT+U。','Choose at least one orbital or turn off DFT+U.'),
         uStrength:tr('本模板要求正的有效 U − J，单位为 eV。','This preset requires a positive U − J in eV.'),
@@ -45,7 +54,7 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         plusU:tr('请按元素顺序完整填写 LDAUL、LDAUU 和 LDAUJ。','Set LDAUL, LDAUU and LDAUJ in species order.'),
         hybrid:tr('当前固定电荷路径模板不支持杂化泛函。','This fixed-density path does not support hybrids.'),
         tetra:tr('四面体法需要合适的网格。当前任务或点数不适用。','Tetrahedron integration needs a suitable mesh. Check task and k-point count.'),
-        mag:tr('请输入初始磁矩','Enter initial moment'),phononFixed:tr('此 Γ 点模板要求无固定原子。','This Γ-point preset requires free atoms.'),
+        mag:tr('请输入初始磁矩','Enter initial moment'),phononFixed:tr('IBRION = 6 要求无冻结分量。保留约束请改用 IBRION = 5。','IBRION = 6 requires all directions free. Select IBRION = 5 to keep constraints.'),
         newBoundary:tr('生成文件使用三维周期，核对隔离方向的真空厚度。','3D periodicity enabled for export. Verify vacuum thickness.'),
         origin:tr('已平移到零原点。','Positions shifted to zero origin.'),handedness:tr('已反转第三个晶格矢量以保持右手系。','Reversed the third vector for a right-handed cell.'),
         grouped:tr('已按首现顺序合并元素，原子行号对照见 CHECKLIST。','Grouped by first element occurrence. See CHECKLIST for row mapping.'),
@@ -131,6 +140,20 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         row(num('emin','EMIN (eV)'),num('emax','EMAX (eV)')),gridNote,
         tip(tr('上下限用计算中的绝对能量，不是 E − E_F。自动模式不另写上下限，已有附加项仍生效。NEDOS 不改变 k 网格。',
             'Use absolute energies on the run’s scale, not E − E_F. Auto adds no bounds; Extra tags still apply. NEDOS does not refine the k mesh.')));
+    const phononEstimate=ref(tip(''),'vg-phononEstimate');
+    phononEstimate.setAttribute('aria-live','polite');
+    const vibration=block(list('phononMethod',tr('IBRION · Γ 点有限差分','IBRION · Γ finite differences'),[
+        ['auto',tr('沿用模板 · 6','Preset · 6')],
+        ['5',tr('5 · 逐一位移，支持笛卡尔冻结','5 · All free directions, supports Cartesian constraints')],
+        ['6',tr('6 · 按空间对称性约简','6 · Reduce by spatial symmetry')]]),
+        row(list('phononNfree',tr('NFREE · 每方向位移','NFREE · Displacements per direction'),[
+            ['auto',tr('沿用模板 · 2','Preset · 2')],
+            ['2',tr('2 · 中心差分','2 · Central')],
+            ['4',tr('4 · 四个位移','4 · Four displacements')],
+            ['1',tr('1 · 单边，不推荐','1 · One-sided, discouraged')]]),
+            num('displacement','POTIM (Å)',{min:0})),
+        phononEstimate,tip(tr('只有 IBRION = 5 读取冻结分量，此时 Direct 坐标后的 T/F 指笛卡尔方向。这里不是声子色散；需自行核对超胞和收敛。',
+            'Only IBRION = 5 honors constraints: T/F after Direct positions means Cartesian components. This is not a phonon dispersion; verify supercell size and convergence.')));
     tab('calculation',tr('任务','Task'),note,system,species,
         check('threeD',tr('已核对真空，按三维周期生成','Vacuum checked. Use 3D periodicity.')),
         row(num('encut','ENCUT (eV)'),list('prec','PREC',['Accurate','Normal','High'])),
@@ -140,8 +163,7 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
             ['auto',tr('模板 · 3','Preset · 3')],['3',tr('3 · 原子、形状、体积','3 · Ions, shape, volume')],
             ['4',tr('4 · 原子和形状，定体积','4 · Ions and shape, fixed volume')],['8',tr('8 · 原子和体积，定形状','8 · Ions and volume, fixed shape')]]),
         row(num('nsw','NSW',{step:1,min:1}),num('force','|EDIFFG| (eV/Å)'),num('pressure',tr('外压 (GPa)','Pressure (GPa)'))),
-        row(num('temperature','T (K)'),num('dt','POTIM (fs)'),num('displacement','POTIM (Å)'),
-            list('lmax','LMAXMIX',[2,4,6])),dosOptions,
+        row(num('temperature','T (K)'),num('dt','POTIM (fs)'),list('lmax','LMAXMIX',[2,4,6])),dosOptions,vibration,
         tip(tr('ENCUT 与 k 网格需要分别测试收敛。EDIFF 为电子收敛阈值，|EDIFFG| 按力判据写为负数。','Converge ENCUT and the k mesh independently. EDIFF sets electronic tolerance. |EDIFFG| is written negative for a force criterion.')));
     const meshOptions=block(row(list('style',tr('网格类型','Grid'),['Gamma','Monkhorst-Pack']),
         list('meshMode',tr('生成方式','Sampling'),[['spacing',tr('按间距','Spacing')],['manual',tr('手动网格','Manual')]])),
@@ -182,7 +204,16 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
     const uRows=block(tip(tr('按 POSCAR 元素顺序填正的 Ueff = U − J，本模板用 LDAUJ = 0。数值须与势和泛函匹配。',
         'Enter positive Ueff = U − J in POSCAR order. This preset sets LDAUJ = 0. Match values to the potentials and functional.')),
         ...uFields,list('uMix','LMAXMIX',[['auto',tr('按轨道 · d → 4，f → 6','By orbital · d → 4, f → 6')],2,4,6]),uBandNote);
-    tab('model',tr('电子模型','Electronic model'),seed,slab,
+    const symmetry=block(list('symmetry',tr('ISYM · 空间对称性','ISYM · Spatial symmetry'),[
+        ['auto',tr('由 VASP 或附加项决定','VASP default or Extra tags')],
+        ['-1',tr('−1 · 完全关闭','−1 · Off completely')],['0',tr('0 · 仅保留 k↔−k','0 · Keep k↔−k only')],
+        ['1',tr('1 · 电荷密度对称化','1 · Symmetrize charge density')],
+        ['2',tr('2 · 节省内存的对称化','2 · Memory-saving symmetrization')],
+        ['3',tr('3 · 根据轨道构造对称密度','3 · Construct symmetric density from orbitals')]]),
+        num('symprec',tr('SYMPREC · 对称性容差','SYMPREC · Symmetry tolerance'),{min:0,placeholder:tr('留空 · 通常 1E−5','Blank · typically 1E−5')}),
+        tip(tr('缺陷、表面、微小畸变或磁序可能降低对称性。较小容差更严格；先检查几何、MAGMOM 和 OUTCAR，不要用大容差掩盖畸变。',
+            'Defects, surfaces, small distortions and magnetic order can lower symmetry. Smaller tolerances are stricter. Check geometry, MAGMOM and OUTCAR; do not hide a distortion with loose tolerance.')));
+    tab('model',tr('电子模型','Electronic model'),symmetry,seed,slab,
         check('plusU',tr('Dudarev DFT+U · 按元素','Dudarev DFT+U · by species')),uRows);
     const optRows=block(row(num('optBands','NBANDS',{min:1,step:1,placeholder:tr('必填 · 含空带','Required · include empty bands')}),
         num('optShift','CSHIFT (eV)',{min:0}),num('optNedos','NEDOS',{min:2,max:100000,step:1})),
@@ -259,6 +290,15 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
 
     // Help is transient; blocking conditions remain visible next to the preview.
     const hints={
+        symmetry:tr('5.4.4 可用，不需插件。默认不写。0 保留 k↔−k 约简，−1 完全关闭；混合泛函优先保留程序默认。',
+            '5.4.4, no plugin. The preset omits ISYM by default. 0 keeps k↔−k reduction, −1 disables it. Prefer the engine default for hybrid calculations.'),
+        symprec:tr('5.4.4 可用，不需插件。VASP 默认 1E−5；越大越宽松。关闭空间对称性时留空。',
+            '5.4.4, no plugin. VASP defaults to 1E−5. Larger is more permissive. Omit when spatial symmetry is off.'),
+        phononMethod:tr('5.4.4 与所列 6.x 可用，不需插件。6 优先用于无约束且可利用对称性的体系。',
+            '5.4.4 and listed 6.x, no plugin. Prefer 6 for unconstrained systems where symmetry applies.'),
+        phononNfree:tr('5.4.4 可用。2 用 ±POTIM，4 加 ±2POTIM；1 不推荐。','5.4.4. 2 uses ±POTIM; 4 adds ±2POTIM. 1 is discouraged.'),
+        displacement:tr('5.4.4 可用。单位 Å，不是 MD 时间步。VASP 可能将过大的数改回 0.015 Å。',
+            '5.4.4. Å, not the MD time step. VASP may replace an excessive value with 0.015 Å.'),
         plusU:tr('5.4.4 可用 LDAUTYPE = 2。核对 PAW 通道，不预设元素的 U。','5.4.4: LDAUTYPE = 2. Check PAW channels. U is not inferred from species.'),
         uMix:tr('5.4.4 可用。核对源和目标；读固定密度时不补回高角动量分量。','5.4.4: check source and target. Fixed-density runs cannot restore missing high-l terms.'),
         dipoleAxis:tr('5.4.4 可用。仅中性薄层；设 LDIPOL、IDIPOL 和 DIPOL。','5.4.4: neutral slabs only. Sets LDIPOL, IDIPOL and DIPOL.'),
@@ -300,8 +340,10 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         setNote(guideStatus,'');
         let key='calculation',node;
         const fields={ENCUT:'encut',EDIFF:'ediff',ISMEAR:'smear',ISIF:'isif',EDIFFG:'force',
-            PSTRESS:'pressure',NEDOS:'nedos',POTIM:job.value==='phonon'?'displacement':'dt'};
-        if(['LDAU','LDIPOL','ISTART'].includes(id)){
+            PSTRESS:'pressure',NEDOS:'nedos',IBRION:'phononMethod',NFREE:'phononNfree',POTIM:job.value==='phonon'?'displacement':'dt'};
+        if(id==='ISYM'||id==='SYMPREC'){
+            key='model';node=nodes[id==='ISYM'?'symmetry':'symprec'];
+        }else if(['LDAU','LDIPOL','ISTART'].includes(id)){
             key='model';node=nodes[{LDAU:'plusU',LDIPOL:'dipoleAxis',ISTART:'restart'}[id]];
         }else if(['LVHAR','LAECHG','LELF','LOPTICS'].includes(id)){
             key='properties';node=nodes[{LVHAR:'locpot',LAECHG:'aecharge',LELF:'elf',LOPTICS:'optics'}[id]];
@@ -320,7 +362,8 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         if(!node || node.disabled || node.closest('.rs-field')?.hidden){
             const task={LVHAR:jobs[0]+' / DOS',LAECHG:jobs[0]+' / DOS',LELF:jobs[0]+' / DOS',LOPTICS:jobs[0]+' / DOS',
                 ISTART:[jobs[0],jobs[1],jobs[2],jobs[5]].join(' / '),LDIPOL:[jobs[0],jobs[1],jobs[5]].join(' / '),ISIF:jobs[2],EDIFFG:jobs[1]+' / '+jobs[2],PSTRESS:jobs[2],NEDOS:jobs[5],EMIN:jobs[5],EMAX:jobs[5],
-                POTIM:jobs[3]+' / '+jobs[4]+' / '+jobs[7],ICHARG:jobs[6]}[id];
+                ISYM:[jobs[0],jobs[1],jobs[2]].join(' / '),SYMPREC:[jobs[0],jobs[1],jobs[2]].join(' / '),
+                IBRION:jobs[7],NFREE:jobs[7],POTIM:jobs[3]+' / '+jobs[4]+' / '+jobs[7],ICHARG:jobs[6]}[id];
             setNote(guideStatus,task?tr('此项对应任务：','Use this task: ')+task:
                 tr('当前模板未开放此设置。教学内容不会改写参数。','Not editable in this preset. Lessons do not change your inputs.'));
             guideStatus.scrollIntoView({block:'nearest'});
@@ -351,6 +394,7 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
     let project,suggestion,potentials,potError='',busy=false,scheduled=0,saving=false;
     let potSource='',previous=job.value;
     const profiles=new Map(),specific=['nsw','projection','writeCharge','writeWave','nedos','dosWindow','emin','emax','ediff','smear','meshMode','spacing','sigma','style',
+        'symmetry','symprec','phononMethod','phononNfree','displacement',
         'plusU','uMix','dipoleAxis','dipoleX','dipoleY','dipoleZ','restart','locpot','aecharge','elf','optics','optBands','optShift','optNedos',
         ...groups.flatMap((_,i)=>['uL'+i,'uValue'+i])];
     const label=e=>e.issue?(msg[e.issue]||e.issue)+(e.subject?' · '+e.subject:''):text(e.message);
@@ -386,6 +430,8 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         for(const [key,show] of Object.entries({threeD:needsPbc,r2scanPatch:nodes.version.value==='5.4.4',nsw:relax||md,force:relax,temperature:md,dt:md,
             displacement:name==='phonon',isif:name==='cell',pressure:name==='cell',nedos:name==='dos',lmax:name==='bands',sigma:nodes.smear.value!=='-5',
             spacing:nodes.meshMode.value==='spacing'}))labels[key].hidden=!show;
+        vibration.hidden=labels.phononMethod.hidden=labels.phononNfree.hidden=name!=='phonon';
+        symmetry.hidden=labels.symmetry.hidden=labels.symprec.hidden=!vaspFeatureJobs.symmetry.includes(name);
         dosOptions.hidden=name!=='dos';
         labels.dosWindow.hidden=dosOptions.hidden;
         labels.emin.hidden=labels.emax.hidden=dosOptions.hidden||nodes.dosWindow.value!=='manual';
@@ -415,7 +461,7 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
             nve:tr('固定晶胞与总能量，SMASS = -3。温度用于初始化。','Microcanonical dynamics with SMASS = -3. Temperature initializes velocities.'),
             dos:tr('请核对静态网格密度和展宽。投影在「自旋与输出」设置。','Check static mesh density and smearing. Set projections in Spin and output.'),
             bands:tr('请在 k 点页输入路径。使用已有电荷密度，适用常规半局域计算。','Enter a path on k points. Requires an existing density for a conventional semilocal calculation.'),
-            phonon:tr('IBRION = 6，中心差分。NWRITE = 3 输出质量修正位移。当前晶胞 Γ 点振动。','IBRION = 6, central differences at Γ of the present cell.')
+            phonon:tr('用当前晶胞 Γ 点位移计算振动，NWRITE = 3。请选择差分方法与步长。','Compute Γ vibrations in this cell with NWRITE = 3. Choose the stencil and displacement.')
         })[name];
     }
     function showFile(){
@@ -426,7 +472,7 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
     function clearPlan(){
         snapshot?.update(null);
         project=undefined;meta.textContent='';warning.replaceChildren();warning.hidden=true;
-        summary.replaceChildren();setNote(gridNote,'');setNote(summaryHint,'');
+        summary.replaceChildren();setNote(gridNote,'');setNote(summaryHint,'');setNote(phononEstimate,'');
         invalid?.removeAttribute('aria-invalid');invalid=null;fix.hidden=true;
     }
     function showProblem(e){
@@ -474,6 +520,13 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
                 (job.value==='cell'?' (1.3 × ENMAX)':' (max ENMAX)'):msg.unverified);
             project=buildVaspProject(frame,values(),basis,potentials);
             describeOutputs();
+            const v=project.vibration;
+            if(v){
+                const count=v.upperBound?tr('最多 ','At most ')+v.displacements:v.displacements;
+                setNote(phononEstimate,tr(
+                    count+' 个位移构型（不含未位移参考），'+v.directions+' 个笛卡尔分量，POTIM = '+v.potim+' Å。'+(v.upperBound?'是否由对称性约简以 OUTCAR 为准。':'不使用对称性减少位移。'),
+                    count+' displaced configurations (excluding the undisplaced reference); '+v.directions+' Cartesian directions, POTIM = '+v.potim+' Å. '+(v.upperBound?'Check symmetry reductions in OUTCAR.':'Displacements are not reduced by symmetry.')));
+            }
             snapshot?.update(project.files);
             meta.textContent=(project.k.mesh?project.k.mesh.join(' × '):project.k.points+' k')+'   ·   '+
                 tr('有约束 ','Constrained ')+project.fixed+' / '+frame.atoms.length;

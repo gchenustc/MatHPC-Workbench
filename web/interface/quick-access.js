@@ -49,11 +49,8 @@
     let config;
     // Share the catalog's immutable rows. Only show chooser shortcuts on a search;
     // a query never becomes an action, selector, path or IPC payload.
-    const outputChecks=new Set(['lammps-output','bands','cp2k-output']);
-    const catalog=import('./feature-catalog.mjs').then(({featureGroups,calculationInputFeatures})=>
-        featureGroups.flatMap(group=>group.items).filter(row=>['structure','trajectory','file','folder'].includes(row.target))
-            .map(row=>({row,input:calculationInputFeatures.includes(row)}))
-    ).catch(()=>[]);
+    const outputChecks=new Set(['vasp-output','lammps-output','bands','cp2k-output']);
+    const catalog=import('./feature-catalog.mjs').catch(()=>null);
     function entries(){
         const items=[];
         // Keep action identity and the original availability checks when a
@@ -65,6 +62,13 @@
                 get section(){return tr(...section);}});
         }
         const here=['当前页面','On this page'];
+        if(typeof window.rdtDesk?.openFeatureCatalog==='function'){
+            append('star','功能收藏','Feature favorites','打开收藏的功能目录','Show bookmarked entries in Features',
+                '功能收藏 星标 favorites bookmarked features',()=>window.rdtDesk.openFeatureCatalog('favorites'),here);
+            append('layers','按入口和使用条件筛选','Filter by route and access','在功能页按真实入口和现有条件筛选',
+                'Filter Features by actual route and access requirements','入口 条件 route access availability filters',
+                ()=>window.rdtDesk.openFeatureCatalog('filters'),here);
+        }
         const selectors=[
             ['#filter,.local-controls input[type=search]','filter','筛选当前目录','Filter folder','定位到文件搜索框','Focus file search','filter search 筛选 名称'],
             ['#jump','jump','输入路径直达','Go to path','输入服务器上的目录','Enter a remote folder','path 跳转'],
@@ -197,19 +201,30 @@
             const kept=active.indexOf(keep);
             highlight(Math.max(0,kept),kept>=0);
         }
-        if(owner.pickFeature)catalog.then(rows=>{
-            if(!panel.open || owner!==config)return;
-            tools=rows.map(({row,input})=>{
-                const folder=row.target==='folder';
-                return {symbol:input?'fileCode':folder?'folderOpen':'fileAdd',haystack:normalize([...row.title,row.aliases,row.id].join(' ')),
-                    get name(){return tr(...row.title);},
-                    get description(){return input?tr(...row.pickerHint):
-                         outputChecks.has(row.id)?tr('选择算例目录，再在本地打开输出','Choose a case folder, then open the output in Local'):
-                         folder?tr('选择算例目录，查看下一步','Choose a folder for next steps'):
-                        row.target==='file'?tr('选择本地文件，查看下一步','Choose files for next steps'):
-                        tr('选择结构或轨迹，定位工具','Choose a structure or trajectory to find this tool');},
-                    action:()=>{if(owner===config)owner.pickFeature(row);}};
-            }).filter(tool=>!commands.some(command=>command.name===tool.name));
+        if(owner.pickFeature)catalog.then(catalog=>{
+            if(!catalog || !panel.open || owner!==config)return;
+            const {featureGroups,calculationInputFeatures,featureAccess,featureContext}=catalog;
+            tools=featureGroups.flatMap(group=>group.items)
+                .filter(row=>['structure','trajectory','file','folder'].includes(row.target))
+                .map(row=>{
+                    const input=calculationInputFeatures.includes(row),folder=row.target==='folder';
+                    const ready=()=>featureAccess(row,featureContext(window),typeof owner.pickFeature==='function').ready;
+                    return {symbol:input?'fileCode':folder?'folderOpen':'fileAdd',
+                        haystack:normalize([...row.title,row.aliases,row.id].join(' ')),
+                        get name(){return tr(...row.title);},
+                        get description(){return !ready()?
+                            tr('当前不能选择本地文件或目录 · 在功能页查看说明','Local file and folder pickers are unavailable here · Review in Features'):
+                            input?tr(...row.pickerHint):
+                            outputChecks.has(row.id)?tr('选择算例目录，再在本地打开输出','Choose a case folder, then open the output in Local'):
+                            folder?tr('选择算例目录，查看下一步','Choose a folder for next steps'):
+                            row.target==='file'?tr('选择本地文件，查看下一步','Choose files for next steps'):
+                            tr('选择结构或轨迹，定位工具','Choose a structure or trajectory to find this tool');},
+                        action:()=>{
+                            if(owner!==config)return;
+                            if(ready())owner.pickFeature(row);
+                            else window.rdtDesk?.openFeatureCatalog(row.id);
+                        }};
+                }).filter(tool=>!commands.some(command=>command.name===tool.name));
             if(input.value)render();
         });
         input.oninput=()=>{preferred=undefined;render();};

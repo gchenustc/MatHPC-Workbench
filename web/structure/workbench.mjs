@@ -1572,9 +1572,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const guardInput=frame=>!disposed && frame?.atoms?.length && !loading && !editReview && frame===active();
   const inputLabels={cp2k:'生成 CP2K 输入',vasp:'生成 VASP 输入',lammps:'生成 LAMMPS 输入'};
   const inputTips={
-    cp2k:'CP2K 9.1：设置多层网格、OT 或对角化、外层 SCF 和 NVT 恒温链，比较 INP 快照。',
-    vasp:'VASP 默认 5.4.4：核对 DFT+U 元素顺序、薄层偶极修正、密度和光谱输出。只列 POTCAR 清单。',
-    lammps:'LAMMPS 参考 22Jul2025 Update 4：设置 LJ 混合、邻居表、热浴和 RDF 采样。PPPM 需要 KSPACE 包；结构单独保存。'
+    cp2k:'CP2K 9.1：设置 D3 阻尼、BFGS/LBFGS 细调及 OT/SCF。可固定 A/B 预览。',
+    vasp:'VASP 默认 5.4.4：可设对称性容差及 Γ 点有限差分振动。只列 POTCAR 清单。',
+    lammps:'LAMMPS 参考 22Jul2025 Update 4：设置异类对 LJ 覆盖或分数坐标轨迹。PPPM 需要 KSPACE 包；结构单独保存。'
   };
   function inputButtons() {
     return Object.fromEntries(Object.entries(inputLabels).map(([engine,label])=>{
@@ -1589,7 +1589,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const currentInputButtons=inputButtons(),calculationInputButtons=inputButtons();
   const calculationActions=el('div','swb-toolbar');
   calculationActions.append(...Object.values(calculationInputButtons));
-  const calculationHint='使用当前帧或编辑副本生成输入。可固定预览快照，修改参数后逐文件比较。不会修改源结构或提交作业。';
+  const calculationHint='使用当前帧或编辑副本生成输入。可固定 A/B 快照，逐文件比较、筛选或查找差异。不会修改源结构或提交作业。';
   const calculationCard=toolCard('计算输入',[el('p','swb-hint',calculationHint),calculationActions]);
   calculationCard.hidden=Object.values(calculationInputButtons).every(node=>node.hidden);
   help.add(calculationCard.firstElementChild,calculationHint);
@@ -2193,7 +2193,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     neighbors:{label:'配位分析',hint:'查看中心原子的邻居、距离与配位多面体。',keywords:'多面体 polyhedra neighbors neighbours',target:coordinationPanel},
     changes:{label:'结构差异报告',hint:'核对工作副本中的原子、约束和晶胞变化。',action:showChanges,disabled:()=>!editable() || Boolean(editReview)},
     metadata:{label:'LAMMPS 补充信息',hint:'设置单位、元素和原子类型映射。',target:lammpsCard},
-    calculation:{label:'计算输入',hint:calculationHint,keywords:'CP2K INP MGRID OUTER_SCF VASP INCAR POSCAR KPOINTS DFT+U LOPTICS LAMMPS data PPPM RDF input snapshot diff 快照对比',
+    calculation:{label:'计算输入',hint:calculationHint,keywords:'CP2K INP MGRID OUTER_SCF VASP INCAR POSCAR KPOINTS DFT+U LOPTICS LAMMPS data PPPM RDF DFTD3 TRUST_RADIUS SYMPREC IBRION pair_coeff xs ys zs input A/B snapshot diff filter find 快照对比 差异筛选',
       target:calculationCard,disabled:()=>!guardInput(active())},
     frame:{label:'导出当前帧',hint:'选择结构格式，检查导出精度、约束和原子属性。',keywords:'CP2K VASP POSCAR XYZ CIF PDB LAMMPS',target:exportCard},
     modeling:{label:'晶面建模与矩阵超胞',short:'晶面建模',hint:'按晶面切 slab、设置真空和终止层，或做非对角扩胞。',keywords:'比较终止面 暴露元素 compare terminations vacuum exposed elements',target:modeling.panel},
@@ -4178,6 +4178,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     const en=(win.rdtLocale?.language || doc.documentElement.lang || '').startsWith('en');
     const hint=(zh,english)=>message(en ? english : zh);
     if (editReview) return hint('请先应用或取消当前预览，再打开工具。','Apply or cancel the current preview before opening a tool.');
+    if (id==='solvent-shell' && (!isTrajectory || count<2 || draftView || sourceFileChanged))
+      return hint('请打开至少两帧的原始轨迹，切回原始帧并等待索引完成。','Open an original trajectory with at least two frames, return to the source and wait for indexing.');
     const controls={manageSessions,campaignButton,vaspButton:calculationInputButtons.vasp,
       cp2kBuilderButton:calculationInputButtons.cp2k,lammpsButton:calculationInputButtons.lammps};
     const target=controls[key] || features[key]?.target;

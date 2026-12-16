@@ -170,6 +170,7 @@ export function vaspDefaults(job='static'){
         lmax:4,nedos:2001,dosWindow:'auto',emin:'',emax:'',style:'Gamma',meshMode:md?'manual':'spacing',spacing:elec?.15:.23,mesh:[1,1,1],
         path:'',perLine:40,additional:'',threeD:false,version:'5.4.4',hdf5:'unknown',wannier90:'unknown',r2scanPatch:'unknown',
         algo:'auto',isif:'auto',ivdw:'auto',lasph:false,addgrid:false,
+        symmetry:'auto',symprec:'',phononMethod:'auto',phononNfree:'auto',
         plusU:false,uTable:{},uMix:'auto',dipoleAxis:'off',dipoleX:.5,dipoleY:.5,dipoleZ:.5,restart:'auto',
         locpot:'off',aecharge:false,elf:false,optics:false,optBands:'',optShift:.1,optNedos:2000};
 }
@@ -181,17 +182,25 @@ export function speciesPlan(frame){
     }
     return [...map].map(([element,indices])=>({element,indices,count:indices.length}));
 }
-function flagsFor(movable,cell,basis,index){
-    if(movable===undefined || basis==='lattice')return movable;
+function flagsFor(movable,cell,basis,index,target){
+    if(movable===undefined || basis===target)return movable;
     if(!Array.isArray(movable) || movable.length!==3 || !movable.every(truth))fail('flags',index+1);
     if(movable.every(x=>x===movable[0]))return movable;
+    // IBRION=5 interprets POSCAR flags as Cartesian Hessian components, even
+    // for Direct coordinates. The lattice free subspace must lie exactly
+    // along a subset of Cartesian axes to express it without changing it.
+    if(target==='cartesian'){
+        const axes=[0,1,2].map(k=>cell.some((v,i)=>movable[i]&&Math.abs(v[k])>1e-10*Math.hypot(...v)));
+        if(axes.filter(Boolean).length!==movable.filter(Boolean).length)fail('phononAxes',index+1);
+        return axes;
+    }
     // A Cartesian free subspace can be represented by direct flags only
     // if enough independent lattice vectors lie wholly inside it.
     const flags=cell.map(v=>v.every((x,k)=>movable[k] || Math.abs(x)<=1e-10*Math.hypot(...v)));
     if(flags.filter(Boolean).length!==movable.filter(Boolean).length)fail('basis',index+1);
     return flags;
 }
-export function prepareVaspFrame(frame,basis='lattice',threeD=false){
+export function prepareVaspFrame(frame,basis='lattice',threeD=false,target='lattice'){
     if(!frame?.atoms?.length || !frame.cell)fail('cell');
     if(!isAngstrom(frame))fail('units');
     const change=frame.pbc?.length!==3 || !frame.pbc.every(Boolean) || frame.pbcKnown?.some(v=>!v);
@@ -204,13 +213,14 @@ export function prepareVaspFrame(frame,basis='lattice',threeD=false){
     if(origin.some(v=>Math.abs(v)>1e-12))warnings.push('origin');
     const atoms=frame.atoms.map((atom,i)=>{
         if(!atom.element || atom.element==='X')fail('unknown',i+1);
-        return {...atom,position:atom.position.map((v,k)=>v-origin[k]),movable:flagsFor(atom.movable,cell,basis,i)};
+        return {...atom,position:atom.position.map((v,k)=>v-origin[k]),movable:flagsFor(atom.movable,cell,basis,i,target)};
     });
     const groups=speciesPlan(frame);
     if(groups.flatMap(g=>g.indices).some((v,i)=>v!==i))warnings.push('grouped');
     if(atoms.some(a=>a.velocity || a.velocities))warnings.push('velocity');
     if(atoms.some(a=>a.charge!=null || a.moment!=null))warnings.push('attributes');
-    if(basis!=='lattice' && atoms.some(a=>a.movable?.some(v=>v) && a.movable.some(v=>!v)))warnings.push('mapped');
+    if(basis!==target && atoms.some(a=>a.movable?.some(v=>v) && a.movable.some(v=>!v)))
+        warnings.push(target==='cartesian'?'phononMapped':'mapped');
     const fixed=atoms.filter(a=>a.movable?.some(v=>!v)).length;
     return {prepared:{...frame,units:'angstrom',atoms,cell,origin:[0,0,0],pbc:[true,true,true],pbcKnown:[true,true,true]},groups,warnings,fixed};
 }
@@ -258,7 +268,7 @@ export function potcarInfo(text){
         const name=titles[0]?.[1]?.trim().split(/\s+/);
         const symbol=/^([A-Z][a-z]?)(?:[_\d.]|$)/.exec(name?.[1]||'')?.[1];
         const vr=/^\s*VRHFIN\s*=\s*([A-Z][a-z]?)\s*:/m.exec(block)?.[1];
-        const en=num(/\bENMAX\s*=\s*([+-.\dEeDd]+)/i.exec(block)?.[1]);
+        const en=num(/\bENMAX[ \t]*=[ \t]*([^;\r\n]+)/i.exec(block)?.[1]);
         if(titles.length!==1 || !symbol || vr && vr!==symbol || !(en>0 && Number.isFinite(en)) ||
             !/^[\w.-]+$/.test(name[1]) || !/^[\w.-]+$/.test(name[0]))fail('potcar',i+1);
         return {element:symbol,potential:name[1],family:name[0],enmax:en};
@@ -292,6 +302,8 @@ function extraTags(text,add,groups,version){
         if(k==='ISIF'&&num(v)===8)requireVersion(version,'ISIF=8','6.4.1');
         if(['KSPACING','KGAMMA','LNONCOLLINEAR','LSORBIT','MAGMOM','ISPIN','IMAGES','QSPIRAL','SAXIS','MDALGO',
             'ICHARG','IBRION','ISIF','PSTRESS','NSW','ISMEAR','POTIM'].includes(k))fail('reserved',k);
+        if(k==='ISTART'&&(!/^[+-]?\d+$/.test(v)||![0,1,2,3].includes(num(v))))
+            featureError('restartTag','ISTART = 0 / 1 / 2 / 3','extra');
         if(['LDAUL','LDAUU','LDAUJ'].includes(k)){
             const parts=v.split(/\s+/);
             if(parts.length!==groups.length || parts.some(x=>!Number.isFinite(num(x))) ||
@@ -352,6 +364,7 @@ function reviewDos(c,tags,warnings){
 // Only opt-in controls may add to existing presets. In particular, a preset's
 // ICHARG=11 and LMAXMIX for band paths must remain authoritative.
 export const vaspFeatureJobs={
+    symmetry:['static','relax','cell'],
     properties:['static','dos'],
     dipole:['static','relax','dos'],
     restart:['static','relax','cell','dos']
@@ -480,13 +493,75 @@ function addElectronicOptions(c,groups,cell,tags,extras,add,warnings){
     return {notes,sources};
 }
 
+function addSymmetry(c,tags,add,notes,sources){
+    if(c.symmetry==='auto'&&c.symprec==='')return;
+    if(!vaspFeatureJobs.symmetry.includes(c.job))featureError('invalidOption','ISYM / SYMPREC','job');
+    const custom=c.symmetry!=='auto';
+    const value=custom?strictNumeric(c.symmetry):num(tags.get('ISYM'));
+    if((custom||tags.has('ISYM'))&&![-1,0,1,2,3].includes(value))
+        featureError('symmetryMode','ISYM',custom?'symmetry':'extra');
+    if(custom)add('ISYM',value);
+    if(c.symprec!==''){
+        const tolerance=strictNumeric(c.symprec);
+        if(!(tolerance>0&&Number.isFinite(tolerance)))featureError('number','SYMPREC','symprec');
+        if(value<=0)featureError('symmetryTolerance','SYMPREC / ISYM','symprec');
+        add('SYMPREC',tolerance);
+    }
+    if(custom&&value<=0&&tags.has('SYMPREC'))
+        featureError('symmetryTolerance','SYMPREC / ISYM','extra');
+    notes.push('Symmetry controls: check the symmetry reported in OUTCAR against the intended structure, constraints and magnetic order. Retest the k mesh after changing ISYM.');
+    sources.add('https://vasp.at/wiki/ISYM');sources.add('https://vasp.at/wiki/SYMPREC');
+}
+function phononMode(c){
+    const extended=c.phononMethod!=='auto'||c.phononNfree!=='auto';
+    if(c.job!=='phonon'){
+        if(extended)featureError('invalidOption','IBRION / NFREE','job');
+        return null;
+    }
+    const method=c.phononMethod==='auto'?6:strictNumeric(c.phononMethod);
+    const nfree=c.phononNfree==='auto'?2:strictNumeric(c.phononNfree);
+    if(![5,6].includes(method))featureError('invalidOption','IBRION','phononMethod');
+    if(![1,2,4].includes(nfree))featureError('phononStencil','NFREE','phononNfree');
+    return {method,nfree,extended};
+}
+function addPhonon(c,choice,prepared,fixed,add,warnings){
+    const {method,nfree,extended}=choice;
+    if(method===6&&fixed)featureError('phononFixed','IBRION = 6','phononMethod');
+    const directions=prepared.atoms.reduce((n,a)=>n+(a.movable?.filter(Boolean).length??3),0);
+    if(!directions)featureError('phononNoDirections','IBRION = 5');
+    const raw=extended?strictNumeric(c.displacement):num(c.displacement);
+    if(!Number.isFinite(raw)||raw<=0||raw>1e9)featureError('number','POTIM','displacement');
+    const potim=Number(clean(raw)); // report exactly the displacement written to INCAR
+    add('IBRION',method);add('NSW',1);add('ISIF',2);add('NFREE',nfree);add('POTIM',potim);add('NWRITE',3);
+    warnings.push('phonon');
+    if(nfree===1)warnings.push('phononOneSided');
+    return {method,nfree,potim,directions,displacements:directions*nfree,upperBound:method===6,extended};
+}
+function describePhonon(plan,tags,notes,sources){
+    if(!plan?.extended)return;
+    if(plan.method===6&&tags.has('ISYM')&&![1,2,3].includes(num(tags.get('ISYM'))))
+        featureError('phononSymmetry','IBRION = 6 / ISYM','extra');
+    const {method,nfree,potim,directions,displacements,upperBound}=plan;
+    notes.push('Gamma finite differences: IBRION = '+method+', NFREE = '+nfree+', POTIM = '+potim+' Å.',
+        directions+' Cartesian directions before symmetry reduction; '+(upperBound?'up to ':'')+displacements+
+            ' displaced configurations (does not count the undisplaced reference).'+(upperBound?' Check actual symmetry reduction in OUTCAR.':''),
+        'Validate forces, supercell, k mesh and the displacement range. VASP can replace an excessively large POTIM with 0.015 Å.');
+    if(method===5)notes.push('With IBRION = 5 selective flags refer to Cartesian Hessian components, even though POSCAR positions are Direct.');
+    if(nfree===1)notes.push('NFREE = 1 is one-sided and discouraged. Compare against central differences.');
+    refsPhonon.forEach(url=>sources.add('https://vasp.at/wiki/'+url));
+}
+const refsPhonon=['IBRION','NFREE','POTIM','Phonons_from_finite_differences'];
+
 export function buildVaspProject(frame,settings={},basis='lattice',potentials){
     const c={...vaspDefaults(settings.job),...settings};
     if(typeof c.version!=='string'||!/^(?:5\.4\.4|6\.[0-6]\.(?:0|[1-9]\d?))$/.test(c.version))fail('invalidOption','VASP');
     option('HDF5',available,c.hdf5);option('Wannier90',available,c.wannier90);option('R2SCAN',available,c.r2scanPatch);
     for(const key of ['threeD','writeWave','writeCharge','projection','lasph','addgrid','plusU','aecharge','elf','optics'])if(!truth(c[key]))fail('boolean',key);
-    const {prepared,groups,warnings,fixed}=prepareVaspFrame(frame,basis,c.threeD);
+    const phononChoice=phononMode(c);
+    const constraintTarget=phononChoice?.method===5?'cartesian':'lattice';
+    const {prepared,groups,warnings,fixed}=prepareVaspFrame(frame,basis,c.threeD,constraintTarget);
     const {job}=c,md=job==='nvt'||job==='nve',relax=job==='relax'||job==='cell',bands=job==='bands',phonon=job==='phonon';
+    let vibration=null;
     const system=String(c.system||'').trim();
     if(!system || /[;\\#!="\x00-\x1f\u2028\u2029]/.test(system)||system.length>80)fail('system');
     const poscar=writePoscar(prepared,{precision:integer(c.precision,'POSCAR',6,14)});
@@ -549,10 +624,7 @@ export function buildVaspProject(frame,settings={},basis='lattice',potentials){
         add('SMASS',job==='nve'?-3:0);
         warnings.push('md');
     }else if(phonon){
-        add('IBRION',6);add('NSW',1);add('ISIF',2);add('NFREE',2);add('POTIM',scalar(c.displacement,'POTIM'));
-        add('NWRITE',3);
-        if(fixed)fail('phononFixed');
-        warnings.push('phonon');
+        vibration=addPhonon(c,phononChoice,prepared,fixed,add,warnings);
     }else{
         add('IBRION',-1);add('NSW',0);add('ISIF',2);
         if(job==='dos')dosSettings(c,add);
@@ -570,6 +642,8 @@ export function buildVaspProject(frame,settings={},basis='lattice',potentials){
         if(extras.size)warnings.push('extras');
     }
     const electronic=addElectronicOptions(c,groups,prepared.cell,tags,extras,add,warnings);
+    addSymmetry(c,tags,add,electronic.notes,electronic.sources);
+    describePhonon(vibration,tags,electronic.notes,electronic.sources);
     const dosGrid=reviewDos(c,tags,warnings);
     const compatibility=checkIncar(c,tags,extras,warnings);
     compatibility.sources=[...new Set([...compatibility.sources,...electronic.sources])];
@@ -601,5 +675,5 @@ export function buildVaspProject(frame,settings={},basis='lattice',potentials){
     for(const g of groups)for(const i of g.indices)spec.push(++j+'\t'+(i+1)+'\t'+g.element);
     const files=[['INCAR',incar],['KPOINTS',k.text],['POSCAR',poscar],['POTCAR.spec',manifest],
         ['CHECKLIST.txt',spec.join('\n')+'\n']].map(([name,text])=>({name,text}));
-    return {groups,fixed,warnings,files,k,pot,incar,poscar,compatibility,dosGrid};
+    return {groups,fixed,warnings,files,k,pot,incar,poscar,compatibility,dosGrid,vibration};
 }

@@ -13,7 +13,7 @@ const scales={
 };
 const perUnit=['pair','epsilon','sigma','cutoff','potential','elements','masses','bond','bondK','bondR0',
     'temperature','endTemperature','pressure','dt','tdamp','pdamp','ftol',
-    'ljMode','mix','epsilonByType','sigmaByType','neighborSkin','minDmax','minDt','langevinDamp',
+    'ljMode','mix','epsilonByType','sigmaByType','ljCross','neighborSkin','minDmax','minDt','langevinDamp',
     'endPressure','pressureY','pressureZ','endPressureY','endPressureZ'];
 
 // Examples are teaching material, not presets. The editor only changes values
@@ -51,6 +51,13 @@ function editorLessons(){
             example:t('ε 填 1 0.25，σ 填 1 1.2，选 arithmetic，则 ε₁₂ = 0.5，σ₁₂ = 1.1。','Set ε to 1 0.25 and σ to 1 1.2. Arithmetic gives ε₁₂ = 0.5 and σ₁₂ = 1.1.'),
             check:t('核对类型编号而不是原子行序。若模型需要独立的交叉参数，不要用混合规则代替。','Check type IDs, not atom row order. Mixing is not a substitute for independently fitted unlike terms.'),
             version:standard,sources:docs('pair_modify','pair_lj','pair_lj_cut_coul')},
+        {id:'ljCross',aliases:['pair_coeff I J','异类对','cross coefficient','unlike pair'],
+            title:t('pair_coeff I J · 显式异类对','pair_coeff I J · Explicit unlike pairs'),
+            meaning:t('显式 ε、σ 只替代指定异类对的混合结果。未指定的异类对仍按混合规则生成。','Explicit ε and σ replace mixing for the selected pair only. Other unlike pairs still use the chosen rule.'),
+            system:t('独立拟合交叉作用的三组分 LJ 模型','Three-type LJ model with a separately fitted cross interaction'),
+            example:t('约化单位下可用 1 2 0.4 0.95 做合成验证；第 3 类相关异类对仍混合。这不是材料参数。','For a synthetic reduced-unit check, enter 1 2 0.4 0.95. The unlike pairs involving type 3 still mix. These are not material parameters.'),
+            check:t('编号按导出类型，或用唯一类型标签。1 2 与 2 1 是同一对；ε 为零关闭该对 LJ 项但不关闭库仑。用原主段生成的同一重启文件。','Use exported IDs or unique type labels. 1 2 and 2 1 are one pair. Zero ε turns off only the LJ contribution, not Coulomb. Continue from the original first segment’s binary restart.'),
+            version:standard,sources:docs('pair_coeff','pair_modify','pair_lj','pair_lj_cut_coul','read_restart')},
         {id:'kspace_style',aliases:['pppm','KSPACE','lj/cut/coul/long','charge'],title:t('PPPM · 长程静电','PPPM · Long-range electrostatics'),
             meaning:t('实空间计算近邻，倒空间网格计算长程项。accuracy 是相对力误差目标，不是能量阈值。','A real-space sum handles near neighbors and a reciprocal mesh handles long range. Accuracy targets relative force error, not an energy threshold.'),
             system:t('三维周期且电中性的离子晶体','Charge-neutral ionic crystal with 3D periodicity'),
@@ -119,7 +126,15 @@ function editorLessons(){
             example:t('每 100 步保存一帧，对应 0.1 ps。10 万步大约产生 1000 个采样间隔。','Saving every 100 steps gives 0.1 ps spacing, or about 1,000 sampling intervals over 100,000 steps.'),
             check:t('核对原子 ID 和镜像标记，估算磁盘占用；若快速运动采样不足，再缩短间隔。','Verify IDs and image flags. Estimate disk use and reduce the interval if fast motion is undersampled.'),
             version:t('使用基础 custom 文本格式，不依赖压缩插件。','Uses the built-in custom text format without compression plugins.'),
-            sources:docs('dump','dump_modify')}
+            sources:docs('dump','dump_modify')},
+        {id:'dumpCoords',aliases:['xs','ys','zs','scaled','分数坐标','fractional coordinates'],
+            title:t('xs/ys/zs · 盒内分数坐标','xs/ys/zs · Fractional box coordinates'),
+            meaning:t('沿盒矢量而非笛卡尔轴缩放：r = 原点 + xs·a + ys·b + zs·c。镜像 ix/iy/iz 用于恢复展开坐标。','Fractions follow cell vectors, not Cartesian axes: r = origin + xs·a + ys·b + zs·c. Image flags ix/iy/iz recover unwrapped positions.'),
+            system:t('具有周期跨面的斜盒轨迹','Tilted-box trajectory with periodic boundary crossings'),
+            example:t('xs = 0.25 表示沿 a 矢量四分之一；ix = −1 则展开后再减去一个 a 矢量。','xs = 0.25 is one quarter of vector a; ix = −1 subtracts one a vector in the unwrapped position.'),
+            check:t('分数无量纲，不是 Å 或 LJ 约化长度。使用逐帧盒矢量、原点及单位头；已有展开分量不可再按镜像重复展开。','Fractions are dimensionless, not Å or LJ lengths. Use the cell, origin and units header. Do not apply images again to already-unwrapped components.'),
+            version:t('参考 22Jul2025 Update 4 · 内置 custom 文本，无额外插件。','Reference: 22Jul2025 Update 4 · built-in custom text, no extra package.'),
+            sources:docs('dump','dump_modify','Howto_triclinic')}
     ];
 }
 
@@ -213,6 +228,9 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
     const sharedLJ=section(row(number('epsilon',measure(()=> 'ε',u=>u.energy)),number('sigma',measure(()=> 'σ',u=>u.length))),
         note(copy('所有类型共用一组 LJ 系数。示例仅供试算，不代表真实材料。','One LJ set for all types. Examples are not fitted material parameters.')));
     const typeOrder=marked(el('p','rs-sub'),'lj-order');
+    const cross=marked(el('textarea','sc-paste'),'ljCross');
+    cross.maxLength=16384;cross.spellcheck=false;
+    labels.push(()=>{cross.placeholder=tr('例：','e.g. ')+'1 2 0.4 0.95';});
     const typeLJ=section(typeOrder,
         literal('epsilonByType',measure(copy('各类型 ε','ε by type'),u=>u.energy),'1 0.25',100000),
         literal('sigmaByType',measure(copy('各类型 σ','σ by type'),u=>u.length),'1 1.2',100000),
@@ -220,7 +238,11 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
             ['geometric',copy('geometric · 几何平均','geometric · geometric mean')],
             ['arithmetic',copy('arithmetic · σ 算术平均','arithmetic · arithmetic σ')],
             ['sixthpower',copy('sixthpower · 六次幂','sixthpower · sixth power')]]),
-        note(copy('每栏按上方编号填每种类型的同类对参数，空格分隔。截断半径仍然共用。','In each field enter self terms in the order above, separated by spaces. The cutoff is shared.')));
+        note(copy('每栏按上方编号填每种类型的同类对参数，空格分隔。截断半径仍然共用。','In each field enter self terms in the order above, separated by spaces. The cutoff is shared.')),
+        heading(copy('交叉系数覆盖','Unlike-pair overrides'),standard),
+        entry('ljCross',()=>tr('可选：I J ε σ','Optional: I J ε σ')+' ('+scales[units].energy+' · '+scales[units].length+')',cross),
+        note(copy('每行一个异类对，用空格分隔。使用上方编号或区分大小写的唯一类型标签。留空不覆盖；没列出的对仍按所选规则混合。',
+            'One unlike pair per line, separated by spaces. Use IDs above or unique case-sensitive type labels. Leave blank for mixing only. Unlisted pairs still mix.')));
     const lj=section(menu('ljMode',copy('LJ 系数','LJ coefficients'),[
         ['shared',copy('全类型共用','Shared across types')],['byType',copy('按类型指定并混合','Per type with mixing')]]),
         sharedLJ,typeLJ,number('cutoff',measure(copy('截断半径','Cutoff'),u=>u.length)));
@@ -294,7 +316,8 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
     const dumpOptions=marked(el('div','ig-output-group'),'dump-options');
     dumpOptions.append(menu('dumpCoords',copy('轨迹坐标','Trajectory coordinates'),[
         ['wrapped',copy('折回坐标与镜像标记 (x y z + ix iy iz)','Wrapped + images (x y z + ix iy iz)')],
-        ['unwrapped',copy('展开坐标 (xu yu zu)','Unwrapped (xu yu zu)')]]),
+        ['unwrapped',copy('展开坐标 (xu yu zu)','Unwrapped (xu yu zu)')],
+        ['scaled',copy('分数坐标与镜像标记 (xs ys zs + ix iy iz)','Fractional + images (xs ys zs + ix iy iz)')]]),
         row(toggle('dumpVelocity',copy('速度 (vx vy vz)','Velocity (vx vy vz)')),
             toggle('dumpForce',copy('力 (fx fy fz)','Force (fx fy fz)'))));
     const rdfSettings=section(
@@ -327,6 +350,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         const k=({atom_style:'masses',read_data:'masses',pair_style:'pair',timestep:'dt',
             'fix nvt':'tdamp','fix npt':'pdamp',read_restart:'restart',boundary:'x',mass:'masses',
             'lj/cut':lj.hidden?'pair':sharedLJ.hidden?'epsilonByType':'epsilon',
+            ljCross:lj.hidden?'pair':typeLJ.hidden?'ljMode':'ljCross',dumpCoords:dumpOptions.hidden?'dump':'dumpCoords',
             'pair_modify mix':lj.hidden?'pair':'ljMode',kspace_style:pppm.hidden?'pair':'pppmAccuracy',
             neighbor:'neighborEnabled','fix langevin':'langevin','compute rdf':'rdfEnabled',
             'bond_style harmonic':val('bond')==='harmonic'?'bondK':'bond',minimize:'etol'})[id]||id;
@@ -395,7 +419,9 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
     }
     function describeTypes(groups){
         const summary=groups.slice(0,12).map(g=>g.id+': '+(g.symbol||'?')).join(' · ');
-        typeOrder.textContent=tr('类型顺序','Type order')+' ('+groups.length+') · '+summary+(groups.length>12?' …':'');
+        const pairs=groups.slice(0,12).map(g=>g.id+': '+(g.symbol||'?')+
+            (g.label&&g.label!==g.symbol?' ['+String(g.label).slice(0,64)+']':'')).join(' · ');
+        typeOrder.textContent=tr('类型顺序','Type order')+' ('+groups.length+') · '+pairs+(groups.length>12?' …':'');
         typeList.textContent=hints?'atom_style '+hints.style+' · '+summary+(groups.length>12?' …':''):'';
     }
     function refreshTypes(){
@@ -461,7 +487,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
     }
     // Use the validated plan, not the controls: inactive settings are retained
     // for editing but must not promise files or fields that won't be written.
-    function showPlan({files,external,outputSchedule:s}){
+    function showPlan({files,external,logFiles,outputSchedule:s}){
         const code=t=>el('code','ig-output-code',t);
         const hint=(zh,en)=>el('p','ig-output-note',tr(zh,en));
         function group(id,zh,en,...items){
@@ -479,8 +505,8 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         const aliases={pe:'PotEng',ke:'KinEng',etotal:'TotEng',vol:'Volume'};
         const header=s.thermoColumns.map(k=>aliases[k]||k[0].toUpperCase()+k.slice(1)).join(' ');
         const runtime=group('runtime','预计运行输出 · 不打包','Expected after running · not bundled',
-            hint('按默认日志名列示，未实际运行。','Default log name shown. No simulation was run.'),
-            code('log.lammps · '+sampling),code('thermo_style custom '+s.thermoColumns.join(' ')),
+            hint('未实际运行。','No simulation was run.'),
+            code((logFiles?.[0]||'log.lammps')+' · '+sampling),code('thermo_style custom '+s.thermoColumns.join(' ')),
             hint('日志表头示例，实际列名可能不同。可用多步日志绘制热力学曲线。',
                 'Sample log header below; labels may vary. Use multi-step logs for thermo curves.'),code(header));
         if(s.thermoColumns.includes('xy'))runtime.append(
@@ -493,11 +519,18 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
                 s.dumpColumns.includes('xu')?
                     hint('坐标已展开，勿再次展开。变胞时检查晶胞形变对位移的影响。',
                         'Coordinates are already unwrapped. With changing cells, check deformation effects on displacements.'):
+                    s.dumpFrameUnits?
+                    hint('xs/ys/zs 无量纲；ITEM: UNITS '+s.dumpFrameUnits+' 仅标明盒矢量、速度和力的单位制。读回时用逐帧晶胞、原点和镜像标记。',
+                        'xs/ys/zs are dimensionless. ITEM: UNITS '+s.dumpFrameUnits+' describes the box, velocities and forces. Use each frame’s cell, origin and images to reconstruct positions.'):
                     hint('位移分析需核对镜像标记和逐帧晶胞；斜盒不可按正交盒展开。',
                         'Check image flags and per-frame cells for displacement analysis. Do not unwrap a tilted box as orthogonal.'));
         }else if(!dynamics.hidden)runtime.append(hint('轨迹已关闭，不生成 dump。','Trajectory disabled. No dump will be written.'));
         if(s.restart)runtime.append(code(s.restartFiles[0]+' · '+interval(s.restart)),
             code(s.restartFiles.slice(1).join(' · ')),
+            code(logFiles?.[1]||'log.continue.lammps'),
+            hint('请用下方命令续算。显式指定日志名，以免覆盖主算 log.lammps。',
+                'Use this continuation command with a separate log name so it does not overwrite the first segment’s log.lammps.'),
+            code('lmp -log '+(logFiles?.[1]||'log.continue.lammps')+' -in in.continue'),
             hint('达到间隔才写周期重启文件。完成后用 restart.final 和 in.continue 续算，才会有续算输出。重启文件不是轨迹。',
                 'Periodic restarts require reaching a scheduled step. Continuation outputs require running in.continue with restart.final. Restarts are not trajectories.'));
         if(s.rdf){
@@ -506,6 +539,9 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
                 code('RDF: '+(types.length?types.join(' → '):tr('所有原子','all atoms'))+' · '+bins+tr(' 箱',' bins')+' · '+interval(every)+' × '+repeat),
                 hint('列：行号、距离、g(r)、累积配位数。各段独立平均，不接续先前的统计。',
                     'Columns: row, distance, g(r), cumulative coordination. Each segment starts a new average.'));
+            if(s.rdf.firstCompleteSteps?.length)runtime.append(
+                hint('按完整运行计划，首个可完成平均的绝对步（主段'+(s.restart?' / 续段':'')+'）：'+s.rdf.firstCompleteSteps.join(' / ')+'。',
+                    'First step eligible for a complete average (main'+(s.restart?' / continuation':'')+'): '+s.rdf.firstCompleteSteps.join(' / ')+'.'));
         }
         plan.append(inputs,runtime);plan.hidden=false;
     }

@@ -7,6 +7,7 @@ import {atomicWeight} from './atomic-weights.mjs';
 
 export const lammpsJobs=Object.freeze(['minimize','nve','nvt','npt','run0']);
 const longRange='lj/cut/coul/long';
+const firstLog='log.lammps',continueLog='log.continue.lammps';
 export const lammpsPairs=Object.freeze(['lj/cut','lj/cut/coul/cut',longRange,'eam/alloy','tersoff','sw']);
 const molecular=['angle','bond','molecular','full'];
 const intMax=2147483647;
@@ -43,7 +44,7 @@ export function lammpsDefaults(job='minimize',units='metal'){
     option('units',units,['metal','real','lj']);
     const dt={metal:.001,real:1,lj:.005}[units], temperature=units==='lj'?1:300;
     return {job,units,boundary:'p p p',pair:'lj/cut',epsilon:1,sigma:1,cutoff:2.5,
-        ljMode:'shared',epsilonByType:'',sigmaByType:'',mix:'geometric',pppmAccuracy:1e-4,
+        ljMode:'shared',epsilonByType:'',sigmaByType:'',mix:'geometric',ljCross:'',pppmAccuracy:1e-4,
         neighborEnabled:false,neighborSkin:units==='lj' ? .3 : 2,neighborStyle:'bin',
         neighborEvery:1,neighborDelay:0,neighborCheck:true,
         minStyle:'cg',limitMove:false,minDmax:.1,minDt:dt,
@@ -261,8 +262,53 @@ function potentialName(value){
         fail('potential','potential','势文件名限同目录普通文件名，不得与输入或输出重名。','Use a plain potential filename in the same directory, distinct from project inputs and outputs.');
     return value;
 }
+// Resolve exact declared type labels locally; only numeric IDs and validated
+// coefficients are emitted. Element symbols are not inferred to be labels.
+function ljCrossTerms(text,groups){
+    if(typeof text!=='string'||text.length>16384)
+        fail('ljCrossSize','ljCross','交叉参数文本上限为 16384 字符。','Unlike-pair text is limited to 16,384 characters.');
+    const terms=[],seen=new Set(),labels=new Map();
+    for(const {id,label} of groups){
+        if(typeof label==='string'&&/^[A-Za-z_][\w.+-]{0,127}$/.test(label))
+            labels.set(label,labels.has(label)?null:id);
+    }
+    for(const [line,row] of text.split(/\r\n|\n|\r/).entries()){
+        if(!row.trim())continue;
+        const f=row.trim().split(/[ \t]+/);
+        const bad=(code,zh,en)=>fail(code,'ljCross','第 '+(line+1)+' 行：'+zh,'Line '+(line+1)+': '+en);
+        if(f.length!==4)
+            bad('ljCrossShape','每行填写 I J ε σ 四列。','Enter four columns: I J ε σ.');
+        if(terms.length>=256)
+            bad('ljCrossSize','最多指定 256 个异类对。','At most 256 unlike pairs are allowed.');
+        function type(key){
+            if(labels.get(key)===null)
+                bad('ljCrossAlias','类型标签不唯一，请使用数字编号。','The type label is ambiguous. Use a numeric ID.');
+            const value=/^[1-9]\d{0,5}$/.test(key)?Number(key):labels.get(key);
+            if(!value||value>groups.length)
+                bad('ljCrossType','请使用现有类型编号或区分大小写的唯一类型标签。','Use an existing type ID or a unique case-sensitive type label.');
+            return value;
+        }
+        const pair=[type(f[0]),type(f[1])].sort((a,b)=>a-b),key=pair.join(':');
+        if(pair[0]===pair[1])
+            bad('ljCrossSelf','同类对请填在各类型参数栏。','Enter self pairs in the per-type fields.');
+        if(seen.has(key))
+            bad('ljCrossDuplicate','异类对重复；颠倒顺序或换用标签仍是同一对。','Duplicate pair; reversing the order or using a label does not create a different pair.');
+        let epsilon,sigma;
+        try{
+            epsilon=number('ljCross',f[2]);
+            sigma=positive('ljCross',f[3]);
+            // Keep εσ^12 below double overflow from input coefficients alone.
+            if(sigma>1e20)throw Error('sigma range');
+        }catch{
+            bad('ljCrossNumber','ε 必须在 [0, 10³⁰]，σ 必须大于 0 且不超过 10²⁰。','Use 0 ≤ ε ≤ 10³⁰ and 0 < σ ≤ 10²⁰.');
+        }
+        seen.add(key);terms.push([...pair,epsilon,sigma]);
+    }
+    return terms.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+}
+
 // Order by exported numeric type, never by the first appearance of an atom.
-// Only self terms are explicit: setting * * before these would suppress mixing.
+// Never emit * * in this mode: unspecified unlike terms must still mix.
 // https://docs.lammps.org/pair_modify.html
 function ljCoefficients(c,groups,warn){
     if(option('ljMode',c.ljMode,['shared','byType'])==='shared'){
@@ -279,9 +325,14 @@ function ljCoefficients(c,groups,warn){
     };
     const mix=option('mix',c.mix,['geometric','arithmetic','sixthpower']);
     const epsilon=byType('epsilonByType'),sigma=byType('sigmaByType');
+    const cross=ljCrossTerms(c.ljCross??'',groups);
     warn('ljMix','mix','未单独指定的异类对由 '+mix+' 混合规则产生。请核对交叉相互作用和截断距离。',
-        'Unlike pairs use the '+mix+' mixing rule. Verify cross-interactions and the cutoff.');
-    return ['pair_modify mix '+mix,...groups.map(({id},i)=>['pair_coeff',id,id,epsilon[i],sigma[i]].join(' '))];
+        (cross.length?'Unspecified unlike pairs use the ':'Unlike pairs use the ')+mix+' mixing rule. Verify cross-interactions and the cutoff.');
+    if(cross.length)warn('ljCross','ljCross',
+        '按类型编号写出 '+cross.length+' 个显式异类对，沿用全局截断。LJ 交叉系数由主段的重启文件保存，不在续算脚本重新指定。',
+        'Writing '+cross.length+' explicit unlike pairs with the global cutoff. The first segment’s binary restart stores LJ cross coefficients; the continuation does not redefine them.');
+    return ['pair_modify mix '+mix,...groups.map(({id},i)=>['pair_coeff',id,id,epsilon[i],sigma[i]].join(' ')),
+        ...cross.map(tuple=>['pair_coeff',...tuple].join(' '))];
 }
 
 // Do not silently neutralize the model or add vacuum/slab corrections. This
@@ -366,6 +417,14 @@ function setupCommands(c,plan,frame,warn){
 // A restart does not restore output commands. Derive both scripts and the UI
 // preview from one allow-listed plan. Files below are run-time outputs, not ZIP
 // entries or a guarantee that a particular timestep will be sampled.
+// The default fix ave/time cadence uses absolute timestep multiples. With
+// one sample it can write at the start; otherwise earlier samples must all
+// fit within this segment. See FixAveTime::nextvalid in 22Jul2025 Update 4.
+function firstAverageStep(start,every,repeat,frequency){
+    if(repeat===1&&start%frequency===0)return start;
+    const next=(Math.floor(start/frequency)+1)*frequency;
+    return next-(repeat-1)*every<start?next+frequency:next;
+}
 function rdfPlan(c,plan,restart,warn){
     const bins=count('rdfBins',c.rdfBins),every=count('rdfEvery',c.rdfEvery);
     const repeat=count('rdfRepeat',c.rdfRepeat),frequency=count('rdfFrequency',c.rdfFrequency);
@@ -382,9 +441,18 @@ function rdfPlan(c,plan,restart,warn){
     }
     if(plan.rows.length<2 || types.length&&types[0]===types[1]&&plan.rows.filter(row=>row.id===types[0]).length<2)
         fail('rdfPairs','rdfTypeI','同类 RDF 至少需要两个匹配的原子。','A same-type RDF needs at least two matching atoms.');
-    if(count('steps',c.steps)<frequency)warn('rdfShort','rdfFrequency',
+    const steps=count('steps',c.steps);
+    const firstCompleteSteps=[firstAverageStep(0,every,repeat,frequency)];
+    if(firstCompleteSteps[0]>steps)warn('rdfShort','rdfFrequency',
         '步数不足一个平均周期，主段可能只有 RDF 文件头，没有完整数据块。',
         'The run is shorter than an averaging interval. The first RDF file may contain only a header.');
+    if(restart){
+        const first=firstAverageStep(steps,every,repeat,frequency);
+        firstCompleteSteps.push(first);
+        if(first>2*steps)warn('rdfContinueShort','rdfFrequency',
+            '续算直到第 '+(2*steps)+' 步；按当前采样设置，首个完整 RDF 块需要到第 '+first+' 步。续算文件可能只有表头。',
+            'Continuation ends at step '+(2*steps)+', before the first complete RDF block at step '+first+'. Its RDF file may contain only a header.');
+    }
     if(plan.topology?.rows.length)warn('rdfBonds','rdfEnabled',
         'RDF 使用邻居表，special_bonds 可能排除部分成键近邻；长程静电下排除行为不同。',
         'RDF uses neighbor lists: special_bonds may omit bonded neighbors. Long-range electrostatics can change this behavior.');
@@ -394,7 +462,7 @@ function rdfPlan(c,plan,restart,warn){
     const files=restart?['rdf.dat','rdf.continue.dat']:['rdf.dat'];
     if(!c.pair.startsWith('lj/')&&files.includes(c.potential.toLowerCase()))
         fail('rdfConflict','potential','外部势文件名与 RDF 输出冲突。','The external potential name conflicts with RDF output.');
-    return {bins,every,repeat,frequency,types,files};
+    return {bins,every,repeat,frequency,types,files,firstCompleteSteps};
 }
 function outputPlan(c,md,plan,warn){
     const thermo=count('thermo',c.thermo);
@@ -405,10 +473,14 @@ function outputPlan(c,md,plan,warn){
     if(enabled(c,'thermoCell'))thermoColumns.push('lx','ly','lz','xy','xz','yz');
     if(enabled(c,'thermoPressureTensor'))thermoColumns.push('pxx','pyy','pzz','pxy','pxz','pyz');
     const dumpColumns=[],dumpFiles=[];
+    let scaled=false;
     if(dump){
         dumpColumns.push('id','type');
-        if(option('dumpCoords',c.dumpCoords,['wrapped','unwrapped'])==='unwrapped')
+        const mode=option('dumpCoords',c.dumpCoords,['wrapped','unwrapped','scaled']);
+        scaled=mode==='scaled';
+        if(mode==='unwrapped')
             dumpColumns.push('xu','yu','zu');
+        else if(scaled)dumpColumns.push('xs','ys','zs','ix','iy','iz');
         else dumpColumns.push('x','y','z','ix','iy','iz');
         if(enabled(c,'dumpVelocity'))dumpColumns.push('vx','vy','vz');
         if(enabled(c,'dumpForce'))dumpColumns.push('fx','fy','fz');
@@ -417,6 +489,12 @@ function outputPlan(c,md,plan,warn){
     }
     const restartFiles=restart?['restart.step.*','restart.final','restart.continued']:[];
     const output={thermo,dump,restart,thermoColumns,dumpColumns,dumpFiles,restartFiles};
+    if(scaled){
+        output.dumpFrameUnits=c.units;
+        warn('scaledDump','dumpCoords',
+            'xs/ys/zs 是无量纲分数；盒矢量、速度和力仍采用 '+c.units+' 单位制。重建坐标时应使用每帧原点、晶胞及镜像标记。',
+            'xs/ys/zs are dimensionless fractions; box vectors, velocities and forces retain '+c.units+' units. Use each frame’s origin, cell and image flags when reconstructing coordinates.');
+    }
     if(md&&enabled(c,'rdfEnabled'))output.rdf=rdfPlan(c,plan,restart,warn);
     return output;
 }
@@ -464,7 +542,7 @@ function mdBlock(c,plan,create,continuing,output){
     }
     if(dump){
         lines.push(['dump traj all custom',dump,dumpFiles[continuing?1:0],...dumpColumns].join(' '),
-            'dump_modify traj sort id');
+            'dump_modify traj sort id'+(output.dumpFrameUnits?' pbc yes units yes format float %.16g':''));
     }
     if(restart)lines.push('restart '+restart+' '+restartFiles[0]);
     lines.push('run '+count('steps',c.steps));
@@ -504,6 +582,9 @@ export function buildLammpsProject(frame,settings={}){
     const {requiredPackages,minimumVersion}=checkBuild(c,plan,data,manyBody,warn);
     const setup=setupCommands(c,plan,frame,warn);
     const outputSchedule=outputPlan(c,md,plan,warn);
+    const logFiles=outputSchedule.restart?[firstLog,continueLog]:[firstLog];
+    if(outputSchedule.restart&&external.some(name=>name.toLowerCase()===continueLog))
+        fail('logConflict','potential','势文件名与续算日志重名。','The potential filename conflicts with the continuation log.');
     if(c.job==='nve'&&c.langevin)warn('langevin','langevin',
         'NVE 只负责积分，叠加 Langevin 后不再是微正则系综。随机状态无法精确续接，续算只具统计意义。',
         'NVE is the integrator only: Langevin changes the ensemble. The RNG state is not restored; continuation is statistical, not exact.');
@@ -532,9 +613,9 @@ export function buildLammpsProject(frame,settings={}){
         'Required optional packages: '+(requiredPackages.join(', ')||'none'),
         'External files (not bundled): '+(external.join(', ')||'none'),
         'Check lmp -help on the target. No run, plugin loading or potential verification was performed.',
-        ...(files.length===3?['Optional next segment: use the same LAMMPS build, restart.final and lmp -in in.continue.',
+        ...(files.length===3?['Optional next segment: use the same LAMMPS build, restart.final and lmp -log '+continueLog+' -in in.continue.',
             'The restart binary is produced by the first run, not included. Temperature ramps hold their final target.']:[]),
         '',...warnings.map(w=>w.en),'','Type | Element | Mass',...groups.map(g=>[g.id,normalizeElementSymbol(g.symbol)??'?',g.mass].join(' | ')),''];
     files.push({name:'CHECKLIST.txt',text:notes.join('\n')});
-    return {files,script,data,groups,style:plan.style,requiredPackages,minimumVersion,external,warnings,outputSchedule};
+    return {files,script,data,groups,style:plan.style,requiredPackages,minimumVersion,external,warnings,outputSchedule,logFiles};
 }

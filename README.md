@@ -6,7 +6,7 @@
 
 **Public release: [2.6.0](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.6.0)** · [Windows x64 downloads and checksums](#windows-downloads) · [Local updates and release notes](docs/local-update-notes.md#english)
 
-The [illustrated guide](docs/user-guide.en.md#changes-260) covers the current 2.6.0 release and its validation limits.
+The [illustrated guide](docs/user-guide.en.md#offline) shows the Local workspace in 2.6.1. The downloads below are for the [published 2.6.0 release](docs/user-guide.en.md#changes-260).
 
 In [**Local**](docs/user-guide.en.md#offline), select the top of a task card to open a structure, calculation output, case folder or plot. The buttons below each task open related tools directly. To [create a structure](docs/user-guide.en.md#new-structure), select **Structures and trajectories → New structure**.
 

@@ -8,9 +8,9 @@ Use the language button at the top of Overview or go to **Settings → Appearanc
 
 <a name="workbench-256"></a>
 
-## Finding your way around 2.6.0
+## Finding your way around 2.6.1
 
-This guide covers **MatHPC Workbench 2.6.0**. See [Installation and updates](#upgrade) for the Windows installer, portable package and matching checksums.
+This guide covers **MatHPC Workbench 2.6.1**. The [Local workspace](#offline) now groups commands in four task cards. [Installation and updates](#upgrade) lists the published 2.6.0 packages and checksums.
 
 | Task | Start here |
 | --- | --- |

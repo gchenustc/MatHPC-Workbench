@@ -6,7 +6,7 @@
 
 **公开发行版：[2.6.0](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.6.0)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
 
-[图解操作手册](docs/使用手册.md#changes-260)涵盖 2.6.0 发行版的使用方法和验证边界。
+[图解操作手册](docs/使用手册.md#offline)展示 2.6.1 的本地工作区。下方下载链接对应[已发布的 2.6.0](docs/使用手册.md#changes-260)。
 
 在[「本地」](docs/使用手册.md#offline)点卡片上半部，可打开结构、计算输出、算例目录或图表。卡片下方的按钮可直接打开相关工具。要[新建结构](docs/使用手册.md#new-structure)，点「结构与轨迹 → 新建结构」。
 

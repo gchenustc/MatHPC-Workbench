@@ -5377,7 +5377,7 @@ function jobsPage() {
               <button class="primary" id="loadJobs" data-glyph="jobs">查询当前作业</button>
               <button id="historyJobs" data-glyph="history">查询历史作业</button>
               <button id="jobFlow" data-glyph="layers">计算流程</button>
-              <button id="jobRestarts" data-glyph="history">${window.rdtLocale?.language==='en'?'Restart records':'续算记录'}</button>
+              <button id="jobRestarts" data-glyph="history">续算记录</button>
             </div>
             <p class="muted">核时 = 分配核数 × 已运行时间。Slurm 查询最近 7 天；PBS 尝试 qstat -x，能否查询取决于调度器版本和权限。</p>
           </section>

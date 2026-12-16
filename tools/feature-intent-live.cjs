@@ -50,15 +50,16 @@ module.exports=async({assert,cdp,click,wait,open,screenshot})=>{
             return {same:bar===document.querySelector('.local-toolbar'),
                 primary:bar.querySelector('.local-file-actions').getAttribute('aria-label'),
                 groups:[...bar.querySelectorAll('.local-tool-group[role=group]')].map(group=>[
-                    document.getElementById(group.getAttribute('aria-labelledby')).textContent,
-                    ...[...group.querySelectorAll('button')].map(b=>b.id)]),
+                    group.getAttribute('aria-label'),
+                    ...[...group.querySelectorAll('button')].filter(b=>b.offsetWidth).map(b=>b.id)]),
                 text:bar.innerText};
         })+')()');
         assert(mounted.same);assert.equal(mounted.primary,en?'Open and manage':'打开与管理');
         assert.deepEqual(mounted.groups,[
-            [en?'Models & trajectories':'模型与轨迹','localStructureTools','localTrajectoryStitch'],
-            [en?'Analysis tools':'计算分析','localVaspNeb','localVaspThermal','localReactionFreeEnergy'],
-            [en?'File handoff':'文件交接','localArtifactHandoff','localHandoffAudit']]);
+            [en?'Structures and trajectories':'结构与轨迹','localStructureTools','localTrajectoryStitch','localVaspNeb'],
+            [en?'Calculation results':'计算结果','localVaspThermal'],
+            [en?'Inputs and supporting files':'输入与配套文件','localArtifactHandoff','localHandoffAudit'],
+            [en?'Plot studio':'科研绘图','localReactionFreeEnergy']]);
         if(en)assert.doesNotMatch(mounted.text,/[\u4e00-\u9fff]/);
         else assert.match(mounted.text,/自定义反应自由能图/);
         const align=await cdp.eval('('+(()=>{
@@ -74,7 +75,7 @@ module.exports=async({assert,cdp,click,wait,open,screenshot})=>{
                 for(const width of [320,510,640,866,1160]){
                     host.style.width=width+'px';
                     const bounds=bar.getBoundingClientRect();
-                    for(const node of bar.querySelectorAll('button,.local-tool-heading')){
+                    for(const node of bar.querySelectorAll('button:not(.local-launch),#localStructureTools')){
                         const b=node.getBoundingClientRect();
                         if(!b.width || b.left<bounds.left-1 || b.right>bounds.right+1 || node.scrollWidth>node.clientWidth+1)
                             faults.push([width,node.id||node.textContent]);

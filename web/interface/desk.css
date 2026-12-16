@@ -66,7 +66,7 @@ body.rdt-rail-compact { --rdt-rail-width:72px; }
   #sidebar .brand img { width:24px; height:24px; }
   .rdt-rail-compact #sidebar .brand span { display:block; font-size:14px; }
   #sidebar .rdt-rail-tools { grid-area:1/2; border:0; padding:0; justify-content:center; }
-  #sidebar .rdt-rail-pages { grid-column:1/-1; padding:5px 0 0; display:grid; gap:3px; grid-template-columns:repeat(7,minmax(0,1fr)); }
+  #sidebar .rdt-rail-pages { grid-column:1/-1; padding:5px 0 0; display:grid; gap:3px; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); }
   :root body #sidebar .rdt-rail-tools button { min-height:28px; padding:3px 6px; --symbol-size:17px; }
   :root body #sidebar .rdt-rail-pages button {
     min-width:0; min-height:40px; font-size:11px; flex-direction:column; justify-content:center;
@@ -75,6 +75,9 @@ body.rdt-rail-compact { --rdt-rail-width:72px; }
   :root body #sidebar .rdt-rail-pages button span { display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
   #sidebar button.active::after { inset:auto 22% 0; height:2px; width:auto; }
   #app { margin:0; padding:12px; min-height:0; }
+}
+@media (max-width:489px) {
+  #sidebar .rdt-rail-pages { grid-auto-flow:row; grid-template-columns:repeat(4,minmax(0,1fr)); }
 }
 @media (min-width:540px) and (max-width:680px) and (orientation:landscape) {
   :root body { --rdt-rail-width:62px; }

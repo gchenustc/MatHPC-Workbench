@@ -245,33 +245,13 @@ body[data-workspace=files] #app {--rdt-sizes:94px 115px}
 .rdt-quick-item strong {line-height:1.45}
 .rdt-quick-item small {line-height:1.5}
 :root body .rdt-quick-search button:focus-visible {outline:2px solid var(--rdt-focus)}
-:root body button.local-launch {position:relative;isolation:isolate;overflow:hidden}
-:root body button.local-launch::after {
-  content:"";position:absolute;z-index:-2;inset:0;pointer-events:none;
-  background:linear-gradient(110deg,color-mix(in srgb,var(--tile) 5%,transparent),transparent 45%),
-    radial-gradient(55% 86% at 98% 105%,color-mix(in srgb,var(--tile) 8%,transparent),transparent)
-}
-.local-launch i:first-child {
-  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tile) 11%,transparent),inset 0 2px var(--rdt-gloss);
-}
-.local-launch small {font-size:12px}
-:root body button.local-launch:is(:hover,:focus-visible) {box-shadow:var(--rdt-deep)}
-.local-launch p {line-height:1.65;text-wrap:pretty}
-:root body button.local-launch i:last-child {align-self:start;margin-top:3px}
-.local-launch .rdt-launch-art {height:38px;width:100px;right:24px;top:17px;opacity:.42}
-.local-space .local-toolbar {flex-wrap:wrap}
+/* Keep the subject illustration in its own grid column, away from text. */
+.local-intro .local-launch .rdt-launch-art {position:static;z-index:auto;width:90px;height:42px;grid-area:1/2/3/3;align-self:center}
 :root body .local-controls button {color:var(--green);min-height:33px;font-weight:560}
 :root body .local-controls button[data-glyph=history]{background:var(--soft);border-color:color-mix(in srgb,var(--green) 20%,var(--line))}
 :root body .local-row .local-name {padding-block:7px}
-@container local-files (max-width:1060px) {
- .local-launch .rdt-launch-art {display:none}
-}
-@container local-files (min-width:1061px) {
- :root body button.local-launch {min-height:172px;padding:23px 25px 22px;align-items:start}
- .local-launch .rdt-launch-art {right:52px;top:15px}
- .local-launch small {padding-right:105px;display:block}
- .local-launch strong {margin-block:13px 9px}
- .local-launch i:first-child {margin-top:2px}
+@container local-files (max-width:1040px) {
+ .local-intro .local-launch .rdt-launch-art {display:none}
 }
 :root body #termWrap [hidden] {display:none!important}
 :root body .rdt-term-session #termState,#termCwdKind {

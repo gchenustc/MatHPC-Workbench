@@ -1,51 +1,117 @@
 /* Local files */
 .local-space { container:local-files / inline-size; }
-.local-space .local-toolbar { display:grid; grid-template-columns:minmax(0,1fr); gap:9px; }
-.local-file-actions,.local-tool-actions { display:flex; flex-wrap:wrap; align-items:center; gap:7px; min-width:0; }
-.local-tool-groups {
-  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.45fr) minmax(0,1fr);
-  gap:0; padding-block:12px; border-block:1px solid var(--line);
-}
-.local-tool-groups:where(:has(> :nth-child(2):last-child)) { grid-template-columns:repeat(2,minmax(0,1fr)); }
-.local-tool-group { min-width:0; display:grid; gap:7px; align-content:start; }
-.local-tool-group:not(:first-child) { padding-inline-start:14px; border-inline-start:1px solid var(--line); }
-.local-tool-group:not(:last-child) { padding-inline-end:14px; }
+.local-space .local-toolbar { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+.local-file-actions,.local-tool-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; }
+.local-file-actions [data-glyph=refresh] { margin-inline-start:auto; }
+.local-space .local-help { display:flex; gap:6px; align-items:center; margin-inline-start:auto; }
+.local-help::before { color:var(--rdt-teal); }
 .local-tool-heading { color:var(--muted); font-size:12px; font-weight:620; line-height:1.4; overflow-wrap:anywhere; }
 :root body .local-toolbar button { white-space:normal; overflow-wrap:anywhere; max-width:100%; min-width:0; }
-:root body .local-tool-actions button { margin:0; font-weight:550; line-height:1.4; padding:6px 9px; }
-:root body .local-toolbar button:focus-visible { outline:2px solid var(--rdt-focus,var(--green)); outline-offset:2px; }
-@container local-files (max-width:865px) {
-  .local-space .local-tool-groups { grid-template-columns:minmax(0,1fr); gap:9px; }
-  .local-space .local-tool-group { padding-inline:0; border-inline:0; grid-template-columns:7rem minmax(0,1fr); align-items:start; }
-  .local-tool-heading { padding-top:7px; }
+:root body .local-toolbar button:focus-visible { outline:2px solid var(--rdt-focus); outline-offset:2px; }
+.local-tool-group { min-width:0; --tile:var(--green); }
+.local-tool-group[data-task=results] { --tile:var(--rdt-teal); }
+.local-tool-group[data-task=inputs] { --tile:var(--rdt-gold); }
+.local-tool-group[data-task=plots] { --tile:var(--rdt-plum); }
+.local-tool-actions button::before,.local-launch i:first-child { color:var(--tile); }
+:root body .local-tool-actions button { --symbol-size:16px; text-align:start; padding:6px 10px; font-weight:550; line-height:1.4; }
+:root body .local-tool-group button:is(:hover,:focus-visible):not(:disabled) {
+  background:color-mix(in srgb,var(--tile) 7%,var(--card)); border-color:color-mix(in srgb,var(--tile) 37%,var(--line));
+}
+
+/* The whole upper part opens the task. Related commands are sibling buttons. */
+.local-intro {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px;
+  padding-top:5px; --pad:clamp(16px,2cqi,26px);
+}
+.local-intro .local-tool-group {
+  display:grid; grid-row:span 2; grid-template-rows:subgrid; row-gap:0; border:1px solid var(--line); border-radius:16px;
+  background:var(--card); box-shadow:var(--rdt-shadow);
+}
+.local-intro .local-tool-group:has(.local-launch:is(:hover,:focus-visible)) {
+  border-color:color-mix(in srgb,var(--tile) 38%,var(--line)); box-shadow:var(--rdt-deep);
+}
+:root body .local-intro button.local-launch {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center;
+  gap:14px; align-content:start; text-align:start; font-weight:400;
+  padding:var(--pad); min-height:144px; border:0; border-radius:15px 15px 0 0;
+  background:linear-gradient(115deg,color-mix(in srgb,var(--tile) 5%,transparent),transparent 60%);
+}
+:root body .local-intro button.local-launch:only-child { grid-row:span 2; border-radius:15px; }
+.local-launch i { display:grid; place-items:center; }
+.local-intro .local-launch i:first-child {
+  --symbol-size:26px; width:50px; height:50px; border-radius:14px;
+  background:color-mix(in srgb,var(--tile) 10%,var(--card));
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tile) 12%,transparent),inset 0 2px var(--rdt-gloss);
+}
+.local-launch i:last-child { grid-area:1/3; color:var(--muted); }
+.local-launch:is(:hover,:focus-visible) i:last-child { color:var(--tile); }
+.local-task-info { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px 8px; min-width:0; }
+.local-task-info strong { font-size:18px; line-height:1.32; font-weight:660; }
+.local-task-info small { grid-column:1; font:550 11px/1.45 var(--rdt-mono); color:var(--tile); }
+.local-task-hint { grid-column:1/-1; color:var(--muted); font-size:13px; line-height:1.6; text-wrap:pretty; }
+.local-intro .local-tool-actions {
+  border-top:1px solid var(--line); padding:13px var(--pad); align-content:center;
+  background:color-mix(in srgb,var(--rdt-secondary) 46%,transparent); border-radius:0 0 15px 15px;
+}
+:root body .local-intro .local-tool-actions button { background:var(--card); min-height:33px; font-size:13px; }
+
+/* A selection replaces the large pickers with a low-profile command strip.
+   Keep the structure hub, which can create a structure without a file. */
+.local-tool-groups:not(.local-intro) {
+  display:flex; flex-wrap:wrap; gap:6px 10px; padding:9px;
+  background:var(--card); border:1px solid var(--line); border-radius:12px;
+}
+.local-tool-groups:not(.local-intro) .local-tool-group { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.local-tool-groups:not(.local-intro) .local-tool-actions { gap:6px; }
+:root body .local-tool-groups:not(.local-intro) .local-launch:not(#localStructureTools),
+.local-tool-groups:not(.local-intro) .local-launch :is(i:last-child,small,.rdt-launch-art,.local-task-hint) { display:none; }
+:root body .local-tool-groups:not(.local-intro) button {
+  padding:5px 8px; min-height:31px; border-color:transparent; background:color-mix(in srgb,var(--tile) 6%,var(--card));
+}
+:root body .local-tool-groups:not(.local-intro) button:is(:hover,:focus-visible):not(:disabled) {
+  border-color:color-mix(in srgb,var(--tile) 40%,var(--line)); background:color-mix(in srgb,var(--tile) 11%,var(--card));
+}
+:root body .local-tool-groups:not(.local-intro) #localStructureTools {
+  display:flex; gap:7px; align-items:center; --symbol-size:16px; text-align:start;
+}
+.local-tool-groups:not(.local-intro) .local-task-info { display:block; }
+.local-tool-groups:not(.local-intro) strong { display:block; font-size:12px; font-weight:550; line-height:1.4; }
+/* Keep the four task categories balanced at intermediate widths. */
+@container local-files (min-width:660px) and (max-width:910px) {
+  .local-tool-groups:not(.local-intro):lang(zh) { display:grid; grid-template-columns:max-content auto; }
+}
+@container local-files (min-width:760px) and (max-width:1270px) {
+  .local-tool-groups:not(.local-intro):lang(en) { display:grid; grid-template-columns:max-content auto; }
+}
+@container local-files (max-width:920px) {
+  .local-intro { gap:12px; --pad:15px; }
+  :root body .local-intro button.local-launch { gap:10px; min-height:120px; }
+  .local-intro .local-launch i:first-child { --symbol-size:22px; width:40px; height:40px; border-radius:11px; }
+  .local-task-info strong { font-size:16px; }
+  .local-task-info { gap:4px 0; }
+  .local-intro .local-tool-actions { padding-block:10px; gap:6px; }
+  :root body .local-intro .local-tool-actions button { padding:5px 8px; font-size:12px; }
+}
+@container local-files (max-width:675px) {
+  .local-intro { grid-template-columns:minmax(0,1fr); --pad:14px; }
+  .local-space .local-help { flex-basis:100%; margin:0; }
+  :root body .local-intro button.local-launch { min-height:0; }
+  .local-tool-groups:not(.local-intro) { gap:6px; }
+}
+@container local-files (max-width:560px) {
+  .local-tool-groups:not(.local-intro) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .local-tool-groups:not(.local-intro) :is(.local-tool-group,.local-tool-actions) { display:contents; }
+  :root body .local-tool-groups:not(.local-intro) button { justify-content:flex-start; gap:5px; padding-inline:6px; }
+  .local-tool-groups:not(.local-intro) #localReactionFreeEnergy { grid-column:1/-1; }
 }
 @container local-files (max-width:510px) {
-  .local-space .local-tool-group { grid-template-columns:minmax(0,1fr); gap:4px; }
-  .local-tool-heading { padding-top:0; }
-  :root body .local-file-actions button { flex:1 1 118px; margin:0; }
+  .local-file-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; }
+  .local-file-actions .local-help { grid-column:1/-1; }
+  :root body .local-file-actions button { margin:0; }
+  .local-intro { --pad:12px; gap:10px; }
+  .local-intro .local-launch i:first-child { width:35px; height:35px; --symbol-size:20px; }
+  .local-task-hint { font-size:12px; }
 }
-.local-help { display:flex; gap:6px; align-items:center; }
-.local-help::before { color:var(--rdt-teal); }
-.local-desk.empty { padding:0; text-align:start; }
-.local-intro { grid-template-columns:repeat(2,minmax(0,1fr)); gap:15px; margin-top:7px; }
-:root body button.local-launch {
-  display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:17px; align-items:center; min-width:0;
-  padding:clamp(17px,2vw,32px); text-align:start; min-height:154px; color:var(--ink);
-  background:var(--card); border:1px solid var(--line); border-radius:15px; box-shadow:var(--rdt-shadow);
-  --tile:var(--green); font-weight:400;
-}
-:root body button.local-launch[data-action=pulse] { --tile:var(--rdt-teal); }
-:root body button.local-launch[data-action=folderOpen] { --tile:var(--rdt-gold); }
-:root body button.local-launch[data-action=chart] { --tile:var(--rdt-plum); }
-:root body button.local-launch:hover {
-  background:color-mix(in srgb,var(--tile) 3%,var(--card)); border-color:color-mix(in srgb,var(--tile) 40%,var(--line));
-}
-.local-launch strong { display:block; font-size:17px; line-height:1.35; margin-block:6px; }
-.local-launch small { color:var(--tile); font:600 11px/1.5 var(--rdt-mono); overflow-wrap:anywhere; }
-.local-launch i { display:grid; place-items:center; color:var(--tile); }
-.local-launch i:first-child { --symbol-size:27px; width:55px; height:55px; border-radius:16px; background:color-mix(in srgb,var(--tile) 10%,var(--card)); }
-.local-launch i:last-child { color:var(--muted); }
-.local-launch:hover i:last-child { color:var(--tile); }
 .local-space .local-controls { gap:10px 18px; }
 .local-pair { min-width:0; display:grid; gap:6px; padding:10px; border:1px solid var(--line); border-radius:10px; }
 .local-pair p { margin:0; line-height:1.5; }
@@ -81,18 +147,14 @@
 :root body .local-row select { font-size:12px; padding:6px; min-height:32px; }
 .local-preview::backdrop { background:#09172f78; }
 @container local-files (max-width:770px) {
-  .local-intro { grid-template-columns:minmax(0,1fr); gap:9px; }
-  :root body button.local-launch { min-height:104px; gap:12px; }
   .local-row { grid-template-columns:minmax(0,1fr) auto; gap:5px; }
   .local-row button:last-child { grid-column:2; }
   .local-size:empty { display:none; }
 }
 @container local-files (max-width:410px) {
-  .local-launch i:first-child { width:34px; height:34px; --symbol-size:21px; border-radius:10px; }
-  :root body button.local-launch { padding:12px; gap:9px; }
   .local-row .local-name { grid-column:1/-1; }
   .local-row .local-size:not(:empty) { grid-column:1/-1; padding-left:6px; }
-  .local-desk:not(.empty) { padding:10px; }
+  .local-desk { padding:10px; }
 }
 /* Jobs and resource usage */
 .rdt-jobs { container:jobs / inline-size; }

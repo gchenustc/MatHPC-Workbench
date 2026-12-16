@@ -66,7 +66,7 @@ These refinements apply to both Windows editions.
 ### What changed in 2.5.7 and the preceding interface rounds
 
 - **Find and open tools.** [Features](#features-240) groups tools by task. At narrow widths, All uses a full row and the other categories use two columns. Counts show which categories match the search; selecting the current category again keeps its details open. Switching languages keeps the filters, search and keyboard focus. Structure and trajectory entry points show create/open options before the picker. `Ctrl+K` keeps a manually selected result when late matches arrive; changing the query starts a new search. If the language changes from another window while quick access is open, labels refresh without clearing the query or moving the selection.
-- **Work with local files.** [Local](#offline) separates file actions, the **Models & trajectories**, **Analysis tools** and **File handoff** groups, and directory filters. If a folder fails to load, its breadcrumb remains visible; **Refresh** and **Retry** reread that folder. Natural sorting of big lists is faster without changing the order or saved filters. Trajectory shortcuts update when the selected source changes or becomes unavailable. If any selected file is missing or unreadable, review the remaining list and the warning before opening a structure. The only remaining file does not open automatically.
+- **Work with local files.** [Local](#offline) groups tools by task. Selecting data moves the tools above the file list and keeps filters separate from folder analysis. If a folder fails to load, its breadcrumb remains visible. **Refresh** and **Retry** reread that folder. Natural sorting of big lists is faster without changing the order or saved filters. Trajectory shortcuts update when the selected source changes or becomes unavailable. If any selected file is missing or unreadable, review the remaining list and the warning before opening a structure. The only remaining file does not open automatically.
 - **Navigate the structure workbench.** Use the workbench task bar and [analysis groups](#analysis-route) to separate structure, motion and interactions. On a narrow screen, opening RDF or XRD by keyboard opens the drawer before moving focus; Tab enters the controls and Esc returns to the structure. Reopening the phonon tool retains its selected view. Switching the recipe language does not change inputs, focus or results.
 - **Check edits and imported results.** Undo restores the selected bond in its highlight color; dismiss the selection to see its normal color. A final toolbar Undo or Redo no longer drops the focus required by the opposite keyboard shortcut. In [surface construction](#modeling), check **Above only (+c)** and the upper vacuum for a one-sided slab. The [vacuum-potential comparison](#vacuum) can show a valid curve alongside a case missing required reference metadata; a missing reference is not a stale cache entry.
 - **Use the right data and units.** [Phonon tools](#phonon-source) keep a manual file selection when an older directory scan finishes, and thermal analysis uses the last successfully loaded phonon source. [Powder XRD](#xrd-modes) accepts an exact one-degree range, rejects a genuinely smaller range and will not label explicitly non-degree input as degrees. Unlabeled values are still assumed to be degrees. [MSD](#msd) includes both manual fit endpoints subject only to numerical roundoff; it needs at least three samples, and a fitted slope alone is not proof of diffusion.
@@ -454,23 +454,26 @@ While a cancellation request is pending, the active row shows **Canceling…**. 
 
 ### 1.11 Open files or a case folder offline
 
-**Choose data, then a tool.** The top row opens files or a case folder, refreshes the list or closes the workspace. Below it, tools wrap into separate groups as the window narrows:
+**Start with a task.** In **Local**, select the top of a card to open the main task. The buttons below open related tools directly. Hover over a button to see what it does.
 
-- **Models & trajectories**: [create a structure or open files](#new-structure) and [stitch trajectories](#handoff-240).
-- **Analysis tools**: [VASP initial NEB path and thermal corrections](#vasp-prep), plus the custom reaction free-energy diagram.
-- **File handoff**: [prepare a calculation file handoff or check a handoff ZIP](#handoff-240). You can also search for the NEB path, thermal corrections or ZIP check with `Ctrl+K` in the main window.
+| Task card | Select the top of the card | Related tools |
+|---|---|---|
+| Structures and trajectories | [Create a unit cell or open a structure or trajectory](#new-structure) | [Stitch trajectories](#handoff-240), [VASP initial NEB path](#vasp-prep) |
+| Calculation results | Choose OUTCAR, CP2K output or a LAMMPS log | [VASP thermal corrections](#vasp-prep) |
+| Inputs and supporting files | Open a case folder to read inputs, coordinates and restart files together | [Calculation file handoff, Check handoff ZIP](#handoff-240) |
+| Plot studio | Choose a DAT, CSV, TSV or TXT table or a `.mathpc.zip` plot package | [Custom reaction free-energy diagram](#surface-energy-240) |
 
-![File actions, three tool groups and folder filters in a narrow Local workspace with a synthetic case](images/v256-local-en.png)
+![Four task cards and their related tools in Local](images/239-local-start-en.png)
 
-If a folder cannot be read, **Refresh** and **Retry** both read the folder shown in the breadcrumb, not the last folder that opened successfully.
+**After selecting files.** A compact toolbar above the file list keeps **Structures and trajectories** and the six related tools in the same order and colors as the cards. The buttons wrap in a narrow window. Press `Ctrl+K` in **Local** to find a tool. Select **Close workspace** to return to the four cards.
+
+![Compact tools, folder filters and the file list in a narrow window with a synthetic case](images/v256-local-en.png)
+
+If a folder cannot be read, **Refresh** and **Retry** both read the folder shown in the breadcrumb. Select a parent folder in the path to go back.
 
 **Filter files or analyze a folder.** The name filter, type filter and count refer to the file list. Under **Current Directory**, use **Case timeline**, **Materials analysis** or **Case summary** for the folder. **Batch results** appears only for a regular file named `mathpc-batch.json`. If a subfolder moves, the obsolete rows and analysis actions disappear. Follow the breadcrumb back to a parent or retry once the directory is available again.
 
-In **Local**, start with structures and trajectories, calculation results, inputs and supporting files, or **Plot studio**. Choose a case folder when you need companion files. To plot a numeric table, start with a DAT, CSV, TSV or TXT file.
-
-![Local tasks and file pickers](images/239-local-start-en.png)
-
-1. Select **Local** in the sidebar. Use **Choose files** for one or more files in the same folder. Only the selected files are accessible. Use **Open case folder** to include companion trajectories, restart files and input fragments.
+1. Select **Local** in the sidebar. Use **Choose files** for one or more files in the same folder. Only the selected files are accessible. Use **Choose case folder** to include companion trajectories, restart files and input fragments.
 2. Click folders to enter them and use the path above the list to go back. Filter by name or category. Each folder lists up to 20,000 entries and skips links. Select **Show more** to see the next page.
 3. Select OUTCAR to plot results, XDATCAR or a dump to inspect trajectories, or silicon.inp to open the structure workbench. For inputs without coordinates, choose **Edit CP2K input** in the action menu. The app reads the beginning of custom log files to identify their type. Select an analysis manually if needed. Text preview covers the first 256 KiB.
 4. Edit a working copy in the separate window. Choose a new file name in the save dialog when exporting. This workflow keeps files local and leaves your SSH selection unchanged. Optional local CP2K preflight requires WSL and CP2K.
@@ -488,7 +491,7 @@ In **Local**, start with structures and trajectories, calculation results, input
 
 **Example.** Three silicon MD runs, a CP2K calculation and a LAMMPS run share one parent folder. First check termination across the folder, then compare the energy traces of the silicon runs.
 
-1. Open the parent in **Files** or **Local → Open case folder**, then choose **Case summary**. Remote directories selected in Files are preselected. Otherwise, up to 20 candidate folders are checked, including the current folder if it contains output. Click **+** to list one more level. **All / None** applies to matching folders on the left. Verify the selected count before scanning.
+1. Open the parent in **Files** or **Local → Choose case folder**, then choose **Case summary**. Remote directories selected in Files are preselected. Otherwise, up to 20 candidate folders are checked, including the current folder if it contains output. Click **+** to list one more level. **All / None** applies to matching folders on the left. Verify the selected count before scanning.
 2. Automatic discovery covers `OUTCAR`, `log.lammps`, common `.log` and `.out` names and standard output. For a custom name, enter the same basename in each folder, such as `run-03.results`, and choose the engine. An engine alone filters detected results. Decompress archives first.
 3. **Scan folders** reads the checked folders sequentially without recursive traversal. Remote files are read through SSH/SFTP and analyzed locally. **Stop** retains returned results. Look in **Termination** for missing or unreadable files.
 4. Each output file initially shows the last recognized record of its last run. Turn on **All runs** for concatenated logs. Missing fields show — and are never filled from another run. Check SCF, optimization and termination separately. A truncated file can also lack an end marker. Click a filename to open the detailed analysis.

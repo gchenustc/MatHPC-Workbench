@@ -8,7 +8,7 @@
 
 The [illustrated guide](docs/user-guide.en.md#changes-260) covers the current 2.6.0 release and its validation limits.
 
-To [create a model or open a file](docs/user-guide.en.md#new-structure), choose **Local → Structures and trajectories**. In 2.6.0, look under **Models & trajectories** or choose **Open structures and trajectories** on the **Features** page.
+In [**Local**](docs/user-guide.en.md#offline), select the top of a task card to open a structure, calculation output, case folder or plot. The buttons below each task open related tools directly. To [create a structure](docs/user-guide.en.md#new-structure), select **Structures and trajectories → New structure**.
 
 <a name="windows-downloads"></a>
 
@@ -53,7 +53,7 @@ Open a structure for a large 3D view. Pick a task in the side panel or use **Ctr
 
 | Task | Entry point | Results |
 | --- | --- | --- |
-| Work offline | [Local → Choose files or Open case folder](docs/user-guide.en.md#offline) | Inspect structures, trajectories, OUTCAR, CP2K output and LAMMPS logs with no SSH connection. Save working copies separately. |
+| Work offline | [Local → Choose files or Choose case folder](docs/user-guide.en.md#offline) | Inspect structures, trajectories, OUTCAR, CP2K output and LAMMPS logs with no SSH connection. Save working copies separately. |
 | Compare many calculations | [Files or Local → Case summary](docs/user-guide.en.md#case-summary) | Scan selected folders, sort by quantity and unit, overlay comparable runs and save the selected rows as DAT. |
 | Follow a calculation | [Jobs → Details / Actions → Calculation progress](docs/user-guide.en.md#job-progress) | Check the output behind a Slurm or PBS job, see the latest step and estimate time left when timing evidence is available. |
 | Review edits before export | [Structure workbench → Edit or Export → Structure changes](docs/user-guide.en.md#structure-changes) | Compare atoms, constraints, cell vectors and displacements against the original frame. Export a full or filtered report. |

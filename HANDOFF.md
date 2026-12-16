@@ -7,6 +7,13 @@
 - **发布前后。** 明确 push 后才准备正式版本号、双语 CHANGELOG、必要的中英文手册/README、发布标签及发行包；清理或排除不应推送的文件。从同一提交构建、回归并核对本机和云端。发布后核实远端分支、标签、提交号、关键文件以及实际可下载附件与校验值。已发布标签不重写，除非用户明确要求。
 - **In English.** Routine work ends with a verified local commit and a safe Windows desktop update, not a public release. When the owner explicitly asks to push, release the accumulated changes since the last public tag from `lammps-work` directly to GitHub. Use the requested version or choose one based on the accumulated scope, update the bilingual release metadata, and verify the remote refs, key files and downloadable assets.
 
+## 本地工作区界面 / Local workspace layout · 2026-12-16
+
+- 基于 GitHub `v2.6.0`（`359fe6f`）。桌面原为 `2.5.8`（`1826856`），沿用原桌面快捷方式和运行数据。此轮不改正式版号、更新日志、标签或 GitHub。安装提交以程序目录的 `LOCAL-SOURCE-COMMIT.txt` 和「设置 → 当前运行版本」为准。
+- 「本地」首页按结构与轨迹、计算结果、输入与配套文件、科研绘图组织。卡片上半部是主任务，六个相关工具放在下方。打开目录或文件后复用同一组按钮和 ID，保留结构入口与快捷搜索。关闭工作区恢复卡片。窄屏导航适配八项，修正英文切换时的本地说明和续算记录。
+- 用 `RDT_LOCAL_ONLY=1` 和 `RDT_LOCAL_TASKS_ONLY=1` 运行 `tools/test_structure_live.js`。合成样本覆盖中英文、九种窗口、七个工具、键盘返回、取消选文件、目录筛选与同一 TXT 的绘图／日志打开方式。另测目录恢复、快捷搜索、离线分析与十二种视窗和缩放。无需登录真实服务器。
+- Local desktop revision over `359fe6f`. The four task cards and the compact file-list toolbar share the same controls. Use the installed source marker and the runtime check to identify the build. The guides use synthetic data. This change does not publish a new release.
+
 ## 2.6.0 release / 2.6.0 发行
 
 - Requested publication includes the cumulative local rounds 7 and 8 above public `v2.5.8`; the release also incorporates the verified round-nine regression fixes listed in the bilingual changelog. The analysis safeguards are not independent scientific or live-cluster validation.

@@ -839,6 +839,8 @@ async function exercise(cdp, f) {
                 if(action==='pick' && data==='files' && pairingDemo)
                     return original=await room.select(['OUTCAR','XDATCAR','log.lammps','notes.txt','missing.xyz']
                         .map(name=>path.join(demo,name)),'files');
+                if(action==='pick' && data==='files' && process.env.RDT_LOCAL_TASKS_ONLY==='1')
+                    return room.select([path.join(demo,'notes.txt')],data);
                 if (action==='pick') return data==='close' ? {closed:true} : room.select(data==='files' ?
                     [path.join(demo,'OUTCAR'),path.join(demo,'XDATCAR')] : [demo],data);
                 return room.read(action,data,1);
@@ -863,6 +865,8 @@ async function exercise(cdp, f) {
             };
             const before=f.calls.length;
             await nav('本地');await wait('local file actions','!!document.querySelector("#localFolder")');
+            if (process.env.RDT_LOCAL_TASKS_ONLY==='1')
+                return await require('./local-tasks-live.cjs')({cdp,wait,click,assert,screenshot,ready});
             await click('#localFiles');
             await wait('file scope','document.querySelectorAll(".local-row").length===2');
             await click('#localFolder');await ready();

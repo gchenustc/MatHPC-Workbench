@@ -42,17 +42,21 @@ module.exports=async({exec,wait,seen,no,fit,lang,click,open,sid,assert,fs,demo,p
     // Synthetic 2 MiB log: 2,097,152 - 65,536 = 2,031,616 (zero-based).
     // The directory deliberately under-reports the size to simulate growth.
     await exec(async id=>{
-        const q=window.skimQA={rpc,open:window.rdtNative.openStructureWindow,reads:[],full:[]};
+        const q=window.skimQA={rpc,open:window.rdtNative.openStructureWindow,reads:[],full:[],writes:[],growth:0};
         window.rdtNative.openStructureWindow=async(_,name,kind)=>{q.full.push([name,kind]);return true;};
         rpc=async(action,p,...args)=>{
             if(action==='list'&&p.path==='/skim')return {path:'/skim',entries:['log.lammps','OUTCAR'].map(name=>({name,dir:false,size:28}))};
             if(!p?.path?.startsWith('/skim/'))return q.rpc(action,p,...args);
             if(action==='getPosition')return {offset:20,scroll:7};
+            if(action==='position'){q.writes.push(p);return {};}
             if(action==='read'){
                 q.reads.push([p.path,p.position,p.offset??null]);
-                const at=p.offset??2031616;
-                return {text:'x'.repeat(65535)+'\n',offset:at,pageOffset:at,length:65536,size:2097152,
-                    hasNext:at<2031616,modified:1700000000000};
+                if(p.follow)q.growth=4;
+                const size=2097152+(p.path.endsWith('log.lammps')?q.growth:0), at=p.offset??(size-65536);
+                const text=p.follow?'row\n'.repeat(16384):'x'.repeat(65535)+'\n';
+                return {text,offset:at,pageOffset:at,length:65536,size,
+                    hasNext:at+65536<size,modified:1700000000000,
+                    ...(p.follow?{watchProof:'fixture',watchStatus:'baseline',watchOrigin:0}:{})};
             }
             if(['analysisRead','structureStat','structureRead'].includes(action))throw Error('unexpected whole-log read');
             return q.rpc(action,p,...args);
@@ -65,7 +69,17 @@ module.exports=async({exec,wait,seen,no,fit,lang,click,open,sid,assert,fs,demo,p
         assert.match((await meta()).replace(/[,\s.]/g,''),/Preview·Tail.*2031617–2097152\/2097152.*Modified.*Refreshed\d\d:\d\d:\d\d/);
         assert.deepEqual(await exec(()=>[skimQA.reads,skimQA.full]),[[['/skim/log.lammps','end',null]],[]]);
         await fit('.rdt-read-source',[[1280,800,1],[390,740,1.25]]);
+        // Synthetic append: an automatic tail scroll must not become the
+        // saved reading position, including after a narrow-screen reflow.
+        await click('#follow');
+        await wait('grew by four bytes','readState.size===2097156&&!readerRead&&follow');
+        assert.deepEqual(await exec(()=>[readState.resume,document.querySelector('#readerResume').hidden]),
+            [{offset:20,scroll:7},false],'an append should not erase the saved reading position');
+        await fit('.rdt-read-source',[[390,740,1.25]]);
+        await exec(()=>new Promise(resolve=>setTimeout(()=>resolve(true),700)));
+        assert.deepEqual(await exec(()=>skimQA.writes),[],'receiving a tail is not a manual scroll');
         await click('#readerResume');await wait('explicit bookmark','readState.offset===20&&!readerRead');
+        assert.deepEqual(await exec(()=>[follow,document.querySelector('#readerResume').hidden]),[false,true]);
         assert.match(await meta(),/Preview · Segment/);
         assert.deepEqual(await exec(()=>skimQA.reads.at(-1)),['/skim/log.lammps','offset',20]);
         await click('#analysisBtn');await wait('explicit LAMMPS analysis','skimQA.full.length===1');

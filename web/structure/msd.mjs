@@ -294,10 +294,13 @@ export function fitDiffusion(result, selected, start, end) {
         [left,Math.min(result.times.length-1,right+growth)]]
         .filter(([a,b]) => b-a >= 2 && (a !== left || b !== right));
     const fits = result.channels.filter(c => selected.has(c.key)).map(channel => {
-        const {slope,intercept,rSquared} = linearFit(result.times,channel.values,left,right);
+        const fit = linearFit(result.times,channel.values,left,right);
+        if (!fit) throw new RangeError('MSD 拟合超出数值范围。');
+        const {slope,intercept,rSquared} = fit;
         const dimension = channel.direction === 'total' ? 3 : 1;
         const diffusion = slope/(2*dimension);
-        const estimates = nearby.map(([a,b]) => linearFit(result.times,channel.values,a,b).slope/(2*dimension));
+        const estimates = nearby.map(([a,b]) => linearFit(result.times,channel.values,a,b))
+            .filter(Boolean).map(row => row.slope/(2*dimension));
         const exponent = growthExponent(result.times,channel.values,left,right);
         const review = !diffusiveWindow({slope,rSquared},exponent);
         return {key:channel.key,label:channel.label,slope,intercept,diffusion,rSquared,review,
@@ -327,15 +330,22 @@ function fitBound(values,target,upper = false) {
 
 function linearFit(times,values,left,right) {
     const n = right-left+1, start = times[left], initial = values[left];
+    // Scaling elapsed time by a power of two keeps xx finite even when
+    // squaring the requested time step would overflow or round to zero.
+    const scale = 2**Math.min(1023,Math.floor(Math.log2(times[right]-start)));
+    if (!(scale>0)) return null;
     let x = 0, y = 0;
-    for (let i=left;i<=right;i++) { x += (times[i]-start)/n; y += (values[i]-initial)/n; }
+    for (let i=left;i<=right;i++) { x += (times[i]-start)/scale/n; y += (values[i]-initial)/n; }
     let xx = 0, xy = 0, yy = 0;
     for (let i=left;i<=right;i++) {
-        const a = times[i]-start-x, b = values[i]-initial-y;
+        const a = (times[i]-start)/scale-x, b = values[i]-initial-y;
         xx += a*a; xy += a*b; yy += b*b;
     }
-    const slope = xy/xx;
-    return {slope,intercept:initial+y-slope*(start+x),rSquared:yy > 0 ? Math.min(1,(xy/xx)*(xy/yy)) : null};
+    const slope = (xy/xx)/scale, intercept = initial+y-slope*(start+x*scale);
+    if (!Number.isFinite(slope) || !Number.isFinite(intercept) || !Number.isFinite(yy) ||
+        (xy!==0 && !slope)) return null;
+    const correlation = yy>0 ? xy/Math.sqrt(xx)/Math.sqrt(yy) : 0;
+    return {slope,intercept,rSquared:yy > 0 ? Math.min(1,correlation*correlation) : null};
 }
 
 export function suggestDiffusionRange(result,selected) {
@@ -353,7 +363,7 @@ export function suggestDiffusionRange(result,selected) {
             const exponent = growthExponent(times,values,left,right);
             if (exponent===null) return false;
             const fit = linearFit(times,values,left,right);
-            if (!diffusiveWindow(fit,exponent)) return false;
+            if (!fit || !diffusiveWindow(fit,exponent)) return false;
             score=Math.min(score,fit.rSquared-.18*Math.abs(exponent-1)+.08*(right-left)/length);
             return true;
         });

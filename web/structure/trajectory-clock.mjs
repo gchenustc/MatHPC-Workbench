@@ -57,9 +57,20 @@ export function scanRunBoundaries(segments,start,end) {
     };
 }
 
+// Subtract nearby decimal timestamps on a shared grid only when BOTH
+// round-trip. This keeps 100.2 − 100.1 at 0.1 fs without widening any
+// matching window or erasing a real high-precision difference.
+export function clockInterval(start,end) {
+    const delta=end-start,size=Math.max(Math.abs(start),Math.abs(end));
+    if (!finite(delta) || !delta || Math.abs(delta)*8>=size) return delta;
+    const scale=10**(14-Math.floor(Math.log10(size)));
+    const a=Math.round(start*scale),b=Math.round(end*scale);
+    return Number.isSafeInteger(b-a) && a/scale===start && b/scale===end ? (b-a)/scale : delta;
+}
+
 export function reachedDwell(start,end,dwell) {
     // Decimal clocks such as 0.3 - 0.2 round just below 0.1. Allow a few
     // clock ULPs, never a material fraction of the requested dwell.
     const slack=Math.min(dwell*1e-9,4*Number.EPSILON*Math.max(Math.abs(start),Math.abs(end),dwell));
-    return dwell-(end-start)<=slack;
+    return dwell-clockInterval(start,end)<=slack;
 }

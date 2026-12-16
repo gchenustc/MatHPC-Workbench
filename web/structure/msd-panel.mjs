@@ -368,7 +368,10 @@ export function mountMsdPanel({doc,el,button,field,input,choices,onSubmit,help,r
             ...(fit.skipped ?? []).map(row=>el('p','swb-hint',text(row.label)+' · '+(row.reason==='short'
                 ? tr('未拟合：自动推荐至少需要 9 个点。','Not fitted: automatic windows require at least 9 samples.')
                 : tr('未拟合：没有通过增长和线性检查的区间。','Not fitted: no window passed the growth and linearity checks.')))));
-        } catch (error) {fit=null;fitStatus.textContent=text(error.message);}
+        } catch (error) {
+            fit=null;
+            fitStatus.textContent=error instanceof RangeError ? tr('MSD 拟合超出数值范围。','MSD fit outside the numeric range.') : text(error.message);
+        }
         refreshPlot();
     }
     end.addEventListener('input',() => {customEnd = true;});

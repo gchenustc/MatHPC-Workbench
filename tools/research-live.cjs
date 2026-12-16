@@ -191,6 +191,18 @@ module.exports=async function phaseThree({fs,path,assert,cdp,click,open,wait,scr
     assert.equal(dat.split('\n').filter(l=>l.startsWith('20\t')).length,1);
     assert.match(dat,/50\t-1\t2\t3\t1/);
     await close(chain);await close(cases);
+    // The second segment reports 2 then 3 atoms; a matching overlap at 20
+    // must not turn this into a valid constant-composition energy history.
+    const changedCount=log.replace('thermo_style custom step temp pe','thermo_style custom step atoms pe')
+        .replaceAll('Step Temp PotEng','Step Atoms PotEng').replaceAll(' 300 ',' 2 ').replace('50 2 -1','50 3 -1');
+    await fs.writeFile(path.join(reference,'Alloy','log.lammps'),changedCount);
+    await scan();await field(cases,'filter','Alloy');await field(cases,'all-runs',true);
+    await press(cases,'case-chain');await visible(chain+'[open]');
+    assert.match(await exec(()=>document.querySelector('.rs-restart-chain [data-rs=chain-runs]').innerText),/Atom count changed|段内原子数变化/);
+    assert.equal(await exec(()=>document.querySelector('.rs-restart-chain [data-rs=chain-confirm]').disabled),true);
+    assert.equal(await exec(()=>document.querySelector('.rs-restart-chain [data-rs=chain-save]').disabled),true);
+    await close(chain);await close(cases);
+    await fs.writeFile(path.join(reference,'Alloy','log.lammps'),log);
     await lang('zh-CN');
     await open('SrTiO3.vasp');await visible('.swb-canvas');
     await wait('structure loaded','!document.querySelector(".swb-export .rs-changes-open, .swb .rs-changes-open")?.disabled');

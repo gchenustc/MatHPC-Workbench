@@ -114,3 +114,68 @@ test('Hand fixture only: 2 A cube, three (001) repeats, zero vs 10 A vacuum',()=
         }
     }
 });
+
+// Hand-checkable numerical boundary fixtures, not real surface structures.
+// Distinct lateral positions leave the layer assignment to z alone.
+function unevenCell(heights,depth=4) {
+    return {units:'angstrom',cell:[[4,0,0],[0,4,0],[0,0,depth]],pbc:[true,true,true],
+        atoms:heights.map((z,i)=>({id:i+1,element:['Si','O','C','H'][i],position:[i/2,0,z]}))};
+}
+const indices=[0,0,1];
+function checkedCut(source,family,termination,layers=2,vacuum=0,vacuumSide='split') {
+    const config={indices,layers,vacuum,vacuumSide,termination};
+    const projected=slabCandidateProfile(family,config),actual=buildSlab(source,config);
+    for (const key of ['bottom','top','planes']) assert.deepEqual(projected[key],actual[key],key);
+    for (const key of ['thickness','lowerGap','upperGap','height']) near(projected[key],actual[key]);
+    assert.equal(projected.layerHeights.length,actual.layerHeights.length);
+    projected.layerHeights.forEach((z,i)=>near(z,actual.layerHeights[i]));
+    return projected;
+}
+test('Hand fixture: a chain of nearly coplanar sites must not create a cut through a face',()=>{
+    const source=unevenCell([0,.000036,.000048,2]),before=structuredClone(source);
+    const family=slabPlaneFamily(source,indices);
+    // Tolerance 0.00004 Å: neither 0.000036 nor 0.000012 is a clear gap.
+    assert.equal(family.options.length,2);
+    const [a,b]=family.options;
+    near(a.offset,.250006);
+    near(b.offset,.75);
+    near(a.gap,1.999952);
+    assert.deepEqual(a.top,[['C',1],['O',1]]);
+    assert.deepEqual(b.bottom,[['O',1],['Si',1]]);
+    for (const cut of [a,b]) for (const side of ['split','lower','upper']) {
+        const p=checkedCut(source,family,cut.offset,2,10,side);
+        assert.deepEqual(p.bottom,cut.bottom);
+        assert.deepEqual(p.top,cut.top);
+    }
+    // Explicit cuts remain legal, even across a group within tolerance.
+    const manual=checkedCut(source,family,.000006);
+    assert.deepEqual(manual.bottom,[['C',1],['O',1]]);
+    assert.deepEqual(manual.top,[['Si',1]]);
+    near(manual.thickness,7.999964);
+    assert.deepEqual(source,before);
+});
+test('Hand fixture: opposite sides of a periodic seam retain true extrema and layer counts',()=>{
+    const source=unevenCell([0,.000036,2,3.999964]);
+    const family=slabPlaneFamily(source,indices);
+    assert.equal(family.options.length,2);
+    for (const [i,cut] of family.options.entries()) {
+        near(cut.offset,[.2500045,.7499955][i]);
+        const p=checkedCut(source,family,cut.offset);
+        near(p.thickness,6.000036);
+        near(p.lowerGap,.999982); near(p.upperGap,.999982);
+        assert.equal(p.planes,6);
+        assert.deepEqual(p.bottom,cut.bottom);
+        assert.deepEqual(p.top,cut.top);
+    }
+    // An explicit cut at zero splits the seam at the two outer faces, but
+    // at the interior seam the last and next sites can still share a layer.
+    checkedCut(source,family,0,3);
+    const split=unevenCell([0,2,3.999964]);
+    checkedCut(split,slabPlaneFamily(split,indices),0,3);
+});
+test('Hand fixture: profiles use the same absolute tolerance floor as slab construction',()=>{
+    const source=unevenCell([0,.0000006,.03],.06);
+    const family=slabPlaneFamily(source,indices);
+    assert.equal(family.options.length,2);
+    for (const cut of family.options) checkedCut(source,family,cut.offset,2);
+});

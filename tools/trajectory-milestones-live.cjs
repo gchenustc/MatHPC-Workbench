@@ -9,7 +9,7 @@ module.exports=async function({cdp,wait,assert,click,set,button}) {
         const at=(step,time,d)=>({units:'angstrom',step,time,explicitIds:true,pbc:[false,false,false],
             atoms:[0,d,6].map((x,i)=>({id:i+1,element:'He',position:[x,0,0]}))});
         const frames=[3,3,1,1,3,3].map((d,i)=>at(2*i,i*0.5,d));
-        const other=[0,1,2,4].map((i)=>at(i,undefined,3));
+        const other=[0,1,2,4].map((i,k)=>at(i,[100.1,100.2,100.3,100.5][k],7+i));
         const fixture=window.evt={exports:[]};
         fixture.close=mountWorkbench(host,{path:'inert.xyz',offline:true,sessionKey:'inert',
             source:{format:'xyz',trajectory:true,count:frames.length,getFrame:i=>frames[i],
@@ -62,6 +62,24 @@ module.exports=async function({cdp,wait,assert,click,set,button}) {
     assert.match(await cdp.eval('evt.exports.at(-1)[1]'),/unmatched/);
     await change('clock-dtB','');
     assert.equal(await cdp.eval('document.querySelector(".swb-compare-stage").hidden'),true);
+    // Decimal elapsed clocks: A uses 2 raw steps per frame and B has
+    // a shifted timestamp origin. Frame 5 must pick B4, not a raw-step
+    // neighbor. Confirm the selected coordinate via the displacement export.
+    await change('clock-a','step');await change('clock-dtA',.05);
+    await change('clock-b','source');await change('clock-zero','elapsed');
+    await set('A 帧序号',1);
+    await button('载入对比');
+    await wait('round-trip decimal timestamps align after a shifted origin',
+        'document.querySelector("[data-rs=clock-pick]").options.length===5 && !document.querySelector(".swb-compare-stage").hidden');
+    await change('clock-pick',3);
+    await wait('fourth shared instant maps A5 to B4',
+        'document.querySelector(".swb-compare-match").textContent.includes("B 帧 4 · 步号 4") && !document.querySelector(".swb-compare-stage").hidden');
+    await click('[data-rs=clock-dat]');
+    const rows=(await cdp.eval('evt.exports.at(-1)[1]')).trim().split('\n').slice(2).map(line=>line.split('\t'));
+    assert.deepEqual(rows.map(row=>[row[1],row[5]]),[['1','1'],['2','2'],['3','3'],['4',''],['5','4'],['6','']]);
+    await button('导出位移表 DAT');
+    const atom=(await cdp.eval('evt.exports.at(-1)[1]')).trim().split('\n').find(line=>line.startsWith('2\t2\t'));
+    assert.equal(Number(atom.split('\t')[5]),8); // B4: x=11; A5: x=3
     await cdp.eval('window.rdtLocale.setLanguage("en")');
     await wait('physical mode relocalized','document.querySelector("[data-rs=comparison-link]").textContent.includes("Exact physical time")');
     await wait('geometry warning relocalized','document.querySelector("[data-rs=event-limit]").textContent.includes("Sampled geometry only")');

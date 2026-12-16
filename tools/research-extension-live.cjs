@@ -255,7 +255,8 @@ module.exports=async function researchExtension({assert,cdp,f,fs,path,demo,open,
         const accepted=(await save(action('export-xrd-profile'))).text.split('\n').filter(row=>/^\d/.test(row));
         assert.deepEqual(accepted.slice(0,2).map(row=>row.split('\t').slice(2).map(Number)),[[20,100],[40,50]]);
         // Hand fixtures only: neither count-rate labels nor omitted units turn another coordinate into 2θ degrees.
-        for (const [bad,good] of [['2theta [mrad], counts/s','2theta [deg], counts/s'],['theta,intensity','2theta,intensity']]) {
+        for (const [bad,good] of [['2theta [mrad], counts/s','2theta [deg], counts/s'],['theta,intensity','2theta,intensity'],
+            ['2theta [mrad], I / a.u.','2theta / deg, I / a.u.']]) {
             await upload('# '+bad+'\n20,100\n40,50\n','synthetic-axis.csv');
             await wait('commented XRD header handled','!document.querySelector(".swb-powder-xrd [data-action=export-xrd-profile]").disabled');
             assert.match(await text(state),/2θ.*degrees/);

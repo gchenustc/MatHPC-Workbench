@@ -422,23 +422,32 @@ window.rdtUpdateReady=async freeze=>{
     }
     return false;
 };
+let snapshotChanges;
 async function refreshTransferSnapshot() {
+    // Only the latest request may reconcile the queue. Track event IDs even
+    // if a finished card disappears before this snapshot comes back.
+    const changed = snapshotChanges = new Set();
     try {
         const before = new Map(liveTransfers);
         const snapshot = await rpc('transferSnapshot');
+        if (changed !== snapshotChanges) return;
         const active = new Map([...(snapshot.paused || []),...(snapshot.live || [])].map(t => [t.id, t]));
+        // Apply the same freshness check to receipts and visible cards;
+        // a late "running" must not undo a pause and block unrelated retries.
+        for (const id of active.keys()) {
+            if (changed.has(id) || liveTransfers.get(id) !== before.get(id)) active.delete(id);
+        }
         transferBook.reconcile(active.values(),[]);
         for (const [id, previous] of before) {
-            if (liveTransfers.get(id) === previous && previous.method === 'regular' && ['queued', 'running', 'paused'].includes(previous.status) && !active.has(id)) {
+            if (!changed.has(id) && liveTransfers.get(id) === previous && previous.method === 'regular' && ['queued', 'running', 'paused'].includes(previous.status) && !active.has(id)) {
                 liveTransfers.delete(id);
                 transferCancelRequests.delete(id);
             }
         }
-        for (const [id, t] of active) {
-            if (liveTransfers.get(id) === before.get(id)) liveTransfers.set(id, t);
-        }
+        for (const [id, t] of active) liveTransfers.set(id, t);
         if (page === 'transfers' && $('#trBody')) transfersPage();
     } catch (e) { /* A later reconnect can recover the active list. */ }
+    finally { if (snapshotChanges === changed) snapshotChanges = null; }
 }
 function connectEvents() {
     try {
@@ -628,6 +637,7 @@ window.onNative = (name, data) => {
         // One event stream for regular uploads/downloads and drag staging.
         const t = data || {};
         if (!t.id) return;
+        snapshotChanges?.add(t.id);
         transferBook.event(t);
         const prior = liveTransfers.get(t.id);
         liveTransfers.set(t.id, t.method==='regular'?{...t}:{...prior,...t});
@@ -4506,8 +4516,10 @@ function renderReader() {
     const initialTop=reader.scrollTop;
     reader.addEventListener('scroll', () => {
         if (!reader.isConnected || !readState || readState.newOnly) return;
-        // Do not replace a saved position just by displaying the tail.
-        if (readState===r && r.resume && reader.scrollTop===initialTop) return;
+        // Initial layout, reflow and automatic tail scrolling are not an
+        // instruction to overwrite the user's saved reading position.
+        if (readState.resume && (follow || (readState===r && reader.scrollTop===initialTop) ||
+            reader.scrollHeight-reader.clientHeight-reader.scrollTop<=1)) return;
         clearTimeout(window.positionTimer);
         const pos = {server:serverId, path:readState.path, offset:readState.pageOffset ?? readState.offset, scroll:reader.scrollTop};
         window.positionTimer = setTimeout(() => rpc('position', pos).catch(() => {}), 600);
@@ -4654,6 +4666,11 @@ async function refreshRead(position, offset, automatic = false, scroll) {
                 return;
             }
             readState = {path:previous.path, ...result,checkedAt:Date.now()};
+            // Keep the separate bookmark while previewing a growing tail.
+            // acceptLogTick stops following on a rewrite, truncation or gap.
+            if (previous.resume && position==='end' && (automatic ? follow :
+                result.size>previous.size || (result.size===previous.size && result.modified===previous.modified)))
+                readState.resume=previous.resume;
             showRead(position === 'end');
             if(Number.isFinite(scroll)&&result.pageOffset===offset)$('#reader').scrollTop=scroll;
         } catch (e) {

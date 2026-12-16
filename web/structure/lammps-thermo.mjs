@@ -146,6 +146,7 @@ function columnsFor(raw,ctx) {
     for (const key of ['step','time']) {
         const matches=columns.filter(column=>column.key===key);
         if (matches.length > 1) for (const column of matches) {
+            if(key==='time')column.ambiguousTime=true;
             column.key=null;
             column.unit=null;
         }

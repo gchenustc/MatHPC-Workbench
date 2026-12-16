@@ -150,6 +150,18 @@ test('angle columns: an omitted unit does not turn an explicit theta, q or d axi
     }
 });
 
+test('commented XRD coordinates: slash units, raw intensity labels and conflicting unit declarations',()=>{
+    // Hand fixture: 0.5 rad is ~28.65 degrees, not 0.5 degrees.
+    const rows='\n0.5 10\n0.6 30';
+    for (const header of ['# 2theta [rad], I / a.u.','! theta / deg, counts','% 2theta/rad, count rate',
+        '# 2theta [mrad] I_raw','# 2theta [rad] I/I0','# q / A^-1, intensity / counts',
+        '# 2theta [deg] [rad], counts'])
+        assert.throws(()=>parse(header+rows,{tr:(_,en)=>en}),/2θ.*degrees/,header);
+    for (const header of ['# 2theta / deg, count rate','2theta / deg, intensity / counts',
+        '# 2theta [rad], converted to degrees','# theta / deg converted, counts'])
+        assert.deepEqual(parse(header+rows),[[.5,10],[.6,30]],header);
+});
+
 test('malformed, nonmonotone or oversized experimental traces cannot be silently truncated',()=>{
     for (const input of ['', '1 2','1 2\n1 3','1 2\n2 3\n1 4','-1 2\n2 3','0 1\n182 3',
         '1 2\n2 NaN','1,2,3\n2,3,4','1,2\n2,','1 2\n2 1E400','1 0\n2 -1',

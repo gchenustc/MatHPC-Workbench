@@ -35,6 +35,8 @@ export function openBoard(doc,parent,source,save){
     };
     const status=ref(el('p','rs-note'),'board-status'),problem=ref(el('p','rs-note'),'board-error');
     const describe=e=>({
+        labelLength:tr('轴、刻度或图例名称过长，请缩短至 500 个字符以内。','Shorten axis, tick or series labels to at most 500 characters.'),
+        markerSize:tr('散点大小与数据行数不一致。','Marker sizes must match the number of samples.'),
         space:tr('子图过小，请增加尺寸或缩小字号。','Enlarge the panel or reduce the type size.'),
         ticks:tr('刻度重叠，请增大宽度或调整原图刻度。','Ticks overlap. Widen panels or change tick spacing in Plot Studio.'),
         xLabel:tr('共享 X 范围需要相同且非空的轴标题和单位。','Shared X limits require identical, nonempty labels and units.'),
@@ -52,7 +54,7 @@ export function openBoard(doc,parent,source,save){
         anchor:tr('位置需在 0–100%，大小需在 12–65%。','Use 0–100% for position and 12–65% for size.')
     }[e?.message]||text(e?.message||''));
     const alert=e=>setNote(status,describe(e),true);
-    const format=select('board-format',[['svg','SVG'],['pdf','PDF'],['png','PNG']]);
+    const format=select('board-format',[['svg','SVG'],...(win.rdtNative?.saveAnalysisPdf?[['pdf','PDF']]:[]),['png','PNG']]);
     const exportBtn=btn(tr('导出组图','Export figure'),'board-export',exportBoard);
     const store=btn(tr('保存本机草稿','Save local draft'),'board-save',()=>write(false),'plain');
     const erase=btn(tr('清除本机草稿','Erase local draft'),'board-erase',()=>write(true),'plain');

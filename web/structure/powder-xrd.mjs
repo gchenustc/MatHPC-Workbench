@@ -154,19 +154,21 @@ const decimal=/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 // Plain two-column data and unitless angle headers are in degrees. A declared
 // unit must agree with both the plot and exp_2theta_deg in the TSV export.
 function experimentHeader(line,tr,comment=false) {
-    const angle=line.match(/^(?:2[ _-]?(?:theta|θ|th)|angle|two[ _-]?theta|x)(?=\s|[,;[(_°])/i);
-    const axis=angle || line.match(/^(?:theta|θ|q|d(?:[ _-]?spacing)?)(?=\s|[,;[(_°])/i);
+    const angle=line.match(/^(?:2[ _-]?(?:theta|θ|th)|angle|two[ _-]?theta|x)(?=\s|[,;[(_°/])/i);
+    const axis=angle || line.match(/^(?:theta|θ|q|d(?:[ _-]?spacing)?)(?=\s|[,;[(_°/])/i);
     if (!axis) return false;
     // A delimited comment can name the signal independently (e.g. I_obs or counts/s).
     // In prose without a delimiter, require a recognizable intensity label.
     const pair=(comment && line.match(/^([^,;\t]+)[,;\t]\s*[\p{L}_][^\s,;]*(?:\s*(?:\([^,;\t]*\)|\[[^,;\t]*\]))?$/u))
-        || line.match(/^([^,;\t]+?)(?: *[,;\t]\s*| +)(?:(?:measured|raw|normalized|total) +)?(?:i(?:ntensity|_obs)?|counts?(?:\/s| +per +second)?|cps|y|signal)(?:\s*(?:\([^,;\t]*\)|\[[^,;\t]*\]))?$/i);
+        || line.match(/^([^,;\t]+?)(?: *[,;\t]\s*| +)(?:(?:measured|raw|normalized|total) +)?(?:i(?:ntensity|_(?:obs|raw|meas|calc)|\/i0)?|counts?(?:\/s| +per +second| +rate)?|cps|y|signal)(?:\s*(?:\([^,;\t]*\)|\[[^,;\t]*\]|\/\s*[^\s,;]+))?$/i);
     if (!pair) return false;
-    const suffix=pair[1].slice(axis[0].length).trim().replace(/^_(?=\S)/,'');
+    // Accept common axis / unit notation, including when the signal is
+    // itself labeled "I / a.u.". A recognized axis still governs the units.
+    const suffix=pair[1].slice(axis[0].length).trim().replace(/^(?:_|\/)\s*(?=\S)/,'');
     // Omitted units mean degrees only on a 2θ axis, never on θ, q or d.
     if (!suffix && angle) return true;
     // Distinguish commented headings from prose such as "# angle calibrated, counts".
-    if (comment && suffix && !/^(?:\(\s*[^\s()]+\s*\)|\[\s*[^\s[\]]+\s*\]|m?rad(?:ians?)?|°|deg\.?|degrees?|度|(?:1\/)?(?:Å|A|nm)(?:\^?-1|⁻¹)?)$/i.test(suffix)) return false;
+    if (comment && suffix && !/^(?:(?:\(\s*[^\s()]+\s*\)|\[\s*[^\s[\]]+\s*\])(?:\s*(?:\([^()]+\)|\[[^\[\]]+\]))?|m?rad(?:ians?)?|°|deg\.?|degrees?|度|(?:1\/)?(?:Å|A|nm)(?:\^?-1|⁻¹)?)$/i.test(suffix)) return false;
     const unit=suffix.replace(/^\((.*)\)$|^\[(.*)\]$/,'$1$2').trim();
     if (!angle || !/^(?:°|deg\.?|degrees?|度)$/i.test(unit)) {
         const labels=['实验谱的 2θ 角度必须以度（°）表示。请先换算角度并更新表头。',

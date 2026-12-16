@@ -15,6 +15,23 @@ export function gridCount(layout){
     return layout.split('x').reduce((v,d)=>v*Number(d),1);
 }
 
+// Preserve the full axis and series identity even when the drawn text needs shortening.
+function labelText(s){
+    const value=String(s??'');
+    if(value.length>500)fail('labelLength');
+    return value;
+}
+function annotations(source){
+    const result={};
+    for(const key of ['xTicks','vlines','hlines']){
+        const values=source?.[key];
+        if(!values?.length)continue;
+        result[key]=values.filter(t=>Number.isFinite(t.value)).map(t=>key==='xTicks'?
+            {value:t.value,label:labelText(t.label)}:{value:t.value,color:short(t.color,10)});
+    }
+    return Object.keys(result).length?{axisAnnotations:result}:{};
+}
+
 // Keep numerical series and displayed labels. Readers and file handles never go into the local draft.
 export function plotPanel(data,config){
     const curves=[],read=[];
@@ -23,15 +40,21 @@ export function plotPanel(data,config){
         if(c.visible===false)continue;
         n+=c.x.length;
         if(!Number.isSafeInteger(n)||n>1e6||curves.length>=96||c.x.length!==c.y.length)fail('limit');
-        const item={label:short(c.label),color:short(c.color,10),dash:!!c.dash,markers:!!c.markers,
+        const item={label:labelText(c.label),color:short(c.color,10),dash:!!c.dash,markers:!!c.markers,
             x:array(c.x),y:array(c.y),gaps:c.gaps?Uint8Array.from(c.gaps,Boolean):undefined};
+        if(c.pointsOnly)item.pointsOnly=true;
+        if(c.radii){
+            if(c.radii.length!==c.x.length)fail('markerSize');
+            item.radii=array(c.radii);
+        }
         if(c.errors){
             const e=item.errors={cap:c.errors.cap,stride:c.errors.stride};
             for(const k of ['x','y'])if(c.errors[k])e[k]={minus:array(c.errors[k].minus),plus:array(c.errors[k].plus)};
         }
         curves.push(item);read.push(c.imported?undefined:i);
     }
-    const model={title:short(data.title),note:short(data.note,600),xLabel:short(data.xLabel),yLabel:short(data.yLabel),curves,
+    const model={title:short(data.title,500),note:short(data.note,600),xLabel:labelText(data.xLabel),yLabel:labelText(data.yLabel),curves,
+        ...annotations(data.axisAnnotations),
         guides:(data.guides||[]).map(({x,color})=>({x,color})),regions:(data.regions||[]).map(({lo,hi,color})=>({lo,hi,color}))};
     const panel={kind:'plot',model,config:plotSettings(config),insets:[]};
     const getFrame=data.boardFrame && ((ci,index,signal)=>read[ci]===undefined?undefined:data.boardFrame(read[ci],index,signal));
@@ -42,10 +65,13 @@ function position(plot,c,index){
     if(!Number.isFinite(x)||!Number.isFinite(y)||x<plot.xmin||x>plot.xmax||y<plot.ymin||y>plot.ymax)return;
     return [plot.px(x),plot.py(y)];
 }
+// A zero-weight point without a connecting line has no marker to pick.
+const hiddenDot=(c,i)=>c.pointsOnly && c.radii && !(c.radii[i]>0);
 export function nearestSample(panel,plot,x,y){
     let best,dist=Infinity;
     panel.model.curves.forEach((c,ci)=>{
         for(let i=0;i<c.x.length;i++){
+            if(hiddenDot(c,i))continue;
             const p=position(plot,c,i);if(!p)continue;
             const d=(x-p[0])**2+(y-p[1])**2;
             if(d<dist){dist=d;best={curve:ci,index:i};}
@@ -103,7 +129,8 @@ export function suggestInset(p,plot,item,f){
         for(let i=0;i<c.x.length;i++){
             const x=Math.round(X(plot.px(c.x[i]))),y=Math.round(Y(plot.py(c.y[i])));
             if(!Number.isFinite(x)||!Number.isFinite(y)){prevX=undefined;continue;}
-            if(prevX===undefined||c.gaps?.[i])put(x,y);
+            if(c.pointsOnly){if(!hiddenDot(c,i))put(x,y);}
+            else if(prevX===undefined||c.gaps?.[i])put(x,y);
             else if(prevX!==x||prevY!==y)line(prevX,prevY,x,y);
             if(c.errors&&i%Math.max(1,c.errors.stride||1)===0){
                 const {x:ax,y:ay}=c.errors;
@@ -167,7 +194,8 @@ export function composeBoard({panels,settings:s},{preview=false}={}){
         common[k+'max']=Math.max(...ranges.map(r=>r[k+'max']));common[k+'step']='';
     }
     const f=cfg.size,positions=[],preflight=[];
-    const matches=label=>String(label??'').trim().normalize('NFKC');
+    // Compatibility normalization collapses distinct scientific names such as x₂ and x².
+    const matches=label=>String(label??'').trim().normalize('NFC');
     const legendRanks=new Map();
     if(s.legendOrder==='shared') for(const p of plots) for(const c of p.model.curves) {
         const label=matches(c.label);

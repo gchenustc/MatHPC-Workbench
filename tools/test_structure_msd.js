@@ -34,6 +34,23 @@ test('manual MSD fit includes both decimal endpoints without rounding measured t
     assert.throws(()=>fitDiffusion(below,selected,.9+1e-12,1.5));
 });
 
+test('synthetic MSD: extreme time scales do not turn a finite slope into zero or infinity',async()=>{
+    // Hand-checkable numeric stress case, not a physically meaningful time step.
+    const frames=[0,1,2].map(i=>frame(i,[atom(1,'Ar',i,0)]));
+    const selected=new Set(['all:x']);
+    const make=dt=>computeMsd(source(frames),{...settings,dt,defaultDt:false,timeBasis:'frames',
+        groups:['all'],directions:['x'],coordinates:'raw'});
+    for (const dt of [1e-200,1e200]) {
+        const result=await make(dt),fit=fitDiffusion(result,selected,0,2*dt);
+        const row=fit.fits[0];
+        assert.ok(Math.abs(row.slope*dt-2)<1e-14);
+        assert.ok(Math.abs(row.rSquared-12/13)<1e-14);
+        assert.doesNotMatch(msdData(result,selected,fit),/Infinity|NaN/);
+    }
+    const huge=await make(1e-320);
+    assert.throws(()=>fitDiffusion(huge,selected,0,2e-320),RangeError);
+});
+
 test('MSD fit keeps distinct samples near zero and exact neighboring endpoints',async()=>{
     const selected=new Set(['all:x']);
     const fit=(times,from,to)=>fitDiffusion({times,channels:[{key:'all:x',direction:'x',values:times}]},selected,from,to);

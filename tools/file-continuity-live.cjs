@@ -22,6 +22,7 @@ module.exports=async({exec,sid,wait,assert,click,seen,settle})=>{
             }
             if(a==='uploadPlan'){q.plans++;return {existing:['b.txt']};}
             if(a==='transferHistorySnapshot')return {downloadHistory:[],uploadHistory:[]};
+            if(a==='transferSnapshot'&&q.hold){q.hold=false;return new Promise(resolve=>{q.release=resolve;});}
             if(a==='transferSnapshot')return {live:[],paused:[]};
             return previous(a,p,...extra);
         };
@@ -118,6 +119,24 @@ module.exports=async({exec,sid,wait,assert,click,seen,settle})=>{
         await click('#upSkip');await wait('skip retained','!transferBook.busy.size&&fileQA.extra.rows[0].status==="skipped"');
         assert.deepEqual(await exec(()=>[fileQA.uploads.length,fileQA.extra.rows.map(r=>r.status)]),[4,['skipped','unstarted']]);
         console.log('PASS synthetic failed-only retry: per-row reason, selected retry, prior outputs, duplicate path, upload reselection and no overwrite');
+        // A snapshot sent before a pause must not regress the receipt or
+        // lock out the retry of a different file in the same batch.
+        const pauseResult=await exec(async()=>{
+            const q=fileQA,b=transferBook.start('download',q.server,'/receipts',['/receipts/one','/receipts/two']);
+            const t={id:'pause-fixture',status:'running',direction:'download',server:q.server,
+                method:'regular',name:'one',total:4096,done:128};
+            transferBook.bind(b,b.rows,[t.id,'failure-fixture']);
+            transferBook.event({id:'failure-fixture',status:'failed',error:'fixture'});
+            window.onNative('transferProgress',t);
+            q.hold=true;
+            const pending=refreshTransferSnapshot();
+            window.onNative('transferProgress',{...t,status:'paused'});
+            q.release({live:[t],paused:[]});await pending;
+            const retry=document.querySelector('[data-retry-failed="'+b.id+'"]');
+            return [liveTransfers.get(t.id)?.status,b.rows.map(r=>r.status),retry?.disabled];
+        });
+        assert.deepEqual(pauseResult,['paused',['paused','failed'],false]);
+        console.log('PASS synthetic late transfer snapshot preserves pause and leaves failed-only retry available');
     }finally{
         await exec(()=>{
             const q=fileQA;rpc=q.previous;window.confirm=q.confirm;window.rdtNative.queueUpload=q.queue;HTMLInputElement.prototype.click=q.pick;

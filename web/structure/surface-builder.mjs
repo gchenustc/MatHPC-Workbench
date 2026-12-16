@@ -137,29 +137,54 @@ function slabInputs(frame,indices) {
     return coordinateTransform(frame.cell);
 }
 
+// Group only after moving the cut. A single representative of a slightly
+// buckled plane loses both its true extremum and the sites on either side of
+// the periodic seam. Use the same physical tolerance as the slab builder.
+const planeTolerance=spacing=>Math.max(1e-6,1e-5*spacing);
+
+function faceAt(planes,index,direction,tolerance,wrap) {
+    const totals=Object.create(null);
+    for (let step=0;step<planes.length;step++) {
+        const at=index+direction*step;
+        if (!wrap && (at<0 || at>=planes.length)) break;
+        const plane=planes[residue(at,planes.length)];
+        const distance=direction*(plane.phase-planes[index].phase)+Number(at<0 || at>=planes.length);
+        if (distance>tolerance) break;
+        for (const [el,n] of plane.composition) totals[el]=(totals[el] ?? 0)+n;
+    }
+    return Object.entries(totals).sort(([a],[b])=>a.localeCompare(b));
+}
+
 export function slabPlaneFamily(frame,indices) {
     const transform = slabInputs(frame,indices);
     const {indices:reduced} = orientedBasis(indices,transform.toCartesian);
     const origin = frame.origin || zero;
-    const phases = frame.atoms.map(atom=>({phase:fractional(dot(reduced,transform.toFractional(sub(atom.position,origin)))),atom}))
-        .sort((a,b)=>a.phase-b.phase);
-    const planes = [];
+    const phases = frame.atoms.map(atom=>{
+        const z=dot(reduced,transform.toFractional(sub(atom.position,origin)));
+        return {phase:z-Math.floor(z),atom};
+    }).sort((a,b)=>a.phase-b.phase);
+    const groups = [];
     for (const {phase,atom} of phases) {
-        const last = planes.at(-1);
-        if (last && phase-last.phase <= 1e-5) last.atoms.push(atom);
-        else planes.push({phase,atoms:[atom]});
+        const last = groups.at(-1);
+        if (last && phase===last.phase) last.atoms.push(atom);
+        else groups.push({phase,atoms:[atom]});
     }
-    if (planes.length > 1 && planes[0].phase+1-planes.at(-1).phase <= 1e-5)
-        planes[0].atoms = planes[0].atoms.concat(planes.pop().atoms);
     const {spacing} = crystalLayer({...frame,atoms:[]},{indices:reduced,level:0,lower:0,upper:0});
-    const compositions = planes.map(plane=>composition(plane.atoms));
-    const options=planes.map(({phase},i)=>{
-        const next = (i+1)%planes.length;
-        const nextPhase = planes[next].phase+Number(next === 0);
-        const offset = fractional((phase+nextPhase)/2);
-        return {offset,gap:(nextPhase-phase)*spacing,bottom:compositions[next],top:compositions[i]};
-    }).sort((a,b)=>a.offset-b.offset);
-    return {options,spacing,planes:planes.map(({phase},i)=>({phase,composition:compositions[i]}))};
+    const planes=groups.map(({phase,atoms})=>({phase,composition:composition(atoms)}));
+    const tolerance=planeTolerance(spacing)/spacing;
+    const gaps=planes.map(({phase},i)=>{
+        const next=(i+1)%planes.length;
+        const width=planes[next].phase+Number(next===0)-phase;
+        return {i,next,width,offset:fractional(phase+width/2)};
+    });
+    // Offer midpoints of real gaps, never the space between two group
+    // representatives that could still contain another site.
+    const cuts=gaps.filter(g=>g.width>tolerance);
+    if (!cuts.length && gaps.length) cuts.push(gaps.reduce((a,b)=>a.width>=b.width?a:b));
+    const options=cuts.map(({i,next,width,offset})=>({offset,gap:width*spacing,
+        bottom:faceAt(planes,next,1,tolerance,true),top:faceAt(planes,i,-1,tolerance,true)}))
+        .sort((a,b)=>a.offset-b.offset);
+    return {options,spacing,planes};
 }
 
 export function slabTerminations(frame,indices) {return slabPlaneFamily(frame,indices).options;}
@@ -173,21 +198,57 @@ export function slabCandidateProfile(family,{layers,vacuum,vacuumSide,terminatio
     if (!planes.length) throw Error('当前结构没有可用于定位切面的原子层。');
     const share={split:.5,lower:1,upper:0}[vacuumSide];
     if (share===undefined) throw Error('请选择有效的真空层位置。');
-    const repeat=planes.map(plane=>({position:fractional(plane.phase-termination)*spacing,composition:plane.composition}))
-        .sort((a,b)=>a.position-b.position);
-    const first=repeat[0],last=repeat.at(-1),bulk=layers*spacing;
-    const lo=first.position,hi=last.position+(layers-1)*spacing,thickness=hi-lo;
+    const tolerance=planeTolerance(spacing)/spacing;
+    const repeat=planes.map(plane=>{
+        const z=plane.phase-termination;
+        return {phase:z-Math.floor(z),composition:plane.composition};
+    }).sort((a,b)=>a.phase-b.phase);
+    // matrixSupercell snaps only the two boundaries of the entire supercell,
+    // not every repeated plane near a manually entered cut.
+    const snap=1e-9*layers;
+    const near=repeat.filter(p=>p.phase<snap || 1-p.phase<snap);
+    const start=near.length ? [...near.map(p=>({...p,phase:0})),
+        ...repeat.filter(p=>p.phase>=snap && (layers>1 || 1-p.phase>=snap))] : repeat;
+    const end=near.length ? repeat.filter(p=>1-p.phase>=snap) : repeat;
+    const blocks=[];
+    let previous=-Infinity,count=0,lastBlock;
+    for (let i=0;i<layers;i++) {
+        const sites=i===0 ? start : i===layers-1 ? end : repeat;
+        if (!sites.length) continue;
+        lastBlock={sites,i};
+        // A hand-entered cut may split a layer. Its two parts reunite at
+        // interior seams. Cache identical repeats instead of expanding N × L.
+        let first=0;
+        while (first<sites.length && i+sites[first].phase-previous<=tolerance) first++;
+        const prior=blocks.at(-1);
+        let heights;
+        if (prior?.sites===sites && prior.first===first) heights=prior.heights;
+        else {
+            heights=[];
+            for (let j=first;j<sites.length;j++) {
+                if (!heights.length || sites[j].phase-heights.at(-1)>tolerance) heights.push(sites[j].phase);
+            }
+        }
+        if (heights.length) previous=i+heights.at(-1);
+        blocks.push({sites,i,first,heights});
+        count+=heights.length;
+    }
+    const bulk=layers*spacing;
+    const lo=start[0].phase*spacing,hi=(lastBlock.i+lastBlock.sites.at(-1).phase)*spacing,thickness=hi-lo;
     const offset=vacuum>0 ? lo-vacuum*share : 0;
     const height=vacuum>0 ? thickness+vacuum : bulk;
-    const count=repeat.length*layers,step=Math.ceil(count/720);
-    const layerHeights=[];
-    for (let i=0;i<count;i+=step) {
-        layerHeights.push(repeat[i%repeat.length].position+Math.floor(i/repeat.length)*spacing-offset);
+    const step=Math.ceil(count/720),layerHeights=[];
+    let cursor=0;
+    for (const {i,heights} of blocks) {
+        for (let j=residue(-cursor,step);j<heights.length;j+=step) layerHeights.push((i+heights[j])*spacing-offset);
+        cursor+=heights.length;
     }
-    if ((count-1)%step) layerHeights.push(hi-offset);
+    if ((count-1)%step) layerHeights.push(previous*spacing-offset);
+    const before=hi-bulk;
     return {spacing,height,span:bulk+vacuum,thickness,planes:count,layerHeights,
-        reference:repeat.map(plane=>plane.position),before:last.position-spacing,after:lo,gap:lo+spacing-last.position,
-        lowerGap:lo-offset,upperGap:height-hi+offset,bottom:first.composition,top:last.composition};
+        reference:repeat.map(plane=>plane.phase*spacing),before,after:lo,gap:lo-before,
+        lowerGap:lo-offset,upperGap:height-hi+offset,bottom:faceAt(start,0,1,tolerance,false),
+        top:faceAt(lastBlock.sites,lastBlock.sites.length-1,-1,tolerance,false)};
 }
 
 /** Show the member of the cut-plane family nearest the center of the original cell. */
@@ -231,7 +292,7 @@ export function buildSlab(frame,{indices,layers,vacuum,vacuumSide = 'split',term
     const masks = remapMasks(oriented.atoms,transform,cell,constraintBasis,dropAmbiguous);
     const built = wrapPeriodic({...oriented,atoms:masks.atoms,cell,origin:add(cutOrigin,scale(normal,offset)),
         pbc:[true,true,false],pbcKnown:[true,true,true]}).frame;
-    const tolerance = Math.max(1e-6,1e-5*bulkHeight/layers);
+    const tolerance = planeTolerance(bulkHeight/layers);
     const sorted = [...heights].sort((a,b) => a-b);
     const layerHeights = [];
     let previous = -Infinity;

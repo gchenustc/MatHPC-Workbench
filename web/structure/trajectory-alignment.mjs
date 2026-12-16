@@ -1,4 +1,4 @@
-import {trajectoryClock,scanRunBoundaries} from './trajectory-clock.mjs';
+import {trajectoryClock,scanRunBoundaries,clockInterval} from './trajectory-clock.mjs';
 import {scanInput} from './trajectory-scan-input.mjs';
 
 const finite=Number.isFinite;
@@ -27,7 +27,7 @@ export async function observedTimeline({side,read,count,segments=[],clock='sourc
   if (!Number.isSafeInteger(count)||count<1||count>8192) fail('limit',side,undefined,tr);
   if (clock!=='source' && !(clock==='step' && finite(dt) && dt>0)) fail('duration',side,undefined,tr);
   const boundary=scanRunBoundaries(segments,0,count-1),rows=[];
-  let first,origin,last,observed=0,yieldAt=performance.now()+30;
+  let first,firstStep,origin,last,observed=0,yieldAt=performance.now()+30;
   for (let index=0;index<count;index++) {
     const frame=await scanInput(signal,()=>read(index));
     signal?.throwIfAborted();
@@ -36,8 +36,10 @@ export async function observedTimeline({side,read,count,segments=[],clock='sourc
     if (index && reset) fail('reset',side,index,tr);
     const source=clock==='source' ? stamp.fs : Number.isSafeInteger(step) ? step*dt : undefined;
     if (!index && elapsed && !finite(source)) fail('first',side,index,tr);
-    if (!index) first=elapsed?source:0;
-    const fs=source-first;
+    if (!index) {first=source;firstStep=step;}
+    // Subtract raw steps before scaling, rather than two rounded products.
+    const fs=!elapsed || !finite(source) ? source : clock==='step'
+      ? (step-firstStep)*dt : clockInterval(first,source);
     if (finite(fs)) {
       if (clock==='source' && origin!==undefined && stamp.origin!==origin) fail('origin',side,index,tr);
       origin=stamp.origin;

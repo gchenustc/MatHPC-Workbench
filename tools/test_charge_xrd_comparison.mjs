@@ -96,6 +96,13 @@ test('NIST 640g calculated Si 111: two independent simulated snapshots, unchange
     const calculate=wavelength=>simulatePowderXrd(frame,{wavelength,min:25,max:35,step:.002,fwhm:.1});
     const calc=calculate(wavelength),other=calculate(1.5),old=xrdData(calc,'profile');
     const pin=(id,result)=>({id,...calculatedSnapshot(result,{frames:'7',source:'private-model.vasp',draft:true})});
+    // Starting at 20° yields 28.439999999999998 and 28.444000000000003
+    // for the two neighbors of the sampled peak. Both are inside the window.
+    const fine=pin('F',simulatePowderXrd(frame,{wavelength,min:20,max:30,step:.002,fwhm:.1}));
+    const peak=(trace,min,max)=>compareXrd([trace],{baseline:trace.id,min,max}).series[0].peak;
+    assert.equal(peak(fine,28.44,28.444).raw,28.442);
+    assert.equal(peak(fine,28.44,28.444-1e-10).reason,'window_edge');
+    assert.equal(peak({...fine,kind:'measured'},28.44,28.444).reason,'window_edge');
     const one=pin('T1',calc),two={...pin('T2',other),dx:.45,dy:10};
     const report=compareXrd([one,two],{baseline:'T1'});
     const angle=wave=>360/Math.PI*Math.asin(wave*Math.sqrt(3)/(2*a));

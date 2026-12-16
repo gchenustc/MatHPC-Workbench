@@ -56,7 +56,7 @@ export function compareMsdWindows(result,selected,windows) {
         // Reuse the production fit, including its decimal endpoint tolerance.
         let fit;
         try {fit=fitDiffusion(result,selected,start,end);}
-        catch {return {error:'short',window};}
+        catch (err) {return {error:err instanceof RangeError ? 'overflow' : 'short',window};}
         if (fits.some(row=>row.start===fit.start && row.end===fit.end)) return {error:'duplicate',window};
         fits.push({...fit,left:result.times.indexOf(fit.start),window});
     }

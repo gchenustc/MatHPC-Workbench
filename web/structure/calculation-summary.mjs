@@ -132,6 +132,9 @@ function comparisonMetadata(engine,run,rows){
     const atoms=i>=0 && Number.isSafeInteger(first) && first>0 &&
         run.columns.filter(c=>c.key==='atoms').length===1 && rows.every(r=>r.values[i]===first) ? first:undefined;
     return {atoms,species:atoms && run.element ? [{element:run.element,count:atoms}]:undefined,
+        // An absent Atoms column is common. A reported column whose count
+        // varies (or is invalid/ambiguous) is not the same as no evidence.
+        ...(i>=0 && atoms==null && {atomCountConflict:true}),
         pair:run.pair,timestep:run.timestep,normalization:run.normalization,unitStyle:run.units,dimension:run.dimension};
 }
 
@@ -167,6 +170,9 @@ function summary(engine,run,rows,segment,trace) {
             const vasp=engine==='VASP'?getAxis(run,'fs',rows[0]?.step):null;
             const clock=engine==='LAMMPS' && run.columns.filter(c=>c.key==='time').length===1 ?
                 run.columns.findIndex(c=>c.key==='time' && c.unit):-1;
+            // Retain the explicit declaration even when a duplicate column
+            // or non-finite samples prevent recovery of a usable clock.
+            if(engine==='LAMMPS' && run.columns.some(c=>c.key==='time' || c.ambiguousTime))curve.reportedTime=true;
             if(vasp?.time && vasp.dt)curve.timeUnit='fs';
             else if(clock>=0)curve.timeUnit=run.columns[clock].unit;
             else if(engine==='CP2K' && run.meta?.type==='MD')curve.timeUnit='fs';

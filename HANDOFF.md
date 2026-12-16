@@ -9,8 +9,8 @@
 
 ## 2.6.0 release / 2.6.0 发行
 
-- Requested publication includes the cumulative local rounds 7 and 8 above public `v2.5.8`; scope, verification limits and Windows downloads are documented in the bilingual guides and changelog. Round 9 is separate.
-- 本次发布包含 2.5.8 之后累计的第七、八轮改动，范围及验证边界见双语手册与更新日志；第九轮另行验证。
+- Requested publication includes the cumulative local rounds 7 and 8 above public `v2.5.8`; the release also incorporates the verified round-nine regression fixes listed in the bilingual changelog. The analysis safeguards are not independent scientific or live-cluster validation.
+- 本次发布包含 2.5.8 之后累计的第七、八轮改动，并纳入第九轮已验证的回归修复，详见双语手册及更新日志；夹具不代表独立科学验证或真实集群验收。
 
 ## Local workflow round 8 / 第八轮本地扩展
 

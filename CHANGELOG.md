@@ -19,8 +19,11 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 1. Input handling
    - Preserve the last valid result when reads fail or are canceled; label stale results, review input roles and distinguish preflight blockers from advice.
+   - Keep surface termination labels and plane counts consistent with the constructed slab near periodic boundaries. Correct floating-point edges in physical-time matching and diffraction peak windows; reject mislabeled angle axes and non-finite MSD fits.
+   - Preserve weighted scatter points, reference lines, path ticks and distinct scientific legend labels in figure exports. Reject definite restart conflicts in calculation settings, reported atom counts or explicit time columns.
 2. Progress and navigation
    - Separate scheduler state, log progress and estimates. Distinguish edit and undo/redo history, and keep analysis controls accessible on narrow screens.
+   - Keep a saved reading position when a large log grows, and use the latest transfer state when retrying failed batch items.
    - Public references check geometry and line positions; synthetic fixtures do not validate real cluster behavior, experimental fitting, chemical bonding or phase identity.
 
 ### 简体中文
@@ -36,8 +39,11 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 1. 输入处理
    - 读取失败或取消时保留有效结果，标注过时结果，支持确认输入角色，并区分预检阻断项与建议。
+   - 周期边界附近的表面终止元素和层数与实际构建结果一致；修正轨迹时间与衍射选峰窗口的浮点边界，拒绝错误角度轴和非有限的 MSD 拟合。
+   - 组图导出保留加权散点、参考线、路径刻度与不同的科学图例标记；续算拼接遇到明确的计算设置、原子数或显式时间列冲突时不放行。
 2. 作业进度与导航
    - 分开显示调度状态、日志进度和估计；区分编辑与撤销、重做，窄窗仍可访问分析控制项。
+   - 大日志增长时保留已保存的阅读位置，批次重试以较新的传输状态为准。
    - 公开参考核对几何和峰位；合成夹具不代表真实集群、实验拟合、成键或物相验证。
 
 ## 2.5.8 · 2026-12-15

@@ -15,7 +15,14 @@ export function calculatedSnapshot(result,record) {
 
 // An annotation is the strongest sampled value in a user-selected raw window,
 // not a fitted line, a matched reflection or an inferred instrument correction.
-function peak(points,min,max) {
+function peak({points,kind},min,max) {
+    // A simulated grid is min + i*step. Rounding in those two operations
+    // can push an endpoint just outside the user's decimal bounds. Do not
+    // widen the window for measured samples or change the original angles.
+    if (kind==='simulated') {
+        min-=2*Number.EPSILON*min;
+        max+=2*Number.EPSILON*max;
+    }
     let best=-1,tie=false;
     for (let i=0;i<points.length;i++) {
         const [a,v]=points[i];
@@ -50,7 +57,7 @@ export function compareXrd(traces,{baseline,normalize=true,min=0,max=180}={},tr=
         }
         if (!(x[0]<x.at(-1)) || !y.some(n=>n!==y[0]) && points.some(p=>p[1]!==high))
             throw Error(tr('平移后精度不足，请减小平移量。','Offset loses numerical precision. Reduce its magnitude.'));
-        return {...t,x,y,high,dx,dy,peak:peak(points,min,max)};
+        return {...t,x,y,high,dx,dy,peak:peak(t,min,max)};
     });
     const base=series.find(t=>t.id===baseline);
     if (!base) throw Error(tr('请选择基准谱。','Choose a reference trace.'));

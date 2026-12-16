@@ -100,3 +100,44 @@ test('preflight separates real samples outside the view from shortened title and
     a.config.xmax='';
     assert.equal(composeBoard(b).preflight.filter(x=>x.code==='samples').length,0);
 });
+test('board keeps independent scatter markers, projected weights and path annotations without retaining source handles',()=>{
+    const ticks=['G','K','X'].map((label,value)=>({value,label,source:'private'}));
+    const annotations={xTicks:ticks,vlines:[{value:1,color:'#443322',source:'private'}],hlines:[{value:0,color:'#331122'}]};
+    const c={...curve,pointsOnly:true,radii:Float32Array.of(1,0,5),y:[1,4,0]};
+    const p=chart({axisAnnotations:annotations,curves:[c]});
+    c.radii[0]=9;ticks[1].label='other';annotations.vlines[0].value=-1;
+    const draft=structuredClone(p);
+    assert.deepEqual(draft.model.axisAnnotations,{
+        xTicks:[{value:0,label:'G'},{value:1,label:'K'},{value:2,label:'X'}],
+        vlines:[{value:1,color:'#443322'}],hlines:[{value:0,color:'#331122'}]
+    });
+    for(const preview of [true,false]){
+        const {svg,positions:[{plot}]}=composeBoard(build([draft],{layout:'1x1'}),{preview});
+        const drawn=svg.split('clip-path="url(#plot-0)">')[1].split('</g>')[0];
+        assert.deepEqual([...svg.matchAll(/>([GKX])<\/text>/g)].map(m=>m[1]),['G','K','X']);
+        assert.match(drawn,/#443322/);assert.match(drawn,/#331122/);
+        assert.doesNotMatch(svg,/stroke="#112233"/,'the data and swatch must not acquire a connecting line');
+        assert.deepEqual([...drawn.matchAll(/r="([\d.]+)" fill="#112233"/g)].map(m=>m[1]),['1.333','6.667']);
+        assert.notEqual(nearestSample(draft,plot,plot.px(1),plot.py(4)).index,1,'cannot pick a missing zero-weight dot');
+    }
+    const band=chart({curves:[{...c,pointsOnly:false,gaps:[0,0,1]}]});
+    const {svg}=composeBoard(build([band]));
+    assert.match(svg,/<path d="M[^"]+ L[^"]+ M[^"]+" fill="none" stroke="#112233"/);
+    assert.match(svg,/r="12.000" fill="#112233"/);
+});
+test('shared axes compare full studio labels, even when the suffix falls outside the drawn space',()=>{
+    for(const k of ['x','y']){
+        const base='Time series for '+ 'A'.repeat(196),label=k+'Label';
+        const panel=unit=>chart({[label]:base+' ('+unit+')'});
+        const a=panel('fs'),b=panel('ps'),opts={['share'+k.toUpperCase()]:true};
+        assert.throws(()=>composeBoard(build([a,b],opts)),new RegExp(label));
+        assert.ok(composeBoard(build([a,panel('fs')],opts)).preflight.some(s=>s.code===label));
+    }
+});
+test('shared legend ranks retain scientific subscript and superscript identities',()=>{
+    const names=['x\u2082','x\u00b2'];
+    const panel=labels=>chart({curves:labels.map(label=>({...curve,label}))});
+    const b=build([panel(names),panel([...names].reverse())],{legendOrder:'shared'});
+    const order=composeBoard(b).svg.split(/<svg xmlns=/).slice(2).map(p=>[...p.matchAll(/>(x[\u2082\u00b2])<\/text>/g)].map(m=>m[1]));
+    assert.deepEqual(order,[names,names]);
+});

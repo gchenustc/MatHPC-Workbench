@@ -1,6 +1,6 @@
 // Read-only preview of ONE reported log channel. Never offset counters,
 // interpolate gaps, merge trajectories or use a segment end as job completion.
-import {comparisonMetric,fullFormula} from './case-comparability.mjs';
+import {comparisonMetric,fullFormula,reportedSettings} from './case-comparability.mjs';
 export const chainLimit={segments:64,points:200000};
 export function chainAllowed(rows){
     return rows.length>=2 && rows.length<=chainLimit.segments &&
@@ -13,7 +13,7 @@ export function restartChain(rows,key){
     const first=rows[0],metric=first.metrics?.[key];
     // Use only explicitly logged physical time. VASP's curve clock is
     // reconstructed relative to each run and cannot align two restarts.
-    const hasTime=first.engine!=='VASP' && rows.some(r=>r.curve?.locator?.times?.some(Number.isFinite));
+    const hasTime=first.engine!=='VASP' && rows.some(r=>r.curve?.reportedTime || r.curve?.locator?.times?.some(Number.isFinite));
     const issue=(info,code,at)=>{
         if(!info.issues.includes(code))info.issues.push(code);
         if(at!=null)info.at??=at;
@@ -27,9 +27,12 @@ export function restartChain(rows,key){
             r.unpaired || r.evaluations || r.scf==='unconverged' || r.scf==='limit')issue(info,'record');
         if(!comparisonMetric(r,key) || !metric || m?.quantity!==metric.quantity || m?.unit!==metric.unit ||
             r.engine!==first.engine || r.mode!==first.mode || !r.mode || r.mode==='unknown')issue(info,'basis');
+        if(r.atomCountConflict)issue(info,'atoms');
+        // Compare every known calculation setting used by the plot groups.
+        // Legacy logs with absent settings can still be reviewed manually.
         const conditions={atoms:r.atoms,composition:fullFormula(r.phaseData?.species || r.species,r.atoms),
-            method:r.phaseData?.method,units:r.unitStyle,pair:r.pair,dimension:r.dimension,
-            normalization:r.normalization,ensemble:r.ensemble,timestep:r.timestep,version:r.version};
+            version:r.version,normalization:r.normalization,cutoff:r.cutoff,relativeCutoff:r.relativeCutoff,
+            ...reportedSettings(r)};
         for(const [name,value] of Object.entries(conditions)){
             if(value==null)continue;
             if(!settings.has(name))settings.set(name,value);

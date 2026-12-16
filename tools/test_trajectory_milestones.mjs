@@ -93,3 +93,53 @@ test('reject missing conversion, unsupported clock, resets, excess reads; cancel
   const pending=observedTimeline({read:()=>new Promise(()=>{}),count:2,signal:c.signal});
   c.abort();await assert.rejects(pending,{name:'AbortError'});
 });
+
+test('decimal sampling gaps at a shifted clock origin are not breaks; true gaps still split',async()=>{
+  const read=(times,i)=>frame([0,i<2?3:1],1001+i,times[i]);
+  const settings={...opts,end:3,clock:'source',ids:['1','2'],kind:'distance',near:1.25,far:1.55,dwell:.1,maxGap:.1};
+  const times=[100.1,100.2,100.3,100.4];
+  for(const options of [settings,{...settings,clock:'step',dt:.1}]) {
+    const result=await trajectoryEvents(i=>read(times,i),options);
+    assert.deepEqual(result.rows.map(r=>r.segment),[1,1,1,1]);
+    assert.deepEqual(result.events.map(e=>[e.start.index,e.confirmed.index]),[[2,3]]);
+  }
+  const gap=await trajectoryEvents(i=>read([100.1,100.2,100.30000000001,100.4],i),settings);
+  assert.deepEqual(gap.rows.map(r=>r.segment),[1,1,2,2]);
+  assert.equal(gap.events.length,0);
+});
+
+test('elapsed pairing preserves decimal times and step durations without rounding mismatches into place',async()=>{
+  const cp=times=>{
+    const xyz=parseStructure(times.map((t,i)=>'1\ni = '+(i+1001)+', time = '+t+', E = -1\nHe '+i+' 0 0\n').join(''),'xyz');
+    return times.map((_,i)=>xyz.getFrame(i));
+  };
+  const a=cp([100.1,100.2,100.3,100.4]),b=cp([0,.1,.2,.3]);
+  const reference=await run(b,{elapsed:true});
+  for(const options of [{elapsed:true},{clock:'step',dt:.1,elapsed:true}]) {
+    const result=exactTimePairs(await run(a,options),reference);
+    assert.deepEqual(result.pairs.map(p=>[p.a.index,p.b.index]),[[0,0],[1,1],[2,2],[3,3]]);
+    assert.doesNotMatch(physicalTimeDat(result),/unmatched/);
+  }
+  const offset=await run(cp([100.1,100.20000000001,100.3,100.4]),{elapsed:true});
+  assert.deepEqual(exactTimePairs(offset,reference).pairs.map(p=>p.a.index),[0,2,3]);
+  assert.equal(exactTimePairs(await run(a),await run(b)).pairs.length,0);
+});
+
+test('real dump and XYZ parsers: shifted clocks match source coordinates, not step or ordinal, and refuse restarts',async()=>{
+  const dump=(times)=>parseStructure(times.map((t,i)=>(!i?'ITEM: UNITS\nmetal\n':'')+
+    'ITEM: TIME\n'+t+'\nITEM: TIMESTEP\n'+(100*(i+1))+'\nITEM: NUMBER OF ATOMS\n1\nITEM: BOX BOUNDS pp pp pp\n0 100\n0 100\n0 100\n'+
+    'ITEM: ATOMS id element x y z\n1 He '+(i+1)+' 0 0\n').join(''),'lammps-dump');
+  const x=dump([.25,.50,.75,1]),y=dump([.50,.75,1]);
+  const z=parseStructure([500,750,1000].map((t,i)=>'1\ni = '+(100*(i+1))+', time = '+t+', E = -1\nHe '+(i+1)+' 0 0\n').join(''),'xyz');
+  const a=await run([0,1,2,3].map(i=>x.getFrame(i)));
+  for(const b of [y,z]) {
+    const result=exactTimePairs(a,await run([0,1,2].map(i=>b.getFrame(i))));
+    const dat=physicalTimeDat(result).trim().split('\n').slice(2).map(row=>row.split('\t'));
+    assert.equal(dat.length,4);
+    assert.equal(dat[0][9],'unmatched');assert.equal(dat[0][5],'');
+    assert.deepEqual(dat.slice(1).map(row=>[Number(row[2]),Number(row[6]),Number(row[4]),
+      x.getFrame(row[1]-1).atoms[0].position[0],b.getFrame(row[5]-1).atoms[0].position[0]]),
+      [[200,100,500,2,1],[300,200,750,3,2],[400,300,1000,4,3]]);
+  }
+  await assert.rejects(run([0,1,2,0,1,2].map(i=>y.getFrame(i))),/断点/);
+});

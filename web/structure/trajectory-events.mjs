@@ -1,5 +1,5 @@
 import {sub,knownPeriodicAxes,nearestImageSolver} from './visual/bonds.mjs';
-import {trajectoryClock,scanRunBoundaries,reachedDwell} from './trajectory-clock.mjs';
+import {trajectoryClock,scanRunBoundaries,reachedDwell,clockInterval} from './trajectory-clock.mjs';
 import {coordinationImagesWithinSolver,coordinationLimit,coordinationDistanceSolver,insideDistanceBand} from './periodic-distance.mjs';
 import {scanInput} from './trajectory-scan-input.mjs';
 import {periodicAxisGuard,requireIdentityMode} from './trajectory-continuity.mjs';
@@ -142,7 +142,8 @@ export async function trajectoryEvents(read,settings,{signal,onProgress,segments
     const time=clock==='frame' ? index+1 : clock==='step' ? step*dt : clock==='cp2k' && frame.lammps ? undefined : fs;
     if (!finite(time)) throw Error('第 '+(index+1)+' 帧没有所选时间信息。');
     const row={index,step,time,raw,sourceSegment:frame.segmentId??frame.segment};
-    const reset=boundary(row,origin) || (last && maxGap!==undefined && time-last.time>coordinationLimit(maxGap));
+    const gap=last && maxGap!==undefined ? (clock==='step' ? (step-last.step)*dt : clockInterval(last.time,time)) : undefined;
+    const reset=boundary(row,origin) || (gap!==undefined && gap>coordinationLimit(maxGap));
     row.segment=last ? last.segment+(reset ? 1 : 0) : 1;
     if (last && reset) {stable=pending=undefined;row.breakBefore=true;}
     if (cluster) {

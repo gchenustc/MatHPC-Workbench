@@ -13,6 +13,7 @@ export function showRestartChain(doc,rows,key,save){
         labels[key]+' · '+tr('只读预览，不提交作业，也不修改源文件','Read only. No job submission or source edits.'));
     const messages={
         basis:tr('程序、物理量、单位、归一或已知设置不一致或缺失','Incompatible engine, quantity, units, basis or known settings'),
+        atoms:tr('段内原子数变化或所报计数无效','Atom count changed within the run or reported counts are invalid'),
         missing:tr('缺少明确步号或数值','Missing explicit step or value'),
         reset:tr('步号重置、倒退或超出范围','Step reset, reversal or unsafe span'),
         replay:tr('回退或整段重复，不再累计','Reversal or repeated run; not counted'),

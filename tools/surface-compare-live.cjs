@@ -73,6 +73,26 @@ module.exports=async({cdp,wait,pointer,click,button,tab,task,size,settle,languag
     await wait('4 atoms on explicit Apply','document.querySelector(".swb-frame-label")?.textContent.includes("4 个原子")');
     await button('撤销');
     await wait('undo restores 2 atoms','document.querySelector(".swb-frame-label")?.textContent.includes("2 个原子")');
+    // Synthetic near-coplanar sites on both sides of the cell seam. Do
+    // not merge one representative across the seam before choosing a cut.
+    await cdp.eval(`window.openStudio(1,{cell:[[4,0,0],[0,4,0],[0,0,4]],origin:[0,0,0],
+        atoms:[0,.000036,2,3.999964].map((z,i)=>({id:i+1,element:['Si','O','C','H'][i],position:[i/2,0,z]})),
+        units:'angstrom',pbc:[true,true,true],pbcKnown:[true,true,true],explicitIds:true})`);
+    await wait('synthetic four-site seam','document.querySelector(".swb-frame-label")?.textContent.includes("4 个原子")');
+    await tab('编辑');await task('slab');await settle();
+    await set('重复层数（晶面周期）',2);await set('总真空厚度 (Å)',0);
+    await click('.swb-compare-terminations');await settle();
+    await pick('[data-rs=cut-A]','1');
+    const seam=(await rows())[0];
+    assert.deepEqual(seam.slice(0,2),['0.2500045','6']);
+    assert.deepEqual(seam.slice(5),['C × 1','O × 1, Si × 1']);
+    await pointer('.swb-pair-view[open] [data-rs=use-A]');
+    await button('预览 slab');
+    await wait('six actual layers in slab preview','document.querySelector(".swb-slab-profile")?.textContent.includes("6 层")');
+    await button('应用修改');
+    await wait('eight atoms after applying','document.querySelector(".swb-frame-label")?.textContent.includes("8 个原子")');
+    await button('撤销');
+    await wait('undo restores the four sites','document.querySelector(".swb-frame-label")?.textContent.includes("4 个原子")');
     assert.deepEqual(cdp.errors,[]);
-    console.log('PASS synthetic finish camera/pixels, apply, cancel, undo; synthetic two-plane offsets, gaps, exposed faces, apply, undo; zh/en and 390 px.');
+    console.log('PASS synthetic finish camera/pixels, apply, cancel, undo; synthetic two-plane and seam offsets, gaps, exposed faces, apply, undo; zh/en and 390 px.');
 };

@@ -53,6 +53,49 @@ test('conflicting physical times at an otherwise identical shared value block ex
     b.curve.locator.times.set([2,3]);
     assert.equal(restartChain([a,b],'energy').blocked,false);
 });
+test('reported CP2K density cutoffs must agree even with a continuous clock and identical units',async()=>{
+    // Hand fixture: two MD records per file. In the log 160 Ha = 320 Ry.
+    const md=async(start,cut=160,rel=20)=>{
+        const data=Buffer.from(['CP2K| version string: CP2K version 9.1','GLOBAL| Run type MD',
+            'QS| Density cutoff [a.u.]: '+cut,'QS| Relative density cutoff [a.u.]: '+rel,
+            ...[start,start+1].flatMap(n=>[' SCF run converged in 3 steps',
+                ' ENERGY| Total FORCE_EVAL ( QS ) energy [a.u.]: -'+n,
+                ' MD| Step number    '+n,' MD| Time [fs]    '+n,
+                ' MD| Potential energy [hartree]    -'+n,' MD| *******']),
+            ' PROGRAM ENDED AT 12:00',''].join('\n'));
+        const [row]=await summarizeCalculation('CP2K',{size:data.length,read:async(i,n)=>data.subarray(i,i+n),
+            trace:{metric:'energy',segments:[1],chain:true}});
+        return row;
+    };
+    const a=await md(1),b=await md(3),cut=await md(3,240),relative=await md(3,160,30);
+    assert.deepEqual([a.cutoff,cut.cutoff,relative.relativeCutoff],[320,480,60]);
+    assert.equal(restartChain([a,b],'energy').blocked,false);
+    for(const tail of [cut,relative]){
+        const plan=restartChain([a,tail],'energy');
+        assert.deepEqual(plan.segments[1].issues,['basis']);
+        assert.throws(()=>chainDat(plan,true));
+    }
+});
+test('a changing or ambiguous Atoms column cannot be silently treated as absent',async()=>{
+    const [a,b]=await log([...part([0,10]),...part([10,20])]);
+    assert.equal(restartChain([a,b],'energy').blocked,false);
+    for(const [header,counts] of [['Atoms',['2','3']],['Atoms',['2','NaN']],['Atoms Atoms',['2 2','2 3']]]){
+        const [r]=await log(['run 10','Step '+header+' PotEng','10 '+counts[0]+' -4','20 '+counts[1]+' -3']);
+        const plan=restartChain([a,r],'energy');
+        assert.ok(plan.segments[1].issues.includes('atoms'));
+        assert.throws(()=>chainDat(plan,true));
+    }
+});
+test('explicit LAMMPS clocks cannot fall back to step-only stitching when all times are unusable',async()=>{
+    for(const [header,time] of [['Time','NaN'],['Time Time','0 0']]){
+        const rows=await log([0,2].flatMap(n=>['run 1','Step '+header+' PotEng',
+            n+' '+time+' -4',(n+1)+' '+time+' -5','Loop time of 1 on 1 procs for 1 steps with 2 atoms']));
+        const plan=restartChain(rows,'energy');
+        assert.equal(plan.segments.length,2);
+        assert.ok(plan.segments.every(s=>s.issues.includes('time')));
+        assert.throws(()=>chainDat(plan,true));
+    }
+});
 test('same volume does not establish shape; threshold and unit comparisons precede sorting',async()=>{
     const a={engine:'VASP',mode:'relaxation',segment:1,metrics:{energy:{quantity:'TOTEN',unit:'eV',value:0}},
         phaseData:{volume:8,ediff:1e-6},nelm:60,ediffg:-.01,optimization:'converged',scf:'converged',

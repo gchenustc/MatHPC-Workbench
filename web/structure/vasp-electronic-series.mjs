@@ -78,7 +78,7 @@ export function buildDosSeries(datasets,definitions,{basis='cell',mirror=true,ca
                 const spin=data.spin===2 ? (s ? 'down' : 'up') : 'total';
                 if (definition.spin!=='all' && definition.spin!==spin) continue;
                 series.push({source:path,label:[name,filter,spin==='up'?'↑':spin==='down'?'↓':''].filter(Boolean).join(' '),
-                    energy:data.energy,values:channel,sign:spin==='down' && mirror && kind!=='integral' ? -1 : 1,spin,
+                    energy:data.energy,fermi:data.fermi,values:channel,sign:spin==='down' && mirror && kind!=='integral' ? -1 : 1,spin,
                     color:definition.color,kind,filter,divisor,unit,basis});
             }
             if (dataset.settings?.mode===0) notes.push(basename(path)+' 来自分子动力学，可能包含按运行设置平均的 DOS。');

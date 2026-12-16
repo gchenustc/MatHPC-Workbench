@@ -1565,21 +1565,48 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     } catch(error) {message(errorText(error),true);}
   }
   const exportSource=el('p','swb-hint swb-export-source');exportSource.setAttribute('role','status');
-  const cp2kBuilderButton=button('生成 CP2K 输入',()=>void showCp2kBuilder());
-  let vaspProject;
-  const vaspButton=button('生成 VASP 输入',async()=>{
+  // Both export surfaces call the same generator on the current frame.
+  // A transient structure gets only the archive function provided by the shell.
+  const inputApi=source.researchApi;
+  const canGenerate=engine=>engine==='cp2k' ? typeof onExport==='function' : typeof inputApi?.archive==='function';
+  const guardInput=frame=>!disposed && frame?.atoms?.length && !loading && !editReview && frame===active();
+  const inputLabels={cp2k:'生成 CP2K 输入',vasp:'生成 VASP 输入',lammps:'生成 LAMMPS 输入'};
+  function inputButtons() {
+    return Object.fromEntries(Object.entries(inputLabels).map(([engine,label])=>{
+      const control=button(label,()=>void (engine==='cp2k' ? showCp2kBuilder() : showFrameInput(engine)));
+      control.hidden=!canGenerate(engine);
+      control.dataset.engine=engine;
+      control.setAttribute('aria-haspopup','dialog');
+      return [engine,control];
+    }));
+  }
+  const currentInputButtons=inputButtons(),calculationInputButtons=inputButtons();
+  const calculationActions=el('div','swb-toolbar');
+  calculationActions.append(...Object.values(calculationInputButtons));
+  const calculationHint='使用当前帧或编辑副本生成输入。生成器不会修改源结构或提交作业。';
+  const calculationCard=toolCard('计算输入',[el('p','swb-hint',calculationHint),calculationActions]);
+  calculationCard.hidden=Object.values(calculationInputButtons).every(node=>node.hidden);
+  help.add(calculationCard.firstElementChild,calculationHint);
+  let calculationRequest=0,closeCalculationInput;
+  async function showFrameInput(engine) {
     const frame=active();
-    if(!frame || loading || editReview || !source.researchApi?.archive)return;
+    if (!guardInput(frame) || !canGenerate(engine)) return;
     stopPlayback();
-    try{
-      const {showVaspProject}=await import('./vasp-project-view.mjs');
-      if(disposed || frame!==active())return;
-      vaspProject?.close();
-      vaspProject=showVaspProject({doc,frame,basis:latticeConstraints?'lattice':'cartesian',
-        api:source.researchApi,precision:exportPrecision.valueAsNumber,source:path.split('/').at(-1)});
-    }catch(e){if(!disposed)message(errorText(e),true);}
-  });
-  vaspButton.hidden=!source.researchApi?.archive;
+    const request=++calculationRequest;
+    try {
+      const show=engine==='vasp' ? (await import('./vasp-project-view.mjs')).showVaspProject :
+        (await import('./lammps-project-view.mjs')).showLammpsProject;
+      if (request!==calculationRequest || !guardInput(frame)) return;
+      closeCalculationInput?.();
+      const dialog=show({doc,frame,basis:latticeConstraints ? 'lattice' : 'cartesian',
+        api:inputApi,precision:exportPrecision.valueAsNumber,source:path.split('/').at(-1),
+        allowPotentialRead:!initialDraft});
+      closeCalculationInput=()=>dialog.close();
+    } catch(error) {
+      if (request===calculationRequest && guardInput(frame))
+        message((engine==='vasp' ? '无法打开 VASP 输入生成器：' : '无法打开 LAMMPS 输入生成器：')+errorText(error),true);
+    }
+  }
   const campaignButton=button('批量计算与收敛测试',()=>{
     const frame=active();
     if(!frame || editReview || loading || !onCampaign)return;
@@ -1588,7 +1615,6 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       settings:source.cp2kSettings,variant:()=>({frame,label:path.split('/').at(-1)})});
   });
   campaignButton.hidden=!onCampaign;
-  let closeCp2kBuilder;
   let closeCp2kProject;
   const projectPath=input('text',{placeholder:'相对路径或服务器绝对路径',value:cp2k?.inputPath ?? ''});
   const updateProject=button('编辑 CP2K 项目',()=>void showCp2kProject());
@@ -1627,7 +1653,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   }, 'swb-primary'), button('取消导出', clearReview));
   review.append(el('p','','核对本次导出能保存的内容。确认后才会写出文件。'),reviewFields,reviewWarnings,reviewButtons);
   exportPanel.append(exportSource,exportRow,cp2kExportFields,exportActions,review,exportCheck,
-    cp2kBuilderButton,vaspButton,campaignButton,...(cp2k?.openProject ? [cp2kProjectRow] : []));
+    ...Object.values(currentInputButtons),campaignButton,...(cp2k?.openProject ? [cp2kProjectRow] : []));
   projectPath.addEventListener('input',()=>{updateProject.disabled=loading || !active() || Boolean(editReview) || !projectPath.value.trim();});
   const atomCard = toolCard('原子',[atomsPanel],true);
   const cellCard = toolCard('晶胞',[cellPanel]);
@@ -1979,7 +2005,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     ['atoms',atomTablePage],
     ['edit',editTools],
     ['analysis',toolGroup('分析',false,analysisOverview,...analysisGroups)],
-    ['export',toolGroup('导出',false,imageExportPanel,moviePanel,exportCard,preflight.panel,batchPanel)]
+    ['export',toolGroup('导出',false,imageExportPanel,moviePanel,exportCard,calculationCard,preflight.panel,batchPanel)]
   ];
   const toolPages=toolPageEntries.map(([,pane])=>pane);
   inspector.append(...toolPages);
@@ -2034,7 +2060,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         ['rdf','RDF 与配位统计',rdf.panel],['hbond','氢键分析',hydrogen.panel],
         ['electronic','电子结构结果',electronic.panel],['spectra','成键、能带与热力学',spectraPanel],
         ['density','差分电荷密度',densityPanel],['compare','并排或叠加对比',comparison.panel]],
-      export:[['frame','当前帧',exportCard],['preflight','导出前体检',preflight.panel],['image','结构图片',imageExportPanel],['movie','动画',moviePanel],['batch','批量导出',batchPanel]]
+      export:[['frame','当前帧',exportCard],['calculation','计算输入',calculationCard],['preflight','导出前体检',preflight.panel],['image','结构图片',imageExportPanel],['movie','动画',moviePanel],['batch','批量导出',batchPanel]]
     }});
   const entryGuidance=mountWorkbenchEntries({el,button,help,overview:analysisOverview,atomCard,exportCard,reveal:revealInspector,
     panels:{coordination:coordinationPanel,selection:selectionTools.panel,'powder-xrd':xrd.panel,paths:paths.panel,
@@ -2161,6 +2187,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     neighbors:{label:'配位分析',hint:'查看中心原子的邻居、距离与配位多面体。',keywords:'多面体 polyhedra neighbors neighbours',target:coordinationPanel},
     changes:{label:'结构差异报告',hint:'核对工作副本中的原子、约束和晶胞变化。',action:showChanges,disabled:()=>!editable() || Boolean(editReview)},
     metadata:{label:'LAMMPS 补充信息',hint:'设置单位、元素和原子类型映射。',target:lammpsCard},
+    calculation:{label:'计算输入',hint:calculationHint,keywords:'CP2K INP VASP INCAR POSCAR KPOINTS LAMMPS data input',
+      target:calculationCard,disabled:()=>!guardInput(active())},
     frame:{label:'导出当前帧',hint:'选择结构格式，检查导出精度、约束和原子属性。',keywords:'CP2K VASP POSCAR XYZ CIF PDB LAMMPS',target:exportCard},
     modeling:{label:'晶面建模与矩阵超胞',short:'晶面建模',hint:'按晶面切 slab、设置真空和终止层，或做非对角扩胞。',keywords:'比较终止面 暴露元素 compare terminations vacuum exposed elements',target:modeling.panel},
     ...(doping && {doping:{label:'替位掺杂',hint:'替换画布选中的原子，或生成、预览和导出多种掺杂分布。',keywords:'掺杂 替换 dopant substitution',target:doping.panel}}),
@@ -2217,7 +2245,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         ...(spectraPanel?[features.spectra]:[]),...(densityPanel?[features.density]:[]),...(lammpsProperties ? [features.lammpsProperties] : []),
         ...(isTrajectory ? [features.paths,features.events,features.shell,features.msd] : []),features.hydrogen,features.electronic,features.compare,features.rdf]],
       ['编辑、导出与恢复',[features.atoms,features.rigid,features.constraints,features.cell,...(doping ? [features.doping] : []),features.modeling,features.adsorption,features.interfaceMatch,features.defects,features.recipes,features.waterLayer,...(onNebBuilder?[features.vaspNeb]:[]),...(onVaspThermal?[features.vaspThermal]:[]),
-        ...(lammpsCard.hidden ? [] : [features.metadata]),features.changes,features.frame,features.preflight,...(batchPanel.hidden ? [] : [features.batch]),features.image,features.movie,features.sessions,features.tasks]]]});
+        ...(lammpsCard.hidden ? [] : [features.metadata]),features.changes,features.frame,features.calculation,features.preflight,...(batchPanel.hidden ? [] : [features.batch]),features.image,features.movie,features.sessions,features.tasks]]]});
   featureGuide.append(findTools);
   const editBox = section('预览结构修改');
   editBox.classList.add('swb-edit-review'); editBox.hidden = true;
@@ -2899,8 +2927,10 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       `${active().atoms.length} 个原子`,expansion()?.bounds.map(([lo,hi])=>hi-lo).join(' × ')].filter(Boolean).join(' · ') : '';
     exportFormat.disabled = destination.disabled = exportPrecision.disabled = exporting || Boolean(batchJob) || batchWriting;
     cp2kExportFields.hidden=exportFormat.value!=='cp2k';
-    cp2kBuilderButton.disabled=loading || !active() || Boolean(editReview) || typeof onExport!=='function';
-    vaspButton.disabled=cp2kBuilderButton.disabled;
+    for (const group of [currentInputButtons,calculationInputButtons]) {
+      for (const [engine,control] of Object.entries(group))
+        control.disabled=!canGenerate(engine) || !guardInput(active());
+    }
     campaignButton.disabled=loading || !active() || Boolean(editReview);
     compareDraftButton.disabled=!editable() || Boolean(editReview);
     rigid.update();
@@ -4142,7 +4172,8 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     const en=(win.rdtLocale?.language || doc.documentElement.lang || '').startsWith('en');
     const hint=(zh,english)=>message(en ? english : zh);
     if (editReview) return hint('请先应用或取消当前预览，再打开工具。','Apply or cancel the current preview before opening a tool.');
-    const controls={manageSessions,vaspButton,cp2kBuilderButton,campaignButton};
+    const controls={manageSessions,campaignButton,vaspButton:calculationInputButtons.vasp,
+      cp2kBuilderButton:calculationInputButtons.cp2k,lammpsButton:calculationInputButtons.lammps};
     const target=controls[key] || features[key]?.target;
     const shown=revealWorkbenchPanel(target,target===manageSessions ? null : revealInspector);
     if (id==='per-atom' && !shown)
@@ -5123,13 +5154,14 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   }
   async function showCp2kBuilder(run) {
     const frame=active();
-    if (!frame || loading || editReview || typeof onExport!=='function') return;
+    if (!guardInput(frame) || !canGenerate('cp2k')) return;
     stopPlayback();
+    const request=++calculationRequest;
     try {
       const {openCp2kBuilder}=await import('./cp2k-builder-view.mjs');
-      if (disposed || frame!==active()) return;
-      closeCp2kBuilder?.();
-      closeCp2kBuilder=openCp2kBuilder({parent:root,onCampaign,frame,sourceName:path.split('/').at(-1).replace(/\.[^.]+$/,''),
+      if (request!==calculationRequest || !guardInput(frame)) return;
+      closeCalculationInput?.();
+      closeCalculationInput=openCp2kBuilder({parent:root,onCampaign,frame,sourceName:path.split('/').at(-1).replace(/\.[^.]+$/,''),
         constraintBasis:latticeConstraints ? 'lattice' : 'cartesian',settings:source.cp2kSettings,
         ...cp2k,...(run && {next:{run}}),save:data=>onExport({...data,extension:'.inp'}),
         openTemplate:cp2k?.openProject && (async (current,parent)=>{
@@ -5142,7 +5174,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         }),
         openAdvanced:cp2k?.openProject && ((generated,parent)=>cp2k.openProject({parent,name:generated.name,
           text:generated.text,structure:{...cp2kStructureContext(frame),frame:generated.frame,baseline:generated.frame}}))});
-    } catch(error) {if (!disposed) message('无法打开 CP2K 输入生成器：'+errorText(error),true);}
+    } catch(error) {
+      if (request===calculationRequest && guardInput(frame)) message('无法打开 CP2K 输入生成器：'+errorText(error),true);
+    }
   }
   function prepareExport(frame = active(), suffix) {
     if (loading || exporting || editReview || !active() || typeof onExport !== 'function') return;
@@ -5581,8 +5615,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     layoutObserver?.disconnect();
     win.removeEventListener('resize',resizeCanvasToWindow);
     compactCanvasTools.removeEventListener('change',renderCanvasTools);
-    closeCp2kBuilder?.();
-    vaspProject?.close();
+    closeCalculationInput?.();
     closeCp2kProject?.();
     if (disposed) return;
     disposed = true; frameRequest++; clearScrub();

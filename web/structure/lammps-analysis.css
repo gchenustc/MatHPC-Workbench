@@ -76,3 +76,33 @@
     .la-nav h3 { flex-basis: 100%; }
     .la-card { padding: 12px; }
 }
+
+.la-pressure {padding:14px; container:pressure-check / inline-size}
+.la-pressure .la-field {display:flex; align-items:center; gap:6px; flex-wrap:wrap}
+.la-pressure-empty[open] > summary {margin-bottom:10px}
+.la-pressure-coverage {grid-template-columns:repeat(7,minmax(0,1fr))}
+@container pressure-check (width < 44rem) {
+    .la-pressure-coverage {grid-template-columns:repeat(3,minmax(0,1fr))}
+    .la-pressure-coverage [data-la=pressure-coverage-press] {
+        grid-column:1/-1; display:flex; flex-wrap:wrap; gap:4px 9px; align-items:baseline;
+    }
+}
+.la-pressure-coverage .output-check-item {padding:6px 8px; font-size:.8rem}
+.la-pressure-point {grid-template-columns:repeat(4,minmax(0,1fr))}
+.la-pressure-point .output-check-item {background:var(--bg); border-inline-start:2px solid var(--la-accent)}
+.la-principal-head {margin-top:3px; padding-top:11px; border-top:1px solid var(--la-line)}
+.la-pressure .output-check-metrics .output-check-item:last-child {
+    background:var(--bg); border-inline-start:2px solid var(--la-accent)
+}
+.la-pressure-details > summary {font-size:.81rem; color:var(--la-muted); cursor:pointer}
+.la-pressure-details[open] > :not(summary) {margin-top:8px}
+.la-pressure .output-check-note:empty {display:none}
+.la-pressure :is([data-la=pressure-export],[data-la=principal-export]) {margin-inline-start:auto}
+@container lammps-analysis (width < 810px) {
+    .la-pressure-point {grid-template-columns:repeat(2,minmax(0,1fr))}
+    .la-pressure :is([data-la=pressure-export],[data-la=principal-export]) {margin-inline-start:0}
+}
+@container lammps-analysis (width < 480px) {
+    .la-pressure {padding:10px}
+    .la-pressure .output-check-actions > button {flex:1 1 100%}
+}

@@ -1,0 +1,400 @@
+import {strict as assert} from 'node:assert';
+import {test} from 'node:test';
+import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {spawnSync} from 'node:child_process';
+import {buildLammpsProject as build,lammpsDefaults,lammpsJobs,lammpsTypeHints} from '../web/structure/lammps-project.mjs';
+import {parseLammpsThermo} from '../web/structure/lammps-thermo.mjs';
+import {parseLammps} from '../web/structure/md.mjs';
+import {lammpsCompanionEvidence} from '../web/structure/lammps-context.mjs';
+
+function sample(units='lj',element='Ar',mass=1){
+    const f={sourceUnits:units,units:units==='lj'?'native':'angstrom',pbc:[true,true,true],
+        cell:[[10,0,0],[0,10,0],[0,0,10]],atoms:[]};
+    for(let i=0;i<8;i++)f.atoms.push({id:i+1,element,mass,position:[1,2,4].map(mask=>2+(i&mask?1.35:0))});
+    return f;
+}
+function molecule(){
+    const f=sample('real','C',12.011);
+    f.lammpsBonds=[{id:1,type:1,a:1,b:2}];f.lammpsBondTypes=1;
+    f.atoms.forEach((a,i)=>{a.moleculeId=i<2?1:i+1;a.charge=i<2?i-.5:0;});
+    return f;
+}
+const target={version:'22 Jul 2025 - Update 4',packages:'MANYBODY, MOLECULE'};
+const lj={units:'lj',...target};
+const harmonic={...target,units:'real',pair:'lj/cut/coul/cut',bond:'harmonic',epsilon:.02,sigma:1};
+const potentials=[
+    ['eam/alloy','Cu_zhou.eam.alloy','Cu',63.546],
+    ['tersoff','Si.tersoff','Si',28.085],
+    ['sw','Si.sw','Si',28.085],
+];
+function manyBodyCase([pair,potential,element,mass]){
+    const f=sample('metal',element,mass);
+    f.atoms.forEach(a=>a.position=a.position.map(x=>x*1.7));
+    return [f,{...target,pair,potential,elements:element}];
+}
+const issue=key=>e=>e.code===key&&e.issue===key&&!!e.zh&&!!e.en&&!!e.subject;
+const read=text=>parseLammps(text,'lammps-data').getFrame(0);
+
+test('model defaults have correct units; the renderer is deterministic and never mutates the frame',()=>{
+    for(const [units,dt] of [['metal',.001],['real',1],['lj',.005]]){
+        const c=lammpsDefaults('npt',units);
+        assert.equal(c.dt,dt);assert.equal(c.tdamp,100*dt);assert.equal(c.pdamp,1000*dt);
+    }
+    const frame=sample(),original=structuredClone(frame);
+    const p=build(frame,lj);
+    assert.deepEqual(build(frame,lj),p);
+    assert.deepEqual(frame,original);
+    assert.deepEqual(p.files.map(x=>x.name),['in.workbench','structure.data','CHECKLIST.txt']);
+    assert.equal(p.minimumVersion,'');
+    assert.equal(p.files[0].text,p.script);assert.equal(p.files[1].text,p.data);
+    assert.match(p.script,/units lj\nboundary p p p\natom_style atomic\npair_style lj\/cut 2.5\nread_data structure\.data\npair_coeff \* \* 1 1/);
+    assert.doesNotMatch(p.script,/Atoms #|Masses|create_atoms|create_box|lattice|^velocity /m);
+    assert.match(p.script,/minimize 0.000001 1e-8 1000 10000/);
+    assert.deepEqual(read(p.data).atoms,original.atoms.map(a=>({...a,type:1})));
+    assert.deepEqual(lammpsCompanionEvidence(p.script,'structure.data','lammps-data').units,['lj']);
+});
+
+test('run 0 uses no integrator; dynamics use one fix, one initialization and the correct thermostat',()=>{
+    const frame=sample();
+    assert.deepEqual(lammpsJobs,['minimize','nve','nvt','npt','run0']);
+    const probe=build(frame,{...lj,job:'run0'}).script;
+    assert.match(probe,/\nrun 0\n$/);assert.doesNotMatch(probe,/^fix |^velocity /m);
+    for(const job of ['nve','nvt','npt']){
+        const s=build(frame,{...lj,job,dump:50,steps:500,pressure:-.25,endTemperature:1.25}).script;
+        assert.equal(s.match(/^fix /gm)?.length,1);
+        assert.equal(s.match(/^velocity /gm)?.length,1);
+        assert.ok(s.includes('fix integrate all '+job));
+        assert.match(s,/^dump traj all custom 50 trajectory\.lammpstrj/m);
+        assert.match(s,/run 500\n$/);
+        if(job!=='nve')assert.match(s,/temp 1 1.25 0.5/);
+        if(job==='npt')assert.match(s,/iso -0.25 -0.25 5/);
+    }
+});
+
+test('checkpoint workflow restores state, never embeds a binary or reinitializes temperatures',()=>{
+    const p=build(sample(),{...lj,job:'npt',restart:100,dump:20,endTemperature:1.2});
+    assert.match(p.script,/restart 100 restart.step\.\*\nrun 1000\nwrite_restart restart.final/);
+    const next=p.files.find(f=>f.name==='in.continue').text;
+    assert.match(next,/read_restart restart\.final/);
+    assert.doesNotMatch(next,/velocity |read_data |^units |^atom_style /m);
+    assert.match(next,/fix integrate all npt temp 1.2 1.2 0.5 iso 1 1 5/);
+    assert.match(next,/trajectory\.continue\.lammpstrj/);
+    assert.equal(p.files.some(f=>f.name.startsWith('restart.')),false);
+});
+
+test('complete Velocities are kept, explicit creation omits the old section, partial sets block',()=>{
+    const f=sample();
+    f.atoms[0].velocity=[1,0,0];
+    const md={...lj,job:'nvt'};
+    assert.throws(()=>build(f,md),issue('velocity'));
+    assert.throws(()=>build(sample(),{...md,velocity:'keep'}),issue('velocity'));
+    f.atoms.forEach((a,i)=>a.velocity=[i-.5,0,0]);
+    const keep=build(f,md);
+    assert.match(keep.data,/Velocities/);assert.doesNotMatch(keep.script,/^velocity /m);
+    const fresh=build(f,{...md,velocity:'create'});
+    assert.doesNotMatch(fresh.data,/Velocities/);assert.match(fresh.script,/^velocity /m);
+    const physical=sample('metal');physical.atoms.forEach(a=>a.velocity=[1,2,3]);
+    assert.throws(()=>build(physical,{job:'nve',units:'real'}),issue('velocityUnits'));
+    f.atoms[0].id=100;
+    assert.match(build(f,{...md,velocity:'create'}).script,/loop geom/);
+    f.atoms.length=1;
+    assert.throws(()=>build(f,{...md,velocity:'create'}),issue('velocityAtoms'));
+});
+
+test('missing and inconsistent masses block; suggestions are explicit and ordered by numeric type',()=>{
+    const f=sample('metal','Si',28.085);
+    f.atoms.forEach((a,i)=>{a.type=i%2?1:2;a.element=i%2?'O':'Si';delete a.mass;});
+    assert.throws(()=>build(f),issue('masses'));
+    const hints=lammpsTypeHints(f);
+    assert.equal(hints.elements,'O Si');assert.equal(hints.masses,'15.999 28.085');
+    assert.match(build(f,{masses:hints.masses}).data,/1 15.999 # O\n2 28.085 # Si/);
+    assert.throws(()=>build(f,{masses:'1'}),issue('massCount'));
+    assert.throws(()=>build(f,{masses:'1 0'}),issue('number'));
+    f.atoms[0].mass=20;f.atoms[2].mass=22;
+    assert.throws(()=>build(f),issue('atomData'));
+    assert.throws(()=>build({...f,atoms:[{...f.atoms[0],type:2}]}),issue('typeGap'));
+    assert.equal(lammpsTypeHints(sample('metal'),'lj').masses,'1');
+});
+
+test('preserve physical coordinates, restore native LJ scale, do not silently relabel native units',()=>{
+    const f=sample('lj'); f.units='angstrom'; f.lammpsLengthScale=2; f.lammpsExportScale=1;
+    assert.equal(read(build(f,lj).data).cell[0][0],5);
+    assert.throws(()=>build(f),issue('masses'));
+    assert.notEqual(lammpsTypeHints(f,'metal').masses,'1');
+    f.atoms.forEach(a=>a.charge=.1);
+    assert.throws(()=>build(f,{pair:'lj/cut/coul/cut',masses:39.948}),issue('chargeUnits'));
+    const m=sample('metal');m.lammpsLengthScale=10;m.lammpsExportScale=10;
+    assert.equal(read(build(m).data).cell[0][0],10);
+    assert.throws(()=>build(sample('lj'),{units:'metal'}),issue('units'));
+    assert.ok(build(m,{units:'lj',masses:1}).warnings.some(w=>w.code==='reduced'));
+});
+
+test('handle labels and general triclinic builds by release date, not lexicographic or floating version',()=>{
+    const f=sample();f.atoms.forEach(a=>a.type='argon');
+    assert.throws(()=>build(f,{...lj,version:'2022-09-14'}),issue('versionGate'));
+    assert.match(build(f,{...lj,version:'15Sep2022'}).data,/Atom Type Labels/);
+    assert.equal(build(f,lj).minimumVersion,'15Sep2022');
+    f.cell=[[0,10,0],[-10,0,0],[0,0,10]];
+    assert.throws(()=>build(f,{...lj,version:'16 Apr 2024'}),issue('versionGate'));
+    assert.match(build(f,{...lj,version:'17Apr2024'}).data,/abc origin/);
+    assert.equal(build(f,lj).minimumVersion,'17Apr2024');
+    assert.ok(build(f,{...lj,version:''}).warnings.find(w=>w.code==='unknownVersion').en.includes('17Apr2024'));
+    for(const version of ['31Feb2025','32Jan2020','2025-13-01','1May2025; run 10','2025-00-11','1Xxx2020'])
+        assert.throws(()=>build(f,{...lj,version}),issue('version'));
+});
+
+// Hand-checkable synthetic data: side length 10, all sites strictly inside
+// unless a test explicitly puts one on or beyond a periodic face.
+function flagged(){
+    const f=sample();
+    for(const atom of f.atoms)atom.imageFlags=[0,0,0];
+    return f;
+}
+test('image flags: both signed limits on every axis, a single build warning, no clipping or mutation',()=>{
+    for(const axis of [0,1,2]){
+        for(const value of [-1048577,-1048576,-513,-512,511,512,1048575,1048576]){
+            const f=flagged(),atom=f.atoms.at(-1);
+            atom.imageFlags[axis]=value;
+            const before=structuredClone(f);
+            if(value===-1048577||value===1048576){
+                assert.throws(()=>build(f,lj),e=>issue('imageRange')(e)&&
+                    [e.zh,e.en].every(text=>/BIGBIG.*-1048576.*1048575/.test(text)));
+            }else{
+                const p=build(f,lj),big=value!==-512&&value!==511;
+                assert.equal(p.warnings.some(w=>w.code==='imageBigBig'),big);
+                assert.deepEqual(read(p.data).atoms.at(-1).imageFlags,atom.imageFlags);
+            }
+            assert.deepEqual(f,before);
+        }
+    }
+    const f=flagged();
+    f.atoms[0].imageFlags=[-1048576,512,-513];f.atoms[1].imageFlags=[0,0,1048575];
+    const p=build(f,lj),warnings=p.warnings.filter(w=>w.code==='imageBigBig');
+    assert.equal(warnings.length,1);
+    for(const text of [warnings[0].zh,warnings[0].en])assert.match(text,/SMALLBIG.*-512.*511.*BIGBIG/);
+    assert.ok(p.files.find(f=>f.name==='CHECKLIST.txt').text.includes(warnings[0].en));
+    assert.deepEqual(p.requiredPackages,[]); // BIGBIG is a build option, not a package.
+    assert.throws(()=>build(f,{...lj,boundary:'p f p'}),issue('imageBoundary'));
+    delete f.atoms[0].imageFlags;
+    assert.throws(()=>build(f,lj),issue('images'));
+});
+
+test('read_data remapping can overflow even when the literal image flag fits',()=>{
+    for(const [x,flag] of [[10,511],[-1,-512],[10,1048575],[-1,-1048576],[10,-1048577],[-1,1048576]]){
+        const f=flagged();
+        f.atoms[0].position[0]=x;f.atoms[0].imageFlags[0]=flag;
+        if(flag===511||flag===-512)assert.ok(build(f,lj).warnings.some(w=>w.code==='imageBigBig'));
+        else assert.throws(()=>build(f,lj),issue('imageRange'));
+    }
+    const f=sample();
+    f.atoms[0].position[2]=10485760; // omitted image flags start at zero
+    assert.throws(()=>build(f,lj),issue('imageRange'));
+    const g=flagged();
+    g.origin=[-10,0,0];g.cell[1][0]=2;
+    g.atoms[0].position=[.5,5,2];g.atoms[0].imageFlags=[1048575,0,0];
+    assert.ok(build(g,lj)); // fractional x = 0.95
+    g.atoms[0].position[0]=1.5; // fractional x = 1.05
+    assert.throws(()=>build(g,lj),issue('imageRange'));
+});
+
+test('NPT requires three periodic axes; validate coordinates, cell and partial occupancies',()=>{
+    const f=sample();
+    for(const boundary of ['p p f','m p p','s p p'])assert.throws(()=>build(f,{...lj,job:'npt',boundary}),issue('nptBoundary'));
+    assert.throws(()=>build(f,{...lj,boundary:'p x p'}),issue('boundary'));
+    f.atoms[0].position[2]=-1;
+    assert.throws(()=>build(f,{...lj,boundary:'p p f'}),issue('outside'));
+    f.atoms[0].occupancy=.5;assert.throws(()=>build(f,lj),issue('data'));
+    delete f.atoms[0].occupancy;
+    f.cell[2]=[0,0,0];assert.throws(()=>build(f,lj),issue('data'));
+    f.cell=null;assert.throws(()=>build(f,lj),issue('cell'));
+});
+
+test('bonded charged topology is distinct from a truncated Coulomb pair model; neither is inferred',()=>{
+    const empty=build({...sample(),lammpsBonds:[],pdbBonds:[[1,2]]},lj);
+    assert.doesNotMatch(empty.data,/bond types/);
+    assert.ok(empty.warnings.some(w=>w.code==='pdbBonds'));
+    const f=molecule();
+    assert.throws(()=>build(f),issue('bondModel'));
+    const p=build(f,harmonic);
+    assert.deepEqual(p.requiredPackages,['MOLECULE']);assert.equal(p.style,'full');
+    assert.match(p.script,/bond_style harmonic\npair_style lj\/cut\/coul\/cut 2.5\nread_data structure.data\nbond_coeff 1 100 1/);
+    assert.deepEqual(read(p.data).lammpsBonds,f.lammpsBonds);
+    assert.throws(()=>build(f,{...harmonic,packages:'none'}),issue('missingPackage'));
+    assert.throws(()=>build(sample('real'),{...harmonic,bond:'none'}),issue('charge'));
+    assert.throws(()=>build(sample('real'),harmonic),issue('missingBonds'));
+    assert.throws(()=>build(f,{...harmonic,pair:'tersoff'}),issue('bondModel'));
+    assert.throws(()=>build({...f,lammpsBondTypes:2},harmonic),issue('bondModel'));
+    assert.throws(()=>build({...f,losses:['LAMMPS data sections not modeled: Angles.']},harmonic),issue('topology'));
+    f.atoms.shift();assert.throws(()=>build(f,harmonic),issue('topology'));
+});
+
+test('many-body references are allow-listed basenames, verified type order and independently checked packages',()=>{
+    for(const args of potentials){
+        const [f,c]=manyBodyCase(args);
+        const p=build(f,{...c,job:'nve',restart:10});
+        assert.deepEqual(p.external,[c.potential]);assert.deepEqual(p.requiredPackages,['MANYBODY']);
+        assert.equal(p.files.some(x=>x.name===c.potential),false);
+        for(const script of [p.script,p.files.find(x=>x.name==='in.continue').text]){
+            assert.ok(script.includes('pair_style '+c.pair));
+            assert.ok(script.includes('pair_coeff * * '+c.potential+' '+c.elements));
+        }
+        assert.throws(()=>build(f,{...c,elements:'O'}),issue('mapping'));
+        assert.throws(()=>build(f,{...c,units:'real'}),issue('potentialUnits'));
+        assert.throws(()=>build(f,{...c,packages:'MOLECULE'}),issue('missingPackage'));
+        assert.ok(build(f,{...c,packages:''}).warnings.some(w=>w.code==='unknownPackages'));
+        const help='Build: private\\path\nInstalled packages:\n\nMOLECULE MANYBODY\nKSPACE\n\nOther settings not for export';
+        assert.equal(build(f,{...c,packages:help}).files.some(x=>x.text.includes('private')),false);
+        assert.throws(()=>build(f,{...c,packages:'Installed packages:\n\nMOLECULE\n\nMANYBODY'}),issue('missingPackage'));
+    }
+});
+
+test('no executable interpolation or user-controlled secondary commands',()=>{
+    const [f,c]=manyBodyCase(potentials[0]);
+    for(const potential of ['../secret','C:\\a','./xx','p#x','a;b','file\nrun 5','x$(1)','x*','a.gz','NUL.dat','STRUCTURE.data','restart.final'])
+        assert.throws(()=>build(f,{...c,potential}),issue('potential'));
+    for(const key of ['cutoff','sigma','epsilon','steps','dump','dt','seed','thermo','temperature','endTemperature','tdamp','pressure','pdamp'])
+        for(const value of ['1; run 0','1\nrun 0','NaN',true,[],Infinity,'1e-900'])
+            assert.throws(()=>build(sample(),{...lj,job:'npt',[key]:value}),issue('number'));
+    assert.throws(()=>build(sample(),{...lj,job:'npt',seed:900000001}),issue('seed'));
+    assert.throws(()=>build(sample(),{...lj,job:'nve',steps:1.25}),issue('number'));
+    assert.throws(()=>build(sample(),{...lj,pair:'lj/cut\nrun 0'}),issue('invalidOption'));
+    assert.throws(()=>build(sample(),{...lj,ftol:0,etol:0}),issue('minTolerance'));
+});
+
+test('legacy fields, runtime files and opt-in columns stay synchronized across a restart',()=>{
+    const opts={...lj,job:'nvt',dump:'7',restart:13,steps:11,thermo:3};
+    const frame=sample(),base=build(frame,opts);
+    const legacyDump='id type x y z ix iy iz vx vy vz',legacyThermo='step temp pe ke etotal press vol';
+    assert.deepEqual(base.outputSchedule,{
+        thermo:3,dump:7,restart:13,thermoColumns:legacyThermo.split(' '),dumpColumns:legacyDump.split(' '),
+        dumpFiles:['trajectory.lammpstrj','trajectory.continue.lammpstrj'],
+        restartFiles:['restart.step.*','restart.final','restart.continued']
+    });
+    assert.ok(base.script.includes('trajectory.lammpstrj '+legacyDump+'\n'));
+    assert.ok(base.script.includes('thermo_style custom '+legacyThermo+'\n'));
+    assert.deepEqual(base.files,build(frame,{...opts,dumpCoords:'wrapped',dumpVelocity:true,dumpForce:false,
+        thermoCell:false,thermoPressureTensor:false}).files);
+    for(const job of ['nve','nvt','npt'])for(const dumpCoords of ['wrapped','unwrapped'])for(let k=0;k<16;k++){
+        const p=build(frame,{...opts,job,dumpCoords,dumpVelocity:!!(k&1),dumpForce:!!(k&2),
+            thermoCell:!!(k&4),thermoPressureTensor:!!(k&8)});
+        const dump='id type '+(dumpCoords==='wrapped'?'x y z ix iy iz':'xu yu zu')+
+            (k&1?' vx vy vz':'')+(k&2?' fx fy fz':'');
+        const thermo=legacyThermo+(k&4?' lx ly lz xy xz yz':'')+(k&8?' pxx pyy pzz pxy pxz pyz':'');
+        assert.equal(p.outputSchedule.dumpColumns.join(' '),dump);
+        assert.equal(p.outputSchedule.thermoColumns.join(' '),thermo);
+        assert.deepEqual(p.files.map(x=>x.name),['in.workbench','structure.data','in.continue','CHECKLIST.txt']);
+        assert.equal(p.data,base.data);
+        for(const [idx,{text}] of p.files.filter(f=>f.name.startsWith('in.')).entries()){
+            assert.deepEqual(text.match(/^(?:thermo|dump|restart|run|write_restart).*$/gm),[
+                'thermo 3','thermo_style custom '+thermo,
+                'dump traj all custom 7 '+p.outputSchedule.dumpFiles[idx]+' '+dump,'dump_modify traj sort id',
+                'restart 13 restart.step.*','run 11','write_restart '+(idx?'restart.continued':'restart.final')
+            ]);
+            assert.equal(text.match(/^velocity /gm)?.length??0,idx?0:1);
+        }
+    }
+});
+
+test('inactive dump settings cannot leak into either script; intervals and active options are validated',()=>{
+    const opts={...lj,job:'nve',dump:0,restart:5,dumpCoords:'stale',dumpVelocity:'stale',dumpForce:true,
+        thermoCell:true,thermoPressureTensor:true};
+    for(const job of ['nve','run0','minimize']){
+        const md=job==='nve',p=build(sample(),{...opts,job,dump:md?'0':7});
+        assert.deepEqual(p.outputSchedule.dumpFiles,[]);
+        assert.deepEqual(p.outputSchedule.dumpColumns,[]);
+        assert.equal(p.outputSchedule.dump,0);
+        assert.equal(p.outputSchedule.restart,md?5:0);
+        assert.equal(p.files.some(f=>f.name==='in.continue'),md);
+        for(const {text} of p.files.filter(f=>f.name.startsWith('in.'))){
+            assert.doesNotMatch(text,/^dump|trajectory\./m);
+            assert.match(text,/vol lx ly lz xy xz yz pxx pyy pzz pxy pxz pyz\n/);
+        }
+    }
+    const active={...lj,job:'nve',dump:1};
+    const p=build(sample(),active);
+    assert.deepEqual(p.outputSchedule.dumpFiles,['trajectory.lammpstrj']);
+    assert.deepEqual(p.outputSchedule.restartFiles,[]);
+    assert.doesNotMatch(p.script,/restart/);
+    for(const key of ['dumpCoords','dumpVelocity','dumpForce','thermoCell','thermoPressureTensor'])
+        for(const value of [null,1,'false','xu yu zu'])
+            assert.throws(()=>build(sample(),{...active,[key]:value}),e=>e.field===key&&issue('invalidOption')(e));
+    for(const key of ['thermo','dump','restart'])
+        for(const value of [-1,1.5,2147483648,'',...(key==='thermo'?[0]:[])])
+            assert.throws(()=>build(sample(),{...active,[key]:value}),e=>e.field===key&&issue('number')(e));
+});
+
+// Synthetic hand checks only. No trajectory or log is claimed to be an engine run.
+test('skew box and signed images: generated dump headers round-trip through the existing trajectory reader',()=>{
+    for(const dumpCoords of ['wrapped','unwrapped']){
+        const f=flagged(),wrapped=dumpCoords==='wrapped';
+        f.pbc[2]=false;f.cell[1][0]=2;f.atoms[0].imageFlags=[1,-1,0];
+        const opts={...lj,job:'nve',boundary:'p p f',dump:7,dumpCoords,dumpForce:true};
+        const p=build(f,opts),columns=p.script.match(/^dump .*?\.lammpstrj (.*)$/m)[1];
+        assert.deepEqual(read(p.data).atoms[0].imageFlags,[1,-1,0]);
+        // Change Lx from 10 to 12. Cart. unwrapping: [2,3,4] + [Lx,0,0] - [2,10,0].
+        const lines=[10,12].flatMap((lx,i)=>['ITEM: TIMESTEP',i*7,'ITEM: NUMBER OF ATOMS',1,
+            'ITEM: BOX BOUNDS xy xz yz pp pp ff','0 '+(lx+2)+' 2','0 10 0','0 10 0',
+            'ITEM: ATOMS '+columns,'1 1 '+(wrapped?'2 3 4 1 -1 0':lx+' -7 4')+' 0.5 0 0 -1 2 3']);
+        const stream=parseLammps(lines.join('\n')+'\n','lammps-dump');
+        for(const i of [0,1]){
+            const frame=stream.getFrame(i),a=frame.atoms[0];
+            assert.deepEqual(frame.pbc,[true,true,false]);
+            assert.equal(frame.coordinateKind,wrapped?'image':'unwrapped');
+            assert.deepEqual(wrapped?a.unwrappedPosition:a.position,[10+2*i,-7,4]);
+            assert.deepEqual(a.velocity,[.5,0,0]);assert.deepEqual(a.force,[-1,2,3]);
+        }
+        f.atoms[0].imageFlags[2]=1;
+        assert.throws(()=>build(f,opts),issue('imageBoundary'));
+    }
+});
+
+test('synthetic variable-cell and pressure-tensor log columns map to existing analysis keys',()=>{
+    const p=build(sample(),{...lj,job:'npt',steps:23,thermo:25,thermoCell:true,thermoPressureTensor:true});
+    const log=[p.script,'Step Temp PotEng KinEng TotEng Press Volume Lx Ly Lz Xy Xz Yz Pxx Pyy Pzz Pxy Pxz Pyz',
+        '0 1 -2 1 -1 2 1000 10 10 10 0 0 0 1 2 3 0 0 0','23 1 -2 1 -1 3 1331 11 11 11 0 0 0 2 3 4 -1 0 1',
+        'Loop time of 1 on 1 procs',''].join('\n');
+    const {segments:[run]}=parseLammpsThermo(log);
+    assert.deepEqual(run.columns.map(c=>c.key),p.outputSchedule.thermoColumns);
+    assert.deepEqual(run.rows.map(r=>r.values[6]),[1000,1331]);
+    assert.deepEqual(run.rows[1].values.slice(-6),[2,3,4,-1,0,1]);
+});
+
+// Optional real engine checks. Supply an absolute path to a trusted local
+// executable. Potential files are resolved by LAMMPS_POTENTIALS, never bundled.
+// No GUI, MPI launcher, scheduler, network or private production data required.
+const executable=process.env.RDT_LMP_EXE;
+function smoke(p){
+    const cwd=mkdtempSync(join(tmpdir(),'mathpc-lmp-'));
+    try{
+        for(const {name,text} of p.files)writeFileSync(join(cwd,name),text);
+        for(const {name} of p.files.filter(f=>f.name.startsWith('in.'))){
+            const result=spawnSync(executable,['-in',name,'-log','none'],{cwd,encoding:'utf8',timeout:30000});
+            assert.equal(result.status,0,[name,result.error,result.stdout,result.stderr].filter(Boolean).join('\n'));
+            assert.match(result.stdout,/Loop time|Minimization stats/);
+        }
+    }finally{rmSync(cwd,{recursive:true,force:true});}
+}
+
+test('optional LAMMPS: run synthetic jobs, checkpoints, sparse IDs, labels, and charged bonds',{skip:!executable},()=>{
+    for(const job of lammpsJobs)smoke(build(sample(),{...lj,job,steps:6,dump:3,restart:3}));
+    smoke(build(sample(),{...lj,job:'npt',steps:7,thermo:3,dump:2,restart:4,dumpCoords:'unwrapped',
+        dumpVelocity:false,dumpForce:true,thermoCell:true,thermoPressureTensor:true}));
+    const sparse=sample();
+    sparse.atoms[0].id=14;
+    sparse.atoms.forEach(a=>a.type='argon');
+    smoke(build(sparse,{...lj,job:'nve',steps:3}));
+    const rotated=sample();
+    rotated.cell=[[0,10,0],[-10,0,0],[0,0,10]];
+    rotated.origin=[10,0,0];
+    smoke(build(rotated,{...lj,job:'run0'}));
+    smoke(build(molecule(),{...harmonic,job:'nvt',dt:.01,steps:4,restart:2}));
+});
+test('optional LAMMPS: stock EAM, Tersoff and SW files, including binary continuation',
+    {skip:!(executable&&process.env.LAMMPS_POTENTIALS)},()=>{
+        for(const args of potentials){
+            const [f,c]=manyBodyCase(args);
+            smoke(build(f,{...c,job:'nve',steps:4,restart:2}));
+        }
+    });

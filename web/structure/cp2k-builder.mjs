@@ -2,7 +2,7 @@ import {cp2kKinds} from './cp2k-basis.mjs';
 import {exportCp2kPair} from './cp2k-input.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
 import {checkedCp2kPath,cp2kCollectiveText} from './cp2k-workflows.mjs';
-import {cp2kMotionOutputs,cp2kMotionPrintKeys,cp2kRestartReview,parseCp2kBandPath} from './cp2k-delivery.mjs';
+import {cp2kMotionOutputs,cp2kMotionPrintKeys,cp2kPrintActive,cp2kPrintLevels,cp2kRestartReview,parseCp2kBandPath} from './cp2k-delivery.mjs';
 import {cross,dot,norm} from './visual/bonds.mjs';
 
 const validToken=/^[\w.+-]+$/;
@@ -68,6 +68,7 @@ export function defaultCp2kOptions(frame,project='structure',previous) {
     optimizer:'BFGS',iterations:100,maxForce:4.5e-4,rmsForce:3e-4,maxDr:.003,rmsDr:.0015,
     steps:1000,timestep:.5,ensemble:'NVT',temperature:300,thermostatTime:100,pressure:1,barostatTime:1000,
     stride:10,printForce:false,printStress:false,printTraj:true,printEnergy:true,printCell:true,
+    trajectoryFormat:'inherit',printVelocity:false,
     printRestart:true,printRestartHistory:false,printIntervals:{printRestart:20,printRestartHistory:100},
     poisson:'AUTO',keepAngles:false,cellConstraint:'NONE',pressureTolerance:100,
     mulliken:false,hirshfeld:false,pdos:false,cube:false,espCube:false,cubeStride:2,
@@ -129,15 +130,14 @@ export function cp2kScalarInUnit(value,unit) {
   return withUnit(value,units,units[normalized])/units[normalized];
 }
 
-const printLevels=['SILENT','LOW','MEDIUM','HIGH','DEBUG'];
-const printActive=(block,level)=>block && (printLevels.includes(block.level)
-  ? printLevels.indexOf(level)>=printLevels.indexOf(block.level)
-  : !/^(?:OFF|F|FALSE|NO|0|\.FALSE\.)$/.test(block.level));
-
 function restorePrintOptions(options,outputs) {
   options.sourceOutputs=outputs;
   options.sourceRun=options.run;
-  const active=block=>Boolean(printActive(block,options.print));
+  const active=block=>cp2kPrintActive(block,options.print);
+  if (options.run==='MD' && !outputs.motion.VELOCITIES && ['HIGH','DEBUG'].includes(options.print)) {
+    options.printVelocity=true;
+    options.printIntervals.printVelocity=1;
+  }
   for (const [flag,key] of cp2kMotionPrintKeys) {
     const block=outputs.motion[key];
     if (!block) continue;
@@ -145,7 +145,7 @@ function restorePrintOptions(options,outputs) {
     // CP2K 9.1 defaults in MOTION/PRINT/*/EACH differ for restart files.
     const fallback=key==='RESTART_HISTORY' && options.run!=='CELL_OPT' ? 500 :
       key==='RESTART' && options.run==='MD' ? 20 : 1;
-    options[flag]=active(block) && Number(step)!==0;
+    options[flag]=cp2kPrintActive(block,options.print,key) && Number(step)!==0;
     if (step!=null || options[flag]) options.printIntervals[flag]=step==null || Number(step)===0 ? fallback : Number(step);
   }
   for (const [flag,main,key] of [['printForce','mainForce','FORCES'],['printStress','mainStress','STRESS_TENSOR']]) {
@@ -160,10 +160,16 @@ function restorePrintOptions(options,outputs) {
 // A changed switch or interval in the form always takes precedence.
 function printBlock(key,enabled,source,o,warnings,interval) {
   const lines=[],each=[];
+  const override=key==='TRAJECTORY' && o.trajectoryFormat && o.trajectoryFormat!=='inherit';
+  if (override) lines.push('FORMAT '+o.trajectoryFormat);
   let zeroInterval=false,originalInterval;
   const skip=()=>warnings.push('部分输出选项未导入，请在项目编辑器中核对原始 PRINT 设置。');
   for (const [name,...values] of source?.rows ?? []) {
     const keyword=name.toUpperCase(), [value]=values;
+    if (override && keyword==='FORMAT') continue;
+    if (override && (o.trajectoryFormat==='PDB' ? keyword==='PRINT_ATOM_KIND' : /^CHARGE_/.test(keyword))) {
+      skip();continue;
+    }
     if (keyword==='FILENAME' && values.length===1 && !/["\x00-\x1f]/.test(value)) {
       lines.push(keyword+' '+quoted(value));
     } else if (/^(?:ADD_LAST|COMMON_ITERATION_LEVELS|LOG_PRINT_KEY|UNIT|FORMAT|CHARGE_OCCUP|CHARGE_BETA|CHARGE_EXTENDED|PRINT_ATOM_KIND|BACKUP_COPIES|SPLIT_RESTART_FILE|NDIGITS|COMPONENTS|__CONTROL_VAL)$/.test(keyword) &&
@@ -184,12 +190,14 @@ function printBlock(key,enabled,source,o,warnings,interval) {
   if (each.length) lines.push(...section('EACH',each));
   // EACH MD 0 may still be paired with ADD_LAST. Keep the original section
   // active in this case until the user selects a positive interval.
-  const active=enabled || (zeroInterval && printActive(source,o.print));
-  const preserve=source && printLevels.includes(source.level) && printActive(source,o.print)===active;
+  const originalActive=cp2kPrintActive(source,o.print,interval==null ? undefined : key);
+  const active=enabled || (zeroInterval && originalActive);
+  const preserve=source && cp2kPrintLevels.includes(source.level) && originalActive===active;
   const level=preserve ? source.level : active ? 'ON' : 'OFF';
   // If a bare print section is edited, use the explicit ON switch from the
   // generator instead of relying on the original implicit print level.
-  const keepImplicit=source && !source.level && active && (interval==null || zeroInterval || +interval===originalInterval);
+  const keepImplicit=source && !source.level && active===originalActive &&
+    (!active || interval==null || zeroInterval || +interval===originalInterval);
   return section(keepImplicit ? key : key+' '+level,lines);
 }
 
@@ -458,7 +466,7 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   const outputSchedule=cp2kMotionOutputs(o);
   if (moving) {
     const print=({key,enabled,interval})=>printBlock(key,enabled,original?.motion[key],o,warnings,interval);
-    const motionPrint=outputSchedule.filter(row=>row.key!=='ENERGY').flatMap(print);
+    const motionPrint=outputSchedule.filter(row=>row.key!=='ENERGY' && !row.implicit).flatMap(print);
     if (o.run==='MD') {
       const md=['ENSEMBLE '+o.ensemble,'STEPS '+number(o.steps,'MD 步数',1,100000000,true),
         'TIMESTEP [fs] '+number(o.timestep,'时间步长',.00001,10000),'TEMPERATURE [K] '+number(o.temperature,'温度',1,1000000)];
@@ -484,10 +492,14 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
     }
     motion.push(...section('PRINT',motionPrint));
   }
-  if (o.printTraj && o.printCell && (npt || o.run==='CELL_OPT') &&
-      outputSchedule.find(row=>row.key==='TRAJECTORY').interval%outputSchedule.find(row=>row.key==='CELL').interval)
-    warnings.push('变胞轨迹的晶胞间隔应整除位置轨迹间隔，否则部分位置帧可能没有同期晶胞。');
-  if (o.printTraj && !o.printCell && (npt || o.run==='CELL_OPT')) warnings.push('变胞轨迹缺少逐帧晶胞输出。');
+  if (npt || o.run==='CELL_OPT') {
+    const positions=outputSchedule.find(row=>row.key==='TRAJECTORY'), cell=outputSchedule.find(row=>row.key==='CELL');
+    if (positions.enabled && cell.enabled && positions.interval%cell.interval)
+      warnings.push('变胞轨迹的晶胞间隔应整除位置轨迹间隔，否则部分位置帧可能没有同期晶胞。');
+    if (positions.enabled && !cell.enabled) warnings.push('变胞轨迹缺少逐帧晶胞输出。');
+    if (positions.addLast && !cell.addLast && (!cell.enabled || cell.interval>1))
+      warnings.push('变胞轨迹尝试追加末步，但晶胞未配置同步追加，请核对实际输出步号。');
+  }
   const constraints=moving ? [...fixed,...collective.constraints] : [];
   if (constraints.length) motion.push(...section('CONSTRAINT',constraints));
   if (fixed.length && !moving) warnings.push(vibration ? '振动预设使用当前结构的全部原子，固定标记未写入。' :

@@ -36,6 +36,8 @@ module.exports=async function workflows(ctx){
     if(test==='evolution')return require('./evolution-live.cjs')(ctx);
     if(test==='phase')return require('./phase-live.cjs')(ctx);
     if(test==='vg')return require('./vasp-project-live.cjs')(ctx);
+    if(test==='vg-guide')return require('./vasp-guide-live.cjs')(ctx);
+    if(test==='lg')return require('./lammps-project-live.cjs')(ctx);
     if(test==='ph')return require('./phonon-live.cjs')(ctx);
     if(test==='spectra'||test==='materials')return require('./spectra-live.cjs')(ctx);
     if(test==='em')return require('./edge-live.cjs')(ctx);

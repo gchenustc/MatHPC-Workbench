@@ -1,7 +1,18 @@
 export const sameCp2kVersion=(a,b)=>Boolean(a?.signature && b?.signature && a.signature===b.signature &&
   a.size===b.size && a.mtime===b.mtime);
 
-export const cp2kSourceState=file=>({path:file.path,format:file.format,forceUnit:file.forceUnit,version:file.version});
+export const cp2kSourceState=file=>({path:file.path,format:file.format,forceUnit:file.forceUnit,version:file.version,
+  // Only persist an explicit choice, never promote inferred header evidence to a user override.
+  ...(file.format==='velocity-xyz' && {velocityUnit:file.velocityUnit ?? 'unknown'})});
+
+// A replacement at the same path cannot inherit a manually assigned velocity unit.
+export async function readSavedCp2kSource(file,read,progress) {
+  const source=await read(file.path,file.format,file.forceUnit,progress,undefined,file.velocityUnit);
+  if (file.format!=='velocity-xyz' || !file.velocityUnit || file.velocityUnit==='unknown' ||
+      sameCp2kVersion(file.version,source.version)) return source;
+  source.close();
+  return read(file.path,file.format,'unknown',progress);
+}
 
 export function cp2kSpanLabel(span) {
   const {first,last,count,timed,cadence,missingWindows}=span;

@@ -7,6 +7,7 @@ import {bandPath,observedGap} from './vasp-electronic.mjs';
 import {buildDosSeries,samplingName,sourceCheck} from './vasp-electronic-series.mjs';
 import {projectionSites,projectionsOverlap} from './orbital-map.mjs';
 import {showBandMass} from './band-mass-view.mjs';
+import {mountDosGrid} from './vasp-dos-grid-view.mjs';
 import {mountDosRows} from './vasp-electronic-dos.mjs';
 import {electronicPreviewSize,mountElectronicInteraction} from './vasp-electronic-interaction.mjs';
 import {mountElectronicSources} from './vasp-electronic-sources.mjs';
@@ -105,19 +106,34 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     resultTools.append(bandDat,dosDat,originBox,mountFigureExport(doc,()=>model && ({
         kind:'electronic-'+model.mode,renderSvg:settings=>electronicFigure(model,settings)
     }),saveChart,{studio:false}));
+    const grid=mountDosGrid({el,button,tr,saveData,notice});
     const integral=mountDosIntegral({el,button,field,saveData,notice});
     integral.view.hidden=true;
     const comparison=mountBandComparison({el,button,field,select,saveData,saveChart,doc,notice,update:()=>render()});
     const vacuum=mountVacuumView({el,button,field,select,doc,initialPath:initial.locpot,load:loadPotential,
         apply:applyVacuumReference,saveData,saveChart,notice});
     plotWidthControl(main,chartTools);
-    plotSide.append(chartTools,plot,hoverStatus,selectionStatus,readout,bandEdges.panel,flags,resultTools,comparison.panel,integral.view,vacuum.panel);
+    plotSide.append(chartTools,plot,hoverStatus,selectionStatus,readout,bandEdges.panel,flags,grid.panel,resultTools,comparison.panel,integral.view,vacuum.panel);
 
     const bandFile=input('text',{value:initial.band || '',placeholder:'EIGENVAL / PROCAR',maxLength:4096});
     const dosFile=input('text',{value:initial.dos || '',placeholder:'DOSCAR 路径',maxLength:4096});
     const otherDos=el('textarea');otherDos.rows=2;otherDos.placeholder='每行一个 DOSCAR 路径，最多三个';
     const pathSource=el('div','electronic-files');
     pathSource.append(field('能带文件',bandFile),field('态密度文件',dosFile),field('叠加其他 DOS',otherDos));
+    const dosSelection=()=>JSON.stringify([dosFile.value.trim(),otherDos.value.trim()]);
+    let loadedSelection,integralModel;
+    function invalidateDosChecks() {
+        integralModel=undefined;
+        integral.setModel(undefined);
+        grid.invalidate();
+    }
+    for (const node of [dosFile,otherDos]) {
+        node.addEventListener('input',invalidateDosChecks);
+        node.addEventListener('change',()=>{
+            if (loadedSelection===dosSelection()) render();
+            else invalidateDosChecks();
+        });
+    }
     const workingSources=el('div','electronic-source-check');
     controls.append(details('数据文件',[pathSource,workingSources],true));
 
@@ -232,6 +248,8 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         massButton.disabled=Boolean(active)||!model?.band;
         projectPath.disabled=projectAtoms.disabled=projectOrbital.disabled=referenceType.disabled=comparison.path.disabled=Boolean(active);
         alignment.setPending(Boolean(active));
+        grid.setPending(Boolean(active));
+        integral.setModel(active ? undefined : integralModel);
         saveButton.disabled=Boolean(active) || !bands && !dosCases.length;
         restoreButton.disabled=Boolean(active) || !readSavedSession();
     }
@@ -290,6 +308,10 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         const job=new AbortController(),{signal}=job;
         const wantedBand=bandFile.value.trim() ? resolve(bandFile.value.trim()) : '';
         const wantedPeer=comparison.path.value.trim() ? resolve(comparison.path.value.trim()) : '';
+        // The plot intentionally survives a failed reload; a verification report must not.
+        const requestedSelection=dosSelection();
+        loadedSelection=undefined;
+        invalidateDosChecks();
         const wantedDos=[...new Set([dosFile.value,...otherDos.value.split(/\r?\n/)].map(value=>value.trim()).filter(Boolean).map(resolve))];
         if (!wantedBand && !wantedDos.length) {
             if (vacuum.path.value.trim()) {vacuum.panel.open=true;await vacuum.refresh();}
@@ -371,6 +393,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
                 dosRows.restoreRows(restored.rows);dosRows.apply(restored.dos);integral.restore(restored.dosWindows);
                 if (wantedPeer) comparison.panel.open=true;
             }
+            loadedSelection=requestedSelection;
             loaded=true;
             if (initialRead || mode.value==='joint' && !(bands && dosCases.length) || mode.value==='dos' && !dosCases.length ||
                 mode.value==='band' && !bands) mode.value=bands && dosCases.length ? 'joint' : bands ? 'band' : 'dos';
@@ -695,7 +718,21 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         bandDat.disabled=!model?.band;dosDat.disabled=originDat.disabled=!model?.dos.length;
         massButton.disabled=!!active||!model?.band;
         bandEdges.render(edges,bands,path,baseline.offset,incar);
-        integral.setModel(model);
+        // The retained plot may still be visible while a source or reference is
+        // invalid. Do not let either verification panel export those old values.
+        const selectionCurrent=loadedSelection===dosSelection();
+        const invalidInput=lower.validity.badInput || upper.validity.badInput;
+        const validReference=alignCases || referenceType.value==='raw' || Number.isFinite(chosen?.offset);
+        integralModel=selectionCurrent && validReference && !invalidInput ? model : undefined;
+        if (!active) integral.setModel(integralModel);
+        grid.render({
+            sources:mode.value==='band' ? [] : dosCases,
+            selectionCurrent,invalidInput,
+            requested:dosRows.values(),curves,window:[lo,hi],
+            referenceType:referenceType.value,
+            commonReference:chosen,
+            caseReference:path=>alignment.get(calculationKey(path))
+        });
         const compareMain=!holdForFile && bands && (!alignCases || ownBandReference) ?
             {band:bands,path:bandPathInfo,structure,edges:gapInfo,reference:baseline,source:bandSource} : undefined;
         const peerReference=peerBand && (alignCases ? caseReference(peerBand.source.path) : baseline);
@@ -728,6 +765,11 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
             const result=await saveData(name,text);
             notice(result?.cancelled ? '已取消保存。' : '数据已保存。');
         } catch (error) {notice(error.message);}
+    }
+    // Never save a previous window/reference during the deferred plot refresh.
+    for (const node of [mode,lower,upper,referenceType,referencePath,offset]) {
+        node.addEventListener('input',invalidateDosChecks);
+        node.addEventListener('change',invalidateDosChecks);
     }
     for (const node of [mode,lower,upper,spin,referenceType,referencePath,offset,title,font,line,ticks,primary,secondary,showEdges,projA,projB])
         node.addEventListener('change',()=>{clearTimeout(renderTimer);renderTimer=setTimeout(render,75);});

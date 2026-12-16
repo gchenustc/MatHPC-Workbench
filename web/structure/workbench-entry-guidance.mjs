@@ -8,7 +8,7 @@ const catalogPanels=Object.freeze({
   atoms:'atoms',symmetry:'symmetry',measure:'measurement',appearance:'appearance',
   recovery:'manageSessions',export:'frame',compare:'compare',events:'events',
   network:'network',rdf:'rdf',msd:'msd',strain:'environment','per-atom':'lammpsProperties',
-  'vasp-input':'vaspButton','cp2k-input':'cp2kBuilderButton',batch:'campaignButton',
+  'vasp-input':'vaspButton','cp2k-input':'cp2kBuilderButton','lammps-input':'lammpsButton',batch:'campaignButton',
   multiwfn:'electronic','powder-xrd':'powderXrd',slice:'section',image:'image',movie:'movie'
 });
 export function catalogPanel(id) {

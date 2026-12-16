@@ -1,5 +1,6 @@
 import {pairingReview,pairMode} from './local-pairing.mjs';
 import {showHandoffAudit} from './handoff-audit-view.mjs';
+import {calculationInputFeatures} from '../interface/feature-catalog.mjs';
 
 const labels={package:'打开可复现图包',volume:'三维场与差分电荷密度',structure:'结构工作台',input:'CP2K 结构',project:'编辑 CP2K 输入',vasp:'VASP 计算分析',
     spectra:'材料分析',phonon:'声子与动力学稳定性',electronic:'VASP 电子结构',cp2k:'CP2K 计算分析',lammps:'LAMMPS 计算分析',preview:'文本预览',detect:'识别日志',table:'科研绘图'};
@@ -166,7 +167,7 @@ export function mountLocalWorkspace(container,api) {
     function glyph(name) {
         const icon=node('i');icon.dataset.glyph=name;icon.setAttribute('aria-hidden','true');return icon;
     }
-    function task(kind,icon,artKey,title,format,description,main,more) {
+    function task(kind,icon,artKey,title,format,description,main,more,tip='全部工具') {
         const group=node('section',null,'local-tool-group');
         group.dataset.task=kind;
         group.setAttribute('role','group');
@@ -193,13 +194,14 @@ export function mountLocalWorkspace(container,api) {
         if(art)guide.insertAdjacentHTML('beforeend',art);
         launch.setAttribute('aria-labelledby',heading.id);
         launch.setAttribute('aria-describedby',hint.id);
-        launch.title='全部工具';
+        launch.title=tip;
         launch.append(glyph(icon),guide,hint,glyph('right'));
         const header=node('header'),name=node('strong',title);
         name.id=hub.id+'Title';
         hub.setAttribute('aria-labelledby',name.id);
         header.append(glyph(icon),name,button('取消',()=>hub.close(),'plain small','close'));
         hub.append(header);
+        if(kind==='results')hub.append(node('p','从计算输出查看能量、力和温度等随步数或时间的变化。','muted'));
         const row=node('div',null,'local-tool-actions');
         function addCommand(spec,direct) {
             if(!spec)return;
@@ -218,6 +220,7 @@ export function mountLocalWorkspace(container,api) {
             }
             const entry=button('',run,'local-hub-action');
             entry.id=id;entry.disabled=disabled;
+            if(id==='localOpenOutput')entry.title=info;
             const text=node('span'),title=node('strong',label),detail=node('small',info);
             title.id=id+'Title';detail.id=id+'Hint';
             entry.setAttribute('aria-labelledby',title.id);
@@ -241,17 +244,24 @@ export function mountLocalWorkspace(container,api) {
             tool('localVaspNeb',api.neb,'VASP NEB 初始路径','compare','从初态和末态结构生成中间构型。')
         ]);
     task('results','pulse','folder','计算结果','VASP · CP2K · LAMMPS',
-        '从计算输出查看能量、力和温度等随步数或时间的变化。',[
-            picker('localOpenOutput','files','results','打开输出','fileAdd','选择计算输出。未识别的日志可先预览，再指定分析方式。'),
+        '核对计算输出、对比算例或计算热修正。',[
+            picker('localOpenOutput','files','results','打开输出','fileAdd',
+                '打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。未识别的日志可先预览，再指定分析方式。'),
             api.summary && picker('localCompareCases','folder','summary','多算例汇总','compare','选择包含多个算例的目录，对照各算例的计算结果。')
         ],[
             tool('localVaspThermal',api.thermal,'VASP 热修正','pulse','从振动频率计算零点能和热修正。')
-        ]);
-    task('inputs','folderOpen','input','输入与配套文件','INP · INC · RESTART',
-        '编辑 CP2K 输入，或在一个目录中核对输入、坐标与重启文件。',[
+        ],'打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。');
+    const inputMenu=[
+        ['Cp2k','生成 CP2K 输入'],['Vasp','生成 VASP 输入'],['Lammps','生成 LAMMPS 输入']
+    ].map(([engine,label])=>picker('localGenerate'+engine,'files',
+        calculationInputFeatures.find(row=>row.id===engine.toLowerCase()+'-input'),label,'fileCode',
+        '先选结构或轨迹，打开后在「导出 → 计算输入」核对与预览。'));
+    task('inputs','folderOpen','input','输入与配套文件','CP2K · VASP · LAMMPS',
+        '从结构生成计算输入，也可编辑 CP2K 输入或核对算例配套文件。',[
             picker('localEditInput','files','project','编辑 CP2K 输入','fileAdd','选择 CP2K 输入文件，核对参数和关联文件后另存。'),
             picker('localOpenCase','folder',null,'打开算例目录','folderOpen','在同一个工作区中读取所选目录及其配套文件。')
         ],[
+            ...inputMenu,
             tool('localArtifactHandoff',api.artifactHandoff,'算例产物交接','folderOpen','核对来源与结构，将选定的产物另存为 ZIP。'),
             tool('localHandoffAudit',()=>showHandoffAudit(document),'验收交接 ZIP','shield','在本机核对交接包中的文件和校验值。')
         ]);
@@ -291,6 +301,8 @@ export function mountLocalWorkspace(container,api) {
         const dismiss=button(t('关闭提示','Dismiss'),()=>clearHint(),'plain small','close');
         note.append(raw('strong',t(...row.title)+' · '),t(...row.steps));
         if(row.guide)note.append(' '+t(...row.guide));
+        if(calculationInputFeatures.includes(row) && api.newStructure)
+            note.append(' ',button(t('新建结构','New structure'),api.newStructure,'plain small','cube'));
         note.append(' ',dismiss);
         desk.before(note);
         clearHint=()=>{note.remove();clearHint=()=>{};};

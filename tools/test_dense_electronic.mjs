@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseElectronicSource} from '../web/structure/vasp-electronic.mjs';
+import {gridRows,windowReportDat} from '../web/structure/vasp-dos-grid-view.mjs';
 import {buildDosSeries} from '../web/structure/vasp-electronic-series.mjs';
 import {integrateDos} from '../web/structure/vasp-electronic-quantities.mjs';
 import {electronicPlotGeometry,electronicFigure,electronicDat} from '../web/structure/vasp-electronic-figure.mjs';
@@ -67,4 +68,38 @@ test('dense lines: extrema on both sides of a path break, cropped peaks and the 
     }
     const cropped=draw({...model,energy:[-.1,.1]});
     assert.ok(cropped.traces('eb').length===2,'keep segments crossing the energy window');
+});
+
+function windowRecords(state) {
+    const lines=windowReportDat(gridRows(state)).trimEnd().split('\n');
+    const names=lines.find(line=>line.startsWith('# source\t')).slice(2).split('\t');
+    return lines.filter(line=>!line.startsWith('#')).map(line=>{
+        const fields=line.split('\t');
+        assert.equal(fields.length,names.length);
+        return Object.fromEntries(names.map((name,i)=>[name,fields[i]]));
+    });
+}
+
+test('window DAT: retain full precision and source rows; deduplicate visible spins and never substitute projected channels',()=>{
+    const path='/synthetic/DOSCAR',data={spin:2,nions:3,fermi:1,energy:[0,1,3],sourceLines:[7,9,10],
+        density:[[0,2,0],[4,4,4]],integrated:[[1,2,5],[0,4,12]]};
+    const sources=[{path,data}],requested=[{path,kind:'total',visible:true,spin:'all'}];
+    const {series}=buildDosSeries(sources,requested,{basis:'atom',mirror:true});
+    const [up,down]=series;
+    const projected={...up,kind:'projected'};
+    const state={sources,requested,curves:[projected,up,down,down],referenceType:'manual',
+        commonReference:{kind:'manual',offset:1},window:[-2,3]};
+    const checks=windowRecords(state);
+    assert.deepEqual(checks.map(r=>[r.spin,r.raw_trapezoid,r.raw_delta_IDOS,r.raw_difference,r.difference]),
+        [['up','3','4','-1',String(-1/3)],['down','12','12','0','0']]);
+    assert.deepEqual(checks.map(r=>[r.first_line,r.last_line,r.covered_first_eV,r.covered_last_eV,r.offset_eV]),
+        [['7','10','-1','2','1'],['7','10','-1','2','1']]);
+    assert.deepEqual(windowRecords({...state,curves:[up,projected,down]}),checks);
+    const [only]=windowRecords({...state,curves:[projected]});
+    assert.deepEqual([only.spin,only.reason,only.trapezoid,only.raw_delta_IDOS],['up','projected-only','NA','NA']);
+    const [missing]=windowRecords({...state,sources:[{path,data:{...data,integrated:[]}}]});
+    assert.deepEqual([missing.reason,missing.trapezoid,missing.difference],['missing-idos','NA','NA']);
+    const [blocked]=windowRecords({...state,commonReference:{offset:1,stale:true}});
+    assert.deepEqual([blocked.reason,blocked.first_line,blocked.raw_trapezoid],['stale-excluded','NA','NA']);
+    assert.deepEqual(windowRecords({...state,requested:[]}),[]);
 });

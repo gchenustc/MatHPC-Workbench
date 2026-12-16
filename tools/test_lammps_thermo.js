@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {parseLammpsThermo,exportLammpsDat,mapLammpsThermoSegment,mappedLammpsThermoReport,lammpsThermoRunKey} from '../web/structure/lammps-thermo.mjs';
+import {parseLammpsThermo,createThermoParser,exportLammpsDat,mapLammpsThermoSegment,mappedLammpsThermoReport,lammpsThermoRunKey} from '../web/structure/lammps-thermo.mjs';
 import {parseLammps} from '../web/structure/md.mjs';
 import {openMdStream} from '../web/structure/md-stream.mjs';
 import {dumpColumnKey} from '../web/structure/lammps-columns.mjs';
@@ -24,6 +24,28 @@ test('LAMMPS header lookahead keeps parallel warnings and a missing first value 
     assert.match(diagnostics[1].message,/invalid numeric value: Step/);
     assert.match(exportLammpsDat(run,[0,2]),/^1\t6\tNaN\t300$/m);
     assert.equal(parse([...prefix,'ERROR on proc 0: stopped',...tail]).segments.length,0);
+});
+
+test('LAMMPS pressure identity: explicit aliases vs unresolved renamed columns; reject malformed metadata',()=>{
+    const table=(...setup)=>parse([...setup,'run 0','Step Pxx Pyy Pzz Press','0 2 4 6 4','']).segments[0];
+    const named=table('units metal # checked','dimension 2 # checked','thermo_style custom step pyy pxx pzz press',
+        'thermo_modify colname 2 Pxx colname 3 Pyy');
+    assert.deepEqual(named.columns.map(c=>c.key),['step','pyy','pxx','pzz','press']);
+    assert.equal(named.columns.some(c=>c.unverifiedPressure),false);
+    assert.equal(named.dimension,2);
+    assert.equal(named.units,'metal');
+    const unknown=table('units metal trailing','dimension 3 trailing','thermo_modify colname 2 Pxx');
+    assert.equal(unknown.dimension,null);
+    assert.equal(unknown.units,null);
+    assert.equal(unknown.columns[1].unverifiedPressure,true);
+    assert.equal(unknown.columns[1].name,'Pxx');
+    assert.equal(unknown.columns[2].unverifiedPressure,undefined);
+    assert.deepEqual(unknown.rows[0].values,[0,2,4,6,4]);
+    const byName=table('thermo_modify colname pxy Pxx');
+    assert.equal(byName.columns[1].key,'pxy');
+    assert.equal(byName.columns[1].unverifiedPressure,undefined);
+    const other=table('thermo_style custom step temp pyy pzz press','thermo_modify colname 2 Pxx');
+    assert.equal(other.columns[1].key,'temp');
 });
 
 test('LAMMPS manual roles separate restarts with stable source, export and trajectory identities',()=>{
@@ -262,4 +284,96 @@ test('LAMMPS live refresh reuses complete bytes, re-reads the open line, and han
     const replacement=await readLammpsLog({...settings,previous:next});
     assert.equal(replacement.mode,'replace');
     assert.doesNotMatch(replacement.text,/251/);
+});
+
+const title=step=>'----- Step '+step+' ----- CPU = 0 (sec) -----';
+const diag='Pxx = 2 Pyy = 4 Pzz = 6';
+const loop='Loop time of 0.1 on 1 procs for 10 steps with 2 atoms';
+const setup=['units metal','dimension 3','thermo_style custom pxx pyy pzz press','thermo_modify line multi','run 10'];
+const block=(step,scalar='Press = 4')=>[title(step),diag,scalar];
+const locations=report=>report.segments.map(s=>s.rows.map(r=>[r.step,r.line,r.endLine]));
+
+test('multi: trust checked custom layout, not the first short record, and preserve source provenance',()=>{
+    const full=[...setup,...block(0),...block(5),...block(10),loop,''];
+    const control=parse(full);
+    assert.deepEqual(locations(control),[[[0,6,8],[5,9,11],[10,12,14]]]);
+    assert.deepEqual(control.diagnostics,[]);
+    assert.equal(control.segments[0].targetStep,10);
+    const first=parse(full.toSpliced(7,1));
+    assert.deepEqual(locations(first),[[[5,8,10],[10,11,13]]]);
+    assert.deepEqual(first.diagnostics.map(d=>d.line),[6]);
+    assert.equal(first.segments[0].targetStep,undefined);
+    assert.equal(first.segments[0].complete,true);
+    assert.deepEqual(first.segments[0].rows[0].values,[5,0,2,4,6,4]);
+    assert.match(exportLammpsDat(first.segments[0]),/^1\t8\t5\t0\t2\t4\t6\t4$/m);
+    const mid=parse(full.toSpliced(10,1));
+    assert.deepEqual(locations(mid),[[[0,6,8],[10,11,13]]]);
+    assert.equal(mid.segments[0].rows[1].breakBefore,true);
+    assert.deepEqual(mid.diagnostics.map(d=>d.line),[9]);
+    const last=parse(full.toSpliced(13,1));
+    assert.deepEqual(locations(last),[[[0,6,8],[5,9,11]]]);
+    assert.deepEqual(last.diagnostics.map(d=>d.line),[12]);
+    const failed=parse([...setup,title(0),diag,...block(5),'ERROR: stopped','']);
+    assert.equal(failed.segments[0].failureLine,11);
+    assert.deepEqual(locations(failed),[[[5,8,10]]]);
+});
+
+test('multi: projected title fields and colname selectors use the original declared indices',()=>{
+    for (const selector of ['press','6','-1']) {
+        const prefix=['units metal','dimension 3','thermo_style custom step cpu pxx pyy pzz press',
+            'thermo_modify line multi colname '+selector+' "Pressure value" colname 3 XX','run 10'];
+        for (const repeated of [false,true]) {
+            const body=(step)=>(repeated?'Step = '+step+' CPU = 0 ':'')+diag.replace('Pxx','XX');
+            const result=parse([...prefix,title(0),body(0),title(5),body(5),'Pressure value = 4',loop,'']);
+            assert.deepEqual(locations(result),[[[5,8,10]]]);
+            assert.deepEqual(result.diagnostics.map(d=>d.line),[6]);
+            const columns=result.segments[0].columns;
+            assert.deepEqual(columns.slice(-4).map(c=>c.key),['pxx','pyy','pzz','press']);
+            assert.equal(columns.filter(c=>c.key==='step').length,1);
+            assert.equal(columns.at(-1).unit,'bar');
+        }
+    }
+});
+
+test('multi: no declaration needs two corroborating records, never another run or a restart',()=>{
+    const first=[title(0),diag], wider=[...block(5),...block(10)];
+    const consensus=parse([...first,...wider,loop,'']);
+    assert.deepEqual(locations(consensus),[[[5,3,5],[10,6,8]]]);
+    assert.deepEqual(consensus.diagnostics.map(d=>d.line),[1]);
+    const partial=parse([...first,...block(5),loop,'']);
+    assert.deepEqual(locations(partial),[[[0,1,2]],[[5,3,5]]]);
+    assert.match(partial.diagnostics[0].message,/Unconfirmed/);
+    const single=parse([...first,'']);
+    assert.deepEqual(locations(single),[[[0,1,2]]]);
+    assert.deepEqual(single.diagnostics.map(d=>d.line),[1]);
+    const changed=parse([...first,loop,'thermo_style custom pxx pyy pzz press','run 5',...wider,loop,'']);
+    assert.deepEqual(locations(changed),[[[0,1,2]],[[5,6,8],[10,9,11]]]);
+    const newColumns=parse([...first,title(1),diag,...wider,loop,'']);
+    assert.deepEqual(locations(newColumns),[[[0,1,2],[1,3,4]],[[5,5,7],[10,8,10]]]);
+    const restart=parse([title(10),diag,...wider,loop,'']);
+    assert.deepEqual(locations(restart),[[[10,1,2]],[[5,3,5],[10,6,8]]]);
+    assert.deepEqual(restart.diagnostics.map(d=>d.line),[3]);
+    const fresh=parse([...setup,...block(0),'clear','units real',title(0),'Temp = 295',loop,'']);
+    assert.deepEqual(fresh.segments.map(s=>[s.units,s.columns.at(-1).key]),[['metal','press'],['real','temp']]);
+});
+
+test('multi: live forks at each line agree with full reads; a half-written pressure is never filled',()=>{
+    for (const prefix of [setup,['units metal','dimension 3','run 10']]) {
+        const lines=[...prefix,title(0),diag,...block(5),...block(10),loop];
+        const parser=createThermoParser('synthetic',true);
+        const signature=report=>[locations(report),report.diagnostics];
+        for (let i=0;i<lines.length;i++) {
+            parser.write([lines[i]]);
+            const preview=parser.fork().end(false);
+            assert.deepEqual(signature(preview),signature(parse([...lines.slice(0,i+1),''])));
+        }
+        const complete=parser.end(false);
+        assert.deepEqual(complete.segments[0].rows.map(r=>r.step),[5,10]);
+        assert.deepEqual(complete.diagnostics.map(d=>d.line),[prefix.length+1]);
+    }
+    const growing=[...setup,...block(0),title(5),diag];
+    const half=parse([...growing,'Press = ']);
+    assert.deepEqual(locations(half),[[[0,6,8]]]);
+    assert.deepEqual(half.diagnostics.map(d=>d.line),[9,11]);
+    assert.deepEqual(locations(parse([...growing,'Press = 4',''])),[[[0,6,8],[5,9,11]]]);
 });

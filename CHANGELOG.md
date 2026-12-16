@@ -4,6 +4,70 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
+## 2.7.0 · 2026-12-16
+
+### English
+
+**Portable 2.6.2 → 2.7.0: upgrade manually.** The 2.6.2 updater rejects a required file in the new ZIP even when the checksum matches. Do not bypass the check. If you installed with Setup, use Setup instead.
+
+Verify the official ZIP against its `.sha256` file. Quit Workbench completely, including the tray app, and wait for its Java backend to stop. Keep the old folder intact and back up your data separately. Extract the full ZIP into a new, empty folder. With both copies closed, copy only verified user files from the backup into the new, empty `resources/app/runtime/data` folder. Start the new copy and check the version and your data. To roll back, save any new work separately, quit the new copy completely and start the original. Do not copy newer data back over the old files.
+
+#### New features
+
+1. Calculation inputs and lessons
+   - Open or create a structure and choose **Export → Calculation input** (also available under **Current frame**). Review generated files individually and use the bilingual lessons and on-demand version or build-dependency hints. Saving a local input archive does not upload files or start a solver.
+   - **LAMMPS:** Prepare minimization, NVE, NVT, NPT or `run 0` from the current frame. Preview the input script and separate `structure.data`, configure trajectory and thermo columns, and optionally export a continuation script. Restart binaries and external potential files must be supplied where required.
+   - **VASP:** Prepare static, ionic or cell relaxation, NVT, NVE, DOS, band or finite-displacement phonon inputs. Preview INCAR, KPOINTS, POSCAR and POTCAR.spec, check selected tags against the target version (default 5.4.4), and set the DOS energy window and NEDOS. The archive does not contain POTCAR data.
+   - **CP2K:** Use parameter lessons when generating an INP or editing a project. Review planned outputs, select a supported position-trajectory format, and configure separate MD velocity output with its own interval.
+2. Output checks and discovery
+   - Find the three input generators and output checks through **Overview**, **Local**, **Features** and **Ctrl+K**. Start output review from **Local → Calculation results**.
+   - **LAMMPS:** In **Pressure check**, review signed principal pressures and their span. The calculation requires known dimensionality, compatible pressure units and a complete tensor on the same row. Locate the source row or save a separate principal-pressure DAT.
+   - **VASP:** In **DOS grid check**, inspect actual DOSCAR samples and compare the trapezoidal total DOS integral with the change in integrated DOS (ΔIDOS) between two actual endpoints from the same source and spin. Locate source rows or save a separate comparison DAT. This is not a convergence test.
+   - **CP2K:** Inspect a velocity XYZ separately or link a matching run segment in the timeline. Compare its observed stride with the available `EACH MD` plan, locate gap endpoints or save a separate cadence DAT. Suspected missing samples are not confirmed lost frames.
+
+#### Fixes
+
+1. Input validation and local export
+   - **LAMMPS:** Check image flags before and after periodic remapping. Warn when the selected structure needs a BIGBIG build and reject values outside its range. Main and continuation scripts honor the same output choices.
+   - **VASP:** Reject incomplete, non-finite or reversed manual DOS windows. Check selected versioned options, including requiring 6.4.3 or newer for `LVACPOTAV`. Keep species order and site-specific values aligned with the exported POSCAR.
+   - **CP2K:** Preserve an imported `EACH MD 0` rather than inventing periodic writes. Treat `ADD_LAST` as an output request, not proof that a final frame exists. Do not add MD velocity output to a static task.
+   - Canceling a local input archive export leaves the working structure and unsaved-change warning intact. Expected solver outputs are listed for review, not placed in the input ZIP.
+2. Scientific output reading and pairing
+   - **LAMMPS:** A short opening record in multi-line thermo output no longer makes later complete records appear invalid when the layout can be verified. Keep their original line numbers and flag the incomplete record without filling missing values.
+   - **VASP:** Use the same endpoint rounding rule for grid and integral coverage. Report real points separately from interpolation; an interval with no real points is not evidence for a ΔIDOS comparison. Do not extrapolate outside the sampled energy range.
+   - **CP2K:** A missing time no longer hides a later return to an earlier simulation time in velocity XYZ. Use the explicitly selected segment’s unit evidence rather than units from other segments. Keep ambiguous segments unpaired; do not invent units or merge incompatible units.
+
+### 简体中文
+
+**便携版 2.6.2 无法一键升级到 2.7.0，请手动迁移。** 即使校验值一致，旧更新器也会拒绝新 ZIP 中的必需文件。请勿绕过检查。安装版请使用 Setup。
+
+下载官方 ZIP 和同名 `.sha256` 文件，核对校验值。完全退出软件（包括托盘），等待对应的 Java 后端停止。保留原目录，另行备份数据。将 ZIP 完整解压到新建的空目录。确认两个版本都已关闭，只从备份复制核实过的个人文件到新版空的 `resources/app/runtime/data` 目录。启动新版，核对版本和数据。如需回退，先另存新增工作，完全退出新版，再从原目录启动旧版。不要用新版数据覆盖旧文件。
+
+#### 新增功能
+
+1. 计算输入与教学
+   - 打开或新建结构，选择「导出 → 计算输入」（「当前帧」也保留快捷入口）。逐份预览生成文件，查看双语教学及按需显示的版本和编译依赖提示。将输入归档保存到本地不会上传文件或启动求解器。
+   - **LAMMPS：** 从当前帧准备能量最小化、NVE、NVT、NPT 或 `run 0`。分开预览输入脚本与 `structure.data`，设置轨迹和热力学输出列，可选导出续算脚本。需要时另行提供重启二进制和外部势文件。
+   - **VASP：** 准备静态、离子或晶胞弛豫、NVT、NVE、DOS、能带或有限位移声子输入。预览 INCAR、KPOINTS、POSCAR 和 POTCAR.spec，按目标版本核对所选参数（默认 5.4.4），设置 DOS 能窗和 NEDOS。归档不含 POTCAR 势数据。
+   - **CP2K：** 生成 INP 或编辑项目时可参考参数教学。核对计划输出，选择支持的位置轨迹格式，并为 MD 单独配置速度输出及间隔。
+2. 输出核对与入口
+   - 在「概览」「本地」「功能」和 Ctrl+K 查找三个输入生成器与输出核对工具。可从「本地 → 计算结果」开始核对输出。
+   - **LAMMPS：** 在「压力核对」中查看带符号的主压力及极差。仅在维数明确、压力单位相容且同一行张量完整时计算。可定位原文行或单独保存主压力 DAT。
+   - **VASP：** 在「DOS 网格核对」中查看 DOSCAR 实采点，在同一来源、同一自旋的两个真实端点之间，对照总 DOS 梯形积分与积分态密度变化（ΔIDOS）。可定位原文行或单独保存积分核对 DAT。这不能证明收敛。
+   - **CP2K：** 可单独检查速度 XYZ，也可在时间线关联明确对应的运行段。对照实测步距与可用的 `EACH MD` 计划，定位间隔两端或单独保存间隔核验 DAT。疑缺采样点不等于确认丢帧。
+
+#### 问题修复
+
+1. 输入校验与本地导出
+   - **LAMMPS：** 在周期重映前后检查镜像标记。结构需要 BIGBIG 构建时提示，超出其范围时拒绝生成。主算和续算脚本使用同一套输出选择。
+   - **VASP：** 拒绝不完整、非有限或上下限反向的手动 DOS 能窗。核对受版本限制的选项，例如 `LVACPOTAV` 要求 6.4.3 或更新版本。保持元素次序和逐原子设置与导出的 POSCAR 一致。
+   - **CP2K：** 保留导入的 `EACH MD 0`，不凭空加入周期输出。`ADD_LAST` 只是输出请求，不代表一定有末帧。静态任务不会添加 MD 速度输出。
+   - 取消本地输入归档导出时保留工作结构和未保存提醒。预计的求解器输出只列供核对，不放进输入 ZIP。
+2. 科研输出读取与配对
+   - **LAMMPS：** 多行热力学输出的首条记录残缺时，只要能核实列布局，就不再把后续完整记录误判为无效。保留后续原行号，标出残缺记录，不补值。
+   - **VASP：** 网格和积分的覆盖判断采用一致的端点舍入规则。实采点与插值分开报告；没有实采点的区间不能用于 ΔIDOS 对照。不会外推至采样能量范围之外。
+   - **CP2K：** 速度 XYZ 中间帧时间缺失不再掩盖后续时间回退。明确选择运行段后采用该段的单位证据，不借用其他段的单位。段对应不明时仍不配对，不推定单位，不合并不相容单位。
+
 ## 2.6.2 · 2026-12-16
 
 ### English

@@ -81,7 +81,7 @@ for (const name of ['AGENTS.md', 'HANDOFF.md', 'CHANGELOG.md', 'README.md', 'REA
 }
 copyDir(path.join(ROOT, 'docs'), path.join(OUT, 'docs'));
 fs.mkdirSync(path.join(APP, 'electron'), { recursive: true });
-for (const name of ['main.js', 'preload.js', 'structure-batch.js', 'structure-recovery.js', 'cp2k-check.js', 'local-workspace.js', 'job-notices.js', 'runtime-evidence.js', 'update-release.js', 'update-release-fallback.js', 'update-apply.js', 'update-windows.ps1', 'update-installed.ps1', 'cod-client.js']) {
+for (const name of ['main.js', 'preload.js', 'structure-batch.js', 'structure-recovery.js', 'cp2k-check.js', 'generated-archive.js', 'local-workspace.js', 'job-notices.js', 'runtime-evidence.js', 'update-release.js', 'update-release-fallback.js', 'update-apply.js', 'update-windows.ps1', 'update-installed.ps1', 'cod-client.js']) {
     fs.copyFileSync(path.join(ROOT, 'electron', name), path.join(APP, 'electron', name));
 }
 fs.writeFileSync(path.join(APP, 'package.json'), JSON.stringify({
@@ -130,13 +130,13 @@ fs.writeFileSync(path.join(OUT, 'README.txt'), [
     'The Windows installer includes its own Java 21 runtime. Uninstalling keeps runtime data.',
     'SSH access, structure editing, job management and results analysis.',
     'Choose English or Simplified Chinese in Settings → Appearance & language → Display language.',
-    'Keep resources/app/runtime/data when updating an existing installation.',
+    'Portable 2.6.2 to 2.7.0: do not overwrite the old folder. Keep the old folder and back up its data, extract 2.7.0 into a new empty folder, and follow “Move from portable 2.6.2 to portable 2.7.0” (docs/user-guide.en.md#portable-262-to-270). For other supported in-place updates, keep resources/app/runtime/data.',
     'English README: README.md',
     'English illustrated guide: docs/user-guide.en.md',
     '',
     '双击 MatHPC-Workbench.exe 启动。材料计算工作台集成 SSH 连接、结构编辑、作业管理和结果分析。',
     '程序启动本机 Java 服务并打开窗口。可在「设置 → 外观与语言 → 界面语言」切换中英文。',
-    '原位更新时请保留原有的 resources/app/runtime/data 目录。',
+    '2.6.2 便携版升级至 2.7.0：不要覆盖旧目录。保留旧目录并备份数据，将 2.7.0 解压到新建的空目录，再按「从 2.6.2 便携版迁移到 2.7.0 便携版」（docs/使用手册.md#portable-262-to-270）操作。其他受支持的原位更新仍请保留 resources/app/runtime/data 目录。',
     '中文 README：README.zh-CN.md',
     '中文图文手册：docs/使用手册.md',
     '',

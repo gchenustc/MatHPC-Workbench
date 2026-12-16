@@ -3,7 +3,7 @@
 // RDT_PHASE3_ONLY=1 RDT_FEATURE_INTENT_ONLY=1 node tools/test_structure_live.js <Edge>
 // Use the fixture's real Local workspace with its synthetic XDATCAR. Intercept
 // the desktop handoff to check the payload, then use the in-page renderer.
-module.exports=async({assert,cdp,click,wait,open,screenshot})=>{
+module.exports=async({assert,cdp,click,wait,open,screenshot,fs,path,demo})=>{
     const q=JSON.stringify;
     const visible=s=>wait(s,'!!document.querySelector('+q(s)+')?.offsetWidth');
     const listed=n=>wait('local list '+n,'document.querySelectorAll(".local-row").length==='+n+' && !document.querySelector(".local-desk")?.inert');
@@ -34,6 +34,7 @@ module.exports=async({assert,cdp,click,wait,open,screenshot})=>{
             readLocal:async(action,data)=>{
                 const result=await readLocal(action,data);
                 if(action==='list' && fixture.choice==='one')result.entries=result.entries.filter(e=>e.name==='XDATCAR');
+                if(action==='list' && fixture.choice==='output-only')result.entries=result.entries.filter(e=>e.name==='OUTCAR');
                 return result;
             },
             openStructureWindow:async(_server,path,mode,focus)=>{fixture.opened.push([path,mode,focus]);return false;}
@@ -298,4 +299,171 @@ module.exports=async({assert,cdp,click,wait,open,screenshot})=>{
     await wait('palette dismissed','!document.querySelector(".rdt-quick")');
     assert.equal(await cdp.eval('fixture.picks.length'),5);
     console.log('Quick access: asynchronous catalog keeps the selected command and input focus.');
+
+    const inputIds=['Cp2k','Vasp','Lammps'];
+    const gen=engine=>'[data-work-panel=calculation] button[data-engine='+engine+']';
+    const pickCount=await cdp.eval('fixture.picks.length');
+    // From the ready Overview, and from the first-use tile, open the same
+    // four-category Local desk without invoking the file picker.
+    for(const initial of [false,true]){
+        await click('#sidebar [data-nav=home]');
+        if(initial)await cdp.eval('fixture.servers=db.servers;db.servers=[];home()');
+        await click(initial?'[data-start="inputs-hub"]':'#homeCalculationInputs');
+        await visible('#localInputsHub[open]');
+        for(const id of inputIds)await visible('#localGenerate'+id);
+        assert.equal(await cdp.eval('document.querySelectorAll("[data-task=inputs] [data-local-direct]").length'),2);
+        assert.equal(await cdp.eval('document.querySelectorAll("[data-task].local-tool-group").length'),4);
+        assert.equal(await cdp.eval('fixture.picks.length'),pickCount);
+        await key('Escape',27);await wait('input hub closed','!document.querySelector("#localInputsHub[open]")');
+        if(initial)await cdp.eval('db.servers=fixture.servers');
+    }
+    await cdp.eval('fixture.choice="output-only"');
+    await click('#localInputsTools');await click('#localGenerateVasp');
+    await visible('[data-local-feature=vasp-input]');
+    await wait('unusable file guidance','document.querySelector(".local-status")?.innerText.includes("未识别到结构")');
+    await visible('[data-local-feature=vasp-input] button');
+    assert.equal(await cdp.eval('fixture.opened.length'),4);
+    assert.equal(await cdp.eval('!!document.querySelector(".sc-vasp[open]")'),false);
+    await cdp.eval('fixture.choice="one"');
+    for(const [engine,lang,term,where] of [
+        ['lammps','en','LAMMPS read_data','quick'],
+        ['vasp','zh-CN','VASP 5.4.4','features'],
+        ['cp2k','en','','local']
+    ]){
+        await cdp.eval('window.rdtLocale.setLanguage('+q(lang)+')');
+        const id=engine+'-input',target=gen(engine);
+        const picks=await cdp.eval('fixture.picks.length');
+        if(where==='quick'){
+            await find(term);
+            assert.match(await cdp.eval(currentCommand),/Generate LAMMPS input/);
+            assert.equal(await cdp.eval('fixture.picks.length'),picks);
+            await key('Enter',13);
+        }else if(where==='features'){
+            await click('#sidebar [data-nav=features]');
+            await visible('#featureSearch');
+            await cdp.eval('document.querySelector("#featureSearch").focus()');
+            await cdp.send('Input.insertText',{text:term});
+            const row='[data-feature='+id+']';
+            await visible(row+' summary');await click(row+' summary');
+            assert.equal(await cdp.eval('fixture.picks.length'),picks);
+            await click(row+' button');
+        }else{
+            await click('#localInputsTools');
+            await visible('#localGenerateCp2k');
+            assert.equal(await cdp.eval('fixture.picks.length'),picks);
+            await click('#localGenerateCp2k');
+        }
+        await visible(target);
+        assert.equal(await cdp.eval('document.activeElement.matches('+q(target)+')'),true);
+        assert.equal(await cdp.eval('fixture.picks.length'),picks+1);
+        assert.equal(await cdp.eval('fixture.opened.at(-1)[2].featureId'),id);
+        assert.equal(await cdp.eval('!!document.querySelector("dialog[open]")'),false,'reveal without running '+id);
+        await close();
+    }
+    await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+    assert.equal(await cdp.eval('fixture.saves.length+fixture.archives.length'),0);
+    console.log('Calculation inputs: both Overview states, four Local cards, three bilingual routes and focus-only behavior passed.');
+
+    // Only this harness-created folder receives the existing synthetic DOSCAR.
+    await fs.writeFile(path.join(demo,'DOSCAR'),require('./vasp-dos-grid-live.cjs').files['/fixture/DOSCAR'],{flag:'wx'});
+    await cdp.eval('fixture.choice="many"');
+    const engines=[
+        {id:'lammps-output',queries:['主压力 极差','principal pressure'],titles:['LAMMPS 计算分析','LAMMPS output'],
+            file:'log.lammps',result:'.lammps-analysis .la-plot'},
+        {id:'bands',queries:['DOS 实点 积分核对','DOS samples integration'],titles:['能带、态密度与有效质量','Bands, DOS and effective mass'],
+            file:'DOSCAR',result:'.electronic .electronic-dos-grid:not([hidden])'},
+        {id:'cp2k-output',queries:['速度采样间隔','velocity sampling cadence'],titles:['CP2K 计算分析','CP2K output'],
+            file:'run-01.out',result:'.cp2k-output .review-results:enabled'}
+    ];
+    const homeResults='[data-start="results-hub"]';
+    const resultHub='#localResultsHub[open]';
+    const widthCheck=async selector=>{
+        const fault=await cdp.eval('('+((s)=>{
+            const node=document.querySelector(s),box=node.getBoundingClientRect();
+            return !(box.left>=-1 && box.right<=innerWidth+1 &&
+                node.scrollWidth<=node.clientWidth+1 && document.documentElement.scrollWidth<=innerWidth+1) ?
+                [s,innerWidth,box.left,box.right,node.scrollWidth,node.clientWidth] : null;
+        })+')('+q(selector)+')');
+        assert.equal(fault,null,JSON.stringify(fault));
+    };
+    try{
+        for (const [i,lang] of ['zh-CN','en'].entries()) {
+            const en=i===1;
+            await cdp.eval('window.rdtLocale.setLanguage('+q(lang)+')');
+            await cdp.send('Emulation.setDeviceMetricsOverride',{width:390,height:640,deviceScaleFactor:1.5,mobile:false});
+            await click('#sidebar [data-nav=home]');
+            try {
+                await cdp.eval('fixture.savedServerList=db.servers;db.servers=[];home()');
+                await visible(homeResults);
+                const hint=await cdp.eval('document.querySelector('+q(homeResults+' .rdt-launch-hint')+').textContent.trim()');
+                const title=await cdp.eval('document.querySelector('+q(homeResults)+').title');
+                for(const token of ['VASP','CP2K','LAMMPS'])assert.ok(title.includes(token),lang+' overview title missing '+token);
+                assert.match(hint,en?/compar.*therm/i:/对比算例.*热修正/);
+                if(en)assert.doesNotMatch(title+hint,/[\u4e00-\u9fff]/u);
+                await widthCheck(homeResults);
+                const picks=await cdp.eval('fixture.picks.length');
+                await click(homeResults);await visible(resultHub);
+                assert.equal(await cdp.eval('fixture.picks.length'),picks,'overview opens only the hub');
+                assert.equal(await cdp.eval('document.activeElement.id'),'localOpenOutput');
+                const local=await cdp.eval('['+
+                    'document.querySelector("#local-hint-results").textContent.trim(),'+
+                    'document.querySelector("#localResultsTools").title,'+
+                    'document.querySelector("#localOpenOutputHint").textContent,'+
+                    'document.querySelector("[data-local-direct=localOpenOutput]").title]');
+                assert.deepEqual(local.slice(0,2),[hint,title],'overview and local result entry share the concise guidance');
+                for(const token of ['VASP','CP2K','LAMMPS'])assert.ok(local[2].includes(token),lang+' output tooltip missing '+token);
+                assert.equal(local[2],local[3],'the launcher detail and shortcut tooltip share the same instructions');
+                assert.match(local[2],en?/preview/i:/预览/);
+                await widthCheck(resultHub);
+                assert.deepEqual(await cdp.eval('[...document.querySelectorAll("#localResultsHub[open] .local-hub-action")].map(n=>n.id)'),
+                    ['localOpenOutput','localCompareCases','localVaspThermal']);
+                await key('Escape',27);await wait('dismissed result hub','!document.querySelector("#localResultsHub[open]")');
+            }finally{
+                await cdp.eval('db.servers=fixture.savedServerList;delete fixture.savedServerList');
+            }
+
+            for (const {id,queries,titles,file,result} of engines) {
+                for (const via of ['features','quick']) {
+                    const picks=await cdp.eval('fixture.picks.length');
+                    const opened=await cdp.eval('fixture.opened.length');
+                    const query=queries[i];
+                    if(via==='features'){
+                        await click('#sidebar [data-nav=features]');await visible('#featureSearch');
+                        await cdp.eval('document.querySelector("#featureSearch").focus()');
+                        await cdp.send('Input.insertText',{text:query});
+                        const card='[data-feature='+id+']';
+                        await visible(card+' summary');await click(card+' summary');
+                        await visible(card+' .fc-guide');
+                        assert.equal(await cdp.eval('document.querySelector('+q(card+' summary strong')+').textContent'),titles[i]);
+                        assert.match(await cdp.eval('document.querySelector('+q(card+' .fc-guide')+').textContent'),/\bDAT\b/);
+                        assert.equal(await cdp.eval('fixture.picks.length'),picks);
+                        await widthCheck(card);
+                        await click(card+' button[data-target=localFolder]');
+                    }else{
+                        await find(query);
+                        await wait('correct bilingual Ctrl+K tool '+id,currentCommand+'==='+q(titles[i]));
+                        assert.equal(await cdp.eval('fixture.picks.length'),picks);
+                        const destination=await cdp.eval('document.querySelector("#quickOptions [aria-selected=true] small").textContent');
+                        assert.match(destination,en?/folder.*output.*Local/i:/目录.*本地.*打开输出/,id);
+                        if(en)assert.doesNotMatch(destination,/[\u4e00-\u9fff]/u);
+                        await widthCheck('.rdt-quick');
+                        await key('Enter',13);
+                    }
+                    const guide='[data-local-feature='+id+']';
+                    await visible(guide);await listed(9);
+                    assert.match(await cdp.eval('document.querySelector('+q(guide)+').textContent'),/\bDAT\b/);
+                    assert.deepEqual(await cdp.eval('fixture.picks.slice('+picks+')'),['folder']);
+                    assert.equal(await cdp.eval('fixture.opened.length'),opened,'a folder shortcut does not auto-open a file');
+                    await open(file);await visible(result);
+                    await close();
+                }
+            }
+        }
+    }finally{
+        await cdp.send('Emulation.clearDeviceMetricsOverride');
+        await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
+    }
+    assert.equal(await cdp.eval('fixture.saves.length+fixture.archives.length'),0,'entry actions must not export or run jobs');
+    assert.deepEqual(cdp.errors,[]);
+    console.log('Result entries: first-use Overview, unchanged Local commands, real catalog/Ctrl+K folder-to-analysis routes for all three engines in both languages at 390 px passed.');
 };

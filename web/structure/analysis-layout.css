@@ -80,3 +80,44 @@ dialog.result-review {width:min(850px,94vw);max-width:none;max-height:90vh;overf
   .rdt-result-sidebar { padding:9px 0 0; border-inline-start:0; border-top:1px solid var(--line); }
   .rdt-result-figure > :is(.swb-msd-chart,.vout-plot) { height:clamp(210px,38dvh,320px); }
 }
+
+/* Shared evidence cards: keep controls and values inside narrow result sidebars. */
+.output-check-panel {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:8px;
+  min-width:0; max-width:100%; box-sizing:border-box; padding:10px;
+  background:var(--rdt-surface,var(--card)); color:var(--ink); line-height:1.45;
+  border:1px solid var(--line); border-radius:9px; overflow-wrap:anywhere;
+}
+.output-check-panel[hidden],.output-check-panel [hidden] {display:none !important}
+.output-check-head,.output-check-actions {
+  display:flex; flex-wrap:wrap; align-items:center; gap:6px 9px; min-width:0;
+}
+.output-check-head {justify-content:space-between}
+.output-check-grid {
+  display:grid; gap:6px; min-width:0;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5rem),1fr));
+}
+.output-check-metrics {
+  display:grid; gap:6px; min-width:0;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,7.5rem),1fr));
+}
+.output-check-metrics > * {min-width:0; overflow-wrap:anywhere}
+.output-check-item {
+  display:grid; align-content:start; min-width:0; gap:3px; padding:7px 9px;
+  background:var(--rdt-secondary,var(--soft)); border-radius:6px;
+}
+.output-check-panel :is(button,select,input) {box-sizing:border-box; max-width:100%; min-width:0}
+.output-check-panel button {white-space:normal; overflow-wrap:anywhere}
+.output-check-panel :focus-visible {outline:2px solid var(--accent); outline-offset:2px}
+.output-check-value {font-weight:600; font-variant-numeric:tabular-nums; overflow-wrap:anywhere}
+.output-check-note,.output-check-warning {margin:0; color:var(--muted); line-height:1.5; font-size:.81rem}
+.output-check-warning {padding:6px 9px; color:var(--warn); background:var(--rdt-warning-surface); border-radius:6px}
+.output-check-scroll {min-width:0; max-width:100%; overflow:auto; overscroll-behavior-inline:contain}
+.output-check-table {
+  width:100%; border-collapse:collapse; font-size:.81rem; line-height:1.45;
+  color:inherit; font-variant-numeric:tabular-nums;
+}
+.output-check-table :is(th,td) {
+  padding:6px 8px; border-bottom:1px solid var(--line); text-align:start; vertical-align:top;
+}
+.output-check-table th {background:var(--rdt-secondary,var(--soft)); font-weight:600}

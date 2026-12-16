@@ -2,9 +2,11 @@
 
 **English** · [中文 README](README.zh-CN.md)
 
-[English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md#262--2026-12-16) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
+[English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md#270--2026-12-16) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-**Public release: [2.6.2](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.6.2)** · [Windows x64 downloads and checksums](#windows-downloads) · [Local updates and release notes](docs/local-update-notes.md#english)
+**[Release 2.7.0](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.7.0)** · [Windows x64 downloads and checksums](#windows-downloads) · [Local updates and release notes](docs/local-update-notes.md#english)
+
+MatHPC Workbench, formerly RemoteDrive-Term, is a Windows desktop workbench for materials simulations. Edit structures and trajectories, prepare CP2K, VASP or LAMMPS inputs, and check existing results without SSH. Use Files, Terminal, Jobs and Transfers to work with a selected remote server. The workbench does not run a solver when you generate inputs.
 
 To [create a structure](docs/user-guide.en.md#new-structure), choose **New structure** in Overview or [**Local**](docs/user-guide.en.md#offline). In Local, use the two shortcuts on each card for common tasks. Choose a card heading for the complete list, including trajectory stitching, NEB paths, thermal corrections and handoff checks. Press `Ctrl+K` to find a tool by name.
 
@@ -14,20 +16,20 @@ To [create a structure](docs/user-guide.en.md#new-structure), choose **New struc
 
 | Download | Choose this edition if… | Verify |
 | --- | --- | --- |
-| **[Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64-Setup.exe)** | You want a Start menu entry and a private Java 21 runtime. Setup runs under your Windows account. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64-Setup.exe.sha256) |
-| **[Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64.zip)** | You already have Java 11 or newer and prefer to run from an extracted folder. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64.zip.sha256) |
+| **[Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/MatHPC-Workbench-2.7.0-Windows-x64-Setup.exe)** | You want a Start menu entry and a private Java 21 runtime. Setup runs under your Windows account. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/MatHPC-Workbench-2.7.0-Windows-x64-Setup.exe.sha256) |
+| **[Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/MatHPC-Workbench-2.7.0-Windows-x64.zip)** | You already have Java 11 or newer and prefer to run from an extracted folder. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/MatHPC-Workbench-2.7.0-Windows-x64.zip.sha256) |
 
-[Installation and upgrades](docs/user-guide.en.md#upgrade) · [Release notes](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.6.2) · [Changelog](CHANGELOG.md#262--2026-12-16)
+**Portable 2.6.2 → 2.7.0: upgrade manually.** The old updater rejects this ZIP even when its checksum matches. Do not bypass the check. Download the portable ZIP and its `.sha256` file above. Verify the checksum. Quit 2.6.2 completely, including the tray app, and keep the old folder intact for rollback. Extract the ZIP to a new, empty folder. Follow the [migration guide](docs/user-guide.en.md#upgrade) to back up your data and copy only verified user files. This procedure does not apply to the installed edition.
+
+[Installation and upgrades](docs/user-guide.en.md#upgrade) · [Release notes](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.7.0) · [Changelog](CHANGELOG.md#270--2026-12-16)
 
 **Try it locally.** Choose **Local → Choose case folder → Materials analysis**. Open an elastic tensor to explore stiffness by direction, a phonon path to follow a mode, or COHP curves to compare two sets of bonds. Work with your existing outputs without setting up SSH.
 
 Both editions include [three offline exercises](docs/examples/README.md). Open a subfolder of `docs/examples` in the app directory and compare your readings with the guide for elastic moduli, phonon branches or periodic bonds.
 
-MatHPC Workbench, formerly RemoteDrive-Term, is a local Windows workbench for remote SSH access, structure editing, job management, and results analysis. Its main uses are preparing and editing structures for first-principles calculations, analyzing VASP and CP2K outputs, and examining molecular dynamics trajectories from LAMMPS and other supported formats. Use the desktop interface to build supercells and slabs, set atom constraints, prepare CP2K inputs, plot energies, forces, stress and temperature, and export structures, figures and DAT tables. Files, Terminal, and Jobs connect to the selected remote server through SSH/SFTP. Switch between English and Simplified Chinese in **Settings → Appearance & language → Display language**.
-
 ## Start from your data
 
-Choose **Open local workspace** to work with files on this PC. You can also add an SSH connection to browse a remote folder, check a job or open a terminal. Click the chemical formula on Overview to cycle through ZnS, NaCl and CsCl example cells. Drag or use the arrow keys to rotate. Double-click or press Home to reset. Reduce motion in **Settings → Appearance & language**.
+Switch between English and Simplified Chinese in **Settings → Appearance & language → Display language**. Choose **Open local workspace** to work with files on this PC. You can also add an SSH connection to browse a remote folder, check a job or open a terminal. Click the chemical formula on Overview to cycle through ZnS, NaCl and CsCl example cells. Drag or use the arrow keys to rotate. Double-click or press Home to reset. Reduce motion in **Settings → Appearance & language**.
 
 ![Welcome screen with local and remote entry points and an interactive crystal](docs/images/231-welcome-en.png)
 
@@ -46,6 +48,24 @@ Open a structure for a large 3D view. Pick a task in the side panel or use **Ctr
 ![Structure workbench showing a synthetic Si–O–N framework and the material picker](docs/images/211-workspace-en.png)
 
 ![CP2K energy and running average with source and record details](docs/images/251-cp2k-en.png)
+
+## Prepare inputs and check outputs
+
+Open or create a structure and choose **Export → Calculation input**. Pick CP2K, VASP or LAMMPS and use the parameter lessons and available target version or build requirements to check settings. Preview the control files and any separate structure files before saving locally. A VASP ZIP contains a `POTCAR.spec` list, not licensed potentials. For LAMMPS, the input script and structure data are separate. The generator does not upload or submit a job.
+
+![VASP input generator showing the files in a local ZIP and expected outputs for a synthetic silicon structure](docs/images/readme-270-vasp-input-en.png)
+
+To inspect results, choose **Local → Calculation results → Open output** or open the file in a case folder. The **Features** page and **Ctrl+K** find the current tools by name or terms such as **principal pressure**, **DOS samples** and **velocity sampling**.
+
+| Output check | What to look for |
+| --- | --- |
+| LAMMPS log → **Pressure check** | Check signed principal pressures and their span when a row contains a complete tensor with known dimension and consistent units. Missing shear is not zero. |
+| VASP DOSCAR → **DOS grid check** | Separate actual samples from interpolation. Compare the trapezoidal DOS integral with the change in integrated DOS at sampled endpoints for the same source and spin. |
+| CP2K output with velocity XYZ → **Velocity sampling intervals** | In the selected run, check observed step spacing against `EACH MD` when available. Ambiguous runs are not paired automatically, and suspected gaps do not prove lost frames. |
+
+These checks identify source lines and save separate DAT reports. They do not establish convergence or physical validity. See the [input and output workflow](docs/user-guide.en.md#calculation-input-and-output-checks) for file requirements.
+
+![LAMMPS pressure check showing signed principal pressures and the maximum span for a synthetic log](docs/images/readme-270-lammps-pressure-en.png)
 
 ## What you can do
 
@@ -154,7 +174,7 @@ $env:RDT_INSTALLER_OUT = Join-Path $PWD 'build-install-local'
 node tools/build_installer.js
 ```
 
-Use `tools/test_installer.ps1 -Setup <installer-path> -Portable <portable-directory>` in 64-bit PowerShell on a separate Windows test account without a registered copy. This test installs, upgrades and uninstalls the app, checks file hashes and exercises retention of synthetic data. Publish the [matching Java sources](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz) and [its SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256) alongside the installer.
+Use `tools/test_installer.ps1 -Setup <installer-path> -Portable <portable-directory>` in 64-bit PowerShell on a separate Windows test account without a registered copy. This test installs, upgrades and uninstalls the app, checks file hashes and exercises retention of synthetic data. Publish the [matching Java sources](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz) and [its SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256) alongside the installer.
 
 Run the parser tests and the isolated renderer regression. The renderer uses local Edge and a loopback fixture with synthetic files and connections.
 
@@ -257,7 +277,7 @@ Open the Structure workbench to preview adsorption candidates, match two periodi
 
 Local and the tool finder provide VASP initial NEB paths and thermal corrections. NEB exports checked linear POSCAR images only, not input parameters or submitted jobs. The frequency tool separates adsorbate and ideal-gas models and keeps excluded or imaginary modes visible. The defect panel enumerates representative symmetry-inequivalent vacancy and substitution candidates; charge states and formation energies are not calculated.
 
-Use **Settings > About > Check for updates** for the project's official stable GitHub releases. Startup checks are optional. **Update now** automatically chooses the portable ZIP or the installer for the current edition, shows progress, verifies the package, replaces program files in the current location, and offers a restart. Open editors, active transfers, or terminals prevent the app from closing. If GitHub rate-limits the API and a verifiable package cannot be found, the app offers the official release page without attempting an update.
+Use **Settings → About → Check for updates** to review stable GitHub releases. Startup checks are optional. For portable 2.6.2 → 2.7.0, [upgrade manually](docs/user-guide.en.md#upgrade) instead of selecting **Download and install**. For supported in-place updates, save edits, finish transfers and close terminals before confirming. The app verifies the package for your edition before replacing program files. If no verifiable package is available, check the official release page.
 
 ## Feature directory and structure preparation
 

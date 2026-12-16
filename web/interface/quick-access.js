@@ -49,8 +49,10 @@
     let config;
     // Share the catalog's immutable rows. Only show chooser shortcuts on a search;
     // a query never becomes an action, selector, path or IPC payload.
-    const catalog=import('./feature-catalog.mjs').then(({featureGroups})=>
+    const outputChecks=new Set(['lammps-output','bands','cp2k-output']);
+    const catalog=import('./feature-catalog.mjs').then(({featureGroups,calculationInputFeatures})=>
         featureGroups.flatMap(group=>group.items).filter(row=>['structure','trajectory','file','folder'].includes(row.target))
+            .map(row=>({row,input:calculationInputFeatures.includes(row)}))
     ).catch(()=>[]);
     function entries(){
         const items=[];
@@ -74,7 +76,7 @@
             ['#localFolder','folderOpen','选择算例目录','Choose a folder','同时读取配套文件','Open associated files together','folder 关联'],
             ['#localNewStructure,#homeNewStructure','cube','新建结构','New structure','从空白晶胞或模板开始','Start with a unit cell or template','晶体 晶胞 crystal create structure'],
             ['#localOpenStructureFiles','fileAdd','打开结构','Open structure','选择结构文件或轨迹','Choose a structure or trajectory','POSCAR CIF XYZ trajectory 打开轨迹'],
-            ['#localOpenOutput','pulse','打开输出','Open output','分析本地计算输出','Analyze local calculation output','VASP CP2K LAMMPS 日志'],
+            ['#localOpenOutput','pulse','打开输出','Open output','打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。','Open VASP, CP2K or LAMMPS outputs to review results and locate source lines.','VASP CP2K LAMMPS 日志'],
             ['#localCompareCases','compare','选择目录汇总算例','Compare cases in a folder','选择包含多个算例的目录','Choose a folder of cases','多算例汇总 compare cases'],
             ['#localEditInput','fileAdd','编辑 CP2K 输入','Edit CP2K input','选择本地输入文件','Choose an input file','INP INC RESTART'],
             ['#localImportTable','chart','导入数据表','Import data table','选择数值表绘图','Plot a numeric table','DAT CSV TSV TXT'],
@@ -84,8 +86,8 @@
             ['#localHandoffAudit','shield','验收交接 ZIP','Check handoff ZIP','在本机核验交接包','Verify a handoff archive locally','audit verify check ZIP 验收 校验 归档'],
             ['#localReactionFreeEnergy','chart','自定义反应自由能图','Custom reaction free-energy diagram','自定义反应态、逐步 ΔG 和可选电位修正','Enter custom states and step energies, with optional CHE correction','CO2RR CHE Gibbs RHE 自由能'],
             ['#localStructureTools','cube','结构与轨迹','Structures and trajectories','新建结构，或打开已有文件','Create a structure or open an existing file','VESTA trajectory'],
-            ['#localResultsTools','pulse','计算结果','Calculation results','查看全部结果工具','Browse result tools','outputs'],
-            ['#localInputsTools','folderOpen','输入与配套文件','Inputs and supporting files','查看输入和交接工具','Browse input and handoff tools','inputs'],
+            ['#localResultsTools','pulse','计算结果','Calculation results','核对计算输出、对比算例或计算热修正。','Check outputs, compare cases or calculate thermal corrections.','outputs'],
+            ['#localInputsTools','folderOpen','输入与配套文件','Inputs and supporting files','查看计算输入和交接工具','Browse calculation input and handoff tools','inputs'],
             ['#localPlotsTools','chart','科研绘图','Plot studio','查看绘图工具','Browse plotting tools','plotting'],
             ['#localArtifactHandoff','folderOpen','算例产物交接','Calculation file handoff','检查来源和结构后另存 ZIP','Check source and structure before saving a ZIP','产物 交接 CONTCAR CHGCAR POSCAR DOS'],
             ['#localTrajectoryStitch','layers','多段轨迹拼接','Stitch trajectories','预览接缝，保留原文件','Preview seams without touching source files','trajectory merge stitch 拼接'],
@@ -197,11 +199,13 @@
         }
         if(owner.pickFeature)catalog.then(rows=>{
             if(!panel.open || owner!==config)return;
-            tools=rows.map(row=>{
+            tools=rows.map(({row,input})=>{
                 const folder=row.target==='folder';
-                return {symbol:folder?'folderOpen':'fileAdd',haystack:normalize([...row.title,row.aliases,row.id].join(' ')),
+                return {symbol:input?'fileCode':folder?'folderOpen':'fileAdd',haystack:normalize([...row.title,row.aliases,row.id].join(' ')),
                     get name(){return tr(...row.title);},
-                    get description(){return folder?tr('选择算例目录，查看下一步','Choose a folder for next steps'):
+                    get description(){return input?tr('选择结构或轨迹，定位输入生成器','Choose a structure or trajectory to find the input generator'):
+                         outputChecks.has(row.id)?tr('选择算例目录，再在本地打开输出','Choose a case folder, then open the output in Local'):
+                         folder?tr('选择算例目录，查看下一步','Choose a folder for next steps'):
                         row.target==='file'?tr('选择本地文件，查看下一步','Choose files for next steps'):
                         tr('选择结构或轨迹，定位工具','Choose a structure or trajectory to find this tool');},
                     action:()=>{if(owner===config)owner.pickFeature(row);}};

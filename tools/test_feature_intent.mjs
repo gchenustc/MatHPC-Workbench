@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {featureGroups,searchFeatures} from '../web/interface/feature-catalog.mjs';
+import {featureGroups,searchFeatures,calculationInputFeatures} from '../web/interface/feature-catalog.mjs';
 import {catalogPanel} from '../web/structure/workbench-entry-guidance.mjs';
 import {revealWorkbenchPanel} from '../web/structure/workbench-guide.mjs';
 
@@ -42,4 +42,42 @@ test('navigation opens containing panels without clicking controls or running ac
     assert.equal(revealWorkbenchPanel(target,reveal),false);
     assert.equal(revealWorkbenchPanel(null,reveal),false);
     assert.equal(events.length,3);
+});
+
+test('all three calculation input routes share a bilingual, structure-only destination',()=>{
+    const indexed=featureGroups.find(g=>g.id==='runs').items;
+    assert.deepEqual(calculationInputFeatures.map(({id})=>id),['cp2k-input','vasp-input','lammps-input']);
+    for(const [id,control,zh,en] of [
+        ['cp2k-input','cp2kBuilderButton','生成 CP2K 输入','INP cutoff'],
+        ['vasp-input','vaspButton','生成 VASP 输入','5.4.4 POTCAR.spec'],
+        ['lammps-input','lammpsButton','生成 LAMMPS 输入','LAMMPS read_data']
+    ]){
+        const row=calculationInputFeatures.find(item=>item.id===id);
+        assert.equal(row.target,'structure');assert.equal(catalogPanel(id),control);
+        assert.ok(indexed.includes(row));
+        for(const q of [zh,en])assert.ok(searchFeatures(q,'runs').flatMap(g=>g.items).includes(row),q);
+        assert.match(row.steps[0],/导出 → 计算输入/);
+        assert.match(row.steps[1],/Export → Calculation input/);
+    }
+});
+
+test('result-analysis terms select the existing folder entries in either language',()=>{
+    const catalog=featureGroups.flatMap(group=>group.items);
+    for(const [id,zh,en] of [
+        ['lammps-output','主压力 极差','principal pressure'],
+        ['bands','DOS 实点 积分核对','DOS samples integration'],
+        ['cp2k-output','速度采样间隔','velocity sampling cadence']
+    ]){
+        const originals=catalog.filter(row=>row.id===id);
+        assert.equal(originals.length,1,id+' must not have duplicate entries');
+        const [row]=originals;
+        assert.equal(row.target,'folder');
+        assert.equal(catalogPanel(id),null,'result shortcut must not dispatch a structure action');
+        for(const query of [zh,en]){
+            assert.ok(searchFeatures(query).flatMap(group=>group.items).includes(row),query+' → '+id);
+            const palette=[...row.title,row.aliases,row.id].join(' ').normalize('NFKC').toLowerCase();
+            assert.ok(query.toLowerCase().split(' ').every(word=>palette.includes(word)),
+                query+' requires real Ctrl+K index aliases, not just catalog narration');
+        }
+    }
 });

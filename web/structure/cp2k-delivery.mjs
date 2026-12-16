@@ -2,6 +2,7 @@ import {cp2kArchivePath,cp2kDependencies} from './cp2k-workflows.mjs';
 
 export const cp2kMotionPrintKeys=[
   ['printTraj','TRAJECTORY','位置轨迹','*-pos-*.xyz'],
+  ['printVelocity','VELOCITIES','速度轨迹','*-vel-*.xyz'],
   ['printEnergy','ENERGY','热力学数据','*.ener'],
   ['printCell','CELL','逐帧晶胞','*.cell'],
   ['printForce','FORCES','力轨迹','*-frc-*.xyz'],
@@ -10,21 +11,48 @@ export const cp2kMotionPrintKeys=[
   ['printRestartHistory','RESTART_HISTORY','历史重启快照','*_<step>.restart']
 ];
 
+export const cp2kPrintLevels=['SILENT','LOW','MEDIUM','HIGH','DEBUG'];
+// CP2K 9.1 defaults for bare MOTION print sections, distinct from explicit ON.
+const thresholds={TRAJECTORY:'LOW',VELOCITIES:'HIGH',CELL:'HIGH',ENERGY:'LOW',FORCES:'HIGH',
+  STRESS:'HIGH',RESTART:'SILENT',RESTART_HISTORY:'LOW'};
+export function cp2kPrintActive(block,level,key) {
+  if (!block) return false;
+  const threshold=block.level || thresholds[key];
+  return cp2kPrintLevels.includes(threshold) ? cp2kPrintLevels.indexOf(level)>=cp2kPrintLevels.indexOf(threshold)
+    : !/^(?:OFF|F|FALSE|NO|0|\.FALSE\.)$/.test(threshold);
+}
+
 export function cp2kMotionOutputs(options) {
   if (!['MD','GEO_OPT','CELL_OPT'].includes(options.run)) return [];
-  return cp2kMotionPrintKeys.filter(([,key])=>key!=='ENERGY' || options.run==='MD')
+  const selected=options.trajectoryFormat ?? 'inherit';
+  if (!['inherit','XMOL','PDB'].includes(selected)) throw Error('位置轨迹格式仅支持继承、XMOL 或 PDB。');
+  const motion=options.sourceRun===options.run ? options.sourceOutputs?.motion : undefined;
+  return cp2kMotionPrintKeys.filter(([,key])=>options.run==='MD' || !['ENERGY','VELOCITIES'].includes(key))
     .map(([flag,key,label,pattern])=>{
-      const interval=options.printIntervals?.[flag];
-      const source=options.sourceRun===options.run && options.sourceOutputs?.motion[key];
-      if (source) {
-        const value=name=>source.rows.findLast(row=>row[0].toUpperCase()===name)?.[1];
-        const filename=value('FILENAME'), format=value('FORMAT')?.toUpperCase();
-        if (filename) pattern='FILENAME '+filename;
-        else if (format==='PDB') pattern=pattern.replace(/\.xyz$/,'.pdb');
-        else if (format && !['XMOL','XYZ'].includes(format)) pattern='FORMAT '+format;
-      }
-      return {flag,key,label,pattern,enabled:Boolean(options[flag]),
-        interval:interval===undefined || interval==='' ? options.stride : interval,iteration:options.run};
+      const source=motion?.[key];
+      // At HIGH and DEBUG a legacy MD input may rely on the implicit velocity
+      // key (EACH MD 1). Preserve this rather than inserting an opt-out.
+      const velocityDefault=key==='VELOCITIES' && !source && ['HIGH','DEBUG'].includes(options.print);
+      const legacy=velocityDefault && options[flag]===undefined;
+      const enabled=legacy || Boolean(options[flag]);
+      const value=name=>source?.rows.findLast(row=>row[0].toUpperCase()===name)?.[1];
+      const defaults=key==='TRAJECTORY' ? 'angstrom' : key==='VELOCITIES' ? 'bohr*au_t^-1' : undefined;
+      const filename=value('FILENAME'), unit=value('UNIT') ?? defaults;
+      const format=key==='TRAJECTORY' && selected!=='inherit' ? selected :
+        value('FORMAT')?.toUpperCase() ?? (defaults ? 'XMOL' : undefined);
+      if (filename) pattern='FILENAME '+filename;
+      else if (format==='PDB') pattern=pattern.replace(/\.xyz$/,'.pdb');
+      else if (format && !['XMOL','XYZ'].includes(format)) pattern='FORMAT '+format;
+      // The positive fallback shown on re-enable must not replace an imported
+      // EACH 0 in the preview. ADD_LAST requests a write; it cannot promise one.
+      const zero=!enabled && /^0+$/.test(source?.each.findLast(row=>row[0].toUpperCase()===options.run)?.[1]);
+      const interval=legacy ? 1 : options.printIntervals?.[flag];
+      const implicit=key==='VELOCITIES' && !source && (enabled ?
+        legacy || (velocityDefault && !!motion && interval===1) : !velocityDefault);
+      const last=value('ADD_LAST')?.toUpperCase() ?? (key==='RESTART' ? 'NUMERIC' : 'NO');
+      const addLast=(enabled || (zero && cp2kPrintActive(source,options.print,key))) && ['NUMERIC','SYMBOLIC'].includes(last);
+      return {flag,key,label,pattern,enabled,implicit,filename,format,unit,last,addLast,iteration:options.run,
+        interval:zero ? 0 : interval===undefined || interval==='' ? options.stride : interval};
     });
 }
 

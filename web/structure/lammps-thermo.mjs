@@ -127,7 +127,7 @@ function namedHeader(line,ctx) {
     }
     return fields;
 }
-function columnsFor(raw,ctx) {
+function columnsFor(raw,ctx,projected=false) {
     const lineFormats=ctx.lineFormat ? printedFormats(ctx.lineFormat) : null;
     const columns = raw.map((name,i) => {
         let key = canonical(name);
@@ -135,13 +135,24 @@ function columnsFor(raw,ctx) {
         const renamed = ctx.aliases.findLast(rule=>columnSelector(rule.selector,i,raw.length,declared));
         if (declared && renamed?.alias === name) key = declared;
         // Named selectors work without seeing the thermo_style declaration.
+        let unverifiedPressure=false;
         if (!declared) {
             const matches = ctx.aliases.filter(rule=>names.has(rule.selector) && rule.alias === name);
             if (matches.length === 1) key = matches[0].selector;
+            // A numbered colname can relabel any quantity as Pxx. Preserve
+            // legacy headings and raw data, but don't use a label alone as
+            // evidence of a tensor component in an otherwise unknown layout.
+            if (pressures.has(key)) unverifiedPressure=matches.length>1 ||
+                ctx.aliases.some(rule=>rule.alias===name && (customField.test(rule.selector) ||
+                    // A projected multi body can omit Step and/or CPU at
+                    // unknown positions. Its alias indices are not proof.
+                    projected && /^[-*\d]/.test(rule.selector) ||
+                    columnSelector(rule.selector,i,raw.length,null)));
         }
         const format=ctx.formats.findLast(rule=>columnSelector(rule.selector,i,raw.length,declared ?? key))?.spec
             ?? ctx.floatFormat ?? (lineFormats?.length===raw.length ? lineFormats[i]?.spec : null);
-        return {name,key,unit:thermoColumnUnit(key,ctx.units,normalization(ctx),ctx.dimension),...(format && {format})};
+        return {name,key,unit:thermoColumnUnit(key,ctx.units,normalization(ctx),ctx.dimension),
+            ...(unverifiedPressure && {unverifiedPressure}),...(format && {format})};
     });
     for (const key of ['step','time']) {
         const matches=columns.filter(column=>column.key===key);
@@ -153,6 +164,43 @@ function columnsFor(raw,ctx) {
     }
     return columns;
 }
+// A multi-line title already carries Step and CPU. LAMMPS may also
+// print them as ordinary pairs in a custom layout. Apply colname rules
+// at the ORIGINAL indices, before projecting out any title-only fields.
+function multiDeclaration(fields,ctx) {
+    if (!ctx.fields?.length) return {};
+    const declared=ctx.fields.map((key,i)=>({key,i,
+        alias:ctx.aliases.findLast(r=>columnSelector(r.selector,i,ctx.fields.length,key))?.alias}));
+    const matches=(field,col)=>col.alias!=null ? col.alias===field : canonical(field)===col.key;
+    let partial=false;
+    for (const titles of [[],['step','cpu'],['step'],['cpu']]) {
+        const body=declared.filter(col=>!titles.includes(col.key));
+        if (body.length===fields.length && body.every((col,i)=>matches(fields[i],col))) {
+            const raw=ctx.fields.slice();
+            body.forEach((col,i)=>{raw[col.i]=fields[i];});
+            const columns=columnsFor(raw,ctx);
+            return {columns:body.map(col=>columns[col.i])};
+        }
+        // Built-in layouts can vary, e.g. Volume when the box changes.
+        // Only a literal custom declaration proves a proper subset is short.
+        if (ctx.custom && fields.length<body.length) {
+            let i=0;
+            for (const col of body) if (i<fields.length && matches(fields[i],col)) i++;
+            if (i===fields.length) partial=true;
+        }
+    }
+    return {partial};
+}
+function sameFields(a,b) {
+    return a.length===b.length && a.every((f,i)=>f===b[i]);
+}
+function shorterLayout(a,b) {
+    if (a.length>=b.length) return false;
+    let i=0;
+    for (const f of b) if (a[i]===f) i++;
+    return i===a.length;
+}
+
 function normalization(ctx) {
     return ctx.norm ?? (ctx.defaults && ctx.units ? (ctx.units === 'lj' ? 'per-atom' : 'total') : null);
 }
@@ -189,7 +237,7 @@ export function parseLammpsThermo(text,{sourceName='',incompleteTail=false}={}) 
 // records and one lookahead line between UTF-8 chunks and refreshes.
 export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
     const {segments=[],diagnostics=[]}=checkpoint;
-    let {ctx=freshContext(),segment=null,pending=null,yamlData=false,yamlStart=null,lastClosed=null,
+    let {ctx=freshContext(),segment=null,pending=null,opening=[],yamlData=false,yamlStart=null,lastClosed=null,
         summary=null,waitingSummary=null,breakNext=false,rowLayout=null,allowTimeMapping=false,
         candidate=null,lineNumber=0,deferred=null,omitted=0}=checkpoint;
     const warn=(line,message)=>{
@@ -274,28 +322,90 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
         breakNext = false;
         segment.endLine=line;
     }
-    function flushMulti(eof=false) {
-        if (!pending) return;
-        const {line,step,cpu,pairs,lastLine}=pending;
-        pending=null;
-        const fields=pairs.map(pair=>pair[0]);
-        const old=segment?.columns.slice(2).map(c=>c.name);
-        if (!fields.length || (old && (old.length!==fields.length || old.some((n,i)=>n!==fields[i]))) ||
-            (eof && !old && (!ctx.fields || ctx.fields.length!==fields.length))) {
-            skipRecord(line,'Incomplete or inconsistent multi-line thermo record omitted.');
-            return;
-        }
+    function omitMulti(line) {
+        // If the initial row was lost, don't shift a relative run target to
+        // the first surviving step. An absolute 'upto' target remains known.
+        if (!segment && !ctx.runRequest?.upto) ctx.runRequest=null;
+        skipRecord(line,'Incomplete or inconsistent multi-line thermo record omitted.');
+    }
+    function takeMulti({line,step,cpu,pairs,lastLine,columns}) {
         if (!segment) {
             const prefix=[{name:'Step',key:'step',unit:'step'},{name:'CPU',key:'cpu',unit:'s'}];
-            const columns=columnsFor(fields,ctx).map(column=>column.key==='step' ? {...column,key:null} : column);
-            start('multi',null,line,[...prefix,...columns]);
+            start('multi',null,line,[...prefix,...columns.map(c=>c.key==='step' ? {...c,key:null} : c)]);
         }
         row([step,cpu,...pairs.map(pair=>pair[1])],line);
         segment.rows.at(-1).endLine=lastLine;
         segment.endLine=lastLine;
     }
-    function finish(complete=false,failureLine) {
-        flushMulti(!complete);
+    // Hold at most the first two unconfirmed records. A shorter initial
+    // layout is not itself evidence of damage: require two agreeing later
+    // records from this run, or an unambiguous declaration.
+    function settleMulti() {
+        const [first,second,third]=opening;
+        if (!first) return;
+        if (third && sameFields(second.fields,third.fields) && shorterLayout(first.fields,second.fields)) {
+            omitMulti(first.line);
+            opening.shift();
+        }
+        for (const record of opening) {
+            if (segment && !sameFields(segment.columns.slice(2).map(c=>c.name),record.fields)) {
+                if (third && record===second && shorterLayout(second.fields,first.fields) &&
+                    sameFields(first.fields,third.fields)) {
+                    omitMulti(record.line);
+                    continue;
+                }
+                warn(record===second && shorterLayout(first.fields,second.fields) ? first.line : record.line,
+                    'Unconfirmed multi-line thermo layout change; retained as a separate segment.');
+                close();
+            }
+            takeMulti(record);
+        }
+        opening=[];
+    }
+    function flushMulti(nextStep=null,{tail=false,snapshot=false}={}) {
+        if (!pending) return;
+        const record=pending;
+        pending=null;
+        const {line,step,pairs}=record;
+        const fields=record.fields=pairs.map(pair=>pair[0]);
+        const old=segment?.columns.slice(2).map(c=>c.name);
+        if (old && sameFields(old,fields)) takeMulti(record);
+        else if (!fields.length || old && (tail || shorterLayout(fields,old))) omitMulti(line);
+        else {
+            // A changed layout is not necessarily a damaged row. Keep a
+            // different set of fields separate instead of losing the rest.
+            if (old) {
+                warn(line,'Unconfirmed multi-line thermo layout change; retained as a separate segment.');
+                close();
+            }
+            const prior=opening.at(-1);
+            const {columns,partial}=multiDeclaration(fields,ctx);
+            record.columns=columns ?? columnsFor(fields,{...ctx,fields:null},true);
+            const time=record.columns.findIndex(c=>c.key==='time');
+            if (time>=0) record.time=number(pairs[time][1]);
+            if (prior && Number.isFinite(record.time) && Number.isFinite(prior.time) && record.time<prior.time) {
+                settleMulti();
+                close();
+                warn(line,restartMessage);
+            }
+            if (partial || (tail && !columns && !sameFields(opening.at(-1)?.fields ?? [],fields))) omitMulti(line);
+            else if (columns && !opening.length) takeMulti(record);
+            else {
+                opening.push(record);
+                if (opening.length===3 || opening.length===2 && sameFields(opening[0].fields,fields)) settleMulti();
+            }
+        }
+        if (snapshot && opening.length===1)
+            warn(opening[0].line,'Unconfirmed single multi-line thermo record; check the printed fields.');
+        const restart=nextStep!==null && Number.isSafeInteger(+nextStep) && Number.isSafeInteger(+step) && +nextStep<=+step;
+        if (nextStep===null || restart) settleMulti();
+        if (restart) {
+            close();
+            warn(lineNumber,restartMessage);
+        }
+    }
+    function finish(complete=false,failureLine,options) {
+        flushMulti(null,options);
         // Only a live table owns this failure. An error during a later setup
         // must not turn a finished run (or the next table) into a failed one.
         if (failureLine && segment?.rows.length) {
@@ -392,15 +502,20 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
             'kspace_style','bond_style','angle_style','dihedral_style','improper_style'].includes(cmd))ctx.unresolved=true;
         if (cmd==='units' || /^Unit style\s*:/i.test(s)) {
             finish();
-            const unit=cmd==='units' ? arg : s.split(':')[1]?.trim();
+            const unit=cmd==='units' ? (tokens.length===2 ? arg : null) : s.slice(s.indexOf(':')+1).trim();
             ctx.units=Object.hasOwn(systems,unit) ? unit : null;
             continue;
         }
-        if (cmd==='dimension') { finish(); ctx.dimension=arg==='2' ? 2 : arg==='3' ? 3 : null; continue; }
+        if (cmd==='dimension') {
+            finish();
+            ctx.dimension=tokens.length===2 && (arg==='2' || arg==='3') ? Number(arg) : null;
+            continue;
+        }
         if (cmd==='thermo_style') {
             finish();
             ctx.fields=arg==='custom' && tokens.slice(2).every(f=>!/[\x24*]/.test(f)) ? tokens.slice(2)
                 : ({one,multi,yaml})[arg] ?? null;
+            ctx.custom=arg==='custom' && ctx.fields?.every(f=>names.get(f)===f || customField.test(f));
             ctx.norm=null; ctx.defaults=true; ctx.aliases=[];ctx.formats=[];ctx.floatFormat=null;ctx.lineFormat=null;
             continue;
         }
@@ -465,7 +580,7 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
 
         const m=/^-{2,}\s*Step\s+([+-]?\d+)\s+-+\s+CPU\s*=\s*(\S+)\s+\(sec\)\s*-+$/i.exec(s);
         if (m) {
-            flushMulti();
+            flushMulti(m[1]);
             if (segment && segment.style!=='multi') close();
             pending={line,step:m[1],cpu:m[2],pairs:[],lastLine:line};
             continue;
@@ -476,7 +591,7 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
                 pairs.every(pair=>valueToken(pair[2]))) {
                 pending.pairs.push(...pairs.map(p=>[p[1],p[2]])); pending.lastLine=line; continue;
             }
-            flushMulti(true);
+            flushMulti(null,{tail:true});
         }
         const layoutValues=rowLayout?.exec(s)?.slice(1);
         if (segment?.style==='one' && (layoutValues || numeric.test(tokens[0]) || tokens.every(valueToken))) {
@@ -491,7 +606,7 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
     }
     function end(tail) {
         write([],true);
-        finish();
+        finish(false,undefined,{tail,snapshot:true});
         if (omitted) diagnostics.push({line:lineNumber,message:omitted+' additional diagnostics omitted.'});
         if (tail) diagnostics.push({line:lineNumber+1,message:'Final line is still incomplete and was omitted.'});
         return {sourceName,segments,diagnostics};
@@ -503,7 +618,7 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
         if (closed) copy[copy.length-1]=closed;
         const active=segment && {...segment,rows:segment.rows.fork?.() ?? segment.rows.slice()};
         return createThermoParser(sourceName,compact,{
-            segments:copy,diagnostics:diagnostics.slice(),ctx:structuredClone(ctx),segment:active,pending:structuredClone(pending),
+            segments:copy,diagnostics:diagnostics.slice(),ctx:structuredClone(ctx),segment:active,pending:structuredClone(pending),opening:structuredClone(opening),
             yamlData,yamlStart,lastClosed:closed,summary:summary && closed,waitingSummary:structuredClone(waitingSummary),
             breakNext,rowLayout,allowTimeMapping,candidate,lineNumber,deferred,omitted
         });

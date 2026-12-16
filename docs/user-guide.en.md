@@ -8,9 +8,9 @@ Use the language button at the top of Overview or go to **Settings → Appearanc
 
 <a name="workbench-256"></a>
 
-## Finding your way around 2.6.2
+## Finding your way around 2.7.0
 
-This guide covers **MatHPC Workbench 2.6.2**. See [Local workspace](#offline) for the four tool categories and eight shortcuts, or [Installation and updates](#upgrade) for downloads and checksums.
+This guide covers **MatHPC Workbench 2.7.0**. See [Local workspace](#offline) for the four tool categories and eight shortcuts, or [Installation and updates](#upgrade) for downloads and checksums.
 
 | Task | Start here |
 | --- | --- |
@@ -18,8 +18,70 @@ This guide covers **MatHPC Workbench 2.6.2**. See [Local workspace](#offline) fo
 | Find tools, switch tasks or export several frames | [Five workbench tabs](#open-structure). In a narrow window, use `Ctrl+K` to reach an [analysis tool](#analysis-route). |
 | Check settings across languages or window sizes | [Slabs and vacuum](#modeling) · [Model recipes](#model-recipes) · [Phonon sources](#phonon-source) · [Powder XRD](#xrd-modes) |
 | Investigate an unexpected result or color | [Undo and selection](#edit) · [Vacuum reference](#vacuum) · [Reference checks and limitations](#checks-256) |
+| Prepare a calculation or verify a run | [Calculation input and output checks](#calculation-input-and-output-checks) for LAMMPS, VASP and CP2K. |
 
 ![First launch with New structure, four local categories and server setup](images/231-welcome-en.png)
+
+<a name="calculation-input-and-output-checks"></a>
+
+### Prepare inputs and check results
+
+Use the builders on a local working copy. Read the results back from the actual run files. A generated input, a plan for output and a completed simulation are three different things.
+
+<a name="calculation-input-builders"></a>
+
+#### Build from the current structure or trajectory frame
+
+1. Choose **New structure** in **Overview**, or **Local → Structures and trajectories → Open structure**. For an existing trajectory, move to the frame you want. Verify the source frame, atom count, species order, cell and periodic axes before opening a builder.
+2. In the workbench choose **Export → Calculation input**, then the engine. **Export → Current frame** also has generator shortcuts. Existing CP2K inputs can still be opened with **Local → Inputs and supporting files → Edit CP2K input**. Search in **Features** or with `Ctrl+K` if you need the entry path. Search and opening a lesson do not edit parameters or run a calculation.
+3. Choose the task, check settings and read the tooltips on underlined titles. Hover or focus a title to see applicable versions, dependencies or a parameter explanation when available. Use **Parameter guide** or **Parameter lessons** for the engine-specific guidance. Enter the actual target version and build information where supported. A release number alone does not prove that a compile-time capability is present.
+4. Preview the actual files. Separate **files to export**, **expected runtime outputs** and **files to supply or verify**. Save the ZIP locally and open the contents to check paths and settings. This does not save unsaved structure edits, upload files or submit jobs. CP2K's separate **Export to server…** command writes to the selected server; check the destination before using it.
+
+**LAMMPS.** Choose from minimization, NVE, NVT, NPT and run 0. Confirm the unit style, boundary conditions, type masses and force field. Under **Structure & version**, enter the release date and installed packages reported by the target's `lmp -help`; a blank entry is unverified. For example, EAM or Tersoff styles may require the `MANYBODY` package and a compatible potential file. Check the [target build settings](https://docs.lammps.org/Build_settings.html). Under **Run & output**, choose thermo columns and a trajectory interval, then choose coordinates, velocities and forces to record. A zero trajectory or restart interval turns off that output. When continuation applies, review the added `in.continue` and its restart prerequisites separately. `in.workbench` reads `structure.data` with `read_data`; do not paste atom coordinates into the control script. See the [LAMMPS output reference](https://docs.lammps.org/Howto_output.html).
+
+![LAMMPS input generator: target metadata and a separate in.workbench preview](images/manual-270-lammps-input-en.png)
+
+**VASP.** The default target is 5.4.4. Pick a preset and verify its k mesh or path, spin, occupations and output controls. Some newer options are version-gated (for example, `LVACPOTAV` requires [6.4.3 or later](https://vasp.at/wiki/Changelog#6.4.3)); verify build-dependent HDF5 or Wannier90 support separately under **Extra tags**. In the DOS preset, automatic mode need not emit explicit `EMIN`/`EMAX`. For a custom window, enter finite, increasing energy limits on the native scale, not the plot's relative-to-Fermi scale, and check `NEDOS`. The displayed spacing is an estimate; read the actual energies from DOSCAR. The project ZIP keeps control (`INCAR`), sampling (`KPOINTS`) and structure (`POSCAR`) separate. Check the species order and supply licensed potentials in that order using `POTCAR.spec`; the template ZIP does not contain a licensed `POTCAR`. See [VASP project export](#vasp-files).
+
+![VASP input generator: target version and INCAR preview with independent file selection](images/manual-270-vasp-input-en.png)
+
+**CP2K.** The Quickstep builder targets **CP2K 9.1**. Verify basis sets, potential names and any external files on the target. In **Output**, position trajectories and MD velocity XYZ have independent controls and intervals; velocity output is not the restart setting for reading velocities. Check the preview for imported names, formats and intervals. `EACH MD 0` disables regular output, while `ADD_LAST` requests a final record but does not guarantee it. Check `.cell` sampling separately for a variable-cell trajectory. **Export .inp** and **Project export → Export complete project ZIP** are separate choices. The ZIP can include an independent structure fragment referenced by the main input. See [CP2K input and print settings](#builder) and the [CP2K 9.1 velocity reference](https://manual.cp2k.org/cp2k-9_1-branch/CP2K_INPUT/MOTION/PRINT/VELOCITIES.html).
+
+![CP2K 9.1 Quickstep input builder: structure, preview and project export tab](images/manual-270-cp2k-input-en.png)
+
+<a name="lammps-pressure-check"></a>
+
+#### LAMMPS: verify principal pressures against the log
+
+1. From **Local → Calculation results → Open output**, choose a LAMMPS log. If a custom name opens as text, use **LAMMPS analysis** beside the file in its folder. Select the correct **Run segment**, then expand **Pressure check**. For a multi-line record flagged as incomplete, use **Read diagnostics** and **View source**; check the affected line and remaining complete records.
+2. Verify the unit system and dimension. If the dimension is not established and the panel offers a manual selection, use it only with independent evidence. Principal pressures require all the same-row tensor terms: `Pxx`, `Pyy`, `Pxy` in 2D, plus `Pzz`, `Pxz`, `Pyz` in 3D. Missing shear is never replaced with zero. `Press` is not required for the tensor calculation, but is needed for the separate diagonal-mean minus `Press` comparison.
+3. Read the signed principal values in ascending order. The span is maximum minus minimum. Use the current line or maximum-span line button to inspect the raw data and **Save principal pressures .dat** for a separate, source-aware table. A large span or a difference from the scalar pressure is a cue to check the source and settings, not a pass/fail or convergence result.
+
+![Pressure check: scalar comparison, signed principal values and the source-line buttons](images/manual-270-lammps-pressure-en.png)
+
+<a name="vasp-dos-grid-check"></a>
+
+#### VASP: distinguish sampled points, interpolation and ΔIDOS
+
+1. Open **Bands, DOS and effective mass** for the folder or open `DOSCAR` directly. Check the selected source, energy zero, spin, normalization and plot window. In **DOS grid check**, compare the declared bounds and NEDOS with the energy samples actually read. The current coordinates are `E − E₀`; the requested window, integrable overlap and actual sampled endpoints are separate fields.
+2. Use the sample selector or **First hit** and **Last hit** for the original one-based file lines. A window between samples may still have an interpolated integral; it has zero actual in-window samples. One sample is not sufficient for an IDOS comparison. A genuinely out-of-range interval is clipped to the file's support; there is no extrapolation.
+3. Open **Trapezoid and ΔIDOS details**. The comparison uses the same two actual endpoint samples, source and spin for the trapezoidal integral of total DOS and the change in integrated DOS. It requires both original columns and at least two samples. Difference means **trapezoid − ΔIDOS**. Plot mirroring does not change the sign used in the calculation. Normalization divides once; the raw values remain available. Projected DOS alone is not enough. The methods can differ; a difference is not a verdict on physical correctness or convergence.
+4. Save the **Save grid report DAT** or **Save comparison DAT**. On changing the reference, source or plotted range, confirm that the export matches the current view rather than a previous configuration. See the [DOSCAR format](https://vasp.at/wiki/DOSCAR) and [electronic-structure workflow](#electronic).
+
+![DOS grid check for two synthetic sources: coverage, per-spin comparison and sample endpoints](images/manual-270-vasp-dos-en.png)
+
+<a name="cp2k-velocity-interval-check"></a>
+
+#### CP2K: check velocity sampling within a selected run segment
+
+1. Open a CP2K output log from **Calculation results → Open output**, or choose **CP2K analysis** beside the log. Under the structure-link panel, select the companion velocity XYZ as a velocity source, not coordinates, forces or restart data. Check that the file belongs to the reported run and explicitly select the matching segment if it is not identifiable. Use the matching input's output settings if available.
+2. Open **Velocity sampling intervals** in the analysis, or in the linked calculation timeline. Compare the declared `EACH MD` plan with the measured stride and inspect the raw frames. If the step number and time disagree with the log, or segment correspondence is ambiguous, check the evidence rather than forcing a match. A missing time is not inferred from neighboring frames. A time reset can start a new segment even after a frame has no time.
+3. Confirm the unit evidence for the selected segment. A consistent segment can be used independently of another segment with a different unit. Unknown units show raw values; a unit label does not convert the data. Conflicting values within a segment or ambiguous segment identity must be resolved separately.
+4. Use the anomaly's source lines and **Export velocity interval check DAT**. A planned stride of 5 and recorded steps 0, 5, 10, 25, 30 give one gap with two suspected missing samples (15 and 20). That is not proof of frame loss, and the check does not infer frames before the first or after the last sample or across segment boundaries. Confirm `ADD_LAST`, output settings and the actual tail of the file.
+
+![CP2K velocity interval check: declared and observed stride, frame count and raw-unit status](images/manual-270-cp2k-velocity-en.png)
+
+**Verification scope.** These examples use synthetic structures and outputs in the real English interface. They verify the documented preparation and inspection workflow, not the validity of a force field, licensed potentials, every engine build or every plug-in, real solver or cluster execution, or the Windows native save dialog. The presets and supported formats listed here are not a complete editor for every engine keyword or input dialect.
 
 <a name="changes-260"></a>
 <a name="local-workflow-8"></a>
@@ -97,24 +159,42 @@ Start tasks 1–5 in the structure workbench. Tasks 2 and 3 require local export
 
 ## Installation and updates
 
-[Ten workflows](#workflows-250) · [Check for updates in the app](#updates-240) · [What changed](../CHANGELOG.md#257--2026-12-15)
+**Using the 2.6.2 portable ZIP?** [Migrate to 2.7.0 in a new folder](#portable-262-to-270). Do not use **Download and install** for this upgrade. If you installed with Setup, use the installer instead.
 
-Download the Windows package and matching `.sha256` file from the [2.6.2 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.6.2). A source archive is not an installer.
+[Ten workflows](#workflows-250) · [Check for updates in the app](#updates-240) · [What changed](../CHANGELOG.md#270--2026-12-16)
+
+Download the Windows package and matching `.sha256` file from the [2.7.0 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.7.0). A source archive is not an installer.
 
 | Choose | Requirements | Start and remove |
 | --- | --- | --- |
-| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
-| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
+| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/MatHPC-Workbench-2.7.0-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/MatHPC-Workbench-2.7.0-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
+| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/MatHPC-Workbench-2.7.0-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/MatHPC-Workbench-2.7.0-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
 
-**Verify the download.** Place the package and its matching `.sha256` side by side. In PowerShell, open that folder and run the commands below. For the portable package use `MatHPC-Workbench-2.6.2-Windows-x64.zip` on line 1. A result of `True` means that the bytes match the published checksum. Stop if they differ. The installer has no Authenticode signature.
+**Verify the download.** Keep the original names and place the package and its `.sha256` file together. Open PowerShell in that folder. For the portable ZIP, replace the filename on line 1 with `MatHPC-Workbench-2.7.0-Windows-x64.zip`. Keep the two spaces between `$hash` and `$file`. Continue only if the result is `True` with no errors. This checks the filename and SHA-256, not the publisher’s identity. The installer has no Authenticode signature.
 
 ```powershell
-$file = 'MatHPC-Workbench-2.6.2-Windows-x64-Setup.exe'
-$expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
-(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
+$file = 'MatHPC-Workbench-2.7.0-Windows-x64-Setup.exe'
+$check = Get-Content -LiteralPath "$file.sha256" -Raw -ErrorAction Stop
+$hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash
+$check.TrimEnd() -eq "$hash  $file"
 ```
 
-**First installation**
+<a name="portable-262-to-270"></a>
+
+### Move from portable 2.6.2 to portable 2.7.0
+
+The 2.6.2 portable updater rejects a required file in the 2.7.0 ZIP (`resources/app/electron/generated-archive.js`), even when the SHA-256 matches. Leave the updater and ZIP intact. This limitation concerns the portable ZIP, not the Setup installer.
+
+1. **Verify the ZIP.** Download the official 2.7.0 Windows x64 ZIP and its matching `.zip.sha256` from the table above. Keep their original names. Run the check above with the ZIP filename. Continue only if it returns `True`.
+2. **Quit and back up.** Save work, finish transfers and close detached windows and terminals. Choose **Quit MatHPC Workbench** from the tray. Closing the window may only hide it. Wait until the app and its Java backend have stopped. Keep the entire 2.6.2 folder intact. Make a separate private backup of your own verified regular files in the old `resources/app/runtime/data`. Skip missing files and stop at links:
+   - `hpc-db.json`, `known_hosts`, `profiles.json`, `settings.json`, `history.json`.
+   - These files may contain credentials. Keep them private.
+3. **Extract separately.** With Java 11 or later available, extract the entire ZIP to a new, empty, writable local folder outside the old one. Do not launch either copy yet. Do not unpack over the old folder or replace individual program files.
+4. **Copy only your data.** Copy, do not move, the files verified in step 2 from the backup to the new `resources/app/runtime/data`. Stop if the destination is not empty, you encounter a link or you are unsure what a file contains. Verify that each SHA-256 matches the backup before launching. Do not copy the root `data` folder, program files or Windows profile. External files stay in place. You may need to sign in again or restore desktop preferences separately.
+5. **Check the new copy.** Launch `MatHPC-Workbench.exe` from the new folder, not an old shortcut. In **Settings → About → Check local runtime**, confirm that the desktop, page and backend report 2.7.0. Compare the release package marker with the commit tagged `v2.7.0` and look for a familiar entry such as a saved template. If anything differs, stop and verify which copy you started.
+6. **To go back**, save any new work separately. Fully quit 2.7.0, wait for its backend to stop, then run the original 2.6.2 executable and check the version and data. Do not copy newer data back over the old files.
+
+### First installation with Setup
 
 1. Run the EXE, choose English or Simplified Chinese and read the welcome page. The wizard installs for the current account. It leaves system Java and environment variables alone.
 2. Accept `%LOCALAPPDATA%\Programs\MatHPC Workbench` or choose an empty local folder. Prefer a short, writable path with no semicolons, symbolic links or junctions. Choosing an existing portable folder stops setup to protect it.
@@ -129,15 +209,17 @@ $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
 
 ### Updating from 2.4.0 in the app
 
+For **portable 2.6.2 → 2.7.0**, use the [manual ZIP procedure](#portable-262-to-270) instead of step 3.
+
 1. Open **Settings → About → Software updates**. Check the installed version and select **Check for updates**. Optional startup checks look for stable GitHub releases at most once a day. Checking does not download or install a package.
 2. Starting with 2.5.2, the app displays **Release notes** when a newer version is found. **View release** only opens the official release page. If notes are missing or you see only a version number, see [Local updates and release notes](local-update-notes.md#english).
-3. When a matching package with verification information is available, save edits, finish transfers and close detached windows and terminals. Selecting **Download and install** (**Update now** in earlier builds) authorizes the update. The app selects the appropriate portable ZIP or installed Setup, shows progress and verifies SHA-256 before updating program files in place. Settings and runtime data are retained.
+3. For other supported upgrades with a matching package and verification information, save edits, finish transfers and close detached windows and terminals. Selecting **Download and install** (**Update now** in earlier builds) authorizes the update. The app selects the appropriate portable ZIP or installed Setup, shows progress and verifies SHA-256 before updating program files in place. Settings and runtime data are retained.
 4. Restart when prompted, then verify the version in **About**. If the package cannot be verified, try later or check the official release page.
 
 **Manual upgrades from older builds, switching editions and removal**
 
 1. Save edits, finish transfers, then fully quit from the system tray. Closing a window can leave the process running. For an installed copy, run the new installer and keep the registered location. If a file is in use, close the program and retry.
-2. For a portable upgrade, extract into a fresh folder first. Preserve `resources/app/runtime/data` in the old tree. Replace only the program files in your original copy or transfer your own settings to a new copy while both are closed. Keep private data off public drives and out of shared ZIPs.
+2. For portable copies, use separate folders. See [portable 2.6.2 → 2.7.0](#portable-262-to-270) for the data to check and how to go back. Keep personal files out of shared folders and ZIPs.
 3. The two editions keep separate runtime folders by default. Installing the EXE will not import existing servers from a ZIP. Uninstallation leaves connection data on disk. Reinstall in the same location to reuse retained data. Review what is there before deleting anything. Removing the app has no effect on remote jobs or files.
 4. After updating, allow old indexes to rebuild. Review LAMMPS column mappings and trajectory associations if prompted. Refresh files that were edited without changing size or modification time.
 
@@ -453,6 +535,8 @@ While a cancellation request is pending, the active row shows **Canceling…**. 
 <a name="offline"></a>
 
 ### 1.11 Open files or a case folder offline
+
+See [calculation input and output checks](#calculation-input-and-output-checks) for the three engine workflows.
 
 **Choose an action.** Each card in **Local** has two shortcuts. Select the heading or arrow for the full tool list. Hover over a shortcut for a description. On first launch, **Quick start** in Overview opens the same four categories.
 
@@ -919,6 +1003,8 @@ While an edit recovery point is loading, closing the session manager, choosing a
 
 ### 2.14 Single frame, batch ranges, precision, and names
 
+To prepare inputs for LAMMPS, VASP or CP2K, see [build from the current structure or trajectory frame](#calculation-input-builders).
+
 [Check contacts, vacuum and species order](#model-checks)
 
 **PDB.** Export uses standard right-handed cell axes. Even with a left-handed source cell, the transformation can rotate and translate a molecule but does not mirror it. Compare distances and handedness rather than individual coordinate columns. If rounding collapses the cell or obscures nearby sites, use ExtXYZ or, where suitable, CIF. When a site has competing alternate-location labels, the reader chooses by occupancy. Supercell copies sharing the retained label stay distinct. Supercells copy only explicit `CONECT` links, matching endpoints by minimum image because the records lack image indices. Cutting a slab removes links across the cut. Bonds inferred for display are not written automatically.
@@ -1252,6 +1338,8 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 
 ### 4.6 Bands, DOS/PDOS, projections, gaps, and integration
 
+See [DOS grid and ΔIDOS checks](#vasp-dos-grid-check) for real samples, overlap, separate exports and IDOS comparison.
+
 [Band projections and mass](#mass-fit) · [Elasticity](#elastic) · [Phonons](#phonons) · [COHP](#cohp)
 
 1. Open Bands and DOS from a case.
@@ -1299,6 +1387,8 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 <a name="cp2k-analysis"></a>
 
 ## 5. CP2K 9.1 logs and scientific analysis
+
+See [velocity interval checks](#cp2k-velocity-interval-check) before pairing MD segments or interpreting suspected gaps.
 
 - [5.1 Custom log names, data sources, and incremental plotting](#cp2k-open)
 - [5.2 PDB/XYZ geometry, cells, and independent frame browsing](#cp2k-geometry)
@@ -1506,9 +1596,11 @@ Changing either the Molden or frequency log path clears the plot and animation a
 
 ### 6.3 Build CP2K inputs and configure printing
 
+See also the [shared calculation input workflow](#calculation-input-builders) and the [velocity interval check](#cp2k-velocity-interval-check).
+
 **Compare with the original before export**
 
-1. Open an input or restart containing a structure. Select **Export → Generate CP2K input**, adjust settings and click **Compare inputs** next to the preview. For a structure from another format, use **Choose local input** to load UTF-8 text up to 8 MiB. Comparison leaves both files untouched.
+1. Open an input or restart containing a structure. Select **Export → Calculation input → Generate CP2K input**, adjust settings and click **Compare inputs** next to the preview. For a structure from another format, use **Choose local input** to load UTF-8 text up to 8 MiB. Comparison leaves both files untouched.
 2. Filter by **Changed**, **Reset**, **Removed** or **Added**, or search for a keyword, section or value. Select a row to locate the source on both sides. Use the line number boxes to jump. **Reset** covers scalar keywords with documented CP2K 9.1 defaults in retained sections. Deleting a whole section does not imply a reset.
 3. Imported inputs with includes or variables use the expanded source. Supply a fully expanded file for a separate local comparison. KIND sections match by label. Repeated sections and coordinates match by order. Check the cell when atoms move in the list or fractional coordinates become Cartesian. The viewer falls back to text when parsing fails or the input exceeds 2 million characters, 30,000 lines or 65,536 characters on a line. Use a text editor above 200,000 lines.
 
@@ -1684,6 +1776,8 @@ Already have a numeric DAT, CSV, TSV or TXT file? In **Local**, choose files or 
 <a name="lammps-analysis"></a>
 
 ## 8. LAMMPS logs and linked structures
+
+See [principal pressure checks](#lammps-pressure-check) for tensor completeness, source lines and a separate DAT.
 
 ### 8.1 Open and plot a transcript
 
@@ -1969,7 +2063,9 @@ When switching roots, choose **Cancel** at the discard prompt to keep the origin
 
 ### 11.1 Export a VASP project from the working copy
 
-1. In **Structure workbench → Export → Generate VASP inputs**, check the current frame, cell and atom count. Review deletions in [Structure changes](#structure-changes). Hiding a site for illustration leaves it in POSCAR.
+For the shared entry path, version and build checks, see [calculation input builders](#calculation-input-builders).
+
+1. In **Structure workbench → Export → Calculation input → Generate VASP inputs**, check the current frame, cell and atom count. Review deletions in [Structure changes](#structure-changes). Hiding a site for illustration leaves it in POSCAR.
 2. Choose static SCF, atomic relaxation, variable cell with pressure, NVT, NVE, DOS, non-self-consistent bands or Γ phonons. Check ENCUT, the k mesh or path, electronic tolerance, spin and output settings after switching tasks. Some settings are shared across tasks.
 3. Compare the generated species order with [POTCAR](https://www.vasp.at/wiki/POTCAR), selective dynamics flags and the site order in MAGMOM. Verify any manual tags in the preview. For a restart, check the prerequisite files and calculation settings yourself.
 4. Save the ZIP locally. It contains INCAR, KPOINTS, POSCAR, POTCAR.spec and a checklist. Provide the licensed potentials yourself, in order. For a non-self-consistent run, check that the matching CHGCAR is available. Uploading and submitting are separate actions.

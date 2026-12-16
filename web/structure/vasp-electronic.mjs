@@ -1,6 +1,8 @@
 import {occupancyKind,partialPageSize} from './partial-states.mjs';
 import {scanLines} from './md-stream.mjs';
 import {parseVasp} from './vasp.mjs';
+import {dosGridHeader} from './vasp-dos-grid.mjs';
+export {dosGridReport} from './vasp-dos-grid.mjs';
 
 const numeric=/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eEdD][+-]?\d+)?$/;
 const token=value=>numeric.test(value || '') ? Number(value.replace(/[dD]/g,'e')) : NaN;
@@ -13,9 +15,12 @@ const shells=['s','p','d','f'];
 const lm=['s','py','pz','px','dxy','dyz','dz2','dxz','dx2-y2','fy(3x2-y2)','fxyz','fyz2','fz3','fxz2','fz(x2-y2)','fx(x2-3y2)'];
 const matchOrbital=(name,selection)=>selection==='tot' || name===selection || selection.length===1 && name[0]===selection;
 
-function* needed() {
+function* needed(cursor) {
     let line;
-    do {line=yield;} while (line!==null && !line.trim());
+    do {
+        line=yield;
+        if (cursor) cursor.line++;
+    } while (line!==null && !line.trim());
     check(line!==null,'文件尚未写完，或记录数量与文件头不符。');
     return line.trim();
 }
@@ -31,15 +36,20 @@ function* fixedLines(count) {
 
 function* doscar({noncollinear}) {
     const header=yield* fixedLines(6);
-    const nions=numbers(header[0])[1], [, , n,fermi]=numbers(header[5]);
+    const nions=numbers(header[0])[1],fields=numbers(header[5]),[,,n,fermi]=fields;
     check(positive(nions) && positive(n,300000) && Number.isFinite(fermi),'DOSCAR 的原子数、NEDOS 或费米能无效。');
-    const first=numbers(yield* needed());
+    // Optional blank records count towards file lines, not DOS sample ordinals.
+    const cursor={line:header.length},sourceLines=new Uint32Array(n);
+    const firstLine=yield* needed(cursor),first=numbers(firstLine);
+    let lastLine=firstLine;
     check([3,5].includes(first.length) && finite(first),'DOSCAR 总态密度数据列无效。');
     const spin=first.length===5 ? 2 : 1, energy=new Float64Array(n);
     const density=Array.from({length:spin},()=>new Float64Array(n));
     const integrated=Array.from({length:spin},()=>new Float64Array(n));
     for (let i=0;i<n;i++) {
-        const row=i ? numbers(yield* needed()) : first;
+        if (i) lastLine=yield* needed(cursor);
+        const row=i ? numbers(lastLine) : first;
+        sourceLines[i]=cursor.line;
         check(row.length===first.length && finite(row) && (!i || row[0]>energy[i-1]),'DOSCAR 数据列不一致，或能量网格未递增。');
         energy[i]=row[0];
         for (let s=0;s<spin;s++) {density[s][i]=row[1+s];integrated[s][i]=row[1+spin+s];}
@@ -74,7 +84,8 @@ function* doscar({noncollinear}) {
             projected=undefined;keys=[];partialMessage=error.message;break;
         }
     }
-    return {nions,energy,density,integrated,fermi,spin,keys,projected,noncollinear:components===4,partialMessage};
+    return {nions,energy,density,integrated,fermi,spin,keys,projected,noncollinear:components===4,partialMessage,
+        sourceLines,...dosGridHeader(header[5],fields,firstLine,lastLine)};
 }
 
 function* eigenval() {

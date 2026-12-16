@@ -180,7 +180,7 @@ function generatorOutputs(motion,force,dft) {
     return [[name,{level:block.args[0]?.toUpperCase(),rows:block.rows,each:section(block,'EACH')?.rows ?? []}]];
   }));
   return {
-    motion:{...read(motion,['TRAJECTORY','CELL','FORCES','STRESS','RESTART','RESTART_HISTORY']),
+    motion:{...read(motion,['TRAJECTORY','VELOCITIES','CELL','FORCES','STRESS','RESTART','RESTART_HISTORY']),
       ...read(section(motion,'MD'),['ENERGY'])},
     main:read(force,['FORCES','STRESS_TENSOR']),
     population:read(dft,['MULLIKEN','HIRSHFELD'])
@@ -303,11 +303,13 @@ export function cp2kOutputSchedule(text) {
     });
   };
   return [
-    ['轨迹',section(printing,'TRAJECTORY')],['晶胞',section(printing,'CELL')],
+    ['轨迹',section(printing,'TRAJECTORY')],['速度轨迹',section(printing,'VELOCITIES')],['晶胞',section(printing,'CELL')],
     ['力轨迹',section(printing,'FORCES')],['应力轨迹',section(printing,'STRESS')],
     ['热力学',section(section(md,'PRINT'),'ENERGY')],['结构重启',section(printing,'RESTART')],['历史重启快照',section(printing,'RESTART_HISTORY')],
     ['主日志原子力',section(forced,'FORCES')]
   ].filter(([,block])=>block).map(([name,block])=>({name,level:block.args[0] || undefined,
+    ...(keyword(block,'FORMAT')[0] && {format:keyword(block,'FORMAT')[0]}),
+    ...(keyword(block,'UNIT')[0] && {unit:keyword(block,'UNIT')[0]}),
     filename:keyword(block,'FILENAME')[0],last:keyword(block,'ADD_LAST')[0],each:stride(block)}));
 }
 

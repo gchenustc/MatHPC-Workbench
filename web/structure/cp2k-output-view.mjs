@@ -1,3 +1,4 @@
+import {velocityKind,velocityUnits,velocityHint,velocitySummary,velocityEvidence,velocityCadencePanel,velocityRoleError,exactVelocityName} from './cp2k-velocity-view.mjs';
 import {openLogStudy} from './log-study.mjs';
 import {readLogExcerpt} from './case-links.mjs';
 import {rowPoint,matchesPoint} from './case-ledger.mjs';
@@ -10,7 +11,7 @@ import {mountCp2kInspector} from './cp2k-inspect-view.mjs';
 import {openCp2kTimeline} from './cp2k-timeline-view.mjs';
 import {openCp2kPdos} from './cp2k-pdos.mjs';
 import {openCp2kNebResult} from './cp2k-neb-view.mjs';
-import {bindCp2kBrush,cp2kSourceState,cp2kSpanLabel,sameCp2kVersion} from './cp2k-analysis-state.mjs';
+import {bindCp2kBrush,cp2kSourceState,readSavedCp2kSource,cp2kSpanLabel,sameCp2kVersion} from './cp2k-analysis-state.mjs';
 import {observeCanvasResize} from './canvas-resize.mjs';
 import {figureStudioButton} from './analysis-figure.mjs';
 import {tabularCurve} from './plot-data.mjs';
@@ -18,9 +19,9 @@ import {tabularCurve} from './plot-data.mjs';
 const finite=Number.isFinite;
 const formatValue=value=>finite(value) ? Number(value.toPrecision(8)).toString() : '—';
 const fileTypes=[
-  ['auto','按表头识别'],['force-xyz','力轨迹（CP2K XYZ）'],['trajectory','坐标轨迹（XYZ / PDB）']
+  ['auto','按表头识别'],['force-xyz','力轨迹（CP2K XYZ）'],[velocityKind,'速度轨迹（CP2K XYZ）'],['trajectory','坐标轨迹（XYZ / PDB）']
 ];
-const typeNames={log:'主日志',ener:'热力学',cell:'晶胞',stress:'应力',blocks:'数据表','force-xyz':'力轨迹',trajectory:'坐标轨迹'};
+const typeNames={log:'主日志',ener:'热力学',cell:'晶胞',stress:'应力',blocks:'数据表','force-xyz':'力轨迹',[velocityKind]:'速度轨迹',trajectory:'坐标轨迹'};
 
 export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,close,saveDat,saveChart,openTrajectory,openInitial,openNext,resolvePath,readText,readSchedule,readRestart,readInitialCell,openAdvanced,sessionKey}) {
   const doc=container.ownerDocument, win=doc.defaultView;
@@ -45,7 +46,7 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
   let closeAux;
   const timeline=btn('续跑与算例对比',()=>{
     closeAux?.();
-    closeAux=openCp2kTimeline(root,{path,entries,read:(name,...args)=>read(resolvePath ? resolvePath(name) : name,...args),
+    closeAux=openCp2kTimeline(root,{path,entries,checkRole,velocityPlan,read:(name,...args)=>read(resolvePath ? resolvePath(name) : name,...args),
       saveDat,readRestart,initial:timelineState,onState:value=>{timelineState=value;},saveSession:sessionKey && storeSession,
       openFrame:openTrajectory && ((target,row)=>openTrajectory(target,{...row,time:row.rawTime},{input:'',coordinates:'',cell:''}))});
   });
@@ -91,13 +92,21 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
   options(fileKind,fileTypes);
   options(forceUnits,[['unknown','未确认'],['Ha/bohr','Ha/bohr'],['eV/Å','eV/Å']]);
   const forceUnitField=field('力轨迹单位',forceUnits);forceUnitField.hidden=true;
+  const velocityUnit=el('select');
+  options(velocityUnit,velocityUnits);
+  const velocityField=field('速度单位',velocityUnit), velocityHelp=el('p','output-check-note',velocityHint);
+  function chooseKind(){
+    forceUnitField.hidden=fileKind.value!=='force-xyz';
+    velocityHelp.hidden=velocityField.hidden=fileKind.value!==velocityKind;
+  }
+  chooseKind();
   const attach=btn('读取配套文件',()=>void addFile(files.value,fileKind.value,false),'primary');
   const declared=btn('读取日志列出的文件',()=>void readDeclared());
   const sourceTools=el('div','vout-actions');
   const attachedList=el('ul','vout-caption');
-  sourceTools.append(field('同目录文件',files),field('文件类型',fileKind),forceUnitField,attach,declared);
-  sources.append(el('summary','','数据来源'),sourceLine,sourceTools,attachedList);
-  fileKind.addEventListener('change',()=>{forceUnitField.hidden=fileKind.value!=='force-xyz';});
+  sourceTools.append(field('同目录文件',files),field('文件类型',fileKind),forceUnitField,velocityField,attach,declared);
+  sources.append(el('summary','','数据来源'),sourceLine,sourceTools,velocityHelp,attachedList);
+  fileKind.addEventListener('change',chooseKind);
   const geometry=el('details','vout-panel');
   const geometryTools=el('div','vout-actions');
   const inputPath=Object.assign(el('input'),{type:'text',placeholder:'例如 project.inp'});
@@ -107,8 +116,17 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
   inputPath.setAttribute('list',inputOptions.id);
   const geometryState=el('p','vout-caption');
   const coverage=el('details','vout-panel');
-  const coverageBody=el('div','cp2k-scan-table');
-  coverage.append(el('summary','','写出设置与实际覆盖'),coverageBody);
+  const coverageBody=el('div','cp2k-scan-table output-check-scroll');
+  // A wide audit table must not size the outer <details> grid track.
+  coverageBody.style.contain='inline-size';coverageBody.tabIndex=0;
+  const selectPlanned=btn('选择输入声明的速度文件',()=>{
+    const name=exactVelocityName(declaredSchedule.find(plan=>plan.name==='速度轨迹'));
+    if (busy || !entries.some(item=>item.name===name)) return;
+    files.value=name;fileKind.value=velocityKind;velocityUnit.value='unknown';chooseKind();
+    attach.disabled=false;velocityUnit.focus();
+  });
+  selectPlanned.hidden=true;
+  coverage.append(el('summary','','写出设置与实际覆盖'),selectPlanned,coverageBody);
   coverage.addEventListener('toggle',()=>{if (coverage.open) drawCoverage();});
   sources.append(coverage);
   const firstStructure=btn('打开输入中的结构',()=>void showInitial());
@@ -230,7 +248,13 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
     }catch(error){if(token===rawTicket){rawKey=undefined;rawBody.textContent=error.message;}}
   }
   rawRecord.addEventListener('toggle',updateExcerpt);
-  stepCard.append(rawRecord);
+  const speedEvidence=velocityEvidence(doc);
+  const speedCheck=velocityCadencePanel(doc,{saveDat,locate:(row,trigger)=>{
+    const index=rows.indexOf(row);
+    if (busy || disposed || index<0) return;
+    cursor.value=String(index);chartRange=undefined;paint();statusRow();speedEvidence.reveal(trigger);
+  }});
+  stepCard.append(rawRecord,speedCheck.root,speedEvidence.root);
   function focusRecord(target){
     if(!target || disposed)return;
     if(busy || !main){pendingCase=target;return;}
@@ -261,7 +285,7 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
   container.replaceChildren(root);
 
   let main, storage=[], entries=[], generation=0, busy=false, disposed=false, rows=[], curveGroups=[], drawing;
-  let viewInfo, seriesNumber=0, activeCurves=[], activeAxis, atomKeys=[], projection, cursorPaint=0;
+  let viewInfo, matchedSources, rawSpeedColumns=[], seriesNumber=0, activeCurves=[], activeAxis, atomKeys=[], projection, cursorPaint=0;
   let chartRange, brush, declaredSchedule=[], scheduleTicket=0, timelineState, partial=false, onIndex;
   const failures=new Map();
   const storageKey=sessionKey && 'rdt-cp2k-analysis-v1:'+sessionKey;
@@ -269,14 +293,39 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
   const availabilityLabels={force:'力',fileForce:'配套文件中的力',mulliken:'Mulliken 自旋',hirshfeld:'Hirshfeld 自旋'};
   const sourceMap=()=>new Map([main,...storage].filter(Boolean).map(source=>[source.key,source]));
   const basename=name=>name.split('/').at(-1);
+  function checkRole(name,format,run=+runSelect.value) {
+    if (!name) return;
+    const full=resolvePath ? resolvePath(name) : name;
+    const adjacent=entries.find(item=>item.path===full || item.name===name);
+    const known=storage.find(source=>source.path===full || source.name===name);
+    return velocityRoleError(adjacent?.name ?? name,format,adjacent ? main?.data.runs[run]?.meta?.files : {},
+      adjacent ? declaredSchedule : [],known?.data.kind);
+  }
+  function velocityPlan(source,files) {
+    const plan=declaredSchedule.find(item=>item.name==='速度轨迹');
+    if (!plan || plan.format && !/^(?:XYZ|XMOL)$/i.test(plan.format)) return;
+    // Never borrow the active input's PRINT schedule for a different case or path.
+    const log=files?.find(file=>file.data.kind==='log');
+    if (log && (log.path!==path || log.segment!==+runSelect.value)) return;
+    const expected=exactVelocityName(plan) ?? main.data.runs[+runSelect.value]?.meta?.files?.velocities;
+    if (expected && entries.some(item=>item.name===expected && item.path===source.path)) return plan;
+  }
+  function updateSpeedCheck() {
+    const [,key,index]=dataset.value.startsWith('file:') ? dataset.value.split(':') : [];
+    const source=!busy && !partial && key && sourceMap().get(key);
+    speedCheck.update(source && source.data.kind===velocityKind && rows.length ?
+      {source,index:+index,segment:+runSelect.value+1,rows,evidence:viewInfo,plan:velocityPlan(source)} : undefined);
+  }
   function updateProgress(value) {
     progress.hidden=false;progress.value=value.total ? Math.min(1,value.loaded/value.total) : 0;
   }
   function setBusy(value) {
     busy=value;review.disabled=value || !main;refresh.disabled=runSelect.disabled=dataset.disabled=value;attach.disabled=value || !files.value;
+    files.disabled=fileKind.disabled=forceUnits.disabled=velocityUnit.disabled=selectPlanned.disabled=value;
     declared.disabled=value || !main;
     [save,saveAll,visibleDat,image,studio,equil,showAtom,traceAtom,goTrajectory,saveSession].forEach(node=>{node.disabled=value;});
     timeline.disabled=value;firstStructure.disabled=value || !openInitial || !inputPath.value.trim();
+    updateSpeedCheck();
     if (!value) {progress.hidden=true;statusRow();}
   }
   function reset() {
@@ -284,22 +333,24 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
     atomTraces.clear();seriesNumber++;
     for (const item of [main,...storage]) item?.close();
     main=undefined;storage=[];rows=[];curveGroups=[];content.hidden=true;neb.hidden=true;
-    inspector.update(undefined,0);
+    speedCheck.update();speedEvidence.update();inspector.update(undefined,0);
   }
   function refreshRuns(preferred='0') {
     options(runSelect,main.data.runs.map((run,index)=>[String(index),`${index+1} · ${run.meta?.type ?? typeNames[main.data.kind]}`]),preferred);
   }
   function viewSelection() {
     const row=rows[+cursor.value];
-    const sourceKind=dataset.value.startsWith('file:')?sourceMap().get(dataset.value.split(':')[1])?.data.kind:main?.data.kind;
-    equil.hidden=sourceKind!=='ener' && !(dataset.value==='steps' && sourceKind==='log' &&
-      (main.data.runs[+runSelect.value]?.meta?.type==='MD' || rows[0]?.type==='md'));
-    equil.disabled=busy || rows.length<3;
     const [,key,fileRun]=dataset.value.startsWith('file:') ? dataset.value.split(':') : [];
     return {run:runSelect.value,mode:key ? 'file' : dataset.value,file:sourceMap().get(key)?.path,fileRun,
       axis:axisChoice.value,group:quantity.value,keys:activeCurves.filter(curve=>curve.control.checked).map(curve=>curve.key),
       range:chartRange,record:row && {index:+cursor.value,step:row.step,time:row.time,lineOffset:row.lineOffset,ordinal:row.ordinal,
         trajectoryIndex:row.trajectoryIndex}};
+  }
+  function updateEquil() {
+    const sourceKind=dataset.value.startsWith('file:')?sourceMap().get(dataset.value.split(':')[1])?.data.kind:main?.data.kind;
+    equil.hidden=sourceKind!=='ener' && !(dataset.value==='steps' && sourceKind==='log' &&
+      (main.data.runs[+runSelect.value]?.meta?.type==='MD' || rows[0]?.type==='md'));
+    equil.disabled=busy || rows.length<3;
   }
   function savedSession() {
     try {const saved=storageKey && JSON.parse(win.localStorage.getItem(storageKey));return saved?.schema===1 ? saved : undefined;}
@@ -322,7 +373,8 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
       if (disposed || typeof file.path!=='string' || !Number.isSafeInteger(file.run) || !main.data.runs[file.run] ||
           !entries.some(entry=>entry.path===file.path)) {changed.push(file.path ?? '配套文件');continue;}
       try {
-        const item=await read(file.path,file.format,file.forceUnit,updateProgress);
+        if (checkRole(file.path,file.format,file.run)) {changed.push(file.path);continue;}
+        const item=await readSavedCp2kSource(file,read,updateProgress);
         if (disposed || item.data.kind==='log') {item.close();continue;}
         if (!sameCp2kVersion(file.version,item.version)) changed.push(item.name);
         item.run=file.run;storage.push(item);
@@ -368,7 +420,13 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
         await restoreFiles(saved,changed);
       } else if (previous) {
         for (const item of [...storage]) {
-          try {await item.refresh();if (item.mode==='replace') changed.push(item.name);}
+          try {
+            await item.refresh();
+            if (item.mode==='replace') {
+              if (item.format===velocityKind && item.velocityUnit!=='unknown') throw Error('速度文件已替换，请重新指定单位。');
+              changed.push(item.name);
+            }
+          }
           catch(error) {
             item.close();storage=storage.filter(other=>other!==item);
             changed.push(item.name+' · '+error.message);
@@ -443,6 +501,7 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
     if (busy || !main) return;
     const run=+runSelect.value, ticket=generation;
     const names=main.data.runs[run]?.meta?.files ?? {};
+    // Even when advertised by a log, a velocity XYZ must be explicitly selected.
     const formats={energies:'auto',coordinates:'trajectory',forces:'force-xyz',cell:'auto',stress:'auto'};
     const pending=Object.entries(names).flatMap(([key,name])=>{
       if (!formats[key] || main.data.runs.filter(item=>Object.values(item.meta?.files ?? {}).includes(name)).length!==1) return [];
@@ -465,7 +524,10 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
     note.textContent='正在读取 '+name+'…';
     let item;
     try {
-      item=await read(entry.path,format,unit ?? forceUnits.value,updateProgress);
+      const reason=checkRole(entry.path,format);
+      if (reason) throw Error(reason);
+      item=await read(entry.path,format,format==='force-xyz' ? unit ?? forceUnits.value : 'unknown',updateProgress,
+        undefined,format===velocityKind ? velocityUnit.value : 'unknown');
       if (disposed || ticket!==generation) {item.close();return;}
       if (automatic && item.data.kind!=='ener') throw Error('与日志记录的热力学文件类型不符。');
       if (item.data.kind==='log') throw Error('这是另一份主日志，请从文件菜单单独打开。');
@@ -476,7 +538,10 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
       storage.push(item);failures.delete(name);
       if (item.data.kind==='ener' && main.data.runs[run]?.rows.length===0) dataset.value='steps';
       note.textContent='已读取 '+name+'。';
-      changeDataset();
+      if (item.data.kind===velocityKind) {
+        coverage.open=true;
+        changeDataset({file:item.path,fileRun:0,group:'velocity'});
+      } else changeDataset();
     } catch (error) {
       item?.close();
       if (!disposed) {
@@ -485,25 +550,34 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
       }
     } finally { if (ownsBusy && !disposed && ticket===generation) setBusy(false); }
   }
+  function matchesForRun() {
+    return matchedSources ??=cp2kView(main,storage,+runSelect.value).matches;
+  }
   function drawSources() {
     if (!main) return;
     const run=main.data.runs[+runSelect.value];
     const fileNames=run.meta?.files ?? {};
-    const roleNames={energies:'热力学',coordinates:'坐标',forces:'原子力',cell:'晶胞',stress:'应力'};
+    const roleNames={energies:'热力学',coordinates:'坐标',forces:'原子力',velocities:'速度轨迹',cell:'晶胞',stress:'应力'};
     const advertised=Object.entries(fileNames).map(([key,name])=>{
       const stride=run.meta?.outputStride?.[key];
       return roleNames[key]+' '+name+(stride>0 ? '（每 '+stride+' 步）' : '');
     });
-    sourceLine.textContent=advertised.length ? '日志记录 · '+advertised.join(' · ') : '按表头识别能量表、晶胞、应力或力表；XYZ 请指定坐标或力。';
+    sourceLine.textContent=advertised.length ? '日志记录 · '+advertised.join(' · ') : '按表头识别能量表、晶胞、应力或力表；XYZ 请指定坐标、力或速度。';
     const label=(item,index)=>cp2kSpanLabel(cp2kCoverage(item.data.runs[index]?.rows ?? []));
     attachedList.replaceChildren(...[main,...storage.filter(item=>item.run===+runSelect.value)].map(item=>{
       const ranges=item===main ? label(item,+runSelect.value) : item.data.runs.map((_,i)=>label(item,i)).join(' / ');
       const li=el('li','','');
       li.append(el('strong','',item.data.trajectoryFormat==='pdb' ? 'PDB 坐标轨迹' : typeNames[item.data.kind]),
         el('span','',item.name),el('small','',ranges));
+      if (item.data.kind===velocityKind) {
+        const matched=matchesForRun().get(item.key);
+        li.append(el('small','output-check-note',velocitySummary(item.data,matched,declaredSchedule.find(p=>p.name==='速度轨迹'),item.name)));
+      }
       if (item!==main) li.append(btn('移除',()=>{
         if (busy) return;
-        item.close();storage=storage.filter(other=>other!==item);changeDataset();
+        item.close();storage=storage.filter(other=>other!==item);
+        if (item.data.kind===velocityKind) velocityUnit.value='unknown';
+        changeDataset();
       }));
       return li;
     }));
@@ -512,6 +586,8 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
     if (!coverage.open || !main) return;
     const index=+runSelect.value, run=main.data.runs[index];
     const sourcePlan=new Map(declaredSchedule.map(item=>[item.name,item]));
+    const scheduled=exactVelocityName(sourcePlan.get('速度轨迹'));
+    selectPlanned.hidden=!scheduled || !entries.some(entry=>entry.name===scheduled);
     const table=el('table'), head=el('thead'), headerRow=el('tr'), body=el('tbody');
     for (const name of ['内容','输入 / 日志声明','实际来源及覆盖','状态']) headerRow.append(el('th','',name));
     head.append(headerRow);table.append(head,body);
@@ -521,26 +597,35 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
       body.append(row);
     }
     const settings=plan=>plan ? [plan.level,...plan.each.map(({kind,steps})=>kind+' 间隔 '+steps),
+      plan.format && 'FORMAT '+plan.format,plan.unit && 'UNIT '+plan.unit,
       plan.last && 'ADD_LAST '+plan.last,plan.filename && 'FILENAME '+plan.filename].filter(Boolean).join(' · ') || '已声明' :
       '未读取或未显式声明';
     append(['主文件','—',main.name+' · '+cp2kSpanLabel(cp2kCoverage(run.rows)),
       run.rows.length ? '已读到记录' : '未读到完整的步摘要']);
-    const logData=cp2kView(main,storage,index), available=storage.filter(item=>item.run===index);
+    const matches=matchesForRun(), available=storage.filter(item=>item.run===index);
     for (const [name,role,key] of [['热力学','ener','energies'],['轨迹','trajectory','coordinates'],
-      ['晶胞','cell','cell'],['力轨迹','force-xyz','forces'],['应力轨迹','stress','stress']]) {
-      const expected=run.meta?.files?.[key], plan=sourcePlan.get(name), advertised=expected?.split('/').at(-1);
+      ['晶胞','cell','cell'],['力轨迹','force-xyz','forces'],['速度轨迹',velocityKind,'velocities'],['应力轨迹','stress','stress']]) {
+      const expected=run.meta?.files?.[key], plan=sourcePlan.get(name);
+      const reference=role===velocityKind && scheduled || expected, advertised=reference?.split('/').at(-1);
       const candidates=available.filter(item=>item.data.kind===role);
       if (main.data.kind===role) candidates.unshift(main);
       const joined=[settings(plan),expected && '日志 '+expected].filter(Boolean).join(' · ');
       if (!candidates.length) {
-        const entry=declaredEntry(key,expected);
+        const entry=declaredEntry(key,reference);
         const failure=failures.get(entry?.name ?? advertised);
         append([name,joined,'—',failure ? '读取失败 · '+failure : !advertised ? '未关联此类数据' :
-          entry ? '同目录待关联 · '+entry.name : '同目录未找到日志声明的文件']);
+          entry ? '同目录待关联 · '+entry.name : '同目录未找到声明的文件']);
         continue;
       }
       for (const item of candidates) {
-        const matched=logData.matches.get(item.key);
+        const matched=matches.get(item.key);
+        if (role===velocityKind) {
+          const spans=item.data.runs.map(part=>cp2kSpanLabel(cp2kCoverage(part.rows)));
+          const why=matched ? '' : spans.length>1 ? '含多个运行段，请分段核对' : '独立查看 · 未验证与主序列配对';
+          append([name,joined,item.name+' · '+spans.join(' / '),
+            [why,velocitySummary(item.data,matched,plan,item.name)].filter(Boolean).join(' · ')]);
+          continue;
+        }
         const issues=matched?.issues;
         const reason=issues && [['noStep','无对应步号'],['time','时间不一致'],['energy','能量不一致'],['atoms','原子数不一致'],
           ['ambiguous','匹配有歧义'],['unknown','证据不足']].filter(([key])=>issues[key]>0)
@@ -573,26 +658,32 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
     const source=selection?.file && storage.find(item=>item.path===selection.file && item.run===+runSelect.value);
     const selected=source ? 'file:'+source.key+':'+selection.fileRun : selection?.mode;
     options(dataset,data,selected ?? dataset.value);
-    drawSources();updateSeries(selection,retained);drawCoverage();
+    matchedSources=undefined;
+    updateSeries(selection,retained);drawSources();drawCoverage();
   }
   function updateSeries(selection,retained) {
     atomTraces.clear();seriesNumber++;
     projection=undefined;
     const run=main.data.runs[+runSelect.value];
-    let next=cp2kView(main,storage,+runSelect.value,dataset.value);
+    let next=dataset.value.startsWith('file:') ? undefined : cp2kView(main,storage,+runSelect.value,dataset.value);
+    if (dataset.value==='steps') matchedSources=next.matches;
     if (dataset.value.startsWith('file:')) {
       const [,key,index]=dataset.value.split(':');
       const item=sourceMap().get(key);
       const compatible=[main,...storage.filter(source=>source!==item && source.run===+runSelect.value && source.data.runs.length===1)]
         .map(source=>({...source,run:+index,
           data:source===main ? {...source.data,runs:[run]} : source.data}));
-      next=cp2kView(item,compatible,+index);
+      next=cp2kView(item,item.data.kind===velocityKind ? [] : compatible,+index);
+      if (item.data.kind===velocityKind) {
+        const codes=matchesForRun().get(item.key)?.matchCodes;
+        for (const [n,row] of next.rows.entries()) row.velocityMatch=item.data.runs.length>1 ? 'segment' : codes?.[n];
+      }
     } else if (dataset.value==='steps' && !next.rows.length && main.data.kind==='log' && run.evaluations.length) {
       dataset.value='evaluations';next=cp2kView(main,storage,+runSelect.value,'evaluations');
     } else if (dataset.value==='steps' && !next.rows.length && main.data.kind==='log' && run.unmatched.length) {
       dataset.value='unmatched';next=cp2kView(main,storage,+runSelect.value,'unmatched');
     }
-    viewInfo=next;rows=next.rows;
+    viewInfo=next;rows=next.rows;updateSpeedCheck();
     const sameRecord=(a,b)=>b && ['step','time','lineOffset','ordinal','trajectoryIndex'].every(key=>a[key]===b[key]);
     if (retained?.traces.size && String(runSelect.value)===selection?.run) {
       for (const [key,value] of retained.traces) atomTraces.set(key,value);
@@ -625,6 +716,8 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
     matchNotes.textContent=notes.join(' · ');matchNotes.hidden=!notes.length;
     const hasTime=rows.some(row=>finite(row.time)), hasStep=rows.some(row=>finite(row.step));
     const axes=[...(hasTime ? [['ps','时间（ps）'],['fs','时间（fs）']] : []),...(hasStep ? [['step','原始步号']] : [])];
+    if (dataset.value.startsWith('file:') && sourceMap().get(dataset.value.split(':')[1])?.data.kind===velocityKind &&
+      rows.some(row=>!finite(row.time))) axes.unshift(['ordinal','原始帧序号']);
     if (!axes.length) axes.push(['ordinal',dataset.value==='evaluations' ? '评估序号' : '数据块序号']);
     options(axisChoice,axes,selection?.axis ?? axes[0][0]);
     chartRange=selection?.axis===axisChoice.value && selection.range?.length===2 && selection.range.every(finite) ?
@@ -641,7 +734,12 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
   }
   function rebuildCurves(requestedGroup, keys) {
     projection=undefined;
-    curveGroups=foundCurves(rows,viewInfo.forceUnit);
+    curveGroups=foundCurves(rows,viewInfo.forceUnit,viewInfo.velocityUnit);
+    if (viewInfo.velocityUnitSource==='conflict') curveGroups=curveGroups.filter(group=>group.key!=='velocity');
+    // Mixed units are inspectable per frame but have no common plot scale.
+    rawSpeedColumns=!curveGroups.some(group=>group.key==='velocity') && rows.some(row=>finite(row.maxSpeed)) ?
+      ['maxSpeed','rmsSpeed'].map(key=>({key,unit:'see velocity_unit'})) : [];
+    empty.textContent=rawSpeedColumns.length ? '速度单位不同，不合并绘图。可逐帧核对或导出全部列。' : '当前数据组没有可以绘制的数值。';
     options(quantity,curveGroups.map(({key,name})=>[key,name]),requestedGroup ?? quantity.value);
     makeLegend(keys);
   }
@@ -658,6 +756,7 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
       const trace=atomTraces.get(curve.key);
       const caption=curve.label+(trace ? ' · '+trace.element+' #'+trace.id : '');
       const label=el('label','vout-curve');label.append(control,dot,el('span','',caption));
+      if (group.key==='velocity') label.append(el('span','',curve.unit));
       control.addEventListener('change',()=>{paint();statusRow();});
       legend.append(label);
       activeCurves.push({...curve,label:caption,color,control,value:row=>row[curve.key]});
@@ -696,9 +795,10 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
   }
   function statusRow() {
     const row=rows[+cursor.value];
-    caseControls?.reset();void updateExcerpt();
+    updateEquil();caseControls?.reset();void updateExcerpt();
+    speedEvidence.update(row,row?.refs?.velocity && sourceMap().get(row.refs.velocity.source));
     cursor.disabled=!row || rows.length<2;
-    save.disabled=busy || !activeCurves.some(curve=>curve.control.checked);saveAll.disabled=busy || !curveGroups.length;
+    save.disabled=busy || !activeCurves.some(curve=>curve.control.checked);saveAll.disabled=busy || !curveGroups.length && !rawSpeedColumns.length;
     visibleDat.disabled=save.disabled || !chartRange || !projection?.visible.length;
     resetRange.disabled=!chartRange;
     rangeInfo.textContent=chartRange ? activeAxis.label+' · '+chartRange.map(formatValue).join('–')+' · '+(projection?.visible.length ?? 0)+' 条记录' :
@@ -753,7 +853,7 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
     finally {if (!disposed) setBusy(false);}
   }
   async function exportDat(all,visibleOnly=false) {
-    const curves=all ? curveGroups.flatMap(item=>item.curves) : activeCurves.filter(curve=>curve.control.checked);
+    const curves=all ? [...curveGroups.flatMap(item=>item.curves),...rawSpeedColumns] : activeCurves.filter(curve=>curve.control.checked);
     if (!curves.length) return;
     const picked=main.data.runs[+runSelect.value]?.meta ?? {};
     const labels=new Map();
@@ -774,11 +874,13 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
         return values.length ? 'column '+key+' sources '+values.join(' | ') : '';
       });
       const fileSegment=dataset.value.startsWith('file:') ? +dataset.value.split(':')[2]+1 : undefined;
+      const speedExport=curves.some(curve=>curve.key==='maxSpeed' || curve.key==='rmsSpeed');
       const result=await saveDat(visibleOnly ? 'cp2k-range' : 'cp2k',cp2kDat(records,curves,{
         segment:fileSegment ?? +runSelect.value+1,mode:dataset.selectedOptions[0]?.textContent,
         metadata:[picked.version && 'version '+picked.version,picked.project && 'project '+picked.project,
           fileSegment && 'linked to primary segment '+(+runSelect.value+1),
           visibleOnly && 'visible '+axisChoice.value+' '+chartRange.join(' '),
+          speedExport && 'Atomic speed magnitudes, RMS = sqrt(sum(|v_i|^2)/N). Raw file values only; no unit conversion.',
           ...traceMetadata,...sourceMetadata].filter(Boolean),sources:[path,...storage.filter(source=>source.run===+runSelect.value).map(item=>item.path)]}));
       if (!disposed && !result?.cancelled) note.textContent='DAT 已保存。';
     } catch(error) { if (!disposed) note.textContent=error.message; }
@@ -797,6 +899,8 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
   async function showInitial() {
     setBusy(true);geometryState.textContent='正在核对 CP2K 结构…';
     try {
+      const reason=checkRole(coordinatesPath.value.trim(),'trajectory');
+      if (reason) throw Error(reason);
       await openInitial(geometrySelection());
       if (!disposed) geometryState.textContent='已打开输入结构。';
     } catch(error) {if (!disposed) geometryState.textContent=error.message;}
@@ -806,10 +910,11 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
     const file=inputPath.value.trim();
     if (!file) {geometryState.textContent='请先选定 CP2K 输入文件。';return;}
     const ticket=++scheduleTicket;
+    declaredSchedule=[];drawSources();drawCoverage();updateSpeedCheck();
     try {
       const rows=await readSchedule(file);
       if (disposed || ticket!==scheduleTicket) return;
-      declaredSchedule=rows;coverage.open=true;drawCoverage();
+      declaredSchedule=rows;coverage.open=true;drawSources();drawCoverage();updateSpeedCheck();
       geometryState.textContent=rows.length ? '已读取输入中的显式写出设置。数据覆盖以各文件中实际写出的记录为准。' :
         '此输入未显式列出相关 PRINT 选项。';
     } catch(error) {if (!disposed && ticket===scheduleTicket) geometryState.textContent=error.message;}
@@ -827,7 +932,10 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
   async function showTrajectory() {
     const row=rows[+cursor.value], file=sourceMap().get(row.trajectorySource);
     setBusy(true);
-    try { await openTrajectory(file.path,{...row,coordinateUnit:inspector.coordinateUnit(row)},geometrySelection()); }
+    try {
+      const reason=checkRole(file.path,'trajectory') || checkRole(coordinatesPath.value.trim(),'trajectory');
+      if (reason) throw Error(reason);
+      await openTrajectory(file.path,{...row,coordinateUnit:inspector.coordinateUnit(row)},geometrySelection()); }
     catch(error) { if (!disposed) note.textContent=error.message; }
     finally {if (!disposed) setBusy(false);}
   }
@@ -843,8 +951,8 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
     if (cursorPaint) return;
     cursorPaint=win.requestAnimationFrame(()=>{cursorPaint=0;paint();statusRow();});
   });
-  files.addEventListener('change',()=>{attach.disabled=busy || !files.value;});
-  inputPath.addEventListener('input',()=>{scheduleTicket++;declaredSchedule=[];geometryState.textContent='';drawCoverage();statusRow();});
+  files.addEventListener('change',()=>{velocityUnit.value='unknown';attach.disabled=busy || !files.value;});
+  inputPath.addEventListener('input',()=>{scheduleTicket++;declaredSchedule=[];geometryState.textContent='';drawSources();drawCoverage();updateSpeedCheck();statusRow();});
   inputPath.addEventListener('change',()=>{initialCellRequest=undefined;inspector.refreshGeometry();});
   function selectX(at) {
     if (!drawing) return;

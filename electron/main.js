@@ -10,6 +10,7 @@ const http = require('http');
 const fs = require('fs');
 const {validBatchName,validateStructureBatch,writeStructureBatch,batchDirectoryIdentity,auditStructureBatchFile} = require('./structure-batch.js');
 const {checkCp2kInWsl} = require('./cp2k-check.js');
+const {saveGeneratedArchive} = require('./generated-archive.js');
 const PORT = 18763;
 // Packaged layout: <exe dir>/resources/app/{electron,package.json,runtime}
 // Dev layout:      <repo>/{electron,build,lib,web}
@@ -762,14 +763,9 @@ if (!app.requestSingleInstanceLock()) {
         try {return await checkCp2kInWsl(payload);}
         catch(error) {return {error:error.message};}
     });
-    ipcMain.handle('rdt-save-cp2k-archive',async (ev,{name,bytes,kind}={})=>{
+    ipcMain.handle('rdt-save-cp2k-archive',async (ev,payload)=>{
         const owner=isAppFrame(ev) ? mainWindow : structureContext(ev)?.win;
-        if (!owner) return {cancelled:true};
-        if (!validExportName(name) || !name.endsWith('.zip') || !(bytes instanceof ArrayBuffer) ||
-            bytes.byteLength<22 || bytes.byteLength>64*1024*1024)
-            return {error:kind==='doping' ? '掺杂 ZIP 超过 64 MiB 或名称无效。' : 'ZIP 超过 64 MiB 或名称无效。'};
-        const title=label(kind==='recipe' ? '保存建模方案 ZIP' : kind==='defect' ? '保存缺陷构型 ZIP' : kind==='neb' ? '保存初始 NEB 路径 ZIP' : kind==='adsorption' ? '保存吸附构型 ZIP' : kind==='handoff' ? '保存科研交接包 ZIP' : kind==='doping' ? '保存掺杂方案 ZIP' : kind==='vasp' ? '保存 VASP 输入 ZIP' : kind==='materials' ? '保存材料分析 ZIP' : kind==='campaign' ? '保存批量任务 ZIP' : kind==='figure' ? '保存可复现图包 ZIP' : '保存 CP2K 项目 ZIP');
-        return saveGeneratedFile(owner,name,Buffer.from(bytes),title,[{name:'ZIP',extensions:['zip']}]);
+        return saveGeneratedArchive({owner,payload,validExportName,saveGeneratedFile,text:saveText});
     });
     ipcMain.handle('rdt-save-as', async (ev, name) => {
         if (!isAppFrame(ev) || typeof name !== 'string' || !mainWindow) return {cancelled: true};

@@ -129,7 +129,8 @@ try {
         asset=(Get-ChildPath $script:Workspace 'MatHPC-Workbench-2.3.1-Windows-x64.zip')
         sha256='';pid=2147483647;backendPid=0;language='zh-CN'
     }
-    $script:ProgramNames=$script:RequiredFiles+@('locales/es-419.pak','resources/app/electron/update-apply.js','resources/app/electron/structure-recovery.js','resources/app/electron/runtime-evidence.js',
+    $generatedArchive='resources/app/electron/generated-archive.js'
+    $script:ProgramNames=$script:RequiredFiles+@($generatedArchive,'locales/es-419.pak','resources/app/electron/update-apply.js','resources/app/electron/structure-recovery.js','resources/app/electron/runtime-evidence.js',
         'resources/app/electron/cod-client.js','resources/app/runtime/web/structure/vendor/spglib/COPYING',
         'resources/app/runtime/web/structure/vendor/spglib/space-groups.mjs',
         'resources/app/runtime/web/structure/visual/new-renderer.mjs','docs/使用手册.md','开发交接.md')
@@ -145,6 +146,7 @@ try {
     Check ($LASTEXITCODE -eq 0) 'CLI prepare'
     Check-Version '2.3.0'
     Check (!$script:Launches -and !$script:PopupCount) 'no side effects during preparation'
+    Check (Test-ProgramPath $generatedArchive) 'exact generated archive helper path'
     'PASS: production -Prepare entry and synthetic native package'
     foreach ($bad in @('missing','wrong-version','bad-exe','link','reparse','bomb','duplicate','../outside.txt',
         'resources\app\..\..\outside.txt','/absolute','C:/absolute','README.md:stream','README.md.','CON.txt',
@@ -153,6 +155,13 @@ try {
         Create-Package $bad
         Check-Failure $bad
     }
+    $unlisted='resources/app/electron/generated-archive-extra.js'
+    Check (!(Test-ProgramPath $unlisted)) 'do not allow adjacent unlisted helpers'
+    Check (!(Test-ProgramPath 'resources/app/electron/Generated-archive.js')) 'keep the exact helper spelling'
+    Create-Package $unlisted
+    $r=Invoke-UpdatePlan $script:PlanPath -Prepare
+    Check ($r.status -eq 'failed' -and $r.reason -eq 'unknown-program-file') 'reject adjacent archive entry'
+    Check (!(Get-ChildItem -LiteralPath $script:Workspace -Force -Filter '.mathpc-update-*')) 'adjacent file prepare cleanup'
     Create-Package
     $script:Plan.sha256='0'*64;Save-Plan;Check-Failure 'digest'
     Create-Package
@@ -184,6 +193,7 @@ try {
     Check ($r.status -eq 'failed' -and $r.restarted -and $r.reason -eq 'restart-test-failed') ('restart rollback: '+$r.reason)
     Check-Version '2.3.0'
     Check (![IO.File]::Exists((Get-ChildPath $script:FixtureRoot 'resources/app/electron/update-apply.js'))) 'undo added file'
+    Check (![IO.File]::Exists((Get-ChildPath $script:FixtureRoot $generatedArchive))) 'roll back the added archive helper'
     [IO.File]::Delete($marker)
     'PASS: interrupted replacement and failed relaunch restore all prior files'
     Create-Package '' 'MatHPC-Workbench-2.3.1-Windows-x64/'
@@ -193,7 +203,7 @@ try {
     Check ([IO.File]::Exists((Get-ChildPath $script:FixtureRoot 'resources/app/electron/update-apply.js'))) 'new file'
     Check ([IO.File]::Exists((Get-ChildPath $script:FixtureRoot 'resources/app/electron/structure-recovery.js'))) 'managed recovery helper'
     Check ([IO.File]::Exists((Get-ChildPath $script:FixtureRoot 'resources/app/electron/runtime-evidence.js'))) 'managed version evidence helper'
-    foreach ($name in @('resources/app/electron/cod-client.js','resources/app/runtime/web/structure/vendor/spglib/COPYING',
+    foreach ($name in @($generatedArchive,'resources/app/electron/cod-client.js','resources/app/runtime/web/structure/vendor/spglib/COPYING',
         'resources/app/runtime/web/structure/vendor/spglib/space-groups.mjs')) {
         Check ((Read-ShortText (Get-ChildPath $script:FixtureRoot $name)) -ceq "synthetic $name 2.3.1") "managed package asset: $name"
     }

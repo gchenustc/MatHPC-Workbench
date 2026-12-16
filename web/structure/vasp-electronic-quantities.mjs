@@ -1,4 +1,5 @@
 import {dosOffset} from './vasp-electronic-series.mjs';
+import {dosWindowReader} from './vasp-dos-grid.mjs';
 import {referenceComments} from './vasp-reference-health.mjs';
 
 const title=path=>path.split('/').filter(Boolean).slice(-2).join('/');
@@ -32,35 +33,53 @@ export function matchBandPaths(main,peer) {
     return {...peer.path,positions};
 }
 
-function lowerBound(array,value) {
-    let lo=0,hi=array.length;
-    while (lo<hi) {
-        const mid=(lo+hi)>>>1;
-        if (array[mid]<value) lo=mid+1;else hi=mid;
-    }
-    return lo;
+export function integrateDos(model) {
+    return integrateWindow(model,new Map());
 }
 
-export function integrateDos(model) {
+function integrateWindow(model,readers) {
     if (!model?.dos.length) return [];
-    const [lo,hi]=model.energy;
     return model.dos.map(row=>{
-        const offset=dosOffset(row,model), {energy,values}=row;
-        const start=Math.max(lo,energy[0]-offset),end=Math.min(hi,energy.at(-1)-offset);
+        const offset=dosOffset(row,model), {energy,values,divisor=1,fermi=0}=row;
         if (row.kind==='integral') return {row,offset,status:'选择总态密度或投影态密度进行积分。'};
-        if (!(end>start)) return {row,offset,status:'能量区间内缺少足够的采样点。'};
-        let sum=0;
-        for (let i=Math.max(1,lowerBound(energy,start+offset));i<energy.length;i++) {
+        let range;
+        try {
+            let entry=readers.get(energy);
+            if (!entry || entry.offset!==offset || entry.fermi!==fermi) {
+                entry={offset,fermi,read:dosWindowReader({energy,fermi},offset)};
+                readers.set(energy,entry);
+            }
+            range=entry.read(model.energy);
+        } catch(error) {
+            if (!(error instanceof RangeError)) throw error;
+            return {row,offset,status:'能量网格或参考值无效。'};
+        }
+        const {report,overlap,partial,interpolationOnly,firstRight}=range;
+        const result={row,offset,matched:report.matched,coverage:report.coverage,overlap,partial,interpolationOnly};
+        if (!overlap) return {...result,status:'区间没有可积分的重叠范围。'};
+        if (!Number.isFinite(divisor) || divisor<=0 || values?.length!==energy.length)
+            return {...result,status:'积分数据无效。'};
+        const [start,end]=overlap;
+        let sum=0,correction=0;
+        for (let i=firstRight;i<energy.length;i++) {
             const a=energy[i-1]-offset,b=energy[i]-offset;
             if (b<=start) continue;
             if (a>=end) break;
             const l=Math.max(a,start),r=Math.min(b,end),low=values[i-1],high=values[i];
-            const vl=low+(high-low)*(l-a)/(b-a),vr=low+(high-low)*(r-a)/(b-a);
-            sum+=(r-l)*(vl+vr)/2;
+            if (!Number.isFinite(low) || !Number.isFinite(high)) return {...result,status:'积分数据无效。'};
+            const left=l===a ? low : low*((b-l)/(b-a))+high*((l-a)/(b-a));
+            const right=r===b ? high : low*((b-r)/(b-a))+high*((r-a)/(b-a));
+            const width=l===a && r===b ? energy[i]-energy[i-1] : r-l;
+            const y=width*(left/2+right/2)-correction,next=sum+y;
+            correction=(next-sum)-y;
+            sum=next;
         }
+        if (!Number.isFinite(sum) || !Number.isFinite(sum/divisor)) return {...result,status:'积分数据无效。'};
         const unit=(row.unit || model.dosUnit || '态 / eV').replace(/ *\/ *eV\b/,'');
-        return {row,offset,start,end,value:sum/(row.divisor ?? 1),raw:sum,unit,
-            partial:start>lo || end<hi,status:start>lo || end<hi ? '仅积分实际覆盖区间。' : ''};
+        const status=interpolationOnly ? '窗内无实采点，仅插值积分。' :
+            report.matched===1 ? (partial ? '仅积分实际覆盖区间，窗内仅一个实采点。' : '窗内仅一个实采点，积分含插值。') :
+            partial ? '仅积分实际覆盖区间。' : '';
+        return {...result,start,end,value:sum/divisor,raw:sum,unit,status};
     });
 }
 
@@ -78,7 +97,8 @@ export function dosIntegralDat(model,rows=integrateDos(model)) {
 export function namedDosIntegrals(model,windows) {
     if (!model) return [];
     const selected=windows.length ? windows : [{name:'当前图表范围',range:model.energy}];
-    return selected.flatMap(({name,range})=>integrateDos({...model,energy:range}).map(row=>({...row,window:name,range})));
+    const readers=new Map();
+    return selected.flatMap(({name,range})=>integrateWindow({...model,energy:range},readers).map(row=>({...row,window:name,range})));
 }
 function validWindow(window) {
     return typeof window?.name==='string' && window.name.trim() && Array.isArray(window?.range) &&
@@ -105,6 +125,7 @@ export function mountDosIntegral({el,button,field,saveData,notice}) {
     });
     form.append(field('积分区间名称',name),field('积分起点 (eV)',lo),field('积分终点 (eV)',hi),add);
     const save=button('导出 DOS 积分 DAT',async()=>{
+        if (save.disabled || !model) return;
         try {
             const result=await saveData('dos-integral',dosIntegralDat(model,rows));
             notice(result?.cancelled ? '已取消保存。' : 'DOS 积分表已保存。');
@@ -122,18 +143,23 @@ export function mountDosIntegral({el,button,field,saveData,notice}) {
             return row;
         }));
         const table=el('table','electronic-edge-table'),head=el('thead'),header=el('tr'),data=el('tbody');
-        for (const key of ['区间','曲线','实际积分区间 (eV)','积分结果','说明']) header.append(el('th','',key));
+        for (const key of ['区间','曲线','实际积分区间 (eV)','积分结果','说明','实采点数']) header.append(el('th','',key));
         head.append(header);
         for (const sample of rows) {
             const row=el('tr');
             for (const value of [sample.window,sample.row.label,Number.isFinite(sample.start) ? fmt(sample.start)+' 至 '+fmt(sample.end) : '—',
-                Number.isFinite(sample.value) ? fmt(sample.value)+' '+sample.unit : '—',sample.status]) row.append(el('td','',value));
+                Number.isFinite(sample.value) ? fmt(sample.value)+' '+sample.unit : '—',sample.status,
+                String(sample.matched ?? '—')]) row.append(el('td','',value));
             data.append(row);
         }
         table.append(head,data);body.replaceChildren(table);save.disabled=!rows.some(row=>Number.isFinite(row.value));
     }
     view.addEventListener('toggle',draw);
-    return {view,setModel(next){model=next;view.hidden=!next?.dos.length;draw();},
+    return {view,setModel(next){
+        model=next;view.hidden=!next?.dos.length;
+        rows=[];save.disabled=true;body.replaceChildren();status.textContent='';
+        draw();
+    },
         capture:()=>windows,restore(saved){windows=Array.isArray(saved) ? saved.filter(validWindow).slice(0,12) : [];draw();}};
 }
 

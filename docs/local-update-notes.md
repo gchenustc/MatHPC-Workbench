@@ -4,9 +4,11 @@
 
 ## 先看改动，再决定是否安装
 
+**2.6.2 便携版升级到 2.7.0：** 即使 SHA-256 一致，旧更新器也会拒绝新 ZIP 中的必需文件。请跳过下方的「下载并安装」，不要改动更新器或压缩包。按[手动迁移步骤](使用手册.md#portable-262-to-270)核对官方 ZIP 和校验文件，完全退出软件及其 Java 后端，保留旧版并备份数据，将新版完整解压到新建的空目录。两版都关闭时，只从备份复制 `resources/app/runtime/data` 下核实过的个人文件。启动新版核对版本和数据；如需回退，完全退出后再从保留的原目录启动旧版。安装版使用 Setup，不走上述 ZIP 流程。
+
 1. 在 Windows 桌面版打开「设置 → 关于 → 软件更新」，检查当前版本，点「检查更新」。也可开启启动时检查，每天最多一次。检查只获取发布信息，不下载程序包，也不会替你安装。检查过久时可点「取消等待」；这只停止等待本次结果，不保证网络请求已结束。
 2. 有新版时，阅读「更新内容」下方对应标签的说明。这里显示发布者撰写的原文，不自动翻译，正文中的网址和命令不能点击执行。说明缺失或末尾显示省略号时，点「查看发布页」核对完整内容。打开发布页不等于同意更新。
-3. 确认要更新后，保存编辑、等传输结束、关闭独立窗口和终端，再点「下载并安装」。**这就是更新确认，不会再弹出一次让你决定。** 软件按当前版本类型匹配便携版 ZIP 或安装版 Setup，下载并校验后原位更新。仅当界面提供「取消更新」时才可请求取消。完成后按提示重启，回「关于」核对版本。
+3. 其他受支持的升级：确认要更新后，保存编辑、等传输结束、关闭独立窗口和终端，再点「下载并安装」。**这就是更新确认，不会再弹出一次让你决定。** 软件按当前版本类型匹配便携版 ZIP 或安装版 Setup，下载并校验后原位更新。仅当界面提供「取消更新」时才可请求取消。完成后按提示重启，回「关于」核对版本。
 
 **为什么看不到说明或安装按钮？** 说明和程序包分别判断。没有正文时，仍可能有匹配且可校验的包；不清楚改动时可先不装。反过来，只有版本号或说明，并不代表包可用。若发布服务限流、无法识别安装类型、缺少对应附件或校验信息，请查看官方发布页或稍后重试。SHA-256 用于比对下载内容与发布的摘要，不能单独证明发布者身份或软件安全。
 
@@ -62,9 +64,11 @@
 
 ### Read the changes before installing
 
+**Portable 2.6.2 → 2.7.0:** The 2.6.2 updater rejects a required file in the new ZIP even when its SHA-256 matches. Skip **Download and install** below. Do not change the updater or ZIP. [Follow the manual migration steps](user-guide.en.md#portable-262-to-270): verify the official ZIP and checksum file, quit the app and its Java backend, keep the old copy and back up its data, extract to a new empty folder and restore only verified `resources/app/runtime/data` files from the backup while both copies are closed. Check the version and data in the new copy. To go back, fully quit it and reopen the untouched old copy. For an installed edition, use Setup instead of this ZIP procedure.
+
 1. In the Windows desktop app, open **Settings → About → Software updates**, check your current version and select **Check for updates**. Optional startup checks run at most once per day. A check fetches release information only. It does not download or install a package. **Stop waiting** dismisses a slow check without guaranteeing that the network request has ended.
 2. If a newer version is available, read **Release notes** for that tag. The app shows the original text without translating it. URLs and commands in the notes are not interactive. If notes are missing or end in an ellipsis, select **View release** for the full page. Opening it does not authorize an update.
-3. Save edits, finish transfers and close detached windows and terminals. **Download and install is the confirmation. There is no second approval prompt.** The app chooses the portable ZIP or installed Setup for your edition, downloads and checks the package, then updates in place. Request cancellation only while **Cancel update** is available. Restart when prompted and verify the version in **About**.
+3. For other supported upgrades, save edits, finish transfers and close detached windows and terminals. **Download and install is the confirmation. There is no second approval prompt.** The app chooses the portable ZIP or installed Setup for your edition, downloads and checks the package, then updates in place. Request cancellation only while **Cancel update** is available. Restart when prompted and verify the version in **About**.
 
 **Missing notes or install button?** Notes and package eligibility are independent. A matching package with checksum information may still be available without notes. Wait if you are unsure what changed. A version number or release description alone does not establish package availability. If access is rate-limited, the edition cannot be identified, or an asset or checksum is missing, check the official release page or retry later. SHA-256 checks the downloaded bytes against a published digest. It does not by itself authenticate a publisher or prove the software is safe.
 

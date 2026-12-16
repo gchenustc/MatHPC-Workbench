@@ -21,14 +21,155 @@ function option(key,list,raw){
     return raw;
 }
 export const vaspJobs=['static','relax','cell','nvt','nve','dos','bands','phonon'];
+
+// Profiles, not a claim that every intermediate release was tested. Version
+// checks use numeric tuples; a version number is not evidence of a build flag.
+export const vaspVersions=Object.freeze(['5.4.4','6.0.0','6.2.0','6.3.0','6.4.0','6.4.1','6.4.3','6.5.0','6.6.0']);
+const methods=['Normal','Fast','VeryFast','All','Damped'];
+const available=['unknown','yes','no'];
+const versionNumber=s=>s.split('.').reduce((n,part)=>n*1000+Number(part),0);
+const checkedBools=new Set(['LH5','LCHARGH5','LASPH','ADDGRID','LDAU','LHFCALC','LWANNIER90','LWANNIER90_RUN',
+    'LWRITE_UNK','LKPOINTS_OPT','ML_LMLFF','LELF','LAECHG','LVHAR','LVTOT','LDIPOL','LOPTICS','LPLANE','LVACPOTAV']);
+function logical(k,v){
+    if(/^(?:T|TRUE|\.T(?:RUE)?\.)$/i.test(v))return true;
+    if(/^(?:F|FALSE|\.F(?:ALSE)?\.)$/i.test(v))return false;
+    fail('boolean',k);
+}
+// A small sourced subset, not a whitelist. Keep unrecognized tags in the
+// preview and name them in the handoff instead of implying compatibility.
+const introduced=new Map([
+    ['LH5','6.0.0'],['LCHARGH5','6.0.0'],['WANNIER90_WIN','6.2.0'],
+    ['KPOINTS_OPT','6.3.0'],['LKPOINTS_OPT','6.3.0'],['KPOINTS_OPT_NKBATCH','6.3.0'],
+    ['KPOINTS_OPT_MODE','6.5.0'],['KSPACING_OPT','6.6.0'],
+    ['ML_LMLFF','6.3.0'],['ML_MODE','6.4.0'],['LIBXC1','6.3.0'],['LIBXC2','6.3.0'],
+    ['XC','6.4.3'],['IVDW_NL','6.4.0'],['AMGGAX','6.4.0'],['AMGGAC','6.4.0'],
+    // The pre-release tag page says "after 6.4.3"; the 6.4.3 release notes
+    // explicitly describe the result of enabling LVACPOTAV in that release.
+    ['LVACPOTAV','6.4.3']
+]);
+// https://vasp.at/wiki/IVDW — unlisted entries do not get a guessed minimum.
+const dispersion=new Map([
+    [0,[]],[1,['5.2.11']],[10,['5.2.11']],[11,['5.3.4']],[12,['5.3.4']],
+    [2,['5.3.3']],[20,['5.3.3']],[21,['5.3.5']],[3,['5.3.5']],[4,['5.4.1']],
+    [202,['5.4.1']],[263,['6.1.0']],[13,['6.2.0','DFT-D4']],
+    [14,['6.4.3','libMBD']],[15,['6.6.0','simple-DFT-D3']]
+]);
+function requireVersion(version,feature,min){
+    if(versionNumber(version)<versionNumber(min))fail('version',feature+' ≥ '+min+' ('+version+')');
+}
+// The patch exception for R2SCAN is specific to 5.4.4. It does not apply to
+// the separately introduced exchange/correlation-only variants or to 6.0/6.1.
+function xcMinimum(key,value){
+    if(value==='LIBXC')return '6.3.0';
+    if(key==='GGA'){
+        if(['PBE_X','PBE_C','CA_C','PZ_C'].includes(value))return '6.4.3';
+        if(value==='PW92_C')return '6.5.0';
+    }else{
+        if(['SCANL','RSCANL','R2SCANL','OFR2','SREGTM2L'].includes(value))return '6.4.0';
+        if(['LAK','LAK_X','LAK_C','TASK_X'].includes(value))return '6.5.0';
+        if(/^(?:SCAN|RSCAN|R2SCAN|MS[012])_[XC]$/.test(value)||/^SREGTM[123]$/.test(value))return '6.4.3';
+        if(value==='R2SCAN')return '6.2.0';
+        if(value==='SCAN')return '5.4.4';
+    }
+}
+function checkIncar(c,tags,extras,warnings){
+    const version=c.version;
+    const deps=new Map(),unchecked=[],sources=new Set();
+    const cite=key=>sources.add('https://vasp.at/wiki/'+key);
+    const requireBuild=(tag,name,status='unknown',source='Precompiler_flags')=>{
+        if(status==='no')fail('dependency',tag+' → '+name);
+        deps.set(name,status);
+        cite(source);
+    };
+    const enabled=key=>tags.has(key)&&logical(key,tags.get(key));
+    for(const [key,v] of tags){
+        let min=introduced.get(key),page=key,feature=key,lib;
+        if(key==='ISIF' && num(v)===8){min='6.4.1';feature='ISIF=8';}
+        if(key==='LORBIT' && num(v)===14){min='6.0.0';feature='LORBIT=14';}
+        if(key==='EFERMI' && /^MIDGAP$/i.test(v)){min='6.4.0';feature='EFERMI=MIDGAP';}
+        if(key==='ALGO' && /^old\s*(?:very)?fast$/i.test(v)){min='6.0.0';feature='ALGO='+v;}
+        if(key.startsWith('ML_') && !min){min='6.3.0';page='ML_LMLFF';unchecked.push(key);}
+        if(key==='LKPOINTS_OPT'||key==='KPOINTS_OPT_NKBATCH')page='KPOINTS_OPT';
+        if(key==='METAGGA'||key==='GGA'){
+            const value=v.toUpperCase();
+            if(value==='R2SCAN'&&key==='METAGGA'&&version==='5.4.4'){
+                requireBuild('METAGGA=R2SCAN','VASP 5.4.4 patch 4',c.r2scanPatch,'METAGGA');
+                continue;
+            }
+            min=xcMinimum(key,value);
+            if(min)feature=key+'='+value;
+            if(value==='LIBXC')lib='Libxc';
+            if(key==='GGA'&&value==='BF')lib='libbeef';
+        }
+        if(key==='IVDW'){
+            const value=integer(v,key,0);
+            if(!dispersion.has(value))fail('invalidOption',key);
+            [min,lib]=dispersion.get(value);
+            feature='IVDW='+value;
+        }
+        if(min){
+            requireVersion(version,feature,min);
+            cite(page);
+            if(key==='LVACPOTAV')cite('Changelog#6.4.3');
+        }
+        if(['INCAR','POSCAR','POTCAR','KPOINTS','KPOINTS_OPT','CHGCAR','WAVECAR'].includes(key))fail('fileTag',key);
+        if(lib)requireBuild(feature,lib);
+        if(key==='LIBXC1'||key==='LIBXC2'||(key==='XC'&&/\bLIBXC/i.test(v)))requireBuild(key,'Libxc');
+        if(checkedBools.has(key)){
+            if(!logical(key,v))continue;
+            // LH5/LCHARGH5 are documented from 6.0; -DVASP_HDF5 from 6.2.
+            if(key==='LH5'||key==='LCHARGH5')requireBuild(key,'HDF5',c.hdf5);
+            if(key==='LWANNIER90'||key==='LWANNIER90_RUN'||key==='LWRITE_UNK'){
+                cite('LWANNIER90');requireBuild(key,'Wannier90',c.wannier90);
+            }
+        }else if(key==='WANNIER90_WIN')requireBuild(key,'Wannier90',c.wannier90);
+        else if(key==='KPOINTS_OPT_MODE')integer(v,key,0,2);
+        else if(key==='KSPACING_OPT')scalar(v,key);
+        else if(key==='EMIN'||key==='EMAX')cite(key);
+        else if(key==='NEDOS'){
+            if(extras.has(key))integer(v,key,2,100000);
+            if(extras.has(key)||tags.has('EMIN')||tags.has('EMAX'))cite(key);
+        }
+        else if(key==='SIGMA'&&extras.has(key))scalar(v,key);
+        else if(['NBANDS','NCORE','NPAR','KPAR','KPOINTS_OPT_NKBATCH'].includes(key))integer(v,key);
+        else if(key==='NELMIN')integer(v,key,1,num(tags.get('NELM')));
+        else if(key==='IVDW_NL')option(key,[1,2],num(v));
+        else if(key==='LDAUTYPE')option(key,[1,2,3,4],num(v));
+        else if(extras.has(key)&&!min&&!['IVDW','LDAUL','LDAUU','LDAUJ'].includes(key)
+            && !(key==='ALGO'&&methods.some(a=>a.toUpperCase()===v.toUpperCase())))unchecked.push(key);
+    }
+    if(enabled('LHFCALC')){
+        if(c.job==='bands')fail('hybrid');
+        if(tags.has('METAGGA')&&!/^NONE$/i.test(tags.get('METAGGA'))){
+            requireVersion(version,'LHFCALC + METAGGA','6.4.0');cite('METAGGA');
+        }
+        if(/^(?:old\s*)?veryfast$/i.test(tags.get('ALGO')))fail('dependency','LHFCALC + ALGO=VeryFast');
+    }
+    if(enabled('LDAU')){
+        if(['LDAUL','LDAUU','LDAUJ'].some(k=>!tags.has(k)))fail('plusU','LDAU');
+        if(c.job==='bands'){
+            const l=Math.max(...tags.get('LDAUL').split(/\s+/).map(num));
+            if(l>=2&&num(tags.get('LMAXMIX'))<2*l)fail('dependency','LMAXMIX ≥ '+(2*l)+' (LDAU)');
+        }
+    }
+    if(tags.has('ML_MODE')&&!enabled('ML_LMLFF'))fail('dependency','ML_MODE → ML_LMLFF');
+    if((enabled('LKPOINTS_OPT')||tags.has('KSPACING_OPT'))&&c.job==='bands')fail('dependency','KPOINTS_OPT → regular KPOINTS');
+    if(deps.get('HDF5')==='unknown')warnings.push('unverifiedHdf5');
+    if(deps.get('Wannier90')==='unknown')warnings.push('unverifiedWannier90');
+    const dependencies=Array.from(deps,([name,status])=>({name,status}));
+    if(unchecked.length||dependencies.some(d=>d.status==='unknown'&&!['HDF5','Wannier90'].includes(d.name)))warnings.push('uncheckedTags');
+    return {version,unchecked,dependencies,sources:[...sources]};
+}
+
 export function vaspDefaults(job='static'){
     option('job',vaspJobs,job);
     const md=job==='nvt'||job==='nve',phonon=job==='phonon',elec=job==='bands'||job==='dos';
     return {job,system:'Structure',precision:12,encut:520,prec:'Accurate',ediff:phonon?1e-8:1e-6,nelm:100,
         smear:0,sigma:.05,spin:1,mag:{},projection:elec,writeCharge:!md && !elec && !phonon,writeWave:false,
         nsw:md?1000:100,force:.02,pressure:0,dt:1,temperature:300,displacement:.015,
-        lmax:4,nedos:2001,style:'Gamma',meshMode:md?'manual':'spacing',spacing:elec?.15:.23,mesh:[1,1,1],
-        path:'',perLine:40,additional:'',threeD:false};
+        lmax:4,nedos:2001,dosWindow:'auto',emin:'',emax:'',style:'Gamma',meshMode:md?'manual':'spacing',spacing:elec?.15:.23,mesh:[1,1,1],
+        path:'',perLine:40,additional:'',threeD:false,version:'5.4.4',hdf5:'unknown',wannier90:'unknown',r2scanPatch:'unknown',
+        algo:'auto',isif:'auto',ivdw:'auto',lasph:false,addgrid:false};
 }
 export function speciesPlan(frame){
     const map=new Map();
@@ -122,38 +263,94 @@ export function potcarInfo(text){
     });
 }
 export function reviewPotentials(groups,metadata,cellJob=false){
-    if(!metadata?.length)return {checked:false};
+    if(metadata==null||Array.isArray(metadata)&&!metadata.length)return {checked:false};
+    // buildVaspProject is also a public entry point. Do not rely on the view
+    // having called potcarInfo before serializing these fields into the ZIP.
+    if(!Array.isArray(metadata)||metadata.some(p=>!p||!Number.isFinite(p.enmax)||p.enmax<=0||
+        ![p.potential,p.family].every(s=>typeof s==='string'&&/^[\w.-]{1,128}$/.test(s)) ||
+        typeof p.element!=='string'||!/^[A-Z][a-z]?$/.test(p.element) ||
+        /^([A-Z][a-z]?)(?:[_\d.]|$)/.exec(p.potential)?.[1]!==p.element))fail('potcar');
     const expected=groups.map(g=>g.element).join(' '),actual=metadata.map(p=>p.element).join(' ');
     if(actual!==expected)fail('order',actual+' ≠ '+expected);
     if(new Set(metadata.map(p=>p.family)).size!==1)fail('family');
     const maximum=Math.max(...metadata.map(p=>p.enmax));
     return {checked:true,maximum,suggested:Math.ceil(maximum*(cellJob?1.3:1)),family:metadata[0].family};
 }
-function extraTags(text,add,groups){
-    if(String(text).length>24000)fail('extra');
+function extraTags(text,add,groups,version){
+    if(typeof text!=='string'||text.length>24000||/[\u2028\u2029]/.test(text))fail('extra');
     for(const line of String(text).split(/\r?\n/)){
         const raw=line.split(/[#!]/)[0].trim();
         if(!raw)continue;
         const m=/^([A-Za-z][\w]{0,48})\s*=\s*([^\x00-\x1f;=\\]+)$/.exec(raw);
         if(!m || m[2].length>1024)fail('extra');
         const k=m[1].toUpperCase(),v=m[2].trim();
+        if(!v||/"/.test(v))fail('extra',k);
+        if(['IVDW','IVDW_NL','NEDOS','NBANDS','NCORE','NPAR','KPAR','NELMIN','LDAUTYPE','LORBIT','KPOINTS_OPT_MODE','KPOINTS_OPT_NKBATCH'].includes(k)
+            && !/^[+-]?\d+$/.test(v))fail('integer',k);
+        if(k==='ISIF'&&num(v)===8)requireVersion(version,'ISIF=8','6.4.1');
         if(['KSPACING','KGAMMA','LNONCOLLINEAR','LSORBIT','MAGMOM','ISPIN','IMAGES','QSPIRAL','SAXIS','MDALGO',
             'ICHARG','IBRION','ISIF','PSTRESS','NSW','ISMEAR','POTIM'].includes(k))fail('reserved',k);
         if(['LDAUL','LDAUU','LDAUJ'].includes(k)){
             const parts=v.split(/\s+/);
             if(parts.length!==groups.length || parts.some(x=>!Number.isFinite(num(x))) ||
-                k==='LDAUL' && parts.some(x=>!Number.isInteger(num(x))))fail('plusU',k);
+                k==='LDAUL' && parts.some(x=>![-1,0,1,2,3].includes(num(x))))fail('plusU',k);
         }
         add(k,v);
     }
 }
 
+// Energy bounds are signed, absolute INCAR energies (eV), not offsets from EF.
+// Keep the full round-trip representation: the normal 12-digit formatter
+// could turn a narrow but increasing interval into two equal endpoints.
+function dosBound(raw,key,issue){
+    const value=typeof raw==='string'||typeof raw==='number'?num(raw):NaN;
+    if(!Number.isFinite(value) || (value===0 && /[1-9]/.test(String(raw).split(/[eEdD]/)[0])))fail(issue,key);
+    return value;
+}
+function dosSettings(c,add){
+    if(typeof c.nedos!=='number'&&typeof c.nedos!=='string')fail('integer','NEDOS');
+    add('NEDOS',integer(c.nedos,'NEDOS',2,100000));
+    if(option('dosWindow',['auto','manual'],c.dosWindow)==='manual'){
+        add('EMIN',String(dosBound(c.emin,'EMIN','number')));
+        add('EMAX',String(dosBound(c.emax,'EMAX','number')));
+    }
+}
+function reviewDos(c,tags,warnings){
+    const manual=c.job==='dos'&&c.dosWindow==='manual';
+    const read=key=>tags.has(key)?dosBound(tags.get(key),key,'extra'):null;
+    const emin=read('EMIN'),emax=read('EMAX');
+    const nedos=num(tags.get('NEDOS'));
+    const reversed=emin!==null&&emax!==null&&emin>emax;
+    let step=null;
+    if(reversed&&!manual){
+        // https://vasp.at/wiki/EMIN documents this special raw INCAR convention.
+        // Keep the user's tags; never swap them or predict a negative spacing.
+        warnings.push('dosReversed');
+    }else if(emin!==null&&emax!==null){
+        const span=emax-emin;
+        if(!(span>0&&Number.isFinite(span)))fail(manual?'dosOrder':'extra','EMAX');
+        if(c.job==='dos'){
+            // Nominal endpoint-inclusive estimate only. DOSCAR rows are authoritative.
+            step=span/(nedos-1);
+            if(!(step>0)||emin+step===emin||emax-step===emax)fail(manual?'dosOrder':'extra','EMAX');
+            const sigma=num(tags.get('SIGMA'));
+            if(num(tags.get('ISMEAR'))!==-5&&step>sigma*(1+1e-12))warnings.push('dosCoarse');
+        }
+    }
+    if(c.job!=='dos')return null;
+    const source=manual?'manual':emin!==null||emax!==null?'additional':'auto';
+    return {source,nedos,emin,emax,step,reversed};
+}
+
 export function buildVaspProject(frame,settings={},basis='lattice',potentials){
     const c={...vaspDefaults(settings.job),...settings};
+    if(typeof c.version!=='string'||!/^(?:5\.4\.4|6\.[0-6]\.(?:0|[1-9]\d?))$/.test(c.version))fail('invalidOption','VASP');
+    option('HDF5',available,c.hdf5);option('Wannier90',available,c.wannier90);option('R2SCAN',available,c.r2scanPatch);
+    for(const key of ['threeD','writeWave','writeCharge','projection','lasph','addgrid'])if(!truth(c[key]))fail('boolean',key);
     const {prepared,groups,warnings,fixed}=prepareVaspFrame(frame,basis,c.threeD);
     const {job}=c,md=job==='nvt'||job==='nve',relax=job==='relax'||job==='cell',bands=job==='bands',phonon=job==='phonon';
     const system=String(c.system||'').trim();
-    if(!system || /[;\\#!=\x00-\x1f]/.test(system)||system.length>80)fail('system');
+    if(!system || /[;\\#!="\x00-\x1f\u2028\u2029]/.test(system)||system.length>80)fail('system');
     const poscar=writePoscar(prepared,{precision:integer(c.precision,'POSCAR',6,14)});
     const k=kpoints(c,prepared.cell);
     const encut=scalar(c.encut,'ENCUT'),ediff=scalar(c.ediff,'EDIFF',0,1);
@@ -163,7 +360,9 @@ export function buildVaspProject(frame,settings={},basis='lattice',potentials){
         else if(job==='cell' && encut<pot.suggested)warnings.push('cellCutoff');
     }else warnings.push('unverified');
     if(k.points>500000)warnings.push('dense');
-    if(c.style==='Monkhorst-Pack' && k.mesh?.some(n=>n%2===0))warnings.push('shift');
+    // KPOINTS always emits a zero offset. With all odd subdivisions MP
+    // coincides with Gamma centering (https://vasp.at/wiki/KPOINTS).
+    const shifted=c.style==='Monkhorst-Pack' && k.mesh?.some(n=>n%2===0);
     const tags=new Map();
     function add(key,value){
         if(tags.has(key))fail('duplicate',key);
@@ -172,9 +371,15 @@ export function buildVaspProject(frame,settings={},basis='lattice',potentials){
     add('SYSTEM',system);add('PREC',option('PREC',['Accurate','Normal','High'],c.prec));
     add('ENCUT',encut);add('EDIFF',ediff);add('NELM',integer(c.nelm,'NELM'));
     add('LREAL','.FALSE.');
+    // Leave defaults absent so legacy custom tags and presets keep working.
+    if(c.algo!=='auto')add('ALGO',option('ALGO',methods,c.algo));
+    if(c.lasph)add('LASPH',flag(true));
+    if(c.addgrid)add('ADDGRID',flag(true));
+    if(c.ivdw!=='auto')add('IVDW',integer(c.ivdw,'IVDW',0));
     const smearing=integer(c.smear,'ISMEAR',-5,2);
     if(![-5,-1,0,1,2].includes(smearing))fail('invalidOption','ISMEAR');
     if(smearing===-5 && (bands || md || k.points<4))fail('tetra');
+    if(shifted)warnings.push(smearing===-5?'tetraShift':'shift');
     if(smearing===-5 && relax)warnings.push('tetraForce');
     add('ISMEAR',smearing);
     if(smearing!==-5)add('SIGMA',scalar(c.sigma,'SIGMA'));
@@ -190,7 +395,8 @@ export function buildVaspProject(frame,settings={},basis='lattice',potentials){
         add('MAGMOM',moments.join(' '));
     }
     if(relax){
-        add('IBRION',2);add('ISIF',job==='cell'?3:2);
+        const isif=job==='cell'?(c.isif==='auto'?3:option('ISIF',[3,4,8],num(c.isif))):2;
+        add('IBRION',2);add('ISIF',isif);
         add('NSW',integer(c.nsw,'NSW'));add('EDIFFG',-scalar(c.force,'|EDIFFG|'));
         if(job==='cell'){
             const p=num(c.pressure);
@@ -211,7 +417,7 @@ export function buildVaspProject(frame,settings={},basis='lattice',potentials){
         warnings.push('phonon');
     }else{
         add('IBRION',-1);add('NSW',0);add('ISIF',2);
-        if(job==='dos')add('NEDOS',integer(c.nedos,'NEDOS',2,100000));
+        if(job==='dos')dosSettings(c,add);
         if(bands){
             add('ICHARG',11);add('ISYM',0);
             add('LMAXMIX',option('LMAXMIX',[2,4,6],Number(c.lmax)));
@@ -220,13 +426,25 @@ export function buildVaspProject(frame,settings={},basis='lattice',potentials){
     }
     if(c.projection)add('LORBIT',11);
     add('LWAVE',flag(c.writeWave));add('LCHARG',flag(c.writeCharge));
-    if(c.additional?.trim()){extraTags(c.additional,add,groups);warnings.push('extras');}
-    if(bands && /^\.?T(?:RUE)?\.?$/i.test(tags.get('LHFCALC')||''))fail('hybrid');
-    if(/^\.?T(?:RUE)?\.?$/i.test(tags.get('LDAU')||'') &&
-        ['LDAUL','LDAUU','LDAUJ'].some(k=>!tags.has(k)))fail('plusU','LDAU');
+    const extras=new Set();
+    if(c.additional!=null){
+        extraTags(c.additional,(key,v)=>{add(key,v);extras.add(key);},groups,c.version);
+        if(extras.size)warnings.push('extras');
+    }
+    const dosGrid=reviewDos(c,tags,warnings);
+    const compatibility=checkIncar(c,tags,extras,warnings);
     const incar=[...tags].map(([key,value])=>key.padEnd(10)+' = '+value).join('\n')+'\n';
     const manifest=groups.map(({element},i)=>potentials?.[i]?.potential||element).join('\n')+'\n';
-    const spec=['MatHPC Workbench • VASP 5.4.4',system,'',
+    const spec=['MatHPC Workbench • VASP '+c.version,system,'',
+        ...compatibility.dependencies.map(d=>d.name+': '+(d.status==='yes'?'declared present':'unverified')+' (check your executable).'),
+        ...(compatibility.unchecked.length?['Version and dependency checks incomplete for: '+compatibility.unchecked.join(', ')]:[]),
+        ...compatibility.sources.map(url=>'Reference: '+url),
+        ...(warnings.includes('dosReversed')?['Raw EMIN > EMAX: verify the actual DOS range in DOSCAR for the selected VASP version.']:[]),
+        ...(warnings.includes('dosCoarse')?['Estimated DOS grid step exceeds SIGMA. Check NEDOS convergence against the actual DOSCAR.']:[]),
+        ...(warnings.includes('tetraShift')?['ISMEAR = -5: prefer a Gamma-centered mesh. See https://vasp.at/wiki/ISMEAR.']:[]),
+        ...(tags.get('ISIF')==='4'?['ISIF=4 keeps the volume fixed. PSTRESS does not relax the volume.']:[]),
+        ...(tags.has('LKPOINTS_OPT')&&logical('LKPOINTS_OPT',tags.get('LKPOINTS_OPT'))&&!tags.has('KSPACING_OPT')?
+            ['Provide a separate KPOINTS_OPT file for the optional driver; it is not bundled.']:[]),
         'Structure only. No ionic velocities, licensed datasets, CHGCAR, WAVECAR or submit scripts are bundled.',
         'Provide your own POTCAR. Verify functional, variants and POSCAR species order before running.',
         'Check convergence with respect to ENCUT and the k mesh. Starting values are not convergence guarantees.',
@@ -242,5 +460,5 @@ export function buildVaspProject(frame,settings={},basis='lattice',potentials){
     for(const g of groups)for(const i of g.indices)spec.push(++j+'\t'+(i+1)+'\t'+g.element);
     const files=[['INCAR',incar],['KPOINTS',k.text],['POSCAR',poscar],['POTCAR.spec',manifest],
         ['CHECKLIST.txt',spec.join('\n')+'\n']].map(([name,text])=>({name,text}));
-    return {groups,fixed,warnings,files,k,pot,incar,poscar};
+    return {groups,fixed,warnings,files,k,pot,incar,poscar,compatibility,dosGrid};
 }

@@ -75,3 +75,22 @@ test('Constraint basis and export guidance distinguish absent cell, POSCAR and C
     assert.match(cp2k.edit[0],/X\/Y\/Z/);
     assert.match(cp2k.export[0],/不是完整输入文件/);
 });
+
+test('analysis entry guidance names evidence, caveats and the separate DAT exports',()=>{
+    const catalog=featureGroups.flatMap(group=>group.items);
+    for(const [id,zh,en] of [
+        ['lammps-output',[/压力/,/极差/,/张量|分量/],[/pressure/i,/span|spread|range/i,/tensor|component/i]],
+        ['bands',[/实[采点]|采样点/,/积分/,/插值/],[/sampl/i,/integra/i,/interpolat/i]],
+        ['cp2k-output',[/速度/,/EACH MD/,/实测步距/,/疑缺|疑似缺/,/跨段|段对应不明确.*不自动配对/],
+            [/velocity/i,/EACH MD/,/observed stride|sampling interval/i,/potential|suspect|possible/i,/segment.*(?:not|ambiguous)|(?:not|ambiguous).*segment/i]]
+    ]){
+        const row=catalog.find(row=>row.id===id);
+        assert.ok(row?.guide?.length===2,id+' has no bilingual result guidance');
+        for (const [idx,patterns] of [[0,zh],[1,en]]) {
+            const text=row.steps[idx]+' '+row.guide[idx];
+            for(const pattern of [...patterns,/\bDAT\b/,idx ? /source|original|file line/i : /原文|原行|文件行/])
+                assert.match(text,pattern,id);
+            if(idx)assert.doesNotMatch(text,/[\u4e00-\u9fff]/u,id);
+        }
+    }
+});

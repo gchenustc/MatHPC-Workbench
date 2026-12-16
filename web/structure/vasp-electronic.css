@@ -119,3 +119,31 @@
 .electronic .electronic-settings .vout-caption{font-size:.79rem;margin:0;line-height:1.56}
 .electronic .electronic-linked{pointer-events:none}
 .electronic .electronic-toolbar [data-rs]{font-weight:600}
+
+.electronic .electronic-dos-grid { min-width:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.electronic .electronic-dos-grid[hidden] { display:none; }
+.electronic .electronic-dos-grid .output-check-grid {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); font-size:.82rem; gap:8px;
+}
+.electronic .electronic-dos-grid .output-check-item { gap:6px; }
+.electronic .electronic-dos-grid .output-check-head { font-size:.85rem; }
+.electronic .electronic-dos-grid dl {
+  display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:3px 10px; margin:0; line-height:1.45;
+}
+.electronic .electronic-dos-grid dt { color:var(--muted); }
+.electronic .electronic-dos-grid dd { margin:0; text-align:end; }
+.electronic .electronic-dos-grid button { white-space:normal; padding:4px 8px; font-size:.8rem; }
+.electronic .electronic-dos-grid input { width:6em; }
+.electronic .electronic-grid-record {
+  padding:6px 8px; background:var(--rdt-secondary,var(--vout-panel)); border-radius:5px; line-height:1.5;
+}
+.electronic .electronic-window-check { min-width:0; }
+.electronic .electronic-window-check summary { cursor:pointer; font-weight:600; }
+.electronic .electronic-window-check table {
+  width:100%; table-layout:fixed; border-collapse:collapse; margin-top:6px; white-space:normal;
+}
+.electronic .electronic-window-check caption { text-align:start; color:var(--muted); }
+.electronic .electronic-window-check :is(td,th) {
+  text-align:end; white-space:normal; padding:4px; border-bottom:1px solid var(--line); overflow-wrap:anywhere;
+}
+.electronic .electronic-window-check th { text-align:start; font-weight:550; }

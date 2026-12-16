@@ -34,6 +34,7 @@ function Test-ProgramPath([string]$Name) {
         $Name -cmatch '^docs/examples/(?:README\.md|cohp/(?:I?COHPCAR\.lobster|ICOHPLIST\.lobster|lobsterout|POSCAR)|elastic/ELASTIC_TENSOR\.in|phonons/(?:band(?:\.follow)?\.yaml|total_dos\.dat))\z' -or
         $Name -ceq 'resources/default_app.asar' -or $Name -ceq 'resources/app/package.json' -or
         $Name -ceq 'resources/app/electron/cod-client.js' -or
+        $Name -ceq 'resources/app/electron/generated-archive.js' -or
         $Name -ceq 'resources/app/runtime/web/structure/vendor/spglib/COPYING' -or
         $Name -ceq 'resources/app/runtime/web/structure/vendor/spglib/space-groups.mjs' -or
         $Name -cmatch '^resources/app/electron/(?:(?:main|preload|structure-batch|structure-recovery|cp2k-check|local-workspace|job-notices|runtime-evidence|update-apply|update-release(?:-fallback)?)\.js|update-(?:windows|installed)\.ps1)\z' -or

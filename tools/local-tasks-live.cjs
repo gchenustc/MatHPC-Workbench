@@ -111,7 +111,7 @@ module.exports=async({cdp,wait,click,assert,screenshot,ready,localTaskSelection}
                         },dialog);
                         assert(state[0] && state[1],task+' '+w+' '+JSON.stringify(state));
                         if(en)assert.doesNotMatch(state[2],/[\u4e00-\u9fff]/);
-                        assert.equal(state[3],['structure','inputs'].includes(task)?4:3);
+                        assert.equal(state[3],{structure:4,results:3,inputs:7,plots:3}[task]);
                         if(w===1360)await screenshot('v262-'+task+'-tools-'+suffix);
                         await key('Escape',27);
                         assert.equal(await run(s=>document.activeElement===document.querySelector(s),launch(task)),true);
@@ -211,6 +211,20 @@ module.exports=async({cdp,wait,click,assert,screenshot,ready,localTaskSelection}
         await wait('one row after closing view','document.querySelectorAll(".local-row").length===1 && !document.querySelector(".local-desk").inert');
         await closeList();
     }
+    // Follow the existing Local → Calculation results → Open output path,
+    // including content sniffing for a CP2K log without a canonical name.
+    for(const [file,target] of [['log.lammps','.lammps-analysis .la-plot'],['run-01.out','.cp2k-output .review-results:enabled']]){
+        const before=await cdp.eval('fixture.picks.length');
+        await localTaskSelection([file]);
+        await tap(launch('results'));
+        assert.equal(await cdp.eval('fixture.picks.length'),before,'opening the hub does not pick');
+        await tap('#localOpenOutput');
+        await wait(file+' reaches its analysis','!!document.querySelector('+q(target)+')');
+        assert.deepEqual(await cdp.eval('fixture.picks.slice('+before+')'),['files']);
+        await cdp.eval('leaveStructure()');
+        await wait('result listing restored','document.querySelectorAll(".local-row").length===1 && !document.querySelector(".local-desk").inert');
+        await closeList();
+    }
     await run(()=>{
         const read=rdtNative.readLocal;
         rdtNative.readLocal=async(action,data)=>{
@@ -226,6 +240,14 @@ module.exports=async({cdp,wait,click,assert,screenshot,ready,localTaskSelection}
         await wait('no implicit opening of partial or multiple selections','document.querySelectorAll(".local-row").length==='+ (partial?1:2) +' && !document.querySelector(".local-desk").inert');
         assert.equal(await cdp.eval('!!document.querySelector(".vout-status,dialog[open]")'),false);
         await closeList();
+    }
+    await run(()=>{fixture.cancel=true;});
+    for(const engine of ['Cp2k','Vasp','Lammps']){
+        await tap(launch('inputs'));
+        await tap('#localGenerate'+engine);
+        await wait('cancelled '+engine+' input picker','!document.querySelector("dialog[open]") && !document.querySelector(".local-intro").inert');
+        assert.equal(await cdp.eval('document.activeElement.id'),'localInputsTools');
+        assert.equal(await cdp.eval('fixture.picks.at(-1)'),'files');
     }
     assert.deepEqual(cdp.errors,[]);
     console.log('Local tasks: nine sizes, two languages, cards and listing, four categories, eight shortcuts, six specialized tools, keys, cancel, filter, close and TXT modes passed.');

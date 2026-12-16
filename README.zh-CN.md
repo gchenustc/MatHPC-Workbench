@@ -2,9 +2,11 @@
 
 **简体中文** · [English](README.md)
 
-[中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md#262--2026-12-16) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
+[中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md#270--2026-12-16) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-**公开发行版：[2.6.2](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.6.2)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
+**[2.7.0 发行](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.7.0)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
+
+MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向材料模拟的 Windows 桌面工作台。无需 SSH 即可编辑结构与轨迹、准备 CP2K、VASP 或 LAMMPS 输入，并核对已有计算结果。通过「文件」「终端」「作业」和「传输」管理所选远程服务器上的计算。生成输入不会启动求解器。
 
 要[新建结构](docs/使用手册.md#new-structure)，在「概览」或[「本地」](docs/使用手册.md#offline)点「新建结构」即可。「本地」的每张卡片下方都有两个常用按钮。点卡片标题可查看完整列表，包括轨迹拼接、NEB 初始路径、热修正和交接核验。按 `Ctrl+K` 可按名称找工具。
 
@@ -14,20 +16,20 @@
 
 | 下载 | 适用情况 | 校验文件 |
 | --- | --- | --- |
-| **[安装版 EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64-Setup.exe)** | 希望从开始菜单启动。仅为当前用户安装，自带独立的 Java 21。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64-Setup.exe.sha256) |
-| **[便携版 ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64.zip)** | 本机已有 Java 11 或更高版本，希望解压即用。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64.zip.sha256) |
+| **[安装版 EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/MatHPC-Workbench-2.7.0-Windows-x64-Setup.exe)** | 希望从开始菜单启动。仅为当前用户安装，自带独立的 Java 21。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/MatHPC-Workbench-2.7.0-Windows-x64-Setup.exe.sha256) |
+| **[便携版 ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/MatHPC-Workbench-2.7.0-Windows-x64.zip)** | 本机已有 Java 11 或更高版本，希望解压即用。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/MatHPC-Workbench-2.7.0-Windows-x64.zip.sha256) |
 
-[安装与升级](docs/使用手册.md#upgrade) · [发布说明](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.6.2) · [更新日志](CHANGELOG.md#262--2026-12-16)
+**便携版 2.6.2 升至 2.7.0，请手动迁移。** 即使校验值一致，旧版更新程序也会拒绝这个 ZIP。请勿绕过检查。下载上表中的便携版 ZIP 和对应的 `.sha256` 文件，核对校验值。确认一致后，完全退出 2.6.2（包括托盘），保留原目录以便回退。将 ZIP 解压到新的空目录，按[迁移指南](docs/使用手册.md#upgrade)做好备份，只复制已确认的用户数据。此流程不适用于安装版。
+
+[安装与升级](docs/使用手册.md#upgrade) · [发布说明](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.7.0) · [更新日志](CHANGELOG.md#270--2026-12-16)
 
 **从手头的算例开始。** 打开「本地 → 选择算例目录 → 材料分析」。用弹性张量检查不同方向的刚度，用声子路径追踪振动模态，或用 COHP 曲线对比两组化学键。无需连接超算即可分析已有输出。
 
 两个版本都附带[三组离线练习](docs/examples/README.md)。从程序目录打开 `docs/examples` 下的一个子目录，按手册对照弹性模量、声子分支或跨晶胞的键。
 
-MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）集成 SSH 连接、结构编辑、作业管理和结果分析。主要用途包括第一性原理计算的结构构建与编辑、VASP 和 CP2K 输出分析，以及 LAMMPS 等分子动力学轨迹的可视化与统计。你可以在本地桌面构建超胞与晶面、设置原子约束、准备 CP2K 输入、绘制能量、力、应力和温度曲线，并导出结构、图片和 DAT 数据。文件、终端和作业通过 SSH/SFTP 使用所选远程服务器。通过 **设置 → 外观与语言 → 界面语言** 切换简体中文和 English。
-
 ## 从本机或远程开始
 
-选择「打开本地工作区」即可处理这台电脑上的文件。也可以添加 SSH 连接，浏览远程目录、核对作业或打开终端。在首页点晶体右上角的化学式可轮换 ZnS、NaCl 和 CsCl 示意晶胞。拖动或用方向键旋转，双击或按 Home 复位。在「设置 → 外观与语言」可减少界面动效。
+在「设置 → 外观与语言 → 界面语言」切换简体中文和 English。选择「打开本地工作区」即可处理这台电脑上的文件。也可以添加 SSH 连接，浏览远程目录、核对作业或打开终端。在首页点晶体右上角的化学式可轮换 ZnS、NaCl 和 CsCl 示意晶胞。拖动或用方向键旋转，双击或按 Home 复位。在「设置 → 外观与语言」可减少界面动效。
 
 ![首次启动的本地、远程入口和交互晶体](docs/images/230-welcome.png)
 
@@ -46,6 +48,24 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）集成 SSH 
 ![结构工作台中的合成硅氧氮结构和材质样片](docs/images/210-workspace.png)
 
 ![CP2K 合成轨迹中的能量曲线与数据来源](docs/images/250-cp2k.png)
+
+## 准备输入与核对输出
+
+打开或新建结构，进入「导出 → 计算输入」。选择 CP2K、VASP 或 LAMMPS，利用参数教学和适用的目标版本或编译依赖提示核对设置。预览控制文件和单独列出的结构文件后保存到本机。VASP ZIP 用 `POTCAR.spec` 列出所需势文件，不含受许可势数据。LAMMPS 输入脚本和结构 data 文件分开保存。生成器不会上传文件或提交作业。
+
+![VASP 输入生成器预览合成硅结构的 ZIP 文件与预期输出](docs/images/readme-270-vasp-input-zh.png)
+
+查看结果时，可选「本地 → 计算结果 → 打开输出」，或者从算例目录打开对应文件。「功能」页和 **Ctrl+K** 可用中英文名称或「主压力」「DOS 实点」「速度采样间隔」等术语查找现有入口。
+
+| 输出核对 | 使用条件与结果 |
+| --- | --- |
+| LAMMPS 日志 → 「压力核对」 | 维数明确、单位已知且一致，同一行张量完整时，核对带符号的主压力与极差。缺失剪切分量不补零。 |
+| VASP DOSCAR → 「DOS 网格核对」 | 区分实采点与插值；在同一来源、同一自旋的实采端点之间，对照 DOS 梯形积分与积分 DOS 的变化量。 |
+| CP2K 输出关联速度 XYZ → 「速度采样间隔核验」 | 在所选运行段核对实测步距及已有的 `EACH MD` 计划。段对应不明确时不自动配对；疑缺点不等于已确认丢帧。 |
+
+这些核对可定位原文件行并另存独立 DAT，不用于判断收敛或验证物理结果。具体文件条件见[计算输入与输出核对流程](docs/使用手册.md#calculation-input-and-output-checks)。
+
+![LAMMPS 合成日志的带符号主压力与最大极差核对](docs/images/readme-270-lammps-pressure-zh.png)
 
 ## 功能入口
 
@@ -154,7 +174,7 @@ $env:RDT_INSTALLER_OUT = Join-Path $PWD 'build-install-local'
 node tools/build_installer.js
 ```
 
-在尚未登记安装版的独立 Windows 测试账户中，用 64 位 PowerShell 运行 `tools/test_installer.ps1 -Setup <安装器路径> -Portable <便携版目录>`。测试会安装、升级和卸载程序，核对文件哈希以及合成数据的保留情况。发布时随安装版附上[匹配的 Java 源码](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz)和[校验文件](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256)。
+在尚未登记安装版的独立 Windows 测试账户中，用 64 位 PowerShell 运行 `tools/test_installer.ps1 -Setup <安装器路径> -Portable <便携版目录>`。测试会安装、升级和卸载程序，核对文件哈希以及合成数据的保留情况。发布时随安装版附上[匹配的 Java 源码](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz)和[校验文件](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256)。
 
 日常语法与科学功能回归可直接运行。最后一条使用本机 Edge，所有文件与连接均由回环演示提供。
 
@@ -259,7 +279,7 @@ A. P. Thompson 等，*Computer Physics Communications* **271**, 108171 (2022)。
 
 在本地工具栏或工具搜索可打开 VASP 初始 NEB 路径和热修正。NEB 只导出检查过的线性插值 POSCAR，不设置计算参数或提交作业。热修正区分吸附态和理想气体，并保留虚频、排除频率的提示。不等价缺陷面板只准备空位和替位候选，不自动设置电荷态或计算形成能。
 
-「设置 → 关于」的「检查更新」查阅项目的 GitHub 正式 Releases；自动启动检查可选。发现支持一键更新的新版时，「立即更新」会自动选择绿色版 ZIP 或安装版 Setup，显示下载和准备进度，验证通过后只更新原目录中的程序文件并提示重启。编辑、传输或终端仍在使用时不会退出软件。GitHub API 限流但无法获取可校验的安装包时，只提供官方发布页，不启动更新。
+在「设置 → 关于」点「检查更新」可查看 GitHub 正式版信息，也可选择在启动时检查。便携版从 2.6.2 升至 2.7.0，请[手动迁移](docs/使用手册.md#upgrade)，不要点「下载并安装」。对于支持原位更新的版本，请先保存编辑、等传输完成并关闭终端，再确认更新。软件会先校验对应版本的程序包，再替换程序文件。若没有可校验的程序包，请查看官方发布页。
 
 ## 功能目录与结构准备
 

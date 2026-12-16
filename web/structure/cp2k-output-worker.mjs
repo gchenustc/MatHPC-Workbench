@@ -3,7 +3,7 @@ import {caseSignature,compareSnapshot,collectAnchorHashes} from './range-index-c
 
 const pending=new Map(), blocks=new Map();
 const blockLength=1024*1024;
-let serial=0,size=0,indexer,known,lastData,opening=false;
+let serial=0,size=0,indexer,known,lastData,parseKey,opening=false;
 function fetchBytes(offset,length,digestOnly=false) {
   return new Promise((resolve,reject)=>{
     const chunk=++serial;
@@ -50,7 +50,11 @@ self.onmessage=async({data})=>{
       const snapshot={size:data.size,mtime:data.mtime};
       size=data.size;blocks.clear();
       try {
-        const mode=await compareSnapshot(known,snapshot,fetchBytes);
+        // A byte-identical file can be explicitly re-opened in a different
+        // role or unit. Never reuse a position/force/velocity interpretation.
+        const key=JSON.stringify([data.format ?? 'auto',data.forceUnit ?? 'unknown',data.velocityUnit ?? 'unknown']);
+        const mode=known && parseKey!==key ? 'replace' : await compareSnapshot(known,snapshot,fetchBytes);
+        parseKey=key;
         if (mode!=='cached') {
           if (mode!=='append' || !indexer) indexer=createCp2kIndexer(data);
           lastData=await indexer.scan({...snapshot,read:fetchBytes,
@@ -64,6 +68,10 @@ self.onmessage=async({data})=>{
         indexer=known=undefined;
         size=oldSize;blocks.clear();throw error;
       } finally {opening=false;}
+    } else if (lastData?.kind==='velocity-xyz' && (
+      action==='geometry' || action==='atoms' && data.ref?.kind!=='velocity-xyz' ||
+      action==='atom-series' && data.refs.some(ref=>ref && ref.kind!=='velocity-xyz'))) {
+      throw Error('速度不是坐标。');
     } else if (action==='atoms') value=await readCp2kAtoms(read,data.ref,data.atom,{all:data.all===true});
     else if (action==='geometry') value=await readCp2kGeometry(read,data.ref);
     else if (action==='scf') value=await readCp2kScf(read,data.refs);

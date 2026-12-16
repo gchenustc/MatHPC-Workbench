@@ -1,6 +1,8 @@
 // Renderer smoke: node tools/test_structure_live.js <local Chromium executable> (Node 22+).
 // Also accepts RDT_CHROMIUM. Uses only a loopback mock, synthetic files, and a temporary browser profile.
 // Set RDT_CP2K_ONLY=1 to exercise only the CP2K workflow.
+// Set RDT_CALCULATION_ENTRY_ONLY=1 for the public three-engine Workbench entry and local ZIP fixture.
+// Set RDT_OUTPUT_CHECK_ONLY=lammps|vasp|cp2k for one synthetic output review workflow.
 // Set RDT_LAMMPS_ONLY=1 to verify log import, data export and trajectory matching.
 // Set RDT_RELEASE_ABOUT_ONLY=1 to verify one-click updates with a mock native bridge.
 // Set RDT_RESPONSIVE_ONLY=1 to verify the desktop pages and scientific views at multiple viewport sizes and scales.
@@ -23,6 +25,15 @@ const { setTimeout: delay } = require('node:timers/promises');
 const web = path.resolve(__dirname, '../web');
 const fixtureVersion=process.env.RDT_DOC_SCREENSHOTS ? require('node:fs').readFileSync(path.resolve(__dirname,'../VERSION'),'utf8').trim() : '91.2.3';
 const spectralInputs=process.env.RDT_FLOWS_ONLY==='spectra'?Object.keys(require('./spectra-fixtures.cjs').files).map(n=>'/fixture/'+n):[];
+const outputRoute = process.env.RDT_OUTPUT_CHECK_ONLY;
+const outputChecks = new Map([
+    ['lammps', './lammps-pressure-live.cjs'],
+    ['vasp', './vasp-dos-grid-live.cjs'],
+    ['cp2k', './cp2k-velocity-live.cjs']
+]);
+if (outputRoute) assert.ok(outputChecks.has(outputRoute), 'Unknown RDT_OUTPUT_CHECK_ONLY: ' + outputRoute);
+const outputCheck = outputRoute ? require(outputChecks.get(outputRoute)) : null;
+const outputPaths = outputCheck ? Object.keys(outputCheck.files) : [];
 const sid = 'structure-fixture';
 const root = '/fixture';
 const source = `${root}/XDATCAR`;
@@ -268,6 +279,12 @@ let localExercise;
 function fixture() {
     const files = new Map([[source, xdatcar], [lammpsPath, lammpsData], [slabPath, slab],
         [cifPath, symmetryCif], [perovskitePath, perovskite], [largePath,largeTrajectory],[crowdedPath,crowded],[outsidePath,outside]]);
+    for (const name of outputPaths) {
+        assert.equal(path.posix.dirname(name),root,'output fixtures must be in /fixture');
+        assert.equal(typeof outputCheck.files[name],'string');
+        assert.ok(!files.has(name),'do not replace a standard fixture: '+name);
+        files.set(name,outputCheck.files[name]);
+    }
     const transfer = { downloadHistory: [], uploadHistory: [] };
     const state = { appVersion:fixtureVersion,servers: [{ id: sid, name: 'Structure fixture', host:'demo.example.invalid', port:22, user: 'fixture', start: root, mode: 'key' }],
         recent: [], favorites: [], watched: [], templates: [], ...transfer };
@@ -413,7 +430,7 @@ function fixture() {
                         break;
                     }
                     case 'structureRead': {
-                        assert.ok([dopingPath,lammpsLog,lammpsDump,lammpsPath,slabPath,cifPath,perovskitePath,crowdedPath,outsidePath,noCellPath,pdbRoundtrip,pickPath,overlapPath,flaggedPath,crossingPath,...Object.keys(cp2kFiles)].includes(args.path));
+                        assert.ok([dopingPath,lammpsLog,lammpsDump,lammpsPath,slabPath,cifPath,perovskitePath,crowdedPath,outsidePath,noCellPath,pdbRoundtrip,pickPath,overlapPath,flaggedPath,crossingPath,...Object.keys(cp2kFiles),...outputPaths].includes(args.path));
                         const text = files.get(args.path);
                         value = { text, size: Buffer.byteLength(text), mtime:1700000000 };
                         break;
@@ -427,7 +444,7 @@ function fixture() {
                             reply(res,'application/json',JSON.stringify({error:'文件不存在'}));return;
                         }
                         assert.ok([lammpsLog,lammpsDump,renamedDump,lammpsNoTime,source,slabPath,largePath,crowdedPath,outsidePath,outcarPath,oszicarPath,altOutcar,
-                            linkPath,refOutcar,noCellPath,pdbRoundtrip,recoveryOrdinalPath,pickPath,overlapPath,flaggedPath,crossingPath,...spectralInputs,...Object.keys(electronicFiles),...Object.keys(cp2kFiles)].includes(args.path),'unexpected structureStat path '+args.path);
+                            linkPath,refOutcar,noCellPath,pdbRoundtrip,recoveryOrdinalPath,pickPath,overlapPath,flaggedPath,crossingPath,...spectralInputs,...Object.keys(electronicFiles),...Object.keys(cp2kFiles),...outputPaths].includes(args.path),'unexpected structureStat path '+args.path);
                         const gate = args.path===holdRead?.path ? holdRead : null;
                         if (gate) await gate.promise;
                         const token = args.path === largePath && ++largeStats > 1 ? 'b' : 'a';
@@ -441,7 +458,7 @@ function fixture() {
                         break;
                     }
                     case 'structureChunk': {
-                        assert.ok([lammpsLog,lammpsDump,renamedDump,lammpsNoTime,source, slabPath, largePath,outcarPath,oszicarPath,altOutcar,linkPath,refOutcar,noCellPath,recoveryOrdinalPath,...spectralInputs,...Object.keys(electronicFiles),...Object.keys(cp2kFiles)].includes(args.path));
+                        assert.ok([lammpsLog,lammpsDump,renamedDump,lammpsNoTime,source, slabPath, largePath,outcarPath,oszicarPath,altOutcar,linkPath,refOutcar,noCellPath,recoveryOrdinalPath,...spectralInputs,...Object.keys(electronicFiles),...Object.keys(cp2kFiles),...outputPaths].includes(args.path));
                         assert.equal(args.source, (args.path === largePath && largeStats > 1 ? 'b' : 'a').repeat(64));
                         const bytes = Buffer.from(files.get(args.path));
                         assert.equal(args.size, bytes.length);
@@ -756,6 +773,13 @@ async function exercise(cdp, f) {
             tabs.every(tab=>tab.width>0 && tab.left>=tools.left && tab.right<=tools.right+1 && tab.bottom<innerHeight-100);
     })()`;
 
+    if (outputCheck) {
+        await outputCheck({cdp,f,files:f.files,wait,until,nav,assert,click,button,clickText,set,field,
+            sid,screenshot,source,listing,openSource,frame,saves});
+        assert.deepEqual(f.unexpected, [], 'no requests outside the output fixture contract');
+        assert.deepEqual(cdp.errors, [], 'no uncaught browser errors');
+        return;
+    }
     if (process.env.RDT_TRAJECTORY_MILESTONES_ONLY==='1') return require('./trajectory-milestones-live.cjs')({cdp,wait,assert,click,set,button});
     if (process.env.RDT_ENTRY_REFRESH_ONLY==='1') return require('./entry-refresh-live.cjs')({cdp,wait,assert,f,clickText});
     if (process.env.RDT_DIRECTORY_SEARCH_ONLY==='1') return require('./directory-search-live.cjs')({cdp,wait,assert,click,sid,screenshot});
@@ -770,6 +794,7 @@ async function exercise(cdp, f) {
     if (process.env.RDT_EDIT_HISTORY_ONLY==='1') return require('./edit-history-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,atomTableTab,setRanges});
     if (process.env.RDT_ATOM_SUBSTITUTION_ONLY==='1') return require('./atom-substitution-live.cjs')({cdp,wait,nav,assert,button,clickText,set});
     if (process.env.RDT_SITE_OCCUPANCY_ONLY==='1') return require('./site-occupancy-live.cjs')({cdp,wait,nav,assert,button,clickText,set,until});
+    if (process.env.RDT_CP2K_LESSONS_ONLY==='1') return require('./cp2k-lessons-live.cjs')({cdp,wait,nav,assert});
     if (process.env.RDT_CP2K_KIND_CONFLICT_ONLY==='1') return require('./cp2k-kind-conflict-live.cjs')({cdp,wait,nav,assert,button,clickText,set});
     if (process.env.RDT_EXPORT_GEOMETRY_ONLY==='1') return require('./export-geometry-live.cjs')({cdp,wait,nav,assert,button,clickText,set});
     if (process.env.RDT_VIEW_CUBE_ONLY==='1') return require('./view-cube-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,field,atomTableTab,setRanges});
@@ -801,6 +826,7 @@ async function exercise(cdp, f) {
     if (process.env.RDT_ATOM_NUMBERS_ONLY==='1') return require('./atom-numbers-live.cjs')({cdp,wait,nav,assert,click,clickText,button,set,field,atomTableTab,setRanges});
     if (process.env.RDT_DYNAMICS_ONLY==='1') return require('./dynamics-review-live.cjs')({cdp,wait,nav,assert,click,button,set,saves});
     if (process.env.RDT_ROUND2_SI_ONLY==='1') return require('./si-reference-live.cjs')({cdp,f,wait,nav,assert,click});
+    if (process.env.RDT_CALCULATION_ENTRY_ONLY==='1') return require('./calculation-input-entry-live.cjs')({cdp,f,wait,nav,assert,click,button,listing,openSource,frame});
     if (process.env.RDT_NEW_STRUCTURE_ONLY==='1') return require('./new-structure-live.cjs')({cdp,f,wait,nav,assert,click});
     if (process.env.RDT_ARTIFACT_HANDOFF_ONLY==='1') return require('./artifact-handoff-live.cjs')({cdp,f,wait,nav,assert});
     if (process.env.RDT_RELEASE_ABOUT_ONLY==='1') return require('./release-about-live.cjs')({cdp,f,wait,nav,assert});
@@ -6283,6 +6309,12 @@ async function main() {
         cdp = await devtools(tab.webSocketDebuggerUrl);
         await cdp.send('Runtime.enable');
         await cdp.send('Page.enable');
+        // Headless Edge can change activeElement without firing focus in a background tab.
+        // Only these isolated lesson runs require a foreground document; leave blur tests untouched.
+        const keyboardLesson = process.env.RDT_CP2K_LESSONS_ONLY === '1' ||
+            (process.env.RDT_PHASE3_ONLY === '1' && ['lg', 'vg-guide'].includes(process.env.RDT_FLOWS_ONLY));
+        if (process.platform === 'win32' && keyboardLesson)
+            await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
         await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
             const fixture = window.fixture = { saves: [], images: [], batches:[], activeWorkers: 0, abortedReads: 0 };
             let desktopBatch;

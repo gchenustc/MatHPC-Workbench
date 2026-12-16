@@ -1,7 +1,8 @@
+import {velocityColumns,velocityFields,velocityMatcher,velocityMatched,velocityReasons,velocitySegmentEvidence} from './cp2k-velocity.mjs';
 import {cp2kClose} from './cp2k-output.mjs';
 import {cp2kSameObservation,cp2kSourceRows,cp2kTimeTolerance} from './cp2k-series.mjs';
 
-export const cp2kRoleNames={log:'日志',ener:'热力学',trajectory:'坐标',cell:'晶胞',stress:'应力','force-xyz':'力'};
+export const cp2kRoleNames={log:'日志',ener:'热力学',trajectory:'坐标',cell:'晶胞',stress:'应力','force-xyz':'力','velocity-xyz':'速度'};
 const timed=row=>Number.isFinite(row.time);
 const previousEnergy=row=>row.potential ?? row.trajectoryEnergy;
 const metadata=new Set(['time','rawTime','step','source','sourceKey','segment','caseName','role','ordinal','refs','alsoIn','overlap',
@@ -48,11 +49,28 @@ export function cp2kTimeline(segments) {
   for (const [i,segment] of segments.entries()) {
     const offset=segment.offset ?? 0;
     if (!Number.isFinite(offset)) throw Error('时间偏移应为有限数值（fs）。');
-    for (const file of segment.files) {
-      const items=cp2kSourceRows(file);
+    const inputs=segment.files.map(file=>({file,role:file.data.kind,items:cp2kSourceRows(file),
+      meta:file.data.runs[file.segment ?? 0]?.meta}));
+    // A default preview of run 0 does not establish a run correspondence.
+    const ambiguousRun=inputs.some(({file,role})=>['velocity-xyz','log','ener'].includes(role) &&
+      file.data.runs.length>1 && (!Number.isInteger(file.segment) || !file.data.runs[file.segment]));
+    const check=inputs.some(input=>input.role==='velocity-xyz') && !ambiguousRun && velocityMatcher(inputs,cp2kTimeTolerance);
+    for (const {file,items,role} of inputs) {
       const coverage=cp2kCoverage(items);
-      const role=file.data.kind, sourceName=file.name ?? file.path;
-      sources.push({caseName:segment.caseName,segment:i+1,source:sourceName,role,offset,coverage});
+      const sourceName=file.name ?? file.path;
+      const source={caseName:segment.caseName,segment:i+1,source:sourceName,role,offset,coverage};
+      if (role==='velocity-xyz') {
+        const evidence=velocitySegmentEvidence(file.data,file.segment ?? 0);
+        const issues=velocityReasons();
+        let matched=0;
+        for (const item of items) {
+          item.velocityMatch=ambiguousRun ? 'segment' : check(item,evidence.velocityUnitSource==='conflict');
+          if (velocityMatched(item.velocityMatch)) matched++;
+          else issues[item.velocityMatch]++;
+        }
+        Object.assign(source,evidence,{issues,matched,unmatched:items.length-matched});
+      }
+      sources.push(source);
       for (const item of items) {
         const {trajectorySource,trajectoryIndex,cellVectors,refs,...values}=item;
         rows.push({...values,rawTime:item.time,time:timed(item) ? item.time+offset : undefined,
@@ -73,8 +91,12 @@ export function cp2kTimeline(segments) {
   }
   for (const row of rows) {
     if (row.role==='log' || !withLog.has(row.segment)) continue;
-    const paired=(recordKeys.get(row.segment+':'+row.step) ?? []).filter(log=>cp2kSameObservation(log,row));
-    if (paired.length===1) continue;
+    if (row.role==='velocity-xyz') {
+      if (velocityMatched(row.velocityMatch)) continue;
+    } else {
+      const paired=(recordKeys.get(row.segment+':'+row.step) ?? []).filter(log=>cp2kSameObservation(log,row));
+      if (paired.length===1) continue;
+    }
     if (!countOutsideLog.has(row.segment)) countOutsideLog.set(row.segment,new Map());
     const count=countOutsideLog.get(row.segment);
     count.set(row.role,(count.get(row.role) ?? 0)+1);
@@ -133,12 +155,14 @@ export function cp2kTimeline(segments) {
 
 export function cp2kTimelineDat(result,metrics,visible,units=new Map()) {
   const field=value=>String(value ?? '').replace(/[\x00-\x1f\x7f]+/g,' ');
-  const header=['case','segment','source_kind','source','step','raw_time_fs','timeline_fs','force_unit','overlap','also_in',...metrics];
+  const speeds=result.rows.some(row=>row.role==='velocity-xyz');
+  const header=['case','segment','source_kind','source','step','raw_time_fs','timeline_fs','force_unit','overlap','also_in',
+    ...metrics,...(speeds ? velocityColumns : [])];
   return ['# CP2K MD timeline. Time column is raw report time plus the explicit segment offset.',
     '# Each source contributes its own complete records. Blank fields were not reported by this source.',
     ...(visible ? ['# Visible '+field(visible.role)+' '+field(visible.axis==='time' ? 'time_ps' : 'step')+' '+visible.range.map(field).join(' ')] : []),
     ...metrics.filter(key=>units.get(key)).map(key=>'# column '+field(key)+' ['+field(units.get(key))+']'),
     header.join('\t'),...result.rows.map(row=>[row.caseName,row.segment,row.role,row.source,row.step,row.rawTime,row.time,row.forceUnit,
       row.overlap ? 1 : 0,row.alsoIn?.map(item=>item.segment+':'+item.source+'@'+item.rawTime).join(' | '),
-      ...metrics.map(key=>row[key])].map(field).join('\t')),''].join('\n');
+      ...metrics.map(key=>row[key]),...(speeds ? velocityFields(row) : [])].map(field).join('\t')),''].join('\n');
 }

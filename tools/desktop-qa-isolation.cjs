@@ -158,7 +158,7 @@ function instrument(original,qa){
     assert.doesNotMatch(text,/\b1876[34]\b|replaceStaleBackend|process\.kill|portAlive\(|startDialogService\(|\bshell\.\w|\.(?:show|focus|restore)\(|update-release|createTray\(|registerCodIpc|await checkCp2kInWsl/);
     assert.equal((text.match(/registerRuntimeEvidence\(/g)||[]).length,1);
     assert.ok(text.includes('appDir:APP_DIR,root:ROOT,health:()=>backendHealth(true)'));
-    // The driver supplies only synthetic paths via dialog.showOpenDialog/showSaveDialog.
+    // The driver limits dialogs to synthetic paths; the manual ZIP suite guards the OS Save result.
     const boot=[
         'const qa='+JSON.stringify(qa)+';',
         validPort.toString(),owns.toString(),allowed.toString(),isolate.toString(),qaBackend.toString(),
@@ -179,7 +179,8 @@ function environment(paths,java){
         TEMP:paths.temp,TMP:paths.temp,USERPROFILE:paths.home,HOME:paths.home,APPDATA:paths.appData,
         LOCALAPPDATA:paths.localAppData,HOMEDRIVE:path.parse(paths.home).root.slice(0,2),HOMEPATH:paths.home.slice(2)};
 }
-async function prepareQa({packageDir,scratchDir,expected}){
+async function prepareQa({packageDir,scratchDir,expected,suite='desktop'}){
+    assert.ok(['desktop','input-zip'].includes(suite));
     assert.equal(process.platform,'win32');
     checkPaths(scratchDir,packageDir);
     cleanNode(scratchDir,true);
@@ -195,7 +196,7 @@ async function prepareQa({packageDir,scratchDir,expected}){
     const original=fs.readFileSync(main,'utf8');
     assert.ok(original.replace(/\r\n/g,'\n')===fs.readFileSync(path.join(__dirname,'../electron/main.js'),'utf8').replace(/\r\n/g,'\n'),
         'Packaged main.js does not match the audited checkout');
-    const hook=path.join(__dirname,'desktop-native-hook.cjs');
+    const hook=path.join(__dirname,suite==='input-zip'?'desktop-input-zip-hook.cjs':'desktop-native-hook.cjs');
     cleanNode(hook,false);
     const executable=path.join(packageDir,'MatHPC-Workbench.exe');
     cleanNode(executable,false);

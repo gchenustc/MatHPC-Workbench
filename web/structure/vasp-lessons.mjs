@@ -1,0 +1,192 @@
+// Add detail to the shared VASP course without writing to the active project.
+// Defaults are engine behavior, not convergence claims. Examples are trial settings.
+const bi=(zh,en)=>({zh,en});
+const card=(id,title,meaning,system,example,check,defaults,version,unit='',more=[])=>({
+    id,title,meaning,system,example,check,defaults,version,unit,
+    sources:[id,...more].map(key=>'https://vasp.at/wiki/'+key)
+});
+const base=bi('VASP 5.4.4 和所列 6.x 目标','VASP 5.4.4 and the listed 6.x targets');
+export const vaspExtraLessons=[
+    card('EDIFFG',bi('EDIFFG · 用力判断弛豫','EDIFFG · Relax by force'),
+        bi('负值按所有离子的力范数判断停机；正值比较相邻离子步的能量。与电子收敛 EDIFF 不同。',
+            'A negative threshold tests the force norm on every ion; a positive one tests the energy change between ionic steps. EDIFF controls electronic convergence instead.'),
+        bi('晶体硅 · 定胞原子弛豫','Bulk Si · fixed-cell relaxation'),
+        bi('试填 |EDIFFG| = 0.02，预览应为 EDIFFG = −0.02。非分子动力学判据。',
+            'Try 0.02 in |EDIFFG|. Expect −0.02 in INCAR. This is not a molecular dynamics criterion.'),
+        bi('复查末步最大残余力；收紧到 0.01 后比较键长与能量，确认不是因为达到 NSW 才停止。',
+            'Check the largest residual force. Repeat at 0.01 and compare bond lengths and energy. Rule out hitting NSW.'),
+        bi('10 × EDIFF（能量判据）','10 × EDIFF (energy criterion)'),base,'eV/Å'),
+    card('PSTRESS',bi('PSTRESS · 施加静水压力','PSTRESS · Hydrostatic pressure'),
+        bi('正值对应压缩。工作台按 GPa 接受外压，INCAR 使用 kbar。',
+            'Positive values compress the cell. Workbench accepts GPa and writes kbar in INCAR.'),
+        bi('块体晶体 · 变胞优化','Bulk crystal · cell relaxation'),
+        bi('ISIF = 3 时，对照 0 和 2 GPa；后者写入 20 kbar。ISIF = 4 固定体积。',
+            'With ISIF = 3, compare 0 and 2 GPa. The latter writes 20 kbar. ISIF = 4 fixes the volume.'),
+        bi('加大 ENCUT 后复核平衡体积和应力，避免把基组不充分造成的 Pulay 应力当成外压。',
+            'Raise ENCUT and recheck volume and stress. Distinguish Pulay stress from external pressure.'),
+        '0 kbar',base,'GPa → kbar',['ISIF']),
+    card('POTIM',bi('POTIM · 先看任务，再看单位','POTIM · Check the task before the units'),
+        bi('IBRION = 0 时是时间步长；IBRION = 6 时是有限差分位移。两者不可互换。',
+            'IBRION = 0 uses a time step; IBRION = 6 uses a finite-difference displacement. They are not interchangeable.'),
+        bi('晶体硅 · NVE 或 Γ 点声子','Bulk Si · NVE or Γ phonons'),
+        bi('NVE 可试 1 fs；Γ 点声子可试 0.015 Å。含氢等快振动体系需单独检查。',
+            'Try 1 fs for NVE or 0.015 Å for Γ phonons. Recheck the time scale for fast vibrations such as H stretches.'),
+        bi('对相同初态和物理时长，将 NVE 步长减半比较能量漂移；声子则改变位移比较频率。',
+            'Halve the NVE step for the same initial state and duration, then compare energy drift. For phonons, vary the displacement and compare frequencies.'),
+        bi('MD 必填；IBRION = 6 常规默认 0.015 Å','Required in MD; 0.015 Å for IBRION = 6'),base,'fs / Å'),
+    card('NEDOS',bi('NEDOS · 分辨窄峰','NEDOS · Resolve narrow peaks'),
+        bi('控制态密度的能量网格点数。增加点数不会自动加密 k 网格。',
+            'Sets the DOS energy grid size. More points do not refine your k mesh.'),
+        bi('过渡金属氧化物 · 投影态密度','Transition-metal oxide · projected DOS'),
+        bi('固定能量区间，先试工作台起点 2001，再试 4001。','Fix the energy window. Try the Workbench starting value 2001, then 4001.'),
+        bi('检查积分态密度的台阶能否对应到峰；另行收敛 k 网格与展宽。',
+            'Match steps in the integrated DOS to resolved peaks. Converge the k mesh and smearing separately.'),
+        '301',base,'',['EMIN','EMAX','DOSCAR']),
+    card('EMIN',bi('EMIN · 从费米能换算下限','EMIN · Convert the lower bound'),
+        bi('DOS 下限采用计算本身的能量标尺（eV），不是相对费米能 E − E_F，也不是真空能级。自动模式不添加边界，附加项除外。',
+            'Use the run’s energy scale in eV, not E − E_F or a vacuum reference. Auto adds no bounds of its own. Extra tags still apply.'),
+        bi('手算示例 · 静态态密度','Hand example · static DOS'),
+        bi('若同一体系可比的自洽计算给出 E_F = 5 eV，要看相对区间 [−2, 3] eV，手动填写 EMIN = 3、EMAX = 8。',
+            'For E_F = 5 eV from a matching SCF run, a relative window of [−2, 3] eV gives EMIN = 3 and EMAX = 8 in Manual.'),
+        bi('按本次 DOSCAR 的实际费米能复核覆盖范围。未知时先用自动范围，不要把 E_F 设想为零。',
+            'Check coverage against the actual Fermi energy in DOSCAR. If unknown, start with Auto rather than assuming E_F = 0.'),
+        bi('最低 Kohn–Sham 本征值以下','Below the lowest Kohn–Sham eigenvalue'),base,'eV',['EMAX','NEDOS','DOSCAR']),
+    card('EMAX',bi('EMAX · 上限与网格间距','EMAX · Upper bound and spacing'),
+        bi('在手动模式下，EMAX 必须大于 EMIN。能窗加宽但点数不变时，能量采样变粗。',
+            'Manual requires EMAX above EMIN. A wider window with the same point count coarsens energy sampling.'),
+        bi('手算示例 · 含两端点的均匀网格','Hand example · uniform grid including both ends'),
+        bi('EMIN = 3、EMAX = 8、NEDOS = 501，估算间距为 (8 − 3) / (501 − 1) = 0.01 eV。',
+            'EMIN = 3, EMAX = 8 and NEDOS = 501 give a nominal spacing of (8 − 3) / (501 − 1) = 0.01 eV.'),
+        bi('以 DOSCAR 中实际相邻能量差为准。加大上限不会增加空带数；还需核对 NBANDS、k 网格和展宽。',
+            'Read actual spacing from adjacent DOSCAR energies. A larger upper bound adds no empty bands. Verify NBANDS, k mesh and smearing.'),
+        bi('最高 Kohn–Sham 本征值以上','Above the highest Kohn–Sham eigenvalue'),base,'eV',['EMIN','NEDOS','DOSCAR']),
+    card('LORBIT',bi('LORBIT · 轨道投影','LORBIT · Orbital projections'),
+        bi('勾选轨道投影写入 LORBIT = 11，使用投影子给出分原子和轨道的权重，无需 RWIGS。',
+            'Selecting Orbital projections writes LORBIT = 11 for site and orbital weights using projectors, without RWIGS.'),
+        bi('静态 DOS 或非自洽能带','Static DOS or non-SCF bands'),
+        bi('在致密网格上读取 DOSCAR 的投影态密度。在路径上用 PROCAR 查看能带权重，另备自洽费米能。',
+            'Use DOSCAR for projected DOS on a dense mesh. Use PROCAR for band weights on a path with a separate SCF Fermi reference.'),
+        bi('检查投影列、原子顺序和自旋通道。权重用于定性比较，不等同于原子净电荷。',
+            'Check orbital columns, site order and spin channels. Weights are qualitative, not atomic net charges.'),
+        '0',base,'',['DOSCAR','PROCAR','RWIGS']),
+    card('LCHARG',bi('LCHARG · 保留电荷密度','LCHARG · Keep charge density'),
+        bi('控制电荷密度输出。传统格式下，CHGCAR 可用于后续固定电荷计算。',
+            'Controls density output. A legacy CHGCAR can supply a subsequent fixed-density run.'),
+        bi('静态自洽后接能带','Static SCF followed by bands'),
+        bi('先在自洽任务打开 LCHARG，使用传统格式。再把已收敛的 CHGCAR 放入能带任务目录。',
+            'Enable LCHARG with legacy output for SCF. Then supply the converged CHGCAR in the bands folder.'),
+        bi('核对结构、势、LMAXMIX 及存储格式。在能带任务打开输出开关不能补齐输入文件。',
+            'Check structure, potentials, LMAXMIX and format. Enabling output on the band path cannot supply the missing input.'),
+        bi('通常 .TRUE.；6.0–6.4.2 为 .NOT. LH5','Usually .TRUE.; .NOT. LH5 in 6.0–6.4.2'),base,'',['CHGCAR','ICHARG','LH5','LCHARGH5']),
+    card('LWAVE',bi('LWAVE · 保留波函数','LWAVE · Keep wavefunctions'),
+        bi('控制计算结束时的波函数输出。工作台默认关闭以节省磁盘空间。',
+            'Controls wavefunction output at the end of a run. Workbench starts with it off to save space.'),
+        bi('波函数续算','Restart from wavefunctions'),
+        bi('传统格式下打开 LWAVE 并核对 WAVECAR。续算需另配 ISTART，不能用 WAVECAR 代替 CHGCAR。',
+            'Enable LWAVE with legacy output and verify WAVECAR. Configure ISTART separately for a restart. WAVECAR does not replace CHGCAR.'),
+        bi('检查 k 点、能带数、自旋、磁盘空间及格式。工作台不读取波函数正文。',
+            'Check k points, band count, spin, disk space and format. Workbench does not read wavefunction data.'),
+        '.TRUE.',base,'',['WAVECAR','ISTART','LH5']),
+    card('ALGO',bi('ALGO · 电子迭代策略','ALGO · Electronic solver'),
+        bi('选择电子最小化算法。更快的每步迭代不一定更稳定。','Selects an electronic minimization method. Faster iterations can be less robust.'),
+        bi('常规 PBE 晶体静态计算','Static calculation for a PBE crystal'),
+        bi('先用 Normal 建立基准，再与 Fast 比较。杂化泛函不要使用 VeryFast。',
+            'Use Normal as a reference, then compare Fast. Avoid VeryFast for a hybrid functional.'),
+        bi('同一初态比较电子残差、最终能量与力，检查是否达到 NELM 上限。',
+            'Use the same initial state. Compare residuals, final energies and forces, and check whether NELM was reached.'),
+        'Normal',bi('Fast 和 VeryFast 的实现在 VASP 6 有变化。','Fast and VeryFast changed in VASP 6.')),
+    card('LASPH',bi('LASPH · PAW 球内的非球形修正','LASPH · Aspherical PAW corrections'),
+        bi('考虑 PAW 球内电子密度梯度的非球形贡献。','Includes non-spherical density-gradient contributions inside PAW spheres.'),
+        bi('磁性过渡金属氧化物 · DFT+U','Magnetic transition-metal oxide · DFT+U'),
+        bi('勾选 LASPH 写入 .TRUE.；同组能量比较使用相同设置。','Check LASPH to write .TRUE. Use the same setting for all energies being compared.'),
+        bi('保持势、U 和初始磁序不变，复核相对能量和磁矩。','At fixed potentials, U and starting spin order, recheck relative energies and magnetic moments.'),
+        '.FALSE.',base),
+    card('ADDGRID',bi('ADDGRID · 降低力噪声','ADDGRID · Check force noise'),
+        bi('为增广电荷的积分增加辅助网格，有时能减少力噪声。','An extra grid for augmentation charges can reduce noise in forces.'),
+        bi('块体晶体 · 有限差分振动','Bulk crystal · finite displacements'),
+        bi('以相同的正负位移分别测试不指定与 .TRUE. 两组。','Compare omission and .TRUE. for the same pair of positive and negative displacements.'),
+        bi('比较力差和模态频率。若结果对网格敏感，单独收敛截断能和网格。','Compare force differences and mode frequencies. Converge cutoff and grids independently if sensitive.'),
+        '.FALSE.',base),
+    card('METAGGA',bi('METAGGA · 识别 R2SCAN 补丁','METAGGA · Verify the R2SCAN patch'),
+        bi('选择 meta-GGA 泛函。5.4.4 有 SCAN 并不意味着有 R2SCAN。','Selects a meta-GGA functional. Support for SCAN in 5.4.4 does not imply support for R2SCAN.'),
+        bi('晶体硅 · 泛函对照试算','Bulk Si · comparing functionals'),
+        bi('核实补丁后，才在附加项试用 METAGGA = R2SCAN。','Only after verifying support, try METAGGA = R2SCAN in Extra tags.'),
+        bi('核对势文件所需动能密度信息、LASPH、实际使用的泛函和网格收敛。','Check kinetic-energy density data in the potentials, LASPH, the reported functional and grid convergence.'),
+        bi('未设置 METAGGA、GGA 和 XC 时，按 POTCAR 中的 LEXCH 选取泛函。','Without METAGGA, GGA or XC, the functional follows LEXCH in POTCAR.'),
+        bi('R2SCAN：5.4.4 补丁 4 或 ≥ 6.2.0。R2SCANL：≥ 6.4.0。','R2SCAN: 5.4.4 patch 4 or ≥ 6.2.0. R2SCANL: ≥ 6.4.0.'),'',['LASPH']),
+    card('IVDW',bi('IVDW · 色散修正','IVDW · Dispersion correction'),
+        bi('为选定的交换关联泛函增加色散项。阻尼方案和可用参数取决于泛函。','Adds a dispersion term. Damping and available parameters depend on the functional.'),
+        bi('层状材料 · 层间距','Layered materials · interlayer spacing'),
+        bi('以 PBE 为例，比较无修正与 12（D3/BJ）的层间距；11 为 D3 零阻尼。','For PBE, compare interlayer distances without a correction and with 12 (D3/BJ). Use 11 for zero damping.'),
+        bi('固定基组与采样，核对方法、泛函和层间作用的参考结果。','Keep basis and sampling fixed. Check the functional and compare against a reference for interlayer binding.'),
+        '0',bi('11/12 自 5.3.4 起。以下需外部库：13 为 DFT-D4（6.2 起），14 为 libMBD（6.4.3 起），15 为 simple-DFT-D3（6.6 起）。','11/12 start at 5.3.4. External libraries: 13 requires DFT-D4 (6.2+), 14 libMBD (6.4.3+), 15 simple-DFT-D3 (6.6+).'),'',['DFT-D4']),
+    card('LH5',bi('LH5 · 输出格式与后续步骤','LH5 · Output format and next steps'),
+        bi('启用后电荷和波函数使用 HDF5 容器，原有文件可能不再产生。编译状态选择框本身不会写入标签。',
+            'Enabling this tag redirects charge and wavefunction data to HDF5. The build selector does not itself write a tag.'),
+        bi('自洽计算后接能带路径','SCF followed by a band path'),
+        bi('5.4.4 中省略 LH5。要为后续任务保留传统 CHGCAR，启用 LCHARG 并检查输出。',
+            'Omit LH5 on 5.4.4. For a legacy CHGCAR, enable LCHARG and verify the resulting file.'),
+        bi('检查实际可执行文件及下游读取方式，不要只看版本号。','Verify both the executable and the downstream reader, not only the version number.'),
+        bi('受支持版本默认 .FALSE.','.FALSE. on supported versions'),
+        bi('LH5 要求 ≥ 6.0 和 HDF5 支持。自 6.2 起可查 -DVASP_HDF5。','LH5 requires ≥ 6.0 and HDF5 support. Check -DVASP_HDF5 from 6.2.'),'',['Precompiler_flags']),
+    card('LWANNIER90',bi('LWANNIER90 · 确认接口','LWANNIER90 · Verify the interface'),
+        bi('启用向 Wannier90 传递数据的接口。编译状态与实际 INCAR 开关分开设置。','Enables the Wannier90 interface. Build availability is separate from the INCAR switch.'),
+        bi('晶体能带插值','Crystal band interpolation'),
+        bi('先确认接口，再在附加项中设置 LWANNIER90 = .TRUE.，并单独准备投影与能窗。',
+            'Verify the interface before setting LWANNIER90 = .TRUE. in Extra tags. Prepare projections and energy windows separately.'),
+        bi('核对链接的库、k 网格、能带数和生成的接口文件；与直接计算的能带交叉验证。',
+            'Check library linkage, k mesh, band count and interface files. Compare interpolated bands against directly calculated bands.'),
+        '.FALSE.',bi('5.4.4 和 6.x 均需核对接口是否已编译。','Check compiled interface support for both 5.4.4 and 6.x.'),'',['Precompiler_flags'])
+];
+
+// Read only the generated one-tag-per-line INCAR, including validated Extra tags.
+// This is guidance, not a result parser or a list of files to add to the ZIP.
+export function vaspOutputGuide({incar,files,pot,dosGrid},tr){
+    const tags=Object.fromEntries(Array.from(incar.matchAll(/^(\w+)\s*=\s*(.+)$/gm),m=>[m[1],m[2].trim()]));
+    const on=key=>/^(?:T|TRUE|\.T(?:RUE)?\.)$/i.test(tags[key]);
+    const bands=tags.ICHARG==='11',fixed=tags.NSW==='0'&&!bands;
+    const needs=[pot.checked?
+        tr('POTCAR · 已核对元素顺序，仍需自备授权文件。','POTCAR · Element order checked. Supply the licensed file.'):
+        tr('POTCAR · 仅有元素清单。请自备授权文件，核对顺序、势版本和 ENMAX。','POTCAR · Element list only. Supply the licensed file and check order, variants and ENMAX.')];
+    if(bands)needs.push(tr('CHGCAR · ICHARG = 11 需要匹配的自洽密度。核对结构、势和 LMAXMIX；本步输出不能替代输入。',
+        'CHGCAR · ICHARG = 11 needs a matching SCF density. Check structure, potentials and LMAXMIX. Output cannot replace input.'));
+    if([1,2,3].includes(Number(tags.ISTART)))needs.push(tr('ISTART 续算 · 需匹配的 WAVECAR 等重启数据，未核验。','ISTART restart · Supply matching restart data such as WAVECAR. Not verified.'));
+    if(on('LKPOINTS_OPT')&&!tags.KSPACING_OPT)needs.push(tr('KPOINTS_OPT · 请另备可选网格文件。','KPOINTS_OPT · Supply the optional mesh file separately.'));
+    const projected=Number(tags.LORBIT)===11;
+    const dos=fixed?tr('静态网格：在「材料分析 → 电子结构与弹性」读态密度，核对费米能和 k 网格收敛。',
+        'Static mesh: open Materials analysis → Electrons and elasticity for DOS. Check the Fermi energy and k-mesh convergence.'):
+        bands?tr('能带路径不适合算态密度。请另做致密网格自洽计算，使用其费米能。','A band path is unsuitable for DOS. Use the Fermi energy from a separate dense-mesh SCF run.'):
+        tr('请另做固定结构的致密网格静态计算，不以多步或位移计算的 DOSCAR 作为最终态密度。',
+            'Use a separate static dense mesh at fixed geometry, not a multistep or displaced run, for the final DOS.');
+    const pro=projected?tr('LORBIT = 11 · 预计输出轨道权重。在「电子结构与弹性」读投影能带需路径采样与自洽费米能。',
+        'LORBIT = 11 · Orbital weights expected. Projected bands in Electrons and elasticity need a path and SCF Fermi reference.'):
+        tags.LORBIT!=null||tags.RWIGS!=null?tr('附加投影设置：请核对 LORBIT、RWIGS 与实际列格式。','Custom projections: verify LORBIT, RWIGS and the actual columns.'):
+        tr('未请求投影。可在「自旋与输出」开启 LORBIT = 11。','No projections requested. Enable LORBIT = 11 under Spin and output.');
+    const output=(key,override,use)=>{
+        if(tags[override]!=null)return key+' = '+tags[key]+' · '+override+' = '+tags[override]+' · '+
+            tr('请按版本与编译配置核对传统文件和 vaspwave.h5。','Check legacy files and vaspwave.h5 against the VASP version and build.');
+        if(!on(key))return key+' = .FALSE. · '+tr('未请求输出。','Output not requested.');
+        return key+' = .TRUE. · '+(on('LH5')?
+            tr('LH5 将数据改写至 vaspwave.h5，不生成此传统文件。请核对 HDF5 支持。',
+                'LH5 redirects data to vaspwave.h5 instead of this legacy file. Verify HDF5 support.'):use);
+    };
+    const outputs=[
+        ['DOSCAR',dos+(fixed&&projected?tr(' LORBIT = 11 还提供投影态密度。',' LORBIT = 11 also requests projected DOS.'):'')],
+        ['PROCAR',pro],
+        ['CHGCAR',output('LCHARG','LCHARGH5',tr('可供后续能带计算。「差分电荷密度」读取首个总密度网格，差分前需对齐晶胞与网格。',
+            'For subsequent bands. Charge density difference reads the first total-density grid. Align cells and grids before subtraction.'))],
+        ['WAVECAR',output('LWAVE','LWAVEH5',tr('供兼容的波函数续算。核对磁盘空间；工作台不解析波函数。',
+            'For compatible restarts. Check disk space. Workbench does not parse wavefunctions.'))]
+    ];
+    let grid='';
+    if(dosGrid){
+        const {source,nedos,emin,emax,step,reversed}=dosGrid;
+        const origin=source==='additional'?tr('附加项','Extra tags'):source==='manual'?tr('手动','Manual'):tr('自动','Auto');
+        const bounds=source==='auto'?'':(' · '+[emin,emax].map(v=>v==null?tr('自动','Auto'):String(v)).join(' … ')+' eV');
+        const delta=reversed?tr('反向附加值：按版本核对实际范围','Reversed extra bounds: verify the range for this version'):
+            step==null?tr('运行后从 DOSCAR 核对间距','Check spacing in DOSCAR after running'):
+            tr('估算 ΔE ≈ ','Nominal ΔE ≈ ')+Number(step.toPrecision(6))+' eV';
+        grid=origin+bounds+' · NEDOS = '+nedos+' · '+delta;
+    }
+    return {exported:files.map(f=>f.name),needs,outputs,grid};
+}

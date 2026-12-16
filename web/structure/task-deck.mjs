@@ -16,7 +16,7 @@ const sectionsByPage={
     ['建模工具',['recipes','metadata']]
   ],
   export:[
-    ['结构',['frame','preflight','batch']],
+    ['结构',['frame','calculation','preflight','batch']],
     ['出图',['image','movie']]
   ]
 };

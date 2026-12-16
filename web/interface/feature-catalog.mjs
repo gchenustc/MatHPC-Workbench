@@ -9,6 +9,35 @@ const feature=(id,target,zh,en,stepZh,stepEn,aliases='',guide=null)=>Object.free
 });
 const group=(id,icon,zh,en,items)=>Object.freeze({id,icon,title:pair(zh,en),items:Object.freeze(items)});
 
+const calculationInput=(
+    id,zh,en,stepZh,stepEn,aliases,readyZh,readyEn
+)=>feature(id,'structure',zh,en,
+    '打开或新建结构 → 导出 → 计算输入：'+stepZh,
+    'Open or create a structure → Export → Calculation input: '+stepEn,
+    '计算输入 输入生成 教学 参数 calculation input generator lessons '+aliases,
+    before(readyZh,readyEn)
+);
+export const calculationInputFeatures=Object.freeze([
+    calculationInput('cp2k-input','生成与比较 CP2K 输入','Build and compare CP2K inputs',
+        '设置网格、基组和赝势，在独立教学页核对参数，比较 INP 后按需另存。',
+        'Set grid, basis and potentials, review the separate lessons, and compare INP files before saving a copy.',
+        'INP KIND ADMM cutoff PBE0 HSE06 截断能',
+        '先在工作台打开结构。用同次计算的基组和赝势，按需求检查网格收敛。',
+        'First open a structure in the workbench. Verify basis sets and potentials, then converge the grid for your system.'),
+    calculationInput('vasp-input','生成 VASP 输入','Generate VASP inputs',
+        '以 5.4.4 为默认目标。配置任务，核对 INCAR、KPOINTS、POSCAR、POTCAR.spec 和教学。ZIP 不含真实 POTCAR。',
+        'Default target: 5.4.4. Configure a task and review INCAR, KPOINTS, POSCAR, POTCAR.spec and lessons. The ZIP excludes licensed POTCAR data.',
+        '5.4.4 INCAR KPOINTS POSCAR POTCAR.spec 自洽 优化 弛豫 k点 密度 gamma SCF DOS NVT NVE',
+        '先打开或新建含晶胞的结构。核对三维周期或真空，并从自己的授权势库补齐 POTCAR。',
+        'Start with a structure and cell. Verify 3D periodicity or vacuum spacing, and supply POTCAR from your licensed library.'),
+    calculationInput('lammps-input','生成 LAMMPS 输入','Generate LAMMPS input',
+        '分别预览输入控制文件、结构 data 文件与检查清单。核对参数教学、目标版本和可选包，再按需另存 ZIP。',
+        'Preview the input script, structure data and checklist separately. Review lessons, target version and packages before saving a local ZIP.',
+        'in.lammps structure.data read_data pair_style 势函数 分子动力学 force field package',
+        '先打开含晶胞的结构，核对长度单位、原子类型与边界。势参数按所选体系另行核实；不启动计算。',
+        'Start with a structure and cell. Verify length units, atom types and boundaries. Check force-field parameters for your system; this does not run LAMMPS.')
+]);
+
 export const featureGroups=Object.freeze([
     group('start','home','常用入口','Essentials',[
         feature('overview','home','概览与最近访问','Overview and recent items',
@@ -31,11 +60,11 @@ export const featureGroups=Object.freeze([
             '本地 → 结构与轨迹。新建或打开结构，也可拼接轨迹、生成 NEB 初始路径。',
             'Local → Structures and trajectories. Create or open a structure, stitch trajectories or build an initial NEB path.','工作台 三维 3D 可视化 POSCAR CIF 打开 新建'),
         feature('results-tools','resultsHub','计算结果','Calculation results',
-            '本地 → 计算结果。打开输出、汇总多个算例，或从振动频率计算 VASP 热修正。',
-            'Local → Calculation results. Inspect an output, compare cases or calculate VASP thermal corrections from frequencies.','结果工具 打开输出 results tools output'),
+            '本地 → 计算结果 → 打开输出。打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。也可汇总多个算例，或从振动频率计算 VASP 热修正。',
+            'Local → Calculation results → Open output. Open VASP, CP2K or LAMMPS outputs to review results and locate source lines. Also compare cases or calculate VASP thermal corrections from frequencies.','结果工具 打开输出 results tools output'),
         feature('inputs-tools','inputsHub','输入与配套文件','Inputs and supporting files',
-            '本地 → 输入与配套文件。编辑 CP2K 输入、打开整个算例目录、打包产物或验收交接 ZIP。',
-            'Local → Inputs and supporting files. Edit a CP2K input, browse a case folder, archive results or verify a handoff ZIP.','输入工具 编辑 输入文件 input tools'),
+            '本地 → 输入与配套文件。生成 CP2K、VASP 或 LAMMPS 输入，也可编辑 CP2K 输入、查看算例目录或验收交接 ZIP。',
+            'Local → Inputs and supporting files. Generate CP2K, VASP or LAMMPS inputs, edit CP2K inputs, browse a case folder or verify a handoff ZIP.','输入工具 编辑 输入文件 input tools'),
         feature('plots-tools','plotsHub','科研绘图','Plot studio',
             '本地 → 科研绘图。导入数据表、打开图包或绘制自定义反应自由能图。',
             'Local → Plot studio. Import a table, reopen a plot package or draw a custom reaction free-energy diagram.','绘图工具 导入数据表 打开图包 plot tools'),
@@ -143,12 +172,7 @@ export const featureGroups=Object.freeze([
             'Open VASP, CP2K or LAMMPS output. Use MD equilibration checks to review drift, autocorrelation, block uncertainty and candidate intervals.','采样 动力学 分子动力学 平衡时间 SEM sampling')
     ]),
     group('runs','fileCode','计算与算例','Calculations',[
-        feature('vasp-input','structure','生成 VASP 输入','Generate VASP inputs',
-            '导出 → 生成 VASP 输入：选计算类型，核对 INCAR、KPOINTS、POSCAR 和 POTCAR.spec。实际 POTCAR 需自行提供。',
-            'Export → Generate VASP inputs: select a task and check INCAR, KPOINTS, POSCAR and POTCAR.spec. Supply your own licensed POTCAR.','自洽 优化 弛豫 k点 密度 gamma SCF DOS NVT NVE'),
-        feature('cp2k-input','structure','生成与比较 CP2K 输入','Build and compare CP2K inputs',
-            '导出 → 生成 CP2K 输入：设置网格、基组和赝势，用「比较输入」核对参数变化，再导出。',
-            'Export → Generate CP2K input: set the grid, basis and potentials. Compare inputs before exporting.','INP KIND ADMM cutoff PBE0 HSE06'),
+        ...calculationInputFeatures,
         feature('neb','neb','VASP NEB 初始路径','VASP initial NEB path',
             '本地 → 结构与轨迹 → VASP NEB 初始路径。选择初态和末态 POSCAR，核对原子配对，检查线性插值像后另存。',
             'Local → Structures and trajectories → VASP initial NEB path. Choose initial and final POSCAR files. Verify atom pairs and inspect interpolated images before saving.','VASPKIT 反应路径 扩散 插值 过渡态 interpolation',
@@ -199,13 +223,22 @@ export const featureGroups=Object.freeze([
             'Open OUTCAR to inspect convergence, energy, temperature, forces and moments. Link a trajectory to locate matching frames.','VASP 输出 日志 SCF 结果检查 force'),
         feature('cp2k-output','folder','CP2K 计算分析','CP2K output',
             '在输出日志右侧选择「CP2K 计算分析」，核对能量、应力和结构帧，或查看 NEB、振动与自由能。',
-            'Choose CP2K analysis beside the output log. Review energy, stress and matching frames, or inspect NEB, vibrations and free energy.','ener stress CP2K 输出 结果检查 metadynamics'),
+            'Choose CP2K analysis beside the output log. Review energy, stress and matching frames, or inspect NEB, vibrations and free energy.',
+            'ener stress CP2K 输出 结果检查 metadynamics 速度采样间隔 速度轨迹 步距 疑缺帧 跨段配对 velocity sampling interval cadence stride missing frames gaps',
+            next('关联速度 XYZ 后，在所选段核对 EACH MD 计划与实测步距。没有计划时只以实测为依据；段对应不明确时不自动配对。疑缺点不等于丢帧；可定位原文并另存间隔核验 DAT。',
+                'Link a velocity XYZ and compare its selected segment’s observed stride with the EACH MD plan. Without a plan, use observed spacing only. Ambiguous segments are not paired automatically. Suspected gaps are not confirmed lost frames. Jump to source lines and save a separate cadence DAT.')),
         feature('lammps-output','folder','LAMMPS 计算分析','LAMMPS output',
             '打开 log.lammps 或为文本日志选择 LAMMPS 分析，核对列映射、热力学曲线与对应轨迹。',
-            'Open log.lammps or choose LAMMPS analysis for a text log. Check column mapping, thermo series and linked trajectories.','LAMMPS 输出 日志 结果检查 thermo'),
+            'Open log.lammps or choose LAMMPS analysis for a text log. Check column mapping, thermo series and linked trajectories.',
+            'LAMMPS 输出 日志 结果检查 thermo 主压力 极差 压力张量 剪切 principal pressure span tensor shear eigenvalues anisotropy',
+            next('在「压力核对」中，只有维数明确、压力单位已知且一致、同一行张量完整时才计算主压力与极差，不把缺失剪切分量当零。可定位原文并另存主压力 DAT。',
+                'In Pressure check, principal pressures and their span require a known dimension, consistent known pressure units, and a complete tensor on the same row. Missing shear is not zero. Jump to source lines and save a separate principal pressure DAT.')),
         feature('bands','folder','能带、态密度与有效质量','Bands, DOS and effective mass',
             '打开 EIGENVAL、DOSCAR 或 PROCAR。拟合有效质量前核对 KPOINTS 和晶胞。各算例独立对齐时可单独重试；读取失败的旧参考须确认后才入图。部分占据态可逐条定位到 k 点、能带和自旋；不据此判定带隙。',
-            'Open EIGENVAL, DOSCAR or PROCAR. Check KPOINTS and the cell for effective mass. When aligning each case independently, retry individual references and explicitly confirm stale values before plotting. Locate individual partially occupied states by k point, band and spin. No gap is inferred from them.','VASP 电子结构 带隙 DOS PDOS BAND projections'),
+            'Open EIGENVAL, DOSCAR or PROCAR. Check KPOINTS and the cell for effective mass. When aligning each case independently, retry individual references and explicitly confirm stale values before plotting. Locate individual partially occupied states by k point, band and spin. No gap is inferred from them.',
+            'VASP 电子结构 带隙 DOS PDOS BAND projections 实点 实采点 采样点 插值 积分核对 积分态密度 栅格 网格 actual samples sampling sampled points DOS integral integration integrated IDOS trapezoidal grid interpolation',
+            next('在「DOS 网格核对」中区分实点与插值。同一来源、同一自旋至少有两个实采点及对应的总 DOS、积分 DOS 列，才对照梯形积分与积分态密度变化（ΔIDOS）。可定位原文件行并另存积分核对 DAT；不据此判定收敛。',
+                'In DOS grid check, distinguish actual samples from interpolation. Compare the trapezoidal total DOS integral with the change in integrated DOS (ΔIDOS) only with at least two samples and both columns from the same source and spin. Locate the original file lines and save a separate comparison DAT. This does not establish convergence.')),
         feature('kpath','folder','布里渊区与 k 点路径','Brillouin zone and k paths',
             '材料分析 → 电子结构与弹性：选择晶胞和 KPATH.in，或输入分数坐标路径，核对第一布里渊区后导出。',
             'Materials analysis → Electrons and elasticity: select a cell and KPATH.in or enter fractional waypoints. Check the first Brillouin zone before export.','VASPKIT KPOINTS 高对称点 倒空间 reciprocal space'),

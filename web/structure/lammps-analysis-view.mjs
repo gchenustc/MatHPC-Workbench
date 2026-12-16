@@ -6,10 +6,29 @@ import {showReview} from './result-review.mjs';
 import {figureStudioButton} from './analysis-figure.mjs';
 import {tabularCurve} from './plot-data.mjs';
 import * as thermo from './lammps-thermo.mjs';
+import {pressureSummary,pressureAt,pressureRows,principalPressureSummary,principalPressureAt,principalPressureRows} from './lammps-pressure.mjs';
 import {thermoEnvelope} from './lammps-rows.mjs';
 import {paintOutcarPlot, plotColors} from './vasp-output-plot.mjs';
 import {lammpsDumpRunKey} from './lammps-session.mjs';
 import {observeCanvasResize} from './canvas-resize.mjs';
+
+const pressureFields = ['pxx','pyy','pzz','pxy','pxz','pyz','press'];
+const tensorFields = dimension => dimension===2 ? ['pxx','pyy','pxy'] : pressureFields.slice(0,6);
+const pressureReasons = {
+    'dimension-required': ['请选择此段的维数', 'Select the dimension for this segment'],
+    'dimension-conflict': ['维数与日志冲突', 'Dimension conflicts with the log'],
+    'unknown-unit': ['压力单位未知', 'Unknown pressure unit'],
+    'unit-mismatch': ['压力单位不一致', 'Inconsistent pressure units'],
+    'missing-column': ['缺列', 'Missing column'],
+    'duplicate-column': ['重复列', 'Duplicate column'],
+    'unverified-column': ['仅有别名，原列含义未确认', 'Unverified column alias'],
+    'non-finite': ['缺值或非有限值', 'Missing or non-finite'],
+    'out-of-range': ['记录超出范围', 'Record outside segment'],
+    'overflow': ['数值溢出', 'Numeric overflow']
+};
+const pressureLabel = key => key[0].toUpperCase()+key.slice(1);
+const pressureValue = (value,signed=false) => Number.isFinite(value)
+    ? (signed && value>0 ? '+' : '') + String(Number(value.toPrecision(9))) : '—';
 
 const unitStyles = ['lj', 'real', 'metal', 'si', 'cgs', 'electron', 'micro', 'nano'];
 const matchLabels = {
@@ -74,10 +93,12 @@ export function mountLammpsAnalysis(root, options) {
     let generation = 0, match = null, matchError = '', pendingMatch = false;
     let controls = {}, plot = null, stopCanvasResize, envelope;
     let status = '';
+    const statusText = () => typeof status==='function' ? status() : status;
     const mappings = new Map(options.state?.mappings || []);
     const associations = new Map(options.state?.associations || []);
     const selections = new Map(options.state?.selections || []);
-    let rawReport=report;
+    const pressureChoices = new Map(), pressureCache = new WeakMap();
+    let rawReport=report, pressureStale=false;
     report=thermo.mappedLammpsThermoReport(rawReport,mappings);
     const original = () => segment.mappingSource ?? segment;
     const key = () => segment && thermo.lammpsThermoRunKey(segment);
@@ -174,7 +195,7 @@ export function mountLammpsAnalysis(root, options) {
         }
         if (!segment) {
             page.append(node('p', 'la-note', failure || tr('没有找到完整的 LAMMPS 热力学记录。请打开包含热力学输出的日志或屏幕输出文件。', 'No complete LAMMPS thermodynamic records were found. Open a log or screen output containing thermo records.')));
-            controls.status=role(node('p','la-note',status),'notice');
+            controls.status=role(node('p','la-note',statusText()),'notice');
             page.append(controls.status);
             appendDiagnostics();
             return;
@@ -224,7 +245,7 @@ export function mountLammpsAnalysis(root, options) {
         };
         plotWidthControl(body,axes,tr);
         chart.append(axes, controls.canvas);
-        left.append(chart, recordCard());
+        left.append(chart, recordCard(), pressureCard());
         if(controls.caseLink)chart.append(controls.caseLink.bar);
         if (segment.summary?.length) {
             const detail = node('details', 'la-card');
@@ -245,7 +266,7 @@ export function mountLammpsAnalysis(root, options) {
         data.append(controls.structure);
         right.append(data, exportCard(), metadataCard());
         appendDiagnostics();
-        controls.status = role(node('div', 'la-message', status), 'notice');
+        controls.status = role(node('div', 'la-message', statusText()), 'notice');
         controls.status.setAttribute('role', 'status');
         page.append(controls.status);
         updateRecord();
@@ -297,6 +318,7 @@ export function mountLammpsAnalysis(root, options) {
             controls.values.append(item);
         }
         updateSource();
+        controls.updatePressure?.();
     }
     function updateSource() {
         sourceRequest?.abort();
@@ -338,6 +360,249 @@ export function mountLammpsAnalysis(root, options) {
         draw();
         return refreshMatch();
     }
+    function pressureCard() {
+        if (pressureStale) return role(node('p','output-check-warning',tr(
+            '日志刷新失败。请重新读取日志后再核对压力。','Log refresh failed. Retry the read to check pressure.')),'pressure-stale');
+        const box = role(node('section','output-check-panel la-pressure'),'pressure');
+        const run = segment, runKey = key();
+        const known = run.dimension===2 || run.dimension===3;
+        const heading = node('div','output-check-head');
+        heading.append(node('h3','',tr('压力核对','Pressure check')));
+        const selector = select('pressure-dimension',[
+            ['',tr('选择维数','Select dimension')],['2','2D'],['3','3D']
+        ],pressureChoices.get(runKey) ?? '',value=>{
+            if (value==='2' || value==='3') pressureChoices.set(runKey,Number(value));
+            else pressureChoices.delete(runKey);
+            refresh();
+        });
+        heading.append(known ? node('span','output-check-note',tr('日志维数：','Logged dimension: ')+run.dimension+'D')
+            : field(tr('此段维数（手动）','Segment dimension (manual)'),selector));
+        const totals = role(node('p','output-check-note'),'pressure-counts');
+        const details = node('details','la-pressure-details');
+        const detailLabel = role(node('summary','',tr('各列有限读数与主压力计算依据',
+            'Finite readings and principal pressure method')),'pressure-details');
+        const coverage = node('div','output-check-grid la-pressure-coverage');
+        const counts = node('p','output-check-note');
+        details.append(detailLabel,coverage,node('p','output-check-note',tr(
+            '主压力是同一行对称压力张量的特征值，保留符号并按升序排列。极差 = 最大值 − 最小值。2D 需 Pxx、Pyy、Pxy；3D 还需 Pzz、Pxz、Pyz。缺失的剪切分量不补零，不要求有 Press。',
+            'Principal pressures are the signed eigenvalues of one row’s symmetric pressure tensor, in ascending order. Span = largest − smallest. 2D requires Pxx, Pyy, Pxy; 3D also requires Pzz, Pxz, Pyz. Missing shear is not set to zero. Press is optional.')),counts);
+        const current = role(node('div','output-check-grid la-pressure-point'),'pressure-point');
+        const info = role(node('p','output-check-note'),'pressure-note');
+        const reason = role(node('p','output-check-warning'),'pressure-reason');
+        const actions = node('div','output-check-actions');
+        const raw = button('','pressure-line',()=>toSource(selected,raw));
+        const jump = button('','pressure-max',()=>{
+            const peak = summary.maxAbsDiff;
+            if (peak && run===segment) toSource(peak.index,jump);
+        });
+        const units = button(tr('补充单位制','Set unit style'),'pressure-units',()=>{
+            const metadata = page.querySelector('[data-la=metadata]');
+            metadata.open=true;
+            metadata.querySelector('[data-la=map-units]').focus();
+        });
+        const save = controls.pressureSave = button(tr('另存核对表 .dat','Save check table .dat'),'pressure-export',
+            ()=>savePressure(run,summary));
+        save.disabled = !onSaveDat || saving || reading?.kind==='log';
+        actions.append(jump,units,save);
+        const feedback = controls.pressureFeedback = role(node('p','output-check-note'),'pressure-feedback');
+        feedback.setAttribute('role','status');
+        const subhead = node('div','output-check-head la-principal-head');
+        const validCount = role(node('p','output-check-note'),'principal-counts');
+        subhead.append(node('h3','',tr('主压力','Principal pressures')),validCount);
+        const values = role(node('div','output-check-metrics'),'principal-point');
+        const blocked = role(node('p','output-check-warning'),'principal-reason');
+        const principalActions = node('div','output-check-actions');
+        const line = button('','principal-line',()=>toSource(selected,line));
+        const maximum = button('','principal-max',()=>{
+            const peak=summary.principal.maxSpan;
+            if (peak && run===segment) toSource(peak.index,maximum);
+        });
+        const download = controls.principalSave = button(tr('另存主压力 .dat','Save principal pressures .dat'),
+            'principal-export',()=>savePressure(run,summary,true));
+        download.disabled=save.disabled;
+        principalActions.append(line,maximum,download);
+        const report = controls.principalFeedback = role(node('p','output-check-note'),'principal-feedback');
+        report.setAttribute('role','status');
+        box.append(heading,totals,info,current,reason,actions,feedback,node('p','output-check-note',tr(
+            '差值 = 同行对角均值 − Press。输出精度和压力计算设置可能影响差值，仅供核对，不判定计算对错。',
+            'Δ = diagonal mean − Press on the same row. Printed precision and pressure settings can affect Δ. This is not a pass/fail test.')),
+            subhead,values,blocked,principalActions,report,details);
+        let summary;
+        const reasonText = code => pressureReasons[code] ? tr(...pressureReasons[code]) : code;
+        function escape(detail,target) {
+            detail.onkeydown=event=>{
+                if (!detail.open || event.key!=='Escape' || event.isComposing) return;
+                event.preventDefault();
+                event.stopPropagation();
+                detail.open=false;
+                target.focus();
+            };
+        }
+        escape(details,detailLabel);
+        function toSource(index,origin) {
+            selectRow(index);
+            escape(controls.detail,origin);
+            controls.detail.open=true;
+            controls.sourceLabel.focus({preventScroll:true});
+            controls.sourceLabel.scrollIntoView({block:'center'});
+        }
+        function point() {
+            const p = pressureAt(run,selected,{dimension:summary.dimension});
+            const metric = (label,name,value,kind='pressure') => {
+                const item = node('div','output-check-item');
+                item.append(node('span','output-check-note',label),
+                    role(node('span','output-check-value',pressureValue(value,name==='diff')),kind+'-'+name));
+                return item;
+            };
+            raw.textContent=tr('原文行 ','Line ')+p.line;
+            current.replaceChildren(raw,metric('Press','press',p.press),
+                metric(tr('对角均值','Diagonal mean'),'mean',p.mean),metric('Δ','diff',p.diff));
+            reason.hidden = !p.reason;
+            reason.textContent = p.reason ? tr('此行无法对照：','Cannot compare this row: ')+reasonText(p.reason) : '';
+
+            const axis=principalPressureAt(run,selected,{dimension:summary.dimension});
+            const labels=axis.dimension===3 ? ['P₁','P₂','P₃'] : ['P₁','P₂'];
+            values.replaceChildren(...labels.map((label,i)=>metric(label,'p'+(i+1),axis.values?.[i],'principal')),
+                metric(tr('极差','Span'),'span',axis.span,'principal'));
+            values.hidden=!summary.principal.valid;
+            line.textContent=tr('当前行 ','Current line ')+axis.line;
+            blocked.hidden=!axis.reason;
+            blocked.textContent='';
+            if (axis.reason) {
+                const missing=tensorFields(axis.dimension).filter(k=>summary.components[k].reason===axis.reason ||
+                    (axis.reason==='non-finite' && !summary.components[k].reason && p[k]===null));
+                blocked.textContent=(summary.principal.valid ? tr('此行无法计算：','Unavailable on this row: ') :
+                    tr('本段无有效主压力。当前行：','No valid principal pressures. Current row: '))+
+                    reasonText(axis.reason)+(missing.length ? ' ('+missing.map(pressureLabel).join(', ')+')' : '');
+            }
+        }
+        function refresh() {
+            const dimension = known ? run.dimension : pressureChoices.get(runKey);
+            // Cache immutable snapshots, never the display envelope or the sampled curve.
+            const cached = pressureCache.get(run);
+            summary = cached?.dimension===(dimension ?? null) && cached.total===run.rows.length
+                ? cached : {...pressureSummary(run,{dimension}),principal:principalPressureSummary(run,{dimension})};
+            pressureCache.set(run,summary);
+            const {total,valid,compared,components,maxAbsDiff:peak} = summary;
+            totals.textContent = tr('本段有效均值 ','Valid means ')+valid+'/'+total+
+                tr(' · 同行可比 ',' · Comparable rows ')+compared+'/'+total;
+            coverage.replaceChildren();
+            for (const key of pressureFields) {
+                const c = components[key];
+                const item = role(node('div','output-check-item'),'pressure-coverage-'+key);
+                item.append(node('span','output-check-value',pressureLabel(key)+' '+c.count+'/'+total));
+                if (c.reason) item.append(node('span','output-check-note',reasonText(c.reason)));
+                coverage.append(item);
+            }
+            const formula = summary.dimension===3 ? '(Pxx + Pyy + Pzz) / 3' : summary.dimension===2 ? '(Pxx + Pyy) / 2' : '—';
+            info.textContent = tr('均值 = ','Mean = ')+formula+tr(' · 单位：',' · Unit: ')+(summary.unit || tr('未知','unknown'));
+            jump.disabled = !peak;
+            jump.textContent = peak ? tr('最大 |Δ| ','Max |Δ| ')+pressureValue(Math.abs(peak.diff))+
+                tr(' · 跳至原文行 ',' · Go to line ')+peak.line : tr('无可比记录','No comparable rows');
+            units.hidden = Boolean(run.units);
+            const {valid:n,maxSpan,reasons,unit}=summary.principal;
+            const suffix=unit ? ' '+unit : '';
+            validCount.textContent=tr('本段有效 ','Valid rows ')+n+'/'+total+(unit ? ' · '+unit : '');
+            counts.textContent=Object.entries(reasons).map(([code,count])=>reasonText(code)+': '+count).join(' · ');
+            maximum.disabled=!maxSpan;
+            maximum.textContent=maxSpan ? tr('最大极差 ','Max span ')+pressureValue(maxSpan.span)+suffix+
+                tr(' · 跳至原文行 ',' · Go to line ')+maxSpan.line : tr('无有效极差','No valid span');
+            feedback.textContent=report.textContent='';
+            point();
+        }
+        // Ordinary logs without tensor output need no full-table scan on open.
+        if (!pressureFields.slice(0,6).some(hasKey)) {
+            const detail = node('details','la-card la-pressure-empty');
+            detail.append(node('summary','',tr('压力核对 · 未识别压力张量分量','Pressure check · No tensor components identified')),box);
+            detail.ontoggle=()=>{
+                if (detail.open && !summary && box.isConnected && run===segment) refresh();
+            };
+            controls.updatePressure = ()=>{ if (summary) point(); };
+            return detail;
+        }
+        controls.updatePressure = point;
+        refresh();
+        return box;
+    }
+    function setSaving(active) {
+        saving=active;
+        if (controls.save) controls.save.disabled=saving || !onSaveDat;
+        for (const action of [controls.pressureSave,controls.principalSave]) {
+            if (action) action.disabled=saving || !onSaveDat || reading?.kind==='log';
+        }
+    }
+    async function savePressure(run,summary,principal=false) {
+        if (saving || !onSaveDat || !summary || run!==segment || disposed || pressureStale || reading?.kind==='log') return;
+        setSaving(true);
+        const feedback = principal ? controls.principalFeedback : controls.pressureFeedback;
+        const current=()=>!disposed && segment===run && pressureCache.get(run)===summary && feedback.isConnected;
+        try {
+            const {dimension,unit,total,valid,compared,components} = summary;
+            const missing = 'NaN', raw = value => Number.isFinite(value) ? value : missing;
+            const clean = value => String(value ?? 'unknown').replace(/[\t\r\n]/g,' ');
+            const labels = pressureFields.map(pressureLabel);
+            const mapping = mappings.get(mappingKey());
+            const file = sourceName.split(/[\\/]/).at(-1) || 'lammps';
+            const range = 'segment = '+run.id+'; lines = '+run.startLine+'-'+run.endLine+'; rows = '+total;
+            const metadata = [
+                '# dimension = '+(dimension ? dimension+'D ('+(run.dimension ? 'log' : 'manual')+')' : 'unknown')+
+                    '; unit style = '+clean(run.units)+(mapping?.units ? ' (manual)' : ''),
+                ...['step','time'].filter(k=>mapping?.[k]>=0).map(k=>
+                    '# User mapping: '+k+' = column '+(mapping[k]+1)+' ('+clean(run.columns[mapping[k]].name)+')'),
+            ];
+            const axes=dimension===2 ? ['P1','P2'] : ['P1','P2','P3'];
+            const prefix=['record_index','source_line','source_end_line','Step','Time'];
+            const units=['index','line','line','step',clean(timeUnit())];
+            const columnInfo = key=>{
+                const c=components[key];
+                return '# '+pressureLabel(key)+': column '+(c.index===null ? 'unresolved' :
+                    (c.index+1)+' ('+clean(run.columns[c.index].name)+')')+
+                    '; finite = '+c.count+'/'+total+(c.reason ? '; '+c.reason : '');
+            };
+            const header = (principal ? [
+                '# LAMMPS principal pressures; ascending signed eigenvalues of the printed pressure tensor.',
+                '# source = '+clean(file)+'; '+range+'; valid = '+summary.principal.valid,
+                ...metadata,
+                '# span = largest - smallest; NaN = unavailable; reason = first blocker or ok. No shear defaults.',
+                ...tensorFields(dimension).map(columnInfo),
+                '# columns: '+[...prefix,...axes,'span','reason'].join('\t'),
+                '# units: '+[...units,...axes.map(()=>clean(unit)),clean(unit),'code'].join('\t')
+            ] : [
+                '# LAMMPS pressure check; same-row comparison only, not a pass/fail test.',
+                '# '+range+'; valid means = '+valid+'; compared = '+compared,
+                ...metadata,
+                '# mean = '+(dimension===2 ? '(Pxx + Pyy)/2' : dimension===3 ? '(Pxx + Pyy + Pzz)/3' : 'unavailable')+
+                    '; delta = mean - Press; NaN = unavailable; reason = first comparison blocker.',
+                ...pressureFields.map(columnInfo),
+                '# columns: '+[...prefix,...labels,'mean','delta','reason'].join('\t'),
+                '# units: '+[...units,...pressureFields.map(k=>clean(components[k].unit)),
+                    clean(unit),clean(unit),'code'].join('\t')
+            ]).join('\n')+'\n';
+            // Match the native text-save limit without building an oversized string.
+            const parts = [header];
+            let bytes = new TextEncoder().encode(header).length;
+            const records=principal ? principalPressureRows : pressureRows;
+            for (const p of records(run,{dimension})) {
+                const fields = principal ? [...axes.map((_,i)=>raw(p.values?.[i])),raw(p.span),p.reason ?? 'ok'] :
+                    [...pressureFields.map(k=>raw(p[k])),raw(p.mean),raw(p.diff),p.reason ?? 'compared'];
+                const row = [p.index+1,p.line,p.endLine,raw(p.step),raw(p.time),...fields].join('\t')+'\n';
+                bytes+=row.length; // numeric fields and ASCII reason codes
+                if (bytes>64*1024*1024) throw Error(tr('核对表超过 64 MiB，未导出。','Check table exceeds 64 MiB. Nothing was exported.'));
+                parts.push(row);
+                if ((p.index+1)%8192===0) {
+                    await new Promise(resolve=>win.setTimeout(resolve,0));
+                    if (!current()) return;
+                }
+            }
+            const suffix=principal ? '-principal-pressure.dat' : '-pressure.dat';
+            const result = await onSaveDat(file+'-segment-'+run.id+suffix,parts.join(''));
+            if (!current()) return;
+            feedback.textContent = result===false || result?.cancelled ? tr('已取消保存。','Save canceled.') :
+                principal ? tr('已另存此段的主压力。','Principal pressures saved for this segment.') :
+                    tr('已另存此段的压力核对表。','Pressure check table saved for this segment.');
+        } catch (err) { if (current()) feedback.textContent=err.message; }
+        finally { setSaving(false); }
+    }
     function exportCard() {
         const box = node('section', 'la-card');
         box.append(node('h3', '', tr('导出数据', 'Export data')));
@@ -345,8 +610,7 @@ export function mountLammpsAnalysis(root, options) {
             value => { exportMode = value; });
         const save = button(tr('导出 .dat', 'Export .dat'), 'export', async () => {
             if (saving) return;
-            saving = true;
-            save.disabled = true;
+            setSaving(true);
             try {
                 const xCol = segment.columns.findIndex(col => col.key === x);
                 const cols = exportMode === 'all' ? undefined : [...new Set([xCol,y].filter(i => i >= 0))];
@@ -356,9 +620,9 @@ export function mountLammpsAnalysis(root, options) {
                 const data = notes + thermo.exportLammpsDat(segment, cols, {sourceName});
                 const file = sourceName.split(/[\\/]/).at(-1) || 'lammps';
                 const result = await onSaveDat(file + '-segment-' + segment.id + '.dat', data);
-                if (result !== false && !result?.cancelled) notice(tr('已导出所选运行段。','Selected segment exported.'));
+                if (result !== false && !result?.cancelled) notice(()=>tr('已导出所选运行段。','Selected segment exported.'));
             } catch (err) { notice(err.message); }
-            finally { saving = false; if (controls.save) controls.save.disabled = !onSaveDat; }
+            finally { setSaving(false); }
         });
         controls.save = save;
         save.disabled = saving || !onSaveDat;
@@ -458,7 +722,7 @@ export function mountLammpsAnalysis(root, options) {
     }
     function notice(message) {
         status = message;
-        if (!disposed && controls.status) controls.status.textContent = message;
+        if (!disposed && controls.status) controls.status.textContent = statusText();
     }
     async function refreshMatch() {
         const token = ++generation;
@@ -512,9 +776,11 @@ export function mountLammpsAnalysis(root, options) {
             const replaced=next.mode==='replace';
             if (replaced) {
                 mappings.clear();
+                pressureChoices.clear();
                 selections.clear();
                 associations.clear();
             }
+            pressureStale=false;
             rawReport=next.report;
             report=thermo.mappedLammpsThermoReport(rawReport,mappings);
             lines=next.text?.split(/\r\n|\n|\r/);
@@ -534,7 +800,10 @@ export function mountLammpsAnalysis(root, options) {
                 tr('之前的运行段在新快照中不可用。','The previous run is unavailable in the new snapshot.'));
             persist();
         } catch (err) {
-            if (reading===job) notice(signal.aborted ? tr('已取消读取。','Read canceled.') : err.message);
+            if (reading===job) {
+                if (!signal.aborted) pressureStale=true;
+                notice(signal.aborted ? tr('已取消读取。','Read canceled.') : err.message);
+            }
         } finally {endRead(job);}
     }
     function storeAssociation() {

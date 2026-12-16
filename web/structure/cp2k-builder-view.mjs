@@ -3,9 +3,10 @@ import {actionIcon} from './analysis-ui.mjs';
 import {buildCp2kInput,cp2kAuxiliaryNames,cp2kGeometryKinds,cp2kHybridRadiusLimit,cp2kIsHybrid,cp2kLibraryFor,defaultCp2kOptions} from './cp2k-builder.mjs';
 import {mountPaneTabs} from './analysis-layout.mjs';
 import {mountViewport} from './visual/viewport.mjs';
-import {colvarTypes,cp2kCollectiveText,cp2kMeasure,cp2kScanCases,parseCp2kScan} from './cp2k-workflows.mjs';
+import {colvarTypes,cp2kCollectiveText,cp2kDependencies,cp2kMeasure,cp2kScanCases,parseCp2kScan} from './cp2k-workflows.mjs';
 import {mountCp2kCheck} from './cp2k-workflows-view.mjs';
 import {cp2kParameterGuide} from './cp2k-parameter-guide.mjs';
+import {cp2kLessons,mountCp2kLessons} from './cp2k-lessons.mjs';
 import {cp2kGridAdvice,cp2kMotionPrintKeys,cp2kPackageFiles,cp2kPackagePlan,cp2kRestartInfo,cp2kRestartReview} from './cp2k-delivery.mjs';
 import {cp2kInputSource,readCp2kInput} from './cp2k-input.mjs';
 
@@ -109,7 +110,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   const picked=[];
   let pickMode='';
   const viewport=mountViewport(viewer,{onPick:pickAtom});
-  let geometryKey, validResult, request=0, busy=false, disposed=false;
+  let geometryKey, validResult, validationError, request=0, busy=false, disposed=false;
   const preview=create('textarea','cp2k-builder-preview');
   preview.readOnly=true;preview.spellcheck=false;preview.setAttribute('aria-label','CP2K 输入文本预览');
   const previewTitle=create('h3','','输入预览');
@@ -156,6 +157,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   if (openAdvanced) foot.lastElementChild.append(advanced);
   foot.lastElementChild.append(copy,...(preflight?.offline ? [] : [remote]),local);
 
+  const tr=(zh,en)=>(win.rdtLocale?.language || doc.documentElement.lang || '').startsWith('en') ? en : zh;
   const controls={};
   function explain(node,key) {
     const description=cp2kParameterGuide[key] || help[key];
@@ -294,12 +296,13 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
       numeric('hfxRadius','HF 截断半径（Å）','any',.001),param('hfxTable','截断积分数据文件',{type:'text',maxLength:255}),
       toggle('admm','启用 ADMM'),param('auxBasisFile','ADMM 辅助基组文件',{type:'text',maxLength:255})));
   hybridBlock.open=true;
+  const kmesh=tuple('kpoints','k 点网格',['a*','b*','c*'],1,64);
   electronic.append(grid(choice('functional','交换关联泛函',[
     ['PBE','PBE'],['BLYP','BLYP'],['PADE','LDA · PADE'],['PBE0','PBE0'],['HSE06','HSE06']]),
     choice('solver','SCF 方法',[['diagonalization','对角化'],['ot','轨道变换 · OT']]),
     numeric('cutoff','CUTOFF（Ry）'),numeric('relativeCutoff','REL_CUTOFF（Ry）'),numeric('epsScf','EPS_SCF'),
     numeric('maxScf','MAX_SCF','1',1),numeric('charge','总电荷','1',-100000),numeric('multiplicity','自旋多重度','1',1)),
-    adviceBlock,hybridBlock,tuple('kpoints','k 点网格',['a*','b*','c*'],1,64),
+    adviceBlock,hybridBlock,kmesh,
     block('电子展宽与密度混合',grid(toggle('smearing','费米–狄拉克展宽'),numeric('electronicTemperature','电子温度（K）'),
       numeric('addedMos','额外轨道数','1',1),numeric('mixingAlpha','混合系数'),numeric('broydenHistory','Broyden 历史长度','1',1))),
     block('自旋与色散',grid(toggle('unrestricted','启用 UKS'),toggle('dispersion','D3(BJ) 色散修正'),
@@ -380,13 +383,58 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   restartBlock.open=Boolean(next?.restart);
   motion.append(staticHint,optFields,optGuide,mdFields,mdGuide,vibration,pressure,cellOpt,constraintsBlock,restartBlock);
   const cadenceFields=new Map();
-  const outputs=grid(...cp2kMotionPrintKeys.flatMap(([flag,,labelText])=>{
+  const outputNames={TRAJECTORY:'Positions',VELOCITIES:'Velocities',ENERGY:'Thermodynamics',CELL:'Cell vectors',
+    FORCES:'Forces',STRESS:'Stress tensor',RESTART:'Latest restart',RESTART_HISTORY:'Restart history'};
+  const formatField=choice('trajectoryFormat','位置轨迹格式',[
+    ['inherit','继承 / 默认 XMOL'],['XMOL','XMOL (XYZ)'],['PDB','PDB']]);
+  controls.trajectoryFormat.node.dataset.cp2kFormat='';
+  const cadenceGuide=create('p','cp2k-builder-subtle');
+  cadenceGuide.translate=false;
+  const outputs=grid(...cp2kMotionPrintKeys.map(([flag,key,labelText])=>{
     const input=Object.assign(create('input'),{type:'number',min:1,max:10000000,step:1,value:opts.printIntervals[flag] ?? ''});
-    input.addEventListener('input',()=>{opts.printIntervals[flag]=input.value;recompute();});
+    input.dataset.cp2kInterval=key;
+    input.addEventListener('input',()=>{
+      // Empty intentionally inherits; incomplete numeric edits must not silently do so.
+      opts.printIntervals[flag]=input.validity.badInput ? NaN : input.value;
+      recompute();
+    });
     const field=label(labelText+'间隔（步）',input,'stride');
-    cadenceFields.set(flag,{field,input});
-    return [toggle(flag,flag==='printForce' ? '原子力' : flag==='printStress' ? '应力张量' : labelText),field];
+    const enable=toggle(flag,flag==='printForce' ? '原子力' : flag==='printStress' ? '应力张量' : labelText);
+    controls[flag].node.dataset.cp2kOutput=key;
+    const row=grid(enable,field,...(flag==='printTraj' ? [formatField] : []));
+    row.classList.add('cp2k-output-row');
+    cadenceFields.set(flag,{field,input,row});
+    return row;
   }));
+  outputs.className='cp2k-output-rows';
+  formatField.translate=false;
+  const outputHints=new Map();
+  for (const id of ['trajectoryFormat','printVelocity']) {
+    const {meaning}=cp2kLessons.find(item=>item.id===id);
+    const {node,wrapper}=controls[id];
+    const show=()=>{helpPanel.textContent=tr(meaning.zh,meaning.en);};
+    outputHints.set(node,meaning);
+    node.addEventListener('focus',show);
+    wrapper.addEventListener('pointerenter',show);
+  }
+  function translateOutputs() {
+    for (const [node,hint] of outputHints) {
+      node.title=tr(hint.zh,hint.en);
+      if (helpPanel.textContent===hint.zh || helpPanel.textContent===hint.en) helpPanel.textContent=node.title;
+    }
+    formatField.firstElementChild.textContent=tr('位置轨迹格式','Position format');
+    controls.trajectoryFormat.node.options[0].textContent=tr('继承 / 默认 XMOL','Inherit / default XMOL');
+    cadenceGuide.textContent=tr('勾选常规输出，间隔留空时沿用全局步数。速度轨迹不控制重启时读取速度。',
+      'Check for regular output. Blank intervals use the global step interval. Velocity output does not control restart velocities.');
+    for (const [flag,key,labelText] of cp2kMotionPrintKeys) {
+      const title=flag==='printForce' ? '原子力' : flag==='printStress' ? '应力张量' : labelText;
+      controls[flag].wrapper.firstElementChild.translate=false;
+      cadenceFields.get(flag).field.firstElementChild.translate=false;
+      controls[flag].wrapper.firstElementChild.textContent=tr(title,outputNames[key]);
+      cadenceFields.get(flag).field.firstElementChild.textContent=tr(labelText+'间隔（步）',outputNames[key]+' interval (steps)');
+    }
+  }
+  translateOutputs();
   const separateMain=grid(create('p','cp2k-builder-subtle','原文件分别设置了主日志与轨迹的输出。'),
     ...(opts.mainForce==null ? [] : [toggle('mainForce','主日志原子力')]),
     ...(opts.mainStress==null ? [] : [toggle('mainStress','主日志应力张量')]));
@@ -399,11 +447,11 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     numeric('bandPoints','每段能带点数','1',2,1000),numeric('bandMos','能带额外空轨道数','1',0,10000)),
     bandField);
   electronicOutputs.open=true;
-  const expectedOutputs=create('ul','cp2k-builder-warnings');
+  const expectedOutputs=create('section','ig-output-summary');
+  expectedOutputs.translate=false;
   output.append(grid(choice('print','主日志级别',[
     ['SILENT','SILENT'],['LOW','LOW'],['MEDIUM','MEDIUM'],['HIGH','HIGH'],['DEBUG','DEBUG']]),
-    numeric('stride','输出间隔（步）','1',1),numeric('precision','坐标小数位数','1',0,16)),outputs,separateMain,electronicOutputs,
-    create('h3','','预计写出的结果文件'),expectedOutputs);
+    numeric('stride','输出间隔（步）','1',1),numeric('precision','坐标小数位数','1',0,16)),cadenceGuide,outputs,separateMain,electronicOutputs,expectedOutputs);
   const outputGuide=create('p','cp2k-builder-subtle');
   const outputRecipes=grid(
     button('MD · 轨迹与热力学',()=>applyValues({print:'MEDIUM',printTraj:true,printEnergy:true,printCell:true})),
@@ -431,7 +479,8 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   fileInputs.hidden=true;
   const projectStatus=create('p','cp2k-builder-subtle');
   projectStatus.setAttribute('role','status');
-  const manifestPreview=create('ul','cp2k-builder-warnings');
+  const manifestPreview=create('section','ig-output-summary');
+  manifestPreview.translate=false;
   const packagePreview=create('pre','cp2k-package-preview');
   packagePreview.tabIndex=0;
   const createArchive=button('导出完整项目 ZIP',async()=>{
@@ -502,14 +551,37 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
           loadEndpoint:loadNebEndpoint,saveArchive});
       } catch(error) {if (!disposed) {status.textContent=error.message;status.dataset.error='true';}}
     })));
-  forms.append(system,electronic,motion,output,delivery,workflow);
+  const teaching=create('section','cp2k-builder-pane');
+  forms.append(system,electronic,motion,output,delivery,workflow,teaching);
   const tabs=mountPaneTabs(config,'CP2K 参数分组',[
     {name:'体系',pane:system},{name:'电子结构',pane:electronic},{name:'计算参数',pane:motion},{name:'输出',pane:output},
     ...(saveArchive ? [{name:'项目导出',pane:delivery}] : []),
-    ...(workflow.children.length ? [{name:'预检与扫描',pane:workflow}] : [])],{onSelect:()=>{
+    ...(workflow.children.length ? [{name:'预检与扫描',pane:workflow}] : []),
+    {name:'参数教学',pane:teaching}],{onSelect:()=>{
       forms.scrollTop=0;
-      if (delivery.classList.contains('is-active')) renderDelivery(validResult);
+      if (output.classList.contains('is-active') || delivery.classList.contains('is-active')) renderOutputPlan(validResult);
     }});
+  const lessons=mountCp2kLessons({dialog,pane:teaching,tabs,onLocate(id) {
+    // PRESSURE and EXTERNAL_PRESSURE share one field but not an input path.
+    if (id==='externalPressure' || id==='pressure') {
+      if ((id==='externalPressure')!==(opts.run==='CELL_OPT')) return false;
+      id='pressure';
+    }
+    const node=id==='kpoints' ? kmesh.querySelector('input') :
+      id==='u' ? kindRows.querySelector('[data-cp2k-u]') :
+      id==='printVelocity' && opts.printVelocity ? cadenceFields.get(id).input : controls[id]?.node;
+    if (!node || node.disabled || node.closest('[hidden]')) return false;
+    tabs.reveal(node);
+    for (let section=node.closest('details');section;section=section.parentElement.closest('details')) section.open=true;
+    node.focus();
+    return true;
+  }});
+  for (const {id} of cp2kLessons) {
+    const title=controls[id]?.wrapper.firstElementChild;
+    if (title) lessons.tip(title,()=>id==='pressure' && opts.run==='CELL_OPT' ? 'externalPressure' : id);
+  }
+  lessons.tip(kmesh.querySelector('legend'),()=>'kpoints');
+  lessons.tip(cadenceFields.get('printVelocity').field.firstElementChild,()=>'printVelocity');
   // Short routes keep the current draft intact. All settings remain in the
   // existing panes, sharing the same validation and input preview.
   const routes=create('nav','cp2k-routes');
@@ -535,7 +607,9 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   config.append(forms,helpPanel);body.append(config,side);dialog.append(header,body,foot);
   parent.append(dialog);
 
+  const kindTips=[];
   function buildKinds() {
+    for (const clear of kindTips.splice(0)) clear();
     kindRows.replaceChildren();
     let kinds;
     try { kinds=cp2kGeometryKinds(frame); }
@@ -568,7 +642,12 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
         ['u','U−J（eV）',-100,100,'any'],['orbital','轨道 L（s=0, p=1, d=2, f=3）',0,3,'1']]) {
         const node=Object.assign(create('input'),{type:'number',min,max,step,value:requested[key] ?? ''});
         node.addEventListener('input',()=>{requested[key]=node.value;recompute();});
-        advanced.push(label(caption,node,key));
+        const field=label(caption,node,key);
+        if (key==='u') {
+          node.dataset.cp2kU='';
+          kindTips.push(lessons.tip(field.firstElementChild,()=>'u'));
+        }
+        advanced.push(field);
       }
       if (cp2kIsHybrid(opts.functional)) {
         const auxiliary=Object.assign(create('input'),{type:'text',maxLength:90,value:requested.auxBasis ?? ''});
@@ -602,11 +681,14 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     controls.dispersionFile.wrapper.hidden=!opts.dispersion;
     controls.thermostatTime.wrapper.hidden=opts.ensemble==='NVE';
     controls.barostatTime.wrapper.hidden=!npt;
-    controls.printEnergy.wrapper.hidden=!md;
+    controls.printVelocity.wrapper.hidden=controls.printEnergy.wrapper.hidden=!md;
+    cadenceGuide.hidden=!moving;
+    formatField.hidden=!moving || !opts.printTraj;
     separateMain.hidden=opts.sourceRun!==opts.run || (opts.mainForce==null && opts.mainStress==null);
     controls.printTraj.wrapper.hidden=controls.printCell.wrapper.hidden=controls.stride.wrapper.hidden=
       controls.printRestart.wrapper.hidden=controls.printRestartHistory.wrapper.hidden=!moving;
-    for (const [flag,{field,input}] of cadenceFields) {
+    for (const [flag,{field,input,row}] of cadenceFields) {
+      row.hidden=controls[flag].wrapper.hidden;
       field.hidden=!moving || controls[flag].wrapper.hidden || !opts[flag];
       input.placeholder=String(opts.stride);
     }
@@ -653,29 +735,97 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     if (!opts.restartFile || !opts.restartCell) restartRows.push('晶胞 ← 当前输入');
     if (opts.wavefunction) restartRows.push('SCF 初猜 ← '+opts.wavefunction+' · 需在目标机核对波函数');
     restartSummary.replaceChildren(...restartRows.map(text=>create('li','',text)));
-    const outputs=(result?.outputSchedule ?? []).filter(item=>item.enabled)
-      .map(item=>item.label+' · '+item.pattern+' · '+item.iteration+' / '+item.interval);
-    if (result) {
-      if (result.mainForce && opts.run!=='ENERGY') outputs.push('主日志 · 原子力');
-      if (result.mainStress) outputs.push('主日志 · 应力张量');
-      if (opts.mulliken || opts.hirshfeld) outputs.push('主日志 · 原子布居');
-      if (opts.pdos) outputs.push('*.pdos · 投影态密度');
-      if (opts.band) outputs.push(opts.project+'-bands.bs · 能带路径');
-      if (opts.cube || opts.espCube) outputs.push('*.cube · 网格间隔 '+opts.cubeStride);
+    renderOutputPlan(result);
+  }
+  function outputMessage(message) {
+    const interval=message.match(/^输出间隔 ([A-Z_]+)必须是 (\d+) 至 (\d+) 之间的整数。$/);
+    if (interval) return tr(message,interval[1]+' interval must be an integer from '+interval[2]+' to '+interval[3]+'.');
+    if (message==='位置轨迹格式仅支持继承、XMOL 或 PDB。') return tr(message,'Choose Inherit, XMOL or PDB for positions.');
+    if (message==='变胞轨迹尝试追加末步，但晶胞未配置同步追加，请核对实际输出步号。')
+      return tr(message,'A final position frame is requested without a matching final cell request. Check actual steps.');
+    return message;
+  }
+  function renderWarnings(result) {
+    warnings.replaceChildren(...(result?.warnings ?? []).map(text=>create('li','',outputMessage(text))));
+  }
+  function outputGroup(role,title) {
+    const card=create('section','ig-output-group');
+    card.dataset.cp2kRole=role;
+    card.append(create('h3','ig-output-title',title));
+    return card;
+  }
+  const note=text=>create('p','ig-output-note',text);
+  const code=text=>create('code','ig-output-code',text);
+  function runtimeOutputs(result) {
+    const card=outputGroup('runtime',tr('运行后预计输出','Expected after running CP2K'));
+    card.append(note(tr('仅列出所选输出，不打入 ZIP。文件名为规则或模式，取决于实际运行与打印级别。',
+      'Selected outputs only, never ZIP entries. Names are patterns or directives; actual files depend on the run and print level.')));
+    const list=create('ul','ig-output-list');
+    const rows=result.outputSchedule.filter(row=>row.enabled || row.addLast);
+    for (const row of rows) {
+      const item=create('li');
+      item.dataset.cp2kKey=row.key;
+      const schedule=['EACH '+row.iteration+' '+row.interval,
+        !row.enabled && tr('常规输出关闭','regular output off'),
+        row.addLast && 'ADD_LAST '+row.last+' · '+tr('尝试追加末步，不保证写出','final write requested, not guaranteed')];
+      item.append(create('strong','',tr(row.label,outputNames[row.key])+' · '),
+        code([row.pattern,row.format,row.unit].filter(Boolean).join(' · ')),note(schedule.filter(Boolean).join(' · ')));
+      list.append(item);
     }
-    expectedOutputs.replaceChildren(...outputs.map(text=>create('li','',text)));
+    const extras=[result.mainForce && opts.run!=='ENERGY' && tr('主日志 · 原子力','Main log · forces'),
+      result.mainStress && tr('主日志 · 应力张量','Main log · stress tensor'),
+      (opts.mulliken || opts.hirshfeld) && tr('主日志 · 原子布居','Main log · atomic populations'),
+      opts.pdos && tr('*.pdos · 投影态密度','*.pdos · projected DOS'),
+      opts.band && opts.project+'-bands.bs · '+tr('能带路径','band path'),
+      (opts.cube || opts.espCube) && '*.cube · '+tr('网格间隔 ','grid stride ')+opts.cubeStride];
+    for (const extra of extras.filter(Boolean)) list.append(create('li','',extra));
+    if (list.children.length) card.append(list);
+    else card.append(note(tr('未选择额外输出。','No additional outputs selected.')));
+    const position=rows.find(r=>r.key==='TRAJECTORY');
+    if (position && !['XMOL','XYZ','PDB'].includes(position.format))
+      card.append(note(tr('此位置格式未核验分析兼容性。请另选 XMOL 或 PDB，或自行转换后再关联。',
+        'Analysis compatibility is unverified for this format. Choose XMOL or PDB, or convert positions before linking.')));
+    else if (position) card.append(note(tr('CP2K 分析 → 数据来源：可关联 XYZ (XMOL) 或 PDB 位置帧。核实格式、单位与原子顺序，勿从日志末步推断末帧。',
+      'CP2K analysis → Data sources: link XYZ (XMOL) or PDB positions. Verify format, units and atom order. The last log step need not have a frame.')));
+    if (position || rows.some(r=>r.key==='CELL')) card.append(note(tr('变胞分析需同一步号和时间的 .cell 晶胞向量，不能只按帧序配对。',
+      'For variable cells, match .cell vectors by step and time, not frame index alone.')));
+    if (rows.some(r=>r.key==='VELOCITIES')) card.append(note(tr('速度用于动力学后处理，不是位置帧，也不能代替 .restart 续算。',
+      'Velocities are for dynamics post-processing, not position frames or a substitute for a .restart file.')));
+    if (rows.some(r=>r.key.startsWith('RESTART'))) card.append(note(tr('重启文件保存续算状态。继承速度另在计算参数中设置。',
+      'Restart files store continuation state. Configure reading velocities separately in calculation settings.')));
+    if (rows.some(r=>r.filename)) card.append(note(tr('FILENAME 以 = 开头表示精确文件名。自定义后缀可能与实际格式不符，请核对。',
+      'A leading = in FILENAME specifies an exact name. Check custom extensions against the actual format.')));
+    return card;
+  }
+  function renderOutputPlan(result) {
+    // Keep large coordinate fragments out of the keystroke path on other tabs.
+    const zip=saveArchive && delivery.classList.contains('is-active');
     createArchive.disabled=busy || !result;
-    if (!saveArchive || !delivery.classList.contains('is-active')) return;
-    let plan;
-    try {if (result) plan=cp2kPackagePlan(result,opts.project,attachments);}
-    catch (error) {manifestPreview.replaceChildren(create('li','',error.message));createArchive.disabled=true;packagePreview.textContent='';return;}
-    const locations={packed:'已打包','target-data':'由目标 CP2K 数据目录提供',external:'目标机器外部路径，需确认',missing:'待补齐相对路径'};
-    manifestPreview.replaceChildren(...(plan ? [
-      ...plan.files.filter(file=>file.text!==undefined).map(file=>create('li','',file.name)),
-      ...plan.dependencies.map(item=>create('li','',item.key+': '+item.value+' · '+locations[item.status]))
-    ] : []));
-    const main=plan?.files[0].text ?? '';
-    packagePreview.textContent=main.slice(0,120000)+(main.length>120000 ? '\n…' : '');
+    expectedOutputs.replaceChildren();manifestPreview.replaceChildren();packagePreview.textContent='';
+    expectedOutputs.hidden=!result || !output.classList.contains('is-active');
+    manifestPreview.hidden=!result || !zip;
+    if (!result || (!zip && expectedOutputs.hidden)) return;
+    const target=zip ? manifestPreview : expectedOutputs;
+    let files=[opts.project+'.inp'],dependencies;
+    if (zip) {
+      try {
+        const plan=cp2kPackagePlan(result,opts.project,attachments);
+        files=cp2kPackageFiles(plan).map(file=>file.name);
+        dependencies=plan.dependencies.filter(item=>item.status!=='packed');
+        const main=plan.files[0].text;
+        packagePreview.textContent=main.slice(0,120000)+(main.length>120000 ? '\n…' : '');
+      } catch (error) {
+        target.append(note(error.message));createArchive.disabled=true;return;
+      }
+    } else dependencies=cp2kDependencies(result.text,{detailed:true});
+    const generated=outputGroup('export',zip ? tr('将导出 · 项目 ZIP','Export · project ZIP') : tr('将导出 · 单个输入文件','Export · input file only'));
+    generated.append(code(files.join(' · ')));
+    const required=outputGroup('dependencies',tr('需自行提供或核对','Supply or verify separately'));
+    const locations={'target-data':tr('目标 CP2K 数据目录','target CP2K data directory'),
+      external:tr('目标机外部路径','external path on target'),missing:tr('需补齐相对路径','relative file needed')};
+    for (const dep of dependencies) required.append(code(dep.key+': '+dep.value+(dep.status ? ' · '+locations[dep.status] : '')));
+    required.append(note(tr('未核验目标机文件、附加文件内容或运行环境。','Target files, attachment contents and runtime environment are not verified.')));
+    target.append(generated,runtimeOutputs(result),required);
   }
   function updateViewer(geometry=validResult?.frame ?? frame) {
     viewport.update(geometry,picked.at(-1) ?? -1,[],{
@@ -725,9 +875,15 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     compare.disabled=!result;
     preflightPanel?.invalidate(result?.text);
     local.disabled=remote.disabled=copy.disabled=advanced.disabled=busy || !result;
-    status.textContent=error || '可导出 '+opts.project+'.inp';
+    validationError=error;
+    status.textContent=error ? outputMessage(error) : '可导出 '+opts.project+'.inp';
+    for (const {input,field} of cadenceFields.values()) {
+      if (!field.hidden && !input.validity.valid) input.setAttribute('aria-invalid','true');
+      else input.removeAttribute('aria-invalid');
+    }
+    if (result) formatField.hidden=!result.outputSchedule.some(r=>r.key==='TRAJECTORY' && (r.enabled || r.addLast));
     status.dataset.error=String(Boolean(error));
-    warnings.replaceChildren(...((result?.warnings ?? []).map(text=>create('li','',text))));
+    renderWarnings(result);
     renderDelivery(result);
     preview.value=result ? result.text.slice(0,120000)+(result.text.length>120000 ? '\n! 预览到此，导出包含完整坐标。' : '') : '';
     const geometry=result?.frame ?? frame;
@@ -801,7 +957,15 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     try {await win.navigator.clipboard.writeText(current.text);status.textContent='已复制完整输入。';}
     catch {preview.focus();preview.select();status.textContent='已选中预览文本，可按 Ctrl+C 复制。';}
   }
+  function changeLanguage() {
+    translateOutputs();
+    renderOutputPlan(validResult);
+    if (validationError) status.textContent=outputMessage(validationError);
+    renderWarnings(validResult);
+  }
+  win.addEventListener('rdt-language-change',changeLanguage);
   dialog.addEventListener('close',()=>{
+    win.removeEventListener('rdt-language-change',changeLanguage);
     disposed=true;checksBefore.dispose();
     if (request) win.cancelAnimationFrame(request);
     closeComparison?.();closeAdvanced?.();closeNeb?.();closeTemplate?.();viewport.dispose();dialog.remove();

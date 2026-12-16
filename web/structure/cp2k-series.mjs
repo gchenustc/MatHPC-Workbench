@@ -1,3 +1,4 @@
+import {velocityColumns,velocityFields,velocityMatcher,velocityMatched,velocityReasons,velocitySegmentEvidence} from './cp2k-velocity.mjs';
 import {cp2kClose} from './cp2k-output.mjs';
 
 const finite=Number.isFinite;
@@ -18,6 +19,7 @@ const groups={
   force:['原子力','Ha/bohr',{maxForce:'最大原子力',rmsForce:'RMS 原子力',atomFx:'Fx',atomFy:'Fy',atomFz:'Fz',atomF:'|F|'}],
   fileForce:['配套文件中的力','',{maxFileForce:'最大原子力',rmsFileForce:'RMS 原子力',
     fileAtomFx:'Fx',fileAtomFy:'Fy',fileAtomFz:'Fz',fileAtomF:'|F|'}],
+  velocity:['原子速率','',{maxSpeed:'最大原子速率',rmsSpeed:'RMS 原子速率'}],
   gradient:['优化梯度','a.u.',{maxGradient:'最大梯度',rmsGradient:'RMS 梯度',
     maxGradientLimit:'最大梯度阈值',rmsGradientLimit:'RMS 梯度阈值'}],
   displacement:['优化位移','a.u.',{maxDisplacement:'最大位移',rmsDisplacement:'RMS 位移',
@@ -27,8 +29,15 @@ const groups={
   scf:['SCF','次',{scfSteps:'迭代次数'}],
   cpu:['耗时','s',{cpu:'每步耗时'}]
 };
-export const foundCurves=(rows,forceUnit)=>Object.entries(groups).flatMap(([key,[name,defaultUnit,members]])=>{
-  const unit=key==='fileForce' ? (forceUnit==='unknown' ? '单位未确认' : forceUnit) : defaultUnit;
+export const foundCurves=(rows,forceUnit,velocityUnit)=>Object.entries(groups).flatMap(([key,[name,defaultUnit,members]])=>{
+  let unit=key==='fileForce' ? (forceUnit==='unknown' ? '单位未确认' : forceUnit) : defaultUnit;
+  if (key==='velocity') {
+    const units=new Set();
+    for (const row of rows) if (finite(row.maxSpeed)) units.add(row.velocityUnit ?? velocityUnit ?? 'unknown');
+    if (units.size!==1) return [];
+    const [actual]=units;
+    unit=actual==='unknown' ? '单位未确认' : actual;
+  }
   const found=new Set();
   const keys=Object.keys(members);
   for (const row of rows) for (const name of keys) if (finite(row[name])) found.add(name);
@@ -85,6 +94,11 @@ function sameOptimizedCell(log,measured) {
 }
 export function cp2kSameObservation(a,b) {
   if (!Number.isSafeInteger(a.step) || a.step!==b.step) return false;
+  if (a.refs?.velocity || b.refs?.velocity) {
+    const [velocity,other]=a.refs?.velocity ? [a,b] : [b,a];
+    if (other.refs?.velocity || other.trajectoryRef || other.refs?.fileForce || other.refs?.force?.kind==='force-xyz') return false;
+    return velocityMatched(velocityMatcher([{role:'log',items:[other]}],cp2kTimeTolerance)(velocity));
+  }
   if (Number.isSafeInteger(a.atomCount) && Number.isSafeInteger(b.atomCount) && a.atomCount!==b.atomCount) return false;
   const timeKnown=finite(a.time) && finite(b.time);
   if (timeKnown && !cp2kClose(a.time,b.time,cp2kTimeTolerance)) return false;
@@ -108,11 +122,36 @@ export function cp2kView(main,attached,runIndex,mode='steps') {
     else rowSources.set(target,new Map([[key,source]]));
   };
   let defaultSource=main.path ?? main.name;
-  const withSources=()=>({rows,notes,forceUnit,detached,matches,columnSource:(row,key)=>rowSources.get(row)?.get(key) ?? defaultSource});
+  const withSources=()=>({rows,notes,forceUnit,velocityUnit,detached,matches,columnSource:(row,key)=>rowSources.get(row)?.get(key) ?? defaultSource});
   let forceUnit=main.data.kind==='force-xyz' ? main.data.forceUnit ?? 'unknown' : undefined;
+  let velocityUnit;
+  // A selected velocity file is always an independent, unmodified dataset.
+  if (main.data.kind==='velocity-xyz') return {...withSources(),...velocitySegmentEvidence(main.data,runIndex)};
   if (mode!=='steps') return withSources();
   const files=attached.filter(source=>source.run===runIndex && source.data.runs.length===1);
-  files.sort((a,b)=>Number(b.data.kind==='ener')-Number(a.data.kind==='ener'));
+  files.sort((a,b)=>Number(b.data.kind==='ener')-Number(a.data.kind==='ener') ||
+    Number(a.data.kind==='velocity-xyz')-Number(b.data.kind==='velocity-xyz'));
+  const velocities=attached.filter(file=>file.run===runIndex && file.data.kind==='velocity-xyz');
+  const velocityChecks=new Map();
+  if (velocities.length) {
+    const sources=[{role:main.data.kind,items:rows,meta:run.meta}];
+    for (const file of files) if (['ener','velocity-xyz'].includes(file.data.kind)) {
+      sources.push({role:file.data.kind,items:cp2kSourceRows(file),file});
+    }
+    const check=velocityMatcher(sources,cp2kTimeTolerance);
+    for (const {role,file,items} of sources) if (role==='velocity-xyz') {
+      const mixed=file.data.velocityUnitSource==='conflict';
+      // Evaluate against the original rows before any other file adds fields.
+      for (const item of items) item.velocityMatch=check(item,mixed);
+      velocityChecks.set(file,items);
+    }
+    for (const file of velocities) if (file.data.runs.length!==1) {
+      const unmatched=file.data.runs.reduce((n,run)=>n+run.rows.length,0);
+      matches.set(file.key,{matched:0,unmatched,issues:{...velocityReasons(),segment:unmatched},
+        matchCodes:Array(unmatched).fill('segment')});
+      detached.push(file);
+    }
+  }
   const initialCell=initialCellInfo(run.meta);
   const atomCount=Number.isSafeInteger(run.meta?.atoms) && !run.meta.conflictingHeader?run.meta.atoms:undefined;
   if (!rows.length) {
@@ -123,10 +162,40 @@ export function cp2kView(main,attached,runIndex,mode='steps') {
       if (atomCount) rows.forEach(row=>{row.atomCount=atomCount;});
       defaultSource=series.path ?? series.name;
     }
-    if (!series) {detached.push(...files);return withSources();}
+    if (!series && !velocities.length) {detached.push(...files);return withSources();}
   }
   for (const file of files) {
     if (file.data.kind==='blocks') { detached.push(file);continue; }
+    if (file.data.kind==='velocity-xyz') {
+      const byStep=new Map(rows.map(row=>[row.step,row]));
+      const items=velocityChecks.get(file),issues=velocityReasons(),matchCodes=[];
+      const unit=file.data.velocityUnit ?? 'unknown';
+      let matched=0;
+      for (const item of items) {
+        const target=byStep.get(item.step);
+        let reason=item.velocityMatch;
+        if (velocityMatched(reason)) {
+          if (!['log','ener'].includes(main.data.kind)) reason='segment';
+          else if (!target) reason='noStep';
+          else if (velocityUnit && (velocityUnit!==unit || unit==='unknown')) reason='unit';
+          else if (Number.isSafeInteger(target.atomCount) && target.atomCount!==item.atomCount) reason='atoms';
+          else if (finite(target.trajectoryEnergy) && finite(item.velocityEnergy) &&
+            !cp2kClose(target.trajectoryEnergy,item.velocityEnergy,2e-7)) reason='energy';
+        }
+        matchCodes.push(reason);
+        if (!velocityMatched(reason)) {issues[reason]++;continue;}
+        merge(target,item,key=>from(target,key,file.path ?? file.name));
+        matched++;
+      }
+      if (matched) velocityUnit=unit;
+      const unmatched=items.length-matched;
+      matches.set(file.key,{matched,unmatched,issues,matchCodes});
+      if (unmatched) {
+        detached.push(file);
+        notes.push(file.name+' · '+matched+' 条已对齐，'+unmatched+' 条单独查看');
+      }
+      continue;
+    }
     const unit=file.data.kind==='force-xyz' ? file.data.forceUnit ?? 'unknown' : undefined;
     if (unit && forceUnit && forceUnit!==unit) {
       notes.push(file.name+' · 力单位与当前曲线不同，请在独立的数据组查看。');
@@ -196,11 +265,13 @@ export function cp2kView(main,attached,runIndex,mode='steps') {
 export function cp2kDat(rows,curves,{segment,mode,metadata=[],sources=[]}={}) {
   const safe=value=>String(value ?? '').replace(/[\x00-\x1f\x7f]+/g,' ');
   const label=curve=>curve.key+(curve.unit ? ' ['+safe(curve.unit)+']' : '');
-  const fields=['run_segment','mode','step','time_fs','evaluation','scf_converged',...curves.map(label)];
+  const speeds=curves.some(curve=>['maxSpeed','rmsSpeed'].includes(curve.key));
+  const fields=['run_segment','mode','step','time_fs','evaluation','scf_converged',...curves.map(label),
+    ...(speeds ? velocityColumns : [])];
   const prefix=['# CP2K',...metadata.map(item=>'# '+safe(item)),...sources.map(source=>'# source '+safe(source))];
   if(curves.some(c=>tensorFields.some(key=>c.key===fileField(key))))prefix.push(
     '# fileSxx etc. are MOTION .stress components. sxx etc. refer to FORCE_EVAL. Both in GPa.');
   const lines=rows.map(row=>[segment,mode,row.step,row.time,row.ordinal,row.scfOK===undefined ? '' : Number(row.scfOK),
-    ...curves.map(curve=>row[curve.key])].map(value=>typeof value==='number' && !finite(value) ? '' : safe(value)).join('\t'));
+    ...curves.map(curve=>row[curve.key]),...(speeds ? velocityFields(row) : [])].map(value=>typeof value==='number' && !finite(value) ? '' : safe(value)).join('\t'));
   return [...prefix,fields.join('\t'),...lines,''].join('\n');
 }

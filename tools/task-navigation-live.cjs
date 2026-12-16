@@ -99,7 +99,7 @@ module.exports=async({cdp,wait,pointer,key,size,settle,language,assert,screensho
     const expected={
         1:['material','atoms','atom-colors','presets','bonds','cutoff','markers','periodic','wire','vacuum-compression','section','annotations','measure'],
         3:['edit-atom','rigid','constraints','edit-cell','slab','doping','defects','adsorption','interface-match','water-layer','recipes'],
-        5:['frame','preflight','batch','image','movie']
+        5:['frame','calculation','preflight','batch','image','movie']
     };
     let clicks=0;
     for(const lang of ['zh-CN','en']){

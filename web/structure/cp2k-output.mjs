@@ -1,3 +1,4 @@
+import {createVelocityFramer} from './cp2k-velocity.mjs';
 import {printedRadius} from './reported-cutoff.mjs';
 import {scanLines} from './md-stream.mjs';
 import {createCp2kPdbFramer,pdbTrajectoryHeader,readCp2kPdbFrame} from './cp2k-pdb.mjs';
@@ -162,10 +163,11 @@ function latticeFields([ax,ay,az,bx,by,bz,cx,cy,cz,volume]) {
     gamma:angle(vectors[0],vectors[1],a,b),volume,cellVectors:vectors};
 }
 
-export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
+export function createCp2kIndexer({format='auto',forceUnit='unknown',velocityUnit='unknown'}={}) {
   let kind, run=newRun(), evaluation, evaluations=[], row, block, blockOwner, scf, pendingSpin, cell, firstVectors, initial=false, segment, xyz, xyzCount;
   const runs=[];
-  let pdb=false;
+  const velocity=format==='velocity-xyz' ? createVelocityFramer(runs,velocityUnit,number) : null;
+  let pdb=false,unfinishedTail=false;
   const pdbLine=createCp2kPdbFramer((frame,restarted)=>{
     if (!segment || restarted) {segment={rows:[]};runs.push(segment);}
     segment.rows.push(frame);
@@ -253,7 +255,7 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
     }
     match=/^MD_PAR\|\s*Number of time steps\s+(\d+)\s*$/i.exec(line);
     if (match && Number.isSafeInteger(Number(match[1]))) {run.meta.mdSteps=Number(match[1]);return;}
-    match=/^MD_PAR\|\s*(Coordinates|Energies|Forces|Cell|Stress)\s+(\d+)\s+(.+)$/i.exec(line);
+    match=/^MD_PAR\|\s*(Coordinates|Energies|Forces|Velocities|Cell|Stress)\s+(\d+)\s+(.+)$/i.exec(line);
     if (match) {
       const key=match[1].toLowerCase();
       run.meta.files[key]=match[3].trim();
@@ -478,6 +480,10 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
 
   function accept(raw,at,end,lineNumber) {
     const line=raw.trim();
+    if (velocity) {
+      kind='velocity-xyz';
+      return velocity.accept(line,at,end,lineNumber);
+    }
     if (!kind) {
       kind=tableKind(line);
       if (!kind && /^(?:force-xyz|trajectory)$/.test(format) && /^\d+$/.test(line)) kind=format;
@@ -512,11 +518,12 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
       if (rows.length) visible.push({rows});
     }
     if (!kind || !visible.length) {
+      if (strict && velocity) throw Error(velocity.error);
       if (strict) throw Error(pdb ? 'PDB 中没有以 END 或 ENDMDL 结束的完整坐标帧。' :
         '未找到完整的 CP2K 主日志或可识别的数据表。');
       return;
     }
-    return {kind,runs:visible,forceUnit:kind==='force-xyz' ? forceUnit : undefined,
+    return {kind,runs:visible,...(velocity && velocity.summary(unfinishedTail)),forceUnit:kind==='force-xyz' ? forceUnit : undefined,
       ...(kind==='trajectory' && {trajectoryFormat:pdb ? 'pdb' : 'xyz'})};
   }
   return {get offset(){return cursor;},async scan({size,read,progress,report}) {
@@ -531,6 +538,7 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
       const bytes=await read(start+offset,length);
       lastByte=bytes.at(-1);return bytes;
     },(raw,at,end,line,terminated)=>{
+      unfinishedTail=!terminated && Boolean(raw.trim());
       if (!terminated) return;
       cursor=start+end;
       trailingCr=cursor===size && lastByte===13;
@@ -547,8 +555,8 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown'}={}) {
   }};
 }
 
-export function parseCp2k({format,forceUnit,...source}) {
-  return createCp2kIndexer({format,forceUnit}).scan(source);
+export async function parseCp2k({format,forceUnit,velocityUnit,...source}) {
+  return createCp2kIndexer({format,forceUnit,velocityUnit}).scan(source);
 }
 
 export async function readCp2kAtoms(read,ref,atomId,{all=false,orderCache}={}) {
@@ -563,7 +571,7 @@ export async function readCp2kAtoms(read,ref,atomId,{all=false,orderCache}={}) {
   await scanLines(size,(offset,length)=>read(ref.start+offset,length),raw=>{
     const line=raw.trim();lineNumber++;
     let atom;
-    if (ref.kind==='force-xyz' || ref.kind==='trajectory') {
+    if (ref.kind==='force-xyz' || ref.kind==='trajectory' || ref.kind==='velocity-xyz') {
       if (lineNumber<3) return;
       const [element,...values]=parts(line);
       const vector=values.map(number);
@@ -591,6 +599,7 @@ export async function readCp2kAtoms(read,ref,atomId,{all=false,orderCache}={}) {
 }
 
 export async function readCp2kGeometry(read,ref) {
+  if (ref.kind==='velocity-xyz') throw Error('速度不是坐标。');
   if (ref.kind==='pdb-trajectory') return readCp2kPdbFrame(read,ref);
   const positions=await readCp2kAtoms(read,ref,undefined,{all:true});
   if (positions.length!==ref.count) throw Error('坐标记录不完整。');

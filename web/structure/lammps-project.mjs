@@ -1,0 +1,395 @@
+// Generate only a fixed command vocabulary. The loaded frame is a snapshot,
+// not a source of LAMMPS input text; positions belong in structure.data only.
+// See https://docs.lammps.org/Commands_structure.html and read_data.html.
+import {lammpsWritePlan, normalizeElementSymbol, writeLammps} from './md.mjs';
+import {coordinateTransform} from './geometry-edit.mjs';
+import {atomicWeight} from './atomic-weights.mjs';
+
+export const lammpsJobs=Object.freeze(['minimize','nve','nvt','npt','run0']);
+const pairs=['lj/cut','lj/cut/coul/cut','eam/alloy','tersoff','sw'];
+const molecular=['angle','bond','molecular','full'];
+const intMax=2147483647;
+
+function fail(code,field,zh,en){
+    throw Object.assign(new Error(en),{code,issue:code,field,subject:field,zh,en});
+}
+function option(field,value,allowed){
+    if(!allowed.includes(value))fail('invalidOption',field,'请检查选项：'+field+'。','Check the '+field+' option.');
+    return value;
+}
+function number(field,raw,{min=0,integer=false}={}){
+    const text=typeof raw==='string'?raw.trim():typeof raw==='number'?String(raw):'';
+    const n=/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)?Number(text):NaN;
+    if(!Number.isFinite(n) || n<min || Math.abs(n)>1e30 ||
+        n===0 && /[1-9]/.test(text.split(/[eE]/)[0]) || integer && (!Number.isSafeInteger(n)||n>intMax))
+        fail('number',field,'请检查数值或范围：'+field+'。','Invalid number or range: '+field+'.');
+    return n;
+}
+const positive=(key,v)=>number(key,v,{min:Number.MIN_VALUE});
+const count=(key,v,min=1)=>number(key,v,{integer:true,min});
+const tokens=value=>String(value??'').trim().split(/[,\s]+/).filter(Boolean);
+
+// https://docs.lammps.org/units.html and fix_nh.html. These are example
+// starting points, not fitted potentials or general convergence guarantees.
+export function lammpsDefaults(job='minimize',units='metal'){
+    option('job',job,lammpsJobs);
+    option('units',units,['metal','real','lj']);
+    const dt={metal:.001,real:1,lj:.005}[units], temperature=units==='lj'?1:300;
+    return {job,units,boundary:'p p p',pair:'lj/cut',epsilon:1,sigma:1,cutoff:2.5,
+        potential:'',elements:'',masses:'',bond:'none',bondK:100,bondR0:1,
+        dt,temperature,endTemperature:temperature,tdamp:100*dt,pressure:1,pdamp:1000*dt,
+        velocity:'auto',seed:4928459,steps:1000,thermo:100,dump:0,restart:0,
+        dumpCoords:'wrapped',dumpVelocity:true,dumpForce:false,thermoCell:false,thermoPressureTensor:false,
+        etol:1e-6,ftol:1e-8,maxiter:1000,maxeval:10000,version:'',packages:''};
+}
+
+function typePlan(frame){
+    if(!Array.isArray(frame?.atoms)||!frame.atoms.length)fail('atoms','structure','请先加载原子。','Load a structure with atoms.');
+    let plan;
+    try{plan=lammpsWritePlan(frame);}
+    catch{fail('atomData','structure','检查原子类型、质量、电荷、分子编号和键。','Check atom types, masses, charges, molecule IDs and bonds.');}
+    if(plan.groups.some(({id},i)=>id!==i+1))
+        fail('typeGap','structure','请将原子类型重排为从 1 开始的连续编号。','Renumber atom types consecutively from 1.');
+    plan.sparseIds=plan.idsOk&&frame.atoms.some(a=>Number(a.id)>frame.atoms.length);
+    return plan;
+}
+
+// The workbench's length conversion does not convert masses or charges.
+function needsMassOverride(source,units){
+    return units==='lj'?source!=='lj':['lj','si','cgs','micro','nano'].includes(source);
+}
+
+// Suggestions require deliberate acceptance. Never infer an element from a mass.
+export function lammpsTypeHints(frame,units='metal'){
+    option('units',units,['metal','real','lj']);
+    const {groups,style}=typePlan(frame);
+    const preserve=!needsMassOverride(frame.sourceUnits,units);
+    const masses=groups.map(({mass,symbol})=>(preserve?mass:undefined)??(units==='lj'?1:atomicWeight.get(symbol)));
+    const elements=groups.map(g=>normalizeElementSymbol(g.symbol));
+    return {groups,style,masses:masses.every(m=>Number.isFinite(m)&&m>0)?masses.join(' '):'',
+        elements:elements.every(Boolean)?elements.join(' '):''};
+}
+
+function releaseDate(input){
+    const raw=String(input??'').trim();
+    if(!raw)return null;
+    const date=raw.replace(/\s*(?:-\s*)?update\s*\d+$/i,'');
+    const iso=/^(\d{4})-(\d\d)-(\d\d)$/.exec(date);
+    const lmp=/^(\d\d?)\s*([a-z]{3})\s*(\d{4})$/i.exec(date);
+    const year=Number(iso?.[1]??lmp?.[3]),day=Number(iso?.[3]??lmp?.[1]);
+    const month=iso?Number(iso[2]):'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ').indexOf(lmp?.[2].toLowerCase())+1;
+    if(!Number.isInteger(year)||year<1990||!month||month>12||day<1||day>new Date(Date.UTC(year,month,0)).getUTCDate())
+        fail('version','version','使用发布日期，如 22Jul2025 或 2025-07-22。','Use a release date such as 22Jul2025 or 2025-07-22.');
+    return year*10000+month*100+day;
+}
+
+function installedPackages(value){
+    const raw=Array.isArray(value)?value.join(' '):String(value??'').trim();
+    if(!raw.trim())return null;
+    // If a help listing is used, ignore all text outside the package block:
+    // style names and unrelated compiler flags are not a package inventory.
+    const list=raw.match(/^Installed packages:[ \t]*\r?\n(?:[ \t]*\r?\n)*([^\r\n]+(?:\r?\n[^\r\n]+)*)/im)?.[1]??raw;
+    const names=tokens(list.toUpperCase());
+    if(names.length===1&&names[0]==='NONE')return new Set();
+    if(!names.length||names.some(n=>n==='NONE'||!/^[A-Z0-9][A-Z0-9_+-]*$/.test(n)))
+        fail('packages','packages','填写已编译包列表，留空表示未知，用 none 表示无包。','Enter installed package names; leave blank if unknown, or use none for no packages.');
+    return new Set(names);
+}
+function checkBuild(c,plan,data,manyBody,warn){
+    const version=releaseDate(c.version),packages=installedPackages(c.packages);
+    // https://docs.lammps.org/Howto_type_labels.html
+    // https://github.com/lammps/lammps/releases/tag/patch_17Apr2024
+    const general=/ abc origin$/m.test(data), labels=/^(Atom|Bond) Type Labels$/m.test(data);
+    const requires=general?'17Apr2024':labels?'15Sep2022':'';
+    if(requires&&version&&version<releaseDate(requires))
+        fail('versionGate','version','此 data 格式要求 LAMMPS '+requires+' 或更新版本。','This data layout requires LAMMPS '+requires+' or newer.');
+    if(!version)warn('unknownVersion','version',
+        '目标版本未核验。'+(requires?'此格式要求 '+requires+' 或更新版本。':'请核对 lmp -help。'),
+        'Target release unverified. '+(requires?'This layout requires '+requires+' or newer.':'Check lmp -help.'));
+    // https://docs.lammps.org/atom_style.html and Packages_details.html
+    const requiredPackages=[];
+    if(molecular.includes(plan.style))requiredPackages.push('MOLECULE');
+    if(manyBody)requiredPackages.push('MANYBODY');
+    const missing=requiredPackages.filter(n=>!packages?.has(n)).join(', ');
+    if(missing){
+        if(packages)fail('missingPackage','packages','所列编译包缺少 '+missing+'。','Missing from the supplied package list: '+missing+'.');
+        warn('unknownPackages','packages','请用目标 lmp -help 核验 '+missing+'。','Verify '+missing+' using lmp -help on the target build.');
+    }
+    return {requiredPackages,minimumVersion:requires};
+}
+
+function checkBoundary(c,frame,warn){
+    const b=tokens(c.boundary);
+    if(b.length!==3||b.some(x=>!/^[pfsm]$/.test(x)))
+        fail('boundary','boundary','三个方向应分别指定 p、f、s 或 m。','Set three boundaries using p, f, s or m.');
+    if(c.job==='npt'&&b.some(x=>x!=='p'))
+        fail('nptBoundary','boundary','各向同性 NPT 要求三个方向均为周期边界。','Isotropic NPT requires all three axes to be periodic.');
+    if(frame.pbc?.length!==3 || frame.pbcKnown?.some(v=>!v))
+        warn('unknownPbc','boundary','源结构边界不完整，请确认所选边界。','Source periodicity is incomplete. Confirm the selected boundaries.');
+    if(b.some((v,i)=>frame.pbcKnown?.[i]!==false && typeof frame.pbc?.[i]==='boolean' && frame.pbc[i] !== (v==='p')))
+        warn('changedPbc','boundary','所选边界与源结构不同，请核对。','The selected boundaries differ from the structure.');
+    return b;
+}
+
+// LAMMPS stable_22Jul2025_update4: src/lmptype.h (IMGMASK/IMGMAX),
+// Atom::data_atoms and Domain::remap. read_data packs each signed flag first,
+// then adds the box crossings. A later crossing cannot repair an invalid input.
+function checkImageRange(frame,boundary,transform,warn){
+    const origin=frame.origin??[0,0,0],scale=frame.lammpsExportScale;
+    const orthogonal=frame.cell.every((row,i)=>row.every((v,j)=>i===j?v>0:v===0));
+    let big=false;
+    for(const atom of frame.atoms){
+        const fraction=transform.toFractional(atom.position);
+        for(let i=0;i<3;i++){
+            if(boundary[i]!=='p'){
+                if(fraction[i]< -1e-12||fraction[i]>=1)
+                    fail('outside','boundary','非周期方向存在盒外或上边界上的原子。','An atom lies outside or on the upper face of a nonperiodic axis.');
+                continue;
+            }
+            const flag=atom.imageFlags?.[i]??0;
+            let shift=Math.floor(fraction[i]);
+            if(orthogonal){
+                // Compare the exported coordinates directly at a half-open face:
+                // transforming an exact upper bound can round it down to 0.999… .
+                const x=atom.position[i]/scale,lo=origin[i]/scale,hi=lo+frame.cell[i][i]/scale;
+                shift=x<lo?Math.min(-1,shift):x>=hi?Math.max(1,shift):0;
+            }
+            const effective=flag+shift;
+            if(flag< -1048576||flag>1048575||effective< -1048576||effective>1048575)
+                fail('imageRange','structure',
+                    '镜像标记在读入前或周期映射后超出 BIGBIG 范围 [-1048576, 1048575]。请检查坐标和镜像标记。',
+                    'Image flags before or after periodic remapping exceed the BIGBIG range [-1048576, 1048575]. Check coordinates and image flags.');
+            if(flag< -512||flag>511||effective< -512||effective>511)big=true;
+        }
+    }
+    if(big)warn('imageBigBig','structure',
+        '镜像标记在读入前或周期映射后超出默认 SMALLBIG 范围 [-512, 511]。请确认目标 LAMMPS 采用 BIGBIG 编译，否则标记会回绕，展开坐标将出错。',
+        'Image flags before or after periodic remapping exceed the default SMALLBIG range [-512, 511]. Use a BIGBIG build of LAMMPS to avoid wraparound and incorrect unwrapped coordinates.');
+}
+
+function prepareData(frame,c,plan,boundary,md,warn){
+    const source=frame.sourceUnits;
+    const reduced=c.units==='lj';
+    if(!frame.cell)fail('cell','structure','导出 data 需要三维模拟盒。','The data file requires a 3D simulation box.');
+    if(!reduced&&frame.units==='native'&&!['real','metal','angstrom'].includes(source))
+        fail('units','units','请先确认或换算为 Å，不能将原始坐标直接标为物理长度。','Confirm or convert native coordinates to angstrom before using physical units.');
+    if(reduced&&source!=='lj')
+        warn('reduced','units','将坐标数值直接用作约化长度，不做物理换算；请核对 σ 和质量。','Coordinates are interpreted as reduced lengths, not converted. Check sigma and masses.');
+    if(needsMassOverride(source,c.units)&&c.pair==='lj/cut/coul/cut'&&frame.atoms.some(a=>a.charge))
+        fail('chargeUnits','units','电荷没有换算，请先在源结构中换算电荷或使用原单位。','Charges have not been converted. Convert the source charges first or retain the original unit style.');
+    if(frame.pdbBonds?.length)
+        warn('pdbBonds','structure','PDB 连接关系不是力场拓扑，不会转换为 LAMMPS 键。','PDB connectivity is not a force field and is not converted to LAMMPS bonds.');
+    if(frame.atoms.some(a=>a.movable?.some(v=>!v)))
+        warn('constraints','structure','data 不携带源文件的运动约束。','Source motion constraints are not included in the data file.');
+    if(frame.lammpsBondIssue || frame.lammpsBondTypes>0&&!plan.topology || plan.topology?.removed || frame.losses?.some(x=>/\b(?:Angles|Dihedrals|Impropers|Ellipsoids|Triangles|Bodies|Lines)\b/.test(x)))
+        fail('topology','structure','含损坏或不支持的拓扑，请先检查原始 data。','The topology is incomplete or unsupported. Check the input data.');
+    if(frame.losses?.some(x=>/Coeffs/.test(x)))
+        warn('coefficients','pair','原始力场系数未保留；将使用此处的设置。','Source force-field coefficients were not retained. These settings replace them.');
+    if(plan.topology?.rows.length&&frame.atoms.every(a=>a.moleculeId==null))
+        warn('molecules','bond','未指定分子编号，导出为 0。','Molecule IDs were absent and will be written as 0.');
+    if(!plan.idsOk)warn('renumber','structure','导出将从 1 开始重排原子 ID。','Atom IDs will be renumbered from 1.');
+    if(plan.idsOk&&frame.atoms.some(a=>Number(a.id)>intMax)||frame.atoms.some(a=>Number(a.moleculeId)>intMax))
+        fail('id','structure','原子或分子编号超出常见 32 位构建范围。','Atom or molecule IDs exceed the standard 32-bit tag range.');
+    if(frame.atoms.some(a=>a.imageFlags)&&!plan.images)
+        fail('images','structure','请补齐镜像标记，或全部清除。','Complete or remove the image flags.');
+    if(plan.images&&frame.atoms.some(a=>a.imageFlags.some((v,i)=>boundary[i]!=='p'&&v)))
+        fail('imageBoundary','boundary','非周期方向的镜像标记必须为 0。','Image flags must be zero on nonperiodic axes.');
+    if(plan.topology?.labels?.some(([k,v])=>k!==1||typeof v!=='string'||!/^[A-Za-z_][\w.+-]*$/.test(v)))
+        fail('bondLabel','structure','键类型标签无效。','Invalid bond type label.');
+
+    const hasVelocity=frame.atoms.some(a=>a.velocity!=null);
+    const create=md && (c.velocity==='create'||c.velocity==='auto'&&!hasVelocity);
+    if(!create&&(hasVelocity||md)&&!plan.velocities)
+        fail('velocity','velocity','需要完整速度，或显式选择重新赋速。','Supply complete velocities or explicitly choose to create new ones.');
+    if(!create&&hasVelocity&&source&&source!==c.units)
+        fail('velocityUnits','units','速度单位与目标不符，请重新赋速或使用原单位。','Velocity units differ. Recreate velocities or use the original unit style.');
+    if(!create&&hasVelocity&&!source)
+        warn('unknownVelocityUnits','units','原始速度单位未知，请核对。','The source velocity units are unknown. Check the selected units.');
+    if(create&&hasVelocity)warn('newVelocity','velocity','已有速度不会导出，将重新赋速。','Existing velocities will be omitted and reinitialized.');
+    if(create&&frame.atoms.length<2)
+        fail('velocityAtoms','velocity','清除质心速度后至少需要两个原子。','Velocity initialization with zero net momentum requires at least two atoms.');
+    const explicit=tokens(c.masses);
+    if(explicit.length&&explicit.length!==plan.groups.length)
+        fail('massCount','masses','按类型顺序，每个类型提供一个质量。','Supply one mass per atom type in type order.');
+    if(!explicit.length&&(!plan.masses || needsMassOverride(source,c.units)))
+        fail('masses','masses','请按原子类型指定正质量，或确认质量建议。','Specify positive masses by type or confirm the mass suggestions.');
+    const masses=explicit.map(m=>positive('masses',m));
+    if(masses.length&&plan.groups.some((g,i)=>g.mass!=null&&g.mass!==masses[i]))
+        warn('massOverride','masses','输入质量将替代源质量。','The entered masses replace the source masses.');
+    const atoms=frame.atoms.map((a,i)=>({...a,mass:masses[plan.rows[i].id-1]??plan.rows[i].mass,
+        ...(create?{velocity:undefined}:{})}));
+    // applyLammpsSettings puts physical positions in angstroms in the workbench.
+    // Do not undo that scale for metal/real. An LJ source uses its native length.
+    const scale=reduced&&source==='lj'?frame.lammpsLengthScale??1:1;
+    if(!(Number.isFinite(scale)&&scale>0))fail('units','units','长度换算比例无效。','Invalid length conversion scale.');
+    const prepared={...frame,atoms,lammpsExportScale:scale,lammpsExportUnits:c.units};
+    if(plan.topology&&!plan.topology.rows.length&&!plan.topology.types)delete prepared.lammpsBonds;
+    let data;
+    try{
+        const transform=coordinateTransform(frame.cell,frame.origin??[0,0,0]);
+        checkImageRange(prepared,boundary,transform,warn);
+        data=writeLammps(prepared);
+    }catch(e){
+        if(e.issue)throw e;
+        fail('data','structure','请检查坐标、晶胞右手性、占有率和 data 格式。','Check positions, right-handed cell, occupancies and data layout.');
+    }
+    return {data,create,groups:plan.groups.map((g,i)=>({...g,mass:masses[i]??g.mass}))};
+}
+
+function potentialName(value){
+    if(typeof value!=='string'||!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,126}$/.test(value)||
+        /(?:\.|\.(?:gz|xz|bz2|zst|lzma))$/i.test(value)||
+        /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(value)||
+        /^(?:in\.workbench|in\.continue|structure\.data|checklist\.txt|log\.lammps|restart\..*|trajectory\..*)$/i.test(value))
+        fail('potential','potential','势文件名限同目录普通文件名，不得与输入或输出重名。','Use a plain potential filename in the same directory, distinct from project inputs and outputs.');
+    return value;
+}
+function forceField(c,plan,groups,warn){
+    const styles=[],coeffs=[],external=[];
+    const manyBody=!c.pair.startsWith('lj/');
+    const bonds=plan.topology?.rows??[];
+    if(bonds.length){
+        if(manyBody||c.bond!=='harmonic'||plan.topology.types!==1||bonds.some(b=>b.type!==1||b.a===b.b))
+            fail('bondModel','bond','当前有键模型仅支持一种简谐键和 LJ 对势。','Bonded models require a single harmonic bond type and an LJ pair style.');
+        styles.push('bond_style harmonic');
+        coeffs.push('bond_coeff 1 '+positive('bondK',c.bondK)+' '+positive('bondR0',c.bondR0));
+    }else if(c.bond!=='none'||plan.topology?.types){
+        fail('missingBonds','bond','简谐键要求存在对应的完整键拓扑。','A harmonic bond model requires matching bond topology.');
+    }
+    if(manyBody){
+        if(c.units!=='metal')fail('potentialUnits','units','此生成器的多体势模板使用 metal 单位。','The many-body templates in this editor require metal units.');
+        const file=potentialName(c.potential);
+        const map=tokens(c.elements);
+        if(map.length!==groups.length||map.some((symbol,i)=>{
+            const expected=normalizeElementSymbol(groups[i].symbol);
+            return normalizeElementSymbol(symbol)!==symbol || expected&&expected!==symbol;
+        }))fail('mapping','elements','按类型顺序核对势文件元素符号及数量。','Check the potential species and count in atom type order.');
+        external.push(file);
+        styles.push('pair_style '+c.pair);
+        coeffs.push('pair_coeff * * '+file+' '+map.join(' '));
+        // EAM can set masses while reading the potential; the selected data
+        // masses must win, including when the potential uses dummy masses.
+        if(c.pair==='eam/alloy')for(const g of groups)coeffs.push('mass '+g.id+' '+g.mass);
+        warn('externalPotential','potential','不包含势文件。请另备同名文件并核验单位、元素映射和质量。','Potential file not included. Supply it separately and verify units, type mapping and masses.');
+    }else{
+        if(c.pair==='lj/cut/coul/cut'){
+            if(!plan.charge)fail('charge','pair','截断库仑势要求每个原子带有电荷字段。','Truncated Coulomb requires a charge field for each atom.');
+            warn('truncatedCoulomb','pair','静电项在截断半径外为零，未求解长程静电。','Coulomb interactions are truncated; no long-range solver is used.');
+        }
+        styles.push('pair_style '+c.pair+' '+positive('cutoff',c.cutoff));
+        coeffs.push('pair_coeff * * '+positive('epsilon',c.epsilon)+' '+positive('sigma',c.sigma));
+        warn('ljModel','pair','所有类型对共用同一组 LJ 参数，仅用于模型试算，请核对单位和力场。','All type pairs use a single LJ parameter set. Check units and force field before using this model.');
+    }
+    return {manyBody,styles,coeffs,external};
+}
+
+// https://docs.lammps.org/dump.html, thermo_style.html, read_restart.html.
+// A restart does not restore output commands. Derive both scripts and the UI
+// preview from one allow-listed plan. Files below are run-time outputs, not ZIP
+// entries or a guarantee that a particular timestep will be sampled.
+function outputPlan(c,md){
+    const thermo=count('thermo',c.thermo);
+    const dump=md?count('dump',c.dump,0):0,restart=md?count('restart',c.restart,0):0;
+    const enabled=key=>option(key,c[key],[true,false]);
+    const thermoColumns=['step','temp','pe','ke','etotal','press','vol'];
+    // Restricted triclinic lengths and tilts describe the box, not |a|,|b|,|c|.
+    if(enabled('thermoCell'))thermoColumns.push('lx','ly','lz','xy','xz','yz');
+    if(enabled('thermoPressureTensor'))thermoColumns.push('pxx','pyy','pzz','pxy','pxz','pyz');
+    const dumpColumns=[],dumpFiles=[];
+    if(dump){
+        dumpColumns.push('id','type');
+        if(option('dumpCoords',c.dumpCoords,['wrapped','unwrapped'])==='unwrapped')
+            dumpColumns.push('xu','yu','zu');
+        else dumpColumns.push('x','y','z','ix','iy','iz');
+        if(enabled('dumpVelocity'))dumpColumns.push('vx','vy','vz');
+        if(enabled('dumpForce'))dumpColumns.push('fx','fy','fz');
+        dumpFiles.push('trajectory.lammpstrj');
+        if(restart)dumpFiles.push('trajectory.continue.lammpstrj');
+    }
+    const restartFiles=restart?['restart.step.*','restart.final','restart.continued']:[];
+    return {thermo,dump,restart,thermoColumns,dumpColumns,dumpFiles,restartFiles};
+}
+
+function mdBlock(c,plan,create,continuing,output){
+    const lines=[],npt=c.job==='npt',bath=npt||c.job==='nvt';
+    const t=bath||create?positive('temperature',c.temperature):null;
+    const end=bath?positive('endTemperature',c.endTemperature):null;
+    const {dump,restart,dumpFiles,dumpColumns,restartFiles}=output;
+    lines.push('timestep '+positive('dt',c.dt));
+    if(create&&!continuing){
+        const seed=count('seed',c.seed);
+        if(seed>900000000)fail('seed','seed','随机种子不能超过 900000000。','Seed cannot exceed 900000000.');
+        const sparse=plan.sparseIds;
+        lines.push('velocity all create '+t+' '+seed+' mom yes rot no dist gaussian'+(sparse?' loop geom':''));
+    }
+    // Recreate the integration fix with the same ID after read_restart.
+    // A completed temperature ramp continues at the final setpoint.
+    const fix=['fix integrate all',c.job];
+    if(bath)fix.push('temp',continuing?end:t,end,positive('tdamp',c.tdamp));
+    if(npt){
+        const pressure=number('pressure',c.pressure,{min:-1e30});
+        fix.push('iso',pressure,pressure,positive('pdamp',c.pdamp));
+    }
+    lines.push(fix.join(' '));
+    if(dump){
+        lines.push(['dump traj all custom',dump,dumpFiles[continuing?1:0],...dumpColumns].join(' '),
+            'dump_modify traj sort id');
+    }
+    if(restart)lines.push('restart '+restart+' '+restartFiles[0]);
+    lines.push('run '+count('steps',c.steps));
+    if(restart)lines.push('write_restart '+restartFiles[continuing?2:1]);
+    return lines;
+}
+
+function runBlock(c,plan,create,output,continuing=false){
+    const lines=['thermo '+output.thermo,'thermo_style custom '+output.thermoColumns.join(' ')];
+    if(c.job==='minimize'){
+        const etol=number('etol',c.etol),ftol=number('ftol',c.ftol);
+        if(!etol&&!ftol)fail('minTolerance','ftol','至少设置一个正的收敛阈值。','Set at least one positive stopping tolerance.');
+        lines.push('min_style cg','minimize '+[etol,ftol,count('maxiter',c.maxiter),count('maxeval',c.maxeval)].join(' '));
+    }else if(c.job==='run0')lines.push('run 0');
+    else lines.push(...mdBlock(c,plan,create,continuing,output));
+    return lines;
+}
+
+export function buildLammpsProject(frame,settings={}){
+    const c={...lammpsDefaults(settings.job,settings.units),...settings};
+    option('pair',c.pair,pairs);
+    option('bond',c.bond,['none','harmonic']);
+    option('velocity',c.velocity,['auto','create','keep']);
+    const warnings=[];
+    const warn=(code,field,zh,en)=>warnings.push({code,field,zh,en});
+    const plan=typePlan(frame);
+    const boundary=checkBoundary(c,frame,warn);
+    const md=['nve','nvt','npt'].includes(c.job);
+    const {data,create,groups}=prepareData(frame,c,plan,boundary,md,warn);
+    const {styles,coeffs,manyBody,external}=forceField(c,plan,groups,warn);
+    if(plan.charge&&c.pair!=='lj/cut/coul/cut'&&frame.atoms.some(a=>a.charge!==0))
+        warn('unusedCharge','pair','当前对势没有库仑项，电荷不会产生静电作用。','This pair style does not use the supplied charges for electrostatics.');
+    const {requiredPackages,minimumVersion}=checkBuild(c,plan,data,manyBody,warn);
+    const outputSchedule=outputPlan(c,md);
+    const script=['# MatHPC Workbench | LAMMPS','units '+c.units,'boundary '+boundary.join(' '),
+        'atom_style '+plan.style,...styles,'read_data structure.data',...coeffs,'',
+        ...runBlock(c,plan,create,outputSchedule),''].join('\n');
+    const files=[{name:'in.workbench',text:script},{name:'structure.data',text:data}];
+    if(outputSchedule.restart){
+        // read_restart restores LJ and harmonic coefficients, but file-based
+        // many-body interactions must be read from the potential again.
+        const continuation=['# Continue a completed in.workbench run','read_restart '+outputSchedule.restartFiles[1],
+            ...(manyBody?[...styles,...coeffs]:[]),'',...runBlock(c,plan,false,outputSchedule,true),''].join('\n');
+        files.push({name:'in.continue',text:continuation});
+    }
+    const notes=['MatHPC Workbench | LAMMPS',
+        'Run in a clean working directory: lmp -in in.workbench',
+        'Units: '+c.units+' | atom_style: '+plan.style+' | pair_style: '+c.pair,
+        'Release (user input): '+(String(c.version).trim()||'unverified'),
+        ...(minimumVersion?['Minimum release for this data layout: '+minimumVersion]:[]),
+        'Required optional packages: '+(requiredPackages.join(', ')||'none'),
+        'External files (not bundled): '+(external.join(', ')||'none'),
+        'Check lmp -help on the target. No run, plugin loading or potential verification was performed.',
+        ...(files.length===3?['Optional next segment: use the same LAMMPS build, restart.final and lmp -in in.continue.',
+            'The restart binary is produced by the first run, not included. Temperature ramps hold their final target.']:[]),
+        '',...warnings.map(w=>w.en),'','Type | Element | Mass',...groups.map(g=>[g.id,normalizeElementSymbol(g.symbol)??'?',g.mass].join(' | ')),''];
+    files.push({name:'CHECKLIST.txt',text:notes.join('\n')});
+    return {files,script,data,groups,style:plan.style,requiredPackages,minimumVersion,external,warnings,outputSchedule};
+}

@@ -129,6 +129,7 @@ body.term-fs main{margin-left:0;padding:0}
 <link rel="stylesheet" href="structure/workflows.css">
 <link rel="stylesheet" href="structure/evolution.css">
 <link rel="stylesheet" href="structure/materials.css">
+<link rel="stylesheet" href="structure/input-assistant.css">
 <link rel="stylesheet" href="structure/spectra.css">
 <link rel="stylesheet" href="structure/analysis-groups.css">
 <link rel="stylesheet" href="interface/refinement.css">
@@ -2301,11 +2302,14 @@ async function saveLocalDat(name,text) {
     }
     return downloadStructureBlob(name,new Blob([text],{type:'text/plain;charset=utf-8'}));
 }
-async function saveStructureZip(name,zip,kind) {
+async function saveStructureZip(name,zip,kind,active=()=>true) {
+    if(!active())return {cancelled:true};
     const isBlob=zip instanceof Blob;
     if ((isBlob ? zip.size : zip.byteLength)>64*1024*1024) throw Error(kind==='doping' ? '掺杂 ZIP 过大，请减少方案数量后重新生成。' : 'ZIP 超过 64 MiB。');
     if (!window.rdtNative?.saveCp2kArchive) return downloadStructureBlob(name,isBlob ? zip : new Blob([zip],{type:'application/zip'}));
-    const result=await window.rdtNative.saveCp2kArchive(name,isBlob ? await zip.arrayBuffer() : zip,kind);
+    const bytes=isBlob ? await zip.arrayBuffer() : zip;
+    if(!active())return {cancelled:true};
+    const result=await window.rdtNative.saveCp2kArchive(name,bytes,kind);
     if (result?.error) throw Error(result.error);
     return result;
 }
@@ -3402,7 +3406,7 @@ async function openCp2kOutput(server,path,focus) {
         const [{mountCp2kOutput},{makeRemoteRangeReader}]=await Promise.all([
             import('/structure/cp2k-output-view.mjs'),import('/structure/input-reader.mjs')]);
         if (signal.aborted) return;
-        async function read(file,format,forceUnit,progress,indexing) {
+        async function read(file,format,forceUnit,progress,indexing,velocityUnit='unknown') {
             const scope={server,path:file,cp2kLive:true};
             let parser,current,staged,closed=false;
             function cleanup() {
@@ -3413,7 +3417,7 @@ async function openCp2kOutput(server,path,focus) {
                 releaseScientificSource(staged?.owner.sourceToken);
                 current=staged=undefined;
             }
-            const item={key:String(++serial),name:basename(file),path:file,format,forceUnit,close:cleanup,
+            const item={key:String(++serial),name:basename(file),path:file,format,forceUnit,velocityUnit,close:cleanup,
                 readRecord:(offset,length)=>current.read(offset,length),
                 request:(...args)=>parser?.request(...args) ?? Promise.reject(Error('数据源已关闭。'))};
             async function update() {
@@ -3426,7 +3430,7 @@ async function openCp2kOutput(server,path,focus) {
                 const owner={sourceToken:snapshot.source};
                 staged={owner,read:makeRemoteRangeReader(rpc,scope,snapshot,owner,signal,{allowGrowth:true})};
                 try {
-                    const {data,mode,signature,caseSignature}=await parser.request('open',{size:snapshot.size,mtime:snapshot.mtime,format,forceUnit,report:Boolean(indexing)});
+                    const {data,mode,signature,caseSignature}=await parser.request('open',{size:snapshot.size,mtime:snapshot.mtime,format,forceUnit,velocityUnit,report:Boolean(indexing)});
                     releaseScientificSource(current?.owner.sourceToken);
                     current=staged;staged=undefined;
                     item.data=data;item.version={size:snapshot.size,mtime:snapshot.mtime,signature,caseSignature};item.mode=mode;
@@ -4086,9 +4090,19 @@ async function openGeneratedStructure({frame,source:origin},active=()=>true){
         return parser.request('symmetry',{frame:current,tolerance});
     };
     session.stop=()=>parser?.stop();
-    const saveZip=(name,bytes,kind)=>structureSession===session ? saveStructureZip(name,bytes,kind) : {cancelled:true};
+    const activeArchive=()=>structureSession===session && page==='structure' && !session.abort.signal.aborted;
+    const saveZip=(name,bytes,kind)=>saveStructureZip(name,bytes,kind,activeArchive);
+    // An unsaved frame is not a calculation folder. Expose only local ZIP
+    // export; do not supply a server, RPC, companion reads or remote preflight.
+    const archive=async(name,files,kind)=>{
+        if(!activeArchive() || !['cp2k','vasp','lammps'].includes(kind))return {cancelled:true};
+        const {batchArchive}=await import('/structure/batch.mjs');
+        if(!activeArchive())return {cancelled:true};
+        return saveZip(name,batchArchive(files),kind);
+    };
     try{
-        session.unmount=mountWorkbench(host,{path:p,source:{format:'poscar',count:1,trajectory:false,getFrame,identifySymmetry,units:'angstrom'},
+        session.unmount=mountWorkbench(host,{path:p,source:{format:'poscar',count:1,trajectory:false,getFrame,identifySymmetry,units:'angstrom',
+            researchApi:{archive}},cp2k:{saveArchive:(name,files)=>archive(name,files,'cp2k')},
             offline:true,initialDraft:true,onClose:leaveStructure,onRestoreStructure:structureRecoveryAction(session),onInspectStructure:structureInspectionAction(session),
             onExport:async (data,generatedFrame)=>{
                 if(data.destination!=='local')return {cancelled:true};

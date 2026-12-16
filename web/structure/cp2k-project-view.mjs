@@ -7,6 +7,7 @@ import {cp2kChangeHunks,cp2kParameterTargets,cp2kProjectChanges,cp2kSectionCapti
 import {decimalFormatter} from './precision.mjs';
 import {mountViewport} from './visual/viewport.mjs';
 import {cp2kProjectParameterGuide} from './cp2k-parameter-guide.mjs';
+import {mountCp2kLessons,cp2kLessonForSpec} from './cp2k-lessons.mjs';
 
 const parameterTips={
   PROJECT_NAME:'用于命名计算日志、轨迹、重启文件和波函数。',
@@ -100,10 +101,11 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
   const checkPane=el('section','','cp2k-project-pane');
   const checkSummary=el('div','','cp2k-project-actions'), diagnostics=el('div','','cp2k-project-changes');
   const library=el('section','','cp2k-project-pane');
+  const teaching=el('section','','cp2k-project-pane');
   const panes=[{name:'参数树',pane:parameter},{name:'原文',pane:raw},
     ...(structure ? [{name:'结构同步',pane:geometry}] : []),{name:'改动预览',pane:review},
     {name:'片段库',pane:library},
-    ...(check ? [{name:'预检',pane:checkPane}] : [])];
+    ...(check ? [{name:'预检',pane:checkPane}] : []),{name:'参数教学',pane:teaching}];
   const tabs=mountPaneTabs(content,'CP2K 项目编辑方式',panes);
   content.append(...panes.map(tab=>tab.pane));
   const status=el('p','','cp2k-builder-status');status.setAttribute('role','status');
@@ -145,7 +147,13 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
   const placeholder=el('p','','cp2k-builder-subtle');
   const manualLink=Object.assign(el('a','9.1 手册'),{target:'_blank',rel:'noopener noreferrer'});
   const linkLine=el('div','','cp2k-project-keyword-head');
-  const keyTitle=el('strong');linkLine.append(keyTitle,manualLink);
+  const keyTitle=el('strong');
+  const lessonLink=button('查看案例',()=>lessons.show(cp2kLessonForSpec(currentSpec)));
+  const links=el('div','','cp2k-project-actions');
+  links.append(lessonLink,manualLink);
+  linkLine.append(keyTitle,links);
+  const lessons=mountCp2kLessons({dialog,pane:teaching,tabs,link:lessonLink});
+  lessons.tip(keyTitle,()=>cp2kLessonForSpec(currentSpec));
   const write=button('暂存参数改动',()=>void writeKeyword(),'primary');
   const gotoRaw=button('编辑该区块原文',()=>pickSectionText(target.value));
   const controls=el('div','','cp2k-project-field-row');
@@ -344,6 +352,7 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
     if (currentSpec) {
       const spec=currentSpec;
       keyTitle.textContent=spec.name;
+      lessonLink.hidden=!cp2kLessonForSpec(spec);
       manualLink.href=guideUrl(spec.path);
       example.textContent=parameterTip(spec) || '在此区块中配置 '+spec.name+'。';
       example.title=[spec.kind,spec.unit,spec.defaultValue].filter(Boolean).join(' · ');

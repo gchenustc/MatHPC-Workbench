@@ -88,6 +88,14 @@ module.exports=async({exec,wait,seen,no,fit,lang,click,open,sid,assert,fs,demo,p
         assert.deepEqual(await exec(()=>skimQA.reads.at(-1)),['/skim/OUTCAR','end',null]);
         assert.equal(await exec(()=>skimQA.full.length),1);
         await lang('zh');assert.match(await meta(),/轻读 · 末尾.*刷新/);
+        // User-initiated scrolling is still saved; only passive layout and
+        // tail updates are excluded from bookmark persistence.
+        await exec(()=>{
+            const reader=document.querySelector('#reader');
+            reader.dispatchEvent(new WheelEvent('wheel',{deltaY:-250}));
+            reader.scrollTop=120;
+        });
+        await wait('manual read position persisted','skimQA.writes.some(p=>p.path==="/skim/OUTCAR"&&p.offset===2031616&&p.scroll===120)');
         await click('#analysisBtn');await wait('explicit OUTCAR analysis','skimQA.full.length===2');
         assert.deepEqual(await exec(()=>skimQA.full),[['/skim/log.lammps','lammps-output'],['/skim/OUTCAR','vasp-output']]);
         console.log('PASS synthetic remote 2 MiB: bounded tail, exact byte range, bookmark, refresh clock, explicit analysis and bilingual layout');

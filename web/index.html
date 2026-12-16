@@ -4513,13 +4513,19 @@ function renderReader() {
     showRead(r.restoreScroll===undefined);
     if(r.restoreScroll!==undefined)$('#reader').scrollTop=r.restoreScroll;
     const reader = $('#reader');
-    const initialTop=reader.scrollTop;
+    // Reflow (including a language/width change) can move scrollTop even
+    // before the first follow tick. Only replace a pending saved position
+    // after the user has actually tried to scroll this preview.
+    let scrollIntent;
+    const intent=()=>{if(readState?.resume&&!follow)scrollIntent=readState;};
+    for(const event of ['wheel','touchmove','pointerdown'])
+        reader.addEventListener(event,intent,{passive:true});
+    reader.addEventListener('keydown',event=>{
+        if(['ArrowDown','ArrowUp','PageDown','PageUp','Home','End',' '].includes(event.key))intent();
+    });
     reader.addEventListener('scroll', () => {
         if (!reader.isConnected || !readState || readState.newOnly) return;
-        // Initial layout, reflow and automatic tail scrolling are not an
-        // instruction to overwrite the user's saved reading position.
-        if (readState.resume && (follow || (readState===r && reader.scrollTop===initialTop) ||
-            reader.scrollHeight-reader.clientHeight-reader.scrollTop<=1)) return;
+        if (readState.resume && (follow || scrollIntent!==readState)) return;
         clearTimeout(window.positionTimer);
         const pos = {server:serverId, path:readState.path, offset:readState.pageOffset ?? readState.offset, scroll:reader.scrollTop};
         window.positionTimer = setTimeout(() => rpc('position', pos).catch(() => {}), 600);

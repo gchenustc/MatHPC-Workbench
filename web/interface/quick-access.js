@@ -72,11 +72,21 @@
             ['#logs .rdt-case-open','cube','打开算例主页','Open case','浏览该算例的文件','Browse this case','case 主页'],
             ['#localFiles','fileAdd','选择本地文件','Choose files','结构、输出、图包或数值表','Structure, output, plot package or data table','local plot .mathpc.zip'],
             ['#localFolder','folderOpen','选择算例目录','Choose a folder','同时读取配套文件','Open associated files together','folder 关联'],
+            ['#localNewStructure,#homeNewStructure','cube','新建结构','New structure','从空白晶胞或模板开始','Start with a unit cell or template','晶体 晶胞 crystal create structure'],
+            ['#localOpenStructureFiles','fileAdd','打开结构','Open structure','选择结构文件或轨迹','Choose a structure or trajectory','POSCAR CIF XYZ trajectory 打开轨迹'],
+            ['#localOpenOutput','pulse','打开输出','Open output','分析本地计算输出','Analyze local calculation output','VASP CP2K LAMMPS 日志'],
+            ['#localCompareCases','compare','选择目录汇总算例','Compare cases in a folder','选择包含多个算例的目录','Choose a folder of cases','多算例汇总 compare cases'],
+            ['#localEditInput','fileAdd','编辑 CP2K 输入','Edit CP2K input','选择本地输入文件','Choose an input file','INP INC RESTART'],
+            ['#localImportTable','chart','导入数据表','Import data table','选择数值表绘图','Plot a numeric table','DAT CSV TSV TXT'],
+            ['#localOpenPlot','folderOpen','打开图包','Open plot package','继续编辑已有图包','Edit a saved plot','mathpc.zip'],
             ['#localVaspNeb','layers','VASP NEB 初始路径','VASP initial NEB path','从两个端点预览初始路径','Preview an initial path between endpoints','NEB elastic band images 构建 初态 末态 插值'],
             ['#localVaspThermal','pulse','VASP 热修正','VASP thermal corrections','查看振动热修正','Review vibrational thermal corrections','VASP thermal 振动 自由能 热力学 entropy ZPE'],
             ['#localHandoffAudit','shield','验收交接 ZIP','Check handoff ZIP','在本机核验交接包','Verify a handoff archive locally','audit verify check ZIP 验收 校验 归档'],
             ['#localReactionFreeEnergy','chart','自定义反应自由能图','Custom reaction free-energy diagram','自定义反应态、逐步 ΔG 和可选电位修正','Enter custom states and step energies, with optional CHE correction','CO2RR CHE Gibbs RHE 自由能'],
-            ['#localStructureTools','cube','结构与轨迹','Structures and trajectories','新建结构，或打开已有文件','Create a structure or open an existing file','新建 打开 晶胞 晶体 VESTA create structure template trajectory'],
+            ['#localStructureTools','cube','结构与轨迹','Structures and trajectories','新建结构，或打开已有文件','Create a structure or open an existing file','VESTA trajectory'],
+            ['#localResultsTools','pulse','计算结果','Calculation results','查看全部结果工具','Browse result tools','outputs'],
+            ['#localInputsTools','folderOpen','输入与配套文件','Inputs and supporting files','查看输入和交接工具','Browse input and handoff tools','inputs'],
+            ['#localPlotsTools','chart','科研绘图','Plot studio','查看绘图工具','Browse plotting tools','plotting'],
             ['#localArtifactHandoff','folderOpen','算例产物交接','Calculation file handoff','检查来源和结构后另存 ZIP','Check source and structure before saving a ZIP','产物 交接 CONTCAR CHGCAR POSCAR DOS'],
             ['#localTrajectoryStitch','layers','多段轨迹拼接','Stitch trajectories','预览接缝，保留原文件','Preview seams without touching source files','trajectory merge stitch 拼接'],
             ['#allFav','star','全部收藏','All favorites','查看已收藏的远程位置','View saved remote locations','常用目录 收藏'],
@@ -85,8 +95,17 @@
             ['#uiScale','sliders','界面缩放','Interface scale','调整界面大小','Change display scale','dpi 缩放'],
             ['#searchText','search','文内查找','Find in file','定位到文本搜索框','Focus text search','查找']
         ];
-        const available=node=>node?.isConnected && !node.disabled && !node.closest('[inert],[hidden]') &&
+        const visible=node=>node?.isConnected && !node.disabled && !node.closest('[inert],[hidden]') &&
             getComputedStyle(node).visibility==='visible' && node.getClientRects().length;
+        // A closed category is searchable only while its visible launcher is
+        // still in the active workspace. Recheck the same nodes on execution.
+        const available=node=>{
+            const hub=node?.closest('dialog.local-hub');
+            if(!hub)return visible(node);
+            const launcher=hub.parentElement?.querySelector(':scope > .local-launch');
+            return node.matches('button.local-hub-action:enabled') && !node.closest('[inert],[hidden]') &&
+                !hub.open && visible(launcher) && launcher.getAttribute('aria-controls')===hub.id;
+        };
         for(const [selector,...args] of selectors){
             const node=document.getElementById('app')?.querySelector(selector);
             if(!available(node))continue;

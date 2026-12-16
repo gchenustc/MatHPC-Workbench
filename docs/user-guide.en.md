@@ -8,18 +8,18 @@ Use the language button at the top of Overview or go to **Settings → Appearanc
 
 <a name="workbench-256"></a>
 
-## Finding your way around 2.6.1
+## Finding your way around 2.6.2
 
-This guide covers **MatHPC Workbench 2.6.1**. The [Local workspace](#offline) now groups commands in four task cards. [Installation and updates](#upgrade) lists the published 2.6.0 packages and checksums.
+This guide covers **MatHPC Workbench 2.6.2**. See [Local workspace](#offline) for the four tool categories and eight shortcuts, or [Installation and updates](#upgrade) for downloads and checksums.
 
 | Task | Start here |
 | --- | --- |
-| Open files or create a structure | [Features → Open structures and trajectories](#features-240). To include companion files, use [Local → Choose case folder](#offline). |
+| Create a cell or open a structure | Choose **New structure** in Overview or **Open structure** in [Local](#offline). Use **Choose case folder** for companion files. |
 | Find tools, switch tasks or export several frames | [Five workbench tabs](#open-structure). In a narrow window, use `Ctrl+K` to reach an [analysis tool](#analysis-route). |
 | Check settings across languages or window sizes | [Slabs and vacuum](#modeling) · [Model recipes](#model-recipes) · [Phonon sources](#phonon-source) · [Powder XRD](#xrd-modes) |
 | Investigate an unexpected result or color | [Undo and selection](#edit) · [Vacuum reference](#vacuum) · [Reference checks and limitations](#checks-256) |
 
-![First launch with local files, case folders and server setup](images/231-welcome-en.png)
+![First launch with New structure, four local categories and server setup](images/231-welcome-en.png)
 
 <a name="changes-260"></a>
 <a name="local-workflow-8"></a>
@@ -91,7 +91,7 @@ Start tasks 1–5 in the structure workbench. Tasks 2 and 3 require local export
 | 7. [Track a solvent shell](#events) | In an original trajectory, open **Analysis → Trajectory → Solvent-shell exchange and residence**. Specify the center, neighbors, entry and exit radii, clock and minimum dwell. Choose **Analyze solvent shell**, then review or export DAT per segment. |
 | 8. [Keep cases and results across servers](#cases) | Create a project under **Overview → Research cases → Project library**. Filter and check rows in remote **Case summary**, select a metric and open **Project library** to review and freeze it. Later, use **Reread and compare** to check for changes. |
 | 9. [Identify duplicate inputs before submission](#batch) | Review **VASP duplicate check** in a batch or [dependency workflow](#workflow-jobs) submission preview. To include a prior case, enter its absolute folder on the same server and choose **Compare read-only**. |
-| 10. [Check a handoff](#handoff-240) and [verify the running version](#desktop) | Use **Local → Check handoff ZIP** to review an original bundle. Ask the sender about missing, changed or unverified files. In **Settings → About**, check the local running version to compare desktop, page, backend and standard shortcut evidence. |
+| 10. [Check a handoff](#handoff-240) and [verify the running version](#desktop) | Use **Local → Inputs and supporting files → Check handoff ZIP** to review an original bundle. Ask the sender about missing, changed or unverified files. In **Settings → About**, check the local running version to compare desktop, page, backend and standard shortcut evidence. |
 
 <a name="upgrade"></a>
 
@@ -99,17 +99,17 @@ Start tasks 1–5 in the structure workbench. Tasks 2 and 3 require local export
 
 [Ten workflows](#workflows-250) · [Check for updates in the app](#updates-240) · [What changed](../CHANGELOG.md#257--2026-12-15)
 
-Download the Windows package and matching `.sha256` file from the [2.6.0 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.6.0). A source archive is not an installer.
+Download the Windows package and matching `.sha256` file from the [2.6.2 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.6.2). A source archive is not an installer.
 
 | Choose | Requirements | Start and remove |
 | --- | --- | --- |
-| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/MatHPC-Workbench-2.6.0-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/MatHPC-Workbench-2.6.0-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
-| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/MatHPC-Workbench-2.6.0-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/MatHPC-Workbench-2.6.0-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
+| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
+| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
 
-**Verify the download.** Place the package and its matching `.sha256` side by side. In PowerShell, open that folder and run the commands below. For the portable package use `MatHPC-Workbench-2.6.0-Windows-x64.zip` on line 1. A result of `True` means that the bytes match the published checksum. Stop if they differ. The installer has no Authenticode signature.
+**Verify the download.** Place the package and its matching `.sha256` side by side. In PowerShell, open that folder and run the commands below. For the portable package use `MatHPC-Workbench-2.6.2-Windows-x64.zip` on line 1. A result of `True` means that the bytes match the published checksum. Stop if they differ. The installer has no Authenticode signature.
 
 ```powershell
-$file = 'MatHPC-Workbench-2.6.0-Windows-x64-Setup.exe'
+$file = 'MatHPC-Workbench-2.6.2-Windows-x64-Setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
@@ -191,7 +191,7 @@ $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
 
 ### 1.1 Overview and shortcuts
 
-1. On first launch, use **Quick start** to open files, choose a case folder or set up a server. Drag the sample crystal to rotate it. Double-click to reset. You can also Tab to the model and use the arrow keys and Home. The demo does not read your structure files.
+1. On first launch, use **Quick start** to open any of the four local tool categories. **All features** opens the searchable catalog. **Manage servers** leads to settings. Drag the sample crystal to rotate it. Double-click to reset. You can also Tab to the model and use the arrow keys and Home. The demo does not read your structure files.
 2. Each collapsed group previews up to two entries. Cards on the same row line up, and long names and paths fit on one line. Hover to read the full text.
 3. Select **Expand** to show more entries and see favorite-folder notes, status, and log shortcuts. Scroll inside the card when the list is long.
 4. Select an entry to reopen it.
@@ -454,18 +454,34 @@ While a cancellation request is pending, the active row shows **Canceling…**. 
 
 ### 1.11 Open files or a case folder offline
 
-**Start with a task.** In **Local**, select the top of a card to open the main task. The buttons below open related tools directly. Hover over a button to see what it does.
+**Choose an action.** Each card in **Local** has two shortcuts. Select the heading or arrow for the full tool list. Hover over a shortcut for a description. On first launch, **Quick start** in Overview opens the same four categories.
 
-| Task card | Select the top of the card | Related tools |
+| Card | Shortcuts | Also available from the heading |
 |---|---|---|
-| Structures and trajectories | [Create a unit cell or open a structure or trajectory](#new-structure) | [Stitch trajectories](#handoff-240), [VASP initial NEB path](#vasp-prep) |
-| Calculation results | Choose OUTCAR, CP2K output or a LAMMPS log | [VASP thermal corrections](#vasp-prep) |
-| Inputs and supporting files | Open a case folder to read inputs, coordinates and restart files together | [Calculation file handoff, Check handoff ZIP](#handoff-240) |
-| Plot studio | Choose a DAT, CSV, TSV or TXT table or a `.mathpc.zip` plot package | [Custom reaction free-energy diagram](#surface-energy-240) |
+| Structures and trajectories | [New structure](#new-structure), Open structure | [Stitch trajectories](#handoff-240), [VASP initial NEB path](#vasp-prep) |
+| Calculation results | Open output, [Case summary](#case-summary) | [VASP thermal corrections](#vasp-prep) |
+| Inputs and supporting files | Edit CP2K input, Open case folder | [Calculation file handoff, Check handoff ZIP](#handoff-240) |
+| Plot studio | Import data table, Open plot package | [Custom reaction free-energy diagram](#surface-energy-240) |
 
-![Four task cards and their related tools in Local](images/239-local-start-en.png)
+![Four cards and eight shortcuts in Local](images/239-local-start-en.png)
 
-**After selecting files.** A compact toolbar above the file list keeps **Structures and trajectories** and the six related tools in the same order and colors as the cards. The buttons wrap in a narrow window. Press `Ctrl+K` in **Local** to find a tool. Select **Close workspace** to return to the four cards.
+**Create a cell or view a trajectory.** Select **New structure** in Overview or Local to enter a unit cell. Select **Open structure** and choose a single XDATCAR to inspect its frames. To join LAMMPS dumps, select **Structures and trajectories → Stitch trajectories** and review each seam before saving a copy.
+
+![Create, open, stitch and NEB actions under Structures and trajectories](images/v262-structure-tools-en.png)
+
+**Read output or compare cases.** Select **Open output** and choose one OUTCAR. For an unfamiliar log name the app checks the opening lines. If you see a text preview, close it and choose the appropriate analyzer beside the file. To compare directories, select **Case summary**, choose their common parent and check the quantities and units in each row.
+
+![Output, comparisons and thermal corrections under Calculation results](images/v262-results-tools-en.png)
+
+**Edit an input or verify a handoff.** Select **Edit CP2K input** and choose one `silicon.inp` to open the editor. For separate coordinates, restarts or included files, use **Open case folder** first, then choose the editor beside the input. To verify an archive, select **Inputs and supporting files → Check handoff ZIP** and choose the original bundle.
+
+![Editing, folders and handoff tools under Inputs and supporting files](images/v262-inputs-tools-en.png)
+
+**Plot data or reopen a figure.** Select **Import data table** and choose a DAT, CSV, TSV or TXT file. Put X in the first column followed by Y columns, with an optional header row. Use **Open plot package** with a workbench `.mathpc.zip` to restore curves and styling. Use the handoff tools for handoff archives.
+
+![Table import, plot packages and reaction paths under Plot studio](images/v262-plots-tools-en.png)
+
+**After selection.** A single matching file opens directly. For multiple files, incomplete listings or a mismatch, check the list and select how to open each file. The same four category buttons remain above the list and wrap on narrow screens. Press `Esc` to leave a category or `Ctrl+K` to find a tool. Select **Close workspace** to return to the four cards.
 
 ![Compact tools, folder filters and the file list in a narrow window with a synthetic case](images/v256-local-en.png)
 
@@ -2215,7 +2231,9 @@ Selecting the current category again does not close expanded tool details. Switc
 2. If the button opens a picker or a parent page, follow the prerequisites to select a structure, case folder or job. Clear the category or press Esc in the search field to reset an empty search.
 3. In the structure workbench, hover over a heading or field label for help. Move away to dismiss it, or focus with Tab and dismiss with Esc. Warnings that affect the result, input errors and current status stay visible.
 
-**Create or open?** Choose **Open structures and trajectories** to decide whether to create a structure or open existing files. It no longer launches a file picker immediately. In a window about 390 pixels wide, the search icon leaves room for the text you type.
+**Find a local category.** Under **Essentials**, choose **Structures and trajectories**, **Calculation results**, **Inputs and supporting files** or **Plot studio**. The category opens in Local. Choose a command there, or press Esc to return to your file list.
+
+![Features with all four Local categories in Essentials](images/v262-features-en.png)
 
 **Using `Ctrl+K` in the main window.** Type a query, highlight a command with the arrow keys or mouse, then press Enter or click it. If you highlight **VASP thermal corrections**, late catalog results will not move the selection to NEB. Editing the query resets the selection. Without an explicit choice, the first result may change. An old search result cannot run a command that has become hidden or unavailable. If another window changes the language, the open results update in place and retain the query, selection and keyboard focus.
 
@@ -2223,7 +2241,7 @@ Selecting the current category again does not close expanded tool details. Switc
 
 ### 15.2 Create a cell or import from COD
 
-1. Choose **Local → Structures and trajectories**. For an existing POSCAR, CIF, PDB, XYZ, XDATCAR or LAMMPS trajectory, select **Open files**. One file opens directly. For several, choose from the file list. Retry there or inspect the text if a format is not recognized.
+1. Choose **Local → Structures and trajectories**. For an existing POSCAR, CIF, PDB, XYZ, XDATCAR or LAMMPS trajectory, select **Open structure**. One file opens directly. For several, choose from the file list. Retry there or inspect the text if a format is not recognized.
 2. Choose **New structure → Template → Cu · FCC**. Keep the default lattice constant of 3.615 Å. Space group 225 expands one independent Cu site at the origin. Select **Refresh preview** and check for **four Cu atoms** in the conventional cell. Select **Open in workbench** for an unsaved editable copy. Save a CIF or POSCAR first if you want to keep the original cell.
    Use **Analysis → Space group and standard cell** on this copy. In the desktop app, after a successful local export of the current frame as a single structure file (e.g. POSCAR or extended XYZ), you can close that unchanged copy without a prompt. Exporting a standardized cell, canceling the save or editing the structure during export does not mark the current frame as saved.
    For an unsaved new structure in the main window, including one imported from COD, **Close workbench** asks for confirmation. Choose **Cancel** to keep editing. Discarding closes without saving. In the desktop app, × hides the main window when **Minimize to tray when closing** is on. With it off, × asks before discarding an unsaved new structure, as does **Quit MatHPC Workbench** from the tray. The default is to cancel.
@@ -2287,8 +2305,8 @@ Experimental input without a header, or with a 2θ header that omits the unit, i
 ### 15.6 Check atom pairs, an initial NEB path and thermal corrections
 
 1. For independently saved or reordered structures, use element and distance matching in [structure comparison](#compare). Check periodic axes, the maximum distance and all unmatched or ambiguous rows. A unique mutual nearest neighbor indicates a geometric correspondence, not the identity of a diffusing atom.
-2. In **Local → VASP initial NEB path**, choose the two endpoint POSCARs. Review the cell, species counts, constraints and atom pairs. Inspect each linearly interpolated image for incorrect boundary crossings and close contacts before saving the initial path ZIP. It contains neither an optimized path nor a barrier.
-3. In **Local → VASP thermal corrections**, load a set of OUTCAR frequencies or paste wavenumbers (cm⁻¹). Choose a harmonic adsorbate, linear ideal gas or nonlinear ideal gas. Check temperature, mode count, imaginary modes and low-frequency treatment. The total correction includes ZPE. Do not add ZPE twice.
+2. In **Local → Structures and trajectories → VASP initial NEB path**, choose the two endpoint POSCARs. Review the cell, species counts, constraints and atom pairs. Inspect each linearly interpolated image for incorrect boundary crossings and close contacts before saving the initial path ZIP. It contains neither an optimized path nor a barrier.
+3. In **Local → Calculation results → VASP thermal corrections**, load a set of OUTCAR frequencies or paste wavenumbers (cm⁻¹). Choose a harmonic adsorbate, linear ideal gas or nonlinear ideal gas. Check temperature, mode count, imaginary modes and low-frequency treatment. The total correction includes ZPE. Do not add ZPE twice.
 
 <a name="surface-energy-240"></a>
 
@@ -2296,10 +2314,10 @@ Experimental input without a header, or with a 2θ header that omits the unit, i
 
 1. Scan the parent folder in [Case summary](#case-summary). Review units, comparable groups, convergence and termination. Only checked rows in the current filter reach the analysis. Clear filters if a row is missing.
 2. For **Adsorption energies**, select at least three VASP records: the clean slab, one isolated CO or CHO molecule and an adsorbed system. Use E(σ→0), energy without entropy or TOTEN consistently. The energy per molecule is `(E_adsorbed − E_slab − n × E_gas) / n`. Compare ranks only within a group with the same substrate and molecule count n. Site names are annotations. Review the relaxed structures before exporting DAT.
-3. Open **Custom reaction free-energy diagram** from **Local** or **Case summary**, then select **CO₂RR template**. Choose the endpoint (stop at `*CO`, release CO or continue to `*CHO`), water reference, temperature, pH and RHE/SHE scale. Include a separate `*CO₂` step if appropriate. Use whole-cell energies for surface states and single-molecule energies for references. Case links supply electronic energies only.
+3. Open **Custom reaction free-energy diagram** from **Local → Plot studio** or **Case summary**, then select **CO₂RR template**. Choose the endpoint (stop at `*CO`, release CO or continue to `*CHO`), water reference, temperature, pH and RHE/SHE scale. Include a separate `*CO₂` step if appropriate. Use whole-cell energies for surface states and single-molecule energies for references. Case links supply electronic energies only.
 4. Check ZPE, thermal enthalpy increments, entropy units and other corrections. A blank is missing. Enter 0 only for a deliberately omitted contribution. Do not combine itemized corrections with their total or add a second pH term on the RHE scale. Review and export SVG and DAT. The diagram shows thermodynamic steps under the stated references, not kinetic barriers.
 
-**Draw your own path.** Open **Local → Custom reaction free-energy diagram** (also in **Case summary**). Name the initial and final states, add any intermediates, and use ↑ / ↓ to set the order. Choose **Free energy per state** or **ΔG from previous state**. For example, `0, 0.30, −0.20` eV as state energies gives the same diagram as step energies `0.30, −0.50` eV. In step mode the first state is fixed at zero. Recheck the energies after moving or removing states, confirm the inputs, and export DAT or SVG. Blank values are not zero. The curves connect known states; they do not show activation barriers.
+**Draw your own path.** Open **Local → Plot studio → Custom reaction free-energy diagram** (also in **Case summary**). Name the initial and final states, add any intermediates, and use ↑ / ↓ to set the order. Choose **Free energy per state** or **ΔG from previous state**. For example, `0, 0.30, −0.20` eV as state energies gives the same diagram as step energies `0.30, −0.50` eV. In step mode the first state is fixed at zero. Recheck the energies after moving or removing states, confirm the inputs, and export DAT or SVG. Blank values are not zero. The curves connect known states; they do not show activation barriers.
 
 **Optional CHE correction.** Enable this only for base energies referenced to H₂ and 0 V vs RHE, and for matched proton–electron pairs. Enter positive values for pairs consumed, negative for pairs released and zero for chemical steps. Set the potential and reference scale. The program applies the signed voltage term; it does not balance reactions, compute solvation, or add a correction you already applied. Select **CO₂RR template** to use the original Cu CO₂RR workflow, including supported VASP energy links from Case summary.
 
@@ -2316,9 +2334,9 @@ Experimental input without a header, or with a 2θ header that omits the unit, i
 
 ### 15.9 Stitch resumed trajectories and choose what to hand off
 
-- **Trajectory:** In **Local → Stitch trajectories**, add 2–16 UTF-8 LAMMPS text dumps in time order, up to 16 MiB combined. Require unique positive integer IDs, matching column names and order, and consistent boundary flags. Choose **Check & preview**. Review retained frames, duplicates and gaps at each seam. Only verified continuous overlaps are removed. Steps are not shifted and missing frames are not interpolated. Check units and stride before saving a new trajectory or JSON report.
+- **Trajectory:** In **Local → Structures and trajectories → Stitch trajectories**, add 2–16 UTF-8 LAMMPS text dumps in time order, up to 16 MiB combined. Require unique positive integer IDs, matching column names and order, and consistent boundary flags. Choose **Check & preview**. Review retained frames, duplicates and gaps at each seam. Only verified continuous overlaps are removed. Steps are not shifted and missing frames are not interpolated. Check units and stride before saving a new trajectory or JSON report.
 - **Summaries only:** In **Case timeline → Research handoff**, read runs first to include final records. Review the file categories and summaries, then save a local ZIP. Raw calculation files are not included.
-- **Calculation files for the next stage:** In **Local → Calculation file handoff**, choose CONTCAR → static POSCAR or SCF CHGCAR → DOS. The latter requires the target POSCAR. Check species order, size and SHA-256 before saving a local ZIP. This does not modify originals or submit a job. Inspect files and case names before sharing. On the receiving computer, use **Check handoff ZIP** on an original, uncompressed Workbench artifact or research handoff bundle (up to 64 MiB and 128 entries). It works offline without extracting, executing or uploading contents. Check missing, extra, changed and unverified entries. A matching hash is not proof of who created the bundle. A second bundle dropped during a check is not queued or checked automatically. Wait for the first check to finish, then drop or select the second file again.
+- **Calculation files for the next stage:** In **Local → Inputs and supporting files → Calculation file handoff**, choose CONTCAR → static POSCAR or SCF CHGCAR → DOS. The latter requires the target POSCAR. Check species order, size and SHA-256 before saving a local ZIP. This does not modify originals or submit a job. Inspect files and case names before sharing. On the receiving computer, use **Check handoff ZIP** on an original, uncompressed Workbench artifact or research handoff bundle (up to 64 MiB and 128 entries). It works offline without extracting, executing or uploading contents. Check missing, extra, changed and unverified entries. A matching hash is not proof of who created the bundle. A second bundle dropped during a check is not queued or checked automatically. Wait for the first check to finish, then drop or select the second file again.
 
 <a name="review-240"></a>
 
@@ -2357,7 +2375,7 @@ See the [2.4.1 change history](../CHANGELOG.md#source-241-en) for the origins of
 
 **Reuse a site without changing it.** In **Edit → Adsorption configurations**, select a conflict-free CO or CHO candidate, then send it to the recipe. This uses the current candidate, not every checked export. Replay before applying. Existing preparatory steps and batch settings stay in place when replacing the final adsorption step. Undo the transfer or keep only that step. A bound recipe checks the surface basis, supporting sites, periodic images and collisions. It stops on ambiguous or incompatible sites rather than substituting a new one. Switch to ordinal mode only if you want a single molecule with reset angles.
 
-**Resolve a trajectory seam.** In **Local → Stitch trajectories → Check & preview**, locate both segments at the first mismatch. Compare original frames, steps and, when available, atom rows and values. Compare coordinates by Cartesian distance and box components individually. Other fields require an exact match. A conflict blocks trajectory export. The optional JSON report omits full raw rows and full paths. Changing inputs, order or settings requires a fresh check.
+**Resolve a trajectory seam.** In **Local → Structures and trajectories → Stitch trajectories → Check & preview**, locate both segments at the first mismatch. Compare original frames, steps and, when available, atom rows and values. Compare coordinates by Cartesian distance and box components individually. Other fields require an exact match. A conflict blocks trajectory export. The optional JSON report omits full raw rows and full paths. Changing inputs, order or settings requires a fresh check.
 
 **Trace a scientific result.** In **COHP**, select a bin, then a member to inspect its signed integral, source and original spectrum. Shared A/B membership is labeled in the table. Export `cohp-bin-members` for review. In VASP and built-in electronic analysis, locate partially occupied states by k point, band and spin. Review the original and displayed energies; the gap is left undetermined. For elastic response, select a reference POSCAR/CONTCAR or use a uniquely associated direct lattice. Confirm the tensor axes match before entering a direction such as `[0 1 0]`. Inspect the Cartesian vector in Å and its unit vector. Conflicting or degenerate cells and nonperpendicular direction pairs are not silently corrected.
 

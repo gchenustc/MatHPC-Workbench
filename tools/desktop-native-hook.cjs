@@ -169,6 +169,7 @@ module.exports=function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,
             index:e.indexSha256,main:e.mainSha256,server:e.serverSha256,bridge:e.bridgeSha256};
         report.steps.push('about-'+version+'-aligned-isolated-desktop');
         await click(main,'#sidebar [data-nav=local]');
+        await click(main,'#localInputsTools');
         await click(main,'#localHandoffAudit');
         await visible(main,'.rs-handoff-audit[open] [data-rs=close]');
         stage='verify ordinary research handoff in memory';
@@ -232,7 +233,8 @@ module.exports=function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,
         await until('ordinary artifact ZIP audit',()=>evaluate(main,()=>document.querySelector('.rs-handoff-audit[open] [data-rs=audit-note]')?.dataset.state==='verified'&&document.querySelector('.rs-handoff-audit[open] [data-rs=audit-note]')?.innerText.includes('ordinary-artifact.zip')));
         assert.deepEqual(await evaluate(main,()=>Array.from(document.querySelectorAll('.rs-handoff-audit[open] [data-rs=audit-entries] > section'),x=>x.dataset.status)),['verified']);
         report.steps.push('ordinary-artifact-zip-one-match');
-        await closeDialog('.rs-handoff-audit','#localHandoffAudit');
+        await closeDialog('.rs-handoff-audit','#localInputsTools');
+        await click(main,'#localInputsTools');
         await click(main,'#localHandoffAudit');
         await until('reopen fresh ZIP inspector',()=>evaluate(main,()=>{
             const all=document.querySelectorAll('.rs-handoff-audit[open]');
@@ -412,6 +414,7 @@ module.exports=function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,
         const editor='.rs-reaction-energy[open] ',item=k=>editor+'[data-rs=custom-'+k+']';
         if(!await evaluate(main,()=>!!document.querySelector('#localReactionFreeEnergy')))
             await click(main,'#sidebar [data-nav=local]');
+        await click(main,'#localPlotsTools');
         await click(main,'#localReactionFreeEnergy');
         await visible(main,item('row-2-label'));
         if(phase===1){

@@ -809,6 +809,13 @@ async function renderFeatureCatalog() {
             artifactHandoff:()=>openArtifactHandoff(current),
             newStructure:()=>openNewStructureDialog(current),
             structureHub:()=>{if(current())openLocalDestination('structure-hub');},
+            resultsHub:()=>{if(current())openLocalDestination('results-hub');},
+            inputsHub:()=>{if(current())openLocalDestination('inputs-hub');},
+            plotsHub:()=>{if(current())openLocalDestination('plots-hub');},
+            handoffAudit:()=>task(async()=>{
+                const {showHandoffAudit}=await import('/structure/handoff-audit-view.mjs');
+                if(current())showHandoffAudit(document);
+            }),
             reaction:()=>openReactionFreeEnergy(current),
             cod:()=>openNewStructureDialog(current,true),
             about:()=>{
@@ -1051,13 +1058,15 @@ function home() {
             ${homeGroup('downloads','最近下载','downloadsHome')}
         </div>`;
     window.rdtDesk.connectHome({ready,start(kind) {
-        if (kind==='settings') {page='settings';render();return;}
-        page='local';nav();void renderLocal(kind);
+        if (kind==='settings'||kind==='features') {navigateAppPage(kind);return;}
+        openLocalDestination(kind);
     },language:async()=>{
         try { await window.rdtLocale.setLanguage(document.documentElement.lang==='en' ? 'zh-CN' : 'en'); }
         catch(error) {toast(error.message);}
     }});
     $('#firstLocal').onclick=()=>{page='local';render();};
+    const create=$('#homeNewStructure');
+    create.onclick=()=>openNewStructureDialog(()=>page==='home' && create.isConnected);
     for (const toggle of document.querySelectorAll('[data-home-group]')) toggle.onclick = () => {
         const expanded = toggle.getAttribute('aria-expanded') !== 'true';
         if (expanded) expandedHomeGroups.add(toggle.dataset.homeGroup);

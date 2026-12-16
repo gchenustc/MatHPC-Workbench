@@ -55,33 +55,44 @@
 }
 :root body .local-intro .local-tool-actions button { background:var(--card); min-height:33px; font-size:13px; }
 
-/* A selection replaces the large pickers with a low-profile command strip.
-   Keep the structure hub, which can create a structure without a file. */
+/* Keep categories in the same order after a selection. The file list has
+   its own actions for the current directory, separate from the pickers. */
 .local-tool-groups:not(.local-intro) {
-  display:flex; flex-wrap:wrap; gap:6px 10px; padding:9px;
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; padding:8px;
   background:var(--card); border:1px solid var(--line); border-radius:12px;
 }
-.local-tool-groups:not(.local-intro) .local-tool-group { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
-.local-tool-groups:not(.local-intro) .local-tool-actions { gap:6px; }
-:root body .local-tool-groups:not(.local-intro) .local-launch:not(#localStructureTools),
+.local-tool-groups:not(.local-intro) .local-tool-actions,
 .local-tool-groups:not(.local-intro) .local-launch :is(i:last-child,small,.rdt-launch-art,.local-task-hint) { display:none; }
-:root body .local-tool-groups:not(.local-intro) button {
-  padding:5px 8px; min-height:31px; border-color:transparent; background:color-mix(in srgb,var(--tile) 6%,var(--card));
+:root body .local-tool-groups:not(.local-intro) button.local-launch {
+  display:flex; gap:7px; align-items:center; justify-content:center; --symbol-size:16px;
+  width:100%; height:100%; padding:6px 8px; min-height:34px; border-color:transparent;
+  background:color-mix(in srgb,var(--tile) 6%,var(--card)); text-align:start;
 }
-:root body .local-tool-groups:not(.local-intro) button:is(:hover,:focus-visible):not(:disabled) {
+:root body .local-tool-groups:not(.local-intro) button.local-launch:is(:hover,:focus-visible) {
   border-color:color-mix(in srgb,var(--tile) 40%,var(--line)); background:color-mix(in srgb,var(--tile) 11%,var(--card));
 }
-:root body .local-tool-groups:not(.local-intro) #localStructureTools {
-  display:flex; gap:7px; align-items:center; --symbol-size:16px; text-align:start;
-}
 .local-tool-groups:not(.local-intro) .local-task-info { display:block; }
-.local-tool-groups:not(.local-intro) strong { display:block; font-size:12px; font-weight:550; line-height:1.4; }
-/* Keep the four task categories balanced at intermediate widths. */
-@container local-files (min-width:660px) and (max-width:910px) {
-  .local-tool-groups:not(.local-intro):lang(zh) { display:grid; grid-template-columns:max-content auto; }
+.local-tool-groups:not(.local-intro) .local-task-info strong { display:block; font-size:13px; font-weight:550; line-height:1.4; }
+.local-hub:not([open]) { display:none; }
+.local-hub[open] {
+  display:grid; gap:8px; width:min(488px,94vw); max-height:90dvh; box-sizing:border-box; overflow:auto;
+  padding:clamp(12px,3vw,20px); background:var(--card); color:var(--text); border:1px solid var(--line);
+  border-radius:16px; box-shadow:var(--rdt-deep); margin:auto;
 }
-@container local-files (min-width:760px) and (max-width:1270px) {
-  .local-tool-groups:not(.local-intro):lang(en) { display:grid; grid-template-columns:max-content auto; }
+.local-hub::backdrop { background:rgb(7 18 35 / .48); }
+.local-hub header,.local-hub-action { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:12px; align-items:center; }
+.local-hub header { margin:0 0 4px; font-size:17px; }
+.local-hub i { display:grid; place-items:center; --symbol-size:19px; color:var(--tile); }
+:root body .local-hub button.local-hub-action {
+  display:grid; width:100%; height:auto; text-align:start; padding:12px; border-radius:11px;
+  background:var(--bg); border:1px solid var(--line); line-height:1.45;
+}
+.local-hub-action i:first-child { background:color-mix(in srgb,var(--tile) 9%,var(--card)); border-radius:9px; width:34px; height:34px; }
+.local-hub-action i:last-child { --symbol-size:14px; color:var(--muted); }
+.local-hub-action strong { font-size:14px; font-weight:620; }
+.local-hub-action small { display:block; margin-top:3px; font-size:12px; font-weight:400; color:var(--muted); }
+@container local-files (max-width:740px) {
+  .local-tool-groups:not(.local-intro) { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 @container local-files (max-width:920px) {
   .local-intro { gap:12px; --pad:15px; }
@@ -98,11 +109,10 @@
   :root body .local-intro button.local-launch { min-height:0; }
   .local-tool-groups:not(.local-intro) { gap:6px; }
 }
-@container local-files (max-width:560px) {
-  .local-tool-groups:not(.local-intro) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .local-tool-groups:not(.local-intro) :is(.local-tool-group,.local-tool-actions) { display:contents; }
-  :root body .local-tool-groups:not(.local-intro) button { justify-content:flex-start; gap:5px; padding-inline:6px; }
-  .local-tool-groups:not(.local-intro) #localReactionFreeEnergy { grid-column:1/-1; }
+@container local-files (max-width:430px) {
+  :root body .local-tool-groups:not(.local-intro) button.local-launch { gap:5px; padding-inline:4px; }
+  .local-tool-groups:not(.local-intro) .local-task-info strong { font-size:12px; }
+  :root body .local-hub button.local-hub-action { gap:8px; padding:9px; }
 }
 @container local-files (max-width:510px) {
   .local-file-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; }

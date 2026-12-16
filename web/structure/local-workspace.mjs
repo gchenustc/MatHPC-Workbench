@@ -152,26 +152,37 @@ export function mountLocalWorkspace(container,api) {
     folder.title='选择目录可同时读取配套文件。只在本机打开，原文件保持不变。';
     fileActions.append(files,folder,helper,refresh,clear);
 
-    // One instance of each command serves both the start cards and the file
-    // list. Keep IDs and click handlers stable for Ctrl+K and focus return.
+    // The card and its dialog share one command definition. Keep menu buttons
+    // mounted so a shortcut can resolve the exact current workspace and action.
     const groups=node('div',null,'local-tool-groups local-intro');
     groups.setAttribute('role','group');
     groups.setAttribute('aria-label','本地工具');
-    function tool(id,action,label,icon,hint){
-        if(!action)return null;
-        const control=button(label,action,'small',icon);
-        control.id=id;control.title=hint;
-        return control;
+    function tool(id,action,label,icon,hint,needsPicker=false) {
+        return action && {id,action,label,icon,hint,needsPicker};
     }
-    function task(kind,icon,artKey,title,format,description,action,commands){
+    function picker(id,mode,intent,label,icon,hint) {
+        return tool(id,()=>choose(mode,intent),label,icon,hint,true);
+    }
+    function glyph(name) {
+        const icon=node('i');icon.dataset.glyph=name;icon.setAttribute('aria-hidden','true');return icon;
+    }
+    function task(kind,icon,artKey,title,format,description,main,more) {
         const group=node('section',null,'local-tool-group');
         group.dataset.task=kind;
         group.setAttribute('role','group');
         group.setAttribute('aria-label',title);
-        const launch=button('',action,'local-launch');
-        if(kind==='structure')launch.id='localStructureTools';
+        const prefix='local'+kind[0].toUpperCase()+kind.slice(1);
+        const hub=node('dialog',null,'local-hub');
+        hub.id=prefix+'Hub';
+        const launch=button('',()=>{
+            if(busy || !root.isConnected || hub.open)return;
+            hub.showModal();
+            hub.querySelector('.local-hub-action:enabled')?.focus({preventScroll:true});
+        },'local-launch');
+        launch.id=prefix+'Tools';
         launch.dataset.action=icon;
-        const mark=node('i');mark.dataset.glyph=icon;mark.setAttribute('aria-hidden','true');
+        launch.setAttribute('aria-haspopup','dialog');
+        launch.setAttribute('aria-controls',hub.id);
         const heading=node('strong',title);
         heading.id='local-title-'+kind;
         const hint=node('span',description,'local-task-hint');
@@ -180,32 +191,77 @@ export function mountLocalWorkspace(container,api) {
         guide.append(heading,raw('small',format));
         const art=window.rdtDesk?.illustration?.(artKey);
         if(art)guide.insertAdjacentHTML('beforeend',art);
-        const arrow=node('i');arrow.dataset.glyph='right';arrow.setAttribute('aria-hidden','true');
         launch.setAttribute('aria-labelledby',heading.id);
         launch.setAttribute('aria-describedby',hint.id);
-        launch.append(mark,guide,hint,arrow);
-        group.append(launch);
-        const actions=commands.filter(Boolean);
-        if(actions.length){
-            const row=node('div',null,'local-tool-actions');
-            row.append(...actions);group.append(row);
+        launch.title='全部工具';
+        launch.append(glyph(icon),guide,hint,glyph('right'));
+        const header=node('header'),name=node('strong',title);
+        name.id=hub.id+'Title';
+        hub.setAttribute('aria-labelledby',name.id);
+        header.append(glyph(icon),name,button('取消',()=>hub.close(),'plain small','close'));
+        hub.append(header);
+        const row=node('div',null,'local-tool-actions');
+        function addCommand(spec,direct) {
+            if(!spec)return;
+            const {id,action,label,icon,hint,needsPicker}=spec;
+            const run=()=>{
+                if(busy || !root.isConnected || group.inert || groups.inert)return;
+                if(hub.open)hub.close();
+                return action();
+            };
+            const disabled=needsPicker && !pick;
+            const info=disabled?'选择本地文件或目录需要桌面程序。':hint;
+            if(direct) {
+                const shortcut=button(label,run,'small',icon);
+                shortcut.dataset.localDirect=id;shortcut.title=info;shortcut.disabled=disabled;
+                row.append(shortcut);
+            }
+            const entry=button('',run,'local-hub-action');
+            entry.id=id;entry.disabled=disabled;
+            const text=node('span'),title=node('strong',label),detail=node('small',info);
+            title.id=id+'Title';detail.id=id+'Hint';
+            entry.setAttribute('aria-labelledby',title.id);
+            entry.setAttribute('aria-describedby',detail.id);
+            text.append(title,detail);
+            entry.append(glyph(icon),text,glyph('right'));
+            hub.append(entry);
         }
+        for(const spec of main)addCommand(spec,true);
+        for(const spec of more)addCommand(spec,false);
+        group.append(launch,row,hub);
         groups.append(group);
     }
     task('structure','cube','files','结构与轨迹','POSCAR · CIF · XYZ · XDATCAR',
-        '新建晶胞，或打开结构与轨迹进行查看和编辑。',openStructureHub,[
+        '新建晶胞，或打开结构与轨迹进行查看和编辑。',[
+            tool('localNewStructure',api.newStructure,'新建结构','cube',typeof window.rdtNative?.codRequest==='function'
+                ? '从空白晶胞、模板或 COD 条目开始，预览后送入工作台。':'从空白晶胞或模板开始，预览后送入工作台。'),
+            picker('localOpenStructureFiles','files','structure','打开结构','fileAdd','单选结构或轨迹可直接打开，多选后从文件列表中选择。')
+        ],[
             tool('localTrajectoryStitch',api.stitch,'多段轨迹拼接','layers','预览分段轨迹的接缝，再合并导出。'),
-            tool('localVaspNeb',api.neb,'VASP NEB 初始路径','compare','从初态和末态结构生成中间构型。')]);
+            tool('localVaspNeb',api.neb,'VASP NEB 初始路径','compare','从初态和末态结构生成中间构型。')
+        ]);
     task('results','pulse','folder','计算结果','VASP · CP2K · LAMMPS',
-        '打开计算输出，查看能量、力和温度等随步数或时间的变化。',()=>choose('files'),[
-            tool('localVaspThermal',api.thermal,'VASP 热修正','pulse','从振动频率计算零点能和热修正。')]);
+        '从计算输出查看能量、力和温度等随步数或时间的变化。',[
+            picker('localOpenOutput','files','results','打开输出','fileAdd','选择计算输出。未识别的日志可先预览，再指定分析方式。'),
+            api.summary && picker('localCompareCases','folder','summary','多算例汇总','compare','选择包含多个算例的目录，对照各算例的计算结果。')
+        ],[
+            tool('localVaspThermal',api.thermal,'VASP 热修正','pulse','从振动频率计算零点能和热修正。')
+        ]);
     task('inputs','folderOpen','input','输入与配套文件','INP · INC · RESTART',
-        '选择算例目录，将输入、坐标与重启文件一起读入。',()=>choose('folder'),[
+        '编辑 CP2K 输入，或在一个目录中核对输入、坐标与重启文件。',[
+            picker('localEditInput','files','project','编辑 CP2K 输入','fileAdd','选择 CP2K 输入文件，核对参数和关联文件后另存。'),
+            picker('localOpenCase','folder',null,'打开算例目录','folderOpen','在同一个工作区中读取所选目录及其配套文件。')
+        ],[
             tool('localArtifactHandoff',api.artifactHandoff,'算例产物交接','folderOpen','核对来源与结构，将选定的产物另存为 ZIP。'),
-            tool('localHandoffAudit',()=>showHandoffAudit(document),'验收交接 ZIP','shield','在本机核对交接包中的文件和校验值。')]);
+            tool('localHandoffAudit',()=>showHandoffAudit(document),'验收交接 ZIP','shield','在本机核对交接包中的文件和校验值。')
+        ]);
     if(api.saveChart)task('plots','chart','plot','科研绘图','DAT · CSV · TSV · .mathpc.zip',
-        '打开数值表绘制曲线，或重新编辑已保存的图包。',()=>choose('files','table'),[
-            tool('localReactionFreeEnergy',api.reaction,'自定义反应自由能图','chart','输入反应态与各步自由能变化，绘制反应路径。')]);
+        '打开数值表绘制曲线，或重新编辑已保存的图包。',[
+            picker('localImportTable','files','table','导入数据表','chart','读取 DAT、CSV、TSV 或 TXT 数值表并选择绘图列。'),
+            picker('localOpenPlot','files','package','打开图包','folderOpen','打开 .mathpc.zip，继续编辑曲线、坐标轴和图例。')
+        ],[
+            tool('localReactionFreeEnergy',api.reaction,'自定义反应自由能图','chart','输入反应态与各步自由能变化，绘制反应路径。')
+        ]);
 
     const status=node('p','','local-status');
     status.setAttribute('role','status');
@@ -215,48 +271,11 @@ export function mountLocalWorkspace(container,api) {
     root.append(tools,desk);
     container.append(root);
     let busy=false,request=0;
-    function openStructureHub(){
-        if(!root.isConnected||root.querySelector('#localStructureHub[open]'))return;
-        const hub=node('dialog',null,'local-preview');hub.id='localStructureHub';
-        hub.dataset.rdtVerbatim='';
-        hub.setAttribute('aria-label',t('结构与轨迹','Structures and trajectories'));
-        const close=()=>{hub.close();hub.remove();};
-        const create=button(t('新建结构','New structure'),()=>{close();void api.newStructure?.();},'primary','cube');
-        create.id='localNewStructure';create.disabled=!api.newStructure;
-        const browse=button(t('打开文件','Open files'),()=>{close();void choose('files','structure');},'small','fileAdd');
-        browse.id='localOpenStructureFiles';browse.disabled=!pick||busy;
-        const style=node('style',`
-            #localStructureHub{width:min(660px,92vw);padding:18px}
-            #localStructureHub .hub-paths{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px;margin-top:14px}
-            #localStructureHub section{display:grid;align-content:start;justify-items:start;gap:10px;padding:14px;border-radius:12px;background:var(--bg);border:1px solid var(--line)}
-            #localStructureHub p{overflow-wrap:anywhere;font-size:13px}
-            #localStructureHub button:focus-visible{outline:2px solid var(--green);outline-offset:3px}
-        `);
-        const titleLine=node('header',null,'row between');
-        titleLine.append(node('strong',t('结构与轨迹','Structures and trajectories')),button(t('取消','Cancel'),close,'small','close'));
-        const paths=node('div',null,'hub-paths');
-        function path(action,description){
-            const card=node('section'),hint=node('p',description,'muted');
-            hint.id=action.id+'Hint';action.setAttribute('aria-describedby',hint.id);
-            card.append(action,hint);paths.append(card);
-        }
-        path(create,!api.newStructure?t('当前窗口不支持新建结构。','Creation is unavailable here.'):
-            typeof window.rdtNative?.codRequest==='function'?
-                t('从空白晶胞、模板或 COD 开始。满占位结构可直接送入工作台，无需先保存。','Start with a unit cell, template or COD entry. Open fully occupied structures in the workbench without saving first.'):
-                t('从空白晶胞或模板开始。满占位结构可直接送入工作台，无需先保存。','Start with a unit cell or template. Open fully occupied structures in the workbench without saving first.'));
-        path(browse,!pick?t('请在桌面程序中打开本地文件。','Open local files in the desktop app.'):
-            t('单选 POSCAR、CIF、PDB、XYZ、XDATCAR 或 LAMMPS 轨迹直接打开；多选后从列表中选择。','Select one POSCAR, CIF, PDB, XYZ, XDATCAR or LAMMPS trajectory to open directly. Multiple files open in a list.'));
-        hub.append(style,titleLine,paths);
-        hub.addEventListener('close',()=>hub.remove(),{once:true});
-        root.append(hub);hub.showModal();
-        if(!create.disabled)create.focus();else if(!browse.disabled)browse.focus();
-    }
     function lock(value) {
         busy=value;
         for (const b of [files,folder,refresh,clear]) b.disabled=value;
         desk.inert=value;
-        groups.inert=value && groups.classList.contains('local-intro');
-        const browse=root.querySelector('#localOpenStructureFiles');if(browse)browse.disabled=value||!pick;
+        groups.inert=value;
         desk.setAttribute('aria-busy',String(value));
     }
     function report(text,error=false) {
@@ -325,16 +344,28 @@ export function mountLocalWorkspace(container,api) {
             state.folder=dir;
             const feature=intent && typeof intent==='object' ? intent : null;
             const structure=feature?.target==='structure'||feature?.target==='trajectory';
-            if((intent==='table'||feature?.id==='plots'||feature?.id==='panels') && room.kind==='files') {
-                for(const item of result.entries) if(!item.dir && /\.(?:dat|csv|tsv|txt)$/i.test(item.name))
-                    state.choices.set(api.join(dir,item.name),'table');
+            if(room.kind==='files') {
+                for(const item of result.entries) {
+                    if(item.dir || item.link)continue;
+                    if((intent==='table'||feature?.id==='plots'||feature?.id==='panels') && /\.(?:dat|csv|tsv|txt)$/i.test(item.name))
+                        state.choices.set(api.join(dir,item.name),'table');
+                    if(intent==='project' && classify(item.name,api)==='input')
+                        state.choices.set(api.join(dir,item.name),'project');
+                }
             }
             report(result.truncated ? '目录过大，仅列出前 20000 项。' :
                 result.skipped ? '已跳过链接、缺失或无法读取的文件。' : '');
             const hint=feature && showHint(feature);
             draw(room,result.entries,result.truncated,structure ? {hint,id:feature.id,feature} : null,result.unavailable||[]);
             // A partial listing can leave just one survivor of a multi-file choice.
-            if((intent==='structure'||structure)&&room.kind==='files'&&!result.truncated&&!result.skipped&&!result.unavailable?.length&&!room.paired){
+            const complete=!result.truncated && !result.skipped && !result.unavailable?.length;
+            if(complete && intent==='summary' && room.kind==='folder') {
+                try { await api.summary(room.server,dir,result.entries,result.truncated); }
+                catch(e) { if(root.isConnected && state.room===room && request===current)report(e.message,true); }
+                return;
+            }
+            if(!complete || room.kind!=='files' || room.paired)return;
+            if(intent==='structure'||structure){
                 const row=result.entries.length===1?result.entries[0]:null;
                 if(row&&!row.dir&&api.structureFormat(row.name)){
                     // Parsing may fail after the listing succeeded. Keep the file and its other open modes usable.
@@ -351,6 +382,22 @@ export function mountLocalWorkspace(container,api) {
                 }else if(!result.entries.some(entry=>!entry.dir&&api.structureFormat(entry.name))){
                     report(result.entries.length?t('未识别到结构或轨迹。请检查文件名或选择「文本预览」。','No structure or trajectory recognized. Check the file name or select Text preview.'):
                         t('没有可用文件，请重新选择。','No files available. Choose files again.'),true);
+                }
+            }else if(['results','table','package','project'].includes(intent)) {
+                const mode=item=>{
+                    if(item.dir || item.link)return null;
+                    const kind=classify(item.name,api);
+                    if(intent==='results')
+                        return ['vasp','cp2k','lammps','electronic','phonon','spectra','volume','detect'].includes(kind)?kind:null;
+                    if(intent==='package')return kind==='package'?kind:null;
+                    return state.choices.get(api.join(dir,item.name))===intent?intent:null;
+                };
+                const single=result.entries.length===1 && result.entries[0], kind=single && mode(single);
+                if(kind) {
+                    lock(false);
+                    await launch(room,api.join(dir,single.name),kind,single.size);
+                }else if(!result.entries.some(mode)){
+                    report(t('没有匹配的文件。请检查文件类型，或从列表中指定打开方式。','No matching files. Check the file type or choose an opening mode in the list.'),true);
                 }
             }
         } catch (e) {
@@ -515,8 +562,12 @@ export function mountLocalWorkspace(container,api) {
     }
     if (pick && ['files','folder'].includes(api.pickNow)) void choose(api.pickNow,api.feature,true);
     else {
-        start();
-        if(api.pickNow==='structure-hub')openStructureHub();
+        const started=start();
+        if(['structure-hub','results-hub','inputs-hub','plots-hub'].includes(api.pickNow)){
+            const kind=api.pickNow.split('-')[0];
+            const open=()=>groups.querySelector('[data-task="'+kind+'"] .local-launch')?.click();
+            if(started)void started.then(open);else open();
+        }
         if(!pick && api.feature){
             showHint(api.feature);
             report(t('请在桌面程序中选择本地文件或目录。','Use the desktop app to choose local files or a folder.'),true);

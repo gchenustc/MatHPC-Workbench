@@ -297,7 +297,7 @@ module.exports = async function modeling({fs,path,assert,cdp,click,open,wait,but
 
     // NEB: naive row order puts both Si atoms at the same periodic position
     // in image 03. Auto-pairing reverses B and takes a short boundary crossing.
-    await click('#localVaspNeb');
+    await click('#localStructureTools');await click('#localVaspNeb');
     const neb = key => '.rs-neb-builder[open] [data-rs=neb-'+key+']';
     await seen(neb('initial'));
     await upload(neb('initial'),'private-sites-A.vasp',sources['Si.vasp']);
@@ -327,7 +327,7 @@ module.exports = async function modeling({fs,path,assert,cdp,click,open,wait,but
     await click('.rs-neb-builder [data-rs=close]');
 
     // A signed mode must never be converted to a real frequency silently.
-    await click('#localVaspThermal');
+    await click('#localResultsTools');await click('#localVaspThermal');
     const thermal = key => '.rs-thermal[open] [data-rs=thermal-'+key+']';
     await seen(thermal('source'));
     const frequencies = async text => {

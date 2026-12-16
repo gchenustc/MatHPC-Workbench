@@ -2,7 +2,7 @@
 // RDT_LOCAL_ONLY=1 RDT_LOCAL_TASKS_ONLY=1 node tools/test_structure_live.js <Chromium>
 // The test server exposes only its synthetic file tree. Exercise the same
 // mounted commands with and without a listing, including real hit testing.
-module.exports=async({cdp,wait,click,assert,screenshot,ready})=>{
+module.exports=async({cdp,wait,click,assert,screenshot,ready,localTaskSelection})=>{
     const q=JSON.stringify;
     const run=(fn,...args)=>cdp.eval('('+fn+')('+args.map(q).join(',')+')');
     const settle=()=>run(()=>document.fonts.ready.then(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))));
@@ -18,10 +18,9 @@ module.exports=async({cdp,wait,click,assert,screenshot,ready})=>{
         await settle();
     };
     const commands=[
-        ['localStructureTools','#localStructureHub'],['localTrajectoryStitch','.rs-stitch'],
-        ['localVaspNeb','.rs-neb-builder'],['localVaspThermal','.rs-thermal'],
-        ['localArtifactHandoff','.rs-artifact-handoff'],['localHandoffAudit','.rs-handoff-audit'],
-        ['localReactionFreeEnergy','.rs-reaction-energy']
+        ['localTrajectoryStitch','.rs-stitch','structure'],['localVaspNeb','.rs-neb-builder','structure'],
+        ['localVaspThermal','.rs-thermal','results'],['localArtifactHandoff','.rs-artifact-handoff','inputs'],
+        ['localHandoffAudit','.rs-handoff-audit','inputs'],['localReactionFreeEnergy','.rs-reaction-energy','plots']
     ];
     await run(async ids=>{
         const pick=rdtNative.pickLocal;
@@ -65,8 +64,8 @@ module.exports=async({cdp,wait,click,assert,screenshot,ready})=>{
                     if(!firstElementChild.offsetWidth||lastElementChild.scrollWidth>lastElementChild.clientWidth+1)faults.push(lastElementChild.textContent);
             }
             if(document.documentElement.scrollWidth>innerWidth+1||host.scrollWidth>host.clientWidth+1)faults.push('page width');
-            if(groups.length!==4||buttons.length!==(loaded?11:12))faults.push(['actions',buttons.length]);
-            if(fixture.controls.some(n=>!n||!visible(n)||!n.isConnected||document.querySelectorAll('#'+n.id).length!==1))faults.push('commands');
+            if(groups.length!==4||buttons.length!==(loaded?8:14))faults.push(['actions',buttons.length]);
+            if(fixture.controls.some(n=>!n||visible(n)||!n.isConnected||document.querySelectorAll('#'+n.id).length!==1))faults.push('commands');
             if(host.querySelector('button button'))faults.push('nested controls');
             if(en&&/[\u4e00-\u9fff]/.test([bar.innerText,...[...bar.querySelectorAll('[title],[aria-label]')].map(n=>n.title+n.getAttribute('aria-label'))].join(' ')))faults.push('mixed language');
             for(const node of buttons){
@@ -78,7 +77,7 @@ module.exports=async({cdp,wait,click,assert,screenshot,ready})=>{
                 const pos=groups.map(g=>g.getBoundingClientRect());
                 for(const [i,j] of [[0,1],[2,3]])if(Math.abs(pos[i].y-pos[j].y)<1){
                     if(Math.abs(pos[i].bottom-pos[j].bottom)>1)faults.push(['card ends',i]);
-                    if(Math.abs(groups[i].lastElementChild.getBoundingClientRect().y-groups[j].lastElementChild.getBoundingClientRect().y)>1)faults.push(['action bars',i]);
+                    if(Math.abs(groups[i].querySelector('.local-tool-actions').getBoundingClientRect().y-groups[j].querySelector('.local-tool-actions').getBoundingClientRect().y)>1)faults.push(['action bars',i]);
                 }
                 if(innerWidth>=960&&pos.at(-1).bottom>innerHeight+1)faults.push('cards below fold');
             }else {
@@ -101,6 +100,23 @@ module.exports=async({cdp,wait,click,assert,screenshot,ready})=>{
                 const id=w===1360?(loaded?(en?'191-local-workspace-en':'190-local-workspace'):(en?'239-local-start-en':'238-local-start')):
                     w===650&&loaded?'v256-local-'+suffix:'local-'+(loaded?'list':'cards')+'-'+w+'-'+suffix;
                 await capture(id,language,loaded);
+                if(!loaded && [320,1360].includes(w)) {
+                    for(const task of ['structure','results','inputs','plots']) {
+                        const dialog='[data-task="'+task+'"] dialog[open]';
+                        await tap(launch(task));await settle();
+                        const state=await run(s=>{
+                            const el=document.querySelector(s),rect=el.getBoundingClientRect();
+                            return [rect.left>=0 && rect.right<=innerWidth+1 && rect.top>=0 && rect.bottom<=innerHeight+1,
+                                el.scrollWidth<=el.clientWidth+1,el.innerText,el.querySelectorAll('.local-hub-action').length];
+                        },dialog);
+                        assert(state[0] && state[1],task+' '+w+' '+JSON.stringify(state));
+                        if(en)assert.doesNotMatch(state[2],/[\u4e00-\u9fff]/);
+                        assert.equal(state[3],['structure','inputs'].includes(task)?4:3);
+                        if(w===1360)await screenshot('v262-'+task+'-tools-'+suffix);
+                        await key('Escape',27);
+                        assert.equal(await run(s=>document.activeElement===document.querySelector(s),launch(task)),true);
+                    }
+                }
             }
         }
         await cdp.eval("setDarkMode(false);rdtLocale.setLanguage('zh-CN')");
@@ -113,28 +129,35 @@ module.exports=async({cdp,wait,click,assert,screenshot,ready})=>{
     await key('Enter',13);
     assert.equal(await cdp.eval('document.activeElement.id'),'localNewStructure');
     await key('Escape',27);
-    await wait('keyboard dismissal','!document.getElementById("localStructureHub")');
+    await wait('keyboard dismissal','!document.querySelector("#localStructureHub[open]")');
     assert.equal(await cdp.eval('document.activeElement.id'),'localStructureTools');
     await key('Tab',9);
-    assert.equal(await cdp.eval('document.activeElement.id'),'localTrajectoryStitch');
-    for(const [id,modal] of commands){
+    assert.equal(await cdp.eval('document.activeElement.dataset.localDirect'),'localNewStructure');
+    await key('Enter',13);
+    await wait('create directly','!!document.querySelector(".swb-new-structure[open]")');
+    await key('Escape',27);
+    await wait('creation dismissed','!document.querySelector("dialog[open]")');
+    for(const [id,modal,task] of commands){
+        await tap(launch(task));
         await tap('#'+id);
         await wait(id+' opens its dialog','!!document.querySelector('+q(modal+'[open]')+')');
         assert.equal(await cdp.eval('document.querySelectorAll("dialog[open]").length'),1);
-        await click(modal+(id==='localStructureTools'?' header button':' [data-rs=close]'));
+        await click(modal+' [data-rs=close]');
         await wait(id+' dismissed','!document.querySelector("dialog[open]")');
     }
     assert.deepEqual(await cdp.eval('fixture.picks'),[]);
     await cdp.eval('fixture.cancel=true');
-    for(const task of ['results','inputs','plots']){
-        await tap(launch(task));
-        await settle();
-        assert.equal(await cdp.eval('document.activeElement.closest("[data-task]")?.dataset.task'),task,'return focus after cancellation');
+    const cancelled=['localOpenStructureFiles','localOpenOutput','localCompareCases','localEditInput','localOpenCase','localImportTable','localOpenPlot'];
+    const direct=id=>'[data-local-direct="'+id+'"]';
+    for(const id of cancelled){
+        await tap(direct(id));await settle();
+        assert.equal(await cdp.eval('document.activeElement.dataset.localDirect'),id,'restore picker focus');
     }
-    assert.deepEqual(await cdp.eval('fixture.picks'),['files','folder','files']);
+    const kinds=['files','files','folder','files','folder','files','files'];
+    assert.deepEqual(await cdp.eval('fixture.picks'),kinds);
     assert.equal(await cdp.eval('!!document.querySelector(".local-intro") && !document.querySelector(".local-intro").inert'),true);
     await cdp.eval('fixture.cancel=false');
-    await tap(launch('inputs'));await ready();
+    await tap(direct('localOpenCase'));await ready();
     await layouts(true);
     await run(()=>{
         const search=document.querySelector('.local-controls input');
@@ -148,15 +171,62 @@ module.exports=async({cdp,wait,click,assert,screenshot,ready})=>{
     await wait('return to task cards','!!document.querySelector(".local-intro")');
     await capture('','en',false);
     assert.equal(await cdp.eval('document.querySelectorAll(".local-row").length'),0);
-    assert.deepEqual(await cdp.eval('fixture.picks'),['files','folder','files','folder','close']);
-    for(const [task,mode] of [['plots','table'],['results','detect']]){
-        await tap(launch(task));
+    assert.deepEqual(await cdp.eval('fixture.picks'),[...kinds,'folder','close']);
+    for(const [task,mode] of [['localImportTable','table'],['localOpenOutput','detect'],['localEditInput','detect'],['localOpenPlot','detect']]){
+        await tap(direct(task));
         await wait('one .txt file','!!document.querySelector(".local-row .local-name[title=\\"notes.txt\\"]") && !document.querySelector(".local-desk").inert');
         assert.equal(await cdp.eval('document.querySelector(".local-row select").value'),mode,'scope the open mode to this one picker');
+        if(task==='localOpenOutput'){
+            await wait('safe preview for unknown output','document.querySelector(".local-preview pre")?.textContent==="<b>plain text only</b>"');
+            await key('Escape',27);
+        }else assert.equal(await cdp.eval('!!document.querySelector(".local-status.issue:not([hidden])")'),true,'mismatch or invalid table');
         await tap('.local-file-actions [data-glyph=close]');
         await wait('return from '+task,'!!document.querySelector(".local-intro")');
         assert.equal(await cdp.eval('document.activeElement.id'),'localFiles');
     }
+    const closeList=async()=>{
+        await tap('.local-file-actions [data-glyph=close]');
+        await wait('back to task cards','!!document.querySelector(".local-intro")');
+    };
+    const modalTask=async(id,names,target)=>{
+        await localTaskSelection(names);
+        await tap(direct(id));
+        await wait(id+' matches '+target,'!!document.querySelector('+q(target+'[open]')+')');
+        assert.equal(await cdp.eval('document.querySelectorAll("dialog[open]").length'),1);
+        if(id==='localEditInput')assert.equal(await cdp.eval('document.querySelector(".local-row select").value'),'project');
+        if(id==='localOpenPlot')assert.match(await cdp.eval('document.querySelector(".rs-studio [data-rs=status]").innerText'),/SHA-256/);
+        await key('Escape',27);
+        await wait('dismissed '+id,'!document.querySelector("dialog[open]")');
+        await closeList();
+    };
+    await modalTask('localCompareCases',[],'.rs-cases');
+    await modalTask('localEditInput',['silicon.inp'],'.cp2k-project-editor');
+    await modalTask('localImportTable',['table.csv'],'.rs-studio');
+    await modalTask('localOpenPlot',['demo.mathpc.zip'],'.rs-studio');
+    for(const [id,name,target] of [['localOpenOutput','OUTCAR','.vout-status'],['localOpenStructureFiles','XDATCAR','.swb-canvas']]){
+        await localTaskSelection([name]);
+        await tap(direct(id));
+        await wait(id+' opens dedicated view','!!document.querySelector('+q(target)+')');
+        await cdp.eval('leaveStructure()');
+        await wait('one row after closing view','document.querySelectorAll(".local-row").length===1 && !document.querySelector(".local-desk").inert');
+        await closeList();
+    }
+    await run(()=>{
+        const read=rdtNative.readLocal;
+        rdtNative.readLocal=async(action,data)=>{
+            const result=await read(action,data);
+            if(action==='list' && fixture.partial)result.skipped=true;
+            return result;
+        };
+    });
+    for(const partial of [false,true]){
+        await localTaskSelection(partial?['OUTCAR']:['OUTCAR','XDATCAR']);
+        await run(b=>{fixture.partial=b;},partial);
+        await tap(direct('localOpenOutput'));
+        await wait('no implicit opening of partial or multiple selections','document.querySelectorAll(".local-row").length==='+ (partial?1:2) +' && !document.querySelector(".local-desk").inert');
+        assert.equal(await cdp.eval('!!document.querySelector(".vout-status,dialog[open]")'),false);
+        await closeList();
+    }
     assert.deepEqual(cdp.errors,[]);
-    console.log('Local tasks: nine sizes, two languages, cards and listing, seven dialogs, keys, cancel, filter, close and TXT modes passed.');
+    console.log('Local tasks: nine sizes, two languages, cards and listing, four categories, eight shortcuts, six specialized tools, keys, cancel, filter, close and TXT modes passed.');
 };

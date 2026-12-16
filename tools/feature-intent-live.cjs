@@ -56,12 +56,12 @@ module.exports=async({assert,cdp,click,wait,open,screenshot})=>{
         })+')()');
         assert(mounted.same);assert.equal(mounted.primary,en?'Open and manage':'打开与管理');
         assert.deepEqual(mounted.groups,[
-            [en?'Structures and trajectories':'结构与轨迹','localStructureTools','localTrajectoryStitch','localVaspNeb'],
-            [en?'Calculation results':'计算结果','localVaspThermal'],
-            [en?'Inputs and supporting files':'输入与配套文件','localArtifactHandoff','localHandoffAudit'],
-            [en?'Plot studio':'科研绘图','localReactionFreeEnergy']]);
+            [en?'Structures and trajectories':'结构与轨迹','localStructureTools'],
+            [en?'Calculation results':'计算结果','localResultsTools'],
+            [en?'Inputs and supporting files':'输入与配套文件','localInputsTools'],
+            [en?'Plot studio':'科研绘图','localPlotsTools']]);
         if(en)assert.doesNotMatch(mounted.text,/[\u4e00-\u9fff]/);
-        else assert.match(mounted.text,/自定义反应自由能图/);
+        else assert.match(mounted.text,/科研绘图/);
         const align=await cdp.eval('('+(()=>{
             const labels=[...document.querySelectorAll(".local-row .local-filename")];
             const pos=labels.map(n=>n.getBoundingClientRect().left);
@@ -75,7 +75,7 @@ module.exports=async({assert,cdp,click,wait,open,screenshot})=>{
                 for(const width of [320,510,640,866,1160]){
                     host.style.width=width+'px';
                     const bounds=bar.getBoundingClientRect();
-                    for(const node of bar.querySelectorAll('button:not(.local-launch),#localStructureTools')){
+                    for(const node of bar.querySelectorAll('.local-file-actions button,.local-launch')){
                         const b=node.getBoundingClientRect();
                         if(!b.width || b.left<bounds.left-1 || b.right>bounds.right+1 || node.scrollWidth>node.clientWidth+1)
                             faults.push([width,node.id||node.textContent]);
@@ -166,6 +166,7 @@ module.exports=async({assert,cdp,click,wait,open,screenshot})=>{
         await cdp.eval('window.rdtLocale.setLanguage('+q(language)+')');
         await click('#sidebar [data-nav=features]');
         await visible('[data-feature=structure] summary');
+        if(process.env.RDT_DOC_SCREENSHOTS)await screenshot('v262-features-'+(language==='en'?'en':'zh'));
         const allIds='[...document.querySelectorAll("[data-feature]")].map(n=>n.dataset.feature)';
         const beforeSearch=await cdp.eval(allIds);
         try{
@@ -221,7 +222,19 @@ module.exports=async({assert,cdp,click,wait,open,screenshot})=>{
         await visible('#localStructureHub[open] #localNewStructure:enabled');
         await visible('#localStructureHub[open] #localOpenStructureFiles:enabled');
         await click('#localStructureHub header button');
-        await wait('hub cancelled','!document.querySelector("#localStructureHub")');
+        await wait('hub cancelled','!document.querySelector("#localStructureHub[open]")');
+        await listed(8);
+        for(const [id,hub] of [['handoff-audit',null],['results-tools','Results'],['inputs-tools','Inputs'],['plots-tools','Plots']]){
+            await click('#sidebar [data-nav=features]');
+            const row='[data-feature='+id+']';
+            await visible(row+' summary');
+            await click(row+' summary');await click(row+' button');
+            const target=hub?'#local'+hub+'Hub[open]':'.rs-handoff-audit[open]';
+            await visible(target);
+            await key('Escape',27);
+            await wait('dismissed '+id,'!document.querySelector("dialog[open]")');
+            assert.equal(await cdp.eval('fixture.picks.length'),5);
+        }
         await listed(8);
     }
     assert.equal(await cdp.eval('fixture.opened.length'),4);

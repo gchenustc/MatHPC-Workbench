@@ -4,6 +4,8 @@
 module.exports=async({cdp,f,wait,nav,assert,click})=>{
     await wait('home','!!document.querySelector("#downloadsHome")');
     await nav('本地');
+    await wait('input tools','!!document.querySelector("#localInputsTools")?.offsetWidth');
+    await click('#localInputsTools');
     await wait('local ZIP audit','!!document.querySelector("#localHandoffAudit")?.offsetWidth');
     const start=f.calls.length;
     const call=(fn,...args)=>cdp.eval('('+fn+')(...'+JSON.stringify(args)+')');
@@ -116,7 +118,7 @@ module.exports=async({cdp,f,wait,nav,assert,click})=>{
     await close();
     await wait('localized entry','document.querySelector("#localHandoffAudit").textContent.includes("Check handoff ZIP")');
     console.log('PASS artifact ZIP, reference exclusion, live translation, narrow-screen digest details');
-    await click('#localArtifactHandoff');
+    await click('#localInputsTools');await click('#localArtifactHandoff');
     await wait('artifact dialog','!!document.querySelector(".rs-artifact-handoff[open]")');
     await open('.rs-artifact-handoff [data-rs=handoff-audit]');
     await check('good',true,'verified');await close();

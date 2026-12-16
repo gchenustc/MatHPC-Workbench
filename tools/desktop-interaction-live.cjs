@@ -52,10 +52,14 @@ module.exports=async({cdp,size,lang,settle,wait,pair,capture,assert,sid,root,sou
         }
         await hit('#homeLanguage');await wait('English shortcut','document.documentElement.lang==="en"');
         await hit('#homeLanguage');await wait('Chinese shortcut','document.documentElement.lang==="zh-CN"');
-        for(const kind of ['files','folder']){
-            await hit('[data-start="'+kind+'"]');await wait(kind+' picker returns','window.localChoice==='+q(kind));
+        await hit('#homeNewStructure');await wait('new structure from overview',get('.swb-new-structure[open]'));await key('Escape');
+        for(const [start,hub] of [['structure','Structure'],['results','Results'],['inputs','Inputs'],['plots','Plots']]){
+            await hit('[data-start="'+start+'-hub"]');await wait(start+' category',get('#local'+hub+'Hub[open]'));
+            await key('Escape');
             await hit('[data-nav="home"]');
         }
+        await hit('[data-start="features"]');await wait('feature catalog',get('[data-feature=structure]'));
+        await hit('[data-nav="home"]');
         await hit('[data-start="settings"]');await wait('server settings',get('#addSettings'));
         await hit('[data-nav="home"]');await hit('#first');await key('Tab');
         assert.equal(await cdp.eval('document.activeElement.id'),'closeSheet');
@@ -66,6 +70,7 @@ module.exports=async({cdp,size,lang,settle,wait,pair,capture,assert,sid,root,sou
         assert.equal(await cdp.eval('document.activeElement.id'),'first');
         await cdp.eval('db.servers=demoServers;home()');await settle();
         console.log('PASS launch actions, crystal mouse/keyboard controls, language switch, dialog focus cycle, Escape, and private key form');
+        await hit('#homeNewStructure');await wait('new structure with a server',get('.swb-new-structure[open]'));await key('Escape');
     };
     await size();await start();
     await hit('#resumeFiles');

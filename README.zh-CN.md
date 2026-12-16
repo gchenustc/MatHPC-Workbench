@@ -2,13 +2,11 @@
 
 **简体中文** · [English](README.md)
 
-[中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md#260--2026-12-16) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
+[中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md#262--2026-12-16) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-**公开发行版：[2.6.0](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.6.0)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
+**公开发行版：[2.6.2](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.6.2)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
 
-[图解操作手册](docs/使用手册.md#offline)展示 2.6.1 的本地工作区。下方下载链接对应[已发布的 2.6.0](docs/使用手册.md#changes-260)。
-
-在[「本地」](docs/使用手册.md#offline)点卡片上半部，可打开结构、计算输出、算例目录或图表。卡片下方的按钮可直接打开相关工具。要[新建结构](docs/使用手册.md#new-structure)，点「结构与轨迹 → 新建结构」。
+要[新建结构](docs/使用手册.md#new-structure)，在「概览」或[「本地」](docs/使用手册.md#offline)点「新建结构」即可。「本地」的每张卡片下方都有两个常用按钮。点卡片标题可查看完整列表，包括轨迹拼接、NEB 初始路径、热修正和交接核验。按 `Ctrl+K` 可按名称找工具。
 
 <a name="windows-downloads"></a>
 
@@ -16,10 +14,10 @@
 
 | 下载 | 适用情况 | 校验文件 |
 | --- | --- | --- |
-| **[安装版 EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/MatHPC-Workbench-2.6.0-Windows-x64-Setup.exe)** | 希望从开始菜单启动。仅为当前用户安装，自带独立的 Java 21。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/MatHPC-Workbench-2.6.0-Windows-x64-Setup.exe.sha256) |
-| **[便携版 ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/MatHPC-Workbench-2.6.0-Windows-x64.zip)** | 本机已有 Java 11 或更高版本，希望解压即用。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/MatHPC-Workbench-2.6.0-Windows-x64.zip.sha256) |
+| **[安装版 EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64-Setup.exe)** | 希望从开始菜单启动。仅为当前用户安装，自带独立的 Java 21。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64-Setup.exe.sha256) |
+| **[便携版 ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64.zip)** | 本机已有 Java 11 或更高版本，希望解压即用。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64.zip.sha256) |
 
-[安装与升级](docs/使用手册.md#upgrade) · [发布说明](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.6.0) · [更新日志](CHANGELOG.md#260--2026-12-16)
+[安装与升级](docs/使用手册.md#upgrade) · [发布说明](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.6.2) · [更新日志](CHANGELOG.md#262--2026-12-16)
 
 **从手头的算例开始。** 打开「本地 → 选择算例目录 → 材料分析」。用弹性张量检查不同方向的刚度，用声子路径追踪振动模态，或用 COHP 曲线对比两组化学键。无需连接超算即可分析已有输出。
 
@@ -156,7 +154,7 @@ $env:RDT_INSTALLER_OUT = Join-Path $PWD 'build-install-local'
 node tools/build_installer.js
 ```
 
-在尚未登记安装版的独立 Windows 测试账户中，用 64 位 PowerShell 运行 `tools/test_installer.ps1 -Setup <安装器路径> -Portable <便携版目录>`。测试会安装、升级和卸载程序，核对文件哈希以及合成数据的保留情况。发布时随安装版附上[匹配的 Java 源码](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz)和[校验文件](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256)。
+在尚未登记安装版的独立 Windows 测试账户中，用 64 位 PowerShell 运行 `tools/test_installer.ps1 -Setup <安装器路径> -Portable <便携版目录>`。测试会安装、升级和卸载程序，核对文件哈希以及合成数据的保留情况。发布时随安装版附上[匹配的 Java 源码](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz)和[校验文件](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256)。
 
 日常语法与科学功能回归可直接运行。最后一条使用本机 Edge，所有文件与连接均由回环演示提供。
 
@@ -252,7 +250,7 @@ A. P. Thompson 等，*Computer Physics Communications* **271**, 108171 (2022)。
 - **作业诊断**：分开查看调度状态与日志中的实际进度，显示最后一步、时间、数据来源及告警依据。
 - **续算预演**：对照日志步数和检查点证据，预览新目录和需重算区间，不会写入远端或提交作业。
 - **跨算例可比性**：显示匹配分组和排除原因；证据不足的数据仍可查看，不默认合并。
-- **本地 → 多段轨迹拼接**：预览 LAMMPS 文本轨迹接缝，查看断点和冲突后，将结果另存为新文件。
+- **本地 → 结构与轨迹 → 多段轨迹拼接**：预览 LAMMPS 文本轨迹接缝，查看断点和冲突后，将结果另存为新文件。
 - **算例时间线 → 科研交接包**：预览匿名报告和校验清单，另存本地 ZIP；默认不复制连接信息或原始文件。
 
 ## 结构工作台和 VASP 本地工具
@@ -277,7 +275,7 @@ A. P. Thompson 等，*Computer Physics Communications* **271**, 108171 (2022)。
 - **声子与动力学稳定性 → 振型动画**：选定含本征矢的 q 点和模态，保存一个示意周期的 GIF 或 WebM。虚频动画只显示位移方向，不代表实际振动周期。
 - **多算例汇总 → 吸附能与位点排序**：选取匹配的裸表面、孤立气相分子与吸附态 VASP 算例。只在相同覆盖量的可比组内排序，并可导出每分子吸附能 DAT。
 - **作业 → 详情 → 计算进度**：将调度剩余时限与独立日志估时并排显示。检查点候选不代表已证明能续算；不会自动取消或提交作业。
-- **本地 → 算例产物交接**：核对 CONTCAR → 静态 POSCAR，或 SCF CHGCAR → DOS，确认后在本机另存带校验清单的 ZIP。不会改写原文件、复制到远端或提交作业。
+- **本地 → 输入与配套文件 → 算例产物交接**：核对 CONTCAR → 静态 POSCAR，或 SCF CHGCAR → DOS，确认后在本机另存带校验清单的 ZIP。不会改写原文件、复制到远端或提交作业。
 
 ## 结构数据库与后续计算
 

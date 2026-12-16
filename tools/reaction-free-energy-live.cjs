@@ -36,7 +36,7 @@ module.exports=async function reactionFreeEnergyLive({assert,cdp,click,wait,open
             n.value=String(v); n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}));
         },custom(name),value);
     };
-    await click('#localReactionFreeEnergy');await visible(custom('add'));
+    await click('#localPlotsTools');await click('#localReactionFreeEnergy');await visible(custom('add'));
     assert.ok(await disabled(custom('svg')));
     await click(custom('add'));await put('row-3-label','Surface *X');
     await put('row-1-energy',0);await put('row-2-energy',-.2);await put('row-3-energy',.3);
@@ -62,7 +62,7 @@ module.exports=async function reactionFreeEnergyLive({assert,cdp,click,wait,open
     assert.ok(await disabled(custom('svg')));
     assert.ok(await disabled(custom('row-2-remove')));
     await click(panel+' [data-rs=close]');await wait('custom closed','!document.querySelector(".rs-reaction-energy")');
-    await click('#localReactionFreeEnergy');
+    await click('#localPlotsTools');await click('#localReactionFreeEnergy');
     await visible(panel);
     const valueOf=name=>call(s=>document.querySelector(s).value,custom(name));
     assert.match(await read(custom('draft-status')),/已恢复/);
@@ -79,7 +79,7 @@ module.exports=async function reactionFreeEnergyLive({assert,cdp,click,wait,open
     await click(custom('row-3-up'));
     for(const type of ['keyDown','keyUp'])await cdp.send('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
     await wait('Escape closed editor','!document.querySelector(".rs-reaction-energy")');
-    await click('#localReactionFreeEnergy');await visible(custom('draft-export'));
+    await click('#localPlotsTools');await click('#localReactionFreeEnergy');await visible(custom('draft-export'));
     assert.equal(await valueOf('row-2-label'),'Unfinished');
     assert.equal(await valueOf('row-2-pairs'),'');
     assert.equal(await valueOf('row-2-delta'),'');

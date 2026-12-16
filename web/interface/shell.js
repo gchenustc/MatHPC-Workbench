@@ -100,13 +100,14 @@
     function illustration(key){
         return '<svg aria-hidden="true" class="rdt-launch-art" viewBox="0 0 130 60" fill="none" stroke-linejoin="round" stroke="currentColor" stroke-width="1.4">'+diagrams[key]+'</svg>';
     }
-    const tile=(key,icon,name,hint,action)=>'<button type="button" class="rdt-launch" data-start="'+key+'">'+illustration(key)+
+    const tile=(key,art,icon,name,hint,action)=>'<button type="button" class="rdt-launch" data-start="'+key+'">'+illustration(art)+
         '<span class="rdt-launch-mark">'+glyph(icon)+'</span><strong>'+name+'</strong><span class="rdt-launch-hint">'+hint+'</span>'+
         '<span class="rdt-launch-go">'+action+glyph('right')+'</span></button>';
     function overview(ready){
         const lead=ready ? '计算工作区' : '材料计算工作台';
         const desc=ready ? '浏览远程文件、跟踪作业，或在本机查看计算结果。' : '在本机查看结构与轨迹、分析计算结果，或通过 SSH 连接计算集群。';
         const local='<button type="button" id="firstLocal">'+glyph('local')+'打开本地工作区</button>';
+        const create='<button type="button" id="homeNewStructure">'+glyph('cube')+'新建结构</button>';
         const remote=ready ? '<button type="button" id="resumeFiles">'+glyph('files')+'打开远程文件</button>' :
             '<button type="button" id="first">'+glyph('server')+'添加服务器</button>';
         return '<header class="rdt-home-title"><h1>概览</h1><div class="rdt-home-actions">'+
@@ -116,15 +117,18 @@
             '</div></header>'+
             '<section class="rdt-welcome '+(ready?'returning':'first-use')+'">'+
             '<div class="rdt-hero-copy"><h2>'+lead+'</h2><p>'+desc+'</p><div class="rdt-hero-actions">'+
-            (ready ? remote+local : local+remote)+'</div></div>'+
+            (ready ? remote+local+create : local+create+remote)+'</div></div>'+
             '<div class="rdt-model"><canvas id="welcomeCrystal" tabindex="0" aria-label="晶体示意图。拖动或用方向键旋转，双击或按 Home 复位。" title="拖动旋转，双击复位"></canvas>'+
             '<button type="button" id="modelSwitch" title="切换示意晶胞" aria-label="切换示意晶胞" aria-describedby="modelName">'+
             '<span id="modelName" data-rdt-verbatim aria-live="polite">ZnS</span>'+glyph('refresh')+'</button>'+
             '<span class="rdt-model-hint">'+glyph('rotate')+'拖动旋转</span></div></section>'+
-            (ready?'':'<section class="rdt-starters"><h2>快速开始</h2><div class="rdt-launch-grid">'+
-                tile('files','cube','结构与轨迹','旋转晶胞、检查原子，或从轨迹中选择一帧。','选择本地文件')+
-                tile('folder','chart','计算结果与绘图','打开 VASP、CP2K 或 LAMMPS 算例，关联日志和轨迹。','选择算例目录')+
-                tile('settings','server','服务器与作业','设置 SSH 登录方式和默认目录，在作业页选择调度器。','管理服务器')+'</div></section>');
+            (ready?'':'<section class="rdt-starters"><div class="rdt-starter-title"><h2>快速开始</h2>'+
+                '<button type="button" class="plain small" data-start="features">'+glyph('layers')+'全部功能</button>'+
+                '<button type="button" class="plain small" data-start="settings">'+glyph('server')+'管理服务器</button></div><div class="rdt-launch-grid">'+
+                tile('structure-hub','files','cube','结构与轨迹','新建晶胞、打开轨迹或生成 NEB 初始路径。','结构工具')+
+                tile('results-hub','folder','pulse','计算结果','打开计算输出、对比算例或计算热修正。','结果工具')+
+                tile('inputs-hub','input','folderOpen','输入与配套文件','编辑 CP2K 输入、查看算例目录或验收交接包。','输入工具')+
+                tile('plots-hub','plot','chart','科研绘图','导入数据表、打开图包或绘制反应自由能图。','绘图工具')+'</div></section>');
     }
     function languageLabel(){
         const label=document.querySelector('#homeLanguage span');

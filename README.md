@@ -2,13 +2,11 @@
 
 **English** · [中文 README](README.zh-CN.md)
 
-[English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md#260--2026-12-16) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
+[English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md#262--2026-12-16) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-**Public release: [2.6.0](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.6.0)** · [Windows x64 downloads and checksums](#windows-downloads) · [Local updates and release notes](docs/local-update-notes.md#english)
+**Public release: [2.6.2](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.6.2)** · [Windows x64 downloads and checksums](#windows-downloads) · [Local updates and release notes](docs/local-update-notes.md#english)
 
-The [illustrated guide](docs/user-guide.en.md#offline) shows the Local workspace in 2.6.1. The downloads below are for the [published 2.6.0 release](docs/user-guide.en.md#changes-260).
-
-In [**Local**](docs/user-guide.en.md#offline), select the top of a task card to open a structure, calculation output, case folder or plot. The buttons below each task open related tools directly. To [create a structure](docs/user-guide.en.md#new-structure), select **Structures and trajectories → New structure**.
+To [create a structure](docs/user-guide.en.md#new-structure), choose **New structure** in Overview or [**Local**](docs/user-guide.en.md#offline). In Local, use the two shortcuts on each card for common tasks. Choose a card heading for the complete list, including trajectory stitching, NEB paths, thermal corrections and handoff checks. Press `Ctrl+K` to find a tool by name.
 
 <a name="windows-downloads"></a>
 
@@ -16,10 +14,10 @@ In [**Local**](docs/user-guide.en.md#offline), select the top of a task card to 
 
 | Download | Choose this edition if… | Verify |
 | --- | --- | --- |
-| **[Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/MatHPC-Workbench-2.6.0-Windows-x64-Setup.exe)** | You want a Start menu entry and a private Java 21 runtime. Setup runs under your Windows account. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/MatHPC-Workbench-2.6.0-Windows-x64-Setup.exe.sha256) |
-| **[Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/MatHPC-Workbench-2.6.0-Windows-x64.zip)** | You already have Java 11 or newer and prefer to run from an extracted folder. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/MatHPC-Workbench-2.6.0-Windows-x64.zip.sha256) |
+| **[Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64-Setup.exe)** | You want a Start menu entry and a private Java 21 runtime. Setup runs under your Windows account. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64-Setup.exe.sha256) |
+| **[Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64.zip)** | You already have Java 11 or newer and prefer to run from an extracted folder. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/MatHPC-Workbench-2.6.2-Windows-x64.zip.sha256) |
 
-[Installation and upgrades](docs/user-guide.en.md#upgrade) · [Release notes](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.6.0) · [Changelog](CHANGELOG.md#260--2026-12-16)
+[Installation and upgrades](docs/user-guide.en.md#upgrade) · [Release notes](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.6.2) · [Changelog](CHANGELOG.md#262--2026-12-16)
 
 **Try it locally.** Choose **Local → Choose case folder → Materials analysis**. Open an elastic tensor to explore stiffness by direction, a phonon path to follow a mode, or COHP curves to compare two sets of bonds. Work with your existing outputs without setting up SSH.
 
@@ -156,7 +154,7 @@ $env:RDT_INSTALLER_OUT = Join-Path $PWD 'build-install-local'
 node tools/build_installer.js
 ```
 
-Use `tools/test_installer.ps1 -Setup <installer-path> -Portable <portable-directory>` in 64-bit PowerShell on a separate Windows test account without a registered copy. This test installs, upgrades and uninstalls the app, checks file hashes and exercises retention of synthetic data. Publish the [matching Java sources](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz) and [its SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256) alongside the installer.
+Use `tools/test_installer.ps1 -Setup <installer-path> -Portable <portable-directory>` in 64-bit PowerShell on a separate Windows test account without a registered copy. This test installs, upgrades and uninstalls the app, checks file hashes and exercises retention of synthetic data. Publish the [matching Java sources](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz) and [its SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.2/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256) alongside the installer.
 
 Run the parser tests and the isolated renderer regression. The renderer uses local Edge and a loopback fixture with synthetic files and connections.
 
@@ -250,7 +248,7 @@ In the structure workbench, Display > Bonds lets you prefer the file bond topolo
 - **Job diagnosis** separates scheduler state from observed output progress. Inspect the last simulation step, timestamp, original source and the reason for any stall or access warning.
 - **Restart preview** compares the reached step with the available checkpoint evidence. It previews a new directory and the work that would be repeated; it does not write remote files or submit jobs.
 - **Case comparability** separates rows that cannot safely share a comparison. Incomplete evidence stays visible and is not treated as a compatible result.
-- **Local > Stitch trajectories** previews LAMMPS text-dump seams and writes a separate local result. Review gaps or conflicting overlaps before exporting.
+- **Local → Structures and trajectories → Stitch trajectories** previews LAMMPS text-dump seams and writes a separate local result. Review gaps or conflicting overlaps before exporting.
 - **Case timeline > Research handoff** previews a local ZIP with an anonymized report and a checksum manifest. Private connection details and original files are not copied by default.
 
 ## Local structure and VASP workflows
@@ -275,7 +273,7 @@ The **Features** sidebar page sits between **Transfers** and **Settings**. Expan
 - **Phonons and dynamical stability → Mode animation:** select a q point and a mode with eigenvectors. Save a full illustrative cycle as GIF or WebM. An imaginary-mode animation shows a displacement direction, not a physical oscillation frequency.
 - **Case summary → Adsorption energies:** select the matching clean slab, isolated gas molecule, and adsorbed VASP calculations. Compare only compatible candidates within the same coverage group and export per-molecule energies as DAT.
 - **Jobs → Details → Calculation progress:** compare the scheduler's remaining wall time with an independent log estimate. A checkpoint candidate is not proof that a restart is possible. This panel never cancels or submits a job.
-- **Local → Calculation file handoff:** check CONTCAR → static POSCAR or SCF CHGCAR → DOS, then confirm to save a local ZIP with a checksum manifest. The source is unchanged; no remote copy or submission is made.
+- **Local → Inputs and supporting files → Calculation file handoff:** check CONTCAR → static POSCAR or SCF CHGCAR → DOS, then confirm to save a local ZIP with a checksum manifest. The source is unchanged; no remote copy or submission is made.
 
 ## Structure data and follow-on calculations
 

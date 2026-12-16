@@ -35,7 +35,7 @@ module.exports = async function upgrades({fs,path,assert,cdp,click,open,wait,dem
     const start = f.calls.length, before = await snapshot();
 
     // #5. Capture the blob in the fixture, not the OS Downloads directory.
-    await click('#localTrajectoryStitch');
+    await click('#localStructureTools');await click('#localTrajectoryStitch');
     await seen('dialog.rs-stitch[open]');
     const dump = step => ['ITEM: UNITS','metal','ITEM: TIMESTEP',step,'ITEM: NUMBER OF ATOMS',2,
         'ITEM: BOX BOUNDS pp pp pp','0 8','0 8','0 8','ITEM: ATOMS id type x y z',

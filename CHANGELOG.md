@@ -4,6 +4,48 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
+## 2.6.2 · 2026-12-16
+
+### English
+
+#### New features
+
+1. Local workspace
+   - Start from four cards with two shortcuts each. Create or open a structure, inspect output, compare cases, edit a CP2K input, open a case folder, import a table or reopen a plot package.
+   - Select a card heading for the full tool list. The same four categories stay above the file list, including trajectory stitching, NEB paths, thermal corrections, handoff tools and reaction free-energy diagrams.
+2. Overview and Features
+   - Start a new structure from Overview with or without a configured server. Quick start and Features use the same four categories as Local.
+   - Search for tools in Local with Ctrl+K. Features also provides a direct shortcut to verify handoff ZIPs.
+
+#### Fixes
+
+1. File selection and opening
+   - Open a single matching file in the requested tool. Keep multiple selections, incomplete listings and mismatches available for review. A table selection no longer determines how a later log opens.
+   - Preserve the current folder and filters when a picker is canceled. Return keyboard focus to the launching control and reject stale shortcuts.
+2. Layout and language
+   - Keep all eight navigation entries accessible in compact windows. Align task buttons and file names, and wrap the four categories above the file list on narrow screens.
+   - Update English tooltips, restart labels and navigation instructions. Switching languages preserves the active folder and filter.
+
+### 简体中文
+
+#### 新增功能
+
+1. 本地工作区
+   - 四张卡片各保留两个常用操作，可直接新建或打开结构、打开输出、汇总算例、编辑 CP2K 输入、打开算例目录、导入数据表或打开图包。
+   - 点卡片标题查看完整工具列表。打开文件后，列表上方保留四个分类，能继续使用轨迹拼接、NEB 初始路径、热修正、交接工具和反应自由能图。
+2. 概览与功能
+   - 无论是否已配置服务器，都能从概览直接新建结构。首次使用的「快速开始」和「功能」页沿用本地工作区的四个分类。
+   - 在本地页按 Ctrl+K 可搜索工具。「功能」页新增验收交接 ZIP 的直接入口。
+
+#### 问题修复
+
+1. 选取与打开文件
+   - 单选匹配文件时进入对应工具。多选、读取不完整或类型不匹配时，保留列表供核对。按数据表打开文件后，再选日志不会沿用绘图方式。
+   - 取消选择时保留目录和筛选条件，键盘焦点返回入口。已失效的快捷搜索结果不会继续执行。
+2. 布局与语言
+   - 窄窗口保留八个导航入口。卡片按钮和文件名对齐，文件列表上方的四个分类会随窗口宽度换行。
+   - 补全英文提示、续算记录和功能路径。切换语言时保留当前目录与筛选条件。
+
 ## 2.6.0 · 2026-12-16
 
 ### English

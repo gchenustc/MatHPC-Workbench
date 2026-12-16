@@ -5,7 +5,7 @@
 module.exports=async ({cdp,f,wait,nav,assert})=>{
     await wait('homepage','!!document.querySelector("#downloadsHome")');
     await nav('本地');
-    await wait('local handoff button','!!document.getElementById("localArtifactHandoff")?.offsetWidth');
+    await wait('input tools','!!document.getElementById("localInputsTools")?.offsetWidth');
     const initial=f.calls.length;
     const setup=()=>{
         window.ah=id=>document.querySelector('[data-rs=artifact-'+id+']');
@@ -26,6 +26,8 @@ module.exports=async ({cdp,f,wait,nav,assert})=>{
     };
     await cdp.eval('('+setup+')()');
     const open=async()=>{
+        await cdp.eval('document.getElementById("localInputsTools").click()');
+        await wait('local handoff button','!!document.getElementById("localArtifactHandoff")?.offsetWidth');
         await cdp.eval('document.getElementById("localArtifactHandoff").click()');
         await wait('local handoff dialog','!!document.querySelector("dialog.rs-artifact-handoff[open]")');
         assert.ok(await cdp.eval('ah("save").disabled && ah("check").disabled && ah("confirm").disabled'));

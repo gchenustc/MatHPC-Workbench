@@ -828,6 +828,17 @@ async function exercise(cdp, f) {
                 'notes.txt':'<b>plain text only</b>','reference/SrTiO3.vasp':perovskite}))
                 await fs.writeFile(path.join(demo,name),text);
             let pairingDemo=false,original;
+            // Selected by the test runner only, never by a renderer-supplied path.
+            let localTaskFiles=['notes.txt'];
+            const localTaskSelection=async names=>{
+                if(names.includes('table.csv'))await fs.writeFile(path.join(demo,'table.csv'),'step,E\n0,1\n1,3\n');
+                if(names.includes('demo.mathpc.zip')){
+                    const {plotArchive}=await import('../web/structure/plot-package.mjs');
+                    const pkg=await plotArchive({curves:[{x:[0,1,2],y:[1,3,4],label:'Y',color:'#113355'}]},{});
+                    await fs.writeFile(path.join(demo,'demo.mathpc.zip'),new Uint8Array(await pkg.arrayBuffer()));
+                }
+                localTaskFiles=names;
+            };
             localExercise=async(action,data)=>{
                 if(process.env.RDT_LOCAL_RECOVERY_ONLY==='1' && action==='pair-fixture'){
                     pairingDemo=data;return {};
@@ -840,7 +851,7 @@ async function exercise(cdp, f) {
                     return original=await room.select(['OUTCAR','XDATCAR','log.lammps','notes.txt','missing.xyz']
                         .map(name=>path.join(demo,name)),'files');
                 if(action==='pick' && data==='files' && process.env.RDT_LOCAL_TASKS_ONLY==='1')
-                    return room.select([path.join(demo,'notes.txt')],data);
+                    return room.select(localTaskFiles.map(name=>path.join(demo,name)),data);
                 if (action==='pick') return data==='close' ? {closed:true} : room.select(data==='files' ?
                     [path.join(demo,'OUTCAR'),path.join(demo,'XDATCAR')] : [demo],data);
                 return room.read(action,data,1);
@@ -866,7 +877,7 @@ async function exercise(cdp, f) {
             const before=f.calls.length;
             await nav('本地');await wait('local file actions','!!document.querySelector("#localFolder")');
             if (process.env.RDT_LOCAL_TASKS_ONLY==='1')
-                return await require('./local-tasks-live.cjs')({cdp,wait,click,assert,screenshot,ready});
+                return await require('./local-tasks-live.cjs')({cdp,wait,click,assert,screenshot,ready,localTaskSelection});
             await click('#localFiles');
             await wait('file scope','document.querySelectorAll(".local-row").length===2');
             await click('#localFolder');await ready();

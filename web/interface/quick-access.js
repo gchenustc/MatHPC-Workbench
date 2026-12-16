@@ -87,7 +87,7 @@
             ['#localReactionFreeEnergy','chart','自定义反应自由能图','Custom reaction free-energy diagram','自定义反应态、逐步 ΔG 和可选电位修正','Enter custom states and step energies, with optional CHE correction','CO2RR CHE Gibbs RHE 自由能'],
             ['#localStructureTools','cube','结构与轨迹','Structures and trajectories','新建结构，或打开已有文件','Create a structure or open an existing file','VESTA trajectory'],
             ['#localResultsTools','pulse','计算结果','Calculation results','核对计算输出、对比算例或计算热修正。','Check outputs, compare cases or calculate thermal corrections.','outputs'],
-            ['#localInputsTools','folderOpen','输入与配套文件','Inputs and supporting files','查看计算输入和交接工具','Browse calculation input and handoff tools','inputs'],
+            ['#localInputsTools','folderOpen','输入与配套文件','Inputs and supporting files','查看输入生成器、快照对比和交接工具','Browse input generators, preview comparison and handoff tools','inputs'],
             ['#localPlotsTools','chart','科研绘图','Plot studio','查看绘图工具','Browse plotting tools','plotting'],
             ['#localArtifactHandoff','folderOpen','算例产物交接','Calculation file handoff','检查来源和结构后另存 ZIP','Check source and structure before saving a ZIP','产物 交接 CONTCAR CHGCAR POSCAR DOS'],
             ['#localTrajectoryStitch','layers','多段轨迹拼接','Stitch trajectories','预览接缝，保留原文件','Preview seams without touching source files','trajectory merge stitch 拼接'],
@@ -203,7 +203,7 @@
                 const folder=row.target==='folder';
                 return {symbol:input?'fileCode':folder?'folderOpen':'fileAdd',haystack:normalize([...row.title,row.aliases,row.id].join(' ')),
                     get name(){return tr(...row.title);},
-                    get description(){return input?tr('选择结构或轨迹，定位输入生成器','Choose a structure or trajectory to find the input generator'):
+                    get description(){return input?tr(...row.pickerHint):
                          outputChecks.has(row.id)?tr('选择算例目录，再在本地打开输出','Choose a case folder, then open the output in Local'):
                          folder?tr('选择算例目录，查看下一步','Choose a folder for next steps'):
                         row.target==='file'?tr('选择本地文件，查看下一步','Choose files for next steps'):

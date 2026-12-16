@@ -1,6 +1,7 @@
 import {mountOperationPreflight} from './operation-preflight.mjs';
 import {actionIcon} from './analysis-ui.mjs';
-import {buildCp2kInput,cp2kAuxiliaryNames,cp2kGeometryKinds,cp2kHybridRadiusLimit,cp2kIsHybrid,cp2kLibraryFor,defaultCp2kOptions} from './cp2k-builder.mjs';
+import * as guide from './input-guide.mjs';
+import {buildCp2kInput,cp2kTuningEnglish,cp2kAuxiliaryNames,cp2kGeometryKinds,cp2kHybridRadiusLimit,cp2kIsHybrid,cp2kLibraryFor,defaultCp2kOptions} from './cp2k-builder.mjs';
 import {mountPaneTabs} from './analysis-layout.mjs';
 import {mountViewport} from './visual/viewport.mjs';
 import {colvarTypes,cp2kCollectiveText,cp2kDependencies,cp2kMeasure,cp2kScanCases,parseCp2kScan} from './cp2k-workflows.mjs';
@@ -53,8 +54,6 @@ const help={
   unrestricted:'启用 UKS。可为多重度为 1 的体系设置相反的初始局部磁化。',
   magnetization:'按 KIND 设置原子初始猜测的自旋极化。设置非零值时自动启用 UKS。',
   orbital:'Hubbard 修正的角动量，0、1、2、3 分别为 s、p、d、f。',
-  mixingAlpha:'对角化迭代密度的 Broyden 混合系数。',
-  broydenHistory:'保留用于构建 Broyden 混合的迭代数。',
   dispersion:'用 D3(BJ) 成对色散修正。基于当前 PBE 或 BLYP 泛函选择阻尼参数。',
   dispersionFile:'CP2K 的 D3 参数文件，通常是数据目录中的 dftd3.dat。',
   restartFile:'文本重启文件可提供坐标、晶胞、速度和计步数据。相对路径从计算工作目录解析。',
@@ -158,6 +157,8 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   foot.lastElementChild.append(copy,...(preflight?.offline ? [] : [remote]),local);
 
   const tr=(zh,en)=>(win.rdtLocale?.language || doc.documentElement.lang || '').startsWith('en') ? en : zh;
+  const controller=new win.AbortController();
+  const snapshot=guide.mountInputSnapshot?.({parent:raw,engine:'cp2k',signal:controller.signal,english:()=>tr(false,true)});
   const controls={};
   function explain(node,key) {
     const description=cp2kParameterGuide[key] || help[key];
@@ -174,12 +175,14 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   }
   function param(key,name,options={}) {
     const node=options.items ? select(options.items) : Object.assign(create('input'),options);
+    node.dataset.cp2kField=key;
     const check=node.type==='checkbox';
     if (check) node.checked=opts[key];
     else node.value=opts[key];
     const wrapper=label(name,node,key);controls[key]={node,wrapper};
     const change=()=>{
-      opts[key]=check ? node.checked : node.value;
+      opts[key]=check ? node.checked : node.validity.badInput ? NaN : node.value;
+      if (key==='ensemble' && opts.ensemble!=='NVT') controls.thermostatType.node.value=opts.thermostatType='CSVR';
       if (key==='functional' || key==='auxBasisFile') buildKinds();
       if (key==='restartMode' && opts.restartMode==='fresh') {
         applyValues({restartFile:'',restartPositions:false,restartCell:false,restartVelocities:false,
@@ -296,24 +299,115 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
       numeric('hfxRadius','HF 截断半径（Å）','any',.001),param('hfxTable','截断积分数据文件',{type:'text',maxLength:255}),
       toggle('admm','启用 ADMM'),param('auxBasisFile','ADMM 辅助基组文件',{type:'text',maxLength:255})));
   hybridBlock.open=true;
+  // Keep translations local to this pane, including descriptions for settings
+  // that have different semantics in other sections (e.g. TIMECON, EPS_SCF).
+  const tuningCopy=[];
+  function translated(node,zh,en) {
+    node.translate=false;
+    tuningCopy.push(()=>{node.textContent=tr(zh,en);});
+    return node;
+  }
+  function tune(field,en,zhHint,enHint) {
+    translated(field.firstElementChild,field.firstElementChild.textContent,en);
+    const node=field.control;
+    const explain=()=>{helpPanel.textContent=tr(zhHint,enHint);};
+    node.addEventListener('focus',explain);
+    field.addEventListener('pointerenter',explain);
+    tuningCopy.push(()=>{
+      node.title=tr(zhHint,enHint);
+      if ([zhHint,enHint].includes(helpPanel.textContent)) explain();
+    });
+    return field;
+  }
+  function tuningBlock(zh,en,fields,zhHint,enHint) {
+    const node=block(zh,grid(...fields),translated(create('p','cp2k-builder-subtle'),zhHint,enHint));
+    node.classList.add('cp2k-tuning');
+    translated(node.firstElementChild,zh,en);
+    return node;
+  }
+  const gridTuning=tuningBlock('多重网格与积分精度','Multigrids and integral precision',[
+    tune(numeric('ngrids','网格层数','1',1,16),'Grid levels',
+      'NGRIDS：最细网格由 CUTOFF 决定。晶硅可比较 4 和 5 层，并检查各层负载。','NGRIDS: CUTOFF sets the finest grid. Compare 4 and 5 levels for silicon and check populations.'),
+    tune(numeric('progressionFactor','层间截断比','any',1,10),'Cutoff ratio',
+      'PROGRESSION_FACTOR：决定相邻网格的截断比。4 层可先试 3。','PROGRESSION_FACTOR: cutoff ratio between consecutive levels. Try 3 for four grids.'),
+    tune(numeric('epsDefault','QS · EPS_DEFAULT'),'QS · EPS_DEFAULT',
+      '积分阈值的共同起点，不是 SCF 停止条件。先比较 1e-10 与 1e-12。','Common precision target, not the SCF stopping rule. Compare 1e-10 with 1e-12.'),
+    tune(numeric('epsPgfOrb','EPS_PGF_ORB'),'EPS_PGF_ORB',
+      '显式覆盖重叠矩阵筛选阈值；空白时使用 EPS_DEFAULT 的平方根。','Overrides overlap screening. Blank follows the square root of EPS_DEFAULT.'),
+    tune(numeric('epsGvgRspace','EPS_GVG_RSPACE'),'EPS_GVG_RSPACE',
+      '实空间 KS 矩阵积分精度，空白时使用 EPS_DEFAULT 的平方根。','Real-space KS integration threshold. Blank follows the square root of EPS_DEFAULT.')
+  ],'留空不写该关键词。GPW 默认 4 层、比值 3、EPS_DEFAULT 为 1e-10。改变网格后复核能量和力。',
+    'Blank fields omit the keyword. GPW uses 4 levels, ratio 3 and EPS_DEFAULT 1e-10 by default. Recheck energy and forces after grid changes.');
+  const items=names=>names.map(name=>[name,name]);
+  const otTuning=tuningBlock('轨道变换 · OT','Orbital transformation · OT',[
+    tune(choice('otMinimizer','最小化算法',items(['DIIS','CG'])),'Minimizer',
+      'Γ 点有隙体系可用 DIIS。若能量振荡，可比较 CG + 3PNT。','Try DIIS for a gapped Γ-point system. For oscillations, compare CG + 3PNT.'),
+    tune(choice('otLineSearch','CG 线搜索',items(['','2PNT','3PNT','GOLD'])),'CG line search',
+      '默认 2PNT。3PNT 额外试探；GOLD 通常更昂贵。','2PNT is the default. 3PNT adds a trial; GOLD is usually more expensive.'),
+    tune(choice('otPreconditioner','预条件器',items(['FULL_SINGLE_INVERSE','FULL_ALL','FULL_KINETIC'])),'Preconditioner',
+      'FULL_ALL 按轨道处理；大体系可比较 FULL_SINGLE_INVERSE 的构建成本。','FULL_ALL is state selective. For larger systems compare the setup cost of FULL_SINGLE_INVERSE.'),
+    tune(numeric('otEnergyGap','预条件能隙'),'Gap estimate',
+      '可留空。FULL_ALL 需要低估实际能隙；FULL_SINGLE_INVERSE 使用能隙下限。','Optional. Underestimate the true gap for FULL_ALL; FULL_SINGLE_INVERSE uses a lower bound.'),
+    tune(choice('otGapUnit','能隙输入单位',items(['Ha','eV'])),'Gap input unit',
+      '按所选单位解释输入值。导出 ENERGY_GAP 时换算为原子单位。','The selected unit interprets the input. ENERGY_GAP is exported in atomic units.')
+  ],'限 Γ 点，不与展宽并用。能隙留空交给 CP2K；填写时按 1 Ha ≈ 27.2114 eV 换算，导出不加单位标记。',
+    'Γ point only, without smearing. Blank leaves the gap to CP2K. Values use 1 Ha ≈ 27.2114 eV and export without a unit tag.');
+  translated(controls.otLineSearch.node.options[0],'默认 · 2PNT','Default · 2PNT');
+  const outerTuning=tuningBlock('外层自洽 · OUTER_SCF','Outer SCF · OUTER_SCF',[
+    tune(toggle('outerScf','启用外层迭代'),'Enable outer cycles',
+      '在内层达到步数上限后允许继续迭代。外层也须收敛。','Allow another cycle after the inner step limit. Check outer convergence too.'),
+    tune(numeric('outerEpsScf','外层 EPS_SCF'),'Outer EPS_SCF',
+      '此预设要求外层阈值小于或等于内层；例如内层 1e-6、外层 1e-7。','Keep this at or below the inner threshold, e.g. inner 1e-6, outer 1e-7.'),
+    tune(numeric('outerMaxScf','外层 MAX_SCF','1',1,10000),'Outer MAX_SCF',
+      '外层循环次数上限，不替代每轮的 MAX_SCF。','Maximum outer cycles, not the inner MAX_SCF per cycle.')
+  ],'可用 10 轮作短测。内外两层迭代上限相乘会增加最坏情况下的工作量。',
+    'Try 10 cycles as a short test. Multiplying the two limits can raise worst-case work.');
+  const mixTuning=tuningBlock('对角化 · 密度混合','Diagonalization · density mixing',[
+    tune(choice('mixingMethod','混合方案',items(['BROYDEN_MIXING','PULAY_MIXING'])),'Mixing method',
+      '固定 k 网格与占据方式，再比较残差和迭代步数。','Keep k mesh and occupations fixed when comparing residuals and iteration counts.'),
+    tune(numeric('mixingAlpha','混合系数'),'Mixing fraction',
+      'ALPHA 是密度混合系数，与 PULAY_ALPHA 不同。','ALPHA is the mixing fraction, distinct from PULAY_ALPHA.'),
+    tune(numeric('broydenHistory','Broyden 历史长度','1',1,1000),'Broyden history',
+      'NBROYDEN：保留用于构建 Broyden 混合的迭代数。','NBROYDEN: previous iterations retained for Broyden mixing.'),
+    tune(numeric('pulayHistory','Pulay 历史长度','1',1,1000),'Pulay history',
+      'NPULAY 是 NBUFFER 的别名。起步可用 4 步。','NPULAY is an alias for NBUFFER. Try a history of four.'),
+    tune(numeric('pulayAlpha','PULAY_ALPHA','any',0,1),'PULAY_ALPHA',
+      'Pulay 展开中新密度的权重，默认为 0。','New-density weight in the Pulay expansion. Default: 0.'),
+    tune(numeric('pulayBeta','PULAY_BETA','any',0,1),'PULAY_BETA',
+      'Pulay 展开中残差项的权重，默认为 1。','Residual weight in the Pulay expansion. Default: 1.')
+  ],'仅导出当前方案。历史越长，保存旧密度所需的内存越多。','Only the selected scheme is written. A longer history needs more density storage.');
+  const smearingBlock=block('电子展宽',grid(toggle('smearing','费米–狄拉克展宽'),numeric('electronicTemperature','电子温度（K）'),
+    numeric('addedMos','额外轨道数','1',1)));
+  translated(smearingBlock.firstElementChild,'电子展宽','Electronic smearing');
   const kmesh=tuple('kpoints','k 点网格',['a*','b*','c*'],1,64);
   electronic.append(grid(choice('functional','交换关联泛函',[
     ['PBE','PBE'],['BLYP','BLYP'],['PADE','LDA · PADE'],['PBE0','PBE0'],['HSE06','HSE06']]),
     choice('solver','SCF 方法',[['diagonalization','对角化'],['ot','轨道变换 · OT']]),
     numeric('cutoff','CUTOFF（Ry）'),numeric('relativeCutoff','REL_CUTOFF（Ry）'),numeric('epsScf','EPS_SCF'),
     numeric('maxScf','MAX_SCF','1',1),numeric('charge','总电荷','1',-100000),numeric('multiplicity','自旋多重度','1',1)),
-    adviceBlock,hybridBlock,kmesh,
-    block('电子展宽与密度混合',grid(toggle('smearing','费米–狄拉克展宽'),numeric('electronicTemperature','电子温度（K）'),
-      numeric('addedMos','额外轨道数','1',1),numeric('mixingAlpha','混合系数'),numeric('broydenHistory','Broyden 历史长度','1',1))),
+    adviceBlock,gridTuning,hybridBlock,kmesh,otTuning,mixTuning,outerTuning,
+    smearingBlock,
     block('自旋与色散',grid(toggle('unrestricted','启用 UKS'),toggle('dispersion','D3(BJ) 色散修正'),
       param('dispersionFile','D3 参数文件',{type:'text',maxLength:1024}))),
     parameterGuide(['cutoff','relativeCutoff','epsScf','maxScf','kpoints','electronicTemperature']),kindSection);
   const optFields=grid(choice('optimizer','优化器',[['BFGS','BFGS'],['LBFGS','LBFGS'],['CG','CG']]),
     numeric('iterations','最多优化步','1',1),numeric('maxForce','最大梯度阈值'),numeric('rmsForce','RMS 梯度阈值'),
     numeric('maxDr','最大位移阈值'),numeric('rmsDr','RMS 位移阈值'));
-  const mdFields=grid(choice('ensemble','系综',[['NVE','NVE'],['NVT','NVT · CSVR'],['NPT_I','NPT · 各向同性'],['NPT_F','NPT · 柔性晶胞']]),
+  const mdFields=grid(choice('ensemble','系综',[['NVE','NVE'],['NVT','NVT'],['NPT_I','NPT · 各向同性'],['NPT_F','NPT · 柔性晶胞']]),
     numeric('steps','MD 步数','1',1),numeric('timestep','时间步长（fs）'),numeric('temperature','温度（K）'),
+    tune(choice('thermostatType','NVT 恒温器',[['CSVR','CSVR'],['NOSE','Nosé–Hoover']]),'NVT thermostat',
+      'CSVR 随机重标速度；NOSE 使用确定性的热浴链。','CSVR uses stochastic rescaling; NOSE uses a deterministic chain.'),
     numeric('thermostatTime','恒温时间（fs）'),numeric('barostatTime','恒压时间（fs）'));
+  const noseTuning=tuningBlock('Nosé–Hoover 热浴链','Nosé–Hoover chain',[
+    tune(numeric('noseLength','热浴链长','1',1,100),'Chain length',
+      'LENGTH：链中的恒温器数。先试 3，再比较 5。','LENGTH: number of thermostats in a chain. Compare 3 and 5.'),
+    tune(numeric('noseMts','热浴子步','1',1,100),'Bath substeps',
+      'MTS：每步中热浴链的多重时间步数，不改变 MD 步长。','MTS: thermostat substeps, not a change in the MD time step.'),
+    tune(numeric('noseTime','热浴时间常数（fs）','any',.001,1000000),'Bath time constant (fs)',
+      'TIMECON：链耦合时间，默认 1000 fs。检查温度分布和守恒量。','TIMECON: chain response time; default 1000 fs. Check temperature statistics and the conserved quantity.')
+  ],'仅新建 NVT 热浴。不可直接继承 CSVR 或已有热浴链状态。','New NVT baths only. Do not import a CSVR state or a previous chain state.');
+  noseTuning.open=true;
+  for (const translate of tuningCopy) translate();
   const pressure=grid(numeric('pressure','外压（bar）','any',-100000000));
   const cellOpt=grid(choice('cellConstraint','约束晶胞分量',['NONE','X','Y','Z','XY','XZ','YZ'].map(axis=>[axis,axis])),
     toggle('keepAngles','保持晶胞夹角'),numeric('pressureTolerance','压力容差（bar）','any',0.000001));
@@ -381,7 +475,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
       toggle('restartCounters','继承计步'),toggle('restartThermostat','继承恒温器状态'),toggle('restartBarostat','继承恒压器状态')),
     restartSummary);
   restartBlock.open=Boolean(next?.restart);
-  motion.append(staticHint,optFields,optGuide,mdFields,mdGuide,vibration,pressure,cellOpt,constraintsBlock,restartBlock);
+  motion.append(staticHint,optFields,optGuide,mdFields,noseTuning,mdGuide,vibration,pressure,cellOpt,constraintsBlock,restartBlock);
   const cadenceFields=new Map();
   const outputNames={TRAJECTORY:'Positions',VELOCITIES:'Velocities',ENERGY:'Thermodynamics',CELL:'Cell vectors',
     FORCES:'Forces',STRESS:'Stress tensor',RESTART:'Latest restart',RESTART_HISTORY:'Restart history'};
@@ -677,9 +771,18 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     controls.restartBarostat.wrapper.hidden=fresh || !npt && !opts.restartBarostat;
     checkRestart.hidden=fresh;
     controls.electronicTemperature.wrapper.hidden=controls.addedMos.wrapper.hidden=!opts.smearing;
-    controls.mixingAlpha.wrapper.hidden=controls.broydenHistory.wrapper.hidden=opts.solver==='ot';
+    otTuning.hidden=opts.solver!=='ot';
+    mixTuning.hidden=opts.solver==='ot';
+    controls.otLineSearch.wrapper.hidden=opts.otMinimizer!=='CG';
+    controls.otGapUnit.wrapper.hidden=controls.otEnergyGap.wrapper.hidden=opts.otPreconditioner==='FULL_KINETIC';
+    controls.outerEpsScf.wrapper.hidden=controls.outerMaxScf.wrapper.hidden=!opts.outerScf;
+    const pulay=opts.mixingMethod==='PULAY_MIXING';
+    controls.broydenHistory.wrapper.hidden=pulay;
+    controls.pulayHistory.wrapper.hidden=controls.pulayAlpha.wrapper.hidden=controls.pulayBeta.wrapper.hidden=!pulay;
     controls.dispersionFile.wrapper.hidden=!opts.dispersion;
-    controls.thermostatTime.wrapper.hidden=opts.ensemble==='NVE';
+    controls.thermostatType.wrapper.hidden=opts.ensemble!=='NVT';
+    noseTuning.hidden=!md || opts.ensemble!=='NVT' || opts.thermostatType!=='NOSE';
+    controls.thermostatTime.wrapper.hidden=opts.ensemble==='NVE' || !noseTuning.hidden;
     controls.barostatTime.wrapper.hidden=!npt;
     controls.printVelocity.wrapper.hidden=controls.printEnergy.wrapper.hidden=!md;
     cadenceGuide.hidden=!moving;
@@ -701,6 +804,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     for (const field of kindRows.querySelectorAll('[data-admm-kind]')) field.hidden=!hybrid || !opts.admm;
   }
   function applyValues(values) {
+    if (values.ensemble && values.ensemble!=='NVT') values.thermostatType='CSVR';
     for (const [key,value] of Object.entries(values)) {
       opts[key]=value;
       const {node}=controls[key];
@@ -738,6 +842,8 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     renderOutputPlan(result);
   }
   function outputMessage(message) {
+    const english=cp2kTuningEnglish(message);
+    if (english) return tr(message,english);
     const interval=message.match(/^输出间隔 ([A-Z_]+)必须是 (\d+) 至 (\d+) 之间的整数。$/);
     if (interval) return tr(message,interval[1]+' interval must be an integer from '+interval[2]+' to '+interval[3]+'.');
     if (message==='位置轨迹格式仅支持继承、XMOL 或 PDB。') return tr(message,'Choose Inherit, XMOL or PDB for positions.');
@@ -870,13 +976,16 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     request=0;
     let result,error;
     try {result=buildCp2kInput(frame,opts,{constraintBasis});}
-    catch(issue) {error=issue.message;}
+    catch(issue) {error=issue;}
+    for (const {node} of Object.values(controls)) node.removeAttribute('aria-invalid');
+    if (error?.cp2kField) controls[error.cp2kField]?.node.setAttribute('aria-invalid','true');
     validResult=result;
+    snapshot?.update(result ? [{name:opts.project+'.inp',text:result.text}] : null);
     compare.disabled=!result;
     preflightPanel?.invalidate(result?.text);
     local.disabled=remote.disabled=copy.disabled=advanced.disabled=busy || !result;
     validationError=error;
-    status.textContent=error ? outputMessage(error) : '可导出 '+opts.project+'.inp';
+    status.textContent=error ? translatedError(error) : '可导出 '+opts.project+'.inp';
     for (const {input,field} of cadenceFields.values()) {
       if (!field.hidden && !input.validity.valid) input.setAttribute('aria-invalid','true');
       else input.removeAttribute('aria-invalid');
@@ -910,7 +1019,11 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
       result?.electrons!=null && result.electrons+' 个价电子'].filter(Boolean).join(' · ');
     return result;
   }
+  function translatedError(issue) {
+    return issue.english ? tr(issue.message,issue.english) : outputMessage(issue.message);
+  }
   function recompute() {
+    snapshot?.update(null);
     if (!request) request=win.requestAnimationFrame(compute);
   }
   async function archive(name,files) {
@@ -960,12 +1073,15 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   function changeLanguage() {
     translateOutputs();
     renderOutputPlan(validResult);
-    if (validationError) status.textContent=outputMessage(validationError);
+    for (const translate of tuningCopy) translate();
+    if (validationError) status.textContent=translatedError(validationError);
     renderWarnings(validResult);
   }
   win.addEventListener('rdt-language-change',changeLanguage);
   dialog.addEventListener('close',()=>{
     win.removeEventListener('rdt-language-change',changeLanguage);
+    controller.abort();
+    snapshot?.dispose();
     disposed=true;checksBefore.dispose();
     if (request) win.cancelAnimationFrame(request);
     closeComparison?.();closeAdvanced?.();closeNeb?.();closeTemplate?.();viewport.dispose();dialog.remove();

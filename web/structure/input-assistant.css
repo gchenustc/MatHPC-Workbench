@@ -81,3 +81,45 @@ dialog.rs-space.sc-lammps {width:min(1210px,97vw);height:min(815px,94dvh)}
 .ig-output-list>li+li {margin-block-start:4px}
 :is(.ig-output-summary,.ig-output-group,.ig-output-grid)[hidden],.ig-output-summary [hidden] {display:none!important}
 .sc-lammps .ig-output-group :focus-visible {outline:2px solid var(--rdt-primary,#245da5);outline-offset:2px}
+
+/* Generated-file comparison is local to the current preview, not the editor's
+   source comparison. Never let a long generated record resize its host. */
+.ig-snapshot {
+    display:grid;grid-template-columns:minmax(0,1fr);gap:7px;
+    min-width:0;max-width:100%;flex:none;box-sizing:border-box;
+    padding:9px 10px;border:1px solid var(--line,#c8d6df);border-radius:9px;
+    color:var(--ink,#192c40);background:var(--card,#fff);
+    font:13px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums;
+    white-space:normal;overflow-wrap:anywhere;
+}
+.ig-snapshot [hidden] {display:none!important}
+.ig-snapshot .ig-snapshot-bar {display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.ig-snapshot .ig-snapshot-bar button.plain {
+    min-width:0;max-width:100%;min-height:29px;height:auto;padding:4px 9px;white-space:normal;
+    color:var(--rdt-primary,#245da5);font-size:12px;font-weight:600;
+    border:1px solid var(--line,#c8d6df);border-radius:7px;
+}
+.ig-snapshot .ig-snapshot-bar button.plain:disabled {color:var(--muted,#506173);opacity:.65;cursor:default}
+.ig-snapshot .ig-snapshot-bar button.plain:not(:disabled):hover {background:var(--rdt-hover,#edf4ff)}
+.ig-snapshot .ig-snapshot-note {color:var(--muted,#506173);font-size:12px}
+.ig-snapshot select {
+    min-width:0;max-width:100%;width:100%;box-sizing:border-box;
+    padding:6px 8px;color:inherit;background:var(--card,#fff);
+    border:1px solid var(--line,#c8d6df);border-radius:7px;font:inherit;text-overflow:ellipsis;
+}
+.ig-snapshot :focus-visible {outline:2px solid var(--rdt-primary,#245da5);outline-offset:2px}
+.ig-snapshot .ig-diff {
+    min-width:0;max-height:26vh;overflow:auto;scrollbar-width:thin;
+    border:1px solid var(--line,#c8d6df);border-radius:7px;user-select:text;
+    font:12px/1.6 Consolas,monospace;tab-size:4;
+}
+.ig-diff-row {
+    display:grid;grid-template-columns:7ch minmax(0,1fr) auto;align-items:baseline;
+    gap:7px;padding:3px 6px;border-inline-start:3px solid var(--change);
+    background:color-mix(in srgb,var(--change) 9%,var(--card,#fff));
+}
+.ig-diff-row[data-change=remove] {--change:var(--rdt-danger,#bd393e)}
+.ig-diff-row[data-change=add] {--change:var(--rdt-teal,#007c6a)}
+.ig-diff-row span:first-child {text-align:right;white-space:pre;font-weight:bold}
+.ig-diff-row code {font:inherit;white-space:break-spaces;overflow-wrap:anywhere;unicode-bidi:plaintext}
+.ig-diff-row span:last-child {color:var(--muted,#506173);font-size:11px}

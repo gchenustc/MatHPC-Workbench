@@ -169,7 +169,9 @@ export function vaspDefaults(job='static'){
         nsw:md?1000:100,force:.02,pressure:0,dt:1,temperature:300,displacement:.015,
         lmax:4,nedos:2001,dosWindow:'auto',emin:'',emax:'',style:'Gamma',meshMode:md?'manual':'spacing',spacing:elec?.15:.23,mesh:[1,1,1],
         path:'',perLine:40,additional:'',threeD:false,version:'5.4.4',hdf5:'unknown',wannier90:'unknown',r2scanPatch:'unknown',
-        algo:'auto',isif:'auto',ivdw:'auto',lasph:false,addgrid:false};
+        algo:'auto',isif:'auto',ivdw:'auto',lasph:false,addgrid:false,
+        plusU:false,uTable:{},uMix:'auto',dipoleAxis:'off',dipoleX:.5,dipoleY:.5,dipoleZ:.5,restart:'auto',
+        locpot:'off',aecharge:false,elf:false,optics:false,optBands:'',optShift:.1,optNedos:2000};
 }
 export function speciesPlan(frame){
     const map=new Map();
@@ -302,9 +304,14 @@ function extraTags(text,add,groups,version){
 // Energy bounds are signed, absolute INCAR energies (eV), not offsets from EF.
 // Keep the full round-trip representation: the normal 12-digit formatter
 // could turn a narrow but increasing interval into two equal endpoints.
-function dosBound(raw,key,issue){
+function strictNumeric(raw){
     const value=typeof raw==='string'||typeof raw==='number'?num(raw):NaN;
-    if(!Number.isFinite(value) || (value===0 && /[1-9]/.test(String(raw).split(/[eEdD]/)[0])))fail(issue,key);
+    // Reject array coercion and non-zero literals silently underflowing to zero.
+    return value===0 && /[1-9]/.test(String(raw).split(/[eEdD]/)[0])?NaN:value;
+}
+function dosBound(raw,key,issue){
+    const value=strictNumeric(raw);
+    if(!Number.isFinite(value))fail(issue,key);
     return value;
 }
 function dosSettings(c,add){
@@ -342,11 +349,142 @@ function reviewDos(c,tags,warnings){
     return {source,nedos,emin,emax,step,reversed};
 }
 
+// Only opt-in controls may add to existing presets. In particular, a preset's
+// ICHARG=11 and LMAXMIX for band paths must remain authoritative.
+export const vaspFeatureJobs={
+    properties:['static','dos'],
+    dipole:['static','relax','dos'],
+    restart:['static','relax','cell','dos']
+};
+const electronicSeeds=new Map([
+    ['fresh',[0,2]],['charge',[0,1]],['wave',[1,0]],['both',[1,1]],['basis',[2,0]]
+]);
+function featureError(issue,subject,field){
+    throw Object.assign(Error(issue),{issue,subject,field});
+}
+function addHubbard(c,groups,add,notes){
+    // Dudarev: input one effective U-J per species, write J=0; never guess U
+    // from the element or reorder the rows by the user's table insertion order.
+    const table=c.uTable,valid=table&&typeof table==='object'&&!Array.isArray(table);
+    if(!valid||Object.keys(table).length!==groups.length)featureError('plusUTable','LDAU','plusU');
+    const levels=[],strengths=[];
+    for(const [i,{element}] of groups.entries()){
+        const entry=Object.hasOwn(table,element)?table[element]:null;
+        const l=strictNumeric(entry?.l);
+        if(![-1,0,1,2,3].includes(l))featureError('plusUTable','LDAUL · '+element,'uL'+i);
+        levels.push(l);
+        if(l===-1){strengths.push(0);continue;}
+        const u=strictNumeric(entry.u);
+        if(!Number.isFinite(u)||u<=0||u>1e9)
+            featureError('uStrength','Ueff · '+element,'uValue'+i);
+        strengths.push(clean(u));
+    }
+    if(levels.every(l=>l===-1))featureError('uInactive','LDAUL','uL0');
+    const required=Math.max(2,2*Math.max(...levels));
+    const mix=c.job==='bands'?strictNumeric(c.lmax):c.uMix==='auto'?required:strictNumeric(c.uMix);
+    if(![2,4,6].includes(mix))featureError('invalidOption','LMAXMIX',c.job==='bands'?'lmax':'uMix');
+    if(mix<required)featureError('dependency','LMAXMIX ≥ '+required+' (DFT+U)',c.job==='bands'?'lmax':'uMix');
+    add('LDAU',flag(true));add('LDAUTYPE',2);
+    add('LDAUL',levels.join(' '));add('LDAUU',strengths.join(' '));add('LDAUJ',levels.map(()=>0).join(' '));
+    if(c.job!=='bands')add('LMAXMIX',mix);
+    notes.push('Dudarev: LDAUU = Ueff (eV), LDAUJ = 0. Verify PAW channels, species order and spin; do not compare total energies across different Ueff.',
+        'For density reuse, use compatible U settings and LMAXMIX = '+mix+' also in the source SCF run.');
+}
+function addSlabCorrection(c,cell,tags,add,notes){
+    const axis=strictNumeric(c.dipoleAxis),normal=cell[axis-1];
+    if(![1,2,3].includes(axis)||!vaspFeatureJobs.dipole.includes(c.job))featureError('invalidOption','LDIPOL','dipoleAxis');
+    if(tags.has('NELECT')||tags.has('LMONO'))
+        featureError('slabCharge',tags.has('NELECT')?'NELECT':'LMONO','extra');
+    if(cell.some((v,i)=>i!==axis-1&&Math.abs(dot(v,normal))>1e-8*Math.hypot(...v)*Math.hypot(...normal)))
+        featureError('slabAxis','IDIPOL = '+axis,'dipoleAxis');
+    const center=['dipoleX','dipoleY','dipoleZ'].map((key,i)=>{
+        const value=strictNumeric(c[key]);
+        if(!Number.isFinite(value)||value<0||value>=1)
+            featureError('slabCenter','DIPOL · '+['a','b','c'][i],key);
+        return String(value);
+    });
+    add('LDIPOL',flag(true));add('IDIPOL',axis);add('DIPOL',center.join(' '));
+    notes.push('Neutral slab: confirm vacuum and the DIPOL center in the exported POSCAR basis. Preconverge without LDIPOL and recheck forces.');
+}
+function addElectronicSeed(c,tags,add,notes){
+    const pair=electronicSeeds.get(c.restart);
+    if(!pair||!vaspFeatureJobs.restart.includes(c.job)||c.restart==='basis'&&c.job!=='cell')
+        featureError('invalidOption','ISTART / ICHARG','restart');
+    const [istart,icharg]=pair;
+    add('ISTART',istart);add('ICHARG',icharg);
+    if(istart)notes.push('Provide a compatible WAVECAR. Check k points, bands and spin; a rejected file can cause a fresh start. Verify OUTCAR.');
+    if(istart===2)notes.push('ISTART = 2 keeps the previous plane-wave basis for consistent cell relaxation; the effective cutoff may differ.');
+    if(icharg===1){
+        notes.push('Provide a matching CHGCAR. Check atom order, PAW potentials, spin and LMAXMIX. This is an SCF seed, not fixed density.');
+        if(tags.has('METAGGA')&&!/^NONE$/i.test(tags.get('METAGGA')))
+            notes.push('For meta-GGA check TAUCAR support and initialization for your version.');
+    }
+    if(istart||icharg===1)notes.push('Electronic restart only. Input files are neither read nor included; verify the previous run actually wrote legacy files.');
+    else notes.push('Fresh electronic start: ISTART = 0, ICHARG = 2. No WAVECAR or CHGCAR seed requested.');
+}
+function addElectronicOptions(c,groups,cell,tags,extras,add,warnings){
+    const notes=[],sources=new Set();
+    const refs=(...keys)=>keys.forEach(k=>sources.add('https://vasp.at/wiki/'+k));
+    const enabled=k=>tags.has(k)&&logical(k,tags.get(k));
+    if(c.plusU){
+        addHubbard(c,groups,add,notes);
+        refs('LDAUTYPE','LDAUL','LMAXMIX');
+    }
+    if(c.dipoleAxis!=='off'){
+        addSlabCorrection(c,cell,tags,add,notes);
+        refs('LDIPOL','IDIPOL','DIPOL','Electrostatic_corrections');
+    }
+    if(c.restart!=='auto'){
+        addElectronicSeed(c,tags,add,notes);
+        refs('ISTART','ICHARG');
+    }
+    if((c.locpot!=='off'||c.aecharge||c.elf||c.optics)&&!vaspFeatureJobs.properties.includes(c.job))
+        featureError('invalidOption','LOCPOT / LAECHG / LELF / LOPTICS','job');
+    if(c.locpot!=='off'){
+        const total=option('LOCPOT',['total','electrostatic'],c.locpot)==='total';
+        add(total?'LVTOT':'LVHAR',flag(true));
+        notes.push(total?'LOCPOT: local potential including exchange-correlation.':'LOCPOT: ionic + Hartree potential, excluding exchange-correlation.');
+        refs('LVTOT','LVHAR');
+    }
+    if(enabled('LVHAR')&&enabled('LVTOT'))featureError('locpotConflict','LVHAR + LVTOT','extra');
+    if(c.aecharge){
+        if(!c.writeCharge)featureError('baderCharge','LCHARG','writeCharge');
+        if(enabled('LH5')||enabled('LCHARGH5'))featureError('baderH5','LH5 / LCHARGH5','extra');
+        add('LAECHG',flag(true));
+        notes.push('Bader preparation: check CHGCAR and AECCAR0/1/2. Use AECCAR0 + AECCAR2 (not AECCAR1) as the reference for valence partitioning. Verify fine FFT grid convergence. External analysis not included.');
+        refs('LAECHG','CHGCAR');sources.add('https://theory.cm.utexas.edu/henkelman/code/bader/');
+    }
+    if(c.elf){
+        add('LELF',flag(true));
+        if(!extras.has('KPAR'))add('KPAR',1);
+        // The old NPAR=1 advice is not a general requirement. Use it as a
+        // conservative 5.4.4 default only, and respect a single manual choice.
+        if(extras.has('NCORE')&&extras.has('NPAR'))featureError('elfSplit','NPAR / NCORE','extra');
+        if(c.version==='5.4.4'&&!extras.has('NCORE')&&!extras.has('NPAR'))add('NPAR',1);
+        notes.push('ELFCAR: check KPAR = 1, collinear spin channels and FFT resolution. Verify band parallelism against the target binary.');
+        refs('LELF','ELFCAR','NPAR');sources.add('https://vasp.at/forum/viewtopic.php?t=20756');
+    }
+    if(enabled('LELF')&&tags.has('KPAR')&&num(tags.get('KPAR'))!==1)
+        featureError('elfGroups','LELF → KPAR = 1','extra');
+    if(c.optics){
+        add('LOPTICS',flag(true));
+        add('NBANDS',integer(strictNumeric(c.optBands),'NBANDS'));
+        add('CSHIFT',scalar(strictNumeric(c.optShift),'CSHIFT'));
+        if(c.job!=='dos')add('NEDOS',integer(strictNumeric(c.optNedos),'NEDOS',2,100000));
+        if(num(tags.get('ISMEAR'))===0&&num(tags.get('SIGMA'))>=num(tags.get('CSHIFT'))*.5)warnings.push('optBroadening');
+        notes.push('LOPTICS: inspect the frequency-dependent dielectric response in OUTCAR. Converge empty bands, k points, NEDOS and broadening. This is not an excitonic spectrum.');
+        refs('LOPTICS','CSHIFT','NBANDS','NEDOS');
+    }
+    if(enabled('LOPTICS')&&num(tags.get('ISMEAR'))===-5&&versionNumber(c.version)<versionNumber('6.3.0'))
+        featureError('version','LOPTICS + ISMEAR = -5 ≥ 6.3.0 ('+c.version+')','smear');
+    return {notes,sources};
+}
+
 export function buildVaspProject(frame,settings={},basis='lattice',potentials){
     const c={...vaspDefaults(settings.job),...settings};
     if(typeof c.version!=='string'||!/^(?:5\.4\.4|6\.[0-6]\.(?:0|[1-9]\d?))$/.test(c.version))fail('invalidOption','VASP');
     option('HDF5',available,c.hdf5);option('Wannier90',available,c.wannier90);option('R2SCAN',available,c.r2scanPatch);
-    for(const key of ['threeD','writeWave','writeCharge','projection','lasph','addgrid'])if(!truth(c[key]))fail('boolean',key);
+    for(const key of ['threeD','writeWave','writeCharge','projection','lasph','addgrid','plusU','aecharge','elf','optics'])if(!truth(c[key]))fail('boolean',key);
     const {prepared,groups,warnings,fixed}=prepareVaspFrame(frame,basis,c.threeD);
     const {job}=c,md=job==='nvt'||job==='nve',relax=job==='relax'||job==='cell',bands=job==='bands',phonon=job==='phonon';
     const system=String(c.system||'').trim();
@@ -431,14 +569,17 @@ export function buildVaspProject(frame,settings={},basis='lattice',potentials){
         extraTags(c.additional,(key,v)=>{add(key,v);extras.add(key);},groups,c.version);
         if(extras.size)warnings.push('extras');
     }
+    const electronic=addElectronicOptions(c,groups,prepared.cell,tags,extras,add,warnings);
     const dosGrid=reviewDos(c,tags,warnings);
     const compatibility=checkIncar(c,tags,extras,warnings);
+    compatibility.sources=[...new Set([...compatibility.sources,...electronic.sources])];
     const incar=[...tags].map(([key,value])=>key.padEnd(10)+' = '+value).join('\n')+'\n';
     const manifest=groups.map(({element},i)=>potentials?.[i]?.potential||element).join('\n')+'\n';
     const spec=['MatHPC Workbench • VASP '+c.version,system,'',
         ...compatibility.dependencies.map(d=>d.name+': '+(d.status==='yes'?'declared present':'unverified')+' (check your executable).'),
         ...(compatibility.unchecked.length?['Version and dependency checks incomplete for: '+compatibility.unchecked.join(', ')]:[]),
         ...compatibility.sources.map(url=>'Reference: '+url),
+        ...electronic.notes,
         ...(warnings.includes('dosReversed')?['Raw EMIN > EMAX: verify the actual DOS range in DOSCAR for the selected VASP version.']:[]),
         ...(warnings.includes('dosCoarse')?['Estimated DOS grid step exceeds SIGMA. Check NEDOS convergence against the actual DOSCAR.']:[]),
         ...(warnings.includes('tetraShift')?['ISMEAR = -5: prefer a Gamma-centered mesh. See https://vasp.at/wiki/ISMEAR.']:[]),

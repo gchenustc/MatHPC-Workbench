@@ -9,31 +9,48 @@ const feature=(id,target,zh,en,stepZh,stepEn,aliases='',guide=null)=>Object.free
 });
 const group=(id,icon,zh,en,items)=>Object.freeze({id,icon,title:pair(zh,en),items:Object.freeze(items)});
 
+// Keep one destination per engine. Keyword hits reveal controls only;
+// no query (including restart/output names) becomes a setting or file path.
 const calculationInput=(
-    id,zh,en,stepZh,stepEn,aliases,readyZh,readyEn
-)=>feature(id,'structure',zh,en,
-    '打开或新建结构 → 导出 → 计算输入：'+stepZh,
-    'Open or create a structure → Export → Calculation input: '+stepEn,
-    '计算输入 输入生成 教学 参数 calculation input generator lessons '+aliases,
-    before(readyZh,readyEn)
-);
+    id,zh,en,shortZh,shortEn,stepZh,stepEn,aliases,readyZh,readyEn
+)=>Object.freeze({
+    ...feature(id,'structure',zh,en,
+        '打开或新建结构 → 导出 → 计算输入：'+stepZh+' 固定预览快照后可逐文件比较改动；关闭生成器后清除。',
+        'Open or create a structure → Export → Calculation input: '+stepEn+' Pin a preview snapshot to compare changes by file. It clears on close.',
+        '计算输入 输入生成 教学 参数 预览快照 输入快照 快照对比 逐行差异 逐文件比较 基准 calculation input generator lessons preview snapshot pin compare diff baseline '+aliases,
+        before(readyZh,readyEn)),
+    pickerHint:pair(shortZh,shortEn)
+});
 export const calculationInputFeatures=Object.freeze([
     calculationInput('cp2k-input','生成与比较 CP2K 输入','Build and compare CP2K inputs',
-        '设置网格、基组和赝势，在独立教学页核对参数，比较 INP 后按需另存。',
-        'Set grid, basis and potentials, review the separate lessons, and compare INP files before saving a copy.',
-        'INP KIND ADMM cutoff PBE0 HSE06 截断能',
-        '先在工作台打开结构。用同次计算的基组和赝势，按需求检查网格收敛。',
-        'First open a structure in the workbench. Verify basis sets and potentials, then converge the grid for your system.'),
+        '选择结构或轨迹 · MGRID、SCF、恒温链','Choose a structure or trajectory · MGRID, SCF, thermostat chain',
+        '以 9.1 为参考，设置基组、赝势、多层网格和 QS 精度。核对 OT 或对角化混合、外层 SCF 和 NVT 恒温链，查看教学与 INP。',
+        'For 9.1, set basis sets, potentials, grid levels and QS accuracy. Review OT or diagonalization mixing, outer SCF, the NVT thermostat chain, lessons and INP.',
+        'INP KIND ADMM cutoff PBE0 HSE06 截断能 9.1 MGRID NGRIDS PROGRESSION_FACTOR 多重网格 网格层数 进比 multigrid grid levels progression '+
+        'QS EPS_DEFAULT EPS_PGF_ORB EPS_GVG_RSPACE 积分筛选 精度 integral screening OT MINIMIZER LINESEARCH CG DIIS 最小化 线搜索 line search '+
+        'PRECONDITIONER ENERGY_GAP 预条件器 能隙 preconditioner energy gap OUTER_SCF EPS_SCF MAX_SCF 外层自洽 双层收敛 outer SCF '+
+        'DIAGONALIZATION MIXING PULAY_MIXING NPULAY PULAY_ALPHA PULAY_BETA BROYDEN_MIXING NBROYDEN 对角化 混合 NVT NOSE Nosé Hoover MTS TIMECON 恒温链 chain thermostat',
+        '先打开结构。匹配基组与赝势，按体系检查网格收敛；OT 和对角化的设置不同。',
+        'Start with a structure. Match basis sets and potentials and converge the grid. OT and diagonalization use different settings.'),
     calculationInput('vasp-input','生成 VASP 输入','Generate VASP inputs',
-        '以 5.4.4 为默认目标。配置任务，核对 INCAR、KPOINTS、POSCAR、POTCAR.spec 和教学。ZIP 不含真实 POTCAR。',
-        'Default target: 5.4.4. Configure a task and review INCAR, KPOINTS, POSCAR, POTCAR.spec and lessons. The ZIP excludes licensed POTCAR data.',
-        '5.4.4 INCAR KPOINTS POSCAR POTCAR.spec 自洽 优化 弛豫 k点 密度 gamma SCF DOS NVT NVE',
-        '先打开或新建含晶胞的结构。核对三维周期或真空，并从自己的授权势库补齐 POTCAR。',
-        'Start with a structure and cell. Verify 3D periodicity or vacuum spacing, and supply POTCAR from your licensed library.'),
+        '选择结构或轨迹 · DFT+U、偶极修正、光谱','Choose a structure or trajectory · DFT+U, dipole correction, optics',
+        '默认目标 5.4.4。配置 DFT+U、薄层偶极修正、电子续算或光学输出，核对 INCAR、KPOINTS、POSCAR、POTCAR.spec 和教学。ZIP 不含真实 POTCAR。',
+        'Default target: 5.4.4. Configure DFT+U, slab dipole correction, restart or optics. Review INCAR, KPOINTS, POSCAR, POTCAR.spec and lessons. The ZIP excludes licensed POTCAR data.',
+        '5.4.4 INCAR KPOINTS POSCAR POTCAR.spec 自洽 优化 弛豫 k点 密度 gamma SCF DOS NVT NVE '+
+        'DFT+U DFT U Dudarev Hubbard Ueff LDAU LDAUTYPE LDAUL LDAUU LDAUJ LMAXMIX 元素顺序 在位相互作用 '+
+        'LDIPOL IDIPOL DIPOL 真空层 偶极修正 薄层 slab dipole correction LOCPOT LVTOT LVHAR 总势 静电势 total electrostatic potential '+
+        'LAECHG AECCAR Bader 全电子密度 all electron density ELF LELF ELFCAR NPAR 电子局域函数 electron localization '+
+        'LOPTICS NEDOS CSHIFT NBANDS 光学 光谱 独立粒子 optical spectrum optics ISTART ICHARG WAVECAR CHGCAR 电子续算 restart',
+        '先打开或新建含晶胞的结构。核对元素顺序、周期或真空，并从自己的授权势库补齐 POTCAR。',
+        'Start with a structure and cell. Verify species order and periodicity or vacuum spacing, and supply POTCAR from your licensed library.'),
     calculationInput('lammps-input','生成 LAMMPS 输入','Generate LAMMPS input',
-        '分别预览输入控制文件、结构 data 文件与检查清单。核对参数教学、目标版本和可选包，再按需另存 ZIP。',
-        'Preview the input script, structure data and checklist separately. Review lessons, target version and packages before saving a local ZIP.',
-        'in.lammps structure.data read_data pair_style 势函数 分子动力学 force field package',
+        '选择结构或轨迹 · LJ、PPPM、RDF 采样','Choose a structure or trajectory · LJ, PPPM, RDF sampling',
+        '设置类型混合、长程静电、邻居表和弛豫或动力学任务。按需采样 RDF。分别预览脚本、结构 data 文件与清单，核对教学、目标版本和可选包后另存 ZIP。',
+        'Set mixing, long-range electrostatics, neighbor lists and relaxation or dynamics. Optionally sample RDF. Preview script, structure data and checklist separately. Review lessons, version and packages before saving a ZIP.',
+        'in.lammps in.workbench structure.data read_data read_restart pair_style 势函数 分子动力学 force field package '+
+        '22Jul2025 LJ Lennard Jones epsilon sigma pair_modify mix 类型混合 混合规则 mixing rules PPPM KSPACE kspace_style lj/cut/coul/long 长程库仑 电荷 long range Coulomb charge '+
+        'neighbor neigh_modify skin every delay 邻居表 重建 邻居列表 rebuild min_style min_modify dmax 限步 最小化 弛豫 minimization '+
+        'NVE fix Langevin 热浴 thermostat NPT 压力坡道 各向异性 pressure ramp anisotropic compute RDF 径向分布函数 采样 radial distribution sampling ave/time rdf.dat',
         '先打开含晶胞的结构，核对长度单位、原子类型与边界。势参数按所选体系另行核实；不启动计算。',
         'Start with a structure and cell. Verify length units, atom types and boundaries. Check force-field parameters for your system; this does not run LAMMPS.')
 ]);
@@ -567,6 +584,7 @@ export function mountFeatureCatalog(container,options={}){
         function label(copy){
             title.textContent=tr(...item.title);
             steps.textContent=tr(...item.steps);
+            if(item.pickerHint)summary.title=tr(...item.pickerHint);
             tag.textContent=copy.tag;
             if(guide)guide.textContent=tr(...item.guide);
             if(note)note.textContent=copy.note;

@@ -1,6 +1,8 @@
 // Renderer smoke: node tools/test_structure_live.js <local Chromium executable> (Node 22+).
 // Also accepts RDT_CHROMIUM. Uses only a loopback mock, synthetic files, and a temporary browser profile.
 // Set RDT_CP2K_ONLY=1 to exercise only the CP2K workflow.
+// Set RDT_WB07_INPUT_ONLY=1 for bilingual search, fixes and snapshot comparisons in all three editors.
+// Set RDT_WB07_ROUTES_ONLY=1 to stop after the search and route checks.
 // Set RDT_CALCULATION_ENTRY_ONLY=1 for the public three-engine Workbench entry and local ZIP fixture.
 // Set RDT_OUTPUT_CHECK_ONLY=lammps|vasp|cp2k for one synthetic output review workflow.
 // Set RDT_LAMMPS_ONLY=1 to verify log import, data export and trajectory matching.
@@ -826,6 +828,8 @@ async function exercise(cdp, f) {
     if (process.env.RDT_ATOM_NUMBERS_ONLY==='1') return require('./atom-numbers-live.cjs')({cdp,wait,nav,assert,click,clickText,button,set,field,atomTableTab,setRanges});
     if (process.env.RDT_DYNAMICS_ONLY==='1') return require('./dynamics-review-live.cjs')({cdp,wait,nav,assert,click,button,set,saves});
     if (process.env.RDT_ROUND2_SI_ONLY==='1') return require('./si-reference-live.cjs')({cdp,f,wait,nav,assert,click});
+    if (process.env.RDT_WB07_INPUT_ONLY==='1'||process.env.RDT_WB07_ROUTES_ONLY==='1')
+        return require('./wb07-input-live.cjs')({cdp,f,wait,nav,assert,click,clickText});
     if (process.env.RDT_CALCULATION_ENTRY_ONLY==='1') return require('./calculation-input-entry-live.cjs')({cdp,f,wait,nav,assert,click,button,listing,openSource,frame});
     if (process.env.RDT_NEW_STRUCTURE_ONLY==='1') return require('./new-structure-live.cjs')({cdp,f,wait,nav,assert,click});
     if (process.env.RDT_ARTIFACT_HANDOFF_ONLY==='1') return require('./artifact-handoff-live.cjs')({cdp,f,wait,nav,assert});

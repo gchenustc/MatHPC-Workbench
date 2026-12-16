@@ -402,3 +402,235 @@ export function inputLessons(engine) {
     // The CP2K editor supplies its own path-sensitive set, including two CUTOFFs.
     return [];
 }
+
+// A preview snapshot belongs to one open editor. No source-file lookup, cache,
+// storage or export callbacks. Keep only generated name/text pairs, never a
+// project object, input File or POTCAR body.
+const snapshotFileLimit=16,snapshotCharLimit=2_000_000;
+export function captureInputSnapshot(files,engine){
+    if(!Array.isArray(files)||!files.length)return {error:'invalid'};
+    if(files.length>snapshotFileLimit)return {error:'over-limit'};
+    const copy=new Map();
+    let size=0;
+    for(const file of files){
+        const name=file?.name;
+        if(typeof name!=='string'||!/^[\w.-]{1,255}$/.test(name)||name==='.'||name==='..'||copy.has(name)
+            ||(engineKey(engine)==='vasp'&&/^POTCAR/i.test(name)&&name!=='POTCAR.spec'))return {error:'invalid'};
+        const text=file.text;
+        if(typeof text!=='string')return {error:'invalid'};
+        size+=text.length;
+        if(size>snapshotCharLimit)return {error:'over-limit'};
+        if(text.includes('\0'))return {error:'invalid'};
+        copy.set(name,text);
+    }
+    return {files:copy};
+}
+
+export function inputSnapshotFiles(baseline,current){
+    return Array.from(new Set([...baseline.keys(),...current.keys()]),name=>{
+        const kind=!baseline.has(name)?'added':!current.has(name)?'removed':
+            baseline.get(name)===current.get(name)?'same':'changed';
+        return {name,kind};
+    });
+}
+
+function snapshotLines(text){
+    if(text.length>snapshotCharLimit)return null;
+    // Retain the exact line terminator and distinguish an empty file from a
+    // blank line. Bound both row count and the length of any single DOM row.
+    const lines=[];
+    let start=0;
+    for(const match of text.matchAll(/\r\n?|\n|$/g)){
+        const end=match.index+match[0].length;
+        if(end===start)break;
+        if(lines.length>=40000||end-start>65536)return null;
+        lines.push(text.slice(start,end));
+        start=end;
+    }
+    return lines;
+}
+
+export function inputSnapshotDiff(before,after){
+    const left=snapshotLines(before),right=snapshotLines(after);
+    if(!left||!right)return null;
+    let first=0,a=left.length,b=right.length;
+    while(first<a&&first<b&&left[first]===right[first])first++;
+    while(first<a&&first<b&&left[a-1]===right[b-1]){a--;b--;}
+    const rows=[];
+    let removed=0;
+    const minus=i=>{rows.push({change:'remove',line:i+1,text:left[i]});removed++;};
+    const plus=j=>rows.push({change:'add',line:j+1,text:right[j]});
+    const m=a-first,n=b-first;
+    // Match by longest common subsequence. Intern strings so matching 1M
+    // candidate pairs never repeatedly compares long coordinate records.
+    const coarse=m*n>1_000_000;
+    let i=first,j=first;
+    if(!coarse&&m&&n){
+        const ids=new Map();
+        const key=line=>{
+            if(!ids.has(line))ids.set(line,ids.size);
+            return ids.get(line);
+        };
+        const x=left.slice(first,a).map(key),y=right.slice(first,b).map(key);
+        const width=n+1,table=new Uint16Array((m+1)*width);
+        for(let u=m-1;u>=0;u--)for(let v=n-1;v>=0;v--){
+            const k=u*width+v;
+            table[k]=x[u]===y[v]?table[k+width+1]+1:Math.max(table[k+1],table[k+width]);
+        }
+        while(i<a&&j<b){
+            const k=(i-first)*width+(j-first);
+            if(x[i-first]===y[j-first]){i++;j++;}
+            else if(table[k+width]>=table[k+1])minus(i++);
+            else plus(j++);
+        }
+    }else if(coarse){
+        // Large changes: align by position between the common ends. This is
+        // linear and lossless, but an insertion can inflate the change count.
+        while(i<a&&j<b){
+            if(left[i]!==right[j]){minus(i);plus(j);}
+            i++;j++;
+        }
+    }
+    while(i<a)minus(i++);
+    while(j<b)plus(j++);
+    return {rows,removed,added:rows.length-removed,coarse};
+}
+
+export function mountInputSnapshot({parent,engine,signal,english}){
+    const doc=parent.ownerDocument,win=doc.defaultView;
+    english??=()=>String(win.rdtLocale?.language||doc.documentElement.lang||'').startsWith('en');
+    const tr=(zh,en)=>english()?en:zh;
+    const make=(tag,key,cls)=>{
+        const node=doc.createElement(tag);
+        if(key)node.dataset.rs='ig-'+key;
+        if(cls)node.className=cls;
+        if(tag==='button')node.type='button';
+        return node;
+    };
+    const panel=make('section','snapshot','ig-snapshot'),bar=make('div','','ig-snapshot-bar');
+    panel.dataset.rdtVerbatim='';panel.dataset.engine=engineKey(engine);
+    const pin=make('button','pin','plain'),compare=make('button','compare','plain'),clear=make('button','clear','plain');
+    const status=make('div','snapshot-status','ig-snapshot-note'),files=make('select','diff-file');
+    const summary=make('div','diff-summary','ig-snapshot-note'),diff=make('div','diff','ig-diff');
+    const pages=make('div','','ig-snapshot-bar'),prev=make('button','diff-prev','plain');
+    const pageInfo=make('span','diff-page'),next=make('button','diff-next','plain');
+    status.setAttribute('role','status');summary.setAttribute('role','status');
+    diff.tabIndex=0;diff.setAttribute('role','region');
+    bar.append(pin,compare,clear);pages.append(prev,pageInfo,next);
+    panel.append(bar,status,files,summary,diff,pages);
+    const pageSize=60;
+    let baseline,current,error='invalid',report,active,page=0,closed=false;
+
+    function showRows(){
+        diff.replaceChildren();diff.scrollTop=diff.scrollLeft=0;
+        const rows=active?.rows||[],start=page*pageSize,end=Math.min(start+pageSize,rows.length);
+        diff.hidden=!rows.length;pages.hidden=rows.length<=pageSize;
+        prev.disabled=page===0;next.disabled=end>=rows.length;
+        pageInfo.textContent=pages.hidden?'':(start+1)+'–'+end+' / '+rows.length;
+        for(const {change,line,text} of rows.slice(start,end)){
+            const row=make('div','','ig-diff-row'),num=make('span'),body=make('code'),mark=make('span');
+            row.dataset.change=change;
+            num.textContent=(change==='remove'?'− ':'+ ')+line;
+            const eol=/\r\n?$|\n$/.exec(text)?.[0]||'';
+            body.textContent=text.slice(0,text.length-eol.length);
+            mark.textContent=eol==='\r\n'?'CRLF':eol==='\n'?'LF':eol==='\r'?'CR':tr('无换行','No newline');
+            row.append(num,body,mark);diff.append(row);
+        }
+    }
+    function showFile(){
+        const entry=report?.find(item=>item.name===files.value);
+        active=null;page=0;
+        summary.hidden=!entry;
+        summary.textContent='';
+        if(entry?.kind==='same')summary.textContent=tr('内容一致。','Identical text.');
+        else if(entry){
+            active=inputSnapshotDiff(baseline.get(entry.name)??'',current.get(entry.name)??'');
+            const limit=tr('文件超过 40,000 行或单行超过 65,536 字符，未展开行差异。',
+                'Line details unavailable: more than 40,000 lines or 65,536 characters on one line.');
+            summary.textContent=!active?limit:!active.rows.length?tr('空文件。','Empty file.'):
+                tr('− 基准行：'+active.removed+'　+ 当前行：'+active.added,
+                   '− Baseline: '+active.removed+'　+ Current: '+active.added)+
+                (active.coarse?tr(' · 大段变动按位置对齐，插入或删除可能使更多行显示为变动。',
+                    ' · Large edit: positional alignment may count shifted lines as changes.'):'');
+        }
+        showRows();
+    }
+    function render(){
+        const last=files.value;
+        const changed=report?.filter(item=>item.kind!=='same')??[];
+        const state=error==='over-limit'?error:!current?(baseline?'stale':'invalid'):
+            !baseline?'ready':!report?'pinned':changed.length?'changed':'same';
+        panel.dataset.state=state;
+        panel.setAttribute('aria-label',tr('生成预览快照','Generated preview snapshot'));
+        pin.textContent=tr('固定快照','Pin snapshot');
+        compare.textContent=tr('比较差异','Compare');
+        clear.textContent=tr('清除快照','Clear snapshot');
+        pin.disabled=!!baseline||!current;
+        compare.disabled=!baseline||!current;clear.disabled=!baseline;
+        files.setAttribute('aria-label',tr('选择对比文件','Choose a file to compare'));
+        diff.setAttribute('aria-label',tr('基准和当前文件的行差异','Line changes from baseline to current'));
+        prev.textContent=tr('上一页','Previous');next.textContent=tr('下一页','Next');
+        const notices={
+            invalid:tr('可在预览有效后固定快照。','Pin a snapshot once the preview is valid.'),
+            ready:tr('修改参数前固定当前生成结果，仅在此窗口内保留。','Pin the generated files before editing. Kept only in this window.'),
+            pinned:tr('已固定快照。修改参数后比较。','Snapshot pinned. Edit parameters, then compare.'),
+            stale:tr('已保留快照，请等预览有效后再比较。','Snapshot retained. Wait for a valid preview to compare.'),
+            'over-limit':tr('仅快照超限：最多 16 个文件，共 200 万字符。','Snapshot limit: 16 files and 2 million characters in total.')+
+                (baseline?tr(' 已保留原快照。',' Original snapshot retained.'):''),
+            same:tr('文件名和内容均一致。','All file names and contents match.'),
+            changed:tr('有差异的文件：','Files with differences: ')+changed.length+' / '+(report?.length??0)
+        };
+        status.textContent=notices[state];
+        const labels={added:tr('新增','Added'),removed:tr('移除','Removed'),changed:tr('已修改','Modified'),same:tr('相同','Unchanged')};
+        files.hidden=state!=='changed';
+        files.replaceChildren();
+        if(!files.hidden){
+            for(const {name,kind} of report){
+                const option=make('option');
+                option.value=name;option.textContent=name+' · '+labels[kind];
+                files.append(option);
+            }
+            files.value=report.some(item=>item.name===last)?last:changed[0].name;
+        }
+        showFile();
+    }
+    function update(list){
+        if(closed)return;
+        ({files:current,error}=captureInputSnapshot(list,engine));
+        report=null;
+        render();
+    }
+    pin.onclick=()=>{
+        if(closed||!current||baseline)return;
+        baseline=current;render();compare.focus();
+    };
+    compare.onclick=()=>{
+        if(closed||!current||!baseline)return;
+        report=inputSnapshotFiles(baseline,current);
+        render();
+    };
+    clear.onclick=()=>{
+        baseline=report=null;render();
+        if(current)pin.focus();
+    };
+    files.onchange=showFile;
+    prev.onclick=()=>{if(page>0){page--;showRows();}};
+    next.onclick=()=>{if((page+1)*pageSize<active?.rows.length){page++;showRows();}};
+    for(const type of ['input','change','click'])panel.addEventListener(type,event=>event.stopPropagation());
+    function dispose(){
+        if(closed)return;
+        closed=true;
+        baseline=current=report=active=null;
+        files.replaceChildren();diff.replaceChildren();panel.remove();
+        win.removeEventListener('rdt-language-change',render);
+        signal?.removeEventListener('abort',dispose);
+    }
+    if(signal?.aborted)dispose();
+    else{
+        parent.append(panel);
+        win.addEventListener('rdt-language-change',render);
+        signal?.addEventListener('abort',dispose,{once:true});
+        render();
+    }
+    return {update,dispose};
+}

@@ -109,7 +109,7 @@
         const desc=ready ? '浏览远程文件、跟踪作业，或在本机查看计算结果。' : '在本机查看结构与轨迹、分析计算结果，或通过 SSH 连接计算集群。';
         const local='<button type="button" id="firstLocal">'+glyph('local')+'打开本地工作区</button>';
         const create='<button type="button" id="homeNewStructure">'+glyph('cube')+'新建结构</button>';
-        const inputs='<button type="button" id="homeCalculationInputs" data-start="inputs-hub" title="从结构工作台生成 CP2K、VASP 或 LAMMPS 输入。">'+glyph('fileCode')+'计算输入</button>';
+        const inputs='<button type="button" id="homeCalculationInputs" data-start="inputs-hub" title="从结构生成 CP2K、VASP 或 LAMMPS 输入，固定快照比较参数改动。">'+glyph('fileCode')+'计算输入</button>';
         const remote=ready ? '<button type="button" id="resumeFiles">'+glyph('files')+'打开远程文件</button>' :
             '<button type="button" id="first">'+glyph('server')+'添加服务器</button>';
         return '<header class="rdt-home-title"><h1>概览</h1><div class="rdt-home-actions">'+
@@ -130,7 +130,8 @@
                 tile('structure-hub','files','cube','结构与轨迹','新建晶胞、打开轨迹或生成 NEB 初始路径。','结构工具')+
                 tile('results-hub','folder','pulse','计算结果','核对计算输出、对比算例或计算热修正。','结果工具',
                     '打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。')+
-                tile('inputs-hub','input','folderOpen','输入与配套文件','生成 CP2K、VASP 或 LAMMPS 输入；查看配套文件或验收交接包。','输入工具')+
+                tile('inputs-hub','input','folderOpen','输入与配套文件','生成 CP2K、VASP 或 LAMMPS 输入，比较快照或检查配套文件。','输入工具',
+                    '从结构生成 CP2K、VASP 或 LAMMPS 输入，固定快照比较参数改动。')+
                 tile('plots-hub','plot','chart','科研绘图','导入数据表、打开图包或绘制反应自由能图。','绘图工具')+'</div></section>');
     }
     function languageLabel(){

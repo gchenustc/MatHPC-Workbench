@@ -220,7 +220,7 @@ export function mountLocalWorkspace(container,api) {
             }
             const entry=button('',run,'local-hub-action');
             entry.id=id;entry.disabled=disabled;
-            if(id==='localOpenOutput')entry.title=info;
+            if(id==='localOpenOutput' || id.startsWith('localGenerate'))entry.title=info;
             const text=node('span'),title=node('strong',label),detail=node('small',info);
             title.id=id+'Title';detail.id=id+'Hint';
             entry.setAttribute('aria-labelledby',title.id);
@@ -252,19 +252,20 @@ export function mountLocalWorkspace(container,api) {
             tool('localVaspThermal',api.thermal,'VASP 热修正','pulse','从振动频率计算零点能和热修正。')
         ],'打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。');
     const inputMenu=[
-        ['Cp2k','生成 CP2K 输入'],['Vasp','生成 VASP 输入'],['Lammps','生成 LAMMPS 输入']
-    ].map(([engine,label])=>picker('localGenerate'+engine,'files',
-        calculationInputFeatures.find(row=>row.id===engine.toLowerCase()+'-input'),label,'fileCode',
-        '先选结构或轨迹，打开后在「导出 → 计算输入」核对与预览。'));
+        ['Cp2k','生成 CP2K 输入','先选结构或轨迹，在「导出 → 计算输入」设置网格、SCF 和恒温链。'],
+        ['Vasp','生成 VASP 输入','先选结构或轨迹，在「导出 → 计算输入」设置 DFT+U、偶极修正和光谱。'],
+        ['Lammps','生成 LAMMPS 输入','先选结构或轨迹，在「导出 → 计算输入」设置 LJ、PPPM 和 RDF 采样。']
+    ].map(([engine,label,hint])=>picker('localGenerate'+engine,'files',
+        calculationInputFeatures.find(row=>row.id===engine.toLowerCase()+'-input'),label,'fileCode',hint));
     task('inputs','folderOpen','input','输入与配套文件','CP2K · VASP · LAMMPS',
-        '从结构生成计算输入，也可编辑 CP2K 输入或核对算例配套文件。',[
+        '生成输入并比较快照，编辑 CP2K 输入或核对配套文件。',[
             picker('localEditInput','files','project','编辑 CP2K 输入','fileAdd','选择 CP2K 输入文件，核对参数和关联文件后另存。'),
             picker('localOpenCase','folder',null,'打开算例目录','folderOpen','在同一个工作区中读取所选目录及其配套文件。')
         ],[
             ...inputMenu,
             tool('localArtifactHandoff',api.artifactHandoff,'算例产物交接','folderOpen','核对来源与结构，将选定的产物另存为 ZIP。'),
             tool('localHandoffAudit',()=>showHandoffAudit(document),'验收交接 ZIP','shield','在本机核对交接包中的文件和校验值。')
-        ]);
+        ],'从结构生成 CP2K、VASP 或 LAMMPS 输入，固定快照比较参数改动。');
     if(api.saveChart)task('plots','chart','plot','科研绘图','DAT · CSV · TSV · .mathpc.zip',
         '打开数值表绘制曲线，或重新编辑已保存的图包。',[
             picker('localImportTable','files','table','导入数据表','chart','读取 DAT、CSV、TSV 或 TXT 数值表并选择绘图列。'),

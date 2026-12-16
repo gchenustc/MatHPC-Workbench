@@ -201,6 +201,62 @@ export async function loadCp2kModelWithSource(input,read) {
   return model;
 }
 
+// Only lift reviewed scalar fields into the form. Arbitrary source text, in
+// particular thermostat state, must never become a generated directive.
+const enabledSection=node=>Boolean(node && !/^(?:OFF|FALSE|F|NO|0|\.FALSE\.)$/i.test(node.args[0] ?? ''));
+function generatorTuning(dft,grid,scf,mixing,thermostat) {
+  const qs=section(dft,'QS'),ot=section(scf,'OT'),outer=section(scf,'OUTER_SCF'),nose=section(thermostat,'NOSE');
+  const scalar=(node,...keys)=>keyword(node,...keys).join(' ');
+  const extra=(node,allowed)=>{
+    if (!node) return false;
+    const seen=new Set();
+    for (const [name,...values] of node.rows) {
+      const key=name.toUpperCase();
+      if (!allowed.includes(key) || !values.length || seen.has(key)) return true;
+      seen.add(key);
+    }
+    return node.sections.length>0;
+  };
+  const type=keyword(thermostat,'TYPE')[0]?.toUpperCase() || (nose ? 'NOSE' : undefined);
+  const method=keyword(mixing,'METHOD')[0]?.toUpperCase();
+  const tuning={
+    ngrids:scalar(grid,'NGRIDS'),progressionFactor:scalar(grid,'PROGRESSION_FACTOR'),
+    epsDefault:scalar(qs,'EPS_DEFAULT'),epsPgfOrb:scalar(qs,'EPS_PGF_ORB'),epsGvgRspace:scalar(qs,'EPS_GVG_RSPACE','EPS_GVG'),
+    thermostatType:type,outerScf:enabledSection(outer)
+  };
+  if (enabledSection(ot)) Object.assign(tuning,{
+    otMinimizer:scalar(ot,'MINIMIZER') || 'CG',otLineSearch:scalar(ot,'LINESEARCH','LINE_SEARCH'),
+    otPreconditioner:scalar(ot,'PRECONDITIONER') || 'FULL_KINETIC',otEnergyGap:scalar(ot,'ENERGY_GAP')
+  });
+  if (enabledSection(mixing)) {
+    tuning.mixingMethod=method || 'DIRECT_P_MIXING';
+    if (method==='PULAY_MIXING') Object.assign(tuning,{
+      pulayHistory:scalar(mixing,'NPULAY','NBUFFER','NBROYDEN','NMULTISECANT'),
+      pulayAlpha:scalar(mixing,'PULAY_ALPHA'),pulayBeta:scalar(mixing,'PULAY_BETA')
+    });
+  }
+  if (tuning.outerScf) Object.assign(tuning,{
+    outerMaxScf:scalar(outer,'MAX_SCF') || '50',outerEpsScf:scalar(outer,'EPS_SCF') || '1e-5'
+  });
+  if (type==='NOSE') Object.assign(tuning,{
+    noseLength:scalar(nose,'LENGTH'),noseMts:scalar(nose,'MTS','MULTIPLE_TIME_STEPS','MULT_T_STEPS'),
+    noseTime:scalar(nose,'TIMECON')
+  });
+  tuning.review=Boolean(
+    [[dft,'MGRID'],[dft,'QS'],[scf,'OT'],[scf,'MIXING'],[scf,'OUTER_SCF'],[thermostat,'NOSE']]
+      .some(([parent,key])=>sections(parent,key).length>1) ||
+    extra(grid,['CUTOFF','REL_CUTOFF','RELATIVE_CUTOFF','NGRIDS','PROGRESSION_FACTOR']) ||
+    extra(qs,['METHOD','EPS_DEFAULT','EPS_PGF_ORB','EPS_GVG_RSPACE','EPS_GVG']) ||
+    (scalar(qs,'METHOD') && scalar(qs,'METHOD').toUpperCase()!=='GPW') ||
+    extra(outer,['EPS_SCF','MAX_SCF']) || extra(ot,['MINIMIZER','LINESEARCH','LINE_SEARCH','PRECONDITIONER','ENERGY_GAP']) ||
+    extra(mixing,['METHOD','ALPHA','NBROYDEN','NBUFFER','NPULAY','NMULTISECANT',...(method==='PULAY_MIXING' ? ['PULAY_ALPHA','PULAY_BETA'] : [])]) ||
+    (mixing && (!enabledSection(mixing) || enabledSection(ot))) ||
+    extra(nose,['LENGTH','MTS','MULTIPLE_TIME_STEPS','MULT_T_STEPS','TIMECON']) || (nose && type!=='NOSE') ||
+    thermostat?.rows.some(([key])=>key.toUpperCase()!=='TYPE') ||
+    thermostat?.sections.some(node=>node.name!==type));
+  return tuning;
+}
+
 export function readCp2kInput(text,{allowBare=false}={}) {
   const {root,warnings}=parseCp2kInputTree(text);
   const force=sections(root,'FORCE_EVAL');
@@ -258,7 +314,8 @@ export function readCp2kInput(text,{allowBare=false}={}) {
     admm:Boolean(section(dft,'AUXILIARY_DENSITY_MATRIX_METHOD')),hfxTable:keyword(interaction,'T_C_G_DATA')[0],
     hfxRadius:keyword(interaction,'CUTOFF_RADIUS').join(' '),hfxMemory:keyword(section(hf,'MEMORY'),'MAX_MEMORY')[0],
     hfxScreen:keyword(section(hf,'SCREENING'),'EPS_SCHWARZ')[0],
-    solver:section(scf,'OT') && !/^(?:OFF|FALSE|F|NO)$/i.test(section(scf,'OT').args[0] ?? '') ? 'ot' : 'diagonalization',
+    tuning:generatorTuning(dft,grid,scf,mixing,thermostat),
+    solver:enabledSection(section(scf,'OT')) ? 'ot' : 'diagonalization',
     maxScf:keyword(scf,'MAX_SCF')[0],steps:keyword(md,'STEPS')[0],
     timestep:keyword(md,'TIMESTEP').join(' '),temperature:keyword(md,'TEMPERATURE').join(' '),
     pressure:(runType==='CELL_OPT' ? keyword(cellOpt,'EXTERNAL_PRESSURE') : keyword(barostat,'PRESSURE')).join(' '),
@@ -270,7 +327,7 @@ export function readCp2kInput(text,{allowBare=false}={}) {
     barostatState:Boolean(section(barostat,'VELOCITY') || keyword(barostat,'VELOCITY').length),
     unrestricted:on(keyword(dft,'UKS')[0]),smearing:Boolean(smear && keyword(smear,'METHOD')[0]?.toUpperCase()==='FERMI_DIRAC' &&
       !/^(?:OFF|FALSE|F|NO)$/i.test(smear.args[0] ?? '')),electronicTemperature:keyword(smear,'ELECTRONIC_TEMPERATURE').join(' '),
-    addedMos:keyword(scf,'ADDED_MOS')[0],mixingAlpha:keyword(mixing,'ALPHA')[0],broydenHistory:keyword(mixing,'NBROYDEN')[0],
+    addedMos:keyword(scf,'ADDED_MOS')[0],mixingAlpha:keyword(mixing,'ALPHA')[0],broydenHistory:keyword(mixing,'NBROYDEN','NBUFFER','NPULAY','NMULTISECANT')[0],
     dispersion:keyword(pair,'TYPE')[0]?.toUpperCase()==='DFTD3(BJ)',dispersionFile:keyword(pair,'PARAMETER_FILE_NAME')[0],
     optimizer:keyword(optimization,'OPTIMIZER','MINIMIZER')[0],iterations:keyword(optimization,'MAX_ITER')[0],
     maxDr:keyword(optimization,'MAX_DR').join(' '),rmsDr:keyword(optimization,'RMS_DR').join(' '),

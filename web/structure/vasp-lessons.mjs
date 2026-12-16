@@ -3,10 +3,73 @@
 const bi=(zh,en)=>({zh,en});
 const card=(id,title,meaning,system,example,check,defaults,version,unit='',more=[])=>({
     id,title,meaning,system,example,check,defaults,version,unit,
-    sources:[id,...more].map(key=>'https://vasp.at/wiki/'+key)
+    sources:[id,...more].map(key=>key.startsWith('https://')?key:'https://vasp.at/wiki/'+key)
 });
 const base=bi('VASP 5.4.4 和所列 6.x 目标','VASP 5.4.4 and the listed 6.x targets');
 export const vaspExtraLessons=[
+    card('LDAU',bi('DFT+U · Dudarev 有效相互作用','DFT+U · Dudarev effective interaction'),
+        bi('按 POSCAR 的物种排 LDAUL。每种元素对应一个角动量通道，−1 关闭。LDAUTYPE = 2 取 U − J，本模板把有效值写进 LDAUU，LDAUJ 置零。',
+            'Order LDAUL by POSCAR species. Choose one orbital per element, or −1 to skip. LDAUTYPE = 2 uses U − J. Here LDAUU holds the effective value and LDAUJ is zero.'),
+        bi('Fe/O/Fe 交错的合成氧化物','Synthetic oxide with Fe/O/Fe sites'),
+        bi('仅演示顺序：若拟合给出的 Fe 3d 有效值为 4 eV，氧不修正，得到 LDAUL = 2 −1、LDAUU = 4 0。不可将 4 当成通用值。',
+            'Ordering example only: if a fit gives 4 eV for Fe 3d and no correction for O, expect LDAUL = 2 −1 and LDAUU = 4 0. This is not a universal value.'),
+        bi('核对 PAW 投影通道、磁序与依据。固定电荷能带要求源自洽与路径均保留足够的 LMAXMIX，d 取 4、f 取 6。不要跨不同有效 U 比较总能。',
+            'Check PAW channels, spin order and provenance. For fixed-density bands keep sufficient LMAXMIX in both the SCF and path steps: 4 for d or 6 for f. Do not compare total energies across different Ueff.'),
+        '.FALSE.',base,'eV',['LDAUTYPE','LDAUL','LDAUU','LDAUJ','LMAXMIX']),
+    card('LDIPOL',bi('LDIPOL · 中性薄层偶极修正','LDIPOL · Neutral slab dipole correction'),
+        bi('IDIPOL 沿指定晶格矢量修正能量，LDIPOL 额外修正势和力。DIPOL 是导出的分数坐标系中的参考中心，不是真空厚度。',
+            'IDIPOL selects the lattice vector for the energy correction. LDIPOL also corrects potential and forces. DIPOL is a center in exported direct coordinates, not the vacuum thickness.'),
+        bi('单面吸附的中性薄层','Neutral slab with one-sided adsorption'),
+        bi('若真空沿垂直的 c 且薄层质心在盒中心，可试 IDIPOL = 3 和 DIPOL = 0.5 0.5 0.5。先关闭修正预收敛电子态。',
+            'With perpendicular c along the vacuum and the slab mass centered, try IDIPOL = 3 and DIPOL = 0.5 0.5 0.5. Preconverge electronic states without the correction.'),
+        bi('增厚真空后比较势平台和力，确认修正收敛。带电体系受晶胞形状限制，不用本模板。',
+            'Increase vacuum, compare potential plateaus and forces, and check convergence. Charged cells have shape restrictions and are outside this preset.'),
+        '.FALSE.',base,'',['IDIPOL','DIPOL','Electrostatic_corrections']),
+    card('LVHAR',bi('LOCPOT · 选择需要的局域势','LOCPOT · Choose the local potential'),
+        bi('LVHAR 写离子与 Hartree 势；LVTOT 还含交换关联项。两者写同一个文件，不会得到两份势。',
+            'LVHAR writes ionic plus Hartree potential. LVTOT includes exchange-correlation too. Both target one file, not two independent grids.'),
+        bi('表面功函数 · 已收敛薄层','Surface work function · converged slab'),
+        bi('先试 LVHAR = .TRUE.。沿表面法向平均，分两侧寻找真空平台，并减去同次计算的费米能。',
+            'Try LVHAR = .TRUE. Average along the surface normal, find a vacuum plateau on each side, and subtract the Fermi energy from the same run.'),
+        bi('检查真空厚度、偶极和平台平坦度；没有平台时不报告功函数。5.4.4 不能启用 LVACPOTAV。',
+            'Check vacuum, dipole and plateau flatness. Do not report a work function without a plateau. LVACPOTAV is not available in 5.4.4.'),
+        '.FALSE.',base,'eV',['LVTOT','LOCPOT','Computing_the_work_function']),
+    card('LAECHG',bi('LAECHG · 为 Bader 划分准备密度','LAECHG · Prepare densities for Bader partitioning'),
+        bi('在 PAW 细网格重构芯密度 AECCAR0、原子价密度叠加 AECCAR1、自洽价密度 AECCAR2。它们不是各原子净电荷。',
+            'Reconstruct core (AECCAR0), superposed atomic valence (AECCAR1) and SCF valence (AECCAR2) densities on the fine PAW grid. They are not net atomic charges.'),
+        bi('NaCl · 固定几何自洽计算','NaCl · fixed-geometry SCF'),
+        bi('同时启用 LAECHG、LCHARG。外部划分价密度 CHGCAR 时，可用同次计算 AECCAR0 + AECCAR2 作为参考，勿加 AECCAR1。',
+            'Enable LAECHG and LCHARG together. For external partitioning of CHGCAR, use AECCAR0 + AECCAR2 from that run as reference. Do not add AECCAR1.'),
+        bi('核对晶胞和网格一致性；增加 NGXF、NGYF、NGZF 对照积分与原子电荷，另核实势的 ZVAL。',
+            'Match cells and grids. Increase NGXF, NGYF and NGZF to compare integrals and charges. Verify ZVAL from your potentials.'),
+        '.FALSE.',bi('5.4.4 和 6.x；传统 CHGCAR 模板，Bader 后处理另备。','5.4.4 and 6.x; legacy CHGCAR preset. Bader analysis is separate.'),'',['CHGCAR','NGXF','https://theory.cm.utexas.edu/henkelman/code/bader/']),
+    card('LELF',bi('LELF · 电子局域函数','LELF · Electron localization'),
+        bi('ELFCAR 写电子局域函数。它不是电荷密度，不能直接积分成电荷。共线双自旋结果按上、下顺序分块。',
+            'ELFCAR contains the electron localization function, not a density to integrate for charge. Collinear spin channels are written up then down.'),
+        bi('晶体硅 · 比较共价键区域','Bulk Si · compare covalent bond regions'),
+        bi('先用 LELF = .TRUE.、KPAR = 1，沿 Si–Si 键比较截面；可对照 PREC = High 检查网格混叠。',
+            'Start with LELF = .TRUE. and KPAR = 1. Compare sections along a Si–Si bond and try PREC = High to check grid aliasing.'),
+        bi('用同一网格和自旋通道比较。5.4.4 保守起点 NPAR = 1 并非所有版本的硬性要求；不要同时填 NCORE 和 NPAR。',
+            'Compare like grids and spin channels. The conservative 5.4.4 starting point NPAR = 1 is not a universal requirement. Do not set both NCORE and NPAR.'),
+        '.FALSE.',bi('5.4.4 和 6.x 预设限单 k 点并行组和共线计算。','5.4.4 and 6.x preset: one k-point group and collinear spins.'),'',['ELFCAR','NPAR','KPAR','https://vasp.at/forum/viewtopic.php?t=20756']),
+    card('LOPTICS',bi('LOPTICS · 独立粒子介电谱','LOPTICS · Independent-particle dielectric spectrum'),
+        bi('电子基态之后计算频率相关介电张量。NBANDS 控制能带总数，NEDOS 控制频率采样，CSHIFT 给出洛伦兹展宽。不是激子计算。',
+            'Evaluate the frequency-dependent dielectric tensor after the electronic ground state. NBANDS sets the total bands, NEDOS the frequency sampling and CSHIFT the Lorentzian width. No excitonic effects.'),
+        bi('半导体 · 固定结构和致密 k 网格','Semiconductor · fixed geometry and dense mesh'),
+        bi('若同体系默认 NBANDS 为 32，可比较 64、96；NEDOS 先试 2000、CSHIFT 试 0.1 eV。仅为收敛试算。',
+            'For a default NBANDS of 32, compare 64 and 96. Start with NEDOS = 2000, CSHIFT = 0.1 eV. These are convergence trials.'),
+        bi('对照介电谱峰位与静态极限；ISMEAR = 0 还叠加 SIGMA 展宽。独立检查空带、k 点和频率网格。',
+            'Compare peak positions and the static limit. ISMEAR = 0 adds Gaussian broadening via SIGMA. Check empty bands, k points and frequency sampling independently.'),
+        '.FALSE.',bi('5.4.4 可用。与四面体积分组合要求 ≥ 6.3。','Available in 5.4.4. With tetrahedron integration, requires ≥ 6.3.'),'eV · CSHIFT',['NBANDS','NEDOS','CSHIFT']),
+    card('ISTART',bi('ISTART · 电子态续算','ISTART · Seed an electronic restart'),
+        bi('ISTART 选择是否读取 WAVECAR 及平面波基组策略，ICHARG 决定初始密度。LCHARG 和 LWAVE 仅控制本步输出。',
+            'ISTART controls WAVECAR reuse and the plane-wave basis. ICHARG chooses the initial density. LCHARG and LWAVE only control this run’s output.'),
+        bi('已收敛后加密 k 网格','Densify a mesh after SCF'),
+        bi('保持结构、势和自旋一致，可用 0 / 1 从 CHGCAR 再自洽。相同 k 点和带数可试 1 / 0 从 WAVECAR 取波函数；续变胞固定基组选 2 / 0。',
+            'With matching geometry, potentials and spin, use 0 / 1 for SCF from CHGCAR. For matching k points and bands try 1 / 0 from WAVECAR. To resume a cell relaxation at constant basis use 2 / 0.'),
+        bi('检查 OUTCAR 是否回退到从头计算，核对 LMAXMIX。只恢复电子初态，不保证轨迹连续。固定密度路径使用独立的能带任务。',
+            'Check OUTCAR for fallback to a fresh start. Verify LMAXMIX. Electronic seeds do not restore a trajectory. Use Bands for a fixed-density path.'),
+        bi('有 WAVECAR 时通常 1，否则 0。','Normally 1 with WAVECAR, otherwise 0.'),base,'',['ICHARG','WAVECAR','CHGCAR','LMAXMIX']),
     card('EDIFFG',bi('EDIFFG · 用力判断弛豫','EDIFFG · Relax by force'),
         bi('负值按所有离子的力范数判断停机；正值比较相邻离子步的能量。与电子收敛 EDIFF 不同。',
             'A negative threshold tests the force norm on every ion; a positive one tests the energy change between ionic steps. EDIFF controls electronic convergence instead.'),
@@ -150,6 +213,9 @@ export function vaspOutputGuide({incar,files,pot,dosGrid},tr){
         tr('POTCAR · 仅有元素清单。请自备授权文件，核对顺序、势版本和 ENMAX。','POTCAR · Element list only. Supply the licensed file and check order, variants and ENMAX.')];
     if(bands)needs.push(tr('CHGCAR · ICHARG = 11 需要匹配的自洽密度。核对结构、势和 LMAXMIX；本步输出不能替代输入。',
         'CHGCAR · ICHARG = 11 needs a matching SCF density. Check structure, potentials and LMAXMIX. Output cannot replace input.'));
+    if(tags.ICHARG==='1')needs.push(tr('CHGCAR · 核对结构、原子顺序、势、自旋和 LMAXMIX。ICHARG = 1 会更新密度。',
+        'CHGCAR · Match geometry, atom order, potentials, spin and LMAXMIX. ICHARG = 1 updates the density.'));
+    if(tags.ICHARG==='1'&&tags.METAGGA&&!/^NONE$/i.test(tags.METAGGA))needs.push(tr('按实际版本核对 TAUCAR 的读取与初始化。','Check TAUCAR support and initialization in your version.'));
     if([1,2,3].includes(Number(tags.ISTART)))needs.push(tr('ISTART 续算 · 需匹配的 WAVECAR 等重启数据，未核验。','ISTART restart · Supply matching restart data such as WAVECAR. Not verified.'));
     if(on('LKPOINTS_OPT')&&!tags.KSPACING_OPT)needs.push(tr('KPOINTS_OPT · 请另备可选网格文件。','KPOINTS_OPT · Supply the optional mesh file separately.'));
     const projected=Number(tags.LORBIT)===11;
@@ -178,6 +244,16 @@ export function vaspOutputGuide({incar,files,pot,dosGrid},tr){
         ['WAVECAR',output('LWAVE','LWAVEH5',tr('供兼容的波函数续算。核对磁盘空间；工作台不解析波函数。',
             'For compatible restarts. Check disk space. Workbench does not parse wavefunctions.'))]
     ];
+    if(on('LVHAR')||on('LVTOT'))outputs.push(['LOCPOT',on('LVHAR')?
+        tr('静电势 · 离子与 Hartree 项，按表面法向核对真空平台。','Electrostatic · ionic and Hartree terms. Check vacuum plateaus along the surface normal.'):
+        tr('总局域势 · 含交换关联。请勿与仅含静电项的势混用。','Total local potential · includes exchange-correlation. Distinguish from electrostatic-only grids.')]);
+    if(on('LAECHG'))outputs.push(['AECCAR0 · AECCAR1 · AECCAR2',
+        tr('依次为芯、原子价密度叠加、自洽价密度。外部 Bader 准备：核对同次 CHGCAR 和 AECCAR0 + AECCAR2，检查细网格收敛。',
+            'Core, superposed atomic valence, and SCF valence. For external Bader analysis check CHGCAR and AECCAR0 + AECCAR2 from the same run. Converge the fine grid.')]);
+    if(on('LELF'))outputs.push(['ELFCAR',
+        tr('电子局域函数。核对网格与并行参数，双自旋时先上后下。','Electron localization. Check grid and parallelism; spin-up precedes spin-down when polarized.')]);
+    if(on('LOPTICS'))outputs.push(['OUTCAR · LOPTICS',
+        tr('频率相关介电张量。核对空带、频率网格、展宽和 k 点收敛。','Frequency-dependent dielectric tensor. Check empty bands, frequency sampling, broadening and k-mesh convergence.')]);
     let grid='';
     if(dosGrid){
         const {source,nedos,emin,emax,step,reversed}=dosGrid;

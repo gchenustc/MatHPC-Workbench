@@ -6,7 +6,8 @@ import {coordinateTransform} from './geometry-edit.mjs';
 import {atomicWeight} from './atomic-weights.mjs';
 
 export const lammpsJobs=Object.freeze(['minimize','nve','nvt','npt','run0']);
-const pairs=['lj/cut','lj/cut/coul/cut','eam/alloy','tersoff','sw'];
+const longRange='lj/cut/coul/long';
+export const lammpsPairs=Object.freeze(['lj/cut','lj/cut/coul/cut',longRange,'eam/alloy','tersoff','sw']);
 const molecular=['angle','bond','molecular','full'];
 const intMax=2147483647;
 
@@ -27,6 +28,12 @@ function number(field,raw,{min=0,integer=false}={}){
 }
 const positive=(key,v)=>number(key,v,{min:Number.MIN_VALUE});
 const count=(key,v,min=1)=>number(key,v,{integer:true,min});
+const enabled=(c,key)=>option(key,c[key],[true,false]);
+function seed(key,value){
+    const n=count(key,value);
+    if(n>900000000)fail('seed',key,'随机种子不能超过 900000000。','Seed cannot exceed 900000000.');
+    return n;
+}
 const tokens=value=>String(value??'').trim().split(/[,\s]+/).filter(Boolean);
 
 // https://docs.lammps.org/units.html and fix_nh.html. These are example
@@ -36,6 +43,13 @@ export function lammpsDefaults(job='minimize',units='metal'){
     option('units',units,['metal','real','lj']);
     const dt={metal:.001,real:1,lj:.005}[units], temperature=units==='lj'?1:300;
     return {job,units,boundary:'p p p',pair:'lj/cut',epsilon:1,sigma:1,cutoff:2.5,
+        ljMode:'shared',epsilonByType:'',sigmaByType:'',mix:'geometric',pppmAccuracy:1e-4,
+        neighborEnabled:false,neighborSkin:units==='lj' ? .3 : 2,neighborStyle:'bin',
+        neighborEvery:1,neighborDelay:0,neighborCheck:true,
+        minStyle:'cg',limitMove:false,minDmax:.1,minDt:dt,
+        langevin:false,langevinDamp:100*dt,langevinSeed:71384,langevinContinueSeed:92621,
+        pressureMode:'iso',pressureRamp:false,endPressure:1,pressureY:1,pressureZ:1,endPressureY:1,endPressureZ:1,
+        rdfEnabled:false,rdfBins:100,rdfEvery:10,rdfRepeat:10,rdfFrequency:100,rdfTypeI:'',rdfTypeJ:'',
         potential:'',elements:'',masses:'',bond:'none',bondK:100,bondR0:1,
         dt,temperature,endTemperature:temperature,tdamp:100*dt,pressure:1,pdamp:1000*dt,
         velocity:'auto',seed:4928459,steps:1000,thermo:100,dump:0,restart:0,
@@ -110,6 +124,7 @@ function checkBuild(c,plan,data,manyBody,warn){
     const requiredPackages=[];
     if(molecular.includes(plan.style))requiredPackages.push('MOLECULE');
     if(manyBody)requiredPackages.push('MANYBODY');
+    if(c.pair===longRange)requiredPackages.push('KSPACE');
     const missing=requiredPackages.filter(n=>!packages?.has(n)).join(', ');
     if(missing){
         if(packages)fail('missingPackage','packages','所列编译包缺少 '+missing+'。','Missing from the supplied package list: '+missing+'.');
@@ -123,7 +138,9 @@ function checkBoundary(c,frame,warn){
     if(b.length!==3||b.some(x=>!/^[pfsm]$/.test(x)))
         fail('boundary','boundary','三个方向应分别指定 p、f、s 或 m。','Set three boundaries using p, f, s or m.');
     if(c.job==='npt'&&b.some(x=>x!=='p'))
-        fail('nptBoundary','boundary','各向同性 NPT 要求三个方向均为周期边界。','Isotropic NPT requires all three axes to be periodic.');
+        fail('nptBoundary','boundary','本模板的 NPT 控制三个方向，均须周期边界。','All three axes are barostatted in this NPT template and must be periodic.');
+    if(c.pair===longRange&&b.some(x=>x!=='p'))
+        fail('pppmBoundary','boundary','此 PPPM 模板仅支持三维全周期体系，不包含薄层修正。','This PPPM template requires 3D periodic boundaries; no slab correction is applied.');
     if(frame.pbc?.length!==3 || frame.pbcKnown?.some(v=>!v))
         warn('unknownPbc','boundary','源结构边界不完整，请确认所选边界。','Source periodicity is incomplete. Confirm the selected boundaries.');
     if(b.some((v,i)=>frame.pbcKnown?.[i]!==false && typeof frame.pbc?.[i]==='boolean' && frame.pbc[i] !== (v==='p')))
@@ -175,7 +192,7 @@ function prepareData(frame,c,plan,boundary,md,warn){
         fail('units','units','请先确认或换算为 Å，不能将原始坐标直接标为物理长度。','Confirm or convert native coordinates to angstrom before using physical units.');
     if(reduced&&source!=='lj')
         warn('reduced','units','将坐标数值直接用作约化长度，不做物理换算；请核对 σ 和质量。','Coordinates are interpreted as reduced lengths, not converted. Check sigma and masses.');
-    if(needsMassOverride(source,c.units)&&c.pair==='lj/cut/coul/cut'&&frame.atoms.some(a=>a.charge))
+    if(needsMassOverride(source,c.units)&&['lj/cut/coul/cut',longRange].includes(c.pair)&&frame.atoms.some(a=>a.charge))
         fail('chargeUnits','units','电荷没有换算，请先在源结构中换算电荷或使用原单位。','Charges have not been converted. Convert the source charges first or retain the original unit style.');
     if(frame.pdbBonds?.length)
         warn('pdbBonds','structure','PDB 连接关系不是力场拓扑，不会转换为 LAMMPS 键。','PDB connectivity is not a force field and is not converted to LAMMPS bonds.');
@@ -244,6 +261,48 @@ function potentialName(value){
         fail('potential','potential','势文件名限同目录普通文件名，不得与输入或输出重名。','Use a plain potential filename in the same directory, distinct from project inputs and outputs.');
     return value;
 }
+// Order by exported numeric type, never by the first appearance of an atom.
+// Only self terms are explicit: setting * * before these would suppress mixing.
+// https://docs.lammps.org/pair_modify.html
+function ljCoefficients(c,groups,warn){
+    if(option('ljMode',c.ljMode,['shared','byType'])==='shared'){
+        const coeff='pair_coeff * * '+positive('epsilon',c.epsilon)+' '+positive('sigma',c.sigma);
+        warn('ljModel','pair','所有类型对共用同一组 LJ 参数，仅用于模型试算，请核对单位和力场。','All type pairs use a single LJ parameter set. Check units and force field before using this model.');
+        return [coeff];
+    }
+    const byType=key=>{
+        const data=tokens(c[key]);
+        if(data.length!==groups.length)fail('ljTypeCount',key,
+            '请按类型编号顺序填入 '+groups.length+' 个正数，用空格分隔。',
+            'Enter '+groups.length+' positive values in type ID order, separated by spaces.');
+        return data.map(v=>positive(key,v));
+    };
+    const mix=option('mix',c.mix,['geometric','arithmetic','sixthpower']);
+    const epsilon=byType('epsilonByType'),sigma=byType('sigmaByType');
+    warn('ljMix','mix','未单独指定的异类对由 '+mix+' 混合规则产生。请核对交叉相互作用和截断距离。',
+        'Unlike pairs use the '+mix+' mixing rule. Verify cross-interactions and the cutoff.');
+    return ['pair_modify mix '+mix,...groups.map(({id},i)=>['pair_coeff',id,id,epsilon[i],sigma[i]].join(' '))];
+}
+
+// Do not silently neutralize the model or add vacuum/slab corrections. This
+// generator supports a narrower set of systems than the underlying solver.
+function pppm(c,plan,frame,warn){
+    if(!plan.charge)fail('charge','pair','PPPM 要求完整的原子电荷列。','PPPM requires a charge on every atom.');
+    let total=0,correction=0,absolute=0;
+    for(const {charge} of frame.atoms){
+        const y=charge-correction,next=total+y;
+        correction=(next-total)-y;total=next;absolute+=Math.abs(charge);
+    }
+    if(!absolute)fail('noCharges','pair','所有电荷均为零，请改用短程势或核对电荷。','All charges are zero. Use a short-range model or check your charges.');
+    if(!Number.isFinite(absolute)||Math.abs(total)>Math.min(1e-6,1e-8*absolute))
+        fail('netCharge','pair','此 PPPM 模板仅接受电中性体系。电荷总和：'+total+'。','This PPPM template requires a neutral system. Net charge: '+total+'.');
+    const accuracy=positive('pppmAccuracy',c.pppmAccuracy);
+    if(accuracy>=1)fail('pppmAccuracy','pppmAccuracy','PPPM 相对力误差需大于 0 且小于 1。','The relative PPPM force error must be between 0 and 1, exclusive.');
+    warn('pppm','pppmAccuracy','PPPM 的精度是相对力误差目标，请另行验证实空间截断和网格收敛。',
+        'PPPM accuracy targets a relative force error. Check real-space cutoff and mesh convergence separately.');
+    return 'kspace_style pppm '+accuracy;
+}
+
 function forceField(c,plan,groups,warn){
     const styles=[],coeffs=[],external=[];
     const manyBody=!c.pair.startsWith('lj/');
@@ -277,60 +336,132 @@ function forceField(c,plan,groups,warn){
             warn('truncatedCoulomb','pair','静电项在截断半径外为零，未求解长程静电。','Coulomb interactions are truncated; no long-range solver is used.');
         }
         styles.push('pair_style '+c.pair+' '+positive('cutoff',c.cutoff));
-        coeffs.push('pair_coeff * * '+positive('epsilon',c.epsilon)+' '+positive('sigma',c.sigma));
-        warn('ljModel','pair','所有类型对共用同一组 LJ 参数，仅用于模型试算，请核对单位和力场。','All type pairs use a single LJ parameter set. Check units and force field before using this model.');
+        coeffs.push(...ljCoefficients(c,groups,warn));
     }
     return {manyBody,styles,coeffs,external};
+}
+
+// These settings are not carried by read_restart. Never weaken the required
+// rebuild schedule for minimization (minimize.html, neigh_modify.html).
+function setupCommands(c,plan,frame,warn){
+    const lines=[];
+    if(c.pair===longRange)lines.push(pppm(c,plan,frame,warn));
+    if(enabled(c,'neighborEnabled')){
+        const style=option('neighborStyle',c.neighborStyle,['bin','nsq']);
+        const skin=positive('neighborSkin',c.neighborSkin);
+        const every=count('neighborEvery',c.neighborEvery),delay=count('neighborDelay',c.neighborDelay,0);
+        if(delay%every)fail('neighborDelay','neighborDelay','delay 必须为 0 或 every 的整数倍。','Delay must be zero or a multiple of every.');
+        if(c.job==='minimize'&&(every!==1||delay))
+            fail('minNeighbors',every!==1?'neighborEvery':'neighborDelay','最小化要求 every 1 和 delay 0。','Minimization requires every 1 and delay 0.');
+        if(every!==1||delay)warn('neighborRisk','neighborEvery',
+            '检查间隔过长可能漏掉相互作用，请与 every 1 delay 0 比较能量和邻居表重建统计。',
+            'Infrequent checks can miss interactions. Compare energy and neighbor builds with every 1 delay 0.');
+        lines.push('neighbor '+skin+' '+style,
+            'neigh_modify every '+every+' delay '+delay+' check '+(enabled(c,'neighborCheck')?'yes':'no'));
+    }
+    return lines;
 }
 
 // https://docs.lammps.org/dump.html, thermo_style.html, read_restart.html.
 // A restart does not restore output commands. Derive both scripts and the UI
 // preview from one allow-listed plan. Files below are run-time outputs, not ZIP
 // entries or a guarantee that a particular timestep will be sampled.
-function outputPlan(c,md){
+function rdfPlan(c,plan,restart,warn){
+    const bins=count('rdfBins',c.rdfBins),every=count('rdfEvery',c.rdfEvery);
+    const repeat=count('rdfRepeat',c.rdfRepeat),frequency=count('rdfFrequency',c.rdfFrequency);
+    if(bins>100000)fail('rdfBins','rdfBins','本模板限制为 100000 个径向分箱。','This template limits RDF histograms to 100,000 bins.');
+    if(frequency%every||repeat>Math.floor(frequency/every))
+        fail('rdfSchedule','rdfFrequency','Nfreq 必须是 Nevery 的整数倍，且不小于 Nevery × Nrepeat。','Nfreq must be a multiple of Nevery and at least Nevery × Nrepeat.');
+    const types=[];
+    if(String(c.rdfTypeI).trim()||String(c.rdfTypeJ).trim()){
+        for(const key of ['rdfTypeI','rdfTypeJ']){
+            const id=count(key,c[key]);
+            if(id>plan.groups.length)fail('rdfType',key,'RDF 类型编号超出当前结构的范围。','RDF type ID is outside the current structure.');
+            types.push(id);
+        }
+    }
+    if(plan.rows.length<2 || types.length&&types[0]===types[1]&&plan.rows.filter(row=>row.id===types[0]).length<2)
+        fail('rdfPairs','rdfTypeI','同类 RDF 至少需要两个匹配的原子。','A same-type RDF needs at least two matching atoms.');
+    if(count('steps',c.steps)<frequency)warn('rdfShort','rdfFrequency',
+        '步数不足一个平均周期，主段可能只有 RDF 文件头，没有完整数据块。',
+        'The run is shorter than an averaging interval. The first RDF file may contain only a header.');
+    if(plan.topology?.rows.length)warn('rdfBonds','rdfEnabled',
+        'RDF 使用邻居表，special_bonds 可能排除部分成键近邻；长程静电下排除行为不同。',
+        'RDF uses neighbor lists: special_bonds may omit bonded neighbors. Long-range electrostatics can change this behavior.');
+    if(tokens(c.boundary).some(x=>x!=='p'))warn('rdfVolume','rdfEnabled',
+        '非周期或不均匀体系的全盒密度归一化可能失真，勿将 g(r) 当作体相结果。',
+        'Box-density normalization can bias g(r) for nonperiodic or nonuniform systems; do not interpret it as a bulk RDF.');
+    const files=restart?['rdf.dat','rdf.continue.dat']:['rdf.dat'];
+    if(!c.pair.startsWith('lj/')&&files.includes(c.potential.toLowerCase()))
+        fail('rdfConflict','potential','外部势文件名与 RDF 输出冲突。','The external potential name conflicts with RDF output.');
+    return {bins,every,repeat,frequency,types,files};
+}
+function outputPlan(c,md,plan,warn){
     const thermo=count('thermo',c.thermo);
     const dump=md?count('dump',c.dump,0):0,restart=md?count('restart',c.restart,0):0;
-    const enabled=key=>option(key,c[key],[true,false]);
+
     const thermoColumns=['step','temp','pe','ke','etotal','press','vol'];
     // Restricted triclinic lengths and tilts describe the box, not |a|,|b|,|c|.
-    if(enabled('thermoCell'))thermoColumns.push('lx','ly','lz','xy','xz','yz');
-    if(enabled('thermoPressureTensor'))thermoColumns.push('pxx','pyy','pzz','pxy','pxz','pyz');
+    if(enabled(c,'thermoCell'))thermoColumns.push('lx','ly','lz','xy','xz','yz');
+    if(enabled(c,'thermoPressureTensor'))thermoColumns.push('pxx','pyy','pzz','pxy','pxz','pyz');
     const dumpColumns=[],dumpFiles=[];
     if(dump){
         dumpColumns.push('id','type');
         if(option('dumpCoords',c.dumpCoords,['wrapped','unwrapped'])==='unwrapped')
             dumpColumns.push('xu','yu','zu');
         else dumpColumns.push('x','y','z','ix','iy','iz');
-        if(enabled('dumpVelocity'))dumpColumns.push('vx','vy','vz');
-        if(enabled('dumpForce'))dumpColumns.push('fx','fy','fz');
+        if(enabled(c,'dumpVelocity'))dumpColumns.push('vx','vy','vz');
+        if(enabled(c,'dumpForce'))dumpColumns.push('fx','fy','fz');
         dumpFiles.push('trajectory.lammpstrj');
         if(restart)dumpFiles.push('trajectory.continue.lammpstrj');
     }
     const restartFiles=restart?['restart.step.*','restart.final','restart.continued']:[];
-    return {thermo,dump,restart,thermoColumns,dumpColumns,dumpFiles,restartFiles};
+    const output={thermo,dump,restart,thermoColumns,dumpColumns,dumpFiles,restartFiles};
+    if(md&&enabled(c,'rdfEnabled'))output.rdf=rdfPlan(c,plan,restart,warn);
+    return output;
+}
+
+function pressureControl(c,continuing){
+    const mode=option('pressureMode',c.pressureMode,['iso','aniso','xyz']);
+    const ramp=enabled(c,'pressureRamp'),pdamp=positive('pdamp',c.pdamp);
+    const pressure=key=>number(key,c[key],{min:-1e30});
+    return (mode==='xyz'?['x','y','z']:[mode]).flatMap(axis=>{
+        const suffix=axis==='y'||axis==='z'?axis.toUpperCase():'';
+        const from=pressure('pressure'+suffix),to=ramp?pressure('endPressure'+suffix):from;
+        return [axis,continuing?to:from,to,pdamp];
+    });
 }
 
 function mdBlock(c,plan,create,continuing,output){
     const lines=[],npt=c.job==='npt',bath=npt||c.job==='nvt';
-    const t=bath||create?positive('temperature',c.temperature):null;
-    const end=bath?positive('endTemperature',c.endTemperature):null;
+    const langevin=c.job==='nve'&&enabled(c,'langevin');
+    const t=bath||langevin||create?positive('temperature',c.temperature):null;
+    const end=bath||langevin?positive('endTemperature',c.endTemperature):null;
     const {dump,restart,dumpFiles,dumpColumns,restartFiles}=output;
     lines.push('timestep '+positive('dt',c.dt));
     if(create&&!continuing){
-        const seed=count('seed',c.seed);
-        if(seed>900000000)fail('seed','seed','随机种子不能超过 900000000。','Seed cannot exceed 900000000.');
         const sparse=plan.sparseIds;
-        lines.push('velocity all create '+t+' '+seed+' mom yes rot no dist gaussian'+(sparse?' loop geom':''));
+        lines.push('velocity all create '+t+' '+seed('seed',c.seed)+' mom yes rot no dist gaussian'+(sparse?' loop geom':''));
     }
     // Recreate the integration fix with the same ID after read_restart.
     // A completed temperature ramp continues at the final setpoint.
     const fix=['fix integrate all',c.job];
     if(bath)fix.push('temp',continuing?end:t,end,positive('tdamp',c.tdamp));
-    if(npt){
-        const pressure=number('pressure',c.pressure,{min:-1e30});
-        fix.push('iso',pressure,pressure,positive('pdamp',c.pdamp));
-    }
+    if(npt)fix.push(...pressureControl(c,continuing));
     lines.push(fix.join(' '));
+    // The bath modifies the forces only. Its RNG is not saved in a restart.
+    if(langevin){
+        const primary=seed('langevinSeed',c.langevinSeed);
+        const next=continuing?seed('langevinContinueSeed',c.langevinContinueSeed):primary;
+        if(continuing&&primary===next)
+            fail('langevinSeed','langevinContinueSeed','请为续算指定不同的热浴种子。','Use a distinct bath seed for continuation.');
+        lines.push(['fix wbBath all langevin',continuing?end:t,end,positive('langevinDamp',c.langevinDamp),next].join(' '));
+    }
+    if(output.rdf){
+        const {bins,every,repeat,frequency,types,files}=output.rdf;
+        lines.push(['compute wbRDF all rdf',bins,...types].join(' '),
+            ['fix wbAverage all ave/time',every,repeat,frequency,'c_wbRDF[*] file',files[continuing?1:0],'mode vector'].join(' '));
+    }
     if(dump){
         lines.push(['dump traj all custom',dump,dumpFiles[continuing?1:0],...dumpColumns].join(' '),
             'dump_modify traj sort id');
@@ -346,7 +477,11 @@ function runBlock(c,plan,create,output,continuing=false){
     if(c.job==='minimize'){
         const etol=number('etol',c.etol),ftol=number('ftol',c.ftol);
         if(!etol&&!ftol)fail('minTolerance','ftol','至少设置一个正的收敛阈值。','Set at least one positive stopping tolerance.');
-        lines.push('min_style cg','minimize '+[etol,ftol,count('maxiter',c.maxiter),count('maxeval',c.maxeval)].join(' '));
+        const style=option('minStyle',c.minStyle,['cg','sd','fire','quickmin']);
+        if(style==='fire'||style==='quickmin')lines.push('timestep '+positive('minDt',c.minDt));
+        lines.push('min_style '+style);
+        if(enabled(c,'limitMove'))lines.push('min_modify dmax '+positive('minDmax',c.minDmax));
+        lines.push('minimize '+[etol,ftol,count('maxiter',c.maxiter),count('maxeval',c.maxeval)].join(' '));
     }else if(c.job==='run0')lines.push('run 0');
     else lines.push(...mdBlock(c,plan,create,continuing,output));
     return lines;
@@ -354,7 +489,7 @@ function runBlock(c,plan,create,output,continuing=false){
 
 export function buildLammpsProject(frame,settings={}){
     const c={...lammpsDefaults(settings.job,settings.units),...settings};
-    option('pair',c.pair,pairs);
+    option('pair',c.pair,lammpsPairs);
     option('bond',c.bond,['none','harmonic']);
     option('velocity',c.velocity,['auto','create','keep']);
     const warnings=[];
@@ -364,19 +499,29 @@ export function buildLammpsProject(frame,settings={}){
     const md=['nve','nvt','npt'].includes(c.job);
     const {data,create,groups}=prepareData(frame,c,plan,boundary,md,warn);
     const {styles,coeffs,manyBody,external}=forceField(c,plan,groups,warn);
-    if(plan.charge&&c.pair!=='lj/cut/coul/cut'&&frame.atoms.some(a=>a.charge!==0))
+    if(plan.charge&&c.pair!=='lj/cut/coul/cut'&&c.pair!==longRange&&frame.atoms.some(a=>a.charge!==0))
         warn('unusedCharge','pair','当前对势没有库仑项，电荷不会产生静电作用。','This pair style does not use the supplied charges for electrostatics.');
     const {requiredPackages,minimumVersion}=checkBuild(c,plan,data,manyBody,warn);
-    const outputSchedule=outputPlan(c,md);
+    const setup=setupCommands(c,plan,frame,warn);
+    const outputSchedule=outputPlan(c,md,plan,warn);
+    if(c.job==='nve'&&c.langevin)warn('langevin','langevin',
+        'NVE 只负责积分，叠加 Langevin 后不再是微正则系综。随机状态无法精确续接，续算只具统计意义。',
+        'NVE is the integrator only: Langevin changes the ensemble. The RNG state is not restored; continuation is statistical, not exact.');
+    if(c.job==='npt'&&c.pressureRamp&&outputSchedule.restart)warn('pressureHold','pressureRamp',
+        '续算根据完成主段后的目标压力恒压，不延续压力坡道。',
+        'Continuation holds the final pressure targets of the completed first segment.');
+    if(outputSchedule.rdf)warn('rdfFiles','rdfEnabled',
+        'RDF 为运行时输出，不打包；按各段独立平均，径向范围取最大力截断。文件：'+outputSchedule.rdf.files.join(', '),
+        'RDF is a runtime output, not bundled. Each segment averages separately up to the maximum force cutoff. Files: '+outputSchedule.rdf.files.join(', '));
     const script=['# MatHPC Workbench | LAMMPS','units '+c.units,'boundary '+boundary.join(' '),
-        'atom_style '+plan.style,...styles,'read_data structure.data',...coeffs,'',
+        'atom_style '+plan.style,...styles,'read_data structure.data',...coeffs,...setup,'',
         ...runBlock(c,plan,create,outputSchedule),''].join('\n');
     const files=[{name:'in.workbench',text:script},{name:'structure.data',text:data}];
     if(outputSchedule.restart){
         // read_restart restores LJ and harmonic coefficients, but file-based
         // many-body interactions must be read from the potential again.
         const continuation=['# Continue a completed in.workbench run','read_restart '+outputSchedule.restartFiles[1],
-            ...(manyBody?[...styles,...coeffs]:[]),'',...runBlock(c,plan,false,outputSchedule,true),''].join('\n');
+            ...(manyBody?[...styles,...coeffs]:[]),...setup,'',...runBlock(c,plan,false,outputSchedule,true),''].join('\n');
         files.push({name:'in.continue',text:continuation});
     }
     const notes=['MatHPC Workbench | LAMMPS',

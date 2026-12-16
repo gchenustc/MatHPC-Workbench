@@ -54,10 +54,57 @@ export function suggestedCp2kBox(frame) {
   }
   return min.map((x,i)=>Math.max(12,Math.ceil(max[i]-x+12)));
 }
+// Optional controls deliberately omit unspecified keywords so opening the new
+// panels does not change an existing Workbench calculation or its ZIP bytes.
+const tuningDefaults={
+  ngrids:'',progressionFactor:'',epsDefault:'',epsPgfOrb:'',epsGvgRspace:'',
+  otMinimizer:'DIIS',otLineSearch:'',otPreconditioner:'FULL_SINGLE_INVERSE',otEnergyGap:'',otGapUnit:'Ha',
+  outerScf:false,outerEpsScf:1e-6,outerMaxScf:10,
+  mixingMethod:'BROYDEN_MIXING',pulayAlpha:0,pulayBeta:1,pulayHistory:4,
+  thermostatType:'CSVR',noseLength:3,noseMts:2,noseTime:1000
+};
+const choices={
+  otMinimizer:['CG','DIIS'],otLineSearch:['','2PNT','3PNT','GOLD'],
+  otPreconditioner:['FULL_ALL','FULL_SINGLE_INVERSE','FULL_KINETIC'],
+  otGapUnit:['Ha','eV'],mixingMethod:['BROYDEN_MIXING','PULAY_MIXING'],thermostatType:['CSVR','NOSE']
+};
+
+function restoreTuning(options,source) {
+  if (!source) return;
+  options.reviewTuning=Boolean(source.review) || typeof source!=='object' || Array.isArray(source);
+  for (const key of Object.keys(tuningDefaults)) {
+    const raw=source[key];
+    if (raw==null || raw==='') continue;
+    if (key==='outerScf') {
+      if (typeof raw!=='boolean') options.reviewTuning=true;
+      options[key]=raw===true;
+    }
+    else if (choices[key]) {
+      const value=typeof raw==='string' && choices[key].find(name=>name.toUpperCase()===raw.toUpperCase());
+      if (value) options[key]=value;
+      else options.reviewTuning=true;
+    } else {
+      const value=['number','string'].includes(typeof raw) ? withUnit(raw,key==='noseTime' ? timeFs : {}) : NaN;
+      if (!Number.isFinite(value)) {
+        options.reviewTuning=true;
+        options.unconverted=true;
+        options[key]='';
+      } else if (key==='otEnergyGap' && value<0) {
+        // The engine's negative sentinel requests the preconditioner's default.
+        options[key]='';
+      } else options[key]=value;
+    }
+  }
+  if (options.otMinimizer!=='CG' && options.otLineSearch ||
+      options.otPreconditioner==='FULL_KINETIC' && options.otEnergyGap!=='' ||
+      options.thermostatType==='NOSE' && options.ensemble!=='NVT') options.reviewTuning=true;
+  if (options.ensemble!=='NVT') options.thermostatType='CSVR';
+}
+
 export function defaultCp2kOptions(frame,project='structure',previous) {
   const known=frame.cell && (!frame.pbcKnown || frame.pbcKnown.every(Boolean));
   const periodic=known ? axisKeys.filter((_,i)=>frame.pbc?.[i]).join('') || 'NONE' : frame.cell ? '' : 'NONE';
-  const options={project:(previous?.project || project).replace(/[^\w.-]/g,'_').replace(/^[^a-z\d]+/i,'').slice(0,56) || 'structure',
+  const options={...tuningDefaults,project:(previous?.project || project).replace(/[^\w.-]/g,'_').replace(/^[^a-z\d]+/i,'').slice(0,56) || 'structure',
     run:'ENERGY_FORCE',print:'MEDIUM',periodic,box:suggestedCp2kBox(frame),functional:'PBE',
     solver:'diagonalization',cutoff:350,relativeCutoff:50,epsScf:1e-6,maxScf:100,charge:0,multiplicity:1,
     kpoints:[1,1,1],basisFile:'BASIS_MOLOPT',potentialFile:'GTH_POTENTIALS',overrides:Object.create(null),
@@ -79,13 +126,20 @@ export function defaultCp2kOptions(frame,project='structure',previous) {
   const allowed={run:runTypes,ensemble:ensembles,
     print:['SILENT','LOW','MEDIUM','HIGH','DEBUG'],functional:functionals,optimizer:['BFGS','LBFGS','CG'],cellConstraint:cellConstraints};
   for (const [key,value] of Object.entries(values)) if (allowed[key].includes(value?.toUpperCase())) options[key]=value.toUpperCase();
+  restoreTuning(options,previous.tuning);
   if (previous.keepAngles!=null) options.keepAngles=previous.keepAngles;
   if (previous.outputs) restorePrintOptions(options,previous.outputs);
   for (const key of ['basisFile','potentialFile','solver','dispersionFile','unrestricted','smearing','dispersion','auxBasisFile','admm','hfxTable'])
     if (previous[key]) options[key]=previous[key];
   for (const key of ['epsScf','charge','multiplicity','maxScf','steps','iterations','addedMos','mixingAlpha','broydenHistory','hfxMemory','hfxScreen']) {
     const value=previous[key];
-    if (value && Number.isFinite(+value.replace(/[dD]/,'e'))) options[key]=+value.replace(/[dD]/,'e');
+    if (value==null || value==='') continue;
+    const parsed=['string','number'].includes(typeof value) ? withUnit(value,{}) : NaN;
+    if (Number.isFinite(parsed)) options[key]=parsed;
+    else if (['epsScf','maxScf','mixingAlpha','broydenHistory'].includes(key)) {
+      options.reviewTuning=options.unconverted=true;
+      options[key]='';
+    }
   }
   for (const [key,units] of [['cutoff',energyRy],['relativeCutoff',energyRy],['temperature',{k:1}],['timestep',timeFs],
     ['electronicTemperature',{k:1}],['thermostatTime',timeFs],['barostatTime',timeFs],
@@ -273,9 +327,112 @@ function templateFrame(frame,options) {
   const pbc=axisKeys.map(key=>options.periodic!=='NONE' && options.periodic.includes(key));
   return {...frame,cell,atoms,pbc,pbcKnown:[true,true,true],origin:[0,0,0]};
 }
+// Machine-readable field and independent translations let the dialog locate
+// errors without guessing a field from a localized, sometimes reused keyword.
+const messages={
+  review:['部分原始网格、SCF 或恒温器选项超出生成器预设。导出前请对照原输入，需原样保留时请用项目编辑器。',
+    'Some source grid, SCF or thermostat options are outside the presets. Compare the original before export; use the project editor to keep them.'],
+  progression:['PROGRESSION_FACTOR 需大于 1，且至少使用两层网格。',
+    'PROGRESSION_FACTOR must exceed 1 and requires at least two grids.'],
+  outer:['此预设要求外层 EPS_SCF 不大于内层 EPS_SCF。','Set outer EPS_SCF no higher than inner EPS_SCF for this preset.'],
+  gap:['FULL_SINGLE_INVERSE 使用低于 0.05 Ha 的 ENERGY_GAP 可能不稳定。请核对预条件器或能隙。',
+    'An ENERGY_GAP below 0.05 Ha may destabilize FULL_SINGLE_INVERSE. Check the gap or preconditioner.'],
+  nose:['此 NOSE 预设仅用于新建 NVT 热浴。请关闭继承恒温器状态和继续原 MD，或用项目编辑器核对完整链状态。',
+    'NOSE here requires a new NVT bath. Disable thermostat-state inheritance and MD continuation, or review the complete chain in the project editor.'],
+  noseTime:['NOSE 的 TIMECON 不大于 MD 步长，请检查热浴耦合和积分稳定性。',
+    'NOSE TIMECON is no longer than one MD step. Check bath coupling and integration stability.'],
+  badSelection:['请检查所选的 CP2K 9.1 参数。','Check the selected CP2K 9.1 option.']
+};
+export function cp2kTuningEnglish(text) {
+  return Object.values(messages).find(([zh])=>zh===text)?.[1];
+}
+function tuningError(key,[zh,en]) {
+  throw Object.assign(Error(zh),{cp2kField:key,english:en});
+}
+function selected(o,key) {
+  const value=o[key]===undefined ? tuningDefaults[key] : o[key];
+  if (!choices[key].includes(value)) tuningError(key,messages.badSelection);
+  return value;
+}
+function tuningNumber(o,key,name,min,max,integer=false) {
+  const value=o[key]===undefined ? tuningDefaults[key] : o[key];
+  if ((typeof value!=='number' && !(typeof value==='string' &&
+      /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[Ee][-+]?\d+)?$/.test(value.trim()))) ||
+      !Number.isFinite(+value) || +value<min || +value>max || integer && !Number.isSafeInteger(+value))
+    tuningError(key,[name+' 必须是 '+min+' 至 '+max+' 之间的'+(integer ? '整数。' : '数值。'),
+      name+' must be '+(integer ? 'an integer' : 'a number')+' from '+min+' to '+max+'.']);
+  return +value;
+}
+const hasValue=value=>value!=='' && value!==undefined;
+function gridAndPrecision(o) {
+  const grid=[],qs=[];
+  if (hasValue(o.ngrids)) grid.push('NGRIDS '+tuningNumber(o,'ngrids','NGRIDS',1,16,true));
+  if (hasValue(o.progressionFactor)) {
+    const factor=tuningNumber(o,'progressionFactor','PROGRESSION_FACTOR',1,10);
+    if (factor<=1 || +o.ngrids===1) tuningError('progressionFactor',messages.progression);
+    grid.push('PROGRESSION_FACTOR '+factor);
+  }
+  for (const [key,name] of [['epsDefault','EPS_DEFAULT'],['epsPgfOrb','EPS_PGF_ORB'],['epsGvgRspace','EPS_GVG_RSPACE']]) {
+    if (hasValue(o[key])) qs.push(name+' '+tuningNumber(o,key,name,1e-30,.1));
+  }
+  return {grid,qs};
+}
+function solverSections(o,warnings) {
+  const lines=[];
+  if (o.solver==='ot') {
+    const minimizer=selected(o,'otMinimizer'),pre=selected(o,'otPreconditioner');
+    const ot=['MINIMIZER '+minimizer,'PRECONDITIONER '+pre];
+    if (minimizer==='CG' && selected(o,'otLineSearch')) ot.push('LINESEARCH '+o.otLineSearch);
+    if (pre!=='FULL_KINETIC' && hasValue(o.otEnergyGap)) {
+      // CP2K 9.1's scalar OT/ENERGY_GAP takes a bare number in atomic units.
+      const unit=selected(o,'otGapUnit');
+      const gap=tuningNumber(o,'otEnergyGap','ENERGY_GAP ('+unit+')',1e-12,10000)/(unit==='eV' ? hartreeEv : 1);
+      ot.push('ENERGY_GAP '+gap);
+      if (pre==='FULL_SINGLE_INVERSE' && gap<.05) warnings.push(messages.gap[0]);
+    }
+    lines.push(...section('OT',ot));
+  } else {
+    const method=selected(o,'mixingMethod');
+    const mixing=['METHOD '+method,'ALPHA '+tuningNumber(o,'mixingAlpha','ALPHA',.00001,1)];
+    if (method==='PULAY_MIXING') mixing.push(
+      'NPULAY '+tuningNumber(o,'pulayHistory','NPULAY',1,1000,true),
+      'PULAY_ALPHA '+tuningNumber(o,'pulayAlpha','PULAY_ALPHA',0,1),
+      'PULAY_BETA '+tuningNumber(o,'pulayBeta','PULAY_BETA',0,1));
+    else mixing.push('NBROYDEN '+tuningNumber(o,'broydenHistory','NBROYDEN',1,1000,true));
+    lines.push(...section('DIAGONALIZATION',['ALGORITHM STANDARD']),...section('MIXING',mixing));
+  }
+  if (o.outerScf!==undefined && typeof o.outerScf!=='boolean')
+    tuningError('outerScf',['外层自洽开关必须是布尔值。','The outer SCF switch must be a boolean.']);
+  if (o.outerScf) {
+    const eps=tuningNumber(o,'outerEpsScf','OUTER_SCF / EPS_SCF',1e-14,.1);
+    if (eps>+o.epsScf) tuningError('outerEpsScf',messages.outer);
+    lines.push(...section('OUTER_SCF',['EPS_SCF '+eps,
+      'MAX_SCF '+tuningNumber(o,'outerMaxScf','OUTER_SCF / MAX_SCF',1,10000,true)]));
+  }
+  return lines;
+}
+
+function thermostatSection(o,warnings) {
+  if (o.run!=='MD') return [];
+  const type=selected(o,'thermostatType');
+  if (type==='NOSE') {
+    if (o.ensemble!=='NVT' || o.restartThermostat || o.restartMode==='continue') tuningError('thermostatType',messages.nose);
+    const tau=tuningNumber(o,'noseTime','NOSE / TIMECON (fs)',.001,1000000);
+    if (tau<=+o.timestep) warnings.push(messages.noseTime[0]);
+    return section('THERMOSTAT',['TYPE NOSE',...section('NOSE',[
+      'LENGTH '+tuningNumber(o,'noseLength','NOSE / LENGTH',1,100,true),
+      'MTS '+tuningNumber(o,'noseMts','NOSE / MTS',1,100,true),
+      'TIMECON [fs] '+tau])]);
+  }
+  if (o.ensemble==='NVE') return [];
+  return section('THERMOSTAT',['TYPE CSVR',
+    ...section('CSVR',['TIMECON [fs] '+number(o.thermostatTime,'恒温时间常数',.001,1000000)])]);
+}
+
 export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   if (!frame?.atoms?.length || frame.units && frame.units!=='angstrom') throw Error('请选择长度单位明确的结构。');
   const o=options, warnings=[];
+  if (o.reviewTuning) warnings.push(messages.review[0]);
   const original=o.sourceRun===o.run ? o.sourceOutputs : undefined;
   const mainForce=original ? o.mainForce ?? o.printForce : o.printForce;
   const mainStress=original ? o.mainStress ?? o.printStress : o.printStress;
@@ -361,10 +518,8 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
     scf.push('ADDED_MOS '+number(o.addedMos,'额外轨道数',1,100000,true),...section('SMEAR ON',[
       'METHOD FERMI_DIRAC','ELECTRONIC_TEMPERATURE [K] '+number(o.electronicTemperature,'电子展宽温度',.01,1000000)]));
   }
-  if (o.solver==='ot') scf.push(...section('OT',['MINIMIZER DIIS','PRECONDITIONER FULL_SINGLE_INVERSE']));
-  else scf.push(...section('DIAGONALIZATION',['ALGORITHM STANDARD']),
-    ...section('MIXING',['METHOD BROYDEN_MIXING','ALPHA '+number(o.mixingAlpha,'混合系数',.00001,1),
-      'NBROYDEN '+number(o.broydenHistory,'Broyden 历史长度',1,1000,true)]));
+  scf.push(...solverSections(o,warnings));
+  const {grid,qs}=gridAndPrecision(o);
   const poisson=o.poisson && o.poisson!=='AUTO' ? o.poisson :
     o.periodic==='XYZ' ? 'PERIODIC' : o.periodic==='NONE' ? 'MT' : 'ANALYTIC';
   const validPoisson=o.periodic==='XYZ' ? ['PERIODIC'] :
@@ -387,8 +542,8 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
     'POTENTIAL_FILE_NAME '+quoted(o.potentialFile.trim()),
     'CHARGE '+charge,'MULTIPLICITY '+multiplicity,...(multiplicity>1 || o.unrestricted || initialSpin ? ['UKS TRUE'] : []),
     ...(wavefunction ? ['WFN_RESTART_FILE_NAME '+wavefunction] : []),
-    ...section('QS',['METHOD GPW']),...section('POISSON',['PERIODIC '+o.periodic,'PSOLVER '+poisson]),
-    ...section('MGRID',['CUTOFF [Ry] '+cutoff,'REL_CUTOFF [Ry] '+relCutoff]),
+    ...section('QS',['METHOD GPW',...qs]),...section('POISSON',['PERIODIC '+o.periodic,'PSOLVER '+poisson]),
+    ...section('MGRID',['CUTOFF [Ry] '+cutoff,'REL_CUTOFF [Ry] '+relCutoff,...grid]),
     ...section('XC',xc),...section('SCF',scf),
     ...(admm ? section('AUXILIARY_DENSITY_MATRIX_METHOD',['METHOD BASIS_PROJECTION','ADMM_PURIFICATION_METHOD NONE',
       'EXCH_CORRECTION_FUNC PBEX']) : [])];
@@ -448,6 +603,7 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
     if (o.epsScf>1e-8) warnings.push('振动频率对力的精度敏感。可复核结构是否为驻点，并考虑收紧 EPS_SCF 到 1e-8。');
   }
   if (collective.constraints.length && !moving) throw Error('集体约束适用于几何优化、晶胞优化和 MD。');
+  const thermostat=thermostatSection(o,warnings);
   const restartReview=cp2kRestartReview(o,geometry);
   warnings.push(...restartReview.warnings);
   if (restartReview.error) throw Error(restartReview.error);
@@ -470,8 +626,7 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
     if (o.run==='MD') {
       const md=['ENSEMBLE '+o.ensemble,'STEPS '+number(o.steps,'MD 步数',1,100000000,true),
         'TIMESTEP [fs] '+number(o.timestep,'时间步长',.00001,10000),'TEMPERATURE [K] '+number(o.temperature,'温度',1,1000000)];
-      if (o.ensemble!=='NVE') md.push(...section('THERMOSTAT',['TYPE CSVR',
-        ...section('CSVR',['TIMECON [fs] '+number(o.thermostatTime,'恒温时间常数',.001,1000000)])]));
+      md.push(...thermostat);
       if (npt) md.push(...section('BAROSTAT',['PRESSURE [bar] '+number(o.pressure,'外压',-100000000,100000000),
         'TIMECON [fs] '+number(o.barostatTime,'恒压时间常数',.001,10000000)]));
       md.push(...section('PRINT',print(outputSchedule.find(row=>row.key==='ENERGY'))));

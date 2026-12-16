@@ -1,7 +1,8 @@
 import {mountOperationPreflight} from './operation-preflight.mjs';
-import {vaspDefaults,vaspJobs,vaspVersions,speciesPlan,potcarInfo,buildVaspProject,reviewPotentials} from './vasp-project.mjs';
+import {vaspDefaults,vaspJobs,vaspVersions,vaspFeatureJobs,speciesPlan,potcarInfo,buildVaspProject,reviewPotentials} from './vasp-project.mjs';
 import {researchUI,setNote} from './research-ui.mjs';
 import {readScienceFile} from './science-file.mjs';
+import * as sharedGuide from './input-guide.mjs';
 import {bindCompatibilityTip,mountInputGuide,inputLessons} from './input-guide.mjs';
 import {vaspExtraLessons,vaspOutputGuide} from './vasp-lessons.mjs';
 
@@ -14,6 +15,19 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         tr('分子动力学 · NVT','Molecular dynamics · NVT'),tr('分子动力学 · NVE','Molecular dynamics · NVE'),
         tr('态密度 · DOS','Density of states'),tr('非自洽能带','Non-SCF bands'),tr('有限差分 · Γ 点声子','Finite differences · Γ phonons')];
     const msg={
+        plusUTable:tr('每个 POSCAR 元素须有一行，指定不加 U 或 s/p/d/f 轨道。','Choose Off or an s/p/d/f channel for each POSCAR species.'),
+        uInactive:tr('请至少指定一个需要校正的轨道，或关闭 DFT+U。','Choose at least one orbital or turn off DFT+U.'),
+        uStrength:tr('本模板要求正的有效 U − J，单位为 eV。','This preset requires a positive U − J in eV.'),
+        slabCharge:tr('中性薄层预设不与手动电子数或单极修正混用。','The neutral-slab preset excludes a manual electron count or monopole correction.'),
+        slabAxis:tr('所选薄层法向必须垂直于另两个晶格矢量。','The slab normal must be orthogonal to both other lattice vectors.'),
+        slabCenter:tr('请填写 [0,1) 内的分数坐标。','Enter fractional coordinates in [0,1).'),
+        locpotConflict:tr('两种局域势写入同一个 LOCPOT，请只选一种。','Both potentials target LOCPOT. Request only one.'),
+        baderCharge:tr('Bader 准备需在「自旋与输出」启用电荷密度。','For Bader preparation enable charge output in Spin and output.'),
+        baderH5:tr('Bader 预设只支持明确的传统 CHGCAR 输出，请核对附加格式设置。','Bader preparation here needs unambiguous legacy CHGCAR output. Check Extra tags.'),
+        elfSplit:tr('请在附加项中只保留一种能带并行参数。','Keep only one band-parallel setting under Extra tags.'),
+        elfGroups:tr('本模板的电子局域函数使用单个 k 点并行组。','ELF here uses a single k-point group.'),
+        optBroadening:tr('光谱同时有 SIGMA 和 CSHIFT 展宽。若只需洛伦兹展宽，先减小 SIGMA 并复核。',
+            'Both SIGMA and CSHIFT broaden this spectrum. For mostly Lorentzian broadening, reduce SIGMA and recheck.'),
         integer:tr('请输入范围内的整数','Enter an integer in range'),number:tr('请输入有效数值并核对范围','Check the value and range'),
         invalidOption:tr('选项不适用于此任务','Unsupported setting for this task'),system:tr('标题限 80 字符，不可含注释符、分号或换行。','Use up to 80 characters without comment delimiters, semicolons or line breaks.'),
         cell:tr('请先为当前结构设置晶胞。','Set a cell for this structure first.'),units:tr('请先确认长度单位为 Å。','Verify the length unit is Å.'),
@@ -140,6 +154,53 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         magRows,tip(tr('每个元素填一个共用初值，或按该元素在原结构中的出现顺序逐个输入，例如 2 -2。导出时自动对齐 POSCAR 行。','Enter one moment per species or one per site in that species’ original order, e.g. 2 -2. Values follow the exported POSCAR rows.')),
         check('projection',tr('轨道投影 · LORBIT = 11','Orbital projections · LORBIT = 11')),
         row(check('writeCharge','LCHARG'),check('writeWave','LWAVE')),num('precision',tr('POSCAR 小数位','POSCAR decimals'),{min:6,max:14,step:1}));
+    // Keep these choices local to the current task. A second SCF/optical
+    // calculation must not leak its requested files into a separate MD preset.
+    const seedOptions=[
+        ['auto',tr('沿用模板 · 不指定','Preset · omit')],
+        ['fresh',tr('从头计算 · 0 / 2','Fresh start · 0 / 2')],
+        ['charge',tr('电荷密度 · 0 / 1','CHGCAR · 0 / 1')],
+        ['wave',tr('波函数 · 1 / 0','WAVECAR · 1 / 0')],
+        ['both',tr('波函数与密度 · 1 / 1','WAVECAR + CHGCAR · 1 / 1')],
+        ['basis',tr('续变胞 · 定基组 2 / 0','Resume cell · fixed basis 2 / 0')]
+    ];
+    const seed=block(list('restart',tr('电子初态 · ISTART / ICHARG','Electronic seed · ISTART / ICHARG'),seedOptions),
+        tip(tr('仅电子初态。文件须自备，见「文件与分析」。这里不恢复离子速度，也不读取重启文件。',
+            'Electrons only. See Files and analysis for required files. No restart file is read or ionic velocities restored.')));
+    const dipoleOptions=block(row(...['X','Y','Z'].map((axis,i)=>
+        num('dipole'+axis,'DIPOL · '+['a','b','c'][i],{min:0,max:1}))),
+        tip(tr('填导出 POSCAR 基底中的分数坐标 [0,1)，以薄层质心为参考，不是 Å。检查真空厚度；法向须垂直于另两轴。',
+            'Use fractional coordinates [0,1) near the slab center of mass in the exported POSCAR basis, not Å. Verify vacuum and a normal perpendicular to both other axes.')));
+    const slab=block(list('dipoleAxis',tr('中性薄层 · 偶极修正方向','Neutral slab · dipole correction'),[
+        ['off',tr('不指定','Omit')],['1','a · IDIPOL = 1'],['2','b · IDIPOL = 2'],['3','c · IDIPOL = 3']]),dipoleOptions);
+    const uFields=groups.map(({element},i)=>{
+        initial['uL'+i]=-1;initial['uValue'+i]='';
+        return row(list('uL'+i,element+' · LDAUL',[[-1,tr('不加 U','Off')],[0,'s'],[1,'p'],[2,'d'],[3,'f']]),
+            num('uValue'+i,element+' · Ueff (eV)',{min:0}));
+    });
+    const uBandNote=tip(tr('能带的 LMAXMIX 请在「任务」中指定，并核对源 CHGCAR。','Set LMAXMIX in Task for bands and check the source CHGCAR.'));
+    const uRows=block(tip(tr('按 POSCAR 元素顺序填正的 Ueff = U − J，本模板用 LDAUJ = 0。数值须与势和泛函匹配。',
+        'Enter positive Ueff = U − J in POSCAR order. This preset sets LDAUJ = 0. Match values to the potentials and functional.')),
+        ...uFields,list('uMix','LMAXMIX',[['auto',tr('按轨道 · d → 4，f → 6','By orbital · d → 4, f → 6')],2,4,6]),uBandNote);
+    tab('model',tr('电子模型','Electronic model'),seed,slab,
+        check('plusU',tr('Dudarev DFT+U · 按元素','Dudarev DFT+U · by species')),uRows);
+    const optRows=block(row(num('optBands','NBANDS',{min:1,step:1,placeholder:tr('必填 · 含空带','Required · include empty bands')}),
+        num('optShift','CSHIFT (eV)',{min:0}),num('optNedos','NEDOS',{min:2,max:100000,step:1})),
+        tip(tr('先查同体系默认能带数，再试 2–3 倍。DOS 任务沿用「任务」中的 NEDOS。还需收敛 k 网格和展宽。',
+            'Find the default band count for your system, then try 2–3×. DOS shares NEDOS from Task. Converge the k mesh and broadening separately.')));
+    const properties=block(
+        list('locpot',tr('局域势 · LOCPOT','Local potential · LOCPOT'),[
+            ['off',tr('不指定','Omit')],['electrostatic',tr('静电势 · LVHAR','Electrostatic · LVHAR')],['total',tr('含交换关联 · LVTOT','Include XC · LVTOT')]]),
+        check('aecharge',tr('全电子密度 · LAECHG','All-electron density · LAECHG')),
+        tip(tr('Bader 准备要求「自旋与输出」中开启传统 CHGCAR；分析程序另备。',
+            'Bader preparation needs legacy CHGCAR in Spin and output. Supply your own analysis tool.')),
+        check('elf',tr('电子局域函数 · ELFCAR','Electron localization · ELFCAR')),
+        tip(tr('采用 KPAR = 1。5.4.4 未自设并行参数时另用 NPAR = 1；勿同时设 NCORE 和 NPAR。',
+            'Uses KPAR = 1. On 5.4.4, band parallelism defaults here to NPAR = 1. Do not combine NPAR and NCORE.')),
+        check('optics',tr('独立粒子光谱 · LOPTICS','Independent-particle optics · LOPTICS')),optRows);
+    const propertyNote=tip(tr('请选择静态自洽或 DOS。使用固定结构及常规 k 网格，不在能带路径或离子步上生成这些性质。',
+        'Select Static SCF or DOS. These presets require fixed geometry and a regular mesh, not a band path or ionic steps.'));
+    tab('properties',tr('电荷与光谱','Charge and optics'),propertyNote,properties);
     const summary=ref(el('div','ig-output-summary'),'vg-summary');
     const summaryHint=ref(tip(''),'vg-summary-hint');
     tab('outputs',tr('文件与分析','Files and analysis'),summaryHint,summary);
@@ -198,6 +259,18 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
 
     // Help is transient; blocking conditions remain visible next to the preview.
     const hints={
+        plusU:tr('5.4.4 可用 LDAUTYPE = 2。核对 PAW 通道，不预设元素的 U。','5.4.4: LDAUTYPE = 2. Check PAW channels. U is not inferred from species.'),
+        uMix:tr('5.4.4 可用。核对源和目标；读固定密度时不补回高角动量分量。','5.4.4: check source and target. Fixed-density runs cannot restore missing high-l terms.'),
+        dipoleAxis:tr('5.4.4 可用。仅中性薄层；设 LDIPOL、IDIPOL 和 DIPOL。','5.4.4: neutral slabs only. Sets LDIPOL, IDIPOL and DIPOL.'),
+        restart:tr('5.4.4 可用。核对旧计算实际输出的 WAVECAR 和 CHGCAR；写出开关不会提供输入。','5.4.4: verify previous WAVECAR and CHGCAR. Output switches cannot supply inputs.'),
+        locpot:tr('5.4.4 可用。静电势含离子与 Hartree 项；总局域势还含交换关联。','5.4.4: electrostatic means ionic + Hartree. Total local potential also includes XC.'),
+        aecharge:tr('5.4.4 可用。PAW 细网格重构；Bader 分析是独立的外部步骤。','5.4.4: PAW reconstruction on the fine grid. Bader analysis is an external step.'),
+        elf:tr('5.4.4 可用。仅共线；请核对 KPAR、实际程序和 FFT 网格。','5.4.4: collinear only. Check KPAR, the target build and the FFT grid.'),
+        optics:tr('5.4.4 可用；与四面体积分组合要求 ≥ 6.3。不是包含激子的光谱。','5.4.4; tetrahedron integration requires ≥ 6.3. No excitonic effects.'),
+        optBands:tr('5.4.4 可用。不猜测势的价电子数。与旧 WAVECAR 不匹配可能导致重新起算。',
+            '5.4.4: valence counts are not guessed. Incompatible WAVECAR band counts may trigger a fresh start.'),
+        optShift:tr('5.4.4 可用。洛伦兹展宽；同时核对 ISMEAR 和 SIGMA。','5.4.4: Lorentzian shift. Also check ISMEAR and SIGMA.'),
+        optNedos:tr('5.4.4 可用。光学频率网格点数，不能替代空带。','5.4.4: optical frequency-grid size, not a substitute for empty bands.'),
         version:tr('默认 5.4.4。版本不代表编译选项；附加项中可登记 HDF5 和 Wannier90。','Default: 5.4.4. A version does not prove build support. Record HDF5 and Wannier90 under Extra tags.'),
         isif:tr('3 和 4 适用于 5.4.4；8 要求 ≥ 6.4.1。定体积不弛豫体积。','3 and 4 work in 5.4.4; 8 requires ≥ 6.4.1. Fixed volume cannot relax hydrostatic pressure.'),
         algo:tr('Fast 与 VeryFast 的实现从 6.0 起有变。杂化泛函不支持 VeryFast。','Fast and VeryFast changed in 6.0. VeryFast is not supported for hybrid functionals.'),
@@ -228,7 +301,11 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         let key='calculation',node;
         const fields={ENCUT:'encut',EDIFF:'ediff',ISMEAR:'smear',ISIF:'isif',EDIFFG:'force',
             PSTRESS:'pressure',NEDOS:'nedos',POTIM:job.value==='phonon'?'displacement':'dt'};
-        if(id==='KPOINTS'){key='mesh';node=job.value==='bands'?path:nodes.style;}
+        if(['LDAU','LDIPOL','ISTART'].includes(id)){
+            key='model';node=nodes[{LDAU:'plusU',LDIPOL:'dipoleAxis',ISTART:'restart'}[id]];
+        }else if(['LVHAR','LAECHG','LELF','LOPTICS'].includes(id)){
+            key='properties';node=nodes[{LVHAR:'locpot',LAECHG:'aecharge',LELF:'elf',LOPTICS:'optics'}[id]];
+        }else if(id==='KPOINTS'){key='mesh';node=job.value==='bands'?path:nodes.style;}
         else if(id==='EMIN'||id==='EMAX')node=nodes[nodes.dosWindow.value==='manual'?id.toLowerCase():'dosWindow'];
         else if(['LORBIT','LCHARG','LWAVE'].includes(id)){
             key='magnetic';node=nodes[{LORBIT:'projection',LCHARG:'writeCharge',LWAVE:'writeWave'}[id]];
@@ -241,7 +318,8 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
             key='advanced';node=nodes[{LWANNIER90:'wannier90',LH5:'hdf5'}[id]||id.toLowerCase()];
         }else node=nodes[fields[id]];
         if(!node || node.disabled || node.closest('.rs-field')?.hidden){
-            const task={ISIF:jobs[2],EDIFFG:jobs[1]+' / '+jobs[2],PSTRESS:jobs[2],NEDOS:jobs[5],EMIN:jobs[5],EMAX:jobs[5],
+            const task={LVHAR:jobs[0]+' / DOS',LAECHG:jobs[0]+' / DOS',LELF:jobs[0]+' / DOS',LOPTICS:jobs[0]+' / DOS',
+                ISTART:[jobs[0],jobs[1],jobs[2],jobs[5]].join(' / '),LDIPOL:[jobs[0],jobs[1],jobs[5]].join(' / '),ISIF:jobs[2],EDIFFG:jobs[1]+' / '+jobs[2],PSTRESS:jobs[2],NEDOS:jobs[5],EMIN:jobs[5],EMAX:jobs[5],
                 POTIM:jobs[3]+' / '+jobs[4]+' / '+jobs[7],ICHARG:jobs[6]}[id];
             setNote(guideStatus,task?tr('此项对应任务：','Use this task: ')+task:
                 tr('当前模板未开放此设置。教学内容不会改写参数。','Not editable in this preset. Lessons do not change your inputs.'));
@@ -264,18 +342,22 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
     let invalid;
     const fix=btn(tr('定位问题参数','Go to invalid setting'),'vg-fix',()=>{
         if(!invalid)return;
-        switchTab(parts.find(p=>p.section.contains(invalid)).key);
+        switchTab(parts.find(p=>p.section.contains(invalid))?.key||'calculation');
         invalid.focus();invalid.scrollIntoView({block:'nearest'});
     },'plain');
     preview.append(row(file,meta),exportNote,status,fix,output,warning,tip(tr('只保存到本机，含 INCAR、KPOINTS、POSCAR、POTCAR.spec 和检查清单。不会修改当前结构或提交计算。','Local ZIP with INCAR, KPOINTS, POSCAR, POTCAR.spec and a checklist. Leaves the structure unchanged and submits no job.')));
     main.append(form,preview);
+    const snapshot=sharedGuide.mountInputSnapshot?.({parent:preview,engine:'vasp',english:()=>ui.english,signal});
     let project,suggestion,potentials,potError='',busy=false,scheduled=0,saving=false;
     let potSource='',previous=job.value;
-    const profiles=new Map(),specific=['nsw','projection','writeCharge','writeWave','nedos','dosWindow','emin','emax','ediff','smear','meshMode','spacing','sigma','style'];
+    const profiles=new Map(),specific=['nsw','projection','writeCharge','writeWave','nedos','dosWindow','emin','emax','ediff','smear','meshMode','spacing','sigma','style',
+        'plusU','uMix','dipoleAxis','dipoleX','dipoleY','dipoleZ','restart','locpot','aecharge','elf','optics','optBands','optShift','optNedos',
+        ...groups.flatMap((_,i)=>['uL'+i,'uValue'+i])];
     const label=e=>e.issue?(msg[e.issue]||e.issue)+(e.subject?' · '+e.subject:''):text(e.message);
     function values(){
         const v=Object.fromEntries(Object.entries(nodes).map(([key,n])=>[key,n.type==='checkbox'?n.checked:n.value]));
         return {...v,job:job.value,mesh:mesh.map(n=>n.value),path:path.value,additional:add.value,
+            uTable:Object.fromEntries(groups.map((g,i)=>[g.element,{l:v['uL'+i],u:v['uValue'+i]}])),
             mag:Object.fromEntries(groups.map((g,i)=>[g.element,mag[i].value]))};
     }
     function presetFor(name,reset){
@@ -285,7 +367,7 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         for(const [k,n] of Object.entries(nodes)){
             // Reset calculation inputs, not the target binary or its capabilities.
             if(['version','hdf5','wannier90','r2scanPatch'].includes(k) || (!reset && !specific.includes(k)))continue;
-            const value=reset && (k==='system'||k==='precision')?initial[k]:defaults[k];
+            const value=reset && (k==='system'||k==='precision')?initial[k]:defaults[k]??initial[k];
             if(n.type==='checkbox')n.checked=value;
             else n.value=value;
         }
@@ -307,6 +389,19 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         dosOptions.hidden=name!=='dos';
         labels.dosWindow.hidden=dosOptions.hidden;
         labels.emin.hidden=labels.emax.hidden=dosOptions.hidden||nodes.dosWindow.value!=='manual';
+        const showProperties=vaspFeatureJobs.properties.includes(name);
+        seed.hidden=labels.restart.hidden=!vaspFeatureJobs.restart.includes(name);
+        const basisOption=nodes.restart.querySelector('option[value="basis"]');
+        basisOption.hidden=basisOption.disabled=name!=='cell';
+        slab.hidden=labels.dipoleAxis.hidden=!vaspFeatureJobs.dipole.includes(name);
+        dipoleOptions.hidden=nodes.dipoleAxis.value==='off';
+        uRows.hidden=!nodes.plusU.checked;
+        labels.uMix.hidden=name==='bands';
+        uBandNote.hidden=name!=='bands';
+        for(let i=0;i<groups.length;i++)nodes['uValue'+i].disabled=nodes['uL'+i].value==='-1';
+        properties.hidden=!showProperties;propertyNote.hidden=showProperties;
+        for(const k of ['optics','elf','aecharge','locpot'])labels[k].hidden=!showProperties;
+        optRows.hidden=!nodes.optics.checked;labels.optNedos.hidden=name==='dos';
         magRows.hidden=nodes.spin.value!=='2';
         meshRow.hidden=!labels.spacing.hidden;
         pathOptions.hidden=name!=='bands';meshOptions.hidden=!pathOptions.hidden;
@@ -329,6 +424,7 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         output.scrollLeft=0;
     }
     function clearPlan(){
+        snapshot?.update(null);
         project=undefined;meta.textContent='';warning.replaceChildren();warning.hidden=true;
         summary.replaceChildren();setNote(gridNote,'');setNote(summaryHint,'');
         invalid?.removeAttribute('aria-invalid');invalid=null;fix.hidden=true;
@@ -340,7 +436,11 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         if(issue==='extra'&&bounds)message=subject+' · '+tr(
             '请核对附加项中的数值：上下限必须是有限数，且不能相等。',
             'Check Extra tags: bounds must be finite and distinct.');
-        if(['extra','duplicate','reserved','fileTag'].includes(issue))invalid=add;
+        if(e.field)invalid=e.field==='extra'?add:e.field==='job'?job:nodes[e.field];
+        else if(['extra','duplicate','reserved','fileTag'].includes(issue))invalid=add;
+        else if(subject==='NBANDS')invalid=nodes.optics.checked?nodes.optBands:add;
+        else if(subject==='CSHIFT')invalid=nodes.optics.checked?nodes.optShift:add;
+        else if(subject==='NEDOS'&&nodes.optics.checked&&job.value==='static')invalid=nodes.optNedos;
         else if(issue==='linePairs'||issue==='line')invalid=path;
         else if(issue==='tetra')invalid=nodes.smear;
         else if(/^k[123]$/.test(subject))invalid=mesh[subject.slice(1)-1];
@@ -374,6 +474,7 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
                 (job.value==='cell'?' (1.3 × ENMAX)':' (max ENMAX)'):msg.unverified);
             project=buildVaspProject(frame,values(),basis,potentials);
             describeOutputs();
+            snapshot?.update(project.files);
             meta.textContent=(project.k.mesh?project.k.mesh.join(' × '):project.k.points+' k')+'   ·   '+
                 tr('有约束 ','Constrained ')+project.fixed+' / '+frame.atoms.length;
             for(const value of project.warnings)warning.append(el('li','',msg[value]||text(value)));
@@ -435,7 +536,7 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         if(busy || !potentials && !potError)return;
         potentials=undefined;potError='';potSource='';render();
     };
-    signal.addEventListener('abort',()=>{clearTimeout(scheduled);guide.close();},{once:true});
+    signal.addEventListener('abort',()=>{clearTimeout(scheduled);guide.close();snapshot?.dispose();},{once:true});
     switchTab('calculation');render();panel.showModal();
     return panel;
 }

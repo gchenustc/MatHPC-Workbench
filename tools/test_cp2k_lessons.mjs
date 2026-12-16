@@ -9,7 +9,7 @@ const schema=indexCp2kSchema(JSON.parse(readFileSync(new URL('../web/structure/c
 const lesson=id=>cp2kLessons.find(item=>item.id===id);
 
 test('CP2K teaching: sections, units and engine defaults match the bundled 9.1 schema',()=>{
-  assert.ok(cp2kLessons.length>=19);
+  assert.ok(cp2kLessons.length>=29);
   assert.equal(new Set(cp2kLessons.map(item=>item.id)).size,cp2kLessons.length);
   for (const item of cp2kLessons) {
     for (const key of ['meaning','system','example','check']) {
@@ -25,13 +25,13 @@ test('CP2K teaching: sections, units and engine defaults match the bundled 9.1 s
       assert.equal(item.unit,unit,item.id);
       const version=item.version.en ?? item.version;
       assert.match(version,/CP2K 9\.1/);
-      if (spec.defaultValue && item.id==='trajectoryFormat') {
+      if (spec.defaultValue && (item.id==='trajectoryFormat' || spec.kind==='keyword')) {
         assert.equal(item.defaults,spec.defaultValue);
       } else if (spec.defaultValue) {
         const defaults=spec.defaultValue.split(/\s+/).map(Number);
         if (item.id==='externalPressure') assert.deepEqual(defaults,[100,0,0,0,100,0,0,0,100]);
         for (const lang of ['zh','en']) {
-          const value=(item.defaults[lang] ?? item.defaults).match(/\d+(?:\.\d+)?(?:e[+-]?\d+)?/i)[0];
+          const value=(item.defaults[lang] ?? item.defaults).match(/[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?/i)[0];
           assert.equal(Number(value),defaults[0],item.id);
         }
       }

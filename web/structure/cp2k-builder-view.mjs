@@ -1,7 +1,7 @@
 import {mountOperationPreflight} from './operation-preflight.mjs';
 import {actionIcon} from './analysis-ui.mjs';
 import * as guide from './input-guide.mjs';
-import {buildCp2kInput,cp2kTuningEnglish,cp2kAuxiliaryNames,cp2kGeometryKinds,cp2kHybridRadiusLimit,cp2kIsHybrid,cp2kLibraryFor,defaultCp2kOptions} from './cp2k-builder.mjs';
+import {buildCp2kInput,cp2kCanSetRealSpaceCubes,cp2kTuningEnglish,cp2kAuxiliaryNames,cp2kGeometryKinds,cp2kHybridRadiusLimit,cp2kIsHybrid,cp2kLibraryFor,defaultCp2kOptions} from './cp2k-builder.mjs';
 import {mountPaneTabs} from './analysis-layout.mjs';
 import {mountViewport} from './visual/viewport.mjs';
 import {colvarTypes,cp2kCollectiveText,cp2kDependencies,cp2kMeasure,cp2kScanCases,parseCp2kScan} from './cp2k-workflows.mjs';
@@ -442,7 +442,6 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
       '源文件中等价的长度单位会转换到 bohr。','Equivalent source length units are converted to bohr.'),
     tune(toggle('vibrationIr','无周期分子 IR 强度'),'IR intensities for isolated molecules',
       '新输入同时开启 INTENSITIES 与无周期 MOMENTS。','New input enables both INTENSITIES and nonperiodic MOMENTS.'));
-  for (const translate of tuningCopy) translate();
   const constraintType=select([['DISTANCE','距离'],['ANGLE','键角'],['TORSION','二面角']]);
   const constraintTarget=Object.assign(create('input'),{type:'number',step:'any'});
   const constraintSpring=Object.assign(create('input'),{type:'number',min:0,step:'any',placeholder:'空白为刚性约束'});
@@ -569,11 +568,50 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     numeric('bandPoints','每段能带点数','1',2,1000),numeric('bandMos','能带额外空轨道数','1',0,10000)),
     bandField);
   electronicOutputs.open=true;
+  const realSpace=block('实空间分析 CUBE');
+  realSpace.dataset.cp2kRealSpace='';
+  realSpace.classList.add('cp2k-tuning');
+  const realSpaceTitle=translated(realSpace.firstElementChild,'实空间分析 CUBE','Real-space analysis CUBEs');
+  guide.bindCompatibilityTip(realSpaceTitle,()=>tr(
+    'CP2K 9.1 · Quickstep/GPW；Γ 点单点，无展宽。不需要额外插件。',
+    'CP2K 9.1 · Quickstep/GPW; Γ-point single point without smearing. No extra plugin.'),{signal:controller.signal});
+  const realSpaceIntro=translated(create('p','cp2k-builder-subtle'),
+    '独立选择前线轨道或电子局域函数。只有 CP2K 实际运行后才会写出 CUBE；导出不会运行 CP2K 或将 CUBE 打入 ZIP。',
+    'Choose frontier orbitals or the electron localization function independently. CP2K writes CUBEs only after it runs; exporting neither runs CP2K nor includes them in the ZIP.');
+  const dormantCubes=translated(create('p','cp2k-builder-subtle'),
+    '这些参数只用于单点能量或单点能量与力。当前任务不会写入 CUBE 指令；返回单点后可继续编辑。',
+    'These settings apply to energy or energy-and-force single points. This task writes no such CUBE directives; return to a single point to resume the draft.');
+  const moToggle=tune(toggle('moCubes','CP2K 前线轨道 CUBE'),'CP2K Frontier Orbital CUBEs',
+    'CP2K 9.1：Γ 点、无展宽、对角化单点。输出带符号的轨道振幅，不是密度。',
+    'CP2K 9.1: Γ-point diagonalization without smearing, single point. The CUBE stores signed orbital amplitudes, not density.');
+  const elfToggle=tune(toggle('elfCube','CP2K 电子局域函数 CUBE'),'CP2K Electron Localization Function CUBE',
+    'CP2K 9.1：GPW Γ 点无展宽单点，可用对角化或 OT。输出无量纲 0–1 局域化场。',
+    'CP2K 9.1: GPW Γ-point single point without smearing, using diagonalization or OT. Writes a dimensionless localization field from 0 to 1.');
+  const makeStride=prefix=>['X','Y','Z'].map(axis=>tune(numeric(prefix+'Stride'+axis,'网格步长 '+axis,'1',1,64),
+    'Grid stride '+axis,'每 N 个网格点采样一次。先用 2，再用 1 检查细节；不是 Å，也不重算 SCF 网格。',
+    'Keep every Nth grid point. Start at 2 and confirm details at 1. Not a length; it does not change the SCF grid.'));
+  const moFields=grid(
+    tune(numeric('moHomo','最高占据轨道数（NHOMO）','1',0,200),'Highest occupied orbitals (NHOMO)',
+      'CP2K 原生默认 1；0 不写占据轨道。孤立水分子可先试 1。',
+      'Native default: 1. Zero suppresses occupied cubes. For an isolated water molecule start with 1.'),
+    tune(numeric('moLumo','最低未占据轨道数（NLUMO）','1',0,200),'Lowest unoccupied orbitals (NLUMO)',
+      'CP2K 原生默认 0。本表单启用时预填 1；须有足够基组自由度，不能保证请求个数全部写出。',
+      'Native default: 0. This form starts at 1; enough basis functions must be available for the requested virtual orbitals.'),
+    tune(numeric('moAddedMos','SCF 额外空轨道数（可选）','1',0,10000),'SCF extra virtual orbitals (optional)',
+      '留空使用 CP2K 9.1 默认 0，由后处理求空轨道。若设置非零 ADDED_MOS，至少等于 NLUMO；仍须核对实际基组容量。',
+      'Blank uses CP2K 9.1 default 0, with virtuals solved in post-processing. A nonzero ADDED_MOS must cover NLUMO; still check the actual basis size.'),
+    ...makeStride('mo'));
+  const elfFields=grid(...makeStride('elf'),
+    tune(numeric('elfDensityCutoff','低密度截断','any',0,1),'Low-density cutoff',
+      'DENSITY_CUTOFF 默认 1e-10；低密度区域需谨慎判读。对小分子可先比较 1e-10 和 1e-8，不要用截断调出预期等值面。',
+      'DENSITY_CUTOFF defaults to 1e-10. Interpret dilute regions cautiously. For a small molecule, compare 1e-10 and 1e-8; do not tune the cutoff just to obtain an expected isosurface.'));
+  realSpace.append(realSpaceIntro,dormantCubes,grid(moToggle),moFields,grid(elfToggle),elfFields);
+  for (const translate of tuningCopy) translate();
   const expectedOutputs=create('section','ig-output-summary');
   expectedOutputs.translate=false;
   output.append(grid(choice('print','主日志级别',[
     ['SILENT','SILENT'],['LOW','LOW'],['MEDIUM','MEDIUM'],['HIGH','HIGH'],['DEBUG','DEBUG']]),
-    numeric('stride','输出间隔（步）','1',1),numeric('precision','坐标小数位数','1',0,16)),cadenceGuide,outputs,separateMain,electronicOutputs,expectedOutputs);
+    numeric('stride','输出间隔（步）','1',1),numeric('precision','坐标小数位数','1',0,16)),cadenceGuide,outputs,separateMain,electronicOutputs,realSpace,expectedOutputs);
   const outputGuide=create('p','cp2k-builder-subtle');
   const outputRecipes=grid(
     button('MD · 轨迹与热力学',()=>applyValues({print:'MEDIUM',printTraj:true,printEnergy:true,printCell:true})),
@@ -827,6 +865,11 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     }
     bandField.hidden=controls.bandPoints.wrapper.hidden=controls.bandMos.wrapper.hidden=!opts.band;
     controls.cubeStride.wrapper.hidden=!opts.cube && !opts.espCube;
+    const realSpaceActive=cp2kCanSetRealSpaceCubes(opts.run);
+    dormantCubes.hidden=realSpaceActive;
+    controls.moCubes.node.disabled=controls.elfCube.node.disabled=!realSpaceActive;
+    moFields.hidden=!realSpaceActive || !opts.moCubes;
+    elfFields.hidden=!realSpaceActive || !opts.elfCube;
     const hybrid=cp2kIsHybrid(opts.functional), periodicPbe0=opts.functional==='PBE0' && opts.periodic==='XYZ';
     hybridBlock.hidden=!hybrid;
     controls.hfxRadius.wrapper.hidden=controls.hfxTable.wrapper.hidden=!periodicPbe0;
@@ -914,6 +957,11 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
       opts.pdos && tr('*.pdos · 投影态密度','*.pdos · projected DOS'),
       opts.band && opts.project+'-bands.bs · '+tr('能带路径','band path'),
       (opts.cube || opts.espCube) && '*.cube · '+tr('网格间隔 ','grid stride ')+opts.cubeStride];
+    const {mo,elf}=result.realSpaceCubes;
+    if (mo) extras.push('*-WFN_*.cube · '+tr('前线轨道','Frontier orbitals')+
+      ' · HOMO '+mo.nHomo+' / LUMO '+mo.nLumo+' · STRIDE '+mo.strides.join(' × '));
+    if (elf) extras.push('*-ELF_S*.cube · '+tr('电子局域函数','Electron localization function')+
+      ' · STRIDE '+elf.strides.join(' × '));
     for (const extra of extras.filter(Boolean)) list.append(create('li','',extra));
     if (list.children.length) card.append(list);
     else card.append(note(tr('未选择额外输出。','No additional outputs selected.')));

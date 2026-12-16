@@ -37,6 +37,21 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         elfGroups:tr('本模板的电子局域函数使用单个 k 点并行组。','ELF here uses a single k-point group.'),
         optBroadening:tr('光谱同时有 SIGMA 和 CSHIFT 展宽。若只需洛伦兹展宽，先减小 SIGMA 并复核。',
             'Both SIGMA and CSHIFT broaden this spectrum. For mostly Lorentzian broadening, reduce SIGMA and recheck.'),
+        responseTask:tr('此流程仅用于固定几何的「静态自洽」预设。','Use this workflow in Static SCF at fixed geometry.'),
+        responseConflict:tr('这些流程请分开生成、分开运行。','Generate and run these workflows separately.'),
+        responseExtra:tr('请删除冲突的附加标签，本流程会生成所需标签。','Remove the conflicting Extra tag. The workflow supplies the tags it needs.'),
+        responseSeed:tr('请将电子初态设为「沿用模板」，避免覆盖此流程的初始化。','Set Electronic seed to Preset so it does not override this workflow.'),
+        parchgBands:tr('填 1–9999 的正整数能带编号，用空格或逗号隔开，不可重复，最多 256 个。','Enter up to 256 distinct band indices (1–9999), separated by spaces or commas.'),
+        parchgLimit:tr('所选编号超过附加项 NBANDS。请与源计算的实际能带核对。','A selected index exceeds NBANDS in Extra tags. Check the actual bands from the source run.'),
+        waveMatched:tr('请先核对手头的收敛 WAVECAR 和源输入。工作台不读取、不核验此文件。','First verify your converged WAVECAR and source inputs. Workbench does not read or validate it.'),
+        bulkGap:tr('只支持原结构已知三维周期、已核实带隙的中性非磁性体相。此流程不从结构推断带隙。','Use only a neutral, nonmagnetic bulk crystal with known 3D periodicity and a verified gap. The workflow does not infer a gap.'),
+        dfptSpin:tr('此保守模板仅用非自旋极化设置。','This conservative preset uses unpolarized spin only.'),
+        dfptSmear:tr('本模板要求高斯占据。使用窄 SIGMA 并根据实际带隙核对占据。','This preset uses Gaussian occupations. Choose a small SIGMA and check occupations against the actual gap.'),
+        dfptExtra:tr('静态 DFPT 仅接受已核对的附加标签；请删除此项。','Static DFPT accepts only reviewed Extra tags. Remove this tag.'),
+        dfptFunctional:tr('此模板限常规 PAW LDA/PBE/PBEsol，不支持额外色散、杂化、meta-GGA 或 DFT+U。','This preset is limited to conventional PAW LDA/PBE/PBEsol, without dispersion, hybrids, meta-GGA, or DFT+U.'),
+        dfptAlgorithm:tr('此前置自洽仅用默认或 Normal 算法。','Use the default or Normal for the ground-state SCF step.'),
+        dfptParallel:tr('此模板不改变能带或 k 点并行拆分。请留空或用 1。','This preset does not split bands or k points across groups. Omit the setting or use 1.'),
+        dfptSymmetry:tr('保留默认空间对称性或选择 ISYM = 1 或 2。','Keep the default spatial symmetry or use ISYM = 1 or 2.'),
         integer:tr('请输入范围内的整数','Enter an integer in range'),number:tr('请输入有效数值并核对范围','Check the value and range'),
         invalidOption:tr('选项不适用于此任务','Unsupported setting for this task'),system:tr('标题限 80 字符，不可含注释符、分号或换行。','Use up to 80 characters without comment delimiters, semicolons or line breaks.'),
         cell:tr('请先为当前结构设置晶胞。','Set a cell for this structure first.'),units:tr('请先确认长度单位为 Å。','Verify the length unit is Å.'),
@@ -172,10 +187,12 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
     const pathOptions=block(num('perLine',tr('每段点数','Points per segment'),{step:1,min:2}),path,
         tip(tr('相对当前 POSCAR 的倒易基矢。每段独立输入起点和终点，坐标后可用 ! 标注。示例仅说明格式，需自行核实高对称点。','Use the reciprocal basis of this POSCAR. Enter two endpoints per segment and optional labels after !. The placeholder illustrates syntax only. Verify symmetry points.')));
     tab('mesh',tr('k 点','k points'),meshOptions,pathOptions);
+    const waveWriteControls=row(check('writeCharge','LCHARG'),check('writeWave','LWAVE'));
+    const waveWriteNote=tip(tr('分波电荷流程只读取收敛的 WAVECAR 副本，不请求重写 CHGCAR 或 WAVECAR。','Band-decomposed charge uses a copy of a converged WAVECAR without requesting a new CHGCAR or WAVECAR.'));
     tab('magnetic',tr('自旋与输出','Spin and output'),list('spin','ISPIN',[[1,tr('1 · 非自旋极化','1 · Unpolarized')],[2,tr('2 · 共线自旋','2 · Collinear')]]),
         magRows,tip(tr('每个元素填一个共用初值，或按该元素在原结构中的出现顺序逐个输入，例如 2 -2。导出时自动对齐 POSCAR 行。','Enter one moment per species or one per site in that species’ original order, e.g. 2 -2. Values follow the exported POSCAR rows.')),
         check('projection',tr('轨道投影 · LORBIT = 11','Orbital projections · LORBIT = 11')),
-        row(check('writeCharge','LCHARG'),check('writeWave','LWAVE')),num('precision',tr('POSCAR 小数位','POSCAR decimals'),{min:6,max:14,step:1}));
+        waveWriteControls,waveWriteNote,num('precision',tr('POSCAR 小数位','POSCAR decimals'),{min:6,max:14,step:1}));
     // Keep these choices local to the current task. A second SCF/optical
     // calculation must not leak its requested files into a separate MD preset.
     const seedOptions=[
@@ -219,6 +236,24 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         num('optShift','CSHIFT (eV)',{min:0}),num('optNedos','NEDOS',{min:2,max:100000,step:1})),
         tip(tr('先查同体系默认能带数，再试 2–3 倍。DOS 任务沿用「任务」中的 NEDOS。还需收敛 k 网格和展宽。',
             'Find the default band count for your system, then try 2–3×. DOS shares NEDOS from Task. Converge the k mesh and broadening separately.')));
+    const partialOptions=block(
+        ctrl('parchgBands',tr('IBAND · 源计算能带编号','IBAND · Bands in the source run'),
+            input('text','vg-parchgBands',{value:initial.parchgBands,maxLength:2048,placeholder:'4 5'})),
+        check('splitBands',tr('按带分文件 · LSEPB','Write one file per band · LSEPB')),
+        tip(tr('从源 EIGENVAL / OUTCAR 找到目标带（从 1 开始，例如 4 5，不是通用值）。使用所有 k 点；默认合写 PARCHG，分带时写 PARCHG.<带号>.ALLK。共线自旋输出是总密度和磁化密度。',
+            'Find the one-based indices in the source EIGENVAL or OUTCAR (e.g. 4 5, not universal). All k points contribute. The default is one PARCHG; split mode writes PARCHG.<band>.ALLK. Collinear spin gives total and magnetization densities.')),
+        tip(tr('先在独立目录准备源 WAVECAR 的副本。保持 POSCAR、势、k 网格、带数、ENCUT、ISYM、自旋和可执行程序类型相同。表单中的确认不代表程序已读文件。',
+            'Use a copy of WAVECAR in a separate run directory. Match POSCAR, potentials, k mesh, band count, ENCUT, ISYM, spin and executable flavor. Confirmation here does not verify any file.')),
+        check('waveMatched',tr('我已核对源 WAVECAR 已收敛且与本输入一致','I checked that the source WAVECAR is converged and matches these inputs')));
+    const dfptOptions=block(
+        tip(tr('LEPSILON + LRPA = .FALSE. 计算离子钳制的静态电子介电张量及 Born 有效电荷。它不产生频率光谱，也不包含离子松弛贡献。只支持中性非磁性体相、常规 PAW LDA/PBE/PBEsol。',
+            'LEPSILON with LRPA = .FALSE. gives the ion-clamped static electronic dielectric tensor and Born effective charges, not a frequency spectrum or ionic-relaxation response. This preset uses neutral nonmagnetic bulk and conventional PAW LDA/PBE/PBEsol.')),
+        tip(tr('MgO 初始试算：Gamma 6 × 6 × 6、EDIFF = 1E−8 eV、ISMEAR = 0、SIGMA = 0.05 eV。不要照搬结果；先核对带隙和占据，再收敛截断能、k 网格和电子残差。不需为了此任务增加空带。',
+            'MgO trial: Gamma 6 × 6 × 6, EDIFF = 1E−8 eV, ISMEAR = 0, SIGMA = 0.05 eV. Verify gap and occupations, then converge cutoff, k mesh and electronic residuals. No extra empty bands are needed for this workflow.')),
+        check('bulkGap',tr('我已确认是中性非磁性三维体相，并在所用泛函下核实带隙','I verified a neutral nonmagnetic 3D bulk crystal and a gap with this functional')));
+    const responseControls=block(
+        check('partialCharge',tr('能带分波电荷 · PARCHG','Band-decomposed charge · PARCHG')),partialOptions,
+        check('dfpt',tr('DFPT 静态介电与 Born 有效电荷','DFPT static dielectric and Born charges')),dfptOptions);
     const properties=block(
         list('locpot',tr('局域势 · LOCPOT','Local potential · LOCPOT'),[
             ['off',tr('不指定','Omit')],['electrostatic',tr('静电势 · LVHAR','Electrostatic · LVHAR')],['total',tr('含交换关联 · LVTOT','Include XC · LVTOT')]]),
@@ -228,7 +263,7 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         check('elf',tr('电子局域函数 · ELFCAR','Electron localization · ELFCAR')),
         tip(tr('采用 KPAR = 1。5.4.4 未自设并行参数时另用 NPAR = 1；勿同时设 NCORE 和 NPAR。',
             'Uses KPAR = 1. On 5.4.4, band parallelism defaults here to NPAR = 1. Do not combine NPAR and NCORE.')),
-        check('optics',tr('独立粒子光谱 · LOPTICS','Independent-particle optics · LOPTICS')),optRows);
+        check('optics',tr('独立粒子光谱 · LOPTICS','Independent-particle optics · LOPTICS')),optRows,responseControls);
     const propertyNote=tip(tr('请选择静态自洽或 DOS。使用固定结构及常规 k 网格，不在能带路径或离子步上生成这些性质。',
         'Select Static SCF or DOS. These presets require fixed geometry and a regular mesh, not a band path or ionic steps.'));
     tab('properties',tr('电荷与光谱','Charge and optics'),propertyNote,properties);
@@ -311,6 +346,12 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
             '5.4.4: valence counts are not guessed. Incompatible WAVECAR band counts may trigger a fresh start.'),
         optShift:tr('5.4.4 可用。洛伦兹展宽；同时核对 ISMEAR 和 SIGMA。','5.4.4: Lorentzian shift. Also check ISMEAR and SIGMA.'),
         optNedos:tr('5.4.4 可用。光学频率网格点数，不能替代空带。','5.4.4: optical frequency-grid size, not a substitute for empty bands.'),
+        partialCharge:tr('5.4.4 和所列 6.x；传统 PARCHG，无插件。用同条件自洽 WAVECAR；不支持非共线、SOC 或 HDF5 路线。',
+            '5.4.4 and listed 6.x; legacy PARCHG, no plugin. Needs a matching SCF WAVECAR. No noncollinear, SOC, or HDF5 route.'),
+        parchgBands:tr('5.4.4 可用。编号从 1 开始；按源计算读带和实际 NBANDS，不从元素猜测。','5.4.4. One-based; use the source band list and actual NBANDS, not a guess from elements.'),
+        splitBands:tr('5.4.4 可用。仅分带，不分 k 点。','5.4.4. Splits by band, never by k point.'),
+        dfpt:tr('5.4.4 和所列 6.x，无插件。静态常规 PAW；不与 LOPTICS、有限电场或离子位移联用。',
+            '5.4.4 and listed 6.x, no plugin. Static conventional PAW; not combined with LOPTICS, finite electric fields or ionic displacements.'),
         version:tr('默认 5.4.4。版本不代表编译选项；附加项中可登记 HDF5 和 Wannier90。','Default: 5.4.4. A version does not prove build support. Record HDF5 and Wannier90 under Extra tags.'),
         isif:tr('3 和 4 适用于 5.4.4；8 要求 ≥ 6.4.1。定体积不弛豫体积。','3 and 4 work in 5.4.4; 8 requires ≥ 6.4.1. Fixed volume cannot relax hydrostatic pressure.'),
         algo:tr('Fast 与 VeryFast 的实现从 6.0 起有变。杂化泛函不支持 VeryFast。','Fast and VeryFast changed in 6.0. VeryFast is not supported for hybrid functionals.'),
@@ -345,8 +386,8 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
             key='model';node=nodes[id==='ISYM'?'symmetry':'symprec'];
         }else if(['LDAU','LDIPOL','ISTART'].includes(id)){
             key='model';node=nodes[{LDAU:'plusU',LDIPOL:'dipoleAxis',ISTART:'restart'}[id]];
-        }else if(['LVHAR','LAECHG','LELF','LOPTICS'].includes(id)){
-            key='properties';node=nodes[{LVHAR:'locpot',LAECHG:'aecharge',LELF:'elf',LOPTICS:'optics'}[id]];
+        }else if(['LVHAR','LAECHG','LELF','LOPTICS','LPARD','LEPSILON'].includes(id)){
+            key='properties';node=nodes[{LVHAR:'locpot',LAECHG:'aecharge',LELF:'elf',LOPTICS:'optics',LPARD:'partialCharge',LEPSILON:'dfpt'}[id]];
         }else if(id==='KPOINTS'){key='mesh';node=job.value==='bands'?path:nodes.style;}
         else if(id==='EMIN'||id==='EMAX')node=nodes[nodes.dosWindow.value==='manual'?id.toLowerCase():'dosWindow'];
         else if(['LORBIT','LCHARG','LWAVE'].includes(id)){
@@ -360,7 +401,7 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
             key='advanced';node=nodes[{LWANNIER90:'wannier90',LH5:'hdf5'}[id]||id.toLowerCase()];
         }else node=nodes[fields[id]];
         if(!node || node.disabled || node.closest('.rs-field')?.hidden){
-            const task={LVHAR:jobs[0]+' / DOS',LAECHG:jobs[0]+' / DOS',LELF:jobs[0]+' / DOS',LOPTICS:jobs[0]+' / DOS',
+            const task={LVHAR:jobs[0]+' / DOS',LAECHG:jobs[0]+' / DOS',LELF:jobs[0]+' / DOS',LOPTICS:jobs[0]+' / DOS',LPARD:jobs[0],LEPSILON:jobs[0],
                 ISTART:[jobs[0],jobs[1],jobs[2],jobs[5]].join(' / '),LDIPOL:[jobs[0],jobs[1],jobs[5]].join(' / '),ISIF:jobs[2],EDIFFG:jobs[1]+' / '+jobs[2],PSTRESS:jobs[2],NEDOS:jobs[5],EMIN:jobs[5],EMAX:jobs[5],
                 ISYM:[jobs[0],jobs[1],jobs[2]].join(' / '),SYMPREC:[jobs[0],jobs[1],jobs[2]].join(' / '),
                 IBRION:jobs[7],NFREE:jobs[7],POTIM:jobs[3]+' / '+jobs[4]+' / '+jobs[7],ICHARG:jobs[6]}[id];
@@ -396,6 +437,7 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
     const profiles=new Map(),specific=['nsw','projection','writeCharge','writeWave','nedos','dosWindow','emin','emax','ediff','smear','meshMode','spacing','sigma','style',
         'symmetry','symprec','phononMethod','phononNfree','displacement',
         'plusU','uMix','dipoleAxis','dipoleX','dipoleY','dipoleZ','restart','locpot','aecharge','elf','optics','optBands','optShift','optNedos',
+        'partialCharge','parchgBands','splitBands','waveMatched','dfpt','bulkGap',
         ...groups.flatMap((_,i)=>['uL'+i,'uValue'+i])];
     const label=e=>e.issue?(msg[e.issue]||e.issue)+(e.subject?' · '+e.subject:''):text(e.message);
     function values(){
@@ -448,6 +490,11 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         properties.hidden=!showProperties;propertyNote.hidden=showProperties;
         for(const k of ['optics','elf','aecharge','locpot'])labels[k].hidden=!showProperties;
         optRows.hidden=!nodes.optics.checked;labels.optNedos.hidden=name==='dos';
+        responseControls.hidden=labels.partialCharge.hidden=labels.dfpt.hidden=name!=='static';
+        partialOptions.hidden=!(name==='static'&&nodes.partialCharge.checked);
+        dfptOptions.hidden=!(name==='static'&&nodes.dfpt.checked);
+        waveWriteNote.hidden=!(name==='static'&&nodes.partialCharge.checked);
+        waveWriteControls.hidden=!waveWriteNote.hidden;
         magRows.hidden=nodes.spin.value!=='2';
         meshRow.hidden=!labels.spacing.hidden;
         pathOptions.hidden=name!=='bands';meshOptions.hidden=!pathOptions.hidden;

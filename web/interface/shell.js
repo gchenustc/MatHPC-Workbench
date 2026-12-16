@@ -109,13 +109,15 @@
         const desc=ready ? '浏览远程文件、跟踪作业，或在本机查看计算结果。' : '在本机查看结构与轨迹、分析计算结果，或通过 SSH 连接计算集群。';
         const local='<button type="button" id="firstLocal">'+glyph('local')+'打开本地工作区</button>';
         const create='<button type="button" id="homeNewStructure">'+glyph('cube')+'新建结构</button>';
-        const inputs='<button type="button" id="homeCalculationInputs" data-start="inputs-hub" title="从结构生成 CP2K、VASP 或 LAMMPS 输入，固定快照比较参数改动。">'+glyph('fileCode')+'计算输入</button>';
+        const inputs='<button type="button" id="homeCalculationInputs" data-start="inputs-hub" title="从结构生成 CP2K、VASP 或 LAMMPS 输入，固定快照后比较 A → B 及差异行上下文。">'+glyph('fileCode')+'计算输入</button>';
         const remote=ready ? '<button type="button" id="resumeFiles">'+glyph('files')+'打开远程文件</button>' :
             '<button type="button" id="first">'+glyph('server')+'添加服务器</button>';
         return '<header class="rdt-home-title"><h1>概览</h1><div class="rdt-home-actions">'+
             '<button id="homeLanguage" type="button" title="切换界面语言">'+glyph('language')+'<span data-rdt-verbatim></span></button>'+
             '<button id="homeCustomize" type="button" title="调整顺序">'+glyph('sliders')+'<span>调整顺序</span></button>'+
             '<button id="homeFeatureFavorites" type="button" title="查看功能收藏，不会打开文件。">'+glyph('star')+'<span>功能收藏</span></button>'+
+            '<button id="homeFeatureCompare" type="button" title="在功能页对照用途、使用条件与入口，不会打开文件。">'+glyph('compare')+'<span>功能并排对照</span></button>'+
+            '<button id="homeFeatureViews" type="button" title="在功能页保存或应用筛选组合，不保存搜索词。">'+glyph('sliders')+'<span>筛选视图</span></button>'+
             '<button id="add" type="button" class="primary" aria-label="添加服务器" title="添加服务器">'+glyph('plus')+'<span>添加服务器</span></button>'+
             '</div></header>'+
             '<section class="rdt-welcome '+(ready?'returning':'first-use')+'">'+
@@ -132,7 +134,7 @@
                 tile('results-hub','folder','pulse','计算结果','核对计算输出、对比算例或计算热修正。','结果工具',
                     '打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。')+
                 tile('inputs-hub','input','folderOpen','输入与配套文件','生成 CP2K、VASP 或 LAMMPS 输入，比较快照或检查配套文件。','输入工具',
-                    '从结构生成 CP2K、VASP 或 LAMMPS 输入，固定快照比较参数改动。')+
+                    '从结构生成 CP2K、VASP 或 LAMMPS 输入，固定快照后比较 A → B 及差异行上下文。')+
                 tile('plots-hub','plot','chart','科研绘图','导入数据表、打开图包或绘制反应自由能图。','绘图工具')+'</div></section>');
     }
     // Read only capability and selection booleans; do not inspect or connect to a server.
@@ -161,6 +163,8 @@
         if(canvas)disposeCrystal=window.rdtCrystal.attach(canvas);
         document.getElementById('homeLanguage').onclick=language;
         document.getElementById('homeFeatureFavorites').onclick=()=>openFeatureCatalog('favorites');
+        document.getElementById('homeFeatureCompare').onclick=()=>openFeatureCatalog('catalog-compare');
+        document.getElementById('homeFeatureViews').onclick=()=>openFeatureCatalog('catalog-views');
         languageLabel();
         for(const btn of document.querySelectorAll('[data-start]')) btn.onclick=()=>start(btn.dataset.start);
         if(ready) document.getElementById('resumeFiles').onclick=()=>active.navigate('files');

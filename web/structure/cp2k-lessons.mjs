@@ -16,6 +16,11 @@ const optCheck=bi('同时核对最大值、均方根、力和位移。收紧阈�
 const vibrate=bi('含氢分子 · 频率计算','Hydrogen-containing molecule · frequencies');
 
 const gamma=bi('孤立水分子 · Γ 点','Isolated water molecule · Γ point');
+const moCubes=dft+'PRINT/MO_CUBES',elfCube=dft+'PRINT/ELF_CUBE';
+const moScope=bi('Quickstep/GPW、Γ 点、无展宽、对角化单点；无需额外插件。',
+  'Quickstep/GPW, Γ point, diagonalization without smearing, single point; no extra plugin.');
+const elfScope=bi('Quickstep/GPW、Γ 点无展宽单点，可用对角化或 OT；不适用 GAPW 或本表单的 k 点网格。',
+  'Quickstep/GPW Γ-point single point without smearing, using diagonalization or OT; not GAPW or this form’s k-point mesh.');
 const otScope=bi('本表单只对无展宽的 Γ 点 OT 启用。','This form restricts OT to Γ without smearing.');
 const labels={
   dispersionModel:bi('色散阻尼模型','Dispersion damping model'),
@@ -36,6 +41,11 @@ const labels={
   pressure:bi('NPT 外压','NPT pressure'),externalPressure:bi('晶胞优化外压','Cell relaxation pressure'),
   trajectoryFormat:bi('位置轨迹格式','Position trajectory format'),
   printVelocity:bi('速度轨迹间隔','Velocity interval'),
+  moHomo:bi('最高占据轨道数','Highest occupied orbital count'),
+  moLumo:bi('最低未占据轨道数','Lowest unoccupied orbital count'),
+  moStrideX:bi('轨道网格取样','Orbital grid sampling'),
+  elfStrideX:bi('ELF 网格取样','ELF grid sampling'),
+  elfDensityCutoff:bi('ELF 低密度截断','ELF low-density cutoff'),
   u:bi('有效 U','Effective U')
 };
 
@@ -223,6 +233,42 @@ export const cp2kLessons=[
     bi('晶胞优化的目标外压，与优化停止容差 PRESSURE_TOLERANCE 分开。','Cell-relaxation target pressure, separate from PRESSURE_TOLERANCE.'),
     bi('近常压示例为 1 bar。外压和允许偏差不能混用。','Try 1 bar for a near-ambient cell. Do not confuse the target and tolerance.'),
     bi('网格和 k 点收敛后，比较剩余应力与晶格常数，并核对约束条件。','Converge the grids and k mesh first. Check residual stress, cell parameters and constraints.')),
+  lesson('moHomo',moCubes,'NHOMO','','1',gamma,
+    bi('请求最靠近占据边缘的轨道数。文件存带符号的轨道振幅，正负不代表正负电荷；整体符号可翻转。',
+      'Requests the occupied orbitals nearest the frontier. The field is signed orbital amplitude, not charge, and its overall sign is arbitrary.'),
+    bi('孤立水分子先取 HOMO 1、LUMO 1，确认输出后可加到 HOMO 2。0 表示不写占据轨道。',
+      'For isolated water, start with HOMO 1 and LUMO 1. Once verified, try HOMO 2. Zero suppresses occupied orbitals.'),
+    bi('按轨道编号和自旋通道核对头部；临近简并态不要只对照单个轨道形状。',
+      'Check orbital index and spin in the header. Near degeneracy, do not compare the shape of one orbital in isolation.'),moScope),
+  lesson('moLumo',moCubes,'NLUMO','','0',gamma,
+    bi('请求最低的空轨道数，不是 SCF 空轨道池的大小。表单预填 1，不自动增加 ADDED_MOS。',
+      'Requests the lowest virtual orbitals, not the size of the SCF orbital pool. The form starts at 1 and never auto-increases ADDED_MOS.'),
+    bi('先用 1。ADDED_MOS 留空时 9.1 可在 SCF 后求空轨道；如果显式给非零的 ADDED_MOS，至少应覆盖 NLUMO。',
+      'Start at 1. With ADDED_MOS left unset, 9.1 can solve virtuals after SCF. A nonzero ADDED_MOS must cover NLUMO.'),
+    bi('核对基组容量、实际文件数及日志。分子轨道能量差不等于实验激发能。',
+      'Verify the basis size, actual file count and output log. An orbital energy difference is not an experimental excitation energy.'),
+    moScope,[manual(scf)]),
+  lesson('moStrideX',moCubes,'STRIDE','','2 2 2',gamma,
+    bi('三个数字分别为 X/Y/Z 每隔多少个网格点输出。不会改变 SCF 网格，也不是 Å。',
+      'The three values select every Nth output point along X/Y/Z. They do not change the SCF grid and are not lengths.'),
+    bi('水分子轨道先用 2 / 2 / 2；在同一设置下用 1 / 1 / 1 对照节点和等值面。',
+      'Start with 2 / 2 / 2 for water; compare nodes and isosurfaces with 1 / 1 / 1 without changing other settings.'),
+    bi('比较时保持轨道编号、自旋和等值面阈值一致，报告输出取样。',
+      'Keep orbital index, spin and isovalue consistent and report the output sampling.'),moScope),
+  lesson('elfStrideX',elfCube,'STRIDE','','2 2 2',gamma,
+    bi('分别抽样 ELF 的三个方向，不会改变其他 CUBE 的网格。ELF 是 0–1 的无量纲场，不是电子密度或键级。',
+      'Samples the three ELF grid directions without changing other CUBEs. ELF is dimensionless, between 0 and 1, not electron density or bond order.'),
+    bi('用孤立水分子试 2 / 2 / 2，再比较 1 / 1 / 1 下孤对电子高局域区的位置。',
+      'Try 2 / 2 / 2 for isolated water, then compare the locations of localized lone-pair regions at 1 / 1 / 1.'),
+    bi('独立核对自旋通道、网格尺寸和等值面阈值；高 ELF 不直接量化键强。',
+      'Verify spin channel, grid dimensions and isovalue separately. High ELF does not directly quantify bond strength.'),elfScope),
+  lesson('elfDensityCutoff',elfCube,'DENSITY_CUTOFF','','1e-10',gamma,
+    bi('低密度阈值，用于控制真空等稀薄区域的 ELF 评价，并不是 ELF 等值面阈值。',
+      'Low-density threshold for evaluating ELF in dilute regions such as vacuum, not the ELF visualization isovalue.'),
+    bi('水分子先用 1e-10，再试 1e-8 看远离分子处有无变化；固定基组、截断能和取样。',
+      'Start with 1e-10 for water; compare 1e-8 far from the molecule while holding basis, cutoff energy and output sampling fixed.'),
+    bi('不要把真空噪声当作局域化。比较同一自旋通道，关注有足够电子密度的区域。',
+      'Do not interpret vacuum noise as localization. Compare the same spin channel and focus on regions with sufficient density.'),elfScope),
   lesson('u','FORCE_EVAL/SUBSYS/KIND/DFT_PLUS_U','U_MINUS_J','Ha / eV','0 Ha',
     bi('过渡金属氧化物 · 指定 KIND','Transition-metal oxide · selected KIND'),
     bi('作用于所选轨道的有效 U−J。原文省略单位时为 hartree；生成器显式写 [eV]。','Effective U−J on the selected shell. The raw keyword defaults to hartree; the builder explicitly writes [eV].'),

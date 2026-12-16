@@ -252,9 +252,9 @@ export function mountLocalWorkspace(container,api) {
             tool('localVaspThermal',api.thermal,'VASP 热修正','pulse','从振动频率计算零点能和热修正。')
         ],'打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。');
     const inputMenu=[
-        ['Cp2k','生成 CP2K 输入','先选结构或轨迹，在「导出 → 计算输入」设置网格、SCF 和恒温链。'],
-        ['Vasp','生成 VASP 输入','先选结构或轨迹，在「导出 → 计算输入」设置 DFT+U、偶极修正和光谱。'],
-        ['Lammps','生成 LAMMPS 输入','先选结构或轨迹，在「导出 → 计算输入」设置 LJ、PPPM 和 RDF 采样。']
+        ['Cp2k','生成 CP2K 输入','先选结构或轨迹，在「导出 → 计算输入」设置网格、SCF、恒温链或轨道/ELF CUBE。'],
+        ['Vasp','生成 VASP 输入','先选结构或轨迹，在「导出 → 计算输入」设置 DFT+U、偶极修正、PARCHG 或介电 DFPT。'],
+        ['Lammps','生成 LAMMPS 输入','先选结构或轨迹，在「导出 → 计算输入」设置 LJ、PPPM 或采样 RDF、MSD、VACF。']
     ].map(([engine,label,hint])=>picker('localGenerate'+engine,'files',
         calculationInputFeatures.find(row=>row.id===engine.toLowerCase()+'-input'),label,'fileCode',hint));
     task('inputs','folderOpen','input','输入与配套文件','CP2K · VASP · LAMMPS',
@@ -265,7 +265,7 @@ export function mountLocalWorkspace(container,api) {
             ...inputMenu,
             tool('localArtifactHandoff',api.artifactHandoff,'算例产物交接','folderOpen','核对来源与结构，将选定的产物另存为 ZIP。'),
             tool('localHandoffAudit',()=>showHandoffAudit(document),'验收交接 ZIP','shield','在本机核对交接包中的文件和校验值。')
-        ],'从结构生成 CP2K、VASP 或 LAMMPS 输入，固定快照比较参数改动。');
+        ],'从结构生成 CP2K、VASP 或 LAMMPS 输入，固定快照后比较 A → B 及差异行上下文。');
     if(api.saveChart)task('plots','chart','plot','科研绘图','DAT · CSV · TSV · .mathpc.zip',
         '打开数值表绘制曲线，或重新编辑已保存的图包。',[
             picker('localImportTable','files','table','导入数据表','chart','读取 DAT、CSV、TSV 或 TXT 数值表并选择绘图列。'),
@@ -281,8 +281,15 @@ export function mountLocalWorkspace(container,api) {
     tools.append(fileActions,status,groups);
     let discover;
     if(typeof window.rdtDesk?.openFeatureCatalog==='function'){
-        discover=button('查看功能与使用条件',()=>window.rdtDesk.openFeatureCatalog('filters'),'plain small','layers');
-        discover.id='localFeatureCatalog';discover.title='按入口和当前条件查看功能，不会打开文件。';
+        discover=node('div',null,'local-tool-actions');
+        for(const [id,view,label,icon,tip] of [
+            ['localFeatureCatalog','filters','查看功能与使用条件','layers','按入口和当前条件查看功能，不会打开文件。'],
+            ['localFeatureCompare','catalog-compare','功能并排对照','compare','在功能页对照用途、使用条件与入口，不会打开文件。'],
+            ['localFeatureViews','catalog-views','筛选视图','sliders','在功能页保存或应用筛选组合，不保存搜索词。']
+        ]){
+            const open=button(label,()=>window.rdtDesk.openFeatureCatalog(view),'plain small',icon);
+            open.id=id;open.title=tip;discover.append(open);
+        }
     }
     root.append(tools,...(discover?[discover]:[]),desk);
     container.append(root);

@@ -172,7 +172,8 @@ export function vaspDefaults(job='static'){
         algo:'auto',isif:'auto',ivdw:'auto',lasph:false,addgrid:false,
         symmetry:'auto',symprec:'',phononMethod:'auto',phononNfree:'auto',
         plusU:false,uTable:{},uMix:'auto',dipoleAxis:'off',dipoleX:.5,dipoleY:.5,dipoleZ:.5,restart:'auto',
-        locpot:'off',aecharge:false,elf:false,optics:false,optBands:'',optShift:.1,optNedos:2000};
+        locpot:'off',aecharge:false,elf:false,optics:false,optBands:'',optShift:.1,optNedos:2000,
+        partialCharge:false,parchgBands:'',splitBands:false,waveMatched:false,dfpt:false,bulkGap:false};
 }
 export function speciesPlan(frame){
     const map=new Map();
@@ -375,6 +376,75 @@ const electronicSeeds=new Map([
 function featureError(issue,subject,field){
     throw Object.assign(Error(issue),{issue,subject,field});
 }
+// Deliberately narrow presets, not declarations that VASP itself forbids
+// every other combination. Leave existing hand-written Extra tags alone
+// when neither preset is selected.
+const partialSelectionTags=['LPARD','IBAND','NBMOD','EINT','KPUSE','LSEPB','LSEPK','LPARDH5'];
+const responseTags=['LEPSILON','LCALCEPS','LRPA','LPEAD','LNABLA','LOPTICS','LSPECTRAL'];
+const dfptExtras=new Set(['GGA','ALGO','LASPH','ADDGRID','ISYM','SYMPREC','NELMIN','NWRITE','KPAR','NCORE']);
+function addResponseOptions(c,tags,extras,add,warnings){
+    if(!c.partialCharge&&!c.dfpt)return null;
+    const key=c.partialCharge?'LPARD':'LEPSILON';
+    if(c.job!=='static')featureError('responseTask',key,'job');
+    if(c.partialCharge&&c.dfpt)featureError('responseConflict','LPARD / LEPSILON','dfpt');
+    if(c.optics)featureError('responseConflict',key+' / LOPTICS','optics');
+    const any=(keys)=>keys.find(k=>extras.has(k));
+    const explicit=any([...partialSelectionTags,...responseTags,'ISTART']);
+    if(explicit)featureError('responseExtra',explicit,'extra');
+    if(c.restart!=='auto')featureError('responseSeed',key+' / ISTART','restart');
+    if(c.partialCharge){
+        const otherOutput=any(['LH5','LCHARGH5','LWAVEH5','LKPOINTS_OPT','KSPACING_OPT',
+            'LORBIT','LELF','LAECHG','LVTOT','LVHAR']);
+        if(otherOutput)featureError('responseExtra',otherOutput,'extra');
+        if(c.aecharge||c.elf||c.locpot!=='off'||c.projection){
+            const field=c.aecharge?'aecharge':c.elf?'elf':c.locpot!=='off'?'locpot':'projection';
+            featureError('responseConflict','LPARD / '+{aecharge:'LAECHG',elf:'LELF',locpot:'LOCPOT',projection:'LORBIT'}[field],field);
+        }
+        if(typeof c.parchgBands!=='string'||c.parchgBands.length>2048)
+            featureError('parchgBands','IBAND','parchgBands');
+        const raw=c.parchgBands.trim(),valid=/^\d+(?:(?:\s+|\s*,\s*)\d+)*$/.test(raw);
+        const bands=valid?raw.split(/[\s,]+/).map(Number):[];
+        // Four-digit names are portable in the 5.4.4 legacy PARCHG format.
+        if(!bands.length||bands.length>256||new Set(bands).size!==bands.length||
+            bands.some(b=>!Number.isSafeInteger(b)||b<1||b>9999))
+            featureError('parchgBands','IBAND','parchgBands');
+        if(tags.has('NBANDS')&&bands.some(b=>b>num(tags.get('NBANDS'))))
+            featureError('parchgLimit','IBAND / NBANDS','parchgBands');
+        if(!c.waveMatched)featureError('waveMatched','WAVECAR','waveMatched');
+        add('ISTART',1);add('ICHARG',0);
+        add('LPARD',flag(true));add('IBAND',bands.join(' '));add('LSEPB',flag(c.splitBands));add('LSEPK',flag(false));
+        return {kind:'parchg',bands,split:c.splitBands,sources:['LPARD','IBAND','LSEPB','PARCHG','WAVECAR','Partial_charge_densities_and_STM_simulations'],
+            notes:['PARCHG postprocessing only: supply a copy of the converged legacy WAVECAR in a separate run directory. The user confirmed a match; Workbench did not read or verify it.',
+                'Match the converged source POSCAR (including atom order and precision), POTCAR, KPOINTS and irreducible k points, ENCUT, ISYM, ISPIN, band count, and executable flavor. Inspect source OUTCAR or EIGENVAL for the selected one-based indices.',
+                'LPARD uses the selected bands over all k points. No energy window or k-point partition is generated; the output is '+(c.splitBands?'one PARCHG.<band>.ALLK per band.':'one combined PARCHG.'),
+                'For spin-polarized runs the grids contain total and magnetization densities, not individual spin-band files. Keep the source run intact.']};
+    }
+    if(num(tags.get('ISPIN'))!==1)featureError('dfptSpin','ISPIN = 1','spin');
+    if(num(tags.get('ISMEAR'))!==0)featureError('dfptSmear','ISMEAR = 0','smear');
+    if(warnings.includes('newBoundary'))featureError('bulkGap','LEPSILON','dfpt');
+    if(!c.bulkGap)featureError('bulkGap','LEPSILON','bulkGap');
+    if(c.plusU||c.dipoleAxis!=='off'||c.aecharge||c.elf||c.locpot!=='off')
+        featureError('responseConflict','LEPSILON / '+(c.plusU?'LDAU':c.dipoleAxis!=='off'?'LDIPOL':c.aecharge?'LAECHG':c.elf?'LELF':'LOCPOT'),
+            c.plusU?'plusU':c.dipoleAxis!=='off'?'dipoleAxis':c.aecharge?'aecharge':c.elf?'elf':'locpot');
+    const unreviewed=[...extras].find(k=>!dfptExtras.has(k));
+    if(unreviewed)featureError('dfptExtra',unreviewed,'extra');
+    if(tags.has('GGA')&&!/^(?:PE|PS)$/i.test(tags.get('GGA')))featureError('dfptFunctional','GGA','extra');
+    if(tags.has('IVDW')&&num(tags.get('IVDW'))!==0)featureError('dfptFunctional','IVDW','ivdw');
+    if(tags.has('ALGO')&&!/^Normal$/i.test(tags.get('ALGO')))
+        featureError('dfptAlgorithm','ALGO = Normal',extras.has('ALGO')?'extra':'algo');
+    const symmetry=c.symmetry==='auto'?tags.get('ISYM'):c.symmetry;
+    if(symmetry!=null&&![1,2].includes(strictNumeric(symmetry)))
+        featureError('dfptSymmetry','ISYM = 1 / 2',c.symmetry==='auto'?'extra':'symmetry');
+    for(const k of ['NCORE','KPAR'])if(tags.has(k)&&num(tags.get(k))!==1)featureError('dfptParallel',k+' = 1','extra');
+    add('ISTART',0);add('ICHARG',2);
+    add('LEPSILON',flag(true));add('LRPA',flag(false));
+    return {kind:'dfpt',sources:['LEPSILON','LRPA','Electric_field_response_from_density-functional-perturbation_theory',
+        'https://vasp.at/tutorials/latest/phonon/part2/','https://vasp.at/forum/viewtopic.php?p=29753#p29753'],
+        notes:['DFPT electric-field response for a verified gapped, nonmagnetic, neutral periodic bulk system, with compatible semilocal PAW potentials. The user confirmed these conditions; no band gap or convergence was computed here.',
+            'LEPSILON = .TRUE. and LRPA = .FALSE.: look for the macroscopic ion-clamped static dielectric tensor with DFT local fields (dimensionless), Born effective charge tensors (in e), and the electronic piezoelectric tensor where applicable in OUTCAR.',
+            'No ionic contribution, phonons, or frequency-dependent LOPTICS spectrum. Do not inflate empty bands for this Sternheimer calculation. Converge sampling, cutoff, occupations and electronic residuals.',
+            'MgO starting example only: Gamma 6 6 6 with SIGMA = 0.05 eV and EDIFF = 1E-8 eV; compare denser meshes and recheck the gap for your actual system.']};
+}
 function addHubbard(c,groups,add,notes){
     // Dudarev: input one effective U-J per species, write J=0; never guess U
     // from the element or reorder the rows by the user's table insertion order.
@@ -556,7 +626,8 @@ export function buildVaspProject(frame,settings={},basis='lattice',potentials){
     const c={...vaspDefaults(settings.job),...settings};
     if(typeof c.version!=='string'||!/^(?:5\.4\.4|6\.[0-6]\.(?:0|[1-9]\d?))$/.test(c.version))fail('invalidOption','VASP');
     option('HDF5',available,c.hdf5);option('Wannier90',available,c.wannier90);option('R2SCAN',available,c.r2scanPatch);
-    for(const key of ['threeD','writeWave','writeCharge','projection','lasph','addgrid','plusU','aecharge','elf','optics'])if(!truth(c[key]))fail('boolean',key);
+    for(const key of ['threeD','writeWave','writeCharge','projection','lasph','addgrid','plusU','aecharge','elf','optics',
+        'partialCharge','splitBands','waveMatched','dfpt','bulkGap'])if(!truth(c[key]))fail('boolean',key);
     const phononChoice=phononMode(c);
     const constraintTarget=phononChoice?.method===5?'cartesian':'lattice';
     const {prepared,groups,warnings,fixed}=prepareVaspFrame(frame,basis,c.threeD,constraintTarget);
@@ -635,13 +706,18 @@ export function buildVaspProject(frame,settings={},basis='lattice',potentials){
         }
     }
     if(c.projection)add('LORBIT',11);
-    add('LWAVE',flag(c.writeWave));add('LCHARG',flag(c.writeCharge));
+    add('LWAVE',flag(!c.partialCharge&&c.writeWave));add('LCHARG',flag(!c.partialCharge&&c.writeCharge));
     const extras=new Set();
     if(c.additional!=null){
         extraTags(c.additional,(key,v)=>{add(key,v);extras.add(key);},groups,c.version);
         if(extras.size)warnings.push('extras');
     }
+    const response=addResponseOptions(c,tags,extras,add,warnings);
     const electronic=addElectronicOptions(c,groups,prepared.cell,tags,extras,add,warnings);
+    if(response){
+        electronic.notes.push(...response.notes);
+        for(const source of response.sources)electronic.sources.add(source.startsWith('https://')?source:'https://vasp.at/wiki/'+source);
+    }
     addSymmetry(c,tags,add,electronic.notes,electronic.sources);
     describePhonon(vibration,tags,electronic.notes,electronic.sources);
     const dosGrid=reviewDos(c,tags,warnings);
@@ -675,5 +751,6 @@ export function buildVaspProject(frame,settings={},basis='lattice',potentials){
     for(const g of groups)for(const i of g.indices)spec.push(++j+'\t'+(i+1)+'\t'+g.element);
     const files=[['INCAR',incar],['KPOINTS',k.text],['POSCAR',poscar],['POTCAR.spec',manifest],
         ['CHECKLIST.txt',spec.join('\n')+'\n']].map(([name,text])=>({name,text}));
-    return {groups,fixed,warnings,files,k,pot,incar,poscar,compatibility,dosGrid,vibration};
+    return {groups,fixed,warnings,files,k,pot,incar,poscar,compatibility,dosGrid,vibration,...(response?{response:{kind:response.kind,
+        ...(response.kind==='parchg'?{bands:response.bands,split:response.split}:{})}}:{})};
 }

@@ -238,6 +238,74 @@ function generatorDispersion(xc,functional) {
   };
 }
 
+
+// Lift only the explicit, one-shot CUBE presets. An arbitrary FILENAME,
+// EACH, HOMO_LIST, print level or spin-specific ADDED_MOS must stay in
+// the original project instead of being silently narrowed to this form.
+function generatorRealSpaceCubes(force,dft,scf,runType,unexpanded) {
+  const prints=sections(dft,'PRINT');
+  const collect=name=>prints.flatMap(print=>sections(print,name));
+  const mo=collect('MO_CUBES'),elf=collect('ELF_CUBE');
+  if (!mo.length && !elf.length) return {};
+  const rows=(node,key)=>repeated(node,key);
+  const bounded=(line,min,max,isInteger=true)=>{
+    if (!Array.isArray(line) || line.length!==1) return undefined;
+    const token=line[0];
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[ed][+-]?\d+)?$/i.test(token)) return undefined;
+    const value=num(token);
+    return Number.isFinite(value) && value>=min && value<=max && (!isInteger || Number.isSafeInteger(value)) ? value : undefined;
+  };
+  const scalar=(node,key,fallback,min,max,isInteger=true)=>{
+    const lines=rows(node,key);
+    if (!lines.length) return fallback;
+    return lines.length===1 ? bounded(lines[0],min,max,isInteger) : undefined;
+  };
+  const sample=node=>{
+    const lines=rows(node,'STRIDE');
+    if (!lines.length) return [2,2,2];
+    if (lines.length!==1 || ![1,3].includes(lines[0].length)) return null;
+    const values=lines[0].map(token=>bounded([token],1,64));
+    if (values.some(value=>value===undefined)) return null;
+    return values.length===1 ? Array(3).fill(values[0]) : values;
+  };
+  const off=list=>list.length===1 && list[0].args.length===1 &&
+    list[0].args[0].toUpperCase()==='OFF' && !list[0].rows.length && !list[0].sections.length;
+  // Neither an explicit 1x1x1 Monkhorst mesh nor a general user k-point list
+  // proves that CP2K used the legacy real Γ path. Do not reinterpret them.
+  const explicitK=sections(dft,'KPOINTS');
+  const k=explicitK[0];
+  const plainGamma=!k || explicitK.length===1 && !k.args.length && !k.sections.length &&
+    k.rows.length===1 && k.rows[0].length===2 && k.rows[0][0].toUpperCase()==='SCHEME' &&
+    k.rows[0][1].toUpperCase()==='NONE';
+  const method=keyword(force,'METHOD'),qsMethods=repeated(section(dft,'QS'),'METHOD');
+  const supported=!unexpanded && prints.length===1 && plainGamma &&
+    (!method.length || method.length===1 && ['QUICKSTEP','QS'].includes(method[0].toUpperCase())) &&
+    (!qsMethods.length || qsMethods.length===1 && qsMethods[0].length===1 && qsMethods[0][0].toUpperCase()==='GPW') &&
+    (!runType || ['ENERGY','ENERGY_FORCE'].includes(runType)) &&
+    !sections(scf,'SMEAR').some(enabledSection);
+  const isSimple=(list,allowed)=>supported && list.length===1 && list[0].args.length===1 &&
+    list[0].args[0].toUpperCase()==='ON' && !list[0].sections.length && !extraRows(list[0],allowed);
+  const model={};
+  if (mo.length && !off(mo)) {
+    const nHomo=scalar(mo[0],'NHOMO',1,0,200),nLumo=scalar(mo[0],'NLUMO',0,0,200);
+    const added=scalar(scf,'ADDED_MOS','',0,10000);
+    const strides=sample(mo[0]),write=rows(mo[0],'WRITE_CUBE');
+    if (isSimple(mo,['NHOMO','NLUMO','WRITE_CUBE','STRIDE']) && !sections(scf,'OT').some(enabledSection) &&
+        (!write.length || !write[0].length || write[0].length===1 && trueLogical.test(write[0][0])) &&
+        strides && nHomo!=null && nLumo!=null && nHomo+nLumo>0 && added!==undefined &&
+        (!(added>0) || added>=nLumo)) {
+      model.mo={nHomo,nLumo,added,strides};
+    } else model.reviewMo=true;
+  }
+  if (elf.length && !off(elf)) {
+    const strides=sample(elf[0]),densityCutoff=scalar(elf[0],'DENSITY_CUTOFF',1e-10,0,1,false);
+    if (isSimple(elf,['STRIDE','DENSITY_CUTOFF']) && strides && densityCutoff!==undefined) {
+      model.elf={strides,densityCutoff};
+    } else model.reviewElf=true;
+  }
+  return Object.keys(model).length ? {realSpaceCubes:model} : {};
+}
+
 function generatorOptimization(node,runType) {
   if (!node) return {};
   const type=keyword(node,'TYPE')[0]?.toUpperCase();
@@ -401,6 +469,7 @@ export function readCp2kInput(text,{allowBare=false}={}) {
     ...generatorDispersion(xc,hybrid || xcFunctional?.args[0]),
     ...generatorOptimization(optimization,runType),
     ...generatorVibration(root,dft,runType,cell),
+    ...generatorRealSpaceCubes(force[0],dft,scf,runType,warnings.length>0),
     optimizer:keyword(optimization,'OPTIMIZER','MINIMIZER')[0],iterations:keyword(optimization,'MAX_ITER')[0],
     maxDr:keyword(optimization,'MAX_DR').join(' '),rmsDr:keyword(optimization,'RMS_DR').join(' '),
     maxForce:keyword(optimization,'MAX_FORCE').join(' '),rmsForce:keyword(optimization,'RMS_FORCE').join(' '),

@@ -95,6 +95,25 @@ function editorLessons(){
             example:t('100 箱，10 10 100 表示每 10 步取样，每 100 步写出 10 次采样的平均。','With 100 bins, 10 10 100 samples every 10 steps and writes a 10-sample average every 100 steps.'),
             check:t('改变分箱数和取样窗口复查峰位。薄层密度归一化及 special_bonds 排除会影响解读。','Vary bins and sampling windows to check peak positions. Slab normalization and special_bonds exclusions can affect interpretation.'),
             version:standard,sources:docs('compute_rdf','fix_ave_time')},
+        {id:'compute msd',aliases:['msdEvery','msdCom','均方位移','mean squared displacement'],
+            title:t('MSD · 位移分量、镜像与质心','MSD · Displacement, images & COM'),
+            meaning:t('对所有原子计算从本段参考构型到当前构型的展开位移平方，分别输出 x、y、z 和三者之和。可减去质心漂移；参考构型固定，不做多起点平均。',
+                'Average the squared unwrapped displacement from the segment’s reference positions over all atoms. Output x, y, z and their sum. COM drift removal is optional; the reference is fixed, not averaged over time origins.'),
+            system:t('已平衡的三维周期 LJ 流体，做定胞试算','Equilibrated 3D periodic LJ fluid in a fixed cell'),
+            example:t('若 Δt = 0.005 τ，可从每 100 步（0.5 τ）开始，并与每 50 步对照。先核对跨周期面的镜像。','At Δt = 0.005 τ, try a sample every 100 steps (0.5 τ) and compare with 50. Verify images for periodic crossings.'),
+            check:t('质心修正不减掉剪切流。变胞位移含整体形变；单一起点和短程弹道段不能证明扩散。续段另起参考构型，勿拼接并拟合。',
+                'COM subtraction does not remove shear flow. Changing cells add deformation; a single origin or a short ballistic segment cannot establish diffusion. Do not fit a joined curve across the new continuation reference.'),
+            version:standard,sources:docs('compute_msd','fix_ave_time','read_restart','units','Howto_diffusion')},
+        {id:'compute vacf',aliases:['vacfEvery','速度自相关','velocity autocorrelation','Green–Kubo'],
+            title:t('VACF · 时间原点与积分单位','VACF · Time origin & integral units'),
+            meaning:t('输出所有原子的 vₓ(t)vₓ(0)、vᵧ(t)vᵧ(0)、v𝓏(t)v𝓏(0) 的平均值及总和；未归一化、未去质心速度。可为短时相关独立设步数间隔。',
+                'Average vₓ(t)vₓ(0), vᵧ(t)vᵧ(0), and v𝓏(t)v𝓏(0) over all atoms and output their sum. No normalization or COM velocity subtraction. Set an independent interval to resolve short-time correlations.'),
+            system:t('已平衡的简单液体，做定胞 NVE 对照','Equilibrated simple liquid with fixed-cell NVE for comparison'),
+            example:t('real 下若 Δt = 1 fs，可比较每 1 和 5 步采样。VACF 单位为 (Å/fs)²，要按实际时间积分；积分单位为 Å²/fs。',
+                'At Δt = 1 fs in real units, compare sampling every one and five steps. VACF is in (Å/fs)². Integrate over physical time for Å²/fs.'),
+            check:t('仅在三维各向同性的扩散体系，检查相关衰减与积分平台后，才可将总相关积分除以 3 估算自扩散。遇到缺零滞后行、变胞、热浴或独立续段，不能直接套用。本工具不积分。',
+                'Only for isotropic 3D diffusion, check the correlation decay and integral plateau before dividing the total integral by 3 to estimate self-diffusion. Do not directly apply this across a missing zero-lag row, changing cell, thermostat, or separate continuation. This tool does not integrate.'),
+            version:standard,sources:docs('compute_vacf','fix_ave_time','read_restart','units','Howto_diffusion')},
         {id:'bond_style harmonic',aliases:['bond_coeff','bondK','bondR0'],title:t('harmonic · 简谐键','harmonic · Bond stiffness'),
             meaning:t('势能为 K(r − r₀)²；K 已含常见的 1/2 因子。r₀ 是平衡键长。','The bond energy is K(r − r₀)². K absorbs the usual factor 1/2. r₀ is the equilibrium length.'),
             system:t('只有一种键类型的双原子模型','Diatomic model with a single bond type'),
@@ -329,10 +348,24 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         note(copy('Nfreq 须为 Nevery 的整数倍且不小于 Nevery × Nrepeat。','Nfreq must be a multiple of Nevery and at least Nevery × Nrepeat.')));
     const rdf=section(heading(copy('径向分布与配位数','Radial distribution and coordination'),standard),
         toggle('rdfEnabled',copy('输出分段平均 RDF','Write block-averaged RDF')),rdfSettings);
+    const msdHeading=marked(heading(copy('MSD · 均方位移','MSD · Mean squared displacement'),standard),'msd-heading');
+    const vacfHeading=marked(heading(copy('VACF · 速度自相关','VACF · Velocity autocorrelation'),standard),'vacf-heading');
+    const msdSettings=section(
+        number('msdEvery',copy('MSD 采样间隔（步）','MSD sample interval (steps)'),true),
+        toggle('msdCom',copy('去除整个原子组的质心漂移','Remove center-of-mass drift')),
+        note(copy('按周期镜像展开坐标。相对本段初始构型，输出 x、y、z 分量及总均方位移；不拟合扩散系数。',
+            'Unwrap using periodic images. Write x, y, z and total MSD from the segment’s initial positions; no diffusion fit.')));
+    const msd=section(msdHeading,toggle('msdEnabled',copy('输出运行时 MSD','Write runtime MSD')),msdSettings);
+    const vacfSettings=section(
+        number('vacfEvery',copy('VACF 采样间隔（步）','VACF sample interval (steps)'),true),
+        note(copy('相对本段初始速度，输出 x、y、z 分量及总相关。各行未归一化；不去质心速度、不积分。',
+            'Write x, y, z and total correlation with the segment’s initial velocities. Values are unnormalized, without COM subtraction or integration.')));
+    const vacf=section(vacfHeading,toggle('vacfEnabled',copy('输出运行时 VACF','Write runtime VACF')),vacfSettings);
+    for(const key of ['msdEnabled','vacfEnabled'])controls[key].setAttribute('data-lmp-field',key);
     const run=section(single,minimize,dynamics,
         heading(copy('输出间隔（步）','Output intervals (steps)'),copy('使用基础 thermo、dump 与 restart 命令。','Uses built-in thermo, dump and restart commands.')),
         row(number('thermo',copy('热力学','Thermo'),true),number('dump',copy('轨迹','Trajectory'),true),number('restart',copy('重启','Restart'),true)),checkpoints,
-        thermoOptions,dumpOptions,rdf);
+        thermoOptions,dumpOptions,rdf,msd,vacf);
     const learn=section();
     const pages=[
         ['structure',copy('结构与版本','Structure & version'),structure],
@@ -353,6 +386,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
             ljCross:lj.hidden?'pair':typeLJ.hidden?'ljMode':'ljCross',dumpCoords:dumpOptions.hidden?'dump':'dumpCoords',
             'pair_modify mix':lj.hidden?'pair':'ljMode',kspace_style:pppm.hidden?'pair':'pppmAccuracy',
             neighbor:'neighborEnabled','fix langevin':'langevin','compute rdf':'rdfEnabled',
+            'compute msd':'msdEnabled','compute vacf':'vacfEnabled',
             'bond_style harmonic':val('bond')==='harmonic'?'bondK':'bond',minimize:'etol'})[id]||id;
         if(controls[k])locate(k);
     }});
@@ -461,6 +495,8 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         pppm.hidden=pair!=='lj/cut/coul/long';neighborOptions.hidden=!controls.neighborEnabled.checked;
         pressureSettings.hidden=!npt;langevinSettings.hidden=!bath;
         rdf.hidden=!md;rdfSettings.hidden=!controls.rdfEnabled.checked;
+        msd.hidden=vacf.hidden=!md;
+        msdSettings.hidden=!controls.msdEnabled.checked;vacfSettings.hidden=!controls.vacfEnabled.checked;
         lj.hidden=!isLJ;coul.hidden=pair!=='lj/cut/coul/cut';many.hidden=isLJ;
         single.hidden=job!=='run0';minimize.hidden=job!=='minimize';dynamics.hidden=checkpoints.hidden=!md;
         dumpOptions.hidden=!md||!(controls.dump.valueAsNumber>0);
@@ -542,6 +578,26 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
             if(s.rdf.firstCompleteSteps?.length)runtime.append(
                 hint('按完整运行计划，首个可完成平均的绝对步（主段'+(s.restart?' / 续段':'')+'）：'+s.rdf.firstCompleteSteps.join(' / ')+'。',
                     'First step eligible for a complete average (main'+(s.restart?' / continuation':'')+'): '+s.rdf.firstCompleteSteps.join(' / ')+'.'));
+        }
+        for(const key of ['msd','vacf'])if(s[key]){
+            const series=s[key],upper=key.toUpperCase();
+            const spacing=nice(series.every*series.dt)+' '+series.timeUnit;
+            runtime.append(code(upper+': '+series.files.join(' · ')+' · '+interval(series.every)+' ('+spacing+')'),
+                code(series.columnNames.join(' ')),
+                hint('各列：绝对步、本段参考步、滞后时间、x、y、z 和总值（'+series.valueUnit+'）。各段独立，不拼接。',
+                    'Columns: absolute step, segment reference step, lag time, x, y, z and total ('+series.valueUnit+'). Segments are independent; do not join them.'));
+            for(const [i,seg] of series.segments.entries()){
+                const {referenceStep,firstSampleStep,sampleCount,hasOrigin}=seg;
+                const summary=referenceStep+' / '+(sampleCount?firstSampleStep:'—')+' / '+sampleCount;
+                runtime.append(hint(series.files[i]+' 预计（参考步 / 首个采样步 / 数据行）：'+summary,
+                    series.files[i]+' expected (reference step / first sample / rows): '+summary));
+                if(!hasOrigin)runtime.append(hint('绝对步网格未覆盖续段时间原点，文件缺少零滞后行。',
+                    'The absolute step grid skips the continuation origin; there is no zero-lag row.'));
+            }
+            if(key==='msd')runtime.append(hint(series.com?'已减去整个原子组的质心漂移。':'未减去质心漂移。',
+                series.com?'Full group center-of-mass drift is subtracted.':'Center-of-mass drift is not subtracted.'));
+            if(series.integralUnit)runtime.append(hint('用实际滞后时间离线积分时，单位为 '+series.integralUnit+'。文件不含积分或扩散系数。',
+                'Integrating over actual lag times offline has units of '+series.integralUnit+'. The file contains neither an integral nor a diffusion coefficient.'));
         }
         plan.append(inputs,runtime);plan.hidden=false;
     }

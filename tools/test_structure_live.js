@@ -846,7 +846,11 @@ async function exercise(cdp, f) {
         await require('./workspace-live.cjs')({cdp,wait,click,button,clickText,field,set,screenshot,assert,canvasImage});
         return;
     }
-    if (process.env.RDT_LOCAL_ONLY==='1' || process.env.RDT_PHASE3_ONLY==='1' || process.env.RDT_STRUCTURE_ROUNDTRIP_ONLY==='1') {
+    const wb09Modes=['cp2k','vasp','lammps','snapshot','catalog']
+        .filter(name=>process.env['RDT_WB09_'+name.toUpperCase()+'_ONLY']==='1');
+    assert.ok(wb09Modes.length<=1,'Choose one WB09 renderer suite per run');
+    const wb09Mode=wb09Modes[0];
+    if (wb09Mode || process.env.RDT_LOCAL_ONLY==='1' || process.env.RDT_PHASE3_ONLY==='1' || process.env.RDT_STRUCTURE_ROUNDTRIP_ONLY==='1') {
         const room=require('../electron/local-workspace.js').createLocalWorkspace();
         const folder=await fs.mkdtemp(path.join(os.tmpdir(),'workbench-local-'));
         const demo=path.join(folder,'Simulation files');
@@ -882,7 +886,7 @@ async function exercise(cdp, f) {
                         .map(name=>path.join(demo,name)),'files');
                 if(action==='pick' && data==='files' && process.env.RDT_LOCAL_TASKS_ONLY==='1')
                     return room.select(localTaskFiles.map(name=>path.join(demo,name)),data);
-                if(action==='pick' && data==='files' && process.env.RDT_WB08_ENGINE_ENTRIES_ONLY==='1')
+                if(action==='pick' && data==='files' && (wb09Mode || process.env.RDT_WB08_ENGINE_ENTRIES_ONLY==='1'))
                     return room.select(localTaskFiles.map(name=>path.join(demo,name)),data);
                 if (action==='pick') return data==='close' ? {closed:true} : room.select(data==='files' ?
                     [path.join(demo,'OUTCAR'),path.join(demo,'XDATCAR')] : [demo],data);
@@ -910,6 +914,8 @@ async function exercise(cdp, f) {
             await nav('本地');await wait('local file actions','!!document.querySelector("#localFolder")');
             if (process.env.RDT_LOCAL_TASKS_ONLY==='1')
                 return await require('./local-tasks-live.cjs')({cdp,wait,click,assert,screenshot,ready,localTaskSelection});
+            if (wb09Mode) return await require('./wb09-'+wb09Mode+'-live.cjs')({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,
+                ready,open,back,nav,button,clickText,set,screenshot});
             if (process.env.RDT_WB08_ENGINE_ENTRIES_ONLY==='1')
                 return await require('./wb08-engine-entries-live.cjs')({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection});
             await click('#localFiles');

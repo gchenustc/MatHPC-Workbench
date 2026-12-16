@@ -97,6 +97,27 @@ export const vaspExtraLessons=[
         bi('对照介电谱峰位与静态极限；ISMEAR = 0 还叠加 SIGMA 展宽。独立检查空带、k 点和频率网格。',
             'Compare peak positions and the static limit. ISMEAR = 0 adds Gaussian broadening via SIGMA. Check empty bands, k points and frequency sampling independently.'),
         '.FALSE.',bi('5.4.4 可用。与四面体积分组合要求 ≥ 6.3。','Available in 5.4.4. With tetrahedron integration, requires ≥ 6.3.'),'eV · CSHIFT',['NBANDS','NEDOS','CSHIFT']),
+    card('LPARD',bi('LPARD · 能带分波电荷（PARCHG）','LPARD · Band-decomposed charge (PARCHG)'),
+        bi('用同条件收敛 WAVECAR 的指定价带或导带波函数，在细 FFT 网格上写出分波密度。IBAND 只按实际能带编号选带，不按能量或单独 k 点选择。',
+            'Use selected orbitals from a matching converged WAVECAR to write partial densities on the fine FFT grid. IBAND selects actual band indices, not an energy interval or an individual k point.'),
+        bi('示例：已收敛晶体 · 分开观察两个指定带','Example: converged crystal · compare two separate bands'),
+        bi('只有当源 EIGENVAL 指出目标正是第 4、5 带时，才试 IBAND = 4 5。LSEPB 开启时分别输出 PARCHG.0004.ALLK 和 PARCHG.0005.ALLK；关闭时合写 PARCHG。',
+            'If the source EIGENVAL identifies bands 4 and 5, try IBAND = 4 5. Enable LSEPB for PARCHG.0004.ALLK and PARCHG.0005.ALLK, or leave it off for one PARCHG.'),
+        bi('用独立目录和源 WAVECAR 副本，核对源 KPOINTS（含实际不可约 k 点）、ENCUT、ISYM、ISPIN、能带总数和势。不要把分波密度当作完整自洽电荷。共线磁性第二块是磁化密度。',
+            'Use a separate directory and a copy of WAVECAR. Match KPOINTS (including actual irreducible points), ENCUT, ISYM, ISPIN, band count and potentials. Partial density is not the full SCF charge; the second block for collinear spin is magnetization density.'),
+        bi('关闭；启用后必填编号，默认不分带。','Off; select indices when enabled. By default, bands are combined.'),
+        bi('5.4.4 与所列 6.x；传统 PARCHG，无插件，仅共线。','5.4.4 and listed 6.x; legacy PARCHG, no plugin, collinear only.'),'',['IBAND','LSEPB','PARCHG','WAVECAR']),
+    card('LEPSILON',bi('LEPSILON · DFPT 静态介电与 Born 有效电荷','LEPSILON · DFPT static dielectric and Born charges'),
+        bi('Sternheimer 线性响应提供离子钳制的静态介电张量和 Born 动力学电荷，不做 LOPTICS 的频率谱。LRPA = .FALSE. 含 Hartree 和交换关联局域场项。',
+            'Sternheimer linear response gives the ion-clamped static dielectric tensor and dynamical Born charges, not the LOPTICS frequency spectrum. LRPA = .FALSE. includes Hartree and exchange-correlation local fields.'),
+        bi('体相 MgO · 非磁性绝缘体','Bulk MgO · nonmagnetic insulator'),
+        bi('可用 Gamma 6 × 6 × 6、EDIFF = 1E−8 eV、ISMEAR = 0、SIGMA = 0.05 eV 试算，不为此增加空带。核实占据和带隙，用更密 k 网格、不同截断能复核。',
+            'Try Gamma 6 × 6 × 6, EDIFF = 1E−8 eV, ISMEAR = 0 and SIGMA = 0.05 eV without adding extra empty bands. Verify gap and occupations, then compare denser meshes and cutoff values.'),
+        bi('在 OUTCAR 核对含 DFT 局域场的静态张量和逐原子 Born 张量；检查预期晶体对称性及有效电荷的声学求和规则。相对介电张量无量纲，Born 电荷以 e 为单位；本流程无离子贡献。',
+            'Read the static tensor with DFT local fields and the site-resolved Born tensors in OUTCAR. Check expected symmetry and the Born-charge acoustic sum rule. The dielectric tensor is dimensionless and the Born charges are in e. No ionic contribution is requested.'),
+        bi('关闭；启用时固定 LRPA = .FALSE.','Off; when enabled, sets LRPA = .FALSE.'),
+        bi('5.4.4 与所列 6.x，无插件；本模板限 PAW LDA/PBE/PBEsol、非磁中性三维有带隙体相。','5.4.4 and listed 6.x, no plugin. This preset limits scope to PAW LDA/PBE/PBEsol and neutral nonmagnetic gapped bulk.'),
+        '',['LRPA','Electric_field_response_from_density-functional-perturbation_theory','https://vasp.at/tutorials/latest/phonon/part2/']),
     card('ISTART',bi('ISTART · 电子态续算','ISTART · Seed an electronic restart'),
         bi('ISTART 选择是否读取 WAVECAR 及平面波基组策略，ICHARG 决定初始密度。LCHARG 和 LWAVE 仅控制本步输出。',
             'ISTART controls WAVECAR reuse and the plane-wave basis. ICHARG chooses the initial density. LCHARG and LWAVE only control this run’s output.'),
@@ -240,7 +261,7 @@ export const vaspExtraLessons=[
 
 // Read only the generated one-tag-per-line INCAR, including validated Extra tags.
 // This is guidance, not a result parser or a list of files to add to the ZIP.
-export function vaspOutputGuide({incar,files,pot,dosGrid},tr){
+export function vaspOutputGuide({incar,files,pot,dosGrid,response},tr){
     const tags=Object.fromEntries(Array.from(incar.matchAll(/^(\w+)\s*=\s*(.+)$/gm),m=>[m[1],m[2].trim()]));
     const on=key=>/^(?:T|TRUE|\.T(?:RUE)?\.)$/i.test(tags[key]);
     const bands=tags.ICHARG==='11',fixed=tags.NSW==='0'&&!bands;
@@ -252,7 +273,13 @@ export function vaspOutputGuide({incar,files,pot,dosGrid},tr){
     if(tags.ICHARG==='1')needs.push(tr('CHGCAR · 核对结构、原子顺序、势、自旋和 LMAXMIX。ICHARG = 1 会更新密度。',
         'CHGCAR · Match geometry, atom order, potentials, spin and LMAXMIX. ICHARG = 1 updates the density.'));
     if(tags.ICHARG==='1'&&tags.METAGGA&&!/^NONE$/i.test(tags.METAGGA))needs.push(tr('按实际版本核对 TAUCAR 的读取与初始化。','Check TAUCAR support and initialization in your version.'));
-    if([1,2,3].includes(Number(tags.ISTART)))needs.push(tr('ISTART 续算 · 需匹配的 WAVECAR 等重启数据，未核验。','ISTART restart · Supply matching restart data such as WAVECAR. Not verified.'));
+    if(response?.kind==='parchg')needs.push(tr(
+        'WAVECAR · 自备源固定几何自洽的收敛副本，核对结构、势、ENCUT、对称性、k 点、自旋及带数。用独立目录保护源结果，工作台未读取文件。',
+        'WAVECAR · Supply a converged copy from the matching fixed-geometry SCF. Verify structure, potentials, ENCUT, symmetry, k points, spin and bands. Protect the original run in a separate directory. File not read.'));
+    else if([1,2,3].includes(Number(tags.ISTART)))needs.push(tr('ISTART 续算 · 需匹配的 WAVECAR 等重启数据，未核验。','ISTART restart · Supply matching restart data such as WAVECAR. Not verified.'));
+    if(response?.kind==='dfpt')needs.push(tr(
+        '请先核实实际泛函下有带隙、占据合理及固定几何；不需单独提供波函数。确认势适用，使用干净目录。',
+        'Verify a gap, valid occupations and fixed geometry for the actual functional. No separate wavefunctions are required. Check the potentials and use a fresh directory.'));
     if(on('LKPOINTS_OPT')&&!tags.KSPACING_OPT)needs.push(tr('KPOINTS_OPT · 请另备可选网格文件。','KPOINTS_OPT · Supply the optional mesh file separately.'));
     const projected=Number(tags.LORBIT)===11;
     const dos=fixed?tr('静态网格：在「材料分析 → 电子结构与弹性」读态密度，核对费米能和 k 网格收敛。',
@@ -272,7 +299,10 @@ export function vaspOutputGuide({incar,files,pot,dosGrid},tr){
             tr('LH5 将数据改写至 vaspwave.h5，不生成此传统文件。请核对 HDF5 支持。',
                 'LH5 redirects data to vaspwave.h5 instead of this legacy file. Verify HDF5 support.'):use);
     };
-    const outputs=[
+    const outputs=response?.kind==='parchg'?[[response.split?'PARCHG.<band>.ALLK':'PARCHG',response.split?
+        tr('每带一个文件，保留所有 k 点；例如 ','One file per selected band, with all k points; e.g. ')+
+            'PARCHG.'+String(response.bands[0]).padStart(4,'0')+'.ALLK.':
+        tr('所选能带在所有 k 点的合并分波密度，不是完整基态电荷。','Combined partial density for the selected bands across all k points, not the full ground-state charge.')]]:[
         ['DOSCAR',dos+(fixed&&projected?tr(' LORBIT = 11 还提供投影态密度。',' LORBIT = 11 also requests projected DOS.'):'')],
         ['PROCAR',pro],
         ['CHGCAR',output('LCHARG','LCHARGH5',tr('可供后续能带计算。「差分电荷密度」读取首个总密度网格，差分前需对齐晶胞与网格。',
@@ -290,6 +320,9 @@ export function vaspOutputGuide({incar,files,pot,dosGrid},tr){
         tr('电子局域函数。核对网格与并行参数，双自旋时先上后下。','Electron localization. Check grid and parallelism; spin-up precedes spin-down when polarized.')]);
     if(on('LOPTICS'))outputs.push(['OUTCAR · LOPTICS',
         tr('频率相关介电张量。核对空带、频率网格、展宽和 k 点收敛。','Frequency-dependent dielectric tensor. Check empty bands, frequency sampling, broadening and k-mesh convergence.')]);
+    if(response?.kind==='dfpt')outputs.push(['OUTCAR · LEPSILON',
+        tr('宏观静态介电张量（含 DFT 局域场，无量纲）、逐原子 Born 有效电荷（e）及适用时的电子压电张量。这里不含离子松弛贡献，也不输出频率谱。',
+            'Macroscopic static dielectric tensor (DFT local fields, dimensionless), site-resolved Born effective charges (e), and the electronic piezoelectric tensor where applicable. No ionic relaxation contribution or frequency spectrum.')]);
     let grid='';
     if(dosGrid){
         const {source,nedos,emin,emax,step,reversed}=dosGrid;

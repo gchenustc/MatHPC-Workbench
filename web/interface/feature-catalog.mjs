@@ -29,19 +29,39 @@ const engineAdditions=Object.freeze({
         '异类对 交叉系数 覆盖 pair_coeff I J unlike-pair cross coefficient 分数坐标 盒内坐标 斜盒 xs ys zs fractional coordinates scaled dump'
     ]
 });
+const wb09Inputs=Object.freeze({
+    'cp2k-input':[
+        '输出 → 实空间分析 CUBE：可分别生成带符号的最高占据/最低未占据轨道振幅网格及 0–1 电子局域函数 ELF。限 9.1 Quickstep/GPW Γ 点无展宽单点；轨道需要对角化及足够空带，ELF 支持 OT 或对角化。不是电子密度、键级或键强。',
+        'Output → Real-space analysis CUBEs: individually request signed occupied/unoccupied frontier orbital amplitudes or the dimensionless 0–1 electron localization function (ELF). Uses a 9.1 Quickstep/GPW Γ-point single point without smearing; orbitals require diagonalization and enough unoccupied bands, ELF supports OT or diagonalization. Not density, bond order or bond strength.',
+        '前线轨道 最高占据 最低未占据 电子局域函数 实空间 MO_CUBES ELF_CUBE frontier HOMO LUMO electron localization function real-space CUBE'
+    ],
+    'vasp-input':[
+        '静态自洽 → 电荷与光谱：按能带输出 PARCHG 需自备匹配源结构、k 网格及参数的收敛 WAVECAR，可分能带写出；不读取或打包 WAVECAR。DFPT 静态介电和 Born 有效电荷面向已确认有带隙的非磁性体相半局域体系，结果见 OUTCAR，不是频率谱。适用 5.4.4 及所列 6.x，无需插件。',
+        'Static SCF → Charge and spectra: band-decomposed PARCHG can be split by band and requires a converged WAVECAR matching the structure, k mesh and settings; it is not read or bundled. Static dielectric and Born-charge DFPT targets a verified gapped, nonmagnetic bulk semilocal system and reports in OUTCAR, not as a frequency spectrum. Uses 5.4.4 and the listed 6.x targets, without an extra plugin.',
+        '能带分波电荷 分能带 电荷分解 静态介电 有效电荷 LPARD PARCHG IBAND LSEPB WAVECAR LEPSILON LRPA DFPT Born band-decomposed partial charge dielectric'
+    ],
+    'lammps-input':[
+        '切换 NVE/NVT/NPT → 计算与输出：新增运行时 MSD（周期镜像展开、单参考点，可去质心漂移）和独立采样 VACF（速度自相关及积分单位，不自动认作扩散系数）。续段有独立文件和新时间原点，不拼接。22Jul2025 Update 4 基础命令，无附加包；与轨迹后处理不同。',
+        'Switch to NVE/NVT/NPT → Run & output: runtime MSD uses image unwrapping and one reference with optional center-of-mass drift removal; independently sample VACF and review integral units without treating the integral as a diffusion coefficient. Restarts have separate files and a new time origin. Basic commands in 22Jul2025 Update 4, no extra package; distinct from trajectory postprocessing.',
+        '运行时 MSD 均方位移 质心漂移 VACF 速度自相关 mean squared displacement velocity autocorrelation diffusion runtime time origin'
+    ]
+});
+const snapshotInfo=pair(
+    '在生成预览中固定 A/B 快照。两份有效快照可直接比较 A → B，不读当前设置；文本差异行可展开查看左右原文行号及前后最多两行。每个文件最多 40,000 行，单行最多 65,536 字符。比较不写文件；关闭生成器即清除。',
+    'Pin A/B snapshots in the preview. Compare two valid snapshots directly as A → B without reading current settings. Expand changed lines to show source line numbers and up to two surrounding lines on each side, for files of up to 40,000 lines and 65,536 characters per line. Comparison does not write files; snapshots clear on close.');
 const calculationInput=(
     id,zh,en,shortZh,shortEn,stepZh,stepEn,aliases,readyZh,readyEn
 )=>Object.freeze({
     ...feature(id,'structure',zh,en,
-        '打开或新建结构 → 导出 → 计算输入：'+stepZh+' '+engineAdditions[id][0]+' 在预览中固定 A/B 快照，逐文件比较、筛选或查找差异；关闭生成器即清除。',
-        'Open or create a structure → Export → Calculation input: '+stepEn+' '+engineAdditions[id][1]+' Pin A/B snapshots in the preview to compare files, filter or search changes. Snapshots clear on close.',
-        '计算输入 输入生成 教学 参数 预览快照 输入快照 快照对比 逐行差异 逐文件比较 基准 对照 A/B 差异筛选 查找 行 文件 calculation input generator lessons preview snapshot pin compare diff filter find baseline '+aliases+' '+engineAdditions[id][2],
+        '打开或新建结构 → 导出 → 计算输入：'+stepZh+' '+engineAdditions[id][0]+' '+wb09Inputs[id][0]+' '+snapshotInfo[0],
+        'Open or create a structure → Export → Calculation input: '+stepEn+' '+engineAdditions[id][1]+' '+wb09Inputs[id][1]+' '+snapshotInfo[1],
+        '计算输入 输入生成 教学 参数 预览快照 输入快照 快照对比 逐行差异 逐文件比较 基准 对照 A/B 差异筛选 查找 行 文件 差异行上下文 核对原文 比较 A → B calculation input generator lessons preview snapshot pin compare diff filter find baseline changed-line context original line number '+aliases+' '+engineAdditions[id][2]+' '+wb09Inputs[id][2],
         before(readyZh,readyEn)),
     pickerHint:pair(shortZh,shortEn)
 });
 export const calculationInputFeatures=Object.freeze([
     calculationInput('cp2k-input','生成与比较 CP2K 输入','Build and compare CP2K inputs',
-        '选择结构或轨迹 · MGRID、SCF、恒温链','Choose a structure or trajectory · MGRID, SCF, thermostat chain',
+        '选择结构或轨迹 · MGRID、SCF、恒温链、轨道/ELF CUBE','Choose a structure or trajectory · MGRID, SCF, thermostat chain, orbital/ELF CUBEs',
         '以 9.1 为参考，设置基组、赝势、多层网格和 QS 精度。核对 OT 或对角化混合、外层 SCF 和 NVT 恒温链，查看教学与 INP。',
         'For 9.1, set basis sets, potentials, grid levels and QS accuracy. Review OT or diagonalization mixing, outer SCF, the NVT thermostat chain, lessons and INP.',
         'INP KIND ADMM cutoff PBE0 HSE06 截断能 9.1 MGRID NGRIDS PROGRESSION_FACTOR 多重网格 网格层数 进比 multigrid grid levels progression '+
@@ -51,7 +71,7 @@ export const calculationInputFeatures=Object.freeze([
         '先打开结构。匹配基组与赝势，按体系检查网格收敛；OT 和对角化的设置不同。',
         'Start with a structure. Match basis sets and potentials and converge the grid. OT and diagonalization use different settings.'),
     calculationInput('vasp-input','生成 VASP 输入','Generate VASP inputs',
-        '选择结构或轨迹 · DFT+U、偶极修正、光谱','Choose a structure or trajectory · DFT+U, dipole correction, optics',
+        '选择结构或轨迹 · DFT+U、偶极修正、光谱、PARCHG、DFPT','Choose a structure or trajectory · DFT+U, dipole correction, optics, PARCHG, DFPT',
         '默认目标 5.4.4。配置 DFT+U、薄层偶极修正、电子续算或光学输出，核对 INCAR、KPOINTS、POSCAR、POTCAR.spec 和教学。ZIP 不含真实 POTCAR。',
         'Default target: 5.4.4. Configure DFT+U, slab dipole correction, restart or optics. Review INCAR, KPOINTS, POSCAR, POTCAR.spec and lessons. The ZIP excludes licensed POTCAR data.',
         '5.4.4 INCAR KPOINTS POSCAR POTCAR.spec 自洽 优化 弛豫 k点 密度 gamma SCF DOS NVT NVE '+
@@ -62,7 +82,7 @@ export const calculationInputFeatures=Object.freeze([
         '先打开或新建含晶胞的结构。核对元素顺序、周期或真空，并从自己的授权势库补齐 POTCAR。',
         'Start with a structure and cell. Verify species order and periodicity or vacuum spacing, and supply POTCAR from your licensed library.'),
     calculationInput('lammps-input','生成 LAMMPS 输入','Generate LAMMPS input',
-        '选择结构或轨迹 · LJ、PPPM、RDF 采样','Choose a structure or trajectory · LJ, PPPM, RDF sampling',
+        '选择结构或轨迹 · LJ、PPPM、RDF/MSD/VACF 采样','Choose a structure or trajectory · LJ, PPPM, RDF/MSD/VACF sampling',
         '设置类型混合、长程静电、邻居表和弛豫或动力学任务。按需采样 RDF。分别预览脚本、结构 data 文件与清单，核对教学、目标版本和可选包后另存 ZIP。',
         'Set mixing, long-range electrostatics, neighbor lists and relaxation or dynamics. Optionally sample RDF. Preview script, structure data and checklist separately. Review lessons, version and packages before saving a ZIP.',
         'in.lammps in.workbench structure.data read_data read_restart pair_style 势函数 分子动力学 force field package '+
@@ -98,8 +118,8 @@ export const featureGroups=Object.freeze([
             '本地 → 计算结果 → 打开输出。打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。也可汇总多个算例，或从振动频率计算 VASP 热修正。',
             'Local → Calculation results → Open output. Open VASP, CP2K or LAMMPS outputs to review results and locate source lines. Also compare cases or calculate VASP thermal corrections from frequencies.','结果工具 打开输出 results tools output'),
         feature('inputs-tools','inputsHub','输入与配套文件','Inputs and supporting files',
-            '本地 → 输入与配套文件。生成 CP2K、VASP 或 LAMMPS 输入，也可编辑 CP2K 输入、查看算例目录或验收交接 ZIP。',
-            'Local → Inputs and supporting files. Generate CP2K, VASP or LAMMPS inputs, edit CP2K inputs, browse a case folder or verify a handoff ZIP.','输入工具 编辑 输入文件 input tools'),
+            '本地 → 输入与配套文件。生成 CP2K、VASP 或 LAMMPS 输入，按需比较 A → B 快照和差异上下文；也可编辑 CP2K 输入、查看算例目录或验收交接 ZIP。',
+            'Local → Inputs and supporting files. Generate CP2K, VASP or LAMMPS inputs and compare A → B snapshots or changed-line context. Edit CP2K inputs, browse a case folder or verify a handoff ZIP.','输入工具 编辑 输入文件 input tools'),
         feature('plots-tools','plotsHub','科研绘图','Plot studio',
             '本地 → 科研绘图。导入数据表、打开图包或绘制自定义反应自由能图。',
             'Local → Plot studio. Import a table, reopen a plot package or draw a custom reaction free-energy diagram.','绘图工具 导入数据表 打开图包 plot tools'),
@@ -109,6 +129,12 @@ export const featureGroups=Object.freeze([
         feature('feature-filters','catalogFilters','按入口和使用条件筛选','Filter by route and access',
             '功能 → 入口和当前条件：按结构、文件、算例目录、分析工具或服务器筛选。展开可核对真实入口；无匹配时可复位。',
             'Features → Route and access: filter by structure, files, folders, analysis tools or servers. Expand to review the actual entry; reset if nothing matches.','入口 使用条件 无匹配 前置 Navigator route access availability'),
+        feature('feature-comparison','catalogCompare','功能并排对照','Compare feature entries',
+            '功能 → 功能并排对照：选 2–3 项，可跨分类、搜索保留。对照用途、条件和路径；选中不会执行，只有点实际入口才进入。',
+            'Features → Compare feature entries. Select 2–3 entries across categories and searches. Compare their purpose, requirements and routes. Selection never runs a tool; use the explicit entry button.','工具区别 功能并排 比较 选项 parallel comparison compare features'),
+        feature('feature-views','catalogViews','命名筛选视图','Named filter views',
+            '功能 → 筛选视图：按名称保存、应用或删除类别、入口方式、使用条件和仅收藏组合。不会保存搜索词或文件；本地存储不可用时仅本次打开有效。',
+            'Features → Filter views. Name, apply or delete combinations of category, route, access and favorites-only. Search text and files are never saved. When local storage is unavailable, views last only while this page stays open.','存储 预设 常用筛选 记住筛选 local named saved preset view filters'),
         feature('folder','folder','算例目录与配套文件','Case folder and related files',
             '打开整个算例目录，让输入文件、输出日志和轨迹能一起使用。可在列表右侧切换打开方式。',
             'Open a folder to use inputs, output logs and trajectories together. Change how each file opens in the list.','目录 文件夹 多选 case folder',
@@ -429,6 +455,8 @@ const destinations={
     features:   ['features',null,'前往功能','Go to Features'],
     catalogFavorites:['features','catalogFavorites','查看功能收藏','Show feature favorites'],
     catalogFilters:['features','catalogFilters','定位入口筛选','Focus route filters'],
+    catalogCompare:['features','catalogCompare','查看功能对照','Go to comparison'],
+    catalogViews:['features','catalogViews','管理筛选视图','Manage filter views'],
     local:      ['local',null,'打开本地工作区','Open Local'],
     files:      ['files',null,'前往远程文件','Go to Files','选服务器','Server'],
     transfers:  ['transfers',null,'打开传输','Open Transfers'],
@@ -486,6 +514,50 @@ export const featureRouteChoices=Object.freeze([
     ['folder',['选择算例目录','Case folders']],['analysis',['分析工具直达','Direct analysis tools']],
     ['remote',['服务器与作业','Servers and jobs']]
 ]);
+const accessChoices=Object.freeze([
+    ['all',['所有条件','All access conditions']],['ready',['当前可开始','Ready to start']],
+    ['setup',['需要满足条件','Needs a requirement']]
+]);
+const viewCategories=new Set(['all',...featureGroups.map(group=>group.id)]);
+const viewRoutes=new Set(featureRouteChoices.map(([id])=>id));
+const viewAccess=new Set(accessChoices.map(([id])=>id));
+export const FEATURE_VIEWS_KEY='rdt.feature-views.v1';
+const featureViewLimit=12, viewTextLimit=8192;
+function viewName(text) {
+    if(typeof text!=='string' || text.length>160 || /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(text))return '';
+    const value=text.normalize('NFKC').trim();
+    return [...value].length<=40?value:'';
+}
+const nameKey=name=>name.toLowerCase();
+export function sanitizeFeatureViews(value) {
+    if(!Array.isArray(value))return [];
+    const rows=[],seen=new Set();
+    for(const row of value.slice(0,featureViewLimit)){
+        if(!row || typeof row!=='object' || Array.isArray(row))continue;
+        const name=viewName(row.name),key=nameKey(name);
+        const {category,route,access,favoritesOnly}=row;
+        if(!name || seen.has(key) || !viewCategories.has(category) || !viewRoutes.has(route) ||
+            !viewAccess.has(access) || typeof favoritesOnly!=='boolean')continue;
+        rows.push({name,category,route,access,favoritesOnly});
+        seen.add(key);
+    }
+    return rows;
+}
+function featureViewSnapshot(storage){
+    try{
+        const text=storage.getItem(FEATURE_VIEWS_KEY);
+        if(text==null)return [];
+        if(typeof text!=='string' || text.length>viewTextLimit)return null;
+        const value=JSON.parse(text);
+        if(!Array.isArray(value))return null;
+        return sanitizeFeatureViews(value);
+    }catch{return null;}
+}
+export function changeFeatureComparison(items,id){
+    if(!knownFeatures.has(id))return items;
+    if(items.includes(id))return items.filter(existing=>existing!==id);
+    return items.length<3?[...items,id]:items;
+}
 export function featureContext(win=globalThis){
     let base;
     try{base=win.rdtDesk?.featureContext?.();}catch{}
@@ -532,7 +604,7 @@ export function featureAccess(row,context={},entryAvailable=true){
 
 let requestedView;
 export function requestFeatureView(view){
-    if(view==='favorites' || view==='filters' || knownFeatures.has(view))requestedView=view;
+    if(['favorites','filters','catalog-compare','catalog-views'].includes(view) || knownFeatures.has(view))requestedView=view;
 }
 function resolve(row,options,en,context){
     const [page,action,zhButton,enButton,zhTag,enTag]=destinations[row.target];
@@ -596,16 +668,47 @@ const styles=`
 .rdt-features .fc-favorite-view[aria-pressed=true],.rdt-features .fc-star[aria-pressed=true] {color:var(--green);background:var(--rdt-hover,var(--soft))}
 .rdt-features .fc-storage,.rdt-features details .fc-condition {font-size:13px;color:var(--muted)}
 .rdt-features .fc-card {min-width:0;position:relative}
-.rdt-features .fc-card summary {padding-inline-end:54px}
-.rdt-features .fc-star {position:absolute;inset-inline-end:7px;top:7px;width:37px;min-width:37px;height:37px;min-height:37px;padding:0;
+.rdt-features .fc-card summary {padding-inline-end:94px}
+.rdt-features :is(.fc-star,.fc-compare-toggle) {position:absolute;inset-inline-end:7px;top:7px;width:37px;min-width:37px;height:37px;min-height:37px;padding:0;
     display:inline-grid;place-items:center;border-radius:8px}
+.rdt-features .fc-compare-toggle {inset-inline-end:47px}
+.rdt-features .fc-compare-toggle[aria-pressed=true] {color:var(--green);background:var(--rdt-hover,var(--soft))}
+.rdt-features .fc-tool-strip {display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.rdt-features .fc-tool-strip button {display:inline-flex;align-items:center;gap:6px;white-space:normal;max-width:100%}
+.rdt-features .fc-tool-strip button[aria-expanded=true] {border-color:var(--green)}
+.rdt-features :is(.fc-comparison,.fc-views) {border:1px solid var(--line);border-radius:10px;padding:12px;margin:8px 0;background:var(--card);min-width:0}
+.rdt-features :is(.fc-comparison,.fc-views) > :first-child {margin-top:0}
+.rdt-features .fc-selection {display:flex;flex-wrap:wrap;gap:5px;padding:0;list-style:none}
+.rdt-features .fc-selection button {max-width:100%;white-space:normal;text-align:start}
+.rdt-features .fc-compare-grid {display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;gap:8px}
+.rdt-features .fc-compare-grid article {border:1px solid var(--line);border-radius:9px;padding:10px;min-width:0}
+.rdt-features .fc-compare-grid h3 {font-size:14px;margin:0 0 8px}
+.rdt-features .fc-compare-grid dt {font-weight:650;font-size:12px;color:var(--muted)}
+.rdt-features .fc-compare-grid dd {margin:2px 0 10px}
+.rdt-features .fc-compare-grid button {max-width:100%;white-space:normal;text-align:start}
+.rdt-features .fc-view-controls {display:flex;flex-wrap:wrap;align-items:end;gap:6px;margin:8px 0}
+.rdt-features .fc-view-controls label {display:grid;gap:3px;font-size:12px;min-width:0;max-width:100%}
+.rdt-features .fc-view-controls :is(input,select) {width:min(210px,100%);min-width:0;min-height:36px}
+.rdt-features .fc-view-controls button {min-height:36px;white-space:normal}
+.rdt-features .fc-feature-message {font-size:13px;color:var(--muted)}
+.rdt-features [data-feature-comparison][hidden],.rdt-features [data-feature-views][hidden] {display:none}
+@container features (max-width: 600px) {
+    .rdt-features .fc-compare-grid {grid-auto-flow:row;grid-template-columns:minmax(0,1fr)}
+}
+@container features (max-width: 420px) {
+    .rdt-features .fc-view-controls label {flex-basis:100%}
+    .rdt-features .fc-view-controls :is(input,select) {width:100%}
+    .rdt-features .fc-card summary {gap:5px;padding-inline-start:8px;padding-inline-end:83px}
+    .rdt-features :is(.fc-star,.fc-compare-toggle) {min-width:32px;width:32px}
+    .rdt-features .fc-compare-toggle {inset-inline-end:42px}
+}
 .rdt-features .fc-card [data-access=setup] summary small {color:var(--warn,var(--muted))}
 @container features (max-width: 480px) {
     .rdt-features .fc-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
     .rdt-features .fc-options :is(select,button) {width:100%;min-width:0}
 }
 
-.rdt-features :is(summary,button,input):focus-visible {outline:2px solid var(--rdt-focus,var(--green));outline-offset:2px}
+.rdt-features :is(summary,button,input,select):focus-visible {outline:2px solid var(--rdt-focus,var(--green));outline-offset:2px}
 @container features (max-width: 680px) {
     .rdt-features .fc-head {display:block}
     .rdt-features .fc-search {margin-top:12px}
@@ -647,6 +750,9 @@ export function mountFeatureCatalog(container,options={}){
     let storage;
     try{storage=win?.localStorage;}catch{}
     let favorites=new Set(favoriteSnapshot(storage)||[]),storageIssue=false;
+    const savedViews=featureViewSnapshot(storage);
+    let views=savedViews || [],viewsStorageIssue=savedViews===null,viewIssue='',viewSelection='';
+    let comparison=[],compareOpen=false,compareLimit=false;
     const root=node('section','rdt-features');
     root.dataset.rdtVerbatim='';
     const header=node('header','fc-head'),title=node('div'),name=node('h1'),intro=node('p');
@@ -686,10 +792,7 @@ export function mountFeatureCatalog(container,options={}){
         }};
     }
     const routeChoice=choice('featureRoute',featureRouteChoices);
-    const accessChoice=choice('featureAccess',[
-        ['all',['所有条件','All access conditions']],['ready',['当前可开始','Ready to start']],
-        ['setup',['需要满足条件','Needs a requirement']]
-    ]);
+    const accessChoice=choice('featureAccess',accessChoices);
     routeChoice.select.onchange=()=>{
         route=routeChoice.select.value;reference=null;render();
     };
@@ -705,7 +808,127 @@ export function mountFeatureCatalog(container,options={}){
     const clearView=button('',reset,'plain fc-reset');
     clearView.dataset.featureReset='';
     advanced.append(favoriteView,routeChoice.label,accessChoice.label,clearView);
-    root.append(node('style','',styles),header,advanced,filters,count,status,results);
+    const toolStrip=node('div','fc-tool-strip');
+    const compareRegion=node('section','fc-comparison'),compareHead=node('h2'),compareHint=node('p','fc-feature-message');
+    const comparePicks=node('ul','fc-selection'),compareGrid=node('div','fc-compare-grid'),compareLive=node('p','fc-feature-message');
+    compareLive.setAttribute('role','status');
+    compareRegion.id='featureComparison';compareRegion.dataset.featureComparison='';
+    compareHead.id='featureComparisonHeading';compareRegion.setAttribute('aria-labelledby',compareHead.id);
+    const compareTitle=node('span');
+    const compareButton=button('',()=>showCompare(!compareOpen),'plain');
+    compareButton.dataset.featureCompareOpen='';compareButton.setAttribute('aria-controls',compareRegion.id);
+    compareButton.append(glyph('compare'),compareTitle);
+    const compareClear=button('',()=>{comparison=[];compareLimit=false;refreshComparison();compareButton.focus();},'plain');
+    compareClear.dataset.featureCompareClear='';
+    compareRegion.append(compareHead,compareHint,comparePicks,compareClear,compareGrid);
+    let compareLabels=[],markChoices=[];
+    function showCompare(open=true,focus=false){
+        compareOpen=open;compareLimit=false;updateComparison();
+        if(focus){compareButton.focus();compareButton.scrollIntoView({block:'nearest'});}
+    }
+
+    const viewsRegion=node('section','fc-views'),viewsHead=node('h2'),viewsHint=node('p','fc-feature-message');
+    const viewsTitle=node('span'),viewsMessage=node('p','fc-feature-message'),viewsWarning=node('p','fc-feature-message');
+    viewsRegion.id='featureNamedViews';viewsRegion.dataset.featureViews='';
+    viewsHead.id='featureNamedViewsHeading';viewsRegion.setAttribute('aria-labelledby',viewsHead.id);
+    viewsMessage.setAttribute('role','status');viewsMessage.dataset.featureViewStatus='';
+    viewsWarning.setAttribute('role','status');viewsWarning.dataset.featureViewStorage='';
+    const viewButton=button('',()=>showViews(viewsRegion.hidden),'plain');
+    viewButton.dataset.featureViewsOpen='';viewButton.setAttribute('aria-controls',viewsRegion.id);
+    viewButton.append(glyph('sliders'),viewsTitle);
+    const saveRow=node('div','fc-view-controls'),restoreRow=node('div','fc-view-controls');
+    const nameField=node('label'),nameLabel=node('span'),viewNameInput=node('input');
+    viewNameInput.type='text';viewNameInput.id='featureViewName';viewNameInput.maxLength=80;
+    viewNameInput.autocomplete='off';nameField.append(nameLabel,viewNameInput);
+    const saveView=button('',saveNamedView,'plain');saveView.dataset.featureViewSave='';
+    viewNameInput.onkeydown=event=>{
+        if(event.key==='Enter' && !event.isComposing){event.preventDefault();saveNamedView();}
+    };
+    const viewField=node('label'),viewLabel=node('span'),viewSelect=node('select');
+    viewSelect.id='featureViewSelect';viewField.append(viewLabel,viewSelect);
+    viewSelect.onchange=()=>{viewSelection=viewSelect.value;viewIssue='';localizeViews();};
+    const applyView=button('',applyNamedView,'plain');applyView.dataset.featureViewApply='';
+    const deleteView=button('',deleteNamedView,'plain');deleteView.dataset.featureViewDelete='';
+    saveRow.append(nameField,saveView);restoreRow.append(viewField,applyView,deleteView);
+    viewsRegion.append(viewsHead,viewsHint,saveRow,restoreRow,viewsMessage,viewsWarning);
+    function showViews(open=true,focus=false){
+        viewsRegion.hidden=!open;
+        viewButton.setAttribute('aria-expanded',String(open));
+        if(focus){viewButton.focus();viewButton.scrollIntoView({block:'nearest'});}
+    }
+    showViews(false);
+    toolStrip.append(compareButton,viewButton);
+    root.append(node('style','',styles),header,advanced,toolStrip,viewsRegion,compareLive,compareRegion,filters,count,status,results);
+
+    function readLatestViews(){
+        const current=featureViewSnapshot(storage);
+        if(current && !viewsStorageIssue)views=current;
+    }
+    function persistViews(){
+        try{
+            storage.setItem(FEATURE_VIEWS_KEY,JSON.stringify(views));
+            viewsStorageIssue=false;
+        }catch{viewsStorageIssue=true;}
+    }
+    function saveNamedView(){
+        readLatestViews();
+        const label=viewName(viewNameInput.value);
+        if(!label){viewIssue='invalid';renderViewChoices();return;}
+        if(views.some(row=>nameKey(row.name)===nameKey(label))){viewIssue='duplicate';renderViewChoices();return;}
+        if(views.length>=featureViewLimit){viewIssue='full';renderViewChoices();return;}
+        views=[...views,{name:label,category,route,access,favoritesOnly}];
+        viewSelection=label;viewNameInput.value='';viewIssue='saved';
+        persistViews();renderViewChoices();viewSelect.focus({preventScroll:true});
+    }
+    function applyNamedView(){
+        readLatestViews();
+        const row=views.find(view=>view.name===viewSelection);
+        if(!row){viewIssue='missing';renderViewChoices();viewSelect.focus();return;}
+        ({category,route,access,favoritesOnly}=row);
+        reference=null;input.value='';
+        viewIssue='applied';renderViewChoices();render();
+    }
+    function deleteNamedView(){
+        readLatestViews();
+        if(!views.some(row=>row.name===viewSelection)){viewIssue='missing';renderViewChoices();viewSelect.focus();return;}
+        views=views.filter(row=>row.name!==viewSelection);
+        viewSelection='';viewIssue='deleted';
+        persistViews();renderViewChoices();viewSelect.focus({preventScroll:true});
+    }
+    function renderViewChoices(){
+        if(!views.some(row=>row.name===viewSelection))viewSelection='';
+        const blank=node('option');blank.value='';
+        viewSelect.replaceChildren(blank,...views.map(row=>{
+            const opt=node('option','',row.name);opt.value=row.name;return opt;
+        }));
+        viewSelect.value=viewSelection;localizeViews();
+    }
+    function localizeViews(){
+        viewsTitle.textContent=tr('筛选视图','Filter views');
+        viewsHead.textContent=tr('命名筛选视图','Named filter views');
+        viewsHint.textContent=tr('保存类别、入口、使用条件和仅收藏开关。应用视图会清除搜索词；搜索词和文件不会保存。',
+            'Save category, route, access and favorites-only. Applying a view clears the search; search text and files are never saved.');
+        nameLabel.textContent=tr('新视图名称','New view name');
+        viewNameInput.placeholder=tr('例如：可用的计算入口','Example: Ready calculations');
+        saveView.textContent=tr('保存当前筛选','Save current filters');
+        viewLabel.textContent=tr('已保存视图','Saved views');
+        viewSelect.options[0].textContent=views.length?tr('选择视图','Choose a view'):tr('无保存视图','No saved views');
+        applyView.textContent=tr('应用','Apply');
+        deleteView.textContent=tr('删除该视图','Delete view');
+        applyView.disabled=deleteView.disabled=!viewSelection;
+        const messages={
+            invalid:['请输入 1–40 个字符的名称，不要使用控制字符。','Use a name with 1–40 characters and no control characters.'],
+            duplicate:['该名称已存在；请输入新名称，不会覆盖旧视图。','That name exists. Enter a different name; the existing view is unchanged.'],
+            full:['最多可保存 12 个视图，请先删除一个。','Save up to 12 views. Delete one before adding another.'],
+            saved:['已添加视图。','View added.'],applied:['已应用视图。','View applied.'],
+            deleted:['已移除视图。','View removed.'],missing:['该视图不再可用。','This view is no longer available.']
+        };
+        viewsMessage.hidden=!viewIssue;
+        viewsMessage.textContent=viewIssue?tr(...messages[viewIssue]):'';
+        viewsWarning.hidden=!viewsStorageIssue;
+        viewsWarning.textContent=tr('不能读写本地筛选视图；当前操作仅本次打开有效。','Unable to read or save local filter views. Changes last only while this page is open.');
+    }
+    renderViewChoices();
 
     const custom={
         ...options,
@@ -714,7 +937,9 @@ export function mountFeatureCatalog(container,options={}){
             catalogFavorites:()=>{
                 reset(false);favoritesOnly=true;render();favoriteView.focus();
             },
-            catalogFilters:()=>{routeChoice.select.focus();routeChoice.select.scrollIntoView({block:'nearest'});}
+            catalogFilters:()=>{routeChoice.select.focus();routeChoice.select.scrollIntoView({block:'nearest'});},
+            catalogCompare:()=>showCompare(true,true),
+            catalogViews:()=>showViews(true,true)
         }
     };
     const getContext=()=>typeof options.context==='function' ? options.context() : options.context || featureContext(win);
@@ -735,7 +960,9 @@ export function mountFeatureCatalog(container,options={}){
         favoriteTitle.textContent=tr('收藏','Favorites');
         clearView.textContent=tr('清除筛选','Clear filters');
         buttons.forEach((filter,i)=>{filter.textContent=tr(...groups[i].title);});
+        localizeViews();
         for(const label of resultLabels)label();
+        updateComparison();
     }
     root.addEventListener('catalog-language',()=>{
         en=doc.documentElement.lang.startsWith('en');localize();
@@ -753,6 +980,85 @@ export function mountFeatureCatalog(container,options={}){
         }catch{storageIssue=true;}
         render(id);
     }
+    function compareLabel(item,control){
+        const selected=comparison.includes(item.id);
+        control.title=selected?tr('移出对照','Remove from comparison'):tr('加入对照','Add to comparison');
+        control.setAttribute('aria-label',control.title+' · '+tr(...item.title));
+        control.setAttribute('aria-pressed',String(selected));
+    }
+    function toggleComparison(id,fromList=false){
+        const next=changeFeatureComparison(comparison,id);
+        compareLimit=next===comparison;
+        if(compareLimit){updateComparison();return;}
+        comparison=next;compareOpen=true;refreshComparison();
+        if(fromList)(comparePicks.querySelector('button') || compareButton).focus({preventScroll:true});
+    }
+    function updateComparison(){
+        compareTitle.textContent=tr('功能并排对照','Compare feature entries')+' ('+comparison.length+'/3)';
+        compareButton.setAttribute('aria-expanded',String(compareOpen));
+        compareRegion.hidden=!compareOpen;
+        compareHead.textContent=tr('并排核对功能','Compare features side by side');
+        compareHint.textContent=tr('用卡片上的对照按钮任选 2–3 项。分类、筛选和搜索不影响已选；只有点击入口才会打开工具。',
+            'Use the compare control on each card to choose 2–3 entries. Categories, filters and searches keep your choices. Only an entry button opens a tool.');
+        compareLive.hidden=!compareOpen && !compareLimit;
+        compareLive.textContent=compareLimit?
+            tr('已达 3 项上限，请先移除一项。','Three features maximum. Remove one first.'):
+            tr('已选 '+comparison.length+' 项，最多 3 项。',comparison.length+' of 3 features selected.');
+        compareClear.textContent=tr('清空对照','Clear comparison');
+        compareClear.hidden=!comparison.length;
+        for(const label of [...compareLabels,...markChoices])label();
+    }
+    function refreshComparison(){
+        compareLabels=[];
+        comparePicks.replaceChildren(...comparison.map(id=>{
+            const item=knownFeatures.get(id),li=node('li');
+            const remove=button('',()=>toggleComparison(id,true),'plain');
+            remove.dataset.removeComparison=id;li.append(remove);
+            compareLabels.push(()=>{
+                const title=tr(...item.title);remove.textContent=title+' ×';
+                remove.setAttribute('aria-label',tr('移出对照','Remove from comparison')+' · '+title);
+            });
+            return li;
+        }));
+        compareGrid.replaceChildren(...(comparison.length<2?[]:comparison.map(id=>{
+            const item=knownFeatures.get(id),article=node('article'),heading=node('h3'),facts=node('dl');
+            article.dataset.comparisonEntry=id;
+            const descKey=node('dt'),desc=node('dd'),accessKey=node('dt'),accessDetail=node('dd'),routeKey=node('dt'),routeDetail=node('dd');
+            facts.append(descKey,desc,accessKey,accessDetail,routeKey,routeDetail);
+            const error=node('p','fc-feature-message');error.setAttribute('role','alert');error.hidden=true;
+            let displayed,working=false;
+            const go=button('',async()=>{
+                if(!article.isConnected || !compareOpen || go.disabled || working || pending.has(id))return;
+                const entry=resolve(item,custom,en,getContext());
+                if(!entry.run || entry.id!==displayed.id || entry.ready!==displayed.ready){label();return;}
+                // An unready picker only exposes the same page fallback as the card.
+                pending.add(id);working=true;go.disabled=true;error.hidden=true;
+                try{await entry.run();}catch{error.hidden=false;}
+                finally{pending.delete(id);working=false;refreshEntryButtons(id);}
+            },'primary');
+            go.dataset.comparisonGo=id;
+            function label(){
+                displayed=resolve(item,custom,en,getContext());
+                heading.textContent=tr(...item.title);
+                descKey.textContent=tr('用途与操作','Purpose and steps');desc.textContent=tr(...item.steps);
+                accessKey.textContent=tr('使用条件','Requirements');
+                accessDetail.textContent=[tr(...displayed.condition),item.guide?tr(...item.guide):''].filter(Boolean).join(' ');
+                routeKey.textContent=tr('实际入口','Actual entry');
+                const routeLabel=featureRouteChoices.find(([key])=>key===displayed.route)?.[1];
+                routeDetail.textContent=[routeLabel?tr(...routeLabel):'',displayed.tag,displayed.note].filter(Boolean).join(' · ');
+                go.textContent=displayed.label;go.dataset.target=displayed.id;
+                go.disabled=working || !displayed.run || pending.has(id);
+                go.setAttribute('aria-label',displayed.label+' · '+heading.textContent);
+                error.textContent=tr('暂时无法打开，请按上方路径进入。','Unable to open. Follow the steps above instead.');
+            }
+            compareLabels.push(label);article.append(heading,facts,go,error);return article;
+        })));
+        updateComparison();
+    }
+    function refreshEntryButtons(id){
+        const canRun=Boolean(resolve(knownFeatures.get(id),custom,en,getContext()).run);
+        for(const go of root.querySelectorAll('[data-feature="'+id+'"] button.primary,[data-comparison-go="'+id+'"]'))go.disabled=!canRun;
+    }
     function disclosure(item,open=false){
         const card=node('div','fc-card'),detail=node('details'),summary=node('summary');
         const title=node('strong'),tag=node('small'),steps=node('p');
@@ -760,6 +1066,10 @@ export function mountFeatureCatalog(container,options={}){
         detail.dataset.feature=item.id;card.dataset.featureCard=item.id;
         const star=button('',()=>toggleFavorite(item.id),'plain fc-star');
         star.append(glyph('star'));star.dataset.favoriteFeature=item.id;
+        const compare=button('',()=>toggleComparison(item.id),'plain fc-compare-toggle');
+        compare.append(glyph('compare'));compare.dataset.compareFeature=item.id;
+        markChoices.push(()=>compareLabel(item,compare));
+        compareLabel(item,compare);
         detail.open=open;
         summary.append(title,tag);detail.append(summary,steps,condition);
         if(guide)detail.append(guide);
@@ -778,9 +1088,7 @@ export function mountFeatureCatalog(container,options={}){
                 issue=node('span','',failure());issue.setAttribute('role','alert');detail.append(issue);
             } finally {
                 pending.delete(item.id);
-                go.disabled=!resolve(item,custom,en,getContext()).run;
-                const mounted=results.querySelector('[data-feature="'+item.id+'"] button.primary');
-                if(mounted && mounted!==go)mounted.disabled=go.disabled;
+                refreshEntryButtons(item.id);
             }
         },'primary');
         function label(copy=resolve(item,custom,en,getContext())){
@@ -806,7 +1114,7 @@ export function mountFeatureCatalog(container,options={}){
         }
         label();
         resultLabels.push(()=>label());
-        detail.append(go);card.append(detail,star);
+        detail.append(go);card.append(detail,star,compare);
         return card;
     }
 
@@ -817,7 +1125,8 @@ export function mountFeatureCatalog(container,options={}){
     }
     function render(favoriteFocus){
         const opened=new Set([...results.querySelectorAll('details[open]')].map(detail=>detail.dataset.feature));
-        resultLabels.length=0;
+        resultLabels.length=0;markChoices=[];
+        routeChoice.select.value=route;accessChoice.select.value=access;
         const context=getContext();
         const all=searchFeatures(input.value).map(group=>({...group,items:group.items.filter(row=>{
             if((reference && reference!==row.id) || (favoritesOnly && !favorites.has(row.id)))return false;
@@ -883,5 +1192,7 @@ export function mountFeatureCatalog(container,options={}){
     if(reference)results.querySelector('[data-feature="'+reference+'"] summary')?.focus();
     else if(initial==='favorites')favoriteView.focus();
     else if(initial==='filters')routeChoice.select.focus();
+    else if(initial==='catalog-compare')showCompare(true,true);
+    else if(initial==='catalog-views')showViews(true,true);
     return root;
 }

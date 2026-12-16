@@ -51,6 +51,7 @@ export function lammpsDefaults(job='minimize',units='metal'){
         langevin:false,langevinDamp:100*dt,langevinSeed:71384,langevinContinueSeed:92621,
         pressureMode:'iso',pressureRamp:false,endPressure:1,pressureY:1,pressureZ:1,endPressureY:1,endPressureZ:1,
         rdfEnabled:false,rdfBins:100,rdfEvery:10,rdfRepeat:10,rdfFrequency:100,rdfTypeI:'',rdfTypeJ:'',
+        msdEnabled:false,msdEvery:100,msdCom:false,vacfEnabled:false,vacfEvery:5,
         potential:'',elements:'',masses:'',bond:'none',bondK:100,bondR0:1,
         dt,temperature,endTemperature:temperature,tdamp:100*dt,pressure:1,pdamp:1000*dt,
         velocity:'auto',seed:4928459,steps:1000,thermo:100,dump:0,restart:0,
@@ -464,6 +465,72 @@ function rdfPlan(c,plan,restart,warn){
         fail('rdfConflict','potential','外部势文件名与 RDF 输出冲突。','The external potential name conflicts with RDF output.');
     return {bins,every,repeat,frequency,types,files,firstCompleteSteps};
 }
+
+const motionUnits={
+    metal:{length:'Å',lengthAscii:'A',time:'ps'},
+    real:{length:'Å',lengthAscii:'A',time:'fs'},
+    lj:{length:'σ',lengthAscii:'sigma',time:'tau'}
+};
+
+// Built-in scalar output preserves each sample; Nrepeat=1 does not average
+// across time origins. These are predictions for a fully completed main run
+// and its own restart.final. Runtime derives the actual origin from step.
+// https://docs.lammps.org/{compute_msd,compute_vacf,fix_ave_time,units}.html
+function motionPlan(key,c,restart,warn){
+    const field=key+'Every',every=count(field,c[field]),steps=count('steps',c.steps);
+    const dt=positive('dt',c.dt),{length,lengthAscii,time}=motionUnits[c.units];
+    const msd=key==='msd',com=msd&&enabled(c,'msdCom');
+    const files=restart?[key+'.dat',key+'.continue.dat']:[key+'.dat'];
+    if(!c.pair.startsWith('lj/')&&files.includes(c.potential.toLowerCase()))
+        fail(key+'Conflict','potential','外部势文件名与 '+key.toUpperCase()+' 输出冲突。','The external potential name conflicts with '+key.toUpperCase()+' output.');
+    const segments=(restart?[0,steps]:[0]).map(referenceStep=>{
+        const firstSampleStep=firstAverageStep(referenceStep,every,1,every);
+        const sampleCount=Math.max(0,1+Math.floor((referenceStep+steps-firstSampleStep)/every));
+        return {referenceStep,firstSampleStep,sampleCount,hasOrigin:firstSampleStep===referenceStep};
+    });
+    for(const [i,{sampleCount,hasOrigin}] of segments.entries()){
+        if(sampleCount<2)warn(key+(i?'Continue':'Main')+'Short',field,
+            files[i]+' 预计仅有 '+sampleCount+' 个数据点。请缩短采样间隔或增加步数。',
+            files[i]+' is expected to have only '+sampleCount+' data points. Reduce the sample interval or increase the run length.');
+        if(!hasOrigin)warn(key+'NoOriginSample',field,
+            files[i]+' 的参考步不是采样间隔的整数倍，文件缺少零滞后行；首行不是参考时刻。',
+            files[i]+' has no zero-lag row because the reference step is not a multiple of the interval. Its first row is not the time origin.');
+    }
+    if(msd&&c.job==='npt')warn('msdChangingCell','msdEnabled',
+        'NPT 位移含晶胞变形的贡献；勿直接当作定胞扩散结果。','Under NPT, MSD includes cell deformation. Do not treat it as fixed-cell diffusion.');
+    if(msd&&com&&tokens(c.boundary).includes('p'))warn('msdComImages','msdCom',
+        '去除整个原子组的质心漂移不等于去除剪切流；请核对周期镜像，防止长程穿越使镜像标记回绕。',
+        'Subtracting the full group COM drift does not remove shear flow. Check periodic images and watch for image overflow on long runs.');
+    if(!msd&&(c.job!=='nve'||c.langevin))warn('vacfEnsemble','vacfEnabled',
+        '温控或压控会影响速度相关；请与平衡后定胞 NVE 对照，不把单起点曲线当作输运收敛。',
+        'Thermostats or barostats can affect velocity correlations. Compare with equilibrated fixed-cell NVE; one origin is not transport convergence.');
+    const valueUnit=msd?length+'²':'('+length+'/'+(time==='tau'?'τ':time)+')²';
+    const integralUnit=msd?null:length+'²/'+(time==='tau'?'τ':time);
+    const valueUnitAscii=msd?lengthAscii+'^2':'('+lengthAscii+'/'+time+')^2';
+    const upper=key.toUpperCase();
+    const columnNames=['Step','ReferenceStep','Lag_'+time,...['x','y','z','total'].map(axis=>upper+'_'+axis+'_'+valueUnitAscii)];
+    warn(key+'Files',key+'Enabled',
+        upper+' 是运行时输出，不打包。记录所有原子、每段单独以初态为参考；不会拼接参考量或计算扩散系数。文件：'+files.join(', '),
+        upper+' is a runtime output, not bundled. All atoms are sampled against each segment’s own initial state; references are not joined and no diffusion coefficient is computed. Files: '+files.join(', '));
+    return {every,dt,files,com,segments,timeUnit:time==='tau'?'τ':time,valueUnit,integralUnit,columnNames};
+}
+
+function motionCommands(key,s,c,continuing){
+    // MSD and VACF create hidden stores that LAMMPS restores when compute IDs
+    // match. New IDs deliberately restart the reference, not the timestep.
+    const id='wb'+key.toUpperCase()+(continuing?'Next':''),lag=id+'Lag',ref=id+'Origin';
+    const file=s.files[continuing?1:0],msd=key==='msd',com=s.com?'yes':'no';
+    return [
+        'compute '+id+' all '+key+(msd?' com '+com+' average no':''),
+        'variable '+ref+' equal $(step:%.0f)',
+        'variable '+lag+' equal (step-v_'+ref+')*dt',
+        'fix '+id+'Report all ave/time '+s.every+' 1 '+s.every+' v_'+ref+' v_'+lag+' '+
+            [1,2,3,4].map(i=>'c_'+id+'['+i+']').join(' ')+' file '+file+' mode scalar format " %.16g"'+
+            ' title1 "# MatHPC Workbench '+key.toUpperCase()+' | all atoms | units '+c.units+
+            (msd?' | COM removal '+com:' | raw, unnormalized; no integral')+'"'+
+            ' title2 "# '+s.columnNames.join(' ')+'"'
+    ];
+}
 function outputPlan(c,md,plan,warn){
     const thermo=count('thermo',c.thermo);
     const dump=md?count('dump',c.dump,0):0,restart=md?count('restart',c.restart,0):0;
@@ -496,6 +563,8 @@ function outputPlan(c,md,plan,warn){
             'xs/ys/zs are dimensionless fractions; box vectors, velocities and forces retain '+c.units+' units. Use each frame’s origin, cell and image flags when reconstructing coordinates.');
     }
     if(md&&enabled(c,'rdfEnabled'))output.rdf=rdfPlan(c,plan,restart,warn);
+    if(md&&enabled(c,'msdEnabled'))output.msd=motionPlan('msd',c,restart,warn);
+    if(md&&enabled(c,'vacfEnabled'))output.vacf=motionPlan('vacf',c,restart,warn);
     return output;
 }
 
@@ -540,6 +609,7 @@ function mdBlock(c,plan,create,continuing,output){
         lines.push(['compute wbRDF all rdf',bins,...types].join(' '),
             ['fix wbAverage all ave/time',every,repeat,frequency,'c_wbRDF[*] file',files[continuing?1:0],'mode vector'].join(' '));
     }
+    for(const key of ['msd','vacf'])if(output[key])lines.push(...motionCommands(key,output[key],c,continuing));
     if(dump){
         lines.push(['dump traj all custom',dump,dumpFiles[continuing?1:0],...dumpColumns].join(' '),
             'dump_modify traj sort id'+(output.dumpFrameUnits?' pbc yes units yes format float %.16g':''));

@@ -450,7 +450,7 @@ function snapshotLines(text){
     return lines;
 }
 
-export function inputSnapshotDiff(before,after){
+export function inputSnapshotDiff(before,after,{withContext=false}={}){
     const left=snapshotLines(before);
     if(!left)return null;
     const right=snapshotLines(after);
@@ -458,10 +458,10 @@ export function inputSnapshotDiff(before,after){
     let first=0,a=left.length,b=right.length;
     while(first<a&&first<b&&left[first]===right[first])first++;
     while(first<a&&first<b&&left[a-1]===right[b-1]){a--;b--;}
-    const rows=[];
+    const rows=[],gaps=withContext?[]:null;
     let removed=0;
-    const minus=i=>{rows.push({change:'remove',line:i+1,text:left[i]});removed++;};
-    const plus=j=>rows.push({change:'add',line:j+1,text:right[j]});
+    const minus=(i,j)=>{rows.push({change:'remove',line:i+1,text:left[i]});gaps?.push(j);removed++;};
+    const plus=(j,i)=>{rows.push({change:'add',line:j+1,text:right[j]});gaps?.push(i);};
     const m=a-first,n=b-first;
     // Match by longest common subsequence. Intern strings so matching 1M
     // candidate pairs never repeatedly compares long coordinate records.
@@ -482,24 +482,46 @@ export function inputSnapshotDiff(before,after){
         while(i<a&&j<b){
             const k=(i-first)*width+(j-first);
             if(x[i-first]===y[j-first]){i++;j++;}
-            else if(table[k+width]>=table[k+1])minus(i++);
-            else plus(j++);
+            else if(table[k+width]>=table[k+1])minus(i++,j);
+            else plus(j++,i);
         }
     }else if(coarse){
         // Large changes: align by position between the common ends. This is
         // linear and lossless, but an insertion can inflate the change count.
         while(i<a&&j<b){
-            if(left[i]!==right[j]){minus(i);plus(j);}
+            if(left[i]!==right[j]){minus(i,j);plus(j,i);}
             i++;j++;
         }
     }
-    while(i<a)minus(i++);
-    while(j<b)plus(j++);
-    return {rows,removed,added:rows.length-removed,coarse};
+    while(i<a)minus(i++,j);
+    while(j<b)plus(j++,i);
+    const result={rows,removed,added:rows.length-removed,coarse};
+    if(withContext)result.context={left,right,gaps};
+    return result;
+}
+
+export function inputSnapshotContext(result,index){
+    const row=result?.rows?.[index],source=result?.context;
+    if(!Number.isInteger(index)||!row||!source)return null;
+    const build=(lines,selected,gap)=>{
+        // The missing side has a boundary, not a fabricated matching row.
+        const at=selected===null?gap:selected-1;
+        const start=Math.max(0,at-2),end=Math.min(lines.length,at+(selected===null?2:3));
+        return {gap,total:lines.length,rows:lines.slice(start,end).map((text,i)=>{
+            const line=start+i+1;
+            return {line,text,selected:line===selected};
+        })};
+    };
+    const gap=source.gaps[index],removed=row.change==='remove';
+    return {
+        left:build(source.left,removed?row.line:null,removed?null:gap),
+        right:build(source.right,removed?null:row.line,removed?gap:null)
+    };
 }
 
 const snapshotKinds=['all','changed','added','removed','same'];
 const snapshotQueryLimit=128;
+let snapshotPanelSerial=0;
 export function inputSnapshotFilter(report,kind){
     return snapshotKinds.includes(kind)&&kind!=='all'?report.filter(entry=>entry.kind===kind):report;
 }
@@ -527,6 +549,7 @@ export function mountInputSnapshot({parent,engine,signal,english}){
     panel.dataset.rdtVerbatim='';panel.dataset.engine=engineKey(engine);
     bases.setAttribute('role','group');bases.append(...slots);
     const pin=make('button','pin','plain'),compare=make('button','compare','plain'),clear=make('button','clear','plain');
+    const compareAB=make('button','compare-ab','plain'),direction=make('p','diff-direction','ig-snapshot-note ig-diff-direction');
     const status=make('div','snapshot-status','ig-snapshot-note'),files=make('select','diff-file');
     const filter=make('select','diff-filter'),selectors=make('div','','ig-snapshot-pickers');
     const summary=make('div','diff-summary','ig-snapshot-note'),diff=make('div','diff','ig-diff');
@@ -536,21 +559,98 @@ export function mountInputSnapshot({parent,engine,signal,english}){
     const backMatch=make('button','diff-match-prev','plain'),nextMatch=make('button','diff-match-next','plain');
     const resetMatch=make('button','diff-match-clear','plain'),findInfo=make('div','diff-match-status','ig-snapshot-note');
     const finderBar=make('div','','ig-snapshot-bar');
+    const context=make('section','diff-context','ig-context'),contextBar=make('div','','ig-snapshot-bar');
+    const closeContext=make('button','diff-context-close','plain'),contextTitle=make('h4'),columns=make('div','','ig-context-columns');
+    context.id='ig-diff-context-'+(++snapshotPanelSerial);
+    contextTitle.id=context.id+'-title';contextTitle.tabIndex=-1;
+    context.setAttribute('aria-labelledby',contextTitle.id);context.setAttribute('role','region');
+    contextBar.append(contextTitle,closeContext);context.append(contextBar,columns);
     find.type='search';find.maxLength=snapshotQueryLimit;find.autocomplete='off';find.spellcheck=false;
     for(const n of [status,summary,findInfo])n.setAttribute('role','status');
     diff.tabIndex=0;diff.setAttribute('role','region');
     finderBar.append(backMatch,nextMatch,resetMatch);search.append(find,finderBar,findInfo);
-    selectors.append(filter,files);bar.append(pin,compare,clear);pages.append(prev,pageInfo,next);
-    panel.append(bases,bar,status,selectors,summary,search,diff,pages);
+    selectors.append(filter,files);bar.append(pin,compare,compareAB,clear);pages.append(prev,pageInfo,next);
+    panel.append(bases,bar,direction,status,selectors,summary,search,diff,context,pages);
     const pageSize=60;
     // At rest: at most two complete baselines and one current generated preview
     // (3 × 16 files / 2 million UTF-16 units). Only one file has derived rows.
-    const baselines=[null,null],preferred=['',''];
-    let slot=0,current,error='invalid',report,entry,active,page=0,closed=false,kind='all';
+    const baselines=[null,null],preferred=['','',''];
+    let slot=0,current,error='invalid',report,entry,active,page=0,closed=false,kind='all',pair=false;
+    let contextRow=-1,contextTab=-1;
     let matches=[],match=-1,localeCheck,localeTimer;
     const slotName=()=>panels[slot];
     const baseline=()=>baselines[slot];
     const label=(zh,en)=>tr(zh,en)+' '+slotName();
+    const preference=()=>pair?2:slot;
+    const sides=()=>pair?[baselines[0],baselines[1]]:[baseline(),current];
+    const sideLabels=()=>pair?[tr('快照 A','Snapshot A'),tr('快照 B','Snapshot B')]:
+        [label('基准','Baseline'),tr('当前预览','Current preview')];
+    const pieces=text=>{
+        const eol=/\r\n?$|\n$/.exec(text)?.[0]||'';
+        return [text.slice(0,text.length-eol.length),
+            eol==='\r\n'?'CRLF':eol==='\n'?'LF':eol==='\r'?'CR':tr('无换行','No newline')];
+    };
+    const contextButton=i=>diff.querySelector('[data-context-index="'+i+'"]');
+    function renderContext(){
+        const result=inputSnapshotContext(active,contextRow);
+        columns.replaceChildren();context.hidden=!result;
+        if(!result)return;
+        contextTitle.textContent=tr('差异行上下文','Changed-line context');
+        closeContext.textContent=tr('关闭上下文','Close context');
+        const names=sideLabels();
+        for(const [i,side] of [result.left,result.right].entries()){
+            const group=make('div','','ig-context-side'),title=make('h5');
+            group.dataset.side=i?'right':'left';title.textContent=names[i];group.append(title);
+            if(side.gap!==null){
+                const note=make('p','','ig-context-gap');
+                note.textContent=side.total===0?tr('此侧没有文本行。','No lines on this side.'):
+                    side.gap<side.total?tr('第 '+(side.gap+1)+' 行之前的间隙；此侧没有对应变更行。',
+                        'Gap before line '+(side.gap+1)+'; no changed line on this side.'):
+                        tr('第 '+side.total+' 行之后的间隙；此侧没有对应变更行。',
+                            'Gap after line '+side.total+'; no changed line on this side.');
+                group.append(note);
+            }
+            for(const {line,text,selected} of side.rows){
+                const item=make('div','','ig-context-line'),num=make('span'),body=make('code'),mark=make('span');
+                item.dataset.line=String(line);
+                if(selected){item.dataset.selected='true';num.setAttribute('aria-label',tr('变更行 ','Changed line ')+line);}
+                const [bodyText,eol]=pieces(text);
+                num.textContent=line;
+                const cut=bodyText.length>768;
+                // These are only contextual excerpts; keep the original diff,
+                // line endings and line numbers exact, and label any clipping.
+                const end=cut&&/[\uD800-\uDBFF]/.test(bodyText[767])?767:768;
+                body.textContent=cut?bodyText.slice(0,end)+tr(' …（截断）',' … (truncated)'):bodyText;
+                mark.textContent=eol;item.append(num,body,mark);group.append(item);
+            }
+            columns.append(group);
+        }
+    }
+    function chooseContext(index){
+        if(contextRow===index){hideContext();return;}
+        const prevButton=contextButton(contextRow);
+        prevButton?.setAttribute('aria-expanded','false');
+        if(prevButton)prevButton.textContent=tr('查看上下文','View context');
+        contextRow=contextTab=index;
+        const button=contextButton(index);
+        button?.setAttribute('aria-expanded','true');
+        if(button)button.textContent=tr('隐藏上下文','Hide context');
+        renderContext();contextTitle.focus();
+    }
+    function hideContext(){
+        const button=contextButton(contextRow);
+        button?.setAttribute('aria-expanded','false');
+        if(button)button.textContent=tr('查看上下文','View context');
+        contextRow=-1;renderContext();(button??diff).focus();
+    }
+    function moveContextTab(index){
+        const old=contextButton(contextTab);
+        if(old)old.tabIndex=-1;
+        contextTab=index;
+        const button=contextButton(index);
+        if(button)button.tabIndex=0;
+        return button;
+    }
 
     function setPageFocus(previous){
         // Chromium blurs a button when it becomes disabled. Transfer focus
@@ -560,8 +660,11 @@ export function mountInputSnapshot({parent,engine,signal,english}){
     }
     function showRows({keepScroll=false,reveal=false}={}){
         const x=diff.scrollLeft,y=diff.scrollTop,focus=doc.activeElement;
+        const focusedIndex=focus?.dataset.contextIndex===undefined?-1:Number(focus.dataset.contextIndex);
         diff.replaceChildren();
         const rows=active?.rows||[],start=page*pageSize,end=Math.min(start+pageSize,rows.length);
+        if(contextRow<start||contextRow>=end)contextRow=-1;
+        if(contextTab<start||contextTab>=end)contextTab=start;
         diff.hidden=!rows.length;pages.hidden=rows.length<=pageSize;
         prev.disabled=page===0;next.disabled=end>=rows.length;
         pageInfo.textContent=pages.hidden?'':(start+1)+'–'+end+' / '+rows.length;
@@ -572,8 +675,7 @@ export function mountInputSnapshot({parent,engine,signal,english}){
             const row=make('div','','ig-diff-row'),num=make('span'),body=make('code'),mark=make('span');
             row.dataset.change=change;
             num.textContent=(change==='remove'?'− ':'+ ')+line;
-            const eol=/\r\n?$|\n$/.exec(text)?.[0]||'';
-            const content=text.slice(0,text.length-eol.length);
+            const [content,eol]=pieces(text);
             const hit=i===matches[match]?content.indexOf(find.value):-1;
             if(hit>=0){
                 const highlight=make('mark');
@@ -581,9 +683,21 @@ export function mountInputSnapshot({parent,engine,signal,english}){
                 body.append(doc.createTextNode(content.slice(0,hit)),highlight,doc.createTextNode(content.slice(hit+find.value.length)));
                 row.dataset.match='true';target=row;
             }else body.textContent=content;
-            mark.textContent=eol==='\r\n'?'CRLF':eol==='\n'?'LF':eol==='\r'?'CR':tr('无换行','No newline');
-            row.append(num,body,mark);diff.append(row);
+            mark.textContent=eol;
+            const button=make('button','diff-context-toggle','ig-context-toggle');
+            button.dataset.contextIndex=String(i);button.tabIndex=i===contextTab?0:-1;
+            button.textContent=i===contextRow?tr('隐藏上下文','Hide context'):tr('查看上下文','View context');
+            button.setAttribute('aria-controls',context.id);
+            button.setAttribute('aria-expanded',String(i===contextRow));
+            button.setAttribute('aria-label',tr('查看上下文：','Context for ')+
+                sideLabels()[change==='remove'?0:1]+tr('，第 '+line+' 行',', line '+line));
+            button.onfocus=()=>moveContextTab(i);
+            button.onclick=()=>chooseContext(i);
+            row.append(num,body,mark,button);diff.append(row);
         }
+        renderContext();
+        if(focusedIndex!==-1&&!diff.hidden)(contextButton(focusedIndex)??contextButton(contextTab))?.focus({preventScroll:true});
+        if(context.hidden&&context.contains(focus)&&!diff.hidden)diff.focus({preventScroll:true});
         diff.scrollTop=keepScroll?y:0;diff.scrollLeft=keepScroll?x:0;
         if(reveal&&target){
             const offset=target.getBoundingClientRect().top-diff.getBoundingClientRect().top;
@@ -620,7 +734,7 @@ export function mountInputSnapshot({parent,engine,signal,english}){
         files.hidden=!entries.length;
         if(!display||!entries.length)return '';
         const accepts=name=>entries.some(item=>item.name===name);
-        return files.value=accepts(preserve)?preserve:accepts(preferred[slot])?preferred[slot]:
+        return files.value=accepts(preserve)?preserve:accepts(preferred[preference()])?preferred[preference()]:
             (entries.find(item=>item.kind!=='same')||entries[0]).name;
     }
     function kindLabel(key){
@@ -637,8 +751,9 @@ export function mountInputSnapshot({parent,engine,signal,english}){
             const limit=tr('文件超过 40,000 行或单行超过 65,536 字符，未展开或搜索行差异。',
                 'Line details and search unavailable: more than 40,000 lines or 65,536 characters on one line.');
             summary.textContent=!active?limit:!active.rows.length?tr('空文件。','Empty file.'):
-                tr('− 基准行：'+active.removed+'　+ 当前行：'+active.added,
-                   '− Baseline: '+active.removed+'　+ Current: '+active.added)+
+                (pair?tr('− 快照 A：','− Snapshot A: ')+active.removed+tr('　+ 快照 B：','　+ Snapshot B: ')+active.added:
+                    tr('− 基准行：'+active.removed+'　+ 当前行：'+active.added,
+                       '− Baseline: '+active.removed+'　+ Current: '+active.added))+
                 (active.coarse?tr(' · 大段变动按位置对齐，插入或删除可能使更多行显示为变动。',
                     ' · Large edit: positional alignment may count shifted lines as changes.'):'');
         }
@@ -646,17 +761,24 @@ export function mountInputSnapshot({parent,engine,signal,english}){
     }
     function loadFile(name,keepQuery=false){
         entry=name?report?.find(item=>item.name===name):undefined;
-        active=entry&&entry.kind!=='same'?inputSnapshotDiff(baseline().get(name)??'',current.get(name)??''):null;
-        page=0;
+        const [left,right]=sides();
+        active=entry&&entry.kind!=='same'?inputSnapshotDiff(left.get(name)??'',right.get(name)??'',{withContext:true}):null;
+        page=0;contextRow=contextTab=-1;
         if(!keepQuery)clearQuery();
         describeFile();
         if(keepQuery)updateMatches();else{updateMatches(false);showRows();}
     }
+    function syncButtons(){
+        pin.disabled=!!baseline()||!current;
+        compare.disabled=!baseline()||!current;
+        compareAB.disabled=!baselines.every(Boolean);
+        clear.disabled=!baseline();
+    }
     function render({translation=false,restoreFile=''}={}){
         const last=entry?.name,changed=report?.filter(item=>item.kind!=='same')??[];
-        const state=error==='over-limit'?error:!current?(baselines.some(Boolean)?'stale':'invalid'):
-            !baseline()?'ready':!report?'pinned':changed.length?'changed':'same';
-        panel.dataset.state=state;panel.dataset.slot=slotName();
+        const state=pair?(changed.length?'changed':'same'):error==='over-limit'?error:
+            !current?(baselines.some(Boolean)?'stale':'invalid'):!baseline()?'ready':!report?'pinned':changed.length?'changed':'same';
+        panel.dataset.state=state;panel.dataset.slot=slotName();panel.dataset.comparison=pair?'a-b':'current';
         panel.setAttribute('aria-label',tr('生成预览快照','Generated preview snapshot'));
         bases.setAttribute('aria-label',tr('选择对比基准','Choose a baseline'));
         slots.forEach((button,i)=>{
@@ -668,10 +790,13 @@ export function mountInputSnapshot({parent,engine,signal,english}){
         pin.setAttribute('aria-label',label('固定快照','Pin snapshot'));
         compare.textContent=tr('比较差异','Compare');
         compare.setAttribute('aria-label',label('与基准比较','Compare with baseline'));
+        compareAB.textContent=tr('比较 A → B','Compare A → B');
+        compareAB.setAttribute('aria-pressed',String(pair));
+        direction.hidden=!pair;
+        direction.textContent=tr('快照 A（旧）→ 快照 B（新）；不含当前预览。','Snapshot A (old) → Snapshot B (new); excludes the current preview.');
         clear.textContent=tr('清除快照','Clear snapshot');
         clear.setAttribute('aria-label',label('清除快照','Clear snapshot'));
-        pin.disabled=!!baseline()||!current;
-        compare.disabled=!baseline()||!current;clear.disabled=!baseline();
+        syncButtons();
         filter.setAttribute('aria-label',tr('按文件变化类型筛选','Filter files by change type'));
         for(const [i,key] of snapshotKinds.entries()){
             const option=filter.options[i]??make('option');
@@ -680,7 +805,8 @@ export function mountInputSnapshot({parent,engine,signal,english}){
         }
         filter.value=kind;
         files.setAttribute('aria-label',tr('选择对比文件','Choose a file to compare'));
-        diff.setAttribute('aria-label',tr('基准和当前文件的行差异','Line changes from baseline to current'));
+        diff.setAttribute('aria-label',pair?tr('快照 A 到快照 B 的行差异','Line changes from snapshot A to B'):
+            tr('基准和当前文件的行差异','Line changes from baseline to current'));
         prev.textContent=tr('上一页','Previous');next.textContent=tr('下一页','Next');
         find.placeholder=tr('查找差异行（区分大小写）','Find changed lines (case-sensitive)');
         find.setAttribute('aria-label',find.placeholder);
@@ -709,8 +835,8 @@ export function mountInputSnapshot({parent,engine,signal,english}){
         discardLocale();
         // Some hosts regenerate even though only label language was changed.
         // Hide rows during validation; restore only after exact file equality.
-        if(report&&current){
-            localeCheck={current,file:entry?.name,page,query:find.value,match,top:diff.scrollTop,left:diff.scrollLeft};
+        if(!pair&&report&&current){
+            localeCheck={current,file:entry?.name,page,query:find.value,match,contextRow,contextTab,top:diff.scrollTop,left:diff.scrollLeft};
             localeTimer=win.setTimeout(discardLocale,400);
         }
         render({translation:true});
@@ -718,6 +844,9 @@ export function mountInputSnapshot({parent,engine,signal,english}){
     function update(list){
         if(closed)return;
         ({files:current,error}=captureInputSnapshot(list,engine));
+        // The two frozen operands are unaffected by host edits, invalid
+        // previews and language-driven transient regeneration.
+        if(pair){syncButtons();return;}
         const replay=localeCheck;
         if(current||error==='over-limit')discardLocale();
         const same=replay&&current&&baseline()&&current.size===replay.current.size&&
@@ -728,12 +857,13 @@ export function mountInputSnapshot({parent,engine,signal,english}){
             find.value=replay.query;updateMatches(false);
             match=replay.match<matches.length?replay.match:match;
             page=Math.min(replay.page,Math.max(0,Math.ceil(active.rows.length/pageSize)-1));
+            ({contextRow,contextTab}=replay);
             showMatchStatus();showRows();diff.scrollTop=replay.top;diff.scrollLeft=replay.left;
         }
     }
     slots.forEach((button,i)=>{button.onclick=()=>{
-        if(closed||slot===i)return;
-        discardLocale();slot=i;kind='all';report=null;render();
+        if(closed||(slot===i&&!pair))return;
+        discardLocale();slot=i;pair=false;kind='all';report=null;render();
     };});
     pin.onclick=()=>{
         if(closed||!current||baseline())return;
@@ -741,13 +871,31 @@ export function mountInputSnapshot({parent,engine,signal,english}){
     };
     compare.onclick=()=>{
         if(closed||!current||!baseline())return;
-        discardLocale();report=inputSnapshotFiles(baseline(),current);render();
+        discardLocale();if(pair)kind='all';
+        pair=false;report=inputSnapshotFiles(baseline(),current);render();
+    };
+    compareAB.onclick=()=>{
+        if(closed||!baselines.every(Boolean)||pair)return;
+        discardLocale();pair=true;kind='all';report=inputSnapshotFiles(...baselines);render();
     };
     clear.onclick=()=>{
-        discardLocale();baselines[slot]=null;preferred[slot]='';kind='all';report=null;render();
+        discardLocale();baselines[slot]=null;preferred[slot]=preferred[2]='';pair=false;kind='all';report=null;render();
         if(current)pin.focus();else slots[slot].focus();
     };
-    files.onchange=()=>{discardLocale();preferred[slot]=files.value;loadFile(files.value,true);};
+    closeContext.onclick=hideContext;
+    context.onkeydown=event=>{
+        if(event.key==='Escape'){event.preventDefault();event.stopPropagation();hideContext();}
+    };
+    diff.onkeydown=event=>{
+        const index=Number(event.target?.dataset.contextIndex);
+        if(!Number.isInteger(index))return;
+        const start=page*pageSize,end=Math.min(start+pageSize,active.rows.length);
+        const dest={ArrowDown:index+1,ArrowUp:index-1,Home:start,End:end-1}[event.key];
+        if(dest===undefined)return;
+        event.preventDefault();event.stopPropagation();
+        moveContextTab(Math.max(start,Math.min(end-1,dest)))?.focus();
+    };
+    files.onchange=()=>{discardLocale();preferred[preference()]=files.value;loadFile(files.value,true);};
     filter.onchange=()=>{discardLocale();kind=filter.value;loadFile(listFiles(entry?.name),true);};
     find.oninput=()=>{discardLocale();updateMatches();};
     find.onkeydown=event=>{
@@ -767,7 +915,7 @@ export function mountInputSnapshot({parent,engine,signal,english}){
         if(closed)return;
         closed=true;discardLocale();
         baselines.fill(null);current=report=entry=active=null;clearQuery();
-        files.replaceChildren();diff.replaceChildren();panel.remove();
+        files.replaceChildren();diff.replaceChildren();columns.replaceChildren();panel.remove();
         win.removeEventListener('rdt-language-change',changeLanguage,true);
         signal?.removeEventListener('abort',dispose);
     }

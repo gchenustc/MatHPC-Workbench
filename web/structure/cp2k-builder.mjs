@@ -65,6 +65,10 @@ const tuningDefaults={
   mixingMethod:'BROYDEN_MIXING',pulayAlpha:0,pulayBeta:1,pulayHistory:4,
   thermostatType:'CSVR',noseLength:3,noseMts:2,noseTime:1000
 };
+const realSpaceDefaults={
+  moCubes:false,moHomo:1,moLumo:1,moAddedMos:'',moStrideX:2,moStrideY:2,moStrideZ:2,
+  elfCube:false,elfStrideX:2,elfStrideY:2,elfStrideZ:2,elfDensityCutoff:1e-10
+};
 const choices={
   dispersionModel:['DFTD3(BJ)','DFTD3'],
   otMinimizer:['CG','DIIS'],otLineSearch:['','2PNT','3PNT','GOLD'],
@@ -107,7 +111,7 @@ function restoreTuning(options,source) {
 export function defaultCp2kOptions(frame,project='structure',previous) {
   const known=frame.cell && (!frame.pbcKnown || frame.pbcKnown.every(Boolean));
   const periodic=known ? axisKeys.filter((_,i)=>frame.pbc?.[i]).join('') || 'NONE' : frame.cell ? '' : 'NONE';
-  const options={...tuningDefaults,project:(previous?.project || project).replace(/[^\w.-]/g,'_').replace(/^[^a-z\d]+/i,'').slice(0,56) || 'structure',
+  const options={...tuningDefaults,...realSpaceDefaults,project:(previous?.project || project).replace(/[^\w.-]/g,'_').replace(/^[^a-z\d]+/i,'').slice(0,56) || 'structure',
     run:'ENERGY_FORCE',print:'MEDIUM',periodic,box:suggestedCp2kBox(frame),functional:'PBE',
     solver:'diagonalization',cutoff:350,relativeCutoff:50,epsScf:1e-6,maxScf:100,charge:0,multiplicity:1,
     kpoints:[1,1,1],basisFile:'BASIS_MOLOPT',potentialFile:'GTH_POTENTIALS',overrides:Object.create(null),
@@ -130,6 +134,20 @@ export function defaultCp2kOptions(frame,project='structure',previous) {
     print:['SILENT','LOW','MEDIUM','HIGH','DEBUG'],functional:functionals,optimizer:['BFGS','LBFGS','CG'],cellConstraint:cellConstraints};
   for (const [key,value] of Object.entries(values)) if (allowed[key].includes(value?.toUpperCase())) options[key]=value.toUpperCase();
   restoreTuning(options,previous.tuning);
+  if (previous.realSpaceCubes) {
+    const {mo,elf,reviewMo,reviewElf}=previous.realSpaceCubes;
+    if (mo) {
+      options.moCubes=true;options.moHomo=mo.nHomo;options.moLumo=mo.nLumo;
+      options.moAddedMos=mo.added;
+      axisKeys.forEach((axis,index)=>{options['moStride'+axis]=mo.strides[index];});
+    }
+    if (elf) {
+      options.elfCube=true;options.elfDensityCutoff=elf.densityCutoff;
+      axisKeys.forEach((axis,index)=>{options['elfStride'+axis]=elf.strides[index];});
+    }
+    options.reviewMoCubes=Boolean(reviewMo);
+    options.reviewElfCube=Boolean(reviewElf);
+  }
   for (const key of ['reviewDispersion','reviewOptimization','reviewVibration']) options[key]=previous[key]===true;
   if (typeof previous.vibrationIr==='boolean') options.vibrationIr=previous.vibrationIr;
   if (previous.dispersionModel!=null) {
@@ -366,6 +384,17 @@ const messages={
     'NOSE here requires a new NVT bath. Disable thermostat-state inheritance and MD continuation, or review the complete chain in the project editor.'],
   noseTime:['NOSE 的 TIMECON 不大于 MD 步长，请检查热浴耦合和积分稳定性。',
     'NOSE TIMECON is no longer than one MD step. Check bath coupling and integration stability.'],
+  reviewMoCubes:['未导入原文件的 MO_CUBES 设置。此表单无法无损表示它；请在 CP2K 项目编辑器中核对原文件。',
+    'Original MO_CUBES settings were not imported. This form cannot represent them without loss; review the original in the CP2K project editor.'],
+  reviewElfCube:['未导入原文件的 ELF_CUBE 设置。此表单无法无损表示它；请在 CP2K 项目编辑器中核对原文件。',
+    'Original ELF_CUBE settings were not imported. This form cannot represent them without loss; review the original in the CP2K project editor.'],
+  realSpaceScope:['实空间 CUBE 预设仅用于 Quickstep/GPW 的 Γ 点单点，不使用展宽。请关闭对应输出或调整 k 点和占据。',
+    'Real-space CUBE presets use a Γ-point Quickstep/GPW single point without smearing. Turn off the output or adjust the k mesh and occupations.'],
+  moSolver:['前线轨道 CUBE 预设需要对角化；可更改求解器或关闭此项。',
+    'The frontier orbital CUBE preset requires diagonalization. Change solver or turn off this output.'],
+  moCounts:['HOMO 和 LUMO 数量不能同时为 0。','HOMO and LUMO counts cannot both be zero.'],
+  moAddedMos:['非零 ADDED_MOS 至少要覆盖所请求的 LUMO 数。留空让 9.1 在 SCF 后求取空轨道。',
+    'Nonzero ADDED_MOS must be at least the requested LUMO count. Leave it blank for the CP2K 9.1 post-SCF virtual-orbital solve.'],
   badSelection:['请检查所选的 CP2K 9.1 参数。','Check the selected CP2K 9.1 option.']
 };
 export function cp2kTuningEnglish(text) {
@@ -380,7 +409,7 @@ function selected(o,key) {
   return value;
 }
 function tuningNumber(o,key,name,min,max,integer=false) {
-  const value=o[key]===undefined ? tuningDefaults[key] : o[key];
+  const value=o[key]===undefined ? tuningDefaults[key] ?? realSpaceDefaults[key] : o[key];
   if ((typeof value!=='number' && !(typeof value==='string' &&
       /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[Ee][-+]?\d+)?$/.test(value.trim()))) ||
       !Number.isFinite(+value) || +value<min || +value>max || integer && !Number.isSafeInteger(+value))
@@ -389,6 +418,29 @@ function tuningNumber(o,key,name,min,max,integer=false) {
   return +value;
 }
 const hasValue=value=>value!=='' && value!==undefined;
+export const cp2kCanSetRealSpaceCubes=run=>['ENERGY','ENERGY_FORCE'].includes(run);
+
+function realSpaceCubes(o,hasKMesh) {
+  // Retain dormant draft values in other tasks, but never serialize them.
+  if (!cp2kCanSetRealSpaceCubes(o.run) || !o.moCubes && !o.elfCube) return {};
+  if (hasKMesh || o.smearing) tuningError(o.moCubes ? 'moCubes' : 'elfCube',messages.realSpaceScope);
+  const stride=prefix=>axisKeys.map(axis=>tuningNumber(o,prefix+'Stride'+axis,'STRIDE '+axis,1,64,true));
+  const result={};
+  if (o.moCubes) {
+    if (o.solver!=='diagonalization') tuningError('moCubes',messages.moSolver);
+    const nHomo=tuningNumber(o,'moHomo','NHOMO',0,200,true);
+    const nLumo=tuningNumber(o,'moLumo','NLUMO',0,200,true);
+    if (!nHomo && !nLumo) tuningError('moHomo',messages.moCounts);
+    const added=hasValue(o.moAddedMos) ? tuningNumber(o,'moAddedMos','ADDED_MOS',0,10000,true) : undefined;
+    if (added>0 && added<nLumo) tuningError('moAddedMos',messages.moAddedMos);
+    result.mo={nHomo,nLumo,added,strides:stride('mo')};
+  }
+  if (o.elfCube) result.elf={
+    strides:stride('elf'),densityCutoff:tuningNumber(o,'elfDensityCutoff','DENSITY_CUTOFF',0,1)
+  };
+  return result;
+}
+
 function gridAndPrecision(o) {
   const grid=[],qs=[];
   if (hasValue(o.ngrids)) grid.push('NGRIDS '+tuningNumber(o,'ngrids','NGRIDS',1,16,true));
@@ -461,6 +513,8 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   if (o.reviewDispersion) warnings.push(messages.dispersionReview[0]);
   if (o.reviewOptimization) warnings.push(messages.optimizerReview[0]);
   if (o.reviewVibration) warnings.push(messages.vibrationReview[0]);
+  if (o.reviewMoCubes) warnings.push(messages.reviewMoCubes[0]);
+  if (o.reviewElfCube) warnings.push(messages.reviewElfCube[0]);
   const original=o.sourceRun===o.run ? o.sourceOutputs : undefined;
   const mainForce=original ? o.mainForce ?? o.printForce : o.printForce;
   const mainStress=original ? o.mainStress ?? o.printStress : o.printStress;
@@ -481,6 +535,7 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   if (hybrid && (!['ENERGY','ENERGY_FORCE'].includes(o.run) || km || o.band || o.smearing || !['NONE','XYZ'].includes(o.periodic)))
     throw Error('CP2K 9.1 的杂化预设用于 Γ 点分子或三维周期单点，需关闭展宽和能带路径。');
   if (k.length!==3 || k.some((n,i)=>n>1 && !o.periodic.includes(axisKeys[i]))) throw Error('非周期方向的 k 点数要设为 1。');
+  const cubes=realSpaceCubes(o,km);
   if (km && o.solver==='ot') throw Error('此版本的 k 点预设需要使用对角化。');
   if (km && o.pdos) throw Error('此处的 9.1 PDOS 预设使用 Γ 点，请关闭 PDOS 或将 k 点设为 1 × 1 × 1。');
   if (![o.basisFile,o.potentialFile,...(admm ? [o.auxBasisFile] : [])].every(s=>typeof s==='string' && s.trim() && !/["\x00-\x1f]/.test(s)))
@@ -545,6 +600,7 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
     scf.push('ADDED_MOS '+number(o.addedMos,'额外轨道数',1,100000,true),...section('SMEAR ON',[
       'METHOD FERMI_DIRAC','ELECTRONIC_TEMPERATURE [K] '+number(o.electronicTemperature,'电子展宽温度',.01,1000000)]));
   }
+  if (cubes.mo?.added!==undefined) scf.push('ADDED_MOS '+cubes.mo.added);
   scf.push(...solverSections(o,warnings));
   const {grid,qs}=gridAndPrecision(o);
   const poisson=o.poisson && o.poisson!=='AUTO' ? o.poisson :
@@ -598,6 +654,10 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
       if (enabled) printDFT.push(...section(name+' ON',['STRIDE '+[stride,stride,stride].join(' ')]));
     }
   }
+  if (cubes.mo) printDFT.push(...section('MO_CUBES ON',[
+    'NHOMO '+cubes.mo.nHomo,'NLUMO '+cubes.mo.nLumo,'STRIDE '+cubes.mo.strides.join(' '),'WRITE_CUBE TRUE']));
+  if (cubes.elf) printDFT.push(...section('ELF_CUBE ON',[
+    'STRIDE '+cubes.elf.strides.join(' '),'DENSITY_CUTOFF '+cubes.elf.densityCutoff]));
   if (o.band) {
     if (!['ENERGY','ENERGY_FORCE'].includes(o.run) || o.solver==='ot' || o.periodic==='NONE')
       throw Error('能带路径需要有周期边界的对角化单点计算。');
@@ -703,7 +763,7 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   if (o.run==='ENERGY' && o.printForce) warnings.push('静态力需要选择单点能量与力（ENERGY_FORCE）。');
   if (motion.length) result.push('',...section('MOTION',motion));
   return {text:result.join('\n')+'\n',frame:geometry,kinds:appliedKinds,warnings:[...new Set(warnings)],solver:poisson,
-    outputSchedule,mainForce,mainStress,restartReview,fragments:[
+    outputSchedule,realSpaceCubes:cubes,mainForce,mainStress,restartReview,fragments:[
       {name:'method.inc',lines:dft,indent:4},{name:'structure.inc',lines:geometryLines,indent:4},
       ...(constraints.length ? [{name:'constraints.inc',lines:constraints,indent:4}] : [])
     ],

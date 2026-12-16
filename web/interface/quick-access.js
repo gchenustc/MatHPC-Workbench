@@ -68,6 +68,12 @@
             append('layers','按入口和使用条件筛选','Filter by route and access','在功能页按真实入口和现有条件筛选',
                 'Filter Features by actual route and access requirements','入口 条件 route access availability filters',
                 ()=>window.rdtDesk.openFeatureCatalog('filters'),here);
+            append('compare','功能并排对照','Compare feature entries','在功能页勾选并比较 2–3 项，不打开文件',
+                'Compare 2–3 features without opening files','比较 对照 工具区别 parallel comparison compare features',
+                ()=>window.rdtDesk.openFeatureCatalog('catalog-compare'),here);
+            append('sliders','命名筛选视图','Named filter views','打开本地筛选视图，可命名保存和应用',
+                'Open local filter views to save and apply named filters','预设 筛选视图 保存 named views saved filters presets',
+                ()=>window.rdtDesk.openFeatureCatalog('catalog-views'),here);
         }
         const selectors=[
             ['#filter,.local-controls input[type=search]','filter','筛选当前目录','Filter folder','定位到文件搜索框','Focus file search','filter search 筛选 名称'],

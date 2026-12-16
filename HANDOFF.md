@@ -7,6 +7,11 @@
 - **发布前后。** 明确 push 后才准备正式版本号、双语 CHANGELOG、必要的中英文手册/README、发布标签及发行包；清理或排除不应推送的文件。从同一提交构建、回归并核对本机和云端。发布后核实远端分支、标签、提交号、关键文件以及实际可下载附件与校验值。已发布标签不重写，除非用户明确要求。
 - **In English.** Routine work ends with a verified local commit and a safe Windows desktop update, not a public release. When the owner explicitly asks to push, release the accumulated changes since the last public tag from `lammps-work` directly to GitHub. Use the requested version or choose one based on the accumulated scope, update the bilingual release metadata, and verify the remote refs, key files and downloadable assets.
 
+## 2.6.0 release / 2.6.0 发行
+
+- Requested publication includes the cumulative local rounds 7 and 8 above public `v2.5.8`; scope, verification limits and Windows downloads are documented in the bilingual guides and changelog. Round 9 is separate.
+- 本次发布包含 2.5.8 之后累计的第七、八轮改动，范围及验证边界见双语手册与更新日志；第九轮另行验证。
+
 ## Local workflow round 8 / 第八轮本地扩展
 
 - Base: `d6e3b36` from the prior local workflow round. Approved: proposal 3 and 5–17; proposal 4 is not included. Formal VERSION, CHANGELOG and GitHub remain unchanged.

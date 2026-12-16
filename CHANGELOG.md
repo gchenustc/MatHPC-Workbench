@@ -4,6 +4,42 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
+## 2.6.0 · 2026-12-16
+
+### English
+
+#### New features
+
+1. Structure and analysis
+   - Compare surface terminations and 12 appearance presets. Inspect persistent contacts, align frames by physical time, compare segmented RDF and manual MSD windows, or compare charge tables and up to six powder XRD traces.
+2. Cases and figures
+   - Review case comparability and restart evidence, preview the tail of large remote logs and retry only failed items. Align panel legends and review clipping before exporting. Analysis receipts and portable recipes record settings without private paths.
+
+#### Fixes
+
+1. Input handling
+   - Preserve the last valid result when reads fail or are canceled; label stale results, review input roles and distinguish preflight blockers from advice.
+2. Progress and navigation
+   - Separate scheduler state, log progress and estimates. Distinguish edit and undo/redo history, and keep analysis controls accessible on narrow screens.
+   - Public references check geometry and line positions; synthetic fixtures do not validate real cluster behavior, experimental fitting, chemical bonding or phase identity.
+
+### 简体中文
+
+#### 新增功能
+
+1. 结构与分析
+   - 对照表面终止与 12 种显示材质；查看持续接触事件，按物理时间对齐轨迹，对比分段 RDF、手动 MSD 拟合区间、电荷表及最多六条粉末 XRD 曲线。
+2. 算例与组图
+   - 检查算例可比性及续算证据，预览大型远程日志末尾，仅重试失败项；统一组图图例顺序并在导出前检查裁切。分析回执和参数配方不含私有路径。
+
+#### 问题修复
+
+1. 输入处理
+   - 读取失败或取消时保留有效结果，标注过时结果，支持确认输入角色，并区分预检阻断项与建议。
+2. 作业进度与导航
+   - 分开显示调度状态、日志进度和估计；区分编辑与撤销、重做，窄窗仍可访问分析控制项。
+   - 公开参考核对几何和峰位；合成夹具不代表真实集群、实验拟合、成键或物相验证。
+
 ## 2.5.8 · 2026-12-15
 
 ### English

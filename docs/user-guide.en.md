@@ -8,9 +8,9 @@ Use the language button at the top of Overview or go to **Settings → Appearanc
 
 <a name="workbench-256"></a>
 
-## Finding your way around 2.5.8
+## Finding your way around 2.6.0
 
-This guide covers **MatHPC Workbench 2.5.8**. See [Installation and updates](#upgrade) for the Windows installer, portable package and matching checksums.
+This guide covers **MatHPC Workbench 2.6.0**. See [Installation and updates](#upgrade) for the Windows installer, portable package and matching checksums.
 
 | Task | Start here |
 | --- | --- |
@@ -21,11 +21,12 @@ This guide covers **MatHPC Workbench 2.5.8**. See [Installation and updates](#up
 
 ![First launch with local files, case folders and server setup](images/231-welcome-en.png)
 
+<a name="changes-260"></a>
 <a name="local-workflow-8"></a>
 
-### Extended local workflows (unreleased)
+### New comparison and layout tools in 2.6.0
 
-These desktop enhancements do not change the public release version. Start from the existing Structure, Analysis, Case or Local/Files tool that you already use.
+Start from the existing Structure, Analysis, Case or Local/Files tool that you already use.
 
 - **Surface and appearance.** Compare terminations by layers, vacuum on each side, and exposed elements before choosing one to build. The comparison is geometric, not a stability ranking. Compare material appearances at the same camera and representation without changing the working structure. There are 12 selectable finishes, including soft matte and outline illustration.
 - **Trajectory and fitting.** Timeline events use geometric thresholds and a persistence rule; distances and connected components are not chemical bond assignments. Align two trajectories using explicit physical-time information when available, without automatically interpolating across missing frames. RDF segmented comparisons describe within-trajectory variation, not uncertainty from independent replicates. MSD window comparisons report the slope, sample count and residual for each selected range without choosing a preferred fit.
@@ -36,9 +37,9 @@ These desktop enhancements do not change the public release version. Start from 
 
 <a name="local-workflow-7"></a>
 
-### Local desktop improvements (unreleased)
+### Workflow refinements in 2.6.0
 
-These changes are available on the updated local desktop. The Windows downloads below still refer to the latest public release.
+These refinements apply to both Windows editions.
 
 1. **Analysis inputs and exports.** Use the source and conditions shown with an XRD, RDF or MSD result to identify what was actually calculated. A previous result marked stale is not a calculation for the new settings or source. Figure and data receipts record the parameters that produced the exported result without including private source names or paths. An XRD overlay normalizes both displayed traces to 100, but its experimental TSV columns preserve the original angle grid and raw intensities. RDF or MSD data may contain numeric series or columns not drawn in the chosen figure view.
 2. **Jobs and preparation.** Read scheduler state, last trustworthy log record and estimated remaining time separately. A target step is not a scheduler completion marker. The structure and calculation preparation checks distinguish required corrections from advisory items; they do not verify the physical validity of every calculation.
@@ -96,17 +97,17 @@ Start tasks 1–5 in the structure workbench. Tasks 2 and 3 require local export
 
 [Ten workflows](#workflows-250) · [Check for updates in the app](#updates-240) · [What changed](../CHANGELOG.md#257--2026-12-15)
 
-Download the Windows package and matching `.sha256` file from the [2.5.8 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.8). A source archive is not an installer.
+Download the Windows package and matching `.sha256` file from the [2.6.0 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.6.0). A source archive is not an installer.
 
 | Choose | Requirements | Start and remove |
 | --- | --- | --- |
-| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.8/MatHPC-Workbench-2.5.8-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.8/MatHPC-Workbench-2.5.8-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
-| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.8/MatHPC-Workbench-2.5.8-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.8/MatHPC-Workbench-2.5.8-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
+| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/MatHPC-Workbench-2.6.0-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/MatHPC-Workbench-2.6.0-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
+| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/MatHPC-Workbench-2.6.0-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/MatHPC-Workbench-2.6.0-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
 
-**Verify the download.** Place the package and its matching `.sha256` side by side. In PowerShell, open that folder and run the commands below. For the portable package use `MatHPC-Workbench-2.5.8-Windows-x64.zip` on line 1. A result of `True` means that the bytes match the published checksum. Stop if they differ. The installer has no Authenticode signature.
+**Verify the download.** Place the package and its matching `.sha256` side by side. In PowerShell, open that folder and run the commands below. For the portable package use `MatHPC-Workbench-2.6.0-Windows-x64.zip` on line 1. A result of `True` means that the bytes match the published checksum. Stop if they differ. The installer has no Authenticode signature.
 
 ```powershell
-$file = 'MatHPC-Workbench-2.5.8-Windows-x64-Setup.exe'
+$file = 'MatHPC-Workbench-2.6.0-Windows-x64-Setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```

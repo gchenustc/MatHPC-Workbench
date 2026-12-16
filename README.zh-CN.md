@@ -2,13 +2,13 @@
 
 **简体中文** · [English](README.md)
 
-[中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md#258--2026-12-15) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
+[中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md#260--2026-12-16) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-**公开发行版：[2.5.8](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.8)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
+**公开发行版：[2.6.0](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.6.0)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
 
-[图解操作手册](docs/使用手册.md#changes-258)涵盖 2.5.8 发行版的使用方法和验证边界。
+[图解操作手册](docs/使用手册.md#changes-260)涵盖 2.6.0 发行版的使用方法和验证边界。
 
-要[新建结构或打开文件](docs/使用手册.md#new-structure)，请进入「本地 → 结构与轨迹」。在 2.5.8 中，这个入口位于「模型与轨迹」组，也可以在「功能」页点「打开结构与轨迹」。
+要[新建结构或打开文件](docs/使用手册.md#new-structure)，请进入「本地 → 结构与轨迹」。在 2.6.0 中，这个入口位于「模型与轨迹」组，也可以在「功能」页点「打开结构与轨迹」。
 
 <a name="windows-downloads"></a>
 
@@ -16,10 +16,10 @@
 
 | 下载 | 适用情况 | 校验文件 |
 | --- | --- | --- |
-| **[安装版 EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.8/MatHPC-Workbench-2.5.8-Windows-x64-Setup.exe)** | 希望从开始菜单启动。仅为当前用户安装，自带独立的 Java 21。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.8/MatHPC-Workbench-2.5.8-Windows-x64-Setup.exe.sha256) |
-| **[便携版 ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.8/MatHPC-Workbench-2.5.8-Windows-x64.zip)** | 本机已有 Java 11 或更高版本，希望解压即用。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.8/MatHPC-Workbench-2.5.8-Windows-x64.zip.sha256) |
+| **[安装版 EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/MatHPC-Workbench-2.6.0-Windows-x64-Setup.exe)** | 希望从开始菜单启动。仅为当前用户安装，自带独立的 Java 21。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/MatHPC-Workbench-2.6.0-Windows-x64-Setup.exe.sha256) |
+| **[便携版 ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/MatHPC-Workbench-2.6.0-Windows-x64.zip)** | 本机已有 Java 11 或更高版本，希望解压即用。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/MatHPC-Workbench-2.6.0-Windows-x64.zip.sha256) |
 
-[安装与升级](docs/使用手册.md#upgrade) · [发布说明](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.5.8) · [更新日志](CHANGELOG.md#258--2026-12-15)
+[安装与升级](docs/使用手册.md#upgrade) · [发布说明](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.6.0) · [更新日志](CHANGELOG.md#260--2026-12-16)
 
 **从手头的算例开始。** 打开「本地 → 选择算例目录 → 材料分析」。用弹性张量检查不同方向的刚度，用声子路径追踪振动模态，或用 COHP 曲线对比两组化学键。无需连接超算即可分析已有输出。
 
@@ -156,7 +156,7 @@ $env:RDT_INSTALLER_OUT = Join-Path $PWD 'build-install-local'
 node tools/build_installer.js
 ```
 
-在尚未登记安装版的独立 Windows 测试账户中，用 64 位 PowerShell 运行 `tools/test_installer.ps1 -Setup <安装器路径> -Portable <便携版目录>`。测试会安装、升级和卸载程序，核对文件哈希以及合成数据的保留情况。发布时随安装版附上[匹配的 Java 源码](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.8/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz)和[校验文件](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.5.8/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256)。
+在尚未登记安装版的独立 Windows 测试账户中，用 64 位 PowerShell 运行 `tools/test_installer.ps1 -Setup <安装器路径> -Portable <便携版目录>`。测试会安装、升级和卸载程序，核对文件哈希以及合成数据的保留情况。发布时随安装版附上[匹配的 Java 源码](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz)和[校验文件](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.6.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256)。
 
 日常语法与科学功能回归可直接运行。最后一条使用本机 Edge，所有文件与连接均由回环演示提供。
 

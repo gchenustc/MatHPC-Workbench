@@ -6,7 +6,7 @@ import {mkdtempSync,readdirSync,readFileSync,writeFileSync,rmSync} from 'node:fs
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {buildCp2kInput,cp2kTuningEnglish,defaultCp2kOptions} from '../web/structure/cp2k-builder.mjs';
-import {cp2kInitialSource,readCp2kInput,parseCp2kInputTree,expandCp2kInput} from '../web/structure/cp2k-input.mjs';
+import {cp2kInitialSource,readCp2kInput,parseCp2kInputTree,expandCp2kInput,cp2kInputSource,loadCp2kModelWithSource} from '../web/structure/cp2k-input.mjs';
 import {cp2kPackageFiles,cp2kPackagePlan} from '../web/structure/cp2k-delivery.mjs';
 import {cp2kLessonForSpec} from '../web/structure/cp2k-lessons.mjs';
 
@@ -102,7 +102,7 @@ test('WB09 dormant output configuration does not alter original CP2K inputs, pac
   assert.deepEqual(make({moCubes:false,moHomo:'bad',elfCube:false,elfDensityCutoff:-5}).realSpaceCubes,{});
 });
 
-test('WB09 import warns for settings that cannot be represented rather than producing misleading CUBEs',()=>{
+test('WB09 import warns for settings that cannot be represented rather than producing misleading CUBEs',async()=>{
   const text=make({moCubes:true,elfCube:true}).text;
   const variants=[
     [text.replace('NHOMO 1','HOMO_LIST 2 4'),'MO_CUBES'],
@@ -113,7 +113,6 @@ test('WB09 import warns for settings that cannot be represented rather than prod
     [text.replace('DENSITY_CUTOFF 1e-10','DENSITY_CUTOFF 1e-10\n        FILENAME private.cube'),'ELF_CUBE'],
     [text.replace('&ELF_CUBE ON','&ELF_CUBE ON\n        &EACH\n          QS_SCF 5\n        &END EACH'),'ELF_CUBE'],
     [text.replace('&ELF_CUBE ON','&ELF_CUBE ON\n        STRIDE 2 4'),'ELF_CUBE'],
-    [text.replace('METHOD GPW','METHOD GAPW'),'ELF_CUBE'],
     [text.replace('RUN_TYPE ENERGY_FORCE','RUN_TYPE MD'),'MO_CUBES'],
     [text.replace('&DFT\n','&DFT\n    &KPOINTS\n      SCHEME GENERAL\n      KPOINT 0 0 0 1\n    &END KPOINTS\n'),'ELF_CUBE'],
     [text.replace('&DFT\n','&DFT\n    &KPOINTS\n      SCHEME MONKHORST-PACK 1 1 1\n    &END KPOINTS\n'),'MO_CUBES'],
@@ -125,6 +124,19 @@ test('WB09 import warns for settings that cannot be represented rather than prod
     assert.ok(english(r,key),key);
     assert.ok(!r.text.includes('&'+key+' ON'),key);
   }
+  // Changing only the method leaves an unverified GAPW + GPW library/CUBE
+  // combination. WB10 retains the source and refuses to regenerate it as GPW.
+  const gapwInput=text.replace('METHOD GPW','METHOD GAPW');
+  const model=await loadCp2kModelWithSource('wb09-gapw.inp',async path=>{
+    assert.equal(path,'wb09-gapw.inp');
+    return gapwInput;
+  });
+  const mapped=reopen(gapwInput);
+  assert.equal(mapped.opts.reviewGapw,true);
+  assert.equal(mapped.opts.elfCube,false);
+  assert.throws(mapped.build,e=>e.cp2kField==='gapw' &&
+    /original GAPW combination was not safely imported/.test(e.english));
+  assert.equal(cp2kInputSource(model.settings).text,gapwInput);
   const disabled=reopen(text.replace(/&MO_CUBES ON[^&]+&END MO_CUBES/,'&MO_CUBES OFF\n      &END MO_CUBES')).build();
   assert.ok(!english(disabled,'MO_CUBES'));
   assert.equal(disabled.realSpaceCubes.mo,undefined);

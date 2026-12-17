@@ -4,6 +4,52 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
+## 2.8.0 · 2026-12-17
+
+### English
+
+#### New features
+
+1. Calculation inputs
+   - Open **Structure Workbench → Export → Calculation input**. The [30-tool guide](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.8.0/docs/user-guide.en.md#input-tools-280) covers three shared tools and 27 engine options. Review a task suggestion, check the ZIP contents and external requirements, or preview and apply a small JSON parameter recipe.
+   - **CP2K** adds molecular multipoles, Molden, GAPW, SCCS, slab dipole correction, Dimer searches, TDDFPT, counterpoise calculations, grouped local DOS and k-mesh total DOS. Choose the grouped-projection syntax for 9.1 or 2026.2. Also available are SCF and optimizer controls, D3 damping, frontier orbitals and ELF.
+   - **VASP** adds mesh shifts, fixed total spin, native KSPACING, weighted k points, noncollinear spin and SOC, HSE06, Berry-phase pairs, variable-cell Langevin NPT and strain series. Other options include DFT+U, optical response, finite differences, partial charges and static dielectric response. Supply licensed data separately.
+   - **LAMMPS** adds box relaxation, axial density profiles, SHAKE, neutral slab PPPM, staged NVT to NVE, per-atom virial stress, heat flux correlations and adaptive-step preparation. You can also configure unlike LJ pairs, scaled coordinates, MSD and VACF.
+2. Finding tools and reviewing results
+   - Find tools through Overview, Local, Features and Ctrl+K. Favorite entries, save a filter view and compare two or three features. Freeze A/B input previews, find changes and inspect surrounding lines.
+   - Open **Local → Calculation results → Multiwfn examples** for five offline data sets. Inspect charges, topology, bond orders and interaction surfaces, or save a sample ZIP. Electronic structure results are read and displayed locally.
+
+#### Fixes
+
+1. Input validation and output files
+   - Corrected CP2K vibration and IR round trips, smearing flags and Dimer line searches. Improved VASP restart and cutoff checks, spin-mode selection and k-point validation.
+   - Kept LAMMPS continuation logs separate, clarified incomplete RDF sampling and strengthened checks for boundary conditions, constraints and incompatible output intervals.
+2. Navigation and preview
+   - Corrected focus, localization and paging in comparisons. Improved narrow layouts and the visibility of entry requirements. Invalid forms clear outdated previews and block export.
+   - **Portable 2.6.2 users** must [migrate to a new folder](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.8.0/docs/user-guide.en.md#portable-262-to-280). The old updater rejects a required file. Verify the ZIP, quit completely, back up the data and keep the old copy for rollback.
+
+### 简体中文
+
+#### 新增功能
+
+1. 计算输入
+   - 从「结构工作台 → 导出 → 计算输入」进入。[30 项工具速查](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.8.0/docs/使用手册.md#input-tools-280)包括三项通用工具和 27 项引擎选项。可预览体系与任务建议，核对 ZIP 文件清单及自备依赖，或对照后应用精简的 JSON 参数配方。
+   - **CP2K** 新增分子电多极矩、Molden、GAPW、SCCS、薄膜偶极修正、Dimer、TDDFPT、两片段反平衡、分组局域态密度和 k 网格总态密度。分组投影可选 9.1 或 2026.2 语法。也可调整 SCF、优化器和 D3 阻尼，输出前线轨道与 ELF。
+   - **VASP** 新增网格偏移、固定总自旋、原生 KSPACING、带权 k 点、非共线与 SOC、HSE06、Berry 相对照、Langevin 变胞 NPT 和应变序列。另支持 DFT+U、光学响应、有限差分、分波电荷和静态介电响应。受许可的数据须自行准备。
+   - **LAMMPS** 新增变胞弛豫、沿轴密度、SHAKE、中性薄膜 PPPM、NVT 转 NVE、逐原子维里应力、热流相关和自适应时步预处理。另可设置异类 LJ、分数坐标、MSD 和 VACF。
+2. 功能查找与结果查看
+   - 从概览、本地、功能和 Ctrl+K 查找工具。可收藏入口、保存筛选视图、并排比较两至三项功能。固定 A、B 两份输入快照后，可查找差异和查看相邻原文。
+   - 从「本地 → 计算结果 → Multiwfn 示例」打开五组离线数据，查看电荷、拓扑、键级和相互作用等值面，或保存示例 ZIP。电子结构结果在本机解析与显示。
+
+#### 问题修复
+
+1. 输入校验与输出文件
+   - 修正 CP2K 振动与红外设置回读、展宽开关和 Dimer 线搜索。改进 VASP 重启、截断能、自旋模式与 k 点校验。
+   - 分开保存 LAMMPS 主算与续算日志，提示 RDF 采样块不足，补充周期边界、约束和输出间隔的冲突检查。
+2. 导航与预览
+   - 修正参数对照的焦点、翻译和分页问题，改进窄屏布局和入口条件提示。输入无效时清空旧预览并禁止导出。
+   - **从 2.6.2 便携版升级**请[迁移到新目录](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.8.0/docs/使用手册.md#portable-262-to-280)。旧更新器会拒绝新版必需文件。请核对 ZIP 校验值，完全退出，备份数据并保留旧目录以便回退。
+
 ## 2.7.0 · 2026-12-16
 
 ### English

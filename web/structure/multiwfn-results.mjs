@@ -23,7 +23,7 @@ export function parseCharges(text,{format='chg'}={}) {
       const element=elementStyle(tokens[2]).symbol;
       if (!/^(?:ATOM|HETATM)$/.test(tokens[0]) || ![10,11].includes(tokens.length) ||
           element==='X' || ![x,y,z,charge,radius].every(finite) || radius<0)
-        throw Error('PQR 第 '+(i+1)+' 行未识别到元素、XYZ（Å）、电荷和半径。请使用 Multiwfn 导出的 PQR。');
+        throw Error('PQR 第 '+(i+1)+' 行未识别到元素、XYZ（Å）、电荷和半径。请核对 PQR 列顺序。');
       entries.push({element,position:[x,y,z],charge});
       continue;
     }
@@ -160,7 +160,7 @@ export function readCriticalPoints(text,{summaryUnit='bohr'}={}) {
     for (const entry of summaryRows) summaryPoints.set(...entry);
   }
   if (!result.length) for (const entry of summaryPoints.values()) add(entry);
-  if (!result.length) throw Error('未识别到 Multiwfn CPprop 属性块或带坐标的临界点摘要。');
+  if (!result.length) throw Error('未识别到 CPprop 属性块或带坐标的临界点摘要。');
   return result;
 }
 
@@ -301,7 +301,7 @@ export function parseBondOrderMatrix(text,atomCount,method='自选') {
     }
   }
   flush();
-  if (!blocks.length) throw Error('未识别到 Multiwfn 键级列表或 bndmat.txt 分块矩阵。');
+  if (!blocks.length) throw Error('未识别到键级列表或 bndmat.txt 分块矩阵。');
   return blocks;
 }
 

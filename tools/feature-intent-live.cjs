@@ -416,7 +416,7 @@ module.exports=async({assert,cdp,click,wait,open,screenshot,fs,path,demo})=>{
                 assert.match(local[2],en?/preview/i:/预览/);
                 await widthCheck(resultHub);
                 assert.deepEqual(await cdp.eval('[...document.querySelectorAll("#localResultsHub[open] .local-hub-action")].map(n=>n.id)'),
-                    ['localOpenOutput','localCompareCases','localVaspThermal']);
+                    ['localOpenOutput','localCompareCases','localVaspThermal','localMultiwfn']);
                 await key('Escape',27);await wait('dismissed result hub','!document.querySelector("#localResultsHub[open]")');
             }finally{
                 await cdp.eval('db.servers=fixture.savedServerList;delete fixture.savedServerList');

@@ -1,6 +1,6 @@
 import {pairingReview,pairMode} from './local-pairing.mjs';
 import {showHandoffAudit} from './handoff-audit-view.mjs';
-import {calculationInputFeatures} from '../interface/feature-catalog.mjs';
+import {calculationInputFeatures,featureEntryId} from '../interface/feature-catalog.mjs';
 
 const labels={package:'打开可复现图包',volume:'三维场与差分电荷密度',structure:'结构工作台',input:'CP2K 结构',project:'编辑 CP2K 输入',vasp:'VASP 计算分析',
     spectra:'材料分析',phonon:'声子与动力学稳定性',electronic:'VASP 电子结构',cp2k:'CP2K 计算分析',lammps:'LAMMPS 计算分析',preview:'文本预览',detect:'识别日志',table:'科研绘图'};
@@ -244,12 +244,13 @@ export function mountLocalWorkspace(container,api) {
             tool('localVaspNeb',api.neb,'VASP NEB 初始路径','compare','从初态和末态结构生成中间构型。')
         ]);
     task('results','pulse','folder','计算结果','VASP · CP2K · LAMMPS',
-        '核对计算输出、对比算例或计算热修正。',[
+        '核对输出、对比算例、热修正与示例。',[
             picker('localOpenOutput','files','results','打开输出','fileAdd',
                 '打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。未识别的日志可先预览，再指定分析方式。'),
             api.summary && picker('localCompareCases','folder','summary','多算例汇总','compare','选择包含多个算例的目录，对照各算例的计算结果。')
         ],[
-            tool('localVaspThermal',api.thermal,'VASP 热修正','pulse','从振动频率计算零点能和热修正。')
+            tool('localVaspThermal',api.thermal,'VASP 热修正','pulse','从振动频率计算零点能和热修正。'),
+            tool('localMultiwfn',api.multiwfnExamples,'Multiwfn 示例','pulse','离线查看电荷、键级、拓扑和弱相互作用示例。')
         ],'打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。');
     const inputMenu=[
         ['Cp2k','生成 CP2K 输入','先选结构或轨迹，在「导出 → 计算输入」设置网格、SCF、恒温链或轨道/ELF CUBE。'],
@@ -285,6 +286,7 @@ export function mountLocalWorkspace(container,api) {
         for(const [id,view,label,icon,tip] of [
             ['localFeatureCatalog','filters','查看功能与使用条件','layers','按入口和当前条件查看功能，不会打开文件。'],
             ['localFeatureCompare','catalog-compare','功能并排对照','compare','在功能页对照用途、使用条件与入口，不会打开文件。'],
+            ['localInputWorkflows','input-workflows','输入生成进阶功能','fileCode','查看新输入工作流、适用条件和真实入口，不读取文件。'],
             ['localFeatureViews','catalog-views','筛选视图','sliders','在功能页保存或应用筛选组合，不保存搜索词。']
         ]){
             const open=button(label,()=>window.rdtDesk.openFeatureCatalog(view),'plain small',icon);
@@ -320,7 +322,7 @@ export function mountLocalWorkspace(container,api) {
         note.setAttribute('role','status');note.dataset.localFeature=row.id;
         const title=raw('strong'),steps=document.createTextNode(''),guide=document.createTextNode('');
         const dismiss=button('',()=>clearHint(),'plain small','close');
-        const create=calculationInputFeatures.includes(row) && api.newStructure ?
+        const create=calculationInputFeatures.some(engine=>engine.id===featureEntryId(row)) && api.newStructure ?
             button('',api.newStructure,'plain small','cube') : null;
         note.append(title,steps,guide,' ');
         if(create)note.append(create,' ');
@@ -383,6 +385,7 @@ export function mountLocalWorkspace(container,api) {
             state.folder=dir;
             const feature=intent && typeof intent==='object' ? intent : null;
             const structure=feature?.target==='structure'||feature?.target==='trajectory';
+            const pendingFeature=featureEntryId(feature);
             if(room.kind==='files') {
                 for(const item of result.entries) {
                     if(item.dir || item.link)continue;
@@ -395,7 +398,7 @@ export function mountLocalWorkspace(container,api) {
             report(result.truncated ? '目录过大，仅列出前 20000 项。' :
                 result.skipped ? '已跳过链接、缺失或无法读取的文件。' : '');
             const hint=feature && showHint(feature);
-            draw(room,result.entries,result.truncated,structure ? {hint,id:feature.id,feature} : null,result.unavailable||[]);
+            draw(room,result.entries,result.truncated,structure ? {hint,id:pendingFeature,feature} : null,result.unavailable||[]);
             // A partial listing can leave just one survivor of a multi-file choice.
             const complete=!result.truncated && !result.skipped && !result.unavailable?.length;
             if(complete && intent==='summary' && room.kind==='folder') {
@@ -411,7 +414,7 @@ export function mountLocalWorkspace(container,api) {
                     clearHint();
                     try {
                         const path=api.join(dir,row.name);
-                        if(feature)await api.open('structure',room.server,path,feature.id);
+                        if(pendingFeature)await api.open('structure',room.server,path,pendingFeature);
                         else await api.open('structure',room.server,path);
                     }
                     catch(e) {

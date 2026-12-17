@@ -2215,7 +2215,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       : '选择元素对和帧范围，比较局部配位或导出 DAT。',keywords:'径向 薄膜 近邻',target:rdf.panel},
     powderXrd:{label:'粉末 XRD 对比',short:'粉末 XRD',hint:'模拟当前晶体的粉末衍射，叠加本地实验谱并查看峰的 hkl。',keywords:'XRD powder diffraction hkl 衍射 物相 Bragg overlay 多谱 峰差 峰位差 叠加',target:xrd.panel},
     hydrogen:{label:'氢键分析',hint:'设置距离与角度阈值，在结构中用虚线显示氢键，或统计轨迹占据率。',keywords:'氢键 H-bond 供体 受体',target:hydrogen.panel},
-    electronic:{label:'电子结构结果',hint:'导入 Multiwfn 电荷、临界点、键路径、键级和弱相互作用网格。',keywords:'Multiwfn 电荷 临界点 拓扑 RDG 键级 IGMH Bader Mulliken site ID 净电荷 分组 电荷对照',target:electronic.panel},
+    electronic:{label:'电子结构结果',hint:'导入电荷、临界点、键路径、键级和弱相互作用网格。',keywords:'Multiwfn 电荷 临界点 拓扑 RDG 键级 IGMH Bader Mulliken site ID 净电荷 分组 电荷对照',target:electronic.panel},
     environment:{label:'局部晶型与应变',hint:'识别局部环境，比较参考帧并定位候选变化帧。',keywords:'相变 应变 剪切 CNA FCC HCP BCC Q4 Q6 D2min',target:environment.panel},
     network:{label:'结构网络与演化',hint:'识别分子、团簇和环，跟踪成断键，同步观察日志曲线并检查 MD 平衡性。',
       keywords:'网络 维度 链 层 环 分子 团簇 成断键 寿命 协同 平衡 轨迹 RDF MD ring molecule cluster bond lifetime equilibration',target:network.panel},
@@ -4434,6 +4434,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       if (!isTrajectory) { draft=newDraft(frame,index); draftView=true; }
       if (metadataChanged) invalidateAnalysisSource();
       readAttempt=null;loading=false; resetSelection(); message(); render();
+      if (multiwfn?.sample) electronic.loadSample();
       if (requestedFeature) revealFeature(requestedFeature);
       if (pendingSession && (!indexing || pendingSession.ordinal < count)) void restoreSession();
       return true;

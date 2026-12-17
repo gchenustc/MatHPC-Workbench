@@ -29,7 +29,7 @@ test('comparison is ordered, removes selections and caps at 3 known feature IDs'
 });
 
 test('all 89 bilingual cards declare a real route; WB09 features are indexed without duplicate generator cards',()=>{
-    const rows=featureGroups.flatMap(group=>group.items);
+    const rows=featureGroups.flatMap(group=>group.items).filter(row=>!row.capability);
     const ready={nativePicker:true,nativeCod:true,remoteConfigured:true,remoteSelected:true};
     assert.equal(rows.length,89);assert.equal(featureGroups.length,8);
     assert.equal(rows.length,new Set(rows.map(row=>row.id)).size);

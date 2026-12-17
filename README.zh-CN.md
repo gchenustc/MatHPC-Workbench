@@ -2,9 +2,9 @@
 
 **简体中文** · [English](README.md)
 
-[中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md#270--2026-12-16) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
+[中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md#280--2026-12-17) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-**[2.7.0 发行](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.7.0)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
+**[2.8.0 发行](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.8.0)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
 
 MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向材料模拟的 Windows 桌面工作台。无需 SSH 即可编辑结构与轨迹、准备 CP2K、VASP 或 LAMMPS 输入，并核对已有计算结果。通过「文件」「终端」「作业」和「传输」管理所选远程服务器上的计算。生成输入不会启动求解器。
 
@@ -16,12 +16,12 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向�
 
 | 下载 | 适用情况 | 校验文件 |
 | --- | --- | --- |
-| **[安装版 EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/MatHPC-Workbench-2.7.0-Windows-x64-Setup.exe)** | 希望从开始菜单启动。仅为当前用户安装，自带独立的 Java 21。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/MatHPC-Workbench-2.7.0-Windows-x64-Setup.exe.sha256) |
-| **[便携版 ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/MatHPC-Workbench-2.7.0-Windows-x64.zip)** | 本机已有 Java 11 或更高版本，希望解压即用。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/MatHPC-Workbench-2.7.0-Windows-x64.zip.sha256) |
+| **[安装版 EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.0/MatHPC-Workbench-2.8.0-Windows-x64-Setup.exe)** | 希望从开始菜单启动。仅为当前用户安装，自带独立的 Java 21。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.0/MatHPC-Workbench-2.8.0-Windows-x64-Setup.exe.sha256) |
+| **[便携版 ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.0/MatHPC-Workbench-2.8.0-Windows-x64.zip)** | 本机已有 Java 11 或更高版本，希望解压即用。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.0/MatHPC-Workbench-2.8.0-Windows-x64.zip.sha256) |
 
-**便携版 2.6.2 升至 2.7.0，请手动迁移。** 即使校验值一致，旧版更新程序也会拒绝这个 ZIP。请勿绕过检查。下载上表中的便携版 ZIP 和对应的 `.sha256` 文件，核对校验值。确认一致后，完全退出 2.6.2（包括托盘），保留原目录以便回退。将 ZIP 解压到新的空目录，按[迁移指南](docs/使用手册.md#upgrade)做好备份，只复制已确认的用户数据。此流程不适用于安装版。
+**便携版 2.6.2 升至 2.8.0，请手动迁移。** 即使校验值一致，旧版更新程序也会拒绝这个 ZIP。请勿绕过检查。下载上表中的便携版 ZIP 和对应的 `.sha256` 文件，核对校验值。确认一致后，完全退出 2.6.2（包括托盘），保留原目录以便回退。将 ZIP 解压到新的空目录，按[迁移指南](docs/使用手册.md#upgrade)做好备份，只复制已确认的用户数据。此流程不适用于安装版。
 
-[安装与升级](docs/使用手册.md#upgrade) · [发布说明](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.7.0) · [更新日志](CHANGELOG.md#270--2026-12-16)
+[安装与升级](docs/使用手册.md#upgrade) · [发布说明](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.8.0) · [更新日志](CHANGELOG.md#280--2026-12-17)
 
 **从手头的算例开始。** 打开「本地 → 选择算例目录 → 材料分析」。用弹性张量检查不同方向的刚度，用声子路径追踪振动模态，或用 COHP 曲线对比两组化学键。无需连接超算即可分析已有输出。
 
@@ -50,6 +50,8 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向�
 ![CP2K 合成轨迹中的能量曲线与数据来源](docs/images/250-cp2k.png)
 
 ## 准备输入与核对输出
+
+**[查看新增的 30 项输入工具](docs/使用手册.md#input-tools-280)。** 在「功能」搜索任务，或从「结构工作台 → 导出 → 计算输入」进入。按体系预览任务建议，固定两份快照对照，检查入包文件，再用本地 JSON 配方复用指定参数。可从 CP2K 分组投影、VASP 极化对照或 LAMMPS 分段动力学入手。运行前核对目标程序版本和依赖。
 
 打开或新建结构，进入「导出 → 计算输入」。选择 CP2K、VASP 或 LAMMPS，利用参数教学和适用的目标版本或编译依赖提示核对设置。预览控制文件和单独列出的结构文件后保存到本机。VASP ZIP 用 `POTCAR.spec` 列出所需势文件，不含受许可势数据。LAMMPS 输入脚本和结构 data 文件分开保存。生成器不会上传文件或提交作业。
 
@@ -112,7 +114,7 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向�
 | 查看 LAMMPS 输出 | 打开 log.lammps，或右键任意输出文件 → LAMMPS 计算分析 | 超过 64 MiB 的日志可增量读取、完整重读和按需查看原文，支持分段曲线、列含义确认、DAT 导出及结构关联 |
 | 绘制 LAMMPS 原子属性 | 打开文本 dump → 结构工作台 → 分析 → LAMMPS 原子属性历史 | 有符号分量和自定义列、力的大小和速率、按选中组或类型或分子统计、勾选曲线导出 DAT |
 | 制作 CP2K 输入 | 结构工作台 → 导出 | 回填晶胞优化与 MD 输出参数、网格初值、逐 KIND 设置赝势库并核对目标机条目、PBE0／HSE06 与 ADMM 预设、模块化 ZIP、本机模板和续跑核对 |
-| 导入 Multiwfn 结果 | 结构工作台 → 分析 → 电子结构结果（Multiwfn） | 电荷、QTAIM、键级、弱相互作用等值面和散点图 |
+| [查看电子结构结果](docs/使用手册.md#multiwfn) | 结构工作台 → 分析 → 电子结构结果 | 电荷、QTAIM、键级、弱相互作用等值面和散点图 |
 
 完整步骤、界面截图和常见提示见 [图文操作手册](docs/使用手册.md)。
 
@@ -174,7 +176,7 @@ $env:RDT_INSTALLER_OUT = Join-Path $PWD 'build-install-local'
 node tools/build_installer.js
 ```
 
-在尚未登记安装版的独立 Windows 测试账户中，用 64 位 PowerShell 运行 `tools/test_installer.ps1 -Setup <安装器路径> -Portable <便携版目录>`。测试会安装、升级和卸载程序，核对文件哈希以及合成数据的保留情况。发布时随安装版附上[匹配的 Java 源码](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz)和[校验文件](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256)。
+在尚未登记安装版的独立 Windows 测试账户中，用 64 位 PowerShell 运行 `tools/test_installer.ps1 -Setup <安装器路径> -Portable <便携版目录>`。测试会安装、升级和卸载程序，核对文件哈希以及合成数据的保留情况。发布时随安装版附上[匹配的 Java 源码](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz)和[校验文件](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256)。
 
 日常语法与科学功能回归可直接运行。最后一条使用本机 Edge，所有文件与连接均由回环演示提供。
 
@@ -195,7 +197,7 @@ VASP、CP2K 和 Multiwfn 的安装及许可由使用者分别管理。本项目�
 
 感谢 Tian Lu、Feiwu Chen 及 Multiwfn 开发团队提供的波函数分析工具、文档和示例。MatHPC Workbench 读取 Multiwfn 导出的原子电荷、QTAIM 拓扑、键级和弱相互作用网格，并将结果与结构关联显示。导入功能使用 Multiwfn 的示例及实际输出进行验证。
 
-CP2K 输入生成器的常规网格初值参考 Multiwfn 生成器的 350／50 Ry 设置。
+「本地 → 计算结果 → Multiwfn 示例」提供[五组内置示例](docs/使用手册.md#multiwfn)，含实际计算输出，可直接离线打开，无需另装程序。文件解析、结构匹配和可视化由工作台自行实现。参见[示例来源](THIRD_PARTY_NOTICES.md#example-data)。
 
 Multiwfn 官方网站 [www.umsyar.com/multiwfn/](https://www.umsyar.com/multiwfn/)
 
@@ -279,7 +281,7 @@ A. P. Thompson 等，*Computer Physics Communications* **271**, 108171 (2022)。
 
 在本地工具栏或工具搜索可打开 VASP 初始 NEB 路径和热修正。NEB 只导出检查过的线性插值 POSCAR，不设置计算参数或提交作业。热修正区分吸附态和理想气体，并保留虚频、排除频率的提示。不等价缺陷面板只准备空位和替位候选，不自动设置电荷态或计算形成能。
 
-在「设置 → 关于」点「检查更新」可查看 GitHub 正式版信息，也可选择在启动时检查。便携版从 2.6.2 升至 2.7.0，请[手动迁移](docs/使用手册.md#upgrade)，不要点「下载并安装」。对于支持原位更新的版本，请先保存编辑、等传输完成并关闭终端，再确认更新。软件会先校验对应版本的程序包，再替换程序文件。若没有可校验的程序包，请查看官方发布页。
+在「设置 → 关于」点「检查更新」可查看 GitHub 正式版信息，也可选择在启动时检查。便携版从 2.6.2 升至 2.8.0，请[手动迁移](docs/使用手册.md#upgrade)，不要点「下载并安装」。对于支持原位更新的版本，请先保存编辑、等传输完成并关闭终端，再确认更新。软件会先校验对应版本的程序包，再替换程序文件。若没有可校验的程序包，请查看官方发布页。
 
 ## 功能目录与结构准备
 

@@ -28,7 +28,7 @@ dialog.cp2k-builder {
 .cp2k-output-row :is(input,select):focus-visible { outline:2px solid var(--builder-accent);outline-offset:1px; }
 .cp2k-output-row input[aria-invalid=true] { border-color:var(--warn,#a44f22); }
 .cp2k-builder-field { display:grid;align-content:start;gap:5px;min-width:0;color:var(--builder-quiet);font-size:.83rem; }
-.cp2k-builder-field :is(input:not([type=checkbox]),select) { width:100%;min-width:0;padding:7px 8px; }
+.cp2k-builder-field :is(input:not([type=checkbox]),select,textarea) { width:100%;min-width:0;padding:7px 8px; }
 .cp2k-builder-field:has(input[type=checkbox]) { display:flex;flex-direction:row-reverse;justify-content:flex-end;align-items:center;padding:7px;
   border:1px solid var(--builder-line);border-radius:7px; }
 .cp2k-tuning { overflow-wrap:anywhere; }

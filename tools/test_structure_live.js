@@ -2,6 +2,7 @@
 // Also accepts RDT_CHROMIUM. Uses only a loopback mock, synthetic files, and a temporary browser profile.
 // Set RDT_CP2K_ONLY=1 to exercise only the CP2K workflow.
 // Set RDT_WB07_INPUT_ONLY=1 for bilingual search, fixes and snapshot comparisons in all three editors.
+// Set one RDT_WB10_{CP2K,CP2K_B,VASP,LAMMPS,REPORT,CATALOG,RECIPE,MULTIWFN}_ONLY=1 for a focused WB10 local renderer suite.
 // Set RDT_WB07_ROUTES_ONLY=1 to stop after the search and route checks.
 // Set RDT_CALCULATION_ENTRY_ONLY=1 for the public three-engine Workbench entry and local ZIP fixture.
 // Set RDT_OUTPUT_CHECK_ONLY=lammps|vasp|cp2k for one synthetic output review workflow.
@@ -848,9 +849,11 @@ async function exercise(cdp, f) {
     }
     const wb09Modes=['cp2k','vasp','lammps','snapshot','catalog']
         .filter(name=>process.env['RDT_WB09_'+name.toUpperCase()+'_ONLY']==='1');
-    assert.ok(wb09Modes.length<=1,'Choose one WB09 renderer suite per run');
-    const wb09Mode=wb09Modes[0];
-    if (wb09Mode || process.env.RDT_LOCAL_ONLY==='1' || process.env.RDT_PHASE3_ONLY==='1' || process.env.RDT_STRUCTURE_ROUNDTRIP_ONLY==='1') {
+    const wb10Modes=['cp2k','cp2k-b','vasp','lammps','report','catalog','recipe','multiwfn']
+        .filter(name=>process.env['RDT_WB10_'+name.toUpperCase().replaceAll('-','_')+'_ONLY']==='1');
+    assert.ok(wb09Modes.length+wb10Modes.length<=1,'Choose one WB09 or WB10 renderer suite per run');
+    const wb09Mode=wb09Modes[0], wb10Mode=wb10Modes[0];
+    if (wb09Mode || wb10Mode || process.env.RDT_LOCAL_ONLY==='1' || process.env.RDT_PHASE3_ONLY==='1' || process.env.RDT_STRUCTURE_ROUNDTRIP_ONLY==='1') {
         const room=require('../electron/local-workspace.js').createLocalWorkspace();
         const folder=await fs.mkdtemp(path.join(os.tmpdir(),'workbench-local-'));
         const demo=path.join(folder,'Simulation files');
@@ -886,7 +889,7 @@ async function exercise(cdp, f) {
                         .map(name=>path.join(demo,name)),'files');
                 if(action==='pick' && data==='files' && process.env.RDT_LOCAL_TASKS_ONLY==='1')
                     return room.select(localTaskFiles.map(name=>path.join(demo,name)),data);
-                if(action==='pick' && data==='files' && (wb09Mode || process.env.RDT_WB08_ENGINE_ENTRIES_ONLY==='1'))
+                if(action==='pick' && data==='files' && (wb10Mode || wb09Mode || process.env.RDT_WB08_ENGINE_ENTRIES_ONLY==='1'))
                     return room.select(localTaskFiles.map(name=>path.join(demo,name)),data);
                 if (action==='pick') return data==='close' ? {closed:true} : room.select(data==='files' ?
                     [path.join(demo,'OUTCAR'),path.join(demo,'XDATCAR')] : [demo],data);
@@ -914,6 +917,8 @@ async function exercise(cdp, f) {
             await nav('本地');await wait('local file actions','!!document.querySelector("#localFolder")');
             if (process.env.RDT_LOCAL_TASKS_ONLY==='1')
                 return await require('./local-tasks-live.cjs')({cdp,wait,click,assert,screenshot,ready,localTaskSelection});
+            if (wb10Mode) return await require('./wb10-'+wb10Mode+'-live.cjs')({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,
+                ready,open,back,nav,button,clickText,set,screenshot});
             if (wb09Mode) return await require('./wb09-'+wb09Mode+'-live.cjs')({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,
                 ready,open,back,nav,button,clickText,set,screenshot});
             if (process.env.RDT_WB08_ENGINE_ENTRIES_ONLY==='1')

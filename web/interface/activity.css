@@ -79,6 +79,10 @@
   padding:clamp(12px,3vw,20px); background:var(--card); color:var(--text); border:1px solid var(--line);
   border-radius:16px; box-shadow:var(--rdt-deep); margin:auto;
 }
+.local-hub.mw-examples header { grid-template-columns:minmax(0,1fr) auto; }
+.mw-examples :is(p,small) { color:var(--muted); margin:2px 0; line-height:1.5; }
+:root body .mw-examples button.local-hub-action { grid-template-columns:minmax(0,1fr); white-space:normal; overflow-wrap:anywhere; }
+:root body .mw-examples button.local-hub-action:is(:hover,:focus-visible) { border-color:var(--accent); }
 .local-hub::backdrop { background:rgb(7 18 35 / .48); }
 .local-hub header,.local-hub-action { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:12px; align-items:center; }
 .local-hub header { margin:0 0 4px; font-size:17px; }
@@ -110,6 +114,8 @@
   .local-tool-groups:not(.local-intro) { gap:6px; }
 }
 @container local-files (max-width:430px) {
+  .local-space > .local-tool-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; gap:4px; }
+  :root body .local-space > .local-tool-actions button { min-width:0; height:auto; min-height:34px; padding:4px; white-space:normal; overflow-wrap:anywhere; font-size:12px; }
   :root body .local-tool-groups:not(.local-intro) button.local-launch { gap:5px; padding-inline:4px; }
   .local-tool-groups:not(.local-intro) .local-task-info strong { font-size:12px; }
   :root body .local-hub button.local-hub-action { gap:8px; padding:9px; }

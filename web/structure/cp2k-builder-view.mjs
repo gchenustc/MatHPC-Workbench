@@ -1,7 +1,7 @@
 import {mountOperationPreflight} from './operation-preflight.mjs';
 import {actionIcon} from './analysis-ui.mjs';
 import * as guide from './input-guide.mjs';
-import {buildCp2kInput,cp2kCanSetRealSpaceCubes,cp2kTuningEnglish,cp2kAuxiliaryNames,cp2kGeometryKinds,cp2kHybridRadiusLimit,cp2kIsHybrid,cp2kLibraryFor,defaultCp2kOptions} from './cp2k-builder.mjs';
+import {buildCp2kInput,cp2kCanSetRealSpaceCubes,cp2kElectronicOutputScope,cp2kTuningEnglish,cp2kAuxiliaryNames,cp2kGeometryKinds,cp2kHybridRadiusLimit,cp2kIsHybrid,cp2kLibraryFor,defaultCp2kOptions} from './cp2k-builder.mjs';
 import {mountPaneTabs} from './analysis-layout.mjs';
 import {mountViewport} from './visual/viewport.mjs';
 import {colvarTypes,cp2kCollectiveText,cp2kDependencies,cp2kMeasure,cp2kScanCases,parseCp2kScan} from './cp2k-workflows.mjs';
@@ -10,6 +10,9 @@ import {cp2kParameterGuide} from './cp2k-parameter-guide.mjs';
 import {cp2kLessons,mountCp2kLessons} from './cp2k-lessons.mjs';
 import {cp2kGridAdvice,cp2kMotionPrintKeys,cp2kPackageFiles,cp2kPackagePlan,cp2kRestartInfo,cp2kRestartReview} from './cp2k-delivery.mjs';
 import {cp2kInputSource,readCp2kInput} from './cp2k-input.mjs';
+import {mountInputPackageSummary} from './input-package-summary.mjs';
+import {mountInputParameterRecipe} from './input-parameter-recipe.mjs';
+import {classifyInputTaskSystem,mountInputTaskWizard} from './input-task-wizard.mjs';
 
 const help={
   project:'PROJECT 用于命名输出和续跑文件。建议为不同算例使用不同项目名。',
@@ -96,7 +99,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   const headingId='cp2k-builder-title';heading.id=headingId;dialog.setAttribute('aria-labelledby',headingId);
   const close=button('关闭',()=>dialog.close());
   const header=create('header','cp2k-builder-header');
-  const title=create('div');title.append(heading,create('p','','Quickstep · CP2K 9.1'));
+  const title=create('div'),versionLabel=create('p','','Quickstep · CP2K 9.1');title.append(heading,versionLabel);
   header.append(title,close);
   const body=create('div','cp2k-builder-body'), config=create('div','cp2k-builder-config'),
     forms=create('div','cp2k-builder-forms'), side=create('aside','cp2k-builder-side');
@@ -158,6 +161,17 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
 
   const tr=(zh,en)=>(win.rdtLocale?.language || doc.documentElement.lang || '').startsWith('en') ? en : zh;
   const controller=new win.AbortController();
+  const packageSummary=mountInputPackageSummary({parent:raw,engine:'cp2k',english:()=>tr(false,true),signal:controller.signal});
+  const recipe=mountInputParameterRecipe({parent:raw,engine:'cp2k',english:()=>tr(false,true),signal:controller.signal,
+    read:()=>({target:'9.1',scope:frame,values:{epsScf:opts.epsScf,maxScf:opts.maxScf}}),
+    onApply:(changes,meta)=>{
+      const keys=Object.keys(changes);
+      if (busy || disposed || meta.target!=='9.1' || meta.sourceTarget!=='9.1' || !keys.length ||
+          keys.some(key=>!['epsScf','maxScf'].includes(key) || !Number.isFinite(changes[key]))) return false;
+      try {buildCp2kInput(frame,{...opts,...changes},{constraintBasis});}
+      catch {return false;}
+      applyValues(changes);return true;
+    }});
   const snapshot=guide.mountInputSnapshot?.({parent:raw,engine:'cp2k',signal:controller.signal,english:()=>tr(false,true)});
   const controls={};
   function explain(node,key) {
@@ -174,7 +188,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     return field;
   }
   function param(key,name,options={}) {
-    const node=options.items ? select(options.items) : Object.assign(create('input'),options);
+    const node=options.items ? select(options.items) : Object.assign(create(options.multiline ? 'textarea' : 'input'),options);
     node.dataset.cp2kField=key;
     const check=node.type==='checkbox';
     if (check) node.checked=opts[key];
@@ -247,10 +261,43 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   system.append(checksBefore.panel);
   system.append(grid(param('project','项目名称',{type:'text',maxLength:64}),choice('run','计算任务',[
     ['ENERGY','单点能量'],['ENERGY_FORCE','单点能量与力'],['GEO_OPT','几何优化'],
-    ['CELL_OPT','晶胞优化'],['MD','分子动力学'],['VIBRATIONAL_ANALYSIS','振动频率与模态']]),choice('periodic','周期边界',[
+    ['CELL_OPT','晶胞优化'],['MD','分子动力学'],['VIBRATIONAL_ANALYSIS','振动频率与模态'],['BSSE','两片段 BSSE']]),choice('periodic','周期边界',[
     ['', '请选择边界'],['NONE','无周期'],['XYZ','三维周期 XYZ'],['XY','薄膜 XY'],
     ['XZ','薄膜 XZ'],['YZ','薄膜 YZ'],['X','一维 X'],['Y','一维 Y'],['Z','一维 Z']]),
     choice('poisson','Poisson 求解器',[['AUTO','按周期方向自动选择'],...['PERIODIC','ANALYTIC','MT','MULTIPOLE'].map(key=>[key,key])])),box);
+  const taskLabels={
+    ENERGY:{zh:'单点能量',en:'Single-point energy'},
+    ENERGY_FORCE:{zh:'单点能量与力',en:'Single-point energy and forces'},
+    GEO_OPT:{zh:'几何优化',en:'Geometry optimization'},
+    CELL_OPT:{zh:'晶胞优化',en:'Cell optimization'},
+    MD:{zh:'分子动力学',en:'Molecular dynamics'},
+    VIBRATIONAL_ANALYSIS:{zh:'振动频率与模态',en:'Vibrational frequencies and modes'}
+  };
+  const allSystems=['0d','slab','3d','unknown'];
+  const taskSystems={ENERGY:allSystems,ENERGY_FORCE:allSystems,GEO_OPT:allSystems,
+    CELL_OPT:['3d'],MD:allSystems,VIBRATIONAL_ANALYSIS:['0d']};
+  // The shared classifier understands raw per-axis provenance and parser
+  // warnings. Never pass the generated frame with inferred defaults.
+  const knownWizardSystem=()=>classifyInputTaskSystem(frame);
+  const taskWizard=mountInputTaskWizard({parent:system,engine:'cp2k',english:()=>tr(false,true),signal:controller.signal,
+    read:()=>({system:knownWizardSystem(),scope:frame,fields:{task:opts.run},
+      tasks:Object.entries(taskLabels).filter(([id])=>taskSystems[id] &&
+        (id!=='CELL_OPT' || opts.periodic==='XYZ') &&
+        (id!=='VIBRATIONAL_ANALYSIS' || opts.periodic==='NONE') &&
+        (id!=='MD' || !['NPT_I','NPT_F'].includes(opts.ensemble) || opts.periodic==='XYZ'))
+        .map(([id,label])=>({id,label,systems:taskSystems[id],patch:[{key:'task',value:id,
+          label:{zh:'计算任务',en:'Calculation task'},beforeLabel:taskLabels[opts.run],afterLabel:label}]}))}),
+    onApply:(patch,{system:recommendedSystem,taskId})=>{
+      const change=patch[0],observed=knownWizardSystem();
+      if (busy || disposed || patch.length!==1 || change.key!=='task' || change.value!==taskId ||
+          !Object.hasOwn(taskSystems,change.value) || !taskSystems[change.value].includes(recommendedSystem) ||
+          observed!=='unknown' && observed!==recommendedSystem ||
+          change.value==='CELL_OPT' && observed!=='3d' ||
+          change.value==='VIBRATIONAL_ANALYSIS' && observed!=='0d') return false;
+      try {buildCp2kInput(frame,{...opts,run:change.value},{constraintBasis});}
+      catch {return false;}
+      applyValues({run:change.value});return true;
+    }});
   if (settings) system.append(create('p','cp2k-builder-subtle','已填入原输入中识别出的参数。预览展示本次生成的完整输入。'));
   if (opts.unconverted) system.append(create('p','cp2k-builder-subtle',
     '部分原始参数无法换算为单个数值。请手动填写空缺项，或用项目编辑器保留原值。'));
@@ -289,7 +336,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     if (advice?.complete && advice.cutoff) applyValues({cutoff:advice.cutoff,relativeCutoff:advice.relative});
   });
   const adviceBlock=block('按元素与基组推荐 CUTOFF / REL_CUTOFF',
-    create('p','cp2k-builder-subtle','参考 Multiwfn 的常规 350 / 50 Ry 起点。较紧价层、过渡金属、半芯和较大基组采用更保守的经验初值。多元素体系取已匹配种类中的较高值。'),
+    create('p','cp2k-builder-subtle','常规起点为 350 / 50 Ry。较紧价层、过渡金属、半芯和较大基组采用更保守的经验初值。多元素体系取已匹配种类中的较高值。'),
     gridStarting,useGridAdvice,gridAdvice);
   adviceBlock.open=true;
   const hfxInfo=create('p','cp2k-builder-subtle');
@@ -363,7 +410,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   ],'可用 10 轮作短测。内外两层迭代上限相乘会增加最坏情况下的工作量。',
     'Try 10 cycles as a short test. Multiplying the two limits can raise worst-case work.');
   const mixTuning=tuningBlock('对角化 · 密度混合','Diagonalization · density mixing',[
-    tune(choice('mixingMethod','混合方案',items(['BROYDEN_MIXING','PULAY_MIXING'])),'Mixing method',
+    tune(choice('mixingMethod','混合方案',items(['BROYDEN_MIXING','PULAY_MIXING','DIRECT_P_MIXING'])),'Mixing method',
       '固定 k 网格与占据方式，再比较残差和迭代步数。','Keep k mesh and occupations fixed when comparing residuals and iteration counts.'),
     tune(numeric('mixingAlpha','混合系数'),'Mixing fraction',
       'ALPHA 是密度混合系数，与 PULAY_ALPHA 不同。','ALPHA is the mixing fraction, distinct from PULAY_ALPHA.'),
@@ -398,12 +445,60 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   translated(controls.dispersionModel.node.options[0],'D3(BJ) · BJ 阻尼','D3(BJ) · BJ damping');
   translated(controls.dispersionModel.node.options[1],'D3 · 零阻尼','D3 · Zero damping');
   const kmesh=tuple('kpoints','k 点网格',['a*','b*','c*'],1,64);
+  const gapwBox=tuningBlock('GAPW 全电子单点','All-electron GAPW single point',[
+    tune(toggle('gapw','启用 GAPW 全电子单点'),'Enable all-electron GAPW single point',
+      '仅调用确切的 ALL_BASIS_SETS → DZVP-ALL-PADE 与 POTENTIAL ALL，不复用或覆盖 GTH 数据。',
+      'Uses only ALL_BASIS_SETS → DZVP-ALL-PADE and POTENTIAL ALL; no reuse or replacement of GTH data.')
+  ],'CP2K 9.1 · H/C/N/O、中性闭壳层 Γ 单点、NONE / MT、PBE 或 PADE、对角化。不与未验证的电子输出或续跑叠加。',
+    'CP2K 9.1 · H/C/N/O, neutral closed-shell Γ single point, NONE / MT, PBE or PADE and diagonalization. No unverified electronic-output or restart combinations.');
+  gapwBox.dataset.cp2kGapw='';
+  gapwBox.open=Boolean(opts.gapw || opts.reviewGapw);
+  gapwBox.append(translated(create('p','cp2k-builder-subtle'),
+    '预计输入中的每个 KIND 会写 DZVP-ALL-PADE 与 POTENTIAL ALL。使用 CP2K 9.1 原始数据文件；先对同一孤立水分子验证网格和基组，勿把全电子总能量与 GTH 总能量直接相减。',
+    'Every generated KIND uses DZVP-ALL-PADE and POTENTIAL ALL. Use the original CP2K 9.1 data files. Start with isolated water and check grid and basis convergence. Do not directly subtract all-electron and GTH total energies.'));
+  const sccsBox=tuningBlock('SCCS 隐式溶剂','SCCS implicit solvent',[
+    tune(toggle('sccs','启用 SCCS 水介电参考'),'Enable the SCCS water-dielectric reference',
+      '介电连续体不会在结构中加入水分子。把边界和任务改到适用范围后才能启用。',
+      'The dielectric continuum adds no water molecules. The boundary and task must already be compatible.'),
+    tune(numeric('sccsPermittivity','相对介电常数','any',1,100),'Relative permittivity',
+      '水参考 78.36；1 是不产生同等介电响应的对照。只改变介电常数不等于已验证另一种溶剂。',
+      'Water reference: 78.36. Use 1 as a dielectric-response control. Changing it alone does not validate another solvent.')
+  ],'CP2K 9.1 · PBE/GPW，三维周期中性闭壳层 Γ 能量单点，对角化无展宽。固定 Andreussi / FFT 空腔，不消除周期镜像影响。',
+    'CP2K 9.1 · PBE/GPW, 3D-periodic neutral closed-shell Γ energy single point, diagonalization without smearing. Fixed Andreussi/FFT cavity; periodic-image effects remain.');
+  sccsBox.append(translated(create('p','cp2k-builder-subtle'),
+    '9.1 周期水复现起点：CUTOFF / REL_CUTOFF 240 / 40 Ry；在电子结构把混合方案选 DIRECT_P_MIXING、ALPHA 0.2，电子 EPS_SCF 1e-3。仅为演示溶剂响应；为生产结果单独收敛。',
+    'CP2K 9.1 periodic-water reproduction: CUTOFF / REL_CUTOFF 240 / 40 Ry; select DIRECT_P_MIXING with ALPHA 0.2 and electronic EPS_SCF 1e-3. This illustrates solvent response, not production convergence.'));
+  sccsBox.dataset.cp2kSccs='';
+  sccsBox.open=Boolean(opts.sccs || opts.reviewSccs);
+  const slabBox=tuningBlock('非对称薄膜偶极修正','Asymmetric slab dipole correction',[
+    tune(toggle('slabDipole','启用薄膜偶极修正'),'Enable slab dipole correction',
+      '不会创建薄膜、改周期或在最长方向自动施加校正。','Does not create a slab, change boundaries, or guess from the largest dimension.'),
+    tune(choice('slabAxis','真空法向（SURF_DIP_DIR）',items(['X','Y','Z'])),'Vacuum normal (SURF_DIP_DIR)',
+      '选实际表面法向。至少 6 Å 且占轴长三分之一的几何间隙只是筛查，不是收敛条件。',
+      'Select the actual surface normal. A geometric gap of at least 6 Å and one-third of that axis is only a screen, not a convergence condition.'),
+    tune(toggle('slabConfirm','确认所选轴为非对称薄膜的真空法向'),'I confirm this is the asymmetric slab vacuum normal',
+      '只用于三维周期重复薄膜；真正的二维开边界是不同模型。','For a 3D-periodic repeated slab, not a 2D open-boundary model.')
+  ],'CP2K 9.1 · 三维周期正交 PBE/GPW、中性闭壳层 Γ 对角化单点。用固定几何对比修正前后，并单独验证真空厚度。',
+    'CP2K 9.1 · 3D-periodic orthogonal neutral closed-shell PBE/GPW Γ diagonalization single point. Compare the same geometry with and without correction, and converge the vacuum thickness independently.');
+  slabBox.dataset.cp2kSlabDipole='';
+  slabBox.open=Boolean(opts.slabDipole || opts.reviewSlabDipole);
+  const tdBox=tuningBlock('分子 TDDFPT 激发','Molecular TDDFPT excitations',[
+    tune(toggle('tddfpt','启用闭壳层单重激发'),'Enable closed-shell singlet excitations',
+      '原生 ENERGY 响应在基态求解后执行。不会运行电子光谱或优化激发态。',
+      'Native ENERGY response follows the ground-state calculation. Does not run a calculation or optimize an excited state.'),
+    tune(numeric('tddfptStates','低能激发根数（NSTATES）','1',1,6),'Low-energy roots (NSTATES)',
+      '用 3 个根起步。根数不是 ADDED_MOS；基组选不对或响应不收敛就没有可靠谱。',
+      'Start with three roots. Roots are not ADDED_MOS; an insufficient basis or unconverged response does not yield a reliable spectrum.')
+  ],'CP2K 9.1 · H/C/N/O 标准基组、PBE 基态与 PBE 响应，孤立中性闭壳层 Γ、NONE / MT、对角化 ENERGY。先查空态空间和收敛；不会改 SCF 的 ADDED_MOS。',
+    'CP2K 9.1 · Standard H/C/N/O basis, PBE ground state and PBE response, isolated neutral closed-shell Γ, NONE / MT, ENERGY diagonalization. Check the virtual-response space and convergence; SCF ADDED_MOS is not rewritten.');
+  tdBox.dataset.cp2kTddfpt='';
+  tdBox.open=Boolean(opts.tddfpt || opts.reviewTddfpt);
   electronic.append(grid(choice('functional','交换关联泛函',[
     ['PBE','PBE'],['BLYP','BLYP'],['PADE','LDA · PADE'],['PBE0','PBE0'],['HSE06','HSE06']]),
     choice('solver','SCF 方法',[['diagonalization','对角化'],['ot','轨道变换 · OT']]),
     numeric('cutoff','CUTOFF（Ry）'),numeric('relativeCutoff','REL_CUTOFF（Ry）'),numeric('epsScf','EPS_SCF'),
     numeric('maxScf','MAX_SCF','1',1),numeric('charge','总电荷','1',-100000),numeric('multiplicity','自旋多重度','1',1)),
-    adviceBlock,gridTuning,hybridBlock,kmesh,otTuning,mixTuning,outerTuning,
+    gapwBox,sccsBox,slabBox,tdBox,adviceBlock,gridTuning,hybridBlock,kmesh,otTuning,mixTuning,outerTuning,
     smearingBlock,dispersionTuning,
     parameterGuide(['cutoff','relativeCutoff','epsScf','maxScf','kpoints','electronicTemperature']),kindSection);
   const optFields=grid(
@@ -417,6 +512,31 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
       'MAX_H_RANK: blank uses 5. Try 5 and 8; compare iterations, memory and final forces.'),
     numeric('iterations','最多优化步','1',1),numeric('maxForce','最大梯度阈值'),numeric('rmsForce','RMS 梯度阈值'),
     numeric('maxDr','最大位移阈值'),numeric('rmsDr','RMS 位移阈值'));
+  const dimerBox=tuningBlock('Dimer 过渡态搜索','Dimer transition-state search',[
+    tune(toggle('dimer','在 GEO_OPT 启用 Dimer'),'Enable Dimer in GEO_OPT',
+      '请先选择 CG。内部旋转同样用 CG。起始几何应靠近候选鞍点。',
+      'Choose CG for geometry optimization. Rotation also uses CG. Start near a candidate saddle point.'),
+    tune(numeric('dimerDr','Dimer 间距（Å）','any',.00001,.2),'Dimer separation (Å)',
+      '从原生 0.01 Å 起测，按力噪声验证。','Start at the native 0.01 Å and cross-check against force noise.'),
+    tune(param('dimerVector','初始笛卡尔方向（每原子三个分量）',{multiline:true,rows:3,maxLength:24000}),
+      'Initial Cartesian direction (three components per atom)',
+      '按预览坐标原子顺序，换行或分号分组。输入来自候选反应坐标或频率模；导出归一化，不能只整体平移。',
+      'Use the preview atom order, separated by newlines or semicolons. Supply an approximate reaction coordinate or normal mode; the exported direction is normalized and cannot be just translation.')
+  ],'CP2K 9.1 · 仅孤立中性闭壳层 Γ PBE/GPW、NONE / MT、CG，不能与冻结/集体约束或续跑混用。收敛后做独立振动验证：期望一个相关虚频，并检查位移指向反应。',
+    'CP2K 9.1 · Isolated neutral closed-shell Γ PBE/GPW, NONE / MT and CG only. No frozen/collective constraints or restarts. Verify a converged candidate with one relevant imaginary mode and displacement along the intended reaction.');
+  dimerBox.dataset.cp2kDimer='';
+  dimerBox.open=Boolean(opts.dimer || opts.reviewDimer);
+  const bsseBox=tuningBlock('两片段 BSSE 反平衡校正','Two-fragment BSSE counterpoise',[
+    tune(param('bsseA','片段 A 原子编号',{type:'text',maxLength:24000}),'Fragment A atom indices',
+      '按 COORD 行顺序从 1 数，用空格或逗号分隔。','Use one-based COORD row order, separated by spaces or commas.'),
+    tune(param('bsseB','片段 B 原子编号',{type:'text',maxLength:24000}),'Fragment B atom indices',
+      '与 A 无交集，合计覆盖全部原子。','Together with A, covers all atoms without overlap.'),
+    tune(toggle('bsseNeutral','确认两个片段均为中性闭壳层'),'Confirm both fragments are neutral and closed shell',
+      '核 GTH 价电子奇偶，不识别真实电荷、自旋或化学键。','Checks GTH electron parity without inferring charges, spins or bonds.')
+  ],'CP2K 9.1 · 任务选择 BSSE。孤立 PBE/GPW 的两个中性单重片段，已有 Γ 对角化；生成五组参考，不修改原子顺序或添加真实鬼原子。',
+    'CP2K 9.1 · Select BSSE. Two isolated neutral singlet fragments, PBE/GPW and existing Γ diagonalization. Generates five reference calculations and does not insert ghost atoms in the structure.');
+  bsseBox.dataset.cp2kBsse='';
+  bsseBox.open=Boolean(opts.run==='BSSE' || opts.reviewBsse);
   const mdFields=grid(choice('ensemble','系综',[['NVE','NVE'],['NVT','NVT'],['NPT_I','NPT · 各向同性'],['NPT_F','NPT · 柔性晶胞']]),
     numeric('steps','MD 步数','1',1),numeric('timestep','时间步长（fs）'),numeric('temperature','温度（K）'),
     tune(choice('thermostatType','NVT 恒温器',[['CSVR','CSVR'],['NOSE','Nosé–Hoover']]),'NVT thermostat',
@@ -502,7 +622,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
       toggle('restartCounters','继承计步'),toggle('restartThermostat','继承恒温器状态'),toggle('restartBarostat','继承恒压器状态')),
     restartSummary);
   restartBlock.open=Boolean(next?.restart);
-  motion.append(staticHint,optFields,optGuide,mdFields,noseTuning,mdGuide,vibration,pressure,cellOpt,constraintsBlock,restartBlock);
+  motion.append(staticHint,optFields,optGuide,dimerBox,bsseBox,mdFields,noseTuning,mdGuide,vibration,pressure,cellOpt,constraintsBlock,restartBlock);
   const cadenceFields=new Map();
   const outputNames={TRAJECTORY:'Positions',VELOCITIES:'Velocities',ENERGY:'Thermodynamics',CELL:'Cell vectors',
     FORCES:'Forces',STRESS:'Stress tensor',RESTART:'Latest restart',RESTART_HISTORY:'Restart history'};
@@ -606,12 +726,79 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
       'DENSITY_CUTOFF 默认 1e-10；低密度区域需谨慎判读。对小分子可先比较 1e-10 和 1e-8，不要用截断调出预期等值面。',
       'DENSITY_CUTOFF defaults to 1e-10. Interpret dilute regions cautiously. For a small molecule, compare 1e-10 and 1e-8; do not tune the cutoff just to obtain an expected isosurface.'));
   realSpace.append(realSpaceIntro,dormantCubes,grid(moToggle),moFields,grid(elfToggle),elfFields);
+  const momentOutput=block('孤立分子电多极矩'), moldenOutput=block('电子波函数 Molden');
+  momentOutput.dataset.cp2kPrintsMultipoles='';
+  moldenOutput.dataset.cp2kPrintsMoMolden='';
+  for (const [box,zh,en] of [[momentOutput,'孤立分子电多极矩','Isolated molecular electric multipoles'],
+    [moldenOutput,'电子波函数 Molden','Electronic wavefunction (Molden)']]) {
+    box.classList.add('cp2k-tuning');
+    const title=translated(box.firstElementChild,zh,en);
+    guide.bindCompatibilityTip(title,()=>tr(
+      'CP2K 9.1 · Quickstep/GPW，孤立（NONE / MT）中性闭壳层 Γ 点无展宽单点，无额外插件。',
+      'CP2K 9.1 · Quickstep/GPW, isolated (NONE / MT), neutral closed-shell Γ-point single point without smearing; no extra plugin.'),{signal:controller.signal});
+  }
+  const momentToggle=tune(toggle('multipoles','在主日志写入分子电多极矩'),'Print molecular electric multipoles in the main log',
+    '这不是振动红外输出；打开后只在实际单点运行写入主日志。',
+    'Separate from vibrational IR; writes to the main log only when an actual single point is run.');
+  const momentFields=grid(
+    tune(choice('momentOrder','最高多极阶数（MAX_MOMENT）',[['1','1 · DIP'],['2','2 · DIP + Q']]),'Highest moment (MAX_MOMENT)',
+      '选 1 仅偶极，选 2 另输出四极；偶极单位 Debye，四极单位 Debye·Å。',
+      '1 writes the dipole; 2 also writes the quadrupole. Units are Debye and Debye·Å, respectively.'),
+    tune(choice('momentReference','参考点（REFERENCE）',[['ZERO','ZERO'],['COM','COM']]),'Reference point (REFERENCE)',
+      'ZERO 为实际导出坐标原点，COM 为质心。中性体系偶极不随平移改变；若有非零偶极，四极可随参考点改变。',
+      'ZERO is the exported coordinate origin; COM is the center of mass. A neutral dipole is origin independent, but the quadrupole can change with the origin when the dipole is nonzero.'));
+  const momentState=translated(create('p','cp2k-builder-subtle'),
+    '仅用于孤立中性闭壳层 Γ 点无展宽单点，泊松求解用 MT。更换任务时暂存值不会写入其他任务。',
+    'Requires an isolated, neutral, closed-shell Γ-point single point without smearing and the MT Poisson solver. Draft settings do not leak into other tasks.');
+  momentOutput.append(momentState,grid(momentToggle),momentFields,translated(create('p','cp2k-builder-subtle'),
+    '起点：用中性水分子试 1 和 COM，再对同一结构与参考点比较。不给带电体系套用此预设；日志参考坐标以 bohr 打印。',
+    'Start with 1 and COM for neutral water, then compare the same geometry and reference. Not for charged systems; the log reports the reference coordinates in bohr.'));
+  const moldenToggle=tune(toggle('moMolden','请求电子波函数 .molden'),'Request electronic .molden wavefunction',
+    '现有对角化 Γ 单点且无额外空轨道；不会开启 ADDED_MOS，不等同振动 MOLDEN_VIB。',
+    'Requires existing Γ-point diagonalization without extra virtual orbitals; does not enable ADDED_MOS and is not vibrational MOLDEN_VIB.');
+  const moldenFields=grid(tune(numeric('moldenDigits','Molden 有效数字（NDIGITS）','1',3,12),'Molden significant digits (NDIGITS)',
+    '9.1 默认 3 适合浏览，预设 9 便于后续数值分析；该参数影响写出精度，不改 SCF 精度。',
+    'CP2K 9.1 defaults to 3 for visualization; start with 9 for downstream numerical checks. This affects output precision, not SCF accuracy.'));
+  const moldenState=translated(create('p','cp2k-builder-subtle'),
+    '仅孤立中性闭壳层 Γ 点无展宽、已有对角化且无额外空带。实际运行后写出占据轨道文件；不运行 CP2K，不打入 ZIP。',
+    'For isolated neutral closed-shell Γ-point diagonalization without smearing or extra virtual orbitals. CP2K writes occupied-orbital data only after a run; this export neither runs CP2K nor includes it in the ZIP.');
+  moldenOutput.append(moldenState,grid(moldenToggle),moldenFields,translated(create('p','cp2k-builder-subtle'),
+    'CP2K 9.1 的 Molden 不携带周期晶胞或赝势有效核电荷；[Cell] 只适用于此预设以外的周期工作流；赝势分析另核对 [Nval]。本软件不添加或改写，也不保证 VMD 等任意查看器兼容。',
+    'CP2K 9.1 Molden does not carry periodic cell or pseudopotential effective nuclear charge data; [Cell] concerns periodic workflows outside this preset; verify [Nval] separately for pseudopotential analysis. Workbench never adds or rewrites them and does not promise VMD or every viewer will read them.'));
+  momentOutput.open=Boolean(opts.multipoles || opts.reviewMultipoles);
+  moldenOutput.open=Boolean(opts.moMolden || opts.reviewMolden);
+  const ldosBox=tuningBlock('按原子分组的局域态密度','Local DOS by atom group',[
+    tune(toggle('ldos','输出分组 PDOS'),'Project DOS onto atom groups',
+      '同时输出各 KIND 的投影。','Also writes the per-KIND projections.'),
+    tune(choice('ldosSyntax','分组输出语法',[['9.1','CP2K 9.1 · PRINT/PDOS'],['2026.2','CP2K 2026.2 · PRINT/DOS']]),
+      'Projection syntax','默认沿用 9.1。使用 2026.2 时选 PRINT/DOS，同时写出总 DOS。该选择只调整本组输出。',
+      '9.1 is the default. Select PRINT/DOS for 2026.2, which also writes total DOS. This changes only these output sections.'),
+    tune(param('ldosGroups','原子编号，每行一组',{multiline:true,rows:3,maxLength:24000,placeholder:'1\n2 3'}),
+      'Atom indices, one group per line','编号从 1 开始，按 COORD 顺序。组内用空格分隔，水分子 O H H 可分为 1 和 2 3。',
+      'One-based COORD order. Separate indices with spaces. For O H H use 1 on the first line and 2 3 on the next.'),
+    tune(toggle('ldosComponents','分辨角动量分量'),'Resolve angular components',
+      '例如分别查看各 p 分量。关闭时按角动量求和。','Inspect individual p components. Leave off for sums within each angular momentum.')
+  ],'CP2K 9.1 / 2026.2 · 中性闭壳层 Γ 点 PBE/GPW 对角化单点。分组可重叠，比较总权重时应选互不重叠的完整分组。',
+    'CP2K 9.1 / 2026.2 · Neutral closed-shell PBE/GPW single point at Γ with diagonalization. Use disjoint groups covering every atom when comparing total weights.');
+  ldosBox.dataset.cp2kLdos='';
+  ldosBox.open=Boolean(opts.ldos || opts.reviewLdos);
+  const totalDosBox=tuningBlock('k 网格总态密度','k-mesh total density of states',[
+    tune(toggle('totalDos','请求原生 k 网格总 DOS'),'Request native k-mesh total DOS',
+      '仅对三周期 PBE/GPW 的对角化单点；使用已有的 Monkhorst–Pack k 网格。',
+      'For 3D-periodic PBE/GPW single-point diagonalization; uses the existing Monkhorst–Pack k mesh.'),
+    tune(numeric('dosDeltaE','能量分箱（Ha）','any',.0001,.1),'Energy bin width (Ha)',
+      '默认 0.001 Ha。只影响输出直方图，不改变 k 点、空轨道或展宽。',
+      'Default: 0.001 Ha. Changes the output histogram only, not the k mesh, extra orbitals or smearing.')
+  ],'CP2K 9.1 · 输出原生 .dos 中已有 SCF 态的能量、按 CP2K k 权重聚合的态权重与占据。不是 Γ-PDOS，也不是逐 k 能带。',
+    'CP2K 9.1 · Native .dos bins SCF states by energy with CP2K k-weighted state counts and occupancies. Not Γ-PDOS and not a per-k band table.');
+  totalDosBox.dataset.cp2kTotalDos='';
+  totalDosBox.open=Boolean(opts.totalDos || opts.reviewTotalDos);
   for (const translate of tuningCopy) translate();
   const expectedOutputs=create('section','ig-output-summary');
   expectedOutputs.translate=false;
   output.append(grid(choice('print','主日志级别',[
     ['SILENT','SILENT'],['LOW','LOW'],['MEDIUM','MEDIUM'],['HIGH','HIGH'],['DEBUG','DEBUG']]),
-    numeric('stride','输出间隔（步）','1',1),numeric('precision','坐标小数位数','1',0,16)),cadenceGuide,outputs,separateMain,electronicOutputs,realSpace,expectedOutputs);
+    numeric('stride','输出间隔（步）','1',1),numeric('precision','坐标小数位数','1',0,16)),cadenceGuide,outputs,separateMain,electronicOutputs,realSpace,momentOutput,moldenOutput,ldosBox,totalDosBox,expectedOutputs);
   const outputGuide=create('p','cp2k-builder-subtle');
   const outputRecipes=grid(
     button('MD · 轨迹与热力学',()=>applyValues({print:'MEDIUM',printTraj:true,printEnergy:true,printCell:true})),
@@ -719,7 +906,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     ...(workflow.children.length ? [{name:'预检与扫描',pane:workflow}] : []),
     {name:'参数教学',pane:teaching}],{onSelect:()=>{
       forms.scrollTop=0;
-      if (output.classList.contains('is-active') || delivery.classList.contains('is-active')) renderOutputPlan(validResult);
+      renderOutputPlan(validResult);
     }});
   const lessons=mountCp2kLessons({dialog,pane:teaching,tabs,onLocate(id) {
     // PRESSURE and EXTERNAL_PRESSURE share one field but not an input path.
@@ -825,6 +1012,9 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   }
   function syncFields() {
     const md=opts.run==='MD', opt=['GEO_OPT','CELL_OPT'].includes(opts.run), moving=md || opt;
+    controls.dimer.node.disabled=opts.run!=='GEO_OPT';
+    controls.bsseA.node.disabled=controls.bsseB.node.disabled=controls.bsseNeutral.node.disabled=opts.run!=='BSSE';
+    controls.dimerDr.wrapper.hidden=controls.dimerVector.wrapper.hidden=controls.dimer.node.disabled || !opts.dimer;
     const npt=md && ['NPT_I','NPT_F'].includes(opts.ensemble), fresh=opts.restartMode==='fresh';
     vibration.hidden=opts.run!=='VIBRATIONAL_ANALYSIS';
     staticHint.hidden=moving || !vibration.hidden;optFields.hidden=optGuide.hidden=!opt;mdFields.hidden=mdGuide.hidden=!md;
@@ -843,7 +1033,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     controls.otGapUnit.wrapper.hidden=controls.otEnergyGap.wrapper.hidden=opts.otPreconditioner==='FULL_KINETIC';
     controls.outerEpsScf.wrapper.hidden=controls.outerMaxScf.wrapper.hidden=!opts.outerScf;
     const pulay=opts.mixingMethod==='PULAY_MIXING';
-    controls.broydenHistory.wrapper.hidden=pulay;
+    controls.broydenHistory.wrapper.hidden=opts.mixingMethod!=='BROYDEN_MIXING';
     controls.pulayHistory.wrapper.hidden=controls.pulayAlpha.wrapper.hidden=controls.pulayBeta.wrapper.hidden=!pulay;
     controls.dispersionFile.wrapper.hidden=controls.dispersionModel.wrapper.hidden=!opts.dispersion;
     controls.bfgsTrustRadius.wrapper.hidden=!opt || opts.optimizer!=='BFGS';
@@ -870,6 +1060,24 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     controls.moCubes.node.disabled=controls.elfCube.node.disabled=!realSpaceActive;
     moFields.hidden=!realSpaceActive || !opts.moCubes;
     elfFields.hidden=!realSpaceActive || !opts.elfCube;
+    const initialSpin=Object.values(opts.overrides).some(row=>row?.magnetization!=='' &&
+      row?.magnetization!=null && +row.magnetization!==0);
+    const electronicScope=cp2kElectronicOutputScope(opts,{initialSpin});
+    controls.multipoles.node.disabled=controls.moMolden.node.disabled=controls.gapw.node.disabled=!electronicScope.active;
+    momentFields.hidden=!electronicScope.active || !opts.multipoles;
+    moldenFields.hidden=!electronicScope.active || !opts.moMolden;
+    controls.sccs.node.disabled=opts.run!=='ENERGY';
+    controls.sccsPermittivity.wrapper.hidden=controls.sccs.node.disabled || !opts.sccs;
+    controls.slabDipole.node.disabled=!electronicScope.active;
+    controls.slabAxis.wrapper.hidden=controls.slabConfirm.wrapper.hidden=!electronicScope.active || !opts.slabDipole;
+    controls.ldos.node.disabled=!electronicScope.active;
+    versionLabel.textContent=opts.ldos && electronicScope.active && opts.ldosSyntax==='2026.2'
+      ? 'Quickstep · CP2K 9.1 / LDOS 2026.2' : 'Quickstep · CP2K 9.1';
+    controls.ldosSyntax.wrapper.hidden=controls.ldosGroups.wrapper.hidden=controls.ldosComponents.wrapper.hidden=!electronicScope.active || !opts.ldos;
+    controls.totalDos.node.disabled=!electronicScope.active;
+    controls.dosDeltaE.wrapper.hidden=controls.totalDos.node.disabled || !opts.totalDos;
+    controls.tddfpt.node.disabled=opts.run!=='ENERGY';
+    controls.tddfptStates.wrapper.hidden=controls.tddfpt.node.disabled || !opts.tddfpt;
     const hybrid=cp2kIsHybrid(opts.functional), periodicPbe0=opts.functional==='PBE0' && opts.periodic==='XYZ';
     hybridBlock.hidden=!hybrid;
     controls.hfxRadius.wrapper.hidden=controls.hfxTable.wrapper.hidden=!periodicPbe0;
@@ -954,7 +1162,8 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     const extras=[result.mainForce && opts.run!=='ENERGY' && tr('主日志 · 原子力','Main log · forces'),
       result.mainStress && tr('主日志 · 应力张量','Main log · stress tensor'),
       (opts.mulliken || opts.hirshfeld) && tr('主日志 · 原子布居','Main log · atomic populations'),
-      opts.pdos && tr('*.pdos · 投影态密度','*.pdos · projected DOS'),
+      result.ldos && tr('分组局域态密度 · 组数 ','Local DOS · groups ')+result.ldos.groups.length,
+      (opts.pdos || result.ldos) && tr('*.pdos · 投影态密度','*.pdos · projected DOS'),
       opts.band && opts.project+'-bands.bs · '+tr('能带路径','band path'),
       (opts.cube || opts.espCube) && '*.cube · '+tr('网格间隔 ','grid stride ')+opts.cubeStride];
     const {mo,elf}=result.realSpaceCubes;
@@ -962,6 +1171,17 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
       ' · HOMO '+mo.nHomo+' / LUMO '+mo.nLumo+' · STRIDE '+mo.strides.join(' × '));
     if (elf) extras.push('*-ELF_S*.cube · '+tr('电子局域函数','Electron localization function')+
       ' · STRIDE '+elf.strides.join(' × '));
+    const {multipoles,moMolden}=result.electronicOutputs;
+    if (multipoles) extras.push(tr('主日志 · 分子电多极矩','Main log · molecular electric multipoles')+' · '+
+      multipoles.reference+' · '+(multipoles.order===2 ? 'Debye + Debye·Å' : 'Debye'));
+    if (result.totalDos) extras.push(tr('*-DOS-*.dos · k 加权总态密度与占据','*-DOS-*.dos · k-weighted total DOS and occupancies')+' · ΔE '+result.totalDos.delta+' Ha ('+result.totalDos.deltaEv.toPrecision(5)+' eV/bin)');
+    if (result.tddfpt) extras.push(tr('主日志 · 单重 TDDFPT 激发能','Main log · singlet TDDFPT excitation energies')+' · '+result.tddfpt.states);
+    if (result.bsse) extras.push(tr('主日志 · 两片段 BSSE 五组参考','Main log · two-fragment BSSE, five references'));
+    if (result.dimer) extras.push(tr('主日志 · Dimer 过渡态迭代','Main log · Dimer transition-state iterations'));
+    if (result.slabDipole) extras.push(tr('主日志 · 薄膜偶极修正','Main log · slab dipole correction')+' · '+result.slabDipole.axis);
+    if (result.sccs) extras.push(tr('主日志 · SCCS 溶剂响应','Main log · SCCS solvent response')+' · ε '+result.sccs.permittivity);
+    if (moMolden) extras.push('*-MOS-*.molden · '+tr('电子波函数（占据轨道）','Electronic wavefunction (occupied orbitals)')+
+      ' · NDIGITS '+moMolden.digits);
     for (const extra of extras.filter(Boolean)) list.append(create('li','',extra));
     if (list.children.length) card.append(list);
     else card.append(note(tr('未选择额外输出。','No additional outputs selected.')));
@@ -981,6 +1201,26 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
       'A leading = in FILENAME specifies an exact name. Check custom extensions against the actual format.')));
     return card;
   }
+  function expectedPackageEntries(result) {
+    const rows=result.outputSchedule.filter(row=>row.enabled || row.addLast).map(row=>({
+      name:row.pattern || row.key,
+      detail:{zh:row.label,en:outputNames[row.key] || row.key}
+    }));
+    const add=(ok,name,zh,en)=>{if(ok) rows.push({name,detail:{zh,en}});};
+    const {mo,elf}=result.realSpaceCubes, {multipoles,moMolden}=result.electronicOutputs;
+    add((result.mainForce && opts.run!=='ENERGY') || result.mainStress || opts.mulliken || opts.hirshfeld ||
+      multipoles || result.sccs || result.slabDipole || result.dimer || result.tddfpt || result.bsse,'STDOUT','主日志：所选力、应力、原子布居或电性','Main log: selected force, stress, population or electric properties');
+    add(result.ldos?.syntax==='2026.2','*.dos','总态密度','Total DOS');
+    add(result.ldos,'*-list*.pdos','分组局域态密度','Local DOS by atom group');
+    add(opts.pdos || result.ldos,'*.pdos','投影态密度','Projected DOS');
+    add(result.totalDos,'*-DOS-*.dos','k 加权总态密度与占据','k-weighted total DOS and occupancies');
+    add(opts.band,opts.project+'-bands.bs','能带路径','Band path');
+    add(opts.cube || opts.espCube,'*.cube','所选实空间密度或势','Selected real-space density or potential');
+    add(mo,'*-WFN_*.cube','前线轨道','Frontier orbitals');
+    add(elf,'*-ELF_S*.cube','电子局域函数','Electron localization function');
+    add(moMolden,'*-MOS-*.molden','电子波函数（占据轨道）','Electronic wavefunction (occupied orbitals)');
+    return rows;
+  }
   function renderOutputPlan(result) {
     // Keep large coordinate fragments out of the keystroke path on other tabs.
     const zip=saveArchive && delivery.classList.contains('is-active');
@@ -988,7 +1228,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     expectedOutputs.replaceChildren();manifestPreview.replaceChildren();packagePreview.textContent='';
     expectedOutputs.hidden=!result || !output.classList.contains('is-active');
     manifestPreview.hidden=!result || !zip;
-    if (!result || (!zip && expectedOutputs.hidden)) return;
+    if (!result) {packageSummary.update(null);return;}
     const target=zip ? manifestPreview : expectedOutputs;
     let files=[opts.project+'.inp'],dependencies;
     if (zip) {
@@ -999,9 +1239,16 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
         const main=plan.files[0].text;
         packagePreview.textContent=main.slice(0,120000)+(main.length>120000 ? '\n…' : '');
       } catch (error) {
-        target.append(note(error.message));createArchive.disabled=true;return;
+        packageSummary.update(null);target.append(note(error.message));createArchive.disabled=true;return;
       }
     } else dependencies=cp2kDependencies(result.text,{detailed:true});
+    packageSummary.update({
+      mode:zip ? 'zip' : 'input',generated:files.map(name=>({name})),
+      required:dependencies.map(dep=>({name:dep.key+': '+dep.value,
+        detail:{zh:'需目标环境提供或核对',en:'Supply or verify in the target environment'}})),
+      expected:expectedPackageEntries(result)
+    });
+    if (expectedOutputs.hidden && !zip) return;
     const generated=outputGroup('export',zip ? tr('将导出 · 项目 ZIP','Export · project ZIP') : tr('将导出 · 单个输入文件','Export · input file only'));
     generated.append(code(files.join(' · ')));
     const required=outputGroup('dependencies',tr('需自行提供或核对','Supply or verify separately'));
@@ -1058,6 +1305,8 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     for (const {node} of Object.values(controls)) node.removeAttribute('aria-invalid');
     if (error?.cp2kField) controls[error.cp2kField]?.node.setAttribute('aria-invalid','true');
     validResult=result;
+    taskWizard.refresh();
+    recipe.refresh();
     snapshot?.update(result ? [{name:opts.project+'.inp',text:result.text}] : null);
     compare.disabled=!result;
     preflightPanel?.invalidate(result?.text);

@@ -8,9 +8,9 @@ Use the language button at the top of Overview or go to **Settings → Appearanc
 
 <a name="workbench-256"></a>
 
-## Finding your way around 2.7.0
+## Finding your way around 2.8.0
 
-This guide covers **MatHPC Workbench 2.7.0**. See [Local workspace](#offline) for the four tool categories and eight shortcuts, or [Installation and updates](#upgrade) for downloads and checksums.
+This guide covers **MatHPC Workbench 2.8.0**. See [Local workspace](#offline) for the four tool categories and eight shortcuts, or [Installation and updates](#upgrade) for downloads and checksums.
 
 | Task | Start here |
 | --- | --- |
@@ -48,6 +48,53 @@ Use the builders on a local working copy. Read the results back from the actual 
 **CP2K.** The Quickstep builder targets **CP2K 9.1**. Verify basis sets, potential names and any external files on the target. In **Output**, position trajectories and MD velocity XYZ have independent controls and intervals; velocity output is not the restart setting for reading velocities. Check the preview for imported names, formats and intervals. `EACH MD 0` disables regular output, while `ADD_LAST` requests a final record but does not guarantee it. Check `.cell` sampling separately for a variable-cell trajectory. **Export .inp** and **Project export → Export complete project ZIP** are separate choices. The ZIP can include an independent structure fragment referenced by the main input. See [CP2K input and print settings](#builder) and the [CP2K 9.1 velocity reference](https://manual.cp2k.org/cp2k-9_1-branch/CP2K_INPUT/MOTION/PRINT/VELOCITIES.html).
 
 ![CP2K 9.1 Quickstep input builder: structure, preview and project export tab](images/manual-270-cp2k-input-en.png)
+
+<a name="input-tools-280"></a>
+
+#### Quick reference for 30 input tools
+
+Search **Features** for a tool below or press Ctrl+K and type a parameter name. From **Local**, open a structure, choose **Export → Calculation input**, check the frame and its periodicity, then open a builder. Browsing tasks, reading guidance and comparing parameters leave the job queue untouched. After applying changes, inspect each file and resolve blocking errors.
+
+In **Features**, favorite common entries, filter by category, requirements or destination, and compare two or three items side by side. Named views keep filters without saving free-text searches or file content. In a builder, freeze snapshots A and B and inspect context with original line numbers. Later edits leave both snapshots intact. A recipe transfers selected settings only. Validate it against the current structure after applying.
+
+| No. | Tool | What to set and check |
+| --- | --- | --- |
+| 1 | Build by system and task | Check the system and periodicity. Review the proposed form changes before applying. |
+| 2 | Input package contents | Check exported files, external dependencies and future run outputs separately. |
+| 3 | Portable parameter recipe | Import JSON into a compatible builder and review the changes. Recipes cover SCF thresholds and limits or the thermo interval and cell and pressure switches. |
+| 4 | CP2K isolated molecular electric multipoles | Use NONE and MT for an isolated closed-shell molecule. Check order, origin and units. |
+| 5 | CP2K electronic wavefunction (Molden) | Use Γ-point diagonalization for an isolated molecule without smearing or extra virtual orbitals. Check occupations. |
+| 6 | CP2K all-electron GAPW single point | Check the supported H, C, N and O elements and all-electron basis data. Exclude GTH potentials. |
+| 7 | CP2K SCCS implicit solvent | Set the dielectric constant and compare against vacuum. Check cavity parameters and convergence. |
+| 8 | CP2K asymmetric slab dipole correction | Select the normal of a repeated slab. Check vacuum thickness and compare energies with and without correction. |
+| 9 | CP2K Dimer transition-state search | Use CG and a two-point line search for an isolated system. Confirm the imaginary mode and reaction direction after convergence. |
+| 10 | CP2K TDDFPT low-energy excitations | Set the number of roots. Verify convergence and energy units for each root. |
+| 11 | CP2K Two-fragment BSSE counterpoise | Partition all sites into two disjoint fragments. Check real and ghost bases and all five energies. |
+| 12 | CP2K Local DOS by atom group | Use one-based indices in exported COORD order, one group per line. Select the print syntax for the target version. |
+| 13 | CP2K k-mesh total density of states | Use diagonalization and a k mesh for a periodic bulk cell. Check the energy reference in the resulting .dos. |
+| 14 | VASP manual k-mesh shift | Set the three shifts and check KPOINTS and mesh symmetry. |
+| 15 | VASP fixed collinear total spin | Set the spin population difference with NUPDOWN. Check initial moments separately. |
+| 16 | VASP-native k-point spacing | Confirm a periodic bulk cell. Select native KSPACING and check that KPOINTS is absent. |
+| 17 | VASP explicit weighted k points | Enter reciprocal fractional coordinates and a positive weight per line. Use static or DOS tasks without tetrahedron integration. |
+| 18 | VASP noncollinear spin / SOC | Confirm vasp_ncl and compatible PAW data. Check each moment vector in species order. |
+| 19 | VASP HSE06 ground state | Choose compatible PBE PAW data and an electronic algorithm. Test k-point and exchange convergence. |
+| 20 | VASP Berry-phase polarization pair | Supply a reference and verify an insulating path and site mapping. Use intermediate structures to track the polarization branch. |
+| 21 | VASP Langevin NPT dynamics | Confirm -Dtbdyn support. Check species friction, lattice mass, pressure and temperature. |
+| 22 | VASP Matched strain series | Choose component and magnitude. Compare stresses at zero and opposite strains. Shear uses engineering strain. |
+| 23 | LAMMPS variable-cell energy minimization | Set target pressure in a periodic orthogonal box. Compare cell lengths, residual forces and stresses. |
+| 24 | LAMMPS axial density profile | Choose an axis and bins for fixed-cell NVE or NVT. Check sampling and normalization. |
+| 25 | LAMMPS SHAKE molecular bond constraints | Confirm RIGID and MOLECULE. Verify the dimer or single-center cluster and constraint residuals. |
+| 26 | LAMMPS Neutral slab PPPM correction | Use a neutral orthogonal slab, p p f boundaries and KSPACE. Check convergence along the vacuum direction. |
+| 27 | LAMMPS NVT to NVE staged dynamics | Set equilibration and production lengths. Check velocity continuity and production energy drift. |
+| 28 | LAMMPS per-atom virial stress trajectory | Enable trajectory output for fixed-cell unbonded lj/cut. Check columns, sign and volume when reconstructing virial pressure. |
+| 29 | LAMMPS Heat flux and autocorrelations | Enable flux and correlation sampling. Verify volume, units and lag time. Conductivity also requires normalization and integration. |
+| 30 | LAMMPS adaptive-timestep preprocessing | Set displacement and timestep limits. Verify the return to a fixed timestep before NVE production. |
+
+**Check atom groups.** For water exported in O, H, H order, use a closed-shell Γ-point single point with diagonalization. Under **Output → Local DOS by atom group**, enter `1`, `2 3` and `1 2 3` on separate lines. Choose `PRINT/PDOS` for CP2K 9.1 or `PRINT/DOS` for 2026.2. After running, compare the sum of the first two groups with the third for each orbital and channel, allowing for rounding. Adding overlapping groups double-counts sites. This version selector controls only the syntax for grouped projections.
+
+![CP2K local DOS with a version selector and one atom group per line](images/manual-280-ldos-en.png)
+
+**More input options.** In CP2K, check SCF algorithms, thermostats, D3 damping, geometry optimizers and frontier orbital and ELF grids. Orbital amplitudes are signed and ELF is dimensionless. In VASP, check symmetry tolerance, DFT+U, dipole corrections, optical response, Γ-point finite differences, partial charges and static dielectric response. Supply a matching WAVECAR for PARCHG and confirm a gap for static DFPT. In LAMMPS, review unlike LJ coefficients, scaled coordinates and run-time MSD and VACF. Check absolute and lag times. A continuation starts a new reference. Keep potential, basis and wavefunction files under your control.
 
 <a name="lammps-pressure-check"></a>
 
@@ -159,40 +206,41 @@ Start tasks 1–5 in the structure workbench. Tasks 2 and 3 require local export
 
 ## Installation and updates
 
-**Using the 2.6.2 portable ZIP?** [Migrate to 2.7.0 in a new folder](#portable-262-to-270). Do not use **Download and install** for this upgrade. If you installed with Setup, use the installer instead.
+**Using the 2.6.2 portable ZIP?** [Migrate to 2.8.0 in a new folder](#portable-262-to-280). Do not use **Download and install** for this upgrade. If you installed with Setup, use the installer instead.
 
-[Ten workflows](#workflows-250) · [Check for updates in the app](#updates-240) · [What changed](../CHANGELOG.md#270--2026-12-16)
+[Ten workflows](#workflows-250) · [Check for updates in the app](#updates-240) · [What changed](../CHANGELOG.md#280--2026-12-17)
 
-Download the Windows package and matching `.sha256` file from the [2.7.0 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.7.0). A source archive is not an installer.
+Download the Windows package and matching `.sha256` file from the [2.8.0 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.8.0). A source archive is not an installer.
 
 | Choose | Requirements | Start and remove |
 | --- | --- | --- |
-| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/MatHPC-Workbench-2.7.0-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/MatHPC-Workbench-2.7.0-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
-| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/MatHPC-Workbench-2.7.0-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.7.0/MatHPC-Workbench-2.7.0-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
+| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.0/MatHPC-Workbench-2.8.0-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.0/MatHPC-Workbench-2.8.0-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
+| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.0/MatHPC-Workbench-2.8.0-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.0/MatHPC-Workbench-2.8.0-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
 
-**Verify the download.** Keep the original names and place the package and its `.sha256` file together. Open PowerShell in that folder. For the portable ZIP, replace the filename on line 1 with `MatHPC-Workbench-2.7.0-Windows-x64.zip`. Keep the two spaces between `$hash` and `$file`. Continue only if the result is `True` with no errors. This checks the filename and SHA-256, not the publisher’s identity. The installer has no Authenticode signature.
+**Verify the download.** Keep the original names and place the package and its `.sha256` file together. Open PowerShell in that folder. For the portable ZIP, replace the filename on line 1 with `MatHPC-Workbench-2.8.0-Windows-x64.zip`. Keep the two spaces between `$hash` and `$file`. Continue only if the result is `True` with no errors. This checks the filename and SHA-256, not the publisher’s identity. The installer has no Authenticode signature.
 
 ```powershell
-$file = 'MatHPC-Workbench-2.7.0-Windows-x64-Setup.exe'
+$file = 'MatHPC-Workbench-2.8.0-Windows-x64-Setup.exe'
 $check = Get-Content -LiteralPath "$file.sha256" -Raw -ErrorAction Stop
 $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash
 $check.TrimEnd() -eq "$hash  $file"
 ```
 
 <a name="portable-262-to-270"></a>
+<a name="portable-262-to-280"></a>
 
-### Move from portable 2.6.2 to portable 2.7.0
+### Move from portable 2.6.2 to portable 2.8.0
 
-The 2.6.2 portable updater rejects a required file in the 2.7.0 ZIP (`resources/app/electron/generated-archive.js`), even when the SHA-256 matches. Leave the updater and ZIP intact. This limitation concerns the portable ZIP, not the Setup installer.
+The 2.6.2 portable updater rejects a required file in the 2.8.0 ZIP (`resources/app/electron/generated-archive.js`), even when the SHA-256 matches. Leave the updater and ZIP intact. This limitation concerns the portable ZIP, not the Setup installer.
 
-1. **Verify the ZIP.** Download the official 2.7.0 Windows x64 ZIP and its matching `.zip.sha256` from the table above. Keep their original names. Run the check above with the ZIP filename. Continue only if it returns `True`.
+1. **Verify the ZIP.** Download the official 2.8.0 Windows x64 ZIP and its matching `.zip.sha256` from the table above. Keep their original names. Run the check above with the ZIP filename. Continue only if it returns `True`.
 2. **Quit and back up.** Save work, finish transfers and close detached windows and terminals. Choose **Quit MatHPC Workbench** from the tray. Closing the window may only hide it. Wait until the app and its Java backend have stopped. Keep the entire 2.6.2 folder intact. Make a separate private backup of your own verified regular files in the old `resources/app/runtime/data`. Skip missing files and stop at links:
    - `hpc-db.json`, `known_hosts`, `profiles.json`, `settings.json`, `history.json`.
    - These files may contain credentials. Keep them private.
 3. **Extract separately.** With Java 11 or later available, extract the entire ZIP to a new, empty, writable local folder outside the old one. Do not launch either copy yet. Do not unpack over the old folder or replace individual program files.
 4. **Copy only your data.** Copy, do not move, the files verified in step 2 from the backup to the new `resources/app/runtime/data`. Stop if the destination is not empty, you encounter a link or you are unsure what a file contains. Verify that each SHA-256 matches the backup before launching. Do not copy the root `data` folder, program files or Windows profile. External files stay in place. You may need to sign in again or restore desktop preferences separately.
-5. **Check the new copy.** Launch `MatHPC-Workbench.exe` from the new folder, not an old shortcut. In **Settings → About → Check local runtime**, confirm that the desktop, page and backend report 2.7.0. Compare the release package marker with the commit tagged `v2.7.0` and look for a familiar entry such as a saved template. If anything differs, stop and verify which copy you started.
-6. **To go back**, save any new work separately. Fully quit 2.7.0, wait for its backend to stop, then run the original 2.6.2 executable and check the version and data. Do not copy newer data back over the old files.
+5. **Check the new copy.** Launch `MatHPC-Workbench.exe` from the new folder, not an old shortcut. In **Settings → About → Check local runtime**, confirm that the desktop, page and backend report 2.8.0. Compare the release package marker with the commit tagged `v2.8.0` and look for a familiar entry such as a saved template. If anything differs, stop and verify which copy you started.
+6. **To go back**, save any new work separately. Fully quit 2.8.0, wait for its backend to stop, then run the original 2.6.2 executable and check the version and data. Do not copy newer data back over the old files.
 
 ### First installation with Setup
 
@@ -209,7 +257,7 @@ The 2.6.2 portable updater rejects a required file in the 2.7.0 ZIP (`resources/
 
 ### Updating from 2.4.0 in the app
 
-For **portable 2.6.2 → 2.7.0**, use the [manual ZIP procedure](#portable-262-to-270) instead of step 3.
+For **portable 2.6.2 → 2.8.0**, use the [manual ZIP procedure](#portable-262-to-280) instead of step 3.
 
 1. Open **Settings → About → Software updates**. Check the installed version and select **Check for updates**. Optional startup checks look for stable GitHub releases at most once a day. Checking does not download or install a package.
 2. Starting with 2.5.2, the app displays **Release notes** when a newer version is found. **View release** only opens the official release page. If notes are missing or you see only a version number, see [Local updates and release notes](local-update-notes.md#english).
@@ -219,7 +267,7 @@ For **portable 2.6.2 → 2.7.0**, use the [manual ZIP procedure](#portable-262-t
 **Manual upgrades from older builds, switching editions and removal**
 
 1. Save edits, finish transfers, then fully quit from the system tray. Closing a window can leave the process running. For an installed copy, run the new installer and keep the registered location. If a file is in use, close the program and retry.
-2. For portable copies, use separate folders. See [portable 2.6.2 → 2.7.0](#portable-262-to-270) for the data to check and how to go back. Keep personal files out of shared folders and ZIPs.
+2. For portable copies, use separate folders. See [portable 2.6.2 → 2.8.0](#portable-262-to-280) for the data to check and how to go back. Keep personal files out of shared folders and ZIPs.
 3. The two editions keep separate runtime folders by default. Installing the EXE will not import existing servers from a ZIP. Uninstallation leaves connection data on disk. Reinstall in the same location to reuse retained data. Review what is there before deleting anything. Removing the app has no effect on remote jobs or files.
 4. After updating, allow old indexes to rebuild. Review LAMMPS column mappings and trajectory associations if prompted. Refresh files that were edited without changing size or modification time.
 
@@ -236,7 +284,7 @@ For **portable 2.6.2 → 2.7.0**, use the [manual ZIP procedure](#portable-262-t
    - [Case summary](#case-summary) · [Calculation progress](#job-progress)
 2. [Structure and trajectory workbench](#workbench)
    - [Review structure changes before exporting](#structure-changes)
-3. [Trajectory, local structure, and Multiwfn](#trajectory-analysis)
+3. [Trajectory, local structure and electronic structure results](#trajectory-analysis)
 4. [VASP 5.4.4 output and electronic structure](#vasp)
 5. [CP2K 9.1 logs and scientific analysis](#cp2k-analysis)
 6. [CP2K inputs, structures, and projects](#cp2k-input)
@@ -1092,7 +1140,7 @@ In either selection-based mode, changing the selected host sites clears the exis
 
 ![Background doping ZIP packing and cancellation](images/106-doping-archive-progress-en.png)
 
-## 3. Trajectory, local structure, and Multiwfn
+## 3. Trajectory, local structure and electronic structure results
 
 Open **Analysis** and use **Choose analysis by purpose** to jump to a group. Check the data source in each panel. Tools for the current frame use the working copy while editing. MSD, RDF and trajectory events read the original file. Select **View original trajectory** before tracing paths from an edited copy.
 
@@ -1110,7 +1158,7 @@ Open **Analysis** and use **Choose analysis by purpose** to jump to a group. Che
 - [3.3 Atom sets, property colors, and migration paths](#attributes)
 - [3.4 Trajectory events, intervals, and keyframes](#events)
 - [3.5 Hydrogen bonds and occupancy](#hydrogen)
-- [3.6 Multiwfn charges, QTAIM, bond orders, and weak interactions](#multiwfn)
+- [3.6 Charges, QTAIM, bond orders and weak interactions](#multiwfn)
 
 <a name="msd"></a>
 
@@ -1221,17 +1269,25 @@ Hydrogen-bond statistics and raw-coordinate paths check for boundaries even betw
 
 <a name="multiwfn"></a>
 
-### 3.6 Multiwfn charges, QTAIM, bond orders, and weak interactions
+### 3.6 Charges, QTAIM, bond orders and weak interactions
 
-1. Import matching CHG/PQR charges, QTAIM critical points or paths, or bond-order data in the workbench Analysis tab.
+**Try a built-in example.** Choose **Local → Calculation results → Multiwfn examples**. Open water for charges, critical points, paths and bond orders. Choose a phenol dimer for IGMH or NCI, chlorine trifluoride for CHG, or polyyne for PQR. The five examples open offline. **Save example ZIP** saves the supplied structure and results. Current display edits stay out of that ZIP.
+
+![Five built-in example data sets in the local workspace](images/manual-280-examples-en.png)
+
+![Phenol dimer and a weak-interaction surface](images/manual-280-grid-en.png)
+
+**Use your own results.** Open **Structure Workbench → Analysis → Electronic structure results**. The built-in viewer processes existing results locally. To generate new wavefunction analysis data, use an appropriate external program.
+
+1. Import matching CHG/PQR charges, QTAIM critical points or paths, or bond-order data.
 2. Verify atom IDs, coordinate matches, and units before viewing markers, colors, or signed bond orders.
 3. Use an RDG or δg CUBE for an isosurface, and a matching sign(λ₂)ρ grid to color it.
 4. Inspect the scatter plot and export DAT or PNG.
-5. Run the upstream calculation in Multiwfn.
+5. Check the source file and atom mapping again if you switch frames. See [example data and references](../THIRD_PARTY_NOTICES.md#example-data).
 
-![Multiwfn charges, QTAIM, bond orders, and weak interactions, figure 1](images/10-multiwfn-en.png)
+![Charges, QTAIM, bond orders and weak interactions, figure 1](images/10-multiwfn-en.png)
 
-![Multiwfn charges, QTAIM, bond orders, and weak interactions, figure 2](images/78-multiwfn-topology-en.png)
+![Charges, QTAIM, bond orders and weak interactions, figure 2](images/78-multiwfn-topology-en.png)
 
 
 <a name="vasp"></a>
@@ -1619,7 +1675,7 @@ Set **KIND-specific potential file** under the relevant KIND. Leave it blank to 
 5. Choose PRINT_LEVEL and trajectory, energy, force or restart print intervals suited to downstream analysis.
 6. Expand **Parameter value guide** in Electronic structure or Calculation settings. Hover or focus a control to see what it changes, its units, and trial values. For an existing input, open the project editor's parameter tree to see the same help and the CP2K 9.1 defaults.
 7. For grid convergence, first test different CUTOFF values at REL_CUTOFF 60 Ry, then test REL_CUTOFF with CUTOFF fixed. Check forces and stress as well as energy when optimizing. Validate final settings on your own system. [CP2K grid convergence tutorial](https://manual.cp2k.org/trunk/methods/dft/cutoff.html)
-8. Under Electronic structure, review suggested CUTOFF and REL_CUTOFF values for each KIND. The standard MOLOPT/GTH starting point follows Multiwfn at 350 / 50 Ry. Compact valence shells, transition metals, semicore electrons, and larger basis sets use more conservative values. Select **Use suggested starting values** to fill the form. For unmatched custom combinations, enter values appropriate for your basis set and potential.
+8. Under Electronic structure, review suggested CUTOFF and REL_CUTOFF values for each KIND. The standard MOLOPT/GTH grid starts at 350 / 50 Ry. Compact valence shells, transition metals, semicore electrons, and larger basis sets use more conservative values. Select **Use suggested starting values** to fill the form. For unmatched custom combinations, enter values appropriate for your basis set and potential.
 9. Check the periodic directions, Poisson solver, and remaining box length on nonperiodic axes under System. Three-dimensional cell optimization supports constraining cell components, keeping cell angles, and setting the pressure tolerance. For MD, choose isotropic `NPT_I` or flexible-cell `NPT_F`.
 10. Choose independent intervals for positions, cells, forces, stress, thermodynamics, and restart records under Output. Blank intervals follow the shared setting. Restart intervals start at 20 and 100 steps. The variable-cell preset aligns position and cell intervals. To print bands, enter a label and three fractional reciprocal coordinates on each line and use blank lines to split disconnected paths. Charge and real-space output controls include populations, electron density CUBE, electrostatic potential CUBE, and grid stride.
 11. Under Calculation settings, choose a fresh run, an MD continuation, or manual restart inheritance. Read the `.restart` file to review atom order, coordinates, cell, velocities, and counters. A `.wfn` supplies the electronic guess. Check compatibility with the calculation and target computer.

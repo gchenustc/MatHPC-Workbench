@@ -92,11 +92,12 @@
             ['#localImportTable','chart','导入数据表','Import data table','选择数值表绘图','Plot a numeric table','DAT CSV TSV TXT'],
             ['#localOpenPlot','folderOpen','打开图包','Open plot package','继续编辑已有图包','Edit a saved plot','mathpc.zip'],
             ['#localVaspNeb','layers','VASP NEB 初始路径','VASP initial NEB path','从两个端点预览初始路径','Preview an initial path between endpoints','NEB elastic band images 构建 初态 末态 插值'],
+            ['#localMultiwfn','pulse','Multiwfn 示例','Multiwfn examples','离线查看电荷、键级、拓扑和弱相互作用示例。','Explore charges, bond orders, topology and weak interactions offline.','Multiwfn examples demo 示例 电荷 键级 QTAIM 拓扑 NCI IGMH'],
             ['#localVaspThermal','pulse','VASP 热修正','VASP thermal corrections','查看振动热修正','Review vibrational thermal corrections','VASP thermal 振动 自由能 热力学 entropy ZPE'],
             ['#localHandoffAudit','shield','验收交接 ZIP','Check handoff ZIP','在本机核验交接包','Verify a handoff archive locally','audit verify check ZIP 验收 校验 归档'],
             ['#localReactionFreeEnergy','chart','自定义反应自由能图','Custom reaction free-energy diagram','自定义反应态、逐步 ΔG 和可选电位修正','Enter custom states and step energies, with optional CHE correction','CO2RR CHE Gibbs RHE 自由能'],
             ['#localStructureTools','cube','结构与轨迹','Structures and trajectories','新建结构，或打开已有文件','Create a structure or open an existing file','VESTA trajectory'],
-            ['#localResultsTools','pulse','计算结果','Calculation results','核对计算输出、对比算例或计算热修正。','Check outputs, compare cases or calculate thermal corrections.','outputs'],
+            ['#localResultsTools','pulse','计算结果','Calculation results','核对输出、对比算例、热修正与示例。','Compare cases, thermal corrections and examples.','outputs'],
             ['#localInputsTools','folderOpen','输入与配套文件','Inputs and supporting files','查看输入生成器、快照对比和交接工具','Browse input generators, preview comparison and handoff tools','inputs'],
             ['#localPlotsTools','chart','科研绘图','Plot studio','查看绘图工具','Browse plotting tools','plotting'],
             ['#localArtifactHandoff','folderOpen','算例产物交接','Calculation file handoff','检查来源和结构后另存 ZIP','Check source and structure before saving a ZIP','产物 交接 CONTCAR CHGCAR POSCAR DOS'],
@@ -211,8 +212,13 @@
             if(!catalog || !panel.open || owner!==config)return;
             const {featureGroups,calculationInputFeatures,featureAccess,featureContext}=catalog;
             tools=featureGroups.flatMap(group=>group.items)
-                .filter(row=>['structure','trajectory','file','folder'].includes(row.target))
+                .filter(row=>row.capability || ['structure','trajectory','file','folder'].includes(row.target))
                 .map(row=>{
+                    if(row.capability) return {symbol:'fileCode',
+                        haystack:normalize([...row.title,row.aliases,row.id].join(' ')),
+                        get name(){return tr(...row.title);},
+                        get description(){return tr('在功能中查看用法与真实入口，不读取文件。','Review requirements and the entry in Features without opening files.');},
+                        action:()=>{if(owner===config)window.rdtDesk?.openFeatureCatalog(row.id);}};
                     const input=calculationInputFeatures.includes(row),folder=row.target==='folder';
                     const ready=()=>featureAccess(row,featureContext(window),typeof owner.pickFeature==='function').ready;
                     return {symbol:input?'fileCode':folder?'folderOpen':'fileAdd',

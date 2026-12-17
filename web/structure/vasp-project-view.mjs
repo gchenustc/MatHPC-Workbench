@@ -1,10 +1,14 @@
 import {mountOperationPreflight} from './operation-preflight.mjs';
-import {vaspDefaults,vaspJobs,vaspVersions,vaspFeatureJobs,speciesPlan,potcarInfo,buildVaspProject,reviewPotentials} from './vasp-project.mjs';
+import {vaspDefaults,vaspJobs,vaspVersions,vaspFeatureJobs,vaspMeshShiftJobs,vaspNativeMeshJobs,vaspWeightedJobs,vaspFixedSpinJobs,vaspNativeMeshFrame,speciesPlan,potcarInfo,buildVaspProject,reviewPotentials} from './vasp-project.mjs';
 import {researchUI,setNote} from './research-ui.mjs';
 import {readScienceFile} from './science-file.mjs';
 import * as sharedGuide from './input-guide.mjs';
 import {bindCompatibilityTip,mountInputGuide,inputLessons} from './input-guide.mjs';
 import {vaspExtraLessons,vaspOutputGuide} from './vasp-lessons.mjs';
+import {vaspGeneratedInventory} from './vasp-project-inventory.mjs';
+import {mountInputPackageSummary} from './input-package-summary.mjs';
+import {classifyInputTaskSystem,mountInputTaskWizard} from './input-task-wizard.mjs';
+import {mountInputParameterRecipe} from './input-parameter-recipe.mjs';
 
 export function showVaspProject({doc,api,frame,basis,source,precision,allowPotentialRead=true}){
     const ui=researchUI(doc),{dialog,el,btn,row,tr,ref,field,input,select,text}=ui;
@@ -14,7 +18,45 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
     const jobs=[tr('静态自洽','Static SCF'),tr('原子位置优化','Relax positions'),tr('变胞与外压优化','Relax cell at pressure'),
         tr('分子动力学 · NVT','Molecular dynamics · NVT'),tr('分子动力学 · NVE','Molecular dynamics · NVE'),
         tr('态密度 · DOS','Density of states'),tr('非自洽能带','Non-SCF bands'),tr('有限差分 · Γ 点声子','Finite differences · Γ phonons')];
+    const canUseNative=vaspNativeMeshFrame(frame);
     const msg={
+        meshShiftValue:tr('输入 −0.5 至 0.5 的十进制数，最多 12 位小数。','Enter a decimal from −0.5 to 0.5 with up to 12 decimal places.'),
+        meshShiftAxis:tr('真空、周期性不明或仅一个分割的方向须填 0。','Use 0 along a vacuum, unknown-periodicity or one-point direction.'),
+        meshShiftTask:tr('额外偏移只用于受支持任务的手动规则网格。','An extra shift needs a manual regular mesh in a supported task.'),
+        meshShiftConflict:tr('请关闭额外 k 网格偏移或分开计算。','Turn off the incompatible extra k-mesh shift or run separately.'),
+        meshShiftTetra:tr('本预设不对四面体积分使用非零额外偏移。','This preset does not combine tetrahedron integration with a nonzero extra shift.'),
+        meshShiftSymmetry:tr('额外偏移可能破坏网格对称性；未改 ISYM。请核对 IBZKPT 和收敛。','An extra shift can break mesh symmetry. ISYM is unchanged. Verify IBZKPT and convergence.'),
+        nativeTask:tr('VASP 原生间距仅用于静态、固定晶胞原子优化及 DOS。','VASP-native spacing is available for static, fixed-cell ionic relaxation and DOS.'),
+        nativeBoundary:tr('原生间距只用于已知三维周期体相，不用于强行改成三维的薄层或未知边界。','Native spacing requires a known 3D periodic bulk, not a slab or an unknown boundary forced to 3D.'),
+        nativeBulk:tr('请确认是三维周期体相，没有人为设置的真空层。','Confirm a three-dimensional periodic bulk without an artificial vacuum layer.'),
+        nativeSpacing:tr('间距须大于 0、不超过 10 Å⁻¹，且预估每轴最多 999 等分。','Use a positive spacing no larger than 10 Å⁻¹ and at most 999 estimated divisions per axis.'),
+        nativeConflict:tr('此设置不与原生间距混用。请切回独立 KPOINTS 或分开运行。','This setting conflicts with native spacing. Use an explicit KPOINTS file or run separately.'),
+        weightedTask:tr('显式带权列表仅用于静态和 DOS。','An explicit weighted list is limited to static and DOS tasks.'),
+        weightedRows:tr('每行填三个倒格分数坐标（−1 至 1）与一个正权；不明或非周期方向为 0。','Enter three reciprocal fractions (−1 to 1) and a positive weight per row. Use 0 on unknown or nonperiodic axes.'),
+        weightedDuplicate:tr('存在周期等价的重复 k 点。','A reciprocal-periodic duplicate k point was found.'),
+        weightedSmear:tr('此显式带权列表不提供四面体；请换展宽或用规则网格。','This weighted-list template does not create tetrahedra. Change smearing or use a regular mesh.'),
+        fixedSpinMode:tr('固定总自旋只用于共线 ISPIN=2 的静态、固定晶胞优化或 DOS。','Fixed total spin requires collinear ISPIN=2 in static, fixed-cell relaxation or DOS.'),
+        fixedSpinTarget:tr('请输入有限、非负的总自旋目标；0 不是自动状态。','Enter a finite, nonnegative total-spin target. Zero is not Automatic.'),
+        fixedSpinSum:tr('所填初始 MAGMOM 总和与 NUPDOWN 不符。','Initial MAGMOM does not sum to the NUPDOWN target.'),
+        spinorSupport:tr('该模式只用于静态，须确认 vasp_ncl 与兼容 PAW。','This mode is static only. Confirm vasp_ncl and compatible PAW.'),
+        spinorMoments:tr('每个源原子写一行有限的三个磁矩分量，并保留原结构顺序。','Enter a finite three-component moment per source atom, in original structure order.'),
+        spinorAxis:tr('SAXIS 须为非零的三个有限笛卡尔分量。','SAXIS must contain three finite Cartesian components and be nonzero.'),
+        spinorSymmetry:tr('核对实际磁矩和对称性；SOC 建议另跑 ISYM = −1 作对照。','Check actual moments and symmetry. For SOC compare against a separate ISYM = −1 run.'),
+        hybridPreset:tr('此 HSE06 配方只用于静态自洽并使用 Damped 或 All。','The HSE06 preset is for static SCF with Damped or All.'),
+        expertConflict:tr('工作台未验证此组合。请修改标出的项或分开运行。','This combination is not supported by the preset. Adjust the indicated setting or run separately.'),
+        workflowBulk:tr('需要已确认无真空的三维体相、未约束原子；当前结构不能用于配方。','Use a confirmed 3D bulk without vacuum or constrained atoms. This structure cannot use the preset.'),
+        workflowValue:tr('请按参数标注核对有限数值或相标签。','Check the finite parameter or the phase label shown.'),
+        workflowConflict:tr('该配方未验证此组合。请关闭冲突项或分开运行。','This combination is not supported by this workflow. Turn off the conflicting option or run separately.'),
+        workflowMesh:tr('成组计算要求同一个手动 Γ 网格、不偏移、不续算。','Paired runs need the same manual Γ mesh, without added shifts or electronic restart.'),
+        nptTask:tr('在离子动力学 NVT 模板内显式选 NpT，其他任务不适用。','Opt into NpT from the ionic dynamics NVT preset. Other tasks are not supported.'),
+        nptBuild:tr('须核实实际 VASP 编译包含 -Dtbdyn。','Verify that the actual VASP executable was built with -Dtbdyn.'),
+        nptGamma:tr('按导出物种顺序填写阻尼。允许个别 0，不能全部为 0。','Enter damping in exported species order. Individual zeros are allowed, but not all zero.'),
+        berrySmear:tr('Berry 双相绝缘预设只接受 Gaussian（ISMEAR = 0）。请在任务页手动选择，不会自动修改。','This insulating Berry pair requires Gaussian smearing (ISMEAR = 0). Select it on the Task tab; it is not changed automatically.'),
+        berryOccupation:tr('Berry 双相预设不接受手动覆盖占据，请移除该附加标签。','The Berry pair does not accept manual occupation overrides. Remove this extra tag.'),
+        berryGap:tr('须确认参考、目标及用于选支的中间结构均保持绝缘。','Confirm that reference, target and intermediate structures used for branch tracking stay insulating.'),
+        berryOrder:tr('请核对参考、目标的标签与逐站点原子对应。','Verify the reference and target labels and the site-by-site atom mapping.'),
+        berryReference:tr('请粘贴有效 POSCAR，并核对同晶格、物种顺序、原子数和约束。','Paste a valid POSCAR with the matching lattice, species order, atom count and constraints.'),
+        nativeTetra:tr('原生间距模式的四面体积分要求勾选 KGAMMA。','Native tetrahedron integration in this preset requires KGAMMA.'),
         symmetryMode:tr('ISYM 须为 −1、0、1、2 或 3。','Choose ISYM −1, 0, 1, 2 or 3.'),
         symmetryTolerance:tr('禁用空间对称性时，请留空容差并移除附加项 SYMPREC。','When spatial symmetry is disabled, omit the tolerance and remove extra SYMPREC.'),
         restartTag:tr('附加 ISTART 须为 0、1、2 或 3 中的整数。','Extra ISTART must be the integer 0, 1, 2 or 3.'),
@@ -169,7 +211,7 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
             num('displacement','POTIM (Å)',{min:0})),
         phononEstimate,tip(tr('只有 IBRION = 5 读取冻结分量，此时 Direct 坐标后的 T/F 指笛卡尔方向。这里不是声子色散；需自行核对超胞和收敛。',
             'Only IBRION = 5 honors constraints: T/F after Direct positions means Cartesian components. This is not a phonon dispersion; verify supercell size and convergence.')));
-    tab('calculation',tr('任务','Task'),note,system,species,
+    const taskTab=tab('calculation',tr('任务','Task'),note,system,species,
         check('threeD',tr('已核对真空，按三维周期生成','Vacuum checked. Use 3D periodicity.')),
         row(num('encut','ENCUT (eV)'),list('prec','PREC',['Accurate','Normal','High'])),
         row(num('ediff','EDIFF (eV)'),num('nelm','NELM',{min:1,step:1})),
@@ -180,16 +222,91 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         row(num('nsw','NSW',{step:1,min:1}),num('force','|EDIFFG| (eV/Å)'),num('pressure',tr('外压 (GPa)','Pressure (GPa)'))),
         row(num('temperature','T (K)'),num('dt','POTIM (fs)'),list('lmax','LMAXMIX',[2,4,6])),dosOptions,vibration,
         tip(tr('ENCUT 与 k 网格需要分别测试收敛。EDIFF 为电子收敛阈值，|EDIFFG| 按力判据写为负数。','Converge ENCUT and the k mesh independently. EDIFF sets electronic tolerance. |EDIFFG| is written negative for a force criterion.')));
+    const shiftFields=block(
+        row(...['shiftA','shiftB','shiftC'].map((k,i)=>ctrl(k,'s'+(i+1)+' · b'+(i+1)+'/N'+(i+1),
+            input('text','vg-'+k,{value:initial[k],maxLength:18,inputMode:'decimal'})))),
+        tip(tr('例：N₁ = 4、s₁ = 0.25 额外平移 b₁/16，不是 b₁/4。输入是各轴网格步长的比例，不是 Å⁻¹；偶数 Monkhorst–Pack 本身已有半步偏移。',
+            'Example: N₁ = 4 and s₁ = 0.25 adds b₁/16, not b₁/4. Entries are fractions of each mesh step, not Å⁻¹. Even Monkhorst–Pack has its own half-step.')),
+        tip(tr('层状示例：4 × 4 × 1 网格，第三轴是真空方向，第三项留 0。示例不保证收敛或网格对称性。',
+            'Slab example: for a 4 × 4 × 1 mesh with vacuum along axis 3, keep s₃ at 0. This example does not guarantee convergence or mesh symmetry.')));
+    const shiftControls=block(check('meshShift',tr('额外网格偏移 · KPOINTS 第五行','Extra k-mesh shift · KPOINTS line 5')),shiftFields);
+    const shiftDormant=tip(tr('当前模式不使用额外偏移。切回手动网格可恢复本任务的输入。','This mode does not use the extra shift. Return to Manual grid to restore this task’s input.'));
+    const nativeControls=block(
+        check('nativeBulk',tr('已确认三维周期体相（没有人为真空层）','Confirmed 3D periodic bulk (no artificial vacuum layer)')),
+        row(num('nativeSpacing','KSPACING (Å⁻¹)',{min:0,max:10}),
+            check('nativeGamma',tr('KGAMMA · Γ 中心','KGAMMA · Γ-centered'))),
+        tip(tr('体相试算：比较 0.23 与 0.18 Å⁻¹（更密），并用实际 IBZKPT 和能量/力检验收敛，不是通用推荐值。',
+            'Trial for bulk: compare 0.23 with 0.18 Å⁻¹ (denser), checking actual IBZKPT and energy/force convergence. Neither is a universal recommendation.')),
+        tip(tr('此模式只写 INCAR。运行目录已有 KPOINTS 会覆盖 KSPACING 和 KGAMMA，请使用干净目录。',
+            'This mode writes sampling to INCAR only. A KPOINTS file already in a run directory overrides both tags. Use a clean directory.')));
+    const nativeUnavailable=tip(tr('原生间距限静态、固定晶胞原子优化和 DOS 的已知三维周期体相；其他体系请用独立 KPOINTS。',
+        'Native spacing is limited to known 3D bulk in static, fixed-cell ionic relaxation and DOS; use an explicit KPOINTS file otherwise.'));
+    const weightedArea=ref(el('textarea','sc-paste'),'vg-weightedK');
+    weightedArea.placeholder='0 0 0 1\n0.5 0 0 3';
+    const weightedControls=block(ctrl('weightedK',tr('倒格分数 kx ky kz 与权重','Reciprocal fractions kx ky kz and weight'),weightedArea),
+        tip(tr('每行四列。例：Γ 权重 1，另一代表点权重 3；这只是格式示例，不代表物理正确或已收敛。不得输入零权能带点或四面体。',
+            'Four columns per row. For syntax only: Γ with weight 1 and another representative point with weight 3. This does not establish a converged or correct mesh. No zero-weight band points or tetrahedra.')));
     const meshOptions=block(row(list('style',tr('网格类型','Grid'),['Gamma','Monkhorst-Pack']),
-        list('meshMode',tr('生成方式','Sampling'),[['spacing',tr('按间距','Spacing')],['manual',tr('手动网格','Manual')]])),
-        num('spacing','Δk (Å⁻¹)'),meshRow,
+        list('meshMode',tr('生成方式','Sampling'),[['spacing',tr('按间距','Spacing')],['manual',tr('手动网格','Manual grid')],
+            ['native',tr('VASP 原生间距（仅 INCAR）','VASP-native spacing (INCAR only)')],
+            ['weighted',tr('显式带权 k 点','Explicit weighted k points')]])),
+        num('spacing','Δk (Å⁻¹)'),meshRow,shiftControls,shiftDormant,nativeControls,nativeUnavailable,weightedControls,
         tip(tr('对包含 2π 的倒易矢量使用 ceil(|bᵢ| / Δk)。大真空层可手动设对应方向为 1，需按体系核对。','Uses ceil(|bᵢ| / Δk), including 2π. Consider a manual 1 along a vacuum axis after checking the system.')));
     const pathOptions=block(num('perLine',tr('每段点数','Points per segment'),{step:1,min:2}),path,
         tip(tr('相对当前 POSCAR 的倒易基矢。每段独立输入起点和终点，坐标后可用 ! 标注。示例仅说明格式，需自行核实高对称点。','Use the reciprocal basis of this POSCAR. Enter two endpoints per segment and optional labels after !. The placeholder illustrates syntax only. Verify symmetry points.')));
     tab('mesh',tr('k 点','k points'),meshOptions,pathOptions);
+    const berryArea=ref(el('textarea','sc-paste'),'vg-berryReference');
+    berryArea.placeholder='Reference POSCAR';
+    const berryOptions=block(
+        check('berryGap',tr('已确认参考—目标的路径保持绝缘','Confirmed the reference–target path stays insulating')),
+        check('berryOrder',tr('已确认导出 POSCAR 逐站点一一对应','Confirmed one-to-one site mapping in exported POSCAR order')),
+        row(ctrl('berryFrom',tr('参考相标签','Reference phase label'),input('text','vg-berryFrom',{value:initial.berryFrom,maxLength:64})),
+            ctrl('berryTo',tr('目标相标签','Target phase label'),input('text','vg-berryTo',{value:initial.berryTo,maxLength:64}))),
+        ctrl('berryReference',tr('参考相 POSCAR（粘贴文本）','Reference POSCAR (paste text)'),berryArea),
+        tip(tr('当前结构作目标相。两相用同一晶格、网格和势，分别输出。必须沿绝缘路径对齐极化量子分支，两个端点不够推断绝对极化。',
+            'The current structure is the target. Both runs use the same lattice, mesh and potentials. Align polarization-quantum branches along an insulating path; two endpoints do not define an absolute polarization.')));
+    const strainOptions=block(row(list('strainAxis',tr('笛卡尔应变分量','Cartesian strain component'),['xx','yy','zz','yz','xz','xy']),
+        num('strainPercent',tr('应变幅值 (%)','Strain amplitude (%)'),{min:.05,max:2})),
+        tip(tr('输出零应变、负应变、正应变三组，固定分数坐标及网格。例：±0.5%，另用 ±0.25% 核对线性；非对角选项为对称工程剪切。读取 OUTCAR 同一应力分量，单位 kbar，VASP 正号为压缩。',
+            'Writes zero, minus and plus strain with fixed fractional coordinates and mesh. Trial: compare ±0.5% against ±0.25%. Off-diagonal entries mean symmetric engineering shear. Compare the same OUTCAR stress component in kbar, with VASP compression positive.')));
+    const pairControls=block(
+        list('pairMode',tr('静态成组配方','Paired static workflow'),[
+            ['off',tr('关闭 · 单个计算','Off · single calculation')],
+            ['berry',tr('Berry 相极化 · 参考与目标','Berry-phase polarization · reference and target')],
+            ['strain',tr('成对小应变 · 零、负、正','Small-strain pair · zero, minus, plus')]]),
+        berryOptions,strainOptions,
+        tip(tr('成组配方需要同一个手动 Γ 网格。先在 k 点页设网格；不自动代填，也不自动复用已有波函数。',
+            'Paired workflows require one manual Γ mesh. Set it under k points. This does not set the mesh or reuse existing wavefunctions automatically.')));
+    const nptOptions=block(
+        check('nptBuild',tr('已确认当前 VASP 编译包含 -Dtbdyn','Confirmed VASP build includes -Dtbdyn')),
+        check('nptBulk',tr('已确认无真空的三维周期体相','Confirmed 3D periodic bulk without vacuum')),
+        ctrl('nptGamma','LANGEVIN_GAMMA (ps⁻¹) · '+groups.map(g=>g.element).join(' '),
+            input('text','vg-nptGamma',{value:initial.nptGamma,maxLength:4000})),
+        row(num('nptLattice','LANGEVIN_GAMMA_L (ps⁻¹)',{min:0}),num('nptMass','PMASS (amu)',{min:0}),
+            num('nptPressure',tr('目标压力 (GPa)','Target pressure (GPa)'))),
+        tip(tr('按上列 POSCAR 物种填离子阻尼，晶格阻尼单独填写。PMASS=1000 amu、晶格阻尼 1 ps⁻¹ 只是可调整试值；按体系检查体积、压力、温度及时间步。GPa 转为 kbar 写入。','Enter one ionic damping per listed POSCAR species and a separate lattice damping. 1000 amu and 1 ps⁻¹ are trial values only. Check volume, pressure, temperature and time step for your system. GPa is converted to kbar.')));
+    const nptControls=block(check('npt',tr('改用 Langevin NpT · 可变晶胞','Use Langevin NpT instead · variable cell')),nptOptions);
+    const workflowUnavailable=tip(tr('静态任务支持成组输入，离子 NVT 模板可切换至 Langevin NpT。','Paired input workflows use Static SCF. NpT is an explicit alternative on the ionic NVT preset.'));
+    tab('workflows',tr('计算流程','Workflows'),pairControls,nptControls,workflowUnavailable);
     const waveWriteControls=row(check('writeCharge','LCHARG'),check('writeWave','LWAVE'));
     const waveWriteNote=tip(tr('分波电荷流程只读取收敛的 WAVECAR 副本，不请求重写 CHGCAR 或 WAVECAR。','Band-decomposed charge uses a copy of a converged WAVECAR without requesting a new CHGCAR or WAVECAR.'));
-    tab('magnetic',tr('自旋与输出','Spin and output'),list('spin','ISPIN',[[1,tr('1 · 非自旋极化','1 · Unpolarized')],[2,tr('2 · 共线自旋','2 · Collinear')]]),
+    const spinorArea=ref(el('textarea','sc-paste'),'vg-spinorMoments');
+    spinorArea.placeholder='0 0 2\n0 0 -2';
+    const spinorOptions=block(
+        check('spinorBinary',tr('已确认可执行文件为 vasp_ncl','Confirmed executable: vasp_ncl')),
+        check('spinorPaw',tr('已确认使用兼容 PAW 势','Confirmed compatible PAW potentials')),
+        ctrl('spinorAxis','SAXIS',input('text','vg-spinorAxis',{value:initial.spinorAxis,maxLength:100})),
+        ctrl('spinorMoments',tr('源原子顺序 · 每行三个磁矩分量（μB）','Source atom order · three moment components per row (μB)'),spinorArea),
+        tip(tr('例：两亚晶格可用 0 0 2 与 0 0 −2 作格式参考，请输入实际符号和量级。读写按 POSCAR 重新排序，但 SAXIS 定义的是自旋坐标轴，不直接改变原子。','For syntax, a two-sublattice trial may use 0 0 2 and 0 0 −2. Use actual signs and magnitudes. The moments are reordered to POSCAR order; SAXIS defines the spinor frame and does not change the atoms.')));
+    const fixedSpinOptions=block(check('fixedSpin',tr('固定共线总自旋 · NUPDOWN','Fixed collinear total spin · NUPDOWN')),
+        num('fixedMoment','NUPDOWN (μB)',{min:0}),
+        tip(tr('例：两等量反向的初始局域磁矩之和为 0。目标 0 也可存在反平行局域磁矩；关闭才是不固定。',
+            'Example: two equal and opposite initial site moments sum to zero. A zero target can still have antiparallel local moments. Off, not zero, means unconstrained.')));
+    tab('magnetic',tr('自旋与输出','Spin and output'),
+        list('spinorMode',tr('自旋模式','Spin treatment'),[['off',tr('常规 · 非自旋或共线','Standard · unpolarized or collinear')],
+            ['noncollinear',tr('非共线 · 无 SOC','Noncollinear · no SOC')],['soc',tr('非共线 · 含 SOC','Noncollinear · with SOC')]]),
+        spinorOptions,
+        list('spin','ISPIN',[[1,tr('1 · 非自旋极化','1 · Unpolarized')],[2,tr('2 · 共线自旋','2 · Collinear')]]),fixedSpinOptions,
         magRows,tip(tr('每个元素填一个共用初值，或按该元素在原结构中的出现顺序逐个输入，例如 2 -2。导出时自动对齐 POSCAR 行。','Enter one moment per species or one per site in that species’ original order, e.g. 2 -2. Values follow the exported POSCAR rows.')),
         check('projection',tr('轨道投影 · LORBIT = 11','Orbital projections · LORBIT = 11')),
         waveWriteControls,waveWriteNote,num('precision',tr('POSCAR 小数位','POSCAR decimals'),{min:6,max:14,step:1}));
@@ -271,7 +388,7 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
     const summaryHint=ref(tip(''),'vg-summary-hint');
     tab('outputs',tr('文件与分析','Files and analysis'),summaryHint,summary);
     function describeOutputs(){
-        const {exported,needs,outputs,grid}=vaspOutputGuide(project,tr);
+        const {exported,needs,outputs,grid,sampling}=vaspOutputGuide(project,tr);
         setNote(gridNote,grid);
         const group=(title,...items)=>{
             const section=el('section','ig-output-group');
@@ -283,6 +400,7 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         for(const [name,use] of outputs)cards.append(group(name,detail(use)));
         summary.replaceChildren(
             group(tr('ZIP 内的文件','Files in the ZIP'),el('code','ig-output-code',exported.join(' · '))),
+            ...(sampling?[group(tr('k 点取样','k-point sampling'),detail(sampling))]:[]),
             group(tr('运行前自备 · 不在 ZIP 内','Supply before running · not in ZIP'),...needs.map(detail)),
             group(tr('运行后预计输出 · 不在 ZIP 内','Expected after running · not in ZIP'),
                 detail(tr('仅按输入推断，未运行或核验结果。请核对实际版本、编译选项和收敛状态。',
@@ -309,7 +427,9 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
     const buildHelp=tip(tr('按实际可执行文件填写。此处只用于校验，不会安装组件、启用标签或连接服务器。','Use the actual build configuration. These checks do not install components, enable tags or contact the server.'));
     path.setAttribute('aria-label',tr('能带路径端点','Band path endpoints'));
     add.setAttribute('aria-label',tr('附加 INCAR 标签','Extra INCAR tags'));
-    tab('advanced',tr('附加项','Extra tags'),
+    const hseControls=block(check('hse06',tr('HSE06 基态','HSE06 ground state')),
+        tip(tr('使用 PBE 兼容 PAW，写入 25% 短程精确交换与 HFSCREEN=0.2 Å⁻¹。与当前 PBE 参考计算对照收敛，不是固定密度的杂化能带。','Use compatible PBE PAW. Writes 25% short-range exact exchange and HFSCREEN=0.2 Å⁻¹. Compare convergence with the PBE reference; this is not a fixed-density hybrid band path.')));
+    tab('advanced',tr('附加项','Extra tags'),hseControls,
         list('algo','ALGO',[['auto',tr('不指定','Omit')],'Normal','Fast','VeryFast','All','Damped']),
         list('ivdw',tr('IVDW · 色散修正','IVDW · dispersion'),[
             ['auto',tr('不指定','Omit')],['0',tr('0 · 无','0 · None')],['10','10 · DFT-D2'],['11','11 · D3(0)'],
@@ -364,7 +484,16 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         encut:tr('5.4.4 可用。请以本地势文件中最大的 ENMAX 为参照。','Available in 5.4.4. Compare with the highest ENMAX of your local potentials.'),
         dosWindow:tr('手动模式需同时填写 EMIN 和 EMAX，不能与附加项重复。','Manual requires both EMIN and EMAX. Do not duplicate them in Extra tags.'),
         nedos:tr('含两端点估算 ΔE = (EMAX − EMIN)/(NEDOS − 1)。以 DOSCAR 实际能量列为准。','Nominal spacing including endpoints: ΔE = (EMAX − EMIN)/(NEDOS − 1). Verify the actual energies in DOSCAR.'),
-        style:tr('5.4.4 使用独立 KPOINTS；KPOINTS_OPT 要求 ≥ 6.3，不是 INCAR 标签。','5.4.4 uses a separate KPOINTS file. KPOINTS_OPT requires ≥ 6.3 and is not an INCAR tag.')
+        style:tr('独立 KPOINTS 优先于 INCAR 原生间距；KPOINTS_OPT 要求 ≥ 6.3。','Explicit KPOINTS overrides native spacing; KPOINTS_OPT requires ≥ 6.3.'),
+        meshShift:tr('5.4.4 和所列 6.x 无需插件。只向手动规则网格附加 bᵢ/Nᵢ 偏移；默认关闭，保留 0 0 0。','5.4.4 and listed 6.x; no plugin. Adds offsets in bᵢ/Nᵢ to a manual regular mesh. Off keeps 0 0 0.'),
+        nativeSpacing:tr('5.4.4 和所列 6.x 无需插件。只发 INCAR，不发 KPOINTS。不用于能带、声子、动力学或 PARCHG / DFPT。','5.4.4 and listed 6.x; no plugin. Writes INCAR rather than KPOINTS. Not for bands, phonons, dynamics, PARCHG or DFPT.'),
+        pairMode:tr('5.4.4 和所列 6.x；无插件，成组输出固定结构及相同手动 Γ 网格。','5.4.4 and listed 6.x. No plugin; paired inputs use fixed geometry and one manual Γ mesh.'),
+        npt:tr('5.4.4 和所列 6.x；须核实 -Dtbdyn。每个 POSCAR/POTCAR 物种一项阻尼，另外有晶格阻尼与虚拟质量。','5.4.4 and listed 6.x; verify -Dtbdyn. One damping per POSCAR/POTCAR species, plus a separate lattice damping and fictitious mass.'),
+        weightedK:tr('5.4.4 与所列 6.x，无插件。仅限静态或 DOS 的正权倒格坐标，不支持四面体或零权/线模式。','5.4.4 and listed 6.x; no plugin. Positive reciprocal weights only, for static or DOS. No tetrahedra or zero-weight bands.'),
+        fixedSpin:tr('5.4.4 与所列 6.x，无插件。目标固定总自旋，不等于初始局域磁矩。','5.4.4 and listed 6.x; no plugin. This constrains total spin, not the local starting moments.'),
+        spinorMode:tr('5.4.4 与所列 6.x；需 vasp_ncl 和兼容 PAW。含 SOC 时确认对称性与自旋轴。','5.4.4 and listed 6.x. Requires vasp_ncl and compatible PAW. For SOC verify symmetry and spinor axes.'),
+        hse06:tr('5.4.4 与所列 6.x；普通兼容 PBE PAW，不需插件。5.4.4 的 D3(BJ) 组合在本预设禁用。','5.4.4 and listed 6.x, compatible PBE PAW without a plugin. This preset excludes D3(BJ) on 5.4.4.'),
+        nativeGamma:tr('5.4.4 和所列 6.x；勾选为 Γ 中心，取消为 Monkhorst–Pack 型。若存在 KPOINTS，此项被忽略。','5.4.4 and listed 6.x. Checked: Γ-centered. Unchecked: Monkhorst–Pack style. Ignored when KPOINTS exists.')
     };
     for(const [key,help] of Object.entries(hints)){
         const heading=labels[key].querySelector('span');
@@ -388,7 +517,23 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
             key='model';node=nodes[{LDAU:'plusU',LDIPOL:'dipoleAxis',ISTART:'restart'}[id]];
         }else if(['LVHAR','LAECHG','LELF','LOPTICS','LPARD','LEPSILON'].includes(id)){
             key='properties';node=nodes[{LVHAR:'locpot',LAECHG:'aecharge',LELF:'elf',LOPTICS:'optics',LPARD:'partialCharge',LEPSILON:'dfpt'}[id]];
-        }else if(id==='KPOINTS'){key='mesh';node=job.value==='bands'?path:nodes.style;}
+        }else if(id==='KPOINTS'){key='mesh';node=job.value==='bands'?path:nodes[nodes.meshMode.value==='native'?'meshMode':'style'];}
+        else if(id==='KPOINTS_SHIFT'){
+            key='mesh';node=vaspMeshShiftJobs.includes(job.value)?nodes[nodes.meshMode.value==='manual'?'meshShift':'meshMode']:null;
+        }else if(['LCALCPOL','SMALL_STRAIN','MDALGO'].includes(id)){
+            key='workflows';if(id==='MDALGO'?job.value==='nvt':job.value==='static')node=nodes[id==='MDALGO'?'npt':'pairMode'];
+        }else if(id==='KPOINTS_WEIGHTED'){
+            key='mesh';if(vaspWeightedJobs.includes(job.value))node=nodes[nodes.meshMode.value==='weighted'?'weightedK':'meshMode'];
+        }else if(id==='NUPDOWN'){
+            key='magnetic';if(vaspFixedSpinJobs.includes(job.value))node=nodes[nodes.spin.value==='2'?'fixedSpin':'spin'];
+        }else if(['LSORBIT','LNONCOLLINEAR','SAXIS'].includes(id)){
+            key='magnetic';if(job.value==='static')node=nodes[id==='SAXIS'&&nodes.spinorMode.value!=='off'?'spinorAxis':'spinorMode'];
+        }else if(id==='HFSCREEN'){
+            key='advanced';if(job.value==='static')node=nodes.hse06;
+        }else if(['KSPACING','KGAMMA'].includes(id)){
+            key='mesh';if(canUseNative&&vaspNativeMeshJobs.includes(job.value))
+                node=nodes[nodes.meshMode.value==='native'?(id==='KSPACING'?'nativeSpacing':'nativeGamma'):'meshMode'];
+        }
         else if(id==='EMIN'||id==='EMAX')node=nodes[nodes.dosWindow.value==='manual'?id.toLowerCase():'dosWindow'];
         else if(['LORBIT','LCHARG','LWAVE'].includes(id)){
             key='magnetic';node=nodes[{LORBIT:'projection',LCHARG:'writeCharge',LWAVE:'writeWave'}[id]];
@@ -412,7 +557,8 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         }
         switchTab(key);node.focus();
     }
-    const file=select('vg-file',['INCAR','KPOINTS','POSCAR','POTCAR.spec','CHECKLIST.txt'].map(k=>[k,k]));
+    const previewNames=['INCAR','KPOINTS','POSCAR','POTCAR.spec','CHECKLIST.txt'];
+    const file=select('vg-file',previewNames.map(k=>[k,k]));
     file.setAttribute('aria-label',tr('选择预览文件','Choose a file to preview'));
     const output=ref(el('textarea','sc-preview'),'vg-preview');output.readOnly=true;output.spellcheck=false;
     output.setAttribute('aria-label',tr('输入文件预览','Input file preview'));
@@ -429,15 +575,38 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         switchTab(parts.find(p=>p.section.contains(invalid))?.key||'calculation');
         invalid.focus();invalid.scrollIntoView({block:'nearest'});
     },'plain');
-    preview.append(row(file,meta),exportNote,status,fix,output,warning,tip(tr('只保存到本机，含 INCAR、KPOINTS、POSCAR、POTCAR.spec 和检查清单。不会修改当前结构或提交计算。','Local ZIP with INCAR, KPOINTS, POSCAR, POTCAR.spec and a checklist. Leaves the structure unchanged and submits no job.')));
+    preview.append(row(file,meta),exportNote,status,fix,output,warning,
+        tip(tr('仅保存预览列出的本地文件，不修改结构，也不提交计算。原生间距模式有意不生成 KPOINTS。',
+            'Saves only the listed preview files locally. Leaves the structure unchanged and submits no job. Native spacing intentionally omits KPOINTS.')));
     main.append(form,preview);
     const snapshot=sharedGuide.mountInputSnapshot?.({parent:preview,engine:'vasp',english:()=>ui.english,signal});
+    const inventory=mountInputPackageSummary({parent:preview,engine:'vasp',english:()=>ui.english,signal});
+    const parameterRecipe=mountInputParameterRecipe({parent:preview,engine:'vasp',english:()=>ui.english,signal,
+        read:()=>({scope:job.value,target:nodes.version.value,values:{ediff:nodes.ediff.value,nelm:nodes.nelm.value}}),
+        onApply:applyParameterRecipe});
+    // Do not call presetFor here: that UI path also swaps calculation defaults.
+    // Recommendations are deliberately task-only and prevalidated with current inputs.
+    const taskRows=[
+        ['static',{zh:'静态自洽',en:'Static SCF'},['3d','slab','0d','unknown']],
+        ['relax',{zh:'固定晶胞原子优化',en:'Relax ions at fixed cell'},['3d','slab','0d','unknown']],
+        ['dos',{zh:'态密度',en:'Density of states'},['3d','slab']]
+    ];
+    const taskWizard=mountInputTaskWizard({parent:taskTab,engine:'vasp',english:()=>ui.english,signal,
+        read:()=>({system:classifyInputTaskSystem(frame),scope:frame,fields:{task:job.value},
+            tasks:taskRows.map(([id,label,systems])=>({id,label,systems,
+                patch:[{key:'task',value:id,label:{zh:'计算任务',en:'Calculation task'}}]}))}),
+        onApply:applyTask
+    });
     let project,suggestion,potentials,potError='',busy=false,scheduled=0,saving=false;
     let potSource='',previous=job.value;
     const profiles=new Map(),specific=['nsw','projection','writeCharge','writeWave','nedos','dosWindow','emin','emax','ediff','smear','meshMode','spacing','sigma','style',
         'symmetry','symprec','phononMethod','phononNfree','displacement',
         'plusU','uMix','dipoleAxis','dipoleX','dipoleY','dipoleZ','restart','locpot','aecharge','elf','optics','optBands','optShift','optNedos',
         'partialCharge','parchgBands','splitBands','waveMatched','dfpt','bulkGap',
+        'meshShift','shiftA','shiftB','shiftC','nativeBulk','nativeSpacing','nativeGamma','weightedK',
+        'fixedSpin','fixedMoment','spinorMode','spinorBinary','spinorPaw','spinorAxis','spinorMoments','hse06',
+        'pairMode','berryGap','berryOrder','berryFrom','berryTo','berryReference','strainAxis','strainPercent',
+        'npt','nptBuild','nptBulk','nptGamma','nptLattice','nptMass','nptPressure',
         ...groups.flatMap((_,i)=>['uL'+i,'uValue'+i])];
     const label=e=>e.issue?(msg[e.issue]||e.issue)+(e.subject?' · '+e.subject:''):text(e.message);
     function values(){
@@ -445,6 +614,41 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         return {...v,job:job.value,mesh:mesh.map(n=>n.value),path:path.value,additional:add.value,
             uTable:Object.fromEntries(groups.map((g,i)=>[g.element,{l:v['uL'+i],u:v['uValue'+i]}])),
             mag:Object.fromEntries(groups.map((g,i)=>[g.element,mag[i].value]))};
+    }
+    function buildSettings(task=job.value){
+        const settings={...values(),job:task};
+        // Hidden manual fields remain in their task profile, not the native/spacing input.
+        settings.meshShift=settings.meshShift&&settings.meshMode==='manual'&&vaspMeshShiftJobs.includes(settings.job);
+        return settings;
+    }
+    function applyParameterRecipe(changes,{sourceTarget,target}={}){
+        if(signal.aborted||busy||saving||potError||target!==nodes.version.value||
+            !vaspVersions.includes(target)||!vaspVersions.includes(sourceTarget)||
+            !changes||typeof changes!=='object'||Array.isArray(changes))return false;
+        const keys=Object.keys(changes);
+        if(!keys.length||keys.length>2)return false;
+        const checked=Object.create(null);
+        for(const key of keys){
+            const value=Object.getOwnPropertyDescriptor(changes,key)?.value;
+            if(!['ediff','nelm'].includes(key)||Object.hasOwn(checked,key)||!Number.isFinite(value)||
+                (key==='ediff'?!(value>0&&value<=1):!Number.isSafeInteger(value)||value<1||value>10000000))return false;
+            checked[key]=value;
+        }
+        // Validate the entire current editor model plus the proposed values.
+        // Neither field, nor any other editor value, changes on failure.
+        try{buildVaspProject(frame,{...buildSettings(),...checked},basis,potentials);}
+        catch{return false;}
+        for(const [key,value] of Object.entries(checked))nodes[key].value=String(value);
+        render();return true;
+    }
+    function applyTask(patch,{system,taskId}={}){
+        const next=patch?.length===1&&patch[0]?.key==='task'?patch[0].value:null;
+        const actual=classifyInputTaskSystem(frame);
+        if(!next||next!==taskId||next===job.value||busy||saving||potError||
+            actual!=='unknown'&&system!==actual||!taskRows.some(([id,,systems])=>id===next&&systems.includes(system)))return false;
+        try{buildVaspProject(frame,buildSettings(next),basis,potentials);}
+        catch{return false;}
+        profiles.set(previous,values());job.value=next;previous=next;render();return !!project;
     }
     function presetFor(name,reset){
         if(!reset)profiles.set(previous,{...values()});
@@ -495,8 +699,34 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         dfptOptions.hidden=!(name==='static'&&nodes.dfpt.checked);
         waveWriteNote.hidden=!(name==='static'&&nodes.partialCharge.checked);
         waveWriteControls.hidden=!waveWriteNote.hidden;
-        magRows.hidden=nodes.spin.value!=='2';
-        meshRow.hidden=!labels.spacing.hidden;
+        const spinor=nodes.spinorMode.value!=='off';
+        labels.spinorMode.hidden=name!=='static';
+        spinorOptions.hidden=labels.spinorAxis.hidden=labels.spinorMoments.hidden=!(name==='static'&&spinor);
+        labels.spin.hidden=spinor;
+        magRows.hidden=spinor||nodes.spin.value!=='2';
+        pairControls.hidden=labels.pairMode.hidden=name!=='static';
+        berryOptions.hidden=labels.berryReference.hidden=pairControls.hidden||nodes.pairMode.value!=='berry';
+        strainOptions.hidden=labels.strainPercent.hidden=pairControls.hidden||nodes.pairMode.value!=='strain';
+        nptControls.hidden=labels.npt.hidden=name!=='nvt';
+        nptOptions.hidden=labels.nptBuild.hidden=nptControls.hidden||!nodes.npt.checked;
+        workflowUnavailable.hidden=['static','nvt'].includes(name);
+        fixedSpinOptions.hidden=!(vaspFixedSpinJobs.includes(name)&&(!spinor&&nodes.spin.value==='2'||nodes.fixedSpin.checked));
+        labels.fixedMoment.hidden=!nodes.fixedSpin.checked||fixedSpinOptions.hidden;
+        hseControls.hidden=labels.hse06.hidden=name!=='static';
+        const mode=nodes.meshMode.value,manual=mode==='manual',native=mode==='native',weighted=mode==='weighted';
+        nodes.meshMode.querySelector('option[value="weighted"]').disabled=!vaspWeightedJobs.includes(name);
+        weightedControls.hidden=labels.weightedK.hidden=!weighted;
+        const allowNative=canUseNative&&vaspNativeMeshJobs.includes(name);
+        const nativeOption=nodes.meshMode.querySelector('option[value="native"]');
+        nativeOption.disabled=!allowNative;
+        nativeUnavailable.hidden=allowNative;
+        labels.style.hidden=native||weighted;
+        meshRow.hidden=!manual;
+        shiftControls.hidden=labels.meshShift.hidden=!(vaspMeshShiftJobs.includes(name)&&manual);
+        shiftFields.hidden=labels.shiftA.hidden=labels.shiftB.hidden=labels.shiftC.hidden=
+            shiftControls.hidden||!nodes.meshShift.checked;
+        shiftDormant.hidden=!(vaspMeshShiftJobs.includes(name)&&!manual&&nodes.meshShift.checked);
+        nativeControls.hidden=labels.nativeSpacing.hidden=labels.nativeGamma.hidden=labels.nativeBulk.hidden=!native;
         pathOptions.hidden=name!=='bands';meshOptions.hidden=!pathOptions.hidden;
         note.textContent=({
             static:tr('固定几何做自洽计算。可保留 CHGCAR 供后续能带使用。','Compute a self-consistent energy at fixed geometry. Keep CHGCAR for a later band path.'),
@@ -504,7 +734,8 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
             cell:nodes.isif.value==='4'?tr('固定体积，弛豫原子和晶胞形状。外压不会使体积变化。','Relax ions and shape at fixed volume. External pressure will not change the volume.'):
                 nodes.isif.value==='8'?tr('固定形状，弛豫原子与体积。外压从 GPa 转成 kbar。','Relax ions and volume at fixed shape. Pressure is converted from GPa to kbar.'):
                 tr('允许晶胞形状、体积与原子同时弛豫。外压自动从 GPa 转成 kbar。','Relax volume, shape and positions. Pressure is converted from GPa to kbar.'),
-            nvt:tr('固定晶胞，Nosé 控温。SMASS = 0 为起点，按体系复核。','Fixed cell with Nosé thermostat. Review the initial SMASS = 0 choice.'),
+            nvt:nodes.npt.checked?tr('已切换 Langevin NpT。温度与压力是目标值，实际会波动。','Langevin NpT is selected. Temperature and pressure are targets; actual values fluctuate.'):
+                tr('固定晶胞，Nosé 控温。SMASS = 0 为起点，按体系复核。','Fixed cell with Nosé thermostat. Review the initial SMASS = 0 choice.'),
             nve:tr('固定晶胞与总能量，SMASS = -3。温度用于初始化。','Microcanonical dynamics with SMASS = -3. Temperature initializes velocities.'),
             dos:tr('请核对静态网格密度和展宽。投影在「自旋与输出」设置。','Check static mesh density and smearing. Set projections in Spin and output.'),
             bands:tr('请在 k 点页输入路径。使用已有电荷密度，适用常规半局域计算。','Enter a path on k points. Requires an existing density for a conventional semilocal calculation.'),
@@ -512,12 +743,20 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         })[name];
     }
     function showFile(){
+        const keys=project?.files.map(f=>f.name)||
+            (nodes.meshMode.value==='native'?previewNames.filter(k=>k!=='KPOINTS'):previewNames);
+        if(Array.from(file.options,o=>o.value).join('|')!==keys.join('|')){
+            const selected=file.value;
+            file.replaceChildren(...keys.map(k=>{const o=el('option','',k);o.value=k;return o;}));
+            file.value=keys.includes(selected)?selected:keys[0];
+        }
         output.value=project?.files.find(f=>f.name===file.value)?.text||'';
         output.scrollTop=0;
         output.scrollLeft=0;
     }
     function clearPlan(){
         snapshot?.update(null);
+        inventory.update(null);
         project=undefined;meta.textContent='';warning.replaceChildren();warning.hidden=true;
         summary.replaceChildren();setNote(gridNote,'');setNote(summaryHint,'');setNote(phononEstimate,'');
         invalid?.removeAttribute('aria-invalid');invalid=null;fix.hidden=true;
@@ -553,6 +792,8 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         checksBefore.update();
         describe(nodes.version.value);
         layout();clearPlan();suggestion=undefined;
+        taskWizard.refresh();
+        parameterRecipe.refresh();
         potList.replaceChildren(...(potentials||[]).map((p,i)=>tip((i+1)+'   '+p.family+'  '+p.potential+' · ENMAX '+p.enmax+' eV')));
         checkedFrom.hidden=!potentials;
         checkedFrom.textContent=potentials?tr('已核对文件 ','Checked file ')+potSource:'';
@@ -565,7 +806,7 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
             suggestion=info.suggested;
             setNote(potStatus,info.checked?tr('元素与顺序匹配。建议起始值 ','Order verified. Initial suggestion ')+suggestion+' eV'+
                 (job.value==='cell'?' (1.3 × ENMAX)':' (max ENMAX)'):msg.unverified);
-            project=buildVaspProject(frame,values(),basis,potentials);
+            project=buildVaspProject(frame,buildSettings(),basis,potentials);
             describeOutputs();
             const v=project.vibration;
             if(v){
@@ -575,7 +816,9 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
                     count+' displaced configurations (excluding the undisplaced reference); '+v.directions+' Cartesian directions, POTIM = '+v.potim+' Å. '+(v.upperBound?'Check symmetry reductions in OUTCAR.':'Displacements are not reduced by symmetry.')));
             }
             snapshot?.update(project.files);
-            meta.textContent=(project.k.mesh?project.k.mesh.join(' × '):project.k.points+' k')+'   ·   '+
+            inventory.update(vaspGeneratedInventory(project));
+            const sampling=project.k.mesh?project.k.mesh.join(' × '):project.k.points+' k';
+            meta.textContent=(project.k.estimated?tr('预估（未作对称性约化） ','Estimate (before symmetry reduction) '):'')+sampling+'   ·   '+
                 tr('有约束 ','Constrained ')+project.fixed+' / '+frame.atoms.length;
             for(const value of project.warnings)warning.append(el('li','',msg[value]||text(value)));
             const compatibility=project.compatibility;
@@ -622,7 +865,7 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
         const current=project;
         saving=save.disabled=form.inert=true;
         try{
-            const reply=await api.archive((baseName||'structure')+'-vasp-'+job.value+'.zip',current.files,'vasp');
+            const reply=await api.archive((baseName||'structure')+'-vasp-'+(current.workflow?.kind||job.value)+'.zip',current.files,'vasp');
             if(!signal.aborted)setNote(status,reply?.cancelled?tr('已取消。','Cancelled.'):tr('已保存本机 ZIP。运行前请补齐所需文件。','Local ZIP saved. Supply the required files before running.'));
         }catch(e){if(!signal.aborted)setNote(status,text(e.message),true);}
         finally{saving=form.inert=false;save.disabled=!project||busy;}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {FEATURE_FAVORITES_KEY,featureGroups,featureRouteChoices,sanitizeFeatureFavorites,featureAccess,searchFeatures}
+import {FEATURE_FAVORITES_KEY,featureGroups,featureRouteChoices,sanitizeFeatureFavorites,featureAccess,searchFeatures,featureEntryId}
     from '../web/interface/feature-catalog.mjs';
 import {catalogPanel} from '../web/structure/workbench-entry-guidance.mjs';
 
@@ -29,7 +29,7 @@ test('every card has one real route, separate requirements and a bilingual index
             assert.ok(via.ready && !limited.ready,row.id);
             assert.match(limited.condition[1],/desktop app/i,row.id);
         }
-        if(row.target==='trajectory'||row.target==='structure')assert.ok(catalogPanel(row.id),row.id);
+        if(row.target==='trajectory'||row.target==='structure')assert.ok(catalogPanel(featureEntryId(row)),row.id);
     }
     for(const [id,kind] of [['thermal','analysis'],['reaction-free-energy','analysis'],['vasp-output','folder'],
         ['cp2k-input','structure'],['density','file'],['sync','remote'],['about','page']])

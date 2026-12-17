@@ -809,6 +809,7 @@ async function renderFeatureCatalog() {
             thermal:()=>openVaspThermalView(current),
             artifactHandoff:()=>openArtifactHandoff(current),
             newStructure:()=>openNewStructureDialog(current),
+            multiwfnExamples:()=>openMultiwfnExamples(current),
             structureHub:()=>{if(current())openLocalDestination('structure-hub');},
             resultsHub:()=>{if(current())openLocalDestination('results-hub');},
             inputsHub:()=>{if(current())openLocalDestination('inputs-hub');},
@@ -4069,13 +4070,19 @@ function openReactionFreeEnergy(active=()=>true){
         if(active())showReactionFreeEnergy(document,{save:saveLocalDat});
     });
 }
-async function openGeneratedStructure({frame,source:origin},active=()=>true){
+function openMultiwfnExamples(current){
+    return task(async()=>{
+        const {showMultiwfnExamples}=await import('/structure/multiwfn-examples-view.mjs');
+        showMultiwfnExamples(document,{current,open:sample=>task(()=>openGeneratedStructure({frame:sample.frame},current,sample))});
+    });
+}
+async function openGeneratedStructure({frame,source:origin},active=()=>true,sample=null){
     if(!active()||!frame?.atoms?.length||frame.atoms.some(a=>a.occupancy!==undefined&&a.occupancy!==1))return false;
     const {mountWorkbench}=await import('/structure/workbench.mjs');
     if(!active())return false;
     disposeStructurePage();
     const cod=typeof origin?.id==='string'&&/^\d{7}$/.test(origin.id) ? origin.id : '';
-    const p=cod?'/COD-'+cod+'.vasp':'/new-structure.vasp',session={server:'local:generated-structure',path:p,abort:new AbortController(),transient:true};
+    const p=sample?'/Multiwfn-'+sample.id+'.xyz':cod?'/COD-'+cod+'.vasp':'/new-structure.vasp',session={server:'local:generated-structure',path:p,abort:new AbortController(),transient:true};
     structureSession=session;page='structure';nav();
     const host=document.createElement('div'),app=$('#app');
     app.replaceChildren(host);
@@ -4101,8 +4108,17 @@ async function openGeneratedStructure({frame,source:origin},active=()=>true){
         return saveZip(name,batchArchive(files),kind);
     };
     try{
-        session.unmount=mountWorkbench(host,{path:p,source:{format:'poscar',count:1,trajectory:false,getFrame,identifySymmetry,units:'angstrom',
+        session.unmount=mountWorkbench(host,{path:p,source:{format:sample?'xyz':'poscar',count:1,trajectory:false,getFrame,identifySymmetry,units:'angstrom',
             researchApi:{archive}},cp2k:{saveArchive:(name,files)=>archive(name,files,'cp2k')},
+            initialFocus:sample?{kind:'catalog',featureId:'multiwfn'}:undefined,
+            multiwfn:sample?{
+                sample,
+                onSampleReady:initial=>{if(activeArchive())session.savedFrame=initial;},
+                saveSample:async()=>{
+                    const {batchArchive}=await import('/structure/batch.mjs');
+                    return saveZip('Multiwfn-'+sample.id+'.zip',batchArchive(sample.files),'materials');
+                }
+            }:undefined,
             offline:true,initialDraft:true,onClose:leaveStructure,onRestoreStructure:structureRecoveryAction(session),onInspectStructure:structureInspectionAction(session),
             onExport:async (data,generatedFrame)=>{
                 if(data.destination!=='local')return {cancelled:true};
@@ -4149,6 +4165,7 @@ async function renderLocal(pickNow,feature) {
             thermal:()=>openVaspThermalView(()=>page==='local' && stamp===localRender),
             artifactHandoff:()=>openArtifactHandoff(()=>page==='local' && stamp===localRender),
             newStructure:()=>openNewStructureDialog(()=>page==='local' && stamp===localRender),
+            multiwfnExamples:()=>openMultiwfnExamples(()=>page==='local' && stamp===localRender),
             reaction:()=>openReactionFreeEnergy(()=>page==='local' && stamp===localRender),
             saveChart:graphic=>saveLocalFigure('table',graphic),
             structureFormat,electronicSource,phononSource,spectraFamily,isVaspOutput,isCp2kInput,cp2kExtraKind,

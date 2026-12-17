@@ -1,3 +1,5 @@
+import {inputCapabilities} from './input-capabilities.mjs';
+
 // A local index, not a command interpreter. Only the shell owns navigation,
 // native file dialogs and workspace state. Search never invokes a callback.
 const pair=(zh,en)=>Object.freeze([zh,en]);
@@ -7,6 +9,12 @@ const next=(zh,en)=>pair('下一步：'+zh,'Next: '+en);
 const feature=(id,target,zh,en,stepZh,stepEn,aliases='',guide=null)=>Object.freeze({
     id,target,title:pair(zh,en),steps:pair(stepZh,stepEn),aliases,guide
 });
+const capabilityRows=inputCapabilities.map(item=>Object.freeze({
+    ...feature(item.id,item.entryId?'structure':'inputsHub',...item.title,
+        '也可从「功能 → 对应引擎输入」开始。'+item.steps[0],
+        'You can also start from Features → the relevant engine input. '+item.steps[1],
+        item.terms,before(...item.requirements)),capability:item
+}));
 const group=(id,icon,zh,en,items)=>Object.freeze({id,icon,title:pair(zh,en),items:Object.freeze(items)});
 
 // Keep one destination per engine. Keyword hits reveal controls only;
@@ -246,6 +254,7 @@ export const featureGroups=Object.freeze([
     ]),
     group('runs','fileCode','计算与算例','Calculations',[
         ...calculationInputFeatures,
+        ...capabilityRows,
         feature('neb','neb','VASP NEB 初始路径','VASP initial NEB path',
             '本地 → 结构与轨迹 → VASP NEB 初始路径。选择初态和末态 POSCAR，核对原子配对，检查线性插值像后另存。',
             'Local → Structures and trajectories → VASP initial NEB path. Choose initial and final POSCAR files. Verify atom pairs and inspect interpolated images before saving.','VASPKIT 反应路径 扩散 插值 过渡态 interpolation',
@@ -325,9 +334,9 @@ export const featureGroups=Object.freeze([
             'Open CHGCAR, CHG or CUBE. Check grids, cells and origins before comparing A − B or A − B − C as isosurfaces and integrals.','电荷密度差 分布 charge density CHGCAR 电子',
             before('各项要使用不同文件，并确认都是可比的总电子密度。逐一指定 CUBE 的密度单位。',
                 'Use distinct files with comparable total electron densities. Specify the density unit for each CUBE file.')),
-        feature('multiwfn','structure','Multiwfn 电子结构结果','Multiwfn results',
+        feature('multiwfn','structure','电子结构结果','Electronic structure results',
             '分析 → 相互作用 → 电子结构结果：在对应结构中导入原子电荷、临界点、键级或弱相互作用网格。',
-            'Analysis → Interactions → Electronic structure results: import charges, critical points, bond orders or weak-interaction grids for the matching structure.','Multiwfn QTAIM IGMH RDG'),
+            'Analysis → Interactions → Electronic structure results: import charges, critical points, bond orders or weak-interaction grids for the matching structure.','Multiwfn QTAIM IGMH RDG NCI 示例 examples demo offline'),
         feature('elastic','folder','弹性张量与三维响应','Elastic tensor and 3D response',
             '材料分析 → 电子结构与弹性：读取 OUTCAR 或 ELASTIC_TENSOR.in，检查稳定性，比较不同方向的弹性模量。指定晶向 [uvw] 前，核对晶胞与张量使用同一坐标系。',
             'Materials analysis → Electrons and elasticity: load OUTCAR or ELASTIC_TENSOR.in. Check stability and compare directional moduli. Verify that the reference cell and tensor use the same axes before entering a crystal direction [uvw].','VASPKIT 杨氏模量 剪切 泊松比 刚度 Young modulus elasticity'),
@@ -486,6 +495,10 @@ const destinations={
 
 
 const knownFeatures=new Map(featureGroups.flatMap(g=>g.items.map(row=>[row.id,row])));
+export function featureEntryId(row){
+    const known=knownFeatures.get(row?.id);
+    return known===row && known ? known.capability?.entryId || known.id : null;
+}
 export const FEATURE_FAVORITES_KEY='rdt.feature-favorites.v1';
 const favoriteLimit=96, favoriteTextLimit=4096;
 export function sanitizeFeatureFavorites(value){
@@ -592,6 +605,9 @@ export function featureAccess(row,context={},entryAvailable=true){
         ready=false;
         condition=context.nativeCod ? ['查询 COD 需联网；打开入口本身不发送查询。','COD lookup needs internet access. Opening the entry does not send a query.'] :
             ['COD 查询需有数据库访问能力的桌面程序。','COD lookup requires a desktop build with database access.'];
+    }else if(row.capability && row.target==='inputsHub'){
+        condition=['先打开本地输入工具；再按说明选择结构和生成器，不自动选择结构或改设置。',
+            'Open Local input tools first. Then choose a structure and a generator. No structure is selected and no settings are changed automatically.'];
     }else if(row.target==='thermal'){
         condition=['直接打开热修正工具；随后选择 OUTCAR 或粘贴振动波数。','Opens thermal corrections directly. Then choose an OUTCAR or paste vibrational wavenumbers.'];
     }else if(row.target==='reaction'){
@@ -604,7 +620,7 @@ export function featureAccess(row,context={},entryAvailable=true){
 
 let requestedView;
 export function requestFeatureView(view){
-    if(['favorites','filters','catalog-compare','catalog-views'].includes(view) || knownFeatures.has(view))requestedView=view;
+    if(['favorites','filters','catalog-compare','catalog-views','input-workflows'].includes(view) || knownFeatures.has(view))requestedView=view;
 }
 function resolve(row,options,en,context){
     const [page,action,zhButton,enButton,zhTag,enTag]=destinations[row.target];
@@ -767,7 +783,7 @@ export function mountFeatureCatalog(container,options={}){
     const initial=requestedView;
     requestedView=undefined;
     let category='all',route='all',access='all',favoritesOnly=initial==='favorites';
-    let reference=knownFeatures.has(initial)?initial:null;
+    let reference=knownFeatures.has(initial)?initial:null, inputWorkflowsOnly=initial==='input-workflows';
     const pending=new Set();
     const groups=[{id:'all',title:['全部','All']},...featureGroups];
     const buttons=groups.map(group=>{
@@ -885,7 +901,7 @@ export function mountFeatureCatalog(container,options={}){
         const row=views.find(view=>view.name===viewSelection);
         if(!row){viewIssue='missing';renderViewChoices();viewSelect.focus();return;}
         ({category,route,access,favoritesOnly}=row);
-        reference=null;input.value='';
+        reference=null;inputWorkflowsOnly=false;input.value='';
         viewIssue='applied';renderViewChoices();render();
     }
     function deleteNamedView(){
@@ -1064,6 +1080,7 @@ export function mountFeatureCatalog(container,options={}){
         const title=node('strong'),tag=node('small'),steps=node('p');
         const guide=item.guide && node('p','fc-guide'),note=node('p','fc-note'),condition=node('p','fc-condition');
         detail.dataset.feature=item.id;card.dataset.featureCard=item.id;
+        if(item.capability)detail.dataset.inputCapability=String(item.capability.number);
         const star=button('',()=>toggleFavorite(item.id),'plain fc-star');
         star.append(glyph('star'));star.dataset.favoriteFeature=item.id;
         const compare=button('',()=>toggleComparison(item.id),'plain fc-compare-toggle');
@@ -1114,12 +1131,20 @@ export function mountFeatureCatalog(container,options={}){
         }
         label();
         resultLabels.push(()=>label());
-        detail.append(go);card.append(detail,star,compare);
+        detail.append(go);
+        if(item.id==='multiwfn' && custom.actions.multiwfnExamples){
+            const demo=button('',()=>custom.actions.multiwfnExamples(),'plain');
+            demo.dataset.multiwfnExamples='';
+            const rename=()=>{demo.textContent=tr('Multiwfn 示例','Multiwfn examples');};
+            rename();resultLabels.push(rename);
+            detail.append(demo);
+        }
+        card.append(detail,star,compare);
         return card;
     }
 
     function reset(focus=true){
-        input.value='';category=route=access='all';favoritesOnly=false;reference=null;
+        input.value='';category=route=access='all';favoritesOnly=false;reference=null;inputWorkflowsOnly=false;
         routeChoice.select.value=accessChoice.select.value='all';
         render();if(focus)input.focus();
     }
@@ -1129,7 +1154,7 @@ export function mountFeatureCatalog(container,options={}){
         routeChoice.select.value=route;accessChoice.select.value=access;
         const context=getContext();
         const all=searchFeatures(input.value).map(group=>({...group,items:group.items.filter(row=>{
-            if((reference && reference!==row.id) || (favoritesOnly && !favorites.has(row.id)))return false;
+            if((reference && reference!==row.id) || (inputWorkflowsOnly && !row.capability) || (favoritesOnly && !favorites.has(row.id)))return false;
             const resolved=resolve(row,custom,en,context);
             return (route==='all'||route===resolved.route) &&
                 (access==='all'||(access==='ready')===resolved.ready);
@@ -1138,7 +1163,7 @@ export function mountFeatureCatalog(container,options={}){
         sizes.set('all',all.reduce((n,group)=>n+group.items.length,0));
         const matches=category==='all'?all:all.filter(group=>group.id===category);
         const total=sizes.get(category) || 0;
-        const filtered=Boolean(input.value || reference || favoritesOnly || category!=='all' || route!=='all' || access!=='all');
+        const filtered=Boolean(input.value || reference || inputWorkflowsOnly || favoritesOnly || category!=='all' || route!=='all' || access!=='all');
         clearView.hidden=!filtered;
         favoriteView.setAttribute('aria-pressed',String(favoritesOnly));
         favoriteCount.textContent=String(favorites.size);
@@ -1148,7 +1173,8 @@ export function mountFeatureCatalog(container,options={}){
         }
         const amount=n=>tr(n+' 项功能',n+(n===1?' feature':' features'));
         function updateCounts(){
-            count.textContent=amount(total);
+            count.dataset.inputWorkflows=String(inputWorkflowsOnly);
+            count.textContent=inputWorkflowsOnly ? tr('输入生成进阶功能：','Advanced input workflows: ')+amount(total) : amount(total);
             for(const filter of buttons)filter.setAttribute('aria-label',filter.textContent+' · '+amount(Number(filter.dataset.matches)));
             const favoriteState=tr('功能收藏','Feature favorites');
             favoriteView.setAttribute('aria-label',favoriteState+' · '+amount(favorites.size));
@@ -1194,5 +1220,6 @@ export function mountFeatureCatalog(container,options={}){
     else if(initial==='filters')routeChoice.select.focus();
     else if(initial==='catalog-compare')showCompare(true,true);
     else if(initial==='catalog-views')showViews(true,true);
+    else if(inputWorkflowsOnly)input.focus();
     return root;
 }

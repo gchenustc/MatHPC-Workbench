@@ -306,13 +306,272 @@ function generatorRealSpaceCubes(force,dft,scf,runType,unexpanded) {
   return Object.keys(model).length ? {realSpaceCubes:model} : {};
 }
 
+// Lift only one-shot presets with the same occupation, boundary and print
+// semantics. Alternatives remain in the original project and get a warning.
+function generatorElectronicOutputs(root,forces,subsys,global,dft,scf,runType,review) {
+  const allDft=forces.flatMap(force=>sections(force,'DFT'));
+  const collect=name=>allDft.flatMap(item=>sections(item,'PRINT').flatMap(node=>sections(node,name)));
+  const moments=runType==='VIBRATIONAL_ANALYSIS' ? [] : collect('MOMENTS');
+  const molden=collect('MO_MOLDEN');
+  if (!moments.length && !molden.length) return {};
+  const only=(node,key)=>repeated(node,key);
+  const scalar=(node,key,fallback)=>{
+    const list=only(node,key);
+    return !list.length ? fallback : list.length===1 && list[0].length===1 ? list[0][0] : undefined;
+  };
+  const upper=(node,key,fallback)=>scalar(node,key,fallback)?.toUpperCase();
+  const noFlag=(node,key)=>{
+    const lines=only(node,key);
+    return !lines.length || lines.length===1 && lines[0].length===1 && falseLogical.test(lines[0][0]);
+  };
+  const simple=(list,allowed)=>list.length===1 && list[0].args.length===1 &&
+    list[0].args[0].toUpperCase()==='ON' && !list[0].sections.length && !extraRows(list[0],allowed) &&
+    allowed.every(key=>only(list[0],key).length<=1);
+  const off=list=>list.length===1 && /^OFF$/i.test(list[0].args[0] ?? '') &&
+    list[0].args.length===1 && !list[0].rows.length && !list[0].sections.length;
+  const method=upper(forces[0],'METHOD','QUICKSTEP'), qs=sections(dft,'QS'), cell=sections(subsys,'CELL');
+  const poisson=sections(dft,'POISSON'), km=sections(dft,'KPOINTS'), kp=km[0];
+  const plainGamma=!kp || km.length===1 && !kp.args.length && !kp.sections.length &&
+    kp.rows.length===1 && upper(kp,'SCHEME')==='NONE';
+  const supported=!review && forces.length===1 && allDft.length===1 && sections(dft,'PRINT').length===1 &&
+    sections(root,'GLOBAL').length===1 && only(global,'RUN_TYPE').length===1 &&
+    ['ENERGY','ENERGY_FORCE'].includes(runType) && ['QUICKSTEP','QS'].includes(method) &&
+    qs.length<=1 && upper(qs[0],'METHOD','GPW')==='GPW' && sections(dft,'SCF').length<=1 && plainGamma &&
+    cell.length===1 && upper(cell[0],'PERIODIC')==='NONE' &&
+    poisson.length===1 && extraRows(poisson[0],['PERIODIC','PSOLVER'])===false && !poisson[0].sections.length &&
+    upper(poisson[0],'PERIODIC')==='NONE' && upper(poisson[0],'PSOLVER')==='MT' &&
+    num(scalar(dft,'CHARGE','0'))===0 && num(scalar(dft,'MULTIPLICITY','1'))===1 &&
+    ['UKS','LSD','ROKS','RELAX_MULTIPLICITY'].every(key=>noFlag(dft,key)) &&
+    !sections(scf,'SMEAR').some(enabledSection) && !sections(root,'EXT_RESTART').length &&
+    sections(subsys,'KIND').every(node=>num(scalar(node,'MAGNETIZATION','0'))===0);
+  const result={};
+  if (moments.length && !off(moments)) {
+    const [node]=moments, order=num(scalar(node,'MAX_MOMENT','1'));
+    const reference=upper(node,'REFERENCE','ZERO');
+    if (supported && simple(moments,['PERIODIC','MAX_MOMENT','REFERENCE','FILENAME']) &&
+        falseLogical.test(scalar(node,'PERIODIC') ?? '') && [1,2].includes(order) &&
+        ['ZERO','COM'].includes(reference) && scalar(node,'FILENAME','__STD_OUT__')==='__STD_OUT__')
+      result.multipoles={order,reference};
+    else result.reviewMultipoles=true;
+  }
+  if (molden.length && !off(molden)) {
+    const [node]=molden, digits=num(scalar(node,'NDIGITS','3')), diag=sections(scf,'DIAGONALIZATION');
+    if (supported && simple(molden,['GTO_KIND','NDIGITS','FILENAME']) &&
+        upper(node,'GTO_KIND','SPHERICAL')==='SPHERICAL' && scalar(node,'FILENAME','MOS')==='MOS' &&
+        Number.isInteger(digits) && digits>=3 && digits<=12 && num(scalar(scf,'ADDED_MOS','0'))===0 &&
+        !sections(scf,'OT').some(enabledSection) && diag.length===1 && enabledSection(diag[0]))
+      result.moMolden={digits};
+    else result.reviewMolden=true;
+  }
+  return Object.keys(result).length ? {electronicOutputs:result} : {};
+}
+
+function generatorGapw(force,dft,scf,subsys,runType,functional,review) {
+  if (!sections(dft,'QS').some(node=>keyword(node,'METHOD')[0]?.toUpperCase()==='GAPW')) return {};
+  const cell=sections(subsys,'CELL'),poisson=sections(dft,'POISSON'),qs=sections(dft,'QS'),kinds=sections(subsys,'KIND');
+  const exact=(node,name,value)=>{const rows=repeated(node,name);return rows.length===1 && rows[0].length===1 && rows[0][0].toUpperCase()===value;};
+  const dftPrints=sections(dft,'PRINT');
+  const supported=!review && exact(force,'METHOD','QUICKSTEP') && ['ENERGY','ENERGY_FORCE'].includes(runType) &&
+    ['PADE','PBE'].includes(functional?.toUpperCase()) && exact(dft,'BASIS_SET_FILE_NAME','ALL_BASIS_SETS') &&
+    exact(dft,'POTENTIAL_FILE_NAME','POTENTIAL') && exact(dft,'MULTIPLICITY','1') && exact(dft,'CHARGE','0') &&
+    !repeated(dft,'UKS').length && !repeated(dft,'WFN_RESTART_FILE_NAME').length &&
+    !dftPrints.some(node=>node.sections.length) && qs.length===1 && exact(qs[0],'METHOD','GAPW') &&
+    !sections(dft,'KPOINTS').length && !sections(scf,'OT').some(enabledSection) && !sections(scf,'SMEAR').some(enabledSection) &&
+    cell.length===1 && exact(cell[0],'PERIODIC','NONE') && poisson.length===1 &&
+    exact(poisson[0],'PERIODIC','NONE') && exact(poisson[0],'PSOLVER','MT') && !poisson[0].sections.length &&
+    !extraRows(poisson[0],['PERIODIC','PSOLVER']) && kinds.length>0 && kinds.every(node=>
+      !extraRows(node,['ELEMENT','BASIS_SET','POTENTIAL']) && !node.sections.length &&
+      /^(H|C|N|O)$/i.test(keyword(node,'ELEMENT')[0] ?? '') &&
+      exact(node,'BASIS_SET','DZVP-ALL-PADE') && exact(node,'POTENTIAL','ALL'));
+  return supported ? {gapw:true} : {reviewGapw:true};
+}
+
+function generatorSccs(dft,scf,subsys,runType,functional,review) {
+  const blocks=sections(dft,'SCCS'),node=blocks[0];
+  if (!node) return {};
+  if (blocks.length===1 && !enabledSection(node) && !node.rows.length && !node.sections.length) return {};
+  const standard={
+    METHOD:'ANDREUSSI',DERIVATIVE_METHOD:'FFT',EPS_SCCS:.001,EPS_SCF:.3,MIXING:.6,MAX_ITER:100
+  };
+  const exact=(section,key,value)=>{
+    const rows=repeated(section,key);
+    return rows.length===1 && rows[0].length===1 &&
+      (typeof value==='number' ? num(rows[0][0])===value : rows[0][0].toUpperCase()===value);
+  };
+  const epsilon=repeated(node,'RELATIVE_PERMITTIVITY'),val=epsilon.length===1 && epsilon[0].length===1 ? num(epsilon[0][0]) : NaN;
+  const cavity=sections(node,'ANDREUSSI'),qs=section(dft,'QS'),poisson=section(dft,'POISSON');
+  const supported=!review && blocks.length===1 && node.args.length===1 && trueLogical.test(node.args[0]) &&
+    !extraRows(node,[...Object.keys(standard),'RELATIVE_PERMITTIVITY']) &&
+    Object.entries(standard).every(([key,value])=>exact(node,key,value)) &&
+    Number.isFinite(val) && val>=1 && val<=100 && cavity.length===1 && node.sections.length===1 &&
+    !extraRows(cavity[0],['RHO_MIN','RHO_MAX']) && !cavity[0].sections.length &&
+    exact(cavity[0],'RHO_MIN',.0001) && exact(cavity[0],'RHO_MAX',.001) &&
+    runType==='ENERGY' && functional?.toUpperCase()==='PBE' && exact(qs,'METHOD','GPW') &&
+    !sections(dft,'KPOINTS').length && !sections(scf,'OT').some(enabledSection) &&
+    !sections(scf,'SMEAR').some(enabledSection) && !repeated(dft,'UKS').length &&
+    exact(dft,'CHARGE',0) && exact(dft,'MULTIPLICITY',1) &&
+    exact(section(subsys,'CELL'),'PERIODIC','XYZ') && exact(poisson,'PERIODIC','XYZ') &&
+    exact(poisson,'PSOLVER','PERIODIC');
+  return supported ? {sccs:{permittivity:val}} : {reviewSccs:true};
+}
+
+function generatorSlabDipole(dft,scf,subsys,runType,functional,review) {
+  const rows=repeated(dft,'SURFACE_DIPOLE_CORRECTION'),dirs=repeated(dft,'SURF_DIP_DIR');
+  const aliasUsed=['SURFACE_DIPOLE','SURF_DIP'].some(key=>repeated(dft,key).length);
+  if (!rows.length && !aliasUsed) return {};
+  if (!aliasUsed && rows.length===1 && rows[0].length===1 && falseLogical.test(rows[0][0])) return {};
+  const axis=dirs.length===1 && dirs[0].length===1 ? dirs[0][0].toUpperCase() : undefined;
+  const explicit=(node,key,val)=>{const hits=repeated(node,key);return hits.length===1 && hits[0].length===1 && hits[0][0].toUpperCase()===val;};
+  const poisson=section(dft,'POISSON');
+  const supported=!aliasUsed && !review && rows.length===1 &&
+    (!rows[0].length || rows[0].length===1 && trueLogical.test(rows[0][0])) &&
+    ['X','Y','Z'].includes(axis) && !['SURF_DIP_POS','SURF_DIP_SWITCH','CORE_CORR_DIP'].some(k=>repeated(dft,k).length) &&
+    ['ENERGY','ENERGY_FORCE'].includes(runType) && functional?.toUpperCase()==='PBE' &&
+    explicit(section(dft,'QS'),'METHOD','GPW') && explicit(section(subsys,'CELL'),'PERIODIC','XYZ') &&
+    explicit(poisson,'PERIODIC','XYZ') && explicit(poisson,'PSOLVER','PERIODIC') &&
+    explicit(dft,'CHARGE','0') && explicit(dft,'MULTIPLICITY','1') && !repeated(dft,'UKS').length &&
+    !sections(dft,'KPOINTS').length && !sections(dft,'SCCS').some(enabledSection) &&
+    !sections(scf,'SMEAR').some(enabledSection) && !sections(scf,'OT').some(enabledSection);
+  return supported ? {slabDipole:{axis}} : {reviewSlabDipole:true};
+}
+
+// A short LIST stays on a single CP2K input record. Different projections may
+// overlap, but counting an atom twice within one projection is ambiguous.
+export function cp2kProjectionGroups(text,count) {
+  if (typeof text!=='string' || !text.trim() || text.length>24000) return;
+  const groups=text.trim().split(/;|\r?\n/);
+  if (groups.length>32) return;
+  const parsed=[];
+  for (const group of groups) {
+    const values=group.trim().split(/[ \t]+/);
+    if (values.length>128 || group.trim().length>900 ||
+        values.some(v=>!/^[1-9]\d*$/.test(v) || !Number.isSafeInteger(+v) || +v>count) ||
+        new Set(values).size!==values.length) return;
+    parsed.push(values.map(Number));
+  }
+  return parsed;
+}
+
+function generatorLdos(dft,scf,runType,functional,count,review) {
+  const print=sections(dft,'PRINT'),pdos=print.flatMap(p=>[...sections(p,'PDOS'),...sections(p,'DOS')]);
+  const blocks=pdos.flatMap(p=>sections(p,'LDOS'));
+  if (!blocks.length) return {};
+  const manual={reviewLdos:true},node=pdos[0],unified=node.name==='DOS',kinds=sections(node,'PDOS');
+  if (unified && (kinds.length!==1 || kinds[0].args.length || kinds[0].rows.length || kinds[0].sections.length)) return manual;
+  if (review || !['ENERGY','ENERGY_FORCE'].includes(runType) || functional?.toUpperCase()!=='PBE' ||
+      print.length!==1 || print[0].args.length || pdos.length!==1 || node.args.join(' ').toUpperCase()!=='ON' ||
+      node.rows.length!==1 || keyword(node,'NLUMO').join(' ')!=='-1' || node.sections.length!==blocks.length+Number(unified) ||
+      keyword(section(dft,'QS'),'METHOD').join(' ').toUpperCase()!=='GPW' ||
+      keyword(dft,'CHARGE').join(' ')!=='0' || keyword(dft,'MULTIPLICITY').join(' ')!=='1' ||
+      repeated(dft,'UKS').length || sections(dft,'KPOINTS').length || sections(dft,'SCCS').some(enabledSection) ||
+      sections(scf,'SMEAR').some(enabledSection) || sections(scf,'OT').some(enabledSection)) return manual;
+  const components=repeated(blocks[0],'COMPONENTS').length>0;
+  for (const b of blocks) {
+    if (b.args.length || b.sections.length || b.rows.length!==(components ? 2 : 1) ||
+        repeated(b,'LIST').length!==1 || (components && keyword(b,'COMPONENTS').join(' ').toUpperCase()!=='TRUE')) return manual;
+  }
+  if (blocks.some(b=>!keyword(b,'LIST').length)) return manual;
+  const groups=cp2kProjectionGroups(blocks.map(b=>keyword(b,'LIST').join(' ')).join('\n'),count);
+  return groups ? {ldos:{syntax:unified ? '2026.2' : '9.1',groups,components}} : manual;
+}
+
+function generatorTotalDos(dft,scf,subsys,runType,functional,review) {
+  const groups=sections(dft,'PRINT'),blocks=groups.flatMap(node=>sections(node,'DOS')).filter(node=>!sections(node,'LDOS').length);
+  if (!blocks.length) return {};
+  const node=blocks[0];
+  if (blocks.length===1 && !enabledSection(node) && !node.rows.length && !node.sections.length) return {};
+  const kp=sections(dft,'KPOINTS'),mesh=repeated(kp[0],'SCHEME'),params=mesh[0] ?? [];
+  const delta=repeated(node,'DELTA_E'),deltaHa=delta.length===1 && delta[0].length===1 ? num(delta[0][0]) : NaN;
+  const valid=!review && functional?.toUpperCase()==='PBE' && ['ENERGY','ENERGY_FORCE'].includes(runType) &&
+    blocks.length===1 && groups.length===1 && node.args.length===1 && /^ON$/i.test(node.args[0]) &&
+    deltaHa>=.0001 && deltaHa<=.1 && !extraRows(node,['DELTA_E','FILENAME']) && !node.sections.length &&
+    repeated(node,'FILENAME').length===1 && keyword(node,'FILENAME').join(' ')==='DOS' &&
+    kp.length===1 && kp[0].rows.length===1 && !kp[0].sections.length && !kp[0].args.length &&
+    params.length===4 && params[0].toUpperCase()==='MONKHORST-PACK' &&
+    params.slice(1).every(n=>/^\d+$/.test(n) && +n>=1 && +n<=64) && params.slice(1).some(n=>+n>1) &&
+    keyword(section(dft,'QS'),'METHOD').join(' ').toUpperCase()==='GPW' &&
+    keyword(section(subsys,'CELL'),'PERIODIC').join(' ').toUpperCase()==='XYZ' &&
+    !sections(scf,'OT').some(enabledSection) && !repeated(dft,'UKS').length &&
+    keyword(dft,'CHARGE').join(' ')==='0' && keyword(dft,'MULTIPLICITY').join(' ')==='1';
+  return valid ? {totalDos:{delta:deltaHa}} : {reviewTotalDos:true};
+}
+
+function generatorTddfpt(force,dft,scf,subsys,runType,functional,review) {
+  const properties=sections(force,'PROPERTIES'),blocks=properties.flatMap(node=>sections(node,'TDDFPT'));
+  if (!blocks.length) return {};
+  const [node]=blocks,xc=section(node,'XC'),fun=section(xc,'XC_FUNCTIONAL');
+  const states=keyword(node,'NSTATES'),tol=keyword(node,'CONVERGENCE');
+  const enabled=keyword(xc,'2ND_DERIV_ANALYTICAL').join(' ');
+  const k=section(dft,'KPOINTS'),poisson=section(dft,'POISSON');
+  const yes=!review && blocks.length===1 && properties.length===1 && node.args.length===0 &&
+    properties[0].sections.length===1 && node.sections.length===1 && xc?.sections.length===1 &&
+    fun?.args.length===1 && fun.args[0].toUpperCase()==='PBE' && !fun.rows.length && !fun.sections.length &&
+    !extraRows(node,['NSTATES','MAX_ITER','CONVERGENCE','RKS_TRIPLETS']) &&
+    !extraRows(xc,['2ND_DERIV_ANALYTICAL']) && trueLogical.test(enabled) &&
+    falseLogical.test(keyword(node,'RKS_TRIPLETS').join(' ')) &&
+    states.length===1 && /^\d+$/.test(states[0]) && +states[0]>=1 && +states[0]<=6 &&
+    num(keyword(node,'MAX_ITER').join(' '))===100 && tol.length===2 && /^\[ev\]$/i.test(tol[0]) && num(tol[1])===.00001 &&
+    runType==='ENERGY' && functional?.toUpperCase()==='PBE' && !k &&
+    keyword(section(dft,'QS'),'METHOD').join(' ').toUpperCase()==='GPW' &&
+    keyword(section(subsys,'CELL'),'PERIODIC').join(' ').toUpperCase()==='NONE' &&
+    keyword(poisson,'PERIODIC').join(' ').toUpperCase()==='NONE' && keyword(poisson,'PSOLVER').join(' ').toUpperCase()==='MT' &&
+    keyword(dft,'CHARGE').join(' ')==='0' && keyword(dft,'MULTIPLICITY').join(' ')==='1' &&
+    !repeated(dft,'UKS').length && !sections(scf,'SMEAR').some(enabledSection) && !sections(scf,'OT').some(enabledSection);
+  return yes ? {tddfpt:{states:+states[0]}} : {reviewTddfpt:true};
+}
+
+function generatorBsse(force,subsys,runType,n,review) {
+  if (runType!=='BSSE') return {};
+  const cards=sections(force,'BSSE'),groups=sections(cards[0],'FRAGMENT'),configs=sections(cards[0],'CONFIGURATION');
+  const expected=['1 0|1 0','0 1|0 1','1 1|1 0','1 1|0 1','1 1|1 1'];
+  const lists=groups.map(group=>keyword(group,'LIST')), all=lists.flat(), kinds=sections(subsys,'KIND');
+  const real=kinds.filter(node=>!/_ghost$/i.test(node.args[0] ?? ''));
+  const okay=!review && cards.length===1 && !cards[0].args.length && !cards[0].rows.length &&
+    cards[0].sections.length===7 && groups.length===2 && all.length===n && new Set(all.map(Number)).size===n &&
+    groups.every((group,i)=>!group.args.length && !group.sections.length && group.rows.length===1 && lists[i].length &&
+      lists[i].every(x=>/^\d+$/.test(x) && +x>=1 && +x<=n)) &&
+    configs.length===5 && configs.every((entry,i)=>!entry.args.length && !entry.sections.length &&
+      !extraRows(entry,['GLB_CONF','SUB_CONF','CHARGE','MULTIPLICITY']) &&
+      keyword(entry,'GLB_CONF').join(' ')+'|'+keyword(entry,'SUB_CONF').join(' ')===expected[i] &&
+      keyword(entry,'CHARGE').join(' ')==='0' && keyword(entry,'MULTIPLICITY').join(' ')==='1') &&
+    real.length>0 && kinds.length===2*real.length && real.every(node=>{
+      const ghost=kinds.find(other=>other.args[0]?.toUpperCase()===node.args[0]?.toUpperCase()+'_GHOST');
+      return ghost && !ghost.sections.length && !extraRows(ghost,['ELEMENT','BASIS_SET','GHOST']) &&
+        keyword(ghost,'ELEMENT').join(' ')===keyword(node,'ELEMENT').join(' ') &&
+        keyword(ghost,'BASIS_SET').join(' ')===keyword(node,'BASIS_SET').join(' ') && trueLogical.test(keyword(ghost,'GHOST')[0] ?? '');
+    });
+  return okay ? {bsse:{a:lists[0].join(' '),b:lists[1].join(' ')}} : {reviewBsse:true};
+}
 function generatorOptimization(node,runType) {
   if (!node) return {};
   const type=keyword(node,'TYPE')[0]?.toUpperCase();
-  const supported=runType==='CELL_OPT' ? !type || type==='DIRECT_CELL_OPT' : !type || type==='MINIMIZATION';
+  const supported=runType==='CELL_OPT' ? !type || type==='DIRECT_CELL_OPT' :
+    !type || type==='MINIMIZATION' || type==='TRANSITION_STATE';
+  const ts=sections(node,'TRANSITION_STATE'),dimerBlock=sections(ts[0],'DIMER');
+  const motion=sections(dimerBlock[0],'DIMER_VECTOR'),v=motion[0];
+  const rawVector=v?.rows.map(row=>row.map(num));
+  const rotations=sections(dimerBlock[0],'ROT_OPT'),rot=rotations[0];
+  const twoPointCG=block=>{
+    const cg=section(block,'CG'),line=section(cg,'LINE_SEARCH');
+    return keyword(block,'OPTIMIZER').join(' ').toUpperCase()==='CG' && sections(block,'CG').length===1 &&
+      !cg.args.length && !cg.rows.length && cg.sections.length===1 && line && !line.args.length &&
+      line.rows.length===1 && !line.sections.length && keyword(line,'TYPE').join(' ').toUpperCase()==='2PNT';
+  };
+  const explicitCG=rotations.length===1 && !rot.args.length && rot.sections.length===1 && rot.rows.length===1 &&
+    twoPointCG(rot) && twoPointCG(node);
+  const drArgs=keyword(dimerBlock[0],'DR');
+  const dr=drArgs.length===1 ? num(drArgs[0]) : drArgs.length===2 &&
+    /^\[(?:bohr|angstrom)\]$/i.test(drArgs[0]) ? num(drArgs[1]) * (/bohr/i.test(drArgs[0]) ? bohr : 1) : NaN;
+  const dimer=type==='TRANSITION_STATE' && runType==='GEO_OPT' && supported && ts.length===1 &&
+    !extraRows(ts[0],['METHOD']) && keyword(ts[0],'METHOD').join(' ').toUpperCase()==='DIMER' &&
+    ts[0].sections.length===1 && dimerBlock.length===1 && !extraRows(dimerBlock[0],['DR']) &&
+    dimerBlock[0].sections.length===2 && explicitCG && motion.length===1 && !v.args.length && !v.sections.length &&
+    rawVector.length>=2 && rawVector.length<=256 && rawVector.every(row=>row.length===3 && row.every(Number.isFinite)) &&
+    dr>=1e-5 && dr<=.2 ? {dr,vector:rawVector.map(row=>row.join(' ')).join('; ')} : undefined;
   const optimizer=keyword(node,'OPTIMIZER','MINIMIZER')[0]?.toUpperCase() || 'BFGS';
   const bfgs=sections(node,'BFGS'), lbfgs=sections(node,'LBFGS');
   return {
+    ...(dimer ? {dimer} : type==='TRANSITION_STATE' || ts.length ? {reviewDimer:true} : {}),
     bfgsTrustRadius:supported && optimizer==='BFGS' ? keyword(bfgs[0],'TRUST_RADIUS').join(' ') : '',
     lbfgsHistory:supported && optimizer==='LBFGS' ? keyword(lbfgs[0],'MAX_H_RANK').join(' ') : '',
     reviewOptimization:Boolean(!supported || bfgs.length>1 || lbfgs.length>1 ||
@@ -366,7 +625,7 @@ function generatorTuning(dft,grid,scf,mixing,thermostat) {
     otPreconditioner:scalar(ot,'PRECONDITIONER') || 'FULL_KINETIC',otEnergyGap:scalar(ot,'ENERGY_GAP')
   });
   if (enabledSection(mixing)) {
-    tuning.mixingMethod=method || 'DIRECT_P_MIXING';
+    tuning.mixingMethod=method;
     if (method==='PULAY_MIXING') Object.assign(tuning,{
       pulayHistory:scalar(mixing,'NPULAY','NBUFFER','NBROYDEN','NMULTISECANT'),
       pulayAlpha:scalar(mixing,'PULAY_ALPHA'),pulayBeta:scalar(mixing,'PULAY_BETA')
@@ -384,10 +643,11 @@ function generatorTuning(dft,grid,scf,mixing,thermostat) {
       .some(([parent,key])=>sections(parent,key).length>1) ||
     extra(grid,['CUTOFF','REL_CUTOFF','RELATIVE_CUTOFF','NGRIDS','PROGRESSION_FACTOR']) ||
     extra(qs,['METHOD','EPS_DEFAULT','EPS_PGF_ORB','EPS_GVG_RSPACE','EPS_GVG']) ||
-    (scalar(qs,'METHOD') && scalar(qs,'METHOD').toUpperCase()!=='GPW') ||
+    (scalar(qs,'METHOD') && !['GPW','GAPW'].includes(scalar(qs,'METHOD').toUpperCase())) ||
     extra(outer,['EPS_SCF','MAX_SCF']) || extra(ot,['MINIMIZER','LINESEARCH','LINE_SEARCH','PRECONDITIONER','ENERGY_GAP']) ||
     extra(mixing,['METHOD','ALPHA','NBROYDEN','NBUFFER','NPULAY','NMULTISECANT',...(method==='PULAY_MIXING' ? ['PULAY_ALPHA','PULAY_BETA'] : [])]) ||
-    (mixing && (!enabledSection(mixing) || enabledSection(ot))) ||
+    (mixing && (!enabledSection(mixing) || enabledSection(ot) || !method ||
+      method==='DIRECT_P_MIXING' && extraRows(mixing,['METHOD','ALPHA']))) ||
     extra(nose,['LENGTH','MTS','MULTIPLE_TIME_STEPS','MULT_T_STEPS','TIMECON']) || (nose && type!=='NOSE') ||
     thermostat?.rows.some(([key])=>key.toUpperCase()!=='TYPE') ||
     thermostat?.sections.some(node=>node.name!==type));
@@ -468,8 +728,24 @@ export function readCp2kInput(text,{allowBare=false}={}) {
     addedMos:keyword(scf,'ADDED_MOS')[0],mixingAlpha:keyword(mixing,'ALPHA')[0],broydenHistory:keyword(mixing,'NBROYDEN','NBUFFER','NPULAY','NMULTISECANT')[0],
     ...generatorDispersion(xc,hybrid || xcFunctional?.args[0]),
     ...generatorOptimization(optimization,runType),
+    ...generatorBsse(force[0],subsys,runType,atoms.length,force.length!==1 || warnings.length>0 || Boolean(coordinate || cell?.file) || replicated),
+    ...generatorTddfpt(force[0],dft,scf,subsys,runType,xcFunctional?.args[0],
+      force.length!==1 || warnings.length>0 || Boolean(coordinate || cell?.file) || replicated || Boolean(hf)),
+    ...generatorLdos(dft,scf,runType,xcFunctional?.args[0],atoms.length,
+      force.length!==1 || warnings.length>0 || Boolean(coordinate || cell?.file || hf) || replicated),
+    ...generatorTotalDos(dft,scf,subsys,runType,xcFunctional?.args[0],force.length!==1 || warnings.length>0 || replicated),
+    ...generatorSlabDipole(dft,scf,subsys,runType,xcFunctional?.args[0],
+      force.length!==1 || warnings.length>0 || Boolean(coordinate || cell?.file) || replicated ||
+      Boolean(section(root,'EXT_RESTART')) || Boolean(hf)),
+    ...generatorSccs(dft,scf,subsys,runType,xcFunctional?.args[0],
+      force.length!==1 || warnings.length>0 || Boolean(coordinate || cell?.file) || replicated ||
+      Boolean(section(root,'EXT_RESTART')) || Boolean(hf)),
     ...generatorVibration(root,dft,runType,cell),
+    ...generatorGapw(force[0],dft,scf,subsys,runType,xcFunctional?.args[0],
+      force.length!==1 || sections(force[0],'DFT').length!==1 || warnings.length>0 || Boolean(coordinate || cell?.file) ||
+      replicated || Boolean(section(root,'EXT_RESTART')) || Boolean(hf) || Boolean(section(xc,'VDW_POTENTIAL'))),
     ...generatorRealSpaceCubes(force[0],dft,scf,runType,warnings.length>0),
+    ...generatorElectronicOutputs(root,force,subsys,global,dft,scf,runType,warnings.length>0 || replicated || Boolean(coordinate || cell?.file)),
     optimizer:keyword(optimization,'OPTIMIZER','MINIMIZER')[0],iterations:keyword(optimization,'MAX_ITER')[0],
     maxDr:keyword(optimization,'MAX_DR').join(' '),rmsDr:keyword(optimization,'RMS_DR').join(' '),
     maxForce:keyword(optimization,'MAX_FORCE').join(' '),rmsForce:keyword(optimization,'RMS_FORCE').join(' '),

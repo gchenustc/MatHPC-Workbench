@@ -10,7 +10,32 @@ import {assertMatchedAtoms,interactionScatter,linkCriticalPointAtoms,matchResult
 const model=(points,step=0,cell,pbc)=>({units:'angstrom',explicitIds:true,step,cell,pbc,
   atoms:points.map(([element,x,y=0,z=0],i)=>({id:i+1,element,position:[x,y,z]}))});
 const loadCube=bytes=>readCube({size:bytes.length,read:async(at,n)=>bytes.subarray(at,at+n)});
+import {openMultiwfnSample,sampleBytes} from '../web/structure/multiwfn-samples.mjs';
 const real=process.env.RDT_MULTIWFN_SAMPLES;
+const load=async name=>real ? readFile(join(real,name)) : Buffer.from(await sampleBytes(name));
+
+test('offline Multiwfn examples include matching XYZ and reusable original result files',async()=>{
+  for(const [id,count] of [['water',3],['igmh',26],['nci',26],['polyyne',16],['clf3',4]]){
+    const {frame,files,charge,topology,orders,grid}=await openMultiwfnSample(id);
+    assert.equal(frame.atoms.length,count);
+    assert.equal(files[0].name,id+'.xyz');
+    assert.equal(files[0].text.trim().split('\n').length,count+2);
+    assert.match(files.at(-1).text,/10\.1002\/jcc\.22885/);
+    assert.equal(new Set(files.map(file=>file.name)).size,files.length);
+    for(const file of files){
+      assert.ok(!file.name.includes('..')&&!file.name.startsWith('/'));
+      assert.doesNotMatch(file.text??Buffer.from(file.bytes).toString(),/(?:\b[A-Za-z]:[\\/]|\/home\/|\/Users\/|\/mnt\/[a-z]\/)/im);
+    }
+    if(grid)assert.equal(grid.method,id.toUpperCase());
+    else assert.equal(charge.byAtom.length,count);
+    if(id==='water'){
+      assert.equal(topology.path.count,120);
+      assert.equal(orders.groups[0].rows.length,3);
+    }
+  }
+  await assert.rejects(openMultiwfnSample('__proto__'),/Unknown/);
+  await assert.rejects(sampleBytes('../water.xyz'),/Unknown/);
+});
 
 test('geometric hydrogen bonds use the same donor and acceptor images for both distances and angle',()=>{
   const cell=[[10,0,0],[4,9,0],[1,2,10]];
@@ -114,8 +139,7 @@ test('weak-interaction CUBE meshes use interpolated signed density and reject sh
   assert.throws(()=>weakInteractionSurface(ridge,{...sign,origin:[.1,0,0]},.5,.05),/同一原点/);
 });
 
-test('actual Multiwfn CPs exports, Angstrom summary, PQR and IGMH grid pair',{skip:!real},async()=>{
-  const load=name=>readFile(join(real,name));
+test('actual Multiwfn CPs exports, Angstrom summary, PQR and IGMH grid pair',async()=>{
   const [txt,pdb,log,pqr,dg,signed]=await Promise.all([
     'cp-variants/CPs.txt','cp-variants/CPs.pdb','cp-variants/angstrom.log','polyyne.pqr',
     'igmh-phenol/dg_inter.cub','igmh-phenol/sl2r.cub'].map(load));
@@ -133,8 +157,7 @@ test('actual Multiwfn CPs exports, Angstrom summary, PQR and IGMH grid pair',{sk
   assert.ok(interactionScatter(metric,sign,{maximum:.1}).rows.length>100);
 });
 
-test('Multiwfn 3.8 water outputs and bundled chlorine trifluoride charges',{skip:!real},async()=>{
-  const load=name=>readFile(join(real,name));
+test('Multiwfn 3.8 water outputs and bundled chlorine trifluoride charges',async()=>{
   const [cp,paths,bond,mat,charges,log,func1,func2]=await Promise.all(
     ['CPprop.txt','paths.pdb','bond.log','bndmat.txt','ClF3.chg','topology.log','phenol-dimer/func1.cub','phenol-dimer/func2.cub'].map(load));
   const points=readCriticalPoints(cp.toString()),curve=readTopologyPaths(paths.toString());

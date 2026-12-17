@@ -4,10 +4,14 @@
 import {lammpsWritePlan, normalizeElementSymbol, writeLammps} from './md.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
 import {atomicWeight} from './atomic-weights.mjs';
+import {isInputTaskAxisKnown} from './input-task-wizard.mjs';
 
 export const lammpsJobs=Object.freeze(['minimize','nve','nvt','npt','run0']);
 const longRange='lj/cut/coul/long';
 const firstLog='log.lammps',continueLog='log.continue.lammps';
+const relaxedData='relaxed-cell.data',densityFile='density-profile.dat';
+const heatFiles=['heat-flux.dat','heat-correlation.dat'],adaptiveFile='adaptive-time.dat';
+export const lammpsDensityBins=Object.freeze([2,4,8,16,32,64,128,256]);
 export const lammpsPairs=Object.freeze(['lj/cut','lj/cut/coul/cut',longRange,'eam/alloy','tersoff','sw']);
 const molecular=['angle','bond','molecular','full'];
 const intMax=2147483647;
@@ -48,6 +52,15 @@ export function lammpsDefaults(job='minimize',units='metal'){
         neighborEnabled:false,neighborSkin:units==='lj' ? .3 : 2,neighborStyle:'bin',
         neighborEvery:1,neighborDelay:0,neighborCheck:true,
         minStyle:'cg',limitMove:false,minDmax:.1,minDt:dt,
+        boxRelax:false,boxMode:'iso',boxTarget:0,boxTargetY:0,boxTargetZ:0,boxVmax:0.0001,boxWriteData:false,
+        densityEnabled:false,densityAxis:'z',densityKind:'number',densityBins:16,
+        densityEvery:10,densityRepeat:10,densityFrequency:100,
+        shakeEnabled:false,shakeTolerance:0.0001,shakeIterations:20,shakeStats:0,
+        slabEnabled:false,slabFactor:3,slabReflect:false,
+        equilibrateEnabled:false,equilSteps:100,equilTemp:temperature,equilDamp:100*dt,
+        dumpStress:false,
+        heatEnabled:false,heatEvery:5,heatLagCount:20,heatFrequency:100,
+        adaptiveEnabled:false,adaptSteps:100,adaptEvery:1,adaptMaxDt:dt,adaptDisplacement:0.01,
         langevin:false,langevinDamp:100*dt,langevinSeed:71384,langevinContinueSeed:92621,
         pressureMode:'iso',pressureRamp:false,endPressure:1,pressureY:1,pressureZ:1,endPressureY:1,endPressureZ:1,
         rdfEnabled:false,rdfBins:100,rdfEvery:10,rdfRepeat:10,rdfFrequency:100,rdfTypeI:'',rdfTypeJ:'',
@@ -125,6 +138,7 @@ function checkBuild(c,plan,data,manyBody,warn){
     // https://docs.lammps.org/atom_style.html and Packages_details.html
     const requiredPackages=[];
     if(molecular.includes(plan.style))requiredPackages.push('MOLECULE');
+    if(enabled(c,'shakeEnabled')&&['nve','nvt'].includes(c.job))requiredPackages.push('RIGID');
     if(manyBody)requiredPackages.push('MANYBODY');
     if(c.pair===longRange)requiredPackages.push('KSPACE');
     const missing=requiredPackages.filter(n=>!packages?.has(n)).join(', ');
@@ -141,7 +155,7 @@ function checkBoundary(c,frame,warn){
         fail('boundary','boundary','三个方向应分别指定 p、f、s 或 m。','Set three boundaries using p, f, s or m.');
     if(c.job==='npt'&&b.some(x=>x!=='p'))
         fail('nptBoundary','boundary','本模板的 NPT 控制三个方向，均须周期边界。','All three axes are barostatted in this NPT template and must be periodic.');
-    if(c.pair===longRange&&b.some(x=>x!=='p'))
+    if(c.pair===longRange&&!c.slabEnabled&&b.some(x=>x!=='p'))
         fail('pppmBoundary','boundary','此 PPPM 模板仅支持三维全周期体系，不包含薄层修正。','This PPPM template requires 3D periodic boundaries; no slab correction is applied.');
     if(frame.pbc?.length!==3 || frame.pbcKnown?.some(v=>!v))
         warn('unknownPbc','boundary','源结构边界不完整，请确认所选边界。','Source periodicity is incomplete. Confirm the selected boundaries.');
@@ -336,8 +350,8 @@ function ljCoefficients(c,groups,warn){
         ...cross.map(tuple=>['pair_coeff',...tuple].join(' '))];
 }
 
-// Do not silently neutralize the model or add vacuum/slab corrections. This
-// generator supports a narrower set of systems than the underlying solver.
+// This generator never changes charge, boundaries or vacuum automatically.
+// The slab correction is separate, opt-in and validated before export.
 function pppm(c,plan,frame,warn){
     if(!plan.charge)fail('charge','pair','PPPM 要求完整的原子电荷列。','PPPM requires a charge on every atom.');
     let total=0,correction=0,absolute=0;
@@ -531,7 +545,229 @@ function motionCommands(key,s,c,continuing){
             ' title2 "# '+s.columnNames.join(' ')+'"'
     ];
 }
-function outputPlan(c,md,plan,warn){
+// https://docs.lammps.org/{fix_box_relax,fix_ave_chunk,compute_chunk_atom,units}.html
+// Inspect the exported geometry and the source orientation. Do not silently
+// turn a rotated/tilted frame into a Cartesian axes template.
+function axisAlignedBox(frame,data){
+    return frame.cell?.length===3 && frame.cell.every((row,i)=>row.length===3&&
+        row.every((v,j)=>i===j?Number.isFinite(v)&&v>0:v===0)) &&
+        !/ (?:xy xz yz|abc origin)$/m.test(data);
+}
+function boxRelaxPlan(c,frame,boundary,data,external,warn){
+    if(c.job!=='minimize')fail('boxJob','job','晶胞松弛仅用于能量最小化。','Cell relaxation requires energy minimization.');
+    if(!['cg','sd'].includes(c.minStyle))
+        fail('boxMinStyle','minStyle','晶胞松弛须使用 cg 或 sd；本模板不自动更换算法。','Use cg or sd for cell relaxation; the template will not change the minimizer.');
+    if(boundary.some(v=>v!=='p'))
+        fail('boxBoundary','boundary','晶胞松弛需要三个周期边界（p p p）。','Cell relaxation requires three periodic boundaries (p p p).');
+    if([0,1,2].some(i=>!isInputTaskAxisKnown(frame,i)||frame.pbc[i]!==true))
+        fail('boxSourcePbc','boxRelax','源结构必须明确为三维周期；仅改边界选择不会改变源结构的周期性。','The source structure must explicitly be three-dimensionally periodic. Changing the boundary selector does not change the source.');
+    if(!axisAlignedBox(frame,data))
+        fail('boxGeometry','boxRelax','此模板只支持与坐标轴对齐的三维正交盒，不会旋转或转换晶胞。','This template requires a three-dimensional, axis-aligned orthogonal box. The cell will not be rotated or converted.');
+    const mode=option('boxMode',c.boxMode,['iso','axes']);
+    const vmax=positive('boxVmax',c.boxVmax);
+    if(vmax<1e-8||vmax>0.01)
+        fail('boxVmax','boxVmax','此模板将 vmax 限于 10⁻⁸ 至 0.01。','This template limits vmax to 1e-8 through 0.01.');
+    const targets=(mode==='iso'?['boxTarget']:['boxTarget','boxTargetY','boxTargetZ'])
+        .map(key=>number(key,c[key],{min:-1e30}));
+    const pressureUnit={lj:'ε/σ³',metal:'bar',real:'atm'}[c.units];
+    const file=enabled(c,'boxWriteData')?relaxedData:null;
+    if(file&&external.some(name=>name.toLowerCase()===file))
+        fail('boxFileConflict','potential','外部势名与晶胞松弛输出重名。','The external potential name conflicts with cell relaxation output.');
+    warn('boxConvergence','boxRelax',
+        '正目标压力通常压缩晶胞。压力日志用维里项、不含热运动；核对迭代停止原因、盒长与残余应力。变胞不保证收敛，也不是 NPT。',
+        'A positive target typically compresses the cell. Pressure output uses the virial without thermal motion. Inspect the exit criterion, box lengths and residual stress. This is not NPT and does not guarantee convergence.');
+    if(file)warn('boxRuntimeData','boxWriteData',
+        file+' 仅在求解后写出末态结构，不含力场系数，不是可续算的重启文件。',
+        file+' is the final state written at runtime, without force-field coefficients. It is not a restart.');
+    return {mode,vmax,targets,pressureUnit,file,coordinates:'orthogonal',pressure:'virial'};
+}
+function densityPlan(c,frame,boundary,data,external,restart,warn){
+    if(!['nve','nvt'].includes(c.job))
+        fail('densityJob','job','沿轴密度仅适用于定胞 NVE/NVT。','The axial density profile requires fixed-cell NVE/NVT.');
+    if(restart)fail('densityRestart','restart','沿轴密度仅统计主段，不支持此模板的续算；请将重启间隔设为 0。','Axial density is main-segment only. Set the restart interval to 0.');
+    if(boundary.some(v=>!['p','f'].includes(v)))
+        fail('densityBoundary','boundary','密度分箱要求固定盒面，只接受 p 或 f，而非收缩边界。','Spatial density bins require fixed box faces (p or f), not shrink-wrap boundaries.');
+    if(!axisAlignedBox(frame,data))
+        fail('densityGeometry','densityEnabled','沿轴密度要求与坐标轴对齐的三维正交盒。','The axial profile requires a three-dimensional, axis-aligned orthogonal box.');
+    const axis=option('densityAxis',c.densityAxis,['x','y','z']);
+    const kind=option('densityKind',c.densityKind,['number','mass']);
+    const bins=count('densityBins',c.densityBins),every=count('densityEvery',c.densityEvery);
+    // Use dyadic fractional widths: their reciprocals and bin locations are
+    // exact in binary. compute chunk/atom's limit keyword does not cap bins.
+    if(!lammpsDensityBins.includes(bins))
+        fail('densityBins','densityBins','请选择 2 至 256 之间的二次幂等分数。','Choose a power-of-two bin count from 2 to 256.');
+    const repeat=count('densityRepeat',c.densityRepeat),frequency=count('densityFrequency',c.densityFrequency);
+    if(frequency%every||repeat>Math.floor(frequency/every))
+        fail('densitySchedule','densityFrequency','Nfreq 须为 Nevery 的整数倍，且不小于 Nevery × Nrepeat。','Nfreq must be a multiple of Nevery and at least Nevery × Nrepeat.');
+    const steps=count('steps',c.steps);
+    if(steps<frequency)
+        fail('densityShort','densityFrequency','运行至少须到首个正步完整块（Nfreq），不能只采初态。','Run through at least the first positive-step block (Nfreq), not just the initial state.');
+    if(external.some(name=>name.toLowerCase()===densityFile))
+        fail('densityFileConflict','potential','外部势名与沿轴密度输出重名。','The external potential name conflicts with axial density output.');
+    const delta=1/bins;
+    const densityUnit=kind==='number'?(c.units==='lj'?'σ⁻³':'Å⁻³'):(c.units==='lj'?'m/σ³':'g/cm³');
+    const unitAscii=kind==='number'?(c.units==='lj'?'1/sigma^3':'1/A^3'):(c.units==='lj'?'m/sigma^3':'g/cm^3');
+    const firstCompleteStep=firstAverageStep(0,every,repeat,frequency);
+    const blockCount=1+Math.floor((steps-firstCompleteStep)/frequency);
+    warn('densityRuntime','densityEnabled',
+        densityFile+' 是运行时文件，不打包。按分箱体积归一化，真空区包含在统计内；请从多个独立块判断噪声，不把剖面当作整体密度。',
+        densityFile+' is written at runtime, not bundled. It includes vacuum and normalizes by each bin volume. Compare independent blocks for noise; a profile is not bulk density.');
+    return {axis,kind,bins,delta,every,repeat,frequency,firstCompleteStep,blockCount,
+        densityUnit,unitAscii,file:densityFile,coordinateUnit:'fractional',
+        columns:['Chunk','Center_'+axis+'_fraction','Ncount','density_'+kind+'_'+unitAscii]};
+}
+function densityCommands(d){
+    return [
+        'compute wbDensityBins all chunk/atom bin/1d '+d.axis+' lower '+d.delta+
+            ' units reduced nchunk once ids every compress no discard yes',
+        'fix wbDensity all ave/chunk '+d.every+' '+d.repeat+' '+d.frequency+
+            ' wbDensityBins density/'+d.kind+' norm sample ave one file '+d.file+' format " %.16g"'+
+            ' title1 "# MatHPC Workbench axial density | all atoms | axis '+d.axis+'"'+
+            ' title3 "# '+d.columns.join(' ')+'"'
+    ];
+}
+const fixedFaces=boundary=>boundary.every(v=>v==='p'||v==='f');
+const fixedMD=c=>['nve','nvt'].includes(c.job);
+const scheduleConflict=c=>['rdfEnabled','msdEnabled','vacfEnabled','densityEnabled','heatEnabled'].some(k=>c[k]);
+// Map actual exported bond endpoints. PDB links, source mobility flags, angles
+// and generic connected polymers are not inferred or silently constrained.
+function shakePlan(c,plan,restart,warn){
+    if(!fixedMD(c))fail('shakeJob','job','SHAKE 键约束仅支持定胞 NVE/NVT。','SHAKE bond constraints require fixed-cell NVE/NVT.');
+    if(restart||c.equilibrateEnabled||c.adaptiveEnabled||c.slabEnabled||c.job==='nve'&&c.langevin)
+        fail('shakeCombination','shakeEnabled','本模板不把 SHAKE 与续算、预处理、Langevin 或薄膜壁混用。',
+            'This template does not combine SHAKE with continuation, a preparatory stage, Langevin, or slab walls.');
+    const rows=plan.topology?.rows;
+    if(c.bond!=='harmonic'||!rows?.length||plan.topology.types!==1)
+        fail('shakeTopology','shakeEnabled','需要导出的真实简谐键 1；不会从元素、距离或活动标记猜测键。',
+            'Exported harmonic bonds of type 1 are required. Bonds are not guessed from chemistry, distances or mobility flags.');
+    const graph=new Map();
+    for(const {a,b} of rows){
+        if(!graph.has(a))graph.set(a,new Set());
+        if(!graph.has(b))graph.set(b,new Set());
+        if(graph.get(a).has(b))fail('shakeCluster','shakeEnabled','重复的键不适用 SHAKE。','Duplicate bonds are not valid SHAKE clusters.');
+        graph.get(a).add(b);graph.get(b).add(a);
+    }
+    const seen=new Set();let clusters=0;
+    for(const atom of graph.keys()){
+        if(seen.has(atom))continue;
+        const stack=[atom],degrees=[];seen.add(atom);
+        while(stack.length){
+            const links=graph.get(stack.pop());degrees.push(links.size);
+            if(degrees.length>4)break;
+            for(const id of links)if(!seen.has(id)){seen.add(id);stack.push(id);}
+        }
+        const n=degrees.length;
+        if(n<2||n>4||degrees.filter(d=>d===1).length!==n-1&&
+            !(n===2&&degrees.every(d=>d===1))||!degrees.includes(n-1))
+            fail('shakeCluster','shakeEnabled','每组须为二原子键或一个中心连接两个/三个末端；不支持链、环或大簇。',
+                'Clusters must be dimers or one center with two or three terminal atoms. Chains, rings and larger clusters are not supported.');
+        clusters++;
+    }
+    const tolerance=positive('shakeTolerance',c.shakeTolerance),iterations=count('shakeIterations',c.shakeIterations);
+    const stats=count('shakeStats',c.shakeStats,0),length=positive('bondR0',c.bondR0);
+    if(tolerance<1e-12||tolerance>0.01)
+        fail('shakeTolerance','shakeTolerance','本模板容差范围为 10⁻¹² 至 0.01。','This template allows tolerance from 1e-12 through 0.01.');
+    if(iterations>10000)fail('shakeIterations','shakeIterations','本模板最多允许 10000 次约束迭代。','This template limits each constraint solve to 10,000 iterations.');
+    warn('shakeRuntime','shakeEnabled','SHAKE 约束类型 1 的键长，不固定原子、不约束角或保证速度沿键为零；核对键长漂移与收敛。',
+        'SHAKE constrains type-1 bond lengths. It does not freeze atoms, constrain angles, or enforce zero bond-parallel velocity. Check bond length and convergence.');
+    return {tolerance,iterations,stats,clusters,length,lengthUnit:motionUnits[c.units].length};
+}
+// A conservative measured margin, not a claim of electrostatic convergence.
+// z extent is unchanged by the exported axis-aligned representation.
+function slabPlan(c,frame,boundary,data,restart,warn){
+    if(c.pair!==longRange)fail('slabPair','pair','薄膜修正需要 PPPM 长程库仑势。','Slab correction requires the long-range Coulomb pair with PPPM.');
+    if(c.job!=='run0'&&!fixedMD(c))fail('slabJob','job','薄膜仅支持单点检查或定胞 NVE/NVT。','Slab mode supports run 0 or fixed-cell NVE/NVT only.');
+    if(boundary.join(' ')!=='p p f')
+        fail('slabBoundary','slabEnabled','薄膜修正要求 X/Y 周期、Z 固定（p p f），不改变边界。','Set X/Y periodic and Z fixed (p p f); this option will not change boundaries.');
+    if(!axisAlignedBox(frame,data))
+        fail('slabGeometry','slabEnabled','本模板只支持与坐标轴对齐的正交薄膜盒。','This template requires an axis-aligned orthogonal slab box.');
+    if(restart||c.equilibrateEnabled||c.adaptiveEnabled||c.shakeEnabled)
+        fail('slabCombination','slabEnabled','当前薄膜模板不支持续算、预段或 SHAKE。','This slab template does not support continuation, a preparatory stage or SHAKE.');
+    const scale=c.units==='lj'&&frame.sourceUnits==='lj'?frame.lammpsLengthScale??1:1;
+    const lo=frame.origin?.[2]??0,hi=lo+frame.cell[2][2];
+    let min=Infinity,max=-Infinity;
+    for(const atom of frame.atoms){const z=atom.position[2];min=Math.min(min,z);max=Math.max(max,z);}
+    const margins=[(min-lo)/scale,(hi-max)/scale];
+    const cutoff=positive('cutoff',c.cutoff),factor=positive('slabFactor',c.slabFactor);
+    if(margins.some(v=>!Number.isFinite(v)||v<cutoff))
+        fail('slabVacuum','slabEnabled','两侧初始真空间隔必须各至少一个实空间截断距离；软件不会扩大晶胞。',
+            'The initial gap at each Z face must be at least one real-space cutoff. The cell is not enlarged by the editor.');
+    if(factor<3||factor>10)fail('slabFactor','slabFactor','此模板的扩展体积倍率为 3 至 10。','This template accepts an extended volume factor from 3 through 10.');
+    const reflect=fixedMD(c)&&enabled(c,'slabReflect');
+    if(fixedMD(c)&&!reflect)fail('slabReflect','slabReflect','动力学需显式同意 Z 面反射墙以限制粒子；否则仅用 run 0。','Dynamics requires explicit consent to reflective Z walls to confine particles; otherwise use run 0.');
+    warn('slabLimit','slabEnabled','PPPM 薄膜修正仍用扩展三维网格；请核对电中性、真空与倍率收敛，不把反射墙当作真实表面。',
+        'PPPM slab correction still uses an extended 3D grid. Check neutrality and convergence with vacuum and factor. A reflecting wall is not a physical surface.');
+    return {margins,factor,cutoff,reflect,lengthUnit:motionUnits[c.units].length};
+}
+function stagePlan(kind,c,boundary,restart,external,warn){
+    const adapt=kind==='adaptive',field=adapt?'adaptiveEnabled':'equilibrateEnabled';
+    if(c.job!=='nve'||enabled(c,'langevin')||!fixedFaces(boundary))
+        fail(kind+'Job',field,'预段后需要定胞、无 Langevin 的 NVE 生产段。','A fixed-cell NVE production leg without Langevin is required after this stage.');
+    if(restart||scheduleConflict(c)||c.equilibrateEnabled&&c.adaptiveEnabled||c.shakeEnabled||c.slabEnabled)
+        fail(kind+'Combination',field,'预段不与续算、相关统计、SHAKE、薄膜或另一预段混用。',
+            'This stage does not combine with continuation, correlation/statistics, SHAKE, slab, or another preparatory stage.');
+    if(adapt){
+        const steps=count('adaptSteps',c.adaptSteps),every=count('adaptEvery',c.adaptEvery);
+        if(steps>100000||every>steps)fail('adaptiveCadence','adaptEvery','预处理最多 100000 步，重估间隔不得超过其长度。',
+            'Preprocessing is limited to 100,000 steps; the recalculation interval cannot exceed this span.');
+        if(steps+count('steps',c.steps)>intMax)
+            fail('adaptiveTotal','adaptSteps','预处理与生产总步数不得超过 2147483647。','The combined preprocessing and production length cannot exceed 2,147,483,647 steps.');
+        const maxDt=positive('adaptMaxDt',c.adaptMaxDt),distance=positive('adaptDisplacement',c.adaptDisplacement);
+        const productionDt=positive('dt',c.dt),{length,time}=motionUnits[c.units];
+        if(external.some(name=>name.toLowerCase()===adaptiveFile))
+            fail('adaptiveFileConflict','potential','外部势名与自适应时步输出重名。','The external potential name conflicts with adaptive timestep output.');
+        warn('adaptiveLimits',field,'按受力和速度估计预处理步长，不设置最小时步；多个步后才重估时，应检查实际位移与累计时间。随后恢复固定步，不能从短预段推断输运收敛。',
+            'The preprocessing step is estimated from force and speed without a lower bound. Check displacements and elapsed time, particularly if recalculation is not every step. Production restores a fixed step; no transport convergence is implied.');
+        return {steps,every,maxDt,distance,productionDt,lengthUnit:length,timeUnit:time==='tau'?'τ':time,file:adaptiveFile};
+    }
+    const steps=count('equilSteps',c.equilSteps),temperature=positive('equilTemp',c.equilTemp),damp=positive('equilDamp',c.equilDamp);
+    if(steps+count('steps',c.steps)>intMax)fail('equilTotal','equilSteps','两段总步数不得超过 2147483647。','The combined stage length cannot exceed 2,147,483,647 steps.');
+    warn('equilLimits',field,'恒温预段结束后保留坐标、速度与绝对步；只解除恒温积分器，不重新赋速。短预段不证明已平衡。',
+        'Coordinates, velocities and absolute steps carry into production. The thermostatted integrator is removed without reseeding. A short equilibration does not establish equilibrium.');
+    return {steps,temperature,damp};
+}
+const atomicLJ=(c,plan)=>c.pair==='lj/cut'&&plan.style==='atomic'&&!plan.topology?.rows.length;
+function stressPlan(c,plan,frame,boundary,data,dumpFiles,warn){
+    if(!dumpFiles.length)fail('stressDump','dump','逐原子维里应力需要正的轨迹输出间隔。','Per-atom virial stress requires a positive trajectory interval.');
+    if(!fixedMD(c)||!fixedFaces(boundary)||!axisAlignedBox(frame,data)||!atomicLJ(c,plan))
+        fail('stressSystem','dumpStress','本模板只支持定胞、正交、无键的原子 lj/cut NVE/NVT。',
+            'This template supports fixed-cell orthogonal atomic lj/cut NVE/NVT without bonds.');
+    const columns=[1,2,3,4,5,6].map(i=>'c_wbVirial['+i+']');
+    const valueUnit={metal:'bar·Å³',real:'atm·Å³',lj:'ε'}[c.units];
+    warn('stressVolume','dumpStress','列依次是 xx、yy、zz、xy、xz、yz，仅维里项，单位为压力×体积。总和为 −V×维里压力张量，未除以局部体积。',
+        'The xx, yy, zz, xy, xz, yz columns are virial only, in pressure × volume units. Their sum is −V times the virial pressure tensor, not volume-normalized local pressure.');
+    return {columns,valueUnit,files:dumpFiles};
+}
+function heatPlan(c,plan,frame,boundary,data,restart,external,warn){
+    if(c.job!=='nve'||enabled(c,'langevin')||restart||c.equilibrateEnabled||c.adaptiveEnabled||boundary.join(' ')!=='p p p'||
+        !axisAlignedBox(frame,data)||!atomicLJ(c,plan))
+        fail('heatSystem','heatEnabled','仅全周期定胞正交、无键原子 lj/cut NVE；不与热浴、预段或续算并用。',
+            'Heat correlations require periodic fixed-cell orthogonal atomic lj/cut NVE, with no bonds, bath, preparatory stage or continuation.');
+    const every=count('heatEvery',c.heatEvery),lags=count('heatLagCount',c.heatLagCount);
+    const frequency=count('heatFrequency',c.heatFrequency);
+    if(lags<2||lags>4096)fail('heatLagCount','heatLagCount','请选择 2 至 4096 个滞后（包含 0）。','Choose 2 to 4096 lag points, including zero.');
+    if(frequency%every||lags>Math.floor(frequency/every)||count('steps',c.steps)<frequency)
+        fail('heatCadence','heatFrequency','Nfreq 必须是 Nevery 的整数倍且至少覆盖全部滞后点；运行至少到 Nfreq。',
+            'Nfreq must be a multiple of Nevery covering the requested lag points; run through Nfreq.');
+    if(external.some(name=>heatFiles.includes(name.toLowerCase())))
+        fail('heatFileConflict','potential','外部势名与热流输出重名。','The external potential name conflicts with a heat-flux output.');
+    const fluxUnit={metal:'eV/(ps·Å²)',real:'(kcal/mol)/(fs·Å²)',lj:'ε/(τ·σ²)'}[c.units];
+    const time=motionUnits[c.units].time,dt=positive('dt',c.dt);
+    warn('heatConvergence','heatEnabled','热流为全盒量除以一次盒体积，单项自相关为其平方单位。滞后步乘固定 dt 可换算时间；不积分、不输出热导率。',
+        'Heat flux is the extensive result divided by box volume exactly once; the autocorrelations have squared flux units. Multiply lag steps by fixed dt. No integration or thermal conductivity is produced.');
+    return {every,lags,frequency,fluxUnit,lagUnit:time==='tau'?'τ':time,lagMax:(lags-1)*every*dt,files:heatFiles};
+}
+function heatCommands(h){
+    const refs=['x','y','z'].map(axis=>'v_wbHeat'+axis.toUpperCase());
+    return ['compute wbHeatKe all ke/atom','compute wbHeatPe all pe/atom',
+        'compute wbHeatVirial all stress/atom NULL virial','compute wbHeatCurrent all heat/flux wbHeatKe wbHeatPe wbHeatVirial',
+        ...refs.map((v,i)=>'variable '+v.slice(2)+' equal c_wbHeatCurrent['+(i+1)+']/vol'),
+        ['fix wbHeatSamples all ave/time',h.every,1,h.every,...refs,'file',h.files[0]].join(' ')+
+            ' title2 "# Step Jx Jy Jz"',
+        ['fix wbHeatCorrelation all ave/correlate',h.every,h.lags,h.frequency,...refs,
+            'type auto ave one file',h.files[1]].join(' ')+' title3 "# Index LagSteps Ncount JxJx JyJy JzJz"'];
+}
+function outputPlan(c,md,plan,frame,boundary,data,external,warn){
     const thermo=count('thermo',c.thermo);
     const dump=md?count('dump',c.dump,0):0,restart=md?count('restart',c.restart,0):0;
 
@@ -556,6 +792,20 @@ function outputPlan(c,md,plan,warn){
     }
     const restartFiles=restart?['restart.step.*','restart.final','restart.continued']:[];
     const output={thermo,dump,restart,thermoColumns,dumpColumns,dumpFiles,restartFiles};
+    if(enabled(c,'boxRelax')){
+        output.boxRelax=boxRelaxPlan(c,frame,boundary,data,external,warn);
+        for(const key of ['lx','ly','lz','pxx','pyy','pzz'])if(!thermoColumns.includes(key))thermoColumns.push(key);
+    }
+    if(enabled(c,'densityEnabled'))output.density=densityPlan(c,frame,boundary,data,external,restart,warn);
+    if(enabled(c,'shakeEnabled'))output.shake=shakePlan(c,plan,restart,warn);
+    if(enabled(c,'slabEnabled'))output.slab=slabPlan(c,frame,boundary,data,restart,warn);
+    if(enabled(c,'equilibrateEnabled'))output.equilibrate=stagePlan('equilibrate',c,boundary,restart,external,warn);
+    if(enabled(c,'adaptiveEnabled'))output.adaptive=stagePlan('adaptive',c,boundary,restart,external,warn);
+    if(enabled(c,'dumpStress')){
+        output.atomStress=stressPlan(c,plan,frame,boundary,data,dumpFiles,warn);
+        dumpColumns.push(...output.atomStress.columns);
+    }
+    if(enabled(c,'heatEnabled'))output.heat=heatPlan(c,plan,frame,boundary,data,restart,external,warn);
     if(scaled){
         output.dumpFrameUnits=c.units;
         warn('scaledDump','dumpCoords',
@@ -590,6 +840,20 @@ function mdBlock(c,plan,create,continuing,output){
         const sparse=plan.sparseIds;
         lines.push('velocity all create '+t+' '+seed('seed',c.seed)+' mom yes rot no dist gaussian'+(sparse?' loop geom':''));
     }
+    if(output.equilibrate){
+        const e=output.equilibrate;
+        lines.push(['fix wbEquil all nvt temp',e.temperature,e.temperature,e.damp].join(' '),
+            'run '+e.steps,'unfix wbEquil');
+    }
+    if(output.adaptive){
+        const a=output.adaptive;
+        lines.push('fix wbAdaptIntegrate all nve',
+            ['fix wbAdaptStep all dt/reset',a.every,'NULL',a.maxDt,a.distance,'units box'].join(' '),
+            'variable wbAdaptTime equal time','variable wbAdaptDt equal dt',
+            'fix wbAdaptRecord all ave/time 1 1 1 v_wbAdaptTime v_wbAdaptDt file '+a.file+
+                ' format " %.16g" title2 "# Step ElapsedTime CurrentDt"',
+            'run '+a.steps,'unfix wbAdaptRecord','unfix wbAdaptStep','unfix wbAdaptIntegrate','timestep '+a.productionDt);
+    }
     // Recreate the integration fix with the same ID after read_restart.
     // A completed temperature ramp continues at the final setpoint.
     const fix=['fix integrate all',c.job];
@@ -604,12 +868,19 @@ function mdBlock(c,plan,create,continuing,output){
             fail('langevinSeed','langevinContinueSeed','请为续算指定不同的热浴种子。','Use a distinct bath seed for continuation.');
         lines.push(['fix wbBath all langevin',continuing?end:t,end,positive('langevinDamp',c.langevinDamp),next].join(' '));
     }
+    if(output.shake){
+        const s=output.shake;
+        lines.push(['fix wbShake all shake',s.tolerance,s.iterations,s.stats,'b 1'].join(' '));
+    }
     if(output.rdf){
         const {bins,every,repeat,frequency,types,files}=output.rdf;
         lines.push(['compute wbRDF all rdf',bins,...types].join(' '),
             ['fix wbAverage all ave/time',every,repeat,frequency,'c_wbRDF[*] file',files[continuing?1:0],'mode vector'].join(' '));
     }
     for(const key of ['msd','vacf'])if(output[key])lines.push(...motionCommands(key,output[key],c,continuing));
+    if(output.density)lines.push(...densityCommands(output.density));
+    if(output.heat)lines.push(...heatCommands(output.heat));
+    if(output.atomStress)lines.push('compute wbVirial all stress/atom NULL virial');
     if(dump){
         lines.push(['dump traj all custom',dump,dumpFiles[continuing?1:0],...dumpColumns].join(' '),
             'dump_modify traj sort id'+(output.dumpFrameUnits?' pbc yes units yes format float %.16g':''));
@@ -629,7 +900,18 @@ function runBlock(c,plan,create,output,continuing=false){
         if(style==='fire'||style==='quickmin')lines.push('timestep '+positive('minDt',c.minDt));
         lines.push('min_style '+style);
         if(enabled(c,'limitMove'))lines.push('min_modify dmax '+positive('minDmax',c.minDmax));
+        const cell=output.boxRelax;
+        if(cell){
+            const [x,y,z]=cell.targets;
+            const target=cell.mode==='iso'?'iso '+x:'x '+x+' y '+y+' z '+z+' couple none';
+            lines.push('fix wbCellRelax all box/relax '+target+' vmax '+cell.vmax,
+                'thermo_modify press wbCellRelax_press');
+        }
         lines.push('minimize '+[etol,ftol,count('maxiter',c.maxiter),count('maxeval',c.maxeval)].join(' '));
+        if(cell){
+            lines.push('thermo_modify press thermo_press','unfix wbCellRelax');
+            if(cell.file)lines.push('write_data '+cell.file+' nocoeff');
+        }
     }else if(c.job==='run0')lines.push('run 0');
     else lines.push(...mdBlock(c,plan,create,continuing,output));
     return lines;
@@ -651,7 +933,7 @@ export function buildLammpsProject(frame,settings={}){
         warn('unusedCharge','pair','当前对势没有库仑项，电荷不会产生静电作用。','This pair style does not use the supplied charges for electrostatics.');
     const {requiredPackages,minimumVersion}=checkBuild(c,plan,data,manyBody,warn);
     const setup=setupCommands(c,plan,frame,warn);
-    const outputSchedule=outputPlan(c,md,plan,warn);
+    const outputSchedule=outputPlan(c,md,plan,frame,boundary,data,external,warn);
     const logFiles=outputSchedule.restart?[firstLog,continueLog]:[firstLog];
     if(outputSchedule.restart&&external.some(name=>name.toLowerCase()===continueLog))
         fail('logConflict','potential','势文件名与续算日志重名。','The potential filename conflicts with the continuation log.');
@@ -664,6 +946,10 @@ export function buildLammpsProject(frame,settings={}){
     if(outputSchedule.rdf)warn('rdfFiles','rdfEnabled',
         'RDF 为运行时输出，不打包；按各段独立平均，径向范围取最大力截断。文件：'+outputSchedule.rdf.files.join(', '),
         'RDF is a runtime output, not bundled. Each segment averages separately up to the maximum force cutoff. Files: '+outputSchedule.rdf.files.join(', '));
+    if(outputSchedule.slab){
+        setup.push('kspace_modify slab '+outputSchedule.slab.factor);
+        if(outputSchedule.slab.reflect)setup.push('fix wbSlabWall all wall/reflect zlo EDGE zhi EDGE units box');
+    }
     const script=['# MatHPC Workbench | LAMMPS','units '+c.units,'boundary '+boundary.join(' '),
         'atom_style '+plan.style,...styles,'read_data structure.data',...coeffs,...setup,'',
         ...runBlock(c,plan,create,outputSchedule),''].join('\n');

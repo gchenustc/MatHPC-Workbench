@@ -154,7 +154,7 @@ test('real LAMMPS: continuation VACF uses its own initial velocities, not the re
     f.atoms[0].position=[4,2,3];f.atoms[1].position=[5.3,2,3];
     f.atoms[0].velocity=[.01,0,0];f.atoms[1].velocity=[-.02,0,0];
     const p=build(f,{...dynamics,...active,dt:.01,dump:1});
-    const parseV=text=>new Map(text.trim().split('ITEM: TIMESTEP\n').filter(Boolean).map(chunk=>{
+    const parseV=text=>new Map(text.trim().split(/ITEM: TIMESTEP\r?\n/).filter(Boolean).map(chunk=>{
         const lines=chunk.trim().split(/\r?\n/),head=lines.findIndex(l=>l.startsWith('ITEM: ATOMS '));
         const vx=lines[head].slice(12).split(/\s+/).indexOf('vx');
         assert.ok(vx>=0);

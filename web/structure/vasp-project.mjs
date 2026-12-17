@@ -1,6 +1,10 @@
 import {writePoscar} from './vasp.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
 import {isAngstrom,dot,cross} from './visual/bonds.mjs';
+import {vaspWeightedJobs,vaspFixedSpinJobs,vaspWeightedKpoints,vaspSpinorMoments,vaspExpertReview} from './vasp-project-expert.mjs';
+export {vaspWeightedJobs,vaspFixedSpinJobs};
+import {prepareVaspNpt,nptExtraConflict,buildVaspWorkflowPair} from './vasp-project-workflows.mjs';
+import {isInputTaskAxisKnown} from './input-task-wizard.mjs';
 
 const fail=(code,subject='')=>{throw Object.assign(Error(code),{issue:code,subject});};
 const real=/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[EeDd][+-]?\d+)?$/;
@@ -173,7 +177,13 @@ export function vaspDefaults(job='static'){
         symmetry:'auto',symprec:'',phononMethod:'auto',phononNfree:'auto',
         plusU:false,uTable:{},uMix:'auto',dipoleAxis:'off',dipoleX:.5,dipoleY:.5,dipoleZ:.5,restart:'auto',
         locpot:'off',aecharge:false,elf:false,optics:false,optBands:'',optShift:.1,optNedos:2000,
-        partialCharge:false,parchgBands:'',splitBands:false,waveMatched:false,dfpt:false,bulkGap:false};
+        partialCharge:false,parchgBands:'',splitBands:false,waveMatched:false,dfpt:false,bulkGap:false,
+        meshShift:false,shiftA:'0',shiftB:'0',shiftC:'0',nativeBulk:false,nativeSpacing:elec?.15:.23,nativeGamma:true,
+        weightedK:'',fixedSpin:false,fixedMoment:'0',spinorMode:'off',spinorBinary:false,spinorPaw:false,
+        spinorAxis:'0 0 1',spinorMoments:'',hse06:false,
+        npt:false,nptBuild:false,nptBulk:false,nptGamma:'',nptLattice:'1',nptMass:'1000',nptPressure:'0',
+        pairMode:'off',berryGap:false,berryOrder:false,berryReference:'',berryFrom:'Reference phase',berryTo:'Target phase',
+        strainAxis:'xx',strainPercent:'0.5'};
 }
 export function speciesPlan(frame){
     const map=new Map();
@@ -232,7 +242,45 @@ export function meshBySpacing(cell,spacing){
     const norms=coordinateTransform(cell).fractionalReach(2*Math.PI);
     return norms.map(length=>integer(Math.max(1,Math.ceil(length/step-1e-10)),'k',1,999));
 }
-function kpoints(c,cell){
+const shiftFields=['shiftA','shiftB','shiftC'];
+export const vaspMeshShiftJobs=Object.freeze(['static','relax','cell','dos']);
+export const vaspNativeMeshJobs=Object.freeze(['static','relax','dos']);
+const shiftDecimal=/^[+-]?(?:\d{1,4}(?:\.\d{0,12})?|\.\d{1,12})$/;
+const periodicAxis=(frame,i)=>frame.pbc?.[i]===true&&isInputTaskAxisKnown(frame,i);
+export const vaspNativeMeshFrame=frame=>frame?.pbc?.length===3 && [0,1,2].every(i=>periodicAxis(frame,i));
+function manualMeshShift(c,mesh,frame){
+    return shiftFields.map((field,i)=>{
+        const raw=c[field],value=typeof raw==='number'||typeof raw==='string'?String(raw).trim():'';
+        const n=shiftDecimal.test(value)?Number(value):NaN;
+        if(!Number.isFinite(n)||Math.abs(n)>.5)
+            featureError('meshShiftValue','s'+(i+1),field);
+        // Use the source boundary, not the optionally promoted POSCAR.
+        if(n!==0&&(mesh[i]===1||!periodicAxis(frame,i)))
+            featureError('meshShiftAxis','s'+(i+1),field);
+        return n===0?'0':n.toFixed(12).replace(/0+$/,'').replace(/\.$/,'');
+    });
+}
+function kpoints(c,cell,sourceFrame){
+    if(c.meshShift&&(!vaspMeshShiftJobs.includes(c.job)||c.meshMode!=='manual'))
+        featureError('meshShiftTask','KPOINTS',vaspMeshShiftJobs.includes(c.job)?'meshMode':'job');
+    if(c.meshMode==='weighted')return vaspWeightedKpoints(c,sourceFrame);
+    if(c.meshMode==='native'){
+        if(!vaspNativeMeshJobs.includes(c.job))
+            featureError('nativeTask','KSPACING','job');
+        if(!c.nativeBulk)featureError('nativeBulk','KSPACING','nativeBulk');
+        const spacingValue=strictNumeric(c.nativeSpacing);
+        if(!(spacingValue>0 && spacingValue<=10))featureError('nativeSpacing','KSPACING','nativeSpacing');
+        const spacing=clean(spacingValue);
+        // VASP, not Workbench, constructs the sampling points. No old spacing
+        // bias/round-down adjustment: closely spaced floating-point boundaries
+        // and the precision of the final POSCAR can affect the actual result.
+        const mesh=coordinateTransform(cell).fractionalReach(2*Math.PI)
+            .map(length=>Math.max(1,Math.ceil(length/Number(spacing))));
+        if(mesh.some(n=>!Number.isSafeInteger(n)||n>999))
+            featureError('nativeSpacing','KSPACING','nativeSpacing');
+        return {mode:'native',text:null,mesh,points:mesh.reduce((a,b)=>a*b,1),estimated:true,
+            native:{spacing,gamma:c.nativeGamma}};
+    }
     if(c.job==='bands'){
         const n=integer(c.perLine,'N k',2,10000);
         const rows=String(c.path||'').trim().split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
@@ -255,7 +303,9 @@ function kpoints(c,cell){
     const mesh=c.meshMode==='spacing'?meshBySpacing(cell,c.spacing):c.mesh?.map((v,i)=>integer(v,'k'+(i+1),1,999));
     if(mesh?.length!==3)fail('mesh');
     const style=option('KPOINTS',['Gamma','Monkhorst-Pack'],c.style);
-    return {text:['Regular mesh','0',style,mesh.join(' '),'0 0 0',''].join('\n'),mesh,points:mesh.reduce((a,b)=>a*b,1)};
+    const explicitShift=c.meshShift?manualMeshShift(c,mesh,sourceFrame):null;
+    return {text:['Regular mesh','0',style,mesh.join(' '),explicitShift?.join(' ')||'0 0 0',''].join('\n'),
+        mesh,points:mesh.reduce((a,b)=>a*b,1),...(explicitShift?{explicitShift}:{})};
 }
 
 // Read metadata from each complete dataset, never copy potential bodies to a project.
@@ -622,21 +672,70 @@ function describePhonon(plan,tags,notes,sources){
 }
 const refsPhonon=['IBRION','NFREE','POTIM','Phonons_from_finite_differences'];
 
+function reviewSampling(c,k,tags,notes,sources,warnings){
+    const native=k.mode==='native';
+    if(!native&&!k.explicitShift)return;
+    const type=native?'nativeConflict':'meshShiftConflict';
+    const enabled=key=>tags.has(key)&&logical(key,tags.get(key));
+    const conflicts=[['LPARD',c.partialCharge,'partialCharge'],['LEPSILON',c.dfpt,'dfpt'],
+        ['LOPTICS',c.optics,'optics'],['LCALCEPS',false,'extra'],['LKPOINTS_OPT',false,'extra']];
+    for(const [key,active,field] of conflicts)
+        if(active||enabled(key))featureError(type,key,active?field:'extra');
+    const optional=['KSPACING_OPT','KPOINTS_OPT_MODE','KPOINTS_OPT_NKBATCH'].find(key=>tags.has(key));
+    if(optional)featureError(type,optional,'extra');
+    if(['wave','both','basis'].includes(c.restart))featureError(type,'WAVECAR / ISTART','restart');
+    if(num(tags.get('ISTART'))>0)featureError(type,'WAVECAR / ISTART','extra');
+    if(native){
+        if(c.dipoleAxis!=='off')featureError(type,'LDIPOL','dipoleAxis');
+        const slab=['IDIPOL','DIPOL','EFIELD'].find(key=>tags.has(key)) || (enabled('LDIPOL')?'LDIPOL':null);
+        if(slab)featureError(type,slab,'extra');
+        if(!k.native.gamma&&num(tags.get('ISMEAR'))===-5)featureError('nativeTetra','ISMEAR = -5','smear');
+        sources.add('https://vasp.at/wiki/KSPACING');
+        sources.add('https://vasp.at/wiki/KGAMMA');
+        notes.push('KPOINTS intentionally omitted: VASP generates a reciprocal mesh from INCAR KSPACING = '+k.native.spacing+
+            ' 1/angstrom and KGAMMA = '+flag(k.native.gamma)+'. A KPOINTS file already in the run directory overrides both tags.',
+            'Workbench estimate only: '+k.mesh.join(' x ')+' before symmetry reduction. Check actual IBZKPT / OUTCAR and convergence. Use a clean run directory.',
+            'Confirmed fully periodic bulk with no artificial vacuum. Use the separate explicit KPOINTS modes for slabs or for reproducing an exact mesh.');
+        return;
+    }
+    const nonzero=k.explicitShift.some(x=>x!=='0');
+    if(nonzero&&num(tags.get('ISMEAR'))===-5)featureError('meshShiftTetra','ISMEAR = -5','smear');
+    sources.add('https://vasp.at/wiki/KPOINTS#Regular_k-point_mesh');
+    sources.add('https://vasp.at/wiki/KPOINTS#Symmetry_reduction_of_the_mesh');
+    notes.push('Manual KPOINTS shift: '+k.explicitShift.join(' ')+' in units of b_i/N_i, added to the selected grid without changing its centering or ISYM.',
+        'Monkhorst-Pack has its own half-step relative to Gamma on even subdivisions. The explicit offset is additional. Verify reciprocal-lattice symmetry, actual IBZKPT and convergence. Use zero shift along vacuum or a one-point direction.');
+    if(nonzero)warnings.push('meshShiftSymmetry');
+}
+
 export function buildVaspProject(frame,settings={},basis='lattice',potentials){
+    return buildVaspRun(frame,settings,basis,potentials);
+}
+function buildVaspRun(frame,settings,basis,potentials,variant){
     const c={...vaspDefaults(settings.job),...settings};
     if(typeof c.version!=='string'||!/^(?:5\.4\.4|6\.[0-6]\.(?:0|[1-9]\d?))$/.test(c.version))fail('invalidOption','VASP');
     option('HDF5',available,c.hdf5);option('Wannier90',available,c.wannier90);option('R2SCAN',available,c.r2scanPatch);
     for(const key of ['threeD','writeWave','writeCharge','projection','lasph','addgrid','plusU','aecharge','elf','optics',
-        'partialCharge','splitBands','waveMatched','dfpt','bulkGap'])if(!truth(c[key]))fail('boolean',key);
+        'partialCharge','splitBands','waveMatched','dfpt','bulkGap','meshShift','nativeBulk','nativeGamma',
+        'fixedSpin','spinorBinary','spinorPaw','hse06','npt','nptBuild','nptBulk','berryGap','berryOrder'])if(!truth(c[key]))fail('boolean',key);
+    option('workflow',['off','berry','strain'],c.pairMode);
+    if(c.pairMode!=='off')return buildVaspWorkflowPair(frame,c,
+        (source,local,pot,kind)=>buildVaspRun(source,local,basis,pot,kind),potentials);
+    if(c.npt&&!vaspNativeMeshFrame(frame))featureError('workflowBulk','Langevin NpT','npt');
+    option('LNONCOLLINEAR',['off','noncollinear','soc'],c.spinorMode);
+    if(c.spinorMode!=='off'&&c.job!=='static')featureError('spinorSupport','LNONCOLLINEAR','job');
+    if(c.hse06&&c.job!=='static')featureError('hybridPreset','HSE06','job');
+    if(c.meshMode==='native'&&(c.threeD||!vaspNativeMeshFrame(frame)))
+        featureError('nativeBoundary','KSPACING','meshMode');
     const phononChoice=phononMode(c);
     const constraintTarget=phononChoice?.method===5?'cartesian':'lattice';
     const {prepared,groups,warnings,fixed}=prepareVaspFrame(frame,basis,c.threeD,constraintTarget);
+    const npt=prepareVaspNpt(c,frame,groups,fixed);
     const {job}=c,md=job==='nvt'||job==='nve',relax=job==='relax'||job==='cell',bands=job==='bands',phonon=job==='phonon';
     let vibration=null;
     const system=String(c.system||'').trim();
     if(!system || /[;\\#!="\x00-\x1f\u2028\u2029]/.test(system)||system.length>80)fail('system');
     const poscar=writePoscar(prepared,{precision:integer(c.precision,'POSCAR',6,14)});
-    const k=kpoints(c,prepared.cell);
+    const k=kpoints(c,prepared.cell,frame);
     const encut=scalar(c.encut,'ENCUT'),ediff=scalar(c.ediff,'EDIFF',0,1);
     const pot=reviewPotentials(groups,potentials,job==='cell');
     if(pot.checked){
@@ -644,9 +743,9 @@ export function buildVaspProject(frame,settings={},basis='lattice',potentials){
         else if(job==='cell' && encut<pot.suggested)warnings.push('cellCutoff');
     }else warnings.push('unverified');
     if(k.points>500000)warnings.push('dense');
-    // KPOINTS always emits a zero offset. With all odd subdivisions MP
-    // coincides with Gamma centering (https://vasp.at/wiki/KPOINTS).
-    const shifted=c.style==='Monkhorst-Pack' && k.mesh?.some(n=>n%2===0);
+    // For the intrinsic MP displacement only, all-odd meshes coincide with Gamma.
+    const mp=k.mode==='native'?!k.native.gamma:c.style==='Monkhorst-Pack';
+    const shifted=mp && k.mesh?.some(n=>n%2===0);
     const tags=new Map();
     function add(key,value){
         if(tags.has(key))fail('duplicate',key);
@@ -655,6 +754,7 @@ export function buildVaspProject(frame,settings={},basis='lattice',potentials){
     add('SYSTEM',system);add('PREC',option('PREC',['Accurate','Normal','High'],c.prec));
     add('ENCUT',encut);add('EDIFF',ediff);add('NELM',integer(c.nelm,'NELM'));
     add('LREAL','.FALSE.');
+    if(k.mode==='native'){add('KSPACING',k.native.spacing);add('KGAMMA',flag(k.native.gamma));}
     // Leave defaults absent so legacy custom tags and presets keep working.
     if(c.algo!=='auto')add('ALGO',option('ALGO',methods,c.algo));
     if(c.lasph)add('LASPH',flag(true));
@@ -662,21 +762,32 @@ export function buildVaspProject(frame,settings={},basis='lattice',potentials){
     if(c.ivdw!=='auto')add('IVDW',integer(c.ivdw,'IVDW',0));
     const smearing=integer(c.smear,'ISMEAR',-5,2);
     if(![-5,-1,0,1,2].includes(smearing))fail('invalidOption','ISMEAR');
+    if(smearing===-5&&k.mode==='weighted')featureError('weightedSmear','ISMEAR = -5','smear');
     if(smearing===-5 && (bands || md || k.points<4))fail('tetra');
     if(shifted)warnings.push(smearing===-5?'tetraShift':'shift');
     if(smearing===-5 && relax)warnings.push('tetraForce');
     add('ISMEAR',smearing);
     if(smearing!==-5)add('SIGMA',scalar(c.sigma,'SIGMA'));
     const spin=integer(c.spin,'ISPIN',1,2);
-    add('ISPIN',spin);
-    if(spin===2){
+    let collinear=null,spinor=null;
+    if(c.spinorMode!=='off'){
+        spinor=vaspSpinorMoments(c,groups);
+        add('LNONCOLLINEAR',flag(true));
+        add('LSORBIT',flag(c.spinorMode==='soc'));
+        add('SAXIS',spinor.axis);add('MAGMOM',spinor.moments);
+    }else add('ISPIN',spin);
+    if(!spinor&&spin===2){
+        let total=0;
         const moments=groups.map(({count,element})=>{
             const raw=String(c.mag?.[element]??'').trim().split(/[\s,]+/);
             const values=raw.map(num);
             if(values.some(v=>!Number.isFinite(v)) || ![1,count].includes(values.length))fail('mag',element+' × '+count);
-            return values.length===1?count+'*'+clean(values[0]):values.map(clean).join(' ');
+            const norm=values.map(clean);
+            total+=norm.length===1?count*Number(norm[0]):norm.reduce((sum,x)=>sum+Number(x),0);
+            return values.length===1?count+'*'+norm[0]:norm.join(' ');
         });
         add('MAGMOM',moments.join(' '));
+        collinear={total,count:prepared.atoms.length};
     }
     if(relax){
         const isif=job==='cell'?(c.isif==='auto'?3:option('ISIF',[3,4,8],num(c.isif))):2;
@@ -689,15 +800,20 @@ export function buildVaspProject(frame,settings={},basis='lattice',potentials){
             if(fixed)warnings.push('cellMove');
         }
     }else if(md){
-        add('NSW',integer(c.nsw,'NSW'));add('IBRION',0);add('ISIF',2);add('ISYM',0);
+        add('NSW',integer(c.nsw,'NSW'));add('IBRION',0);add('ISIF',npt?3:2);add('ISYM',0);
         add('POTIM',scalar(c.dt,'POTIM'));
         const t=scalar(c.temperature,'TEBEG');add('TEBEG',t);add('TEEND',t);
-        add('SMASS',job==='nve'?-3:0);
+        if(npt){
+            add('MDALGO',3);add('LANGEVIN_GAMMA',npt.gamma.join(' '));add('LANGEVIN_GAMMA_L',npt.lattice);
+            add('PMASS',npt.mass);add('PSTRESS',npt.kbar);
+            if(c.restart==='auto'){add('ISTART',0);add('ICHARG',2);}
+        }else add('SMASS',job==='nve'?-3:0);
         warnings.push('md');
     }else if(phonon){
         vibration=addPhonon(c,phononChoice,prepared,fixed,add,warnings);
     }else{
         add('IBRION',-1);add('NSW',0);add('ISIF',2);
+        if(variant==='berry')add('LCALCPOL',flag(true));
         if(job==='dos')dosSettings(c,add);
         if(bands){
             add('ICHARG',11);add('ISYM',0);
@@ -712,8 +828,25 @@ export function buildVaspProject(frame,settings={},basis='lattice',potentials){
         extraTags(c.additional,(key,v)=>{add(key,v);extras.add(key);},groups,c.version);
         if(extras.size)warnings.push('extras');
     }
+    const samplingNotes=[],samplingSources=new Set();
+    if(npt){
+        const conflict=nptExtraConflict(extras);
+        if(conflict)featureError('workflowConflict',conflict,'extra');
+        samplingNotes.push(...npt.notes);for(const link of npt.references)samplingSources.add(link);
+    }
+    if(variant==='berry'){
+        samplingSources.add('https://vasp.at/wiki/LCALCPOL');
+        samplingNotes.push('One member of a Berry polarization comparison. OUTCAR dipole components require branch alignment with the other run and, where necessary, gapped intermediate states.');
+    }else if(variant==='strain'){
+        samplingSources.add('https://vasp.at/wiki/ISIF');
+        samplingNotes.push('One member of the central strain set. Static stress at fixed fractional coordinates. No fit or data interpretation was performed.');
+    }
+    reviewSampling(c,k,tags,samplingNotes,samplingSources,warnings);
+    vaspExpertReview({c,k,tags,add,notes:samplingNotes,sources:samplingSources,collinear,spinor,warnings});
     const response=addResponseOptions(c,tags,extras,add,warnings);
     const electronic=addElectronicOptions(c,groups,prepared.cell,tags,extras,add,warnings);
+    electronic.notes.push(...samplingNotes);
+    for(const u of samplingSources)electronic.sources.add(u);
     if(response){
         electronic.notes.push(...response.notes);
         for(const source of response.sources)electronic.sources.add(source.startsWith('https://')?source:'https://vasp.at/wiki/'+source);
@@ -749,8 +882,8 @@ export function buildVaspProject(frame,settings={},basis='lattice',potentials){
         '','POSCAR row  |  source row  |  element'];
     let j=0;
     for(const g of groups)for(const i of g.indices)spec.push(++j+'\t'+(i+1)+'\t'+g.element);
-    const files=[['INCAR',incar],['KPOINTS',k.text],['POSCAR',poscar],['POTCAR.spec',manifest],
+    const files=[['INCAR',incar],...(k.mode==='native'?[]:[['KPOINTS',k.text]]),['POSCAR',poscar],['POTCAR.spec',manifest],
         ['CHECKLIST.txt',spec.join('\n')+'\n']].map(([name,text])=>({name,text}));
-    return {groups,fixed,warnings,files,k,pot,incar,poscar,compatibility,dosGrid,vibration,...(response?{response:{kind:response.kind,
+    return {groups,fixed,warnings,files,k,pot,incar,poscar,compatibility,dosGrid,vibration,...(npt?{workflow:npt}:{}),...(response?{response:{kind:response.kind,
         ...(response.kind==='parchg'?{bands:response.bands,split:response.split}:{})}}:{})};
 }

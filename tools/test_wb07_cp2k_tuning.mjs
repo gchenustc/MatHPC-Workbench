@@ -111,7 +111,10 @@ test('diagonalized Si: Pulay and Broyden have mutually exclusive history, indepe
   const switched=build(si,{...pulay,mixingMethod:'BROYDEN_MIXING',broydenHistory:9,pulayAlpha:NaN});
   assert.match(switched.text,/NBROYDEN 9/);
   assert.doesNotMatch(switched.text,/PULAY/);
-  reject(si,pulay,'mixingMethod',['DIRECT_P_MIXING','PULAY']);
+  const direct=build(si,{...pulay,mixingMethod:'DIRECT_P_MIXING',broydenHistory:-1,pulayAlpha:NaN});
+  assert.match(direct.text,/&MIXING\s+METHOD DIRECT_P_MIXING\s+ALPHA 0.4\s+&END MIXING/);
+  assert.doesNotMatch(direct.text,/NBROYDEN|PULAY/);
+  reject(si,pulay,'mixingMethod',['DIRECT','PULAY']);
   reject(si,pulay,'pulayHistory',[0,2.3,1001]);
   for (const key of ['pulayAlpha','pulayBeta']) reject(si,pulay,key,[-1,1.1,NaN,true,'']);
 });
@@ -153,12 +156,16 @@ test('out-of-preset imported settings require review; OFF sections must never tu
   assert.equal(disabled.options.solver,'diagonalization');
   assert.doesNotMatch(disabled.generate().text,/&OT|&OUTER_SCF/);
   for (const changed of [text.replace('3PNT','UNKNOWN'),text.replace('FULL_ALL','FULL_ALL\n        STEPSIZE 0.2'),
-    text.replace('ENERGY_GAP 0.002','ENERGY_GAP [eV] 0.2'),text.replace('METHOD GPW','METHOD GAPW'),
+    text.replace('ENERGY_GAP 0.002','ENERGY_GAP [eV] 0.2'),text.replace('METHOD GPW','METHOD UNKNOWN'),
     text.replace('LINESEARCH 3PNT','LINESEARCH 2PNT\n        LINESEARCH 3PNT')]) {
     const {options,generate}=reopen(changed);
     assert.equal(options.reviewTuning,true);
     assert.ok(generate().warnings.some(message=>cp2kTuningEnglish(message)?.includes('project editor')));
   }
+  // An OT deck with only the method changed lacks the all-electron libraries.
+  const gapw=reopen(text.replace('METHOD GPW','METHOD GAPW'));
+  assert.equal(gapw.options.reviewGapw,true);
+  assert.throws(gapw.generate,e=>e.cp2kField==='gapw');
   const damaged=defaultCp2kOptions(water,'study',{mixingAlpha:Infinity,broydenHistory:5});
   assert.equal(damaged.reviewTuning,true);
   assert.throws(()=>buildCp2kInput(water,damaged),{cp2kField:'mixingAlpha'});

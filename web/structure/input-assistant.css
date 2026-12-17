@@ -167,3 +167,80 @@ dialog.rs-space.sc-lammps {width:min(1210px,97vw);height:min(815px,94dvh)}
 .ig-context .ig-context-line code {
     white-space:break-spaces;overflow-wrap:anywhere;unicode-bidi:plaintext;tab-size:4;font:inherit;
 }
+
+/* WB10: actual generated inputs, separate requirements, and runtime estimates. */
+.ip-summary {
+    flex:none;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;
+    box-sizing:border-box;width:100%;min-width:0;max-width:100%;
+    padding:9px;border:1px solid var(--line,#c8d6df);border-radius:8px;
+    color:var(--ink,#192c40);background:var(--card,#fff);
+    font:13px/1.5 system-ui,sans-serif;white-space:normal;overflow-wrap:anywhere;
+}
+.ip-summary [hidden] {display:none!important}
+.ip-summary :is(h3,p) {margin:0}
+.ip-summary h3 {font-size:14px;line-height:1.45;font-weight:650}
+.ip-summary :is(.ip-status,.ip-note,.ip-empty,.ip-detail) {font-size:12px;color:var(--muted,#506173)}
+.ip-summary :is(summary,.ip-status):focus-visible {outline:2px solid var(--rdt-primary,#245da5);outline-offset:2px}
+.ip-summary .ip-grid {
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11.5rem),1fr));
+    align-items:start;min-width:0;gap:6px;
+}
+.ip-summary .ip-group {
+    min-width:0;padding:4px 7px 5px;border:1px solid var(--line,#c8d6df);
+    border-inline-start-width:3px;border-radius:6px;background:var(--card,#fff);
+}
+.ip-summary .ip-group[data-kind=generated] {border-inline-start-color:var(--rdt-teal,#007c6a)}
+.ip-summary .ip-group[data-kind=required] {border-inline-start-color:var(--rdt-primary,#245da5)}
+.ip-summary summary {min-height:25px;cursor:pointer;font-weight:650}
+.ip-summary .ip-count {
+    display:inline-block;margin-inline-start:5px;padding-inline:4px;
+    font-size:11px;color:var(--muted,#506173);font-variant-numeric:tabular-nums;
+    background:var(--rdt-hover,#edf4ff);border-radius:4px;
+}
+.ip-summary ul {margin:4px 0 0;padding-inline-start:1.15em;min-width:0}
+.ip-summary li+li {margin-block-start:4px}
+.ip-summary .ip-name {min-width:0;overflow-wrap:anywhere;unicode-bidi:plaintext}
+.ip-summary code.ip-name {font:12px/1.5 Consolas,monospace;user-select:text}
+
+/* WB10: inline, keyboard-accessible task recommendation in the existing builder. */
+.it-wizard {
+    box-sizing:border-box;width:100%;min-width:0;max-width:100%;
+    padding:9px;border:1px solid var(--line,#c8d6df);border-radius:8px;
+    color:var(--ink,#192c40);background:var(--card,#fff);font:13px/1.5 system-ui,sans-serif;
+    white-space:normal;overflow-wrap:anywhere;
+}
+.it-wizard [hidden] {display:none!important}
+.it-wizard :is(p,ul) {margin:0}
+.it-wizard :is(.it-header,.it-actions) {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.it-wizard .it-intro,.it-wizard .it-note {
+    min-width:0;font-size:12px;color:var(--muted,#506173)
+}
+.it-wizard .it-body {display:grid;gap:7px;margin-top:8px}
+.it-wizard .it-fields {
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:8px;
+    min-width:0;
+}
+.it-wizard label {display:grid;min-width:0;gap:3px}
+.it-wizard :is(button,select) {
+    box-sizing:border-box;max-width:100%;min-height:30px;color:var(--ink,#192c40);
+    padding:3px 8px;border:1px solid var(--line,#c8d6df);border-radius:6px;
+    background:var(--card,#fff);font:inherit;
+}
+.it-wizard button {cursor:pointer;white-space:normal}
+.it-wizard select {width:100%;min-width:0}
+.it-wizard button:hover:not(:disabled) {background:var(--rdt-hover,#edf4ff)}
+.it-wizard :is(button,select):focus-visible {outline:2px solid var(--rdt-primary,#245da5);outline-offset:2px}
+.it-wizard button:disabled {cursor:default;opacity:.55}
+.it-wizard .it-apply:not(:disabled) {border-color:var(--rdt-primary,#245da5);font-weight:650}
+.it-wizard .it-changes {padding-inline-start:1.3em}
+.it-wizard .it-before {color:var(--muted,#506173)}
+.it-wizard .it-after,.it-wizard .it-status {font-weight:650}
+.it-wizard .it-status {margin-top:5px}
+
+/* WB10 portable recipes use the same local-confirmation controls as the wizard. */
+.ipr-recipe {display:grid;gap:5px}
+.ipr-recipe :is(h3,.it-body) {margin:0}
+.ipr-recipe h3 {font-size:14px;line-height:1.45;font-weight:650}
+.ipr-recipe .ipr-issues {padding-inline-start:1.25em}
+.ipr-recipe .ipr-issues li+li {margin-block-start:4px}
+.ipr-recipe .ipr-issues li {overflow-wrap:anywhere}

@@ -7,7 +7,7 @@ import {vaspDefaults,buildVaspProject} from '../web/structure/vasp-project.mjs';
 const all=[...inputLessons('vasp'),...vaspExtraLessons];
 test('VASP case studies extend the shared course without overriding existing topics',()=>{
     assert.equal(new Set(all.map(item=>item.id)).size,all.length);
-    for(const id of ['ENCUT','EDIFF','ISMEAR','KPOINTS','POTCAR','MAGMOM','ISIF','ICHARG','LSORBIT',
+    for(const id of ['ENCUT','EDIFF','ISMEAR','KPOINTS','POTCAR','MAGMOM','ISIF','ICHARG','LSORBIT','LNONCOLLINEAR',
         'EDIFFG','PSTRESS','POTIM','NEDOS','EMIN','EMAX','LORBIT','LCHARG','LWAVE','ALGO','LASPH','ADDGRID','METAGGA','IVDW','LH5','LWANNIER90']){
         assert.equal(findInputLessons(all,id)[0].id,id);
     }
@@ -17,7 +17,8 @@ test('VASP case studies extend the shared course without overriding existing top
             assert.doesNotMatch(item[key].en,/[\u4e00-\u9fff]/);
         }
         assert.ok(item.defaults);
-        assert.ok(item.sources.includes('https://vasp.at/wiki/'+item.id));
+        const pages={KPOINTS_SHIFT:'KPOINTS#Regular_k-point_mesh',KPOINTS_WEIGHTED:'KPOINTS#Explicit_k-point_mesh',SMALL_STRAIN:'ISIF'};
+        assert.ok(item.sources.includes('https://vasp.at/wiki/'+(pages[item.id]||item.id)),item.id);
     }
 });
 

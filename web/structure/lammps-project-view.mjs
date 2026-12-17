@@ -3,6 +3,9 @@ import {mountPaneTabs} from './analysis-layout.mjs';
 import {bindCompatibilityTip,inputLessons,mountInputGuide} from './input-guide.mjs';
 import * as guide from './input-guide.mjs';
 import * as lammps from './lammps-project.mjs';
+import {classifyInputTaskSystem,mountInputTaskWizard} from './input-task-wizard.mjs';
+import {mountInputPackageSummary} from './input-package-summary.mjs';
+import {mountInputParameterRecipe} from './input-parameter-recipe.mjs';
 
 // LAMMPS units and fix n(h): damping times are times, not step counts.
 // https://docs.lammps.org/units.html · https://docs.lammps.org/fix_nh.html
@@ -14,7 +17,7 @@ const scales={
 const perUnit=['pair','epsilon','sigma','cutoff','potential','elements','masses','bond','bondK','bondR0',
     'temperature','endTemperature','pressure','dt','tdamp','pdamp','ftol',
     'ljMode','mix','epsilonByType','sigmaByType','ljCross','neighborSkin','minDmax','minDt','langevinDamp',
-    'endPressure','pressureY','pressureZ','endPressureY','endPressureZ'];
+    'endPressure','pressureY','pressureZ','endPressureY','endPressureZ','boxTarget','boxTargetY','boxTargetZ','equilTemp','equilDamp','adaptMaxDt','adaptDisplacement'];
 
 // Examples are teaching material, not presets. The editor only changes values
 // when a parameter is edited or an explicit fill/reset button is pressed.
@@ -89,6 +92,55 @@ function editorLessons(){
             example:t('metal 下从 0 到 1000 bar 逐渐加压；dt = 0.001 ps 时可从 Pdamp = 1 ps 试起。','In metal units ramp from 0 to 1,000 bar. At dt = 0.001 ps try Pdamp = 1 ps.'),
             check:t('比较不同加压时长下的体积和压力张量。续算保持终点目标，本模板不施加剪切。','Compare volumes and stress tensors for different ramp times. Continuation holds the final targets. This template does not apply shear.'),
             version:standard,sources:docs('fix_nh','units')},
+        ...[
+            ['fix shake',['SHAKE','键约束'],'SHAKE 分子键约束','SHAKE bond constraints',
+                '仅约束真实类型 1 键长，不猜角或固定原子。','Constrain actual type-1 bonds without inferring angles or freezing atoms.',
+                '已知有键二原子分子或单中心与两、三个末端','A bonded dimer or one center with two or three terminals',
+                '可从容差 0.0001、20 次迭代起步。','Start with tolerance 0.0001 and 20 iterations.',
+                '核对键长漂移与收敛；不把 SHAKE 当速度约束。','Check bond lengths and convergence. SHAKE is not a velocity constraint.',
+                '22Jul2025 Update 4 · 依赖 RIGID，分子样式还需 MOLECULE。','22Jul2025 Update 4 · RIGID; molecular styles also need MOLECULE.',['fix_shake','bond_harmonic']],
+            ['kspace_modify slab',['薄膜','PPPM slab'],'中性薄膜 PPPM 修正','Neutral PPPM slab correction',
+                '在扩展网格上求解 X/Y 周期、Z 固定的中性薄膜。','Solve a neutral X/Y-periodic slab with fixed Z on an extended mesh.',
+                '两侧留真空的正交离子薄膜','An orthogonal neutral ionic slab with vacuum on both faces',
+                '倍率 3 作为初值，先运行 run 0。','Start with a factor of 3 and try run 0 first.',
+                '核对真空和倍率收敛；反射墙只是约束，不是物理表面。','Check vacuum and factor convergence; reflective walls are confinement, not a physical surface.',
+                '22Jul2025 Update 4 · KSPACE。','22Jul2025 Update 4 · KSPACE.',['kspace_modify','fix_wall_reflect']],
+            ['staged dynamics',['NVT→NVE','分段动力学'],'NVT→NVE 分段动力学','NVT to NVE staged dynamics',
+                '恒温预段之后卸掉积分器，保留速度和步数，进入 NVE。','Remove the NVT integrator before NVE; retain velocities and the absolute step clock.',
+                '需要先恒温平衡的定胞样品','A fixed-cell sample requiring thermal equilibration',
+                '如步长 0.001 ps，可从 Tdamp 0.1 ps 起试。','At dt 0.001 ps, try Tdamp 0.1 ps as a starting point.',
+                '检查温度及能量，不从短恒温段推断平衡。','Inspect temperature and energy. A short thermostatted leg does not prove equilibrium.',null,null,['fix_nh','fix_nve','run']],
+            ['compute stress/atom',['应力','virial stress'],'逐原子维里应力轨迹','Per-atom virial stress trajectory',
+                '写出六个压力×体积分量，不含动能。','Write six pressure × volume components without the kinetic term.',
+                '定胞无键原子 LJ 小例','A fixed-cell atomic LJ sample without bonds',
+                '把同一帧分量按粒子求和后除以 −V，与全局维里压力比较。','Sum each component over atoms and divide by −V to compare with global virial pressure.',
+                '不能报告为局部压力，不要与包含动能的压力直接比。','Do not call it local pressure or compare directly to pressure including kinetic terms.',null,null,['compute_stress_atom','compute_pressure','dump']],
+            ['compute heat/flux',['热流','heat correlation'],'热流与自相关','Heat flux and autocorrelation',
+                '采样三分量热流并求自相关；只除一次实际盒体积。','Sample three heat-flux components and their autocorrelations; divide by actual volume only once.',
+                '已平衡的无键、全周期 LJ 体相','Equilibrated periodic atomic LJ bulk',
+                '每 5 步采样、20 个滞后点、每 100 步输出，只用于验证文件。','Every 5 steps, 20 lags and output every 100 steps is a file-check example only.',
+                '观察有效相关样本数；不积分或输出热导率。','Inspect correlation counts; no integration or thermal conductivity is produced.',null,null,['compute_heat_flux','fix_ave_correlate','Howto_kappa']],
+            ['fix dt/reset',['自适应','adaptive timestep'],'自适应时步预处理','Adaptive-timestep preprocessing',
+                '预段按力和速度重算时间步并记录实际时间，正式段恢复固定步。','Estimate dt from forces and velocities and record actual time; restore fixed dt for production.',
+                '初始位移可能偏大的合成小例','A synthetic sample with potentially large initial displacement',
+                '可先用每步重估、上限 0.01 Å 或 0.01 σ。','Try recalculation every step and a 0.01 Å or 0.01 σ displacement cap.',
+                '不能修复重合导致的未定义力，也不作为固定步输运样本。','Does not repair undefined forces at overlaps or produce fixed-step transport samples.',null,null,['fix_dt_reset','timestep','fix_ave_time']]
+        ].map(([id,aliases,zh,en,mz,me,sz,se,ez,ee,cz,ce,vz,ve,source])=>({id,aliases,title:t(zh,en),meaning:t(mz,me),
+            system:t(sz,se),example:t(ez,ee),check:t(cz,ce),version:vz?t(vz,ve):standard,sources:docs(...source)})),
+        {id:'fix box/relax',aliases:['boxRelax','vmax','变胞','晶胞松弛','cell relaxation'],
+            title:t('box/relax · 变胞能量最小化','box/relax · Variable-cell minimization'),
+            meaning:t('最小化时迭代盒长与原子位置，压力目标用当前单位制；只看维里压力，不用动态温度。','Minimize by adjusting the box lengths and positions. Targets use the selected pressure units, and diagnostics report virial pressure without a temperature contribution.'),
+            system:t('已知全周期的正交晶体体相','A known fully periodic orthogonal bulk crystal'),
+            example:t('无外压参考可以从 iso 0、vmax 0.0001 起试；等比模式限制体积分数步，分轴限制每条盒长的分数步。','As a zero-pressure trial, start with iso 0 and vmax 0.0001. Coupled mode caps the fractional volume step; independent axes cap each fractional length step.'),
+            check:t('核对盒长、残余应力与停止原因，必要时以新晶胞重新最小化。不能替代 NPT；末态 data 不是重启文件。','Check lengths, residual stress and the exit criterion; repeat from the updated cell if needed. Not a substitute for NPT. Final data is not a restart.'),
+            version:standard,sources:docs('fix_box_relax','min_style','thermo_modify','write_data','units')},
+        {id:'fix ave/chunk',aliases:['densityEnabled','densityAxis','数密度','质量密度','density profile','chunk/atom'],
+            title:t('ave/chunk · 沿轴密度剖面','ave/chunk · Axial density profile'),
+            meaning:t('沿一轴分成等体积条带，分别对每个时间块内的样本取平均；中心位置为相对盒下边界的无量纲分数。','Partition the fixed box into equal-volume slices along an axis. Average samples for each independent block. Centers are fractions measured from the lower box face.'),
+            system:t('定胞薄膜或液体，法向比较稠密区与真空','Fixed-cell slab or liquid; compare material and vacuum along its normal'),
+            example:t('先试 Z 轴 16 箱，每 10 步取一次、平均 10 次、每 100 步写一块；稀疏或振荡过大的体系应试更粗的箱或更长采样。','Try 16 Z slices, sample every 10 steps, use 10 samples and write every 100 steps. For sparse or noisy data, try wider slices or longer sampling.'),
+            check:t('Ncount 是平均每箱粒子数；数密度乘箱体积后求和应接近总粒子数。质量密度请按单位制换算。不要用单个块判断收敛。','Ncount is the mean population per slice. Sum number density multiplied by slice volume and compare with the total population. Use the selected units for mass density. A single block does not establish convergence.'),
+            version:standard,sources:docs('compute_chunk_atom','fix_ave_chunk','units')},
         {id:'compute rdf',aliases:['rdfBins','Nfreq','Nrepeat','Nevery','fix ave/time'],title:t('RDF · 径向分布与配位数','RDF · Pair distribution and coordination'),
             meaning:t('到最大力截断为止分箱。可统计所有原子，或指定中心类型 I 到邻居类型 J 的 g(r) 和累积配位数。','Histogram distances up to the maximum force cutoff. Count all atoms or specify center type I and neighbor type J for g(r) and cumulative coordination.'),
             system:t('三维均匀混合液体','Homogeneous 3D liquid mixture'),
@@ -266,8 +318,15 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         ['shared',copy('全类型共用','Shared across types')],['byType',copy('按类型指定并混合','Per type with mixing')]]),
         sharedLJ,typeLJ,number('cutoff',measure(copy('截断半径','Cutoff'),u=>u.length)));
     const coul=note(copy('库仑项与 LJ 项使用相同截断半径，不含长程求和，不能代替长程静电模型。','Both terms use the same cutoff. This truncated model does not include long-range electrostatics.'));
+    const slabSettings=section(
+        number('slabFactor',copy('扩展体积倍率','Extended volume factor')),
+        toggle('slabReflect',copy('动力学显式使用 Z 面反射墙','Explicitly use reflective Z walls in dynamics')),
+        note(copy('自行设置 p p f；两侧真空至少一个实空间截断距离，不会自动扩盒。','Set p p f yourself. Leave at least one cutoff of vacuum on each Z face. The box is not enlarged.')));
     const pppm=section(number('pppmAccuracy',copy('PPPM 相对力误差目标','PPPM relative force accuracy')),
-        note(copy('需 KSPACE。仅支持全周期、电中性且有非零电荷的体系。实空间库仑与 LJ 共用截断距离。','Requires KSPACE. Fully periodic, neutral systems with nonzero charges only. Real-space Coulomb and LJ use one cutoff.')));
+        note(copy('需 KSPACE、电中性且有非零电荷；默认全周期，薄膜需显式启用。','Requires KSPACE, neutrality and nonzero charges. Default is periodic; slab correction is opt-in.')),
+        marked(heading(copy('中性薄膜 PPPM 修正','Neutral PPPM slab correction'),
+            copy('22Jul2025 Update 4 · KSPACE。','22Jul2025 Update 4 · KSPACE.')),'slab-heading'),
+        toggle('slabEnabled',copy('启用中性薄膜修正','Enable neutral slab correction')),slabSettings);
     const many=section(
         literal('potential',copy('外部势文件名（不含路径）','External potential filename (no path)')),
         literal('elements',copy('按类型编号填写元素','Elements by type ID'),'',100000),row(elementHint),
@@ -285,6 +344,21 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         row(number('bondK',measure(()=> 'K',u=>u.energy+'/'+u.length+'²')),number('bondR0',measure(()=> 'r₀',u=>u.length))),
         heading(copy('邻居表','Neighbor lists'),standard),
         toggle('neighborEnabled',copy('自定义邻居表重建','Customize neighbor rebuilds')),neighborOptions);
+    const boxSettings=section(
+        menu('boxMode',copy('松弛模式','Cell relaxation mode'),[
+            ['iso',copy('iso · 三轴等比','iso · coupled axes')],['axes',copy('分轴 · 独立盒长','Separate axes · independent lengths')]]),
+        number('boxTarget',measure(()=> (val('boxMode')==='axes'?'X · ':'')+tr('目标压力','Target pressure'),u=>u.pressure)),
+        row(number('boxTargetY',measure(copy('Y · 目标压力','Y · Target pressure'),u=>u.pressure)),
+            number('boxTargetZ',measure(copy('Z · 目标压力','Z · Target pressure'),u=>u.pressure))),
+        number('boxVmax',()=>val('boxMode')==='iso'?
+            tr('vmax · 体积分数步限','vmax · fractional volume step cap'):
+            tr('vmax · 每条盒长的分数步限','vmax · fractional step cap per length')),
+        toggle('boxWriteData',copy('运行后保存末态盒与结构（无力场系数）','Write final cell and structure at runtime (no force-field coefficients)')),
+        note(copy('正压力通常使盒收缩，0 表示零外压目标。核对末态压力、盒长及停止原因；此设置不是控温控压动力学。',
+            'Positive pressure typically compresses the box; 0 targets zero external pressure. Inspect final pressure, box lengths and the exit criterion. This is not isothermal–isobaric dynamics.')));
+    const box=section(marked(heading(copy('晶胞松弛 · 变胞能量最小化','Cell relaxation · Variable-cell minimization'),standard),'box-heading'),
+        toggle('boxRelax',copy('按目标压力松弛盒长','Relax box lengths toward target pressure')),
+        note(copy('仅用于已知三维全周期轴对齐正交盒与 cg / sd。关闭时保留定胞最小化。','Only for a known fully periodic, axis-aligned orthogonal 3D box with cg or sd. Off preserves fixed-cell minimization.')),boxSettings);
     const minimize=section(
         heading(copy('最小化算法与停止条件','Minimizer and stopping criteria'),standard),
         row(menu('minStyle',copy('最小化算法','Minimizer'),[
@@ -292,7 +366,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
             ['fire','FIRE'],['quickmin','quickmin']]),number('minDt',measure(copy('最小化步长','Minimizer timestep'),u=>u.time))),
         row(toggle('limitMove',copy('限制最大位移','Limit displacement')),number('minDmax',measure(()=> 'dmax',u=>u.length))),
         row(number('etol',copy('相对能量容差','Relative energy tolerance')),number('ftol',measure(copy('力容差','Force tolerance'),u=>u.energy+'/'+u.length))),
-        row(number('maxiter',copy('最大迭代数','Iteration limit'),true),number('maxeval',copy('最大力计算次数','Force evaluation limit'),true)));
+        row(number('maxiter',copy('最大迭代数','Iteration limit'),true),number('maxeval',copy('最大力计算次数','Force evaluation limit'),true)),box);
     const langevinSettings=section(
         number('langevinDamp',measure(copy('热浴阻尼时间','Bath damping time'),u=>u.time)),
         row(number('langevinSeed',copy('热浴种子','Bath seed'),true),
@@ -309,6 +383,29 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         ...['Y','Z'].map(axis=>row(number('pressure'+axis,measure(()=>axis+' · '+(controls.pressureRamp.checked?tr('起始压力','Start pressure'):tr('目标压力','Target pressure')),u=>u.pressure)),
             number('endPressure'+axis,measure(()=>axis+' · '+tr('终点压力','End pressure'),u=>u.pressure)))),
         number('pdamp',measure(()=> 'Pdamp',u=>u.time)));
+    const shakeSettings=section(
+        row(number('shakeTolerance',copy('键约束容差','Bond constraint tolerance')),
+            number('shakeIterations',copy('约束最大迭代数','Constraint iteration limit'),true)),
+        number('shakeStats',copy('约束统计间隔（0 关闭）','Statistics interval (0 disables)'),true),
+        note(copy('仅支持真实类型 1 简谐键的两原子或单中心簇；不猜角。','Requires actual type-1 harmonic bonds in dimers or single-center clusters. No inferred angles.')));
+    const shake=section(marked(heading(copy('SHAKE 分子键约束','SHAKE molecular bond constraints'),
+        copy('22Jul2025 Update 4 · RIGID 和 MOLECULE。','22Jul2025 Update 4 · RIGID and MOLECULE.')),'shake-heading'),
+        toggle('shakeEnabled',copy('约束实际的类型 1 键','Constrain the existing type-1 bonds')),shakeSettings);
+    const equilSettings=section(
+        row(number('equilSteps',copy('恒温预段步数','Equilibration steps'),true),
+            number('equilTemp',measure(copy('预段目标温度','Equilibration temperature'),u=>u.temp))),
+        number('equilDamp',measure(copy('预段温控阻尼','Equilibration damping'),u=>u.time)),
+        note(copy('保留速度与步号，不二次赋速。与自适应预段互斥。','Keep velocities and steps. No reseeding. Cannot be combined with adaptive preprocessing.')));
+    const equil=section(marked(heading(copy('NVT→NVE 分段动力学','NVT to NVE staged dynamics'),standard),'equil-heading'),
+        toggle('equilibrateEnabled',copy('先恒温平衡，再用 NVE','Equilibrate in NVT, then run NVE')),equilSettings);
+    const adaptSettings=section(
+        row(number('adaptSteps',copy('自适应预段步数','Adaptive preprocessing steps'),true),
+            number('adaptEvery',copy('重新估计时间步的间隔','Recalculate dt every'),true)),
+        row(number('adaptMaxDt',measure(copy('最大预段时步','Maximum preprocessing dt'),u=>u.time)),
+            number('adaptDisplacement',measure(copy('位移上限 Xmax','Displacement cap Xmax'),u=>u.length))),
+        note(copy('输出预段累计时间和当前 dt；随后恢复固定时步。与 NVT 预段互斥。','Record elapsed time and dt, then restore fixed dt. Cannot be combined with NVT equilibration.')));
+    const adapt=section(marked(heading(copy('自适应时步预处理','Adaptive-timestep preprocessing'),standard),'adaptive-heading'),
+        toggle('adaptiveEnabled',copy('在固定步生产前运行自适应预段','Use an adaptive stage before fixed-step production')),adaptSettings);
     const dynamics=section(
         heading(copy('积分与系综','Integration & ensemble'),copy('基础积分样式。等压模板要求三个控压方向均为周期边界。','Core integration styles. Isotropic NPT requires all three axes to be periodic.')),
         row(number('dt',measure(copy('时间步长','Time step'),u=>u.time)),number('steps',copy('积分步数','Steps'),true)),
@@ -316,7 +413,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         toggle('langevin',copy('NVE 积分叠加 Langevin 热浴','Add a Langevin bath to NVE integration')),
         row(number('temperature',measure(copy('初始温度','Initial temperature'),u=>u.temp)),number('endTemperature',measure(copy('目标温度','Target temperature'),u=>u.temp))),
         row(number('seed',copy('随机种子','Random seed'),true),number('tdamp',measure(()=> 'Tdamp',u=>u.time))),
-        langevinSettings,pressureSettings);
+        langevinSettings,pressureSettings,shake,equil,adapt);
     const damping=marked(el('p','rs-sub'),'damping');
     const retime=button('retime',copy('应用阻尼起点','Use damping estimates'),()=>{
         const dt=controls.dt.valueAsNumber;
@@ -338,7 +435,30 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         ['unwrapped',copy('展开坐标 (xu yu zu)','Unwrapped (xu yu zu)')],
         ['scaled',copy('分数坐标与镜像标记 (xs ys zs + ix iy iz)','Fractional + images (xs ys zs + ix iy iz)')]]),
         row(toggle('dumpVelocity',copy('速度 (vx vy vz)','Velocity (vx vy vz)')),
-            toggle('dumpForce',copy('力 (fx fy fz)','Force (fx fy fz)'))));
+            toggle('dumpForce',copy('力 (fx fy fz)','Force (fx fy fz)'))),
+        marked(heading(copy('逐原子维里应力轨迹','Per-atom virial stress trajectory'),standard),'stress-heading'),
+        toggle('dumpStress',copy('附加六个维里分量（压力 × 体积）','Include six virial components (pressure × volume)')));
+    const heatSettings=section(
+        row(number('heatEvery',copy('采样间隔 Nevery','Sample every (Nevery)'),true),
+            number('heatLagCount',copy('滞后点（含 0）','Lag points (including zero)'),true)),
+        number('heatFrequency',copy('输出间隔 Nfreq','Block interval (Nfreq)'),true),
+        note(copy('仅无键全周期原子 LJ 定胞 NVE。不积分，也不输出热导率。','Periodic atomic LJ fixed-cell NVE only. No integration or conductivity output.')));
+    const heat=section(marked(heading(copy('热流与自相关','Heat flux and autocorrelation'),standard),'heat-heading'),
+        toggle('heatEnabled',copy('输出热流与分量自相关','Write heat flux and autocorrelations')),heatSettings);
+    const densitySettings=section(
+        row(menu('densityAxis',copy('分箱轴','Binning axis'),axes.map(axis=>[axis,axis.toUpperCase()])),
+            menu('densityKind',copy('统计量','Measure'),[
+                ['number',copy('数密度','Number density')],['mass',copy('质量密度','Mass density')]])),
+        menu('densityBins',copy('等体积条带数','Equal-volume slices'),lammps.lammpsDensityBins.map(n=>[n,String(n)])),
+        row(number('densityEvery',copy('采样间隔 Nevery','Sample every (Nevery)'),true),
+            number('densityRepeat',copy('每块采样次数 Nrepeat','Samples per block (Nrepeat)'),true)),
+        number('densityFrequency',copy('输出间隔 Nfreq','Output interval (Nfreq)'),true),
+        note(copy('Nfreq 须是 Nevery 的整数倍且至少为 Nevery × Nrepeat；运行至少要覆盖一个正步完整块。分箱中心从盒下边界起按分数报告。',
+            'Nfreq must be a multiple of Nevery and at least Nevery × Nrepeat. Run through a complete block at a positive step. Bin centers are fractions measured from the lower box face.')));
+    const density=section(marked(heading(copy('沿轴密度剖面','Axial density profile'),standard),'density-heading'),
+        toggle('densityEnabled',copy('输出分块平均密度','Write block-averaged density')),
+        note(copy('仅定胞 NVE / NVT，盒面只用 p 或 f，且不启用重启续算。各块独立平均。',
+            'Fixed-cell NVE / NVT only, with p or f faces and no restart continuation. Blocks are averaged independently.')),densitySettings);
     const rdfSettings=section(
         number('rdfBins',copy('径向分箱数','Radial bins'),true),
         row(number('rdfTypeI',copy('中心类型 I','Center type I'),true),number('rdfTypeJ',copy('邻居类型 J','Neighbor type J'),true)),
@@ -361,11 +481,11 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         note(copy('相对本段初始速度，输出 x、y、z 分量及总相关。各行未归一化；不去质心速度、不积分。',
             'Write x, y, z and total correlation with the segment’s initial velocities. Values are unnormalized, without COM subtraction or integration.')));
     const vacf=section(vacfHeading,toggle('vacfEnabled',copy('输出运行时 VACF','Write runtime VACF')),vacfSettings);
-    for(const key of ['msdEnabled','vacfEnabled'])controls[key].setAttribute('data-lmp-field',key);
+    for(const key of ['boxRelax','densityEnabled','msdEnabled','vacfEnabled'])controls[key].setAttribute('data-lmp-field',key);
     const run=section(single,minimize,dynamics,
         heading(copy('输出间隔（步）','Output intervals (steps)'),copy('使用基础 thermo、dump 与 restart 命令。','Uses built-in thermo, dump and restart commands.')),
         row(number('thermo',copy('热力学','Thermo'),true),number('dump',copy('轨迹','Trajectory'),true),number('restart',copy('重启','Restart'),true)),checkpoints,
-        thermoOptions,dumpOptions,rdf,msd,vacf);
+        thermoOptions,dumpOptions,density,heat,rdf,msd,vacf);
     const learn=section();
     const pages=[
         ['structure',copy('结构与版本','Structure & version'),structure],
@@ -387,6 +507,9 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
             'pair_modify mix':lj.hidden?'pair':'ljMode',kspace_style:pppm.hidden?'pair':'pppmAccuracy',
             neighbor:'neighborEnabled','fix langevin':'langevin','compute rdf':'rdfEnabled',
             'compute msd':'msdEnabled','compute vacf':'vacfEnabled',
+            'fix box/relax':'boxRelax','fix ave/chunk':'densityEnabled','fix shake':'shakeEnabled',
+            'kspace_modify slab':'slabEnabled','staged dynamics':'equilibrateEnabled','compute stress/atom':'dumpStress',
+            'compute heat/flux':'heatEnabled','fix dt/reset':'adaptiveEnabled',
             'bond_style harmonic':val('bond')==='harmonic'?'bondK':'bond',minimize:'etol'})[id]||id;
         if(controls[k])locate(k);
     }});
@@ -424,12 +547,55 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         edit();
     });
     const jump=button('show',copy('查看预览','Go to preview'),()=>file.focus());
-    form.prepend(row(job,unitField));
+    const wizardSlot=el('section','sc-box');
+    const recipeSlot=el('section','sc-box');
+    form.prepend(row(job,unitField),wizardSlot,recipeSlot);
     form.append(...pages.map(p=>p[2]),row(reset,jump));
     preview.append(row(fileField,meta),output,plan,warnings,delivery,
         note(copy('仅保存到本机。ZIP 包含分开的控制脚本与结构数据，不会修改原结构或提交作业。','Local ZIP only. Control scripts and structure data stay separate. No structure edits or job submission.')));
     main.append(form,preview);
     const snapshot=guide.mountInputSnapshot?.({parent:preview,engine:'lammps',signal,english:()=>ui.english});
+    const inventory=mountInputPackageSummary({parent:preview,engine:'lammps',signal,english:()=>ui.english});
+    const systems=['0d','slab','3d','unknown'];
+    const taskLabels={
+        run0:{zh:'单点检查 · run 0',en:'Single point · run 0'},
+        minimize:{zh:'能量最小化',en:'Energy minimization'},
+        nve:{zh:'分子动力学 · NVE',en:'Dynamics · NVE'},
+        nvt:{zh:'恒温 · NVT',en:'Thermostat · NVT'},
+        npt:{zh:'等温等压 · NPT',en:'Isothermal–isobaric · NPT'}
+    };
+    const candidates=['run0','minimize','nve','nvt','npt'].map(id=>({id,label:taskLabels[id],
+        systems:id==='npt'?['3d']:systems,
+        patch:[{key:'task',value:id,label:{zh:'计算任务',en:'Calculation task'}}]}));
+    const wizard=mountInputTaskWizard({parent:wizardSlot,engine:'lammps',signal,english:()=>ui.english,
+        read:()=>({system:classifyInputTaskSystem(frame),fields:{task:val('job')},tasks:candidates,scope:frame}),
+        onApply:patch=>{
+            if(patch?.length!==1||patch[0].key!=='task'||!writer.lammpsJobs.includes(patch[0].value))return false;
+            const next=patch[0].value;
+            try{writer.buildLammpsProject(frame,settings(next));}catch{return false;}
+            controls.job.value=next;
+            controls.job.dispatchEvent(new win.Event('change',{bubbles:true}));
+            return true;
+        }
+    });
+    const recipeKeys=['thermo','thermoCell','thermoPressureTensor'];
+    const recipe=mountInputParameterRecipe({parent:recipeSlot,engine:'lammps',signal,english:()=>ui.english,
+        read:()=>({target:val('version'),scope:val('job')+':'+val('units'),values:{
+            thermo:val('thermo'),thermoCell:controls.thermoCell.checked,thermoPressureTensor:controls.thermoPressureTensor.checked
+        }}),
+        onApply:changes=>{
+            const entries=Object.entries(changes||{});
+            if(!entries.length||entries.some(([key,value])=>!recipeKeys.includes(key)||
+                (key==='thermo'?!(Number.isSafeInteger(value)&&value>0):typeof value!=='boolean')))return false;
+            try{writer.buildLammpsProject(frame,{...settings(),...changes});}catch{return false;}
+            for(const [key,value] of entries){
+                if(key==='thermo')controls.thermo.value=String(value);
+                else controls[key].checked=value;
+            }
+            edit();
+            return true;
+        }
+    });
     signal.addEventListener('abort',()=>snapshot?.dispose(),{once:true});
     const title=panel.querySelector('h2');
     title.parentElement.append(diagnostic);
@@ -493,7 +659,18 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         }))fields[key].hidden=!visible;
         sharedLJ.hidden=val('ljMode')!=='shared';typeLJ.hidden=!sharedLJ.hidden;
         pppm.hidden=pair!=='lj/cut/coul/long';neighborOptions.hidden=!controls.neighborEnabled.checked;
+        fields.slabEnabled.hidden=!['run0','nve','nvt'].includes(job);
+        slabSettings.hidden=fields.slabEnabled.hidden||!controls.slabEnabled.checked;
+        fields.slabReflect.hidden=!md;
+        shake.hidden=job!=='nve'&&job!=='nvt';shakeSettings.hidden=!controls.shakeEnabled.checked;
+        equil.hidden=adapt.hidden=heat.hidden=job!=='nve';
+        equilSettings.hidden=!controls.equilibrateEnabled.checked;
+        adaptSettings.hidden=!controls.adaptiveEnabled.checked;heatSettings.hidden=!controls.heatEnabled.checked;
+        fields.dumpStress.hidden=job!=='nve'&&job!=='nvt';
         pressureSettings.hidden=!npt;langevinSettings.hidden=!bath;
+        density.hidden=job!=='nve'&&job!=='nvt';densitySettings.hidden=!controls.densityEnabled.checked;
+        boxSettings.hidden=!controls.boxRelax.checked;
+        fields.boxTargetY.hidden=fields.boxTargetZ.hidden=val('boxMode')!=='axes';
         rdf.hidden=!md;rdfSettings.hidden=!controls.rdfEnabled.checked;
         msd.hidden=vacf.hidden=!md;
         msdSettings.hidden=!controls.msdEnabled.checked;vacfSettings.hidden=!controls.vacfEnabled.checked;
@@ -507,11 +684,17 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
             'Tdamp ≈ 100 Δt = '+nice(dt*100)+' '+scales[units].time+(npt?' · Pdamp ≈ 1000 Δt = '+nice(dt*1000)+' '+scales[units].time:'');
         pairTitle.textContent='pair_style · '+pair;
     }
-    function settings(){
+    function settings(task=val('job')){
         const v=Object.fromEntries(Object.entries(controls).filter(([k])=>!axes.includes(k))
             .map(([k,node])=>[k,node.type==='checkbox'?node.checked:node.value]));
         v.boundary=axes.map(val).join(' ');
-        if(dynamics.hidden)v.dump=v.restart=0;
+        v.job=task;
+        if(!['nve','nvt','npt'].includes(task))v.dump=v.restart=0;
+        if(task!=='minimize')v.boxRelax=false;
+        if(!['nve','nvt'].includes(task))v.densityEnabled=v.shakeEnabled=v.dumpStress=false;
+        if(task!=='nve')v.heatEnabled=v.equilibrateEnabled=v.adaptiveEnabled=false;
+        if(v.pair!=='lj/cut/coul/long'||!['run0','nve','nvt'].includes(task))v.slabEnabled=false;
+        if(!Number(v.dump))v.dumpStress=false;
         return v;
     }
     function showFile(){
@@ -569,6 +752,33 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
             code('lmp -log '+(logFiles?.[1]||'log.continue.lammps')+' -in in.continue'),
             hint('达到间隔才写周期重启文件。完成后用 restart.final 和 in.continue 续算，才会有续算输出。重启文件不是轨迹。',
                 'Periodic restarts require reaching a scheduled step. Continuation outputs require running in.continue with restart.final. Restarts are not trajectories.'));
+        if(s.shake)runtime.append(code('SHAKE · '+s.shake.clusters+tr(' 组',' clusters')+' · '+s.shake.length+' '+s.shake.lengthUnit));
+        if(s.slab)runtime.append(code('PPPM slab '+s.slab.factor),
+            hint('两侧初始间隔：'+s.slab.margins.map(nice).join(' / ')+' '+s.slab.lengthUnit+'。必须验证真空与网格收敛。',
+                 'Initial face gaps: '+s.slab.margins.map(nice).join(' / ')+' '+s.slab.lengthUnit+'. Verify vacuum and mesh convergence.'));
+        if(s.equilibrate)runtime.append(code('NVT ('+s.equilibrate.steps+') → NVE'),
+            hint('整段共用步号；第二段不重新赋速。','Absolute steps continue without velocity reinitialization.'));
+        if(s.adaptive)runtime.append(code(s.adaptive.file+' · Step ElapsedTime CurrentDt ('+s.adaptive.timeUnit+')'),
+            hint('仅预处理；随后恢复固定步长。','Preprocessing only; fixed timestep is restored afterward.'));
+        if(s.atomStress)runtime.append(hint('轨迹末六列是 xx、yy、zz、xy、xz、yz（'+s.atomStress.valueUnit+'）；非局部压力。',
+            'Last six trajectory columns: xx, yy, zz, xy, xz, yz ('+s.atomStress.valueUnit+'); not local pressure.'));
+        if(s.heat)runtime.append(code(s.heat.files.join(' · ')),hint('单位：'+s.heat.fluxUnit+'；自相关取其平方，不生成热导率。',
+            'Flux units '+s.heat.fluxUnit+'; correlations use their square. No thermal conductivity.'));
+        if(s.boxRelax){
+            const cell=s.boxRelax,targets=cell.targets.join(' / ')+' '+cell.pressureUnit;
+            runtime.append(code('box/relax · '+targets+' · vmax '+cell.vmax),
+                hint('日志压力只用维里项，查看盒长与残余压力张量。最小化迭代不是物理时间。',
+                    'Log pressure uses only the virial. Compare box lengths and residual pressure components. Minimizer iterations are not physical time.'));
+            if(cell.file)runtime.append(code(cell.file),hint('仅在求解后写出末态结构，不含力场系数，不能作为重启文件。',
+                'Final structure at runtime only, without force-field coefficients. Not a restart.'));
+        }
+        if(s.density){
+            const profile=s.density;
+            runtime.append(code(profile.file+' · '+profile.axis.toUpperCase()+' · '+profile.bins+tr(' 箱',' bins')+' · '+profile.densityUnit),
+                code(profile.columns.join(' ')),
+                hint('预计 '+profile.blockCount+' 个块，首块第 '+profile.firstCompleteStep+' 步；每块头为绝对步、分箱数和平均总粒子数。Ncount 是箱内平均粒子数。',
+                    'Expected '+profile.blockCount+' blocks, first at step '+profile.firstCompleteStep+'. Each block starts with absolute step, slice count and mean total population. Ncount is the average population in that slice.'));
+        }
         if(s.rdf){
             const {files,bins,types,every,repeat,frequency}=s.rdf;
             runtime.append(code(files.join(' · ')+' · '+interval(frequency)),
@@ -601,11 +811,27 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         }
         plan.append(inputs,runtime);plan.hidden=false;
     }
+    function updateInventory({files,external,requiredPackages,logFiles,outputSchedule:s}){
+        const item=list=>(list||[]).map(name=>({name}));
+        const expected=item(logFiles);
+        expected.push(...item(s.dumpFiles),...item(s.restartFiles));
+        for(const key of ['rdf','msd','vacf'])expected.push(...item(s[key]?.files));
+        if(s.boxRelax?.file)expected.push({name:s.boxRelax.file,detail:{
+            zh:'求解末态结构；无力场系数，不是重启文件。',en:'Final structure without force-field coefficients; not a restart.'}});
+        if(s.density?.file)expected.push({name:s.density.file,detail:{
+            zh:'中心坐标为无量纲分数，密度使用实际分箱体积。',en:'Centers are dimensionless fractions; densities use actual slice volume.'}});
+        if(s.adaptive?.file)expected.push({name:s.adaptive.file,detail:{
+            zh:'自适应预处理实际累计时间和当前 dt。',en:'Actual elapsed time and current dt during adaptive preprocessing.'}});
+        if(s.heat?.files)expected.push(...item(s.heat.files));
+        inventory.update({mode:'zip',generated:item(files.map(f=>f.name)),required:[...item(external),
+            ...(requiredPackages||[]).map(name=>({name,detail:{zh:'目标程序所需编译包',en:'Required compiled package on the target'}}))],expected});
+    }
     function display(error){
         return (ui.english?error?.en:error?.zh)||ui.text(error?.message||error?.code||String(error));
     }
     function invalidate(){
         snapshot?.update(null);
+        inventory.update(null);
         project=undefined;save.disabled=file.disabled=jump.disabled=true;
         if(invalid){
             controls[invalid].removeAttribute('aria-invalid');
@@ -629,6 +855,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
             warnings.hidden=!entries.length;
             project=result;file.disabled=jump.disabled=false;
             snapshot?.update(result.files);
+            updateInventory(result);
             showFile();
             if(typeof api?.archive!=='function'){
                 setNote(status,tr('当前入口只能预览，未启用本机 ZIP 保存。','Preview only. Local ZIP saving is unavailable here.'),true);
@@ -637,7 +864,8 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         }catch(error){
             invalidate();
             const key=error.field||error.subject||error.issue;
-            invalid=key==='boundary'?axes.find(axis=>val(axis)!=='p')||'x':Object.hasOwn(controls,key)?key:undefined;
+            invalid=key==='boundary'?axes.find(axis=>error.code==='densityBoundary'?['s','m'].includes(val(axis)):val(axis)!=='p')||'x':
+                Object.hasOwn(controls,key)?key:undefined;
             if(invalid){
                 controls[invalid].setAttribute('aria-invalid','true');
                 controls[invalid].setAttribute('aria-describedby',status.id);
@@ -647,7 +875,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         }
     }
     function edit(){
-        clearTimeout(timer);invalidate();layout();
+        clearTimeout(timer);invalidate();layout();wizard.refresh();recipe.refresh();
         if(frame.atoms.length<2500)return render();
         setNote(status,tr('正在更新预览…','Updating preview…'));diagnostic.hidden=false;
         timer=setTimeout(()=>{setNote(status,'');diagnostic.hidden=true;render();},200);
@@ -665,7 +893,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
     for(const [key,node] of Object.entries(controls)){
         node.addEventListener(node.tagName==='SELECT'?'change':'input',()=>{
             if(key==='units')changeUnits();
-            if(['units','pressureMode','pressureRamp'].includes(key))refreshLabels();
+            if(['units','pressureMode','pressureRamp','boxMode'].includes(key))refreshLabels();
             edit();
         });
     }

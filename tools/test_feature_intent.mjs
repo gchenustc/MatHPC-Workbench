@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {featureGroups,searchFeatures,calculationInputFeatures} from '../web/interface/feature-catalog.mjs';
+import {featureGroups,searchFeatures,calculationInputFeatures,featureEntryId} from '../web/interface/feature-catalog.mjs';
 import {catalogPanel} from '../web/structure/workbench-entry-guidance.mjs';
 import {revealWorkbenchPanel} from '../web/structure/workbench-guide.mjs';
 
@@ -21,7 +21,7 @@ test('2.4.2 search terms in both languages reveal the existing structure tools',
 
 test('every structural catalog row has a fixed panel; unknown and nonstructural commands never dispatch',()=>{
     for (const row of featureGroups.flatMap(g=>g.items)) {
-        const panel=catalogPanel(row.id);
+        const panel=catalogPanel(featureEntryId(row));
         if (row.target==='structure'||row.target==='trajectory') assert.ok(panel,row.id);
         else assert.equal(panel,null,row.id);
     }

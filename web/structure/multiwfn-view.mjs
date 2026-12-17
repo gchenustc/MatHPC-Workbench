@@ -23,12 +23,12 @@ function frameMatches(frame,before) {
   });
 }
 
-export function mountMultiwfnResults({doc,el,button,field,input,choices,help,frame,readText,readVolume,save,saveChart,onDisplay,focus,center}) {
+export function mountMultiwfnResults({doc,el,button,field,input,choices,help,frame,readText,readVolume,save,saveChart,onDisplay,focus,center,sample,onSampleReady,saveSample}) {
   const panel=el('details','swb-tool-card'),notice=el('p','swb-hint');
   const frameStatus=el('p','swb-hint');
   frameStatus.hidden=true;
-  const title=el('summary','','电子结构结果（Multiwfn）');
-  help.add(title,'先用 Multiwfn 导出分析结果，再选择本机文件或输入服务器上的文件名。结果随关联的结构帧显示。');
+  const title=el('summary','','电子结构结果');
+  help.add(title,'选择与当前结构匹配的结果文件。导入后，结果会随对应的结构帧显示。');
   panel.append(title,notice,frameStatus);
   notice.setAttribute('role','status');
   const grid=(...nodes)=>{const row=el('div','swb-toolbar');row.append(...nodes);return row;};
@@ -80,7 +80,7 @@ export function mountMultiwfnResults({doc,el,button,field,input,choices,help,fra
     holder.replaceChildren(...(entries.length ? [node] : []));
   }
   function dat(kind,sourceName,metadata,headers,rows) {
-    const lines=['# Multiwfn '+safe(sourceName),...metadata.map(value=>'# '+safe(value)),headers.join('\t')];
+    const lines=['# Source: '+safe(sourceName),...metadata.map(value=>'# '+safe(value)),headers.join('\t')];
     for (const row of rows) lines.push(row.map(safe).join('\t'));
     lines.push('');
     return save(kind,lines.join('\n'));
@@ -433,5 +433,41 @@ export function mountMultiwfnResults({doc,el,button,field,input,choices,help,fra
     }
     return result;
   }
-  return {panel,visual,dispose(){disposed=true;comparison.dispose();observer.disconnect();for (const controller of controllers) controller.abort();}};
+  let prepared=false;
+  function loadSample(){
+    const model=frame();
+    if (prepared || !sample || disposed || !frameMatches(model,sample.frame)) return;
+    if (sample.charge) {
+      chargeMethod.value=sample.id==='water'?'Mulliken':'未注明';
+      charges={...sample.charge,model};
+      drawCharges();
+      chargeTable.closest('details').open=true;
+    }
+    if (sample.topology) {
+      topology={...sample.topology,model};
+      drawCp();
+    }
+    if (sample.orders) {
+      orders={...sample.orders,model};
+      bondMethod.value='Mayer';
+      bondSet.replaceChildren(...orders.groups.map((group,i)=>Object.assign(el('option','',i+1+' · '+group.name),{value:String(i)})));
+      drawOrders();
+    }
+    if (sample.grid) {
+      const {method,a,b,fieldName}=sample.grid;
+      weakMethod.value=method;weakMethod.onchange();
+      weak={...sample.grid,model,...buildWeak(a,b,fieldName)};
+      weakCard.open=true;drawWeak();
+    }
+    const download=button('保存示例 ZIP',()=>void task(download,saveSample));
+    download.dataset.mwSave=sample.id;
+    const guide=el('p','swb-hint',sample.grid
+      ?'粗网格仅供练习。示例 ZIP 包含原始示例结构和两份网格，不含编辑。'
+      :'示例 ZIP 包含原始示例结构和结果，不含编辑。');
+    title.after(grid(download),guide);
+    prepared=true;
+    onSampleReady(model);
+    onDisplay();
+  }
+  return {panel,visual,loadSample,dispose(){disposed=true;comparison.dispose();observer.disconnect();for (const controller of controllers) controller.abort();}};
 }

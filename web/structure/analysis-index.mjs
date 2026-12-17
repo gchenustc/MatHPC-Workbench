@@ -13,7 +13,7 @@ const descriptions = {
   'atom-history':'按原子或分组绘制力、速度和电荷',
   rdf:'统计原子对距离和累计配位数',
   hbond:'显示氢键，统计轨迹占据率',
-  electronic:'导入 Multiwfn 电荷、键级和弱相互作用',
+  electronic:'导入电荷、键级和弱相互作用',
   density:'对齐密度网格，查看差分和积分',
   spectra:'计算电子结构、弹性、声子和成键，联动原子与周期键',
   environment:'识别局部环境，比较参考帧并定位候选变化帧。',

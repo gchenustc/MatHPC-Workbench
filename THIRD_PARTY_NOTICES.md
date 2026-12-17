@@ -1,5 +1,20 @@
 # 第三方组件
 
+<a name="example-data"></a>
+
+## 电子结构示例数据 / Electronic structure example data
+
+「Multiwfn 示例」的水分子和苯酚二聚体结果来自 Multiwfn 3.8 开发版（2024 年 11 月 13 日）对随附示例的计算。三氟化氯 CHG 和聚炔 PQR 取自该版示例。示例为离线演示保留了所需表格、日志片段和小网格。工作台自行实现读取、匹配和显示，未包含 Multiwfn 可执行程序、源代码或原始波函数。
+
+The water and phenol dimer examples contain selected results generated from example inputs with the 13 November 2024 development build of Multiwfn 3.8. The chlorine trifluoride CHG and polyyne PQR examples come from the accompanying examples. The offline data include selected tables, excerpts and small grids. Workbench implements the reader, atom matching and visualization independently. The distribution excludes the Multiwfn program, its source code and the original wavefunctions.
+
+[示例来源与引用要求 / Source and citation instructions](https://www.umsyar.com/multiwfn/download.html)
+
+1. Tian Lu and Feiwu Chen. “Multiwfn: A multifunctional wavefunction analyzer.” *Journal of Computational Chemistry* **33**, 580–592 (2012). [DOI 10.1002/jcc.22885](https://doi.org/10.1002/jcc.22885)
+2. Tian Lu. “A comprehensive electron wavefunction analysis toolbox for chemists, Multiwfn.” *The Journal of Chemical Physics* **161**, 082503 (2024). [DOI 10.1063/5.0216272](https://doi.org/10.1063/5.0216272)
+
+## 随附组件
+
 本页记录本源码包中的第三方组件。组件的原始声明和许可随各自文件分发。本项目自身的授权条款由项目维护者另行决定。
 
 | 组件 | 位置与许可 |

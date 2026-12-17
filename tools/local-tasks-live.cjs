@@ -19,7 +19,7 @@ module.exports=async({cdp,wait,click,assert,screenshot,ready,localTaskSelection}
     };
     const commands=[
         ['localTrajectoryStitch','.rs-stitch','structure'],['localVaspNeb','.rs-neb-builder','structure'],
-        ['localVaspThermal','.rs-thermal','results'],['localArtifactHandoff','.rs-artifact-handoff','inputs'],
+        ['localMultiwfn','.mw-examples','results'],['localVaspThermal','.rs-thermal','results'],['localArtifactHandoff','.rs-artifact-handoff','inputs'],
         ['localHandoffAudit','.rs-handoff-audit','inputs'],['localReactionFreeEnergy','.rs-reaction-energy','plots']
     ];
     await run(async ids=>{
@@ -111,7 +111,7 @@ module.exports=async({cdp,wait,click,assert,screenshot,ready,localTaskSelection}
                         },dialog);
                         assert(state[0] && state[1],task+' '+w+' '+JSON.stringify(state));
                         if(en)assert.doesNotMatch(state[2],/[\u4e00-\u9fff]/);
-                        assert.equal(state[3],{structure:4,results:3,inputs:7,plots:3}[task]);
+                        assert.equal(state[3],{structure:4,results:4,inputs:7,plots:3}[task]);
                         if(w===1360)await screenshot('v262-'+task+'-tools-'+suffix);
                         await key('Escape',27);
                         assert.equal(await run(s=>document.activeElement===document.querySelector(s),launch(task)),true);
@@ -250,5 +250,5 @@ module.exports=async({cdp,wait,click,assert,screenshot,ready,localTaskSelection}
         assert.equal(await cdp.eval('fixture.picks.at(-1)'),'files');
     }
     assert.deepEqual(cdp.errors,[]);
-    console.log('Local tasks: nine sizes, two languages, cards and listing, four categories, eight shortcuts, six specialized tools, keys, cancel, filter, close and TXT modes passed.');
+    console.log('Local tasks: nine sizes, two languages, cards and listing, four categories, eight shortcuts, seven specialized tools, keys, cancel, filter, close and TXT modes passed.');
 };

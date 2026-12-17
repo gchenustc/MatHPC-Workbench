@@ -175,7 +175,7 @@ test('actual solver and existing reader: tilted fractional trajectories preserve
         simulate(p,(_logs,read)=>{
             for(const [phase,f] of p.outputSchedule.dumpFiles.entries()){
                 const raw=read(f);
-                assert.match(raw,new RegExp('^ITEM: UNITS\\n'+target+'\\n'));
+                assert.match(raw,new RegExp('^ITEM: UNITS\\r?\\n'+target+'\\r?\\n'));
                 assert.match(raw,/ITEM: BOX BOUNDS xy xz yz pp pp pp/);
                 const result=parseLammps(raw,'lammps-dump');
                 for(const index of [0,1,3]){
@@ -203,7 +203,7 @@ test('actual solver: documented log names preserve first run and RDF detects ind
             assert.equal(thermo(read('log.lammps'))[0][0],0);
             assert.equal(thermo(read('log.continue.lammps'))[0][0],steps);
             for(const [i,output] of p.outputSchedule.rdf.files.entries()){
-                const rows=read(output).trimEnd().split('\n').filter(l=>!l.startsWith('#'));
+                const rows=read(output).trimEnd().split(/\r?\n/).filter(l=>!l.startsWith('#'));
                 const first=p.outputSchedule.rdf.firstCompleteSteps[i];
                 if(first<=(i+1)*steps)assert.match(rows[0],new RegExp('^'+first+' '+p.outputSchedule.rdf.bins+'$'));
                 else assert.equal(rows.length,0);

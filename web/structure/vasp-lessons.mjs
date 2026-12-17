@@ -3,10 +3,82 @@
 const bi=(zh,en)=>({zh,en});
 const card=(id,title,meaning,system,example,check,defaults,version,unit='',more=[])=>({
     id,title,meaning,system,example,check,defaults,version,unit,
-    sources:[id,...more].map(key=>key.startsWith('https://')?key:'https://vasp.at/wiki/'+key)
+    sources:[...(['KPOINTS_SHIFT','KPOINTS_WEIGHTED','SMALL_STRAIN'].includes(id)?[]:[id]),...more].map(key=>key.startsWith('https://')?key:'https://vasp.at/wiki/'+key)
 });
 const base=bi('VASP 5.4.4 和所列 6.x 目标','VASP 5.4.4 and the listed 6.x targets');
 export const vaspExtraLessons=[
+    card('LCALCPOL',bi('Berry 相极化 · 双结构','Berry-phase polarization · two structures'),
+        bi('写参考相和目标相两组 LCALCPOL 输入，不直接计算材料绝对极化。','Writes reference and target LCALCPOL inputs, not an absolute polarization.'),
+        bi('同晶格、同采样、同原子对应的三维绝缘体','Periodic 3D insulator with a shared lattice, sampling and site mapping'),
+        bi('在同一晶格内，从参考构型沿保持绝缘的路径移动到目标。端点差须按极化量子选支。','Within one lattice, follow an insulating path from reference to target. The endpoint difference needs a polarization-quantum branch choice.'),
+        bi('用 Gaussian（ISMEAR = 0），不手动覆盖占据。OUTCAR 的离子/电子偶极需沿绝缘路径跟踪；5.4.4 尤须核对位置跨周期时的分支跳跃。',
+            'Use Gaussian smearing (ISMEAR = 0) without manual occupations. Track ionic/electronic dipoles along a gapped path; in 5.4.4 check branch jumps when positions wrap across the cell.'),
+        bi('默认关闭；参考结构需明确粘贴并确认对应。','Off by default. Paste the reference and confirm the mapping.'),base,'',['Berry_phases_and_finite_electric_fields','ISMEAR','Known_issues#KnownIssue83']),
+    card('MDALGO',bi('Langevin NpT · 可变晶胞','Langevin NpT · variable cell'),
+        bi('MDALGO=3 加 ISIF=3，Langevin 离子与 Parrinello–Rahman 晶格；不得把 NpT 当 Nose NVT。','MDALGO=3 and ISIF=3 use Langevin ions and a Parrinello–Rahman cell, not Nosé NVT.'),
+        bi('无真空及固定站点的三维周期体相','3D periodic bulk, without artificial vacuum or fixed sites'),
+        bi('离子阻尼逐物种；试值晶格阻尼 1 ps⁻¹、虚质量 1000 amu，验证目标温压和空间尺度。','Set damping per species. Trial lattice values: 1 ps⁻¹ and 1000 amu; validate scale, temperature and pressure.'),
+        bi('确认 -Dtbdyn。PSTRESS 最终为 kbar（1 GPa = 10 kbar），采样体积、温压变化与平衡。','Confirm -Dtbdyn. PSTRESS is written in kbar (1 GPa = 10 kbar); monitor equilibration and volume/temperature/pressure.'),
+        bi('默认不切换现有 NVT。','Existing NVT is unchanged by default.'),base,'',['NpT_ensemble','LANGEVIN_GAMMA','LANGEVIN_GAMMA_L','PMASS','PSTRESS']),
+    card('SMALL_STRAIN',bi('零、负、正小应变输入','Zero, negative and positive small-strain inputs'),
+        bi('对晶胞和笛卡尔坐标施同一变形，固定分数坐标及 Γ 网格；只生成静态应力输入。','Applies one deformation to cell and Cartesian coordinates at fixed fractions and Γ mesh, producing static stress inputs only.'),
+        bi('参考三维晶胞的小应变线性检验','Small-strain linearity check for a reference 3D crystal'),
+        bi('可从 ±0.5% 与 ±0.25% 对照；工程剪切的两个非对角变形分量各为 γ/2。','Compare trial amplitudes ±0.5% and ±0.25%. The two off-diagonal engineering-shear terms are each γ/2.'),
+        bi('从 OUTCAR 读取同一应力分量，单位 kbar、正压缩。还需收敛测试和选用正确符号约定。','Read the same OUTCAR stress component in kbar, with positive compression. Converge the inputs and use a consistent stress sign convention.'),
+        bi('默认关闭，不拟合弹性常数或推断稳定性。','Off by default; no elastic fit or stability claim.'),base,'%', ['ISIF','PSTRESS','Phonons_from_finite_differences']),
+    card('NUPDOWN',bi('固定共线总自旋','Constrain collinear total spin'),
+        bi('固定上、下自旋电子数量的差，不是设置每个原子的最终磁矩。','Fixes the spin-up minus spin-down electron count, not the final site moments.'),
+        bi('需要初始共线磁序已知的 SCF 或 DOS','SCF or DOS with a known collinear initial order'),
+        bi('反向等值的初始磁矩总和为 0；固定 0 不等于非磁性或关闭约束。','Equal opposite starting moments sum to zero; constraining zero is neither nonmagnetic nor unconstrained.'),
+        bi('从原子电荷密度开始，核对 MAGMOM 总和、实际电子数及自旋分辨费米能。','Start from atomic densities. Check the MAGMOM sum, actual electron count and spin-resolved Fermi energies.'),
+        bi('默认不写。VASP 的 −1 或缺省表示自由弛豫。','Omitted by default. VASP’s −1 or absent tag allows spin relaxation.'),base,'μB',['MAGMOM','https://vasp.at/forum/viewtopic.php?t=18543']),
+    card('KPOINTS_WEIGHTED',bi('显式带正权倒格点','Explicit reciprocal points with positive weights'),
+        bi('导出正数点数和逐行倒格分数坐标与权重，不使用 Line-mode。','Writes a positive point count and reciprocal coordinates with one weight per row, not Line-mode.'),
+        bi('复用已核对同晶胞采样的代表点和重数','Reuse representative points and multiplicities from a verified mesh in the same cell'),
+        bi('格式例：0 0 0 1 和 0.5 0 0 3；不要从示例猜测材料的 k 点重数。','Syntax only: 0 0 0 1 and 0.5 0 0 3. Do not infer material-specific multiplicities from the example.'),
+        bi('核对最终 POSCAR 的倒格基、点及权重。首版不接收零权能带点、周期重复或四面体数据。','Verify points, weights and the final POSCAR reciprocal basis. This template rejects zero-weight bands, periodic duplicate points and tetrahedra.'),
+        bi('默认仍生成原规则网格。','Original regular mesh remains the default.'),base,'',['https://vasp.at/wiki/KPOINTS#Explicit_k-point_mesh']),
+    card('LNONCOLLINEAR',bi('非共线磁矩和 SOC','Noncollinear moments and SOC'),
+        bi('非共线使用三分量 MAGMOM；LSORBIT 把自旋与晶格耦合。都需要 vasp_ncl；此配方要求相容 PAW。','Noncollinear runs use three MAGMOM components. LSORBIT couples spin and the lattice. Both use vasp_ncl; this preset needs compatible PAW.'),
+        bi('固定结构、半局域参考的磁性体相','Magnetic solid at fixed geometry with a semilocal reference'),
+        bi('例如两亚晶格：0 0 2 与 0 0 −2 是格式试例。以源原子顺序输入，自动重排到 POSCAR。','For syntax try 0 0 2 and 0 0 −2 on two sublattices. Enter source atom order; export reorders to POSCAR.'),
+        bi('核对实际轴和对称性；SOC 可与单独的 ISYM=−1 对照。非共线不写 ISPIN，避免新版本组合错误。','Check axes and symmetry. Compare SOC with a separate ISYM=−1 run. No ISPIN is written in spinor mode.'),
+        bi('默认关闭。官方自 VASP 4.5 有此功能；本工具目标为 5.4.4 和所列 6.x。','Off by default. Available in VASP since 4.5; this tool targets 5.4.4 and the listed 6.x.'),base,'',['LSORBIT','SAXIS','MAGMOM']),
+    card('HFSCREEN',bi('HSE06 基态静态自洽','HSE06 ground-state static SCF'),
+        bi('PBE 半局域基底上加入 25% 短程精确交换；HFSCREEN=0.2 Å⁻¹。','Adds 25% short-range exact exchange to PBE; HFSCREEN=0.2 Å⁻¹.'),
+        bi('完整周期网格的固定结构基态 SCF','Fixed-geometry ground-state SCF on a regular mesh'),
+        bi('从相同结构的 PBE PAW 设置核对 ENCUT、k 密度和 Damped 的电子收敛，不直接套用普通 DFT 的空带设定。','Start with compatible PBE PAW on the same structure. Check cutoff, mesh and Damped convergence.'),
+        bi('不与 SOC、D3(BJ) 等叠加；5.4.4 该组合会误用色散参数。不是固定电荷的杂化能带。','Not combined with SOC or D3(BJ); the latter can silently use wrong parameters on 5.4.4. Not a fixed-charge hybrid band calculation.'),
+        bi('默认不发 HSE06 标签。','HSE06 tags are off by default.'),base,'Å⁻¹',['LHFCALC','AEXX','https://vasp.at/forum/viewtopic.php?p=25741']),
+    card('KPOINTS_SHIFT',bi('手动规则网格 · 额外偏移','Manual regular mesh · extra shift'),
+        bi('KPOINTS 第五行的 sᵢ 按 bᵢ/Nᵢ 附加平移；偶数 Monkhorst–Pack 的固有半步不是这个值。',
+            'KPOINTS line 5 adds sᵢ times bᵢ/Nᵢ. The intrinsic half-step of an even Monkhorst–Pack grid is separate.'),
+        bi('体相或含真空方向的周期层状晶胞','Bulk or a periodic slab cell with a vacuum direction'),
+        bi('试验 4 × 4 × 1 网格上的 0.25 0 0；第三轴真空或只分一格时保持 0。其他方向从 0 开始，与零偏移参考对照。',
+            'Try 0.25 0 0 on a 4 × 4 × 1 mesh. Keep the vacuum or one-point axis at 0 and compare with the zero-shift reference.'),
+        bi('核对是否保持倒格对称性、IBZKPT 和收敛；不改 ISYM。不与本工作台的非零偏移四面体、PARCHG 或 DFPT 组合。',
+            'Verify reciprocal symmetry, IBZKPT and convergence. ISYM is unchanged. The template does not combine nonzero shifts with tetrahedra, PARCHG or DFPT.'),
+        bi('默认不启用；原文件仍写 0 0 0。','Off by default; original file still reads 0 0 0.'),base,
+        bi('各轴网格步长的比例','Fraction of each mesh step'),
+        ['https://vasp.at/wiki/KPOINTS#Regular_k-point_mesh','https://vasp.at/wiki/KPOINTS#Symmetry_reduction_of_the_mesh']),
+    card('KSPACING',bi('原生间距 · 不生成 KPOINTS','Native spacing · no KPOINTS'),
+        bi('VASP 用 max(1, ceil(2π|bᵢ|/KSPACING)) 生成网格；bᵢ 不含 2π。已有 KPOINTS 时忽略 KSPACING 和 KGAMMA。',
+            'VASP uses max(1, ceil(2π|bᵢ|/KSPACING)), with bᵢ defined without 2π. KPOINTS in the run directory overrides both KSPACING and KGAMMA.'),
+        bi('已知三维周期体相（无真空），静态、固定晶胞原子优化或 DOS','Known periodic 3D bulk without vacuum; static, fixed-cell ionic relaxation or DOS'),
+        bi('试算体相先比较 0.23 与 0.18 Å⁻¹；较小值更密。不要作为体系无关的参考。',
+            'As a bulk trial compare 0.23 with 0.18 Å⁻¹; smaller makes the mesh denser. Neither is a universal reference.'),
+        bi('预览只估对称性约化前的等分数，不是 VASP 实际点。用干净目录、检查 IBZKPT/OUTCAR 和收敛。',
+            'Preview estimates full-grid subdivisions, not actual VASP points. Use a clean run directory and verify IBZKPT/OUTCAR and convergence.'),
+        bi('VASP 缺 KPOINTS 时的默认值为 0.5；工作台不默认切换到原生模式。','VASP defaults to 0.5 if KPOINTS is absent; Workbench does not select native mode by default.'),base,'Å⁻¹',['KGAMMA','KPOINTS']),
+    card('KGAMMA',bi('原生网格的 Γ 中心','Γ centering for native sampling'),
+        bi('勾选写 .TRUE.，包含 Γ 点；取消写 .FALSE.，采用 Monkhorst–Pack 型中心。偶数分割与 Γ 网格不同。',
+            'Checked writes .TRUE. and includes Γ; unchecked writes .FALSE. for Monkhorst–Pack centering. Even divisions differ from a Γ grid.'),
+        bi('已知三维体相的原生间距预设','Native-spacing preset on known 3D bulk'),
+        bi('试算可从 Γ 中心开始。在同一网格密度和同一结构上比较，而非把切中心当作增密。',
+            'Start from Γ-centered sampling for a trial. Compare at the same density and geometry; a different center does not refine the mesh.'),
+        bi('核对 IBZKPT；工作台原生预设中的四面体积分要求 Γ 中心。已有 KPOINTS 时此项不生效。',
+            'Check IBZKPT. This native preset requires Γ-centered sampling for tetrahedra. An existing KPOINTS overrides this setting.'),
+        bi('VASP 原生默认 .TRUE.；启用原生模式时工作台明确写入。','VASP native default is .TRUE.; Workbench writes the selected value explicitly in that mode.'),base,'',['KSPACING','ISMEAR']),
     card('ISYM',bi('ISYM · 选择电子计算的对称策略','ISYM · Choose a spatial-symmetry policy'),
         bi('−1 完全关闭对称操作；0 仍利用 k 与 −k 的对应关系。1、2、3 启用对称性，2 节省内存，3 从对称操作后的轨道构造密度。',
             '−1 disables symmetry completely; 0 retains the k ↔ −k reduction. 1, 2 and 3 use spatial symmetry. 2 saves memory; 3 forms density from symmetry-related orbitals.'),
@@ -261,7 +333,15 @@ export const vaspExtraLessons=[
 
 // Read only the generated one-tag-per-line INCAR, including validated Extra tags.
 // This is guidance, not a result parser or a list of files to add to the ZIP.
-export function vaspOutputGuide({incar,files,pot,dosGrid,response},tr){
+export function vaspOutputGuide({incar,files,pot,dosGrid,response,k,workflow},tr){
+    if(workflow?.folders)return {
+        exported:files.map(f=>f.name),
+        needs:[tr('为每个目录提供同一套许可 POTCAR。不是自动运行。','Use the same licensed POTCAR datasets in each folder. Nothing is run automatically.')],
+        outputs:workflow.folders.map(folder=>[folder+'/OUTCAR',workflow.kind==='berry'?
+            tr('离子/电子偶极；按极化量子对齐连续绝缘路径上的分支。','Ionic/electronic dipoles; align the polarization-quantum branch along a continuous insulating path.'):
+            tr('静态应力，kbar；同分量、同符号约定。','Static stress in kbar; compare the same component and sign convention.')]),
+        grid:'',sampling:tr('每组使用同一个显式 Γ 网格。不是结果解析。','Every run uses the same explicit Γ mesh. This is not output analysis.')
+    };
     const tags=Object.fromEntries(Array.from(incar.matchAll(/^(\w+)\s*=\s*(.+)$/gm),m=>[m[1],m[2].trim()]));
     const on=key=>/^(?:T|TRUE|\.T(?:RUE)?\.)$/i.test(tags[key]);
     const bands=tags.ICHARG==='11',fixed=tags.NSW==='0'&&!bands;
@@ -323,6 +403,11 @@ export function vaspOutputGuide({incar,files,pot,dosGrid,response},tr){
     if(response?.kind==='dfpt')outputs.push(['OUTCAR · LEPSILON',
         tr('宏观静态介电张量（含 DFT 局域场，无量纲）、逐原子 Born 有效电荷（e）及适用时的电子压电张量。这里不含离子松弛贡献，也不输出频率谱。',
             'Macroscopic static dielectric tensor (DFT local fields, dimensionless), site-resolved Born effective charges (e), and the electronic piezoelectric tensor where applicable. No ionic relaxation contribution or frequency spectrum.')]);
+    if(workflow?.kind==='npt')outputs.push(['OUTCAR / XDATCAR',tr('运行后核对目标温压、体积振幅与轨迹。','After running, verify target temperature/pressure, volume fluctuations and trajectory.')]);
+    const sampling=k?.mode==='native'?tr(
+        'KPOINTS 有意省略，并非缺失。目录已有 KPOINTS 时会覆盖该设置；运行后核对实际 IBZKPT / OUTCAR。',
+        'KPOINTS is intentionally omitted, not missing. A KPOINTS already in the run directory overrides this setup. Verify the actual IBZKPT / OUTCAR after running.'):'';
+    if(sampling)outputs.push(['IBZKPT / OUTCAR',tr('确认实际网格、对称性约化及 VASP 使用的 k 点。','Check the actual mesh, symmetry reduction and k points used by VASP.')]);
     let grid='';
     if(dosGrid){
         const {source,nedos,emin,emax,step,reversed}=dosGrid;
@@ -333,5 +418,5 @@ export function vaspOutputGuide({incar,files,pot,dosGrid,response},tr){
             tr('估算 ΔE ≈ ','Nominal ΔE ≈ ')+Number(step.toPrecision(6))+' eV';
         grid=origin+bounds+' · NEDOS = '+nedos+' · '+delta;
     }
-    return {exported:files.map(f=>f.name),needs,outputs,grid};
+    return {exported:files.map(f=>f.name),needs,outputs,grid,sampling};
 }

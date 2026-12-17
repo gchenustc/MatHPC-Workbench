@@ -118,6 +118,7 @@
             '<button id="homeFeatureFavorites" type="button" title="查看功能收藏，不会打开文件。">'+glyph('star')+'<span>功能收藏</span></button>'+
             '<button id="homeFeatureCompare" type="button" title="在功能页对照用途、使用条件与入口，不会打开文件。">'+glyph('compare')+'<span>功能并排对照</span></button>'+
             '<button id="homeFeatureViews" type="button" title="在功能页保存或应用筛选组合，不保存搜索词。">'+glyph('sliders')+'<span>筛选视图</span></button>'+
+            '<button id="homeInputWorkflows" type="button" title="查看新输入工作流、适用条件和真实入口，不读取文件。">'+glyph('fileCode')+'<span>输入生成进阶功能</span></button>'+
             '<button id="add" type="button" class="primary" aria-label="添加服务器" title="添加服务器">'+glyph('plus')+'<span>添加服务器</span></button>'+
             '</div></header>'+
             '<section class="rdt-welcome '+(ready?'returning':'first-use')+'">'+
@@ -131,7 +132,7 @@
                 '<button type="button" class="plain small" data-start="features">'+glyph('layers')+'全部功能</button>'+
                 '<button type="button" class="plain small" data-start="settings">'+glyph('server')+'管理服务器</button></div><div class="rdt-launch-grid">'+
                 tile('structure-hub','files','cube','结构与轨迹','新建晶胞、打开轨迹或生成 NEB 初始路径。','结构工具')+
-                tile('results-hub','folder','pulse','计算结果','核对计算输出、对比算例或计算热修正。','结果工具',
+                tile('results-hub','folder','pulse','计算结果','核对输出、对比算例、热修正与示例。','结果工具',
                     '打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。')+
                 tile('inputs-hub','input','folderOpen','输入与配套文件','生成 CP2K、VASP 或 LAMMPS 输入，比较快照或检查配套文件。','输入工具',
                     '从结构生成 CP2K、VASP 或 LAMMPS 输入，固定快照后比较 A → B 及差异行上下文。')+
@@ -165,6 +166,7 @@
         document.getElementById('homeFeatureFavorites').onclick=()=>openFeatureCatalog('favorites');
         document.getElementById('homeFeatureCompare').onclick=()=>openFeatureCatalog('catalog-compare');
         document.getElementById('homeFeatureViews').onclick=()=>openFeatureCatalog('catalog-views');
+        document.getElementById('homeInputWorkflows').onclick=()=>openFeatureCatalog('input-workflows');
         languageLabel();
         for(const btn of document.querySelectorAll('[data-start]')) btn.onclick=()=>start(btn.dataset.start);
         if(ready) document.getElementById('resumeFiles').onclick=()=>active.navigate('files');

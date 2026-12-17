@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {calculationInputFeatures,searchFeatures} from '../web/interface/feature-catalog.mjs';
+import {calculationInputFeatures,searchFeatures,featureEntryId} from '../web/interface/feature-catalog.mjs';
 import {catalogPanel} from '../web/structure/workbench-entry-guidance.mjs';
 
 // Search terms resolve existing structure actions, never independent commands.
@@ -28,7 +28,9 @@ for(const [engine,control,queries] of [
     assert.match(row.pickerHint[1],/Choose a structure or trajectory/);
     assert.match(row.steps[0],/快照/);assert.match(row.steps[1],/snapshot/);
     for(const query of queries.flat()){
-        assert.deepEqual(searchFeatures(engine+' '+query,'runs').flatMap(group=>group.items),[row],query);
+        const matches=searchFeatures(engine+' '+query,'runs').flatMap(group=>group.items);
+        assert.deepEqual(matches.filter(item=>!item.capability),[row],query);
+        assert.ok(matches.every(item=>featureEntryId(item)===row.id),query);
         const keywords=row.aliases.toLowerCase();
         for(const word of query.toLowerCase().split(' '))assert.ok(keywords.includes(word),query);
     }

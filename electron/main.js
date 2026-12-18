@@ -756,7 +756,13 @@ if (!app.requestSingleInstanceLock()) {
         }});
     require('./runtime-evidence').registerRuntimeEvidence({ipcMain,isAppFrame,app,shell,
         appDir:APP_DIR,root:ROOT,health:()=>backendHealth(true)});
-    require('./update-release').registerReleaseUpdates({ipcMain, app, shell, isAppFrame, updater});
+    require('./update-release').registerReleaseUpdates({ipcMain,app,shell,isAppFrame,updater,
+        pickPackage:(ev,{name,mode})=>{
+            if(!isAppFrame(ev)||!mainWindow||mainWindow.isDestroyed())return null;
+            return dialog.showOpenDialog(mainWindow,{title:uiLanguage==='en'?'Select official package: '+name:'选择官方更新包：'+name,
+                properties:['openFile'],filters:[mode==='installed'?{name:'Setup',extensions:['exe']}:{name:'ZIP',extensions:['zip']}]});
+        }});
+    require('./runtime-evidence').registerProgramIdentity({ipcMain,isAppFrame,app,appDir:APP_DIR,root:ROOT,installation:updater.installation});
     require('./cod-client.js').registerCodIpc(ipcMain,ev=>isAppFrame(ev)||!!structureContext(ev));
     ipcMain.handle('rdt-cp2k-check-wsl',async (ev,payload)=>{
         if (!isAppFrame(ev) && !structureContext(ev)) return {cancelled:true};

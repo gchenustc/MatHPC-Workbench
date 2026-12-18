@@ -231,6 +231,7 @@ function ClearBaseline($baseline){
 
 $attempted=$false
 $complete=$false
+$phase='validate'
 $baseline=$null
 $lock=$null
 $hive=$null
@@ -260,8 +261,10 @@ try{
     $items=Inventory $listing $plan.version
     $listHash=HashFile $listing
     Require ([IO.File]::ReadAllText($receipt) -ceq $listHash) 'inventory changed'
+    $phase='shutdown'
     WaitForExit ([int]$plan.pid)
     WaitForExit ([int]$plan.backendPid)
+    $phase='install'
     CheckIdentity $plan.currentVersion
     CheckTargets $items
     $baseline=SaveBaseline $items
@@ -290,6 +293,10 @@ try{
     exit 0
 }catch{
     if($Prepare){exit 24}
+    if($phase -eq 'shutdown'){
+        NotifyUser '程序未能及时退出，未替换程序文件。请完全退出后重试。' 'Shutdown timed out. Nothing was installed; fully quit before trying again.'
+        exit 27
+    }
     if($complete){
         NotifyUser '升级已完成，请从原快捷方式重新启动。' 'The update is installed. Restart using your usual shortcut.'
         exit 26

@@ -6,21 +6,36 @@ const releases='/gchenustc/MatHPC-Workbench/releases/';
 const latest=origin+releases+'latest';
 const prefix=releases+'tag/';
 
+const noHeaderBackoff=60000;
+const header=(headers,key)=>{
+    const value=headers?.get?.(key);
+    return typeof value==='string'?value.trim():'';
+};
+function retryAfterDelay(after,reference){
+    if(/^\d+$/.test(after))return Number(after)*1000;
+    if(/^[A-Z][a-z]{2}, \d\d [A-Z][a-z]{2} \d{4} \d\d:\d\d:\d\d GMT$/.test(after))
+        return Date.parse(after)-reference;
+    return NaN;
+}
+function isRateLimited(status,headers){
+    if(status===429)return true;
+    if(status!==403)return false;
+    const now=Date.now(),delay=retryAfterDelay(header(headers,'retry-after'),now);
+    // A reset header by itself occurs even on ordinary forbidden responses.
+    return header(headers,'x-ratelimit-remaining')==='0'||
+        Number.isSafeInteger(delay)&&Math.abs(now+delay)<=8640000000000000;
+}
 function retryDeadline(headers,now){
-    const get=key=>headers?.get?.(key)?.trim()||'';
-    const after=get('retry-after'),reset=get('x-ratelimit-reset'),remaining=get('x-ratelimit-remaining');
-    // GitHub gives relative seconds, or a UTC epoch for the primary window.
-    // An HTTP-date also works for Retry-After. Compensate for large clock skew.
-    const date=Date.parse(get('date'));
+    const after=header(headers,'retry-after'),reset=header(headers,'x-ratelimit-reset'),
+        remaining=header(headers,'x-ratelimit-remaining');
+    // GitHub gives relative seconds, a UTC epoch, or an HTTP-date.
+    const date=Date.parse(header(headers,'date'));
     const reference=Number.isFinite(date)&&Math.abs(date-now)>60000?date:now;
-    const delays=[];
-    if(/^\d+$/.test(after))delays.push(Number(after)*1000);
-    else if(/^[A-Z][a-z]{2}, \d\d [A-Z][a-z]{2} \d{4} \d\d:\d\d:\d\d GMT$/.test(after))
-        delays.push(Date.parse(after)-reference);
+    const delays=[retryAfterDelay(after,reference)];
     // With a remaining allowance the primary reset time is not a secondary ban.
     if((remaining==='0'||!remaining)&&/^\d+$/.test(reset))delays.push(Number(reset)*1000-reference);
     const valid=delays.filter(ms=>Number.isSafeInteger(ms)&&ms>0&&now+ms<=8640000000000000);
-    return now+(valid.length?Math.max(...valid):60000);
+    return now+(valid.length?Math.max(...valid):noHeaderBackoff);
 }
 
 function releaseTag(location) {
@@ -35,10 +50,11 @@ function releaseTag(location) {
     return tag;
 }
 
-// Called only on GitHub REST 403/429. Cache the public result until retryAt
-// (epoch ms), including when the tag was found. There is no background retry.
-async function limitedRelease(current,request,headers,parseRelease,now=Date.now()){
-    const retryAt=retryDeadline(headers,now);
+// Called only on an HTTP response with rate-limit evidence. Cache the public
+// result until retryAt, including when the tag was found. No background retry.
+async function limitedRelease(current,request,headers,parseRelease,now){
+    const clock=()=>now??Date.now();
+    const retryAt=retryDeadline(headers,clock());
     const limited={status:'limited',source:'rate-limit',retryAt};
     try{
         const response=await request(latest,{
@@ -48,8 +64,8 @@ async function limitedRelease(current,request,headers,parseRelease,now=Date.now(
         });
         try{
             if(response.redirected||response.url&&response.url!==latest)return limited;
-            if(response.status===403||response.status===429){
-                limited.retryAt=Math.max(retryAt,retryDeadline(response.headers,now));
+            if(isRateLimited(response.status,response.headers)){
+                limited.retryAt=Math.max(retryAt,retryDeadline(response.headers,clock()));
                 return limited;
             }
             if(![301,302,303,307,308].includes(response.status))return limited;
@@ -68,4 +84,4 @@ async function limitedRelease(current,request,headers,parseRelease,now=Date.now(
     }catch{return limited;}
 }
 
-module.exports={limitedRelease};
+module.exports={limitedRelease,isRateLimited,retryDeadline,noHeaderBackoff};

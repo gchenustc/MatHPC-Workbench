@@ -224,3 +224,11 @@
     .vout .vout-aside { position:sticky; top:8px; }
   }
 }
+
+/* WB-11 local evidence panels: do not force the parent analysis pane wide. */
+.vasp-wb11-audit{min-width:0}
+.vasp-wb11-audit > summary{cursor:pointer;font-weight:600}
+.vasp-wb11-inputs{display:grid;gap:.55rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));margin:.55rem 0}
+.vasp-wb11-inputs input[type="file"]{width:100%;min-width:0;max-width:100%;font:inherit}
+.vasp-wb11-result{min-width:0;overflow-wrap:anywhere}
+.vasp-wb11-result ul{padding-inline-start:1.4rem}

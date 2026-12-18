@@ -62,13 +62,70 @@ function escapeDetails(details,target) {
 
 // Keep source excerpts separate from coordinate links. An older asynchronous
 // reply must not survive a frame change, a refresh or removal of its source.
-export function velocityEvidence(doc) {
+export function velocityEvidence(doc,lookup) {
   const node=tag=>doc.createElement(tag);
   const root=node('section'), info=node('p'), details=node('details'), heading=node('summary'), raw=node('pre');
+  const evidence=node('details'), evidenceTitle=node('summary'), ledger=node('dl'), energyDetails=node('details'),
+    energyTitle=node('summary'), energyRaw=node('pre');
+  const tr=(zh,en)=>(doc.defaultView.rdtLocale?.language || doc.documentElement.lang || '').startsWith('en') ? en : zh;
+  evidence.dataset.cp2kVelocityPair='';
+  ledger.className='cp2k-velocity-pair';
+  energyRaw.className='vout-raw';energyRaw.dataset.rdtVerbatim='';
+  evidence.append(evidenceTitle,ledger,energyDetails);energyDetails.append(energyTitle,energyRaw);
+  let energyTicket=0;
+  energyDetails.addEventListener('toggle',async()=>{
+    const id=++energyTicket, ref=active?.row.velocityPair?.ener?.ref, src=lookup?.(ref?.source);
+    energyRaw.textContent='';
+    if (!energyDetails.open || !ref || !src) return;
+    try {
+      const excerpt=await readLogExcerpt(src,ref);
+      if (id===energyTicket) energyRaw.textContent=excerpt;
+    } catch(error) {if (id===energyTicket) energyRaw.textContent=error.message;}
+  });
+  const set=(node,zh,en)=>{node.translate=false;node.textContent=tr(zh,en);};
+  function renderPair(){
+    const row=active?.row, pair=row?.velocityPair, ener=pair?.ener;
+    set(evidenceTitle,'逐帧配对依据','Frame pairing evidence');
+    set(energyTitle,'查看 .ener 原始行','Show original .ener row');
+    energyDetails.hidden=!ener?.ref || !lookup?.(ener.ref.source);
+    evidence.hidden=!row;
+    ledger.replaceChildren();
+    if (!row) return;
+    function append(zh,en,value){
+      const dt=node('dt'),dd=node('dd');set(dt,zh,en);dd.dataset.rdtVerbatim='';
+      dd.textContent=value ?? '—';ledger.append(dt,dd);
+    }
+    const unit=(token,label)=>token==null ? '—' : token+' '+label;
+    const status={log:['时间与势能证据相容（日志）','Consistent evidence (main log)'],
+      ener:['时间与势能证据相容（.ener）','Consistent evidence (.ener)'],
+      noStep:['段内没有对应步','No corresponding step in this segment'],
+      missingTime:['缺少实读时间','Reported time missing'], time:['实读时间不一致','Reported times disagree'],
+      energy:['标题 E 与势能不一致','Title E and potential energy disagree'],
+      ambiguous:['同段有重复候选','Duplicate candidates in this segment'],
+      unit:['速度量纲未确认或冲突','Velocity unit is unconfirmed or conflicts'],
+      atoms:['原子数不一致','Atom counts disagree'],segment:['尚未唯一确定单一运行段','Select a single unambiguous run segment'],
+      unknown:['证据不足','Insufficient evidence']};
+    const reason=status[row.velocityMatch ?? 'unknown'] ?? status.unknown;
+    append('状态','Status',tr(...reason));
+    append('段 / 步','Segment / step',(pair?.segment ?? row.segment ?? '—')+' / '+row.step);
+    append('速度 XYZ 原始时间与 E','Velocity XYZ raw time and E',
+      unit(row.velocityPrint?.time ?? rawTime(row),'fs')+' / '+unit(row.velocityPrint?.potential ?? row.velocityEnergy,'Ha'));
+    if (ener) append('.ener 时间与 Pot.（不比较 Kin. 或 Cons. Qty.）','.ener time and Pot. (not Kin. or Cons. Qty.)',
+      [ener.source,ener.line && '#'+ener.line,unit(ener.time,'fs'),unit(ener.potential,'Ha')].filter(Boolean).join(' · '));
+    if (pair?.log) append('日志时间与势能','Log time and potential energy',
+      [pair.log.source,pair.log.line && '#'+pair.log.line,unit(pair.log.time,'fs'),unit(pair.log.potential,'Ha')].filter(Boolean).join(' · '));
+    if (pair?.rule==='native-rounded') append('确认格式','Confirmed format',tr(
+      'CP2K 9.1：时间小数 3/6 位，势能 10/9 位，核对舍入区间。','CP2K 9.1: 3/6 time decimals and 10/9 energy decimals; compares rounding intervals.'));
+    else if (pair?.rule==='native-unconfirmed') append('来源限制','Provenance limit',tr(
+      '未确认 9.1 原始输出，不凭打印数值确认配对。','Not confirmed as original 9.1 output; printed values alone do not establish a pair.'));
+    else append('来源限制','Provenance limit',tr(
+      '未确认固定打印格式；不使用 9.1 舍入窗口。','Fixed print format not confirmed; the 9.1 rounding window is not used.'));
+  }
+  doc.defaultView.addEventListener('rdt-language-change',renderPair);
   root.className='output-check-panel cp2k-velocity-evidence';
   root.hidden=true;info.className='output-check-note';details.className='rs-raw-record';
   heading.textContent='核对速度原帧';raw.className='vout-raw';raw.dataset.rdtVerbatim='';
-  details.append(heading,raw);root.append(info,details);
+  details.append(heading,raw);root.append(info,details,evidence);
   let active,revision=0,returnTo;
   escapeDetails(details,()=>returnTo?.isConnected ? returnTo : heading);
   function reveal(trigger) {
@@ -90,11 +147,12 @@ export function velocityEvidence(doc) {
   function update(row,source) {
     const ref=row?.refs?.velocity;
     if (!ref || !source || source.data.kind!==velocityKind) {
-      active=returnTo=undefined;root.hidden=true;revision++;raw.textContent=info.textContent='';return;
+      active=returnTo=undefined;root.hidden=true;revision++;energyTicket++;energyDetails.open=false;energyRaw.textContent='';raw.textContent=info.textContent='';renderPair();return;
     }
     if (active?.row===row && active.source===source && active.version===source.version) return;
     returnTo=undefined;
     active={source,ref,row,version:source.version};root.hidden=false;
+    energyTicket++;energyDetails.open=false;energyRaw.textContent='';renderPair();
     const unit=row.velocityUnit;
     info.textContent=[source.name,'原文行 '+ref.line,'字节偏移 '+ref.start,'步 '+row.step,
       Number.isFinite(rawTime(row)) && rawTime(row)+' fs',
@@ -104,7 +162,7 @@ export function velocityEvidence(doc) {
       ref.end-ref.start>65536 && '仅显示前 64 KiB'].filter(Boolean).join(' · ');
     void show();
   }
-  return {root,update,reveal};
+  return {root,update,reveal,dispose:()=>{doc.defaultView.removeEventListener('rdt-language-change',renderPair);revision++;energyTicket++;}};
 }
 
 const cadenceReasons={

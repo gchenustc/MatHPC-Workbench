@@ -87,6 +87,8 @@
             ['#localNewStructure,#homeNewStructure','cube','新建结构','New structure','从空白晶胞或模板开始','Start with a unit cell or template','晶体 晶胞 crystal create structure'],
             ['#localOpenStructureFiles','fileAdd','打开结构','Open structure','选择结构文件或轨迹','Choose a structure or trajectory','POSCAR CIF XYZ trajectory 打开轨迹'],
             ['#localOpenOutput','pulse','打开输出','Open output','打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。','Open VASP, CP2K or LAMMPS outputs to review results and locate source lines.','VASP CP2K LAMMPS 日志'],
+            ['#localWb11ResultAudit','shield','从输入核对结果','Check results against input','选择运行清单和本地结果，核对格式和范围。','Choose a run receipt and local results to verify file formats and scope.','运行清单 receipt manifest'],
+            ['#localWb11CaseBatch','compare','跨目录批量对照结果','Compare output across directories','选择本地目录，核对能量、力和耗时等报告量。','Choose local folders to compare reported energy, force and wall time.','多目录 batch comparison'],
             ['#localCompareCases','compare','选择目录汇总算例','Compare cases in a folder','选择包含多个算例的目录','Choose a folder of cases','多算例汇总 compare cases'],
             ['#localEditInput','fileAdd','编辑 CP2K 输入','Edit CP2K input','选择本地输入文件','Choose an input file','INP INC RESTART'],
             ['#localImportTable','chart','导入数据表','Import data table','选择数值表绘图','Plot a numeric table','DAT CSV TSV TXT'],

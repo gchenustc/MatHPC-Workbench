@@ -4,6 +4,50 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
+## 2.8.1 · 2026-12-18
+
+### English
+
+#### New features
+
+1. Navigation and Windows updates
+   - Start from six task tabs in **Overview → Workbench tools**, or choose **All features** for the full 128-entry catalog. **Features** offers categories and subgroups, including grouping calculation inputs by task or engine. The common builders and [30-tool advanced input reference](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.8.1/docs/user-guide.en.md#input-tools-280) remain separate, and Local and Ctrl+K remain available.
+   - In **About**, review local program identity and copy a summary without local paths. When official package details are sufficient, **Download and verify automatically** checks the package before continuing the update. **Select and verify a local package…** also checks a matching official package already downloaded; locating or choosing a file does not mark it as verified.
+2. Calculation workflows and result checks
+   - Save a separate input run receipt, review actual output against it, compare compatible results across directories and preview recipe migration field by field. A receipt does not by itself prove which input produced an output.
+   - Review CP2K velocity pairing and grouped LDOS; inspect VASP noncollinear projection evidence and matched zero/negative/positive strain outputs; check logged LAMMPS NVT-to-NVE transitions and heat-flux sampling. These checks do not establish general convergence, a complete elastic tensor or thermal conductivity.
+   - Follow five Multiwfn offline example checks. In Plot studio and the main LAMMPS DAT export, optionally save a separate provenance JSON. The option is off by default and does not change ordinary export bytes or the existing example ZIPs.
+
+#### Fixes
+
+1. Navigation and update recovery
+   - Keep keyboard focus on a visible entry when returning from a tool, restore the active Overview category, and wrap the task controls on narrow windows. An unavailable local picker or delayed import no longer masquerades as a completed action.
+   - Separate release notes from package availability, and distinguish update checks, download failures, verification failures and update handoff failures. If Workbench finds only a tag or cannot retrieve package details, open the official release page: select the Windows x64 Setup EXE for an installed copy or the Windows x64 ZIP for a portable copy, with the matching `.sha256`. For [portable migration from 2.6.2](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.8.1/docs/user-guide.en.md#portable-262-to-281), verify the ZIP and use a new, empty folder; use Setup for the installed edition.
+2. Input and output validation
+   - Reject an invalid CP2K LDOS selection as a whole rather than exporting a partial or stale group. Respect the frame, step, time and units where those values are required for pairing.
+   - Leave unreported values unknown; avoid treating incomplete VASP projections as ordinary spin channels or inferring a LAMMPS transition from ambiguous output. For energy drift, use only the verified NVE production segment.
+
+### 简体中文
+
+#### 新增功能
+
+1. 功能导航与 Windows 更新
+   - 从「概览 → 工作台工具」的六个任务标签开始，或点「全部功能」打开 128 项完整目录。「功能」页支持主、子分类，计算输入可按任务或引擎分组。普通生成器与 [30 项进阶输入工具速查](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.8.1/docs/使用手册.md#input-tools-280)分开，「本地」和 Ctrl+K 入口保留。
+   - 在「关于」核对本机程序身份，并复制不含本机路径的摘要。取得足够的官方附件信息后，可用「下载并自动核验」，通过才继续更新。「选择本地包并核验…」也会核对已下载且匹配的官方包；找到或选择文件不等于已通过校验。
+2. 计算流程与结果核对
+   - 单独保存输入运行清单，按清单审阅实际输出、跨目录对照相容量，并逐字段预览参数配方迁移。清单本身不能证明输出由哪套输入生成。
+   - 核对 CP2K 速度配对与分组 LDOS，查看 VASP 非共线投影证据及零、负、正匹配应变输出，检查 LAMMPS 日志中的 NVT 到 NVE 切换和热流采样。上述检查不证明普遍收敛，不给出完整弹性张量或确定热导率。
+   - 为五个 Multiwfn 离线示例提供读数核对。在绘图工作室和 LAMMPS 分析主 DAT 导出中可选另存来源 JSON，默认关闭，不改普通导出的字节或原示例 ZIP。
+
+#### 问题修复
+
+1. 导航与更新恢复
+   - 工具返回时将键盘焦点放回可见入口，保留概览当前任务分类，窄窗口下任务控件可换行。缺少本地选文件能力或导入尚未返回时，不把动作当成已完成。
+   - 分别提示更新说明和程序包的获取状态，区分检查更新、下载失败、校验失败及更新移交失败。如果只找到标签或未取得附件信息，请查看官方发布页：安装版选 Windows x64 Setup EXE，便携版选 Windows x64 ZIP，并取得对应的同名 `.sha256`。[从 2.6.2 便携版迁移](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.8.1/docs/使用手册.md#portable-262-to-281)须核对 ZIP 并在新的空目录中解压；安装版使用 Setup。
+2. 输入与输出校验
+   - CP2K LDOS 选区含无效项时整组拒绝，不再导出部分或过期分组；配对需要帧、步、时间和单位时按实际证据核对。
+   - 未报告的值保持未知，不把不完整的 VASP 投影当成普通自旋通道，也不从含糊的 LAMMPS 输出推断分段切换。能量漂移只使用已核对的 NVE 生产段。
+
 ## 2.8.0 · 2026-12-17
 
 ### English

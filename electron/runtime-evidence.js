@@ -95,6 +95,36 @@ async function readRuntimeEvidence({app,shell,appDir,root,exe=process.execPath,p
     };
 }
 
+async function readProgramIdentity({app,appDir,root,installation,exe=process.execPath}) {
+    const parent=path.dirname(exe);
+    if(!app.isPackaged||path.resolve(appDir)!==path.join(parent,'resources','app')||
+        path.resolve(root)!==path.join(appDir,'runtime'))return {mode:'unknown',marker:'unknown'};
+    const executable=typeof exe==='string'&&exe.length<2048&&/^[a-z]:[\\/]/i.test(exe)&&
+        !/[\x00-\x1f\x7f\p{Bidi_Control}]/u.test(exe)?exe:'';
+    const receipt={version:version(app.getVersion()),mode:'unknown',executable,marker:'unknown'};
+    const edition=installation?await installation().catch(()=>null):null;
+    if(!['portable','installed'].includes(edition?.mode)||typeof edition.root!=='string'||path.relative(edition.root,parent)!=='')return receipt;
+    receipt.mode=edition.mode;
+    const markers=[['local','LOCAL-SOURCE-COMMIT.txt'],['release','RELEASE-COMMIT.txt']].filter(([,name])=>{
+        try{fs.lstatSync(path.join(parent,name));return true;}
+        catch(error){return error.code!=='ENOENT';}
+    });
+    if(markers.length>1)return {...receipt,marker:'ambiguous'};
+    if(markers.length===0)return {...receipt,marker:'missing'};
+    const [kind,name]=markers[0],id=commit(parent,name);
+    return id?{...receipt,marker:kind,commit:id}:{...receipt,marker:'invalid'};
+}
+
+function registerProgramIdentity({ipcMain,isAppFrame,...deps}) {
+    // Pin program identity at startup. Local stamps are not signatures.
+    const startupIdentity=readProgramIdentity(deps).catch(()=>null);
+    ipcMain.handle('rdt-program-identity',async(event,...args)=>{
+        if(args.length||!isAppFrame(event))return null;
+        const result=await startupIdentity;
+        return isAppFrame(event)?result:null;
+    });
+}
+
 function registerRuntimeEvidence({ipcMain,isAppFrame,...deps}) {
     // Snapshot only the main-process code at startup. User-triggered checks
     // compare this immutable digest with current files, even for same-version edits.
@@ -108,4 +138,4 @@ function registerRuntimeEvidence({ipcMain,isAppFrame,...deps}) {
     });
 }
 
-module.exports={readRuntimeEvidence,registerRuntimeEvidence};
+module.exports={readRuntimeEvidence,readProgramIdentity,registerRuntimeEvidence,registerProgramIdentity};

@@ -12,15 +12,16 @@ function mockRelease() {
         onReleaseProgress: listener => { state.progress=listener; },
         async checkRelease() {
             state.calls.push('check');
-            const result={status:'available',tag:state.tag,total:state.total,mode:state.mode};
-            if ('notes' in state) result.notes=state.notes;
+            const result=state.response?{...state.response}:{status:'available',tag:state.tag,total:state.total,mode:state.mode};
+            if (!state.response&&'notes' in state) result.notes=state.notes;
+            if (!state.response&&'notesStatus' in state) result.notesStatus=state.notesStatus;
             if (!state.hold) return result;
             state.hold=false;
             return new Promise(resolve=>{
                 state.reply=()=>{ delete state.reply; resolve(result); };
             });
         },
-        async openRelease(tag) { state.calls.push('open:'+tag); return true; },
+        async openRelease(...args) { state.calls.push(['open',...args]); return true; },
         async applyRelease(...args) {
             // Edition, source and target directory must not be supplied by the renderer.
             state.attempts++;
@@ -76,7 +77,7 @@ module.exports = async function about({cdp,f,wait,nav,assert}) {
         assert.ok((await status()).includes(tag));
         assert.equal(await shown('releaseOpen'),true);
         if(await shown('releaseApply')) {
-            assert.equal(await text('releaseApply'),english?'Download and install':'下载并安装');
+            assert.equal(await text('releaseApply'),english?'Download and verify automatically':'下载并自动核验');
             assert.ok(await cdp.eval('document.getElementById("releaseNotes").getBoundingClientRect().bottom<='+
                 'document.getElementById("releaseApply").getBoundingClientRect().top+1'),'notes precede the action');
         }
@@ -116,6 +117,7 @@ module.exports = async function about({cdp,f,wait,nav,assert}) {
     assert.equal(await cdp.eval('document.getElementById("releaseAuto").checked'),false);
     for (const id of ['releaseReview','releaseApply','releaseCancel','releaseProgress']) assert.equal(await shown(id),false);
     await noManualUpgrade();
+    assert.equal(await text('releaseOpen'),'查看官方发布列表');
     assert.deepEqual(await calls(),[],'visiting About does not initiate a request');
     await press('releaseCheck');
     await available();
@@ -243,21 +245,21 @@ module.exports = async function about({cdp,f,wait,nav,assert}) {
 
     // Neither an empty release body nor an older bridge lacking notes can
     // borrow text from a previously displayed release.
-    await cdp.eval('Object.assign(fixture.release,{total:4194304,tag:"v91.2.5",notes:""})');
+    await cdp.eval('Object.assign(fixture.release,{total:4194304,tag:"v91.2.5",notes:"",notesStatus:"empty"})');
     await press('releaseCheck');
     await available();
     await review('v91.2.5');
-    assert.match(await text('releaseNotes'),/未获取到更新说明.*官方发布页/);
+    assert.equal(await text('releaseNotes'),'该版本未提供更新说明正文。可查看发布页。');
     assert.doesNotMatch(await text('releaseNotes'),/Science QA/);
     await cdp.eval('window.rdtLocale.setLanguage("en")');
     await wait('English release notes','document.getElementById("releaseNotesTitle").innerText.includes("Release notes")');
     await review('v91.2.5',true);
-    assert.match(await text('releaseNotes'),/Release notes are unavailable.*official release page/);
-    await cdp.eval('delete fixture.release.notes; fixture.release.tag="v91.2.6"');
+    assert.equal(await text('releaseNotes'),'This release has no notes. You can still view its release page.');
+    await cdp.eval('delete fixture.release.notes; delete fixture.release.notesStatus; fixture.release.tag="v91.2.6"');
     await press('releaseCheck');
     await available();
     await review('v91.2.6',true);
-    assert.match(await text('releaseNotes'),/Release notes are unavailable/);
+    assert.equal(await text('releaseNotes'),'Workbench could not retrieve the release notes. You can read them on the release page.');
     await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
     await wait('Chinese review restored','document.getElementById("releaseNotesTitle").innerText.includes("更新内容")');
     assert.deepEqual(await calls(),['check','check','check'],'reading a release never requests an update or opens a URL');
@@ -267,7 +269,8 @@ module.exports = async function about({cdp,f,wait,nav,assert}) {
     await cdp.eval('Object.assign(fixture.release,{hold:true,tag:"v91.2.7",notes:"obsolete-A"})');
     await press('releaseCheck');
     await wait('metadata A held','!!fixture.release.reply');
-    for (const id of ['releaseReview','releaseOpen','releaseApply']) assert.equal(await shown(id),false,id);
+    for (const id of ['releaseReview','releaseApply','releaseLocal']) assert.equal(await shown(id),false,id);
+    assert.equal(await text('releaseOpen'),'查看官方发布列表','pending metadata cannot expose an earlier tag');
     await press('releaseCancel');
     await wait('cancelled check can be retried','!document.getElementById("releaseCheck").disabled');
     assert.equal(await shown('releaseApply'),false);
@@ -295,6 +298,45 @@ module.exports = async function about({cdp,f,wait,nav,assert}) {
     await wait('new release download cancelled','document.getElementById("releaseStatus").textContent.includes("已取消")');
     assert.equal(await cdp.eval('fixture.release.attempts'),1);
     assert.equal(await cdp.eval('document.body.inert'),false);
+    // Exercise a tag-only fallback and recovery in the actual narrow About view.
+    await cdp.send('Emulation.setDeviceMetricsOverride',{width:390,height:720,deviceScaleFactor:1,mobile:false});
+    await restart(4);
+    await nav('设置');
+    const putResponse=async response=>cdp.eval('fixture.release.response='+JSON.stringify(response));
+    const restored={status:'available',tag:'v91.2.9',total:4194304,mode:'portable',packageStatus:'ready',
+        notesStatus:'available',notes:'## Verified notes arrive after REST recovers'};
+    await putResponse({...restored,source:'github-latest',packageStatus:'unknown',notesStatus:'unknown'});
+    await press('releaseCheck');
+    await wait('tag-only update','document.getElementById("releaseStatus").innerText.includes("v91.2.9")');
+    assert.equal(await text('releaseOpen'),'查看发布页');
+    assert.equal(await text('releaseNotes'),'本次未取得更新说明。可到发布页阅读。');
+    assert.match(await text('releaseManualHint'),/Setup EXE.*ZIP.*\.sha256/);
+    for (const id of ['releaseApply','releaseLocal','releaseActionHint']) assert.equal(await shown(id),false,id);
+    await cdp.eval('document.getElementById("releaseOpen").click()');
+    assert.deepEqual(await calls(),['check'],'scripted open cannot launch a release page');
+    await press('releaseOpen');
+    assert.deepEqual(await calls(),['check',['open','v91.2.9']]);
+    await putResponse(restored);
+    await press('releaseCheck');
+    await available();
+    assert.match(await text('releaseNotes'),/Verified notes arrive after REST recovers/);
+    assert.match(await text('releaseActionHint'),/核验通过后才会继续更新/);
+    await cdp.eval('window.rdtLocale.setLanguage("en")');
+    await wait('390px English update action','document.getElementById("releaseApply").innerText.trim()==="Download and verify automatically"');
+    assert.equal(await text('releaseOpen'),'View release');
+    await putResponse({...restored,packageStatus:'unavailable',total:0});
+    await press('releaseCheck');
+    await wait('package metadata unavailable','document.getElementById("releaseStatus").innerText.includes("No verifiable package")');
+    assert.equal(await shown('releaseApply'),false);
+    assert.match(await text('releaseNotes'),/Verified notes arrive after REST recovers/);
+    await putResponse({status:'forbidden'});
+    await press('releaseCheck');
+    await wait('ordinary 403 display','document.getElementById("releaseStatus").innerText==="GitHub denied this update check."');
+    assert.equal(await text('releaseOpen'),'View official releases');
+    assert.equal(await shown('releaseReview'),false);
+    await press('releaseOpen');
+    assert.deepEqual(await calls(),['check',['open','v91.2.9'],'check','check','check',['open']]);
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
     assert.deepEqual(cdp.errors,[]);
     assert.deepEqual(f.unexpected,[]);
     console.log('PASS About: release notes, missing text fallback, cancelled and stale checks, trusted one-click portable/installed updates, busy guards, opt-in frequency, cancellation, verification, retry, staging and restart feedback (mock IPC only).');

@@ -1,5 +1,6 @@
 import {pairingReview,pairMode} from './local-pairing.mjs';
 import {showHandoffAudit} from './handoff-audit-view.mjs';
+import {showRunReceiptAudit,showCaseBatch} from './wb11-result-flow-view.mjs';
 import {calculationInputFeatures,featureEntryId} from '../interface/feature-catalog.mjs';
 
 const labels={package:'打开可复现图包',volume:'三维场与差分电荷密度',structure:'结构工作台',input:'CP2K 结构',project:'编辑 CP2K 输入',vasp:'VASP 计算分析',
@@ -158,8 +159,8 @@ export function mountLocalWorkspace(container,api) {
     const groups=node('div',null,'local-tool-groups local-intro');
     groups.setAttribute('role','group');
     groups.setAttribute('aria-label','本地工具');
-    function tool(id,action,label,icon,hint,needsPicker=false) {
-        return action && {id,action,label,icon,hint,needsPicker};
+    function tool(id,action,label,icon,hint,needsPicker=false,bilingual=null) {
+        return action && {id,action,label,icon,hint,needsPicker,bilingual};
     }
     function picker(id,mode,intent,label,icon,hint) {
         return tool(id,()=>choose(mode,intent),label,icon,hint,true);
@@ -205,7 +206,7 @@ export function mountLocalWorkspace(container,api) {
         const row=node('div',null,'local-tool-actions');
         function addCommand(spec,direct) {
             if(!spec)return;
-            const {id,action,label,icon,hint,needsPicker}=spec;
+            const {id,action,label,icon,hint,needsPicker,bilingual}=spec;
             const run=()=>{
                 if(busy || !root.isConnected || group.inert || groups.inert)return;
                 if(hub.open)hub.close();
@@ -225,6 +226,14 @@ export function mountLocalWorkspace(container,api) {
             title.id=id+'Title';detail.id=id+'Hint';
             entry.setAttribute('aria-labelledby',title.id);
             entry.setAttribute('aria-describedby',detail.id);
+            if(bilingual){
+                title.dataset.rdtVerbatim=detail.dataset.rdtVerbatim='';
+                const localize=()=>{
+                    title.textContent=t(label,bilingual[0]);
+                    detail.textContent=disabled?t(info,'Choose local files or folders in the desktop app.'):t(hint,bilingual[1]);
+                };
+                localize();root.addEventListener('wb11-locale',localize);
+            }
             text.append(title,detail);
             entry.append(glyph(icon),text,glyph('right'));
             hub.append(entry);
@@ -243,12 +252,23 @@ export function mountLocalWorkspace(container,api) {
             tool('localTrajectoryStitch',api.stitch,'多段轨迹拼接','layers','预览分段轨迹的接缝，再合并导出。'),
             tool('localVaspNeb',api.neb,'VASP NEB 初始路径','compare','从初态和末态结构生成中间构型。')
         ]);
+    function wb11ReceiptAudit(){
+        showRunReceiptAudit(root,{pick,rpc,join:api.join,
+            onPick:room=>{
+                state.room=room;state.folder='/';state.filter='all';state.query='';state.choices.clear();
+            },onClose:()=>{if(root.isConnected)void start();},
+            open:(kind,room,path)=>launch(room,path,kind)});
+    }
     task('results','pulse','folder','计算结果','VASP · CP2K · LAMMPS',
         '核对输出、对比算例、热修正与示例。',[
             picker('localOpenOutput','files','results','打开输出','fileAdd',
                 '打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。未识别的日志可先预览，再指定分析方式。'),
             api.summary && picker('localCompareCases','folder','summary','多算例汇总','compare','选择包含多个算例的目录，对照各算例的计算结果。')
         ],[
+            tool('localWb11ResultAudit',wb11ReceiptAudit,'从输入核对结果','shield','选运行清单与本地结果，按已识别格式核对，不猜同源。',true,
+                ['Check results against input','Choose a receipt and local outputs. Verify format without assuming common provenance.']),
+            tool('localWb11CaseBatch',()=>void showCaseBatch(root),'跨目录批量对照结果','compare','逐个添加本地目录，对照已知设置、单位和报告量。',false,
+                ['Compare output across directories','Add folders one by one. Compare known settings, units and reported measurements.']),
             tool('localVaspThermal',api.thermal,'VASP 热修正','pulse','从振动频率计算零点能和热修正。'),
             tool('localMultiwfn',api.multiwfnExamples,'Multiwfn 示例','pulse','离线查看电荷、键级、拓扑和弱相互作用示例。')
         ],'打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。');
@@ -312,7 +332,7 @@ export function mountLocalWorkspace(container,api) {
     // infer it later from a filename, a previous tab or the search text.
     let clearHint=()=>{},relabelHint=()=>{};
     const hintLanguage=new AbortController();
-    window.addEventListener('rdt-language-change',()=>relabelHint(),{signal:hintLanguage.signal});
+    window.addEventListener('rdt-language-change',()=>{relabelHint();root.dispatchEvent(new Event('wb11-locale'));},{signal:hintLanguage.signal});
     const observeMount=new MutationObserver(()=>{
         if(!root.isConnected){hintLanguage.abort();observeMount.disconnect();}
     });
@@ -425,10 +445,14 @@ export function mountLocalWorkspace(container,api) {
                     report(result.entries.length?t('未识别到结构或轨迹。请检查文件名或选择「文本预览」。','No structure or trajectory recognized. Check the file name or select Text preview.'):
                         t('没有可用文件，请重新选择。','No files available. Choose files again.'),true);
                 }
-            }else if(['results','table','package','project'].includes(intent)) {
+            }else if(['results','table','package','project'].includes(intent)||['cp2k-ldos-review','vasp-spin-output-check','vasp-strain-results','lammps-stage-audit','lammps-heat-audit'].includes(feature?.id)) {
                 const mode=item=>{
                     if(item.dir || item.link)return null;
                     const kind=classify(item.name,api);
+                    if(feature?.id==='cp2k-ldos-review')return /\.pdos$/i.test(item.name)&&kind==='cp2k'?'cp2k':null;
+                    if(feature?.id==='vasp-spin-output-check')return kind==='electronic'?'electronic':null;
+                    if(feature?.id==='vasp-strain-results')return kind==='vasp'?'vasp':null;
+                    if(feature?.id==='lammps-stage-audit'||feature?.id==='lammps-heat-audit')return kind==='lammps'||kind==='detect'?kind:null;
                     if(intent==='results')
                         return ['vasp','cp2k','lammps','electronic','phonon','spectra','volume','detect'].includes(kind)?kind:null;
                     if(intent==='package')return kind==='package'?kind:null;
@@ -605,6 +629,22 @@ export function mountLocalWorkspace(container,api) {
     if (pick && ['files','folder'].includes(api.pickNow)) void choose(api.pickNow,api.feature,true);
     else {
         const started=start();
+        const matchedFlow={'wb11-result-audit':'#localWb11ResultAudit','wb11-case-batch':'#localWb11CaseBatch'}[api.pickNow];
+        if(matchedFlow){
+            const open=()=>{
+                const trigger=groups.querySelector(matchedFlow);
+                if(!root.isConnected || !trigger || trigger.disabled)return;
+                // An explicit receipt shortcut opens a modal in the new Local page.
+                // Establish a visible return target before showModal; Escape stays in Local.
+                if(api.pickNow==='wb11-result-audit'){
+                    const returnTo=groups.querySelector('#localResultsTools');
+                    if(returnTo?.isConnected && !returnTo.disabled && !returnTo.closest('[hidden],[inert]') && returnTo.getClientRects().length)
+                        returnTo.focus({preventScroll:true});
+                }
+                trigger.click();
+            };
+            if(started)void started.then(open);else open();
+        }
         if(['structure-hub','results-hub','inputs-hub','plots-hub'].includes(api.pickNow)){
             const kind=api.pickNow.split('-')[0];
             const open=()=>groups.querySelector('[data-task="'+kind+'"] .local-launch')?.click();

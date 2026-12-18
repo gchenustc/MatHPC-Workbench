@@ -10,7 +10,9 @@
     const autoKey='rdt-release-auto-v1',stampKey='rdt-release-auto-time-v1';
     const lang=(zh,en)=>window.rdtLocale?.language==='en'?en:zh;
     let release={status:'idle'},started=false,notify=()=>{};
-    const running=()=>['checking','preparing','downloading','verifying','staging','applying'].includes(release.status);
+    const notesViews=new WeakMap();
+    const phases=['preparing','copying','downloading','verifying','staging','shutting-down','applying'];
+    const running=()=>release.status==='checking'||phases.includes(release.status);
     function autoEnabled(){
         try{return localStorage.getItem(autoKey)==='1';}catch{return false;}
     }
@@ -23,17 +25,20 @@
                 <div class="toolbar">
                   <button id="releaseCheck" data-glyph="refresh">${lang('检查更新','Check for updates')}</button>
                   <button hidden id="releaseCancel">${lang('取消更新','Cancel update')}</button>
+                  <button hidden id="releaseOpen" aria-describedby="releaseManualHint">${lang('查看官方发布列表','View official releases')}</button>
                 </div>
               </div>
               <p class="muted" id="releaseStatus" role="status"></p>
+              <p hidden class="muted" id="releaseManualHint">${lang('在官方发布页中，安装版选 Windows x64 Setup EXE，便携版选 Windows x64 ZIP；同时下载对应的同名 .sha256 文件。','On the official release page, choose the Windows x64 Setup EXE for an installed copy or the Windows x64 ZIP for a portable copy. Download the matching .sha256 file too.')}</p>
               <progress id="releaseProgress" hidden style="width:100%;accent-color:var(--green)" aria-label="${lang('更新进度','Update progress')}"></progress>
               <div id="releaseReview" hidden>
                 <h4 id="releaseNotesTitle"></h4>
                 <div id="releaseNotes" role="region" aria-labelledby="releaseNotesTitle" tabindex="0" data-rdt-verbatim></div>
                 <div class="toolbar">
-                  <button hidden id="releaseOpen">${lang('查看发布页','View release')}</button>
-                  <button hidden id="releaseApply" data-glyph="download" class="primary" aria-describedby="releaseNotesTitle">${lang('下载并安装','Download and install')}</button>
+                  <button hidden id="releaseLocal" aria-describedby="releaseActionHint">${lang('选择本地包并核验…','Select and verify a local package…')}</button>
+                  <button hidden id="releaseApply" data-glyph="download" class="primary" aria-describedby="releaseNotesTitle releaseActionHint">${lang('下载并自动核验','Download and verify automatically')}</button>
                 </div>
+                <p hidden class="muted" id="releaseActionHint">${lang('核验通过后才会继续更新。请选择与当前安装类型匹配的官方包。','The update proceeds only after verification passes. Use the official package for this installation type.')}</p>
               </div>
               <label class="rdt-motion-pref" for="releaseAuto"><span>${lang('启动时检查 GitHub 正式版（每天最多一次）','Check stable GitHub releases on startup (at most once a day)')}</span>
                 <input type="checkbox" id="releaseAuto"></label>
@@ -45,10 +50,10 @@
               <p>${lang('开源仓库','Source repository')} · ${link(project,'gchenustc/MatHPC-Workbench')}</p>
               <p>${lang('赞助支持','Sponsorship')} · ${lang('支持项目持续开发','Support ongoing development')}</p>
               <p>${lang('意见反馈','Feedback')} · ${link(project+'/issues',lang('报告问题或提交建议','Report an issue or suggest a feature'))}</p>
-            </section>${window.rdtRuntimeEvidence?.markup()??''}${update}`;
+            </section>${window.rdtRuntimeEvidence?.identityMarkup()??''}${window.rdtRuntimeEvidence?.markup()??''}${update}`;
     }
     function retryHint(){
-        if(!Number.isFinite(release.retryAt)||release.retryAt<=Date.now())return '';
+        if(!Number.isFinite(release.retryAt)||release.retryAt<=Date.now()||release.retryAt>8.64e15)return '';
         const time=new Intl.DateTimeFormat(window.rdtLocale?.language||'zh-CN',{hour:'numeric',minute:'2-digit',month:'numeric',day:'numeric'}).format(release.retryAt);
         return lang('可于 '+time+' 后再查。','Check again after '+time+'.');
     }
@@ -60,54 +65,92 @@
         case 'idle':return lang('来源：项目官方 GitHub Releases。','Source: the project’s official GitHub Releases.');
         case 'checking':return lang('正在检查正式版…','Checking stable releases…');
         case 'checkCancelled':return lang('已取消等待检查结果。','Stopped waiting for the update check.');
-        case 'available':return lang('发现新版本 ','New version: ')+tag+
-            (total?' · '+edition+' · '+mib(total):lang('。暂未取得可校验的更新包。','. A verifiable update package is not available yet.')+' '+retryHint());
+        case 'available': {
+            const found=lang('发现新版本 ','New version: ')+tag;
+            if(total)return found+' · '+edition+' · '+mib(total);
+            const message=release.packageStatus==='unavailable'?
+                lang('。未找到与当前安装类型匹配的可校验更新包。','. No verifiable package matches this installation.'):
+                lang('。暂未取得用于校验更新包的官方附件信息。','. Workbench could not obtain the official package details needed for verification.');
+            return [found+message,retryHint()].filter(Boolean).join(' ');
+        }
         case 'current':return lang('已是最新正式版。','You have the latest stable version.');
         case 'missing':return lang('未找到公开正式版。','No public stable release found.');
         case 'invalid':return lang('无法确认发布来源或版本号。','Could not confirm the release source or version.');
-        case 'limited':return lang('GitHub 暂时限制访问。','GitHub is limiting requests.')+' '+retryHint();
+        case 'limited':return [lang('GitHub 暂时限制更新查询频率。','GitHub is temporarily rate-limiting update checks.'),retryHint()].filter(Boolean).join(' ');
+        case 'forbidden':return [lang('GitHub 拒绝了本次更新查询。','GitHub denied this update check.'),retryHint()].filter(Boolean).join(' ');
         case 'preparing':return lang('正在确认更新包及校验信息…','Checking package details and checksum…');
         case 'downloading':return lang('正在下载 ','Downloading ')+Math.floor(received*100/total)+'% · '+mib(received)+' / '+mib(total);
+        case 'copying':return lang('正在复制所选更新包到隔离目录…','Copying the selected package to private staging…');
+        case 'shutting-down':return lang('正在确认工作台可以安全退出…','Checking that Workbench can close safely…');
         case 'verifying':return lang('正在校验大小和 SHA-256…','Verifying size and SHA-256…');
         case 'staging':return lang('正在准备原位更新…','Preparing the in-place update…');
         case 'applying':return lang('正在应用更新…','Applying the update…');
         case 'blocked':return lang('更新暂缓：有编辑、传输或其他窗口仍在使用。','Update paused: edits, transfers, a terminal, or another window are still active.');
         case 'cancelled':return lang('已取消更新。','Update cancelled.');
         case 'unavailable':return lang('无法确认当前安装类型或对应的更新包。','Could not identify this installation or its matching update package.');
-        case 'failed':return lang('未能准备更新，当前版本仍可使用。','Could not prepare the update. Your current version remains available.');
+        case 'failed':
+            switch(release.stage){
+            case 'download':
+                if(release.reason==='limited')return [lang('下载阶段：官方服务暂时限制请求。','Download: the official service is limiting requests.'),retryHint()].filter(Boolean).join(' ');
+                if(release.reason==='forbidden')return [lang('下载阶段：官方服务拒绝了下载请求。','Download: the official service denied the download request.'),retryHint()].filter(Boolean).join(' ');
+                if(release.reason==='offline'||release.reason==='interrupted')return lang('下载阶段：网络不可用或传输中断。','Download: the network is unavailable or the transfer was interrupted.');
+                return lang('下载阶段：官方应答无法验收。','Download: the official response could not be accepted.');
+            case 'verify':return release.reason==='wrong-package'?
+                lang('核验阶段：所选文件与官方包的名称、格式或大小不符。','Verification: the selected file does not match the official package name, type, or size.'):
+                lang('核验阶段：包大小、格式或 SHA-256 校验不通过。未安装。','Verification: size, format, or SHA-256 did not match. Nothing was installed.');
+            case 'select':return lang('无法打开本地文件选择框。','Could not open the local file picker.');
+            case 'shutdown':return lang('无法安全移交更新，未请求退出。','Could not hand off the update safely. Workbench was not asked to quit.');
+            default:return lang('未能准备安装或升级，当前版本未替换。','Could not prepare installation or upgrade. The current version was not replaced.');
+            }
         default:return lang('暂时无法检查更新，请稍后重试。','Unable to check for updates. Try again later.');
         }
     }
     function checkedRelease(result){
         if(result?.status!=='available'){
-            const status=['current','missing','invalid','limited'].includes(result?.status)?result.status:'offline';
+            const status=['current','missing','invalid','limited','forbidden'].includes(result?.status)?result.status:'offline';
             return {status,retryAt:result?.retryAt};
         }
-        const {tag,mode,notes,retryAt}=result;
+        const {tag,mode,notes,retryAt,source,packageStatus,notesStatus}=result;
         const version=typeof tag==='string'&&tag.length<=80&&
             /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(tag);
         if(!version||!version.slice(1).every(n=>Number.isSafeInteger(Number(n))))return {status:'invalid'};
-        const hasPackage=['portable','installed'].includes(mode)&&!tag.includes('+')&&
+        const tagOnly=source==='github-latest';
+        // Preserve older bridge replies lacking the new fields, but never let an explicit
+        // unknown/unavailable state or tag-only fallback enable either install action.
+        const hasPackage=!tagOnly&&(packageStatus==='ready'||packageStatus===undefined)&&
+            ['portable','installed'].includes(mode)&&!tag.includes('+')&&
             Number.isSafeInteger(result.total)&&result.total>0;
-        return {status:'available',tag,mode,retryAt,total:hasPackage?result.total:0,notes:typeof notes==='string'?notes:''};
+        const packageState=hasPackage?'ready':(!tagOnly&&packageStatus==='unavailable'?'unavailable':'unknown');
+        const notesText=typeof notes==='string'?notes.replace(/\r\n?/g,'\n'):'';
+        const haveNotes=!tagOnly&&(notesStatus==='available'||notesStatus===undefined)&&Boolean(notesText.trim());
+        const noteState=haveNotes?'available':(!tagOnly&&notesStatus==='empty'?'empty':'unknown');
+        return {status:'available',tag,mode,retryAt,total:hasPackage?result.total:0,packageStatus:packageState,
+            notesStatus:noteState,notes:haveNotes?notesText:''};
     }
     function renderReview(get){
         const review=get('Review'),body=get('Notes'),title=get('NotesTitle');
         review.hidden=!release.tag;
         if(review.hidden){
             delete review.dataset.tag;
+            notesViews.delete(review);
             title.textContent='';body.replaceChildren();
             return;
         }
-        // Don't reset the reader's scroll position on download progress.
-        if(review.dataset.tag===release.tag)return;
-        review.dataset.tag=release.tag;
-        title.textContent=lang('更新内容','Release notes')+' · '+release.tag;
+        // Keep the reader in place through progress, but refresh stale placeholders if
+        // the confirmed notes or language changes without a change in release tag.
+        const {tag,notes,notesStatus}=release;
+        const locale=window.rdtLocale?.language;
+        const previous=notesViews.get(review);
+        if(previous&&previous.tag===tag&&previous.notes===notes&&previous.notesStatus===notesStatus&&previous.locale===locale)return;
+        notesViews.set(review,{tag,notes,notesStatus,locale});
+        review.dataset.tag=tag;
+        title.textContent=lang('更新内容','Release notes')+' · '+tag;
         body.scrollTop=0;
         body.replaceChildren();
-        const notes=release.notes.replace(/\r\n?/g,'\n');
-        if(!notes.trim()){
-            body.textContent=lang('未获取到更新说明。请查看官方发布页了解详情。','Release notes are unavailable. See the official release page for details.');
+        if(notesStatus!=='available'){
+            body.textContent=notesStatus==='empty'?
+                lang('该版本未提供更新说明正文。可查看发布页。','This release has no notes. You can still view its release page.'):
+                lang('本次未取得更新说明。可到发布页阅读。','Workbench could not retrieve the release notes. You can read them on the release page.');
             return;
         }
         // Format only stand-alone headings. All release text, including URLs
@@ -130,13 +173,20 @@
         get('Status').textContent=statusText();
         get('Check').disabled=running();
         renderReview(get);
-        get('Open').hidden=!release.tag||!window.rdtNative.openRelease;
-        get('Apply').hidden=!canApply();
-        get('Cancel').hidden=!running()||release.status==='applying';
+        const open=get('Open');
+        open.hidden=typeof window.rdtNative.openRelease!=='function';
+        open.textContent=release.tag?lang('查看发布页','View release'):lang('查看官方发布列表','View official releases');
+        const eligible=canApply();
+        get('Apply').hidden=!eligible;
+        get('Local').hidden=!eligible||!window.rdtNative.applyLocalRelease;
+        get('ActionHint').hidden=!eligible;
+        get('ManualHint').hidden=open.hidden||!((release.status==='available'&&release.packageStatus!=='ready')||
+            ['limited','forbidden','offline','missing','invalid'].includes(release.status));
+        get('Cancel').hidden=!running()||['shutting-down','applying'].includes(release.status);
         get('Cancel').textContent=release.status==='checking'?lang('取消等待','Stop waiting'):lang('取消更新','Cancel update');
         const progress=get('Progress');
         progress.hidden=!running()||release.status==='checking';
-        if(release.status==='downloading'){progress.max=release.total;progress.value=release.received;}
+        if(['copying','downloading'].includes(release.status)){progress.max=release.total;progress.value=release.received;}
         else progress.removeAttribute('value');
     }
     async function checkRelease(automatic=false){
@@ -152,21 +202,22 @@
         if(automatic&&autoEnabled()&&release.status==='available')
             notify(lang('发现新版本 ','Update available: ')+release.tag+lang('，请在「设置 → 关于」查看。','. See Settings → About.'));
     }
-    async function applyRelease(){
+    async function applyRelease(manual=false){
         if(!canApply())return;
         const {tag}=release;
         release={...release,status:'preparing'};
         refreshRelease();
         let result;
-        try{result=await window.rdtNative.applyRelease(tag);}
+        try{result=await (manual?window.rdtNative.applyLocalRelease(tag):window.rdtNative.applyRelease(tag));}
         catch{result={status:'failed'};}
         if(release.tag!==tag)return;
         const valid=(result?.tag===undefined||result.tag===tag)&&['applying','blocked','cancelled','unavailable','failed'].includes(result?.status);
-        release={...release,status:valid?result.status:'failed'};
+        release={...release,status:valid?result.status:'failed',stage:result?.stage,reason:result?.reason,retryAt:result?.retryAt};
         refreshRelease();
         if(!document.getElementById('releaseSettings'))notify(statusText());
     }
     function bindRelease(){
+        window.rdtRuntimeEvidence?.bindIdentity();
         window.rdtRuntimeEvidence?.bind();
         if(!document.getElementById('releaseSettings'))return;
         const get=id=>document.getElementById('release'+id);
@@ -176,10 +227,12 @@
             catch{e.target.checked=autoEnabled();notify(lang('无法保存检查偏好。','Could not save the update preference.'));}
         };
         get('Check').onclick=()=>checkRelease();
-        get('Apply').onclick=e=>{
-            if(e.isTrusted&&e.currentTarget.isConnected&&get('Review').dataset.tag===release.tag)void applyRelease();
+        for(const [key,manual] of [['Apply',false],['Local',true]])get(key).onclick=e=>{
+            if(e.isTrusted&&e.currentTarget.isConnected&&!e.currentTarget.hidden&&get('Review').dataset.tag===release.tag)void applyRelease(manual);
         };
-        for(const [id,action] of [['Open',()=>window.rdtNative.openRelease(release.tag)],['Cancel',()=>window.rdtNative.cancelRelease()]]){
+        // The main process chooses a fixed official list when no verified tag is known.
+        const openOfficial=()=>release.tag?window.rdtNative.openRelease(release.tag):window.rdtNative.openRelease();
+        for(const [id,action] of [['Open',openOfficial],['Cancel',()=>window.rdtNative.cancelRelease()]]){
             get(id).onclick=async e=>{
                 if(!e.isTrusted||!e.currentTarget.isConnected||e.currentTarget.hidden)return;
                 if(id==='Cancel'&&release.status==='checking'){
@@ -204,9 +257,9 @@
         if(!window.rdtNative?.checkRelease)return;
         window.rdtNative.onReleaseProgress?.(event=>{
             if(!running()||release.status==='checking'||release.status==='applying')return;
-            if(!['preparing','downloading','verifying','staging','applying'].includes(event?.status)||
+            if(!phases.includes(event?.status)||
                 event.tag!==undefined&&event.tag!==release.tag||event.total!==undefined&&event.total!==release.total)return;
-            if(event.status==='downloading'&&(!Number.isSafeInteger(event.received)||event.received<0||event.received>release.total))return;
+            if(['copying','downloading'].includes(event.status)&&(!Number.isSafeInteger(event.received)||event.received<0||event.received>release.total))return;
             release={...release,status:event.status,received:event.received};
             refreshRelease();
         });

@@ -1,6 +1,7 @@
 'use strict';
 module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,screenshot})=>{
     const {inputCapabilities}=await import('../web/interface/input-capabilities.mjs');
+    const designatedNew=require('./test_wb11_flow_ids.cjs');
     const q=JSON.stringify,id=s=>'document.querySelector('+q(s)+')';
     const evaluate=(fn,...args)=>cdp.eval('('+fn+')(...'+q(args)+')');
     const shown=s=>wait(s,'!!'+id(s)+'?.getClientRects().length');
@@ -18,7 +19,9 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
     }
     async function navigateForLightCheck(locale,page,link){
         const baseline=await snap();
-        await go(page);await shown(link);
+        await go(page);
+        if(page==='home' && link==='#homeInputWorkflows')await realClick('#home-tool-tab-inputs');
+        await shown(link);
         if(page==='local')await wait('Selected synthetic Local listing settled',
             '!document.querySelector(".local-desk")?.inert && document.querySelector("#localFiles")?.disabled===false');
         const now=await snap(),traffic=(await reads()).slice(baseline.reads);
@@ -94,7 +97,10 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
                 assert.equal(overflowing,false,'bilingual workflow index fits the renderer content area');
                 if(!narrow)await screenshot?.('wb10-'+page+'-workflow-index-zh','.fc-results');
                 await realClick('[data-feature-reset]');
-                assert.equal(await cdp.eval('document.querySelectorAll("[data-feature]").length'),89+inputCapabilities.length);
+                const rendered=await cdp.eval('Array.from(document.querySelectorAll("[data-feature]"),node=>node.dataset.feature)');
+                for(const id of designatedNew)assert.equal(rendered.filter(row=>row===id).length,1,id);
+                assert.equal(rendered.filter(row=>!designatedNew.includes(row)).length,89+inputCapabilities.length);
+                assert.equal(new Set(rendered).size,rendered.length);
             }
             // Keyboard search opens a specific explanatory card, never the chooser.
             const query=narrow?'VASP-native k-point spacing':'原生 k 点间距';

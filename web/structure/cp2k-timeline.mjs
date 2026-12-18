@@ -6,7 +6,7 @@ export const cp2kRoleNames={log:'日志',ener:'热力学',trajectory:'坐标',ce
 const timed=row=>Number.isFinite(row.time);
 const previousEnergy=row=>row.potential ?? row.trajectoryEnergy;
 const metadata=new Set(['time','rawTime','step','source','sourceKey','segment','caseName','role','ordinal','refs','alsoIn','overlap',
-  'trajectorySource','trajectoryIndex','trajectoryRef','scfSource','scfTrace','lineOffset','logRef','evalRef','forceUnit','initialCell']);
+  'velocityPrint','logPrint','enerPrint','enerRef','velocityPair','trajectorySource','trajectoryIndex','trajectoryRef','scfSource','scfTrace','lineOffset','logRef','evalRef','forceUnit','initialCell']);
 
 export function cp2kCoverage(rows) {
   const spacing=new Map();
@@ -54,7 +54,8 @@ export function cp2kTimeline(segments) {
     // A default preview of run 0 does not establish a run correspondence.
     const ambiguousRun=inputs.some(({file,role})=>['velocity-xyz','log','ener'].includes(role) &&
       file.data.runs.length>1 && (!Number.isInteger(file.segment) || !file.data.runs[file.segment]));
-    const check=inputs.some(input=>input.role==='velocity-xyz') && !ambiguousRun && velocityMatcher(inputs,cp2kTimeTolerance);
+    const check=inputs.some(input=>input.role==='velocity-xyz') && !ambiguousRun && velocityMatcher(inputs,cp2kTimeTolerance,{native91:inputs.filter(input=>input.role==='velocity-xyz').length===1 &&
+      inputs.some(({role,file})=>role==='velocity-xyz' && file.velocityPrintProfile==='9.1')});
     for (const {file,items,role} of inputs) {
       const coverage=cp2kCoverage(items);
       const sourceName=file.name ?? file.path;
@@ -64,7 +65,9 @@ export function cp2kTimeline(segments) {
         const issues=velocityReasons();
         let matched=0;
         for (const item of items) {
-          item.velocityMatch=ambiguousRun ? 'segment' : check(item,evidence.velocityUnitSource==='conflict');
+          item.velocityPair=ambiguousRun ? {result:'segment',segment:i+1} :
+            {...check.explain(item,evidence.velocityUnitSource==='conflict'),segment:i+1};
+          item.velocityMatch=item.velocityPair.result;
           if (velocityMatched(item.velocityMatch)) matched++;
           else issues[item.velocityMatch]++;
         }

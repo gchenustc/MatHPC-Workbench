@@ -118,21 +118,29 @@ test('only a trusted main frame can check or act; no network on registration; co
     assert.deepEqual(first,second);assert.equal(first.total,bytes.length);
     assert.deepEqual(f.calls,[endpoint]);assert.deepEqual(f.opened,[]);
     assert.equal(await f.invoke('open','https://evil.invalid'),false);
+    assert.equal(await f.invoke('open',null),false);
+    assert.equal(await f.invoke('open'),true);
     assert.equal(await f.invoke('open',tag),true);
-    assert.deepEqual(f.opened,[base+'tag/'+tag]);
+    assert.deepEqual(f.opened,[base.slice(0,-1),base+'tag/'+tag]);
     assert.equal((await f.invoke('download','v999.1.1')).status,'failed');
     assert.deepEqual(f.calls,[endpoint]);assert.deepEqual(fs.readdirSync(f.folder),[]);
 });
-test('offline, malformed, rate-limited and absent releases never become available or leak errors',async t=>{
+test('offline, malformed, forbidden, rate-limited and absent releases remain distinct without leaking errors',async t=>{
     for(const [respond,status] of [
         [()=>{throw Error('offline details');},'offline'],[()=>new Response('not-json'),'offline'],
         [()=>new Response('a'.repeat(1024*1024+1)),'offline'],
         [()=>new Response('',{status:404}),'missing'],[()=>new Response('',{status:429}),'limited'],
-        [()=>new Response('',{status:403}),'limited']]){
+        [()=>new Response('',{status:403,headers:{'Retry-After':'10'}}),'limited'],
+        [()=>new Response('',{status:403}),'forbidden']]){
         const f=fixture(t,respond);
         const result=await f.invoke('check');
         assert.equal(result.status,status);
-        if(status==='limited'){assert.ok(result.retryAt>Date.now());assert.deepEqual(await f.invoke('check'),result);assert.equal(f.calls.length,2);}
+        if(status==='limited'||status==='forbidden'){
+            assert.ok(result.retryAt>Date.now());
+            const latest='https://github.com/gchenustc/MatHPC-Workbench/releases/latest';
+            assert.deepEqual(await f.invoke('check'),result);
+            assert.deepEqual(f.calls,status==='limited'?[endpoint,latest]:[endpoint]);
+        }else assert.deepEqual(f.calls,[endpoint]);
         assert.equal(await f.invoke('open',tag),false);
     }
 });

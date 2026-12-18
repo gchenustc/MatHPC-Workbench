@@ -35,7 +35,16 @@ export function openCp2kTimeline(parent,{path,read,entries,checkRole,velocityPla
   const speedUnit=el('select');
   select(speedUnit,velocityUnits);
   const speedField=field('速度单位',speedUnit), speedHint=el('span',velocityHint,'output-check-note');
-  speedField.hidden=speedHint.hidden=true;
+  const nativeVelocity=Object.assign(el('input'),{type:'checkbox'});
+  const nativeField=field('',nativeVelocity);
+  const translateNativeVelocity=()=>{
+    const label=nativeField.firstElementChild;
+    label.translate=false;
+    label.textContent=(win.rdtLocale?.language || doc.documentElement.lang || '').startsWith('en') ?
+      'Confirmed original CP2K 9.1 velocity and .ener from the same segment' : '已核实速度和 .ener 为同段 CP2K 9.1 原始输出';
+  };
+  translateNativeVelocity();win.addEventListener('rdt-language-change',translateNativeVelocity);
+  nativeField.hidden=speedField.hidden=speedHint.hidden=true;
   const offset=Object.assign(el('input'),{type:'number',step:'any',value:'0'});
   offset.title='只有当两段原时间重置，并且你掌握同一物理时刻的两个实际记录时才填写。不会根据前一份日志末步计算偏移。';
   const readBtn=btn('读取文件',()=>void load(),'primary');
@@ -48,7 +57,7 @@ export function openCp2kTimeline(parent,{path,read,entries,checkRole,velocityPla
     status.textContent='已更新 '+target.caseName+' 第 '+(+index+1)+' 段的偏移为 '+value+' fs。';
   });
   addBtn.disabled=true;
-  form.append(field('同目录文件',filename),field('指定路径（可选）',filePath),field('文件格式',format),unitField,speedField,readBtn,speedHint,
+  form.append(field('同目录文件',filename),field('指定路径（可选）',filePath),field('文件格式',format),unitField,speedField,nativeField,readBtn,speedHint,
     field('文件中的运行段',segment),field('算例名',caseName),
     field('加入哪个续跑段',destination),field('此算例段的时间偏移（fs）',offset),addBtn,changeOffset);
   const status=el('p','','vout-status');status.setAttribute('role','status');
@@ -118,7 +127,7 @@ export function openCp2kTimeline(parent,{path,read,entries,checkRole,velocityPla
   const canvas=el('canvas','','vout-plot');canvas.setAttribute('aria-label','CP2K 续跑时间轴与多算例对比');
   const legend=el('p','','vout-caption'), messages=el('ul','','cp2k-builder-warnings');
   const rangeNote=el('p','','vout-caption');
-  const speedEvidence=velocityEvidence(doc), speedPosition=Object.assign(el('input'),{type:'range',min:'0',max:'0',value:'0'});
+  const speedEvidence=velocityEvidence(doc,key=>segments.flatMap(segment=>segment.files).find(file=>file.key===key)), speedPosition=Object.assign(el('input'),{type:'range',min:'0',max:'0',value:'0'});
   const speedFieldIndex=field('定位速度记录',speedPosition);
   const speedDetails=el('div','','output-check-panel');
   const speedChecks=new Map();
@@ -210,7 +219,8 @@ export function openCp2kTimeline(parent,{path,read,entries,checkRole,velocityPla
     if (target.files.some(row=>row.data.kind===available.data.kind)) {
       status.textContent='同一续跑段中该类型已有来源，请建立独立的段或先移除已有来源。';return;
     }
-    target.files.push({...available,segment:index});
+    target.files.push({...available,segment:index,...(available.data.kind===velocityKind && nativeVelocity.checked && {velocityPrintProfile:'9.1'})});
+    nativeVelocity.checked=false;
     chartRange=cursor=undefined;
     update(String(segments.indexOf(target)));
     if (available.data.kind===velocityKind) {
@@ -322,13 +332,14 @@ export function openCp2kTimeline(parent,{path,read,entries,checkRole,velocityPla
     proposed=undefined;applyAlignment.disabled=true;candidate.textContent='';
   });
   function inputsChanged() {
+    nativeVelocity.checked=false;
     invalidateSource();
     status.textContent='文件或格式已更改，请读取当前选择。';
   }
   filename.addEventListener('change',()=>{filePath.value='';speedUnit.value='unknown';inputsChanged();});
   filePath.addEventListener('input',()=>{speedUnit.value='unknown';inputsChanged();});
   format.addEventListener('change',()=>{
-    unitField.hidden=format.value!=='force-xyz';speedField.hidden=speedHint.hidden=format.value!==velocityKind;inputsChanged();
+    unitField.hidden=format.value!=='force-xyz';nativeField.hidden=speedField.hidden=speedHint.hidden=format.value!==velocityKind;nativeVelocity.checked=false;inputsChanged();
   });
   speedUnit.addEventListener('change',inputsChanged);
   unit.addEventListener('change',inputsChanged);
@@ -491,7 +502,7 @@ export function openCp2kTimeline(parent,{path,read,entries,checkRole,velocityPla
       draw();publish();
     } finally {if (!disposed) {loading=false;readBtn.disabled=false;}}
   }
-  dialog.addEventListener('close',()=>{disposed=true;speedCheck.update();speedEvidence.update();stopResize();win.removeEventListener('rdt-language-change',draw);for (const source of owners) source.close();dialog.remove();},{once:true});
+  dialog.addEventListener('close',()=>{disposed=true;speedEvidence.dispose();win.removeEventListener('rdt-language-change',translateNativeVelocity);speedCheck.update();speedEvidence.update();stopResize();win.removeEventListener('rdt-language-change',draw);for (const source of owners) source.close();dialog.remove();},{once:true});
   invalidateSource();update();dialog.showModal();
   void restore();
   return ()=>{if (dialog.open) dialog.close();};

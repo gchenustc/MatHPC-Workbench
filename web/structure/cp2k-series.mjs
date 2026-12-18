@@ -69,7 +69,7 @@ export function cp2kSourceRows(source) {
       return {...other,maxFileForce:maxForce,rmsFileForce:rmsForce,
         refs:{fileForce:{...refs.force,source:source.key}}};
     }
-    return {...values,...(source.data.kind==='trajectory' && {trajectorySource:source.key}),...(initialCell && {initialCell}),
+    return {...values,...(values.enerRef && {enerRef:{...values.enerRef,source:source.key}}),...(source.data.kind==='trajectory' && {trajectorySource:source.key}),...(initialCell && {initialCell}),
       ...(values.scfTrace?.length && {scfSource:source.key}),
       ...(refs && {refs:Object.fromEntries(Object.entries(refs).map(([key,ref])=>[key,{...ref,source:source.key}]))})};
   });
@@ -134,15 +134,18 @@ export function cp2kView(main,attached,runIndex,mode='steps') {
   const velocities=attached.filter(file=>file.run===runIndex && file.data.kind==='velocity-xyz');
   const velocityChecks=new Map();
   if (velocities.length) {
-    const sources=[{role:main.data.kind,items:rows,meta:run.meta}];
+    const sources=[{role:main.data.kind,items:rows,meta:run.meta,file:main}];
     for (const file of files) if (['ener','velocity-xyz'].includes(file.data.kind)) {
       sources.push({role:file.data.kind,items:cp2kSourceRows(file),file});
     }
-    const check=velocityMatcher(sources,cp2kTimeTolerance);
+    const check=velocityMatcher(sources,cp2kTimeTolerance,{native91:velocities.length===1 && velocities[0].velocityPrintProfile==='9.1'});
     for (const {role,file,items} of sources) if (role==='velocity-xyz') {
       const mixed=file.data.velocityUnitSource==='conflict';
       // Evaluate against the original rows before any other file adds fields.
-      for (const item of items) item.velocityMatch=check(item,mixed);
+      for (const item of items) {
+        item.velocityPair=check.explain(item,mixed);
+        item.velocityMatch=item.velocityPair.result;
+      }
       velocityChecks.set(file,items);
     }
     for (const file of velocities) if (file.data.runs.length!==1) {
@@ -168,7 +171,7 @@ export function cp2kView(main,attached,runIndex,mode='steps') {
     if (file.data.kind==='blocks') { detached.push(file);continue; }
     if (file.data.kind==='velocity-xyz') {
       const byStep=new Map(rows.map(row=>[row.step,row]));
-      const items=velocityChecks.get(file),issues=velocityReasons(),matchCodes=[];
+      const items=velocityChecks.get(file),issues=velocityReasons(),matchCodes=[],matchEvidence=[];
       const unit=file.data.velocityUnit ?? 'unknown';
       let matched=0;
       for (const item of items) {
@@ -183,13 +186,15 @@ export function cp2kView(main,attached,runIndex,mode='steps') {
             !cp2kClose(target.trajectoryEnergy,item.velocityEnergy,2e-7)) reason='energy';
         }
         matchCodes.push(reason);
+        item.velocityPair={...item.velocityPair,result:reason,segment:runIndex+1};
+        matchEvidence.push(item.velocityPair);
         if (!velocityMatched(reason)) {issues[reason]++;continue;}
         merge(target,item,key=>from(target,key,file.path ?? file.name));
         matched++;
       }
       if (matched) velocityUnit=unit;
       const unmatched=items.length-matched;
-      matches.set(file.key,{matched,unmatched,issues,matchCodes});
+      matches.set(file.key,{matched,unmatched,issues,matchCodes,matchEvidence});
       if (unmatched) {
         detached.push(file);
         notes.push(file.name+' · '+matched+' 条已对齐，'+unmatched+' 条单独查看');

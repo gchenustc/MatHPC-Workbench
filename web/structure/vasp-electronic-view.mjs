@@ -16,6 +16,7 @@ import {originDosTable} from './vasp-electronic-origin.mjs';
 import {mountDosIntegral} from './vasp-electronic-quantities.mjs';
 import {mountBandComparison} from './vasp-band-comparison.mjs';
 import {mountVacuumView} from './vasp-vacuum-view.mjs';
+import {mountVaspSpinAudit} from './vasp-wb11-audit-view.mjs';
 import {manualVacuumWindow,vacuumSurfaces} from './vasp-locpot.mjs';
 import {alignmentNote,calculationKey,companionPath,groupElectronicSources,mountElectronicAlignment,
     mountElectronicBandEdges,referenceLabel} from './vasp-electronic-comparison.mjs';
@@ -135,6 +136,8 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
         });
     }
     const workingSources=el('div','electronic-source-check');
+    const spinAudit=mountVaspSpinAudit(root);
+    controls.append(spinAudit.panel);
     controls.append(details('数据文件',[pathSource,workingSources],true));
 
     const referenceType=select([['raw','原始能量'],['dos','主 DOSCAR 的费米能'],['file','指定自洽计算文件'],['manual','自定义能量零点'],['case','各算例独立对齐']],'raw');
@@ -795,7 +798,7 @@ export function mountElectronic(container,{folder,initial,resolve,load,close,can
     })();
     return ()=>{
         doc.defaultView.removeEventListener('rdt-language-change',refreshLanguage);
-        disposed=true;active?.abort();clearTimeout(renderTimer);clearTimeout(projectionTimer);help.dispose();sourcePicker.dispose();comparison.dispose();vacuum.dispose();
+        disposed=true;active?.abort();clearTimeout(renderTimer);clearTimeout(projectionTimer);help.dispose();sourcePicker.dispose();comparison.dispose();vacuum.dispose();spinAudit.dispose();
         massDialog?.close();
         if (previewUrl) URL.revokeObjectURL(previewUrl);
     };

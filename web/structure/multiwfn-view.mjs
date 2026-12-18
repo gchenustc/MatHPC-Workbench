@@ -1,4 +1,5 @@
 import {mountChargeComparison} from './charge-comparison-panel.mjs';
+import {multiwfnPractice,checkMultiwfnPractice} from './multiwfn-wb11-practice.mjs';
 import {readCube} from './cube-field.mjs';
 import {add,knownPeriodicAxes,nearestImageSolver,sub} from './visual/bonds.mjs';
 import {canvasPng} from './scientific-tools-ui.mjs';
@@ -464,7 +465,33 @@ export function mountMultiwfnResults({doc,el,button,field,input,choices,help,fra
     const guide=el('p','swb-hint',sample.grid
       ?'粗网格仅供练习。示例 ZIP 包含原始示例结构和两份网格，不含编辑。'
       :'示例 ZIP 包含原始示例结构和结果，不含编辑。');
-    title.after(grid(download),guide);
+    const exercise=multiwfnPractice(sample.id);
+    const practice=el('details','swb-tool-card');
+    const summary=el('summary'),instruction=el('p','swb-hint'),target=el('p','swb-hint');
+    const selfCheck=button('',()=>{checked=true;present();});
+    const language=()=>String(doc.defaultView.rdtLocale?.language||doc.documentElement.lang).startsWith('en')?1:0;
+    let checked=false;
+    const present=()=>{
+      const lang=language();
+      summary.textContent=['离线练习与自检','Offline exercise and self-check'][lang];
+      instruction.textContent=exercise?.instruction[lang] ?? '';
+      selfCheck.textContent=['显示预期与文件核对','Show expected result and check source files'][lang];
+      if(checked){
+        const evidence=checkMultiwfnPractice(sample);
+        const sameSetting=!sample.grid||(weakMethod.value===sample.grid.method && threshold.valueAsNumber===evidence.isovalue);
+        target.textContent=[exercise?.target[lang],
+          evidence.ok?['示例文件读数核对通过。','The source-file readings match.'][lang]:['示例文件读数未通过。','The source-file readings did not match.'][lang],
+          sameSetting?'':['当前显示设置已改变；此检查不重置设置。','Display settings have changed; the check does not reset them.'][lang],
+          ['只验证示例读取与显示设置，不代表科学结论。','This checks sample import and display settings, not scientific conclusions.'][lang]].filter(Boolean).join(' ');
+      }
+    };
+    practice.dataset.rdtVerbatim='';
+    practice.dataset.mwPractice=sample.id;
+    target.setAttribute('role','status');
+    practice.append(summary,el('code','',exercise?.file),instruction,selfCheck,target);
+    practice.ontoggle=present;
+    present();
+    title.after(grid(download),guide,practice);
     prepared=true;
     onSampleReady(model);
     onDisplay();

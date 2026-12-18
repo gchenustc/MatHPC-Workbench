@@ -6,6 +6,8 @@ import {showReview} from './result-review.mjs';
 import {figureStudioButton} from './analysis-figure.mjs';
 import {tabularCurve} from './plot-data.mjs';
 import * as thermo from './lammps-thermo.mjs';
+import {stageAuditCard,heatAuditCard} from './lammps-wb11-view.mjs';
+import {exportProvenanceJSON} from './wb11-export-provenance.mjs';
 import {pressureSummary,pressureAt,pressureRows,principalPressureSummary,principalPressureAt,principalPressureRows} from './lammps-pressure.mjs';
 import {thermoEnvelope} from './lammps-rows.mjs';
 import {paintOutcarPlot, plotColors} from './vasp-output-plot.mjs';
@@ -264,7 +266,7 @@ export function mountLammpsAnalysis(root, options) {
         data.append(node('h3', '', tr('结构工作台', 'Structure workbench')));
         controls.structure = role(node('div', 'la-structure'), 'structure');
         data.append(controls.structure);
-        right.append(data, exportCard(), metadataCard());
+        right.append(data, exportCard(), metadataCard(), stageAuditCard(doc,tr,rawReport), heatAuditCard(doc,tr,segment));
         appendDiagnostics();
         controls.status = role(node('div', 'la-message', statusText()), 'notice');
         controls.status.setAttribute('role', 'status');
@@ -527,6 +529,7 @@ export function mountLammpsAnalysis(root, options) {
     function setSaving(active) {
         saving=active;
         if (controls.save) controls.save.disabled=saving || !onSaveDat;
+        if (controls.provenance) controls.provenance.disabled=saving || !onSaveDat;
         for (const action of [controls.pressureSave,controls.principalSave]) {
             if (action) action.disabled=saving || !onSaveDat || reading?.kind==='log';
         }
@@ -603,6 +606,17 @@ export function mountLammpsAnalysis(root, options) {
         } catch (err) { if (current()) feedback.textContent=err.message; }
         finally { setSaving(false); }
     }
+    function provenance(cols,mode) {
+        const rowCount=segment.rows.length, first=segment.rows[0],last=segment.rows.at(-1);
+        const steps=Number.isSafeInteger(first?.step)&&Number.isSafeInteger(last?.step)&&first.step<=last.step?
+            {min:first.step,max:last.step}:null;
+        const source=options.caseVersion?.();
+        const currentAxis=segment.columns.find(col=>col.key===x);
+        return {engine:'lammps',fields:(cols??segment.columns.map((_,i)=>i)).map(i=>segment.columns[i]).filter(Boolean),
+            source:{sizeBytes:source?.size},selection:{segment:segment.id,rowCount,stepRange:steps,
+                firstLine:first?.line,lastLine:last?.endLine??last?.line},
+            filters:{columns:mode},x:{basis:x==='index'?'record':x,unit:currentAxis?.unit}};
+    }
     function exportCard() {
         const box = node('section', 'la-card');
         box.append(node('h3', '', tr('导出数据', 'Export data')));
@@ -624,6 +638,22 @@ export function mountLammpsAnalysis(root, options) {
             } catch (err) { notice(err.message); }
             finally { setSaving(false); }
         });
+        const separate=button(tr('单独导出来源记录','Export provenance separately'),'export-provenance',async()=>{
+            if(saving||!onSaveDat)return;
+            const run=segment, file=sourceName.split(/[\\/]/).at(-1) || 'lammps';
+            const xCol=run.columns.findIndex(col=>col.key===x);
+            const cols=exportMode==='all'?undefined:[...new Set([xCol,y].filter(i=>i>=0))];
+            const json=exportProvenanceJSON({...provenance(cols,exportMode==='all'?'all':'plotted'),kind:'dat'});
+            setSaving(true);
+            try {
+                const result=await onSaveDat(file+'-segment-'+run.id+'-provenance.json',json);
+                if(run===segment&&!disposed)notice(()=>result===false||result?.cancelled?
+                    tr('已取消来源记录。','Provenance save cancelled.'):tr('已导出独立来源记录。','Separate provenance exported.'));
+            } catch(err){if(run===segment&&!disposed)notice(err.message);}
+            finally {setSaving(false);}
+        });
+        controls.provenance=separate;
+        separate.disabled=saving||!onSaveDat;
         controls.save = save;
         save.disabled = saving || !onSaveDat;
         const studio=figureStudioButton(doc,()=>{
@@ -640,7 +670,7 @@ export function mountLammpsAnalysis(root, options) {
                 if(!disposed&&trajectory===source&&!signal.aborted&&frame?.step===row.step)
                     return {frame,angstrom:isAngstrom(frame),label:'LAMMPS · '+row.step};
             }:undefined;
-            return {boardFrame,title:'LAMMPS · '+column.name,kind:'lammps-'+segment.id,xLabel:axisLabel(),yLabel:colLabel(column),
+            return {boardFrame,analysisProvenance:{...provenance([...new Set([segment.columns.findIndex(col=>col.key===x),y])]),y:{unit:column.unit}},title:'LAMMPS · '+column.name,kind:'lammps-'+segment.id,xLabel:axisLabel(),yLabel:colLabel(column),
                 curves:[tabularCurve(segment.rows,rowX,row=>row.values[y],{label:column.name,color:plotColors[0]})]};
         },options.onSaveChart);
         const equil=button(tr('MD 平衡性检查','MD equilibration checks'),'equilibration',()=>{
@@ -652,7 +682,7 @@ export function mountLammpsAnalysis(root, options) {
         });
         equil.dataset.mdLog='lammps';
         equil.hidden=segment.kind==='minimize';equil.disabled=segment.rows.length<3;
-        box.append(field(tr('列范围','Columns'), mode), save,studio,equil);
+        box.append(field(tr('列范围','Columns'), mode), save,separate,studio,equil);
         return box;
     }
     function metadataCard() {

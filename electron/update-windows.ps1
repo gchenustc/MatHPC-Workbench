@@ -341,7 +341,7 @@ function Invoke-PortableUpdate($Plan,[string]$Workspace,[switch]$Prepare) {
             Install-ProgramFile $row $Plan.root $stage
         }
         Assert-Application (Get-ChildPath $Plan.root 'resources/app/package.json') (Get-ChildPath $Plan.root 'resources/app/runtime/VERSION') (Get-ChildPath $Plan.root $script:Launcher) $Plan.version
-        Start-Workbench $Plan.root
+        try {Start-Workbench $Plan.root} catch {throw 'restart-failed'}
     } catch {
         $failure=$_
         if (!$Prepare) {
@@ -367,6 +367,10 @@ function Show-UpdateResult([string]$Language,$Result) {
         $message=if ($english) {'Update complete. MatHPC Workbench has restarted.'} else {'升级完成，MatHPC Workbench 已重新启动。'}
     } elseif ($Result.reason -eq 'rollback-failed') {
         $message=if ($english) {'Update interrupted. Backups were retained in the application folder. Restore the program before restarting.'} else {'升级中断，备份已保留在程序目录。请恢复程序文件后再启动。'}
+    } elseif ($Result.reason -eq 'application-busy') {
+        $message=if ($english) {'Shutdown timed out. No program files were replaced; fully quit before trying again.'} else {'程序未能及时退出，未替换程序文件。请完全退出后重试。'}
+    } elseif ($Result.reason -eq 'restart-failed') {
+        $message=if ($english) {'Could not restart the updated program. The previous program was restored.'} else {'新版未能重启，已恢复原程序。'}
     } elseif ($Result.restarted) {
         $message=if ($english) {'Update failed. The previous version has restarted.'} else {'升级失败，已重新启动原版本。'}
     } else {

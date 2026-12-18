@@ -190,7 +190,7 @@ try {
     [IO.File]::Delete($marker)
     $script:BreakAfter=0;$script:FailLaunch=$true
     $r=Invoke-UpdatePlan $script:PlanPath
-    Check ($r.status -eq 'failed' -and $r.restarted -and $r.reason -eq 'restart-test-failed') ('restart rollback: '+$r.reason)
+    Check ($r.status -eq 'failed' -and $r.restarted -and $r.reason -eq 'restart-failed') ('restart rollback: '+$r.reason)
     Check-Version '2.3.0'
     Check (![IO.File]::Exists((Get-ChildPath $script:FixtureRoot 'resources/app/electron/update-apply.js'))) 'undo added file'
     Check (![IO.File]::Exists((Get-ChildPath $script:FixtureRoot $generatedArchive))) 'roll back the added archive helper'

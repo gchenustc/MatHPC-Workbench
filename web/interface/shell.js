@@ -6,9 +6,11 @@
         ['terminal','终端'],['transfers','传输'],['features','功能'],['settings','设置']];
     const railKey='rdt.sidebar.density';
     const narrow=matchMedia('(max-width: 1060px)');
-    let disposeCrystal,active,previous;
+    let disposeCrystal,homeListeners,active,previous,homeModel,homeModelRequest;
+    let homeGroup='structure',homeManageOpen=false,homeReturn,homeRefreshFocus,catalogEpoch=0;
     function releaseHome(){
         disposeCrystal?.();disposeCrystal=undefined;
+        homeListeners?.abort();homeListeners=undefined;
     }
     function rail(){
         const sidebar=document.createElement('nav');
@@ -56,7 +58,13 @@
         active=config;
         window.rdtQuick.update(config);
         const {page,version,dark,toggleTheme}=config;
-        if(page!=='home')releaseHome();
+        if(page!=='home'){
+            releaseHome();homeRefreshFocus=undefined;
+            if (page!=='features') homeReturn=undefined;
+        } else if (previous==='home') {
+            const focus=document.activeElement;
+            if(focus?.closest('#homeWorkspaceTools')) homeRefreshFocus=focus.id;
+        }
         const sidebar=document.getElementById('sidebar') || rail();
         const screen=document.getElementById('app');
         document.body.dataset.workspace=page;
@@ -100,10 +108,72 @@
     function illustration(key){
         return '<svg aria-hidden="true" class="rdt-launch-art" viewBox="0 0 130 60" fill="none" stroke-linejoin="round" stroke="currentColor" stroke-width="1.4">'+diagrams[key]+'</svg>';
     }
-    const tile=(key,art,icon,name,hint,action,tip='')=>'<button type="button" class="rdt-launch" data-start="'+key+'"'+
-        (tip?' title="'+tip+'"':'')+'>'+illustration(art)+
-        '<span class="rdt-launch-mark">'+glyph(icon)+'</span><strong>'+name+'</strong><span class="rdt-launch-hint">'+hint+'</span>'+
-        '<span class="rdt-launch-go">'+action+glyph('right')+'</span></button>';
+    // Only the entry points already offered from Overview appear here. Full catalog organization is shared.
+    const homeGroups=['structure','inputs','results','visuals','jobs','help'];
+    const homeStrings=Object.freeze({
+        tools:['工作台工具','Workbench tools'],
+        choose:['任务分类','Task categories'], catalog:['全部功能','All features'],
+        manage:['查找与管理','Find and manage features'],
+        structure:['结构与轨迹','Structures & trajectories'],inputs:['计算输入','Calculation inputs'],
+        results:['计算结果','Calculation results'],visuals:['科研绘图','Plotting'],
+        jobs:['作业与远程','Jobs & remote'],help:['帮助与检查','Help & checks'],
+        'structure-intro':['从现有结构或轨迹开始，或为后续计算准备模型。','Start with a structure or trajectory, or prepare a model for another task.'],
+        'inputs-intro':['查看进阶输入选项；常用的「计算输入」入口保留在上方。','Browse advanced input workflows. The main calculation inputs shortcut stays above.'],
+        'results-intro':['核对输出、对比算例、热修正与示例。','Compare cases, thermal corrections and examples.'],
+        'visuals-intro':['用数据表、图包或反应自由能数据制作图表。','Make figures from data tables, plot packages, or reaction free energies.'],
+        'jobs-intro':['浏览作业与远程工具；查看分类不会连接服务器。','Browse job and remote tools. Viewing the category does not connect to a server.'],
+        'help-intro':['查找使用说明、离线示例和检查工具。','Find usage guidance, offline examples, and audit tools.'],
+        'open-group':['查看此类全部功能','See all tools in this category'],
+        'structure-hub':['结构工具','Structure tools'],'results-hub':['结果工具','Result tools'],
+        'plots-hub':['绘图工具','Plotting tools'], settings:['管理服务器','Manage servers'],
+        'input-workflows':['输入生成进阶功能','Advanced input workflows'],
+        receipt:['从输入核对结果','Check results against input'],
+        'receipt-unavailable':['选择本地文件或目录需要桌面程序。','Choose local files or folders in the desktop app.'],
+        'compare-runs':['跨目录批量对照结果','Compare output across directories'],
+        favorites:['功能收藏','Feature favorites'],'catalog-compare':['功能并排对照','Compare features'],
+        'catalog-views':['筛选视图','Filter views']
+    });
+    const homeHints=Object.freeze({
+        'structure-hub':['新建晶胞、打开轨迹或生成 NEB 初始路径。','Create a unit cell, open a trajectory, or prepare an initial NEB path.'],
+        'results-hub':['打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。','Open VASP, CP2K or LAMMPS outputs to review results and locate source lines.'],
+        'plots-hub':['导入数据表、打开图包或绘制反应自由能图。','Import a table, open a plot package, or plot reaction free energies.'],
+        'input-workflows':['查看新输入工作流、适用条件和真实入口，不读取文件。','Review workflows, requirements, and entry points without reading any files.'],
+        favorites:['查看功能收藏，不会打开文件。','View saved features without opening any files.'],
+        'catalog-compare':['在功能页对照用途、使用条件与入口，不会打开文件。','Compare purposes, requirements, and entry points without opening files.'],
+        'catalog-views':['在功能页保存或应用筛选组合，不保存搜索词。','Save or apply filter views without storing search text.']
+    });
+    const overviewText=key=>'<span data-rdt-verbatim data-home-copy="'+key+'">'+homeStrings[key][0]+'</span>';
+    const overviewButton=(id,icon,label,attributes='')=>'<button id="'+id+'" type="button" class="workspace-tool-action"'+
+        (homeHints[label]?' data-home-tip="'+label+'" title="'+homeHints[label][0]+'"':'')+
+        attributes+'>'+glyph(icon)+overviewText(label)+'</button>';
+    function toolStrip(){
+        const shortcuts={
+            structure:overviewButton('homeStructureHub','cube','structure-hub',' data-start="structure-hub"'),
+            inputs:overviewButton('homeInputWorkflows','fileCode','input-workflows'),
+            results:overviewButton('homeResultsHub','pulse','results-hub',' data-start="results-hub" aria-describedby="homeResultsHint"')+
+                overviewButton('homeRunReceipt','shield','receipt',' data-start="wb11-result-audit"')+overviewButton('homeCompareRuns','compare','compare-runs'),
+            visuals:overviewButton('homePlotsHub','chart','plots-hub',' data-start="plots-hub"'),
+            jobs:overviewButton('homeManageServers','server','settings',' data-start="settings"'), help:''
+        };
+        const selected=homeGroups.includes(homeGroup)?homeGroup:'structure';
+        const tabs=homeGroups.map(id=>'<button type="button" id="home-tool-tab-'+id+'" role="tab" data-home-tool-group="'+id+
+            '" aria-controls="home-tool-panel-'+id+'" aria-selected="'+(id===selected)+'" tabindex="'+(id===selected?0:-1)+'">'+overviewText(id)+'</button>').join('');
+        const panels=homeGroups.map(id=>'<section role="tabpanel" id="home-tool-panel-'+id+
+            '" class="workspace-tools-group" aria-labelledby="home-tool-tab-'+id+'"'+(id===selected?'':' hidden')+'>'+
+            '<p class="workspace-tools-intro"'+(id==='results'?' id="homeResultsHint"':'')+'>'+overviewText(id+'-intro')+
+            '</p><div class="workspace-tools-list">'+shortcuts[id]+
+            overviewButton('home-tool-open-'+id,'layers','open-group',' data-home-workspace="'+id+'"')+'</div>'+
+            (id==='results'?'<p id="homeReceiptUnavailable" class="workspace-tools-intro" hidden>'+overviewText('receipt-unavailable')+'</p>':'')+
+            '</section>').join('');
+        return '<section id="homeWorkspaceTools" class="rdt-starters workspace-tools workspace-tools-home" aria-labelledby="home-workspace-title">'+
+            '<div class="rdt-starter-title workspace-tools-summary"><h2 id="home-workspace-title">'+overviewText('tools')+'</h2>'+
+            overviewButton('homeAllFeatures','layers','catalog',' data-start="features"')+'</div>'+
+            '<div class="workspace-tools-nav" role="tablist" data-home-aria="choose" aria-label="任务分类">'+tabs+'</div>'+panels+
+            '<details id="homeCatalogTools" class="workspace-tools-management"'+(homeManageOpen?' open':'')+'><summary id="homeCatalogToggle">'+overviewText('manage')+'</summary>'+
+            '<div class="workspace-tools-list">'+overviewButton('homeFeatureFavorites','star','favorites')+
+            overviewButton('homeFeatureCompare','compare','catalog-compare')+
+            overviewButton('homeFeatureViews','sliders','catalog-views')+'</div></details></section>';
+    }
     function overview(ready){
         const lead=ready ? '计算工作区' : '材料计算工作台';
         const desc=ready ? '浏览远程文件、跟踪作业，或在本机查看计算结果。' : '在本机查看结构与轨迹、分析计算结果，或通过 SSH 连接计算集群。';
@@ -115,28 +185,15 @@
         return '<header class="rdt-home-title"><h1>概览</h1><div class="rdt-home-actions">'+
             '<button id="homeLanguage" type="button" title="切换界面语言">'+glyph('language')+'<span data-rdt-verbatim></span></button>'+
             '<button id="homeCustomize" type="button" title="调整顺序">'+glyph('sliders')+'<span>调整顺序</span></button>'+
-            '<button id="homeFeatureFavorites" type="button" title="查看功能收藏，不会打开文件。">'+glyph('star')+'<span>功能收藏</span></button>'+
-            '<button id="homeFeatureCompare" type="button" title="在功能页对照用途、使用条件与入口，不会打开文件。">'+glyph('compare')+'<span>功能并排对照</span></button>'+
-            '<button id="homeFeatureViews" type="button" title="在功能页保存或应用筛选组合，不保存搜索词。">'+glyph('sliders')+'<span>筛选视图</span></button>'+
-            '<button id="homeInputWorkflows" type="button" title="查看新输入工作流、适用条件和真实入口，不读取文件。">'+glyph('fileCode')+'<span>输入生成进阶功能</span></button>'+
-            '<button id="add" type="button" class="primary" aria-label="添加服务器" title="添加服务器">'+glyph('plus')+'<span>添加服务器</span></button>'+
+            (ready?'<button id="add" type="button" class="primary" aria-label="添加服务器" title="添加服务器">'+glyph('plus')+'<span>添加服务器</span></button>':'')+
             '</div></header>'+
             '<section class="rdt-welcome '+(ready?'returning':'first-use')+'">'+
             '<div class="rdt-hero-copy"><h2>'+lead+'</h2><p>'+desc+'</p><div class="rdt-hero-actions">'+
-            (ready ? remote+local+create+inputs : local+create+remote)+'</div></div>'+
+            (ready ? remote+local+create+inputs : local+create+inputs+remote)+'</div></div>'+
             '<div class="rdt-model"><canvas id="welcomeCrystal" tabindex="0" aria-label="晶体示意图。拖动或用方向键旋转，双击或按 Home 复位。" title="拖动旋转，双击复位"></canvas>'+
             '<button type="button" id="modelSwitch" title="切换示意晶胞" aria-label="切换示意晶胞" aria-describedby="modelName">'+
             '<span id="modelName" data-rdt-verbatim aria-live="polite">ZnS</span>'+glyph('refresh')+'</button>'+
-            '<span class="rdt-model-hint">'+glyph('rotate')+'拖动旋转</span></div></section>'+
-            (ready?'':'<section class="rdt-starters"><div class="rdt-starter-title"><h2>快速开始</h2>'+
-                '<button type="button" class="plain small" data-start="features">'+glyph('layers')+'全部功能</button>'+
-                '<button type="button" class="plain small" data-start="settings">'+glyph('server')+'管理服务器</button></div><div class="rdt-launch-grid">'+
-                tile('structure-hub','files','cube','结构与轨迹','新建晶胞、打开轨迹或生成 NEB 初始路径。','结构工具')+
-                tile('results-hub','folder','pulse','计算结果','核对输出、对比算例、热修正与示例。','结果工具',
-                    '打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。')+
-                tile('inputs-hub','input','folderOpen','输入与配套文件','生成 CP2K、VASP 或 LAMMPS 输入，比较快照或检查配套文件。','输入工具',
-                    '从结构生成 CP2K、VASP 或 LAMMPS 输入，固定快照后比较 A → B 及差异行上下文。')+
-                tile('plots-hub','plot','chart','科研绘图','导入数据表、打开图包或绘制反应自由能图。','绘图工具')+'</div></section>');
+            '<span class="rdt-model-hint">'+glyph('rotate')+'拖动旋转</span></div></section>'+toolStrip();
     }
     // Read only capability and selection booleans; do not inspect or connect to a server.
     function featureContext(){
@@ -144,31 +201,123 @@
         return {remoteConfigured:db.servers.length>0,
             remoteSelected:typeof serverId!=='undefined' && Boolean(serverId) && db.servers.some(server=>server.id===serverId)};
     }
-    function openFeatureCatalog(view){
-        const owner=active;
+    function loadHomeModel(){
+        homeModelRequest ??= import('./workspace-tool-groups.mjs').then(workspace=>{
+                // Only group definitions are needed on Overview; do not load the full catalog before a request.
+                const model=workspace.buildWorkspaceToolGroups([],{inputAxis:'task'});
+                homeModel={model,build:workspace.buildWorkspaceToolGroups,select:workspace.selectWorkspaceToolGroup};
+                if (active?.page==='home')languageLabel();
+                return homeModel;
+            }).catch(()=>{homeModelRequest=undefined;});
+        return homeModelRequest;
+    }
+    function requestCatalog({view,selection,trigger}){
+        const owner=active,ticket=++catalogEpoch;
         if(!owner || owner.page==='structure')return;
-        void import('./feature-catalog.mjs').then(catalog=>{
-            if(active!==owner)return;
-            catalog.requestFeatureView(view);
+        function navigate(){
+            if(active!==owner || ticket!==catalogEpoch)return;
+            if (owner.page==='home') homeReturn={group:homeGroup,trigger:trigger?.id};
             owner.navigate('features');
-        }).catch(()=>{if(active===owner)owner.navigate('features');});
+        }
+        void import('./feature-catalog.mjs').then(catalog=>{
+            if(active!==owner || ticket!==catalogEpoch)return;
+            if (selection) {
+                const inputAxis=selection.inputAxis==='engine'?'engine':'task';
+                const model=homeModel && (inputAxis==='engine' ? homeModel.build([],{inputAxis}) : homeModel.model);
+                const resolved=model && homeModel.select(model,selection);
+                catalog.requestFeatureWorkspaceView?.({group:resolved?.group ?? selection.group,
+                    subgroup:resolved?.subgroup ?? selection.subgroup ?? 'all',inputAxis});
+            } else catalog.requestFeatureView(view);
+            navigate();
+        }).catch(()=>navigate());
+    }
+    function openFeatureCatalog(view,trigger){
+        if(view && typeof view==='object')requestCatalog({selection:view,trigger});else requestCatalog({view,trigger});
+    }
+    function receiptAvailable(){
+        const available=typeof window.rdtNative?.pickLocal==='function';
+        const trigger=document.getElementById('homeRunReceipt'),hint=document.getElementById('homeReceiptUnavailable');
+        if(trigger && hint){
+            hint.hidden=available;
+            if(available){
+                trigger.removeAttribute('aria-disabled');trigger.removeAttribute('aria-describedby');
+            }else{
+                trigger.setAttribute('aria-disabled','true');trigger.setAttribute('aria-describedby',hint.id);
+            }
+        }
+        return available;
     }
     function languageLabel(){
         const label=document.querySelector('#homeLanguage span');
-        if(label)label.textContent=document.documentElement.lang==='en'?'中文':'English';
+        const en=document.documentElement.lang==='en';
+        if(label)label.textContent=en?'中文':'English';
+        const root=document.getElementById('homeWorkspaceTools');
+        if(!root)return;
+        for(const node of root.querySelectorAll('[data-home-copy]')){
+            const id=node.dataset.homeCopy;
+            const copy=node.closest('[data-home-tool-group]') ? homeModel?.model.groups.find(group=>group.id===id)?.title : undefined;
+            node.textContent=(copy ?? homeStrings[id])[+en];
+        }
+        for(const node of root.querySelectorAll('[data-home-aria]'))node.setAttribute('aria-label',homeStrings[node.dataset.homeAria][+en]);
+        for(const node of root.querySelectorAll('[data-home-tip]'))node.title=homeHints[node.dataset.homeTip][+en];
+        receiptAvailable();
     }
     window.addEventListener('rdt-language-change',languageLabel);
     function connectHome({ready,start,language}){
         releaseHome();
+        const signal=(homeListeners=new AbortController()).signal;
+        const root=document.getElementById('homeWorkspaceTools');
+        const tabs=[...root.querySelectorAll('[data-home-tool-group]')];
+        const management=root.querySelector('#homeCatalogTools');
+        management.addEventListener('toggle',()=>{homeManageOpen=management.open;},{signal});
+        function choose(group,focus=false){
+            const selected=tabs.find(tab=>tab.dataset.homeToolGroup===group) ?? tabs[0];
+            homeGroup=selected.dataset.homeToolGroup;
+            for(const tab of tabs){
+                const current=tab===selected;
+                tab.setAttribute('aria-selected',String(current));tab.tabIndex=current?0:-1;
+                document.getElementById(tab.getAttribute('aria-controls')).hidden=!current;
+            }
+            if(focus)selected.focus();
+            return selected;
+        }
+        for(const [index,tab] of tabs.entries()){
+            tab.addEventListener('click',()=>{catalogEpoch++;choose(tab.dataset.homeToolGroup);},{signal});
+            tab.addEventListener('keydown',event=>{
+                if(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented || event.isComposing)return;
+                const next=({ArrowLeft:(index+tabs.length-1)%tabs.length,ArrowRight:(index+1)%tabs.length,Home:0,End:tabs.length-1})[event.key];
+                if(!Number.isInteger(next))return;
+                event.preventDefault();catalogEpoch++;choose(tabs[next].dataset.homeToolGroup,true);
+            },{signal});
+        }
+        const receipt=homeReturn;
+        homeReturn=undefined;
+        const remembered=choose(receipt?.group ?? homeGroup);
+        if(receipt || homeRefreshFocus){
+            const target=document.getElementById(receipt?.trigger ?? homeRefreshFocus);
+            if(target?.closest('#homeCatalogTools'))document.getElementById('homeCatalogTools').open=true;
+            const focus=target?.closest('#homeWorkspaceTools') && !target.closest('[hidden]') ? target : remembered;
+            queueMicrotask(()=>{if(root.isConnected && active?.page==='home')focus.focus();});
+        }
+        homeRefreshFocus=undefined;
         const canvas=document.getElementById('welcomeCrystal');
         if(canvas)disposeCrystal=window.rdtCrystal.attach(canvas);
         document.getElementById('homeLanguage').onclick=language;
-        document.getElementById('homeFeatureFavorites').onclick=()=>openFeatureCatalog('favorites');
-        document.getElementById('homeFeatureCompare').onclick=()=>openFeatureCatalog('catalog-compare');
-        document.getElementById('homeFeatureViews').onclick=()=>openFeatureCatalog('catalog-views');
-        document.getElementById('homeInputWorkflows').onclick=()=>openFeatureCatalog('input-workflows');
+        const legacy={
+            homeFeatureFavorites:'favorites',homeFeatureCompare:'catalog-compare',homeFeatureViews:'catalog-views',
+            homeInputWorkflows:'input-workflows',homeCompareRuns:'wb11-case-batch'
+        };
+        for(const [id,view] of Object.entries(legacy)){
+            document.getElementById(id).onclick=event=>openFeatureCatalog(view,event.currentTarget);
+        }
         languageLabel();
-        for(const btn of document.querySelectorAll('[data-start]')) btn.onclick=()=>start(btn.dataset.start);
+        void loadHomeModel();
+        for(const btn of root.querySelectorAll('[data-home-workspace]'))
+            btn.onclick=()=>openFeatureCatalog({group:btn.dataset.homeWorkspace},btn);
+        for(const btn of document.querySelectorAll('#app [data-start]')) btn.onclick=()=>{
+            if(btn.dataset.start==='features')openFeatureCatalog({group:'all'},btn);
+            else if(btn.dataset.start!=='wb11-result-audit' || receiptAvailable())start(btn.dataset.start);
+        };
         if(ready) document.getElementById('resumeFiles').onclick=()=>active.navigate('files');
     }
     // Names are only used to choose a decorative glyph. Keep the real

@@ -73,13 +73,13 @@ function checkSource(root,expected=expectedCommits([])){
             'Static build differs from checkout: '+name);
     }
 }
-function validateReady(qa,packageDir,scratchDir){
+function validateReady(qa,packageDir,scratchDir,suite){
     const {port,executable,args,env,outputDir,profileDir}=qa;
     assert.ok(Number.isInteger(port)&&port>1024&&port<=65535&&![18763,18764].includes(port));
     assert.ok(same(executable,path.join(packageDir,appName)));real(executable);
     assert.ok(Array.isArray(args)&&args.every(a=>typeof a==='string'&&!/--(?:remote-debugging|inspect|no-sandbox)/i.test(a)));
     assert.ok(!Object.keys(env).some(k=>/^(?:NODE_OPTIONS|NODE_PATH|ELECTRON_RUN_AS_NODE|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|_JAVA_OPTIONS)$/i.test(k)));
-    assert.ok(same(outputDir,path.join(scratchDir,'output')));real(outputDir);
+    assert.ok(same(outputDir,path.join(scratchDir,suite==='input-zip'?'output-中文':'output')));real(outputDir);
     assert.equal(fs.readdirSync(outputDir).length,0);
     const rel=path.relative(path.join(scratchDir,'qa-state'),profileDir);
     assert.ok(!path.isAbsolute(rel)&&!rel.split(path.sep).includes('..'));real(profileDir);

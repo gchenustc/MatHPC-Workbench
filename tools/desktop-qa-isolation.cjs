@@ -203,7 +203,7 @@ async function prepareQa({packageDir,scratchDir,expected,suite='desktop'}){
     assert.ok(process.env.JAVA_HOME&&path.isAbsolute(process.env.JAVA_HOME),'Set JAVA_HOME to an installed JDK 11+');
     const java=path.join(process.env.JAVA_HOME,'bin','java.exe');
     assert.ok(fs.statSync(java).isFile());
-    const state=path.join(scratchDir,'qa-state'),outputDir=path.join(scratchDir,'output');
+    const state=path.join(scratchDir,'qa-state'),outputDir=path.join(scratchDir,suite==='input-zip'?'output-中文':'output');
     for(const fresh of [state,outputDir]){fs.mkdirSync(fresh);cleanNode(fresh,true);}
     const paths={};
     for(const k of ['home','appData','userData','sessionData','desktop','temp','logs','crashDumps']){

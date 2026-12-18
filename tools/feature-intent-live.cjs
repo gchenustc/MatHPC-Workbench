@@ -375,7 +375,7 @@ module.exports=async({assert,cdp,click,wait,open,screenshot,fs,path,demo})=>{
         {id:'cp2k-output',queries:['速度采样间隔','velocity sampling cadence'],titles:['CP2K 计算分析','CP2K output'],
             file:'run-01.out',result:'.cp2k-output .review-results:enabled'}
     ];
-    const homeResults='[data-start="results-hub"]';
+    const homeResults='#homeResultsHub[data-start="results-hub"]';
     const resultHub='#localResultsHub[open]';
     const widthCheck=async selector=>{
         const fault=await cdp.eval('('+((s)=>{
@@ -394,8 +394,15 @@ module.exports=async({assert,cdp,click,wait,open,screenshot,fs,path,demo})=>{
             await click('#sidebar [data-nav=home]');
             try {
                 await cdp.eval('fixture.savedServerList=db.servers;db.servers=[];home()');
+                const picksBeforeTab=await cdp.eval('fixture.picks.length');
+                await visible('#home-tool-tab-results');await click('#home-tool-tab-results');
                 await visible(homeResults);
-                const hint=await cdp.eval('document.querySelector('+q(homeResults+' .rdt-launch-hint')+').textContent.trim()');
+                assert.equal(await cdp.eval('fixture.picks.length'),picksBeforeTab,'selecting Results does not open a picker');
+                const hint=await cdp.eval('('+((selector)=>{
+                    const launcher=document.querySelector(selector),description=launcher?.getAttribute('aria-describedby');
+                    const hint=description && document.getElementById(description);
+                    return hint?.getClientRects().length ? hint.textContent.trim() : '';
+                })+')('+q(homeResults)+')');
                 const title=await cdp.eval('document.querySelector('+q(homeResults)+').title');
                 for(const token of ['VASP','CP2K','LAMMPS'])assert.ok(title.includes(token),lang+' overview title missing '+token);
                 assert.match(hint,en?/compar.*therm/i:/对比算例.*热修正/);
@@ -416,7 +423,7 @@ module.exports=async({assert,cdp,click,wait,open,screenshot,fs,path,demo})=>{
                 assert.match(local[2],en?/preview/i:/预览/);
                 await widthCheck(resultHub);
                 assert.deepEqual(await cdp.eval('[...document.querySelectorAll("#localResultsHub[open] .local-hub-action")].map(n=>n.id)'),
-                    ['localOpenOutput','localCompareCases','localVaspThermal','localMultiwfn']);
+                    ['localOpenOutput','localCompareCases','localWb11ResultAudit','localWb11CaseBatch','localVaspThermal','localMultiwfn']);
                 await key('Escape',27);await wait('dismissed result hub','!document.querySelector("#localResultsHub[open]")');
             }finally{
                 await cdp.eval('db.servers=fixture.savedServerList;delete fixture.savedServerList');

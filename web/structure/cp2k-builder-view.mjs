@@ -1,4 +1,5 @@
 import {mountOperationPreflight} from './operation-preflight.mjs';
+import {appendCp2kLdosSelection,cp2kLdosOverlap} from './cp2k-ldos-evidence.mjs';
 import {actionIcon} from './analysis-ui.mjs';
 import * as guide from './input-guide.mjs';
 import {buildCp2kInput,cp2kCanSetRealSpaceCubes,cp2kElectronicOutputScope,cp2kTuningEnglish,cp2kAuxiliaryNames,cp2kGeometryKinds,cp2kHybridRadiusLimit,cp2kIsHybrid,cp2kLibraryFor,defaultCp2kOptions} from './cp2k-builder.mjs';
@@ -9,7 +10,7 @@ import {mountCp2kCheck} from './cp2k-workflows-view.mjs';
 import {cp2kParameterGuide} from './cp2k-parameter-guide.mjs';
 import {cp2kLessons,mountCp2kLessons} from './cp2k-lessons.mjs';
 import {cp2kGridAdvice,cp2kMotionPrintKeys,cp2kPackageFiles,cp2kPackagePlan,cp2kRestartInfo,cp2kRestartReview} from './cp2k-delivery.mjs';
-import {cp2kInputSource,readCp2kInput} from './cp2k-input.mjs';
+import {cp2kInputSource,readCp2kInput,cp2kProjectionGroups} from './cp2k-input.mjs';
 import {mountInputPackageSummary} from './input-package-summary.mjs';
 import {mountInputParameterRecipe} from './input-parameter-recipe.mjs';
 import {classifyInputTaskSystem,mountInputTaskWizard} from './input-task-wizard.mjs';
@@ -65,9 +66,9 @@ const help={
 };
 
 export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,settings,save,saveArchive,preflight,next,
-  openAdvanced,loadNebEndpoint,readRestart,openTemplate,onCampaign}) {
+  openAdvanced,loadNebEndpoint,readRestart,openTemplate,onCampaign,getSelectedAtomIndices}) {
   const doc=parent.ownerDocument, win=doc.defaultView;
-  const opts=defaultCp2kOptions(frame,sourceName,settings);
+  const opts=defaultCp2kOptions(frame,sourceName,settings), selectionFrame=frame;
   opts.restartMode='manual';
   if (next) {
     opts.run=next.run;
@@ -782,6 +783,51 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     'CP2K 9.1 / 2026.2 · Neutral closed-shell PBE/GPW single point at Γ with diagonalization. Use disjoint groups covering every atom when comparing total weights.');
   ldosBox.dataset.cp2kLdos='';
   ldosBox.open=Boolean(opts.ldos || opts.reviewLdos);
+  let ldReviewClose, lastAdded, selectionNotice;
+  const ldChoice=create('div','vout-actions');
+  const ldSummary=create('p','cp2k-builder-subtle');
+  ldSummary.dataset.cp2kLdosGroups='';
+  ldSummary.setAttribute('role','status');ldSummary.translate=false;
+  const ldAdd=translated(button('',()=>{
+    if (busy || disposed || !opts.ldos) return;
+    const result=appendCp2kLdosSelection(opts.ldosGroups,frame===selectionFrame ? getSelectedAtomIndices?.() : null,frame.atoms.length);
+    selectionNotice=result.status;
+    if (result.status==='added') {
+      opts.ldosGroups=controls.ldosGroups.node.value=result.text;
+      lastAdded=result.group;recompute();
+    }
+    describeGroups();
+  }),'用当前选区新增组','Add current selection as a group');
+  ldAdd.dataset.cp2kLdosAdd='';
+  const ldReview=translated(button('',async()=>{
+    if (busy || disposed || !compute()?.ldos) return;
+    // Copy the plan before opening. Edits in the reviewer do not change the draft.
+    const evidence={sourceName:sourceName || tr('当前结构草稿','Current structure draft'),
+      groups:validResult.ldos.groups.map(group=>[...group])};
+    try {
+      const {openCp2kPdos}=await import('./cp2k-pdos.mjs');
+      if (disposed || !dialog.open || ldReviewClose) return;
+      const closer=openCp2kPdos(dialog,{reviewLdos:true,displayGroups:evidence});
+      const review=dialog.querySelector(':scope > dialog[open]');
+      review?.addEventListener('close',()=>{ldReviewClose=undefined;},{once:true});
+      ldReviewClose=closer;
+    } catch(error) {if (!disposed) status.textContent=error.message;}
+  }),'核对分组 LDOS 结果','Review grouped LDOS results');
+  ldReview.dataset.cp2kLdosReview='';
+  controls.ldosGroups.node.addEventListener('input',()=>{lastAdded=selectionNotice=undefined;describeGroups();});
+  ldChoice.append(ldAdd,ldReview,ldSummary);ldosBox.append(ldChoice);
+  tuningCopy.push(describeGroups);
+  function describeGroups() {
+    const groups=cp2kProjectionGroups(opts.ldosGroups,frame.atoms.length), overlap=cp2kLdosOverlap(groups);
+    const notices={added:tr('已从当前选区写入末组：','Added last group from current selection: ')+lastAdded?.join(', '),
+      unavailable:tr('当前结构与选区无法对应，保留原有分组。','Selection cannot be mapped to this structure; groups unchanged.'),
+      empty:tr('当前没有选中原子。','No atoms selected.'),
+      limit:tr('组数或原子数超过上限。','Group count or atom count exceeds the limit.'),
+      invalid:tr('请先修正现有分组。','Correct existing groups first.')};
+    ldSummary.textContent=[sourceName && tr('COORD 来源：','COORD source: ')+sourceName,
+      groups && tr('组：','Groups: ')+groups.map((g,i)=>(i+1)+': ['+g.join(', ')+']').join(' · '),
+      overlap?.length && tr('重叠编号：','Shared indices: ')+overlap.join(', '),notices[selectionNotice]].filter(Boolean).join(' · ');
+  }
   const totalDosBox=tuningBlock('k 网格总态密度','k-mesh total density of states',[
     tune(toggle('totalDos','请求原生 k 网格总 DOS'),'Request native k-mesh total DOS',
       '仅对三周期 PBE/GPW 的对角化单点；使用已有的 Monkhorst–Pack k 网格。',
@@ -1074,6 +1120,9 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     versionLabel.textContent=opts.ldos && electronicScope.active && opts.ldosSyntax==='2026.2'
       ? 'Quickstep · CP2K 9.1 / LDOS 2026.2' : 'Quickstep · CP2K 9.1';
     controls.ldosSyntax.wrapper.hidden=controls.ldosGroups.wrapper.hidden=controls.ldosComponents.wrapper.hidden=!electronicScope.active || !opts.ldos;
+    ldChoice.hidden=!electronicScope.active || !opts.ldos;
+    ldAdd.disabled=!getSelectedAtomIndices || frame!==selectionFrame;
+    describeGroups();
     controls.totalDos.node.disabled=!electronicScope.active;
     controls.dosDeltaE.wrapper.hidden=controls.totalDos.node.disabled || !opts.totalDos;
     controls.tddfpt.node.disabled=opts.run!=='ENERGY';
@@ -1305,6 +1354,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     for (const {node} of Object.values(controls)) node.removeAttribute('aria-invalid');
     if (error?.cp2kField) controls[error.cp2kField]?.node.setAttribute('aria-invalid','true');
     validResult=result;
+    ldReview.disabled=!result?.ldos;
     taskWizard.refresh();
     recipe.refresh();
     snapshot?.update(result ? [{name:opts.project+'.inp',text:result.text}] : null);
@@ -1409,7 +1459,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     win.removeEventListener('rdt-language-change',changeLanguage);
     controller.abort();
     snapshot?.dispose();
-    disposed=true;checksBefore.dispose();
+    disposed=true;ldReviewClose?.();checksBefore.dispose();
     if (request) win.cancelAnimationFrame(request);
     closeComparison?.();closeAdvanced?.();closeNeb?.();closeTemplate?.();viewport.dispose();dialog.remove();
   },{once:true});

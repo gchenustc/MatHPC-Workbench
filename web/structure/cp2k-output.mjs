@@ -393,7 +393,10 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown',velocityUni
         if (key) assign(run.initial,key,number(parts(match[3])[0]));
       } else if (row?.type==='md') {
         const field=match[2];
-        if (field==='Time [fs]') assign(row,'time',number(parts(match[3])[0]));
+        if (field==='Time [fs]') {
+          const token=parts(match[3])[0];
+          assign(row,'time',number(token));(row.logPrint ??= {}).time=token;
+        }
         if (field==='Cell lengths [ang]' || field==='Cell angles [deg]') {
           const keys=field.startsWith('Cell lengths') ? ['a','b','c'] : ['alpha','beta','gamma'];
           parts(match[3]).slice(0,3).forEach((item,i)=>assign(row,keys[i],number(item)));
@@ -402,6 +405,7 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown',velocityUni
         if (key) {
           const [value,average]=parts(match[3]);
           assign(row,key,number(value));assign(row,key+'Average',number(average));
+          if (key==='potential') (row.logPrint ??= {}).potential=value;
         }
       }
     }
@@ -428,11 +432,11 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown',velocityUni
     if (/\bPROGRAM ENDED AT\b/.test(line)) {discardPendingSummary();run.ended=true;run.meta.completed=true;}
   }
 
-  function fileRow(type,line) {
+  function fileRow(type,line,at,end,lineNumber) {
     const detected=tableKind(line);
     if (detected===type) { segment=undefined;return; }
     if (!line || line.startsWith('#')) return;
-    const fields=parts(line).map(number), [step,time,...values]=fields;
+    const tokens=parts(line),fields=tokens.map(number), [step,time,...values]=fields;
     const columns=type==='ener' ? 7 : type==='cell' ? 12 : 11;
     if (fields.length!==columns || !Number.isSafeInteger(step) || !finite(time) || type!=='ener' && !values.every(finite)) return;
     if (!segment || step<=segment.rows.at(-1)?.step || time<segment.rows.at(-1)?.time) {
@@ -441,7 +445,9 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown',velocityUni
     const valuesByType=type==='ener' ? Object.fromEntries(['kinetic','temperature','potential','conserved','cpu']
       .flatMap((key,i)=>finite(values[i]) ? [[key,values[i]]] : [])) :
       type==='cell' ? latticeFields(values) : Object.fromEntries(values.map((n,i)=>[tensorKeys[i],n/1e4]));
-    segment.rows.push(finishValues({step,time,...valuesByType}));
+    segment.rows.push(finishValues({step,time,...valuesByType,...(type==='ener' && {
+      enerPrint:{time:tokens[1],potential:tokens[4]},enerRef:{start:at,end,line:lineNumber}
+    })}));
   }
   function xyzLine(line,at,end) {
     if (!xyz && /^\d+$/.test(line)) {
@@ -496,7 +502,7 @@ export function createCp2kIndexer({format='auto',forceUnit='unknown',velocityUni
     if (kind==='log' || kind==='blocks') logLine(line,at,end,lineNumber,raw);
     else if (pdb) pdbLine(raw,at,end,lineNumber);
     else if (kind==='force-xyz' || kind==='trajectory') xyzLine(line,at,end);
-    else if (kind) fileRow(kind,line);
+    else if (kind) fileRow(kind,line,at,end,lineNumber);
   }
   function result(strict) {
     let visible=runs.slice();

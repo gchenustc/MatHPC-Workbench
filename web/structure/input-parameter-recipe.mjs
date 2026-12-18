@@ -114,6 +114,38 @@ export function inspectInputParameterRecipe(source,{engine,target,values}={}){
     return result;
 }
 
+// Migration is an additional read-only view over the strict v1 decoder.
+// Untrusted fields never reach the editor, download or a descriptive label.
+export function previewInputRecipeMigration(source,{engine,target,values}={}){
+    const baseline=inspectInputParameterRecipe(source,{engine,target,values});
+    const fatal=new Set(['size','json','duplicate','format','schema','engine','target','values']);
+    const model={...baseline,fields:[],blocked:baseline.issues.some(issue=>fatal.has(issue.code)),choices:[]};
+    if(model.blocked)return model;
+    const raw=JSON.parse(source);
+    // Strictly reject malformed envelopes rather than interpreting metadata.
+    if(Object.keys(raw).some(k=>!envelope.includes(k))){model.blocked=true;return model;}
+    const cross=baseline.sourceTarget!==baseline.target;
+    if((!cross && baseline.issues.length)||Object.keys(raw.values).some(k=>!known(fields[engine],k)&&
+        (!safeKeys.test(k)||sensitive.test(k))))model.blocked=true;
+    for(const [index,[key,rawValue]] of Object.entries(raw.values).entries()){
+        if(!known(fields[engine],key)){
+            model.fields.push({key:safeField(key,index),state:'unsupported',reason:'unknown'});continue;
+        }
+        const spec=fields[engine][key],value=scalar(spec,rawValue,false),before=scalar(spec,own(values,key),true);
+        if(value===undefined||before===undefined){
+            model.fields.push({key,label:spec.label,value,before,state:'unsupported',reason:value===undefined?'invalid':'unavailable'});
+            continue;
+        }
+        if(cross&&engine!=='vasp'){
+            model.fields.push({key,label:spec.label,value,before,state:'confirm',reason:'mismatch'});continue;
+        }
+        const row={key,label:spec.label,value,before,state:'keep',reason:cross?'shared':'same',changed:value!==before};
+        model.fields.push(row);
+        if(row.changed)model.choices.push(row);
+    }
+    return model;
+}
+
 let mountCount=0;
 export function mountInputParameterRecipe({parent,engine,english,signal,read,onApply}){
     const doc=parent.ownerDocument,win=doc.defaultView;
@@ -135,6 +167,7 @@ export function mountInputParameterRecipe({parent,engine,english,signal,read,onA
     panel.append(heading,intro,header,chooser,body,resultStatus);
     let alive=true,visible=false,source=null,loadedFor=null,loadToken=0,loadProblem='',feedback='',shown=null;
     let last=null;
+    const pickedFields=new Map();
     const objectUrls=new Set();
     function set(node,str){if(node.textContent!==str)node.textContent=str;}
     function get(){try{return read()||{};}catch{return {};}}
@@ -165,21 +198,17 @@ export function mountInputParameterRecipe({parent,engine,english,signal,read,onA
         return (field?field+': ':'')+messages[code];
     }
     function stateEquals(a,b){
-        return !!a&&!!b&&a.sourceTarget===b.sourceTarget&&a.target===b.target&&a.changes.length===b.changes.length&&
-            a.changes.every((change,i)=>{
-                const other=b.changes[i];
-                return change.key===other.key&&change.before===other.before&&change.value===other.value;
-            });
+        return !!a&&!!b&&a.sourceTarget===b.sourceTarget&&a.target===b.target&&a.blocked===b.blocked&&JSON.stringify(a.fields)===JSON.stringify(b.fields);
     }
     function clear(){
-        loadToken++;visible=false;source=null;shown=null;loadedFor=null;loadProblem='';chooser.value='';
+        loadToken++;visible=false;source=null;shown=null;loadedFor=null;loadProblem='';chooser.value='';pickedFields.clear();
     }
     function render(){
         if(!alive)return;
         const editor=get(),current=ticket(editor);
         if(visible&&loadedFor&&!same(current,loadedFor)){clear();feedback='stale';}
         last=current;
-        const model=source===null?null:inspectInputParameterRecipe(source,{engine,target:current.target,values:own(editor,'values')});
+        const model=source===null?null:previewInputRecipeMigration(source,{engine,target:current.target,values:own(editor,'values')});
         shown=model;
         set(heading,tr('可移植参数配方','Portable parameter recipe'));
         set(intro,tr('仅保存少量兼容参数，不包含结构、势文件、路径或账户信息。',
@@ -187,24 +216,37 @@ export function mountInputParameterRecipe({parent,engine,english,signal,read,onA
         set(save,tr('导出配方 JSON','Export recipe JSON'));set(open,tr('选择配方 JSON…','Choose recipe JSON…'));
         set(cancel,tr('取消','Cancel'));set(apply,tr('应用到表单','Apply to form'));
         save.disabled=!serializeInputParameterRecipe({engine,target:current.target,values:own(editor,'values')});
-        body.hidden=!visible;apply.disabled=!visible||!model||!model.changes.length||!!model.issues.length||typeof onApply!=='function';
+        const selected=()=>model?.choices.filter(row=>pickedFields.get(row.key)!==false)??[];
+        const enable=()=>{apply.disabled=!visible||!selected().length||model.blocked||typeof onApply!=='function';};
+        body.hidden=!visible;enable();
         const messages=loadProblem?[{code:loadProblem}]:model?.issues||[];
         issues.replaceChildren(...messages.map(item=>{
             const row=make('li');row.dataset.recipeIssue=item.code;set(row,issueMessage(item));return row;
         }));
         issues.hidden=!messages.length;
-        changes.replaceChildren(...(model?.changes||[]).map(change=>{
+        changes.replaceChildren(...(model?.fields||[]).map(change=>{
             const row=make('li'),name=make('strong'),before=make('span','it-before'),after=make('strong','it-after');
-            row.dataset.recipeChange=change.key;
-            set(name,change.label[english()?1:0]+': ');set(before,literal(change.before));set(after,literal(change.value));
-            row.append(name,before,' → ',after);return row;
+            row.dataset.recipeFieldStatus=change.state;
+            if(change.changed)row.dataset.recipeChange=change.key;
+            const label=change.label?.[english()?1:0]||change.key;
+            set(name,label+': ');set(before,change.before===undefined?'—':literal(change.before));
+            set(after,change.value===undefined?'—':literal(change.value));
+            if(change.changed&&!model.blocked){
+                const pick=make('input');pick.type='checkbox';pick.checked=pickedFields.get(change.key)!==false;
+                pick.setAttribute('aria-label',tr('应用 ','Apply ')+label);
+                pick.onchange=()=>{pickedFields.set(change.key,pick.checked);enable();};row.append(pick);
+            }
+            const stateLabel=change.state==='keep'?tr('可保留','Supported'):
+                change.state==='confirm'?tr('需确认版本；此处不应用','Confirm target version; not applied here'):
+                tr('不支持／当前不可用','Unsupported or unavailable');
+            row.append(name,before,' → ',after,' · '+stateLabel);return row;
         }));
-        changes.hidden=!model?.changes.length;
+        changes.hidden=!model?.fields.length;
         const summary=!visible?'':!model&&!loadProblem?tr('正在本地读取您选择的配方…','Reading the recipe you selected locally…'):
-            messages.length?tr('配方未应用。请修正以下问题或选择其他文件。','Recipe not applied. Correct the issues or select another file.'):
+            model.blocked?tr('配方未应用。请修正以下问题或选择其他文件。','Recipe not applied. Correct the issues or select another file.'):
             model.sourceTarget!==model.target?model.sourceTarget+' → '+model.target+' · '+
                 tr('仅显示这两个目标共同支持的参数；不会改变当前版本。','Only shared parameters are shown; the active version will not change.'):
-            model.changes.length?tr('查看更改。选择应用前，原表单不变。','Review the changes. The current form stays unchanged until you apply.'):
+            model.choices.length?tr('查看更改。选择应用前，原表单不变。','Review the changes. The current form stays unchanged until you apply.'):
             tr('配方与当前表单相同，没有可应用的变化。','The recipe matches the current form. There are no changes to apply.');
         set(caption,summary);
         const notes={
@@ -254,13 +296,15 @@ export function mountInputParameterRecipe({parent,engine,english,signal,read,onA
         if(event.key==='Escape'&&visible){event.preventDefault();event.stopPropagation();feedback='';hide(true);}
     });
     apply.addEventListener('click',()=>{
-        if(!visible||!shown?.changes.length||typeof onApply!=='function')return;
+        if(!visible||shown?.blocked||!shown?.choices.length||typeof onApply!=='function')return;
         const before=shown,was=last;
         render();
         if(!same(was,last)||!stateEquals(before,shown)){
             feedback='stale';hide(true);return;
         }
-        const patch=Object.freeze(Object.fromEntries(shown.changes.map(({key,value})=>[key,value])));
+        const chosen=shown.choices.filter(row=>pickedFields.get(row.key)!==false);
+        if(!chosen.length)return;
+        const patch=Object.freeze(Object.fromEntries(chosen.map(({key,value})=>[key,value])));
         const metadata=Object.freeze({sourceTarget:shown.sourceTarget,target:shown.target});
         let passed=false;
         try{

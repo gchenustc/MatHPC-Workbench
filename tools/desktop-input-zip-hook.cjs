@@ -24,14 +24,16 @@ const cases=[
 ];
 const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&path.relative(a,b)==='';
 function verifyOutputDir(out,scratch){
-    assert.equal(path.relative(scratch,out),'output');
+    assert.ok(['output','output-中文'].includes(path.relative(scratch,out)),'Disposable output directory only');
     assert.ok(fs.lstatSync(out).isDirectory()&&!fs.lstatSync(out).isSymbolicLink());
     assert.ok(same(out,fs.realpathSync.native(out)));
 }
-function selectedTarget(result,out,scratch,name,cancel){
+function selectedTarget(result,out,scratch,name,cancel,existing=false){
     verifyOutputDir(out,scratch);
     const target=path.join(out,name);
-    assert.equal(fs.lstatSync(target,{throwIfNoEntry:false}),undefined,'Pre-existing target');
+    const prior=fs.lstatSync(target,{throwIfNoEntry:false});
+    if(existing)assert.ok(prior?.isFile()&&!prior.isSymbolicLink()&&prior.nlink===1,'Expected previously verified synthetic ZIP');
+    else assert.equal(prior,undefined,'Pre-existing target');
     if(cancel){
         assert.ok(result?.canceled===true&&!result.filePath,'Expected operator cancellation');
         return result;
@@ -43,7 +45,7 @@ function selectedTarget(result,out,scratch,name,cancel){
 
 // Also exercised by the cloud renderer with a simulated bridge. No direct
 // calls to writers or to native save from the renderer driver.
-async function runRenderer({evaluate,until,expect,frame=fixture}){
+async function runRenderer({evaluate,until,expect,frame=fixture,extended=false}){
     const ready=(scope,target)=>until('enabled control: '+target,()=>evaluate((scope,target)=>{
         const root=document.querySelector(scope);
         const node=target.startsWith('[') ? root?.querySelector(target) :
@@ -86,15 +88,16 @@ async function runRenderer({evaluate,until,expect,frame=fixture}){
                 [...document.querySelectorAll(scope+' [data-rs=vg-read],'+scope+' [data-rs=vg-pick]')]
                     .filter(n=>n.getClientRects().length&&!n.disabled).length,step.scope),0);
         }
-        for(const cancel of [true,false]){
+        const checks=extended?[[true,false],[false,false],[true,true],[false,true]]:[[true,false],[false,false]];
+        for(const [cancel,existing] of checks){
             await ready(step.scope,step.save);
-            const verifyCompletion=await expect(step,cancel,()=>activate(step.scope,step.save));
+            const verifyCompletion=await expect(step,cancel,()=>activate(step.scope,step.save),existing);
             // A finished IPC call re-enables the native-facing export action.
             await ready(step.scope,step.save);
-            await until(step.engine+' finished '+(cancel?'cancellation':'write'),()=>evaluate((scope,cancel)=>{
+            await until(step.engine+' finished '+(cancel?'cancellation':existing?'refused replacement':'write'),()=>evaluate((scope,cancel,existing)=>{
                 const text=document.querySelector(scope)?.innerText??'';
-                return cancel ? /已取消|Cancelled[.]/.test(text) : /已保存|Local ZIP saved/.test(text);
-            },step.scope,cancel));
+                return cancel ? /已取消|Cancelled[.]/.test(text) : existing ? /已存在|不会覆盖|already exists|will not overwrite/i.test(text) : /已保存|Local ZIP saved/.test(text);
+            },step.scope,cancel,existing));
             await verifyCompletion?.();
             assert.deepEqual(await current(),baseline,'Input ZIP must not change the unsaved frame');
         }
@@ -109,14 +112,14 @@ function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,port}){
     const token=process.env.MATHPC_QA_TOKEN,origin='http://127.0.0.1:'+port+'/';
     const mode=process.env.MATHPC_QA_SAVE_PROMPT;
     assert.match(token||'',/^[a-f0-9]{32}$/);
-    assert.ok(['manual','unattended'].includes(mode),'Expected explicit isolated Save dialog mode');
-    const nativeDialogs=mode==='manual';
+    assert.ok(['manual','manual-extended','unattended','unattended-extended'].includes(mode),'Expected explicit isolated Save dialog mode');
+    const nativeDialogs=mode.startsWith('manual'),extended=mode.endsWith('-extended');
     assert.equal(path.relative(scratchDir,path.dirname(process.execPath)),'package');
     assert.match(path.basename(scratchDir),/^mathpc-qa-[\w-]{6}$/);
     verifyOutputDir(outputDir,scratchDir);
     const report={token,pid:process.pid,mode,nativeDialogs,saves:[],ok:false};
     let main,plan,finished=false,stage='startup';
-    const timer=setTimeout(()=>finish(Error('Input ZIP QA timed out')),nativeDialogs?320000:150000);
+    const timer=setTimeout(()=>finish(Error('Input ZIP QA timed out')),nativeDialogs&&extended?780000:nativeDialogs?320000:150000);
     function finish(error){
         if(finished)return;
         finished=true;clearTimeout(timer);
@@ -150,23 +153,24 @@ function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,port}){
         const pending=plan;
         try {
             assert.ok(!finished&&owner===main&&checked(owner)&&pending&&!pending.opened);
-            const {step,cancel}=pending;
+            const {step,cancel,existing}=pending;
             pending.opened=true;
             stage=step.engine+(nativeDialogs?' OS dialog ':' supplied dialog reply ')+(cancel?'Cancel':'Save');
             assert.equal(options.title,step.title);
             assert.ok(same(options.defaultPath,path.join(outputDir,step.name)));
             assert.deepEqual(options.filters,[{name:'ZIP',extensions:['zip']}]);
             verifyOutputDir(outputDir,scratchDir);
-            console.log('QA '+(report.saves.length+1)+'/6 · '+step.engine.toUpperCase()+' · '+
-                (nativeDialogs ? (cancel?'choose Cancel / 取消':'keep the proposed name and choose Save / 保存')
-                    : 'test-supplied '+(cancel?'Cancel':'Save')+' reply')+' · '+options.defaultPath);
+            const instruction=existing?(cancel?'choose Save → No, then cancel the Save dialog':'choose Save → Yes; Workbench still refuses ZIP overwrite'):
+                cancel?'choose Cancel':'keep the proposed name and choose Save';
+            console.log('QA '+(report.saves.length+1)+'/'+(extended?12:6)+' · '+step.engine.toUpperCase()+' · '+
+                (nativeDialogs?instruction:'test-supplied '+(cancel?'Cancel':'Save')+' reply')+' · '+options.defaultPath);
             // Match the planned request first. Unattended acceptance changes
             // only this result; UI, IPC and the isolated disk writer still run.
             const answer=nativeDialogs ? await realSave(owner,options)
                 : cancel ? {canceled:true} : {canceled:false,filePath:path.join(outputDir,step.name)};
             assert.ok(!finished&&checked(owner));
-            const result=selectedTarget(answer,outputDir,scratchDir,step.name,cancel);
-            report.saves.push({engine:step.engine,name:step.name,cancel,title:options.title});
+            const result=selectedTarget(answer,outputDir,scratchDir,step.name,cancel,existing);
+            report.saves.push({engine:step.engine,name:step.name,cancel,title:options.title,...(extended&&{existing})});
             return result;
         } catch(error) {
             finish(error);
@@ -180,17 +184,19 @@ function exercise({app,BrowserWindow,dialog,scratchDir,outputDir,port}){
         assert.deepEqual(fs.readdirSync(outputDir),[]);
         main.setTitle('MatHPC Workbench · Isolated input ZIP QA');
         if(nativeDialogs)main.show();
-        report.atoms=await runRenderer({evaluate,until,expect:async(step,cancel,activate)=>{
+        report.atoms=await runRenderer({evaluate,until,extended,expect:async(step,cancel,activate,existing)=>{
             const before=fs.readdirSync(outputDir).sort();
             const attempted=report.saves.length;
-            plan={step,cancel,opened:false};
+            const prior=existing?fs.readFileSync(path.join(outputDir,step.name)):null;
+            plan={step,cancel,existing,opened:false};
             await activate();
             await until(step.engine+' '+mode+(cancel?' cancellation':' Save'),()=>report.saves.length===attempted+1,
-                nativeDialogs?42000:12000);
+                extended?60000:nativeDialogs?42000:12000);
             plan=undefined;
             return ()=>{
                 verifyOutputDir(outputDir,scratchDir);
-                assert.deepEqual(fs.readdirSync(outputDir).sort(),cancel?before:[...before,step.name].sort());
+                assert.deepEqual(fs.readdirSync(outputDir).sort(),cancel||existing?before:[...before,step.name].sort());
+                if(prior)assert.deepEqual(fs.readFileSync(path.join(outputDir,step.name)),prior,'Existing ZIP unchanged, even after OS confirms replacement');
             };
         }});
         // Native save has finished after the final re-enabled button. Require

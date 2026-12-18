@@ -5165,6 +5165,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     const frame=active();
     if (!guardInput(frame) || !canGenerate('cp2k')) return;
     stopPlayback();
+    const inputOrdinal=ordinal,inputDraft=draftView,inputSource=sourceFrame;
     const request=++calculationRequest;
     try {
       const {openCp2kBuilder}=await import('./cp2k-builder-view.mjs');
@@ -5173,6 +5174,14 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       closeCalculationInput=openCp2kBuilder({parent:root,onCampaign,frame,sourceName:path.split('/').at(-1).replace(/\.[^.]+$/,''),
         constraintBasis:latticeConstraints ? 'lattice' : 'cartesian',settings:source.cp2kSettings,
         ...cp2k,...(run && {next:{run}}),save:data=>onExport({...data,extension:'.inp'}),
+        getSelectedAtomIndices:()=>{
+          if(!guardInput(frame)||sourceFileChanged||ordinal!==inputOrdinal||
+            draftView!==inputDraft||sourceFrame!==inputSource)return null;
+          if(checkedMirrors.size)return null;
+          const selection=[...checkedAtoms];
+          if(selection.some(i=>!Number.isSafeInteger(i)||i<0||i>=frame.atoms.length))return null;
+          return selection.sort((a,b)=>a-b);
+        },
         openTemplate:cp2k?.openProject && (async (current,parent)=>{
           const {chooseCp2kTemplate}=await import('./cp2k-templates.mjs');
           if (disposed) return;

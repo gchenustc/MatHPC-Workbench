@@ -1,3 +1,5 @@
+import {cp2kNativeVelocityFormat,cp2kNativeVelocityPair} from './cp2k-velocity-evidence.mjs';
+
 // CP2K 9.1 MOTION/PRINT/VELOCITIES: XMOL/XYZ. The declared UNIT is
 // configurable. Neither the CP2K default nor a filename is file evidence.
 // Accept only an unambiguous quotient of named lengths and times, or its
@@ -44,7 +46,7 @@ export function createVelocityFramer(runs,requested,number) {
       if (declared && actual==='unknown') {unsupportedUnit++;frame=undefined;return;}
       const conflict=declared && unit!=='unknown' && unit!==actual;
       Object.assign(frame,{comment:true,step,time:finite(time) ? time : undefined,
-        velocityEnergy:finite(energy) ? energy : undefined,velocityUnit:declared ? actual : unit,
+        velocityPrint:{time:match[2],potential:match[3]},velocityEnergy:finite(energy) ? energy : undefined,velocityUnit:declared ? actual : unit,
         declaredUnit:declared,velocityUnitSource:conflict ? 'conflict' : declared ? 'header' : unit==='unknown' ? 'unknown' : 'user'});
       return;
     }
@@ -67,7 +69,7 @@ export function createVelocityFramer(runs,requested,number) {
     if (finite(time)) lastTime=time;
     units.add(velocityUnit);origins.add(velocityUnitSource);
     if (velocityUnitSource==='conflict') unitConflict++;
-    segment.rows.push({step,time,atomCount:count,velocityEnergy,velocityUnit,velocityUnitSource,
+    segment.rows.push({step,time,atomCount:count,velocityPrint:frame.velocityPrint,velocityEnergy,velocityUnit,velocityUnitSource,
       maxSpeed:max,rmsSpeed:max*Math.sqrt(scaledSum/count),
       refs:{velocity:{kind:'velocity-xyz',start:frame.start,end,count,unit:velocityUnit,line:frame.line,...(frame.declaredUnit && {declaredUnit:frame.declaredUnit})}}});
     frame=undefined;
@@ -168,10 +170,13 @@ export const velocityMatched=code=>code==='log' || code==='ener';
 // Build this index on original, unmerged rows of ONE explicitly selected
 // segment. A later column merge or display offset must never provide a clock
 // missing in the source, or hide contradictory .ener / log evidence.
-export function velocityMatcher(sources,tolerance) {
+export function velocityMatcher(sources,tolerance,{native91=false}={}) {
   const steps=new Map();
+  const sourceByRow=new WeakMap();
+  const knownVersions=new Set(sources.filter(source=>source.role==='log' && source.meta?.version).map(source=>source.meta.version));
+  const confirmedProfile=native91 && (!knownVersions.size || knownVersions.size===1 && /^9\.1(?:\.0)?$/.test([...knownVersions][0]));
   let atomCount,ambiguousAtoms=false;
-  for (const {role,items,meta} of sources) {
+  for (const {role,items,meta,file} of sources) {
     if (!['log','ener','velocity-xyz'].includes(role)) continue;
     if (role==='log') {
       if (meta?.conflictingHeader) ambiguousAtoms=true;
@@ -181,6 +186,7 @@ export function velocityMatcher(sources,tolerance) {
       }
     }
     for (const row of items) {
+      sourceByRow.set(row,file?.name ?? file?.path?.split(/[\\/]/).at(-1));
       if (!Number.isSafeInteger(row.step)) continue;
       let step=steps.get(row.step);
       if (!step) steps.set(row.step,step={});
@@ -188,8 +194,7 @@ export function velocityMatcher(sources,tolerance) {
       else step[role]=row;
     }
   }
-  return (row,conflict=false)=>{
-    const step=steps.get(row.step);
+  function code(row,conflict,step) {
     if (conflict || row.velocityUnitSource==='conflict') return 'unit';
     if (step?.duplicate) return 'ambiguous';
     if (!finite(row.time)) return 'missingTime';
@@ -197,13 +202,46 @@ export function velocityMatcher(sources,tolerance) {
     const evidence=[row,step.log,step.ener].filter(Boolean);
     const times=evidence.map(item=>item.time);
     if (!times.every(finite)) return 'missingTime';
-    if (Math.max(...times)-Math.min(...times)>tolerance) return 'time';
-    const energies=evidence.flatMap(item=>[item.potential,item.trajectoryEnergy,item.velocityEnergy]).filter(finite);
-    if (energies.length>1 && Math.max(...energies)-Math.min(...energies)>2e-7) return 'energy';
+    const printed=cp2kNativeVelocityFormat(row.velocityPrint,step.ener?.enerPrint);
+    if (confirmedProfile && !printed) return 'unknown';
+    if (printed) {
+      if (confirmedProfile) {
+        if (row.velocityUnit==='unknown' || !row.velocityUnit) return 'unit';
+        const status=cp2kNativeVelocityPair(row.velocityPrint,step.ener.enerPrint);
+        if (status!=='ener') return status;
+      } else {
+        // Without a verified file/version claim, never assume native rounding.
+        if (row.time!==step.ener.time) return 'time';
+        if (!finite(row.velocityEnergy) || !finite(step.ener.potential)) return 'unknown';
+        if (row.velocityEnergy!==step.ener.potential) return 'energy';
+        return 'unknown';
+      }
+      if (step.log && Math.abs(step.log.time-step.ener.time)>tolerance) return 'time';
+      if (step.log && finite(step.log.potential) && Math.abs(step.log.potential-step.ener.potential)>2e-7) return 'energy';
+    } else {
+      if (Math.max(...times)-Math.min(...times)>tolerance) return 'time';
+      const energies=evidence.flatMap(item=>[item.potential,item.trajectoryEnergy,item.velocityEnergy]).filter(finite);
+      if (energies.length>1 && Math.max(...energies)-Math.min(...energies)>2e-7) return 'energy';
+    }
     const counts=new Set([atomCount,...evidence.map(item=>item.atomCount)].filter(Number.isSafeInteger));
     if (ambiguousAtoms || counts.size>1) return 'atoms';
     return step.log ? 'log' : 'ener';
+  }
+  const check=(row,conflict=false)=>code(row,conflict,steps.get(row.step));
+  check.explain=(row,conflict=false)=>{
+    const step=steps.get(row.step), result=code(row,conflict,step);
+    const record=(matched,role)=>{
+      if (!matched) return undefined;
+      const ref=matched.enerRef ?? matched.logRef;
+      const print=matched.enerPrint ?? matched.logPrint;
+      return {source:sourceByRow.get(matched),line:ref?.line,ref,step:matched.step,
+        time:print?.time ?? matched.time,potential:print?.potential ?? matched.potential,role};
+    };
+    return {result,profile:confirmedProfile ? '9.1' : undefined,
+      rule:confirmedProfile ? 'native-rounded' : cp2kNativeVelocityFormat(row.velocityPrint,step?.ener?.enerPrint) ? 'native-unconfirmed' : 'legacy',
+      log:step?.duplicate ? undefined : record(step?.log,'log'),ener:step?.duplicate ? undefined : record(step?.ener,'ener')};
   };
+  return check;
 }
 
 export const velocityColumns=['velocity_unit','velocity_unit_source','velocity_match','velocity_line'];

@@ -1,9 +1,10 @@
 import {makeFigure} from './analysis-figure.mjs';
-import {defaultPlot,plotStyle,plotFonts,plotPalette,publicationSvg} from './publication-plot.mjs';
+import {defaultPlot,plotStyle,plotFonts,plotPalette,publicationSvg,publicationRange} from './publication-plot.mjs';
 import {importPlotTable} from './plot-data.mjs';
 import {researchUI,setNote} from './research-ui.mjs';
 import {uncertaintyTools} from './plot-error-controls.mjs';
 import {plotArchive} from './plot-package.mjs';
+import {exportProvenanceJSON} from './wb11-export-provenance.mjs';
 
 const key='rdt.research.plotStyles.v1';
 function presets(win) {
@@ -51,7 +52,8 @@ export function showFigureStudio(doc,model,save,parent=doc.body,restored) {
     packageNote.hidden=true;format.onchange=()=>packageNote.hidden=format.value!=='zip';
     const exportBtn=btn(tr('保存图表','Save plot'),'save-figure',exportFigure,'primary');
     format.setAttribute('aria-label',tr('导出格式','Export format'));
-    actions.prepend(format,exportBtn);
+    const provenanceBtn=btn(tr('单独导出来源记录','Export provenance separately'),'save-provenance',exportProvenance);
+    actions.prepend(format,exportBtn,provenanceBtn);
     const holder=el('div','rs-plot-sheet');
     holder.append(image,problem);preview.append(holder,counts,packageNote,status);
     layout.append(preview,controls);main.append(layout);
@@ -194,16 +196,35 @@ export function showFigureStudio(doc,model,save,parent=doc.body,restored) {
             url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}));
             image.src=url;image.hidden=false;holder.classList.toggle('rs-transparent',config.transparent);
             counts.textContent=config.width+' × '+config.height+' px · '+curves.filter(c=>c.visible!==false).length+tr(' 条曲线',' curves');
-            setNote(problem,'');exportBtn.disabled=saving;
+            setNote(problem,'');exportBtn.disabled=provenanceBtn.disabled=saving||!save;
             return {svg,config,data};
         } catch(e) {
-            image.hidden=true;setNote(problem,describe(e),true);counts.textContent='';exportBtn.disabled=true;
+            image.hidden=true;setNote(problem,describe(e),true);counts.textContent='';exportBtn.disabled=provenanceBtn.disabled=true;
         }
+    }
+    async function exportProvenance() {
+        if(saving || !save)return;
+        const state=render();
+        if(!state)return;
+        saving=true;exportBtn.disabled=provenanceBtn.disabled=true;
+        try {
+            const bounds=publicationRange(state.data,state.config),meta=model?.analysisProvenance ?? {};
+            const json=exportProvenanceJSON({...meta,kind:format.value,filters:{
+                x:{basis:meta.x?.basis,unit:meta.x?.unit,range:{min:bounds.xmin,max:bounds.xmax}},
+                y:{basis:meta.y?.basis,unit:meta.y?.unit,range:{min:bounds.ymin,max:bounds.ymax}},
+                visibleSeries:bounds.curves.length}});
+            if(signal.aborted)return;
+            const reply=await save({kind:'analysis-provenance',format:'json',text:json,
+                blob:new Blob([json],{type:'application/json;charset=utf-8'})});
+            if(!signal.aborted)notes(reply===false||reply?.cancelled?tr('已取消来源记录。','Provenance save cancelled.'):
+                tr('已提交独立来源记录。','Separate provenance export requested.'));
+        } catch(e) {if(!signal.aborted)notes(describe(e),true);}
+        finally {saving=false;exportBtn.disabled=provenanceBtn.disabled=!problem.hidden;}
     }
     async function exportFigure() {
         const state=render();
         if (!state || saving) return;
-        saving=true;exportBtn.disabled=true;
+        saving=true;exportBtn.disabled=provenanceBtn.disabled=true;
         try {
             const result=format.value==='zip'?{format:'zip',blob:await plotArchive(state.data,state.config)}:
                 await makeFigure({renderSvg:()=>state.svg},{...state.config,format:format.value},doc);
@@ -211,7 +232,7 @@ export function showFigureStudio(doc,model,save,parent=doc.body,restored) {
             const reply=await save({...result,kind:model?.kind || 'plot'});
             notes(reply?.cancelled ? tr('已取消保存。','Save cancelled.') : tr('已保存图表。','Plot saved.'));
         } catch(e) {notes(describe(e),true);}
-        finally {saving=false;exportBtn.disabled=!problem.hidden;}
+        finally {saving=false;exportBtn.disabled=provenanceBtn.disabled=!problem.hidden;}
     }
     const library=block(tr('绘图样式','Plot styles'),'styles');
     const styleName=input('text','style-name',{maxLength:48,placeholder:tr('新样式名称','New style name')});

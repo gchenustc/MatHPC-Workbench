@@ -1,6 +1,8 @@
 // Describes what an already validated local preview plans to make. This
 // module never receives or reads source files, bytes, solver inputs/outputs,
 // save handlers, or connection capabilities. It consumes display metadata only.
+import {runReceipt} from './wb11-input-receipt.mjs';
+
 const groups=['generated','required','expected'];
 const rowBudget=128;
 const disallowed=/[\u0000-\u001F\u007F\u202A-\u202E\u2066-\u2069]/;
@@ -90,8 +92,25 @@ export function mountInputPackageSummary({parent,engine,english,signal}){
         grid.append(card);
         return [key,{card,caption,count,note,empty,list,more}];
     }));
-    panel.append(heading,status,context,grid);
-    let data=null,closed=false;
+    const receipt=make('button','save-receipt','small');receipt.type='button';
+    const receiptNote=make('p',null,'ip-note');receiptNote.setAttribute('role','status');
+    panel.append(heading,status,context,grid,receipt,receiptNote);
+    let data=null,closed=false,receiptNoteCode='';
+    const urls=new Set();
+    receipt.addEventListener('click',()=>{
+        if(!data||closed)return;
+        try{
+            const runId=[...win.crypto.getRandomValues(new Uint8Array(16))].map(n=>n.toString(16).padStart(2,'0')).join('');
+            const value=runReceipt(engine,data,runId);
+            if(!value)throw Error();
+            const url=win.URL.createObjectURL(new win.Blob([JSON.stringify(value,null,2)+'\n'],{type:'application/json;charset=utf-8'}));
+            urls.add(url);
+            const link=make('a');link.href=url;link.download='mathpc-'+engine+'-run-receipt.json';link.hidden=true;panel.append(link);
+            try{link.click();}finally{link.remove();win.setTimeout(()=>{if(urls.delete(url))win.URL.revokeObjectURL(url);},2000);}
+            receiptNoteCode='saved';
+        }catch{receiptNoteCode='error';}
+        render();
+    });
     function set(node,value){if(node.textContent!==value)node.textContent=value;}
     function render(){
         if(closed)return;
@@ -99,6 +118,12 @@ export function mountInputPackageSummary({parent,engine,english,signal}){
         set(heading,tr('输入包清单','Input package contents'));
         panel.dataset.state=data?'ready':'invalid';
         grid.hidden=!data;
+        receipt.hidden=!data;receipt.disabled=!data;
+        set(receipt,tr('另存运行清单 JSON','Save separate run receipt JSON'));
+        set(receiptNote,receiptNoteCode==='saved'?
+            tr('已请求另存清单，不修改输入 ZIP。运行编号仅供核对，不会由求解器自动写出。','Receipt download requested. The input ZIP is unchanged. The solver does not automatically echo the run ID.'):
+            receiptNoteCode==='error'?tr('未能保存清单。','Could not save the receipt.'):'');
+        receiptNote.hidden=!receiptNoteCode;
         set(context,shown(data?.note,english()));context.hidden=!data?.note;
         set(status,data?tr('按当前预览列出。此清单不保存文件，也不启动计算。','Based on the current preview. This inventory does not save files or start a calculation.'):
             tr('暂无清单。生成有效预览后，这里会显示输入文件和运行说明。',
@@ -139,11 +164,13 @@ export function mountInputPackageSummary({parent,engine,english,signal}){
     }
     function update(value){
         if(closed)return;
-        data=summarizeInputPackage(value);render();
+        data=summarizeInputPackage(value);receiptNoteCode='';render();
     }
     function dispose(){
         if(closed)return;
         closed=true;data=null;panel.remove();
+        for(const url of urls)win.URL.revokeObjectURL(url);
+        urls.clear();
         win.removeEventListener('rdt-language-change',render,true);
         signal?.removeEventListener('abort',dispose);
     }

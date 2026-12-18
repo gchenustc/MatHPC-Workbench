@@ -225,3 +225,15 @@ dialog.cp2k-diff {width:min(1240px,96vw);max-width:none;max-height:94vh;padding:
 .vout-chart:has(.cp2k-scan-legend) .vout-field select {max-width:min(100%,360px)}
 .vout-chart:has(.cp2k-scan-legend) [hidden] {display:none!important}
 .cp2k-scan-table thead th {position:sticky;top:0;z-index:1;background:var(--panel,var(--surface,#f7fafc))}
+
+/* Compact atom-group and velocity evidence; source names may be long. */
+.cp2k-ldos-overview,.cp2k-ldos-card,.cp2k-velocity-pair {min-inline-size:0;overflow-wrap:anywhere;}
+.cp2k-ldos-cards {display:grid;gap:.65rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));}
+.cp2k-ldos-card {border-inline-start:3px solid;padding:.5rem .75rem;}
+.cp2k-ldos-card .cp2k-ldos-mini {block-size:clamp(8rem,24vw,12rem);inline-size:100%;margin:.35rem 0;}
+.cp2k-velocity-pair {display:grid;grid-template-columns:minmax(5.5rem,1fr) minmax(0,2fr);gap:.2rem .65rem;}
+.cp2k-velocity-pair > dd {margin:0;}
+@media (max-width:440px) {
+  .cp2k-velocity-pair {grid-template-columns:minmax(0,1fr);}
+  .cp2k-velocity-pair > dd {margin-block-end:.45rem;}
+}

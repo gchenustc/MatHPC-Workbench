@@ -150,5 +150,47 @@
         };
         draw(card,state);
     }
-    window.rdtRuntimeEvidence=Object.freeze({markup,bind});
+    // Header identifies this process independently of the optional deep runtime check.
+    let identityRequest;
+    function identityMarkup(){
+        if(!window.rdtNative?.programIdentity)return '';
+        return `<section id="programIdentity"><h3>${tr('程序身份','Program identity')}</h3>
+            <p class="muted">${tr('这台电脑上的启动信息，不是整包验签。复制摘要不含路径和账户信息。','Local startup information, not a package signature. The copied summary excludes paths and account details.')}</p>
+            <div id="programIdentityRows" role="status" style="overflow-wrap:anywhere"></div>
+            <button type="button" id="programIdentityCopy" hidden>${tr('复制程序身份摘要','Copy program identity')}</button>
+            <p class="muted" id="programIdentityStatus" role="status"></p>
+            <textarea id="programIdentityText" aria-label="${tr('程序身份摘要','Program identity summary')}" readonly hidden></textarea></section>`;
+    }
+    async function bindIdentity(){
+        const panel=document.getElementById('programIdentity');
+        if(!panel)return;
+        const get=suffix=>panel.querySelector('#programIdentity'+suffix);
+        const unknown=tr('未核实','Unverified'),rows=get('Rows');
+        rows.textContent=tr('正在读取本次启动的程序身份…','Reading this launch’s program identity…');
+        identityRequest??=Promise.resolve().then(()=>window.rdtNative.programIdentity()).catch(()=>null);
+        const item=await identityRequest;
+        if(!panel.isConnected)return;
+        const edition=item?.mode==='installed'?tr('安装版','Installed'):item?.mode==='portable'?tr('便携版','Portable'):unknown;
+        const kind=['local','release'].includes(item?.marker)?item.marker:'',id=kind&&commit(item?.commit);
+        const marker=id?(kind==='local'?tr('本机源码标记','Local source marker'):tr('发行包标记','Release package marker'))+' · '+id:
+            item?.marker==='ambiguous'?tr('存在多个构建标记，未判定','Multiple build markers; identity not inferred'):unknown;
+        const publicRows=[tr('安装类型','Installation type')+': '+edition,tr('启动版本','Startup version')+': '+(ver(item?.version)||unknown),
+            tr('构建标记','Build marker')+': '+marker];
+        // Build text only from whitelisted enum, version and digest fields.
+        // The local executable path below must never enter the clipboard text.
+        const summary=['MatHPC Workbench',...publicRows].join('\n');
+        const exe=typeof item?.executable==='string'&&item.executable.length<2048&&/^[a-z]:[\\/]/i.test(item.executable)&&
+            !/[\x00-\x1f\x7f\p{Bidi_Control}]/u.test(item.executable)?item.executable:unknown;
+        rows.replaceChildren(...[...publicRows,tr('当前程序路径','Running executable path')+': '+exe].map(text=>{
+            const line=document.createElement('div');line.textContent=text;return line;
+        }));
+        const copy=get('Copy');copy.hidden=false;
+        copy.onclick=async event=>{
+            if(!event.isTrusted||!panel.isConnected)return;
+            const status=get('Status'),box=get('Text');box.hidden=true;box.value='';
+            try {await navigator.clipboard.writeText(summary);status.textContent=tr('程序身份摘要已复制。','Program identity copied.');}
+            catch {if(panel.isConnected){box.value=summary;box.hidden=false;box.select();status.textContent=tr('请手动复制下方摘要。','Copy the summary below.');}}
+        };
+    }
+    window.rdtRuntimeEvidence=Object.freeze({markup,bind,identityMarkup,bindIdentity});
 })();

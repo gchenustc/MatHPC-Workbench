@@ -186,3 +186,12 @@ export const inputCapabilities=Object.freeze([
             'LAMMPS 22Jul2025 Update 4 with heat/flux and ave/correlate. Use periodic fixed orthogonal atomic lj/cut without bonds. Check volume, units and convergence before deriving conductivity.'],
         'heat/flux Green Kubo ave/correlate 热导率 热流','[data-rs="lg-heatEnabled"]'),
 ].sort((first,second)=>first.number-second.number));
+
+export const inputTaskGroups=Object.freeze([
+    Object.freeze({id:'optimization',title:pair('结构优化','Structure optimization'),numbers:Object.freeze([8,9,23])}),
+    Object.freeze({id:'electronic',title:pair('电子结构','Electronic structure'),numbers:Object.freeze([4,5,6,12,13,14,15,16,17,18,19,20])}),
+    Object.freeze({id:'dynamics',title:pair('动力学','Dynamics'),numbers:Object.freeze([21,25,27,29,30])}),
+    Object.freeze({id:'specialty',title:pair('专项分析','Specialized analysis'),numbers:Object.freeze([7,10,11,22,24,26,28])}),
+    Object.freeze({id:'shared',title:pair('通用工具','Shared tools'),numbers:Object.freeze([1,2,3])})
+]);
+export const inputTaskGroupFor=number=>inputTaskGroups.find(group=>group.numbers.includes(number))?.id??null;

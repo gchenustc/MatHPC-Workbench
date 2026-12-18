@@ -66,6 +66,7 @@ module.exports=async({assert,cdp,click,wait,f})=>{
         if(en)await cdp.send('Emulation.setDeviceMetricsOverride',{width:390,height:640,deviceScaleFactor:1.5,mobile:false});
         try{
             const baseline=await calls();
+            if(!await cdp.eval('document.querySelector("#homeCatalogTools").open'))await tap('#homeCatalogToggle');
             await tap('#homeFeatureFavorites');
             await visible('[data-feature-favorites][aria-pressed=true]');
             if(!en)assert.match(await cdp.eval(node('.fc-empty p')+'.textContent'),/尚未收藏/);

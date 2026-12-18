@@ -1,4 +1,5 @@
 import test from 'node:test';
+import designatedNew from './test_wb11_flow_ids.cjs';
 import assert from 'node:assert/strict';
 import {
     FEATURE_VIEWS_KEY,changeFeatureComparison,sanitizeFeatureViews,featureGroups,searchFeatures,featureAccess
@@ -29,7 +30,9 @@ test('comparison is ordered, removes selections and caps at 3 known feature IDs'
 });
 
 test('all 89 bilingual cards declare a real route; WB09 features are indexed without duplicate generator cards',()=>{
-    const rows=featureGroups.flatMap(group=>group.items).filter(row=>!row.capability);
+    const originalAndAdded=featureGroups.flatMap(group=>group.items).filter(row=>!row.capability);
+    for(const id of designatedNew)assert.equal(originalAndAdded.filter(row=>row.id===id).length,1,id);
+    const rows=originalAndAdded.filter(row=>!designatedNew.includes(row.id));
     const ready={nativePicker:true,nativeCod:true,remoteConfigured:true,remoteSelected:true};
     assert.equal(rows.length,89);assert.equal(featureGroups.length,8);
     assert.equal(rows.length,new Set(rows.map(row=>row.id)).size);

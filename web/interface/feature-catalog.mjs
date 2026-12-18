@@ -1,4 +1,5 @@
-import {inputCapabilities} from './input-capabilities.mjs';
+import {inputCapabilities,inputTaskGroups,inputTaskGroupFor} from './input-capabilities.mjs';
+import {buildWorkspaceToolGroups,selectWorkspaceToolGroup} from './workspace-tool-groups.mjs';
 
 // A local index, not a command interpreter. Only the shell owns navigation,
 // native file dialogs and workspace state. Search never invokes a callback.
@@ -122,6 +123,10 @@ export const featureGroups=Object.freeze([
         feature('structure','structureHub','结构与轨迹','Structures and trajectories',
             '本地 → 结构与轨迹。新建或打开结构，也可拼接轨迹、生成 NEB 初始路径。',
             'Local → Structures and trajectories. Create or open a structure, stitch trajectories or build an initial NEB path.','工作台 三维 3D 可视化 POSCAR CIF 打开 新建'),
+        feature('wb11-result-audit','wb11ResultAudit','从输入核对结果','Check results against input',
+            '本地 → 计算结果。先选预览另存的运行清单，再选择本地输出。识别格式不等于证实同源。','Local → Calculation results. Choose the separate run receipt, then select local outputs. Recognized format does not establish provenance.','运行清单 结果核对 result receipt manifest'),
+        feature('wb11-case-batch','wb11CaseBatch','跨目录批量对照结果','Compare output across directories',
+            '本地 → 计算结果。逐个添加本地目录，只对照证据、设置和单位一致的报告量。','Local → Calculation results. Add local directories one at a time. Compare only compatible settings, units and reported measurements.','批量 多目录 能量 力 耗时 batch compare wall time'),
         feature('results-tools','resultsHub','计算结果','Calculation results',
             '本地 → 计算结果 → 打开输出。打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。也可汇总多个算例，或从振动频率计算 VASP 热修正。',
             'Local → Calculation results → Open output. Open VASP, CP2K or LAMMPS outputs to review results and locate source lines. Also compare cases or calculate VASP thermal corrections from frequencies.','结果工具 打开输出 results tools output'),
@@ -303,6 +308,16 @@ export const featureGroups=Object.freeze([
         feature('vasp-output','folder','VASP 计算分析','VASP output',
             '打开 OUTCAR，检查收敛、能量、温度、受力和磁矩。关联轨迹后可定位对应的结构帧。',
             'Open OUTCAR to inspect convergence, energy, temperature, forces and moments. Link a trajectory to locate matching frames.','VASP 输出 日志 SCF 结果检查 force'),
+        feature('cp2k-ldos-review','file','CP2K 原子组 LDOS 核对','Check CP2K atom-group LDOS',
+            '本地 → 计算结果 → 打开输出：选择组投影 PDOS。核对数据来源、各组曲线、参考零点和组重叠。','Local → Calculation results → Open output: choose a group-projected PDOS. Inspect source, group traces, energy reference and overlap.','CP2K LDOS DOS atom group 组投影'),
+        feature('vasp-spin-output-check','file','VASP 自旋输出核对','Check VASP spin output',
+            '打开 VASP 电子结构文件，在自旋核对面板比较输出模式和分量。','Open a VASP electronic-structure file and compare reported modes and components in the spin check.','SOC 非共线 自旋 noncollinear spin projection'),
+        feature('vasp-strain-results','file','VASP 对称应变结果拟合','Fit VASP paired strain results',
+            '打开 OUTCAR，从应变核对面板选择零和正负应变结果。','Open OUTCAR, then choose the zero and opposite-strain results in the strain panel.','VASP 应变 正负 应力 strain stress'),
+        feature('lammps-stage-audit','file','LAMMPS NVT → NVE 核对','LAMMPS NVT → NVE checks',
+            '打开 LAMMPS 日志，在 NVT → NVE 核对面板检查切换及生产段能量。','Open a LAMMPS log, then check stage boundaries and production energy in NVT → NVE checks.','LAMMPS staged NVT NVE drift'),
+        feature('lammps-heat-audit','file','LAMMPS 热流采样诊断','LAMMPS heat-flux sampling checks',
+            '打开 LAMMPS 日志，在热流采样诊断中核对分块、有效样本和积分窗口。','Open a LAMMPS log, then use Heat-flux sampling checks to review blocks, effective samples and integration windows.','LAMMPS Green Kubo 热流 heat flux'),
         feature('cp2k-output','folder','CP2K 计算分析','CP2K output',
             '在输出日志右侧选择「CP2K 计算分析」，核对能量、应力和结构帧，或查看 NEB、振动与自由能。',
             'Choose CP2K analysis beside the output log. Review energy, stress and matching frames, or inspect NEB, vibrations and free energy.',
@@ -334,6 +349,8 @@ export const featureGroups=Object.freeze([
             'Open CHGCAR, CHG or CUBE. Check grids, cells and origins before comparing A − B or A − B − C as isosurfaces and integrals.','电荷密度差 分布 charge density CHGCAR 电子',
             before('各项要使用不同文件，并确认都是可比的总电子密度。逐一指定 CUBE 的密度单位。',
                 'Use distinct files with comparable total electron densities. Specify the density unit for each CUBE file.')),
+        feature('multiwfn-offline-practice','multiwfnExamples','Multiwfn 离线练习与自检','Multiwfn offline exercise and self-check',
+            '从 Multiwfn 示例打开任意一例，在结果面板查看练习和预期读数。','Open a Multiwfn example, then use the exercise and expected readings in its results panel.','Multiwfn practice exercise self check 离线 练习'),
         feature('multiwfn','structure','电子结构结果','Electronic structure results',
             '分析 → 相互作用 → 电子结构结果：在对应结构中导入原子电荷、临界点、键级或弱相互作用网格。',
             'Analysis → Interactions → Electronic structure results: import charges, critical points, bond orders or weak-interaction grids for the matching structure.','Multiwfn QTAIM IGMH RDG NCI 示例 examples demo offline'),
@@ -427,6 +444,8 @@ export const featureGroups=Object.freeze([
             'In Jobs, choose the server, scheduler and date range to review reported CPUTime records.','Slurm PBS 资源用量 CPU hours accounting')
     ]),
     group('preferences','settings','设置与帮助','Settings and help',[
+        feature('program-identity','about','程序身份与诊断摘要','Program identity and diagnostic summary',
+            '设置 → 关于 → 程序身份。查看程序版本、安装类型、本机路径和提交；复制的诊断摘要不带本机路径。','Settings → About → Program identity. Inspect the version, edition, local path and commit. The copied diagnostic summary omits local paths.','程序身份 诊断 版本 实际 portable installed program identity'),
         feature('about','about','关于与检查更新','About and updates',
             '设置 → 关于：查看版本、主作者、开源仓库、赞助与反馈入口。检查 GitHub 更新后一键更新当前绿色版或安装版，按提示重启。',
             'Settings → About: view the version, author, repository, support and feedback. Check GitHub for updates, apply the matching portable or installed edition in place, then restart when prompted.','升级 下载 版本 GitHub release 绿色版 安装版 一键更新 portable installed 意见反馈 Guo Chen'),
@@ -476,10 +495,13 @@ const destinations={
     about:      ['settings','about','打开关于','Open About'],
     addServer:  ['settings','addServer','添加服务器','Add server'],
     structureHub:['local','structureHub','打开结构与轨迹','Open structures and trajectories'],
+    wb11ResultAudit:['local','wb11ResultAudit','打开输入结果核对','Open result receipt check'],
+    wb11CaseBatch:['local','wb11CaseBatch','打开跨目录批量对照','Open batch case comparison'],
     resultsHub: ['local','resultsHub','打开结果工具','Open results tools'],
     inputsHub:  ['local','inputsHub','打开输入工具','Open input tools'],
     plotsHub:   ['local','plotsHub','打开绘图工具','Open plot tools'],
     handoffAudit:['local','handoffAudit','验收交接 ZIP','Check handoff ZIP'],
+    multiwfnExamples:['local','multiwfnExamples','打开 Multiwfn 示例','Open Multiwfn examples'],
     newStructure:['local','newStructure','新建结构','New structure'],
     artifactHandoff:['local','artifactHandoff','打开产物交接','Open calculation file handoff'],
     cod:        ['local','cod','打开数据库导入','Open database import','需联网','Connection required'],
@@ -495,6 +517,8 @@ const destinations={
 
 
 const knownFeatures=new Map(featureGroups.flatMap(g=>g.items.map(row=>[row.id,row])));
+const workspaceRows=Object.freeze([...knownFeatures.values()]);
+const workspaceFullGroups={task:buildWorkspaceToolGroups(workspaceRows),engine:buildWorkspaceToolGroups(workspaceRows,{inputAxis:'engine'})};
 export function featureEntryId(row){
     const known=knownFeatures.get(row?.id);
     return known===row && known ? known.capability?.entryId || known.id : null;
@@ -620,7 +644,19 @@ export function featureAccess(row,context={},entryAvailable=true){
 
 let requestedView;
 export function requestFeatureView(view){
-    if(['favorites','filters','catalog-compare','catalog-views','input-workflows'].includes(view) || knownFeatures.has(view))requestedView=view;
+    requestedView=['favorites','filters','catalog-compare','catalog-views','input-workflows'].includes(view) || knownFeatures.has(view)?view:undefined;
+}
+
+// Navigation consumes this one-shot in the next mounted catalog. The shell
+// decides whether the initiating intent is still current before requesting it.
+export function requestFeatureWorkspaceView(view){
+    requestedView=undefined;
+    if(!view || typeof view!=='object' || Array.isArray(view))return false;
+    const {group='all',subgroup='all',inputAxis='task'}=view;
+    if(!['task','engine'].includes(inputAxis) || typeof group!=='string' || typeof subgroup!=='string')return false;
+    const selected=selectWorkspaceToolGroup(workspaceFullGroups[inputAxis],{group,subgroup});
+    requestedView={kind:'workspace',group:selected.group,subgroup:selected.subgroup,inputAxis};
+    return true;
 }
 function resolve(row,options,en,context){
     const [page,action,zhButton,enButton,zhTag,enTag]=destinations[row.target];
@@ -769,18 +805,19 @@ export function mountFeatureCatalog(container,options={}){
     const savedViews=featureViewSnapshot(storage);
     let views=savedViews || [],viewsStorageIssue=savedViews===null,viewIssue='',viewSelection='';
     let comparison=[],compareOpen=false,compareLimit=false;
-    const root=node('section','rdt-features');
+    const root=node('section','rdt-features workspace-tools');
     root.dataset.rdtVerbatim='';
     const header=node('header','fc-head'),title=node('div'),name=node('h1'),intro=node('p');
     title.append(name,intro);
     const field=node('label','fc-search'),input=node('input');
     input.type='search';input.id='featureSearch';input.autocomplete='off';input.spellcheck=false;input.maxLength=160;
     field.append(glyph('search'),input);header.append(title,field);
-    const filters=node('div','fc-filters'),count=node('div','fc-count'),results=node('div','fc-results');
+    const filters=node('div','fc-filters'),count=node('div','fc-count workspace-tools-summary'),results=node('div','fc-results workspace-tools-list');
     const advanced=node('div','fc-options'),status=node('p','fc-storage');
     status.hidden=true;status.setAttribute('role','status');
     filters.setAttribute('role','group');count.setAttribute('role','status');
     const initial=requestedView;
+    const workspaceRequest=initial?.kind==='workspace'?initial:null;
     requestedView=undefined;
     let category='all',route='all',access='all',favoritesOnly=initial==='favorites';
     let reference=knownFeatures.has(initial)?initial:null, inputWorkflowsOnly=initial==='input-workflows';
@@ -795,6 +832,94 @@ export function mountFeatureCatalog(container,options={}){
         return filter;
     });
     filters.append(...buttons);
+    // The new task navigation is a projection of the existing directory. Its
+    // state stays in this mounted view; saved filters still use the original
+    // categories/routes and opening a group never resolves an action.
+    const workspace=node('nav','workspace-tools-nav');
+    workspace.dataset.workspaceCatalog='';
+    const workspacePrimary=node('div','workspace-tools-group'),workspaceSecondary=node('div','workspace-tools-group');
+    const axisRow=node('div','workspace-tools-group');axisRow.dataset.workspaceAxisGroup='';
+    for(const group of [workspacePrimary,axisRow,workspaceSecondary])group.setAttribute('role','group');
+    const indexFor=()=>workspaceFullGroups[workspaceAxis];
+    const initialGroup=workspaceRequest?.group||'all';
+    let workspaceAxis=workspaceRequest?.inputAxis||'task', workspaceGroup=initialGroup, workspaceSub=workspaceRequest?.subgroup||'all';
+    const taskButtons=new Map(indexFor().groups.map(group=>{
+        const control=button('',()=>{
+            if(workspaceGroup===group.id && workspaceSub==='all' && !reference)return;
+            workspaceGroup=group.id;workspaceSub='all';reference=null;render();
+        });
+        control.dataset.workspaceGroup=group.id;
+        control.setAttribute('aria-controls','featureResults');
+        workspacePrimary.append(control);
+        return [group.id,{control,title:group.title}];
+    }));
+    const axisButtons=new Map([['task',pair('按任务','By task')],['engine',pair('按引擎','By engine')]].map(([axis,title])=>{
+        const control=button('',()=>{
+            if(workspaceAxis===axis)return;
+            workspaceAxis=axis;workspaceSub='all';reference=null;render();
+        });
+        control.dataset.workspaceAxis=axis;control.setAttribute('aria-controls','featureResults');
+        axisRow.append(control);
+        return [axis,{control,title}];
+    }));
+    let subButtons=new Map(),childKey;
+    const clearWorkspace=button('',reset,'plain workspace-tools-reset');
+    clearWorkspace.dataset.workspaceCatalogReset='';
+    workspace.append(workspacePrimary,axisRow,workspaceSecondary,clearWorkspace);
+    function updateWorkspaceControls(model){
+        const parent=indexFor().groups.find(group=>group.id===workspaceGroup);
+        const measured=model.groups.find(group=>group.id===workspaceGroup);
+        const key=workspaceGroup+'/'+(workspaceGroup==='inputs'?workspaceAxis:'');
+        if(childKey!==key){
+            childKey=key;
+            subButtons=new Map(parent.subgroups.map(sub=>{
+                const control=button('',()=>{
+                    if(workspaceSub===sub.id && !reference)return;
+                    workspaceSub=sub.id;reference=null;render();
+                });
+                control.dataset.workspaceSubgroup=sub.id;
+                control.setAttribute('aria-controls','featureResults');
+                return [sub.id,{control,title:sub.title}];
+            }));
+            workspaceSecondary.replaceChildren(...[...subButtons.values()].map(row=>row.control));
+        }
+        axisRow.hidden=workspaceGroup!=='inputs';
+        workspaceSecondary.hidden=parent.subgroups.length<2;
+        for(const group of model.groups){
+            const {control}=taskButtons.get(group.id);
+            control.dataset.matches=String(group.count);
+            control.setAttribute('aria-pressed',String(group.id===workspaceGroup));
+        }
+        for(const sub of measured.subgroups){
+            const {control}=subButtons.get(sub.id);
+            control.dataset.matches=String(sub.count);
+            control.setAttribute('aria-pressed',String(sub.id===workspaceSub));
+        }
+        for(const [axis,{control}] of axisButtons)control.setAttribute('aria-pressed',String(axis===workspaceAxis));
+    }
+    function localizeWorkspace(){
+        workspace.setAttribute('aria-label',tr('按任务浏览功能','Browse features by task'));
+        workspacePrimary.setAttribute('aria-label',tr('任务类别','Task categories'));
+        workspaceSecondary.setAttribute('aria-label',tr('当前任务的子栏目','Subgroups for the current task'));
+        axisRow.setAttribute('aria-label',tr('计算输入分组方式','Group calculation inputs by'));
+        clearWorkspace.textContent=tr('查看全部功能','Show all features');
+        const label=(controls,counts)=>{
+            for(const {control,title} of controls.values()){
+                const name=tr(...title);
+                control.textContent=name;
+                if(counts){
+                    const num=Number(control.dataset.matches||0);
+                    const badge=node('small','workspace-tools-count',num);
+                    badge.setAttribute('aria-hidden','true');
+                    control.append(badge);
+                    control.setAttribute('aria-label',name+' · '+tr(num+' 项功能',num+(num===1?' feature':' features')));
+                }
+            }
+        };
+        label(taskButtons,true);label(axisButtons,false);label(subButtons,true);
+    }
+    results.id='featureResults';
+
 
     function choice(id,records){
         const label=node('label'),copy=node('span'),select=node('select');
@@ -874,7 +999,7 @@ export function mountFeatureCatalog(container,options={}){
     }
     showViews(false);
     toolStrip.append(compareButton,viewButton);
-    root.append(node('style','',styles),header,advanced,toolStrip,viewsRegion,compareLive,compareRegion,filters,count,status,results);
+    root.append(node('style','',styles),header,advanced,toolStrip,viewsRegion,compareLive,compareRegion,workspace,filters,count,status,results);
 
     function readLatestViews(){
         const current=featureViewSnapshot(storage);
@@ -901,7 +1026,7 @@ export function mountFeatureCatalog(container,options={}){
         const row=views.find(view=>view.name===viewSelection);
         if(!row){viewIssue='missing';renderViewChoices();viewSelect.focus();return;}
         ({category,route,access,favoritesOnly}=row);
-        reference=null;inputWorkflowsOnly=false;input.value='';
+        reference=null;inputWorkflowsOnly=false;input.value='';workspaceGroup=workspaceSub='all';workspaceAxis='task';
         viewIssue='applied';renderViewChoices();render();
     }
     function deleteNamedView(){
@@ -976,6 +1101,7 @@ export function mountFeatureCatalog(container,options={}){
         favoriteTitle.textContent=tr('收藏','Favorites');
         clearView.textContent=tr('清除筛选','Clear filters');
         buttons.forEach((filter,i)=>{filter.textContent=tr(...groups[i].title);});
+        localizeWorkspace();
         localizeViews();
         for(const label of resultLabels)label();
         updateComparison();
@@ -1145,6 +1271,7 @@ export function mountFeatureCatalog(container,options={}){
 
     function reset(focus=true){
         input.value='';category=route=access='all';favoritesOnly=false;reference=null;inputWorkflowsOnly=false;
+        workspaceGroup=workspaceSub='all';workspaceAxis='task';
         routeChoice.select.value=accessChoice.select.value='all';
         render();if(focus)input.focus();
     }
@@ -1161,10 +1288,16 @@ export function mountFeatureCatalog(container,options={}){
         })})).filter(group=>group.items.length);
         const sizes=new Map(all.map(group=>[group.id,group.items.length]));
         sizes.set('all',all.reduce((n,group)=>n+group.items.length,0));
-        const matches=category==='all'?all:all.filter(group=>group.id===category);
-        const total=sizes.get(category) || 0;
-        const filtered=Boolean(input.value || reference || inputWorkflowsOnly || favoritesOnly || category!=='all' || route!=='all' || access!=='all');
-        clearView.hidden=!filtered;
+        const legacyMatches=category==='all'?all:all.filter(group=>group.id===category);
+        const workspaceModel=buildWorkspaceToolGroups(legacyMatches.flatMap(g=>g.items),{inputAxis:workspaceAxis});
+        const chosen=selectWorkspaceToolGroup(workspaceModel,{group:workspaceGroup,subgroup:workspaceSub});
+        const shown=new Set(chosen.rows);
+        const matches=legacyMatches.map(group=>({...group,items:group.items.filter(row=>shown.has(row))})).filter(group=>group.items.length);
+        const total=chosen.count;
+        const filtered=Boolean(input.value || reference || inputWorkflowsOnly || favoritesOnly || category!=='all' || route!=='all' || access!=='all' || workspaceGroup!=='all');
+        clearView.hidden=clearWorkspace.hidden=!filtered;
+        updateWorkspaceControls(workspaceModel);
+        localizeWorkspace();
         favoriteView.setAttribute('aria-pressed',String(favoritesOnly));
         favoriteCount.textContent=String(favorites.size);
         for(const filter of buttons){
@@ -1174,7 +1307,13 @@ export function mountFeatureCatalog(container,options={}){
         const amount=n=>tr(n+' 项功能',n+(n===1?' feature':' features'));
         function updateCounts(){
             count.dataset.inputWorkflows=String(inputWorkflowsOnly);
-            count.textContent=inputWorkflowsOnly ? tr('输入生成进阶功能：','Advanced input workflows: ')+amount(total) : amount(total);
+            const activeTask=workspaceModel.groups.find(group=>group.id===chosen.group);
+            const activeSub=activeTask.subgroups.find(sub=>sub.id===chosen.subgroup);
+            const prefix=chosen.group==='all'?'':tr(...activeTask.title)+(chosen.subgroup==='all'?'':' / '+tr(...activeSub.title))+' · ';
+            count.dataset.workspaceGroup=chosen.group;
+            count.dataset.workspaceSubgroup=chosen.subgroup;
+            count.dataset.matches=String(total);
+            count.textContent=(inputWorkflowsOnly ? tr('输入生成进阶功能：','Advanced input workflows: ') : '')+prefix+amount(total);
             for(const filter of buttons)filter.setAttribute('aria-label',filter.textContent+' · '+amount(Number(filter.dataset.matches)));
             const favoriteState=tr('功能收藏','Feature favorites');
             favoriteView.setAttribute('aria-label',favoriteState+' · '+amount(favorites.size));
@@ -1184,7 +1323,10 @@ export function mountFeatureCatalog(container,options={}){
         }
         updateCounts();resultLabels.push(updateCounts);
         results.replaceChildren();
-        for(const group of matches){
+        const visibleGroups=inputWorkflowsOnly?inputTaskGroups.map(group=>({...group,icon:'fileCode',
+            items:matches.flatMap(g=>g.items).filter(row=>inputTaskGroupFor(row.capability?.number)===group.id)}))
+            .filter(g=>g.items.length):matches;
+        for(const group of visibleGroups){
             const section=node('section'),heading=node('h2'),grid=node('div','fc-grid');
             const label=node('span','',tr(...group.title));
             resultLabels.push(()=>{label.textContent=tr(...group.title);});
@@ -1194,12 +1336,12 @@ export function mountFeatureCatalog(container,options={}){
             grid.append(...group.items.map(row=>disclosure(row,row.id===reference || opened.has(row.id))));
             section.append(heading,grid);results.append(section);
         }
-        if(!matches.length){
+        if(!visibleGroups.length){
             const empty=node('div','fc-empty'),message=node('p'),clear=button('',reset);
             function label(){
                 message.textContent=favoritesOnly && !favorites.size ?
                     tr('尚未收藏功能。可在全部功能中使用卡片旁的收藏按钮。','No feature favorites yet. Use the star beside a card in All features.') :
-                    all.length ? tr('当前分类没有匹配项。可选择上方有结果的分类。','No matches in this category. Choose a category with results above.') :
+                    all.length ? tr('当前分类或子栏目没有匹配项。可切换分类或查看全部功能。','No matches in this category or subgroup. Choose a different group or show all features.') :
                     tr('没有匹配的功能，请更换关键词或清除筛选。','No matches. Try another keyword or clear the filters.');
                 clear.textContent=tr('查看全部功能','Show all features');
             }
@@ -1216,6 +1358,7 @@ export function mountFeatureCatalog(container,options={}){
     render();
     container.replaceChildren(root);
     if(reference)results.querySelector('[data-feature="'+reference+'"] summary')?.focus();
+    else if(workspaceRequest)(workspaceSub!=='all'?subButtons.get(workspaceSub):taskButtons.get(workspaceGroup))?.control.focus();
     else if(initial==='favorites')favoriteView.focus();
     else if(initial==='filters')routeChoice.select.focus();
     else if(initial==='catalog-compare')showCompare(true,true);

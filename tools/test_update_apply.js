@@ -104,6 +104,6 @@ for(const mode of ['portable','installed'])test('verified release selects '+mode
     assert.equal(await invoke('cancel'),false);
     assert.equal((await invoke('apply',tag)).status,'failed');
     assert.deepEqual(calls,[latest,urls[index]]);
-    assert.deepEqual(progress,['downloading','verifying','staging','applying']);
+    assert.deepEqual(progress,['downloading','verifying','staging','shutting-down','applying']);
     assert.equal(commitCount,1);
 });

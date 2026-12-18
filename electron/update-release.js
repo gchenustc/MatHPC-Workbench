@@ -4,7 +4,7 @@
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const {createHash}=require('node:crypto');
-const {limitedRelease}=require('./update-release-fallback.js');
+const {limitedRelease,isRateLimited,retryDeadline,noHeaderBackoff}=require('./update-release-fallback.js');
 
 const project='gchenustc/MatHPC-Workbench';
 const latest='https://api.github.com/repos/'+project+'/releases/latest';
@@ -13,6 +13,10 @@ const headers={'User-Agent':'MatHPC-Workbench','Accept-Encoding':'identity'};
 const maxInstaller=1024*1024*1024;
 const cdnHosts=new Set(['release-assets.githubusercontent.com','objects.githubusercontent.com']);
 const okDigest=/^sha256:[a-f0-9]{64}$/i;
+class UpdateFailure extends Error {
+    constructor(stage,reason,retryAt){super(stage);this.stage=stage;this.reason=reason;this.retryAt=retryAt;}
+}
+const failure=(stage,reason,retryAt)=>new UpdateFailure(stage,reason,retryAt);
 
 function version(tag) {
     if(typeof tag!=='string'||tag.length>80)return null;
@@ -76,7 +80,9 @@ async function check(current,request) {
         credentials:'omit',redirect:'error',signal:AbortSignal.timeout(12000)});
     if(response.status!==200){
         await response.body?.cancel();
-        if(response.status===403||response.status===429)return limitedRelease(current,request,response.headers,parseRelease);
+        if(isRateLimited(response.status,response.headers))
+            return limitedRelease(current,request,response.headers,parseRelease);
+        if(response.status===403)return {status:'forbidden',retryAt:Date.now()+noHeaderBackoff};
         return {status:response.status===404?'missing':'offline'};
     }
     return parseRelease(JSON.parse((await bounded(response,1024*1024)).toString('utf8')),current);
@@ -85,10 +91,20 @@ async function check(current,request) {
 async function getAsset(item,request,signal) {
     let url=item.url;
     for(let hops=0;hops<=2;hops++){
-        const response=await request(url,{headers,redirect:'manual',credentials:'omit',signal});
+        let response;
+        try {response=await request(url,{headers,redirect:'manual',credentials:'omit',signal});}
+        catch {throw failure('download','offline');}
+        if(response.status===429||response.status===403){
+            await response.body?.cancel().catch(()=>{});
+            const now=Date.now(),limited=isRateLimited(response.status,response.headers);
+            throw limited?failure('download','limited',retryDeadline(response.headers,now)):
+                failure('download','forbidden',now+noHeaderBackoff);
+        }
         if(response.status===200){
             const size=response.headers.get('content-length');
             if(size===null||size===String(item.size))return response;
+            await response.body?.cancel().catch(()=>{});
+            throw failure('verify','checksum');
         }
         await response.body?.cancel();
         if(![301,302,303,307,308].includes(response.status))break;
@@ -97,7 +113,7 @@ async function getAsset(item,request,signal) {
             next.port||!next.pathname.startsWith('/github-production-release-asset/'))break;
         url=next.href;
     }
-    throw Error('untrusted asset response');
+    throw failure('download','invalid-response');
 }
 function executable(header) {
     if(header.length<64||header.toString('hex',0,2)!=='4d5a')return false;
@@ -106,18 +122,34 @@ function executable(header) {
     return offset>=64&&offset+6<=header.length&&header.readUInt32LE(offset)===0x4550&&
         [0x14c,0x8664].includes(header.readUInt16LE(offset+4));
 }
-async function savePackage(file,folder,request,controller,progress) {
+// The user chooses via a main-process dialog; renderer-supplied paths,
+// digests, versions and file types are never update evidence.
+async function openSelected(source,file){
+    if(typeof source!=='string'||!path.isAbsolute(source)||source.startsWith('\\\\')||source.startsWith('//')||path.basename(source)!==file.name)
+        throw failure('verify','wrong-package');
+    const before=await fs.lstat(source);
+    if(!before.isFile()||before.isSymbolicLink()||before.size!==file.size)
+        throw failure('verify','wrong-package');
+    const fd=await fs.open(source,'r');
+    try {
+        const stat=await fd.stat();
+        if(stat.dev!==before.dev||stat.ino!==before.ino||stat.size!==before.size||stat.mtimeMs!==before.mtimeMs)
+            throw failure('verify','wrong-package');
+        return fd;
+    }catch(error){await fd.close().catch(()=>{});throw error;}
+}
+async function savePackage(file,folder,readAsset,controller,progress,localPath) {
     const {signal}=controller;
-    let directory,partial,handle,idle,received=0;
+    let directory,partial,handle,local,idle,received=0;
     const reset=()=>{clearTimeout(idle);idle=setTimeout(()=>controller.abort(),20000);};
     const totalTimer=setTimeout(()=>controller.abort(),15*60*1000);
     reset();
     try{
         let hash=file.hash;
         if(!hash) {
-            const checkFile=await bounded(await getAsset(file.checksum,request,signal),512);
+            const checkFile=await bounded(await readAsset(file.checksum,signal),512);
             const match=/^([0-9a-f]{64})[ \t]+\*?([^\r\n]+)\r?\n?$/i.exec(checkFile.toString('utf8'));
-            if(checkFile.length!==file.checksum.size||!match||match[2]!==file.name)throw Error('invalid checksum');
+            if(checkFile.length!==file.checksum.size||!match||match[2]!==file.name)throw failure('verify','checksum');
             hash=match[1].toLowerCase();
         }
         signal.throwIfAborted();
@@ -125,21 +157,31 @@ async function savePackage(file,folder,request,controller,progress) {
         const destination=path.join(directory,file.name);
         handle=await fs.open(destination+'.partial','wx',0o600);
         partial=destination+'.partial';
-        const response=await getAsset(file,request,signal);
+        if(localPath!==undefined){
+            try {local=await openSelected(localPath,file);}
+            catch(error){throw error instanceof UpdateFailure?error:failure('verify','wrong-package');}
+        }
+        const source=local?local.createReadStream({autoClose:false,signal}):(await readAsset(file,signal)).body;
+        if(!source)throw failure('download','invalid-response');
         const digest=createHash('sha256'),header=Buffer.alloc(4096);
         let last=0;
-        for await(const bytes of response.body){
-            signal.throwIfAborted();
-            reset();
-            if(received+bytes.length>file.size)throw Error('oversized installer');
-            if(received<header.length)header.set(bytes.subarray(0,header.length-received),received);
-            await handle.writeFile(bytes);
-            digest.update(bytes);
-            received+=bytes.length;
-            if(Date.now()-last>120||received===file.size){
-                progress({status:'downloading',received,total:file.size});
-                last=Date.now();
+        try {
+            for await(const bytes of source){
+                signal.throwIfAborted();
+                reset();
+                if(received+bytes.length>file.size)throw failure('verify','checksum');
+                if(received<header.length)header.set(bytes.subarray(0,header.length-received),received);
+                try{await handle.writeFile(bytes);}catch{throw failure('prepare','write');}
+                digest.update(bytes);
+                received+=bytes.length;
+                if(Date.now()-last>120||received===file.size){
+                    progress({status:local?'copying':'downloading',received,total:file.size});
+                    last=Date.now();
+                }
             }
+        }catch(error){
+            if(error instanceof UpdateFailure)throw error;
+            throw failure(local?'verify':'download',local?'wrong-package':'interrupted');
         }
         progress({status:'verifying',received,total:file.size});
         await handle.sync();
@@ -148,24 +190,40 @@ async function savePackage(file,folder,request,controller,progress) {
         signal.throwIfAborted();
         const expectedType=file.name.endsWith('.zip')?header.readUInt32LE(0)===0x04034b50:executable(header.subarray(0,received));
         if(received!==file.size||!expectedType||hash!==digest.digest('hex'))
-            throw Error('verification failed');
+            throw failure('verify','checksum');
         // Publish only the verified bytes. Unlike rename, link refuses collisions.
         await fs.link(partial,destination);
         return {target:destination,hash};
     }finally{
         clearTimeout(totalTimer);clearTimeout(idle);
+        if(local)await local.close().catch(()=>{});
         if(handle)await handle.close().catch(()=>{});
         if(partial)await fs.unlink(partial).catch(()=>{});
         if(directory)await fs.rmdir(directory).catch(()=>{}); // Never recurse or remove other files.
     }
 }
 
-function registerReleaseUpdates({ipcMain,app,shell,isAppFrame,updater,request=globalThis.fetch}){
-    let pending,release,active,saved,cooldown;
+function registerReleaseUpdates({ipcMain,app,shell,isAppFrame,updater,pickPackage,request=globalThis.fetch}){
+    let pending,release,active,saved,cooldown,assetCooldown;
+    const assetBackoff=()=>{
+        if(assetCooldown&&Date.now()>=assetCooldown.retryAt)assetCooldown=null;
+        return assetCooldown;
+    };
+    async function readAsset(item,signal){
+        const blocked=assetBackoff();
+        if(blocked)throw blocked;
+        try{return await getAsset(item,request,signal);}
+        catch(error){
+            if(error instanceof UpdateFailure&&error.retryAt)assetCooldown=error;
+            throw error;
+        }
+    }
+    const failed=({stage,reason,retryAt})=>({status:'failed',stage,reason,retryAt});
     ipcMain.handle('rdt-release-check',async ev=>{
         if(!isAppFrame(ev)||active)return {status:'busy'};
         if(cooldown&&Date.now()<cooldown.retryAt)return cooldown;
         if(!pending){
+            cooldown=null;
             release=null;
             pending=check(app.getVersion(),request).then(async result=>{
                 let response=result;
@@ -179,23 +237,30 @@ function registerReleaseUpdates({ipcMain,app,shell,isAppFrame,updater,request=gl
                     }else response={status:result.status,tag:result.tag,total:result.file?.size||0,
                         zipTotal:result.zip?.size||0,saved:!!saved&&[result.file?.name,result.zip?.name].includes(saved.file),
                         portable:!!result.zip&&saved?.file===result.zip.name};
+                    if(result.source)response.source=result.source;
                     response.notes=result.notes??'';
+                    const tagOnly=result.source==='github-latest';
+                    response.packageStatus=tagOnly?'unknown':(response.total||response.zipTotal)?'ready':'unavailable';
+                    response.notesStatus=tagOnly?'unknown':response.notes?'available':'empty';
                 }
-                if(result.retryAt){response={...response,retryAt:result.retryAt,source:result.source};cooldown=response;}
+                if(result.retryAt){response={...response,retryAt:result.retryAt};cooldown=response;}
                 return response;
             }).catch(()=>({status:'offline'})).finally(()=>{pending=null;});
         }
         return pending;
     });
     ipcMain.handle('rdt-release-open',async (ev,tag)=>{
-        if(!isAppFrame(ev)||!release||tag!==release.tag)return false;
-        try{await shell.openExternal(releases+'tag/'+encodeURIComponent(tag));return true;}catch{return false;}
+        if(!isAppFrame(ev))return false;
+        const url=tag===undefined?releases.slice(0,-1):release&&tag===release.tag?
+            releases+'tag/'+encodeURIComponent(tag):null;
+        if(!url)return false;
+        try{await shell.openExternal(url);return true;}catch{return false;}
     });
-    ipcMain.handle('rdt-release-apply',async (ev,tag)=>{
+    async function applyUpdate(ev,tag,manual){
         if(!isAppFrame(ev)||!updater||active||pending||!release||tag!==release.tag||tag.includes('+'))return {status:'failed'};
         const job={controller:new AbortController(),cancelled:false,applying:false};
         active=job;
-        let target;
+        let target,phase='prepare';
         const progress=event=>{
             if(isAppFrame(ev))ev.sender.send('rdt-release-progress',event);
             else job.controller.abort();
@@ -204,40 +269,68 @@ function registerReleaseUpdates({ipcMain,app,shell,isAppFrame,updater,request=gl
             const edition=await updater.installation();
             const file=edition?.mode==='portable'?release.zip:edition?.mode==='installed'?release.file:null;
             if(!file)return {status:'unavailable'};
+            const blocked=assetBackoff();
+            // A user-selected package with an already trusted digest needs no
+            // request; one needing a checksum still observes the network backoff.
+            if(blocked&&(!manual||!file.hash))return failed(blocked);
             if(!await updater.isSafe(false))return {status:'blocked'};
+            let selected;
+            if(manual){
+                if(!pickPackage)return {status:'unavailable'};
+                phase='select';
+                const answer=await pickPackage(ev,{name:file.name,mode:edition.mode});
+                if(!isAppFrame(ev)||!answer||answer.canceled||job.cancelled)return {status:'cancelled'};
+                selected=answer.filePaths?.length===1?answer.filePaths[0]:null;
+            }
+            job.controller.signal.throwIfAborted();
             const folder=await fs.realpath(app.getPath('temp'));
-            const payload=await savePackage(file,folder,request,job.controller,progress);
+            phase='prepare';
+            const payload=await savePackage(file,folder,readAsset,job.controller,progress,selected);
             target=payload.target;
             job.controller.signal.throwIfAborted();
             progress({status:'staging',received:file.size,total:file.size});
             const apply=await updater.prepare({...payload,installation:edition,version:version(tag).join('.'),signal:job.controller.signal});
             job.controller.signal.throwIfAborted();
+            if(!isAppFrame(ev))return {status:'cancelled'};
             job.committing=true;
+            phase='shutdown';
+            progress({status:'shutting-down',received:file.size,total:file.size});
             const accepted=await apply();
             if(!accepted)return {status:'blocked'};
             job.applying=true;
             progress({status:'applying',received:file.size,total:file.size});
             return {status:'applying'};
-        }catch{return {status:job.cancelled?'cancelled':'failed'};}
+        }catch(error){
+            if(job.cancelled)return {status:'cancelled'};
+            if(error instanceof UpdateFailure)return failed(error);
+            return {status:'failed',stage:phase};
+        }
         finally{
             // The verified helper owns files after handoff. Otherwise leave the private stage for diagnostics.
             if(!job.applying&&target)await fs.unlink(target).catch(()=>{});
             if(!job.applying)active=null;
         }
-    });
+    }
+    ipcMain.handle('rdt-release-apply',(ev,tag)=>applyUpdate(ev,tag,false));
+    ipcMain.handle('rdt-release-apply-local',(ev,tag)=>applyUpdate(ev,tag,true));
     ipcMain.handle('rdt-release-download',async (ev,tag,kind='setup')=>{
         const file=kind==='zip'?release?.zip:kind==='setup'?release?.file:null;
         if(!isAppFrame(ev)||updater||active||!file||tag!==release.tag)return {status:'failed'};
+        const blocked=assetBackoff();
+        if(blocked)return failed(blocked);
         const job={controller:new AbortController(),cancelled:false};
         active=job;
         try{
-            const {target}=await savePackage(file,app.getPath('downloads'),request,job.controller,progress=>{
+            const {target}=await savePackage(file,app.getPath('downloads'),readAsset,job.controller,progress=>{
                 if(isAppFrame(ev))ev.sender.send('rdt-release-progress',progress);
                 else job.controller.abort();
             });
             saved={file:file.name,target};
             return {status:'saved'};
-        }catch{return {status:job.cancelled?'cancelled':'failed'};}
+        }catch(error){
+            if(job.cancelled)return {status:'cancelled'};
+            return error instanceof UpdateFailure?failed(error):{status:'failed'};
+        }
         finally{active=null;}
     });
     ipcMain.handle('rdt-release-cancel',ev=>{

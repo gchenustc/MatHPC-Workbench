@@ -8,9 +8,9 @@ Use the language button at the top of Overview or go to **Settings → Appearanc
 
 <a name="workbench-256"></a>
 
-## Finding your way around 2.8.0
+## Finding your way around 2.8.1
 
-This guide covers **MatHPC Workbench 2.8.0**. See [Local workspace](#offline) for the four tool categories and eight shortcuts, or [Installation and updates](#upgrade) for downloads and checksums.
+This guide covers **MatHPC Workbench 2.8.1**. See [Local workspace](#offline) for the four tool categories and eight shortcuts, or [Installation and updates](#upgrade) for downloads and checksums.
 
 | Task | Start here |
 | --- | --- |
@@ -21,6 +21,14 @@ This guide covers **MatHPC Workbench 2.8.0**. See [Local workspace](#offline) fo
 | Prepare a calculation or verify a run | [Calculation input and output checks](#calculation-input-and-output-checks) for LAMMPS, VASP and CP2K. |
 
 ![First launch with New structure, four local categories and server setup](images/231-welcome-en.png)
+
+<a name="workspace-navigation-281"></a>
+
+### Browse tasks in Overview and Features
+
+In **Overview → Workbench tools**, choose a tab: **Structures & trajectories**, **Calculation inputs**, **Calculation results**, **Plotting**, **Jobs & remote**, or **Help & checks**. On a narrow first-launch window, scroll below the welcome area. The active tab has a visible marker, and you can use the arrow keys within the tab strip. **Find and manage features** keeps favorites, comparisons and saved filter views together.
+
+Choose **All features** to open the full catalog of 128 entries before filtering. In **Features**, pick a category, then a subgroup; under **Calculation inputs** you can group entries by task or by engine. These filters do not remove or duplicate tools. The normal **Calculation inputs** shortcut still opens the common input workflow; **Advanced input workflows** opens the separate [30-tool reference](#input-tools-280). The reference covers three shared tools and 27 engine options; it is not a count of the whole catalog. **Local** and `Ctrl+K` remain available. Browsing categories does not read files, connect to a server or submit jobs.
 
 <a name="calculation-input-and-output-checks"></a>
 
@@ -48,6 +56,17 @@ Use the builders on a local working copy. Read the results back from the actual 
 **CP2K.** The Quickstep builder targets **CP2K 9.1**. Verify basis sets, potential names and any external files on the target. In **Output**, position trajectories and MD velocity XYZ have independent controls and intervals; velocity output is not the restart setting for reading velocities. Check the preview for imported names, formats and intervals. `EACH MD 0` disables regular output, while `ADD_LAST` requests a final record but does not guarantee it. Check `.cell` sampling separately for a variable-cell trajectory. **Export .inp** and **Project export → Export complete project ZIP** are separate choices. The ZIP can include an independent structure fragment referenced by the main input. See [CP2K input and print settings](#builder) and the [CP2K 9.1 velocity reference](https://manual.cp2k.org/cp2k-9_1-branch/CP2K_INPUT/MOTION/PRINT/VELOCITIES.html).
 
 ![CP2K 9.1 Quickstep input builder: structure, preview and project export tab](images/manual-270-cp2k-input-en.png)
+
+<a name="calculation-review-281"></a>
+
+#### Audit prepared inputs and compare actual results
+
+- Save a **run receipt** separately from the input ZIP. From **Overview → Calculation results → Check results against input**, or the corresponding Local entry, open the review and explicitly pick the receipt and output files. A matching name or receipt does not prove that an output came from those inputs. A missing end marker cannot distinguish a running job from an interrupted calculation.
+- Use **Compare output across directories** for compatible quantities. Confirm settings, units and the comparison scope. Values that were not reported stay blank, not zero; the tool does not rank incomplete or incompatible results. In a builder, **Migration preview** lists differences field by field. Review the proposed changes before applying them; the original recipe is not rewritten.
+- **CP2K:** inspect the step, time and units used to pair velocity and energy within one logical run. In the LDOS input tool, map the current structure selection to the exported COORD order and choose the syntax for the target version. A changed frame or an invalid row must be resolved before exporting. In the LDOS reader, inspect the printed groups and energy reference.
+- **VASP:** distinguish requested noncollinear settings from complete projection evidence in the output. Do not read vector projections as spin-up and spin-down. To review strain response, supply matched zero, negative and positive OUTCAR runs. The screen reports the requested stress response, slope and residual, not the complete elastic tensor.
+- **LAMMPS:** use **NVT → NVE** and heat-flux sampling diagnostics from the analysis page. A supported comparison needs unambiguous logged stages and matching frames. The energy-drift check uses the NVE production segment only. Heat-flux lag counts, blocks and integration windows help assess sampling; they do not establish a converged thermal conductivity or replace the normalization and unit check.
+- Open **Local → Calculation results → Multiwfn examples** to check the expected readings of five offline examples. The existing examples and sample ZIPs are unchanged. In **Plot studio** and the main LAMMPS analysis DAT export, you can explicitly save a separate provenance JSON. It is off by default and does not alter the regular export. Unreported fields remain unknown; other DAT routes are not covered by this option.
 
 <a name="input-tools-280"></a>
 
@@ -206,41 +225,45 @@ Start tasks 1–5 in the structure workbench. Tasks 2 and 3 require local export
 
 ## Installation and updates
 
-**Using the 2.6.2 portable ZIP?** [Migrate to 2.8.0 in a new folder](#portable-262-to-280). Do not use **Download and install** for this upgrade. If you installed with Setup, use the installer instead.
+**Using the 2.6.2 portable ZIP?** [Migrate to 2.8.1 in a new folder](#portable-262-to-281). Do not use **Download and install** for this upgrade. If you installed with Setup, use the installer instead.
 
-[Ten workflows](#workflows-250) · [Check for updates in the app](#updates-240) · [What changed](../CHANGELOG.md#280--2026-12-17)
+[Ten workflows](#workflows-250) · [Check for updates in the app](#updates-240) · [What changed](../CHANGELOG.md#281--2026-12-18)
 
-Download the Windows package and matching `.sha256` file from the [2.8.0 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.8.0). A source archive is not an installer.
+Download the Windows package and matching `.sha256` file from the [2.8.1 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.8.1). A source archive is not an installer.
 
 | Choose | Requirements | Start and remove |
 | --- | --- | --- |
-| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.0/MatHPC-Workbench-2.8.0-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.0/MatHPC-Workbench-2.8.0-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
-| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.0/MatHPC-Workbench-2.8.0-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.0/MatHPC-Workbench-2.8.0-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
+| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.1/MatHPC-Workbench-2.8.1-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.1/MatHPC-Workbench-2.8.1-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
+| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.1/MatHPC-Workbench-2.8.1-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.1/MatHPC-Workbench-2.8.1-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
 
-**Verify the download.** Keep the original names and place the package and its `.sha256` file together. Open PowerShell in that folder. For the portable ZIP, replace the filename on line 1 with `MatHPC-Workbench-2.8.0-Windows-x64.zip`. Keep the two spaces between `$hash` and `$file`. Continue only if the result is `True` with no errors. This checks the filename and SHA-256, not the publisher’s identity. The installer has no Authenticode signature.
+**Verify the download.** Keep the original names and place the package and its `.sha256` file together. Open PowerShell in that folder. For the portable ZIP, replace the filename on line 1 with `MatHPC-Workbench-2.8.1-Windows-x64.zip`. Keep the two spaces between `$hash` and `$file`. Continue only if the result is `True` with no errors. This checks the filename and SHA-256, not the publisher’s identity. The installer has no Authenticode signature.
 
 ```powershell
-$file = 'MatHPC-Workbench-2.8.0-Windows-x64-Setup.exe'
+$file = 'MatHPC-Workbench-2.8.1-Windows-x64-Setup.exe'
 $check = Get-Content -LiteralPath "$file.sha256" -Raw -ErrorAction Stop
 $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash
 $check.TrimEnd() -eq "$hash  $file"
 ```
 
-<a name="portable-262-to-270"></a>
-<a name="portable-262-to-280"></a>
+<a name="portable-262-to-281"></a>
 
-### Move from portable 2.6.2 to portable 2.8.0
+### Move from portable 2.6.2 to portable 2.8.1
 
-The 2.6.2 portable updater rejects a required file in the 2.8.0 ZIP (`resources/app/electron/generated-archive.js`), even when the SHA-256 matches. Leave the updater and ZIP intact. This limitation concerns the portable ZIP, not the Setup installer.
+The 2.6.2 portable updater is not compatible with the newer ZIP layout. Its allowlist rejects a required entry, such as `resources/app/electron/generated-archive.js`, even when the SHA-256 matches. Do not change the updater or ZIP. Use Setup instead if you installed through Setup.
 
-1. **Verify the ZIP.** Download the official 2.8.0 Windows x64 ZIP and its matching `.zip.sha256` from the table above. Keep their original names. Run the check above with the ZIP filename. Continue only if it returns `True`.
+1. **Verify the ZIP.** Download the official 2.8.1 Windows x64 ZIP and its matching `.zip.sha256` from the table above. Keep their original names. Run the check above with the ZIP filename. Continue only if it returns `True`.
 2. **Quit and back up.** Save work, finish transfers and close detached windows and terminals. Choose **Quit MatHPC Workbench** from the tray. Closing the window may only hide it. Wait until the app and its Java backend have stopped. Keep the entire 2.6.2 folder intact. Make a separate private backup of your own verified regular files in the old `resources/app/runtime/data`. Skip missing files and stop at links:
    - `hpc-db.json`, `known_hosts`, `profiles.json`, `settings.json`, `history.json`.
    - These files may contain credentials. Keep them private.
 3. **Extract separately.** With Java 11 or later available, extract the entire ZIP to a new, empty, writable local folder outside the old one. Do not launch either copy yet. Do not unpack over the old folder or replace individual program files.
 4. **Copy only your data.** Copy, do not move, the files verified in step 2 from the backup to the new `resources/app/runtime/data`. Stop if the destination is not empty, you encounter a link or you are unsure what a file contains. Verify that each SHA-256 matches the backup before launching. Do not copy the root `data` folder, program files or Windows profile. External files stay in place. You may need to sign in again or restore desktop preferences separately.
-5. **Check the new copy.** Launch `MatHPC-Workbench.exe` from the new folder, not an old shortcut. In **Settings → About → Check local runtime**, confirm that the desktop, page and backend report 2.8.0. Compare the release package marker with the commit tagged `v2.8.0` and look for a familiar entry such as a saved template. If anything differs, stop and verify which copy you started.
-6. **To go back**, save any new work separately. Fully quit 2.8.0, wait for its backend to stop, then run the original 2.6.2 executable and check the version and data. Do not copy newer data back over the old files.
+5. **Check the new copy.** Launch `MatHPC-Workbench.exe` from the new folder, not an old shortcut. In **Settings → About → Check local runtime**, confirm that the desktop, page and backend report 2.8.1. Compare the release package marker with the commit tagged `v2.8.1` and look for a familiar entry such as a saved template. If anything differs, stop and verify which copy you started.
+6. **To go back**, save any new work separately. Fully quit 2.8.1, wait for its backend to stop, then run the original 2.6.2 executable and check the version and data. Do not copy newer data back over the old files.
+
+<a name="portable-262-to-270"></a>
+<a name="portable-262-to-280"></a>
+
+For an older target, see the English guides for [2.8.0](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.8.0/docs/user-guide.en.md#portable-262-to-280) or [2.7.0](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.7.0/docs/user-guide.en.md#portable-262-to-270). For 2.8.1 use the procedure immediately above.
 
 ### First installation with Setup
 
@@ -257,17 +280,18 @@ The 2.6.2 portable updater rejects a required file in the 2.8.0 ZIP (`resources/
 
 ### Updating from 2.4.0 in the app
 
-For **portable 2.6.2 → 2.8.0**, use the [manual ZIP procedure](#portable-262-to-280) instead of step 3.
+For **portable 2.6.2 → 2.8.1**, use the [manual ZIP procedure](#portable-262-to-281) instead of step 3.
 
 1. Open **Settings → About → Software updates**. Check the installed version and select **Check for updates**. Optional startup checks look for stable GitHub releases at most once a day. Checking does not download or install a package.
 2. Starting with 2.5.2, the app displays **Release notes** when a newer version is found. **View release** only opens the official release page. If notes are missing or you see only a version number, see [Local updates and release notes](local-update-notes.md#english).
-3. For other supported upgrades with a matching package and verification information, save edits, finish transfers and close detached windows and terminals. Selecting **Download and install** (**Update now** in earlier builds) authorizes the update. The app selects the appropriate portable ZIP or installed Setup, shows progress and verifies SHA-256 before updating program files in place. Settings and runtime data are retained.
-4. Restart when prompted, then verify the version in **About**. If the package cannot be verified, try later or check the official release page.
+3. For a supported in-app upgrade, save edits, finish transfers and close detached windows and terminals. For an in-app update, open **Settings → About → Software updates**. When Workbench has enough official information to verify a package for your installation, **Download and verify automatically** downloads the matching package and checks it before continuing the update. **Select and verify a local package…** is for a matching official package you already downloaded. Workbench still checks its name, format, size and SHA-256 before updating. Earlier versions may label the primary button **Download and install**. This action starts the update workflow; it does not only download a file.
+4. If Workbench finds only a version tag or cannot retrieve package details, choose **View release** or **View official releases**. The official page lists the release notes and downloads separately. In **Assets**, choose **Windows x64 Setup EXE** for an installed copy or **Windows x64 ZIP** for a portable copy, together with the matching `.sha256` file. Opening the page does not start an update. If you download manually, check the filename and checksum before using the package. Missing release notes alone do not block a verifiable package.
+5. Restart when prompted. In **Settings → About → Check local runtime**, compare the desktop, page and backend versions and the program marker. The copied diagnostic summary omits local paths. A local build marker does not prove that a GitHub release is installed.
 
 **Manual upgrades from older builds, switching editions and removal**
 
 1. Save edits, finish transfers, then fully quit from the system tray. Closing a window can leave the process running. For an installed copy, run the new installer and keep the registered location. If a file is in use, close the program and retry.
-2. For portable copies, use separate folders. See [portable 2.6.2 → 2.8.0](#portable-262-to-280) for the data to check and how to go back. Keep personal files out of shared folders and ZIPs.
+2. For portable copies, use separate folders. See [portable 2.6.2 → 2.8.1](#portable-262-to-281) for the data to check and how to go back. Keep personal files out of shared folders and ZIPs.
 3. The two editions keep separate runtime folders by default. Installing the EXE will not import existing servers from a ZIP. Uninstallation leaves connection data on disk. Reinstall in the same location to reuse retained data. Review what is there before deleting anything. Removing the app has no effect on remote jobs or files.
 4. After updating, allow old indexes to rebuild. Review LAMMPS column mappings and trajectory associations if prompted. Refresh files that were edited without changing size or modification time.
 

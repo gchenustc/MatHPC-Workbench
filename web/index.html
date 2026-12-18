@@ -134,6 +134,7 @@ body.term-fs main{margin-left:0;padding:0}
 <link rel="stylesheet" href="structure/analysis-groups.css">
 <link rel="stylesheet" href="interface/refinement.css">
 <link rel="stylesheet" href="interface/directory-search.css">
+<link rel="stylesheet" href="interface/workspace-tools.css">
 <script src="interface/symbols.js"></script>
 <script src="interface/quick-access.js"></script>
 <script src="interface/crystal.js"></script>
@@ -812,6 +813,8 @@ async function renderFeatureCatalog() {
             multiwfnExamples:()=>openMultiwfnExamples(current),
             structureHub:()=>{if(current())openLocalDestination('structure-hub');},
             resultsHub:()=>{if(current())openLocalDestination('results-hub');},
+            wb11ResultAudit:()=>{if(current())openLocalDestination('wb11-result-audit');},
+            wb11CaseBatch:()=>{if(current())openLocalDestination('wb11-case-batch');},
             inputsHub:()=>{if(current())openLocalDestination('inputs-hub');},
             plotsHub:()=>{if(current())openLocalDestination('plots-hub');},
             handoffAudit:()=>task(async()=>{
@@ -1086,8 +1089,7 @@ function home() {
     $('#homeCaseProjects').onclick=()=>openCaseProjects();
     $('#homeCustomize').onclick=homeOrderSheet;$('#homeJobs').onclick=()=>{page='jobs';render()};
     renderWatchedHome();
-    $('#add').onclick = () => editServer();
-    if ($('#first')) $('#first').onclick = () => editServer();
+    for (const add of [$('#add'), $('#first')]) if (add) add.onclick=()=>editServer();
     $('#allFav').onclick = () => favoritesSheet();
     const refresh = document.createElement('button');
     refresh.type = 'button';
@@ -2272,7 +2274,8 @@ async function saveLocalFigure(stem,{kind,format,text,blob,width,height},active=
         if (result?.error) throw Error(result.error);
         return result;
     }
-    if (format==='svg' && native?.saveStructure) {
+    if ((format==='svg' || format==='json' && kind==='analysis-provenance') && native?.saveStructure) {
+        if(format==='json'&&!active())return {cancelled:true};
         const result=await native.saveStructure(name,text);
         if (result?.error) throw Error(result.error);
         return result;

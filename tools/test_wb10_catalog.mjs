@@ -1,4 +1,5 @@
 import test from 'node:test';
+import designatedNew from './test_wb11_flow_ids.cjs';
 import assert from 'node:assert/strict';
 import {inputCapabilities} from '../web/interface/input-capabilities.mjs';
 import {featureEntryId,featureGroups,featureAccess,searchFeatures} from '../web/interface/feature-catalog.mjs';
@@ -9,9 +10,11 @@ const available={nativePicker:true,nativeCod:true,remoteConfigured:true,remoteSe
 const missing={nativePicker:false,nativeCod:false,remoteConfigured:false,remoteSelected:false};
 
 test('WB10 does not replace any of the 89 existing feature IDs',()=>{
-    const original=rows.filter(row=>!row.capability);
+    const isOriginal=row=>!row.capability&&!designatedNew.includes(row.id);
+    for(const id of designatedNew)assert.equal(rows.filter(row=>row.id===id&&!row.capability).length,1,id);
+    const original=rows.filter(isOriginal);
     assert.equal(featureGroups.length,8);assert.equal(original.length,89);
-    assert.deepEqual(featureGroups.map(g=>g.items.filter(row=>!row.capability).map(r=>r.id).join(' ')),[
+    assert.deepEqual(featureGroups.map(g=>g.items.filter(isOriginal).map(r=>r.id).join(' ')),[
         'overview local new-structure cod-import structure results-tools inputs-tools plots-tools feature-favorites feature-filters feature-comparison feature-views folder add-server remote queue terminal',
         'recipes water preflight surface adsorption interface defects doping atoms symmetry measure appearance recovery export',
         'stitch compare events network rdf solvent-shell msd strain per-atom md-checks',

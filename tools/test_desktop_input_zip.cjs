@@ -99,13 +99,13 @@ function requireUnusedPort(port){
 }
 function parseRunArgs(args){
     const [opt,root,runMode,...stamps]=args;
-    if(opt!=='--package'||!root||!path.isAbsolute(root)||!['--manual','--unattended'].includes(runMode))
-        throw Error('Usage: node tools/test_desktop_input_zip.cjs --package <absolute temporary static QA build> --manual|--unattended [--local-commit SHA|--release-commit SHA]');
+    if(opt!=='--package'||!root||!path.isAbsolute(root)||!['--manual','--manual-extended','--unattended','--unattended-extended'].includes(runMode))
+        throw Error('Usage: node tools/test_desktop_input_zip.cjs --package <absolute temporary static QA build> --manual|--manual-extended|--unattended|--unattended-extended [--local-commit SHA|--release-commit SHA]');
     return {source:path.resolve(root),mode:runMode.slice(2),expected:expectedCommits(stamps)};
 }
 async function selfTest(){
     const testRoot=path.join(os.tmpdir(),'mathpc-qa-abcdef','build-desktop-qa-test');
-    for(const mode of ['manual','unattended'])
+    for(const mode of ['manual','manual-extended','unattended','unattended-extended'])
         assert.equal(parseRunArgs(['--package',testRoot,'--'+mode]).mode,mode);
     for(const args of [[],['--package',testRoot],['--package',testRoot,'--auto'],
         ['--package','relative','--unattended'],['--package',testRoot,'--manual','--unattended']])
@@ -142,7 +142,7 @@ async function selfTest(){
 }
 async function run(args){
     const {source,mode,expected}=parseRunArgs(args);
-    const nativeDialogs=mode==='manual';
+    const nativeDialogs=mode.startsWith('manual'),extended=mode.endsWith('-extended');
     assert.equal(process.platform,'win32');
     assert.ok(Number(process.versions.node.split('.')[0])>=22,'Node 22+ required');
     checkSource(source,expected);
@@ -161,10 +161,10 @@ async function run(args){
     fs.cpSync(source,packageDir,{recursive:true,force:false,errorOnExist:true,filter:physical});
     checkStamps(packageDir,expected);
     const qa=await prepareQa({packageDir,scratchDir,expected,suite:'input-zip'});
-    validateReady(qa,packageDir,scratchDir);
+    validateReady(qa,packageDir,scratchDir,'input-zip');
     await requireUnusedPort(qa.port);
     const token=crypto.randomBytes(16).toString('hex');
-    console.log(nativeDialogs
+    console.log(nativeDialogs&&extended?'12 real native Windows Save dialogs in a Chinese output path; follow each collision/cancellation instruction.':nativeDialogs
         ? 'Six native Save dialogs: LAMMPS, VASP, CP2K. Cancel the first and Save the second for each engine. Leave path and name unchanged.'
         : 'Unattended Electron ZIP QA: synthetic Save-dialog replies only; no Windows system dialog is tested.');
     const proc=spawn(qa.executable,qa.args,{cwd:packageDir,windowsHide:true,shell:false,
@@ -174,7 +174,7 @@ async function run(args){
         const timeout=setTimeout(()=>{
             proc.stdout.destroy();proc.stderr.destroy();proc.unref();
             reject(Error('Input ZIP QA timeout. No relaunch or cleanup attempted.'));
-        },nativeDialogs?345000:175000);
+        },extended?810000:nativeDialogs?345000:175000);
         proc.once('error',error=>{clearTimeout(timeout);reject(error);});
         proc.once('close',(code,signal)=>{clearTimeout(timeout);if(signal)reject(Error('Unexpected QA exit'));else resolve(code);});
     });
@@ -184,7 +184,8 @@ async function run(args){
     assert.equal(report.mode,mode);
     assert.equal(report.nativeDialogs,nativeDialogs);
     if(!report.ok)throw Error(mode+' input ZIP QA failed at '+report.stage);
-    assert.deepEqual(report.saves,cases.flatMap(({engine,name,title})=>[true,false].map(cancel=>({engine,name,cancel,title}))));
+    const checks=extended?[[true,false],[false,false],[true,true],[false,true]]:[[true,false],[false,false]];
+    assert.deepEqual(report.saves,cases.flatMap(({engine,name,title})=>checks.map(([cancel,existing])=>({engine,name,cancel,title,...(extended&&{existing})}))));
     assert.deepEqual(report.atoms,fixture.atoms.map(a=>[a.element,...a.position]));
     const owned=read(path.join(scratchDir,'qa-state','owned-'+proc.pid+'.json'));
     assert.ok(owned.app==='remotedrive-term'&&owned.port===qa.port&&owned.build&&Number.isSafeInteger(owned.javaPid));

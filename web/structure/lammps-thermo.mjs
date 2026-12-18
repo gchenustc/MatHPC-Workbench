@@ -1,6 +1,7 @@
 // Text thermo, multi-line thermo and LAMMPS' documented compact YAML records.
 // Keep file order and source line numbers. Input commands in a log are metadata only.
 import {appendThermoRow} from './lammps-rows.mjs';
+import {phaseCommand} from './lammps-wb11-stage.mjs';
 const one = 'step temp epair emol etotal press'.split(' ');
 const multi = 'etotal ke temp pe ebond eangle edihed eimp evdwl ecoul elong press'.split(' ');
 const yaml = 'step temp ke pe ebond eangle edihed eimp evdwl ecoul elong press'.split(' ');
@@ -251,6 +252,7 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
     function start(style,raw,startLine,columns=columnsFor(raw,ctx)) {
         segment = {id:segments.length+1,style,kind:ctx.kind,units:ctx.units,dimension:ctx.dimension,
             ...(ctx.version && {version:ctx.version}),
+            ...(ctx.phaseState?.evidence && {stageEvidence:{...ctx.phaseState.evidence}}),
             ...(ctx.oneType && ctx.element && ctx.mass && ctx.pair && ctx.coeff && !ctx.unresolved && {
                 element:ctx.element,pair:[ctx.pair,ctx.coeff,ctx.mass].join(';'),timestep:ctx.timestep}),
             normalization:normalization(ctx),normalizationSource:ctx.norm ? 'explicit' : normalization(ctx) ? 'default' : null,
@@ -453,12 +455,15 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
         }
         if (candidate) {acceptHeader(candidate,s,lines[i+1]);candidate=null;}
         if (/^LAMMPS\s*\(/.test(s) || /^clear\s*(?:#.*)?$/.test(s)) {
-            finish(); ctx=freshContext(); lastClosed=null; summary=null; waitingSummary=null;
+            finish(); ctx=freshContext(); ctx.phaseState={fixes:{},epoch:0,origin:line,evidence:null};
+            lastClosed=null; summary=null; waitingSummary=null;
             ctx.version=/^LAMMPS\s*\(([\w .+-]{1,64})\)/.exec(s)?.[1];
             continue;
         }
         if (/^Loop time of\s/i.test(s)) {
-            finish(true); ctx.running=false; continue;
+            finish(true); ctx.running=false;
+            if(ctx.phaseState)ctx.phaseState.evidence=null;
+            continue;
         }
         if (/^Minimization stats:/.test(s)) {
             finish(true); summary=lastClosed; waitingSummary=null;
@@ -482,6 +487,7 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
 
         const tokens=s.startsWith('thermo_modify ') || s.startsWith('thermo_modify\t') ? commandTokens(s) : s.replace(/\s+#.*$/,'').split(/\s+/);
         const [cmd,arg]=tokens;
+        phaseCommand(ctx,tokens,line);
         // Only attach comparison metadata for an explicitly identified
         // one-type model with numeric parameters. Never store paths, quoted
         // input, variable expansions or an inferred element from a mass.

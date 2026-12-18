@@ -12,6 +12,7 @@ import {mountContextHelp} from './context-help.mjs';
 import {mountPaneTabs} from './analysis-layout.mjs';
 import {readAnalysisState,writeAnalysisState,mountAnalysisPresets} from './analysis-presets.mjs';
 import {observeCanvasResize} from './canvas-resize.mjs';
+import {mountVaspStrainAudit} from './vasp-wb11-audit-view.mjs';
 
 const kinds={static:'静态计算',md:'分子动力学',relaxation:'结构优化',other:'其他或未识别的任务'};
 const refs={energy:'energy',relative:'energy',force:'force',atomForce:'force',pressure:'pressure',stress:'stress',
@@ -168,7 +169,8 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
     const columns=el('div','vout-columns'); columns.append(chart,aside);
     plotWidthControl(columns,chartHeader);
     const top=el('div','vout-top');top.append(heading,metadata,scan);
-    root.append(top,columns);container.replaceChildren(root);
+    const strainAudit=mountVaspStrainAudit(root);
+    root.append(top,strainAudit.panel,columns);container.replaceChildren(root);
     metadata.hidden=columns.hidden=true;
 
     const dialog=el('dialog','vout-dialog'), dialogTitle=el('h2',''), dialogHead=el('header','vout-chart-head');
@@ -757,7 +759,7 @@ export function mountVaspOutput(container,{path,sessionKey,close,reload,exportDa
             win.removeEventListener('rdt-language-change',draw);
             clearBrush();
             saveProfile();disposed=true;win.clearTimeout(renderTimer);stopCanvasResize();help.dispose();
-            mdStudy?.close();diagnostics.dispose();geometryView.dispose();comparison.dispose();if (dialog.open) dialog.close();
+            mdStudy?.close();diagnostics.dispose();geometryView.dispose();comparison.dispose();strainAudit.dispose();if (dialog.open) dialog.close();
         }
     };
 }

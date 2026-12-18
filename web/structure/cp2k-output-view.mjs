@@ -95,18 +95,27 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
   const velocityUnit=el('select');
   options(velocityUnit,velocityUnits);
   const velocityField=field('速度单位',velocityUnit), velocityHelp=el('p','output-check-note',velocityHint);
+  const nativeVelocity=Object.assign(el('input'),{type:'checkbox'});
+  const nativeVelocityField=field('',nativeVelocity);
+  const translateNativeVelocity=()=>{
+    const label=nativeVelocityField.firstElementChild;
+    label.translate=false;
+    label.textContent=(win.rdtLocale?.language || doc.documentElement.lang || '').startsWith('en') ?
+      'Confirmed original CP2K 9.1 velocity and .ener from the same segment' : '已核实速度和 .ener 为同段 CP2K 9.1 原始输出';
+  };
+  translateNativeVelocity();win.addEventListener('rdt-language-change',translateNativeVelocity);
   function chooseKind(){
     forceUnitField.hidden=fileKind.value!=='force-xyz';
-    velocityHelp.hidden=velocityField.hidden=fileKind.value!==velocityKind;
+    nativeVelocityField.hidden=velocityHelp.hidden=velocityField.hidden=fileKind.value!==velocityKind;
   }
   chooseKind();
   const attach=btn('读取配套文件',()=>void addFile(files.value,fileKind.value,false),'primary');
   const declared=btn('读取日志列出的文件',()=>void readDeclared());
   const sourceTools=el('div','vout-actions');
   const attachedList=el('ul','vout-caption');
-  sourceTools.append(field('同目录文件',files),field('文件类型',fileKind),forceUnitField,velocityField,attach,declared);
+  sourceTools.append(field('同目录文件',files),field('文件类型',fileKind),forceUnitField,velocityField,nativeVelocityField,attach,declared);
   sources.append(el('summary','','数据来源'),sourceLine,sourceTools,velocityHelp,attachedList);
-  fileKind.addEventListener('change',chooseKind);
+  fileKind.addEventListener('change',()=>{nativeVelocity.checked=false;chooseKind();});
   const geometry=el('details','vout-panel');
   const geometryTools=el('div','vout-actions');
   const inputPath=Object.assign(el('input'),{type:'text',placeholder:'例如 project.inp'});
@@ -248,7 +257,7 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
     }catch(error){if(token===rawTicket){rawKey=undefined;rawBody.textContent=error.message;}}
   }
   rawRecord.addEventListener('toggle',updateExcerpt);
-  const speedEvidence=velocityEvidence(doc);
+  const speedEvidence=velocityEvidence(doc,key=>sourceMap().get(key));
   const speedCheck=velocityCadencePanel(doc,{saveDat,locate:(row,trigger)=>{
     const index=rows.indexOf(row);
     if (busy || disposed || index<0) return;
@@ -258,6 +267,12 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
   function focusRecord(target){
     if(!target || disposed)return;
     if(busy || !main){pendingCase=target;return;}
+    if (target.kind==='ldos' && readText) {
+      closeAux?.();
+      closeAux=openCp2kPdos(root,{entries,readText,saveDat,saveChart,reviewLdos:true,
+        preferredTarget:target.target,displayGroups:target.displayGroups});
+      return;
+    }
     const run=main.data.runs[target.run-1];
     const source=(target.evaluations?run?.evaluations:run?.rows)?.[target.index];
     const candidate=rowPoint('CP2K',target.run,target.index,source,{metric:target.metric,
@@ -516,6 +531,8 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
   }
   async function addFile(name,format,automatic,unit) {
     if (!main || !name || (!automatic && busy)) return;
+    const nativeProfile=format===velocityKind && nativeVelocity.checked;
+    nativeVelocity.checked=false;
     const run=+runSelect.value, ticket=generation;
     const entry=entries.find(item=>item.name===name);
     if (!entry) return;
@@ -532,6 +549,7 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
       if (automatic && item.data.kind!=='ener') throw Error('与日志记录的热力学文件类型不符。');
       if (item.data.kind==='log') throw Error('这是另一份主日志，请从文件菜单单独打开。');
       item.run=run;
+      if (nativeProfile) item.velocityPrintProfile='9.1';
       const previous=storage.find(row=>row.run===run && (row.name===name ||
         row.data.kind===item.data.kind && row.data.kind!=='blocks' && row.data.runs.length===1 && item.data.runs.length===1));
       if (previous) { previous.close();storage=storage.filter(row=>row!==previous); }
@@ -675,8 +693,11 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
           data:source===main ? {...source.data,runs:[run]} : source.data}));
       next=cp2kView(item,item.data.kind===velocityKind ? [] : compatible,+index);
       if (item.data.kind===velocityKind) {
-        const codes=matchesForRun().get(item.key)?.matchCodes;
-        for (const [n,row] of next.rows.entries()) row.velocityMatch=item.data.runs.length>1 ? 'segment' : codes?.[n];
+        const match=matchesForRun().get(item.key);
+        for (const [n,row] of next.rows.entries()) {
+          row.velocityMatch=item.data.runs.length>1 ? 'segment' : match?.matchCodes?.[n];
+          row.velocityPair=match?.matchEvidence?.[n] ?? {segment:+runSelect.value+1};
+        }
       }
     } else if (dataset.value==='steps' && !next.rows.length && main.data.kind==='log' && run.evaluations.length) {
       dataset.value='evaluations';next=cp2kView(main,storage,+runSelect.value,'evaluations');
@@ -940,7 +961,7 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
     finally {if (!disposed) setBusy(false);}
   }
   const stopCanvasResize=observeCanvasResize([canvas],paint);
-  runSelect.addEventListener('change',()=>{populateFiles();dataset.value='steps';changeDataset();if (!busy) void suggestEnergy();});
+  runSelect.addEventListener('change',()=>{nativeVelocity.checked=false;populateFiles();dataset.value='steps';changeDataset();if (!busy) void suggestEnergy();});
   dataset.addEventListener('change',()=>updateSeries());
   axisChoice.addEventListener('change',()=>{chartRange=undefined;paint();statusRow();});
   quantity.addEventListener('change',()=>{makeLegend();statusRow();});
@@ -951,7 +972,7 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
     if (cursorPaint) return;
     cursorPaint=win.requestAnimationFrame(()=>{cursorPaint=0;paint();statusRow();});
   });
-  files.addEventListener('change',()=>{velocityUnit.value='unknown';attach.disabled=busy || !files.value;});
+  files.addEventListener('change',()=>{nativeVelocity.checked=false;velocityUnit.value='unknown';attach.disabled=busy || !files.value;});
   inputPath.addEventListener('input',()=>{scheduleTicket++;declaredSchedule=[];geometryState.textContent='';drawSources();drawCoverage();updateSpeedCheck();statusRow();});
   inputPath.addEventListener('change',()=>{initialCellRequest=undefined;inspector.refreshGeometry();});
   function selectX(at) {
@@ -976,6 +997,6 @@ export function mountCp2kOutput(container,{path,caseLink,initialFocus,read,list,
   content.hidden=true;
   win.addEventListener('rdt-language-change',paint);
   void begin();
-  return {focusRecord,dispose(){disposed=true;generation++;if (cursorPaint) win.cancelAnimationFrame(cursorPaint);
+  return {focusRecord,dispose(){disposed=true;generation++;speedEvidence.dispose();win.removeEventListener('rdt-language-change',translateNativeVelocity);if (cursorPaint) win.cancelAnimationFrame(cursorPaint);
     win.removeEventListener('rdt-language-change',paint);closeAux?.();inspector.dispose();stopCanvasResize();reset();}};
 }

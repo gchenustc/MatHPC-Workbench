@@ -6,10 +6,12 @@ contextBridge.exposeInMainWorld('rdtNative', {
     /** True when running inside the desktop shell (vs a plain browser). */
     available: true,
     runtimeEvidence: () => ipcRenderer.invoke('rdt-runtime-evidence'),
+    programIdentity: () => ipcRenderer.invoke('rdt-program-identity'),
     checkRelease: () => ipcRenderer.invoke('rdt-release-check'),
     codRequest: payload => ipcRenderer.invoke('rdt-cod',payload),
     openRelease: tag => ipcRenderer.invoke('rdt-release-open',tag),
     applyRelease: tag => ipcRenderer.invoke('rdt-release-apply',tag),
+    applyLocalRelease: tag => ipcRenderer.invoke('rdt-release-apply-local',tag),
     cancelRelease: () => ipcRenderer.invoke('rdt-release-cancel'),
     onReleaseProgress: callback => { ipcRenderer.on('rdt-release-progress',(_ev,value)=>callback(value)); },
     queueUpload: (file,server,folder,policy) => {

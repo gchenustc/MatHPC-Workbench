@@ -164,7 +164,7 @@ export function velocityCadence(rows,{plan}={}) {
   return result;
 }
 
-export const velocityReasons=()=>({noStep:0,time:0,missingTime:0,energy:0,atoms:0,ambiguous:0,unit:0,segment:0,unknown:0});
+export const velocityReasons=()=>({noStep:0,time:0,missingTime:0,missingEner:0,energy:0,atoms:0,ambiguous:0,unit:0,segment:0,unknown:0});
 export const velocityMatched=code=>code==='log' || code==='ener';
 
 export const velocityPrintProfiles=Object.freeze(['9.1','2026.2']);
@@ -205,6 +205,7 @@ export function velocityMatcher(sources,tolerance,{native91=false,nativeProfile=
     const evidence=[row,step.log,step.ener].filter(Boolean);
     const times=evidence.map(item=>item.time);
     if (!times.every(finite)) return 'missingTime';
+    if (confirmedProfile && !step.ener) return 'missingEner';
     const printed=cp2kNativeVelocityFormat(row.velocityPrint,step.ener?.enerPrint);
     if (confirmedProfile && !printed) return 'unknown';
     if (printed) {

@@ -21,8 +21,11 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 1. Simulation units and periodic coordinates
    - LAMMPS analysis reads complete system information blocks. For the new output profile, wrapped dumps map atoms into the cell at write time and unwrapped dumps retain boundary crossings.
    - CP2K pairing accounts for the precision of the original printed time and potential energy after version and unit checks. Changing the paired files clears the previous confirmation.
+   - When a velocity step has no matching .ener row, the analysis flags the missing record and retains the original velocity.
 2. Variable-cell molecular dynamics
    - VASP analysis checks OSZICAR EK against the sum of OUTCAR EKIN and EKIN_LAT. This avoids spurious discrepancies from cell motion and keeps an incomplete split from being read as ionic energy.
+3. CP2K volumetric data
+   - CUBE files with adjacent negative values in fixed-width fields now open correctly for isosurfaces, slices and density comparisons.
 
 ### 简体中文
 
@@ -39,8 +42,11 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 1. 模拟单位与周期坐标
    - LAMMPS 分析可读取完整的系统信息块。新输出设置在写出时将盒内坐标映回周期盒，展开坐标保留跨界位移。
    - CP2K 配对在核对版本与单位后，按原文件的时间和势能打印精度比对。更换配对文件时清除原有确认。
+   - 速度帧在 .ener 文件中缺少同一步记录时，分析面板会指出缺失原因并保留原始速度。
 2. 变胞分子动力学
    - VASP 分析用 OUTCAR 的 EKIN 与 EKIN_LAT 之和核对 OSZICAR 的 EK，避免晶胞运动造成误报。分项不全时避免将总动能当作离子动能。
+3. CP2K 三维场
+   - 修复 CUBE 定宽列中负数紧邻前一数值时的读取错误，等值面、切片和密度比较可直接读取原文件。
 
 ## 2.8.1 · 2026-12-18
 

@@ -49,6 +49,24 @@ test('CUBE preserves skew coordinates, checks grid equality and interpolates sig
   await assert.rejects(readCube(byteInput(text.replace('1 1 1 1\n','1 1 1\n'))),/不完整/);
 });
 
+test('CP2K CUBE reads adjacent signed E13.5 values without relaxing header, field or count checks',async()=>{
+  const [,{readCube}]=await modules;
+  const head='-Quickstep-\r\nHartree\r\n1 0 0 0\r\n2 1 0 0\r\n2 0 1 0\r\n2 0 0 1\r\n1 1 0 0 0\r\n';
+  const first=' 0.10000E+001-0.25000E+001-0.30000E+001 0.40000E+001-0.50000E-001-0.60000E+001';
+  const last='-0.70000D+001-0.80000D+001';
+  const input=first+'\r\n'+last;
+  for (const precise of [false,true]) {
+    const data=await readCube({...byteInput(head+input),precise});
+    const Type=precise ? Float64Array : Float32Array;
+    assert.deepEqual(data.values,new Type([1,-2.5,-3,4,-.05,-6,-7,-8]));
+  }
+  for (const malformed of [input.slice(1),input.replace('E-001','E--01'),input.replace('-0.25000','-0.25'),
+    input+'\n0',first,first+'\n-7-8',first+'\nNaN 8']) {
+    await assert.rejects(readCube(byteInput(head+malformed)),/CUBE/);
+  }
+  await assert.rejects(readCube(byteInput(head.replace('1 1 0 0 0',first)+input)),/原子坐标/);
+});
+
 test('Molden displacements link to a unique frequency block and preserve imaginary modes',async()=>{
   const [,,{parseMoldenVibration,parseCp2kVibrationLog,joinVibrationData,displacedVibration,vibrationDat}]=await modules;
   const molden=parseMoldenVibration('[Molden Format]\n[FREQ]\n-33.5\n[FR-COORD]\nH 0 0 0\n[FR-NORM-COORD]\nvibration 1\n1 0 0\n');

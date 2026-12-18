@@ -142,6 +142,7 @@ In **Features**, favorite common entries, filter by category, requirements or de
 #### CP2K: check velocity sampling within a selected run segment
 
 1. Open a CP2K output log from **Calculation results → Open output**, or choose **CP2K analysis** beside the log. Under the structure-link panel, select the companion velocity XYZ as a velocity source, not coordinates, forces or restart data. Check that the file belongs to the reported run and explicitly select the matching segment if it is not identifiable. Use the matching input's output settings if available. For original CP2K 9.1 or 2026.2 files, first attach the `.ener` from the same segment. Select the velocity XYZ and check its unit. If the header omits the unit, use the original input to verify it. In **Confirm the original version of velocity and .ener files from the same segment**, choose the producing version only if both files are unmodified. This allows for the printed precision of time and energy. It does not convert units. Leave the version unconfirmed if unsure. Recheck the selection after changing files or segments.
+   If a velocity step has no corresponding `.ener` row, compare the two output intervals. For example, starting at step 0, velocities every three steps and energies every two steps coincide at step 6 but differ at step 3. Inspect the unmatched velocity on its own.
 2. Open **Velocity sampling intervals** in the analysis, or in the linked calculation timeline. Compare the declared `EACH MD` plan with the measured stride and inspect the raw frames. If the step number and time disagree with the log, or segment correspondence is ambiguous, check the evidence rather than forcing a match. A missing time is not inferred from neighboring frames. A time reset can start a new segment even after a frame has no time.
 3. Confirm the unit evidence for the selected segment. A consistent segment can be used independently of another segment with a different unit. Unknown units show raw values; a unit label does not convert the data. Conflicting values within a segment or ambiguous segment identity must be resolved separately.
 4. Use the anomaly's source lines and **Export velocity interval check DAT**. A planned stride of 5 and recorded steps 0, 5, 10, 25, 30 give one gap with two suspected missing samples (15 and 20). That is not proof of frame loss, and the check does not infer frames before the first or after the last sample or across segment boundaries. Confirm `ADD_LAST`, output settings and the actual tail of the file.
@@ -1598,6 +1599,8 @@ If an appended PDOS file contains a damaged block, the read status reports it. Y
 3. Set isovalue, positive and negative surfaces, opacity, and slice direction and offset.
 4. Read the color scale and spatial values.
 5. Slice DAT includes real-space coordinates.
+
+CP2K may fill an entire 13-character column with a negative value. Open the original file without inserting spaces. To compare two grid spacings, use the Cartesian coordinates in the exported slices to match points on the same plane. Matching grid indices alone can select different positions.
 
 ![CUBE isosurfaces and slices, figure 1](images/58-cube-en.png)
 

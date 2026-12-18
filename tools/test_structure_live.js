@@ -188,7 +188,8 @@ const cp2kFiles={
         '&MOTION',' &CELL_OPT','  EXTERNAL_PRESSURE [GPa] 5','  PRESSURE_TOLERANCE [bar] 50',
         '  CONSTRAINT XY','  KEEP_ANGLES TRUE','  MAX_FORCE 1D-5',' &END CELL_OPT','&END MOTION',''
     ].join('\n'),
-    [cp2kCube]:'Quickstep\nSpin density\n1 0 0 0\n2 1 0 0\n2 0 1 0\n2 0 0 1\n1 0 1 1 1\n-1 -1 -1 -1 1 1 1 1\n',
+    [cp2kCube]:'Quickstep\nSpin density\n1 0 0 0\n2 1 0 0\n2 0 1 0\n2 0 0 1\n1 0 1 1 1\n'+
+        '-0.10000E+001-0.10000E+001\n'.repeat(2)+' 0.10000E+001 0.10000E+001\n'.repeat(2),
     [cp2kMolden]:'[Molden Format]\n[FREQ]\n-24.5\n[FR-COORD]\nH 0 0 0\n[FR-NORM-COORD]\nvibration 1\n0.5 0 0\n',
     [cp2kBand]:'# Set 1: 2 special points, 2 k-points, 2 bands\n# Special point 1 0 0 0 GAMMA\n# Special point 2 .5 0 0 X\n'+
         '# Point 1 Spin 1: 0 0 0 .5\n1 -6 2\n2 2 0\n# Point 2 Spin 1: .5 0 0 .5\n1 -7 2\n2 1 0\n',
@@ -6035,6 +6036,10 @@ async function exercise(cdp, f) {
     await screenshot("58-cube", "dialog[open]", true);
     await clickText('dialog[open] button','导出切片 DAT');
     await wait('CUBE slice includes Cartesian coordinates','window.fixture.saves.at(-1)?.text.includes("x_A\ty_A\tz_A\tvalue")');
+    const cubeSliceRows=(await cdp.eval('window.fixture.saves.at(-1).text')).trim().split('\n')
+        .filter(line=>/^\d+\t/.test(line)).map(line=>line.split('\t').map(Number));
+    assert.equal(cubeSliceRows.length,4);
+    for(const [, ,x,,,value] of cubeSliceRows) assert.equal(value,x===0 ? -1 : 1);
     await closeScience();
     await scienceFile('demo-vibrations.mol');
     await wait('vibrations identify an imaginary mode','document.querySelector("dialog[open] .vout-status")?.textContent.includes("1 个虚频")');

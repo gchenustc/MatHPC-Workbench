@@ -55,6 +55,8 @@ Open a structure for a large 3D view. Pick a task in the side panel or use **Ctr
 
 When checking MD results, start with the unit style in a LAMMPS run or restart log. For CP2K, pair the velocity XYZ with the original .ener file from the same segment after checking the units and program version. For variable-cell VASP runs, compare OSZICAR with the sum of the ionic and lattice kinetic energies.
 
+Open a [CP2K CUBE file](docs/user-guide.en.md#cube) directly to inspect the field or export a slice. Keep the original spacing even where a negative value touches the previous column.
+
 **[Explore the 30 advanced input tools](docs/user-guide.en.md#input-tools-280).** Open **Features** to find a task, or start at **Structure Workbench → Export → Calculation input**. Review a system-specific suggestion, compare two fixed previews, check the file list and reuse selected settings from a local JSON recipe. Try grouped CP2K projections, paired VASP polarization calculations or staged LAMMPS dynamics. Check the target version and dependencies before running.
 
 Open or create a structure and choose **Export → Calculation input**. Pick CP2K, VASP or LAMMPS and use the parameter lessons and available target version or build requirements to check settings. Preview the control files and any separate structure files before saving locally. A VASP ZIP contains a `POTCAR.spec` list, not licensed potentials. For LAMMPS, the input script and structure data are separate. The generator does not upload or submit a job.

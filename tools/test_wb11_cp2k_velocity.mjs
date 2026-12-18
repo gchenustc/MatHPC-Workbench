@@ -65,6 +65,19 @@ test('wrong time, wrong Pot., missing precision, unknown velocity unit, and lack
     assert.equal(time(e,v).rows.find(r=>r.role==='velocity-xyz').velocityMatch,reason);
   }
 });
+test('native velocity and energy at different strides retain the independent frame and explain the gap',async()=>{
+  const [ener,vel]=await make({profile:'2026.2',vel:xyz(4,'2.000')+xyz(7),energy:header+row()});
+  const log=await read(' CP2K| version string: CP2K version 2026.2\n GLOBAL| Run type MD\n'+
+    ' MD| Step number   4\n MD| Time [fs]   2.0\n MD| Potential energy [hartree]   -12.3456789014   -12.34\n MD| ********\n'+
+    ' MD| Step number   7\n MD| Time [fs]   3.1254\n MD| Potential energy [hartree]   -12.3456789014   -12.34\n MD| ********\n','md.out');
+  const result=cp2kView(log,[ener,vel],0),match=result.matches.get(vel.key);
+  assert.deepEqual(match.matchCodes,['missingEner','log']);
+  assert.equal(match.issues.missingEner,1);
+  assert.deepEqual(result.rows.map(r=>r.maxSpeed),[undefined,5]);
+  const timeline=cp2kTimeline([{caseName:'sparse',files:[log,ener,vel]}]);
+  assert.deepEqual(timeline.rows.filter(r=>r.role==='velocity-xyz').map(r=>[r.step,r.maxSpeed,r.velocityMatch]),
+    [[4,5,'missingEner'],[7,5,'log']]);
+});
 test('ambiguity, cross-restart, and incompatible log version never select a nearest match',async()=>{
   let [ener,vel]=await make({vel:xyz()+xyz()});
   assert.deepEqual(view(ener,vel).matches.get(vel.key).matchCodes,['ambiguous','ambiguous']);

@@ -9,6 +9,7 @@ export const velocityUnits=[['unknown','按帧头核对，未声明则保留原�
 export const velocityHint='只读速度 XYZ。单位选择仅标注原值，不换算。不能用作坐标、力或续算初速。';
 const unitLabels={header:'帧头声明',user:'用户指定',unknown:'单位未确认，仅原值',conflict:'单位冲突，仅原值'};
 const matchLabels={log:'已匹配主日志',ener:'已匹配热力学表',noStep:'无对应步号',missingTime:'缺少匹配时间',
+  missingEner:'.ener 缺少同一步记录',
   time:'时间不一致',energy:'能量不一致',atoms:'原子数不一致',ambiguous:'匹配有歧义',
   unit:'单位冲突',segment:'运行段不一致',unknown:'证据不足'};
 
@@ -102,6 +103,7 @@ export function velocityEvidence(doc,lookup) {
       ener:['时间与势能证据相容（.ener）','Consistent evidence (.ener)'],
       noStep:['段内没有对应步','No corresponding step in this segment'],
       missingTime:['缺少实读时间','Reported time missing'], time:['实读时间不一致','Reported times disagree'],
+      missingEner:['.ener 缺少同一步记录，请核对能量和速度的写出间隔。','No .ener row for this step. Check energy and velocity output intervals.'],
       energy:['标题 E 与势能不一致','Title E and potential energy disagree'],
       ambiguous:['同段有重复候选','Duplicate candidates in this segment'],
       unit:['速度量纲未确认或冲突','Velocity unit is unconfirmed or conflicts'],

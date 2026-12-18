@@ -83,6 +83,7 @@
     "已匹配主日志": "Matched log",
     "已匹配热力学表": "Matched .ener",
     "缺少匹配时间": "Missing time",
+    ".ener 缺少同一步记录": "No .ener row for this step",
     "单位冲突": "Unit conflict",
     "运行段不一致": "Segment mismatch",
     "该文件已有其他用途，请核对速度 XYZ 来源。": "This file has a different role. Check your velocity XYZ source.",

@@ -7,12 +7,18 @@ const terms=text=>text.trim().split(/\s+/).filter(Boolean);
 const finite=Number.isFinite;
 const number=token=>/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[ed][+-]?\d+)?$/i.test(token ?? '') ? Number(token.replace(/[dD]/,'e')) : NaN;
 
+// CP2K writes up to six E13.5 fields. A negative value can occupy the
+// leading space. Only split a complete fixed-width grid row, never a header,
+// a dataset ID or an arbitrary string of numbers joined by a minus sign.
+const packedGridRow=/^(?:[ +\-]\d\.\d{5}[EeDd][+\-]\d{3}){1,6}$/;
+
 export async function readCube({size,read,progress,signal,precise=false}) {
   const title=[], dimensions=[], vectors=[], atoms=[], datasetIds=[];
   let nAtoms,nFields=1,offset,scale,orbitalList=false,orbitalCount,values,used=0;
   await scanLines(size,(at,length)=>{signal?.throwIfAborted();return read(at,length);},(raw,_at,_end,line)=>{
     if (line<=2) {title.push(raw.trim());return;}
-    const tokens=terms(raw);
+    const tokens=line>6 && atoms.length===nAtoms && !orbitalList && raw.length<=78 &&
+      raw.length%13===0 && packedGridRow.test(raw) ? raw.match(/.{13}/g).map(field=>field.trim()) : terms(raw);
     if (line<=6) {
       const [n,...fields]=tokens.map(number);
       if (!Number.isSafeInteger(n) || !fields.slice(0,3).every(finite) || fields.length<3 ||

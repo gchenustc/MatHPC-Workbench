@@ -8,9 +8,9 @@ Use the language button at the top of Overview or go to **Settings → Appearanc
 
 <a name="workbench-256"></a>
 
-## Finding your way around 2.8.1
+## Finding your way around 2.8.2
 
-This guide covers **MatHPC Workbench 2.8.1**. See [Local workspace](#offline) for the four tool categories and eight shortcuts, or [Installation and updates](#upgrade) for downloads and checksums.
+This guide covers **MatHPC Workbench 2.8.2**. See [Local workspace](#offline) for the four tool categories and eight shortcuts, or [Installation and updates](#upgrade) for downloads and checksums.
 
 | Task | Start here |
 | --- | --- |
@@ -23,6 +23,7 @@ This guide covers **MatHPC Workbench 2.8.1**. See [Local workspace](#offline) fo
 ![First launch with New structure, four local categories and server setup](images/231-welcome-en.png)
 
 <a name="workspace-navigation-281"></a>
+<a name="workspace-navigation-282"></a>
 
 ### Browse tasks in Overview and Features
 
@@ -45,7 +46,7 @@ Use the builders on a local working copy. Read the results back from the actual 
 3. Choose the task, check settings and read the tooltips on underlined titles. Hover or focus a title to see applicable versions, dependencies or a parameter explanation when available. Use **Parameter guide** or **Parameter lessons** for the engine-specific guidance. Enter the actual target version and build information where supported. A release number alone does not prove that a compile-time capability is present.
 4. Preview the actual files. Separate **files to export**, **expected runtime outputs** and **files to supply or verify**. Save the ZIP locally and open the contents to check paths and settings. This does not save unsaved structure edits, upload files or submit jobs. CP2K's separate **Export to server…** command writes to the selected server; check the destination before using it.
 
-**LAMMPS.** Choose from minimization, NVE, NVT, NPT and run 0. Confirm the unit style, boundary conditions, type masses and force field. Under **Structure & version**, enter the release date and installed packages reported by the target's `lmp -help`; a blank entry is unverified. For example, EAM or Tersoff styles may require the `MANYBODY` package and a compatible potential file. Check the [target build settings](https://docs.lammps.org/Build_settings.html). Under **Run & output**, choose thermo columns and a trajectory interval, then choose coordinates, velocities and forces to record. A zero trajectory or restart interval turns off that output. When continuation applies, review the added `in.continue` and its restart prerequisites separately. `in.workbench` reads `structure.data` with `read_data`; do not paste atom coordinates into the control script. See the [LAMMPS output reference](https://docs.lammps.org/Howto_output.html).
+**LAMMPS.** Choose from minimization, NVE, NVT, NPT and run 0. Confirm the unit style, boundary conditions, type masses and force field. Under **Structure & version**, enter the release date and installed packages reported by the target's `lmp -help`; a blank entry is unverified. For example, EAM or Tersoff styles may require the `MANYBODY` package and a compatible potential file. Check the [target build settings](https://docs.lammps.org/Build_settings.html). Under **Run & output**, choose thermo columns and a trajectory interval, then choose coordinates, velocities and forces to record. A zero trajectory or restart interval turns off that output. When continuation applies, review the added `in.continue` and its restart prerequisites separately. `in.workbench` reads `structure.data` with `read_data`; do not paste atom coordinates into the control script. See the [LAMMPS output reference](https://docs.lammps.org/Howto_output.html). For a target dated **30Sep2026** or later, the initial and restart scripts use `info system out log` to record the unit style and dimension. Check the complete system information block in each log and `ITEM: UNITS` in the first text dump frame. Wrapped coordinates are brought back into the periodic cell at output. Unwrapped trajectories retain boundary crossings. For earlier or unspecified targets, check the script and file headers before interpreting a value in physical units.
 
 ![LAMMPS input generator: target metadata and a separate in.workbench preview](images/manual-270-lammps-input-en.png)
 
@@ -140,7 +141,7 @@ In **Features**, favorite common entries, filter by category, requirements or de
 
 #### CP2K: check velocity sampling within a selected run segment
 
-1. Open a CP2K output log from **Calculation results → Open output**, or choose **CP2K analysis** beside the log. Under the structure-link panel, select the companion velocity XYZ as a velocity source, not coordinates, forces or restart data. Check that the file belongs to the reported run and explicitly select the matching segment if it is not identifiable. Use the matching input's output settings if available.
+1. Open a CP2K output log from **Calculation results → Open output**, or choose **CP2K analysis** beside the log. Under the structure-link panel, select the companion velocity XYZ as a velocity source, not coordinates, forces or restart data. Check that the file belongs to the reported run and explicitly select the matching segment if it is not identifiable. Use the matching input's output settings if available. For original CP2K 9.1 or 2026.2 files, first attach the `.ener` from the same segment. Select the velocity XYZ and check its unit. If the header omits the unit, use the original input to verify it. In **Confirm the original version of velocity and .ener files from the same segment**, choose the producing version only if both files are unmodified. This allows for the printed precision of time and energy. It does not convert units. Leave the version unconfirmed if unsure. Recheck the selection after changing files or segments.
 2. Open **Velocity sampling intervals** in the analysis, or in the linked calculation timeline. Compare the declared `EACH MD` plan with the measured stride and inspect the raw frames. If the step number and time disagree with the log, or segment correspondence is ambiguous, check the evidence rather than forcing a match. A missing time is not inferred from neighboring frames. A time reset can start a new segment even after a frame has no time.
 3. Confirm the unit evidence for the selected segment. A consistent segment can be used independently of another segment with a different unit. Unknown units show raw values; a unit label does not convert the data. Conflicting values within a segment or ambiguous segment identity must be resolved separately.
 4. Use the anomaly's source lines and **Export velocity interval check DAT**. A planned stride of 5 and recorded steps 0, 5, 10, 25, 30 give one gap with two suspected missing samples (15 and 20). That is not proof of frame loss, and the check does not infer frames before the first or after the last sample or across segment boundaries. Confirm `ADD_LAST`, output settings and the actual tail of the file.
@@ -225,45 +226,46 @@ Start tasks 1–5 in the structure workbench. Tasks 2 and 3 require local export
 
 ## Installation and updates
 
-**Using the 2.6.2 portable ZIP?** [Migrate to 2.8.1 in a new folder](#portable-262-to-281). Do not use **Download and install** for this upgrade. If you installed with Setup, use the installer instead.
+**Using the 2.6.2 portable ZIP?** [Migrate to 2.8.2 in a new folder](#portable-262-to-282). Do not use **Download and install** for this upgrade. If you installed with Setup, use the installer instead.
 
-[Ten workflows](#workflows-250) · [Check for updates in the app](#updates-240) · [What changed](../CHANGELOG.md#281--2026-12-18)
+[Ten workflows](#workflows-250) · [Check for updates in the app](#updates-240) · [What changed](../CHANGELOG.md#282--2026-12-18)
 
-Download the Windows package and matching `.sha256` file from the [2.8.1 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.8.1). A source archive is not an installer.
+Download the Windows package and matching `.sha256` file from the [2.8.2 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.8.2). A source archive is not an installer.
 
 | Choose | Requirements | Start and remove |
 | --- | --- | --- |
-| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.1/MatHPC-Workbench-2.8.1-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.1/MatHPC-Workbench-2.8.1-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
-| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.1/MatHPC-Workbench-2.8.1-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.1/MatHPC-Workbench-2.8.1-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
+| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.2/MatHPC-Workbench-2.8.2-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.2/MatHPC-Workbench-2.8.2-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
+| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.2/MatHPC-Workbench-2.8.2-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.8.2/MatHPC-Workbench-2.8.2-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
 
-**Verify the download.** Keep the original names and place the package and its `.sha256` file together. Open PowerShell in that folder. For the portable ZIP, replace the filename on line 1 with `MatHPC-Workbench-2.8.1-Windows-x64.zip`. Keep the two spaces between `$hash` and `$file`. Continue only if the result is `True` with no errors. This checks the filename and SHA-256, not the publisher’s identity. The installer has no Authenticode signature.
+**Verify the download.** Keep the original names and place the package and its `.sha256` file together. Open PowerShell in that folder. For the portable ZIP, replace the filename on line 1 with `MatHPC-Workbench-2.8.2-Windows-x64.zip`. Keep the two spaces between `$hash` and `$file`. Continue only if the result is `True` with no errors. This checks the filename and SHA-256, not the publisher’s identity. The installer has no Authenticode signature.
 
 ```powershell
-$file = 'MatHPC-Workbench-2.8.1-Windows-x64-Setup.exe'
+$file = 'MatHPC-Workbench-2.8.2-Windows-x64-Setup.exe'
 $check = Get-Content -LiteralPath "$file.sha256" -Raw -ErrorAction Stop
 $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash
 $check.TrimEnd() -eq "$hash  $file"
 ```
 
 <a name="portable-262-to-281"></a>
+<a name="portable-262-to-282"></a>
 
-### Move from portable 2.6.2 to portable 2.8.1
+### Move from portable 2.6.2 to portable 2.8.2
 
 The 2.6.2 portable updater is not compatible with the newer ZIP layout. Its allowlist rejects a required entry, such as `resources/app/electron/generated-archive.js`, even when the SHA-256 matches. Do not change the updater or ZIP. Use Setup instead if you installed through Setup.
 
-1. **Verify the ZIP.** Download the official 2.8.1 Windows x64 ZIP and its matching `.zip.sha256` from the table above. Keep their original names. Run the check above with the ZIP filename. Continue only if it returns `True`.
+1. **Verify the ZIP.** Download the official 2.8.2 Windows x64 ZIP and its matching `.zip.sha256` from the table above. Keep their original names. Run the check above with the ZIP filename. Continue only if it returns `True`.
 2. **Quit and back up.** Save work, finish transfers and close detached windows and terminals. Choose **Quit MatHPC Workbench** from the tray. Closing the window may only hide it. Wait until the app and its Java backend have stopped. Keep the entire 2.6.2 folder intact. Make a separate private backup of your own verified regular files in the old `resources/app/runtime/data`. Skip missing files and stop at links:
    - `hpc-db.json`, `known_hosts`, `profiles.json`, `settings.json`, `history.json`.
    - These files may contain credentials. Keep them private.
 3. **Extract separately.** With Java 11 or later available, extract the entire ZIP to a new, empty, writable local folder outside the old one. Do not launch either copy yet. Do not unpack over the old folder or replace individual program files.
 4. **Copy only your data.** Copy, do not move, the files verified in step 2 from the backup to the new `resources/app/runtime/data`. Stop if the destination is not empty, you encounter a link or you are unsure what a file contains. Verify that each SHA-256 matches the backup before launching. Do not copy the root `data` folder, program files or Windows profile. External files stay in place. You may need to sign in again or restore desktop preferences separately.
-5. **Check the new copy.** Launch `MatHPC-Workbench.exe` from the new folder, not an old shortcut. In **Settings → About → Check local runtime**, confirm that the desktop, page and backend report 2.8.1. Compare the release package marker with the commit tagged `v2.8.1` and look for a familiar entry such as a saved template. If anything differs, stop and verify which copy you started.
-6. **To go back**, save any new work separately. Fully quit 2.8.1, wait for its backend to stop, then run the original 2.6.2 executable and check the version and data. Do not copy newer data back over the old files.
+5. **Check the new copy.** Launch `MatHPC-Workbench.exe` from the new folder, not an old shortcut. In **Settings → About → Check local runtime**, confirm that the desktop, page and backend report 2.8.2. Compare the release package marker with the commit tagged `v2.8.2` and look for a familiar entry such as a saved template. If anything differs, stop and verify which copy you started.
+6. **To go back**, save any new work separately. Fully quit 2.8.2, wait for its backend to stop, then run the original 2.6.2 executable and check the version and data. Do not copy newer data back over the old files.
 
 <a name="portable-262-to-270"></a>
 <a name="portable-262-to-280"></a>
 
-For an older target, see the English guides for [2.8.0](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.8.0/docs/user-guide.en.md#portable-262-to-280) or [2.7.0](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.7.0/docs/user-guide.en.md#portable-262-to-270). For 2.8.1 use the procedure immediately above.
+For an older target, see the English guides for [2.8.0](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.8.0/docs/user-guide.en.md#portable-262-to-280) or [2.7.0](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.7.0/docs/user-guide.en.md#portable-262-to-270). For 2.8.2 use the procedure immediately above.
 
 ### First installation with Setup
 
@@ -280,7 +282,7 @@ For an older target, see the English guides for [2.8.0](https://github.com/gchen
 
 ### Updating from 2.4.0 in the app
 
-For **portable 2.6.2 → 2.8.1**, use the [manual ZIP procedure](#portable-262-to-281) instead of step 3.
+For **portable 2.6.2 → 2.8.2**, use the [manual ZIP procedure](#portable-262-to-282) instead of step 3.
 
 1. Open **Settings → About → Software updates**. Check the installed version and select **Check for updates**. Optional startup checks look for stable GitHub releases at most once a day. Checking does not download or install a package.
 2. Starting with 2.5.2, the app displays **Release notes** when a newer version is found. **View release** only opens the official release page. If notes are missing or you see only a version number, see [Local updates and release notes](local-update-notes.md#english).
@@ -291,7 +293,7 @@ For **portable 2.6.2 → 2.8.1**, use the [manual ZIP procedure](#portable-262-t
 **Manual upgrades from older builds, switching editions and removal**
 
 1. Save edits, finish transfers, then fully quit from the system tray. Closing a window can leave the process running. For an installed copy, run the new installer and keep the registered location. If a file is in use, close the program and retry.
-2. For portable copies, use separate folders. See [portable 2.6.2 → 2.8.1](#portable-262-to-281) for the data to check and how to go back. Keep personal files out of shared folders and ZIPs.
+2. For portable copies, use separate folders. See [portable 2.6.2 → 2.8.2](#portable-262-to-282) for the data to check and how to go back. Keep personal files out of shared folders and ZIPs.
 3. The two editions keep separate runtime folders by default. Installing the EXE will not import existing servers from a ZIP. Uninstallation leaves connection data on disk. Reinstall in the same location to reuse retained data. Review what is there before deleting anything. Removing the app has no effect on remote jobs or files.
 4. After updating, allow old indexes to rebuild. Review LAMMPS column mappings and trajectory associations if prompted. Refresh files that were edited without changing size or modification time.
 
@@ -1343,7 +1345,7 @@ When a concatenated OUTCAR restarts electronic iteration 1 at the same ionic ste
 2. Use ionic step for static/relaxation runs and physical time for MD when POTIM and step association are known.
 3. Review IBRION, NSW, POTIM, ENCUT, k mesh, and completion in Run settings.
 4. Use the source inspector to check provenance.
-5. OSZICAR can fill gaps after verification. Noncollinear moments are shown as three components and a magnitude. An electronic iteration sequence cut off by a restart or invalid ionic summary is discarded before the next ionic step.
+5. OSZICAR can fill gaps after verification. Noncollinear moments are shown as three components and a magnitude. An electronic iteration sequence cut off by a restart or invalid ionic summary is discarded before the next ionic step. For variable-cell MD, compare `EK` in OSZICAR with `EKIN + EKIN_LAT` in OUTCAR at the same step. In the energy table and DAT, read the lattice term separately as `lattice_kinetic_energy_eV`. If the split is incomplete, inspect the source line before interpreting the ionic value.
 
 ![Run segments, curves and sources in VASP analysis](images/249-vasp-en.png)
 

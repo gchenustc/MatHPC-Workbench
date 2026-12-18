@@ -99,6 +99,13 @@ module.exports=async function lammpsEditor({assert,cdp,exec,lang,field,press,see
     const legacy='id type x y z ix iy iz vx vy vz';
     assert.ok((await plan('runtime')).includes('ITEM: ATOMS '+legacy));
     assert.ok((await preview()).includes('dump traj all custom 20 trajectory.lammpstrj '+legacy+'\n'));
+    await change('version','30Sep2026');
+    assert.match(await preview(),/^info system out log$/m);
+    assert.match(await preview(),/^dump_modify traj sort id pbc yes units yes format float %\.16g$/m);
+    assert.match(await plan('runtime'),/ITEM: UNITS/);
+    assert.doesNotMatch(await plan('runtime'),/xs\/ys\/zs/);
+    await change('version','22Jul2025');
+    assert.doesNotMatch(await preview(),/info system out log/);
     assert.deepEqual(await readSample('1 1 1 2 3 1 0 0 0.5 -1 2'),['image',[13,2,3],[.5,-1,2],null]);
     await change('dumpCoords','unwrapped');await change('dumpVelocity',false);
     await exec(()=>document.querySelector('[data-rs=lg-dumpForce]').focus());

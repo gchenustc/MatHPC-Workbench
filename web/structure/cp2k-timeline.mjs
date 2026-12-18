@@ -54,8 +54,9 @@ export function cp2kTimeline(segments) {
     // A default preview of run 0 does not establish a run correspondence.
     const ambiguousRun=inputs.some(({file,role})=>['velocity-xyz','log','ener'].includes(role) &&
       file.data.runs.length>1 && (!Number.isInteger(file.segment) || !file.data.runs[file.segment]));
-    const check=inputs.some(input=>input.role==='velocity-xyz') && !ambiguousRun && velocityMatcher(inputs,cp2kTimeTolerance,{native91:inputs.filter(input=>input.role==='velocity-xyz').length===1 &&
-      inputs.some(({role,file})=>role==='velocity-xyz' && file.velocityPrintProfile==='9.1')});
+    const velocities=inputs.filter(input=>input.role==='velocity-xyz');
+    const check=velocities.length && !ambiguousRun && velocityMatcher(inputs,cp2kTimeTolerance,
+      {nativeProfile:velocities.length===1 && velocities[0].file.velocityPrintProfile});
     for (const {file,items,role} of inputs) {
       const coverage=cp2kCoverage(items);
       const sourceName=file.name ?? file.path;

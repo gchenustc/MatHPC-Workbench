@@ -288,7 +288,8 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         note(copy('留空时使用结构已有的质量。若缺少质量，请按类型编号顺序空格分隔填写；采用参考值前须核对同位素和力场。','Leave blank to use existing masses. Supply missing values in type order, separated by spaces. Check isotopes and force-field masses before using hints.')),
         heading(copy('目标程序','Target executable'),copy('编译包不代表已加载外部插件。','A compiled package does not prove an external plugin has loaded.')),
         row(literal('version',copy('发行日期','Release date'),'22Jul2025',32),literal('packages',copy('可用编译包','Installed packages'),'MANYBODY MOLECULE',4096)),
-        note(copy('参照目标程序 lmp -help，填写日期和包名列表。留空代表未核实；明确没有编译包请填 none。','Use the target lmp -help release date and package list. Blank means unverified; type none only for a known empty list.')));
+        note(copy('按目标程序 lmp -help 填日期和包名。留空代表未核实，确认无编译包才填 none。目标为 30Sep2026 或更新时，主算和续算日志会记录单位制与维数，轨迹首帧会标注单位制。',
+            'Use the date and packages from lmp -help. Leave unverified fields blank. Enter none only for a known empty package list. For targets from 30Sep2026, both logs record units and dimensions and the first dump frame identifies the unit system.')));
     const pairs=lammps.lammpsPairs;
     const standard=copy('参考 22Jul2025 Update 4 · 内置命令，请对照目标构建。','Reference: 22Jul2025 Update 4 · built-in commands. Check the target build.');
     const pairTip=()=>val('pair')+' · '+(val('pair')==='lj/cut/coul/long'?
@@ -738,11 +739,14 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
                 s.dumpColumns.includes('xu')?
                     hint('坐标已展开，勿再次展开。变胞时检查晶胞形变对位移的影响。',
                         'Coordinates are already unwrapped. With changing cells, check deformation effects on displacements.'):
-                    s.dumpFrameUnits?
+                    s.dumpColumns.includes('xs')?
                     hint('xs/ys/zs 无量纲；ITEM: UNITS '+s.dumpFrameUnits+' 仅标明盒矢量、速度和力的单位制。读回时用逐帧晶胞、原点和镜像标记。',
                         'xs/ys/zs are dimensionless. ITEM: UNITS '+s.dumpFrameUnits+' describes the box, velocities and forces. Use each frame’s cell, origin and images to reconstruct positions.'):
                     hint('位移分析需核对镜像标记和逐帧晶胞；斜盒不可按正交盒展开。',
                         'Check image flags and per-frame cells for displacement analysis. Do not unwrap a tilted box as orthogonal.'));
+            if(s.dumpFrameUnits&&!s.dumpColumns.includes('xs'))runtime.append(hint(
+                '首帧 ITEM: UNITS '+s.dumpFrameUnits+' 标明笛卡尔坐标、盒矢量、速度和力的单位制。',
+                'The first frame uses ITEM: UNITS '+s.dumpFrameUnits+' for Cartesian coordinates, box vectors, velocities and forces.'));
         }else if(!dynamics.hidden)runtime.append(hint('轨迹已关闭，不生成 dump。','Trajectory disabled. No dump will be written.'));
         if(s.restart)runtime.append(code(s.restartFiles[0]+' · '+interval(s.restart)),
             code(s.restartFiles.slice(1).join(' · ')),

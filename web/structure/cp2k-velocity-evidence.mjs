@@ -1,4 +1,4 @@
-// Native CP2K 9.1: md_energies.F uses md_ener%epot for velocity XMOL.
+// Native CP2K 9.1 and 2026.2: md_energies.F uses md_ener%epot for velocity XMOL.
 // motion_utils.F prints XYZ time/energy as F*.3/F*.10 and .ener as F*.6/F*.9.
 // https://github.com/cp2k/cp2k/blob/v9.1.0/src/motion/md_energies.F#L354-L403
 // https://github.com/cp2k/cp2k/blob/v9.1.0/src/motion_utils.F#L374-L385

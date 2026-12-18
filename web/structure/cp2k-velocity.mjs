@@ -167,14 +167,17 @@ export function velocityCadence(rows,{plan}={}) {
 export const velocityReasons=()=>({noStep:0,time:0,missingTime:0,energy:0,atoms:0,ambiguous:0,unit:0,segment:0,unknown:0});
 export const velocityMatched=code=>code==='log' || code==='ener';
 
+export const velocityPrintProfiles=Object.freeze(['9.1','2026.2']);
+
 // Build this index on original, unmerged rows of ONE explicitly selected
 // segment. A later column merge or display offset must never provide a clock
 // missing in the source, or hide contradictory .ener / log evidence.
-export function velocityMatcher(sources,tolerance,{native91=false}={}) {
+export function velocityMatcher(sources,tolerance,{native91=false,nativeProfile=native91?'9.1':undefined}={}) {
   const steps=new Map();
   const sourceByRow=new WeakMap();
   const knownVersions=new Set(sources.filter(source=>source.role==='log' && source.meta?.version).map(source=>source.meta.version));
-  const confirmedProfile=native91 && (!knownVersions.size || knownVersions.size===1 && /^9\.1(?:\.0)?$/.test([...knownVersions][0]));
+  const confirmedProfile=velocityPrintProfiles.includes(nativeProfile) &&
+    [...knownVersions].every(version=>version===nativeProfile || version===nativeProfile+'.0');
   let atomCount,ambiguousAtoms=false;
   for (const {role,items,meta,file} of sources) {
     if (!['log','ener','velocity-xyz'].includes(role)) continue;
@@ -237,7 +240,7 @@ export function velocityMatcher(sources,tolerance,{native91=false}={}) {
       return {source:sourceByRow.get(matched),line:ref?.line,ref,step:matched.step,
         time:print?.time ?? matched.time,potential:print?.potential ?? matched.potential,role};
     };
-    return {result,profile:confirmedProfile ? '9.1' : undefined,
+    return {result,profile:confirmedProfile ? nativeProfile : undefined,
       rule:confirmedProfile ? 'native-rounded' : cp2kNativeVelocityFormat(row.velocityPrint,step?.ener?.enerPrint) ? 'native-unconfirmed' : 'legacy',
       log:step?.duplicate ? undefined : record(step?.log,'log'),ener:step?.duplicate ? undefined : record(step?.ener,'ener')};
   };

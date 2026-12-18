@@ -4,6 +4,44 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
+## 2.8.2 · 2026-12-18
+
+### English
+
+#### New features
+
+1. LAMMPS logs and trajectories
+   - For targets dated 30Sep2026 or later, generated initial and restart scripts record the unit style and dimension in the log. Text dumps include the unit style in the first frame.
+2. CP2K and VASP result checks
+   - Confirm CP2K 2026.2 as the source of an original velocity XYZ and .ener pair from one segment. CP2K 9.1 remains available.
+   - Inspect the lattice kinetic energy of variable-cell VASP runs in the energy table and DAT export.
+
+#### Fixes
+
+1. Simulation units and periodic coordinates
+   - LAMMPS analysis reads complete system information blocks. For the new output profile, wrapped dumps map atoms into the cell at write time and unwrapped dumps retain boundary crossings.
+   - CP2K pairing accounts for the precision of the original printed time and potential energy after version and unit checks. Changing the paired files clears the previous confirmation.
+2. Variable-cell molecular dynamics
+   - VASP analysis checks OSZICAR EK against the sum of OUTCAR EKIN and EKIN_LAT. This avoids spurious discrepancies from cell motion and keeps an incomplete split from being read as ionic energy.
+
+### 简体中文
+
+#### 新增功能
+
+1. LAMMPS 日志与轨迹
+   - 目标版本为 30Sep2026 或更新时，主算和续算脚本在日志中记录单位制与维数。文本轨迹首帧也会标明单位制。
+2. CP2K 与 VASP 结果核对
+   - 同段原始速度 XYZ 和 .ener 文件可确认来自 CP2K 2026.2，保留 CP2K 9.1 选项。
+   - VASP 变胞计算的能量表和 DAT 导出可单独查看晶格动能。
+
+#### 问题修复
+
+1. 模拟单位与周期坐标
+   - LAMMPS 分析可读取完整的系统信息块。新输出设置在写出时将盒内坐标映回周期盒，展开坐标保留跨界位移。
+   - CP2K 配对在核对版本与单位后，按原文件的时间和势能打印精度比对。更换配对文件时清除原有确认。
+2. 变胞分子动力学
+   - VASP 分析用 OUTCAR 的 EKIN 与 EKIN_LAT 之和核对 OSZICAR 的 EK，避免晶胞运动造成误报。分项不全时避免将总动能当作离子动能。
+
 ## 2.8.1 · 2026-12-18
 
 ### English

@@ -138,7 +138,7 @@ export function cp2kView(main,attached,runIndex,mode='steps') {
     for (const file of files) if (['ener','velocity-xyz'].includes(file.data.kind)) {
       sources.push({role:file.data.kind,items:cp2kSourceRows(file),file});
     }
-    const check=velocityMatcher(sources,cp2kTimeTolerance,{native91:velocities.length===1 && velocities[0].velocityPrintProfile==='9.1'});
+    const check=velocityMatcher(sources,cp2kTimeTolerance,{nativeProfile:velocities.length===1 && velocities[0].velocityPrintProfile});
     for (const {role,file,items} of sources) if (role==='velocity-xyz') {
       const mixed=file.data.velocityUnitSource==='conflict';
       // Evaluate against the original rows before any other file adds fields.

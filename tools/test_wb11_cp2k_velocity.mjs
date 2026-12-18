@@ -34,6 +34,22 @@ test('confirmed CP2K 9.1 rounds raw XYZ time/energy against .ener Time/Pot. thro
   assert.equal(raw.velocityPair.ener.potential,'-12.345678901');
   assert.equal(raw.velocityMatch,'ener');
 });
+test('explicit 2026.2 profile accepts the native precision in both views and respects source conflicts',async()=>{
+  const [e,v]=await make({profile:'2026.2'});
+  const log=version=>read(' CP2K| version string: CP2K version '+version+'\n GLOBAL| Run type MD\n','md.out');
+  const summary=cp2kView(await log('2026.2'),[e,v],0).matches.get(v.key);
+  assert.deepEqual(summary.matchCodes,['ener']);
+  assert.equal(summary.matchEvidence[0].profile,'2026.2');
+  const raw=time(e,v).rows.find(r=>r.role==='velocity-xyz');
+  assert.deepEqual([raw.velocityMatch,raw.velocityPair.profile,raw.rawTime],['ener','2026.2',3.125]);
+  assert.equal(cp2kView(await log('9.1'),[e,v],0).matches.get(v.key).matched,0);
+  for(const [opts,reason] of [[{profile:'2026.3'},'time'],[{energy:header+row('3.125400','-12.345678902')},'energy'],
+    [{vel:xyz(7,'3.125','-12.3456789014','')},'unit'],[{energy:header+row('3.1254')},'unknown']]){
+    const [ener,vel]=await make({profile:'2026.2',...opts});
+    assert.deepEqual(view(ener,vel).matches.get(vel.key).matchCodes,[reason]);
+    assert.equal(time(ener,vel).rows.find(r=>r.role==='velocity-xyz').velocityMatch,reason);
+  }
+});
 test('wrong time, wrong Pot., missing precision, unknown velocity unit, and lack of profile do not merge 9.1 rounded values',async()=>{
   for(const [label,opts,reason] of [
     ['time',{energy:header+row('3.126000')},'time'],

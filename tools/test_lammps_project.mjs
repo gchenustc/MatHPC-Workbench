@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {buildLammpsProject as build,lammpsDefaults,lammpsJobs,lammpsTypeHints} from '../web/structure/lammps-project.mjs';
-import {parseLammpsThermo} from '../web/structure/lammps-thermo.mjs';
+import {createThermoParser,parseLammpsThermo} from '../web/structure/lammps-thermo.mjs';
 import {parseLammps} from '../web/structure/md.mjs';
 import {lammpsCompanionEvidence} from '../web/structure/lammps-context.mjs';
 
@@ -359,6 +359,46 @@ test('synthetic variable-cell and pressure-tensor log columns map to existing an
     assert.deepEqual(run.columns.map(c=>c.key),p.outputSchedule.thermoColumns);
     assert.deepEqual(run.rows.map(r=>r.values[6]),[1000,1331]);
     assert.deepEqual(run.rows[1].values.slice(-6),[2,3,4,-1,0,1]);
+});
+
+test('verified target writes system evidence after loading both data and restart, with units on each dump',()=>{
+    for(const dumpCoords of ['wrapped','unwrapped','scaled']){
+        const o={...lj,job:'nve',version:'30 Sep 2026 - Update 2',restart:4,thermo:1,dump:2,dumpCoords};
+        const p=build(sample(),o);
+        const scripts=p.files.filter(f=>f.name.startsWith('in.'));
+        assert.equal(scripts.length,2);
+        for(const {text} of scripts){
+            assert.match(text,/read_(?:data|restart) .+\n[\s\S]*?^info system out log\n[\s\S]*?^run /m);
+            assert.match(text,/^dump_modify traj sort id(?: pbc yes)? units yes format float %\.16g$/m);
+            assert.equal(text.includes('pbc yes'),dumpCoords!=='unwrapped');
+        }
+        for(const version of ['',target.version])assert.doesNotMatch(build(sample(),{...o,version}).script,/info system/);
+        assert.doesNotMatch(build(sample(),{...o,dump:0}).script,/dump_modify/);
+    }
+});
+
+test('only a complete system block gives a standalone restart log units and dimensionality, including across refreshes',()=>{
+    const edge=Array(11).fill('Info').join('-');
+    const start=['units real','dimension 2','read_restart restart.final','info system out log'];
+    const block=[edge,'Printed on Friday','','System information:','Units         = metal','Atom style = atomic',
+        'Atoms with atom IDs','','Dimensions = 3','Triclinic box = 8 x 8 x 8','Boundaries = p,p p,p p,p',
+        'xlo, xhi = 0, 8','ylo, yhi = 0, 8','zlo, zhi = 0, 8','Xy, xz, yz = 1, 0, 0','Current timestep number = 12','',edge];
+    const end=['run 1','Step Temp PotEng Press','12 1 -1 2','13 2 -2 3','Loop time of 1 on 1 procs'];
+    const read=lines=>parseLammpsThermo([...start,...lines,...end].join('\r\n')).segments[0];
+    const run=read(block);
+    assert.deepEqual([run.units,run.dimension,run.normalization,run.columns[3].unit],['metal',3,'total','bar']);
+    assert.equal(run.rows[0].line,start.length+block.length+3);
+    for(const lines of [block.slice(0,-1),block.slice(1),block.filter(s=>!s.startsWith('Units')),
+        [...block.slice(0,-1),'Units = real',edge],['Units = lj','Dimensions = 3'],[...block,'read_restart again']]){
+        assert.deepEqual([read(lines).units,read(lines).dimension],[null,null]);
+    }
+    const parser=createThermoParser();
+    parser.write([...start,...block.slice(0,7)]);
+    const refresh=parser.fork();
+    parser.write(end,true);
+    assert.equal(parser.end().segments[0].units,null);
+    refresh.write([...block.slice(7),...end],true);
+    assert.deepEqual(refresh.end().segments[0],run);
 });
 
 // Optional real engine checks. Supply an absolute path to a trusted local

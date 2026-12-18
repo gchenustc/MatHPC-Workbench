@@ -11,7 +11,8 @@ const pressure = atStart('external\\s+pressure\\s*=\\s*('+NUM+')\\s+kB\\b');
 const electron = atStart('number\\s+of\\s+electron\\s+'+NUM+'\\s+magnetization\\s+(.+)$');
 const volume = atStart('volume\\s+of\\s+cell\\s*:\\s*('+NUM+')');
 const fermi = atStart('E-fermi\\s*:\\s*('+NUM+')');
-const ekin = atStart('kinetic\\s+energy\\s+EKIN\\s*=\\s*('+NUM+')');
+const ekin = atStart('kinetic\\s+energy\\s+EKIN\\s*=\\s*('+NUM+')(?=$|\\s)');
+const latticeKinetic = atStart('kin\\.\\s+lattice\\s+EKIN_LAT\\s*=\\s*('+NUM+')(?=$|\\s|\\()');
 const etotal = atStart('total\\s+energy\\s+ETOTAL\\s*=\\s*('+NUM+')');
 const temperature = new RegExp('\\(\\s*temperature\\s+('+NUM+')\\s*K\\s*\\)','i');
 const delta = atStart('total\\s+energy-change\\s*\\(2\\.\\s*order\\)\\s*:\\s*('+NUM+')\\s*\\(\\s*('+NUM+')');
@@ -395,7 +396,12 @@ export async function parseOutcar({size,read,progress,report,signal,resume}) {
         }
         if (phase==='thermo') {
             saved = ekin.exec(line);
-            if (saved) step.data.ekin = number(saved[1]);
+            if (saved && Number.isFinite(number(saved[1]))) step.data.ekin = number(saved[1]);
+            if (/^kin\.\s+lattice\s+EKIN_LAT\b/i.test(line)) {
+                step.refs.ekinLattice = ref;
+                const value=number(latticeKinetic.exec(line)?.[1]);
+                if (Number.isFinite(value)) step.data.ekinLattice=value;
+            }
             saved = temperature.exec(line);
             if (saved) step.data.temperature = number(saved[1]);
             saved = etotal.exec(line);
@@ -469,7 +475,8 @@ export function matchOszicar(output,text) {
         return {patches,verified,conflicts,unconfirmed:output.records.length,
             message:'OSZICAR 与 OUTCAR 的运行段数不同，补充信息未合并。'};
     }
-    const sectionsForRun = new Map(runs.map((run,i)=>[run.id,{section:sections[i],md:run.kind==='md',noncollinear:run.settings?.noncollinear}]));
+    const sectionsForRun = new Map(runs.map((run,i)=>[run.id,{section:sections[i],md:run.kind==='md',
+        variableCell:run.settings?.ISIF>=3,noncollinear:run.settings?.noncollinear}]));
     for (const row of output.records) {
         const matched = sectionsForRun.get(row.run);
         const other = matched?.section.get(row.step);
@@ -494,8 +501,20 @@ export function matchOszicar(output,text) {
         for (const key of fields) {
             if (Number.isFinite(other[key])) {
                 const tolerance = key==='temperature' ? .6 : key.startsWith('mag') ? .005 : .00005;
-                if (!Number.isFinite(row.data[key])) data[key]=other[key];
-                else if (Math.abs(row.data[key]-other[key])>tolerance && !equivalentEnergy(row.data[key],other[key])) disagrees.push(key);
+                let value=row.data[key];
+                if (key==='ekin') {
+                    // OSZICAR EK includes the cell motion in variable-cell MD.
+                    // A missing or damaged split cannot establish the ionic part.
+                    const lattice=row.data.ekinLattice;
+                    if (Number.isFinite(lattice)) {
+                        if (!Number.isFinite(value) && lattice!==0) continue;
+                        if (Number.isFinite(value)) value+=lattice;
+                    } else if (matched.variableCell || row.refs?.ekinLattice) continue;
+                    const printed=/(?:^|\s)EK\s*=\s*([+-]?\d*\.\d{5,}[EeDd][+-]?\d+)(?=\s|$)/.exec(other.text);
+                    if (printed && withinPrint(value,other[key],printedRadius(printed[1])+1e-6)) continue;
+                }
+                if (!Number.isFinite(value)) data[key]=other[key];
+                else if (Math.abs(value-other[key])>tolerance && !equivalentEnergy(value,other[key])) disagrees.push(key);
             }
         }
         conflicts+=disagrees.length;

@@ -115,6 +115,36 @@ function freshContext() {
     return {kind:'unknown',units:null,norm:null,defaults:true,dimension:null,fields:null,aliases:[],formats:[],floatFormat:null,
         lineFormat:null,running:false};
 }
+// A restart log can be read on its own. Only accept a complete native
+// "info system" block, never an echoed command or a pair of free-form lines.
+const infoRule=/^Info(?:-Info){5,}$/;
+function systemInfo(ctx,s,line) {
+    const block=ctx.info;
+    if (infoRule.test(s)) {
+        if (block?.system && block.units && block.dimension && line-block.start<=128) {
+            ctx.units=block.units;
+            ctx.dimension=block.dimension;
+        }
+        ctx.info=block ? null : {start:line};
+        return true;
+    }
+    if (!block) return false;
+    if (line-block.start<=128) {
+        if (!block.printed && /^Printed on\s+./.test(s)) {block.printed=true; return true;}
+        if (block.printed && !block.system && s==='System information:') {block.system=true; return true;}
+        if (block.system) {
+            const units=/^Units\s*=\s*(\w+)$/.exec(s);
+            const dimensions=/^Dimensions\s*=\s*([23])$/.exec(s);
+            if (units && !block.units && Object.hasOwn(systems,units[1])) {block.units=units[1]; return true;}
+            if (dimensions && !block.dimension) {block.dimension=Number(dimensions[1]); return true;}
+            if (!/^(Units|Dimensions)\b/.test(s) &&
+                (/^(?:[A-Z]|[xyz]lo,)[^=]*=/.test(s) || /^Atoms (with|without) /.test(s))) return true;
+        }
+    }
+    // A truncated block may end right before a new command or table.
+    ctx.info=null;
+    return false;
+}
 function namedHeader(line,ctx) {
     const aliases=ctx.aliases.map(row=>row.alias).filter(alias=>/\s/.test(alias)).sort((a,b)=>b.length-a.length);
     if (!aliases.length) return line.split(/\s+/);
@@ -449,6 +479,7 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
         const line=++lineNumber, s=(i===-1 ? past : lines[i]).trim();
         if (!s || s.startsWith('#')) continue;
         if (warning.test(s) || error.test(s)) {
+            ctx.info=null;
             warn(line,s);
             if (error.test(s)) { candidate=null; finish(false,line); ctx.running=false; ctx.runRequest=null; }
             continue;
@@ -460,6 +491,7 @@ export function createThermoParser(sourceName='',compact=false,checkpoint={}) {
             ctx.version=/^LAMMPS\s*\(([\w .+-]{1,64})\)/.exec(s)?.[1];
             continue;
         }
+        if ((ctx.info || s.startsWith('Info-Info-')) && systemInfo(ctx,s,line)) continue;
         if (/^Loop time of\s/i.test(s)) {
             finish(true); ctx.running=false;
             if(ctx.phaseState)ctx.phaseState.evidence=null;

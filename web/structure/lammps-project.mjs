@@ -146,7 +146,9 @@ function checkBuild(c,plan,data,manyBody,warn){
         if(packages)fail('missingPackage','packages','所列编译包缺少 '+missing+'。','Missing from the supplied package list: '+missing+'.');
         warn('unknownPackages','packages','请用目标 lmp -help 核验 '+missing+'。','Verify '+missing+' using lmp -help on the target build.');
     }
-    return {requiredPackages,minimumVersion:requires};
+    // Keep the byte-for-byte legacy templates for unspecified and earlier
+    // targets. This is the tested output profile, not a command introduction date.
+    return {requiredPackages,minimumVersion:requires,writeContext:version>=20260930};
 }
 
 function checkBoundary(c,frame,warn){
@@ -767,7 +769,7 @@ function heatCommands(h){
         ['fix wbHeatCorrelation all ave/correlate',h.every,h.lags,h.frequency,...refs,
             'type auto ave one file',h.files[1]].join(' ')+' title3 "# Index LagSteps Ncount JxJx JyJy JzJz"'];
 }
-function outputPlan(c,md,plan,frame,boundary,data,external,warn){
+function outputPlan(c,md,plan,frame,boundary,data,external,warn,writeContext){
     const thermo=count('thermo',c.thermo);
     const dump=md?count('dump',c.dump,0):0,restart=md?count('restart',c.restart,0):0;
 
@@ -806,8 +808,8 @@ function outputPlan(c,md,plan,frame,boundary,data,external,warn){
         dumpColumns.push(...output.atomStress.columns);
     }
     if(enabled(c,'heatEnabled'))output.heat=heatPlan(c,plan,frame,boundary,data,restart,external,warn);
+    if(dump&&(scaled||writeContext))output.dumpFrameUnits=c.units;
     if(scaled){
-        output.dumpFrameUnits=c.units;
         warn('scaledDump','dumpCoords',
             'xs/ys/zs 是无量纲分数；盒矢量、速度和力仍采用 '+c.units+' 单位制。重建坐标时应使用每帧原点、晶胞及镜像标记。',
             'xs/ys/zs are dimensionless fractions; box vectors, velocities and forces retain '+c.units+' units. Use each frame’s origin, cell and image flags when reconstructing coordinates.');
@@ -883,7 +885,8 @@ function mdBlock(c,plan,create,continuing,output){
     if(output.atomStress)lines.push('compute wbVirial all stress/atom NULL virial');
     if(dump){
         lines.push(['dump traj all custom',dump,dumpFiles[continuing?1:0],...dumpColumns].join(' '),
-            'dump_modify traj sort id'+(output.dumpFrameUnits?' pbc yes units yes format float %.16g':''));
+            'dump_modify traj sort id'+(output.dumpFrameUnits?
+                (dumpColumns.includes('xu')?'':' pbc yes')+' units yes format float %.16g':''));
     }
     if(restart)lines.push('restart '+restart+' '+restartFiles[0]);
     lines.push('run '+count('steps',c.steps));
@@ -931,9 +934,9 @@ export function buildLammpsProject(frame,settings={}){
     const {styles,coeffs,manyBody,external}=forceField(c,plan,groups,warn);
     if(plan.charge&&c.pair!=='lj/cut/coul/cut'&&c.pair!==longRange&&frame.atoms.some(a=>a.charge!==0))
         warn('unusedCharge','pair','当前对势没有库仑项，电荷不会产生静电作用。','This pair style does not use the supplied charges for electrostatics.');
-    const {requiredPackages,minimumVersion}=checkBuild(c,plan,data,manyBody,warn);
+    const {requiredPackages,minimumVersion,writeContext}=checkBuild(c,plan,data,manyBody,warn);
     const setup=setupCommands(c,plan,frame,warn);
-    const outputSchedule=outputPlan(c,md,plan,frame,boundary,data,external,warn);
+    const outputSchedule=outputPlan(c,md,plan,frame,boundary,data,external,warn,writeContext);
     const logFiles=outputSchedule.restart?[firstLog,continueLog]:[firstLog];
     if(outputSchedule.restart&&external.some(name=>name.toLowerCase()===continueLog))
         fail('logConflict','potential','势文件名与续算日志重名。','The potential filename conflicts with the continuation log.');
@@ -950,6 +953,9 @@ export function buildLammpsProject(frame,settings={}){
         setup.push('kspace_modify slab '+outputSchedule.slab.factor);
         if(outputSchedule.slab.reflect)setup.push('fix wbSlabWall all wall/reflect zlo EDGE zhi EDGE units box');
     }
+    // read_restart restores the system. Query its actual units and dimensionality
+    // instead of trying to infer them from an earlier run or a restart name.
+    if(writeContext)setup.push('info system out log');
     const script=['# MatHPC Workbench | LAMMPS','units '+c.units,'boundary '+boundary.join(' '),
         'atom_style '+plan.style,...styles,'read_data structure.data',...coeffs,...setup,'',
         ...runBlock(c,plan,create,outputSchedule),''].join('\n');

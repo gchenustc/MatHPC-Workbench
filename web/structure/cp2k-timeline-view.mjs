@@ -1,5 +1,5 @@
 import {observeCanvasResize} from './canvas-resize.mjs';
-import {velocityKind,velocityUnits,velocityHint,velocitySummary,velocityEvidence,velocityCadencePanel,velocityRoleError} from './cp2k-velocity-view.mjs';
+import {velocityKind,velocityProfiles,velocityProfileLabel,velocityUnits,velocityHint,velocitySummary,velocityEvidence,velocityCadencePanel,velocityRoleError} from './cp2k-velocity-view.mjs';
 import {cp2kTimeline,cp2kTimelineDat,cp2kRoleNames} from './cp2k-timeline.mjs';
 import {cp2kSameObservation,foundCurves} from './cp2k-series.mjs';
 import {paintOutcarPlot,plotColors} from './vasp-output-plot.mjs';
@@ -35,15 +35,9 @@ export function openCp2kTimeline(parent,{path,read,entries,checkRole,velocityPla
   const speedUnit=el('select');
   select(speedUnit,velocityUnits);
   const speedField=field('速度单位',speedUnit), speedHint=el('span',velocityHint,'output-check-note');
-  const nativeVelocity=Object.assign(el('input'),{type:'checkbox'});
-  const nativeField=field('',nativeVelocity);
-  const translateNativeVelocity=()=>{
-    const label=nativeField.firstElementChild;
-    label.translate=false;
-    label.textContent=(win.rdtLocale?.language || doc.documentElement.lang || '').startsWith('en') ?
-      'Confirmed original CP2K 9.1 velocity and .ener from the same segment' : '已核实速度和 .ener 为同段 CP2K 9.1 原始输出';
-  };
-  translateNativeVelocity();win.addEventListener('rdt-language-change',translateNativeVelocity);
+  const nativeVelocity=el('select');
+  select(nativeVelocity,velocityProfiles);
+  const nativeField=field(velocityProfileLabel,nativeVelocity);
   nativeField.hidden=speedField.hidden=speedHint.hidden=true;
   const offset=Object.assign(el('input'),{type:'number',step:'any',value:'0'});
   offset.title='只有当两段原时间重置，并且你掌握同一物理时刻的两个实际记录时才填写。不会根据前一份日志末步计算偏移。';
@@ -219,8 +213,8 @@ export function openCp2kTimeline(parent,{path,read,entries,checkRole,velocityPla
     if (target.files.some(row=>row.data.kind===available.data.kind)) {
       status.textContent='同一续跑段中该类型已有来源，请建立独立的段或先移除已有来源。';return;
     }
-    target.files.push({...available,segment:index,...(available.data.kind===velocityKind && nativeVelocity.checked && {velocityPrintProfile:'9.1'})});
-    nativeVelocity.checked=false;
+    target.files.push({...available,segment:index,...(available.data.kind===velocityKind && nativeVelocity.value && {velocityPrintProfile:nativeVelocity.value})});
+    nativeVelocity.value='';
     chartRange=cursor=undefined;
     update(String(segments.indexOf(target)));
     if (available.data.kind===velocityKind) {
@@ -249,6 +243,10 @@ export function openCp2kTimeline(parent,{path,read,entries,checkRole,velocityPla
       const action=el('td');action.append(btn('移除',()=>{
         const target=segments[entry.segment-1];
         target.files.splice(index-result.sources.findIndex(item=>item.segment===entry.segment),1);
+        if (entry.role==='ener' || entry.role==='log') {
+          for (const file of target.files) delete file.velocityPrintProfile;
+          nativeVelocity.value='';
+        }
         if (!target.files.length) segments.splice(entry.segment-1,1);
         releaseUnused();
         chartRange=cursor=undefined;update('');publish();
@@ -332,23 +330,26 @@ export function openCp2kTimeline(parent,{path,read,entries,checkRole,velocityPla
     proposed=undefined;applyAlignment.disabled=true;candidate.textContent='';
   });
   function inputsChanged() {
-    nativeVelocity.checked=false;
+    nativeVelocity.value='';
     invalidateSource();
     status.textContent='文件或格式已更改，请读取当前选择。';
   }
   filename.addEventListener('change',()=>{filePath.value='';speedUnit.value='unknown';inputsChanged();});
   filePath.addEventListener('input',()=>{speedUnit.value='unknown';inputsChanged();});
   format.addEventListener('change',()=>{
-    unitField.hidden=format.value!=='force-xyz';nativeField.hidden=speedField.hidden=speedHint.hidden=format.value!==velocityKind;nativeVelocity.checked=false;inputsChanged();
+    unitField.hidden=format.value!=='force-xyz';nativeField.hidden=speedField.hidden=speedHint.hidden=format.value!==velocityKind;nativeVelocity.value='';inputsChanged();
   });
   speedUnit.addEventListener('change',inputsChanged);
   unit.addEventListener('change',inputsChanged);
   destination.addEventListener('change',()=>{
+    nativeVelocity.value='';
     if (destination.value==='') {refreshAnchors();return;}
     const target=segments[+destination.value];caseName.value=target.caseName;offset.value=target.offset;
     refreshAnchors();
   });
-  for (const node of [caseName,segment]) node.addEventListener('change',refreshAnchors);
+  for (const node of [caseName,segment]) node.addEventListener('change',()=>{
+    nativeVelocity.value='';refreshAnchors();
+  });
   offset.addEventListener('input',()=>{
     changeOffset.disabled=destination.value==='' || !Number.isFinite(offset.valueAsNumber);
     drawBoundary();
@@ -502,7 +503,7 @@ export function openCp2kTimeline(parent,{path,read,entries,checkRole,velocityPla
       draw();publish();
     } finally {if (!disposed) {loading=false;readBtn.disabled=false;}}
   }
-  dialog.addEventListener('close',()=>{disposed=true;speedEvidence.dispose();win.removeEventListener('rdt-language-change',translateNativeVelocity);speedCheck.update();speedEvidence.update();stopResize();win.removeEventListener('rdt-language-change',draw);for (const source of owners) source.close();dialog.remove();},{once:true});
+  dialog.addEventListener('close',()=>{disposed=true;speedEvidence.dispose();speedCheck.update();speedEvidence.update();stopResize();win.removeEventListener('rdt-language-change',draw);for (const source of owners) source.close();dialog.remove();},{once:true});
   invalidateSource();update();dialog.showModal();
   void restore();
   return ()=>{if (dialog.open) dialog.close();};

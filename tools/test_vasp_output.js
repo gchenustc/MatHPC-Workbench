@@ -160,6 +160,27 @@ test('ISIF=1 ignores tensor columns, and matching OSZICAR fills only verified mi
     assert.equal(reparsed.verified,2);
 });
 
+test('variable-cell MD compares EK with both kinetic terms without overwriting either component',async()=>{
+    const {parseOutcar,matchOszicar}=await parser();
+    const {outcarDat,Groups}=await import('../web/structure/vasp-output-series.mjs');
+    const md=header().replace('ISIF = 2','ISIF = 3');
+    const block=step(1).replace('1.0D-1','2.000000').replace('EKIN_LAT=0.0','EKIN_LAT= 0.500040D+00');
+    const pair=(data,ek)=>matchOszicar(data,'1 T= 281 F= -101 EK= '+ek+'\n');
+    const output=await parseOutcar(source(md+block+timing));
+    assert.equal(pair(output,'0.25000E+01').conflicts,0);
+    assert.equal(pair(output,'0.20000E+01').conflicts,1);
+    assert.deepEqual(output.records[0].companion.disagrees,['ekin']);
+    const curves=Groups.energy[2].filter(([k])=>k.startsWith('ekin')).map(([key])=>({key,unit:'eV',value:r=>r.data[key]}));
+    assert.equal(outcarDat(output.records,{},curves),
+        'ionic_step\tionic_kinetic_energy_eV\tlattice_kinetic_energy_eV\n1\t2\t0.50004\n');
+    for (const partial of [block.replace('2.000000','******'),block.replace('0.500040D+00','0.5D+'),step(1,{temperature:null})]) {
+        const parsed=await parseOutcar(source(md+partial+timing));
+        assert.equal(pair(parsed,'0.25000E+01').conflicts,0);
+        assert.equal(parsed.records[0].supplement.ekin,undefined);
+    }
+    assert.equal(pair(await parseOutcar(source(header()+step(1)+timing)),'0.25000E+01').conflicts,1);
+});
+
 test('OSZICAR supplements noncollinear moments as three components and a magnitude',async()=>{
     const {parseOutcar,matchOszicar}=await parser();
     const text=header(-1,0).replace('ISPIN = 2','ISPIN = 1 LNONCOLLINEAR = T')+

@@ -155,6 +155,15 @@ module.exports=async function({cdp,files,wait,assert,click,clickText,set,field,s
   assert.equal(await get('同目录文件'),'vel.xyz');
   assert.equal(await get('文件类型'),'velocity-xyz');
   assert.equal(await get('速度单位'),'unknown');
+  const profileLabel='确认同段速度和 .ener 的原始版本';
+  assert.equal(await get(profileLabel),'');
+  await input(profileLabel,'2026.2');
+  assert.equal(await get(profileLabel),'2026.2');
+  await input('同目录文件','raw-header.xyz');
+  assert.equal(await get(profileLabel),'');
+  await input(profileLabel,'9.1');
+  await btn('选择输入声明的速度文件');
+  assert.equal(await get(profileLabel),'');
   await btn('读取配套文件');
   await has(inspect,'最大原子速率 5');
   const plan=await text(coverage);

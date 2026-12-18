@@ -1,7 +1,9 @@
 import {readLogExcerpt} from './case-links.mjs';
-import {normalizeVelocityUnit,velocityCadence,velocityColumns,velocityFields} from './cp2k-velocity.mjs';
+import {normalizeVelocityUnit,velocityCadence,velocityColumns,velocityFields,velocityPrintProfiles} from './cp2k-velocity.mjs';
 
 export const velocityKind='velocity-xyz';
+export const velocityProfiles=[['','未确认'],...velocityPrintProfiles.map(version=>[version,'CP2K '+version])];
+export const velocityProfileLabel='确认同段速度和 .ener 的原始版本';
 export const velocityUnits=[['unknown','按帧头核对，未声明则保留原值'],
   ...['bohr/au_time','Å/fs','Å/ps','nm/ps','m/s'].map(unit=>[unit,unit])];
 export const velocityHint='只读速度 XYZ。单位选择仅标注原值，不换算。不能用作坐标、力或续算初速。';
@@ -115,11 +117,11 @@ export function velocityEvidence(doc,lookup) {
     if (pair?.log) append('日志时间与势能','Log time and potential energy',
       [pair.log.source,pair.log.line && '#'+pair.log.line,unit(pair.log.time,'fs'),unit(pair.log.potential,'Ha')].filter(Boolean).join(' · '));
     if (pair?.rule==='native-rounded') append('确认格式','Confirmed format',tr(
-      'CP2K 9.1：时间小数 3/6 位，势能 10/9 位，核对舍入区间。','CP2K 9.1: 3/6 time decimals and 10/9 energy decimals; compares rounding intervals.'));
+      'CP2K '+pair.profile+' · 时间小数 3/6 位，势能 10/9 位，核对舍入区间。','CP2K '+pair.profile+' · Compares rounding intervals using 3/6 time decimals and 10/9 energy decimals.'));
     else if (pair?.rule==='native-unconfirmed') append('来源限制','Provenance limit',tr(
-      '未确认 9.1 原始输出，不凭打印数值确认配对。','Not confirmed as original 9.1 output; printed values alone do not establish a pair.'));
+      '未确认原始输出版本或与日志不符，不凭打印数值确认配对。','The original version is unconfirmed or differs from the log. Printed values alone cannot establish a pair.'));
     else append('来源限制','Provenance limit',tr(
-      '未确认固定打印格式；不使用 9.1 舍入窗口。','Fixed print format not confirmed; the 9.1 rounding window is not used.'));
+      '未确认固定打印格式，不使用舍入窗口。','The print format is unconfirmed. No rounding allowance applies.'));
   }
   doc.defaultView.addEventListener('rdt-language-change',renderPair);
   root.className='output-check-panel cp2k-velocity-evidence';

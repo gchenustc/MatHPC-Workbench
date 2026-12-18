@@ -1,5 +1,5 @@
 export const Groups = {
-    energy:['能量','eV',[['toten','自由能 TOTEN'],['noEntropy','无熵能量'],['sigma0','零展宽能量'],['etotal','MD 扩展体系能量 ETOTAL'],['ekin','离子动能']]],
+    energy:['能量','eV',[['toten','自由能 TOTEN'],['noEntropy','无熵能量'],['sigma0','零展宽能量'],['etotal','MD 扩展体系能量 ETOTAL'],['ekin','离子动能'],['ekinLattice','晶格动能']]],
     relative:['相对能量','eV',[['energyDelta','相对首步 ΔTOTEN']]],
     force:['受力统计','eV/Å',[['forceMax','最大力模长'],['forceRms','RMS 力']]],
     atomForce:['所选原子受力','eV/Å',[['selFx','Fx'],['selFy','Fy'],['selFz','Fz'],['selFn','力模长']]],
@@ -46,7 +46,7 @@ const columnName = (key,unit) => {
         forceMax:'max_force',forceRms:'rms_force',forceAtom:'max_force_atom',temperature:'temperature',temperatureTarget:'reference_temperature',
         selFx:'Fx',selFy:'Fy',selFz:'Fz',selFn:'force_magnitude',selMx:'projected_m1',selMy:'projected_m2',selMz:'projected_m3',
         selMn:'projected_magnitude',magTotal:'total_moment',magNorm:'total_moment_magnitude',magX:'total_m1',magY:'total_m2',magZ:'total_m3',
-        ekin:'ionic_kinetic_energy',scfCount:'scf_iterations',scfDelta:'last_scf_energy_change',fermi:'fermi_energy',
+        ekin:'ionic_kinetic_energy',ekinLattice:'lattice_kinetic_energy',scfCount:'scf_iterations',scfDelta:'last_scf_energy_change',fermi:'fermi_energy',
         sxx:'stress_xx',syy:'stress_yy',szz:'stress_zz',sxy:'stress_xy',syz:'stress_yz',szx:'stress_zx',
         a:'lattice_a',b:'lattice_b',c:'lattice_c'};
     const suffix = {'eV':'eV','eV/Å':'eV_A','Å³':'A3','Å':'A','μB':'muB','°':'deg','kbar':'kbar','GPa':'GPa','K':'K'}[unit];

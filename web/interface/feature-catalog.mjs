@@ -33,9 +33,9 @@ const engineAdditions=Object.freeze({
         'ISYM SYMPREC 对称性 识别 容差 AFM IBRION NFREE POTIM Γ 声子 有限差分 冻结 symmetry recognition tolerance phonon finite difference vibration'
     ],
     'lammps-input':[
-        '力场可设异类 LJ 对覆盖（至少两个导出类型）；动力学开启 dump 后可用分数坐标轨迹。以 22Jul2025 Update 4 为参考。基础文本轨迹不需新插件；PPPM 仍需 KSPACE、三维周期及电中性。',
-        'Force field offers unlike-pair LJ overrides (at least two exported types). Dynamics with dump enabled can output fractional coordinates. Reference: 22Jul2025 Update 4. Basic text dumps need no additional plugin; PPPM still needs KSPACE, 3D periodicity and charge neutrality.',
-        '异类对 交叉系数 覆盖 pair_coeff I J unlike-pair cross coefficient 分数坐标 盒内坐标 斜盒 xs ys zs fractional coordinates scaled dump'
+        '力场可设异类 LJ 对覆盖（至少两个导出类型）；动力学开启 dump 后可用分数坐标轨迹。以 22Jul2025 Update 4 为参考。目标版本为 30Sep2026 或更新时，主算和续算日志记录单位制与维数，轨迹首帧标明单位制。基础文本轨迹不需新插件；PPPM 仍需 KSPACE、三维周期及电中性。',
+        'Force field offers unlike-pair LJ overrides (at least two exported types). Dynamics with dump enabled can output fractional coordinates. Reference: 22Jul2025 Update 4. For targets dated 30Sep2026 or later, initial and restart logs record units and dimensions. The first dump frame identifies the unit style. Basic text dumps need no additional plugin; PPPM still needs KSPACE, 3D periodicity and charge neutrality.',
+        '异类对 交叉系数 覆盖 pair_coeff I J unlike-pair cross coefficient 分数坐标 盒内坐标 斜盒 xs ys zs fractional coordinates scaled dump 30Sep2026 info system read_restart 单位制'
     ]
 });
 const wb09Inputs=Object.freeze({
@@ -306,8 +306,8 @@ export const featureGroups=Object.freeze([
     ]),
     group('results','chart','结果与材料分析','Results and materials',[
         feature('vasp-output','folder','VASP 计算分析','VASP output',
-            '打开 OUTCAR，检查收敛、能量、温度、受力和磁矩。关联轨迹后可定位对应的结构帧。',
-            'Open OUTCAR to inspect convergence, energy, temperature, forces and moments. Link a trajectory to locate matching frames.','VASP 输出 日志 SCF 结果检查 force'),
+            '打开 OUTCAR，检查收敛、能量、温度、受力和磁矩。关联轨迹后可定位对应的结构帧。变胞 MD 分列离子与晶格动能，按合计核对 OSZICAR。',
+            'Open OUTCAR to inspect convergence, energy, temperature, forces and moments. Link a trajectory to locate matching frames. For variable-cell MD, compare the sum of the separate ionic and lattice kinetic energies with OSZICAR.','VASP 输出 日志 SCF 结果检查 force OSZICAR EKIN_LAT NpT 晶格动能 lattice kinetic energy'),
         feature('cp2k-ldos-review','file','CP2K 原子组 LDOS 核对','Check CP2K atom-group LDOS',
             '本地 → 计算结果 → 打开输出：选择组投影 PDOS。核对数据来源、各组曲线、参考零点和组重叠。','Local → Calculation results → Open output: choose a group-projected PDOS. Inspect source, group traces, energy reference and overlap.','CP2K LDOS DOS atom group 组投影'),
         feature('vasp-spin-output-check','file','VASP 自旋输出核对','Check VASP spin output',
@@ -321,13 +321,13 @@ export const featureGroups=Object.freeze([
         feature('cp2k-output','folder','CP2K 计算分析','CP2K output',
             '在输出日志右侧选择「CP2K 计算分析」，核对能量、应力和结构帧，或查看 NEB、振动与自由能。',
             'Choose CP2K analysis beside the output log. Review energy, stress and matching frames, or inspect NEB, vibrations and free energy.',
-            'ener stress CP2K 输出 结果检查 metadynamics 速度采样间隔 速度轨迹 步距 疑缺帧 跨段配对 velocity sampling interval cadence stride missing frames gaps',
-            next('关联速度 XYZ 后，在所选段核对 EACH MD 计划与实测步距。没有计划时只以实测为依据；段对应不明确时不自动配对。疑缺点不等于丢帧；可定位原文并另存间隔核验 DAT。',
-                'Link a velocity XYZ and compare its selected segment’s observed stride with the EACH MD plan. Without a plan, use observed spacing only. Ambiguous segments are not paired automatically. Suspected gaps are not confirmed lost frames. Jump to source lines and save a separate cadence DAT.')),
+            'ener stress CP2K 输出 结果检查 metadynamics 速度采样间隔 速度轨迹 步距 疑缺帧 跨段配对 velocity sampling interval cadence stride missing frames gaps 2026.2 9.1',
+            next('关联速度 XYZ 后，在所选段核对 EACH MD 计划与实测步距。用同段原始 .ener 配对时，请核对速度单位并确认 CP2K 9.1 或 2026.2。没有计划时只以实测为依据；段对应不明确时不自动配对。疑缺点不等于丢帧；可定位原文并另存间隔核验 DAT。',
+                'Link a velocity XYZ and compare its selected segment’s observed stride with the EACH MD plan. To pair original files from the same segment, check the velocity unit and confirm CP2K 9.1 or 2026.2 for the velocity XYZ and .ener. Without a plan, use observed spacing only. Ambiguous segments are not paired automatically. Suspected gaps are not confirmed lost frames. Jump to source lines and save a separate cadence DAT.')),
         feature('lammps-output','folder','LAMMPS 计算分析','LAMMPS output',
-            '打开 log.lammps 或为文本日志选择 LAMMPS 分析，核对列映射、热力学曲线与对应轨迹。',
-            'Open log.lammps or choose LAMMPS analysis for a text log. Check column mapping, thermo series and linked trajectories.',
-            'LAMMPS 输出 日志 结果检查 thermo 主压力 极差 压力张量 剪切 principal pressure span tensor shear eigenvalues anisotropy',
+            '打开 log.lammps 或为文本日志选择 LAMMPS 分析，核对列映射、热力学曲线与对应轨迹。从完整的 info system 输出识别单位制与维数。',
+            'Open log.lammps or choose LAMMPS analysis for a text log. Check column mapping, thermo series and linked trajectories. Read units and dimensions from complete info system output.',
+            'LAMMPS 输出 日志 结果检查 thermo 主压力 极差 压力张量 剪切 principal pressure span tensor shear eigenvalues anisotropy info system units dimensions 单位制 维数',
             next('在「压力核对」中，只有维数明确、压力单位已知且一致、同一行张量完整时才计算主压力与极差，不把缺失剪切分量当零。可定位原文并另存主压力 DAT。',
                 'In Pressure check, principal pressures and their span require a known dimension, consistent known pressure units, and a complete tensor on the same row. Missing shear is not zero. Jump to source lines and save a separate principal pressure DAT.')),
         feature('bands','folder','能带、态密度与有效质量','Bands, DOS and effective mass',

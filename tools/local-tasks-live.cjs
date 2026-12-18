@@ -107,11 +107,16 @@ module.exports=async({cdp,wait,click,assert,screenshot,ready,localTaskSelection}
                         const state=await run(s=>{
                             const el=document.querySelector(s),rect=el.getBoundingClientRect();
                             return [rect.left>=0 && rect.right<=innerWidth+1 && rect.top>=0 && rect.bottom<=innerHeight+1,
-                                el.scrollWidth<=el.clientWidth+1,el.innerText,el.querySelectorAll('.local-hub-action').length];
+                                el.scrollWidth<=el.clientWidth+1,el.innerText,Array.from(el.querySelectorAll('.local-hub-action'),entry=>entry.id)];
                         },dialog);
                         assert(state[0] && state[1],task+' '+w+' '+JSON.stringify(state));
                         if(en)assert.doesNotMatch(state[2],/[\u4e00-\u9fff]/);
-                        assert.equal(state[3],{structure:4,results:4,inputs:7,plots:3}[task]);
+                        assert.deepEqual(state[3],{
+                            structure:['localNewStructure','localOpenStructureFiles','localTrajectoryStitch','localVaspNeb'],
+                            results:['localOpenOutput','localCompareCases','localWb11ResultAudit','localWb11CaseBatch','localVaspThermal','localMultiwfn'],
+                            inputs:['localEditInput','localOpenCase','localGenerateCp2k','localGenerateVasp','localGenerateLammps','localArtifactHandoff','localHandoffAudit'],
+                            plots:['localImportTable','localOpenPlot','localReactionFreeEnergy']
+                        }[task],task+' at '+w+'px');
                         if(w===1360)await screenshot('v262-'+task+'-tools-'+suffix);
                         await key('Escape',27);
                         assert.equal(await run(s=>document.activeElement===document.querySelector(s),launch(task)),true);

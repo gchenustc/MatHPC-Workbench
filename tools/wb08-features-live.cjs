@@ -86,7 +86,7 @@ module.exports=async({assert,cdp,click,wait,f})=>{
             if(en)assert.match(await cdp.eval(node('.fc-empty p')+'.textContent'),/No feature favorites/);
             await tap('[data-feature-reset]');
             for(const [route,id] of [
-                ['structure','cp2k-input'],['file','density'],['folder','cp2k-output'],
+                ['structure','symmetry'],['page','cp2k-input'],['file','density'],['folder','cp2k-output'],
                 ['analysis','thermal'],['remote','progress'],['page','feature-favorites']
             ]){
                 await set('#featureRoute',route);
@@ -95,7 +95,7 @@ module.exports=async({assert,cdp,click,wait,f})=>{
                 assert.ok(all.length&&all.every(x=>x===route),route);
             }
             await set('#featureRoute','structure');await set('#featureAccess','ready');
-            await visible(cp+'[data-access=ready]');
+            await visible('[data-feature=symmetry][data-access=ready]');
             await set('#featureAccess','setup');
             await visible('.fc-empty');
             await tap('.fc-empty button');await visible(cp);
@@ -130,17 +130,23 @@ module.exports=async({assert,cdp,click,wait,f})=>{
     await find('ENERGY_GAP');
     const title='#quickOptions .rdt-quick-item[aria-selected=true]';
     assert.match(await cdp.eval(node(title+' strong')+'.textContent'),/CP2K inputs/);
+    assert.match(await cdp.eval(node(title+' small')+'.textContent'),/Optional structure/);
+    await key('Enter',13);await visible('.input-start[open] [data-start-input=cp2k][aria-pressed=true]');
+    assert.equal(await cdp.eval('document.querySelector(".input-start [data-start-input=workbench]").hidden'),true);
+    await key('Escape',27);await wait('inputs closed','!document.querySelector(".input-start[open]")');
+    const space='[data-feature=symmetry]';
+    await find('space groups');
     assert.match(await cdp.eval(node(title+' small')+'.textContent'),/pickers are unavailable.*Review in Features/i);
-    await key('Enter',13);await visible(cp+'[open][data-access=setup]');
-    assert.equal(await cdp.eval('document.activeElement==='+node(cp+' summary')),true);
+    await key('Enter',13);await visible(space+'[open][data-access=setup]');
+    assert.equal(await cdp.eval('document.activeElement==='+node(space+' summary')),true);
     await set('#featureRoute','structure');await set('#featureAccess','ready');await visible('.fc-empty');
     const after=await calls();assert.deepEqual(after,before,'no bridge falls back to reference, never lists or reads');
     // Bridge can disappear while the shortcut is on screen. Re-check at execution.
     await click('#sidebar [data-nav=home]');await cdp.eval('window.rdtNative.pickLocal=fixture.wb08.wrappedPick;true');
-    await find('ENERGY_GAP');
-    assert.match(await cdp.eval(node(title+' small')+'.textContent'),/Choose a structure or trajectory/);
+    await find('space groups');
+    assert.match(await cdp.eval(node(title+' small')+'.textContent'),/structure/i);
     await cdp.eval('delete window.rdtNative.pickLocal;true');
-    await key('Enter',13);await visible(cp+'[open][data-access=setup]');
+    await key('Enter',13);await visible(space+'[open][data-access=setup]');
     assert.deepEqual(await calls(),before,'no stale chooser runs');
     await cdp.eval('window.rdtNative.pickLocal=fixture.wb08.wrappedPick;true');
     await openCatalog();await set('#featureRoute','analysis');await query('molecular thermal corrections');

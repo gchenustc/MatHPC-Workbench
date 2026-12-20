@@ -1,3 +1,4 @@
+import {withUnitEquivalent} from './lammps-input-units.mjs';
 import {decodeWorkflow,encodeWorkflow,exchanges,extras,isDynamics,kinds,makeStage,newWorkflow,presets,planWorkflowRepairs,repairedWorkflow,
     sampling,stageLimit,usesBath,usesPressure} from './lammps-workflow.mjs';
 
@@ -90,7 +91,10 @@ export function mountWorkflow({ui,units,scales,selectedCount,onEdit,onReveal,onP
         node.addEventListener(options?'change':'input',handle);
         node.addEventListener('blur',()=>{if(typing===node)typing=null;});
         controls.set(key,node);
-        return field(title,node);
+        const wrapper=field(title,node);
+        if(['dt','minDt','tdamp','pdamp','p0','p1','boxTarget','boxTargetY','boxTargetZ'].includes(key))
+            withUnitEquivalent(wrapper,node,units,['dt','minDt','tdamp','pdamp'].includes(key)?'time':'pressure');
+        return wrapper;
     }
     const details=(key,title,...nodes)=>{
         const d=ref(el('details','lw-fold'),'lw-'+key),summary=el('summary','',title);
@@ -196,7 +200,7 @@ export function mountWorkflow({ui,units,scales,selectedCount,onEdit,onReveal,onP
         if(k==='minimize'){
             nodes.push(grid(f('minStyle','最小化器','Minimizer',['cg','sd','fire','quickmin'].map(x=>[x,x])),
                 f('thermo','热力学间隔','Thermo interval')),
-                grid(f('etol','能量阈值（相对）','Relative energy tolerance'),unit('ftol','力阈值','Force tolerance',u.energy+'/'+u.length)),
+                grid(f('etol','能量阈值（相对）','Relative energy tolerance'),unit('ftol','力阈值','Force tolerance',u.force)),
                 grid(f('maxiter','迭代上限','Iterations'),f('maxeval','力计算上限','Force evaluations')));
             if(['fire','quickmin'].includes(s.minStyle))nodes.push(unit('dt','步长','Time step',u.time));
             const boxNodes=[f('boxRelax','同时优化晶胞','Relax the cell')];
@@ -261,7 +265,7 @@ export function mountWorkflow({ui,units,scales,selectedCount,onEdit,onReveal,onP
 
 
     function modules(s,u,f,unit){
-        const force=u.energy+'/'+u.length;
+        const force=u.force,e=units()==='real'?'('+u.energy+')':u.energy;
         const entries=[grid(f('pull','原子组恒力','Group force'),f('restrain','原子组弹簧约束','Group tethers'),
             f('field','均匀电场','Uniform field'),f('wall','双面反射墙','Reflecting walls'),f('momentum','去线动量','Remove momentum'),
             f('indent','球形压头','Spherical indentation'),f('shake','约束键长 SHAKE','Constrain bonds · SHAKE'),
@@ -271,12 +275,12 @@ export function mountWorkflow({ui,units,scales,selectedCount,onEdit,onReveal,onP
             p('恒温 NVT 与成对类型交换交替进行。使用 data 的类型编号，保持成分，输出累计尝试和接受次数。需 MC 编译包。',
                 'Alternate constant-temperature NVT with composition-preserving swaps. Use data type IDs. Output cumulative attempts and acceptances. Requires MC.'));
         if(s.pull)entries.push(grid(f('pullAxis','施力方向','Force axis',axes),unit('force','每原子力','Force per atom',force)));
-        if(s.restrain)entries.push(unit('spring','弹簧刚度','Tether stiffness',force+'/'+u.length));
+        if(s.restrain)entries.push(unit('spring','弹簧刚度','Tether stiffness',e+'/'+u.length+'²'));
         if(s.field)entries.push(grid(f('fieldAxis','电场方向','Field axis',axes),
             unit('electric','可动原子电场','Field on mobile atoms',units()==='lj'?'ε/(qσ)':'V/Å')));
         if(s.indent)entries.push(grid(f('tipAxis','压入轴','Load axis',axes),
             unit('tipRadius','球半径','Sphere radius',u.length),unit('tipDepth','向内行程','Inward travel',u.length)),
-            grid(unit('tipK','力常数 K','Force constant K',u.energy+'/'+u.length+'³'),f('retract','后半段原路退回','Retract in second half')),
+            grid(unit('tipK','力常数 K','Force constant K',e+'/'+u.length+'³'),f('retract','后半段原路退回','Retract in second half')),
             p('从正向盒面中央向内移动。行程包含真空，选择 f 边界。可在初始原子组中固定底层。',
                 'Move inward from the high face. Include vacuum in the travel and use an f boundary. The lower layer may be clamped.'));
         if(s.wall)entries.push(f('wallAxis','反射墙法向','Wall normal',axes));

@@ -130,6 +130,7 @@ body.term-fs main{margin-left:0;padding:0}
 <link rel="stylesheet" href="structure/evolution.css">
 <link rel="stylesheet" href="structure/materials.css">
 <link rel="stylesheet" href="structure/input-assistant.css">
+<link rel="stylesheet" href="structure/input-start.css">
 <link rel="stylesheet" href="structure/energy-calculator.css">
 <link rel="stylesheet" href="structure/spectra.css">
 <link rel="stylesheet" href="structure/analysis-groups.css">
@@ -780,7 +781,27 @@ function navigateAppPage(id) {
     if (id === 'home') scheduleWatch(true);
 }
 
+function openInputGenerator(engine,active=()=>true,feature) {
+    return task(async()=>{
+        const [{openInputStart},{batchArchive}]=await Promise.all([
+            import('/structure/input-start-view.mjs'),import('/structure/batch.mjs')
+        ]);
+        if(!active() || document.querySelector('dialog.input-start[open]'))return;
+        const panel=openInputStart({engine,active,feature,save:saveLocalDat,
+            archive:(name,files,kind)=>saveStructureZip(name,batchArchive(files),kind,()=>active()&&panel.open),
+            workbench:window.rdtNative?.pickLocal ? key=>task(async()=>{
+                const {calculationInputFeatures}=await import('/interface/feature-catalog.mjs');
+                if(active())openLocalDestination('files',feature?.inputEngine===key?feature:
+                    calculationInputFeatures.find(row=>row.inputEngine===key));
+            }) : undefined});
+    });
+}
+
 function openLocalFeature(row) {
+    if(row.inputEngine){
+        const from=page;
+        return openInputGenerator(row.inputEngine,()=>page===from,row);
+    }
     openLocalDestination(row.target==='folder'?'folder':'files',row);
 }
 
@@ -803,6 +824,7 @@ async function renderFeatureCatalog() {
         if(!current())return;
         const actions={
             ...(window.rdtNative?.pickLocal ? {localFiles:openLocal,localFolder:openLocal} : {}),
+            inputGenerator:openLocal,
             stitch:()=>task(async()=>{
                 const {showTrajectoryStitch}=await import('/structure/trajectory-stitch-view.mjs');
                 if(current())showTrajectoryStitch(document,{save:downloadStructureBlob});
@@ -1065,6 +1087,7 @@ function home() {
         </div>`;
     window.rdtDesk.connectHome({ready,start(kind) {
         if (kind==='settings'||kind==='features') {navigateAppPage(kind);return;}
+        if(kind==='inputs-hub')return openInputGenerator('cp2k',()=>page==='home');
         openLocalDestination(kind);
     },language:async()=>{
         try { await window.rdtLocale.setLanguage(document.documentElement.lang==='en' ? 'zh-CN' : 'en'); }
@@ -4166,6 +4189,7 @@ async function renderLocal(pickNow,feature) {
                 if(page!=='local' || stamp!==localRender)return;
                 showTrajectoryStitch(document,{save:downloadStructureBlob});
             }),
+            openInputs:engine=>openInputGenerator(engine,()=>page==='local' && stamp===localRender),
             neb:()=>openVaspNebBuilder(()=>page==='local' && stamp===localRender),
             thermal:()=>openVaspThermalView(()=>page==='local' && stamp===localRender),
             artifactHandoff:()=>openArtifactHandoff(()=>page==='local' && stamp===localRender),

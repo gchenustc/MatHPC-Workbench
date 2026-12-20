@@ -131,6 +131,8 @@ export function mountElectronicInteraction({doc,plot,figure,hoverStatus,selectio
     function attributes(node,items) {
         for (const [key,value] of Object.entries(items)) node.setAttribute(key,String(value));
     }
+    // Native image dragging cancels the pointer stream during a range selection.
+    figure.draggable=false;
     plot.append(figure,svg);
     plot.tabIndex=0;
     plot.setAttribute('aria-label','电子结构交互图。移动鼠标或用上下键查看能量，点击能带读取采样点，点击 DOS 查看交点，左右键切换 k 点，拖动选择能量范围。');

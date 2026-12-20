@@ -115,11 +115,10 @@ export function defaultCp2kOptions(frame,project='structure',previous) {
   const known=frame.cell && (!frame.pbcKnown || frame.pbcKnown.every(Boolean));
   const periodic=known ? axisKeys.filter((_,i)=>frame.pbc?.[i]).join('') || 'NONE' : frame.cell ? '' : 'NONE';
   const options={...tuningDefaults,...realSpaceDefaults,...electronicDefaults,project:(previous?.project || project).replace(/[^\w.-]/g,'_').replace(/^[^a-z\d]+/i,'').slice(0,56) || 'structure',
-    run:'ENERGY_FORCE',print:'MEDIUM',periodic,box:suggestedCp2kBox(frame),functional:'PBE',
-    solver:'diagonalization',cutoff:350,relativeCutoff:50,epsScf:1e-6,maxScf:100,charge:0,multiplicity:1,
+    ...cp2kControlDefaults(),print:'MEDIUM',periodic,box:suggestedCp2kBox(frame),functional:'PBE',
     kpoints:[1,1,1],basisFile:'BASIS_MOLOPT',potentialFile:'GTH_POTENTIALS',overrides:Object.create(null),
     admm:false,auxBasisFile:'BASIS_ADMM',hfxMemory:512,hfxScreen:1e-8,hfxRadius:'',hfxTable:'t_c_g.dat',
-    addedMos:20,smearing:false,electronicTemperature:300,unrestricted:false,mixingAlpha:.4,broydenHistory:8,
+    addedMos:20,smearing:false,electronicTemperature:300,unrestricted:false,
     dispersion:false,dispersionRef:'',dispersionFile:'dftd3.dat',omitDispersionFile:false,omitDispersionRef:false,collective:[],restartFile:'',wavefunction:'',restartPositions:false,
     restartCell:false,restartVelocities:false,restartCounters:false,restartThermostat:false,restartBarostat:false,
     optimizer:'BFGS',iterations:100,maxForce:4.5e-4,rmsForce:3e-4,maxDr:.003,rmsDr:.0015,
@@ -591,6 +590,47 @@ function realSpaceCubes(o,hasKMesh) {
   return result;
 }
 
+function controlSections(o,warnings,cubes={}) {
+  const cutoff=number(o.cutoff,'CUTOFF',1,10000),relCutoff=number(o.relativeCutoff,'REL_CUTOFF',1,10000);
+  const wavefunction=o.wavefunction && checkedCp2kPath(o.wavefunction,'波函数文件路径');
+  if (wavefunction && /\s/.test(wavefunction))
+    throw Error('CP2K 9.1 的波函数续跑请使用无空白的 .wfn 路径，可先复制或链接为简短文件名。');
+  const scf=['SCF_GUESS '+(wavefunction ? 'RESTART' : 'ATOMIC'),
+    'EPS_SCF '+number(o.epsScf,'EPS_SCF',1e-14,.1),'MAX_SCF '+number(o.maxScf,'MAX_SCF',1,10000,true)];
+  if (o.smearing) {
+    if (o.solver==='ot') throw Error('费米展宽需要使用对角化。');
+    scf.push('ADDED_MOS '+number(o.addedMos,'额外轨道数',1,100000,true),...section('SMEAR ON',[
+      'METHOD FERMI_DIRAC','ELECTRONIC_TEMPERATURE [K] '+number(o.electronicTemperature,'电子展宽温度',.01,1000000)]));
+  }
+  if (cubes.mo?.added!==undefined) scf.push('ADDED_MOS '+cubes.mo.added);
+  scf.push(...solverSections(o,warnings));
+  const {grid,qs}=gridAndPrecision(o);
+  return {wavefunction,scf,qs,mgrid:section('MGRID',['CUTOFF [Ry] '+cutoff,'REL_CUTOFF [Ry] '+relCutoff,...grid])};
+}
+
+export function cp2kControlDefaults(){
+  return {run:'ENERGY_FORCE',solver:'diagonalization',cutoff:350,relativeCutoff:50,epsScf:1e-6,maxScf:100,
+    charge:0,multiplicity:1,mixingAlpha:.4,broydenHistory:8};
+}
+
+// The include is intentionally supplied outside the export. It contains
+// one complete SUBSYS, including the user's CELL, COORD and KIND sections.
+export function buildCp2kControls(settings={}) {
+  const defaults=cp2kControlDefaults();
+  if (Object.keys(settings).some(key=>!Object.hasOwn(defaults,key))) throw Error('Unsupported CP2K control');
+  const o={...tuningDefaults,...defaults,...settings};
+  if (!['ENERGY','ENERGY_FORCE'].includes(o.run)||!['diagonalization','ot'].includes(o.solver)) throw Error('RUN_TYPE / SCF');
+  const warnings=[],{mgrid,scf}=controlSections(o,warnings);
+  const charge=number(o.charge,'CHARGE',-100000,100000,true),multiplicity=number(o.multiplicity,'MULTIPLICITY',1,999,true);
+  const dft=['BASIS_SET_FILE_NAME "BASIS_MOLOPT"','POTENTIAL_FILE_NAME "GTH_POTENTIALS"',
+    'CHARGE '+charge,'MULTIPLICITY '+multiplicity,...(multiplicity>1?['UKS TRUE']:[]),
+    ...section('QS',['METHOD GPW']),...mgrid,...section('XC',section('XC_FUNCTIONAL PBE',[])),...section('SCF',scf)];
+  const text=['! Supply a complete &SUBSYS with &CELL, &COORD and &KIND in subsystem.inc.',
+    ...section('GLOBAL',['PROJECT structure','RUN_TYPE '+o.run,'PRINT_LEVEL MEDIUM']),'',
+    ...section('FORCE_EVAL',['METHOD QUICKSTEP',...section('DFT',dft),'@INCLUDE "subsystem.inc"']),''].join('\n');
+  return {files:[{name:'input.inp',text}],warnings};
+}
+
 function gridAndPrecision(o) {
   const grid=[],qs=[];
   if (hasValue(o.ngrids)) grid.push('NGRIDS '+tuningNumber(o,'ngrids','NGRIDS',1,16,true));
@@ -857,20 +897,7 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
         hasValue(o.overrides[kind.name]?.u);
     }))) tuningError('tddfpt',messages.tdScope);
   const electronicOutputs=buildElectronicOutputs(o,initialSpin);
-  const cutoff=number(o.cutoff,'CUTOFF',1,10000),relCutoff=number(o.relativeCutoff,'REL_CUTOFF',1,10000);
-  const wavefunction=o.wavefunction && checkedCp2kPath(o.wavefunction,'波函数文件路径');
-  if (wavefunction && /\s/.test(wavefunction))
-    throw Error('CP2K 9.1 的波函数续跑请使用无空白的 .wfn 路径，可先复制或链接为简短文件名。');
-  const scf=['SCF_GUESS '+(wavefunction ? 'RESTART' : 'ATOMIC'),
-    'EPS_SCF '+number(o.epsScf,'EPS_SCF',1e-14,.1),'MAX_SCF '+number(o.maxScf,'MAX_SCF',1,10000,true)];
-  if (o.smearing) {
-    if (o.solver==='ot') throw Error('费米展宽需要使用对角化。');
-    scf.push('ADDED_MOS '+number(o.addedMos,'额外轨道数',1,100000,true),...section('SMEAR ON',[
-      'METHOD FERMI_DIRAC','ELECTRONIC_TEMPERATURE [K] '+number(o.electronicTemperature,'电子展宽温度',.01,1000000)]));
-  }
-  if (cubes.mo?.added!==undefined) scf.push('ADDED_MOS '+cubes.mo.added);
-  scf.push(...solverSections(o,warnings));
-  const {grid,qs}=gridAndPrecision(o);
+  const {wavefunction,scf,qs,mgrid}=controlSections(o,warnings,cubes);
   const poisson=o.poisson && o.poisson!=='AUTO' ? o.poisson :
     o.periodic==='XYZ' ? 'PERIODIC' : o.periodic==='NONE' ? 'MT' : 'ANALYTIC';
   const validPoisson=o.periodic==='XYZ' ? ['PERIODIC'] :
@@ -920,7 +947,7 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
     'CHARGE '+charge,'MULTIPLICITY '+multiplicity,...(multiplicity>1 || o.unrestricted || initialSpin ? ['UKS TRUE'] : []),
     ...(wavefunction ? ['WFN_RESTART_FILE_NAME '+wavefunction] : []),
     ...section('QS',['METHOD '+(gapw ? 'GAPW' : 'GPW'),...qs]),...section('POISSON',['PERIODIC '+o.periodic,'PSOLVER '+poisson]),
-    ...section('MGRID',['CUTOFF [Ry] '+cutoff,'REL_CUTOFF [Ry] '+relCutoff,...grid]),
+    ...mgrid,
     ...section('XC',xc),...section('SCF',scf),
     ...(admm ? section('AUXILIARY_DENSITY_MATRIX_METHOD',['METHOD BASIS_PROJECTION','ADMM_PURIFICATION_METHOD NONE',
       'EXCH_CORRECTION_FUNC PBEX']) : [])];

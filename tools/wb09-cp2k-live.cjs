@@ -68,7 +68,9 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
       await click('#sidebar [data-nav=features]');
       await set('#featureSearch','CP2K');
       await mouse(row+' summary');
-      await mouse(row+' button.primary');await visible(launch);
+      await mouse(row+' button.primary');
+      await mouse('.input-start[open] [data-start-input=workbench]');
+      await visible(launch);
       assert.equal(await cdp.eval('!!'+query(dialog)),false,'Opening a feature must not run the generator in the picker');
       await mouse(launch);await visible(preview);
       await encoded(preview,/&(?:ELF_CUBE|MO_CUBES) ON/,true);

@@ -61,7 +61,9 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
                 await set('#featureSearch',en?english:zh);
                 await tap(row+' summary');
                 assert.equal(await cdp.eval('fixture.wb08Picks.length'),picks);
-                await tap(row+' button.primary');await visible(launch);
+                await tap(row+' button.primary');
+                await tap('.input-start[open] [data-start-input=workbench]');
+                await visible(launch);
                 assert.equal(await cdp.eval('fixture.wb08Picks.length'),picks+1);
                 assert.equal(await cdp.eval('!!document.querySelector('+q(dialog)+')'),false,'Catalog reveals but does not start the editor');
                 await tap(launch);await visible(dialog);

@@ -1,3 +1,4 @@
+import {potentialUnitGuide} from './lammps-input-units.mjs';
 import {researchUI,prettyNumber} from './research-ui.mjs';
 import {calculatorAxes,calculatorFrame,composition,energyDifference,energyXyz,maxSites} from './energy-calculator.mjs';
 import {presets,settings,checkWorkload,calculatorElements,saveSettings,readSettings,pointTable,scanTable} from './energy-plan.mjs';
@@ -6,7 +7,7 @@ import {forceView,plotScan} from './energy-figures.mjs';
 const fmt=(x,n=7)=>prettyNumber(x,n);
 const letters=['A','B','C'];
 const pageSize=40;
-export function showEnergyCalculator({doc,frame,original,session={},save,sourceLabel}){
+export function showEnergyCalculator({doc,frame,original,session={},save,sourceLabel,onSinglePoint,lammpsUnits}){
   const ui=researchUI(doc),{win,tr:t,el,ref,btn,row,select,input,field,dialog}=ui;
   const {panel,main,signal}=dialog('ec-dialog',t('能量与力计算器','Energy & force calculator'),
     t('内置通用势 · 离线试算 · 不修改结构','Built-in potentials · Offline calculations · Structure unchanged'));
@@ -120,7 +121,8 @@ export function showEnergyCalculator({doc,frame,original,session={},save,sourceL
   };
   const jumpScan=btn(t('查看扫描','Show scan'),'jump-scan',()=>jump(chart),'plain');
   const jumpForces=btn(t('查看原子力','Show forces'),'jump-forces',()=>jump(siteSection),'plain');
-  const intro=section(t('预测结果','Predictions'),row(chosen,point,jumpScan,jumpForces),summary,warn,contrast,refBox,extra,
+  const unitNote=ref(note(''),'lammps-equivalent');
+  const intro=section(t('预测结果','Predictions'),row(chosen,point,jumpScan,jumpForces),summary,unitNote,warn,contrast,refBox,extra,
     row(pointExport,xyzExport),exportState);
   const siteSection=section(t('逐原子力','Atomic forces'),view,siteLabel,row(order,back,pageInfo,next),table,
     note(t('力和力差单位为 eV/Å，位点能单位为 eV。位点能是模型分解量。ExtXYZ 保存所选点的几何与预测值，未保留原结构的其他字段。',
@@ -242,6 +244,7 @@ export function showEnergyCalculator({doc,frame,original,session={},save,sourceL
         output.hidden=false;placeholder.hidden=true;
         viewer=forceView(ui,view,selectSite);
         draw();
+        if(onSinglePoint && run.settings.mode==='single' && source.value==='0')onSinglePoint(run);
         say(t('计算完成。','Calculation complete.'));
         intro.scrollIntoView({block:'nearest'});
       };
@@ -367,6 +370,9 @@ export function showEnergyCalculator({doc,frame,original,session={},save,sourceL
     if(r.stress)summary.append(metric(t('内压','Internal pressure'),r.pressure,'GPa'),
       metric(t('静态焓','Static H'),p.enthalpy,'eV'),metric(t('体积','Volume'),r.volume,'Å³'),
       metric(t('外压','External pressure'),run.settings.externalGPa,'GPa'));
+    const unitText=potentialUnitGuide(lammpsUnits??sourceFrame().sourceUnits,r,t);
+    unitNote.hidden=!unitText;
+    unitNote.textContent=unitText;
     const warnings={
       dense:t('近邻数超过 NEP89 的参考设置，请复核密度。','NEP89 neighbor counts exceed its reference settings. Check the density.'),
       isolated:t('存在截断半径内没有邻居的原子。','Some sites have no neighbors within the cutoff.'),

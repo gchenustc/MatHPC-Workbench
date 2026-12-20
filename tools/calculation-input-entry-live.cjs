@@ -214,3 +214,4 @@ function storedEntries(raw){
     if(!files.size||at+4>buf.length||buf.readUInt32LE(at)!==0x02014b50)throw Error('Incomplete local ZIP');
     return files;
 }
+module.exports.storedEntries=storedEntries;

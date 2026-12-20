@@ -49,8 +49,12 @@ module.exports=async({assert,cdp,click,wait,f})=>{
         for(const type of ['mousePressed','mouseReleased'])await cdp.send('Input.dispatchMouseEvent',{type,...p,button:'left',clickCount:1});
     };
 
+    const openManagement=async()=>{
+        await nav('home');await shown('#homeCatalogToggle');
+        if(!await cdp.eval('document.querySelector("#homeCatalogTools").open'))await clickReal('#homeCatalogToggle');
+    };
     await cdp.send('Page.bringToFront');await trap();await showLang('zh-CN');
-    await nav('home');await clickReal('#homeFeatureCompare');await shown(comparePanel);
+    await openManagement();await clickReal('#homeFeatureCompare');await shown(comparePanel);
     assert.equal(await cdp.eval('document.activeElement.matches("[data-feature-compare-open]")'),true);
     const baseline=await calls();
     await query('前线轨道');
@@ -85,9 +89,13 @@ module.exports=async({assert,cdp,click,wait,f})=>{
 
     // A disappeared chooser changes the action before it can be invoked, even from a comparison.
     await cdp.eval('delete window.rdtNative.pickLocal; true');
+    await clickReal(goto('symmetry'));
+    assert.equal(await cdp.eval(n(goto('symmetry'))+'.dataset.target'),'local');
+    assert.match(await text(entry('symmetry')),/pickers are unavailable/);
     await clickReal(goto('cp2k-input'));
-    assert.equal(await cdp.eval(n(goto('cp2k-input'))+'.dataset.target'),'local');
-    assert.match(await text(entry('cp2k-input')),/pickers are unavailable/);
+    await shown('.input-start[open] [data-start-input=cp2k][aria-pressed=true]');
+    await keyboard('Escape',27);
+    await wait('input workspace closed','!document.querySelector(".input-start[open]")');
     assert.deepEqual(await calls(),baseline);
     await cdp.eval('window.rdtNative.pickLocal=fixture.wb09.pick;true');
     await clickReal(goto('thermal'));await shown('dialog.rs-thermal[open]');
@@ -101,13 +109,13 @@ module.exports=async({assert,cdp,click,wait,f})=>{
     await clickReal('[data-feature-views-open]');await shown(viewsPanel);
     await query('');await clickReal('[data-category=runs]');
     await clickReal('[data-favorite-feature=cp2k-input]');
-    await set('#featureRoute','structure');await set('#featureAccess','ready');
+    await set('#featureRoute','page');await set('#featureAccess','ready');
     await clickReal('[data-feature-favorites]');
     // The search is deliberately unmatchable and contains a synthetic private-looking path.
     await query('DO_NOT_SAVE C:/synthetic/no-selection.vasp');
     await set(name,'Lab presets');await focus(name);await keyboard('Enter',13);
     await wait('stored first view','document.querySelector("#featureViewSelect").value==="Lab presets"');
-    assert.deepEqual(await stored(),[{name:'Lab presets',category:'runs',route:'structure',access:'ready',favoritesOnly:true}]);
+    assert.deepEqual(await stored(),[{name:'Lab presets',category:'runs',route:'page',access:'ready',favoritesOnly:true}]);
     assert.doesNotMatch(JSON.stringify(await stored()),/DO_NOT_SAVE|no-selection/);
     await clickReal('[data-feature-reset]');await set('#featureRoute','remote');await set('#featureAccess','setup');
     await set(name,'Servers');await clickReal('[data-feature-view-save]');
@@ -125,12 +133,12 @@ module.exports=async({assert,cdp,click,wait,f})=>{
     assert.equal(await cdp.eval('document.querySelectorAll("[data-comparison-entry]").length'),0);
     await query('temporary search');await set(named,'Lab presets');await clickReal('[data-feature-view-apply]');
     assert.equal(await sel('#featureSearch'),'');
-    assert.equal(await sel('#featureRoute'),'structure');assert.equal(await sel('#featureAccess'),'ready');
+    assert.equal(await sel('#featureRoute'),'page');assert.equal(await sel('#featureAccess'),'ready');
     assert.equal(await on('[data-category=runs]'),true);assert.equal(await on('[data-feature-favorites]'),true);
     await shown('[data-feature=cp2k-input]');
     await set(named,'Servers');await clickReal('[data-feature-view-delete]');
     assert.deepEqual((await stored()).map(row=>row.name),['Lab presets']);
-    await nav('home');await clickReal('#homeFeatureViews');await shown(viewsPanel);
+    await openManagement();await clickReal('#homeFeatureViews');await shown(viewsPanel);
     assert.deepEqual(await cdp.eval('[...document.querySelector("#featureViewSelect").options].map(o=>o.value)'),['','Lab presets']);
 
     // Test a blocked write without touching any other preference.
@@ -158,11 +166,11 @@ module.exports=async({assert,cdp,click,wait,f})=>{
         fixture.wb09.get=Storage.prototype.getItem;
         Storage.prototype.getItem=function(k){if(k==='rdt.feature-views.v1')throw new Error('storage unreadable');return fixture.wb09.get.call(this,k);};
     })()`);
-    await nav('home');await clickReal('#homeFeatureViews');await shown(viewsPanel);
+    await openManagement();await clickReal('#homeFeatureViews');await shown(viewsPanel);
     await shown('[data-feature-view-storage]');
     assert.deepEqual(await cdp.eval('[...document.querySelector("#featureViewSelect").options].map(o=>o.value)'),['']);
     await cdp.eval('Storage.prototype.getItem=fixture.wb09.get;true');
-    await nav('home');await clickReal('#homeFeatureViews');await shown(viewsPanel);
+    await openManagement();await clickReal('#homeFeatureViews');await shown(viewsPanel);
     assert.deepEqual(await cdp.eval('[...document.querySelector("#featureViewSelect").options].map(o=>o.value)'),['','Lab presets']);
 
     // Card drill-down uses its actual compare control, not the legacy structure compare tag.

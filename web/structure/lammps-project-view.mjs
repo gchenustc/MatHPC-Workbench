@@ -1,3 +1,4 @@
+import {inputEnergy} from './input-energy.mjs';
 import {parseBuildHelp} from './lammps-build-profile.mjs';
 import {mountWorkflow} from './lammps-workflow-view.mjs';
 import {exchanges,isDynamics,kinds} from './lammps-workflow.mjs';
@@ -14,11 +15,7 @@ import {mountInputParameterRecipe} from './input-parameter-recipe.mjs';
 
 // LAMMPS units and fix n(h): damping times are times, not step counts.
 // https://docs.lammps.org/units.html · https://docs.lammps.org/fix_nh.html
-const scales={
-    metal:{length:'Å',mass:'g/mol',time:'ps',energy:'eV',temp:'K',pressure:'bar'},
-    real:{length:'Å',mass:'g/mol',time:'fs',energy:'kcal/mol',temp:'K',pressure:'atm'},
-    lj:{length:'σ',mass:'m',time:'τ',energy:'ε',temp:'ε/kB',pressure:'ε/σ³'}
-};
+import {lammpsInputUnits as scales,unitSummary,unitGuide,withUnitEquivalent} from './lammps-input-units.mjs';
 const perUnit=['pair','pairTable','solidStyle','hybridTypes','hybridPairs','library','libraryOrder','aireboCut','qeqTolerance','qeqCutoff','epsilon','sigma','cutoff','potential','elements','masses','bond','bondK','bondR0',
     'temperature','endTemperature','pressure','dt','tdamp','pdamp','ftol',
     'ljMode','mix','epsilonByType','sigmaByType','ljCross','neighborSkin','minDmax','minDt','langevinDamp',
@@ -217,16 +214,17 @@ function editorLessons(){
 
 // Respond to language and tab changes in place. No writer ever receives DOM nodes,
 // translated labels, paths from the source, or the contents of potential files.
-export function showLammpsProject({doc,frame,api,source='',writer=lammps,selectedIndices=[]}){
+export function showLammpsProject({doc,frame,api,source='',writer=lammps,selectedIndices=[],initialInput,analysisSave}){
     const ui=researchUI(doc),{win,tr,dialog,el,btn,ref,row,input,select,field}=ui;
     const name=String(source).split(/[\\/]/).pop();
-    const initialUnits=Object.hasOwn(scales,frame.sourceUnits)?frame.sourceUnits:'metal';
+    const initialUnits=initialInput?.units??(Object.hasOwn(scales,frame.sourceUnits)?frame.sourceUnits:'metal');
     const anyVelocities=frame.atoms.some(atom=>atom.velocity!=null);
-    const defaults=writer.lammpsDefaults('minimize',initialUnits);
+    const defaults={...writer.lammpsDefaults(initialInput?.job??'minimize',initialUnits),...initialInput};
     const {panel,main,actions,signal}=dialog('sc-lammps','','');
     const form=el('section','rs-card sc-box sc-form'),preview=el('section','rs-card sc-box sc-code');
     const labels=[],controls={},fields={},unitProfiles=new Map(),pairProfiles=new Map();
-    let activePair=defaults.pair;
+    let activePair=defaults.pair,restoreUnits=null;
+    const equivalents=[];
     const pairFields=['potential','pairTable'];
     let hints,project,invalid,saving=false,timer,selectedFile='',units=initialUnits;
     const selected=Array.from(selectedIndices);
@@ -267,7 +265,10 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
         return entry(key,title,node);
     }
     function number(key,title,whole=false){
-        return entry(key,title,input('number','lg-'+key,{value:defaults[key],step:whole?1:'any'}));
+        const wrapper=entry(key,title,input('number','lg-'+key,{value:defaults[key],step:whole?1:'any'}));
+        if(/^(?:boxTarget|pressure|endPressure)[YZ]?$/.test(key)||['dt','minDt','adaptMaxDt','tdamp','pdamp','equilDamp','langevinDamp'].includes(key))
+            equivalents.push(withUnitEquivalent(wrapper,controls[key],()=>units,/^(?:boxTarget|pressure|endPressure)/.test(key)?'pressure':'time'));
+        return wrapper;
     }
     function toggle(key,title){
         return entry(key,title,input('checkbox','lg-'+key,{checked:defaults[key]}));
@@ -280,8 +281,20 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
     const job=menu('job',copy('计算任务','Calculation'),writer.lammpsJobs.map(k=>[k,jobNames[k]||k]));
     controls.job.autofocus=true;
     const unitField=menu('units',copy('单位制','Units'),[
-        ['metal','metal · eV, ps'],['real','real · kcal/mol, fs'],['lj',copy('lj · 约化','lj · reduced')]
+        ['metal','metal · ps, bar'],['real','real · fs, atm'],['lj',copy('lj · 约化','lj · reduced')]
     ],initialUnits);
+    const unitBox=marked(el('div','lammps-unit-note'),'unit-guide');
+    unitBox.setAttribute('role','status');
+    labels.push(()=>{
+        unitBox.replaceChildren(el('strong','',unitSummary(units,tr)),el('p','',unitGuide(units,tr)));
+        if(restoreUnits!==null)unitBox.append(el('p','',(restoreUnits?
+            tr('已恢复该单位制的参数。','Restored settings for this style. '):
+            tr('已载入该单位制的起始参数。','Loaded starting values for this style. '))+
+            tr('不自动换算。请核对质量、速度和势文件。','No automatic conversion. Check masses, velocities and potential files.')));
+        if(anyVelocities)unitBox.append(el('p','',
+            tr('源速度单位制','Source velocity style')+' · '+(frame.sourceUnits||tr('未知','unknown'))+
+            tr('，目标速度单位 ','. Target velocity unit ')+scales[units].velocity));
+    });
     const axes=['x','y','z'];
     const boundaries=axes.map((axis,i)=>menu(axis,axis.toUpperCase(),[
         ['p',copy('p · 周期','p · Periodic')],['f',copy('f · 固定','f · Fixed')],
@@ -370,7 +383,11 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
     const cutoff=number('cutoff',measure(copy('截断半径','Cutoff'),u=>u.length));
     const table=marked(el('textarea','sc-paste'),'pairTable');
     table.maxLength=65536;table.spellcheck=false;
-    const tableTitle=()=>val('pair')==='morse'?'I J D₀ α r₀':'I J A ρ C';
+    const tableTitle=()=>{
+        const {energy:e,length:l}=scales[units];
+        return val('pair')==='morse'?'I J D₀ α r₀ ('+e+' · 1/'+l+' · '+l+')':
+            'I J A ρ C ('+e+' · '+l+' · '+e+'·'+l+'⁶)';
+    };
     // Suggest only type pairs, never numerical coefficients. Retain all
     // typed rows for review, including any malformed rows or duplicates.
     function pairRows(hybrid){
@@ -484,7 +501,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
             ['cg',copy('cg · 共轭梯度','cg · conjugate gradient')],['sd',copy('sd · 最速下降','sd · steepest descent')],
             ['fire','FIRE'],['quickmin','quickmin']]),number('minDt',measure(copy('最小化步长','Minimizer timestep'),u=>u.time))),
         row(toggle('limitMove',copy('限制最大位移','Limit displacement')),number('minDmax',measure(()=> 'dmax',u=>u.length))),
-        row(number('etol',copy('相对能量容差','Relative energy tolerance')),number('ftol',measure(copy('力容差','Force tolerance'),u=>u.energy+'/'+u.length))),
+        row(number('etol',copy('相对能量容差','Relative energy tolerance')),number('ftol',measure(copy('力容差','Force tolerance'),u=>u.force))),
         row(number('maxiter',copy('最大迭代数','Iteration limit'),true),number('maxeval',copy('最大力计算次数','Force evaluation limit'),true)),box);
     const langevinSettings=section(
         number('langevinDamp',measure(copy('热浴阻尼时间','Bath damping time'),u=>u.time)),
@@ -661,8 +678,9 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
     const plan=marked(el('section','ig-output-summary'),'output-plan');
     const delivery=marked(el('p','rs-note'),'delivery');delivery.setAttribute('role','status');
     const save=button('save',copy('保存项目 ZIP','Save project ZIP'),send,'primary');
-    actions.prepend(save);
+    actions.prepend(inputEnergy({doc,owner:panel,getFrame:()=>frame,save:analysisSave,getUnitStyle:()=>units}),save);
     const reset=button('reset',copy('重置参数','Reset settings'),()=>{
+        restoreUnits=null;
         const start=writer.lammpsDefaults(val('job'),units);
         for(const [key,value] of Object.entries(start)){
             const node=controls[key];
@@ -690,7 +708,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
     composer=mountWorkflow({ui,units:()=>units,scales:()=>scales[units],selectedCount:selected.length,onEdit:edit,
         onReveal:()=>tabs.select(2),onPreview:previewStage});
     run.append(composer.root);
-    form.prepend(modeRow,job,wizardSlot,recipeSlot);
+    form.prepend(modeRow,unitBox,job,wizardSlot,recipeSlot);
     function switchMode(on){
         if(on===workflowMode)return;
         workflowMode=on;selectedFile='in.workbench';
@@ -818,6 +836,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
         if(val('units')===units)return;
         unitProfiles.set(units,Object.fromEntries(perUnit.map(key=>[key,val(key)])));
         units=val('units');
+        restoreUnits=unitProfiles.has(units);
         const settings=unitProfiles.get(units)||writer.lammpsDefaults(val('job'),units);
         for(const key of perUnit)controls[key].value=settings[key];
         activePair=val('pair');
@@ -1148,6 +1167,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps,selecte
         }
     }
     function edit(){
+        for(const update of equivalents)update();
         clearTimeout(timer);invalidate();layout();if(!workflowMode){wizard.refresh();recipe.refresh();}
         if(frame.atoms.length<2500)return render();
         setNote(status,tr('正在更新预览…','Updating preview…'));diagnostic.hidden=false;

@@ -1,0 +1,124 @@
+/* All preview content stays inside this dialog. The structure is optional. */
+:root body dialog.input-start {
+    --is-pad:clamp(14px,2vw,24px);
+    width:min(1030px,96vw); max-width:none; max-height:95dvh;
+    padding:0; margin:auto; color:var(--ink); background:var(--card);
+    box-sizing:border-box; border:1px solid var(--line); border-radius:16px; box-shadow:var(--rdt-float);
+    overflow:hidden; line-height:1.48; text-align:start;
+}
+
+.input-start .is-body>.is-guide {margin-top:12px}
+.input-start .lammps-unit-note,.sc-lammps .lammps-unit-note {
+    padding:8px 10px; border-radius:8px; color:var(--muted);background:var(--rdt-secondary);
+    font-size:12px;line-height:1.55;min-width:0;overflow-wrap:anywhere
+}
+.input-start .lammps-unit-note {margin-top:9px}
+.lammps-unit-note strong {font-weight:600;color:var(--ink)}
+.lammps-unit-note p {margin:3px 0 0}
+.input-start .lammps-equivalent,.sc-lammps .lammps-equivalent {
+    display:block;color:var(--rdt-teal);font-size:12px;font-weight:500;font-variant-numeric:tabular-nums;overflow-wrap:anywhere
+}
+.sc-lammps .lammps-equivalent[hidden] {display:none}
+.input-start .is-fields:has(.lammps-equivalent) {align-items:start}
+:root body dialog.input-start[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.input-start::backdrop {background:#0e20396e}
+.input-start [hidden] {display:none!important}
+.input-start :is(div,section,header,footer,h2,h3,span,small,p,strong,label,button,select,input,textarea) {
+    box-sizing:border-box; min-width:0; overflow-wrap:anywhere;
+}
+.input-start :is(h2,h3,p) {margin:0}
+.input-start h2 {font-size:20px;line-height:1.28}
+.input-start h3 {font-size:15px}
+.input-start :is(.is-heading,.is-label,.is-source,.is-files,.is-export,.is-pick,.is-mass-line),.input-header-buttons,
+.input-start>header,.input-start>footer {display:flex;gap:9px;align-items:center}
+.input-start>header,.input-start>footer {padding:12px var(--is-pad);justify-content:space-between}
+.input-start>header {border-bottom:1px solid var(--line)}
+.input-start>footer {border-top:1px solid var(--line);flex-wrap:wrap}
+.input-start>footer span {font-size:12px;color:var(--muted);margin-inline-start:auto}
+:root body .input-start button {height:auto; white-space:normal;line-height:1.36;max-width:100%}
+:root body .input-start button:focus-visible {outline:2px solid var(--green);outline-offset:2px}
+.input-start .is-body {padding:15px var(--is-pad) 18px;min-height:0;overflow:auto;overscroll-behavior:contain;background:var(--rdt-secondary)}
+.input-start .is-engines {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+:root body .input-start .is-engines button {
+    display:flex;justify-content:center;align-items:center;gap:5px 12px;text-align:center;
+    color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;
+    flex-wrap:wrap;font-size:15px;line-height:1.25;font-weight:650;padding:11px 8px
+}
+.input-start .is-engines small {font:12px/1.3 var(--rdt-mono);color:var(--muted)}
+:root body .input-start .is-engines button:is(:hover,[aria-pressed=true]) {
+    color:var(--green);border-color:var(--green);background:var(--soft)
+}
+.input-start .is-engines [aria-pressed=true] small {color:inherit}
+.input-start :is(.is-source-box,.is-settings,.is-preview) {border:1px solid var(--line);border-radius:12px;background:var(--card);padding:16px}
+.input-start .is-source-box {margin-block:12px;padding-block:12px}
+.input-start .is-source {flex-wrap:wrap;gap:10px 14px}
+.input-start .is-info {flex:1 1 230px;overflow:hidden;font-size:14px}
+.input-start .is-info strong {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.input-start :is(.is-info p,.is-sub,.is-guide,.is-status,.is-error,.is-warnings,.is-estimates) {font-size:12px;color:var(--muted)}
+.input-start .is-error {color:var(--red,#b43436);font-weight:600}
+.input-start .is-status {color:var(--rdt-teal)}
+.input-start .is-pick,.input-header-buttons {flex-wrap:wrap;gap:6px}
+:root body .input-start [data-start-input=choose] {color:var(--green);border-color:color-mix(in srgb,var(--green) 30%,var(--line));background:var(--soft)}
+.input-start .is-estimates {margin-top:12px;border-top:1px solid var(--line);padding-top:10px;color:var(--ink)}
+.input-start .is-estimates p {font:12px/1.6 var(--rdt-mono);font-variant-numeric:tabular-nums}
+.input-start .is-estimates small {font-size:12px;color:var(--muted)}
+.input-start .is-main {display:grid;gap:12px;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);align-items:start}
+.input-start .is-label {justify-content:space-between;min-height:30px}
+.input-start .is-heading span,.input-start .is-badge {color:var(--rdt-teal);font-size:12px;font-weight:600;line-height:1.5;border-radius:5px;
+    padding:3px 8px;background:color-mix(in srgb,var(--rdt-teal) 9%,var(--card))}
+.input-start .is-fields,.input-start .is-mesh {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end}
+.input-start .is-fields,.input-start .is-mass {margin-top:14px}
+.input-start .is-grid {grid-column:1/-1}
+.input-start .is-mesh {grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.input-start .rs-field {display:grid;grid-template-columns:minmax(0,1fr);gap:5px;margin:0}
+.input-start :is(.rs-field,.is-grid)>span {font-size:12px;color:var(--muted);font-weight:550}
+:root body .input-start :is(input,select) {width:100%;height:36px;padding:5px 8px;font-size:14px;font-variant-numeric:tabular-nums}
+.input-start .is-frame {grid-template-columns:auto 70px auto;align-items:center;font-size:12px;color:var(--muted)}
+.input-start .is-mass-line {align-items:end}
+.input-start .is-mass-line label,.input-start .is-files select {flex:1}
+.input-start .is-preview {display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
+.input-start p:empty,.input-start .is-warnings:empty {display:none}
+:root body .input-start .is-text {
+    border:1px solid var(--line);padding:12px;border-radius:8px;resize:vertical;background:var(--rdt-secondary);
+    width:100%;height:clamp(165px,28dvh,375px);max-width:100%;min-height:125px;font:13px/1.55 var(--rdt-mono);
+    white-space:pre;overflow:auto;overflow-wrap:normal;color:var(--ink);tab-size:4
+}
+.input-start .is-export {flex-wrap:wrap}
+.input-start .is-export button {flex:1 1 auto}
+.input-start .is-warnings summary {cursor:pointer;color:var(--green);font-weight:600}
+.input-header-buttons {justify-content:end}
+:root body .input-header-buttons button {white-space:normal;min-width:0}
+:root body .local-intro [data-local-direct^=localGenerate] {
+    color:var(--green);background:var(--soft);font-weight:650;padding-inline:10px;justify-content:center
+}
+@media(min-width:821px) and (min-height:780px) {
+    :root body .input-start .is-text {height:clamp(288px,37dvh,440px)}
+}
+@media(max-width:820px) {
+    .input-start .is-engines small {flex-basis:100%;font-size:11px}
+    .input-start>footer span {display:none}
+    .input-start .is-main {grid-template-columns:repeat(2,minmax(0,1fr))}
+    .input-start :is(.is-source-box,.is-settings,.is-preview) {padding:12px}
+    .input-start .is-fields {gap:9px}
+}
+@media(max-width:700px) {
+    :root body dialog.input-start {max-height:97dvh;border-radius:12px;--is-pad:11px}
+    .input-start .is-main {grid-template-columns:minmax(0,1fr)}
+    .input-start>header,.input-start>footer {padding-block:8px}
+    .input-start .is-body {padding-block:10px}
+    .input-start .is-source {gap:8px}
+    .input-start .is-engines {gap:5px}
+    :root body .input-start .is-engines button {padding:7px 2px;font-size:13px}
+    .input-start .is-engines small {font-size:10px;letter-spacing:-.25px}
+    .input-start>footer {gap:5px}
+    :root body .input-start>footer button {flex:auto;font-size:12px;padding:6px}
+    .cp2k-builder-header:has(.input-header-buttons) {flex-wrap:wrap;gap:5px; padding:9px}
+}
+@media(max-height:490px) {
+    .input-start>header,.input-start>footer {padding-block:5px}
+    .input-start .is-engines small {display:none}
+    .input-start .is-body {padding-block:8px}
+}
+@media(max-width:345px) {
+    .input-start .is-fields {grid-template-columns:minmax(0,1fr)}
+}

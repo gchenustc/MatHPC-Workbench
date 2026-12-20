@@ -791,7 +791,9 @@ if (!app.requestSingleInstanceLock()) {
         const extension=path.extname(name).toLowerCase(), analysis=extension==='.dat' || extension==='.svg' || extension==='.cube';
         const settingsFile = name.endsWith('-energy-settings.json');
         const allowReplace = !settingsFile && payload.allowReplace===true && sameStructureFormat(name,name);
+        const calculationInput=/^(?:INCAR|KPOINTS|POTCAR\.spec|CHECKLIST\.txt|in\.workbench|structure\.data|.+\.inp)$/i.test(name);
         const title = settingsFile ? saveText('保存计算器参数','Save calculator settings') :
+            calculationInput && !allowReplace ? saveText('保存计算输入（不覆盖已有文件）','Save calculation input (no overwrite)') :
             analysis ? label('保存分析结果') : allowReplace ? saveText('保存当前帧','Save current frame') : label('另存结构（不覆盖已有文件）');
         return saveGeneratedFile(owner,name,text,title,
             analysis || settingsFile ? [{name:extension.slice(1).toUpperCase(),extensions:[extension.slice(1)]}] : [],allowReplace);

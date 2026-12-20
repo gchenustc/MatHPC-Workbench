@@ -179,7 +179,7 @@
         const desc=ready ? '浏览远程文件、跟踪作业，或在本机查看计算结果。' : '在本机查看结构与轨迹、分析计算结果，或通过 SSH 连接计算集群。';
         const local='<button type="button" id="firstLocal">'+glyph('local')+'打开本地工作区</button>';
         const create='<button type="button" id="homeNewStructure">'+glyph('cube')+'新建结构</button>';
-        const inputs='<button type="button" id="homeCalculationInputs" data-start="inputs-hub" title="从结构生成 CP2K、VASP 或 LAMMPS 输入，固定快照后比较 A → B 及差异行上下文。LAMMPS 支持组合模拟和冲突修正。CP2K 输入实验室支持错误修复预览、SCF 试算、联合收敛、自由能分析和势函数验证。">'+glyph('fileCode')+'计算输入</button>';
+        const inputs='<button type="button" id="homeCalculationInputs" data-start="inputs-hub" title="直接生成 CP2K、VASP 或 LAMMPS 控制文件。添加结构后可试算能量与力、生成配套文件或比较快照。">'+glyph('fileCode')+'计算输入</button>';
         const remote=ready ? '<button type="button" id="resumeFiles">'+glyph('files')+'打开远程文件</button>' :
             '<button type="button" id="first">'+glyph('server')+'添加服务器</button>';
         return '<header class="rdt-home-title"><h1>概览</h1><div class="rdt-home-actions">'+

@@ -12,9 +12,10 @@ const feature=(id,target,zh,en,stepZh,stepEn,aliases='',guide=null)=>Object.free
 });
 const capabilityRows=inputCapabilities.map(item=>Object.freeze({
     ...feature(item.id,item.entryId?'structure':'inputsHub',...item.title,
-        '也可从「功能 → 对应引擎输入」开始。'+item.steps[0],
-        'You can also start from Features → the relevant engine input. '+item.steps[1],
-        item.terms,before(...item.requirements)),capability:item
+        (item.entryId?'在计算输入中添加结构，打开完整生成器。':'在本地选择生成器并添加结构。')+item.steps[0],
+        (item.entryId?'Add a structure in Calculation input, then open the full generator. ':'Choose a generator in Local and add a structure. ')+item.steps[1],
+        item.terms,before(...item.requirements)),capability:item,
+    ...(item.entryId?{inputEngine:item.entryId.split('-')[0]}:{})
 }));
 const group=(id,icon,zh,en,items)=>Object.freeze({id,icon,title:pair(zh,en),items:Object.freeze(items)});
 
@@ -62,25 +63,26 @@ const calculationInput=(
     id,zh,en,shortZh,shortEn,stepZh,stepEn,aliases,readyZh,readyEn
 )=>Object.freeze({
     ...feature(id,'structure',zh,en,
-        '打开或新建结构 → 导出 → 计算输入：'+stepZh+' '+engineAdditions[id][0]+' '+wb09Inputs[id][0]+' '+snapshotInfo[0],
-        'Open or create a structure → Export → Calculation input: '+stepEn+' '+engineAdditions[id][1]+' '+wb09Inputs[id][1]+' '+snapshotInfo[1],
-        '计算输入 输入生成 教学 参数 预览快照 输入快照 快照对比 逐行差异 逐文件比较 基准 对照 A/B 差异筛选 查找 行 文件 差异行上下文 核对原文 比较 A → B calculation input generator lessons preview snapshot pin compare diff filter find baseline changed-line context original line number '+aliases+' '+engineAdditions[id][2]+' '+wb09Inputs[id][2],
+        '本地 → 计算输入与算例 → '+id.split('-')[0].toUpperCase()+'。先设参数并导出控制文件，或添加结构后用内置通用势核对能量与力。也可从结构工作台的「导出 → 计算输入」打开完整生成器。'+stepZh+' '+engineAdditions[id][0]+' '+wb09Inputs[id][0]+' '+snapshotInfo[0],
+        'Local → Calculation inputs & cases → '+id.split('-')[0].toUpperCase()+'. Set parameters and export control files or add a structure to check energy and forces with the built-in potentials. In the structure workbench, use Export → Calculation input for the full generator. '+stepEn+' '+engineAdditions[id][1]+' '+wb09Inputs[id][1]+' '+snapshotInfo[1],
+        '计算输入 输入生成 无结构 先设参数 控制文件 通用势 结构预检 energy forces controls without structure 教学 参数 预览快照 输入快照 快照对比 逐行差异 逐文件比较 基准 对照 A/B 差异筛选 查找 行 文件 差异行上下文 核对原文 比较 A → B calculation input generator lessons preview snapshot pin compare diff filter find baseline changed-line context original line number '+aliases+' '+engineAdditions[id][2]+' '+wb09Inputs[id][2],
         before(readyZh,readyEn)),
+    inputEngine:id.split('-')[0],
     pickerHint:pair(shortZh,shortEn)
 });
 export const calculationInputFeatures=Object.freeze([
     calculationInput('cp2k-input','生成与比较 CP2K 输入','Build and compare CP2K inputs',
-        '选择结构或轨迹 · MGRID、SCF、恒温链、轨道/ELF CUBE','Choose a structure or trajectory · MGRID, SCF, thermostat chain, orbital/ELF CUBEs',
+        '先导出 INP · 结构稍后添加 · MGRID、SCF','Export INP first · Optional structure · MGRID, SCF',
         '以 9.1 为参考，设置基组、赝势、多层网格和 QS 精度。核对 OT 或对角化混合、外层 SCF 和 NVT 恒温链，查看教学与 INP。打开「输入实验室」追踪原文、预检、试算或设计收敛与动力学对照。',
         'For 9.1, set basis sets, potentials, grid levels and QS accuracy. Review OT or diagonalization mixing, outer SCF, the NVT thermostat chain, lessons and INP. Open Input lab for source tracing, preflight, trials and convergence or dynamics studies.',
         '输入实验室 input lab INP KIND ADMM cutoff PBE0 HSE06 截断能 9.1 MGRID NGRIDS PROGRESSION_FACTOR 多重网格 网格层数 进比 multigrid grid levels progression '+
         'QS EPS_DEFAULT EPS_PGF_ORB EPS_GVG_RSPACE 积分筛选 精度 integral screening OT MINIMIZER LINESEARCH CG DIIS 最小化 线搜索 line search '+
         'PRECONDITIONER ENERGY_GAP 预条件器 能隙 preconditioner energy gap OUTER_SCF EPS_SCF MAX_SCF 外层自洽 双层收敛 outer SCF '+
         'DIAGONALIZATION MIXING PULAY_MIXING NPULAY PULAY_ALPHA PULAY_BETA BROYDEN_MIXING NBROYDEN 对角化 混合 NVT NOSE Nosé Hoover MTS TIMECON 恒温链 chain thermostat',
-        '先打开结构。匹配基组与赝势，按体系检查网格收敛；OT 和对角化的设置不同。',
-        'Start with a structure. Match basis sets and potentials and converge the grid. OT and diagonalization use different settings.'),
+        '无结构时，运行前需补 subsystem.inc。匹配基组与赝势，按体系检查网格收敛；OT 和对角化的设置不同。',
+        'With no structure, supply subsystem.inc before running. Match basis sets and potentials and converge the grid. OT and diagonalization use different settings.'),
     calculationInput('vasp-input','生成 VASP 输入','Generate VASP inputs',
-        '选择结构或轨迹 · DFT+U、偶极修正、光谱、PARCHG、DFPT','Choose a structure or trajectory · DFT+U, dipole correction, optics, PARCHG, DFPT',
+        '先导出 INCAR 和 KPOINTS · 结构稍后添加 · DFT+U','Export INCAR and KPOINTS first · Optional structure · DFT+U',
         '默认目标 5.4.4。配置 DFT+U、薄层偶极修正、电子续算或光学输出，核对 INCAR、KPOINTS、POSCAR、POTCAR.spec 和教学。ZIP 不含真实 POTCAR。',
         'Default target: 5.4.4. Configure DFT+U, slab dipole correction, restart or optics. Review INCAR, KPOINTS, POSCAR, POTCAR.spec and lessons. The ZIP excludes licensed POTCAR data.',
         '5.4.4 INCAR KPOINTS POSCAR POTCAR.spec 自洽 优化 弛豫 k点 密度 gamma SCF DOS NVT NVE '+
@@ -88,21 +90,22 @@ export const calculationInputFeatures=Object.freeze([
         'LDIPOL IDIPOL DIPOL 真空层 偶极修正 薄层 slab dipole correction LOCPOT LVTOT LVHAR 总势 静电势 total electrostatic potential '+
         'LAECHG AECCAR Bader 全电子密度 all electron density ELF LELF ELFCAR NPAR 电子局域函数 electron localization '+
         'LOPTICS NEDOS CSHIFT NBANDS 光学 光谱 独立粒子 optical spectrum optics ISTART ICHARG WAVECAR CHGCAR 电子续算 restart',
-        '先打开或新建含晶胞的结构。核对元素顺序、周期或真空，并从自己的授权势库补齐 POTCAR。',
-        'Start with a structure and cell. Verify species order and periodicity or vacuum spacing, and supply POTCAR from your licensed library.'),
+        '无结构时，运行前需补 POSCAR。核对元素顺序、周期或真空，并从自己的授权势库补齐 POTCAR。',
+        'With no structure, supply POSCAR before running. Verify species order and periodicity or vacuum spacing, and supply POTCAR from your licensed library.'),
     calculationInput('lammps-input','生成 LAMMPS 输入','Generate LAMMPS input',
-        '选择结构或轨迹 · 单项计算或组合模拟 · LJ、PPPM、RDF/MSD/VACF 采样','Choose a structure or trajectory · Single job or Workflow · LJ, PPPM, RDF/MSD/VACF sampling',
+        '先导出 LJ 脚本 · 结构稍后添加 · 单位提示与组合模拟','Export an LJ script first · Optional structure · Unit hints and workflows',
         '选择单项计算，或用「组合模拟」从 15 套预设起步。可编排 1–12 段，调整顺序、复制、预览修正并撤销。采样和驱动冲突时，可按建议拆出独立 NVE 段。支持退火、控温控压、扩散、单轴与循环加载、剪切、SLLOD、冷热源、热流与压力自相关、反向输运。可选固定层、分组恒力与弹簧、电场、反射墙、压头、SHAKE、去动量、MC 类型交换、分层统计、局域结构和分块均值。可选 Morse、Buckingham、EAM、MEAM、Tersoff、SW、AIREBO、ReaxFF、DeepMD 或多体势与 LJ 混合。粘贴 lmp -help 检查编译能力。逐文件预览脚本、结构 data、清单和段间续算入口，在本机导出 ZIP 或复用阶段配方。',
         'Use Single job or start a Workflow from 15 presets. Arrange 1–12 stages, duplicate, review corrections and undo. Where appropriate, move conflicting samples into a separate NVE stage. Combine annealing, temperature and pressure control, diffusion, axial or cyclic loading, shear, SLLOD, reservoirs, heat flux and pressure autocorrelations, and reverse transport. Add clamps, group forces, springs, electric fields, walls, indentation, SHAKE, momentum removal, MC swaps, profiles, local structure and block means. Choose Morse, Buckingham, EAM, MEAM, Tersoff, SW, AIREBO, ReaxFF, DeepMD or a many-body/LJ hybrid. Paste lmp -help to check the build. Preview scripts, structure data, checklist and stage resumes. Export a local ZIP or reuse a recipe.',
         '组合模拟 多阶段 多模块 流程 预设 配方 纠错 修复 冲突 检查 冲突修正 拆分 独立采样 NVE 分组 固定层 拉伸 循环 应力应变 剪切 压入 退火 热导率 黏度 粘度 反向输运 混合势 电场 压头 重启点 分块均值 配位数 中心对称 '+
         'workflow multi-stage recipe conflict corrections repair anneal hybrid EAM MEAM Morse Buckingham Tersoff Stillinger Weber AIREBO ReaxFF QEq DeepMD plugin lmp -help restart checkpoint '+
         'SLLOD shear deformation tension cyclic thermal/conductivity viscosity RNEMD reverse transport Green Kubo atom/swap MC indent spring addforce wall/reflect efield shake centro/atom coord/atom NPH nve/limit '+
         'in.lammps in.workbench structure.data read_data read_restart pair_style 势函数 分子动力学 force field package '+
+        '单位制 量纲 约化单位 压力 时间步 单位换算 单位提示 通用势试算 metal real lj bar atm GPa eV kcal/mol Å/ps Å/fs units reduced pressure timestep '+
         '22Jul2025 LJ Lennard Jones epsilon sigma pair_modify mix 类型混合 混合规则 mixing rules PPPM KSPACE kspace_style lj/cut/coul/long 长程库仑 电荷 long range Coulomb charge '+
         'neighbor neigh_modify skin every delay 邻居表 重建 邻居列表 rebuild min_style min_modify dmax 限步 最小化 弛豫 minimization '+
         'NVE fix Langevin 热浴 thermostat NPT 压力坡道 各向异性 pressure ramp anisotropic compute RDF 径向分布函数 采样 radial distribution sampling ave/time rdf.dat',
-        '先打开含晶胞的结构，核对长度单位、原子类型与边界。核实目标程序的样式、单位和势参数，自备适配的势文件或模型。生成器不启动计算。',
-        'Start with a structure and cell. Verify length units, atom types and boundaries. Check target styles, units and parameters. Supply any required potential files or models. This does not run LAMMPS.')
+        '无结构时，运行前需补 structure.data。metal 使用 ps 和 bar，real 使用 fs 和 atm。压力栏显示 GPa 参考值，切换单位制不自动换算。核对类型、边界与势参数，自备所需势文件。生成器不启动计算。',
+        'With no structure, supply structure.data before running. Use ps and bar for metal, fs and atm for real. Pressure fields show a GPa equivalent. Switching does not convert values. Check types, boundaries and parameters. Supply any required potential files. This does not run LAMMPS.')
 ]);
 
 export const featureGroups=Object.freeze([
@@ -133,9 +136,9 @@ export const featureGroups=Object.freeze([
         feature('results-tools','resultsHub','计算结果','Calculation results',
             '本地 → 计算结果 → 打开输出。打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。也可汇总多个算例，或从振动频率计算 VASP 热修正。',
             'Local → Calculation results → Open output. Open VASP, CP2K or LAMMPS outputs to review results and locate source lines. Also compare cases or calculate VASP thermal corrections from frequencies.','结果工具 打开输出 results tools output'),
-        feature('inputs-tools','inputsHub','输入与配套文件','Inputs and supporting files',
-            '本地 → 输入与配套文件。生成 CP2K、VASP 或 LAMMPS 输入，按需比较 A → B 快照和差异上下文；也可编辑 CP2K 输入、查看算例目录或验收交接 ZIP。',
-            'Local → Inputs and supporting files. Generate CP2K, VASP or LAMMPS inputs and compare A → B snapshots or changed-line context. Edit CP2K inputs, browse a case folder or verify a handoff ZIP.','输入工具 编辑 输入文件 input tools'),
+        feature('inputs-tools','inputsHub','计算输入与算例','Calculation inputs & cases',
+            '本地 → 计算输入与算例。生成 CP2K、VASP 或 LAMMPS 输入，按需比较 A → B 快照和差异上下文；也可编辑 CP2K 输入、查看算例目录或验收交接 ZIP。',
+            'Local → Calculation inputs & cases. Generate CP2K, VASP or LAMMPS inputs and compare A → B snapshots or changed-line context. Edit CP2K inputs, browse a case folder or verify a handoff ZIP.','输入工具 输入与配套文件 编辑 输入文件 input tools inputs and supporting files'),
         feature('plots-tools','plotsHub','科研绘图','Plot studio',
             '本地 → 科研绘图。导入数据表、打开图包或绘制自定义反应自由能图。',
             'Local → Plot studio. Import a table, reopen a plot package or draw a custom reaction free-energy diagram.','绘图工具 导入数据表 打开图包 plot tools'),
@@ -215,8 +218,8 @@ export const featureGroups=Object.freeze([
             '显示 → 原子 → 显示原子序号：选「总序号」或「元素内序号」，后者可指定编号元素。每幅最多显示 300 个序号，不改原子 ID。「手动着色」为选中原子指定颜色；「真空压缩」只改变视图和静态出图；在「样式预设」保存或应用基础或体系样式。',
             'Display → Atom → Atom numbers: choose Overall index or Index within element. For the latter, pick an element to label. Up to 300 labels appear without changing atom IDs. Use Manual colors for selected atoms. Vacuum compression affects only the view and static images. Save or apply base and system styles under Style presets.','样式预设 style presets LAMMPS 渲染 键外观 颜色 手动着色 真空压缩 真空层 成键截断 约束圈 阴影 单胞 boundaries lighting manual colors vacuum compression slab bond cutoffs 原子序号 总序号 元素内序号 原子编号 按元素 标签 atom indices atom numbers atom numbering global index overall index index within element element labels'),
         feature('energy-calculator','structure','能量与力计算器','Energy & force calculator',
-            '分析 → 结构 → 能量与力计算器。核对元素和周期方向，使用内置势计算单点能、原子力或扫描体积，比较内压与静态焓。',
-            'Analysis → Structure → Energy & force calculator. Check elements and periodic axes. Run a single point or scan volumes to compare pressure and static enthalpy.',
+            '分析 → 结构 → 能量与力计算器。也可在计算输入中添加结构后点「通用势试算」。核对元素和周期方向，使用内置势计算单点能、原子力或扫描体积，比较内压与静态焓。',
+            'Analysis → Structure → Energy & force calculator. Or add a structure in Calculation input and choose Check potential. Check elements and periodic axes. Run a single point or scan volumes to compare pressure and static enthalpy.',
             '离线 单点 高压 焓 体积 应力 通用势 小模型 能量和力 NEP89 MatterSim calculator pressure stress potential enthalpy volume scan offline'),
         feature('recovery','structure','编辑恢复与结构差异','Recover edits and compare changes',
             '用 Ctrl+K 查找「会话与编辑恢复」，选择恢复点。导出前打开「结构差异报告」核对原子、约束与晶胞。',
@@ -436,11 +439,11 @@ export const featureGroups=Object.freeze([
             '作业 → 详情 → 计算进度：比较调度剩余时限和日志估时；有可靠证据时显示超时风险和检查点候选。',
             'Jobs → Details → Calculation progress: compare scheduler time left with the log estimate. Review overrun risk and checkpoint candidates.','Slurm PBS walltime ETA checkpoint 超时 时限'),
         feature('handoff-audit','handoffAudit','验收交接 ZIP','Check handoff ZIP',
-            '本地 → 输入与配套文件 → 验收交接 ZIP。在本机核对清单、文件大小及校验值。',
-            'Local → Inputs and supporting files → Check handoff ZIP. Verify the manifest, file sizes and checksums locally.','audit verify SHA-256 校验 交接包'),
+            '本地 → 计算输入与算例 → 验收交接 ZIP。在本机核对清单、文件大小及校验值。',
+            'Local → Calculation inputs & cases → Check handoff ZIP. Verify the manifest, file sizes and checksums locally.','audit verify SHA-256 校验 交接包'),
         feature('artifact-handoff','artifactHandoff','算例产物交接','Calculation file handoff',
-            '本地 → 输入与配套文件 → 算例产物交接。核对 CONTCAR → 静态 POSCAR 或 SCF CHGCAR → DOS 的元素顺序、大小和 SHA-256，确认后另存本机 ZIP。不改原件、不提交。',
-            'Local → Inputs and supporting files → Calculation file handoff. Check species order, size and SHA-256 for CONTCAR → static POSCAR or SCF CHGCAR → DOS. Confirm to save a local ZIP without editing originals or submitting jobs.','VASP 工作流 交接 CONTCAR POSCAR CHGCAR DOS',
+            '本地 → 计算输入与算例 → 算例产物交接。核对 CONTCAR → 静态 POSCAR 或 SCF CHGCAR → DOS 的元素顺序、大小和 SHA-256，确认后另存本机 ZIP。不改原件、不提交。',
+            'Local → Calculation inputs & cases → Calculation file handoff. Check species order, size and SHA-256 for CONTCAR → static POSCAR or SCF CHGCAR → DOS. Confirm to save a local ZIP without editing originals or submitting jobs.','VASP 工作流 交接 CONTCAR POSCAR CHGCAR DOS',
             before('SCF → DOS 要提供目标 POSCAR；弛豫 → 静态时可选优化前 POSCAR 对照元素顺序。',
                 'For SCF → DOS, provide the target POSCAR. For relaxation → static, the original POSCAR is an optional species reference.')),
         feature('workflow','jobs','计算流程与依赖作业','Calculation workflows',
@@ -516,6 +519,7 @@ const destinations={
     neb:        ['local','neb','打开 NEB 工具','Open NEB builder'],
     thermal:    ['local','thermal','打开热修正','Open thermal corrections'],
     stitch:     ['local','stitch','打开轨迹拼接','Open trajectory stitcher'],
+    inputGenerator:['local','inputGenerator','打开生成器','Open generator'],
     structure:  ['local','localFiles','选择结构文件','Choose structure','选结构','Structure'],
     trajectory: ['local','localFiles','选择结构或轨迹','Choose structure or trajectory','选文件','File'],
     file:       ['local','localFiles','选择本地文件','Choose files','选文件','File'],
@@ -613,10 +617,15 @@ export function featureContext(win=globalThis){
     };
 }
 export function featureAccess(row,context={},entryAvailable=true){
-    const route=Object.hasOwn(routeKinds,row.target)?routeKinds[row.target]:'page';
+    const route=row.inputEngine?'page':Object.hasOwn(routeKinds,row.target)?routeKinds[row.target]:'page';
     const picker=['structure','file','folder'].includes(route);
     let ready=true, condition=['打开对应页面或工具。','Opens the corresponding page or tool.'];
-    if(picker){
+    if(row.inputEngine){
+        ready=entryAvailable;
+        condition=row.capability?['先打开生成器。添加结构后进入完整生成器设置此项。','Open the generator first. Add a structure to access this option in the full generator.']:
+            ['可直接设置参数和导出控制文件。生成结构文件或用通用势试算时再选结构。',
+            'Set parameters and export controls immediately. Add a structure for geometry files or a potential calculation.'];
+    }else if(picker){
         ready=context.nativePicker===true && entryAvailable;
         if(!ready)condition=['当前不能选择本地文件或目录。请在桌面程序中继续；可先查看用法。',
             'Local file and folder pickers are unavailable here. Continue in the desktop app; the instructions are still available.'];
@@ -637,8 +646,8 @@ export function featureAccess(row,context={},entryAvailable=true){
         condition=context.nativeCod ? ['查询 COD 需联网；打开入口本身不发送查询。','COD lookup needs internet access. Opening the entry does not send a query.'] :
             ['COD 查询需有数据库访问能力的桌面程序。','COD lookup requires a desktop build with database access.'];
     }else if(row.capability && row.target==='inputsHub'){
-        condition=['先打开本地输入工具；再按说明选择结构和生成器，不自动选择结构或改设置。',
-            'Open Local input tools first. Then choose a structure and a generator. No structure is selected and no settings are changed automatically.'];
+        condition=['先打开本地输入工具；再按说明选择生成器并添加结构，不自动选择结构或改设置。',
+            'Open Local input tools first. Then choose a generator and add a structure. No structure is selected and no settings are changed automatically.'];
     }else if(row.target==='thermal'){
         condition=['直接打开热修正工具；随后选择 OUTCAR 或粘贴振动波数。','Opens thermal corrections directly. Then choose an OUTCAR or paste vibrational wavenumbers.'];
     }else if(row.target==='reaction'){
@@ -666,7 +675,7 @@ export function requestFeatureWorkspaceView(view){
     return true;
 }
 function resolve(row,options,en,context){
-    const [page,action,zhButton,enButton,zhTag,enTag]=destinations[row.target];
+    const [page,action,zhButton,enButton,zhTag,enTag]=destinations[row.inputEngine?'inputGenerator':row.target];
     const capable=action && Object.hasOwn(options.actions || {},action) && typeof options.actions[action]==='function';
     const access=featureAccess(row,context,capable);
     const useAction=capable && (!access.picker || access.ready) && (row.target!=='cod' || context.nativeCod);
@@ -675,7 +684,7 @@ function resolve(row,options,en,context){
     const tag=fallback ? en?'Via page':'从页面进入' : en?enTag || 'Direct':zhTag || '直接打开';
     const label=fallback ? en?enFallback:zhFallback : en?enButton:zhButton;
     let note='';
-    if(useAction && (row.target==='structure' || row.target==='trajectory')){
+    if(useAction && !row.inputEngine && (row.target==='structure' || row.target==='trajectory')){
         note=en ? 'Choose one matching file to reveal the tool. If you choose several, open the intended structure from the list.' : '选一个匹配的文件即可定位工具。若选择多个，请从列表打开目标结构。';
     }else if(action==='localFiles'){
         note=en ? 'In Local, choose files, then click a file name in the list to open it.' : '在「本地」选好文件后，点击列表中的文件名打开。';
@@ -683,7 +692,7 @@ function resolve(row,options,en,context){
         note=en ? 'In Local, choose the case folder first.' : '先在「本地」点击「选择算例目录」。';
     }
     return {...access,tag,label,note,id:useAction ? action : page,
-        run:useAction ? ()=>action==='localFiles' || action==='localFolder' ? options.actions[action](row) : options.actions[action]() :
+        run:useAction ? ()=>['localFiles','localFolder','inputGenerator'].includes(action) ? options.actions[action](row) : options.actions[action]() :
             typeof options.navigate==='function' ? ()=>options.navigate(page) : null};
 }
 

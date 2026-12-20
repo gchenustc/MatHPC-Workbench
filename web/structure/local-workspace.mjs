@@ -215,7 +215,9 @@ export function mountLocalWorkspace(container,api) {
             const disabled=needsPicker && !pick;
             const info=disabled?'选择本地文件或目录需要桌面程序。':hint;
             if(direct) {
-                const shortcut=button(label,run,'small',icon);
+                const generator=id.startsWith('localGenerate');
+                const shortcut=button(generator ? id.slice('localGenerate'.length).toUpperCase() : label,run,'small',generator ? null : icon);
+                if(generator)shortcut.setAttribute('aria-label',label);
                 shortcut.dataset.localDirect=id;shortcut.title=info;shortcut.disabled=disabled;
                 row.append(shortcut);
             }
@@ -273,20 +275,19 @@ export function mountLocalWorkspace(container,api) {
             tool('localMultiwfn',api.multiwfnExamples,'Multiwfn 示例','pulse','离线查看电荷、键级、拓扑和弱相互作用示例。')
         ],'打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。');
     const inputMenu=[
-        ['Cp2k','生成 CP2K 输入','先选结构或轨迹，在「导出 → 计算输入」设置网格、SCF、恒温链或轨道/ELF CUBE。打开「输入实验室」核验输入、设计多参数对照并分析轨迹。'],
-        ['Vasp','生成 VASP 输入','先选结构或轨迹，在「导出 → 计算输入」设置 DFT+U、偶极修正、PARCHG 或介电 DFPT。'],
-        ['Lammps','生成 LAMMPS 输入','在「导出 → 计算输入」设置 LJ、PPPM 或采样 RDF、MSD、VACF，也可编排多阶段组合模拟并检查冲突。']
-    ].map(([engine,label,hint])=>picker('localGenerate'+engine,'files',
-        calculationInputFeatures.find(row=>row.id===engine.toLowerCase()+'-input'),label,'fileCode',hint));
-    task('inputs','folderOpen','input','输入与配套文件','CP2K · VASP · LAMMPS',
-        '生成输入并比较快照，编辑 CP2K 输入或核对配套文件。',[
+        ['Cp2k','生成 CP2K 输入','先设网格和 SCF，导出引用 subsystem.inc 的 INP。添加结构后可进入完整生成器和输入实验室。'],
+        ['Vasp','生成 VASP 输入','先导出 INCAR 和手动网格 KPOINTS。添加结构后可设置 DFT+U、核对 POSCAR 和 POTCAR.spec。'],
+        ['Lammps','生成 LAMMPS 输入','按 metal 或 real 核对时间和压力单位，导出读取 structure.data 的 LJ 脚本。添加结构后可生成 data、设置 PPPM 或编排组合模拟。']
+    ].map(([engine,label,hint])=>tool('localGenerate'+engine,()=>api.openInputs(engine.toLowerCase()),label,'fileCode',hint));
+    task('inputs','fileCode','input','计算输入与算例','INP · INCAR · KPOINTS · in.workbench',
+        '先设参数并导出控制文件。随时添加结构，试算能量与力或打开完整生成器。',[
+            ...inputMenu,
             picker('localEditInput','files','project','编辑 CP2K 输入','fileAdd','选择 CP2K 输入文件，核对参数和关联文件后另存。在「输入实验室」追踪变量、对照版本、预览修复或隔离试算。'),
             picker('localOpenCase','folder',null,'打开算例目录','folderOpen','在同一个工作区中读取所选目录及其配套文件。')
         ],[
-            ...inputMenu,
             tool('localArtifactHandoff',api.artifactHandoff,'算例产物交接','folderOpen','核对来源与结构，将选定的产物另存为 ZIP。'),
             tool('localHandoffAudit',()=>showHandoffAudit(document),'验收交接 ZIP','shield','在本机核对交接包中的文件和校验值。')
-        ],'从结构生成 CP2K、VASP 或 LAMMPS 输入，固定快照后比较 A → B 及差异行上下文。LAMMPS 支持组合模拟和冲突修正。CP2K 输入实验室支持错误修复预览、SCF 试算、联合收敛、自由能分析和势函数验证。');
+        ],'直接打开 CP2K、VASP 或 LAMMPS 生成器。添加结构后可比较快照。也可编辑 CP2K 输入和核对算例。');
     if(api.saveChart)task('plots','chart','plot','科研绘图','DAT · CSV · TSV · .mathpc.zip',
         '打开数值表绘制曲线，或重新编辑已保存的图包。',[
             picker('localImportTable','files','table','导入数据表','chart','读取 DAT、CSV、TSV 或 TXT 数值表并选择绘图列。'),

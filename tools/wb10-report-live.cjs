@@ -60,6 +60,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
                 const row='[data-feature='+engine+'-input]',launch='[data-work-panel=calculation] button[data-engine='+engine+']';
                 await click('#sidebar [data-nav=features]');await set('#featureSearch',engine);
                 await tap(row+' summary');await tap(row+' button.primary');
+                await tap('.input-start[open] [data-start-input=workbench]');
                 await visible(launch);
                 assert.equal(await cdp.eval('!!'+node(dialog)),false,'Catalog can select a local source but must not launch automatically');
                 await tap(launch);await visible(dialog);
@@ -127,6 +128,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
             await click('#sidebar [data-nav=features]');await set('#featureSearch','CP2K');
             await tap('[data-feature=cp2k-input] summary');
             await tap('[data-feature=cp2k-input] button.primary');
+            await tap('.input-start[open] [data-start-input=workbench]');
             await tap('[data-work-panel=calculation] button[data-engine=cp2k]');
             const dialog=defs.cp2k.dialog,wizard=dialog+' [data-input-task-wizard=cp2k]',
                 trigger=wizard+' [data-task-wizard-action=open]',select=wizard+' [data-task-wizard-field=system]';

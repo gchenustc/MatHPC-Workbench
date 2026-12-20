@@ -70,6 +70,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
       await set('#featureSearch','CP2K');
       await mouse(row+' summary');
       await mouse(row+' button.primary');
+      await mouse('.input-start[open] [data-start-input=workbench]');
       await visible(launch);
       await mouse(launch);await visible(preview);
       const initial=await text();
@@ -162,7 +163,9 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
       await fs.writeFile(path.join(demo,file),input,{flag:'wx'});
       await localTaskSelection([file]);
       await click('#sidebar [data-nav=features]');await set('#featureSearch','CP2K');
-      await mouse(row+' summary');await mouse(row+' button.primary');await mouse(launch);
+      await mouse(row+' summary');await mouse(row+' button.primary');
+      await mouse('.input-start[open] [data-start-input=workbench]');
+      await mouse(launch);
       const wizard=dialog+' [data-input-task-wizard=cp2k]';
       await mouse(wizard+' [data-task-wizard-action=open]');
       const pick=wizard+' [data-task-wizard-field=system]';

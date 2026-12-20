@@ -173,8 +173,11 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
     const launcher='[data-work-panel=calculation] button[data-engine=vasp]';
     async function confirmTarget(label){
         await visible(action);
-        assert.equal(await cdp.eval(node(action)+'.dataset.target'),'localFiles',label+' retains actual target');
-        const before=await mark();await realClick(action);await visible(launcher);
+        assert.equal(await cdp.eval(node(action)+'.dataset.target'),'inputGenerator',label+' opens the input workspace');
+        const before=await mark();await realClick(action);
+        await visible('.input-start[open] [data-start-input=vasp][aria-pressed=true]');
+        assert.equal((await mark()).picks,before.picks);
+        await realClick('.input-start [data-start-input=workbench]');await visible(launcher);
         assert.equal((await mark()).picks,before.picks+1,label+' opens selector only on explicit confirmation');
         assert.equal(await cdp.eval('!!document.querySelector("dialog.sc-vasp[open]")'),false);
         await realClick('[data-action=close-workbench]');await visible('#localFiles');

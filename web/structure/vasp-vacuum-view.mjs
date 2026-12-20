@@ -17,7 +17,8 @@ export function mountVacuumView({el,button,field,select,doc,initialPath,load,app
     const width=Object.assign(el('input'),{type:'number',min:.5,max:20,step:.5,value:'2'});
     const target=select([],'');
     const status=el('p','vout-caption'), range=el('p','vout-caption');
-    const image=el('img','electronic-preview');image.alt='LOCPOT 平面平均势与真空平台';
+    const image=el('img','electronic-preview');image.draggable=false;
+    image.alt='LOCPOT 平面平均势与真空平台';
     const chart=el('div','electronic-vacuum-chart');
     const ns='http://www.w3.org/2000/svg', overlay=doc.createElementNS(ns,'svg'), brush=doc.createElementNS(ns,'rect');
     overlay.setAttribute('viewBox','0 0 '+previewSize.width+' '+previewSize.height);

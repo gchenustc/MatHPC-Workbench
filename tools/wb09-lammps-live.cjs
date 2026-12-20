@@ -55,6 +55,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
             await click('#sidebar [data-nav=features]');
             await set('#featureSearch','LAMMPS');
             await tap(feature+' summary');await tap(feature+' button.primary');
+            await tap('.input-start[open] [data-start-input=workbench]');
             await visible(launch);
             assert.equal(await cdp.eval('!!'+node(dialog)),false);
             await tap(launch);await visible(dialog);

@@ -43,7 +43,7 @@ function boundaryImages(frame) {
     return images;
 }
 
-export function openNewStructure({doc=document,save,open,browseCod=false}={}) {
+export function openNewStructure({doc=document,save,open,browseCod=false,useForInput=false}={}) {
     const win=doc.defaultView, english=(win.rdtLocale?.language || doc.documentElement.lang || '').startsWith('en');
     const tr=(zh,en)=>english ? en : zh;
     const el=(tag,cls='',text)=>{
@@ -129,7 +129,7 @@ export function openNewStructure({doc=document,save,open,browseCod=false}={}) {
     locate.hidden=true;
     const cif=button(tr('另存 CIF','Save CIF'),'cif',()=>output('cif'));
     const poscar=button(tr('另存 POSCAR','Save POSCAR'),'poscar',()=>output('poscar'));
-    const launch=button(tr('在工作台打开','Open in workbench'),'open',()=>output('poscar',true),'primary');
+    const launch=button(useForInput ? tr('用于计算输入','Use for input') : tr('在工作台打开','Open in workbench'),'open',()=>output('poscar',true),'primary');
     launch.hidden=!open;
     footer.append(message,locate,cif,poscar,launch);
     panel.append(el('style','',styles),header,wrap('ns-columns',edit,scene),footer);
@@ -354,6 +354,7 @@ export function openNewStructure({doc=document,save,open,browseCod=false}={}) {
             status.textContent=notes.join(' ');
             message.textContent=current.partial?
                 (save?tr('部分或混合占位：仅可另存 CIF。','Partial or mixed occupancy: save CIF only.'):tr('当前仅可预览。','Preview only.')):
+                useForInput?tr('将满占位结构带回计算输入，原文件保持不变。','Use a fully occupied structure in calculation input. Source files stay unchanged.'):
                 open?tr('满占位：工作台打开的是未保存的编辑副本。','Fully occupied: the workbench opens an unsaved editable copy.'):
                 save?tr('满占位：可另存 CIF 或 POSCAR。','Fully occupied: save CIF or POSCAR.'):tr('当前仅可预览。','Preview only.');
         } catch (err) {
@@ -379,7 +380,7 @@ export function openNewStructure({doc=document,save,open,browseCod=false}={}) {
                 const response=await open({name,text,format,source:origin,frame:structuredClone(model.frame)});
                 if (!disposed && current===model) {
                     if(response!==false&&!response?.cancelled)close();
-                    else message.textContent=tr('未打开工作台，草稿已保留，可重试或另存。','Workbench not opened. Your draft is still here; retry or save it.');
+                    else message.textContent=useForInput?tr('未采用结构，草稿已保留。','Structure not applied. Your draft was kept.'):tr('未打开工作台，草稿已保留，可重试或另存。','Workbench not opened. Your draft is still here; retry or save it.');
                 }
             } else {
                 const response=await save(name,new TextEncoder().encode(savedText));

@@ -1,3 +1,4 @@
+import {inputEnergy} from './input-energy.mjs';
 import {mountOperationPreflight} from './operation-preflight.mjs';
 import {appendCp2kLdosSelection,cp2kLdosOverlap} from './cp2k-ldos-evidence.mjs';
 import {actionIcon} from './analysis-ui.mjs';
@@ -65,10 +66,10 @@ const help={
   restartVelocities:'从 MD 重启文件读取已保存的速度。一般与步数选项一起用于续跑。'
 };
 
-export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,settings,save,saveArchive,preflight,next,labTool,
+export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,settings,save,saveArchive,preflight,next,labTool,initialInput,analysisSave,localOnly=false,
   openAdvanced,loadNebEndpoint,readRestart,openTemplate,onCampaign,getSelectedAtomIndices}) {
   const doc=parent.ownerDocument, win=doc.defaultView;
-  const opts=defaultCp2kOptions(frame,sourceName,settings), selectionFrame=frame;
+  const opts={...defaultCp2kOptions(frame,sourceName,settings),...initialInput}, selectionFrame=frame;
   opts.restartMode='manual';
   if (next) {
     opts.run=next.run;
@@ -101,7 +102,9 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
   const close=button('关闭',()=>dialog.close());
   const header=create('header','cp2k-builder-header');
   const title=create('div'),versionLabel=create('p','','Quickstep · CP2K 9.1');title.append(heading,versionLabel);
-  header.append(title,close);
+  const headerButtons=create('div','input-header-buttons');
+  headerButtons.append(inputEnergy({doc,owner:dialog,getFrame:()=>frame,save:analysisSave}),close);
+  header.append(title,headerButtons);
   const body=create('div','cp2k-builder-body'), config=create('div','cp2k-builder-config'),
     forms=create('div','cp2k-builder-forms'), side=create('aside','cp2k-builder-side');
   const helpPanel=create('p','cp2k-builder-help',help.run);helpPanel.setAttribute('role','status');
@@ -170,7 +173,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     }
   });
   if (openAdvanced) foot.lastElementChild.append(advanced);
-  foot.lastElementChild.append(copy,...(preflight?.offline ? [] : [remote]),local);
+  foot.lastElementChild.append(copy,...(localOnly || preflight?.offline ? [] : [remote]),local);
 
   const tr=(zh,en)=>(win.rdtLocale?.language || doc.documentElement.lang || '').startsWith('en') ? en : zh;
   const controller=new win.AbortController();

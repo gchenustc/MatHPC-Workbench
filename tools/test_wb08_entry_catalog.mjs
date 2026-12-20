@@ -25,6 +25,11 @@ test('every card has one real route, separate requirements and a bilingual index
         assert.ok(featureRouteChoices.some(([id])=>id===via.route && id!=='all'),row.id);
         assert.ok(via.condition.every(x=>x.trim()),row.id);
         assert.ok(searchFeatures(row.title[1]).some(g=>g.items.includes(row)),row.id);
+        if(row.inputEngine) {
+            assert.equal(via.picker,false);
+            assert.equal(limited.ready,true);
+            assert.match(limited.condition[1],row.capability?/full generator/i:/export controls/i);
+        }
         if(via.picker){
             assert.ok(via.ready && !limited.ready,row.id);
             assert.match(limited.condition[1],/desktop app/i,row.id);
@@ -32,7 +37,7 @@ test('every card has one real route, separate requirements and a bilingual index
         if(row.target==='trajectory'||row.target==='structure')assert.ok(catalogPanel(featureEntryId(row)),row.id);
     }
     for(const [id,kind] of [['thermal','analysis'],['reaction-free-energy','analysis'],['vasp-output','folder'],
-        ['cp2k-input','structure'],['density','file'],['sync','remote'],['about','page']])
+        ['symmetry','structure'],['cp2k-input','page'],['vasp-input','page'],['lammps-input','page'],['density','file'],['sync','remote'],['about','page']])
         assert.equal(featureAccess(find(id),ready).route,kind);
     assert.equal(featureAccess(find('remote'),{...ready,remoteSelected:false}).ready,false);
     assert.equal(featureAccess(find('queue'),{...ready,remoteSelected:false}).ready,true);

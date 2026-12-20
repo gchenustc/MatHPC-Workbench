@@ -44,6 +44,9 @@ module.exports=async function wb07({cdp,f,wait,nav,assert,click,clickText}){
         await visible('#homeCalculationInputs');await settle();
         assert.match(await cdp.eval(node('#homeCalculationInputs')+'.title'),snap);
         await activate('#homeCalculationInputs');
+        await visible('dialog.input-start[open] [data-start-input=cp2k][aria-pressed=true]');
+        await key('Escape',27);await wait('generator closed','!document.querySelector(".input-start[open]")');
+        await click('#sidebar [data-nav=local]');await activate('#localInputsTools');
         await visible('#localInputsHub[open]');await settle();
         assert.match(await cdp.eval(node('#localInputsTools')+'.title'),snap);
         for(const [engine,,,hint] of routes){
@@ -54,7 +57,7 @@ module.exports=async function wb07({cdp,f,wait,nav,assert,click,clickText}){
             },selector);
             assert.equal(title,detail);
             assert.ok(title.includes(hint),title);
-            assert.match(title,en?/Export.*Calculation input/:/导出.*计算输入/);
+            assert.match(title,en?/export.*add a structure/i:/导出.*添加结构/);
         }
         await key('Escape',27);await wait('hub closed','!document.querySelector("#localInputsHub[open]")');
         for(const [engine,zh,english,hint] of routes){
@@ -68,7 +71,7 @@ module.exports=async function wb07({cdp,f,wait,nav,assert,click,clickText}){
             await cdp.eval('document.activeElement.blur()');
             await key('k',75,2);
             await visible('.rdt-quick[open] input');
-            await cdp.send('Input.insertText',{text:term});
+            await cdp.send('Input.insertText',{text:engine.toUpperCase()+' '+term});
             const current='#quickOptions .rdt-quick-item[aria-selected=true]';
             await visible(current);
             const [label,description]=await exec(s=>{
@@ -77,7 +80,7 @@ module.exports=async function wb07({cdp,f,wait,nav,assert,click,clickText}){
             },current);
             assert.ok(label.includes(engine.toUpperCase()),label);
             assert.ok(description.includes(hint),description);
-            assert.match(description,en?/structure or trajectory/i:/结构或轨迹/);
+            assert.match(description,en?/optional structure/i:/结构稍后添加/);
             await key('Escape',27);
             await wait('palette closed','!document.querySelector(".rdt-quick[open]")');
         }

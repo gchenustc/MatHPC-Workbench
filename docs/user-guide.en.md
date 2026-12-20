@@ -8,9 +8,9 @@ Use the language button at the top of Overview or go to **Settings → Appearanc
 
 <a name="workbench-256"></a>
 
-## Finding your way around 2.9.0
+## Finding your way around 2.10.0
 
-This guide covers **MatHPC Workbench 2.9.0**. See [Local workspace](#offline) for the four tool categories and eight shortcuts, or [Installation and updates](#upgrade) for downloads and checksums.
+This guide covers **MatHPC Workbench 2.10.0**. See [Local workspace](#offline) for the four tool categories and eleven shortcuts, or [Installation and updates](#upgrade) for downloads and checksums.
 
 | Task | Start here |
 | --- | --- |
@@ -21,7 +21,7 @@ This guide covers **MatHPC Workbench 2.9.0**. See [Local workspace](#offline) fo
 | Investigate an unexpected result or color | [Undo and selection](#edit) · [Vacuum reference](#vacuum) · [Reference checks and limitations](#checks-256) |
 | Prepare a calculation or verify a run | [Calculation input and output checks](#calculation-input-and-output-checks) for LAMMPS, VASP and CP2K. |
 
-![First launch with New structure, four local categories and server setup](images/231-welcome-en.png)
+![First launch with Local workspace, New structure, Calculation input and server setup](images/231-welcome-en.png)
 
 <a name="workspace-navigation-281"></a>
 <a name="workspace-navigation-282"></a>
@@ -30,7 +30,7 @@ This guide covers **MatHPC Workbench 2.9.0**. See [Local workspace](#offline) fo
 
 In **Overview → Workbench tools**, choose a tab: **Structures & trajectories**, **Calculation inputs**, **Calculation results**, **Plotting**, **Jobs & remote**, or **Help & checks**. On a narrow first-launch window, scroll below the welcome area. The active tab has a visible marker, and you can use the arrow keys within the tab strip. **Find and manage features** keeps favorites, comparisons and saved filter views together.
 
-Choose **All features** to open the full catalog of 184 entries before filtering. In **Features**, pick a category, then a subgroup; under **Calculation inputs** you can group entries by task or by engine. These filters do not remove or duplicate tools. The normal **Calculation inputs** shortcut still opens the common input workflow; **Advanced input workflows** opens the separate [30-tool reference](#input-tools-280). The reference covers three shared tools and 27 engine options; it is not a count of the whole catalog. **Local** and `Ctrl+K` remain available. Browsing categories does not read files, connect to a server or submit jobs.
+Choose **All features** to open the full catalog of 184 entries before filtering. In **Features**, pick a category, then a subgroup; under **Calculation inputs** you can group entries by task or by engine. These filters do not remove or duplicate tools. Pick an engine to [start with control files](#control-first). **Advanced input workflows** opens the separate [30-tool reference](#input-tools-280). The reference covers three shared tools and 27 engine options; it is not a count of the whole catalog. **Local** and `Ctrl+K` remain available. Browsing categories does not read files, connect to a server or submit jobs.
 
 <a name="calculation-input-and-output-checks"></a>
 
@@ -38,12 +38,30 @@ Choose **All features** to open the full catalog of 184 entries before filtering
 
 Use the builders on a local working copy. Read the results back from the actual run files. A generated input, a plan for output and a completed simulation are three different things.
 
+<a name="control-first"></a>
+
+#### Write controls before choosing a structure
+
+Choose CP2K, VASP or LAMMPS in **Overview → Calculation input** or **Local → Calculation inputs & cases**. You can also search **Features** or `Ctrl+K` for an entry such as **Generate LAMMPS input**. Pick a task and enter parameters. Use the file tabs to preview, copy, save an individual file or **Export ZIP**. The **Controls only** badge means you still need to supply the following files in the run directory.
+
+| Engine | Available now | Supply or check before running |
+|---|---|---|
+| CP2K | `input.inp` with `@INCLUDE "subsystem.inc"` | Put a complete `&SUBSYS` in `subsystem.inc`, including `&CELL`, `&COORD` and `&KIND`. Check periodicity and the paths to basis and potential files. |
+| VASP | `INCAR` and a manual mesh in `KPOINTS` | Supply `POSCAR` and assemble `POTCAR` in species order from licensed local files. Check any charge or wavefunction dependencies and review the mesh against the actual cell. |
+| LAMMPS | `in.workbench` reads `structure.data` with `read_data` | Use a periodic 3D box and `atom_style atomic`. Include masses for all types, omit bonds and force-field coefficients, and include initial velocities for dynamics. Check whether the example LJ parameters shared by all pairs fit the system. |
+
+**Check LAMMPS units.** Enter `10000` for the target pressure in NPT. In `metal` that means 10,000 bar (1 GPa). In `real` it means 10,000 atm (1.01325 GPa). For a 1 fs time step, enter `0.001` in `metal` or `1` in `real`. The third value after `iso` is the pressure damping time. Switching styles recalls the settings for that style in this window. The equivalents are for reference only. Check velocities and potential parameters in the selected units. The full generator also offers reduced `lj` units, which need physical scales for conversion.
+
+![Checking pressure, time and the script in LAMMPS real units](images/input-demo-en.png)
+
+**Attach a structure and check it.** Select **Choose structure or trajectory** or **Create structure**. Verify the selected frame, atom order and periodic axes. Use the [Energy & force calculator](#energy-290) here or after **Open full generator** to compare independent NEP89 and MatterSim 1M predictions on that frame. Only geometry and the selected boundaries go into this check. Solver parameters and control files stay unchanged. Review the full preview and required files before exporting. If a replacement fails to load, change or remove it before exporting again. For files over 32 MiB or trajectories requiring type or unit mapping, save your controls first and open the file separately in Structure Workbench.
+
 <a name="calculation-input-builders"></a>
 
 #### Build from the current structure or trajectory frame
 
 1. Choose **New structure** in **Overview**, or **Local → Structures and trajectories → Open structure**. For an existing trajectory, move to the frame you want. Verify the source frame, atom count, species order, cell and periodic axes before opening a builder.
-2. In the workbench choose **Export → Calculation input**, then the engine. **Export → Current frame** also has generator shortcuts. Existing CP2K inputs can still be opened with **Local → Inputs and supporting files → Edit CP2K input**. Search in **Features** or with `Ctrl+K` if you need the entry path. Search and opening a lesson do not edit parameters or run a calculation.
+2. In the workbench choose **Export → Calculation input**, then the engine. **Export → Current frame** also has generator shortcuts. Existing CP2K inputs can still be opened with **Local → Calculation inputs & cases → Edit CP2K input**. Search in **Features** or with `Ctrl+K` if you need the entry path. Search and opening a lesson do not edit parameters or run a calculation.
 3. Choose the task, check settings and read the tooltips on underlined titles. Hover or focus a title to see applicable versions, dependencies or a parameter explanation when available. Use **Parameter guide** or **Parameter lessons** for the engine-specific guidance. Enter the actual target version and build information where supported. A release number alone does not prove that a compile-time capability is present.
 4. Preview the actual files. Separate **files to export**, **expected runtime outputs** and **files to supply or verify**. Save the ZIP locally and open the contents to check paths and settings. This does not save unsaved structure edits, upload files or submit jobs. CP2K's separate **Export to server…** command writes to the selected server; check the destination before using it.
 
@@ -222,7 +240,7 @@ Start tasks 1–5 in the structure workbench. Tasks 2 and 3 require local export
 | 7. [Track a solvent shell](#events) | In an original trajectory, open **Analysis → Trajectory → Solvent-shell exchange and residence**. Specify the center, neighbors, entry and exit radii, clock and minimum dwell. Choose **Analyze solvent shell**, then review or export DAT per segment. |
 | 8. [Keep cases and results across servers](#cases) | Create a project under **Overview → Research cases → Project library**. Filter and check rows in remote **Case summary**, select a metric and open **Project library** to review and freeze it. Later, use **Reread and compare** to check for changes. |
 | 9. [Identify duplicate inputs before submission](#batch) | Review **VASP duplicate check** in a batch or [dependency workflow](#workflow-jobs) submission preview. To include a prior case, enter its absolute folder on the same server and choose **Compare read-only**. |
-| 10. [Check a handoff](#handoff-240) and [verify the running version](#desktop) | Use **Local → Inputs and supporting files → Check handoff ZIP** to review an original bundle. Ask the sender about missing, changed or unverified files. In **Settings → About**, check the local running version to compare desktop, page, backend and standard shortcut evidence. |
+| 10. [Check a handoff](#handoff-240) and [verify the running version](#desktop) | Use **Local → Calculation inputs & cases → Check handoff ZIP** to review an original bundle. Ask the sender about missing, changed or unverified files. In **Settings → About**, check the local running version to compare desktop, page, backend and standard shortcut evidence. |
 
 <a name="energy-290"></a>
 
@@ -251,13 +269,32 @@ Open a structure or pause on a trajectory frame. Choose **Analysis → Structure
 
 In the example, start with the 100 GPa preset, choose both models and select 80% volume. MatterSim predicts about 37.58 GPa there. The two pressures differ by about 1.99 GPa. Look for neighboring samples that straddle the imposed pressure, then refine around the lowest sampled enthalpy. If it occurs at the edge, check the structure and range before expanding the scan.
 
-**Check unusual intervals.** If internal pressure rises as volume increases, choose **Inspect intervals** to see both endpoints and the pressure change. With both models active, choose **Locate peak pressure gap** to revisit the sample with the largest absolute pressure difference. The scan DAT marks each interval with `pressure_rise` and records the peak gap. NEP89 can underestimate pressure under strong compression. Add samples and compare with a reference calculation before drawing conclusions about stability or phase changes.
+**Check unusual intervals.** If internal pressure rises as volume increases, choose **Inspect intervals** to see both endpoints and the pressure change. With both models active, choose **Locate peak pressure gap** to revisit the sample with the largest absolute pressure difference. The scan DAT marks each interval with `pressure_rise` and records the peak gap. NEP89 can overestimate or underestimate pressure under strong compression. Add samples and compare with a reference calculation before drawing conclusions about stability or phase changes.
 
 ![Pressure as a function of sampled volume for the same silicon cell](images/v290-energy-pressure-en.png)
 
 **Scope.** The calculator accepts 89 elements from H to Bi and Ac to Pu. Expand **Model parameters & elements** for the list. NEP89 is a compact neuroevolution potential. MatterSim 1M supports exploratory bulk and high-pressure calculations. A model can accept every element in a structure and still perform poorly on its bonding, charge state, magnetic order or pressure range. These models use geometry and species. They cannot distinguish electronic states of the same geometry. Check representative points against appropriate reference calculations, particularly for very close contacts, unusual chemistry or phase comparisons. Agreement of two predictions alone cannot establish accuracy.
 
 A calculation allows up to 10,000 atoms and 90,000 site evaluations across points and models. Dense periodic neighborhoods can hit a smaller memory limit. Reduce the model count, cell size in atoms or point count as appropriate. Custom scans allow 3–31 points between 10% and 300% of the original volume. The external-pressure field accepts −1000 to 1000 GPa. These input limits do not certify a range of accuracy. See the [model sources and licenses](../THIRD_PARTY_NOTICES.md).
+
+<a name="potential-checks"></a>
+
+### Universal potential benchmarks and model choice
+
+**Start with MatterSim 1M for high-pressure screening and recheck selected points.** Its pressure and force errors were smaller than those of NEP89 in both sets below. Both models overestimated pressure at all 16 points in the first set. Two similar curves can share a systematic error.
+
+The reference was a static VASP PAW-PBE calculation at 600 eV cutoff with no applied stress. Each comparison used the same cell, coordinates and atom order. The first set covered several periodic geometries and compression levels with reference pressures of about 30–155 GPa. The second covered six substitution variants at target external pressures of 30, 100 and 150 GPa. A separate potential, Orb-v3 MPA, relaxed those structures before both bundled models and VASP evaluated the same snapshots.
+
+| Test set | Bundled model | Mean absolute pressure error (GPa) | Force component RMSE (eV/Å) |
+|---|---|---:|---:|
+| High pressure, 16 points | MatterSim 1M | 19.33 | 0.74 |
+| High pressure, 16 points | NEP89 | 110.05 | 2.11 |
+| Substitutions, 18 points | MatterSim 1M | 9.43 | 0.80 |
+| Substitutions, 18 points | NEP89 | 66.11 | 1.93 |
+
+Each geometry carries equal weight. Compression is positive. Force RMSE takes the square root of the average of the per-geometry mean squared errors over all Cartesian force components. In the first set, 15 energy differences relative to the respective starting geometries were available at fixed composition. Their mean absolute errors were 50.8 meV/atom for MatterSim 1M and 593.4 meV/atom for NEP89. Of 19 universal potentials tested on the first set, Tuga-FF MatPES-3D had the smallest pressure and force errors (2.55 GPa and 0.33 eV/Å), while Tuga-FF MP had the smallest relative energy error (13.2 meV/atom). Both were external benchmarks. The calculator includes the two models listed in the table.
+
+**How to check a new scan.** Between 30 and 150 GPa in the substitution set, mean absolute pressure error rose from 2.73 to 15.82 GPa for MatterSim 1M and from 32.73 to 99.47 GPa for NEP89. The sets sample different geometries, so smaller errors in one set do not establish that substitution improves accuracy. Recheck both ends of the scan, the region near the enthalpy minimum and the point of largest pressure disagreement. Compare pressure, the atom with the largest force and the enthalpy ordering at fixed composition. Repeat after changing composition. These averages describe the samples tested. They provide no upper bound or universal correction. The 500 GPa preset lies outside the range evaluated here. Band gaps, densities of states and magnetic moments require separate electronic structure calculations.
 
 <a name="cp2k-lab-290"></a>
 
@@ -312,21 +349,21 @@ For diffusion, verify units, time origins and the treatment of center-of-mass mo
 
 ## Installation and updates
 
-**Using the 2.6.2 portable ZIP?** [Migrate to 2.9.0 in a new folder](#portable-262-to-290). Do not use **Download and install** for this upgrade. If you installed with Setup, use the installer instead.
+**Using the 2.6.2 portable ZIP?** [Migrate to 2.10.0 in a new folder](#portable-262-to-2100). Do not use **Download and install** for this upgrade. If you installed with Setup, use the installer instead.
 
 [Ten workflows](#workflows-250) · [Check for updates in the app](#updates-240) · [What changed](../CHANGELOG.md#290--2026-12-20)
 
-Download the Windows package and matching `.sha256` file from the [2.9.0 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.9.0). A source archive is not an installer.
+Download the Windows package and matching `.sha256` file from the [2.10.0 release](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.10.0). A source archive is not an installer.
 
 | Choose | Requirements | Start and remove |
 | --- | --- | --- |
-| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.9.0/MatHPC-Workbench-2.9.0-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.9.0/MatHPC-Workbench-2.9.0-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
-| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.9.0/MatHPC-Workbench-2.9.0-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.9.0/MatHPC-Workbench-2.9.0-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
+| [Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.10.0/MatHPC-Workbench-2.10.0-Windows-x64-Setup.exe) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.10.0/MatHPC-Workbench-2.10.0-Windows-x64-Setup.exe.sha256) | An ordinary Windows account. Includes a private Java 21 runtime. | Start menu → MatHPC Workbench. Remove it in Windows **Settings → Apps**. |
+| [Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.10.0/MatHPC-Workbench-2.10.0-Windows-x64.zip) · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.10.0/MatHPC-Workbench-2.10.0-Windows-x64.zip.sha256) | A writable folder and Java 11 or later on this PC. | Extract the complete ZIP. Run `MatHPC-Workbench.exe`. Keep the folder while it contains settings you need. |
 
-**Verify the download.** Keep the original names and place the package and its `.sha256` file together. Open PowerShell in that folder. For the portable ZIP, replace the filename on line 1 with `MatHPC-Workbench-2.9.0-Windows-x64.zip`. Keep the two spaces between `$hash` and `$file`. Continue only if the result is `True` with no errors. This checks the filename and SHA-256, not the publisher’s identity. The installer has no Authenticode signature.
+**Verify the download.** Keep the original names and place the package and its `.sha256` file together. Open PowerShell in that folder. For the portable ZIP, replace the filename on line 1 with `MatHPC-Workbench-2.10.0-Windows-x64.zip`. Keep the two spaces between `$hash` and `$file`. Continue only if the result is `True` with no errors. This checks the filename and SHA-256, not the publisher’s identity. The installer has no Authenticode signature.
 
 ```powershell
-$file = 'MatHPC-Workbench-2.9.0-Windows-x64-Setup.exe'
+$file = 'MatHPC-Workbench-2.10.0-Windows-x64-Setup.exe'
 $check = Get-Content -LiteralPath "$file.sha256" -Raw -ErrorAction Stop
 $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash
 $check.TrimEnd() -eq "$hash  $file"
@@ -335,24 +372,25 @@ $check.TrimEnd() -eq "$hash  $file"
 <a name="portable-262-to-281"></a>
 <a name="portable-262-to-282"></a>
 <a name="portable-262-to-290"></a>
+<a name="portable-262-to-2100"></a>
 
-### Move from portable 2.6.2 to portable 2.9.0
+### Move from portable 2.6.2 to portable 2.10.0
 
 The 2.6.2 portable updater is not compatible with the newer ZIP layout. Its allowlist rejects a required entry, such as `resources/app/electron/generated-archive.js`, even when the SHA-256 matches. Do not change the updater or ZIP. Use Setup instead if you installed through Setup.
 
-1. **Verify the ZIP.** Download the official 2.9.0 Windows x64 ZIP and its matching `.zip.sha256` from the table above. Keep their original names. Run the check above with the ZIP filename. Continue only if it returns `True`.
+1. **Verify the ZIP.** Download the official 2.10.0 Windows x64 ZIP and its matching `.zip.sha256` from the table above. Keep their original names. Run the check above with the ZIP filename. Continue only if it returns `True`.
 2. **Quit and back up.** Save work, finish transfers and close detached windows and terminals. Choose **Quit MatHPC Workbench** from the tray. Closing the window may only hide it. Wait until the app and its Java backend have stopped. Keep the entire 2.6.2 folder intact. Make a separate private backup of your own verified regular files in the old `resources/app/runtime/data`. Skip missing files and stop at links:
    - `hpc-db.json`, `known_hosts`, `profiles.json`, `settings.json`, `history.json`.
    - These files may contain credentials. Keep them private.
 3. **Extract separately.** With Java 11 or later available, extract the entire ZIP to a new, empty, writable local folder outside the old one. Do not launch either copy yet. Do not unpack over the old folder or replace individual program files.
 4. **Copy only your data.** Copy, do not move, the files verified in step 2 from the backup to the new `resources/app/runtime/data`. Stop if the destination is not empty, you encounter a link or you are unsure what a file contains. Verify that each SHA-256 matches the backup before launching. Do not copy the root `data` folder, program files or Windows profile. External files stay in place. You may need to sign in again or restore desktop preferences separately.
-5. **Check the new copy.** Launch `MatHPC-Workbench.exe` from the new folder, not an old shortcut. In **Settings → About → Check local runtime**, confirm that the desktop, page and backend report 2.9.0. Compare the release package marker with the commit tagged `v2.9.0` and look for a familiar entry such as a saved template. If anything differs, stop and verify which copy you started.
-6. **To go back**, save any new work separately. Fully quit 2.9.0, wait for its backend to stop, then run the original 2.6.2 executable and check the version and data. Do not copy newer data back over the old files.
+5. **Check the new copy.** Launch `MatHPC-Workbench.exe` from the new folder, not an old shortcut. In **Settings → About → Check local runtime**, confirm that the desktop, page and backend report 2.10.0. Compare the release package marker with the commit tagged `v2.10.0` and look for a familiar entry such as a saved template. If anything differs, stop and verify which copy you started.
+6. **To go back**, save any new work separately. Fully quit 2.10.0, wait for its backend to stop, then run the original 2.6.2 executable and check the version and data. Do not copy newer data back over the old files.
 
 <a name="portable-262-to-270"></a>
 <a name="portable-262-to-280"></a>
 
-For an older target, see the English guides for [2.8.0](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.8.0/docs/user-guide.en.md#portable-262-to-280) or [2.7.0](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.7.0/docs/user-guide.en.md#portable-262-to-270). For 2.9.0 use the procedure immediately above.
+For an older target, see the English guides for [2.9.0](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.9.0/docs/user-guide.en.md#portable-262-to-290), [2.8.0](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.8.0/docs/user-guide.en.md#portable-262-to-280) or [2.7.0](https://github.com/gchenustc/MatHPC-Workbench/blob/v2.7.0/docs/user-guide.en.md#portable-262-to-270). For 2.10.0 use the procedure immediately above.
 
 ### First installation with Setup
 
@@ -369,7 +407,7 @@ For an older target, see the English guides for [2.8.0](https://github.com/gchen
 
 ### Updating from 2.4.0 in the app
 
-For **portable 2.6.2 → 2.9.0**, use the [manual ZIP procedure](#portable-262-to-290) instead of step 3.
+For **portable 2.6.2 → 2.10.0**, use the [manual ZIP procedure](#portable-262-to-2100) instead of step 3.
 
 1. Open **Settings → About → Software updates**. Check the installed version and select **Check for updates**. Optional startup checks look for stable GitHub releases at most once a day. Checking does not download or install a package.
 2. Starting with 2.5.2, the app displays **Release notes** when a newer version is found. **View release** only opens the official release page. If notes are missing or you see only a version number, see [Local updates and release notes](local-update-notes.md#english).
@@ -380,7 +418,7 @@ For **portable 2.6.2 → 2.9.0**, use the [manual ZIP procedure](#portable-262-t
 **Manual upgrades from older builds, switching editions and removal**
 
 1. Save edits, finish transfers, then fully quit from the system tray. Closing a window can leave the process running. For an installed copy, run the new installer and keep the registered location. If a file is in use, close the program and retry.
-2. For portable copies, use separate folders. See [portable 2.6.2 → 2.9.0](#portable-262-to-290) for the data to check and how to go back. Keep personal files out of shared folders and ZIPs.
+2. For portable copies, use separate folders. See [portable 2.6.2 → 2.10.0](#portable-262-to-2100) for the data to check and how to go back. Keep personal files out of shared folders and ZIPs.
 3. The two editions keep separate runtime folders by default. Installing the EXE will not import existing servers from a ZIP. Uninstallation leaves connection data on disk. Reinstall in the same location to reuse retained data. Review what is there before deleting anything. Removing the app has no effect on remote jobs or files.
 4. After updating, allow old indexes to rebuild. Review LAMMPS column mappings and trajectory associations if prompted. Refresh files that were edited without changing size or modification time.
 
@@ -434,7 +472,7 @@ For **portable 2.6.2 → 2.9.0**, use the [manual ZIP procedure](#portable-262-t
 
 ### 1.1 Overview and shortcuts
 
-1. On first launch, use **Quick start** to open any of the four local tool categories. **All features** opens the searchable catalog. **Manage servers** leads to settings. Drag the sample crystal to rotate it. Double-click to reset. You can also Tab to the model and use the arrow keys and Home. The demo does not read your structure files.
+1. On first launch, choose **Open local workspace** in Overview to see the four tool categories. For direct access, choose **New structure**, **Calculation input** or **Add server**. Select **All features** to search the catalog. Drag the sample crystal to rotate it. Double-click to reset. You can also Tab to the model and use the arrow keys and Home. The demo does not read your structure files.
 2. Each collapsed group previews up to two entries. Cards on the same row line up, and long names and paths fit on one line. Hover to read the full text.
 3. Select **Expand** to show more entries and see favorite-folder notes, status, and log shortcuts. Scroll inside the card when the list is long.
 4. Select an entry to reopen it.
@@ -699,16 +737,16 @@ While a cancellation request is pending, the active row shows **Canceling…**. 
 
 See [calculation input and output checks](#calculation-input-and-output-checks) for the three engine workflows.
 
-**Choose an action.** Each card in **Local** has two shortcuts. Select the heading or arrow for the full tool list. Hover over a shortcut for a description. On first launch, **Quick start** in Overview opens the same four categories.
+**Choose an action.** The four cards in **Local** offer eleven shortcuts. Select the heading or arrow for the full tool list. Hover over a shortcut for a description. Select **Open local workspace** in Overview to reach the same four categories.
 
 | Card | Shortcuts | Also available from the heading |
 |---|---|---|
 | Structures and trajectories | [New structure](#new-structure), Open structure | [Stitch trajectories](#handoff-240), [VASP initial NEB path](#vasp-prep) |
 | Calculation results | Open output, [Case summary](#case-summary) | [VASP thermal corrections](#vasp-prep) |
-| Inputs and supporting files | Edit CP2K input, Open case folder | [Calculation file handoff, Check handoff ZIP](#handoff-240) |
+| Calculation inputs & cases | [Generate CP2K, VASP or LAMMPS input](#control-first), Edit CP2K input, Open case folder | [Calculation file handoff, Check handoff ZIP](#handoff-240) |
 | Plot studio | Import data table, Open plot package | [Custom reaction free-energy diagram](#surface-energy-240) |
 
-![Four cards and eight shortcuts in Local](images/239-local-start-en.png)
+![Four cards and eleven shortcuts in Local](images/239-local-start-en.png)
 
 **Create a cell or view a trajectory.** Select **New structure** in Overview or Local to enter a unit cell. Select **Open structure** and choose a single XDATCAR to inspect its frames. To join LAMMPS dumps, select **Structures and trajectories → Stitch trajectories** and review each seam before saving a copy.
 
@@ -718,9 +756,9 @@ See [calculation input and output checks](#calculation-input-and-output-checks) 
 
 ![Output, comparisons and thermal corrections under Calculation results](images/v262-results-tools-en.png)
 
-**Edit an input or verify a handoff.** Select **Edit CP2K input** and choose one `silicon.inp` to open the editor. For separate coordinates, restarts or included files, use **Open case folder** first, then choose the editor beside the input. To verify an archive, select **Inputs and supporting files → Check handoff ZIP** and choose the original bundle.
+**Edit an input or verify a handoff.** Select **Edit CP2K input** and choose one `silicon.inp` to open the editor. For separate coordinates, restarts or included files, use **Open case folder** first, then choose the editor beside the input. To verify an archive, select **Calculation inputs & cases → Check handoff ZIP** and choose the original bundle.
 
-![Editing, folders and handoff tools under Inputs and supporting files](images/v262-inputs-tools-en.png)
+![Editing, folders and handoff tools under Calculation inputs & cases](images/v262-inputs-tools-en.png)
 
 **Plot data or reopen a figure.** Select **Import data table** and choose a DAT, CSV, TSV or TXT file. Put X in the first column followed by Y columns, with an optional header row. Use **Open plot package** with a workbench `.mathpc.zip` to restore curves and styling. Use the handoff tools for handoff archives.
 
@@ -2498,7 +2536,7 @@ Selecting the current category again does not close expanded tool details. Switc
 2. If the button opens a picker or a parent page, follow the prerequisites to select a structure, case folder or job. Clear the category or press Esc in the search field to reset an empty search.
 3. In the structure workbench, hover over a heading or field label for help. Move away to dismiss it, or focus with Tab and dismiss with Esc. Warnings that affect the result, input errors and current status stay visible.
 
-**Find a local category.** Under **Essentials**, choose **Structures and trajectories**, **Calculation results**, **Inputs and supporting files** or **Plot studio**. The category opens in Local. Choose a command there, or press Esc to return to your file list.
+**Find a local category.** Under **Essentials**, choose **Structures and trajectories**, **Calculation results**, **Calculation inputs & cases** or **Plot studio**. The category opens in Local. Choose a command there, or press Esc to return to your file list.
 
 ![Features with all four Local categories in Essentials](images/v262-features-en.png)
 
@@ -2603,7 +2641,7 @@ Experimental input without a header, or with a 2θ header that omits the unit, i
 
 - **Trajectory:** In **Local → Structures and trajectories → Stitch trajectories**, add 2–16 UTF-8 LAMMPS text dumps in time order, up to 16 MiB combined. Require unique positive integer IDs, matching column names and order, and consistent boundary flags. Choose **Check & preview**. Review retained frames, duplicates and gaps at each seam. Only verified continuous overlaps are removed. Steps are not shifted and missing frames are not interpolated. Check units and stride before saving a new trajectory or JSON report.
 - **Summaries only:** In **Case timeline → Research handoff**, read runs first to include final records. Review the file categories and summaries, then save a local ZIP. Raw calculation files are not included.
-- **Calculation files for the next stage:** In **Local → Inputs and supporting files → Calculation file handoff**, choose CONTCAR → static POSCAR or SCF CHGCAR → DOS. The latter requires the target POSCAR. Check species order, size and SHA-256 before saving a local ZIP. This does not modify originals or submit a job. Inspect files and case names before sharing. On the receiving computer, use **Check handoff ZIP** on an original, uncompressed Workbench artifact or research handoff bundle (up to 64 MiB and 128 entries). It works offline without extracting, executing or uploading contents. Check missing, extra, changed and unverified entries. A matching hash is not proof of who created the bundle. A second bundle dropped during a check is not queued or checked automatically. Wait for the first check to finish, then drop or select the second file again.
+- **Calculation files for the next stage:** In **Local → Calculation inputs & cases → Calculation file handoff**, choose CONTCAR → static POSCAR or SCF CHGCAR → DOS. The latter requires the target POSCAR. Check species order, size and SHA-256 before saving a local ZIP. This does not modify originals or submit a job. Inspect files and case names before sharing. On the receiving computer, use **Check handoff ZIP** on an original, uncompressed Workbench artifact or research handoff bundle (up to 64 MiB and 128 entries). It works offline without extracting, executing or uploading contents. Check missing, extra, changed and unverified entries. A matching hash is not proof of who created the bundle. A second bundle dropped during a check is not queued or checked automatically. Wait for the first check to finish, then drop or select the second file again.
 
 <a name="review-240"></a>
 

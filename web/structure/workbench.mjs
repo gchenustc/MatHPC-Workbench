@@ -1573,7 +1573,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const guardInput=frame=>!disposed && frame?.atoms?.length && !loading && !editReview && frame===active();
   const inputLabels={cp2k:'生成 CP2K 输入',vasp:'生成 VASP 输入',lammps:'生成 LAMMPS 输入'};
   const inputTips={
-    cp2k:'设置 D3 阻尼、优化器和 OT/SCF，固定 A/B 预览。打开输入实验室核对参数、设计 SCF 试算、复核收敛或筛选标注构型。',
+    cp2k:'CP2K 9.1 可设置 D3 阻尼、优化器和 OT/SCF，固定 A/B 预览。打开输入实验室核对参数、设计 SCF 试算、复核收敛或筛选标注构型。',
     vasp:'VASP 默认 5.4.4：可设对称性容差及 Γ 点有限差分振动。只列 POTCAR 清单。',
     lammps:'LAMMPS 参考 22Jul2025 Update 4。可设置异类对 LJ 覆盖或分数坐标轨迹，选择「组合模拟」编排阶段、核对编译包和修正冲突。PPPM 需要 KSPACE 包，结构单独保存。'
   };
@@ -1613,10 +1613,14 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       if(request===calculationRequest&&guardInput(frame))message(errorText(error),true);
     }
   }
+  const energyShortcut=button('通用势试算',showEnergy,'swb-input-energy');
+  energyShortcut.setAttribute('aria-haspopup','dialog');
+  calculationActions.append(energyShortcut);
   const energyHint='使用内置 NEP89 与 MatterSim 1M 计算能量和力，扫描体积并比较压力与静态焓。';
   const energyButton=button('打开能量与力计算器',showEnergy,'swb-energy-open');
   energyButton.setAttribute('aria-haspopup','dialog');
   const energyCard=toolCard('能量与力计算器',[el('p','swb-hint',energyHint),energyButton]);
+  help.add(energyShortcut,energyHint);
   help.add(energyButton,energyHint);help.add(energyCard.firstElementChild,energyHint);
   async function showFrameInput(engine) {
     const frame=active();
@@ -1630,7 +1634,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       closeCalculationInput?.();
       const dialog=show({doc,frame,basis:latticeConstraints ? 'lattice' : 'cartesian',
         selectedIndices:engine==='lammps'?[...selectedAtomIndices()]:undefined,
-        api:inputApi,precision:exportPrecision.valueAsNumber,source:path.split('/').at(-1),
+        api:inputApi,analysisSave:onExportAnalysis,precision:exportPrecision.valueAsNumber,source:path.split('/').at(-1),
         allowPotentialRead:!initialDraft});
       closeCalculationInput=()=>dialog.close();
     } catch(error) {
@@ -5203,7 +5207,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       closeCalculationInput?.();
       const labTool=!run && pendingLabTool;
       pendingLabTool=null;
-      closeCalculationInput=openCp2kBuilder({parent:root,onCampaign,frame,labTool,sourceName:path.split('/').at(-1).replace(/\.[^.]+$/,''),
+      closeCalculationInput=openCp2kBuilder({parent:root,onCampaign,frame,labTool,analysisSave:onExportAnalysis,sourceName:path.split('/').at(-1).replace(/\.[^.]+$/,''),
         constraintBasis:latticeConstraints ? 'lattice' : 'cartesian',settings:source.cp2kSettings,
         ...cp2k,...(run && {next:{run}}),save:data=>onExport({...data,extension:'.inp'}),
         getSelectedAtomIndices:()=>{

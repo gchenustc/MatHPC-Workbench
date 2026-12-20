@@ -48,6 +48,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
             await click('#sidebar [data-nav=features]');
             await set('#featureSearch','LAMMPS');
             await tap(feature+' summary');await tap(feature+' button.primary');
+            await tap('.input-start[open] [data-start-input=workbench]');
             await tap(launch);await visible(dialog);
             if(await cdp.eval('!!'+node(rs('use-masses'))+'?.getClientRects().length && !'+node(rs('use-masses'))+'?.disabled'))
                 await tap(rs('use-masses'));

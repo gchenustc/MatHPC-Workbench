@@ -59,7 +59,7 @@ module.exports=async({assert,cdp,click,wait,open,screenshot,fs,path,demo})=>{
         assert.deepEqual(mounted.groups,[
             [en?'Structures and trajectories':'结构与轨迹','localStructureTools'],
             [en?'Calculation results':'计算结果','localResultsTools'],
-            [en?'Inputs and supporting files':'输入与配套文件','localInputsTools'],
+            [en?'Calculation inputs & cases':'计算输入与算例','localInputsTools'],
             [en?'Plot studio':'科研绘图','localPlotsTools']]);
         if(en)assert.doesNotMatch(mounted.text,/[\u4e00-\u9fff]/);
         else assert.match(mounted.text,/科研绘图/);
@@ -315,21 +315,25 @@ module.exports=async({assert,cdp,click,wait,open,screenshot,fs,path,demo})=>{
     const gen=engine=>'[data-work-panel=calculation] button[data-engine='+engine+']';
     const pickCount=await cdp.eval('fixture.picks.length');
     // From the ready Overview, and from the first-use tile, open the same
-    // four-category Local desk without invoking the file picker.
+    // generator without invoking the file picker.
     for(const initial of [false,true]){
         await click('#sidebar [data-nav=home]');
         if(initial)await cdp.eval('fixture.servers=db.servers;db.servers=[];home()');
         await click(initial?'[data-start="inputs-hub"]':'#homeCalculationInputs');
-        await visible('#localInputsHub[open]');
-        for(const id of inputIds)await visible('#localGenerate'+id);
-        assert.equal(await cdp.eval('document.querySelectorAll("[data-task=inputs] [data-local-direct]").length'),2);
-        assert.equal(await cdp.eval('document.querySelectorAll("[data-task].local-tool-group").length'),4);
+        await visible('.input-start[open]');
+        for(const id of inputIds)await visible('.input-start [data-start-input='+id.toLowerCase()+']');
         assert.equal(await cdp.eval('fixture.picks.length'),pickCount);
-        await key('Escape',27);await wait('input hub closed','!document.querySelector("#localInputsHub[open]")');
+        await key('Escape',27);await wait('generator closed','!document.querySelector(".input-start[open]")');
         if(initial)await cdp.eval('db.servers=fixture.servers');
     }
     await cdp.eval('fixture.choice="output-only"');
+    await click('#sidebar [data-nav=local]');await visible('#localInputsTools');
+    assert.equal(await cdp.eval('document.querySelectorAll("[data-task=inputs] [data-local-direct]").length'),5);
+    assert.equal(await cdp.eval('document.querySelectorAll("[data-task].local-tool-group").length'),4);
     await click('#localInputsTools');await click('#localGenerateVasp');
+    await visible('.input-start [data-start-input=vasp][aria-pressed=true]');
+    assert.equal(await cdp.eval('fixture.picks.length'),pickCount);
+    await click('.input-start [data-start-input=workbench]');
     await visible('[data-local-feature=vasp-input]');
     await wait('unusable file guidance','document.querySelector(".local-status")?.innerText.includes("未识别到结构")');
     await visible('[data-local-feature=vasp-input] button');
@@ -364,6 +368,9 @@ module.exports=async({assert,cdp,click,wait,open,screenshot,fs,path,demo})=>{
             assert.equal(await cdp.eval('fixture.picks.length'),picks);
             await click('#localGenerateCp2k');
         }
+        await visible('.input-start [data-start-input='+engine+'][aria-pressed=true]');
+        assert.equal(await cdp.eval('fixture.picks.length'),picks);
+        await click('.input-start [data-start-input=workbench]');
         await visible(target);
         assert.equal(await cdp.eval('document.activeElement.matches('+q(target)+')'),true);
         assert.equal(await cdp.eval('fixture.picks.length'),picks+1);

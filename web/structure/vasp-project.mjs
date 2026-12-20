@@ -710,7 +710,17 @@ function reviewSampling(c,k,tags,notes,sources,warnings){
 export function buildVaspProject(frame,settings={},basis='lattice',potentials){
     return buildVaspRun(frame,settings,basis,potentials);
 }
+// A control-only export cannot derive reciprocal spacing, species, moments
+// or PAW information. Only offer settings that work without those inputs.
+export function buildVaspControls(settings={}){
+    const allowed=['job','encut','ediff','style','mesh','sigma','nsw','force','pressure','temperature','dt','nedos'];
+    for(const key of Object.keys(settings))if(!allowed.includes(key))fail('invalidOption',key);
+    option('job',['static','relax','cell','nvt','nve','dos'],settings.job??'static');
+    if(!Array.isArray(settings.mesh)||settings.mesh.length!==3)fail('mesh');
+    return buildVaspRun(null,{...settings,mesh:Array.from(settings.mesh),meshMode:'manual'},null,null,'controls');
+}
 function buildVaspRun(frame,settings,basis,potentials,variant){
+    const controlsOnly=variant==='controls';
     const c={...vaspDefaults(settings.job),...settings};
     if(typeof c.version!=='string'||!/^(?:5\.4\.4|6\.[0-6]\.(?:0|[1-9]\d?))$/.test(c.version))fail('invalidOption','VASP');
     option('HDF5',available,c.hdf5);option('Wannier90',available,c.wannier90);option('R2SCAN',available,c.r2scanPatch);
@@ -728,14 +738,15 @@ function buildVaspRun(frame,settings,basis,potentials,variant){
         featureError('nativeBoundary','KSPACING','meshMode');
     const phononChoice=phononMode(c);
     const constraintTarget=phononChoice?.method===5?'cartesian':'lattice';
-    const {prepared,groups,warnings,fixed}=prepareVaspFrame(frame,basis,c.threeD,constraintTarget);
+    const {prepared,groups,warnings,fixed}=controlsOnly
+        ? {warnings:[]} : prepareVaspFrame(frame,basis,c.threeD,constraintTarget);
     const npt=prepareVaspNpt(c,frame,groups,fixed);
     const {job}=c,md=job==='nvt'||job==='nve',relax=job==='relax'||job==='cell',bands=job==='bands',phonon=job==='phonon';
     let vibration=null;
     const system=String(c.system||'').trim();
     if(!system || /[;\\#!="\x00-\x1f\u2028\u2029]/.test(system)||system.length>80)fail('system');
-    const poscar=writePoscar(prepared,{precision:integer(c.precision,'POSCAR',6,14)});
-    const k=kpoints(c,prepared.cell,frame);
+    const poscar=controlsOnly?null:writePoscar(prepared,{precision:integer(c.precision,'POSCAR',6,14)});
+    const k=kpoints(c,prepared?.cell,frame);
     const encut=scalar(c.encut,'ENCUT'),ediff=scalar(c.ediff,'EDIFF',0,1);
     const pot=reviewPotentials(groups,potentials,job==='cell');
     if(pot.checked){
@@ -844,7 +855,7 @@ function buildVaspRun(frame,settings,basis,potentials,variant){
     reviewSampling(c,k,tags,samplingNotes,samplingSources,warnings);
     vaspExpertReview({c,k,tags,add,notes:samplingNotes,sources:samplingSources,collinear,spinor,warnings});
     const response=addResponseOptions(c,tags,extras,add,warnings);
-    const electronic=addElectronicOptions(c,groups,prepared.cell,tags,extras,add,warnings);
+    const electronic=addElectronicOptions(c,groups,prepared?.cell,tags,extras,add,warnings);
     electronic.notes.push(...samplingNotes);
     for(const u of samplingSources)electronic.sources.add(u);
     if(response){
@@ -857,6 +868,7 @@ function buildVaspRun(frame,settings,basis,potentials,variant){
     const compatibility=checkIncar(c,tags,extras,warnings);
     compatibility.sources=[...new Set([...compatibility.sources,...electronic.sources])];
     const incar=[...tags].map(([key,value])=>key.padEnd(10)+' = '+value).join('\n')+'\n';
+    if(controlsOnly)return {files:[{name:'INCAR',text:incar},{name:'KPOINTS',text:k.text}],warnings};
     const manifest=groups.map(({element},i)=>potentials?.[i]?.potential||element).join('\n')+'\n';
     const spec=['MatHPC Workbench • VASP '+c.version,system,'',
         ...compatibility.dependencies.map(d=>d.name+': '+(d.status==='yes'?'declared present':'unverified')+' (check your executable).'),

@@ -49,7 +49,10 @@ test('each confirmed input capability has a bilingual searchable card and a safe
         if(feature.entryId){
             assert.ok(catalogPanel(feature.entryId),feature.id);
             assert.equal(featureAccess(row,available).ready,true,feature.id);
-            assert.equal(featureAccess(row,missing).ready,false,feature.id);
+            assert.equal(featureAccess(row,missing).ready,true,feature.id);
+            assert.equal(featureAccess(row,missing).picker,false,feature.id);
+            assert.equal(row.inputEngine,feature.entryId.split('-')[0],feature.id);
+            assert.equal(featureAccess(row,missing,false).ready,false,feature.id);
         }else{
             assert.equal(featureAccess(row,available).ready,true,feature.id);
             assert.match(featureAccess(row,available).condition[1],/Open Local input tools first/);

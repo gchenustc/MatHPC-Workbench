@@ -24,8 +24,8 @@ for(const [engine,control,queries] of [
     const row=calculationInputFeatures.find(item=>item.id===engine+'-input');
     assert.equal(row.target,'structure');
     assert.equal(catalogPanel(row.id),control);
-    assert.match(row.pickerHint[0],/选择结构或轨迹/);
-    assert.match(row.pickerHint[1],/Choose a structure or trajectory/);
+    assert.match(row.pickerHint[0],/先导出.*结构稍后添加/);
+    assert.match(row.pickerHint[1],/Export .* first.*Optional structure/);
     assert.match(row.steps[0],/快照/);assert.match(row.steps[1],/snapshot/);
     for(const query of queries.flat()){
         const matches=searchFeatures(engine+' '+query,'runs').flatMap(group=>group.items);

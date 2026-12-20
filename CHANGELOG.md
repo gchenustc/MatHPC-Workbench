@@ -4,6 +4,44 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
+## 2.10.0 · 2026-12-20
+
+### English
+
+#### New features
+
+1. Calculation inputs
+   - Start with a task in Overview, Local, Features or Ctrl+K. Preview, copy or save CP2K, VASP and LAMMPS controls before selecting a structure. Each preview lists the files needed for a run.
+   - Add a structure later, choose a trajectory frame or create a new cell. Continue in the full generator with your settings, or export the prepared files together as a local ZIP.
+2. LAMMPS and offline calculations
+   - Check time, pressure, velocity and force units beside the inputs. A target of 10000 means 1 GPa in metal and 1.01325 GPa in real. Each style keeps its own settings in the open panel.
+   - Compare NEP89 and MatterSim 1M on the selected frame from the input panel, a full generator or Structure Workbench. The offline check leaves the solver inputs unchanged.
+
+#### Fixes
+
+1. File selection and export
+   - A failed structure change clears the previous preview and blocks export until the source is replaced or removed.
+2. VASP analysis
+   - Dragging on electronic spectra and vacuum potential plots keeps the selection on the graph instead of starting a browser image drag.
+
+### 简体中文
+
+#### 新增功能
+
+1. 计算输入
+   - 从概览、本地、功能页或 Ctrl+K 先选任务。还没有结构时，也能预览、复制或保存 CP2K、VASP 和 LAMMPS 控制文件，并查看运行前要补齐的文件。
+   - 随时添加结构、选择轨迹帧或新建晶胞。可以沿用已填参数进入完整生成器，也可以把已准备好的文件一起导出到本机 ZIP。
+2. LAMMPS 与离线试算
+   - 输入时即可核对时间、压力、速度和力的单位。目标压力填 10000，在 metal 下是 1 GPa，在 real 下是 1.01325 GPa。当前面板分别保留各单位制的参数。
+   - 在计算输入面板、完整生成器或结构工作台中，都能用 NEP89 和 MatterSim 1M 对同一帧做离线比较。试算不改写求解器输入。
+
+#### 问题修复
+
+1. 文件选择与导出
+   - 更换结构失败时清空旧预览并暂停导出，更换或移除结构后即可继续，避免保存上一份结构的输入。
+2. VASP 分析
+   - 在电子谱和真空势图上按住鼠标拖选时，选区保持在图内，浏览器拖图不再打断操作。
+
 ## 2.9.0 · 2026-12-20
 
 ### English

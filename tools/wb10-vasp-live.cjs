@@ -183,6 +183,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
         try{
             await settle();await click('#sidebar [data-nav=features]');
             await set('#featureSearch','VASP');await tap(card+' summary');await tap(card+' button.primary');
+            await tap('.input-start[open] [data-start-input=workbench]');
             await tap(launcher);await visible(dialog);
             assert.equal(await read('vg-job'),'static');assert.equal(await read('vg-version'),'5.4.4');
             await wizardTaskOnly();
@@ -300,7 +301,9 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
             '2\nLattice="4 0 0 0 4 0 0 0 20"'+pbc+'\nMg 0 0 0\nO 2 2 10\n',{flag:'wx'});
         await localTaskSelection([name]);
         await click('#sidebar [data-nav=features]');await set('#featureSearch','VASP');
-        await tap(card+' summary');await tap(card+' button.primary');await tap(launcher);await visible(dialog);
+        await tap(card+' summary');await tap(card+' button.primary');
+        await tap('.input-start[open] [data-start-input=workbench]');
+        await tap(launcher);await visible(dialog);
         await tap(rs('vg-mesh'));
         assert.equal(await run(s=>document.querySelector(s+' option[value="native"]').disabled,rs('vg-meshMode')),true);
         await set(rs('vg-meshMode'),'manual');

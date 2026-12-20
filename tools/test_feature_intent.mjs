@@ -44,7 +44,7 @@ test('navigation opens containing panels without clicking controls or running ac
     assert.equal(events.length,3);
 });
 
-test('all three calculation input routes share a bilingual, structure-only destination',()=>{
+test('three direct generators retain the alternative structure workbench route',()=>{
     const indexed=featureGroups.find(g=>g.id==='runs').items;
     assert.deepEqual(calculationInputFeatures.map(({id})=>id),['cp2k-input','vasp-input','lammps-input']);
     for(const [id,control,zh,en] of [
@@ -56,7 +56,10 @@ test('all three calculation input routes share a bilingual, structure-only desti
         assert.equal(row.target,'structure');assert.equal(catalogPanel(id),control);
         assert.ok(indexed.includes(row));
         for(const q of [zh,en])assert.ok(searchFeatures(q,'runs').flatMap(g=>g.items).includes(row),q);
-        assert.match(row.steps[0],/导出 → 计算输入/);
+        assert.equal(row.inputEngine,id.split('-')[0]);
+        if(id==='lammps-input')for(const q of ['LAMMPS 单位制','metal real pressure','GPa atm bar','约化单位'])
+            assert.ok(searchFeatures(q,'runs').flatMap(g=>g.items).includes(row),q);
+        assert.match(row.steps[0],/计算输入与算例.*导出控制文件.*导出 → 计算输入/);
         assert.match(row.steps[1],/Export → Calculation input/);
     }
 });

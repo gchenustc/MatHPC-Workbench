@@ -63,7 +63,9 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
   const prepare=async file=>{
     await localTaskSelection([file]);
     await click('#sidebar [data-nav=features]');await set('#featureSearch','CP2K');
-    await mouse(row+' summary');await mouse(row+' button.primary');await mouse(launch);await visible(preview);
+    await mouse(row+' summary');await mouse(row+' button.primary');
+    await mouse('.input-start[open] [data-start-input=workbench]');
+    await mouse(launch);await visible(preview);
   };
   const finish=async()=>{
     await actual('Escape',27);await wait('closed CP2K','!'+query(dialog));

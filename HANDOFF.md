@@ -144,6 +144,7 @@ MatHPC Workbench（原 RemoteDrive-Term）是 Windows 桌面工作台，用于�
 
 ## 版本沿革与复跑
 
+- **2.10.0** 可先配置 CP2K、VASP、LAMMPS 控制文件，再选结构或轨迹帧。输入面板、完整生成器和结构工作台共用内置势单点计算。LAMMPS 按单位制分别保留设置，显示时间、压力、速度与力的单位。外部结构依赖和导出流程见[中文手册](docs/使用手册.md)和 [English guide](docs/user-guide.en.md)。
 - **2.9.0** 支持双语 CP2K 输入实验室、LAMMPS 多阶段流程及内置 NEP89 和 MatterSim 1M 的能量与力计算器。预设与适用范围见[中文手册](docs/使用手册.md)和 [English guide](docs/user-guide.en.md)。测试数据和发布包分开维护。
 - 早期正式版本见 [更新日志](CHANGELOG.md)，安装方法和下载校验见[中文手册](docs/使用手册.md#upgrade)及 [English guide](docs/user-guide.en.md#upgrade)。历史程序包以对应正式标签的下载页为准。
 - **WB-11：计算结果核对和桌面更新。** 主要涉及运行清单、配方迁移、跨目录对照、三引擎分析、离线示例及单独导出来源记录。见 [WB-11 开发验收指南](docs/WB11-ACCEPTANCE.md)，其中按入口说明夹具、回读条件与未覆盖的科学或系统行为。

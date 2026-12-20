@@ -904,6 +904,32 @@ function runBlock(c,plan,create,output,continuing=false){
     return lines;
 }
 
+function mainScript(c,style,boundary,styles,coeffs,setup,plan,create,outputSchedule){
+    return ['# MatHPC Workbench | LAMMPS','units '+c.units,'boundary '+boundary.join(' '),
+        'atom_style '+style,...styles,'read_data structure.data',...coeffs,...setup,'',
+        ...runBlock(c,plan,create,outputSchedule),''].join('\n');
+}
+
+// A standalone script declares a contract for external data. No inferred
+// types, masses, positions or velocities are written on the user's behalf.
+export function buildLammpsControls(settings={}){
+    const allowed=['job','units','epsilon','sigma','cutoff','thermo','steps','dt','temperature',
+        'pressure','maxiter','maxeval','ftol','etol','minStyle','dump'];
+    for(const key of Object.keys(settings))if(!allowed.includes(key))
+        fail('unsupported',key,'请在完整生成器配置该选项。','Configure this option in the full generator.');
+    const c={...lammpsDefaults(settings.job,settings.units),...settings};
+    const md=['nve','nvt','npt'].includes(c.job);
+    c.endTemperature=c.temperature;
+    const warnings=[],warn=(code,field,zh,en)=>warnings.push({code,field,zh,en});
+    const contract={style:'atomic'};
+    const {styles,coeffs}=forceField(c,contract,undefined,warn);
+    const output=outputPlan(c,md,contract,null,['p','p','p'],null,[],warn,false);
+    const script=mainScript(c,contract.style,['p','p','p'],styles,coeffs,[],contract,false,output);
+    const note='# Supply periodic structure.data (atomic).\n# Include Masses. Omit Coeffs and bonds.\n'+
+        (md?'# Supply initial Velocities in structure.data.\n':'');
+    return {files:[{name:'in.workbench',text:note+script}],warnings};
+}
+
 export function buildLammpsProject(frame,settings={}){
     const profile=settings.buildProfile;
     const result=writeProject(frame,profile?{...settings,version:profile.version,packages:profile.packages}:settings);
@@ -982,9 +1008,7 @@ function writeProject(frame,settings){
     // read_restart restores the system. Query its actual units and dimensionality
     // instead of trying to infer them from an earlier run or a restart name.
     if(writeContext)setup.push('info system out log');
-    const script=['# MatHPC Workbench | LAMMPS','units '+c.units,'boundary '+boundary.join(' '),
-        'atom_style '+plan.style,...styles,'read_data structure.data',...coeffs,...setup,'',
-        ...runBlock(c,plan,create,outputSchedule),''].join('\n');
+    const script=mainScript(c,plan.style,boundary,styles,coeffs,setup,plan,create,outputSchedule);
     const files=[{name:'in.workbench',text:script},{name:'structure.data',text:data}];
     if(outputSchedule.restart){
         // read_restart restores LJ and harmonic coefficients, but file-based

@@ -1,3 +1,4 @@
+import {inputEnergy} from './input-energy.mjs';
 import {mountOperationPreflight} from './operation-preflight.mjs';
 import {vaspDefaults,vaspJobs,vaspVersions,vaspFeatureJobs,vaspMeshShiftJobs,vaspNativeMeshJobs,vaspWeightedJobs,vaspFixedSpinJobs,vaspNativeMeshFrame,speciesPlan,potcarInfo,buildVaspProject,reviewPotentials} from './vasp-project.mjs';
 import {researchUI,setNote} from './research-ui.mjs';
@@ -10,7 +11,7 @@ import {mountInputPackageSummary} from './input-package-summary.mjs';
 import {classifyInputTaskSystem,mountInputTaskWizard} from './input-task-wizard.mjs';
 import {mountInputParameterRecipe} from './input-parameter-recipe.mjs';
 
-export function showVaspProject({doc,api,frame,basis,source,precision,allowPotentialRead=true}){
+export function showVaspProject({doc,api,frame,basis,source,precision,allowPotentialRead=true,initialInput,analysisSave}){
     const ui=researchUI(doc),{dialog,el,btn,row,tr,ref,field,input,select,text}=ui;
     const {panel,main,actions,signal}=dialog('sc-vasp',tr('生成 VASP 输入','VASP input generator'),'');
     const subtitle=panel.querySelector('.rs-heading .rs-sub');
@@ -146,11 +147,11 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
     };
     const tip=s=>el('p','rs-sub',s);
     const block=(...items)=>{const card=el('div','sc-box');card.append(...items);return card;};
-    const initial=vaspDefaults(),groups=speciesPlan(frame);
+    const initial={...vaspDefaults(initialInput?.job),...initialInput},groups=speciesPlan(frame);
     if(precision>=6 && precision<=14)initial.precision=precision;
     const baseName=source.replace(/\.[^.]+$/,'').replace(/[^\w.-]/g,'_').slice(0,52);
     initial.system=baseName||'Structure';
-    const job=select('vg-job',vaspJobs.map((v,k)=>[v,jobs[k]]));
+    const job=select('vg-job',vaspJobs.map((v,k)=>[v,jobs[k]]),initial.job);
     const nav=el('nav','sc-tabs'),form=el('section','rs-card sc-box sc-form'),preview=el('section','rs-card sc-box sc-code');
     const parts=[],nodes={},labels={};
     const tab=(key,label,...children)=>{
@@ -171,7 +172,7 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
     const num=(key,label,attrs={},help)=>ctrl(key,label,input('number','vg-'+key,{step:'any',value:initial[key],...attrs}),help);
     const check=(key,label)=>ctrl(key,label,input('checkbox','vg-'+key,{checked:!!initial[key]}));
     const list=(key,label,items)=>ctrl(key,label,select('vg-'+key,items.map(v=>Array.isArray(v)?v:[v,String(v)]),initial[key]));
-    const mesh=[0,1,2].map(i=>input('number','vg-k'+i,{step:1,min:1,max:999,value:1}));
+    const mesh=[0,1,2].map(i=>input('number','vg-k'+i,{step:1,min:1,max:999,value:initial.mesh[i]}));
     const mag=groups.map(g=>input('text','vg-mag',{placeholder:g.count>1?'μB  /  +1 -1 …':'μB'}));
     const meshRow=row(...mesh.map((m,i)=>field('k'+(i+1),m)));
     const magRows=block(...groups.map((g,i)=>field(g.element+' × '+g.count+' (μB)',mag[i])));
@@ -566,7 +567,7 @@ export function showVaspProject({doc,api,frame,basis,source,precision,allowPoten
     status.setAttribute('role','status');
     const warning=ref(el('ul','sc-tips'),'vg-warnings');
     const save=btn(tr('保存项目 ZIP','Save project ZIP'),'vg-save',send,'primary');
-    actions.prepend(save);
+    actions.prepend(inputEnergy({doc,owner:panel,getFrame:()=>frame,save:analysisSave}),save);
     const exportNote=ref(tip(''),'vg-export-status');
     exportNote.setAttribute('role','status');
     let invalid;

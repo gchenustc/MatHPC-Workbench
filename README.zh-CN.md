@@ -2,15 +2,21 @@
 
 **简体中文** · [English](README.md)
 
-[中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md#290--2026-12-20) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
+[中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md#2100--2026-12-20) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
-**[2.9.0 发行](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.9.0)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
+**[2.10.0 发行](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.10.0)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
 
 MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向材料模拟的 Windows 桌面工作台。无需 SSH 即可编辑结构与轨迹、准备 CP2K、VASP 或 LAMMPS 输入，并核对已有计算结果。通过「文件」「终端」「作业」和「传输」管理所选远程服务器上的计算。生成输入不会启动求解器。
 
-要[新建结构](docs/使用手册.md#new-structure)，在「概览」或[「本地」](docs/使用手册.md#offline)点「新建结构」。可从[「概览 → 工作台工具」](docs/使用手册.md#workspace-navigation-282)按任务找入口，点「全部功能」打开完整目录，或按 `Ctrl+K` 搜索。[30 项输入工具速查](docs/使用手册.md#input-tools-280)与完整目录分开。
+## 先设参数，再选结构
 
-**用结构做离线试算。** 在[能量与力计算器](docs/使用手册.md#energy-290)中打开一帧，比较 NEP89 和 MatterSim 1M 的预测，或固定分数坐标做压力扫描。模型权重和六套参数预设已内置。准备详细计算时，可[检查 CP2K 输入](docs/使用手册.md#cp2k-lab-290)或[组合 LAMMPS 模拟阶段](docs/使用手册.md#lammps-workflow-290)。
+在「概览 → 计算输入」或[「本地」](docs/使用手册.md#offline)直接选 CP2K、VASP 或 LAMMPS。手头还没有结构时，可以先预览、复制或导出控制文件。已有轨迹时，也可以从「结构工作台 → 导出 → 计算输入」沿用当前帧。[查看运行前要补齐的文件](docs/使用手册.md#control-first)。
+
+- **看清单位再跑 LAMMPS。** 选 NPT，输入目标压力 `10000`。用 `metal` 时是 10,000 bar（1 GPa），用 `real` 时是 10,000 atm（1.01325 GPa）。时间步、速度和力也会标明单位。当前窗口分别记住两套参数，切换时不自动换算。完整生成器还支持 `lj` 约化单位。[查看 NPT 预览](#npt-preview)
+- **在两个工作台用同一套内置势试算。** 在计算输入中添加结构，或在结构工作台选一帧，用[能量与力计算器](docs/使用手册.md#energy-290)离线比较 NEP89 和 MatterSim 1M。先看哪个原子受力最大，再看两种模型对力和静态内压的预测差多少。模型权重和六套参数预设随软件提供，试算不会改写计算输入。可查看[通用势实测范围与误差](docs/使用手册.md#potential-checks)。
+- **从控制文件接着做完整计算。** 可先导出 CP2K 的 `input.inp`、VASP 的 `INCAR` 与 `KPOINTS`，或 LAMMPS 的 `in.workbench`。添加结构后沿用当前设置，继续[检查 CP2K 输入](docs/使用手册.md#cp2k-lab-290)或[组合 LAMMPS 模拟阶段](docs/使用手册.md#lammps-workflow-290)。运行前按预览提示补齐外部文件。
+
+[新建结构](docs/使用手册.md#new-structure) · [概览 → 工作台工具](docs/使用手册.md#workspace-navigation-282) · [30 项输入工具速查](docs/使用手册.md#input-tools-280) · 按 `Ctrl+K` 搜索功能
 
 <a name="windows-downloads"></a>
 
@@ -18,12 +24,12 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向�
 
 | 下载 | 适用情况 | 校验文件 |
 | --- | --- | --- |
-| **[安装版 EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.9.0/MatHPC-Workbench-2.9.0-Windows-x64-Setup.exe)** | 希望从开始菜单启动。仅为当前用户安装，自带独立的 Java 21。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.9.0/MatHPC-Workbench-2.9.0-Windows-x64-Setup.exe.sha256) |
-| **[便携版 ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.9.0/MatHPC-Workbench-2.9.0-Windows-x64.zip)** | 本机已有 Java 11 或更高版本，希望解压即用。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.9.0/MatHPC-Workbench-2.9.0-Windows-x64.zip.sha256) |
+| **[安装版 EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.10.0/MatHPC-Workbench-2.10.0-Windows-x64-Setup.exe)** | 希望从开始菜单启动。仅为当前用户安装，自带独立的 Java 21。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.10.0/MatHPC-Workbench-2.10.0-Windows-x64-Setup.exe.sha256) |
+| **[便携版 ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.10.0/MatHPC-Workbench-2.10.0-Windows-x64.zip)** | 本机已有 Java 11 或更高版本，希望解压即用。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.10.0/MatHPC-Workbench-2.10.0-Windows-x64.zip.sha256) |
 
-**便携版 2.6.2 升至 2.9.0，请手动迁移。** 即使校验值一致，旧版更新程序也会拒绝这个 ZIP。请勿绕过检查。下载上表中的便携版 ZIP 和对应的 `.sha256` 文件，核对校验值。确认一致后，完全退出 2.6.2（包括托盘），保留原目录以便回退。将 ZIP 解压到新的空目录，按[迁移指南](docs/使用手册.md#upgrade)做好备份，只复制已确认的用户数据。此流程不适用于安装版。
+**便携版 2.6.2 升至 2.10.0，请手动迁移。** 即使校验值一致，旧版更新程序也会拒绝这个 ZIP。请勿绕过检查。下载上表中的便携版 ZIP 和对应的 `.sha256` 文件，核对校验值。确认一致后，完全退出 2.6.2（包括托盘），保留原目录以便回退。将 ZIP 解压到新的空目录，按[迁移指南](docs/使用手册.md#upgrade)做好备份，只复制已确认的用户数据。此流程不适用于安装版。
 
-[安装与升级](docs/使用手册.md#upgrade) · [发布说明](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.9.0) · [更新日志](CHANGELOG.md#290--2026-12-20)
+[安装与升级](docs/使用手册.md#upgrade) · [发布说明](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v2.10.0) · [更新日志](CHANGELOG.md#2100--2026-12-20)
 
 在软件内更新或从官方发布页手动取得附件，请见[软件更新指南](docs/local-update-notes.md)。
 
@@ -60,6 +66,14 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向�
 直接打开 [CP2K CUBE 文件](docs/使用手册.md#cube)即可查看三维场或导出切片。即使负数紧贴前一列，也请保留文件原有的列宽。
 
 **[查看新增的 30 项输入工具](docs/使用手册.md#input-tools-280)。** 在「功能」搜索任务，或从「结构工作台 → 导出 → 计算输入」进入。按体系预览任务建议，固定两份快照对照，检查入包文件，再用本地 JSON 配方复用指定参数。可从 CP2K 分组投影、VASP 极化对照或 LAMMPS 分段动力学入手。运行前核对目标程序版本和依赖。
+
+<a name="npt-preview"></a>
+
+**读懂 NPT 脚本。** 左侧把 `10000 atm` 折算为 `1.01325 GPa` 供核对，右侧脚本仍按 `units real` 写入 `iso 10000 10000 1000`。最后的 `1000` 是压力阻尼时间（fs）。
+
+![未选择结构时，LAMMPS 目标压力、时间步与控制文件的并排预览](docs/images/input-demo-zh.png)
+
+只导出控制文件时，CP2K 需要含完整 `&SUBSYS` 的 `subsystem.inc`，VASP 需要 `POSCAR` 和元素顺序一致的授权 `POTCAR`。LAMMPS 的 LJ 示例读取三维周期、atomic 格式的 `structure.data`，需含质量，不能带键或力场系数。分子动力学还需要初速度。请按所用单位制核对速度和势参数。
 
 打开或新建结构，进入「导出 → 计算输入」。选择 CP2K、VASP 或 LAMMPS，利用参数教学和适用的目标版本或编译依赖提示核对设置。预览控制文件和单独列出的结构文件后保存到本机。VASP ZIP 用 `POTCAR.spec` 列出所需势文件，不含受许可势数据。LAMMPS 输入脚本和结构 data 文件分开保存。生成器不会上传文件或提交作业。
 
@@ -184,7 +198,7 @@ $env:RDT_INSTALLER_OUT = Join-Path $PWD 'build-install-local'
 node tools/build_installer.js
 ```
 
-在尚未登记安装版的独立 Windows 测试账户中，用 64 位 PowerShell 运行 `tools/test_installer.ps1 -Setup <安装器路径> -Portable <便携版目录>`。测试会安装、升级和卸载程序，核对文件哈希以及合成数据的保留情况。发布时随安装版附上[匹配的 Java 源码](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.9.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz)和[校验文件](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.9.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256)。
+在尚未登记安装版的独立 Windows 测试账户中，用 64 位 PowerShell 运行 `tools/test_installer.ps1 -Setup <安装器路径> -Portable <便携版目录>`。测试会安装、升级和卸载程序，核对文件哈希以及合成数据的保留情况。发布时随安装版附上[匹配的 Java 源码](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.10.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz)和[校验文件](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.10.0/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz.sha256)。
 
 日常语法与科学功能回归可直接运行。最后一条使用本机 Edge，所有文件与连接均由回环演示提供。
 
@@ -289,7 +303,7 @@ A. P. Thompson 等，*Computer Physics Communications* **271**, 108171 (2022)。
 
 在本地工具栏或工具搜索可打开 VASP 初始 NEB 路径和热修正。NEB 只导出检查过的线性插值 POSCAR，不设置计算参数或提交作业。热修正区分吸附态和理想气体，并保留虚频、排除频率的提示。不等价缺陷面板只准备空位和替位候选，不自动设置电荷态或计算形成能。
 
-在「设置 → 关于」点「检查更新」可查看 GitHub 正式版信息，也可选择在启动时检查。便携版从 2.6.2 升至 2.9.0，请[手动迁移](docs/使用手册.md#upgrade)，不要点「下载并安装」。对于支持原位更新的版本，请先保存编辑、等传输完成并关闭终端，再确认更新。软件会先校验对应版本的程序包，再替换程序文件。若没有可校验的程序包，请查看官方发布页。
+在「设置 → 关于」点「检查更新」可查看 GitHub 正式版信息，也可选择在启动时检查。便携版从 2.6.2 升至 2.10.0，请[手动迁移](docs/使用手册.md#upgrade)，不要点「下载并安装」。对于支持原位更新的版本，请先保存编辑、等传输完成并关闭终端，再确认更新。软件会先校验对应版本的程序包，再替换程序文件。若没有可校验的程序包，请查看官方发布页。
 
 ## 功能目录与结构准备
 
@@ -305,7 +319,7 @@ A. P. Thompson 等，*Computer Physics Communications* **271**, 108171 (2022)。
 - **声子与动力学稳定性 → 振型动画**：选定含本征矢的 q 点和模态，保存一个示意周期的 GIF 或 WebM。虚频动画只显示位移方向，不代表实际振动周期。
 - **多算例汇总 → 吸附能与位点排序**：选取匹配的裸表面、孤立气相分子与吸附态 VASP 算例。只在相同覆盖量的可比组内排序，并可导出每分子吸附能 DAT。
 - **作业 → 详情 → 计算进度**：将调度剩余时限与独立日志估时并排显示。检查点候选不代表已证明能续算；不会自动取消或提交作业。
-- **本地 → 输入与配套文件 → 算例产物交接**：核对 CONTCAR → 静态 POSCAR，或 SCF CHGCAR → DOS，确认后在本机另存带校验清单的 ZIP。不会改写原文件、复制到远端或提交作业。
+- **本地 → 计算输入与算例 → 算例产物交接**：核对 CONTCAR → 静态 POSCAR，或 SCF CHGCAR → DOS，确认后在本机另存带校验清单的 ZIP。不会改写原文件、复制到远端或提交作业。
 
 ## 结构数据库与后续计算
 

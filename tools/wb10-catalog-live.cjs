@@ -142,7 +142,10 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
                 const file=engine==='cp2k' && ![8,13].includes(data.number)?'WB10-isolated.xyz':'WB10-bulk.vasp';
                 const launcher='[data-work-panel=calculation] button[data-engine="'+engine+'"]';
                 const dialog=engine==='cp2k'?'dialog.cp2k-builder[open]':'dialog.sc-'+engine+'[open]';
-                await localTaskSelection([file]);await realClick(card+' button.primary');await shown(launcher);
+                await localTaskSelection([file]);await realClick(card+' button.primary');
+                await shown('.input-start[open] [data-start-input='+engine+'][aria-pressed=true]');
+                assert.equal(await pickerCount(),p);
+                await realClick('.input-start [data-start-input=workbench]');await shown(launcher);
                 assert.equal(await pickerCount(),p+1);
                 assert.equal(await cdp.eval('!!'+id(dialog)),false,'directory never starts a generator itself');
                 await realClick(launcher);await shown(dialog);

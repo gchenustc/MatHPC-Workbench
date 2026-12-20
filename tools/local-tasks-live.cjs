@@ -64,7 +64,7 @@ module.exports=async({cdp,wait,click,assert,screenshot,ready,localTaskSelection}
                     if(!firstElementChild.offsetWidth||lastElementChild.scrollWidth>lastElementChild.clientWidth+1)faults.push(lastElementChild.textContent);
             }
             if(document.documentElement.scrollWidth>innerWidth+1||host.scrollWidth>host.clientWidth+1)faults.push('page width');
-            if(groups.length!==4||buttons.length!==(loaded?8:14))faults.push(['actions',buttons.length]);
+            if(groups.length!==4||buttons.length!==(loaded?8:17))faults.push(['actions',buttons.length]);
             if(fixture.controls.some(n=>!n||visible(n)||!n.isConnected||document.querySelectorAll('#'+n.id).length!==1))faults.push('commands');
             if(host.querySelector('button button'))faults.push('nested controls');
             if(en&&/[\u4e00-\u9fff]/.test([bar.innerText,...[...bar.querySelectorAll('[title],[aria-label]')].map(n=>n.title+n.getAttribute('aria-label'))].join(' ')))faults.push('mixed language');
@@ -114,7 +114,7 @@ module.exports=async({cdp,wait,click,assert,screenshot,ready,localTaskSelection}
                         assert.deepEqual(state[3],{
                             structure:['localNewStructure','localOpenStructureFiles','localTrajectoryStitch','localVaspNeb'],
                             results:['localOpenOutput','localCompareCases','localWb11ResultAudit','localWb11CaseBatch','localVaspThermal','localMultiwfn'],
-                            inputs:['localEditInput','localOpenCase','localGenerateCp2k','localGenerateVasp','localGenerateLammps','localArtifactHandoff','localHandoffAudit'],
+                            inputs:['localGenerateCp2k','localGenerateVasp','localGenerateLammps','localEditInput','localOpenCase','localArtifactHandoff','localHandoffAudit'],
                             plots:['localImportTable','localOpenPlot','localReactionFreeEnergy']
                         }[task],task+' at '+w+'px');
                         if(w===1360)await screenshot('v262-'+task+'-tools-'+suffix);
@@ -249,11 +249,15 @@ module.exports=async({cdp,wait,click,assert,screenshot,ready,localTaskSelection}
     await run(()=>{fixture.cancel=true;});
     for(const engine of ['Cp2k','Vasp','Lammps']){
         await tap(launch('inputs'));
+        const before=await cdp.eval('fixture.picks.length');
         await tap('#localGenerate'+engine);
-        await wait('cancelled '+engine+' input picker','!document.querySelector("dialog[open]") && !document.querySelector(".local-intro").inert');
+        await wait('generator before picking', '!!document.querySelector(".input-start[open] [aria-pressed=true][data-start-input='+engine.toLowerCase()+']")');
+        assert.equal(await cdp.eval('fixture.picks.length'),before);
+        await key('Escape',27);
+        await wait('dismissed '+engine+' generator','!document.querySelector("dialog[open]") && !document.querySelector(".local-intro").inert');
         assert.equal(await cdp.eval('document.activeElement.id'),'localInputsTools');
-        assert.equal(await cdp.eval('fixture.picks.at(-1)'),'files');
+        assert.equal(await cdp.eval('fixture.picks.length'),before);
     }
     assert.deepEqual(cdp.errors,[]);
-    console.log('Local tasks: nine sizes, two languages, cards and listing, four categories, eight shortcuts, seven specialized tools, keys, cancel, filter, close and TXT modes passed.');
+    console.log('Local tasks: nine sizes, two languages, cards and listing, four categories, eleven shortcuts, seven specialized tools, keys, cancel, filter, close and TXT modes passed.');
 };

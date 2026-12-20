@@ -116,6 +116,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection})=
             await settle();
             await click('#sidebar [data-nav=features]');
             await set('#featureSearch','VASP');await tap(card+' summary');await tap(card+' button.primary');
+            await tap('.input-start[open] [data-start-input=workbench]');
             await visible(launcher);await tap(launcher);await visible(dialog);
             assert.equal(await read('vg-job'),'static');assert.equal(await read('vg-version'),'5.4.4');
             const baseline=await read('vg-preview');

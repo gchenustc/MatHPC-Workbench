@@ -653,7 +653,7 @@ async function exercise(cdp, f) {
             {id:'fixture-capture-style',textContent:'#messages .toast{visibility:hidden}'}))`);
         try {
             await cdp.eval('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
-            const shotDialog=name.startsWith('energy-')?'.ec-dialog':name.startsWith('lab290-')?'.cp2k-lab':name.startsWith('lammps-flow-')?'dialog.sc-lammps':'';
+            const shotDialog=name.startsWith('input-demo-')?'dialog.input-start':name.startsWith('energy-')?'.ec-dialog':name.startsWith('lab290-')?'.cp2k-lab':name.startsWith('lammps-flow-')?'dialog.sc-lammps':'';
             const clip=shotDialog && await cdp.eval(`(()=>{
                 const rect=document.querySelector(${q(shotDialog+'[open]')})?.getBoundingClientRect();
                 return rect&&{x:rect.x,y:rect.y,width:rect.width,height:rect.height,scale:1};
@@ -805,6 +805,7 @@ async function exercise(cdp, f) {
     if (process.env.RDT_ATOM_SUBSTITUTION_ONLY==='1') return require('./atom-substitution-live.cjs')({cdp,wait,nav,assert,button,clickText,set});
     if (process.env.RDT_SITE_OCCUPANCY_ONLY==='1') return require('./site-occupancy-live.cjs')({cdp,wait,nav,assert,button,clickText,set,until});
     if (process.env.RDT_CP2K_RESEARCH_ONLY==='1') return require('./cp2k-research-live.cjs')({cdp,wait,nav,assert});
+    if (process.env.RDT_INPUT_START_ONLY==='1') return require('./input-start-live.cjs')({cdp,wait,nav,assert,screenshot,click,clickText});
     if (process.env.RDT_ENERGY_ONLY==='1') return require('./energy-calculator-live.cjs')({cdp,wait,nav,assert,screenshot,click,clickText,listing,openSource,frame,saves});
     if (process.env.RDT_CP2K_LAB_ONLY==='1') return require('./cp2k-lab-live.cjs')({cdp,wait,nav,assert,screenshot});
     if (process.env.RDT_CP2K_LESSONS_ONLY==='1') return require('./cp2k-lessons-live.cjs')({cdp,wait,nav,assert});
@@ -4639,6 +4640,7 @@ async function exercise(cdp, f) {
     assert.match(dosData,/\/fixture\/DOSCAR\tfixture\/DOSCAR Si · d ↑\tup/);
     assert.match(dosData,/\/fixture\/scf\/DOSCAR\tscf\/DOSCAR O · p ↓\tdown/);
     assert.match(dosData,/\tatom\t2\t态 \/ eV \/ 原子\t/);
+    assert.equal(await cdp.eval('document.querySelector(".electronic-plot .electronic-preview").draggable'),false);
     await cdp.eval('document.querySelector(".electronic-plot").scrollIntoView({block:"center"})');
     // Measure each gesture after painting. The first pick expands the sample
     // details and the plotted image may finish sizing during the scroll.
@@ -4660,7 +4662,7 @@ async function exercise(cdp, f) {
     await wait('band click reports raw k point and projection values','document.querySelector(".electronic-sample").textContent.includes("第 1 个 k 点") && document.querySelector(".electronic-sample").textContent.includes("投影权重")');
     const brush=await electronicPoints();
     await mouse('mousePressed',brush.x+40,brush.y(1),{button:'left',buttons:1,clickCount:1});
-    await mouse('mouseMoved',brush.x+40,brush.y(-3.2),{buttons:1});
+    await mouse('mouseMoved',brush.x+40,brush.y(-3.2),{button:'left',buttons:1});
     await mouse('mouseReleased',brush.x+40,brush.y(-3.2),{button:'left',clickCount:1});
     await wait('energy brush commits both bounds',`Math.abs(${efield('起始能量 (eV)')}.valueAsNumber+3.2)<.08 &&
         Math.abs(${efield('结束能量 (eV)')}.valueAsNumber-1)<.08`);
@@ -4805,7 +4807,7 @@ async function exercise(cdp, f) {
     const targetX=x=>vacuumBox.left+(93+(926-93)*x/19.75)*vacuumBox.width/950;
     const targetY=vacuumBox.top+vacuumBox.height*.42;
     await mouse('mousePressed',targetX(15),targetY,{button:'left',buttons:1,clickCount:1});
-    await mouse('mouseMoved',targetX(18.5),targetY,{buttons:1});
+    await mouse('mouseMoved',targetX(18.5),targetY,{button:'left',buttons:1});
     await wait('live vacuum brush computes the plateau slope',vacuumPanel+'.innerText.includes("斜率")');
     await mouse('mouseReleased',targetX(18.5),targetY,{button:'left',clickCount:1});
     await wait('pointer drag commits a manual plateau on the correct side',vacuumPanel+'.querySelector("tbody").innerText.includes("+ 法向 · 手动")');
@@ -6465,7 +6467,8 @@ async function main() {
         for (const res of f.sse) res.end();
         f.server.closeAllConnections();
         await new Promise(resolve => f.server.close(resolve));
-        await fs.rm(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 });
+        // On Windows Crashpad may hold the last profile handle after Edge exits.
+        await fs.rm(profile, { recursive: true, force: true, maxRetries: process.platform==='win32'?16:8, retryDelay: 100 });
     }
 }
 

@@ -3,7 +3,6 @@ const {test}=require('node:test');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..');
 const read=p=>fs.readFileSync(path.resolve(root,p),'utf8').replace(/\r/g,'');
-const version=read('VERSION').trim();
 const published=read('CHANGELOG.md').match(/^## (\d+\.\d+\.\d+) /m)?.[1];
 const guides=['docs/user-guide.en.md','docs/使用手册.md'];
 const start=['README.md','README.zh-CN.md'];
@@ -38,7 +37,10 @@ test('README shows the public version and documentation links matching downloads
     assert.ok(published,'A published version is required');
     for(const file of [...start,...guides]){
         const doc=read(file);
-        if(guides.includes(file))assert.ok(doc.includes(version),file+' guide version');
+        if(guides.includes(file)){
+            assert.ok(doc.includes('**MatHPC Workbench '+published+'**'),file+' documented public version');
+            assert.ok(names(doc).includes('portable-262-to-'+published.replaceAll('.','')),file+' migration link');
+        }
         for(const ext of ['-Setup.exe','.zip']){
             const url='/releases/download/v'+published+'/MatHPC-Workbench-'+published+'-Windows-x64'+ext;
             assert.ok(doc.includes(url+')')&&doc.includes(url+'.sha256)'),file+' '+url);

@@ -947,6 +947,43 @@ public final class Bridge {
         } finally { channel.disconnect(); }
     }
 
+    private Object cp2kLab(String server, String directory, LinkedHashMap<String,Object> p) throws Exception {
+        String task = Json.opt(p, "labTask");
+        if (!(task.equals("profile") || task.equals("preflight") || task.equals("compare")))
+            throw new IOException("远程仅允许参数表、预检和有效输入对照");
+        java.nio.file.Path helper = java.nio.file.Paths.get(store.rootPath(), "web", "structure", "cp2k-lab-runner.mjs");
+        if (!java.nio.file.Files.isRegularFile(helper)) helper = java.nio.file.Paths.get("web", "structure", "cp2k-lab-runner.mjs");
+        String code = java.nio.file.Files.readString(helper).replace("\r\n", "\n");
+        int begin = code.indexOf("# WB_CP2K_START\n"), end = code.indexOf("\n# WB_CP2K_END");
+        if (begin < 0 || end <= begin) throw new IOException("CP2K helper unavailable");
+        // Never forward the server id or unrelated RPC fields to the temporary file.
+        LinkedHashMap<String,Object> body = new LinkedHashMap<>();
+        for (String key : new String[]{"labTask","directory","executable","dataDirectory","text","original","libraryChecks","dependencies"})
+            if (p.containsKey(key)) body.put(key,p.get(key));
+        byte[] data = Json.stringify(body).getBytes(StandardCharsets.UTF_8);
+        if (data.length > 6 * 1024 * 1024) throw new IOException("CP2K request exceeds 6 MiB");
+        ChannelSftp channel = transferChannel(server);
+        String staging = null;
+        try {
+            String dir = directory + (directory.endsWith("/") ? "" : "/") + ".rdt-cp2k-lab-" + UUID.randomUUID();
+            channel.mkdir(dir);
+            staging = dir;
+            channel.chmod(0700,sftpLiteral(dir));
+            String file = dir + "/request.json";
+            channel.put(new ByteArrayInputStream(data),sftpLiteral(file));
+            String command = "python3 -I -c " + Ssh.shellQuote(code.substring(begin,end)) + " " + Ssh.shellQuote(file);
+            String answer = ssh.exec(server,command,55000).trim();
+            if (!answer.startsWith("{")) throw new IOException("需要目标机器上的 Python 3 和 CP2K 程序");
+            return Json.parse(answer);
+        } finally {
+            if (staging != null) {
+                try { channel.rm(sftpLiteral(staging + "/request.json")); } catch (SftpException ignored) {}
+                try { channel.rmdir(sftpLiteral(staging)); } catch (SftpException ignored) {}
+            }
+            channel.disconnect();
+        }
+    }
+
     private Object cp2kCheck(LinkedHashMap<String,Object> p) throws Exception {
         String server = Json.opt(p, "server"), directory = Json.opt(p, "directory");
         String executable = Json.opt(p, "executable"), data = Json.opt(p, "dataDirectory");
@@ -955,6 +992,7 @@ public final class Bridge {
                 || !executable.matches("(?:/[^\\p{Cntrl}]+|[a-zA-Z0-9][a-zA-Z0-9_.+-]*)")
                 || (!data.isEmpty() && (!data.startsWith("/") || data.matches("(?s).*[\\p{Cntrl}].*"))))
             throw new IOException("请选择服务器目录和有效的 CP2K 程序路径");
+        if (!Json.opt(p, "labTask").isEmpty()) return cp2kLab(server,directory,p);
         if (!input.isEmpty() && (!input.startsWith("/") || input.matches("(?s).*[\\p{Cntrl}].*") || !text.isEmpty()))
             throw new IOException("无效的 CP2K 源路径");
         String libraryCommands = Cp2kLibraryProbe.commands(p.get("libraryChecks"), store.rootPath());

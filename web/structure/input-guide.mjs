@@ -76,6 +76,17 @@ export function bindCompatibilityTip(node,textOrCallback,{signal}={}) {
         if(event.key!=='Escape'||event.isComposing)return;
         event.preventDefault();event.stopPropagation();hide();
     }
+    // Focusing an off-screen control can scroll its parent synchronously.
+    // The queued scroll event then arrives after the tip was positioned.
+    // Dismiss on actual movement, not on that delayed notification.
+    let anchor;
+    function onScroll(){
+        if(node.isConnected&&doc.activeElement===node&&anchor){
+            const rect=node.getBoundingClientRect();
+            if(rect.top===anchor.top&&rect.left===anchor.left&&rect.bottom===anchor.bottom)return;
+        }
+        hide();
+    }
     function hide(){
         if(tip.hidden)return;
         if(visibleTips.get(doc)===hide)visibleTips.delete(doc);
@@ -85,7 +96,7 @@ export function bindCompatibilityTip(node,textOrCallback,{signal}={}) {
         else node.removeAttribute('aria-describedby');
         win.removeEventListener('keydown',escape,true);
         win.removeEventListener('resize',hide);
-        win.removeEventListener('scroll',hide,true);
+        win.removeEventListener('scroll',onScroll,true);
         win.removeEventListener('rdt-language-change',hide);
     }
     function show(){
@@ -99,11 +110,12 @@ export function bindCompatibilityTip(node,textOrCallback,{signal}={}) {
             node.setAttribute('aria-describedby',((node.getAttribute('aria-describedby')||'')+' '+id).trim());
             win.addEventListener('keydown',escape,true);
             win.addEventListener('resize',hide);
-            win.addEventListener('scroll',hide,true);
+            win.addEventListener('scroll',onScroll,true);
             win.addEventListener('rdt-language-change',hide);
         }
         tip.textContent=message;
         const target=node.getBoundingClientRect();
+        anchor=target;
         const gutter=8,w=doc.documentElement.clientWidth,h=doc.documentElement.clientHeight;
         const {width,height}=tip.getBoundingClientRect();
         const below=target.bottom+gutter,above=target.top-height-gutter;

@@ -1,3 +1,5 @@
+import {cp2kLabId,cp2kLabTools} from './cp2k-lab-tools.mjs';
+
 // entryId is a fixed launcher. Shared tools lead to Local input tools.
 // Selectors are verification contracts, never evaluated by catalog or routed from a user query.
 const pair=(zh,en)=>Object.freeze([zh,en]);
@@ -185,13 +187,19 @@ export const inputCapabilities=Object.freeze([
         ['LAMMPS 22Jul2025 Update 4，全周期正交定胞、无键原子 lj/cut。需有 heat/flux 和 ave/correlate。热导率还需体积、单位和统计收敛校验。',
             'LAMMPS 22Jul2025 Update 4 with heat/flux and ave/correlate. Use periodic fixed orthogonal atomic lj/cut without bonds. Check volume, units and convergence before deriving conductivity.'],
         'heat/flux Green Kubo ave/correlate 热导率 热流','[data-rs="lg-heatEnabled"]'),
+    ...cp2kLabTools.map(({name:[zh,en,terms],summary,requirements},i)=>row(31+i,cp2kLabId(i+1),'cp2k-input',
+        ['CP2K 输入实验室 · '+zh,'CP2K input lab · '+en],
+        ['CP2K 输入生成 → 输入实验室 → '+zh+'。'+summary[0]+' 也可从「编辑 CP2K 输入」进入。',
+            'CP2K generator → Input lab → '+en+'. '+summary[1]+' Also available in Edit CP2K input.'],
+        ['离线以 9.1 为参考。'+requirements[0],'Offline reference version 9.1. '+requirements[1]],
+        'CP2K 输入实验室 input lab '+terms,'dialog.cp2k-lab[open][data-page="'+(i+1)+'"] .cl-page'))
 ].sort((first,second)=>first.number-second.number));
 
 export const inputTaskGroups=Object.freeze([
-    Object.freeze({id:'optimization',title:pair('结构优化','Structure optimization'),numbers:Object.freeze([8,9,23])}),
-    Object.freeze({id:'electronic',title:pair('电子结构','Electronic structure'),numbers:Object.freeze([4,5,6,12,13,14,15,16,17,18,19,20])}),
-    Object.freeze({id:'dynamics',title:pair('动力学','Dynamics'),numbers:Object.freeze([21,25,27,29,30])}),
-    Object.freeze({id:'specialty',title:pair('专项分析','Specialized analysis'),numbers:Object.freeze([7,10,11,22,24,26,28])}),
-    Object.freeze({id:'shared',title:pair('通用工具','Shared tools'),numbers:Object.freeze([1,2,3])})
+    Object.freeze({id:'optimization',title:pair('结构优化','Structure optimization'),numbers:Object.freeze([8,9,23,47,48,53,73,79])}),
+    Object.freeze({id:'electronic',title:pair('电子结构','Electronic structure'),numbers:Object.freeze([4,5,6,12,13,14,15,16,17,18,19,20,43,44,45,46,49,50,51,52,54,66,67,68,71,72])}),
+    Object.freeze({id:'dynamics',title:pair('动力学','Dynamics'),numbers:Object.freeze([21,25,27,29,30,55,56,57,76,77,80,81])}),
+    Object.freeze({id:'specialty',title:pair('专项分析','Specialized analysis'),numbers:Object.freeze([7,10,11,22,24,26,28,58,59,60,74,75,78,82,83,84,85])}),
+    Object.freeze({id:'shared',title:pair('通用工具','Shared tools'),numbers:Object.freeze([1,2,3,31,32,33,34,35,36,37,38,39,40,41,42,61,62,63,64,65,69,70])})
 ]);
 export const inputTaskGroupFor=number=>inputTaskGroups.find(group=>group.numbers.includes(number))?.id??null;

@@ -120,7 +120,7 @@ body.term-fs main{margin-left:0;padding:0}
 #termWrap.term-fs-wrap #termCard{flex:1 1 auto;min-height:0;margin:0;display:flex;flex-direction:column}
 #termWrap.term-fs-wrap #termHolder{flex:1 1 auto;height:auto;min-height:0}
 #termWrap.term-fs-wrap h1{display:none}
-</style><link rel="stylesheet" href="vendor/xterm.css"><link rel="stylesheet" href="desktop-refresh.css"><link rel="stylesheet" href="structure/workbench.css"><link rel="stylesheet" href="structure/vasp-output.css"><link rel="stylesheet" href="structure/analysis-layout.css"><link rel="stylesheet" href="structure/vasp-electronic.css"><link rel="stylesheet" href="structure/cp2k-builder.css"><link rel="stylesheet" href="structure/lammps-analysis.css"><link rel="stylesheet" href="structure/workspace.css">
+</style><link rel="stylesheet" href="vendor/xterm.css"><link rel="stylesheet" href="desktop-refresh.css"><link rel="stylesheet" href="structure/workbench.css"><link rel="stylesheet" href="structure/vasp-output.css"><link rel="stylesheet" href="structure/analysis-layout.css"><link rel="stylesheet" href="structure/vasp-electronic.css"><link rel="stylesheet" href="structure/cp2k-builder.css"><link rel="stylesheet" href="structure/cp2k-lab.css"><link rel="stylesheet" href="structure/lammps-analysis.css"><link rel="stylesheet" href="structure/workspace.css">
 <link rel="stylesheet" href="interface/desk.css">
 <link rel="stylesheet" href="interface/activity.css">
 <link rel="stylesheet" href="interface/editor.css">
@@ -130,6 +130,7 @@ body.term-fs main{margin-left:0;padding:0}
 <link rel="stylesheet" href="structure/evolution.css">
 <link rel="stylesheet" href="structure/materials.css">
 <link rel="stylesheet" href="structure/input-assistant.css">
+<link rel="stylesheet" href="structure/energy-calculator.css">
 <link rel="stylesheet" href="structure/spectra.css">
 <link rel="stylesheet" href="structure/analysis-groups.css">
 <link rel="stylesheet" href="interface/refinement.css">
@@ -2290,7 +2291,8 @@ async function saveLocalFigure(stem,{kind,format,text,blob,width,height},active=
     return downloadStructureBlob(name,blob || new Blob([text],{type:'image/svg+xml;charset=utf-8'}));
 }
 function saveStructureAnalysis(session, kind, text) {
-    return saveAnalysisDat(session,structureFileStem(session.path) + '-' + kind + '.dat',text);
+    const extension=kind==='energy-forces-xyz'?'.extxyz':kind==='energy-settings'?'.json':'.dat';
+    return saveAnalysisDat(session,structureFileStem(session.path) + '-' + kind + extension,text);
 }
 async function saveAnalysisDat(session, name, text) {
     if (structureSession !== session) return {cancelled:true};

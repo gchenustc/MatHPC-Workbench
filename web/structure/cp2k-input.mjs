@@ -192,12 +192,13 @@ function generatorOutputs(motion,force,dft) {
 const sourceBySettings=new WeakMap();
 export const cp2kInputSource=settings=>sourceBySettings.get(settings);
 export async function loadCp2kModelWithSource(input,read) {
-  let main;
-  const expanded=await expandCp2kInput(input,read,{onFile:(path,text)=>{if (path===input) main=text;}});
+  const originals=new Map(),base=input.slice(0,input.lastIndexOf('/')+1);
+  const expanded=await expandCp2kInput(input,read,{onFile:(path,text)=>originals.set(path.slice(base.length),text)});
+  const main=originals.get(input.slice(base.length));
   const model=readCp2kInput(expanded,{allowBare:/\.inc$/i.test(input)});
-  const processed=/^\s*@(SET|INCLUDE)\s+/im.test(main);
+  const processed=/^\s*@(SET|INCLUDE|IF)\s+/im.test(main);
   const text=processed ? expanded : main;
-  sourceBySettings.set(model.settings,{name:input.split('/').at(-1),text,processed});
+  sourceBySettings.set(model.settings,{name:input.split('/').at(-1),text,processed,originals});
   return model;
 }
 
@@ -222,17 +223,23 @@ function generatorDispersion(xc,functional) {
   if (!group) return {};
   const pairs=sections(group,'PAIR_POTENTIAL'), pair=pairs[0];
   const style=keyword(group,'POTENTIAL_TYPE','DISPERSION_FUNCTIONAL')[0]?.toUpperCase() || 'NONE';
-  const model=keyword(pair,'TYPE')[0]?.toUpperCase() || 'DFTD3';
+  const model=keyword(pair,'TYPE')[0]?.toUpperCase() ?? 'INHERIT';
   const ref=keyword(pair,'REFERENCE_FUNCTIONAL')[0]?.toUpperCase();
   const supported=groups.length===1 && style==='PAIR_POTENTIAL' && pairs.length===1 &&
-    ['DFTD3','DFTD3(BJ)'].includes(model) && ['PBE','BLYP'].includes(functional?.toUpperCase());
+    ['DFTD3','DFTD3(BJ)','INHERIT'].includes(model) && ['PBE','BLYP'].includes(functional?.toUpperCase());
   const mismatch=!supported || ref!==functional?.toUpperCase() ||
     extraRows(group,['POTENTIAL_TYPE','DISPERSION_FUNCTIONAL']) ||
     extraRows(pair,['TYPE','REFERENCE_FUNCTIONAL','PARAMETER_FILE_NAME']) || group.sections.length!==1 ||
     pair?.sections.length;
   return {
     dispersion:supported,dispersionModel:supported ? model : undefined,
-    dispersionFile:supported ? keyword(pair,'PARAMETER_FILE_NAME')[0] || 'DISPERSION_PARAMETERS' : undefined,
+    dispersionFile:supported ? keyword(pair,'PARAMETER_FILE_NAME')[0] : undefined,
+    omitDispersionFile:supported && !keyword(pair,'PARAMETER_FILE_NAME').length,
+    omitDispersionRef:supported && !ref,
+    dispersionRef:supported ? keyword(pair,'REFERENCE_FUNCTIONAL')[0] : undefined,
+    // Preserve literal coefficients, never arbitrary directives from a template.
+    dispersionScales:supported ? pair.rows.filter(([k,...a])=>/^(D3_SCALING|D3BJ_SCALING)$/i.test(k) &&
+      a.length===(k.toUpperCase()==='D3_SCALING'?3:4) && a.every(v=>Number.isFinite(num(v)))) : [],
     // NONE without a dormant pair is simply disabled.
     reviewDispersion:Boolean(mismatch && !(groups.length===1 && style==='NONE' && !group.sections.length))
   };
@@ -787,35 +794,90 @@ export function cp2kOutputSchedule(text) {
     filename:keyword(block,'FILENAME')[0],last:keyword(block,'ADD_LAST')[0],each:stride(block)}));
 }
 
-export async function expandCp2kInput(path,read,{maxDepth=12,maxChars=8_000_000,onFile,onLine}={}) {
+// CP2K's simple preprocessor compares strings (including case), not JS
+// booleans. Refuse richer syntax instead of silently choosing a branch.
+function cp2kCondition(expression) {
+  const items=expression.trim().split(/(==|\/=)/).map(s=>s.trim());
+  const operand=s=>/^(?:[a-zA-Z0-9_.+:/-]*|"[^"]*"|'[^']*')$/.test(s);
+  if (items.length===1 && operand(items[0])) return !['','0'].includes(items[0]);
+  if (items.length===3 && operand(items[0]) && operand(items[2])) return (items[0]===items[2])===(items[1]==='==');
+  throw Error('无法确定 @IF 条件，请用目标 CP2K --echo 核对。');
+}
+
+export async function expandCp2kInput(path,read,{maxDepth=12,maxChars=8_000_000,onFile,onLine,onDirective}={}) {
   const variables=new Map(), active=new Set(), parts=[], base=path.slice(0,path.lastIndexOf('/')+1);
-  let length=0;
-  const replace=value=>value.replace(/\$\{(\w+)\}|\$(\w+)/g,(all,one,two)=>variables.get(one ?? two) ?? all);
+  let length=0,generated=0,visits=0;
+  function replace(text,row) {
+    const result=text.replace(/\$\{(\w+)\}|\$(\w+)/g,(all,one,two)=>{
+      const name=one ?? two,definition=variables.get(name);
+      if (!definition) throw Error('CP2K 输入存在未定义变量 $'+name+'。');
+      generated+=definition.value.length;
+      if (generated>maxChars) throw Error('CP2K 变量展开超过读取上限。');
+      onDirective?.({...row,kind:'use',name,source:definition.row,value:definition.value});
+      return definition.value;
+    });
+    if (/\$\{|\$\w/.test(result)) throw Error('CP2K 输入存在未定义变量或未支持的变量语法。');
+    return result;
+  }
   async function expand(file,depth) {
     if (active.has(file) || depth>maxDepth) throw Error('CP2K 输入的 @INCLUDE 循环或层级过深。');
+    if (++visits>4096) throw Error('@INCLUDE 引用数量超限。');
     const content=await read(file);
+    if (typeof content!=='string') throw Error('无法读取 @INCLUDE '+file);
     length+=content.length;if (length>maxChars) throw Error('CP2K 输入和包含文件超过读取上限。');
     onFile?.(file,content);
     active.add(file);
+    let condition;
     for (const {index,raw,value:line} of logicalLines(content)) {
-      const directive=/^@(SET|INCLUDE)\s+(.+)$/i.exec(line);
-      if (directive?.[1].toUpperCase()==='SET') {
-        const [name,...fields]=words(directive[2]);
-        if (name) variables.set(name,replace(fields.join(' ')));
-      } else if (directive?.[1].toUpperCase()==='INCLUDE') {
-        const [child]=words(replace(directive[2]));
-        if (!child || child.startsWith('/') || child.includes('\\') || child.split('/').some(part=>part==='..' || !part) || child.includes('$'))
-          throw Error('无法从当前目录读取 @INCLUDE '+(child ?? '')+'。请打开包含完整坐标的输入或重启文件。');
-        await expand(base+child.replace(/^\.\//,''),depth+1);
-      } else if (line.startsWith('@')) {
-        throw Error('该输入含 '+words(line)[0]+'。请打开已展开的输入或重启文件。');
-      } else {
-        const expanded=replace(line);
-        if (/\$\{[^}]+\}|\$\w+/.test(expanded)) throw Error('CP2K 输入存在未定义变量。');
-        parts.push(expanded);
-        onLine?.({file,index,raw,expanded});
+      const row={file,index,raw,depth};
+      try {
+        if (/^@IF(?:\s|$)/i.test(line)) {
+          if (condition) throw Error('暂不展开嵌套 @IF。');
+          const expression=replace(line.slice(3).trim(),row);
+          condition={...row,kind:'if',expression,enabled:cp2kCondition(expression)};
+          onDirective?.(condition);
+          continue;
+        }
+        if (/^@ENDIF$/i.test(line)) {
+          if (!condition) throw Error('@ENDIF 没有同文件的 @IF。');
+          onDirective?.({...row,kind:'endif',source:condition});
+          condition=null;
+          continue;
+        }
+        if (/^@(?:ELSE|ELIF|ENDIF)\b/i.test(line)) throw Error('无法展开 '+words(line)[0]+'。');
+        if (condition && !condition.enabled) {
+          onDirective?.({...row,kind:'inactive',source:condition});
+          continue;
+        }
+        const directive=/^@(SET|INCLUDE)\s+(.+)$/i.exec(line);
+        if (directive?.[1].toUpperCase()==='SET') {
+          const [name,...fields]=words(directive[2]);
+          if (!/^\w+$/.test(name ?? '')) throw Error('@SET 变量名无法识别。');
+          const value=replace(fields.join(' '),row);
+          variables.set(name,{row,value});
+          onDirective?.({...row,kind:'set',name,value});
+        } else if (directive?.[1].toUpperCase()==='INCLUDE') {
+          const [child,...extra]=words(replace(directive[2],row));
+          if (!child || extra.length || child.startsWith('/') || child.includes('\\') ||
+              child.split('/').some(part=>part==='..' || !part) || /[$:\x00-\x1f]/.test(child))
+            throw Error('无法从当前目录读取 @INCLUDE '+(child ?? '')+'。请打开包含完整坐标的输入或重启文件。');
+          const target=base+child.split('/').filter(part=>part!=='.').join('/');
+          onDirective?.({...row,kind:'include',target});
+          await expand(target,depth+1);
+        } else if (line.startsWith('@')) {
+          throw Error('该输入含 '+words(line)[0]+'。请打开已展开的输入或重启文件。');
+        } else {
+          const expanded=replace(line,row);
+          if (expanded.startsWith('@')) throw Error('暂不展开由变量创建的预处理指令。');
+          parts.push(expanded);
+          onLine?.({file,index,raw,expanded});
+        }
+      } catch (e) {
+        if (e.cp2kSource) throw e;
+        throw Object.assign(Error(file.slice(base.length)+':'+(index+1)+' '+e.message),{cp2kSource:row});
       }
     }
+    if (condition) throw Object.assign(Error(file.slice(base.length)+':'+(condition.index+1)+' @IF 缺少同文件的 @ENDIF。'),{cp2kSource:condition});
     active.delete(file);
   }
   await expand(path,0);

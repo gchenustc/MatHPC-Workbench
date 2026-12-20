@@ -132,6 +132,9 @@ MatHPC Workbench（原 RemoteDrive-Term）是 Windows 桌面工作台，用于�
 | 入口与本地文件 | `node --test tools/test_feature_intent.mjs tools/test_entry_guidance.mjs tools/test_local_workspace.js tools/test_local_reopen.mjs` |
 | 本地卡片 | 设置 `RDT_LOCAL_ONLY=1` 与 `RDT_LOCAL_TASKS_ONLY=1`，运行 `node tools/test_structure_live.js <Edge或Chromium路径>` |
 | 功能页及 Ctrl+K | 单独设置 `RDT_PHASE3_ONLY=1` 与 `RDT_FEATURE_INTENT_ONLY=1` 运行同一脚本。响应式回归单独用 `RDT_RESPONSIVE_ONLY=1` |
+| CP2K 输入实验室 | `node --test tools/test_cp2k_lab_source.mjs tools/test_cp2k_lab_design.mjs tools/test_cp2k_lab_motion.mjs`。界面用 `RDT_CP2K_LAB_ONLY=1` 运行 `node tools/test_structure_live.js <Edge或Chromium路径>`。在 Windows 设 `RDT_CP2K_LAB_WSL=1` 再运行 `node --test tools/test_cp2k_lab_wsl.mjs`，使用 WSL 的 CP2K 和合成小体系复核真实引擎 |
+| CP2K 研究流程 | 运行 `node --test "tools/test_cp2k_research_*.mjs"`。设置 `RDT_CP2K_RESEARCH_ONLY=1` 做界面复验，在有合适 CP2K 的 Windows 上设置 `RDT_CP2K_RESEARCH_WSL=1` 复跑 WSL 小体系。界面命令同输入实验室，两种模式分开执行 |
+| 离线能量与力 | `node --test tools/test_energy_calculator.mjs` 覆盖两套权重、参考数值、导数与导出。设置 `RDT_ENERGY_ONLY=1` 后运行 `node tools/test_structure_live.js <Edge或Chromium路径>`。新模型需另与相应参考实现核对，并用相同结构、单位和应力符号与参考计算比对 |
 | 发布文档与包 | `node --test tools/test_release_docs.js` 和 `node tools/test_upgrade_acceptance.js --browser <浏览器> --package <空数据构建目录>` |
 | 独立桌面测试 | `tools/test_desktop_native.cjs` 只允许全新临时 QA 副本及独立配置。安装包回归脚本为 `tools/test_installer.ps1`，需无既有安装版登记的环境 |
 
@@ -141,6 +144,7 @@ MatHPC Workbench（原 RemoteDrive-Term）是 Windows 桌面工作台，用于�
 
 ## 版本沿革与复跑
 
+- **2.9.0** 支持双语 CP2K 输入实验室、LAMMPS 多阶段流程及内置 NEP89 和 MatterSim 1M 的能量与力计算器。预设与适用范围见[中文手册](docs/使用手册.md)和 [English guide](docs/user-guide.en.md)。测试数据和发布包分开维护。
 - 早期正式版本见 [更新日志](CHANGELOG.md)，安装方法和下载校验见[中文手册](docs/使用手册.md#upgrade)及 [English guide](docs/user-guide.en.md#upgrade)。历史程序包以对应正式标签的下载页为准。
 - **WB-11：计算结果核对和桌面更新。** 主要涉及运行清单、配方迁移、跨目录对照、三引擎分析、离线示例及单独导出来源记录。见 [WB-11 开发验收指南](docs/WB11-ACCEPTANCE.md)，其中按入口说明夹具、回读条件与未覆盖的科学或系统行为。
 - **WB-12：概览和功能目录。** 六个主要任务放入概览子栏，全目录和原有按钮保留。见 [WB-12 开发验收指南](docs/WB12-ACCEPTANCE.md)，其中说明首用窄屏、键盘、选取权限和实际路由的核对方法。

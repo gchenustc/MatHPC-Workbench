@@ -65,7 +65,7 @@ const help={
   restartVelocities:'从 MD 重启文件读取已保存的速度。一般与步数选项一起用于续跑。'
 };
 
-export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,settings,save,saveArchive,preflight,next,
+export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,settings,save,saveArchive,preflight,next,labTool,
   openAdvanced,loadNebEndpoint,readRestart,openTemplate,onCampaign,getSelectedAtomIndices}) {
   const doc=parent.ownerDocument, win=doc.defaultView;
   const opts=defaultCp2kOptions(frame,sourceName,settings), selectionFrame=frame;
@@ -133,7 +133,19 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
       if (!disposed) {status.dataset.error='true';status.textContent=error.message;}
     }
   },'small cp2k-compare-input');
-  previewBar.append(previewTitle,compare);
+  const lab=button('输入实验室',async()=>{
+    if (busy || disposed) return;
+    try {
+      const {openCp2kLab}=await import('./cp2k-lab-view.mjs');
+      const src=cp2kInputSource(settings),generated=compute()?.text;
+      if (!generated && !src || disposed) return;
+      const main=src?.name || opts.project+'.inp';
+      await openCp2kLab({parent:dialog,main,files:src?.originals??new Map([[main,generated]]),generated,
+        preflight,saveArchive,frame,initialPage:labTool});
+    } catch(error) {status.dataset.error='true';status.textContent=error.message;}
+  },'small cp2k-open-lab');
+  if (labTool) lab.classList.add('primary');
+  previewBar.append(previewTitle,lab,compare);
   const raw=create('section','cp2k-builder-raw');raw.append(previewBar,preview);
   side.append(summary,raw);
   const local=button('导出 .inp',()=>void exportInput('local'),'primary');
@@ -436,8 +448,15 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     tune(toggle('unrestricted','启用 UKS'),'Enable UKS','允许自旋上下通道不同。','Allow separate spin-up and spin-down channels.'),
     tune(toggle('dispersion','启用 D3 色散'),'Enable D3 dispersion',
       '开启时默认采用原有的 D3(BJ)。不同时写入两个阻尼模型。','The existing D3(BJ) choice remains the default when enabled. Both damping models are never written together.'),
-    tune(choice('dispersionModel','阻尼模型',items(['DFTD3(BJ)','DFTD3'])),'Damping model',
+    tune(choice('dispersionModel','阻尼模型',items(['DFTD3(BJ)','DFTD3','INHERIT'])),'Damping model',
       'CP2K 9.1：DFTD3 为零阻尼；DFTD3(BJ) 为 Becke–Johnson 阻尼。','CP2K 9.1: DFTD3 is zero damping; DFTD3(BJ) is Becke–Johnson damping.'),
+    tune(toggle('omitDispersionRef','省略参考泛函'),'Omit the reference functional',
+      '沿用目标程序的解释。请核对自定义系数。','Keep the target interpretation. Check any custom scales.'),
+    tune(param('dispersionRef','D3 参考泛函',{type:'text',maxLength:80,placeholder:'XC'}),'D3 reference functional',
+      '留空时使用所选 XC。已填的参考泛函保持原值，切换 XC 后请复核。',
+      'An empty field follows XC. An explicit reference is retained when XC changes. Check its applicability.'),
+    tune(toggle('omitDispersionFile','沿用目标的参数文件名'),'Use the target parameter filename',
+      '省略 PARAMETER_FILE_NAME，运行前请核对目标目录。','Leaves PARAMETER_FILE_NAME out. Verify the target data directory.'),
     tune(param('dispersionFile','D3 参数文件',{type:'text',maxLength:1024}),'D3 parameter file',
       '通常用 dftd3.dat。CP2K 9.1 此项不加引号，若路径含空格，请复制或链接到项目内的短文件名。',
       'Usually dftd3.dat. This CP2K 9.1 path is unquoted; copy or link files with spaces to a short project-relative name.')
@@ -445,6 +464,7 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     'PBE or BLYP. Keep the structure, functional and basis fixed when comparing dispersion energies and forces.');
   translated(controls.dispersionModel.node.options[0],'D3(BJ) · BJ 阻尼','D3(BJ) · BJ damping');
   translated(controls.dispersionModel.node.options[1],'D3 · 零阻尼','D3 · Zero damping');
+  translated(controls.dispersionModel.node.options[2],'省略 · 沿用目标默认值','Omit · Target default');
   const kmesh=tuple('kpoints','k 点网格',['a*','b*','c*'],1,64);
   const gapwBox=tuningBlock('GAPW 全电子单点','All-electron GAPW single point',[
     tune(toggle('gapw','启用 GAPW 全电子单点'),'Enable all-electron GAPW single point',
@@ -1081,7 +1101,9 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     const pulay=opts.mixingMethod==='PULAY_MIXING';
     controls.broydenHistory.wrapper.hidden=opts.mixingMethod!=='BROYDEN_MIXING';
     controls.pulayHistory.wrapper.hidden=controls.pulayAlpha.wrapper.hidden=controls.pulayBeta.wrapper.hidden=!pulay;
-    controls.dispersionFile.wrapper.hidden=controls.dispersionModel.wrapper.hidden=!opts.dispersion;
+    controls.omitDispersionRef.wrapper.hidden=controls.omitDispersionFile.wrapper.hidden=controls.dispersionModel.wrapper.hidden=!opts.dispersion;
+    controls.dispersionRef.wrapper.hidden=!opts.dispersion || opts.omitDispersionRef;
+    controls.dispersionFile.wrapper.hidden=!opts.dispersion || opts.omitDispersionFile;
     controls.bfgsTrustRadius.wrapper.hidden=!opt || opts.optimizer!=='BFGS';
     controls.lbfgsHistory.wrapper.hidden=!opt || opts.optimizer!=='LBFGS';
     controls.thermostatType.wrapper.hidden=opts.ensemble!=='NVT';
@@ -1464,5 +1486,9 @@ export function openCp2kBuilder({parent,frame,sourceName,constraintBasis,setting
     closeComparison?.();closeAdvanced?.();closeNeb?.();closeTemplate?.();viewport.dispose();dialog.remove();
   },{once:true});
   buildKinds();syncFields();renderConstraints();updatePicked();dialog.showModal();compute();
+  if (labTool) {
+    lab.scrollIntoView({block:'nearest'});
+    lab.focus({preventScroll:true});
+  }
   return ()=>{if (dialog.open) dialog.close();};
 }

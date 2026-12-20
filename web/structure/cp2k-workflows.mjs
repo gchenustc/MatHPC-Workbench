@@ -43,10 +43,10 @@ function editableLine(raw) {
 }
 
 export async function readCp2kEditableProject(path,read,{allowUnresolved=false}={}) {
-  const documents=new Map(), positions=new Map(), fields=[], stack=[], records=[];
+  const documents=new Map(), positions=new Map(), fields=[], stack=[], records=[], directives=[];
   const base=path.slice(0,path.lastIndexOf('/')+1);
   const main=path.slice(base.length);
-  let expanded,error;
+  let expanded,error,errorAt;
   try {expanded=await expandCp2kInput(path,read,{
     onFile(file,text) {
       const name=file.slice(base.length);
@@ -54,6 +54,10 @@ export async function readCp2kEditableProject(path,read,{allowUnresolved=false}=
       const alias=[...documents.keys()].find(key=>key.toLowerCase()===name.toLowerCase());
       if (alias && alias!==name) throw Error('项目包含仅大小写不同的文件路径。');
       documents.set(name,text);
+    },
+    onDirective(row) {
+      const location=({file,index})=>({file:file.slice(base.length),index});
+      directives.push({...row,offset:records.length,...location(row),source:row.source && location(row.source),target:row.target?.slice(base.length)});
     },
     onLine({file,index,raw,expanded}) {
       const [first,...args]=expanded.split(/\s+/);
@@ -73,8 +77,9 @@ export async function readCp2kEditableProject(path,read,{allowUnresolved=false}=
   });} catch(issue) {
     if (!allowUnresolved || !documents.has(main)) throw issue;
     error=issue.message;
+    if (issue.cp2kSource) errorAt={name:issue.cp2kSource.file.slice(base.length),index:issue.cp2kSource.index};
   }
-  return {path,base,main,expanded,documents,records,positions,error,
+  return {path,base,main,expanded,documents,records,positions,error,errorAt,directives,
     fields:error ? [] : fields.filter(row=>positions.get(row.id)===1)};
 }
 

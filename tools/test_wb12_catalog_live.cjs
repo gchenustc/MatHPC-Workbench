@@ -4,7 +4,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
     const catalog=await import('../web/interface/feature-catalog.mjs');
     const {buildWorkspaceToolGroups}=await import('../web/interface/workspace-tool-groups.mjs');
     const rows=catalog.featureGroups.flatMap(g=>g.items),expected=rows.map(row=>row.id).sort();
-    assert.equal(expected.length,128,'all 128 original catalog rows');
+    assert.equal(expected.length,184,'128 original catalog rows, 55 CP2K lab tools and the energy calculator');
     const model=buildWorkspaceToolGroups(rows);
     const inputRow='vasp-native-kspacing';
     const inputSub=model.groups.find(g=>g.id==='inputs').subgroups.find(g=>g.id!=='all'&&g.rows.some(r=>r.id===inputRow));
@@ -102,7 +102,7 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
                 catalog.FEATURE_VIEWS_KEY,'WB12 current '+locale);
             assert.deepEqual(saved,{name:'WB12 current '+locale,category:legacy,route:'all',access:'all',favoritesOnly:false});
             await realClick('[data-feature-view-apply]');await resultScope('all','all');
-            assert.ok((await allShown()).length<128);
+            assert.ok((await allShown()).length<expected.length);
             await realClick(reset);assert.deepEqual(await allShown(),expected);
             const favorite='[data-favorite-feature="'+inputRow+'"]',firstCompare='[data-compare-feature="'+inputRow+'"]',
                 otherId='new-structure',compareOther='[data-compare-feature="'+otherId+'"]';
@@ -201,5 +201,5 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
     });
     await confirmTarget('Home subbar');
     assert.deepEqual(cdp.errors,[]);
-    console.log('PASS WB12 catalog: 128 unchanged ids, old filters/favorites/compare/views, task+axis, actual VASP routes, no browse I/O, 390px bilingual');
+    console.log('PASS WB12 catalog: 128 unchanged ids, calculator and 55 CP2K lab tools, old filters/favorites/compare/views, task+axis, actual VASP routes, no browse I/O, 390px bilingual');
 };

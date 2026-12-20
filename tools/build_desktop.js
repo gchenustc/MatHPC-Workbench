@@ -16,6 +16,11 @@ if (OUT === ROOT || path.relative(ROOT, OUT).startsWith('..') || path.isAbsolute
 const APP = path.join(OUT, 'resources', 'app');
 const version = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim();
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('Invalid desktop version');
+// A local build may be ahead of the published manuals and downloads.
+const published = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8')
+    .match(/^## (\d+\.\d+\.\d+) · /m)?.[1];
+if (!published) throw Error('Missing published version in CHANGELOG.md');
+const migration = 'portable-262-to-' + published.replaceAll('.', '');
 
 function rm(p) { fs.rmSync(p, { recursive: true, force: true }); }
 function copyDir(src, dst, exclude) {
@@ -130,13 +135,17 @@ fs.writeFileSync(path.join(OUT, 'README.txt'), [
     'The Windows installer includes its own Java 21 runtime. Uninstalling keeps runtime data.',
     'SSH access, structure editing, job management and results analysis.',
     'Choose English or Simplified Chinese in Settings → Appearance & language → Display language.',
-    `Portable 2.6.2 to ${version}: do not overwrite the old folder. Keep the old folder and back up its data, extract ${version} into a new empty folder, and follow “Move from portable 2.6.2 to portable ${version}” (docs/user-guide.en.md#portable-262-to-280). For other supported in-place updates, keep resources/app/runtime/data.`,
+    version !== published
+        ? `Local build. The bundled manuals and downloads cover the public release ${published}. Keep the existing data directory. Do not overwrite a 2.6.2 portable installation.`
+        : `Portable 2.6.2 to ${version}: do not overwrite the old folder. Keep the old folder and back up its data, extract ${version} into a new empty folder, and follow “Move from portable 2.6.2 to portable ${version}” (docs/user-guide.en.md#${migration}). For other supported in-place updates, keep resources/app/runtime/data.`,
     'English README: README.md',
     'English illustrated guide: docs/user-guide.en.md',
     '',
     '双击 MatHPC-Workbench.exe 启动。材料计算工作台集成 SSH 连接、结构编辑、作业管理和结果分析。',
     '程序启动本机 Java 服务并打开窗口。可在「设置 → 外观与语言 → 界面语言」切换中英文。',
-    `2.6.2 便携版升级至 ${version}：不要覆盖旧目录。保留旧目录并备份数据，将 ${version} 解压到新建的空目录，再按「从 2.6.2 便携版迁移到 ${version} 便携版」（docs/使用手册.md#portable-262-to-280）操作。其他受支持的原位更新仍请保留 resources/app/runtime/data 目录。`,
+    version !== published
+        ? `本地构建。随附手册与下载链接对应公开版 ${published}。请保留原数据目录，不要覆盖 2.6.2 便携版目录。`
+        : `2.6.2 便携版升级至 ${version}：不要覆盖旧目录。保留旧目录并备份数据，将 ${version} 解压到新建的空目录，再按「从 2.6.2 便携版迁移到 ${version} 便携版」（docs/使用手册.md#${migration}）操作。其他受支持的原位更新仍请保留 resources/app/runtime/data 目录。`,
     '中文 README：README.zh-CN.md',
     '中文图文手册：docs/使用手册.md',
     '',

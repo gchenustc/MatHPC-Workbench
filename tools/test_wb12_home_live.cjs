@@ -92,6 +92,22 @@ module.exports=async({cdp,f,wait,assert,screenshot})=>{
             await key('End',35);assert.equal(await active(),'help');
             await key('Home',36);assert.equal(await active(),'structure');
             await key('Tab',9);assert.equal(await cdp.eval('document.activeElement.id'),'homeStructureHub');
+            // The browser restores focus synchronously, but the dialog's close
+            // event arrives later. A newer keyboard destination must win.
+            await wait('previous search disposed','!document.querySelector("dialog.rdt-quick")');
+            await select('results');
+            await cdp.eval('document.querySelector("#home-tool-tab-results").focus()');
+            for(const type of ['keyDown','keyUp'])await cdp.send('Input.dispatchKeyEvent',
+                {type,key:'k',code:'KeyK',modifiers:2,windowsVirtualKeyCode:75,nativeVirtualKeyCode:75});
+            await visible('dialog.rdt-quick[open]');
+            await run(()=>{
+                document.querySelector('dialog.rdt-quick[open]').close();
+                document.getElementById('home-tool-tab-results').dispatchEvent(
+                    new KeyboardEvent('keydown',{key:'Home',bubbles:true,cancelable:true}));
+            });
+            await wait('delayed search close','!document.querySelector("dialog.rdt-quick")');
+            assert.equal(await active(),'structure');
+            assert.equal(await cdp.eval('document.activeElement.id'),'home-tool-tab-structure');
             await tap('#homeCatalogTools summary');await visible('#homeFeatureFavorites');
             await tap('#homeCatalogTools summary');
         }

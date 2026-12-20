@@ -53,6 +53,8 @@ test('Edge: isolated CP2K builder and grouped LDOS review in both languages at 3
       };
       await send('Emulation.setDeviceMetricsOverride',{width:390,height:740,deviceScaleFactor:1,mobile:false});
       await send('Emulation.setFocusEmulationEnabled',{enabled:true});
+      // DevTools can announce the target URL before the initial about:blank has committed.
+      await until(()=>ev('location.href==='+JSON.stringify(endpoint+'/')+' && document.readyState==="complete" && !!document.getElementById("host")'));
       const start=async()=>{
         const {openCp2kBuilder}=await import('/structure/cp2k-builder-view.mjs');
         const documentHost=document.querySelector('#host');

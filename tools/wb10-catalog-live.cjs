@@ -99,7 +99,8 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
                 await realClick('[data-feature-reset]');
                 const rendered=await cdp.eval('Array.from(document.querySelectorAll("[data-feature]"),node=>node.dataset.feature)');
                 for(const id of designatedNew)assert.equal(rendered.filter(row=>row===id).length,1,id);
-                assert.equal(rendered.filter(row=>!designatedNew.includes(row)).length,89+inputCapabilities.length);
+                assert.equal(rendered.filter(row=>row==='energy-calculator').length,1);
+                assert.equal(rendered.filter(row=>row!=='energy-calculator'&&!designatedNew.includes(row)).length,89+inputCapabilities.length);
                 assert.equal(new Set(rendered).size,rendered.length);
             }
             // Keyboard search opens a specific explanatory card, never the chooser.
@@ -167,6 +168,16 @@ module.exports=async({assert,cdp,click,wait,f,fs,path,demo,localTaskSelection,sc
                         await set(rs('lg-pair'),'lj/cut/coul/long');
                     }
                     if(data.number===28)await set(rs('lg-dump'),'10');
+                }else if(data.number>30){
+                    await realClick(dialog+' .cp2k-open-lab');
+                    await shown(data.selector);
+                    assert.equal(await cdp.eval('Number(document.querySelector("dialog.cp2k-lab[open]").dataset.page)'),data.number-30);
+                    await keyboard('Escape',27);
+                    await wait('lab closed','!'+id('dialog.cp2k-lab'));
+                    await keyboard('Escape',27);
+                    await wait('generator closed','!'+id(dialog));
+                    await navBack();await go('features');await shown('#featureSearch');
+                    continue;
                 }else{
                     const pane=await evaluate(s=>document.querySelector(s)?.closest('.cp2k-builder-pane')?.id,data.selector);
                     assert.ok(pane,'CP2K selector must be in an actual mounted pane: '+data.id);

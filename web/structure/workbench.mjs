@@ -1,3 +1,4 @@
+import {cp2kLabNumber} from '../interface/cp2k-lab-tools.mjs';
 import {mountIllustrations} from './illustration-tools.mjs';
 import {restrictLayer} from './visual/section.mjs';
 import {exportStructure, exportWorkbenchStructure, canWriteLammps} from './index.mjs';
@@ -1572,9 +1573,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const guardInput=frame=>!disposed && frame?.atoms?.length && !loading && !editReview && frame===active();
   const inputLabels={cp2k:'生成 CP2K 输入',vasp:'生成 VASP 输入',lammps:'生成 LAMMPS 输入'};
   const inputTips={
-    cp2k:'CP2K 9.1：设置 D3 阻尼、BFGS/LBFGS 细调及 OT/SCF。可固定 A/B 预览。',
+    cp2k:'设置 D3 阻尼、优化器和 OT/SCF，固定 A/B 预览。打开输入实验室核对参数、设计 SCF 试算、复核收敛或筛选标注构型。',
     vasp:'VASP 默认 5.4.4：可设对称性容差及 Γ 点有限差分振动。只列 POTCAR 清单。',
-    lammps:'LAMMPS 参考 22Jul2025 Update 4：设置异类对 LJ 覆盖或分数坐标轨迹。PPPM 需要 KSPACE 包；结构单独保存。'
+    lammps:'LAMMPS 参考 22Jul2025 Update 4。可设置异类对 LJ 覆盖或分数坐标轨迹，选择「组合模拟」编排阶段、核对编译包和修正冲突。PPPM 需要 KSPACE 包，结构单独保存。'
   };
   function inputButtons() {
     return Object.fromEntries(Object.entries(inputLabels).map(([engine,label])=>{
@@ -1594,6 +1595,29 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   calculationCard.hidden=Object.values(calculationInputButtons).every(node=>node.hidden);
   help.add(calculationCard.firstElementChild,calculationHint);
   let calculationRequest=0,closeCalculationInput;
+  const energySession={};
+  async function showEnergy(){
+    const frame=active();
+    if(!guardInput(frame))return;
+    stopPlayback();
+    const request=++calculationRequest;
+    try{
+      const {showEnergyCalculator}=await import('./energy-calculator-view.mjs');
+      if(request!==calculationRequest||!guardInput(frame))return;
+      closeCalculationInput?.();
+      const dialog=showEnergyCalculator({doc,frame,session:energySession,save:onExportAnalysis,
+        original:draftView?currentWorkingCopy()?.original:null,
+        sourceLabel:draftView?(englishAudit()?'Working copy':'当前工作副本'):undefined});
+      closeCalculationInput=()=>dialog.close();
+    }catch(error){
+      if(request===calculationRequest&&guardInput(frame))message(errorText(error),true);
+    }
+  }
+  const energyHint='使用内置 NEP89 与 MatterSim 1M 计算能量和力，扫描体积并比较压力与静态焓。';
+  const energyButton=button('打开能量与力计算器',showEnergy,'swb-energy-open');
+  energyButton.setAttribute('aria-haspopup','dialog');
+  const energyCard=toolCard('能量与力计算器',[el('p','swb-hint',energyHint),energyButton]);
+  help.add(energyButton,energyHint);help.add(energyCard.firstElementChild,energyHint);
   async function showFrameInput(engine) {
     const frame=active();
     if (!guardInput(frame) || !canGenerate(engine)) return;
@@ -1605,6 +1629,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       if (request!==calculationRequest || !guardInput(frame)) return;
       closeCalculationInput?.();
       const dialog=show({doc,frame,basis:latticeConstraints ? 'lattice' : 'cartesian',
+        selectedIndices:engine==='lammps'?[...selectedAtomIndices()]:undefined,
         api:inputApi,precision:exportPrecision.valueAsNumber,source:path.split('/').at(-1),
         allowPotentialRead:!initialDraft});
       closeCalculationInput=()=>dialog.close();
@@ -1978,7 +2003,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   analysisNavigation.setAttribute('aria-label','分析分类');
   analysisOverview.append(el('h3','','按问题选分析'),analysisNavigation,analysisContext,analysisOriginal);
   const analysisGroups=[
-    ['structure','结构','观察当前结构',planePanel,coordinationPanel,symmetry.panel,environment.panel,network.panel,xrd.panel],
+    ['structure','结构','观察当前结构',planePanel,coordinationPanel,symmetry.panel,environment.panel,network.panel,energyCard,xrd.panel],
     ['motion','轨迹','运动、扩散与事件',paths.panel,msd.panel,trajectoryEventPanel.panel,solventShell.panel,lammpsProperties?.panel],
     ['interaction','相互作用','配位、氢键与电子结构',rdf.panel,hydrogen.panel,electronic.panel,spectraPanel,densityPanel],
     ['compare','对比','结构与轨迹对照',comparison.panel]
@@ -2059,7 +2084,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       analysis:[['plane','晶面与晶层',planePanel],
         ['coordination','配位分析',coordinationPanel],['symmetry','空间群与标准晶胞',symmetry.panel],['powder-xrd','粉末 XRD',xrd.panel],
         ['environment','局部晶型与应变',environment.panel],
-        ['network','结构网络与演化',network.panel],
+        ['network','结构网络与演化',network.panel],['energy','能量与力计算器',energyCard],
         ['paths','原子迁移轨迹线',paths.panel],['msd','MSD 与扩散系数',msd.panel],
         ['events','轨迹事件与局部几何',trajectoryEventPanel.panel],['solvent-shell','溶剂壳层交换与驻留',solventShell.panel],
         ['atom-history','LAMMPS 原子属性历史',lammpsProperties?.panel],
@@ -2217,6 +2242,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     hydrogen:{label:'氢键分析',hint:'设置距离与角度阈值，在结构中用虚线显示氢键，或统计轨迹占据率。',keywords:'氢键 H-bond 供体 受体',target:hydrogen.panel},
     electronic:{label:'电子结构结果',hint:'导入电荷、临界点、键路径、键级和弱相互作用网格。',keywords:'Multiwfn 电荷 临界点 拓扑 RDG 键级 IGMH Bader Mulliken site ID 净电荷 分组 电荷对照',target:electronic.panel},
     environment:{label:'局部晶型与应变',hint:'识别局部环境，比较参考帧并定位候选变化帧。',keywords:'相变 应变 剪切 CNA FCC HCP BCC Q4 Q6 D2min',target:environment.panel},
+    energy:{label:'能量与力计算器',hint:energyHint,keywords:'通用势 小模型 单点 高压 应力 体积 焓 压缩 NEP89 MatterSim energy forces pressure volume enthalpy potential',target:energyCard},
     network:{label:'结构网络与演化',hint:'识别分子、团簇和环，跟踪成断键，同步观察日志曲线并检查 MD 平衡性。',
       keywords:'网络 维度 链 层 环 分子 团簇 成断键 寿命 协同 平衡 轨迹 RDF MD ring molecule cluster bond lifetime equilibration',target:network.panel},
     ...(densityPanel && {density:{label:'差分电荷密度',hint:'对齐密度网格，查看差分和积分',keywords:'CHGCAR CHG CUBE',target:densityPanel}}),
@@ -2247,7 +2273,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
   const featureGuide = mountWorkbenchGuide({el,button,input,field,reveal:revealInspector,
     quick:[features.appearance,features.selection,features.compare,features.rdf,features.modeling,batchPanel.hidden?features.frame:features.batch,features.sessions,features.tasks],
     groups:[['观察与测量',[features.table,features.selection,features.surface,features.appearance,features.atomColors,features.bondLook,features.marker,features.mirrors,features.wire,features.vacuum,features.section,features.notes,features.bonds,features.presets,features.measurement]],
-      ['结构与轨迹分析',[features.planes,features.neighbors,features.symmetry,features.powderXrd,features.environment,features.network,
+      ['结构与轨迹分析',[features.planes,features.neighbors,features.symmetry,features.powderXrd,features.environment,features.network,features.energy,
         ...(spectraPanel?[features.spectra]:[]),...(densityPanel?[features.density]:[]),...(lammpsProperties ? [features.lammpsProperties] : []),
         ...(isTrajectory ? [features.paths,features.events,features.shell,features.msd] : []),features.hydrogen,features.electronic,features.compare,features.rdf]],
       ['编辑、导出与恢复',[features.atoms,features.rigid,features.constraints,features.cell,...(doping ? [features.doping] : []),features.modeling,features.adsorption,features.interfaceMatch,features.defects,features.recipes,features.waterLayer,...(onNebBuilder?[features.vaspNeb]:[]),...(onVaspThermal?[features.vaspThermal]:[]),
@@ -2937,6 +2963,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       for (const [engine,control] of Object.entries(group))
         control.disabled=!canGenerate(engine) || !guardInput(active());
     }
+    energyButton.disabled=!guardInput(active());
     campaignButton.disabled=loading || !active() || Boolean(editReview);
     compareDraftButton.disabled=!editable() || Boolean(editReview);
     rigid.update();
@@ -4167,6 +4194,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     const parserWarnings = warningText(source.warnings).filter(w => !(sourceIsLammps && isLammpsMetadataWarning(w)));
     showWarnings(notices, [...new Set([...parserWarnings, ...warningText(frame?.warnings)])]);
   }
+  let pendingLabTool=null;
   let requestedFeature=initialFocus?.kind==='catalog' ? initialFocus.featureId : null;
   if (initialFocus?.kind==='catalog') initialFocus=undefined;
   let requestedLink=initialFocus;
@@ -4175,6 +4203,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
     if (!key || disposed) return;
     if (!active() || loading) { requestedFeature=id; return; }
     requestedFeature=null;
+    pendingLabTool=null;
     const en=(win.rdtLocale?.language || doc.documentElement.lang || '').startsWith('en');
     const hint=(zh,english)=>message(en ? english : zh);
     if (editReview) return hint('请先应用或取消当前预览，再打开工具。','Apply or cancel the current preview before opening a tool.');
@@ -4191,6 +4220,7 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
         return hint('请打开至少两帧的原始轨迹，切回原始帧并等待索引完成。','Open an original trajectory with at least two frames, return to the source and wait for indexing.');
     }
     if (!shown) return hint('当前文件不支持此入口。请在「功能」核对输入格式后重新选择。','This file does not support the tool. Check its inputs under Features and choose another file.');
+    pendingLabTool=cp2kLabNumber(id);
     if (isTrajectory && !draftView && ['recipes','water','surface','adsorption','interface','defects','doping','atoms'].includes(id))
       hint('请先复制当前帧进行编辑，原始轨迹不会被改写。','Copy this frame for editing first. The original trajectory stays unchanged.');
   }
@@ -5171,7 +5201,9 @@ export function mountWorkbench(container, {path, source, offline=false, sessionK
       const {openCp2kBuilder}=await import('./cp2k-builder-view.mjs');
       if (request!==calculationRequest || !guardInput(frame)) return;
       closeCalculationInput?.();
-      closeCalculationInput=openCp2kBuilder({parent:root,onCampaign,frame,sourceName:path.split('/').at(-1).replace(/\.[^.]+$/,''),
+      const labTool=!run && pendingLabTool;
+      pendingLabTool=null;
+      closeCalculationInput=openCp2kBuilder({parent:root,onCampaign,frame,labTool,sourceName:path.split('/').at(-1).replace(/\.[^.]+$/,''),
         constraintBasis:latticeConstraints ? 'lattice' : 'cartesian',settings:source.cp2kSettings,
         ...cp2k,...(run && {next:{run}}),save:data=>onExport({...data,extension:'.inp'}),
         getSelectedAtomIndices:()=>{

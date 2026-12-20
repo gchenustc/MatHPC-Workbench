@@ -1,3 +1,4 @@
+import {collectCondition,printRadius} from './cp2k-lab-evidence.mjs';
 import {createVelocityFramer} from './cp2k-velocity.mjs';
 import {printedRadius} from './reported-cutoff.mjs';
 import {scanLines} from './md-stream.mjs';
@@ -621,4 +622,85 @@ export async function readCp2kScf(read,refs) {
     });
   }
   return rows;
+}
+
+// Bounded single-job snapshots for input design. Share table formats with
+// the streaming result reader. A partial table never inherits the last one.
+export function cp2kProbeTables(text) {
+  const curves=[],energies=[],tables={},cell=[],geometry=[];
+  let curve,table,atoms=[],positions=false,reports=0,failures=0,launches=0,ends=0,seconds,peak,expected,runType,project;
+  let aborted=false,optimized=false,steps=[],scfSeconds=0,lineNo=0;
+  const md={},grid={},resolution={},conditions={};
+  for (const raw of text.split(/\r\n?|\n/)) {
+    const line=raw.trim();
+    lineNo++;
+    let m;
+    if(!energies.length&&line)collectCondition(conditions,line);
+    if (/PROGRAM STARTED AT/i.test(line)) launches++;
+    if (/PROGRAM ENDED AT/i.test(line)) ends++;
+    if (/\bABORT\b|Abnormal termination|CPASSERT failed/i.test(line)) aborted=true;
+    if (/GEOMETRY OPTIMIZATION COMPLETED/i.test(line)) optimized=true;
+    if ((m=/^GLOBAL\|\s+Run type\s+(\S+)/i.exec(line))) runType=m[1].toUpperCase();
+    if ((m=/^GLOBAL\|\s+Project name\s+(\S+)/i.exec(line))) project=m[1];
+    if ((m=/^MD\|\s+Step number\s+(\d+)/i.exec(line))) steps.push(+m[1]);
+    if ((m=/^MD\|\s+Time \[fs\]\s+(\S+)/i.exec(line))) md.time=number(m[1]);
+    if ((m=/^MD_PAR\|\s+Ensemble type\s+(\S+)/i.exec(line))) md.ensemble=m[1].toUpperCase();
+    if ((m=/^MD_PAR\|\s+Time step \[fs\]\s+(\S+)/i.exec(line))) md.dt=number(m[1]);
+    if ((m=/^MD_PAR\|\s+Temperature \[K\]\s+(\S+)/i.exec(line))) md.temperature=number(m[1]);
+    if ((m=/^MD_PAR\|\s+Number of time steps\s+(\S+)/i.exec(line))) md.count=number(m[1]);
+    if ((m=/^MD_PAR\|\s+Print MD information every\s+(\d+)\s+step/i.exec(line))) md.printEvery=+m[1];
+    // CP2K prints the two density cutoffs in Hartree, normally to 0.1 Ha.
+    if ((m=/^QS\|\s+(Relative )?density cutoff \[a\.u\.\]:\s+(\S+)/i.exec(line))) {
+      const key=m[1]?'relative':'cutoff',ry=2*number(m[2]);
+      if (Object.hasOwn(grid,key) && grid[key]!==ry) grid.conflict=true;
+      grid[key]=ry;resolution[key]=printRadius(m[2]);
+    }
+    if ((m=/^-?\s*Atoms:\s+(\d+)$/i.exec(line))) expected=+m[1];
+    if ((m=/^CELL\|\s+Vector\s+([abc])\s+\[angstrom\]:\s+(\S+)\s+(\S+)\s+(\S+)/i.exec(line))) {
+      if (m[1]==='a') cell.length=0;
+      cell.push(m.slice(2).map(number));
+    }
+    if (/^MODULE QUICKSTEP:\s+ATOMIC COORDINATES IN ANGSTROM/i.test(line)) {positions=true;geometry.length=0;continue;}
+    if (positions) {
+      if (orderLine.test(line)) {
+        const fields=parts(line);
+        geometry.push({id:+fields[0],kind:+fields[1],element:fields[2],position:fields.slice(4,7).map(number)});
+      } else if (geometry.length || /^(SCF|ENERGY|STEP|FORCES|[A-Z]+\|)/i.test(line)) positions=false;
+    }
+    if (scfHeader.test(line)) {
+      curve={line:lineNo,rows:[],converged:null};curves.push(curve);
+    } else if ((m=/\bSCF run\s+(NOT\s+)?converged(?:\s+in\s+(\d+))?/i.exec(line))) {
+      reports++;
+      if (m[1]) failures++;
+      if (curve) {curve.converged=!m[1];curve.count=+m[2];curve=null;}
+    } else if (curve) {
+      const row=scfIteration(line);
+      if (row) {curve.rows.push({...row,line:lineNo});scfSeconds+=row.seconds;}
+    }
+    if ((m=/^ENERGY\|.*?\[hartree\]\s+(\S+)/i.exec(line))) energies.push(number(m[1]));
+    if ((m=/^MEMORY\|\s+Estimated peak process memory \[MiB\]\s+(\S+)/i.exec(line))) peak=number(m[1]);
+    if (/^CP2K\s+1\s+[\d.]+\s+/.test(line)) seconds=number(parts(line).at(-1));
+    const kind=tableType(line);
+    if (kind) {
+      table=startTable(kind,lineNo);table.bar=/\[bar\]/i.test(line);atoms=[];delete tables[kind];continue;
+    }
+    if (table && line) {
+      const atom=table.kind==='tensor'?null:atomicRow(line,table.kind,table.spinIndex);
+      if (atom) atoms.push(atom);
+      if (readTableLine(table,line)) {
+        if (!table.invalid && (table.kind==='tensor' || atoms.length && (!expected || atoms.length===expected)))
+          tables[table.kind]=table.kind==='tensor'?table.tensor:atoms;
+        table=null;
+      } else if (table.invalid || lineNo-table.start>atoms.length+20) table=null;
+    }
+  }
+  const finished=ends===1 && launches<=1 && !aborted;
+  const converged=!!reports && !failures && !curves.some(c=>c.converged===false) && !curve;
+  const ok=finished && converged && energies.length>0 && energies.every(finite);
+  const single=ok && energies.length===1 && (!runType || ['ENERGY','ENERGY_FORCE'].includes(runType));
+  const valid=geometry.length>0 && (!expected || geometry.length===expected) &&
+    geometry.every((a,i)=>a.id===i+1 && a.position.length===3 && a.position.every(finite)) && cell.length===3 && cell.flat().every(finite);
+  return {project,runType,md,grid,conditions,resolution,curves,energies,energy:energies.at(-1),seconds,scfSeconds,peak,steps,optimized,
+    residual:curves.at(-1)?.rows.at(-1)?.residual,finished,converged,ok,single,failures,aborted,
+    geometry:valid?geometry:[],cell,forces:tables.force??[],stress:tables.tensor,mulliken:tables.mulliken,hirshfeld:tables.hirshfeld};
 }

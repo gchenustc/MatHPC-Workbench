@@ -17,7 +17,7 @@ module.exports=async({assert,cdp,click,wait,fs,path,demo,localTaskSelection})=>{
     await click('#localInputWorkflows');
     await visible('[data-input-workflows="true"]');
     for(const id of ['optimization','electronic','dynamics','specialty','shared'])await visible('#fc-group-'+id);
-    assert.equal(await cdp.eval('document.querySelectorAll("[data-input-capability]").length'),30);
+    assert.equal(await cdp.eval('document.querySelectorAll("[data-input-capability]").length'),85);
     assert.match(await notice('#fc-group-dynamics'),/Dynamics/);
     await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
     await wait('same task group update',elem('#fc-group-dynamics')+'.textContent.includes("动力学")');

@@ -29,12 +29,12 @@ test('comparison is ordered, removes selections and caps at 3 known feature IDs'
     assert.strictEqual(changeFeatureComparison(results,'../remote'),results);
 });
 
-test('all 89 bilingual cards declare a real route; WB09 features are indexed without duplicate generator cards',()=>{
+test('all 90 bilingual cards declare a real route; WB09 features are indexed without duplicate generator cards',()=>{
     const originalAndAdded=featureGroups.flatMap(group=>group.items).filter(row=>!row.capability);
     for(const id of designatedNew)assert.equal(originalAndAdded.filter(row=>row.id===id).length,1,id);
     const rows=originalAndAdded.filter(row=>!designatedNew.includes(row.id));
     const ready={nativePicker:true,nativeCod:true,remoteConfigured:true,remoteSelected:true};
-    assert.equal(rows.length,89);assert.equal(featureGroups.length,8);
+    assert.equal(rows.length,90);assert.equal(featureGroups.length,8);
     assert.equal(rows.length,new Set(rows.map(row=>row.id)).size);
     for(const row of rows){
         assert.ok(row.steps.every(s=>s.trim()) && row.title.every(s=>s.trim()),row.id);
@@ -42,6 +42,7 @@ test('all 89 bilingual cards declare a real route; WB09 features are indexed wit
         for(const title of row.title)assert.ok(searchFeatures(title).some(g=>g.items.includes(row)),row.id+' '+title);
     }
     const topics=[
+        ['energy-calculator','NEP89','MatterSim','能量与力计算器','Energy & force calculator'],
         ['feature-comparison','compare feature entries','功能并排对照'],
         ['feature-views','named filter views','命名筛选视图'],
         ['cp2k-input','MO_CUBES','前线轨道','ELF_CUBE','电子局域函数'],

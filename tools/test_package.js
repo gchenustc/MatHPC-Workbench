@@ -11,11 +11,30 @@ check('published executable uses the MatHPC Workbench name', fs.existsSync(path.
 check('launcher opens the published executable', fs.readFileSync(path.join(PKG, 'Launch MatHPC Workbench.bat'), 'utf8').includes('start "" "MatHPC-Workbench.exe"'));
 
 const APP_DIR = path.join(PKG, 'resources', 'app');
+for (const [name,digest] of Object.entries({
+    'mattersim-weights.mjs':'a9e197468c2244feb576d5bbe25cb31ae43f0755b615f1ffbda7185fefc7ab82',
+    'nep89-weights.mjs':'dbc1dbb8f788c03cf1186bee2a43c27693907e2beec03ab94ac5da3fac6b7bbc'
+})) {
+    const packaged=path.join(APP_DIR,'runtime','web','structure',name);
+    check('offline model integrity '+name, fs.existsSync(packaged) &&
+        require('node:crypto').createHash('sha256').update(fs.readFileSync(packaged,'utf8').replace(/\r\n/g,'\n')).digest('hex')===digest);
+}
 check('app package.json present', fs.existsSync(path.join(APP_DIR, 'package.json')));
 const pkg = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'package.json'), 'utf8'));
 check('desktop profile identity remains compatible', pkg.name === 'remotedrive-term' && !pkg.productName);
 check('main entry points at electron/main.js', pkg.main === 'electron/main.js', pkg.main);
 check('desktop release version matches source', pkg.version === fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim());
+const quickStart = fs.readFileSync(path.join(PKG, 'README.txt'), 'utf8');
+const published = fs.readFileSync(path.join(PKG, 'CHANGELOG.md'), 'utf8').match(/^## (\d+\.\d+\.\d+) · /m)?.[1];
+check('portable quick start identifies the built version', quickStart.startsWith('MatHPC Workbench ' + pkg.version + ' —'));
+check('portable quick start distinguishes local builds from published guides', !!published && (pkg.version === published
+    ? ['docs/user-guide.en.md', 'docs/使用手册.md'].every(guide => {
+        const anchor = 'portable-262-to-' + published.replaceAll('.', '');
+        return quickStart.includes(guide + '#' + anchor) &&
+            fs.readFileSync(path.join(PKG, guide), 'utf8').includes('name="' + anchor + '"');
+    })
+    : quickStart.includes('public release ' + published) && quickStart.includes('公开版 ' + published) &&
+        !quickStart.includes('portable-262-to-')));
 check('main.js present', fs.existsSync(path.join(APP_DIR, 'electron', 'main.js')));
 
 const RT = path.join(APP_DIR, 'runtime');

@@ -1,3 +1,4 @@
+import {cp2kLabNumber} from '../interface/cp2k-lab-tools.mjs';
 // These are shortcuts to mounted tools, not alternate editors or exporters.
 // Keep original-frame analyses separate from local edits and pending previews.
 // Only foreground a panel or a button. Never dispatch a catalog id as an
@@ -7,11 +8,12 @@ const catalogPanels=Object.freeze({
   adsorption:'adsorption',interface:'interfaceMatch',defects:'defects',doping:'doping',
   atoms:'atoms',symmetry:'symmetry',measure:'measurement',appearance:'appearance',
   recovery:'manageSessions',export:'frame',compare:'compare',events:'events',
-  network:'network',rdf:'rdf','solvent-shell':'shell',msd:'msd',strain:'environment','per-atom':'lammpsProperties',
+  'energy-calculator':'energy',network:'network',rdf:'rdf','solvent-shell':'shell',msd:'msd',strain:'environment','per-atom':'lammpsProperties',
   'vasp-input':'vaspButton','cp2k-input':'cp2kBuilderButton','lammps-input':'lammpsButton',batch:'campaignButton',
   multiwfn:'electronic','powder-xrd':'powderXrd',slice:'section',image:'image',movie:'movie'
 });
 export function catalogPanel(id) {
+  if (cp2kLabNumber(id)) return catalogPanels['cp2k-input'];
   return typeof id==='string' && Object.hasOwn(catalogPanels,id) ? catalogPanels[id] : null;
 }
 

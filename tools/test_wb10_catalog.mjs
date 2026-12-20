@@ -10,8 +10,9 @@ const available={nativePicker:true,nativeCod:true,remoteConfigured:true,remoteSe
 const missing={nativePicker:false,nativeCod:false,remoteConfigured:false,remoteSelected:false};
 
 test('WB10 does not replace any of the 89 existing feature IDs',()=>{
-    const isOriginal=row=>!row.capability&&!designatedNew.includes(row.id);
-    for(const id of designatedNew)assert.equal(rows.filter(row=>row.id===id&&!row.capability).length,1,id);
+    const newer=[...designatedNew,'energy-calculator'];
+    const isOriginal=row=>!row.capability&&!newer.includes(row.id);
+    for(const id of newer)assert.equal(rows.filter(row=>row.id===id&&!row.capability).length,1,id);
     const original=rows.filter(isOriginal);
     assert.equal(featureGroups.length,8);assert.equal(original.length,89);
     assert.deepEqual(featureGroups.map(g=>g.items.filter(isOriginal).map(r=>r.id).join(' ')),[
@@ -30,7 +31,7 @@ test('WB10 does not replace any of the 89 existing feature IDs',()=>{
 });
 
 test('each confirmed input capability has a bilingual searchable card and a safe real first step',()=>{
-    assert.deepEqual(inputCapabilities.map(c=>c.number), Array.from({length:30},(_,i)=>i+1));
+    assert.deepEqual(inputCapabilities.map(c=>c.number), Array.from({length:85},(_,i)=>i+1));
     assert.equal(additions.length,inputCapabilities.length);
     for(const feature of inputCapabilities){
         assert.ok(Object.isFrozen(feature));

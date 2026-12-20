@@ -90,7 +90,7 @@
             ['#localWb11ResultAudit','shield','从输入核对结果','Check results against input','选择运行清单和本地结果，核对格式和范围。','Choose a run receipt and local results to verify file formats and scope.','运行清单 receipt manifest'],
             ['#localWb11CaseBatch','compare','跨目录批量对照结果','Compare output across directories','选择本地目录，核对能量、力和耗时等报告量。','Choose local folders to compare reported energy, force and wall time.','多目录 batch comparison'],
             ['#localCompareCases','compare','选择目录汇总算例','Compare cases in a folder','选择包含多个算例的目录','Choose a folder of cases','多算例汇总 compare cases'],
-            ['#localEditInput','fileAdd','编辑 CP2K 输入','Edit CP2K input','选择本地输入文件','Choose an input file','INP INC RESTART'],
+            ['#localEditInput','fileAdd','编辑 CP2K 输入','Edit CP2K input','在输入实验室核对参数、比较试算或分析样本','Check parameters, compare trials or inspect samples in Input lab','INP INC RESTART CP2K 输入实验室 input lab SCF WHAM DeepMD AIMD 联合收敛 势函数验证'],
             ['#localImportTable','chart','导入数据表','Import data table','选择数值表绘图','Plot a numeric table','DAT CSV TSV TXT'],
             ['#localOpenPlot','folderOpen','打开图包','Open plot package','继续编辑已有图包','Edit a saved plot','mathpc.zip'],
             ['#localVaspNeb','layers','VASP NEB 初始路径','VASP initial NEB path','从两个端点预览初始路径','Preview an initial path between endpoints','NEB elastic band images 构建 初态 末态 插值'],
@@ -98,7 +98,7 @@
             ['#localVaspThermal','pulse','VASP 热修正','VASP thermal corrections','查看振动热修正','Review vibrational thermal corrections','VASP thermal 振动 自由能 热力学 entropy ZPE'],
             ['#localHandoffAudit','shield','验收交接 ZIP','Check handoff ZIP','在本机核验交接包','Verify a handoff archive locally','audit verify check ZIP 验收 校验 归档'],
             ['#localReactionFreeEnergy','chart','自定义反应自由能图','Custom reaction free-energy diagram','自定义反应态、逐步 ΔG 和可选电位修正','Enter custom states and step energies, with optional CHE correction','CO2RR CHE Gibbs RHE 自由能'],
-            ['#localStructureTools','cube','结构与轨迹','Structures and trajectories','新建结构，或打开已有文件','Create a structure or open an existing file','VESTA trajectory'],
+            ['#localStructureTools','cube','结构与轨迹','Structures and trajectories','新建或打开结构，在分析中计算能量与力','Create or open a structure, then analyze energies and forces','VESTA trajectory'],
             ['#localResultsTools','pulse','计算结果','Calculation results','核对输出、对比算例、热修正与示例。','Compare cases, thermal corrections and examples.','outputs'],
             ['#localInputsTools','folderOpen','输入与配套文件','Inputs and supporting files','查看输入生成器、快照对比和交接工具','Browse input generators, preview comparison and handoff tools','inputs'],
             ['#localPlotsTools','chart','科研绘图','Plot studio','查看绘图工具','Browse plotting tools','plotting'],
@@ -257,7 +257,9 @@
         panel.addEventListener('close',()=>{
             window.removeEventListener('rdt-language-change',refreshLanguage);
             panel.remove();
-            if(prev?.isConnected)prev.focus({preventScroll:true});
+            // close is queued. Do not take focus back from a later keyboard or pointer action.
+            if(prev?.isConnected && (!document.activeElement || document.activeElement===document.body))
+                prev.focus({preventScroll:true});
             chosen?.action();
         },{once:true});
         panel.addEventListener('click',e=>{

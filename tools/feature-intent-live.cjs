@@ -103,6 +103,17 @@ module.exports=async({assert,cdp,click,wait,open,screenshot,fs,path,demo})=>{
     }
     assert.deepEqual(await cdp.eval('fixture.picks'),[]);
     console.log('Local toolbar: live language switching, five widths, stale command and direct tool launches passed.');
+    for(const term of ['NEP89','MatterSim']){
+        await find(term);
+        assert.match(await cdp.eval('document.querySelector("#quickOptions strong").textContent'),/能量与力计算器/);
+        await key('Enter',13);
+        await visible('.swb-energy-open');
+        assert.deepEqual(await cdp.eval('fixture.opened.at(-1)'),['/XDATCAR','structure',{kind:'catalog',featureId:'energy-calculator'}]);
+        assert.equal(await cdp.eval('!!document.querySelector(".ec-dialog") || fixture.saves.length+fixture.archives.length>0'),false);
+        await close();
+    }
+    assert.equal(await cdp.eval("fixture.picks.length"),2);
+    await cdp.eval('fixture.opened=[];fixture.picks=[];true');
     await find('XRD');
     assert.deepEqual(await cdp.eval('fixture.picks'),[]);
     assert.match(await cdp.eval('document.querySelector("#quickOptions strong").textContent'),/XRD/);

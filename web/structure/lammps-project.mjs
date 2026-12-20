@@ -3,43 +3,23 @@
 // See https://docs.lammps.org/Commands_structure.html and read_data.html.
 import {lammpsWritePlan, normalizeElementSymbol, writeLammps} from './md.mjs';
 import {coordinateTransform} from './geometry-edit.mjs';
+import {intMax,fail,option,number,positive,count,enabled,seed,tokens} from './lammps-values.mjs';
+import {isDynamics,normalizeWorkflow} from './lammps-workflow.mjs';
+import {compileWorkflow} from './lammps-workflow-commands.mjs';
+import {analyticPairs,filePotential,analyticCoefficients,usesPPPM,pairPackage,qeq} from './lammps-potentials.mjs';
+import {verifyBuildStyles} from './lammps-build-profile.mjs';
 import {atomicWeight} from './atomic-weights.mjs';
 import {isInputTaskAxisKnown} from './input-task-wizard.mjs';
 
 export const lammpsJobs=Object.freeze(['minimize','nve','nvt','npt','run0']);
+export const singleJobModules=Object.freeze(['slabEnabled','equilibrateEnabled','shakeEnabled','adaptiveEnabled','heatEnabled','boxRelax','densityEnabled','langevin','msdEnabled','vacfEnabled','rdfEnabled','dumpStress']);
 const longRange='lj/cut/coul/long';
 const firstLog='log.lammps',continueLog='log.continue.lammps';
 const relaxedData='relaxed-cell.data',densityFile='density-profile.dat';
 const heatFiles=['heat-flux.dat','heat-correlation.dat'],adaptiveFile='adaptive-time.dat';
 export const lammpsDensityBins=Object.freeze([2,4,8,16,32,64,128,256]);
-export const lammpsPairs=Object.freeze(['lj/cut','lj/cut/coul/cut',longRange,'eam/alloy','tersoff','sw']);
+export const lammpsPairs=Object.freeze(['lj/cut','lj/cut/coul/cut',longRange,'eam/alloy','tersoff','sw',...analyticPairs,'eam/fs','airebo','meam','reaxff','deepmd','hybrid']);
 const molecular=['angle','bond','molecular','full'];
-const intMax=2147483647;
-
-function fail(code,field,zh,en){
-    throw Object.assign(new Error(en),{code,issue:code,field,subject:field,zh,en});
-}
-function option(field,value,allowed){
-    if(!allowed.includes(value))fail('invalidOption',field,'请检查选项：'+field+'。','Check the '+field+' option.');
-    return value;
-}
-function number(field,raw,{min=0,integer=false}={}){
-    const text=typeof raw==='string'?raw.trim():typeof raw==='number'?String(raw):'';
-    const n=/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)?Number(text):NaN;
-    if(!Number.isFinite(n) || n<min || Math.abs(n)>1e30 ||
-        n===0 && /[1-9]/.test(text.split(/[eE]/)[0]) || integer && (!Number.isSafeInteger(n)||n>intMax))
-        fail('number',field,'请检查数值或范围：'+field+'。','Invalid number or range: '+field+'.');
-    return n;
-}
-const positive=(key,v)=>number(key,v,{min:Number.MIN_VALUE});
-const count=(key,v,min=1)=>number(key,v,{integer:true,min});
-const enabled=(c,key)=>option(key,c[key],[true,false]);
-function seed(key,value){
-    const n=count(key,value);
-    if(n>900000000)fail('seed',key,'随机种子不能超过 900000000。','Seed cannot exceed 900000000.');
-    return n;
-}
-const tokens=value=>String(value??'').trim().split(/[,\s]+/).filter(Boolean);
 
 // https://docs.lammps.org/units.html and fix_nh.html. These are example
 // starting points, not fitted potentials or general convergence guarantees.
@@ -65,6 +45,9 @@ export function lammpsDefaults(job='minimize',units='metal'){
         pressureMode:'iso',pressureRamp:false,endPressure:1,pressureY:1,pressureZ:1,endPressureY:1,endPressureZ:1,
         rdfEnabled:false,rdfBins:100,rdfEvery:10,rdfRepeat:10,rdfFrequency:100,rdfTypeI:'',rdfTypeJ:'',
         msdEnabled:false,msdEvery:100,msdCom:false,vacfEnabled:false,vacfEvery:5,
+        pairTable:'',library:'library.meam',libraryOrder:'',aireboCut:3,aireboLJ:true,aireboTorsion:true,
+        zeroCharge:false,qeqTolerance:1e-6,qeqCutoff:10,modelReady:false,
+        solidStyle:'eam/alloy',hybridTypes:'',hybridPairs:'',hybridReady:false,
         potential:'',elements:'',masses:'',bond:'none',bondK:100,bondR0:1,
         dt,temperature,endTemperature:temperature,tdamp:100*dt,pressure:1,pdamp:1000*dt,
         velocity:'auto',seed:4928459,steps:1000,thermo:100,dump:0,restart:0,
@@ -136,11 +119,19 @@ function checkBuild(c,plan,data,manyBody,warn){
         '目标版本未核验。'+(requires?'此格式要求 '+requires+' 或更新版本。':'请核对 lmp -help。'),
         'Target release unverified. '+(requires?'This layout requires '+requires+' or newer.':'Check lmp -help.'));
     // https://docs.lammps.org/atom_style.html and Packages_details.html
+    // 11Feb2026 added deform 0 for integration with SLLOD. Older
+    // builds reject zero. Keep the compatible form until a date is given.
+    const synchronousFlow=version>=20260211;
+    if(!synchronousFlow&&c.workflow?.stages.some(s=>s.kind==='flow'))
+        warn('legacyFlow','version','当前使用兼容旧版的 deform 1。目标为 11Feb2026 或更新版本时，请填发布日期以启用同步的 deform 0，改善流动积分精度。',
+            'Using legacy deform 1. For 11Feb2026 or later set the release date to synchronize deformation with position updates via deform 0.');
     const requiredPackages=[];
+    if(c.workflow?.stages.some(s=>s.swap))requiredPackages.push('MC');
+    if(c.workflow?.stages.some(s=>s.kind==='viscosity'))requiredPackages.push('EXTRA-FIX');
     if(molecular.includes(plan.style))requiredPackages.push('MOLECULE');
-    if(enabled(c,'shakeEnabled')&&['nve','nvt'].includes(c.job))requiredPackages.push('RIGID');
-    if(manyBody)requiredPackages.push('MANYBODY');
-    if(c.pair===longRange)requiredPackages.push('KSPACE');
+    if(enabled(c,'shakeEnabled')&&['nve','nvt'].includes(c.job)||c.workflow?.stages.some(s=>s.shake))requiredPackages.push('RIGID');
+    if(manyBody&&pairPackage(c.pair))requiredPackages.push(pairPackage(c.pair));
+    if(usesPPPM(c.pair))requiredPackages.push('KSPACE');
     const missing=requiredPackages.filter(n=>!packages?.has(n)).join(', ');
     if(missing){
         if(packages)fail('missingPackage','packages','所列编译包缺少 '+missing+'。','Missing from the supplied package list: '+missing+'.');
@@ -148,7 +139,7 @@ function checkBuild(c,plan,data,manyBody,warn){
     }
     // Keep the byte-for-byte legacy templates for unspecified and earlier
     // targets. This is the tested output profile, not a command introduction date.
-    return {requiredPackages,minimumVersion:requires,writeContext:version>=20260930};
+    return {requiredPackages,minimumVersion:requires,synchronousFlow,writeContext:version>=20260930};
 }
 
 function checkBoundary(c,frame,warn){
@@ -157,7 +148,7 @@ function checkBoundary(c,frame,warn){
         fail('boundary','boundary','三个方向应分别指定 p、f、s 或 m。','Set three boundaries using p, f, s or m.');
     if(c.job==='npt'&&b.some(x=>x!=='p'))
         fail('nptBoundary','boundary','本模板的 NPT 控制三个方向，均须周期边界。','All three axes are barostatted in this NPT template and must be periodic.');
-    if(c.pair===longRange&&!c.slabEnabled&&b.some(x=>x!=='p'))
+    if(usesPPPM(c.pair)&&!c.slabEnabled&&b.some(x=>x!=='p'))
         fail('pppmBoundary','boundary','此 PPPM 模板仅支持三维全周期体系，不包含薄层修正。','This PPPM template requires 3D periodic boundaries; no slab correction is applied.');
     if(frame.pbc?.length!==3 || frame.pbcKnown?.some(v=>!v))
         warn('unknownPbc','boundary','源结构边界不完整，请确认所选边界。','Source periodicity is incomplete. Confirm the selected boundaries.');
@@ -210,7 +201,7 @@ function prepareData(frame,c,plan,boundary,md,warn){
         fail('units','units','请先确认或换算为 Å，不能将原始坐标直接标为物理长度。','Confirm or convert native coordinates to angstrom before using physical units.');
     if(reduced&&source!=='lj')
         warn('reduced','units','将坐标数值直接用作约化长度，不做物理换算；请核对 σ 和质量。','Coordinates are interpreted as reduced lengths, not converted. Check sigma and masses.');
-    if(needsMassOverride(source,c.units)&&['lj/cut/coul/cut',longRange].includes(c.pair)&&frame.atoms.some(a=>a.charge))
+    if(needsMassOverride(source,c.units)&&['lj/cut/coul/cut',longRange,'buck/coul/long','reaxff'].includes(c.pair)&&frame.atoms.some(a=>a.charge))
         fail('chargeUnits','units','电荷没有换算，请先在源结构中换算电荷或使用原单位。','Charges have not been converted. Convert the source charges first or retain the original unit style.');
     if(frame.pdbBonds?.length)
         warn('pdbBonds','structure','PDB 连接关系不是力场拓扑，不会转换为 LAMMPS 键。','PDB connectivity is not a force field and is not converted to LAMMPS bonds.');
@@ -268,15 +259,15 @@ function prepareData(frame,c,plan,boundary,md,warn){
         if(e.issue)throw e;
         fail('data','structure','请检查坐标、晶胞右手性、占有率和 data 格式。','Check positions, right-handed cell, occupancies and data layout.');
     }
-    return {data,create,groups:plan.groups.map((g,i)=>({...g,mass:masses[i]??g.mass}))};
+    return {data,create,scale,groups:plan.groups.map((g,i)=>({...g,mass:masses[i]??g.mass}))};
 }
 
-function potentialName(value){
+function potentialName(value,field='potential'){
     if(typeof value!=='string'||!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,126}$/.test(value)||
         /(?:\.|\.(?:gz|xz|bz2|zst|lzma))$/i.test(value)||
         /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(value)||
         /^(?:in\.workbench|in\.continue|structure\.data|checklist\.txt|log\.lammps|restart\..*|trajectory\..*)$/i.test(value))
-        fail('potential','potential','势文件名限同目录普通文件名，不得与输入或输出重名。','Use a plain potential filename in the same directory, distinct from project inputs and outputs.');
+        fail('potential',field,'势文件名限同目录普通文件名，不得与输入或输出重名。','Use a plain potential filename in the same directory, distinct from project inputs and outputs.');
     return value;
 }
 // Resolve exact declared type labels locally; only numeric IDs and validated
@@ -373,31 +364,20 @@ function pppm(c,plan,frame,warn){
 
 function forceField(c,plan,groups,warn){
     const styles=[],coeffs=[],external=[];
-    const manyBody=!c.pair.startsWith('lj/');
+    const manyBody=!c.pair.startsWith('lj/')&&!analyticPairs.includes(c.pair);
     const bonds=plan.topology?.rows??[];
     if(bonds.length){
-        if(manyBody||c.bond!=='harmonic'||plan.topology.types!==1||bonds.some(b=>b.type!==1||b.a===b.b))
+        if(!c.pair.startsWith('lj/')||c.bond!=='harmonic'||plan.topology.types!==1||bonds.some(b=>b.type!==1||b.a===b.b))
             fail('bondModel','bond','当前有键模型仅支持一种简谐键和 LJ 对势。','Bonded models require a single harmonic bond type and an LJ pair style.');
         styles.push('bond_style harmonic');
         coeffs.push('bond_coeff 1 '+positive('bondK',c.bondK)+' '+positive('bondR0',c.bondR0));
     }else if(c.bond!=='none'||plan.topology?.types){
         fail('missingBonds','bond','简谐键要求存在对应的完整键拓扑。','A harmonic bond model requires matching bond topology.');
     }
-    if(manyBody){
-        if(c.units!=='metal')fail('potentialUnits','units','此生成器的多体势模板使用 metal 单位。','The many-body templates in this editor require metal units.');
-        const file=potentialName(c.potential);
-        const map=tokens(c.elements);
-        if(map.length!==groups.length||map.some((symbol,i)=>{
-            const expected=normalizeElementSymbol(groups[i].symbol);
-            return normalizeElementSymbol(symbol)!==symbol || expected&&expected!==symbol;
-        }))fail('mapping','elements','按类型顺序核对势文件元素符号及数量。','Check the potential species and count in atom type order.');
-        external.push(file);
-        styles.push('pair_style '+c.pair);
-        coeffs.push('pair_coeff * * '+file+' '+map.join(' '));
-        // EAM can set masses while reading the potential; the selected data
-        // masses must win, including when the potential uses dummy masses.
-        if(c.pair==='eam/alloy')for(const g of groups)coeffs.push('mass '+g.id+' '+g.mass);
-        warn('externalPotential','potential','不包含势文件。请另备同名文件并核验单位、元素映射和质量。','Potential file not included. Supply it separately and verify units, type mapping and masses.');
+    if(manyBody)return filePotential(c,plan,groups,warn,potentialName);
+    if(analyticPairs.includes(c.pair)){
+        styles.push('pair_style '+c.pair+' '+positive('cutoff',c.cutoff));
+        coeffs.push(...analyticCoefficients(c,groups));
     }else{
         if(c.pair==='lj/cut/coul/cut'){
             if(!plan.charge)fail('charge','pair','截断库仑势要求每个原子带有电荷字段。','Truncated Coulomb requires a charge field for each atom.');
@@ -413,7 +393,8 @@ function forceField(c,plan,groups,warn){
 // rebuild schedule for minimization (minimize.html, neigh_modify.html).
 function setupCommands(c,plan,frame,warn){
     const lines=[];
-    if(c.pair===longRange)lines.push(pppm(c,plan,frame,warn));
+    if(c.pair==='reaxff')lines.push(qeq(c,frame));
+    if(usesPPPM(c.pair))lines.push(pppm(c,plan,frame,warn));
     if(enabled(c,'neighborEnabled')){
         const style=option('neighborStyle',c.neighborStyle,['bin','nsq']);
         const skin=positive('neighborSkin',c.neighborSkin);
@@ -477,7 +458,7 @@ function rdfPlan(c,plan,restart,warn){
         '非周期或不均匀体系的全盒密度归一化可能失真，勿将 g(r) 当作体相结果。',
         'Box-density normalization can bias g(r) for nonperiodic or nonuniform systems; do not interpret it as a bulk RDF.');
     const files=restart?['rdf.dat','rdf.continue.dat']:['rdf.dat'];
-    if(!c.pair.startsWith('lj/')&&files.includes(c.potential.toLowerCase()))
+    if(!c.pair.startsWith('lj/')&&!analyticPairs.includes(c.pair)&&files.includes(c.potential.toLowerCase()))
         fail('rdfConflict','potential','外部势文件名与 RDF 输出冲突。','The external potential name conflicts with RDF output.');
     return {bins,every,repeat,frequency,types,files,firstCompleteSteps};
 }
@@ -497,7 +478,7 @@ function motionPlan(key,c,restart,warn){
     const dt=positive('dt',c.dt),{length,lengthAscii,time}=motionUnits[c.units];
     const msd=key==='msd',com=msd&&enabled(c,'msdCom');
     const files=restart?[key+'.dat',key+'.continue.dat']:[key+'.dat'];
-    if(!c.pair.startsWith('lj/')&&files.includes(c.potential.toLowerCase()))
+    if(!c.pair.startsWith('lj/')&&!analyticPairs.includes(c.pair)&&files.includes(c.potential.toLowerCase()))
         fail(key+'Conflict','potential','外部势文件名与 '+key.toUpperCase()+' 输出冲突。','The external potential name conflicts with '+key.toUpperCase()+' output.');
     const segments=(restart?[0,steps]:[0]).map(referenceStep=>{
         const firstSampleStep=firstAverageStep(referenceStep,every,1,every);
@@ -743,8 +724,11 @@ function stressPlan(c,plan,frame,boundary,data,dumpFiles,warn){
 function heatPlan(c,plan,frame,boundary,data,restart,external,warn){
     if(c.job!=='nve'||enabled(c,'langevin')||restart||c.equilibrateEnabled||c.adaptiveEnabled||boundary.join(' ')!=='p p p'||
         !axisAlignedBox(frame,data)||!atomicLJ(c,plan))
+    {
+        if(c.workflow)fail('heatSystem','heatEnabled','热流自相关要求本段为无键原子 lj/cut NVE，使用全周期正交盒。','Use unbonded atomic lj/cut NVE with a periodic orthogonal box for this sampling stage.');
         fail('heatSystem','heatEnabled','仅全周期定胞正交、无键原子 lj/cut NVE；不与热浴、预段或续算并用。',
             'Heat correlations require periodic fixed-cell orthogonal atomic lj/cut NVE, with no bonds, bath, preparatory stage or continuation.');
+    }
     const every=count('heatEvery',c.heatEvery),lags=count('heatLagCount',c.heatLagCount);
     const frequency=count('heatFrequency',c.heatFrequency);
     if(lags<2||lags>4096)fail('heatLagCount','heatLagCount','请选择 2 至 4096 个滞后（包含 0）。','Choose 2 to 4096 lag points, including zero.');
@@ -921,23 +905,65 @@ function runBlock(c,plan,create,output,continuing=false){
 }
 
 export function buildLammpsProject(frame,settings={}){
+    const profile=settings.buildProfile;
+    const result=writeProject(frame,profile?{...settings,version:profile.version,packages:profile.packages}:settings);
+    verifyBuildStyles(profile,result);
+    return result;
+}
+
+function writeProject(frame,settings){
     const c={...lammpsDefaults(settings.job,settings.units),...settings};
+    const workflow=c.workflow==null?null:normalizeWorkflow(c.workflow,c.units);
+    if(workflow){
+        c.job=workflow.stages.some(s=>s.kind==='minimize')?'minimize':'run0';
+        c.velocity=workflow.velocity;
+        for(const name of singleJobModules)
+            if(c[name])fail('legacyModule',name,'单项模式选项不能暗中套用到组合模拟。请在相应阶段启用模块。',
+                'Single-job options cannot carry into a workflow. Configure modules inside the appropriate stage.');
+    }
     option('pair',c.pair,lammpsPairs);
     option('bond',c.bond,['none','harmonic']);
     option('velocity',c.velocity,['auto','create','keep']);
     const warnings=[];
     const warn=(code,field,zh,en)=>warnings.push({code,field,zh,en});
+    if(c.pair==='reaxff'&&enabled(c,'zeroCharge')){
+        if(frame?.atoms?.some(a=>a.charge!==undefined))
+            fail('existingCharge','zeroCharge','当前帧已有电荷字段，请关闭零初值并核对电荷。','Charge fields already exist. Disable zero initialization and check the charges.');
+        if(frame?.atoms)frame={...frame,atoms:frame.atoms.map(a=>({...a,charge:0}))};
+    }
     const plan=typePlan(frame);
     const boundary=checkBoundary(c,frame,warn);
-    const md=['nve','nvt','npt'].includes(c.job);
-    const {data,create,groups}=prepareData(frame,c,plan,boundary,md,warn);
+    const md=workflow?workflow.stages.some(s=>isDynamics(s.kind)):['nve','nvt','npt'].includes(c.job);
+    let prepared;
+    try{prepared=prepareData(frame,c,plan,boundary,md,warn);}
+    catch(error){
+        if(workflow&&md&&['velocity','velocityUnits'].includes(error.code)){
+            error.issues=[{stage:null,key:'velocity',code:error.code,zh:error.zh,en:error.en,
+                repair:{values:{velocity:'create'},zh:'舍弃源速度并重新赋速',en:'Discard input velocities and reinitialize'}}];
+        }
+        throw error;
+    }
+    const {data,create,groups}=prepared;
     const {styles,coeffs,manyBody,external}=forceField(c,plan,groups,warn);
-    if(plan.charge&&c.pair!=='lj/cut/coul/cut'&&c.pair!==longRange&&frame.atoms.some(a=>a.charge!==0))
+    if(plan.charge&&c.pair!=='lj/cut/coul/cut'&&!usesPPPM(c.pair)&&c.pair!=='reaxff'&&frame.atoms.some(a=>a.charge!==0))
         warn('unusedCharge','pair','当前对势没有库仑项，电荷不会产生静电作用。','This pair style does not use the supplied charges for electrostatics.');
-    const {requiredPackages,minimumVersion,writeContext}=checkBuild(c,plan,data,manyBody,warn);
     const setup=setupCommands(c,plan,frame,warn);
+    if(workflow)return compileWorkflow({workflow,frame,plan,c,lengthScale:prepared.scale,selectedIndices:c.selectedIndices,create,
+        // Share the single-job geometry and topology checks. Supply only values
+        // from this stage. A workflow restart happens between completed runs.
+        modules:{
+            box:(s,note)=>boxRelaxPlan({...c,...s,job:s.kind,boxWriteData:false},frame,boundary,data,[],note),
+            shake:(s,note)=>shakePlan({...c,...s,job:s.kind},plan,false,note),
+            heat:(s,note)=>heatPlan({...c,...s,job:s.kind},plan,frame,boundary,data,false,[],note),
+            firstAverageStep
+        },
+        boundary,styles,coeffs,manyBody,external,groups,setup,data,warnings,
+        checkBuild:()=>checkBuild(c,plan,data,manyBody,warn)});
+    const {requiredPackages,minimumVersion,writeContext}=checkBuild(c,plan,data,manyBody,warn);
     const outputSchedule=outputPlan(c,md,plan,frame,boundary,data,external,warn,writeContext);
     const logFiles=outputSchedule.restart?[firstLog,continueLog]:[firstLog];
+    if(c.pair==='meam'&&external.some(name=>['rdf','msd','vacf'].some(k=>outputSchedule[k]?.files.includes(name.toLowerCase()))))
+        fail('potentialConflict','library','MEAM 文件与统计输出重名。','MEAM filename conflicts with a sampling output.');
     if(outputSchedule.restart&&external.some(name=>name.toLowerCase()===continueLog))
         fail('logConflict','potential','势文件名与续算日志重名。','The potential filename conflicts with the continuation log.');
     if(c.job==='nve'&&c.langevin)warn('langevin','langevin',

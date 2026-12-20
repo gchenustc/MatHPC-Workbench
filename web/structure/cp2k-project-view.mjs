@@ -93,7 +93,13 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
   draftStatus.setAttribute('role','status');
   headerActions.append(draftStatus);
   if (openStructure) headerActions.append(button('在工作台打开结构',()=>void run(openStructure)));
-  headerActions.append(close);header.append(title,headerActions);
+  const lab=button('输入实验室',()=>void run(async()=>{
+    const {openCp2kLab}=await import('./cp2k-lab-view.mjs');
+    if(disposed || rawDirty)return;
+    await openCp2kLab({parent:dialog,main:project.main,files:currentFiles,original,stage,saveArchive:save,
+      preflight:{check,localAvailable,remoteDirectory,offline:!remoteDirectory},frame:structure?.frame});
+  }),'small cp2k-open-lab');
+  headerActions.append(lab,close);header.append(title,headerActions);
 
   const content=el('div','','cp2k-project-layout');
   const parameter=el('section','','cp2k-project-pane'), raw=el('section','','cp2k-project-pane'),
@@ -242,6 +248,7 @@ export function openCp2kProjectEditor({parent,project,read,save,check,remoteDire
     draftStatus.title='当前仅编辑项目副本。暂存后请核对改动并另存 ZIP。';
     inspect.textContent=changed ? '查看改动 · '+changed+' 份文件' : '查看改动';
     download.disabled=busy || !changed || rawDirty || notices.length>0 && !acknowledgment.box.checked;
+    lab.disabled=busy || rawDirty;
     undo.disabled=busy || !history.length || rawDirty;
     applyRaw.disabled=busy || !rawDirty;resetRaw.disabled=!rawDirty;
     saveFragment.disabled=busy || rawDirty || !currentScope();

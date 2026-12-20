@@ -134,10 +134,10 @@
         'catalog-views':['筛选视图','Filter views']
     });
     const homeHints=Object.freeze({
-        'structure-hub':['新建晶胞、打开轨迹或生成 NEB 初始路径。','Create a unit cell, open a trajectory, or prepare an initial NEB path.'],
+        'structure-hub':['新建晶胞、打开轨迹、生成 NEB 初始路径，或在「分析 → 结构」用内置势计算能量与力。','Build a cell, open a trajectory or prepare a NEB path. Use built-in potentials under Analysis → Structure for energies and forces.'],
         'results-hub':['打开 VASP、CP2K 或 LAMMPS 输出，查看结果并定位原文。','Open VASP, CP2K or LAMMPS outputs to review results and locate source lines.'],
         'plots-hub':['导入数据表、打开图包或绘制反应自由能图。','Import a table, open a plot package, or plot reaction free energies.'],
-        'input-workflows':['查看新输入工作流、适用条件和真实入口，不读取文件。','Review workflows, requirements, and entry points without reading any files.'],
+        'input-workflows':['查看 CP2K 输入实验室的试算、采样、标注等工具与使用条件。浏览时不读文件。','Explore CP2K input lab tools for trials, sampling and labeling. View requirements without opening files.'],
         favorites:['查看功能收藏，不会打开文件。','View saved features without opening any files.'],
         'catalog-compare':['在功能页对照用途、使用条件与入口，不会打开文件。','Compare purposes, requirements, and entry points without opening files.'],
         'catalog-views':['在功能页保存或应用筛选组合，不保存搜索词。','Save or apply filter views without storing search text.']
@@ -179,7 +179,7 @@
         const desc=ready ? '浏览远程文件、跟踪作业，或在本机查看计算结果。' : '在本机查看结构与轨迹、分析计算结果，或通过 SSH 连接计算集群。';
         const local='<button type="button" id="firstLocal">'+glyph('local')+'打开本地工作区</button>';
         const create='<button type="button" id="homeNewStructure">'+glyph('cube')+'新建结构</button>';
-        const inputs='<button type="button" id="homeCalculationInputs" data-start="inputs-hub" title="从结构生成 CP2K、VASP 或 LAMMPS 输入，固定快照后比较 A → B 及差异行上下文。">'+glyph('fileCode')+'计算输入</button>';
+        const inputs='<button type="button" id="homeCalculationInputs" data-start="inputs-hub" title="从结构生成 CP2K、VASP 或 LAMMPS 输入，固定快照后比较 A → B 及差异行上下文。LAMMPS 支持组合模拟和冲突修正。CP2K 输入实验室支持错误修复预览、SCF 试算、联合收敛、自由能分析和势函数验证。">'+glyph('fileCode')+'计算输入</button>';
         const remote=ready ? '<button type="button" id="resumeFiles">'+glyph('files')+'打开远程文件</button>' :
             '<button type="button" id="first">'+glyph('server')+'添加服务器</button>';
         return '<header class="rdt-home-title"><h1>概览</h1><div class="rdt-home-actions">'+

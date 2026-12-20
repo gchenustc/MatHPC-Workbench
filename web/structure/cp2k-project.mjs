@@ -22,12 +22,12 @@ const wrap=(key,lines)=>['&'+key,...lines.map(line=>'  '+line),'&END '+key.split
 
 export function indexCp2kSchema(schema) {
   const byPath=new Map();
-  for (const [path,repeat,parameter,ids] of schema.sections) {
+  for (const [path,repeat,parameter,ids,free=false] of schema.sections) {
     const keywords=ids.map(id=>{
       const [name,kind,count,defaultValue,unit,repeat,aliases,choices]=schema.keywords[id];
       return {path,name,kind,count,defaultValue,unit,repeat,aliases,choices};
     });
-    byPath.set(path,{repeat,parameter,keywords});
+    byPath.set(path,{repeat,parameter,keywords,free});
   }
   return byPath;
 }

@@ -1,3 +1,8 @@
+import {parseBuildHelp} from './lammps-build-profile.mjs';
+import {mountWorkflow} from './lammps-workflow-view.mjs';
+import {exchanges,isDynamics,kinds} from './lammps-workflow.mjs';
+import {workflowLessons} from './lammps-workflow-lessons.mjs';
+import {analyticPairs,interfacePairs,solidStyles,usesPPPM,pairPackage} from './lammps-potentials.mjs';
 import {researchUI,setNote} from './research-ui.mjs';
 import {mountPaneTabs} from './analysis-layout.mjs';
 import {bindCompatibilityTip,inputLessons,mountInputGuide} from './input-guide.mjs';
@@ -14,7 +19,7 @@ const scales={
     real:{length:'Å',mass:'g/mol',time:'fs',energy:'kcal/mol',temp:'K',pressure:'atm'},
     lj:{length:'σ',mass:'m',time:'τ',energy:'ε',temp:'ε/kB',pressure:'ε/σ³'}
 };
-const perUnit=['pair','epsilon','sigma','cutoff','potential','elements','masses','bond','bondK','bondR0',
+const perUnit=['pair','pairTable','solidStyle','hybridTypes','hybridPairs','library','libraryOrder','aireboCut','qeqTolerance','qeqCutoff','epsilon','sigma','cutoff','potential','elements','masses','bond','bondK','bondR0',
     'temperature','endTemperature','pressure','dt','tdamp','pdamp','ftol',
     'ljMode','mix','epsilonByType','sigmaByType','ljCross','neighborSkin','minDmax','minDt','langevinDamp',
     'endPressure','pressureY','pressureZ','endPressureY','endPressureZ','boxTarget','boxTargetY','boxTargetZ','equilTemp','equilDamp','adaptMaxDt','adaptDisplacement'];
@@ -205,13 +210,14 @@ function editorLessons(){
             example:t('xs = 0.25 表示沿 a 矢量四分之一；ix = −1 则展开后再减去一个 a 矢量。','xs = 0.25 is one quarter of vector a; ix = −1 subtracts one a vector in the unwrapped position.'),
             check:t('分数无量纲，不是 Å 或 LJ 约化长度。使用逐帧盒矢量、原点及单位头；已有展开分量不可再按镜像重复展开。','Fractions are dimensionless, not Å or LJ lengths. Use the cell, origin and units header. Do not apply images again to already-unwrapped components.'),
             version:t('参考 22Jul2025 Update 4 · 内置 custom 文本，无额外插件。','Reference: 22Jul2025 Update 4 · built-in custom text, no extra package.'),
-            sources:docs('dump','dump_modify','Howto_triclinic')}
+            sources:docs('dump','dump_modify','Howto_triclinic')},
+        ...workflowLessons(t,docs)
     ];
 }
 
 // Respond to language and tab changes in place. No writer ever receives DOM nodes,
 // translated labels, paths from the source, or the contents of potential files.
-export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
+export function showLammpsProject({doc,frame,api,source='',writer=lammps,selectedIndices=[]}){
     const ui=researchUI(doc),{win,tr,dialog,el,btn,ref,row,input,select,field}=ui;
     const name=String(source).split(/[\\/]/).pop();
     const initialUnits=Object.hasOwn(scales,frame.sourceUnits)?frame.sourceUnits:'metal';
@@ -219,8 +225,12 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
     const defaults=writer.lammpsDefaults('minimize',initialUnits);
     const {panel,main,actions,signal}=dialog('sc-lammps','','');
     const form=el('section','rs-card sc-box sc-form'),preview=el('section','rs-card sc-box sc-code');
-    const labels=[],controls={},fields={},unitProfiles=new Map();
+    const labels=[],controls={},fields={},unitProfiles=new Map(),pairProfiles=new Map();
+    let activePair=defaults.pair;
+    const pairFields=['potential','pairTable'];
     let hints,project,invalid,saving=false,timer,selectedFile='',units=initialUnits;
+    const selected=Array.from(selectedIndices);
+    let workflowMode=false,flowIssue,composer,flowSchedule;
     const copy=(zh,en)=>()=>tr(zh,en);
     function label(node,value){
         const refresh=()=>{node.textContent=typeof value==='function'?value():value;};
@@ -280,6 +290,42 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
     const typeList=marked(el('p','rs-sub'),'types');
     const massHint=button('use-masses',copy('填入参考质量','Use mass hints'),()=>useHint('masses'));
     const elementHint=button('use-elements',copy('按类型填元素','Use type order'),()=>useHint('elements'));
+    let buildProfile=null,profileError=false;
+    const buildBox=marked(el('details','lw-fold'),'build-box');
+    const help=marked(el('textarea'),'build-help');
+    help.rows=5;help.maxLength=524289;help.spellcheck=false;
+    labels.push(()=>help.setAttribute('aria-label',tr('目标程序 lmp -help 输出','Target lmp -help output')));
+    const profileStatus=marked(el('p','rs-sub'),'build-status');
+    profileStatus.setAttribute('role','status');
+    function describeProfile(){
+        const status=profileError?tr('未应用。请粘贴完整的 lmp -help，包含编译包和样式清单。原设置保持不变。',
+            'Not applied. Paste a complete lmp -help listing with packages and styles. Previous settings remain active.'):
+            buildProfile?buildProfile.version+' · '+buildProfile.styles.get('Pair').size+tr(' 种对势，',' pair styles, ')+
+            buildProfile.styles.get('Fix').size+tr(' 种 fix。手动修改日期或包名将解除样式检查。',' fix styles. Editing the date or packages clears this profile.'):
+            tr('尚未导入目标样式表。','No target style listing imported.');
+        setNote(profileStatus,status,profileError);
+    }
+    labels.push(describeProfile);
+    const readBuild=button('build-apply',copy('读取并核对','Read & check'),()=>{
+        try{
+            buildProfile=parseBuildHelp(help.value);
+            controls.version.value=buildProfile.version;
+            controls.packages.value=buildProfile.packages;
+            controls.modelReady.checked=false;
+            profileError=false;help.value='';describeProfile();edit();
+        }catch(e){
+            if(e.code!=='buildHelp')throw e;
+            profileError=true;describeProfile();help.focus();
+        }
+    });
+    const clearBuild=button('build-clear',copy('清除目标信息','Clear target'),()=>{
+        buildProfile=null;profileError=false;controls.version.value=controls.packages.value=help.value='';
+        controls.modelReady.checked=false;describeProfile();edit();
+    });
+    buildBox.append(label(el('summary'),copy('按 lmp -help 核对模块','Check modules against lmp -help')),
+        section(note(copy('粘贴目标程序的完整帮助文本。仅读取版本、包名、样式和镜像位数，原文不会写入配方或 ZIP。',
+            'Paste the complete target help. Only version, packages, styles and image width are used. The text stays out of recipes and ZIPs.')),
+            help,row(readBuild,clearBuild),profileStatus));
     const structure=section(
         heading(copy('结构与边界','Structure & boundaries'),copy('atom_style 与结构文件一致；分子拓扑需要 MOLECULE。','atom_style follows the data file. Molecular topology requires MOLECULE.')),
         note(copy('控制脚本通过 read_data 读取独立结构。切换单位制会恢复该单位下的参数，不换算原始坐标。','The script reads a separate structure with read_data. Switching units restores a separate set of values, without rescaling coordinates.')),
@@ -289,14 +335,17 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         heading(copy('目标程序','Target executable'),copy('编译包不代表已加载外部插件。','A compiled package does not prove an external plugin has loaded.')),
         row(literal('version',copy('发行日期','Release date'),'22Jul2025',32),literal('packages',copy('可用编译包','Installed packages'),'MANYBODY MOLECULE',4096)),
         note(copy('按目标程序 lmp -help 填日期和包名。留空代表未核实，确认无编译包才填 none。目标为 30Sep2026 或更新时，主算和续算日志会记录单位制与维数，轨迹首帧会标注单位制。',
-            'Use the date and packages from lmp -help. Leave unverified fields blank. Enter none only for a known empty package list. For targets from 30Sep2026, both logs record units and dimensions and the first dump frame identifies the unit system.')));
+            'Use the date and packages from lmp -help. Leave unverified fields blank. Enter none only for a known empty package list. For targets from 30Sep2026, both logs record units and dimensions and the first dump frame identifies the unit system.')),buildBox);
     const pairs=lammps.lammpsPairs;
     const standard=copy('参考 22Jul2025 Update 4 · 内置命令，请对照目标构建。','Reference: 22Jul2025 Update 4 · built-in commands. Check the target build.');
-    const pairTip=()=>val('pair')+' · '+(val('pair')==='lj/cut/coul/long'?
+    const pairTip=()=>val('pair')+' · '+(usesPPPM(val('pair'))?
         tr('22Jul2025 Update 4 · PPPM 需要 KSPACE 和原子电荷。','22Jul2025 Update 4 · PPPM needs KSPACE and atomic charges.'):val('pair').startsWith('lj/')?
         tr('基础样式。截断库仑项需要含电荷的原子样式。','Core style. Truncated Coulomb needs an atom style with charge.'):
-        tr('需要 MANYBODY 和匹配的外部势文件；此模板限定 metal。','Requires MANYBODY and a matching external potential. This preset uses metal only.'));
-    const pair=menu('pair',copy('相互作用','Interaction'),pairs.map(v=>[v,v]));
+        analyticPairs.includes(val('pair'))?tr('请逐对给出参数。','Specify all pair coefficients.'):
+        val('pair')==='deepmd'?tr('请预先核对模型与插件。','Check the model and plugin first.'):
+        pairPackage(val('pair'))+' · '+(val('pair')==='reaxff'?'real':'metal')+' · '+tr('需另备势文件','Supply potential files separately'));
+    const pair=menu('pair',copy('相互作用','Interaction'),pairs.map(v=>[v,v==='hybrid'?
+        copy('hybrid · 多体势与 LJ 界面','hybrid · Solid + LJ interface'):v]));
     const sharedLJ=section(row(number('epsilon',measure(()=> 'ε',u=>u.energy)),number('sigma',measure(()=> 'σ',u=>u.length))),
         note(copy('所有类型共用一组 LJ 系数。示例仅供试算，不代表真实材料。','One LJ set for all types. Examples are not fitted material parameters.')));
     const typeOrder=marked(el('p','rs-sub'),'lj-order');
@@ -317,7 +366,76 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
             'One unlike pair per line, separated by spaces. Use IDs above or unique case-sensitive type labels. Leave blank for mixing only. Unlisted pairs still mix.')));
     const lj=section(menu('ljMode',copy('LJ 系数','LJ coefficients'),[
         ['shared',copy('全类型共用','Shared across types')],['byType',copy('按类型指定并混合','Per type with mixing')]]),
-        sharedLJ,typeLJ,number('cutoff',measure(copy('截断半径','Cutoff'),u=>u.length)));
+        sharedLJ,typeLJ);
+    const cutoff=number('cutoff',measure(copy('截断半径','Cutoff'),u=>u.length));
+    const table=marked(el('textarea','sc-paste'),'pairTable');
+    table.maxLength=65536;table.spellcheck=false;
+    const tableTitle=()=>val('pair')==='morse'?'I J D₀ α r₀':'I J A ρ C';
+    // Suggest only type pairs, never numerical coefficients. Retain all
+    // typed rows for review, including any malformed rows or duplicates.
+    function pairRows(hybrid){
+        const n=hints?.groups?.length;
+        if(!n||n>64)return [];
+        if(hybrid){
+            try{return interfacePairs(n,val('hybridTypes')).pairs;}catch{return [];}
+        }
+        const result=[];
+        for(let i=1;i<=n;i++)for(let j=i;j<=n;j++)result.push(i+' '+j);
+        return result;
+    }
+    function missingRows(node,pairs){
+        const present=new Set();
+        for(const line of node.value.split('\n')){
+            const [i,j]=line.trim().split(/\s+/).map(Number);
+            present.add(Math.min(i,j)+' '+Math.max(i,j));
+        }
+        return pairs.filter(key=>!present.has(key));
+    }
+    function addPairs(node,hybrid){
+        const missing=missingRows(node,pairRows(hybrid));
+        if(!missing.length)return;
+        const start=node.value.length;
+        const suffix=(start&&!node.value.endsWith('\n')?'\n':'')+missing.join('\n');
+        if(start+suffix.length>node.maxLength)return;
+        node.setRangeText(suffix,start,start,'end');
+        node.focus();edit();
+    }
+    const fillTable=button('list-pairs',copy('列出缺少的类型对','List missing type pairs'),()=>addPairs(table,false));
+    const analytic=section(entry('pairTable',tableTitle,table),row(fillTable),
+        note(()=>val('pair')==='morse'?
+            tr('每对一行，含同类对。D₀ 为能量，α 为长度倒数，r₀ 为平衡距离。','One row per pair, including self pairs. D₀ is energy, α inverse length and r₀ equilibrium distance.'):
+            tr('每对一行，含同类对。A 为能量，ρ 为长度，C 为能量乘长度六次方。请检查近距离坍缩风险。','One row per pair including self pairs. A is energy, ρ length, C energy times length⁶. Check for short-range collapse.')));
+    const interfaceInput=marked(el('textarea','sc-paste'),'hybridPairs');
+    interfaceInput.maxLength=65536;interfaceInput.spellcheck=false;
+    const coverage=marked(el('p','rs-sub'),'hybrid-coverage');
+    const fillInterface=button('list-interface',copy('列出缺少的 LJ 对','List missing LJ pairs'),()=>addPairs(interfaceInput,true));
+    const hybrid=section(menu('solidStyle',copy('固体相多体势','Solid potential'),solidStyles.map(s=>[s,s])),
+        literal('hybridTypes',copy('多体势覆盖的类型编号','Type IDs assigned to the solid'),'1 2',256),
+        coverage,entry('hybridPairs',copy('逐对 LJ · I J ε (eV) σ (Å)','LJ by pair · I J ε (eV) σ (Å)'),interfaceInput),row(fillInterface),
+        note(copy('仅用于相互独立的两个物体。给固体内的所有类型指定同一个多体势，其余各对逐一填写 LJ。下方填写全部类型的元素，映射中的 NULL 由程序生成。请另备势文件。',
+            'For two distinct objects. Use one many-body potential throughout the solid and specify LJ for every remaining pair. Enter all elements below. NULL entries are generated. Supply the potential file separately.')),
+        toggle('hybridReady',copy('已确认两相分区和各对参数适用','I checked the two phases and their interactions')));
+    function pairCoverage(){
+        if(analytic.hidden&&hybrid.hidden)return;
+        const mixed=!hybrid.hidden,node=mixed?interfaceInput:table;
+        const pairs=pairRows(mixed),missing=missingRows(node,pairs);
+        const button=mixed?fillInterface:fillTable;
+        button.disabled=!missing.length||node.value.length+1+missing.join('\n').length>node.maxLength;
+        if(!mixed)return;
+        const names=(hints?.groups||[]).slice(0,12).map(g=>g.id+' '+(g.symbol||'?')).join(' · ');
+        coverage.textContent=names+(pairs.length?tr(' ｜共需 '+pairs.length+' 对 LJ，未列出 '+missing.length+' 对',
+            ' | '+pairs.length+' LJ pairs required, '+missing.length+' unlisted'):tr(' ｜请先划分两组类型',' | Assign the solid types first'));
+    }
+    const meam=section(literal('library',copy('MEAM 库文件名','MEAM library filename')),
+        literal('libraryOrder',copy('参数文件中的库元素索引顺序','Library order in the parameter file'),'Si C',256),
+        note(copy('以下势文件名填写 MEAM 参数文件。库元素顺序与原子类型顺序分开指定。','Use the MEAM parameter file below. Its library indices and the atom type map are independent.')));
+    const airebo=section(number('aireboCut',copy('LJ 截断倍数（σ）','LJ cutoff multiplier (σ)')),
+        row(toggle('aireboLJ',copy('长程 LJ 项','LJ term')),toggle('aireboTorsion',copy('扭转项','Torsion term'))));
+    const reax=section(toggle('zeroCharge',copy('无电荷列时用全零初值启动 QEq','Initialize QEq at zero when charges are absent')),
+        row(number('qeqCutoff',copy('QEq 截断 (Å)','QEq cutoff (Å)')),number('qeqTolerance',copy('电荷收敛阈值','QEq tolerance'))),
+        note(copy('每步重新平衡电荷，须使用 real 单位和电中性体系。请检查反应时间尺度及周期盒高。','QEq runs every step. Use real units and a neutral system. Check time scales and periodic heights.')));
+    const model=section(toggle('modelReady',copy('已确认 deepmd 样式可用，模型含匹配的 type_map','I verified the deepmd style and a matching model type_map')),
+        note(copy('支持一个外部模型。请先在目标环境配置 DeePMD-kit。软件不会自动载入插件或模型。','One external model. Configure DeePMD-kit on the target first. This editor does not load plugins or models.')));
     const coul=note(copy('库仑项与 LJ 项使用相同截断半径，不含长程求和，不能代替长程静电模型。','Both terms use the same cutoff. This truncated model does not include long-range electrostatics.'));
     const slabSettings=section(
         number('slabFactor',copy('扩展体积倍率','Extended volume factor')),
@@ -339,7 +457,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         row(number('neighborEvery',copy('检查间隔 every','Check every'),true),number('neighborDelay',copy('等待步数 delay','Delay (steps)'),true)),
         toggle('neighborCheck',copy('仅在位移超过半个余量时常规重建','Check for half-skin motion before scheduled rebuilds')),
         note(copy('delay 须是 every 的整数倍。最小化时用 every 1、delay 0。','Delay must be a multiple of every. Use every 1, delay 0 for minimization.')));
-    const force=section(pairTitle,pair,lj,coul,pppm,many,
+    const force=section(pairTitle,pair,lj,analytic,hybrid,cutoff,coul,pppm,meam,airebo,reax,model,many,
         heading(()=> 'bond_style',copy('harmonic 需要 MOLECULE 和一种键类型。','harmonic requires MOLECULE and one bond type.')),
         menu('bond',copy('键相互作用','Bond model'),[['none',copy('无','None')],['harmonic','harmonic']]),
         row(number('bondK',measure(()=> 'K',u=>u.energy+'/'+u.length+'²')),number('bondR0',measure(()=> 'r₀',u=>u.length))),
@@ -483,15 +601,16 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
             'Write x, y, z and total correlation with the segment’s initial velocities. Values are unnormalized, without COM subtraction or integration.')));
     const vacf=section(vacfHeading,toggle('vacfEnabled',copy('输出运行时 VACF','Write runtime VACF')),vacfSettings);
     for(const key of ['boxRelax','densityEnabled','msdEnabled','vacfEnabled'])controls[key].setAttribute('data-lmp-field',key);
-    const run=section(single,minimize,dynamics,
+    const simpleRun=section(single,minimize,dynamics,
         heading(copy('输出间隔（步）','Output intervals (steps)'),copy('使用基础 thermo、dump 与 restart 命令。','Uses built-in thermo, dump and restart commands.')),
         row(number('thermo',copy('热力学','Thermo'),true),number('dump',copy('轨迹','Trajectory'),true),number('restart',copy('重启','Restart'),true)),checkpoints,
         thermoOptions,dumpOptions,density,heat,rdf,msd,vacf);
+    const run=section(simpleRun);
     const learn=section();
     const pages=[
         ['structure',copy('结构与版本','Structure & version'),structure],
         ['force',copy('力场','Force field'),force],
-        ['run',copy('计算与输出','Run & output'),run],
+        ['run',()=>workflowMode?tr('阶段与输出','Stages & output'):tr('计算与输出','Run & output'),run],
         ['learn',copy('参数教学','Parameter guide'),learn]
     ];
     const profile={
@@ -500,7 +619,16 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         get packages(){return val('packages').split(/[,\s]+/).filter(Boolean);},
         get complete(){return {packages:!!val('packages').trim()};}
     };
-    const learnPanel=mountInputGuide({doc,root:learn,engine:'lammps',lessons:editorLessons(),tr,signal,profile,onLocate:id=>{
+    const learnPanel=mountInputGuide({doc,root:learn,engine:'lammps',lessons:editorLessons(),tr,signal,profile,onLocate:(id,lesson)=>{
+        if(lesson?.target){
+            if(!lesson.forStages){locate(lesson.target);return;}
+            if(!workflowMode){flowMode.focus();flowMode.scrollIntoView({block:'nearest'});return;}
+            const {index,value}=composer;
+            const matches=({kind})=>!lesson.forStages.length||lesson.forStages.includes(kind)||
+                (lesson.forStages.includes('md')&&isDynamics(kind));
+            const i=matches(value.stages[index])?index:value.stages.findIndex(matches);
+            composer.go({stage:i<0?index:i,key:i<0?'kind':lesson.target});return;
+        }
         const k=({atom_style:'masses',read_data:'masses',pair_style:'pair',timestep:'dt',
             'fix nvt':'tdamp','fix npt':'pdamp',read_restart:'restart',boundary:'x',mass:'masses',
             'lj/cut':lj.hidden?'pair':sharedLJ.hidden?'epsilonByType':'epsilon',
@@ -523,7 +651,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
     });
     pages.forEach(([id,title],i)=>label(marked(tabs.tablist.children[i],'tab-'+id),title));
     signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
-    const status=marked(el('p','rs-note'),'notice'),goto=button('locate',copy('定位问题','Locate issue'),()=>locate(invalid));
+    const status=marked(el('p','rs-note'),'notice'),goto=button('locate',copy('定位问题','Locate issue'),()=>flowIssue?composer.go(flowIssue):locate(invalid));
     status.id=tabs.tablist.firstElementChild.id+'-notice';status.setAttribute('role','status');
     const diagnostic=row(status,goto);
     const file=select('lg-file',[]),output=marked(el('textarea','sc-preview'),'preview');
@@ -544,15 +672,48 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
             }
         }
         axes.forEach((a,i)=>controls[a].value=frame.pbc?.[i]===false?'f':'p');
+        for(const pair of pairs)pairProfiles.delete(units+'|'+pair);
+        activePair=start.pair;
+        if(workflowMode)composer.reset();
         refreshLabels();
         edit();
     });
     const jump=button('show',copy('查看预览','Go to preview'),()=>file.focus());
     const wizardSlot=el('section','sc-box');
     const recipeSlot=el('section','sc-box');
-    form.prepend(row(job,unitField),wizardSlot,recipeSlot);
+    const singleMode=button('single',copy('单项计算','Single job'),()=>switchMode(false));
+    const flowMode=button('workflow',copy('组合模拟','Workflow'),()=>switchMode(true));
+    const modes=el('div','lw-modes');
+    modes.append(singleMode,flowMode);
+    const modeRow=el('div','lw-mode-row');
+    modeRow.append(modes,unitField);
+    composer=mountWorkflow({ui,units:()=>units,scales:()=>scales[units],selectedCount:selected.length,onEdit:edit,
+        onReveal:()=>tabs.select(2),onPreview:previewStage});
+    run.append(composer.root);
+    form.prepend(modeRow,job,wizardSlot,recipeSlot);
+    function switchMode(on){
+        if(on===workflowMode)return;
+        workflowMode=on;selectedFile='in.workbench';
+        if(on)composer.draw();
+        refreshLabels();edit();tabs.select(2);form.scrollTop=0;
+        if(main.scrollTop)main.scrollTop=0;
+    }
+    function previewStage(index,focus){
+        const s=flowSchedule?.stages[index];if(!s||!project)return;
+        file.value='in.workbench';showFile();
+        const start=output.value.indexOf('# '+s.prefix+'\n');
+        if(start<0)return;
+        const end=output.value.indexOf('\n# s',start+2);
+        const height=parseFloat(win.getComputedStyle(output).lineHeight)||18;
+        output.scrollTop=Math.max(0,s.line-2)*height;
+        if(focus){
+            output.focus();output.setSelectionRange(start,end<0?output.value.length:end);
+            output.scrollTop=Math.max(0,s.line-2)*height;
+        }
+    }
     form.append(...pages.map(p=>p[2]),row(reset,jump));
-    preview.append(row(fileField,meta),output,plan,warnings,delivery,
+    const fileRow=row(fileField,meta),remedy=marked(el('div','lw-problems'),'remedy');
+    preview.append(fileRow,composer.problemList,remedy,output,plan,warnings,delivery,
         note(copy('仅保存到本机。ZIP 包含分开的控制脚本与结构数据，不会修改原结构或提交作业。','Local ZIP only. Control scripts and structure data stay separate. No structure edits or job submission.')));
     main.append(form,preview);
     const snapshot=guide.mountInputSnapshot?.({parent:preview,engine:'lammps',signal,english:()=>ui.english});
@@ -612,6 +773,12 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         if(hints)describeTypes(hints.groups);
     }
     function locate(key){
+        if(workflowMode&&(simpleRun.contains(controls[key])||key==='job'||key==='velocity')){
+            const focusKey=({job:'kind',temperature:'t0',endTemperature:'t1',restart:'checkpoint',langevin:'kind',
+                msdEnabled:'msd',rdfEnabled:'rdf',vacfEnabled:'vacf',densityEnabled:'profile',heatEnabled:'heat',
+                shakeEnabled:'shake',dumpCoords:'coords',equilibrateEnabled:'kind',adaptiveEnabled:'kind'})[key]||key;
+            composer.go({stage:composer.index,key:focusKey});return;
+        }
         const target=fields[key]?.hidden?controls.job:controls[key];
         if(!target)return;
         tabs.reveal(target);
@@ -623,7 +790,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         const pairs=groups.slice(0,12).map(g=>g.id+': '+(g.symbol||'?')+
             (g.label&&g.label!==g.symbol?' ['+String(g.label).slice(0,64)+']':'')).join(' · ');
         typeOrder.textContent=tr('类型顺序','Type order')+' ('+groups.length+') · '+pairs+(groups.length>12?' …':'');
-        typeList.textContent=hints?'atom_style '+hints.style+' · '+summary+(groups.length>12?' …':''):'';
+        typeList.textContent=hints?'atom_style '+(project?.style||hints.style)+' · '+summary+(groups.length>12?' …':''):'';
     }
     function refreshTypes(){
         hints=null;
@@ -635,7 +802,17 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
     }
     function useHint(key){
         if(!hints?.[key])return;
+        if(key==='elements')controls.hybridReady.checked=controls.modelReady.checked=false;
         controls[key].value=hints[key];edit();controls[key].focus();
+    }
+    function changePair(){
+        if(activePair===val('pair'))return;
+        // Identical-looking coefficient triples have different physical meanings.
+        pairProfiles.set(units+'|'+activePair,Object.fromEntries(pairFields.map(k=>[k,val(k)])));
+        activePair=val('pair');
+        const settings=pairProfiles.get(units+'|'+activePair)||defaults;
+        for(const k of pairFields)controls[k].value=settings[k];
+        controls.zeroCharge.checked=false;
     }
     function changeUnits(){
         if(val('units')===units)return;
@@ -643,10 +820,14 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         units=val('units');
         const settings=unitProfiles.get(units)||writer.lammpsDefaults(val('job'),units);
         for(const key of perUnit)controls[key].value=settings[key];
+        activePair=val('pair');
+        controls.modelReady.checked=controls.zeroCharge.checked=false;
         refreshTypes();
+        if(workflowMode)composer.draw();
     }
     function nice(x){return String(Number(x.toPrecision(8)));}
     function layout(){
+        panel.classList.toggle('lw-active',workflowMode);
         const job=val('job'),pair=val('pair'),isLJ=pair.startsWith('lj/'),md=['nve','nvt','npt'].includes(job);
         const npt=job==='npt',thermostat=npt||job==='nvt',harmonic=val('bond')==='harmonic';
         const bath=job==='nve'&&controls.langevin.checked,xyz=val('pressureMode')==='xyz',ramp=controls.pressureRamp.checked;
@@ -659,8 +840,18 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
             endPressure:ramp,pressureY:xyz,pressureZ:xyz,endPressureY:xyz&&ramp,endPressureZ:xyz&&ramp
         }))fields[key].hidden=!visible;
         sharedLJ.hidden=val('ljMode')!=='shared';typeLJ.hidden=!sharedLJ.hidden;
-        pppm.hidden=pair!=='lj/cut/coul/long';neighborOptions.hidden=!controls.neighborEnabled.checked;
-        fields.slabEnabled.hidden=!['run0','nve','nvt'].includes(job);
+        singleMode.setAttribute('aria-pressed',String(!workflowMode));
+        flowMode.setAttribute('aria-pressed',String(workflowMode));
+        fields.job.hidden=wizardSlot.hidden=recipeSlot.hidden=simpleRun.hidden=workflowMode;
+        composer.root.hidden=!workflowMode;
+        analytic.hidden=!analyticPairs.includes(pair);
+        hybrid.hidden=pair!=='hybrid';
+        cutoff.hidden=!isLJ&&analytic.hidden&&hybrid.hidden;
+        pairCoverage();
+        meam.hidden=pair!=='meam';airebo.hidden=pair!=='airebo';reax.hidden=pair!=='reaxff';model.hidden=pair!=='deepmd';
+        table.placeholder=tableTitle();fields.pairTable.firstElementChild.textContent=tableTitle();
+        pppm.hidden=!usesPPPM(pair);neighborOptions.hidden=!controls.neighborEnabled.checked;
+        fields.slabEnabled.hidden=workflowMode||pair!=='lj/cut/coul/long'||!['run0','nve','nvt'].includes(job);
         slabSettings.hidden=fields.slabEnabled.hidden||!controls.slabEnabled.checked;
         fields.slabReflect.hidden=!md;
         shake.hidden=job!=='nve'&&job!=='nvt';shakeSettings.hidden=!controls.shakeEnabled.checked;
@@ -675,7 +866,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         rdf.hidden=!md;rdfSettings.hidden=!controls.rdfEnabled.checked;
         msd.hidden=vacf.hidden=!md;
         msdSettings.hidden=!controls.msdEnabled.checked;vacfSettings.hidden=!controls.vacfEnabled.checked;
-        lj.hidden=!isLJ;coul.hidden=pair!=='lj/cut/coul/cut';many.hidden=isLJ;
+        lj.hidden=!isLJ;coul.hidden=pair!=='lj/cut/coul/cut';many.hidden=isLJ||!analytic.hidden;
         single.hidden=job!=='run0';minimize.hidden=job!=='minimize';dynamics.hidden=checkpoints.hidden=!md;
         dumpOptions.hidden=!md||!(controls.dump.valueAsNumber>0);
         damping.hidden=retime.hidden=!thermostat;
@@ -690,6 +881,13 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
             .map(([k,node])=>[k,node.type==='checkbox'?node.checked:node.value]));
         v.boundary=axes.map(val).join(' ');
         v.job=task;
+        if(buildProfile)v.buildProfile=buildProfile;
+        if(workflowMode){
+            v.workflow=composer.value;
+            v.selectedIndices=selected;
+            for(const key of lammps.singleJobModules)v[key]=false;
+            return v;
+        }
         if(!['nve','nvt','npt'].includes(task))v.dump=v.restart=0;
         if(task!=='minimize')v.boxRelax=false;
         if(!['nve','nvt'].includes(task))v.densityEnabled=v.shakeEnabled=v.dumpStress=false;
@@ -719,6 +917,33 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         inputs.append(group('zip','将导出到 ZIP','Included in ZIP',code(files.map(f=>f.name).join(' · '))),
             group('external','需自备 · 不打包','Supply separately',external.length?
                 code(external.join(' · ')):hint('无需外部势文件','No external potential file needed.')));
+        if(s.workflow){
+            const a=s.workflow;
+            const runtime=group('runtime','各段运行输出 · 不打包','Stage outputs · not bundled',
+                code(a.steps+tr(' 步',' steps')+' · '+nice(a.duration)+' '+scales[units].time+' · '+a.mobile+'/'+frame.atoms.length+tr(' 可动',' mobile')),
+                hint('仅预览，未执行。各段写入同一日志。采样按绝对步号对齐。','Preview only. All stages share one log. Samples align to absolute steps.'),
+                code('thermo_style custom '+s.thermoColumns.join(' ')));
+            if(a.stages.some(x=>x.pull||x.restrain))
+                runtime.append(code(tr('加载组原子数 ','Load group size ')+a.loadSize));
+            for(const item of a.stages){
+                const span=item.end>item.start?' · '+item.start+' → '+item.end+' · '+nice(item.steps*item.dt)+' '+scales[units].time:'';
+                runtime.append(el('strong','',item.prefix+' · '+tr(...kinds[item.kind])+span),code(item.outputs.join(' · ')||'log.lammps'));
+                if(exchanges(item.kind))runtime.append(hint(
+                    'transfer 列为步号、累计'+(item.kind==='viscosity'?'动量（'+item.velocityAxis+'）':'能量')+'、截面积。按时间求斜率后除以两倍面积，再与 '+item.profileAxis+' 轴稳态剖面比较。',
+                    'Transfer columns are step, cumulative '+(item.kind==='viscosity'?'momentum ('+item.velocityAxis+')':'energy')+' and cross section. Divide the time slope by twice the area and compare with the steady '+item.profileAxis+' profile.'));
+                if(item.kind==='cycle')runtime.append(code(tr('周期 ','Period ')+nice(item.steps*item.dt/item.cycles)+' '+scales[units].time+' · '+item.cycles+tr(' 周期',' cycles')));
+                if(item.pull)runtime.append(hint('曲线列为步号、加载组展开质心和叠加外力前的组总力（沿加载轴）。',
+                    'Columns are step, unwrapped center of mass and total group force before addforce along the loading axis.'));
+                if(item.indent)runtime.append(hint('压头曲线记录步号、向内行程、沿正轴的压头受力和相互作用能。','The tool curve lists step, inward travel, signed tool force along the positive axis and interaction energy.'));
+                if(item.stressCorrelation)runtime.append(code('Pxy / Pxz / Pyz · '+item.stressCorrelation.unit+' · '+
+                    tr('最大滞后 ','max lag ')+nice(item.stressCorrelation.lag)+' '+scales[units].time));
+                if(item.correlation)runtime.append(code(tr('热流密度','Heat flux')+' · '+item.correlation.unit+' · '+
+                    tr('最大滞后 ','max lag ')+nice(item.correlation.lag)+' '+scales[units].time));
+                if(item.resume)runtime.append(code('lmp -log log.after-'+item.prefix.split('-')[0]+' -in '+item.resume));
+                if(item.dumpColumns)runtime.append(code('ITEM: ATOMS '+item.dumpColumns.join(' ')));
+            }
+            plan.replaceChildren(inputs,runtime);plan.hidden=false;return;
+        }
         const interval=n=>tr('每 '+n+' 步',n===1?'every step':'every '+n+' steps');
         const sampling=val('job')==='run0'?tr('单点，不推进时间','single point, no time evolution'):
             val('job')==='minimize'?tr('每 '+s.thermo+' 次迭代',s.thermo===1?'every iteration':'every '+s.thermo+' iterations'):interval(s.thermo);
@@ -818,6 +1043,7 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
     function updateInventory({files,external,requiredPackages,logFiles,outputSchedule:s}){
         const item=list=>(list||[]).map(name=>({name}));
         const expected=item(logFiles);
+        if(s.workflow)expected.push(...item(s.workflow.outputs));
         expected.push(...item(s.dumpFiles),...item(s.restartFiles));
         for(const key of ['rdf','msd','vacf'])expected.push(...item(s[key]?.files));
         if(s.boxRelax?.file)expected.push({name:s.boxRelax.file,detail:{
@@ -836,7 +1062,12 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
     function invalidate(){
         snapshot?.update(null);
         inventory.update(null);
+        flowIssue=flowSchedule=undefined;
+        composer.showIssues([]);
+        if(project?.style!==hints?.style&&hints){project=undefined;describeTypes(hints.groups);}
         project=undefined;save.disabled=file.disabled=jump.disabled=true;
+        remedy.replaceChildren();remedy.hidden=true;
+        fileRow.hidden=output.hidden=false;
         if(invalid){
             controls[invalid].removeAttribute('aria-invalid');
             controls[invalid].removeAttribute('aria-describedby');
@@ -854,10 +1085,22 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
             if(result.files.some(f=>f.name===selectedFile))file.value=selectedFile;
             const entries=[...(result.warnings||[]).map(display)];
             if(result.requiredPackages?.length)entries.push(tr('所需编译包：','Required packages: ')+result.requiredPackages.join(', '));
+            if(result.checkedStyles)entries.push(tr('当前输入已比对的样式 · ','Compared with supplied styles · ')+result.checkedStyles.join(', '));
             showPlan(result);
-            for(const line of entries)warnings.append(el('li','',line));
+            entries.forEach((line,index)=>{
+                const item=result.warnings?.[index],li=el('li','',line);
+                if(workflowMode&&item?.field==='workflow'&&item.stage!=null)
+                    li.append(btn(tr('定位','Locate'),'lg-advice-'+index,()=>composer.go(item),'plain'));
+                if(workflowMode&&item?.field==='workflow'&&item.repair)
+                    li.append(btn(display(item.repair),'lg-suggest-'+index,()=>{
+                        if(result===project)composer.applyFix(item);
+                    },'plain'));
+                warnings.append(li);
+            });
             warnings.hidden=!entries.length;
+            flowSchedule=result.outputSchedule?.workflow;
             project=result;file.disabled=jump.disabled=false;
+            if(hints&&project.style!==hints.style)describeTypes(hints.groups);
             snapshot?.update(result.files);
             updateInventory(result);
             showFile();
@@ -868,6 +1111,9 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         }catch(error){
             invalidate();
             const key=error.field||error.subject||error.issue;
+            if(workflowMode&&error.issues?.length){
+                flowIssue=error.issues[0];composer.showIssues(error.issues);goto.hidden=false;
+            }
             invalid=key==='boundary'?axes.find(axis=>error.code==='densityBoundary'?['s','m'].includes(val(axis)):val(axis)!=='p')||'x':
                 Object.hasOwn(controls,key)?key:undefined;
             if(invalid){
@@ -875,11 +1121,34 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
                 controls[invalid].setAttribute('aria-describedby',status.id);
                 goto.hidden=false;
             }
+            if(workflowMode){
+                fileRow.hidden=output.hidden=true;
+                if(!flowIssue){
+                    remedy.hidden=false;
+                    remedy.append(el('strong','',tr('检查共享参数','Review shared settings')),el('span','',display(error)));
+                    if(invalid)remedy.append(btn(tr('前往设置','Go to setting'),'lg-reveal',()=>locate(invalid),'plain'));
+                    if(error.code==='minNeighbors'||error.code==='neighborDelay'){
+                        const every=controls.neighborEvery,delay=controls.neighborDelay;
+                        const before=[every.value,delay.value],unit=units;
+                        remedy.append(el('code','lw-diff','every '+every.value+' → 1 · delay '+delay.value+' → 0'),
+                            btn(tr('重建间隔改为 1，等待 0 步','Use every 1 delay 0'),'lg-repair-neighbor',()=>{
+                                if(units!==unit||!controls.neighborEnabled.checked||every.value!==before[0]||delay.value!==before[1])return;
+                                composer.repairShared(()=>{every.value='1';delay.value='0';},()=>{
+                                    // Do not overwrite a subsequent edit to a shared field.
+                                    if(every.value==='1'&&delay.value==='0')[every.value,delay.value]=before;
+                                });
+                            },'plain'));
+                    }
+                    remedy.append(el('p','lw-note',tr('修正后会重新检查全部阶段。当前结构与配方保持不变。',
+                        'All stages will be checked again after a change. The structure and stage recipe are unchanged.')));
+                }
+                preview.scrollTop=0;
+            }
             diagnostic.hidden=false;setNote(status,display(error),true);
         }
     }
     function edit(){
-        clearTimeout(timer);invalidate();layout();wizard.refresh();recipe.refresh();
+        clearTimeout(timer);invalidate();layout();if(!workflowMode){wizard.refresh();recipe.refresh();}
         if(frame.atoms.length<2500)return render();
         setNote(status,tr('正在更新预览…','Updating preview…'));diagnostic.hidden=false;
         timer=setTimeout(()=>{setNote(status,'');diagnostic.hidden=true;render();},200);
@@ -889,20 +1158,27 @@ export function showLammpsProject({doc,frame,api,source='',writer=lammps}){
         const current=project,base=name.replace(/\.[^.]*$/,'').replace(/[^\w.-]/g,'_').slice(0,52);
         saving=save.disabled=form.inert=true;
         try{
-            const reply=await api.archive((base||'structure')+'-lammps-'+val('job')+'.zip',current.files,'lammps');
+            const reply=await api.archive((base||'structure')+'-lammps-'+(workflowMode?'workflow':val('job'))+'.zip',current.files,'lammps');
             if(!signal.aborted)setNote(delivery,reply?.cancelled?tr('已取消。','Cancelled.'):tr('已保存本机 ZIP。','Local ZIP saved.'));
         }catch(e){if(!signal.aborted)setNote(delivery,display(e),true);}
         finally{saving=form.inert=false;save.disabled=!project||!api?.archive;}
     }
     for(const [key,node] of Object.entries(controls)){
         node.addEventListener(node.tagName==='SELECT'?'change':'input',()=>{
+            if(['version','packages'].includes(key)){
+                buildProfile=null;profileError=false;describeProfile();controls.modelReady.checked=false;
+            }
+            if(['units','pair','potential','elements','solidStyle','hybridTypes','hybridPairs','cutoff','masses'].includes(key))
+                controls.hybridReady.checked=false;
             if(key==='units')changeUnits();
-            if(['units','pressureMode','pressureRamp','boxMode'].includes(key))refreshLabels();
+            if(['pair','potential','elements'].includes(key))controls.modelReady.checked=false;
+            if(key==='pair')changePair();
+            if(['units','pair','pressureMode','pressureRamp','boxMode'].includes(key))refreshLabels();
             edit();
         });
     }
     file.onchange=showFile;
-    win.addEventListener('rdt-language-change',()=>{refreshLabels();edit();},{signal});
+    win.addEventListener('rdt-language-change',()=>{if(workflowMode)composer.draw();refreshLabels();edit();},{signal});
     refreshLabels();refreshTypes();edit();panel.showModal();
     return panel;
 }

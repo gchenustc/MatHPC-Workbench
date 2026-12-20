@@ -24,7 +24,8 @@ export function boundaryAxes(frame,mode='frame'){
 
 // Store directed edges in chunks. With a small primitive cell this includes
 // multiple images of each atom and the central atom's own nonzero images.
-export function neighborTable(frame,cutoff,axes,progress){
+export function neighborTable(frame,cutoff,axes,progress,maxNeighbors=120){
+    if(!Number.isInteger(maxNeighbors)||maxNeighbors<1||maxNeighbors>1024)issue('无效的近邻数上限。');
     if(!Number.isFinite(cutoff) || !(cutoff>0))issue('近邻截断距离必须大于零。');
     const {atoms,cell}=frame,n=atoms.length;
     if(!n || n>100000)issue('局部结构分析支持 1 到 10 万个原子。');
@@ -35,7 +36,7 @@ export function neighborTable(frame,cutoff,axes,progress){
     const blocks=[],blockSize=8192;
     let used=0,pairs=0,work=0;
     function add(i,j,v,sign){
-        if(++count[i]>120 || used>=2400000)issue('近邻过多，请减小截断距离或缩小结构。');
+        if(++count[i]>maxNeighbors || used>=2400000)issue('近邻过多，请减小截断距离或缩小结构。');
         if(used%blockSize===0)blocks.push(new Float64Array(blockSize*5));
         const block=blocks[blocks.length-1],at=used%blockSize*5;
         block[at]=head[i];block[at+1]=j;

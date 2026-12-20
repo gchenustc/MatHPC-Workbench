@@ -211,7 +211,7 @@ const run=module.exports=async ({cdp,wait,screenshot,f})=>{
     if(!baseline)assert.equal(returned.id,'homeNewStructure','closing returns focus to the invoking action');
     costs.inputWorkflows=await launchHome('homeInputWorkflows');
     await waitFor('.rdt-features[data-input-workflows="true"], .rdt-features [data-input-workflows="true"]');
-    assert.equal(await call(()=>document.querySelectorAll('[data-input-capability]').length),30);
+    assert.equal(await call(()=>document.querySelectorAll('[data-input-capability]').length),60);
     if(!baseline){
         await goHome();await wait('returns to the same home input launcher','document.activeElement.id==="homeInputWorkflows"');
         assert.equal(await call(()=>document.querySelector('#home-tool-tab-inputs').getAttribute('aria-selected')),'true');
@@ -253,7 +253,7 @@ const run=module.exports=async ({cdp,wait,screenshot,f})=>{
         assert.equal(costs.allCatalog,1,'Catalog is a single activation from Home');
         await waitFor('#featureSearch');
         await wait('all original directory rows rendered together',
-            'document.querySelectorAll(".rdt-features [data-feature]").length===128');
+            'document.querySelectorAll(".rdt-features [data-feature]").length===158');
         assert.ok(costs.newStructure<=2&&costs.inputWorkflows<=2&&costs.resultTools<=2&&costs.resultReceipt<=2,
             'Structure, input, result hub and receipt audit each within two activations: '+q(costs));
     }

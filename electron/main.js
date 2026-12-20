@@ -789,10 +789,12 @@ if (!app.requestSingleInstanceLock()) {
             typeof text !== 'string' || !text || text.includes('\0') || Buffer.byteLength(text) > 64 * 1024 * 1024)
             return {error: label('导出名称或内容无效')};
         const extension=path.extname(name).toLowerCase(), analysis=extension==='.dat' || extension==='.svg' || extension==='.cube';
-        const allowReplace = payload.allowReplace===true && sameStructureFormat(name,name);
-        const title = analysis ? label('保存分析结果') : allowReplace ? saveText('保存当前帧','Save current frame') : label('另存结构（不覆盖已有文件）');
+        const settingsFile = name.endsWith('-energy-settings.json');
+        const allowReplace = !settingsFile && payload.allowReplace===true && sameStructureFormat(name,name);
+        const title = settingsFile ? saveText('保存计算器参数','Save calculator settings') :
+            analysis ? label('保存分析结果') : allowReplace ? saveText('保存当前帧','Save current frame') : label('另存结构（不覆盖已有文件）');
         return saveGeneratedFile(owner,name,text,title,
-            analysis ? [{name:extension.slice(1).toUpperCase(),extensions:[extension.slice(1)]}] : [],allowReplace);
+            analysis || settingsFile ? [{name:extension.slice(1).toUpperCase(),extensions:[extension.slice(1)]}] : [],allowReplace);
     });
     ipcMain.handle('rdt-restore-structure-previous', async (ev,...args) => {
         const owner = isAppFrame(ev) ? mainWindow : structureContext(ev)?.win;

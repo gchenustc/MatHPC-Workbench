@@ -278,6 +278,8 @@ test('C22 CP2K expands an include referenced by a quoted variable and refuses un
     files.set('/case/atoms.inc','@INCLUDE "main.inp"');
     await assert.rejects(expandCp2kInput('/case/main.inp',read),/循环/);
     files.set('/case/atoms.inc','@IF 1 == 1\nH 1 0 0\n@ENDIF');
+    assert.match(await expandCp2kInput('/case/main.inp',read),/H 1 0 0/);
+    files.set('/case/atoms.inc','@IF 1\n@IF 0\nH 1 0 0\n@ENDIF\n@ENDIF');
     await assert.rejects(expandCp2kInput('/case/main.inp',read),/@IF/);
     files.set('/case/atoms.inc','H ${UNDEFINED} 0 0');
     await assert.rejects(expandCp2kInput('/case/main.inp',read),/未定义/);

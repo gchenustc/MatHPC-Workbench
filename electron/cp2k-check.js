@@ -75,13 +75,41 @@ function readLibraryProbe() {
 
 function processText(buffer) {
     if (!Buffer.isBuffer(buffer) || !buffer.length) return '';
-    // WSL launcher errors can be UTF-16LE, while Linux tools write UTF-8.
+    // Localized launcher errors need not start with ASCII or have a BOM.
+    // wsl.exe terminates them with a UTF-16LE line ending. Linux writes UTF-8.
     const utf16 = (buffer[0]===0xff && buffer[1]===0xfe)
-        || (buffer.length>=6 && buffer[1]===0 && buffer[3]===0 && buffer[5]===0);
+        || (buffer.length>=6 && buffer[1]===0 && buffer[3]===0 && buffer[5]===0)
+        || (buffer.length%2===0 && buffer.at(-1)===0 && [10,13].includes(buffer.at(-2)));
     return buffer.toString(utf16 ? 'utf16le' : 'utf8').replace(/^\ufeff/,'').replaceAll('\0','');
 }
 
+async function inputLabInWsl(payload) {
+    if (!['profile','preflight','compare','trial'].includes(payload.labTask)) throw Error('Unknown CP2K operation');
+    const asset=path.join('web','structure','cp2k-lab-runner.mjs');
+    const bundled=path.join(__dirname,'..','runtime',asset);
+    const program=fs.readFileSync(fs.existsSync(bundled)?bundled:path.join(__dirname,'..',asset),'utf8')
+        .replace(/\r\n/g,'\n').match(/^# WB_CP2K_START\n([\s\S]*?)^# WB_CP2K_END$/m)?.[1];
+    if (!program) throw Error('CP2K helper unavailable');
+    const body=JSON.stringify(payload);
+    if (Buffer.byteLength(body)>6*1024*1024) throw Error('CP2K request exceeds 6 MiB');
+    const request=exec(path.join(process.env.SystemRoot || 'C:\\Windows','System32','wsl.exe'),
+        ['--exec','/usr/bin/python3','-I','-c',program],
+        {encoding:'buffer',timeout:payload.labTask==='trial'?215000:55000,windowsHide:true,maxBuffer:4*1024*1024});
+    request.child.stdin?.on('error',()=>{});
+    request.child.stdin?.end(body,'utf8');
+    try {
+        const {stdout}=await request;
+        return JSON.parse(processText(stdout));
+    } catch (e) {
+        if (e.killed) throw Error('CP2K helper timed out');
+        if (e.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER') throw Error('CP2K result exceeds transfer limit');
+        // Launcher errors may use stdout alone. Never expose an invalid JSON payload.
+        const diagnostic=processText(e.stderr).trim() || (e.code ? processText(e.stdout).trim() : '');
+        throw Error(diagnostic.slice(-500) || 'WSL or Python 3 unavailable');
+    }
+}
 async function checkCp2kInWsl(payload) {
+    if (payload?.labTask) return inputLabInWsl(payload);
     const {text,directory,executable,dataDirectory,dependencies,libraryChecks=[]}=payload ?? {};
     if (typeof text!=='string' || !text || text.includes('\0') || Buffer.byteLength(text)>12*1024*1024 ||
         !validDirectory(directory) || !validExecutable(executable) || (dataDirectory && !validDirectory(dataDirectory)) ||
@@ -113,4 +141,4 @@ async function checkCp2kInWsl(payload) {
     }
 }
 
-module.exports={checkCp2kInWsl};
+module.exports={checkCp2kInWsl,processText};

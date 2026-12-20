@@ -244,3 +244,81 @@ dialog.rs-space.sc-lammps {width:min(1210px,97vw);height:min(815px,94dvh)}
 .ipr-recipe .ipr-issues {padding-inline-start:1.25em}
 .ipr-recipe .ipr-issues li+li {margin-block-start:4px}
 .ipr-recipe .ipr-issues li {overflow-wrap:anywhere}
+
+/* LAMMPS stage editor. The controls stay in document order at narrow widths. */
+.sc-lammps .lw-mode-row,.sc-lammps .lw-line,.sc-lammps .lw-actions {
+    display:flex;gap:7px;min-width:0;flex-wrap:wrap;align-items:flex-end;flex:none;
+}
+.sc-lammps .lw-mode-row>.rs-field,.sc-lammps .lw-line>.rs-field {min-width:0;flex:1 1 132px}
+.sc-lammps .lw-modes {
+    display:flex;padding:3px;background:var(--soft);border-radius:9px;
+    flex:1 1 175px;gap:3px;min-width:0;border:1px solid var(--line);
+}
+.sc-lammps .lw-modes button.plain {
+    flex:1 1 0;white-space:normal;line-height:1.25;font-weight:600;min-height:29px;
+    min-width:0;padding:3px 6px;border-radius:6px;border:0;background:transparent;color:var(--muted);
+}
+.sc-lammps .lw-modes button[aria-pressed=true] {
+    background:var(--card);color:var(--rdt-primary);box-shadow:0 1px 3px #14233624;
+}
+.sc-lammps .lw-root,.sc-lammps .lw-root * {box-sizing:border-box;min-width:0}
+.sc-lammps :is(.lw-root,.lw-stack,.lw-problems,.lw-inspector,.lw-problem) {
+    display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:9px;
+    color:var(--ink);font-size:13px;line-height:1.46;overflow-wrap:anywhere;
+}
+.sc-lammps .lw-line {justify-content:space-between;align-items:baseline}
+.sc-lammps .lw-line:has(.rs-field) {align-items:end}
+.sc-lammps :is(.lw-actions,.lw-line) button {
+    font-size:12px;line-height:1.4;min-height:30px;padding:4px 10px;white-space:normal;
+}
+.sc-lammps .lw-duration {font-size:12px;font-variant-numeric:tabular-nums;color:var(--rdt-primary);font-weight:600}
+.sc-lammps .lw-note {font-size:12px;line-height:1.55;margin:0;color:var(--muted)}
+.sc-lammps .lw-sequence {
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,118px),1fr));gap:5px;
+}
+.sc-lammps .lw-sequence button.lw-stage {
+    display:grid;grid-template-columns:auto minmax(0,1fr);gap:1px 6px;align-items:center;align-content:start;
+    color:var(--ink);border:1px solid var(--line);background:var(--card);padding:7px;
+    white-space:normal;text-align:left;line-height:1.4;font-size:12px;border-radius:7px;
+}
+.lw-stage b {color:var(--rdt-primary);font-size:11px;font-variant-numeric:tabular-nums;}
+.lw-stage span {font-weight:600}
+.lw-stage small {grid-column:2;color:var(--muted);font-weight:400;font-size:11px}
+.sc-lammps .lw-sequence button:is(:hover,[aria-pressed=true]) {
+    color:var(--rdt-primary);background:var(--rdt-hover);border-color:var(--rdt-primary);
+}
+.sc-lammps .lw-sequence button[aria-pressed=true] {box-shadow:inset 0 -2px var(--rdt-primary)}
+.sc-lammps .lw-root :is(button,input,select)[aria-invalid=true] {border-color:var(--rdt-danger)}
+.sc-lammps .lw-problems {
+    border-left:3px solid var(--rdt-danger);padding:8px 10px;
+    background:color-mix(in srgb,var(--rdt-danger) 6%,var(--card));border-radius:5px;
+    max-height:240px;overflow:auto;
+}
+.sc-lammps .lw-problems>strong {color:var(--rdt-danger)}
+.sc-lammps .lw-grid {display:grid;gap:7px;grid-template-columns:repeat(auto-fit,minmax(min(100%,116px),1fr));align-items:end}
+.sc-lammps .lw-grid .rs-check {align-self:stretch}
+.sc-lammps .lw-root .rs-field {white-space:normal}
+.sc-lammps .lw-root .rs-field>span {line-height:1.45;overflow-wrap:anywhere}
+.sc-lammps .lw-root .rs-check input {flex:none}
+.sc-lammps .lw-fold,.sc-lammps .lw-inspector {border:1px solid var(--line);border-radius:9px;min-width:0}
+.sc-lammps .lw-fold summary {cursor:pointer;font-weight:590;padding:8px 10px;color:var(--ink)}
+.sc-lammps .lw-fold>.lw-stack {padding:0 10px 10px}
+.sc-lammps .lw-inspector {padding:11px;border-top:2px solid var(--rdt-primary)}
+.sc-lammps :is(.lw-root,.lw-modes) :focus-visible {outline:2px solid var(--rdt-primary);outline-offset:1px}
+.sc-lammps :is(.lw-root,.lw-problems,.sc-preview,.sc-code>.rs-row,[data-rs=lw-review])[hidden] {display:none}
+.sc-lammps.lw-active .sc-preview {flex:none;height:clamp(220px,32dvh,360px)}
+.sc-lammps .sc-code>.lw-problems {max-height:none;flex:none;gap:10px}
+.sc-lammps .lw-problem {gap:4px;padding-top:9px;border-top:1px solid var(--line)}
+.sc-lammps .lw-diff {display:block;font-size:12px;overflow-wrap:anywhere;white-space:normal;color:var(--ink)}
+.sc-lammps .lw-pick {display:flex;align-items:flex-start;gap:8px;cursor:pointer;min-width:0}
+.sc-lammps .lw-pick input {flex:none;width:auto;margin:3px 0 0}
+.sc-lammps .lw-pick .lw-stack {gap:2px}
+.sc-lammps .lw-problem button:focus-visible {outline:2px solid var(--rdt-primary)}
+.sc-lammps .sc-code .sc-tips {flex:none;box-sizing:border-box;overflow-wrap:anywhere}
+.sc-lammps .sc-code .sc-tips button {font-size:12px;padding:2px 6px}
+.sc-lammps .lw-root [data-rs=lw-review] {color:var(--rdt-danger);text-align:left;background:var(--rdt-hover)}
+@media (max-width:520px){
+    .sc-lammps :is(.lw-actions,.lw-line) button {padding:4px 7px}
+    .sc-lammps .lw-inspector {padding:8px}
+    .sc-lammps .lw-line>.rs-field {flex-basis:120px}
+}

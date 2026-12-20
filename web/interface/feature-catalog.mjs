@@ -71,9 +71,9 @@ const calculationInput=(
 export const calculationInputFeatures=Object.freeze([
     calculationInput('cp2k-input','生成与比较 CP2K 输入','Build and compare CP2K inputs',
         '选择结构或轨迹 · MGRID、SCF、恒温链、轨道/ELF CUBE','Choose a structure or trajectory · MGRID, SCF, thermostat chain, orbital/ELF CUBEs',
-        '以 9.1 为参考，设置基组、赝势、多层网格和 QS 精度。核对 OT 或对角化混合、外层 SCF 和 NVT 恒温链，查看教学与 INP。',
-        'For 9.1, set basis sets, potentials, grid levels and QS accuracy. Review OT or diagonalization mixing, outer SCF, the NVT thermostat chain, lessons and INP.',
-        'INP KIND ADMM cutoff PBE0 HSE06 截断能 9.1 MGRID NGRIDS PROGRESSION_FACTOR 多重网格 网格层数 进比 multigrid grid levels progression '+
+        '以 9.1 为参考，设置基组、赝势、多层网格和 QS 精度。核对 OT 或对角化混合、外层 SCF 和 NVT 恒温链，查看教学与 INP。打开「输入实验室」追踪原文、预检、试算或设计收敛与动力学对照。',
+        'For 9.1, set basis sets, potentials, grid levels and QS accuracy. Review OT or diagonalization mixing, outer SCF, the NVT thermostat chain, lessons and INP. Open Input lab for source tracing, preflight, trials and convergence or dynamics studies.',
+        '输入实验室 input lab INP KIND ADMM cutoff PBE0 HSE06 截断能 9.1 MGRID NGRIDS PROGRESSION_FACTOR 多重网格 网格层数 进比 multigrid grid levels progression '+
         'QS EPS_DEFAULT EPS_PGF_ORB EPS_GVG_RSPACE 积分筛选 精度 integral screening OT MINIMIZER LINESEARCH CG DIIS 最小化 线搜索 line search '+
         'PRECONDITIONER ENERGY_GAP 预条件器 能隙 preconditioner energy gap OUTER_SCF EPS_SCF MAX_SCF 外层自洽 双层收敛 outer SCF '+
         'DIAGONALIZATION MIXING PULAY_MIXING NPULAY PULAY_ALPHA PULAY_BETA BROYDEN_MIXING NBROYDEN 对角化 混合 NVT NOSE Nosé Hoover MTS TIMECON 恒温链 chain thermostat',
@@ -91,15 +91,18 @@ export const calculationInputFeatures=Object.freeze([
         '先打开或新建含晶胞的结构。核对元素顺序、周期或真空，并从自己的授权势库补齐 POTCAR。',
         'Start with a structure and cell. Verify species order and periodicity or vacuum spacing, and supply POTCAR from your licensed library.'),
     calculationInput('lammps-input','生成 LAMMPS 输入','Generate LAMMPS input',
-        '选择结构或轨迹 · LJ、PPPM、RDF/MSD/VACF 采样','Choose a structure or trajectory · LJ, PPPM, RDF/MSD/VACF sampling',
-        '设置类型混合、长程静电、邻居表和弛豫或动力学任务。按需采样 RDF。分别预览脚本、结构 data 文件与清单，核对教学、目标版本和可选包后另存 ZIP。',
-        'Set mixing, long-range electrostatics, neighbor lists and relaxation or dynamics. Optionally sample RDF. Preview script, structure data and checklist separately. Review lessons, version and packages before saving a ZIP.',
+        '选择结构或轨迹 · 单项计算或组合模拟 · LJ、PPPM、RDF/MSD/VACF 采样','Choose a structure or trajectory · Single job or Workflow · LJ, PPPM, RDF/MSD/VACF sampling',
+        '选择单项计算，或用「组合模拟」从 15 套预设起步。可编排 1–12 段，调整顺序、复制、预览修正并撤销。采样和驱动冲突时，可按建议拆出独立 NVE 段。支持退火、控温控压、扩散、单轴与循环加载、剪切、SLLOD、冷热源、热流与压力自相关、反向输运。可选固定层、分组恒力与弹簧、电场、反射墙、压头、SHAKE、去动量、MC 类型交换、分层统计、局域结构和分块均值。可选 Morse、Buckingham、EAM、MEAM、Tersoff、SW、AIREBO、ReaxFF、DeepMD 或多体势与 LJ 混合。粘贴 lmp -help 检查编译能力。逐文件预览脚本、结构 data、清单和段间续算入口，在本机导出 ZIP 或复用阶段配方。',
+        'Use Single job or start a Workflow from 15 presets. Arrange 1–12 stages, duplicate, review corrections and undo. Where appropriate, move conflicting samples into a separate NVE stage. Combine annealing, temperature and pressure control, diffusion, axial or cyclic loading, shear, SLLOD, reservoirs, heat flux and pressure autocorrelations, and reverse transport. Add clamps, group forces, springs, electric fields, walls, indentation, SHAKE, momentum removal, MC swaps, profiles, local structure and block means. Choose Morse, Buckingham, EAM, MEAM, Tersoff, SW, AIREBO, ReaxFF, DeepMD or a many-body/LJ hybrid. Paste lmp -help to check the build. Preview scripts, structure data, checklist and stage resumes. Export a local ZIP or reuse a recipe.',
+        '组合模拟 多阶段 多模块 流程 预设 配方 纠错 修复 冲突 检查 冲突修正 拆分 独立采样 NVE 分组 固定层 拉伸 循环 应力应变 剪切 压入 退火 热导率 黏度 粘度 反向输运 混合势 电场 压头 重启点 分块均值 配位数 中心对称 '+
+        'workflow multi-stage recipe conflict corrections repair anneal hybrid EAM MEAM Morse Buckingham Tersoff Stillinger Weber AIREBO ReaxFF QEq DeepMD plugin lmp -help restart checkpoint '+
+        'SLLOD shear deformation tension cyclic thermal/conductivity viscosity RNEMD reverse transport Green Kubo atom/swap MC indent spring addforce wall/reflect efield shake centro/atom coord/atom NPH nve/limit '+
         'in.lammps in.workbench structure.data read_data read_restart pair_style 势函数 分子动力学 force field package '+
         '22Jul2025 LJ Lennard Jones epsilon sigma pair_modify mix 类型混合 混合规则 mixing rules PPPM KSPACE kspace_style lj/cut/coul/long 长程库仑 电荷 long range Coulomb charge '+
         'neighbor neigh_modify skin every delay 邻居表 重建 邻居列表 rebuild min_style min_modify dmax 限步 最小化 弛豫 minimization '+
         'NVE fix Langevin 热浴 thermostat NPT 压力坡道 各向异性 pressure ramp anisotropic compute RDF 径向分布函数 采样 radial distribution sampling ave/time rdf.dat',
-        '先打开含晶胞的结构，核对长度单位、原子类型与边界。势参数按所选体系另行核实；不启动计算。',
-        'Start with a structure and cell. Verify length units, atom types and boundaries. Check force-field parameters for your system; this does not run LAMMPS.')
+        '先打开含晶胞的结构，核对长度单位、原子类型与边界。核实目标程序的样式、单位和势参数，自备适配的势文件或模型。生成器不启动计算。',
+        'Start with a structure and cell. Verify length units, atom types and boundaries. Check target styles, units and parameters. Supply any required potential files or models. This does not run LAMMPS.')
 ]);
 
 export const featureGroups=Object.freeze([
@@ -211,6 +214,10 @@ export const featureGroups=Object.freeze([
         feature('appearance','structure','原子序号、材质、成键与周期镜像','Atom indices, materials, bonds and periodic images',
             '显示 → 原子 → 显示原子序号：选「总序号」或「元素内序号」，后者可指定编号元素。每幅最多显示 300 个序号，不改原子 ID。「手动着色」为选中原子指定颜色；「真空压缩」只改变视图和静态出图；在「样式预设」保存或应用基础或体系样式。',
             'Display → Atom → Atom numbers: choose Overall index or Index within element. For the latter, pick an element to label. Up to 300 labels appear without changing atom IDs. Use Manual colors for selected atoms. Vacuum compression affects only the view and static images. Save or apply base and system styles under Style presets.','样式预设 style presets LAMMPS 渲染 键外观 颜色 手动着色 真空压缩 真空层 成键截断 约束圈 阴影 单胞 boundaries lighting manual colors vacuum compression slab bond cutoffs 原子序号 总序号 元素内序号 原子编号 按元素 标签 atom indices atom numbers atom numbering global index overall index index within element element labels'),
+        feature('energy-calculator','structure','能量与力计算器','Energy & force calculator',
+            '分析 → 结构 → 能量与力计算器。核对元素和周期方向，使用内置势计算单点能、原子力或扫描体积，比较内压与静态焓。',
+            'Analysis → Structure → Energy & force calculator. Check elements and periodic axes. Run a single point or scan volumes to compare pressure and static enthalpy.',
+            '离线 单点 高压 焓 体积 应力 通用势 小模型 能量和力 NEP89 MatterSim calculator pressure stress potential enthalpy volume scan offline'),
         feature('recovery','structure','编辑恢复与结构差异','Recover edits and compare changes',
             '用 Ctrl+K 查找「会话与编辑恢复」，选择恢复点。导出前打开「结构差异报告」核对原子、约束与晶胞。',
             'Press Ctrl+K for sessions and recovery. Choose a restore point, then review Structure changes for atoms, constraints and the cell.','工作副本 自动保存 会话 差异报告 session restore'),

@@ -97,9 +97,9 @@ test('batch recognizer uses content, honors abort, and distinguishes file limit 
     assert.equal((await summarizeLocalCase({name:'OUTCAR',size:123456789}))[0].error,'size');
     await assert.rejects(()=>summarizeLocalCase(file,{signal:AbortSignal.abort()}));
 });
-test('task hierarchy keeps all 30 IDs and independent titles remain discoverable in both languages',()=>{
+test('task hierarchy keeps all 85 IDs and independent titles remain discoverable in both languages',()=>{
     const numbers=inputTaskGroups.flatMap(g=>g.numbers).sort((a,b)=>a-b);
-    assert.deepEqual(numbers,Array.from({length:30},(_,i)=>i+1));
+    assert.deepEqual(numbers,Array.from({length:85},(_,i)=>i+1));
     assert.ok(inputCapabilities.every(c=>inputTaskGroupFor(c.number)));
     for(const q of ['Check results against input','从输入核对结果','Check CP2K atom-group LDOS','跨目录批量对照结果'])
         assert.ok(searchFeatures(q).length,q);

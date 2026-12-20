@@ -29,10 +29,14 @@ const reportRow=r=>r.id+'~'+r.target+(r.capability?'~'+r.capability.number+'~'+r
 
 test('historical 128 feature IDs, routes, and original capability bindings are intact',()=>{
     assert.deepEqual(featureGroups.map(g=>g.id),baselineCategories);
-    assert.deepEqual(featureGroups.map(g=>g.items.map(reportRow).join(' ')),baselineMatrix);
-    assert.equal(new Set(ids(rows)).size,128);
-    assert.equal(rows.filter(r=>r.capability).length,30);
-    assert.deepEqual(inputCapabilities.map(r=>r.number),Array.from({length:30},(_,i)=>i+1));
+    assert.deepEqual(featureGroups.map(g=>g.items.filter(row=>row.id!=="energy-calculator"&&!row.id.startsWith("cp2k-lab-")).map(reportRow).join(' ')),baselineMatrix);
+    assert.deepEqual(rows.filter(row=>row.id.startsWith('cp2k-lab-')).map(reportRow),
+        Array.from({length:55},(_,i)=>'cp2k-lab-'+String(i+1).padStart(2,'0')+'~structure~'+(31+i)+'~cp2k-input'));
+    assert.deepEqual(rows.filter(row=>row.id==='energy-calculator').map(reportRow),['energy-calculator~structure']);
+    assert.ok(searchFeatures('MatterSim').flatMap(g=>g.items).some(r=>r.id==='energy-calculator'));
+    assert.equal(new Set(ids(rows)).size,184);
+    assert.equal(rows.filter(r=>r.capability).length,85);
+    assert.deepEqual(inputCapabilities.map(r=>r.number),Array.from({length:85},(_,i)=>i+1));
     const m=buildWorkspaceToolGroups(rows);
     assert.deepEqual(ids(get(m,'all').rows),ids(rows));
     for(const projected of m.groups.flatMap(g=>g.rows)){
@@ -47,17 +51,17 @@ test('historical 128 feature IDs, routes, and original capability bindings are i
 test('fixed bilingual hierarchy and primary/subgroup partitions are exact and have no gaps or duplicates',()=>{
     const m=buildWorkspaceToolGroups(rows);
     assert.deepEqual(m.groups.map(g=>g.id),mainIds);
-    assert.deepEqual(m.groups.map(g=>g.count),[128,26,36,32,10,13,11,0]);
+    assert.deepEqual(m.groups.map(g=>g.count),[184,27,91,32,10,13,11,0]);
     assert.deepEqual(m.groups.map(g=>subdivisions(g)),[
-        [['all',128]],
-        [['all',26],['build',11],['edit',5],['motion',10]],
-        [['all',36],['optimization',4],['electronic',12],['dynamics',5],['specialty',8],['shared',7]],
+        [['all',184]],
+        [['all',27],['build',11],['edit',6],['motion',10]],
+        [['all',91],['optimization',9],['electronic',26],['dynamics',12],['specialty',18],['shared',26]],
         [['all',32],['review',7],['engines',8],['electronic',7],['materials',10]],
         [['all',10],['plot',3],['export',4],['handoff',3]],
         [['all',13],['connect',4],['files',3],['schedule',6]],
         [['all',11],['navigation',6],['settings',5]],[['all',0]]
     ]);
-    assert.equal(m.total,128);
+    assert.equal(m.total,184);
     assert.deepEqual(ids(m.groups.slice(1).flatMap(g=>g.rows)).sort(),ids(rows).sort());
     for(const g of m.groups){
         assert.strictEqual(g.subgroups[0].rows,g.rows);
@@ -76,7 +80,7 @@ test('fixed bilingual hierarchy and primary/subgroup partitions are exact and ha
     assert.ok(ids(selectWorkspaceToolGroup(m,{group:'visuals',subgroup:'handoff'}).rows).includes('artifact-handoff'));
 });
 
-test('both input axes expose all 30 exact capabilities and the six auxiliary entries once',()=>{
+test('both input axes expose all 85 exact capabilities and the six auxiliary entries once',()=>{
     const auxiliary=['inputs-tools','cp2k-input','vasp-input','lammps-input','neb','batch'];
     const expected=[...ids(inputCapabilities),...auxiliary].sort();
     const legacyCapabilities=new Map(inputCapabilities.map(c=>[c.id,c]));
@@ -84,7 +88,7 @@ test('both input axes expose all 30 exact capabilities and the six auxiliary ent
         const model=buildWorkspaceToolGroups(rows,{inputAxis:axis}),inputs=get(model,'inputs');
         assert.equal(model.inputAxis,axis);
         assert.deepEqual(ids(inputs.rows).sort(),expected);
-        assert.equal(inputs.rows.filter(r=>r.capability).length,30);
+        assert.equal(inputs.rows.filter(r=>r.capability).length,85);
         const bins=inputs.subgroups.slice(1);
         assert.deepEqual(ids(bins.flatMap(s=>s.rows)).sort(),expected);
         for(const bin of bins)for(const row of bin.rows){
@@ -95,16 +99,16 @@ test('both input axes expose all 30 exact capabilities and the six auxiliary ent
             else assert.equal(c.entryId?.replace(/-input$/,'')??'shared',bin.id);
         }
         if(axis==='engine')assert.deepEqual(subdivisions(inputs),
-            [['all',36],['cp2k',11],['vasp',11],['lammps',9],['shared',5]]);
+            [['all',91],['cp2k',66],['vasp',11],['lammps',9],['shared',5]]);
     }
 });
 
 test('stale IDs and switching axes only reset the invalid level, while empty filtered groups remain addressable',()=>{
     const task=buildWorkspaceToolGroups(rows),engine=buildWorkspaceToolGroups(rows,{inputAxis:'engine'});
     assert.deepEqual(selectWorkspaceToolGroup(task,{group:'removed',subgroup:'review'}),
-        {group:'all',subgroup:'all',rows:get(task,'all').rows,count:128});
+        {group:'all',subgroup:'all',rows:get(task,'all').rows,count:184});
     assert.deepEqual(selectWorkspaceToolGroup(engine,{group:'inputs',subgroup:'optimization'}),
-        {group:'inputs',subgroup:'all',rows:get(engine,'inputs').rows,count:36});
+        {group:'inputs',subgroup:'all',rows:get(engine,'inputs').rows,count:91});
     assert.equal(selectWorkspaceToolGroup(engine,{group:'inputs',subgroup:'lammps'}).count,9);
     assert.equal(buildWorkspaceToolGroups(rows,{inputAxis:'removed'}).inputAxis,'task');
     const empty=buildWorkspaceToolGroups([]);

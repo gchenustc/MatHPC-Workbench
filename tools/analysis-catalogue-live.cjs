@@ -62,7 +62,7 @@ module.exports=async({cdp,wait,nav,assert,button,click,clickText,set,listing,ope
         localStorage.setItem(key,JSON.stringify(data));
     });
     const sections={
-        structure:[['plane','coordination'],['symmetry','powder-xrd'],['environment','network']],
+        structure:[['plane','coordination'],['symmetry','powder-xrd'],['environment','network'],['energy']],
         motion:[['paths','msd'],['events','solvent-shell','network-trajectory']],
         interaction:[['rdf','hbond'],['electronic','spectra','density']]
     };

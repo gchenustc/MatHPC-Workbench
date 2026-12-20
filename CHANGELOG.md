@@ -4,6 +4,48 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
+## 2.9.0 · 2026-12-20
+
+### English
+
+#### New features
+
+1. Structure tools and offline calculations
+   - Open the Energy & force calculator on a structure or trajectory frame. NEP89 and MatterSim 1M ship with their weights and six presets. Compare forces by atom, inspect stress and pressure, or scan volumes and static enthalpy. Export DAT, extended XYZ and reusable settings. Inference runs locally without a model service or Python.
+   - Use the 100 and 500 GPa presets for exploratory compression scans. External pressure enters the static enthalpy. The actual internal pressure is a model prediction at the sampled geometry. Inspect intervals where pressure rises with increasing volume, locate the largest difference between models and verify those samples with a reference calculation.
+2. CP2K inputs and LAMMPS workflows
+   - The CP2K input lab brings together 55 tools. Trace a parameter to its source, review a proposed edit, compare target versions and design convergence tests. Inspect AIMD, free energy and reaction paths, then select structures, validate labels and split a DeepMD dataset.
+   - Start a LAMMPS workflow from 15 presets, arrange up to 12 stages and check combinations against the target build. Preview and undo repairs. Export the structure, scripts, restart entry points and checklist together.
+
+#### Fixes
+
+1. Input checks and restarts
+   - CP2K distinguishes omitted dispersion settings from explicit selections. Recovery checks the wavefunction source and accounts for steps already completed when continuing dynamics. Localized WSL startup errors are reported from either output stream.
+   - LAMMPS recognizes older style headings in `lmp -help` and checks sampling against the stages that drive the system.
+2. Results and navigation
+   - Keep the VASP graph visible in short windows. Compare LAMMPS diffusion estimates with trajectory analysis under matching conditions.
+   - Search for tools by their CP2K operation or model name. Opening an entry leaves edits and calculations under your control.
+
+### 简体中文
+
+#### 新增功能
+
+1. 结构工具与离线计算
+   - 在结构或轨迹帧中打开「能量与力计算器」。内置 NEP89、MatterSim 1M 的模型权重和六套预设，可逐原子比较受力、查看应力与内压、扫描体积与静态焓，并导出 DAT、扩展 XYZ 和可复用的计算参数。推理在本机完成，无需模型服务或 Python。
+   - 可用 100 和 500 GPa 预设做压缩初筛。外压用于计算静态焓，内压由模型根据各采样点的几何结构预测。可定位体积增大时内压反而升高的区间和双模型压差最大的采样点，再用参考计算复核。
+2. CP2K 输入与 LAMMPS 组合模拟
+   - CP2K「输入实验室」提供 55 个工具，可追溯参数来源、预览修改、对照目标版本、设计收敛试算，检查 AIMD、自由能与反应路径，并筛选构型、验证标注和划分 DeepMD 数据集。
+   - LAMMPS「组合模拟」提供 15 套预设，最多编排 12 个阶段。可结合目标程序检查模块搭配，预览和撤销修正，打包导出结构、脚本、续算入口与检查清单。
+
+#### 问题修复
+
+1. 输入检查与续算
+   - CP2K 区分省略的色散参数和显式选择。恢复计算时核对波函数来源，动力学续算计入此前完成的步数。可从两路输出识别本地化的 WSL 启动错误。
+   - LAMMPS 可识别旧版 `lmp -help` 中的样式标题，并结合各阶段的外部驱动检查采样条件。
+2. 结果分析与导航
+   - 修复低高度窗口中 VASP 图形显示不全的问题。可在条件一致时对照 LAMMPS 扩散估计与轨迹分析结果。
+   - 支持按 CP2K 操作或势模型名称搜索工具。打开入口后，由用户确认修改或启动计算。
+
 ## 2.8.2 · 2026-12-18
 
 ### English

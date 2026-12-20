@@ -653,7 +653,12 @@ async function exercise(cdp, f) {
             {id:'fixture-capture-style',textContent:'#messages .toast{visibility:hidden}'}))`);
         try {
             await cdp.eval('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
-            const {data}=await cdp.send('Page.captureScreenshot',{format:'png',fromSurface:true});
+            const shotDialog=name.startsWith('energy-')?'.ec-dialog':name.startsWith('lab290-')?'.cp2k-lab':name.startsWith('lammps-flow-')?'dialog.sc-lammps':'';
+            const clip=shotDialog && await cdp.eval(`(()=>{
+                const rect=document.querySelector(${q(shotDialog+'[open]')})?.getBoundingClientRect();
+                return rect&&{x:rect.x,y:rect.y,width:rect.width,height:rect.height,scale:1};
+            })()`);
+            const {data}=await cdp.send('Page.captureScreenshot',{format:'png',fromSurface:true,...(clip?{clip}:{})});
             await fs.mkdir(screenshotDir,{recursive:true});
             await fs.writeFile(path.join(screenshotDir,name+'.png'),Buffer.from(data,'base64'));
             await auditEnglishView(name);
@@ -799,6 +804,9 @@ async function exercise(cdp, f) {
     if (process.env.RDT_EDIT_HISTORY_ONLY==='1') return require('./edit-history-live.cjs')({cdp,wait,nav,assert,button,click,clickText,set,atomTableTab,setRanges});
     if (process.env.RDT_ATOM_SUBSTITUTION_ONLY==='1') return require('./atom-substitution-live.cjs')({cdp,wait,nav,assert,button,clickText,set});
     if (process.env.RDT_SITE_OCCUPANCY_ONLY==='1') return require('./site-occupancy-live.cjs')({cdp,wait,nav,assert,button,clickText,set,until});
+    if (process.env.RDT_CP2K_RESEARCH_ONLY==='1') return require('./cp2k-research-live.cjs')({cdp,wait,nav,assert});
+    if (process.env.RDT_ENERGY_ONLY==='1') return require('./energy-calculator-live.cjs')({cdp,wait,nav,assert,screenshot,click,clickText,listing,openSource,frame,saves});
+    if (process.env.RDT_CP2K_LAB_ONLY==='1') return require('./cp2k-lab-live.cjs')({cdp,wait,nav,assert,screenshot});
     if (process.env.RDT_CP2K_LESSONS_ONLY==='1') return require('./cp2k-lessons-live.cjs')({cdp,wait,nav,assert});
     if (process.env.RDT_CP2K_KIND_CONFLICT_ONLY==='1') return require('./cp2k-kind-conflict-live.cjs')({cdp,wait,nav,assert,button,clickText,set});
     if (process.env.RDT_EXPORT_GEOMETRY_ONLY==='1') return require('./export-geometry-live.cjs')({cdp,wait,nav,assert,button,clickText,set});
@@ -4467,7 +4475,7 @@ async function exercise(cdp, f) {
     await wait('VASP controls in English', 'document.querySelector(".vout").textContent.includes("Inspect source")');
     await screenshot('83-vasp-english', null, true);
     await cdp.eval('window.rdtLocale.setLanguage("zh-CN")');
-    assert.match(await cdp.eval('document.querySelector(".vout-panel .vout-caption").textContent'),/补充数据/);
+    assert.match(await cdp.eval('document.querySelector(".vout-aside .vout-panel .vout-caption").textContent'),/补充数据/);
     await vbutton('核对原文');
     await wait('OUTCAR and OSZICAR source details','document.querySelector(".vout-raw").textContent.includes("OSZICAR 第 2 行")');
     await screenshot("33-source-audit", ".vout-raw", true);
@@ -6348,8 +6356,8 @@ async function main() {
         await cdp.send('Page.enable');
         // Headless Edge can change activeElement without firing focus in a background tab.
         // Only these isolated lesson runs require a foreground document; leave blur tests untouched.
-        const keyboardLesson = process.env.RDT_CP2K_LESSONS_ONLY === '1' ||
-            (process.env.RDT_PHASE3_ONLY === '1' && ['lg', 'vg-guide'].includes(process.env.RDT_FLOWS_ONLY));
+        const keyboardLesson = process.env.RDT_ENERGY_ONLY === '1' || process.env.RDT_CP2K_RESEARCH_ONLY === '1' || process.env.RDT_CP2K_LAB_ONLY === '1' || process.env.RDT_CP2K_LESSONS_ONLY === '1' ||
+            (process.env.RDT_PHASE3_ONLY === '1' && ['lg', 'lg-flow', 'vg-guide'].includes(process.env.RDT_FLOWS_ONLY));
         if (process.platform === 'win32' && keyboardLesson)
             await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
         await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {

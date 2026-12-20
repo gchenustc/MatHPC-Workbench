@@ -73,7 +73,7 @@ const realSpaceDefaults={
 };
 const electronicDefaults={multipoles:false,momentOrder:1,momentReference:'ZERO',moMolden:false,moldenDigits:9,gapw:false,sccs:false,sccsPermittivity:78.36,slabDipole:false,slabAxis:'Z',slabConfirm:false,totalDos:false,dosDeltaE:.001,dimer:false,dimerDr:.01,dimerVector:'',tddfpt:false,tddfptStates:3,bsseA:'',bsseB:'',bsseNeutral:false};
 const choices={
-  dispersionModel:['DFTD3(BJ)','DFTD3'],
+  dispersionModel:['DFTD3(BJ)','DFTD3','INHERIT'],
   otMinimizer:['CG','DIIS'],otLineSearch:['','2PNT','3PNT','GOLD'],
   otPreconditioner:['FULL_ALL','FULL_SINGLE_INVERSE','FULL_KINETIC'],
   otGapUnit:['Ha','eV'],mixingMethod:['BROYDEN_MIXING','PULAY_MIXING','DIRECT_P_MIXING'],thermostatType:['CSVR','NOSE']
@@ -120,7 +120,7 @@ export function defaultCp2kOptions(frame,project='structure',previous) {
     kpoints:[1,1,1],basisFile:'BASIS_MOLOPT',potentialFile:'GTH_POTENTIALS',overrides:Object.create(null),
     admm:false,auxBasisFile:'BASIS_ADMM',hfxMemory:512,hfxScreen:1e-8,hfxRadius:'',hfxTable:'t_c_g.dat',
     addedMos:20,smearing:false,electronicTemperature:300,unrestricted:false,mixingAlpha:.4,broydenHistory:8,
-    dispersion:false,dispersionFile:'dftd3.dat',collective:[],restartFile:'',wavefunction:'',restartPositions:false,
+    dispersion:false,dispersionRef:'',dispersionFile:'dftd3.dat',omitDispersionFile:false,omitDispersionRef:false,collective:[],restartFile:'',wavefunction:'',restartPositions:false,
     restartCell:false,restartVelocities:false,restartCounters:false,restartThermostat:false,restartBarostat:false,
     optimizer:'BFGS',iterations:100,maxForce:4.5e-4,rmsForce:3e-4,maxDr:.003,rmsDr:.0015,
     steps:1000,timestep:.5,ensemble:'NVT',temperature:300,thermostatTime:100,pressure:1,barostatTime:1000,
@@ -176,6 +176,10 @@ export function defaultCp2kOptions(frame,project='structure',previous) {
   }
   for (const key of ['reviewDispersion','reviewOptimization','reviewVibration']) options[key]=previous[key]===true;
   if (typeof previous.vibrationIr==='boolean') options.vibrationIr=previous.vibrationIr;
+  options.omitDispersionFile=previous.omitDispersionFile===true;
+  options.omitDispersionRef=previous.omitDispersionRef===true;
+  if (previous.dispersionRef!=null) options.dispersionRef=previous.dispersionRef;
+  if (previous.dispersionScales?.length) options.dispersionScales=previous.dispersionScales;
   if (previous.dispersionModel!=null) {
     if (choices.dispersionModel.includes(previous.dispersionModel)) options.dispersionModel=previous.dispersionModel;
     else {
@@ -391,6 +395,10 @@ function templateFrame(frame,options) {
 const messages={
   dispersionMethod:['D3 色散预设只支持 PBE 或 BLYP；其他方法请在项目编辑器核对配置。',
     'The D3 preset supports PBE and BLYP only. Use the project editor for other methods.'],
+  dispersionRef:['D3 参考泛函需要一个完整名称。请在项目编辑器中处理复杂表达式。','Enter a single D3 reference functional name. Use the project editor for expressions.'],
+  dispersionMismatch:['已保留不同于 XC 的 D3 参考泛函，请核对 REFERENCE_FUNCTIONAL 和自定义系数。','The retained D3 reference differs from XC. Review REFERENCE_FUNCTIONAL and custom scaling.'],
+  dispersionInherited:['省略的 D3 参数由目标 CP2K 解释。请在「输入实验室」中核对实际模型、参考泛函和参数文件。','The target CP2K interprets omitted D3 fields. Check its model, reference functional and parameter file in Input Lab.'],
+  dispersionScales:['原文的自定义 D3 系数格式不完整，请在项目原文中复核。','Review the custom D3 coefficients in the source project.'],
   dispersionFile:['CP2K 9.1 的 D3 文件路径须是无空格、引号或其他特殊分隔符的单个标记。推荐用项目内短文件名。',
     'CP2K 9.1 needs a single D3 file path with no spaces, quotes or special separators. Prefer a short project-relative filename.'],
   dispersionReview:['原输入的色散模式、参考泛函或自定义参数超出表单覆盖范围。请对照原文，需原样保留时请用项目编辑器。',
@@ -878,14 +886,34 @@ export function buildCp2kInput(frame,options,{constraintBasis}={}) {
   if (o.dispersion) {
     if (!['PBE','BLYP'].includes(o.functional)) tuningError('dispersionModel',messages.dispersionMethod);
     const model=selected(o,'dispersionModel');
-    let path;
-    try {path=checkedCp2kPath(o.dispersionFile,'D3 数据文件路径');}
-    catch {tuningError('dispersionFile',messages.dispersionFile);}
-    // Unlike the basis and potential paths, the 9.1 D3 parameter reader
-    // truncates a quoted filename to blanks, even for "dftd3.dat".
-    if (/[\s\\;[\]$@&<>|]/u.test(path)) tuningError('dispersionFile',messages.dispersionFile);
-    xc.push(...section('VDW_POTENTIAL',['POTENTIAL_TYPE PAIR_POTENTIAL',...section('PAIR_POTENTIAL',[
-      'TYPE '+model,'REFERENCE_FUNCTIONAL '+o.functional,'PARAMETER_FILE_NAME '+path])]));
+    const terms=[];
+    if (model==='INHERIT' || o.omitDispersionFile || o.omitDispersionRef) warnings.push(messages.dispersionInherited[0]);
+    if (model!=='INHERIT') terms.push('TYPE '+model);
+    if (!o.omitDispersionRef) {
+      // Preserve an explicitly imported reference even after XC changes.
+      const ref=o.dispersionRef??'';
+      if (typeof ref!=='string' || ref!=='' && !/^[a-zA-Z0-9][a-zA-Z0-9+_.()-]{0,79}$/.test(ref))
+        tuningError('dispersionRef',messages.dispersionRef);
+      if (ref && ref.toUpperCase()!==o.functional) warnings.push(messages.dispersionMismatch[0]);
+      terms.push('REFERENCE_FUNCTIONAL '+(ref||o.functional));
+    }
+    if (!o.omitDispersionFile) {
+      let path;
+      try {path=checkedCp2kPath(o.dispersionFile,'D3 数据文件路径');}
+      catch {tuningError('dispersionFile',messages.dispersionFile);}
+      // Unlike the basis and potential paths, the 9.1 D3 parameter reader
+      // truncates a quoted filename to blanks, even for "dftd3.dat".
+      if (/[\s\\;[\]$@&<>|]/u.test(path)) tuningError('dispersionFile',messages.dispersionFile);
+      terms.push('PARAMETER_FILE_NAME '+path);
+    }
+    for (const row of o.dispersionScales ?? []) {
+      if (!Array.isArray(row) || !/^(D3_SCALING|D3BJ_SCALING)$/i.test(row[0]) ||
+          row.length!==(row[0].toUpperCase()==='D3_SCALING'?4:5) ||
+          !row.slice(1).every(v=>typeof v==='string' && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?$/.test(v) &&
+            Number.isFinite(+v.replace(/[dD]/,'e')))) tuningError('dispersionModel',messages.dispersionScales);
+      terms.push(row.join(' '));
+    }
+    xc.push(...section('VDW_POTENTIAL',['POTENTIAL_TYPE PAIR_POTENTIAL',...section('PAIR_POTENTIAL',terms)]));
   }
   const dft=[...new Set([gapw ? 'ALL_BASIS_SETS' : o.basisFile,...(admm ? [o.auxBasisFile] : [])].map(name=>'BASIS_SET_FILE_NAME '+quoted(name.trim()))),
     'POTENTIAL_FILE_NAME '+quoted(gapw ? 'POTENTIAL' : o.potentialFile.trim()),

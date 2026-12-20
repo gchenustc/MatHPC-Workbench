@@ -232,3 +232,24 @@
 .vasp-wb11-inputs input[type="file"]{width:100%;min-width:0;max-width:100%;font:inherit}
 .vasp-wb11-result{min-width:0;overflow-wrap:anywhere}
 .vasp-wb11-result ul{padding-inline-start:1.4rem}
+
+/* Leave the plot and its point controls visible beside a collapsed strain check. */
+@media (max-height: 820px) {
+  #app .vout:has(> .vasp-wb11-audit:not([open])) { row-gap:7px; }
+  #app .vout > .vasp-wb11-audit:not([open]) { padding:0 12px; }
+  #app .vout > .vasp-wb11-audit:not([open]) > summary { padding:5px 0; min-height:30px; line-height:20px; font-size:13px; }
+  #app .vout:has(> .vasp-wb11-audit:not([open])) > .vout-top { padding-block:7px; }
+}
+
+/* In a short analysis window keep the file path and the title on one row.
+   Let long field labels wrap between controls, without displacing the plot. */
+@media (max-height: 600px) {
+  @container vasp-analysis (max-width: 740px) {
+    #app .vout-top .vout-file { display:flex; align-items:baseline; gap:10px; }
+    #app .vout-top .vout-file h1 { flex:none; }
+    #app .vout-top .vout-file .vout-path { min-width:0; margin:0 !important; }
+    #app .vout .vout-columns .vout-chart { gap:5px; }
+    #app .vout .vout-columns .vout-chart-head .vout-field { flex-wrap:nowrap; }
+    #app .vout .vout-columns .vout-chart-head select { width:auto; min-width:0; }
+  }
+}

@@ -21,7 +21,7 @@ const sub=(id,zh,en,ids='')=>Object.freeze({
 const group=(id,subgroups=[])=>Object.freeze({id,title:labels[id],subgroups:Object.freeze(subgroups)});
 const structures=[
     sub('build','新建与建模','Build and model','new-structure cod-import structure recipes water preflight surface adsorption interface defects doping'),
-    sub('edit','原子与编辑','Atoms and editing','atoms symmetry measure appearance recovery'),
+    sub('edit','原子与编辑','Atoms and editing','atoms symmetry measure appearance energy-calculator recovery'),
     sub('motion','轨迹与动力学','Trajectories and dynamics','stitch compare events network rdf solvent-shell msd strain per-atom md-checks')
 ];
 const results=[

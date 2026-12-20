@@ -4,6 +4,40 @@ Each release covers the changes since the previous GitHub Release. Dates use Chi
 
 每个版本汇总自上一次 GitHub Release 以来的变更，发布日期使用北京时间（UTC+8）。
 
+## 2.11.0 · 2026-12-21
+
+### English
+
+#### New features
+
+1. Offline illustrated guide
+   - Extract the separate guide ZIP and open `English.html` or `中文手册.html`. Search the chapters with `/`, switch languages at the same topic, enlarge screenshots and print a section without connecting to a server.
+2. Calculation walkthroughs
+   - Start from the result you want. Find the CP2K, VASP or LAMMPS settings and files to check, convert pressure between GPa and the LAMMPS units used in an input, and compare the measured errors of both bundled potentials.
+
+#### Fixes
+
+1. Input and output instructions
+   - The guide distinguishes files exported by Workbench, files you supply and outputs written by the solver. Each workflow points to a check on the actual output.
+2. Benchmark interpretation
+   - The guide separates errors on identical snapshots from changes caused by relaxing the structure. A high-pressure example shows why a band gap needs a fresh electronic calculation.
+
+### 简体中文
+
+#### 新增功能
+
+1. 离线图文手册
+   - 解压独立手册 ZIP，打开 `中文手册.html` 或 `English.html`。按 `/` 搜索章节，切换中英文可保留当前主题，放大截图和打印本节均可离线使用。
+2. 计算操作指引
+   - 从想看的结果反查 CP2K、VASP、LAMMPS 的设置和文件。可在手册里把 GPa 与 LAMMPS 输入所用的压力单位双向换算，切换图表比较两款内置势的实测误差。
+
+#### 问题修复
+
+1. 输入与输出说明
+   - 手册分开列出工作台导出的文件、需自行提供的文件和求解器运行后写出的结果，并给出回查实际输出的方法。
+2. 误差解读
+   - 分开说明相同构型上的模型误差与结构松弛造成的差异。用一个高压算例说明为什么判断带隙需要重新计算电子结构。
+
 ## 2.10.0 · 2026-12-20
 
 ### English

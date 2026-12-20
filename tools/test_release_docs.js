@@ -47,6 +47,14 @@ test('README shows the public version and documentation links matching downloads
         }
     }
 });
+test('both download pages and guides distinguish the offline reader from program updates',()=>{
+    const url='/releases/download/v'+published+'/MatHPC-Workbench-Guide-'+published+'.zip';
+    for(const file of [...start,...guides]){
+        const doc=read(file);
+        assert.ok(doc.includes(url+')')&&doc.includes(url+'.sha256)'),file+' guide archive and checksum');
+        assert.ok(doc.includes(file===start[0]||file===guides[0]?'English.html':'中文手册.html'));
+    }
+});
 test('the latest published release has a dated bilingual per-module numbered changelog',()=>{
     const first=read('CHANGELOG.md').split(/^## /m)[1];
     assert.equal(first.split(' · ')[0],published);

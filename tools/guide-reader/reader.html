@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file:; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<title>MatHPC Workbench · 图文操作手册 / User guide</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<noscript>请在启用 JavaScript 的浏览器中打开本地手册。 Open this local guide with JavaScript enabled.</noscript>
+<a id="skip" href="#current"></a>
+<header><div class="bar">
+<button id="menu" aria-controls="rail" aria-expanded="false">☰</button>
+<a class="brand" href="#en/workbench-256"><svg aria-hidden="true" width="33" height="33" viewBox="0 0 36 36" fill="none">
+<path d="M18 2 32 10v16l-14 8-14-8V10z" fill="#0c736c"/>
+<path d="m5 11 13 7.6L31 11M18 18.6v14M11 6.2v15.5l13.5 8" stroke="white" stroke-width="1.8"/>
+<circle cx="18" cy="18.6" r="3.3" fill="#c5f4dd"/></svg><span>MatHPC <span>Workbench</span></span></a>
+<span id="edition"></span>
+<div class="actions"><button id="find"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg><span></span><kbd>/</kbd></button>
+<button id="lang"></button><button id="print"></button></div>
+</div><div id="progress"></div></header>
+<div id="shade" hidden></div>
+<div class="grid">
+<aside id="rail"><nav id="links"></nav><div id="railnote"></div></aside>
+<main id="current" tabindex="-1">
+<div id="crumb"></div>
+<div id="content"></div>
+<div id="next"></div>
+<footer id="foot"></footer>
+</main>
+</div>
+<dialog id="searchDialog" aria-labelledby="searchTitle"><div class="panel">
+<div class="row"><strong id="searchTitle"></strong><button class="close">×</button></div>
+<input id="query" type="search" autocomplete="off" autofocus>
+<div role="status" id="count"></div><div id="matches"></div>
+</div></dialog>
+<dialog id="photoDialog" aria-labelledby="caption">
+<div class="row"><span id="caption"></span><button id="zoom"></button><button class="close">×</button></div>
+<div id="viewport" tabindex="0"><img id="picture" alt=""></div>
+</dialog>
+<script id="guide" type="application/json">/*DATA*/</script>
+<script>/*SCRIPT*/</script>
+</body></html>

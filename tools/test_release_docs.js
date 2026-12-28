@@ -7,6 +7,27 @@ const published=read('CHANGELOG.md').match(/^## (\d+\.\d+\.\d+) /m)?.[1];
 const guides=['docs/user-guide.en.md','docs/使用手册.md'];
 const start=['README.md','README.zh-CN.md'];
 const names=md=>[...md.matchAll(/<a name="([^"]+)"/g)].map(m=>m[1]);
+test('README links open the same topics in the English and Chinese online guides',()=>{
+    const base='https://gchenustc.github.io/MatHPC-Workbench/';
+    const destinations=new Set(names(read(guides[0])));
+    const routes=start.map((file,i)=>{
+        const doc=read(file),locale=i===0?'en':'zh';
+        const links=[...doc.matchAll(/\]\(([^)\s]+)\)/g)].map(m=>m[1])
+            .filter(href=>href.startsWith(base));
+        assert.doesNotMatch(doc,/\]\(docs\/(?:user-guide\.en|使用手册)\.md(?:#|\))/u,file);
+        assert.deepEqual(links.slice(0,2),[locale,i===0?'zh':'en'].map(l=>base+'#'+l+'/workbench-256'),file);
+        const topics=links.slice(2).map(href=>{
+            const prefix=base+'#'+locale+'/';
+            assert.ok(href.startsWith(prefix)&&destinations.has(href.slice(prefix.length)),file+' → '+href);
+            return href.slice(prefix.length);
+        });
+        for(const key of ['upgrade','potential-md-guide','potential-checks','control-first']){
+            assert.ok(topics.includes(key),file+' → '+key);
+        }
+        return [...new Set(topics)].sort();
+    });
+    assert.deepEqual(routes[0],routes[1]);
+});
 test('English and Chinese guides have matching destinations and working screenshots',()=>{
     const anchors=names(read(guides[0]));
     assert.deepEqual(anchors,names(read(guides[1])));

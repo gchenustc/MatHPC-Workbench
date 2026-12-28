@@ -2,38 +2,38 @@
 
 **English** · [中文 README](README.zh-CN.md)
 
-[English illustrated guide](docs/user-guide.en.md) · [中文图文操作手册](docs/使用手册.md) · [Changelog](CHANGELOG.md#010--2026-12-28) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
+**[Online illustrated guide](https://gchenustc.github.io/MatHPC-Workbench/#en/workbench-256)** · [中文在线图鉴](https://gchenustc.github.io/MatHPC-Workbench/#zh/workbench-256) · [Changelog](CHANGELOG.md#010--2026-12-28) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
 **[Release 0.1.0](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0)** · [Windows x64 downloads and checksums](#windows-downloads) · [Local updates and release notes](docs/local-update-notes.md#english)
 
-**New installation?** Download 0.1.0 directly. If you use 2.x, [switch manually by edition](docs/user-guide.en.md#upgrade). Version numbering restarts at 0.1.0, so an older app may report that it is up to date.
+**New installation?** Download 0.1.0 directly. If you use 2.x, [switch manually by edition](https://gchenustc.github.io/MatHPC-Workbench/#en/upgrade). Version numbering restarts at 0.1.0, so an older app may report that it is up to date.
 
 MatHPC Workbench, formerly RemoteDrive-Term, is a Windows desktop workbench for materials simulations. Edit structures and trajectories, prepare CP2K, VASP or LAMMPS inputs, and check existing results without SSH. Use Files, Terminal, Jobs and Transfers to work with a selected remote server. The workbench does not run a solver when you generate inputs.
 
 ## Try a machine-learned potential locally
 
-Compare forces on one frame before starting a longer calculation. Under **Local → Structures & trajectories**, open the [ML potential workbench](docs/user-guide.en.md#energy-290) or find it with `Ctrl+K`.
+Compare forces on one frame before starting a longer calculation. Under **Local → Structures & trajectories**, open the [ML potential workbench](https://gchenustc.github.io/MatHPC-Workbench/#en/energy-290) or find it with `Ctrl+K`.
 
 | Question | Start with | Inspect |
 | --- | --- | --- |
-| Which atoms are too close after editing? | [Single point and relaxation](docs/user-guide.en.md#potential-optimization-guide) | Largest force, neighboring distances and convergence |
-| How do I heat, hold and cool a structure? | [Single or multi-stage dynamics](docs/user-guide.en.md#potential-md-guide) | Planned targets, measured trajectory and sampling intervals |
-| Which model suits this set of structures? | [Model comparison](docs/user-guide.en.md#potential-comparison-guide) | Forces on the same frame and energy differences within each model, checked against reference calculations |
+| Which atoms are too close after editing? | [Single point and relaxation](https://gchenustc.github.io/MatHPC-Workbench/#en/potential-optimization-guide) | Largest force, neighboring distances and convergence |
+| How do I heat, hold and cool a structure? | [Single or multi-stage dynamics](https://gchenustc.github.io/MatHPC-Workbench/#en/potential-md-guide) | Planned targets, measured trajectory and sampling intervals |
+| Which model suits this set of structures? | [Model comparison](https://gchenustc.github.io/MatHPC-Workbench/#en/potential-comparison-guide) | Forces on the same frame and energy differences within each model, checked against reference calculations |
 
-**First use.** Download weights on demand or import matching files in the [model library](docs/user-guide.en.md#model-library-guide). Verify the version, file integrity and task support before running locally. Element, stress and boundary support vary by model. [See the benchmark scope and errors](docs/user-guide.en.md#potential-checks)
+**First use.** Download weights on demand or import matching files in the [model library](https://gchenustc.github.io/MatHPC-Workbench/#en/model-library-guide). Verify the version, file integrity and task support before running locally. Element, stress and boundary support vary by model. [See the benchmark scope and errors](https://gchenustc.github.io/MatHPC-Workbench/#en/potential-checks)
 
 ## Set up the calculation before choosing a structure
 
-Choose CP2K, VASP or LAMMPS in **Overview → Calculation input** or [**Local**](docs/user-guide.en.md#offline). Preview, copy or export control files while you are still preparing the structure. Working with a trajectory? Keep the selected frame and open **Structure Workbench → Export → Calculation input**. [See what to supply before running](docs/user-guide.en.md#control-first).
+Choose CP2K, VASP or LAMMPS in **Overview → Calculation input** or [**Local**](https://gchenustc.github.io/MatHPC-Workbench/#en/offline). Preview, copy or export control files while you are still preparing the structure. Working with a trajectory? Keep the selected frame and open **Structure Workbench → Export → Calculation input**. [See what to supply before running](https://gchenustc.github.io/MatHPC-Workbench/#en/control-first).
 
 - **Check LAMMPS units as you type.** Set the NPT target pressure to `10000`. In `metal` that means 10,000 bar (1 GPa). In `real` it means 10,000 atm (1.01325 GPa). The editor also labels time steps, velocities and forces. Each style keeps its own settings in the open window. Switching styles does not convert values. The full generator also supports reduced `lj` units. [See the NPT preview](#npt-preview)
-- **Carry settings into a full project.** Start with CP2K’s `input.inp`, VASP’s `INCAR` and `KPOINTS`, or a LAMMPS `in.workbench` script. Add a structure when ready, then [check a CP2K input](docs/user-guide.en.md#cp2k-lab-290) or [assemble a LAMMPS workflow](docs/user-guide.en.md#lammps-workflow-290). The preview lists the files you still need before running.
+- **Carry settings into a full project.** Start with CP2K’s `input.inp`, VASP’s `INCAR` and `KPOINTS`, or a LAMMPS `in.workbench` script. Add a structure when ready, then [check a CP2K input](https://gchenustc.github.io/MatHPC-Workbench/#en/cp2k-lab-290) or [assemble a LAMMPS workflow](https://gchenustc.github.io/MatHPC-Workbench/#en/lammps-workflow-290). The preview lists the files you still need before running.
 
-[Create a structure](docs/user-guide.en.md#new-structure) · [Overview → Workbench tools](docs/user-guide.en.md#workspace-navigation-282) · [30-tool input reference](docs/user-guide.en.md#input-tools-280) · Press `Ctrl+K` to find a tool
+[Create a structure](https://gchenustc.github.io/MatHPC-Workbench/#en/new-structure) · [Overview → Workbench tools](https://gchenustc.github.io/MatHPC-Workbench/#en/workspace-navigation-282) · [30-tool input reference](https://gchenustc.github.io/MatHPC-Workbench/#en/input-tools-280) · Press `Ctrl+K` to find a tool
 
 **[Download the offline bilingual guide](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-Guide-0.1.0.zip)** · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-Guide-0.1.0.zip.sha256)
 
-Extract the entire ZIP, keep the `images` folder and open `English.html`. Press `/` to search or switch languages at the same topic. [What should I save from my first run?](docs/user-guide.en.md#choose-run-outputs)
+Extract the entire ZIP, keep the `images` folder and open `English.html`. Press `/` to search or switch languages at the same topic. [What should I save from my first run?](https://gchenustc.github.io/MatHPC-Workbench/#en/choose-run-outputs)
 
 <a name="windows-downloads"></a>
 
@@ -44,9 +44,9 @@ Extract the entire ZIP, keep the `images` folder and open `English.html`. Press 
 | **[Installer EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64-Setup.exe)** | You want a Start menu entry and a private Java 21 runtime. Setup runs under your Windows account. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64-Setup.exe.sha256) |
 | **[Portable ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64.zip)** | You already have Java 11 or newer and prefer to run from an extracted folder. | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64.zip.sha256) |
 
-**Keep your settings.** Save work, finish transfers, quit from the tray and back up personal data. For an installed copy of 2.11.0, run Setup in its current folder. For a portable copy, keep the old folder intact, extract to a new empty folder and [copy and verify your data](docs/user-guide.en.md#portable-262-to-010).
+**Keep your settings.** Save work, finish transfers, quit from the tray and back up personal data. For an installed copy of 2.11.0, run Setup in its current folder. For a portable copy, keep the old folder intact, extract to a new empty folder and [copy and verify your data](https://gchenustc.github.io/MatHPC-Workbench/#en/portable-262-to-010).
 
-[Installation and upgrades](docs/user-guide.en.md#upgrade) · [Release notes](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0) · [Changelog](CHANGELOG.md#010--2026-12-28)
+[Installation and upgrades](https://gchenustc.github.io/MatHPC-Workbench/#en/upgrade) · [Release notes](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0) · [Changelog](CHANGELOG.md#010--2026-12-28)
 
 For in-app updates and the official-download fallback, see [Software updates](docs/local-update-notes.md#english).
 
@@ -80,9 +80,9 @@ Open a structure for a large 3D view. Pick a task in the side panel or use **Ctr
 
 When checking MD results, start with the unit style in a LAMMPS run or restart log. For CP2K, pair the velocity XYZ with the original .ener file from the same segment after checking the units and program version. For variable-cell VASP runs, compare OSZICAR with the sum of the ionic and lattice kinetic energies.
 
-Open a [CP2K CUBE file](docs/user-guide.en.md#cube) directly to inspect the field or export a slice. Keep the original spacing even where a negative value touches the previous column.
+Open a [CP2K CUBE file](https://gchenustc.github.io/MatHPC-Workbench/#en/cube) directly to inspect the field or export a slice. Keep the original spacing even where a negative value touches the previous column.
 
-**[Explore the 30 advanced input tools](docs/user-guide.en.md#input-tools-280).** Open **Features** to find a task, or start at **Structure Workbench → Export → Calculation input**. Review a system-specific suggestion, compare two fixed previews, check the file list and reuse selected settings from a local JSON recipe. Try grouped CP2K projections, paired VASP polarization calculations or staged LAMMPS dynamics. Check the target version and dependencies before running.
+**[Explore the 30 advanced input tools](https://gchenustc.github.io/MatHPC-Workbench/#en/input-tools-280).** Open **Features** to find a task, or start at **Structure Workbench → Export → Calculation input**. Review a system-specific suggestion, compare two fixed previews, check the file list and reuse selected settings from a local JSON recipe. Try grouped CP2K projections, paired VASP polarization calculations or staged LAMMPS dynamics. Check the target version and dependencies before running.
 
 <a name="npt-preview"></a>
 
@@ -104,7 +104,7 @@ To inspect results, choose **Local → Calculation results → Open output** or 
 | VASP DOSCAR → **DOS grid check** | Separate actual samples from interpolation. Compare the trapezoidal DOS integral with the change in integrated DOS at sampled endpoints for the same source and spin. |
 | CP2K output with velocity XYZ → **Velocity sampling intervals** | In the selected run, check observed step spacing against `EACH MD` when available. Ambiguous runs are not paired automatically, and suspected gaps do not prove lost frames. |
 
-These checks identify source lines and save separate DAT reports. They do not establish convergence or physical validity. See the [input and output workflow](docs/user-guide.en.md#calculation-input-and-output-checks) for file requirements.
+These checks identify source lines and save separate DAT reports. They do not establish convergence or physical validity. See the [input and output workflow](https://gchenustc.github.io/MatHPC-Workbench/#en/calculation-input-and-output-checks) for file requirements.
 
 ![LAMMPS pressure check showing signed principal pressures and the maximum span for a synthetic log](docs/images/readme-270-lammps-pressure-en.png)
 
@@ -112,11 +112,11 @@ These checks identify source lines and save separate DAT reports. They do not es
 
 | Task | Entry point | Results |
 | --- | --- | --- |
-| Work offline | [Local → Choose files or Choose case folder](docs/user-guide.en.md#offline) | Inspect structures, trajectories, OUTCAR, CP2K output and LAMMPS logs with no SSH connection. Save working copies separately. |
-| Compare many calculations | [Files or Local → Case summary](docs/user-guide.en.md#case-summary) | Scan selected folders, sort by quantity and unit, overlay comparable runs and save the selected rows as DAT. |
-| Follow a calculation | [Jobs → Details / Actions → Calculation progress](docs/user-guide.en.md#job-progress) | Check the output behind a Slurm or PBS job, see the latest step and estimate time left when timing evidence is available. |
-| Review edits before export | [Structure workbench → Edit or Export → Structure changes](docs/user-guide.en.md#structure-changes) | Compare atoms, constraints, cell vectors and displacements against the original frame. Export a full or filtered report. |
-| Prepare a figure | [Local or analysis results → Plot studio](docs/user-guide.en.md#plot-studio) | Open numeric tables, overlay curves, customize axes and legends, reuse styles and save SVG, PDF or PNG. |
+| Work offline | [Local → Choose files or Choose case folder](https://gchenustc.github.io/MatHPC-Workbench/#en/offline) | Inspect structures, trajectories, OUTCAR, CP2K output and LAMMPS logs with no SSH connection. Save working copies separately. |
+| Compare many calculations | [Files or Local → Case summary](https://gchenustc.github.io/MatHPC-Workbench/#en/case-summary) | Scan selected folders, sort by quantity and unit, overlay comparable runs and save the selected rows as DAT. |
+| Follow a calculation | [Jobs → Details / Actions → Calculation progress](https://gchenustc.github.io/MatHPC-Workbench/#en/job-progress) | Check the output behind a Slurm or PBS job, see the latest step and estimate time left when timing evidence is available. |
+| Review edits before export | [Structure workbench → Edit or Export → Structure changes](https://gchenustc.github.io/MatHPC-Workbench/#en/structure-changes) | Compare atoms, constraints, cell vectors and displacements against the original frame. Export a full or filtered report. |
+| Prepare a figure | [Local or analysis results → Plot studio](https://gchenustc.github.io/MatHPC-Workbench/#en/plot-studio) | Open numeric tables, overlay curves, customize axes and legends, reuse styles and save SVG, PDF or PNG. |
 | Check calculation results | VASP, CP2K or LAMMPS analysis → Result checks | Review convergence evidence, termination, repeated steps, frame coverage and changes from the previous run. |
 | Compare CP2K inputs | Generate CP2K input → Compare inputs | Filter changes, additions, deletions and resets to documented defaults. Inspect the source lines side by side. |
 | Manage Overview entries | Overview → Research cases, Recent activity, or Recent downloads | Preview two entries per group. Remove entries from the display while preserving files, case settings, and transfer history. |
@@ -144,8 +144,8 @@ These checks identify source lines and save separate DAT reports. They do not es
 | Control periodic images | Structure workbench → Display → Periodic | Boundary thresholds, selective retention with automatic bonds, and symmetry selection including visible images |
 | Visualize constraints | Structure workbench → Display → Markers | Adjustable constraint rings, automatic liquid level, and optional tint for bonds and partly fixed atoms |
 | Build doped structures | Structure workbench → Edit → Doping | Manual substitutions, reproducible variants, symmetry and reference exclusions, highlighted previews, POSCAR and ExtXYZ ZIP |
-| Light a structure | [Display → Material](docs/user-guide.en.md#appearance) | Ten finishes, five lighting styles, adjustable highlights and contact shadows, and depth of field across atoms and bonds |
-| Prepare a figure | [Export → Image](docs/user-guide.en.md#images) | Exact-size PNG and TIFF, editable SVG and desktop PDF. Preview the vector rendering first |
+| Light a structure | [Display → Material](https://gchenustc.github.io/MatHPC-Workbench/#en/appearance) | Ten finishes, five lighting styles, adjustable highlights and contact shadows, and depth of field across atoms and bonds |
+| Prepare a figure | [Export → Image](https://gchenustc.github.io/MatHPC-Workbench/#en/images) | Exact-size PNG and TIFF, editable SVG and desktop PDF. Preview the vector rendering first |
 | Analyze structures and trajectories | Structure workbench → Analysis | Compare structures and study motion, diffusion, and local interactions. Check the elements and counts used in an MSD calculation or read cumulative coordination at the labeled radius. |
 | Inspect VASP output | Open OUTCAR or a case's electronic analysis | Energies, temperature, forces, moments, bands, DOS, work functions, and DAT |
 | Inspect CP2K output | Right-click the actual output → CP2K analysis | Time series, matching PDB/XYZ frames, restart comparisons, NEB, vibrations, and free energy |
@@ -153,9 +153,9 @@ These checks identify source lines and save separate DAT reports. They do not es
 | Inspect LAMMPS output | Open log.lammps or right-click any transcript → LAMMPS analysis | Incremental reads beyond 64 MiB, full reread, source lines, thermo plots, column mapping, DAT export and linked structures |
 | Plot LAMMPS atom properties | Open a text dump → Structure workbench → Analysis → LAMMPS per-atom property history | Signed components and custom columns, force magnitude and speed, statistics by atom group, type or molecule, and selected curves in DAT |
 | Prepare CP2K input | Structure workbench → Export | Imported cell optimization and MD print settings, grid starting values, KIND-specific potential files and library checks, PBE0/HSE06 and ADMM presets, modular ZIP, templates, and restart checks |
-| [Inspect electronic structure results](docs/user-guide.en.md#multiwfn) | Structure Workbench → Analysis → Electronic structure results | Charges, QTAIM, bond orders, weak-interaction isosurfaces, and scatter plots |
+| [Inspect electronic structure results](https://gchenustc.github.io/MatHPC-Workbench/#en/multiwfn) | Structure Workbench → Analysis → Electronic structure results | Charges, QTAIM, bond orders, weak-interaction isosurfaces, and scatter plots |
 
-The guide gives menu paths, steps, screenshots, and expected outputs. [Read the English illustrated guide](docs/user-guide.en.md)
+For step-by-step instructions, screenshots and sample results, [open the online guide](https://gchenustc.github.io/MatHPC-Workbench/#en/workbench-256).
 
 ![CP2K basis set and pseudopotential preflight by KIND, with English controls](docs/images/183-cp2k-kind-library-en.png)
 
@@ -163,13 +163,13 @@ The guide gives menu paths, steps, screenshots, and expected outputs. [Read the 
 
 | Start with | What to inspect | Walkthrough |
 | --- | --- | --- |
-| OUTCAR or ELASTIC_TENSOR.in | Stiff and compliant directions, transverse limits, signs and stability checks | [Elastic response](docs/user-guide.en.md#elastic) |
-| band.yaml with eigenvectors or force constants | Atomic motion, participation and ambiguous branch matches | [Phonons and QHA](docs/user-guide.en.md#phonons) |
-| COHPCAR.lobster or a localized Hamiltonian | Bonding and antibonding contributions, shared contacts and A − B by distance | [COHP groups](docs/user-guide.en.md#cohp) |
+| OUTCAR or ELASTIC_TENSOR.in | Stiff and compliant directions, transverse limits, signs and stability checks | [Elastic response](https://gchenustc.github.io/MatHPC-Workbench/#en/elastic) |
+| band.yaml with eigenvectors or force constants | Atomic motion, participation and ambiguous branch matches | [Phonons and QHA](https://gchenustc.github.io/MatHPC-Workbench/#en/phonons) |
+| COHPCAR.lobster or a localized Hamiltonian | Bonding and antibonding contributions, shared contacts and A − B by distance | [COHP groups](https://gchenustc.github.io/MatHPC-Workbench/#en/cohp) |
 
 ![Selecting a loading direction on the elastic surface and reading the transverse range](docs/images/v230-elastic-space-en.png)
 
-[Follow a case and review a batch](docs/user-guide.en.md#workflows) · [Analyze structural changes and compose a figure](docs/user-guide.en.md#figures) · [Prepare VASP inputs and inspect bands](docs/user-guide.en.md#vasp-project)
+[Follow a case and review a batch](https://gchenustc.github.io/MatHPC-Workbench/#en/workflows) · [Analyze structural changes and compose a figure](https://gchenustc.github.io/MatHPC-Workbench/#en/figures) · [Prepare VASP inputs and inspect bands](https://gchenustc.github.io/MatHPC-Workbench/#en/vasp-project)
 
 Choose a case folder in **Local** or **Files**, then **Materials analysis**. In a structure window use **Analysis → Interactions → Bonding, bands and thermodynamics**. Pick an atom or bond first to find a matching projection or periodic contact. Check the reference cell and site order before attaching results. The highlights leave the working copy and source files unchanged.
 
@@ -191,7 +191,7 @@ Choose **Read results** for existing curves or **Calculate** for the built-in to
 
 ## Run or build
 
-Start the installed app from the Start menu. For the portable edition, extract all files together and run `MatHPC-Workbench.exe`. Quit from the tray before upgrading. The editions have separate data folders by default. [Read about installation, uninstallation and retained data](docs/user-guide.en.md#upgrade).
+Start the installed app from the Start menu. For the portable edition, extract all files together and run `MatHPC-Workbench.exe`. Quit from the tray before upgrading. The editions have separate data folders by default. [Read about installation, uninstallation and retained data](https://gchenustc.github.io/MatHPC-Workbench/#en/upgrade).
 
 To build, install JDK 11 or newer and Node.js 22 or newer on Windows. Extract an Electron Windows runtime, then adapt and run these PowerShell commands.
 
@@ -236,7 +236,7 @@ Users manage VASP, CP2K, and Multiwfn installations and their licensing separate
 
 We thank Tian Lu, Feiwu Chen, and the Multiwfn developers for the wavefunction analysis software, documentation, and examples. MatHPC Workbench reads Multiwfn charges, QTAIM topology, bond orders, and weak-interaction grids and associates them with a structure. [Official Multiwfn website](https://www.umsyar.com/multiwfn/)
 
-The five [built-in examples](docs/user-guide.en.md#multiwfn) under **Local → Calculation results → Multiwfn examples** include real outputs and open offline without an external executable. The workbench implements its own import, matching and rendering. [Example provenance](THIRD_PARTY_NOTICES.md#example-data)
+The five [built-in examples](https://gchenustc.github.io/MatHPC-Workbench/#en/multiwfn) under **Local → Calculation results → Multiwfn examples** include real outputs and open offline without an external executable. The workbench implements its own import, matching and rendering. [Example provenance](THIRD_PARTY_NOTICES.md#example-data)
 
 When using Multiwfn for research results, cite both software papers. See *How to cite Multiwfn.pdf* in the distribution for method-specific papers. [Official citation instructions](https://www.umsyar.com/multiwfn/download.html)
 
@@ -318,7 +318,7 @@ Open the Structure workbench to preview adsorption candidates, match two periodi
 
 Local and the tool finder provide VASP initial NEB paths and thermal corrections. NEB exports checked linear POSCAR images only, not input parameters or submitted jobs. The frequency tool separates adsorbate and ideal-gas models and keeps excluded or imaginary modes visible. The defect panel enumerates representative symmetry-inequivalent vacancy and substitution candidates; charge states and formation energies are not calculated.
 
-Use **Settings → About → Check for updates** to review stable GitHub releases. Startup checks are optional. To move from 2.x to 0.1.0, [upgrade manually](docs/user-guide.en.md#upgrade) instead of selecting **Download and install**. For supported in-place updates, save edits, finish transfers and close terminals before confirming. The app verifies the package for your edition before replacing program files. If no verifiable package is available, check the official release page.
+Use **Settings → About → Check for updates** to review stable GitHub releases. Startup checks are optional. To move from 2.x to 0.1.0, [upgrade manually](https://gchenustc.github.io/MatHPC-Workbench/#en/upgrade) instead of selecting **Download and install**. For supported in-place updates, save edits, finish transfers and close terminals before confirming. The app verifies the package for your edition before replacing program files. If no verifiable package is available, check the official release page.
 
 ## Feature directory and structure preparation
 

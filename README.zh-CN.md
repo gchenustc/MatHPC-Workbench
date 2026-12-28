@@ -2,38 +2,38 @@
 
 **简体中文** · [English](README.md)
 
-[中文图文操作手册](docs/使用手册.md) · [English illustrated guide](docs/user-guide.en.md) · [更新日志](CHANGELOG.md#010--2026-12-28) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
+**[在线图鉴](https://gchenustc.github.io/MatHPC-Workbench/#zh/workbench-256)** · [English online guide](https://gchenustc.github.io/MatHPC-Workbench/#en/workbench-256) · [更新日志](CHANGELOG.md#010--2026-12-28) · [GitHub Releases](https://github.com/gchenustc/MatHPC-Workbench/releases)
 
 **[0.1.0 发行](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0)** · [Windows x64 下载与校验](#windows-downloads) · [更新操作与发布说明](docs/local-update-notes.md)
 
-**首次安装**　直接下载 0.1.0。已有 2.x 的用户请按[安装类型手动切换](docs/使用手册.md#upgrade)。本次从 0.1.0 重新编号，旧版的「检查更新」可能仍显示已是最新版。
+**首次安装**　直接下载 0.1.0。已有 2.x 的用户请按[安装类型手动切换](https://gchenustc.github.io/MatHPC-Workbench/#zh/upgrade)。本次从 0.1.0 重新编号，旧版的「检查更新」可能仍显示已是最新版。
 
 MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向材料模拟的 Windows 桌面工作台。无需 SSH 即可编辑结构与轨迹、准备 CP2K、VASP 或 LAMMPS 输入，并核对已有计算结果。通过「文件」「终端」「作业」和「传输」管理所选远程服务器上的计算。生成输入不会启动求解器。
 
 ## 在本机试算通用势
 
-先用同一帧比较受力，再决定要不要做长计算。在「本地 → 结构与轨迹」打开[通用势计算工作台](docs/使用手册.md#energy-290)，或按 `Ctrl+K` 搜索名称。
+先用同一帧比较受力，再决定要不要做长计算。在「本地 → 结构与轨迹」打开[通用势计算工作台](https://gchenustc.github.io/MatHPC-Workbench/#zh/energy-290)，或按 `Ctrl+K` 搜索名称。
 
 | 想解决的问题 | 第一步 | 看什么结果 |
 | --- | --- | --- |
-| 建模后哪些原子挤得太近？ | [单点与结构优化](docs/使用手册.md#potential-optimization-guide) | 最大力位点、邻居距离和收敛状态 |
-| 怎样升温、保温再降温？ | [单段或多阶段动力学](docs/使用手册.md#potential-md-guide) | 温压计划、实际轨迹和采样间隔 |
-| 哪个模型更适合这批结构？ | [多势对照](docs/使用手册.md#potential-comparison-guide) | 比较同一帧的力和各模型内部的能差，再用参考计算抽查 |
+| 建模后哪些原子挤得太近？ | [单点与结构优化](https://gchenustc.github.io/MatHPC-Workbench/#zh/potential-optimization-guide) | 最大力位点、邻居距离和收敛状态 |
+| 怎样升温、保温再降温？ | [单段或多阶段动力学](https://gchenustc.github.io/MatHPC-Workbench/#zh/potential-md-guide) | 温压计划、实际轨迹和采样间隔 |
+| 哪个模型更适合这批结构？ | [多势对照](https://gchenustc.github.io/MatHPC-Workbench/#zh/potential-comparison-guide) | 比较同一帧的力和各模型内部的能差，再用参考计算抽查 |
 
-**首次使用**　在[势函数中心](docs/使用手册.md#model-library-guide)按需下载权重或导入匹配的文件。通过版本、校验和能力检查后可在本机运行。不同模型对元素、应力和边界的支持各有不同。[查看实测范围与误差](docs/使用手册.md#potential-checks)
+**首次使用**　在[势函数中心](https://gchenustc.github.io/MatHPC-Workbench/#zh/model-library-guide)按需下载权重或导入匹配的文件。通过版本、校验和能力检查后可在本机运行。不同模型对元素、应力和边界的支持各有不同。[查看实测范围与误差](https://gchenustc.github.io/MatHPC-Workbench/#zh/potential-checks)
 
 ## 先设参数，再选结构
 
-在「概览 → 计算输入」或[「本地」](docs/使用手册.md#offline)直接选 CP2K、VASP 或 LAMMPS。手头还没有结构时，可以先预览、复制或导出控制文件。已有轨迹时，也可以从「结构工作台 → 导出 → 计算输入」沿用当前帧。[查看运行前要补齐的文件](docs/使用手册.md#control-first)。
+在「概览 → 计算输入」或[「本地」](https://gchenustc.github.io/MatHPC-Workbench/#zh/offline)直接选 CP2K、VASP 或 LAMMPS。手头还没有结构时，可以先预览、复制或导出控制文件。已有轨迹时，也可以从「结构工作台 → 导出 → 计算输入」沿用当前帧。[查看运行前要补齐的文件](https://gchenustc.github.io/MatHPC-Workbench/#zh/control-first)。
 
 - **看清单位再跑 LAMMPS。** 选 NPT，输入目标压力 `10000`。用 `metal` 时是 10,000 bar（1 GPa），用 `real` 时是 10,000 atm（1.01325 GPa）。时间步、速度和力也会标明单位。当前窗口分别记住两套参数，切换时不自动换算。完整生成器还支持 `lj` 约化单位。[查看 NPT 预览](#npt-preview)
-- **从控制文件接着做完整计算。** 可先导出 CP2K 的 `input.inp`、VASP 的 `INCAR` 与 `KPOINTS`，或 LAMMPS 的 `in.workbench`。添加结构后沿用当前设置，继续[检查 CP2K 输入](docs/使用手册.md#cp2k-lab-290)或[组合 LAMMPS 模拟阶段](docs/使用手册.md#lammps-workflow-290)。运行前按预览提示补齐外部文件。
+- **从控制文件接着做完整计算。** 可先导出 CP2K 的 `input.inp`、VASP 的 `INCAR` 与 `KPOINTS`，或 LAMMPS 的 `in.workbench`。添加结构后沿用当前设置，继续[检查 CP2K 输入](https://gchenustc.github.io/MatHPC-Workbench/#zh/cp2k-lab-290)或[组合 LAMMPS 模拟阶段](https://gchenustc.github.io/MatHPC-Workbench/#zh/lammps-workflow-290)。运行前按预览提示补齐外部文件。
 
-[新建结构](docs/使用手册.md#new-structure) · [概览 → 工作台工具](docs/使用手册.md#workspace-navigation-282) · [30 项输入工具速查](docs/使用手册.md#input-tools-280) · 按 `Ctrl+K` 搜索功能
+[新建结构](https://gchenustc.github.io/MatHPC-Workbench/#zh/new-structure) · [概览 → 工作台工具](https://gchenustc.github.io/MatHPC-Workbench/#zh/workspace-navigation-282) · [30 项输入工具速查](https://gchenustc.github.io/MatHPC-Workbench/#zh/input-tools-280) · 按 `Ctrl+K` 搜索功能
 
 **[下载离线双语手册](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-Guide-0.1.0.zip)** · [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-Guide-0.1.0.zip.sha256)
 
-完整解压后打开 `中文手册.html`，保留同级 `images` 文件夹。按 `/` 搜索，切换语言可留在当前主题。[第一次计算要输出什么？](docs/使用手册.md#choose-run-outputs)
+完整解压后打开 `中文手册.html`，保留同级 `images` 文件夹。按 `/` 搜索，切换语言可留在当前主题。[第一次计算要输出什么？](https://gchenustc.github.io/MatHPC-Workbench/#zh/choose-run-outputs)
 
 <a name="windows-downloads"></a>
 
@@ -44,9 +44,9 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向�
 | **[安装版 EXE](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64-Setup.exe)** | 希望从开始菜单启动。仅为当前用户安装，自带独立的 Java 21。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64-Setup.exe.sha256) |
 | **[便携版 ZIP](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64.zip)** | 本机已有 Java 11 或更高版本，希望解压即用。 | [SHA-256](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v0.1.0/MatHPC-Workbench-0.1.0-Windows-x64.zip.sha256) |
 
-**保留现有配置**　保存工作，等传输结束，从托盘完全退出并备份个人数据。2.11.0 安装版运行 Setup，沿用原安装目录。便携版保留旧目录，解压到新的空目录，按[数据迁移步骤](docs/使用手册.md#portable-262-to-010)复制并核对。
+**保留现有配置**　保存工作，等传输结束，从托盘完全退出并备份个人数据。2.11.0 安装版运行 Setup，沿用原安装目录。便携版保留旧目录，解压到新的空目录，按[数据迁移步骤](https://gchenustc.github.io/MatHPC-Workbench/#zh/portable-262-to-010)复制并核对。
 
-[安装与升级](docs/使用手册.md#upgrade) · [发布说明](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0) · [更新日志](CHANGELOG.md#010--2026-12-28)
+[安装与升级](https://gchenustc.github.io/MatHPC-Workbench/#zh/upgrade) · [发布说明](https://github.com/gchenustc/MatHPC-Workbench/releases/tag/v0.1.0) · [更新日志](CHANGELOG.md#010--2026-12-28)
 
 在软件内更新或从官方发布页手动取得附件，请见[软件更新指南](docs/local-update-notes.md)。
 
@@ -80,9 +80,9 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向�
 
 核对分子动力学结果时，先查看 LAMMPS 主算或续算日志中的单位制。CP2K 速度 XYZ 要与同一段的原始 .ener 文件配对，并核对速度单位和程序版本。VASP 变胞计算则用离子与晶格动能之和核对 OSZICAR。
 
-直接打开 [CP2K CUBE 文件](docs/使用手册.md#cube)即可查看三维场或导出切片。即使负数紧贴前一列，也请保留文件原有的列宽。
+直接打开 [CP2K CUBE 文件](https://gchenustc.github.io/MatHPC-Workbench/#zh/cube)即可查看三维场或导出切片。即使负数紧贴前一列，也请保留文件原有的列宽。
 
-**[查看新增的 30 项输入工具](docs/使用手册.md#input-tools-280)。** 在「功能」搜索任务，或从「结构工作台 → 导出 → 计算输入」进入。按体系预览任务建议，固定两份快照对照，检查入包文件，再用本地 JSON 配方复用指定参数。可从 CP2K 分组投影、VASP 极化对照或 LAMMPS 分段动力学入手。运行前核对目标程序版本和依赖。
+**[查看新增的 30 项输入工具](https://gchenustc.github.io/MatHPC-Workbench/#zh/input-tools-280)。** 在「功能」搜索任务，或从「结构工作台 → 导出 → 计算输入」进入。按体系预览任务建议，固定两份快照对照，检查入包文件，再用本地 JSON 配方复用指定参数。可从 CP2K 分组投影、VASP 极化对照或 LAMMPS 分段动力学入手。运行前核对目标程序版本和依赖。
 
 <a name="npt-preview"></a>
 
@@ -104,7 +104,7 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向�
 | VASP DOSCAR → 「DOS 网格核对」 | 区分实采点与插值；在同一来源、同一自旋的实采端点之间，对照 DOS 梯形积分与积分 DOS 的变化量。 |
 | CP2K 输出关联速度 XYZ → 「速度采样间隔核验」 | 在所选运行段核对实测步距及已有的 `EACH MD` 计划。段对应不明确时不自动配对；疑缺点不等于已确认丢帧。 |
 
-这些核对可定位原文件行并另存独立 DAT，不用于判断收敛或验证物理结果。具体文件条件见[计算输入与输出核对流程](docs/使用手册.md#calculation-input-and-output-checks)。
+这些核对可定位原文件行并另存独立 DAT，不用于判断收敛或验证物理结果。具体文件条件见[计算输入与输出核对流程](https://gchenustc.github.io/MatHPC-Workbench/#zh/calculation-input-and-output-checks)。
 
 ![LAMMPS 合成日志的带符号主压力与最大极差核对](docs/images/readme-270-lammps-pressure-zh.png)
 
@@ -112,11 +112,11 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向�
 
 | 任务 | 入口 | 常见结果 |
 | --- | --- | --- |
-| 离线处理算例 | [本地 → 选择本地文件或选择算例目录](docs/使用手册.md#offline) | 无需 SSH 即可查看结构、轨迹、OUTCAR、CP2K 输出与 LAMMPS 日志，编辑工作副本后另存 |
-| 比较多个算例 | [文件或本地 → 多算例汇总](docs/使用手册.md#case-summary) | 扫描所选目录，按物理量和单位分组排序，叠加可比较的曲线，导出已勾选的 DAT 数据 |
-| 跟踪计算进度 | [作业 → 详情 / 操作 → 计算进度](docs/使用手册.md#job-progress) | 核对 Slurm 或 PBS 作业的输出文件，查看最新步号，有足够计时信息时估算剩余时间 |
-| 导出前核对结构 | [结构工作台 → 编辑或导出 → 结构差异报告](docs/使用手册.md#structure-changes) | 对照原始帧，核对原子增删、元素、约束、晶胞和位移，导出完整或筛选后的报告 |
-| 制作科研图表 | [本地或分析结果 → 科研绘图](docs/使用手册.md#plot-studio) | 打开数值表，叠加曲线，自定义坐标和图例，复用本机样式，另存 SVG、PDF 或 PNG |
+| 离线处理算例 | [本地 → 选择本地文件或选择算例目录](https://gchenustc.github.io/MatHPC-Workbench/#zh/offline) | 无需 SSH 即可查看结构、轨迹、OUTCAR、CP2K 输出与 LAMMPS 日志，编辑工作副本后另存 |
+| 比较多个算例 | [文件或本地 → 多算例汇总](https://gchenustc.github.io/MatHPC-Workbench/#zh/case-summary) | 扫描所选目录，按物理量和单位分组排序，叠加可比较的曲线，导出已勾选的 DAT 数据 |
+| 跟踪计算进度 | [作业 → 详情 / 操作 → 计算进度](https://gchenustc.github.io/MatHPC-Workbench/#zh/job-progress) | 核对 Slurm 或 PBS 作业的输出文件，查看最新步号，有足够计时信息时估算剩余时间 |
+| 导出前核对结构 | [结构工作台 → 编辑或导出 → 结构差异报告](https://gchenustc.github.io/MatHPC-Workbench/#zh/structure-changes) | 对照原始帧，核对原子增删、元素、约束、晶胞和位移，导出完整或筛选后的报告 |
+| 制作科研图表 | [本地或分析结果 → 科研绘图](https://gchenustc.github.io/MatHPC-Workbench/#zh/plot-studio) | 打开数值表，叠加曲线，自定义坐标和图例，复用本机样式，另存 SVG、PDF 或 PNG |
 | 核对计算结果 | VASP、CP2K 或 LAMMPS 分析 → 结果可信度检查 | 查看收敛和结束标记、重复步号、结构帧覆盖及与上一运行段的参数差异 |
 | 核对 CP2K 输入 | 生成 CP2K 输入 → 对照原输入 | 筛选修改、新增、删除和恢复默认的参数，左右对照原文 |
 | 管理概览条目 | 概览 → 科研算例、最近访问或最近下载 | 各分组默认预览两条。逐条从概览移除时保留文件、算例设置和传输记录。 |
@@ -144,8 +144,8 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向�
 | 控制周期镜像 | 结构工作台 → 显示 → 周期镜像 | 边缘阈值、保留原子后自动成键，以及包含可见镜像的等价选择 |
 | 查看原子约束 | 结构工作台 → 显示 → 约束圈 | 可调约束圈、自动液面，可选是否给部分固定原子和相连的键着色 |
 | 构建掺杂结构 | 结构工作台 → 编辑 → 替位掺杂 | 手动替换、可复现的候选生成、对称和对照排除、高亮预览及结构 ZIP |
-| 调整立体感 | [显示 → 材质](docs/使用手册.md#appearance) | 十种材质、五种渲染风格，可调高光、接触阴影和原子与键的连续景深 |
-| 制作结构图 | [导出 → 结构图片](docs/使用手册.md#images) | 指定像素尺寸的 PNG 和 TIFF、可编辑 SVG、桌面 PDF，保存前可预览矢量效果 |
+| 调整立体感 | [显示 → 材质](https://gchenustc.github.io/MatHPC-Workbench/#zh/appearance) | 十种材质、五种渲染风格，可调高光、接触阴影和原子与键的连续景深 |
+| 制作结构图 | [导出 → 结构图片](https://gchenustc.github.io/MatHPC-Workbench/#zh/images) | 指定像素尺寸的 PNG 和 TIFF、可编辑 SVG、桌面 PDF，保存前可预览矢量效果 |
 | 分析结构和轨迹 | 结构工作台 → 分析 | 结构对照、位移与扩散、局部相互作用。MSD 会列出实际参与的元素及原子数，RDF 累计配位数按标注半径计算 |
 | 查看 VASP 输出 | 打开 OUTCAR 或算例的电子结构入口 | 能量、温度、力、磁矩、能带、态密度、功函数和 DAT |
 | 查看 CP2K 输出 | 右键文件 → CP2K 计算分析 | 日志与配套文件对齐、PDB/XYZ 当前步、NEB、振动和自由能 |
@@ -153,9 +153,9 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向�
 | 查看 LAMMPS 输出 | 打开 log.lammps，或右键任意输出文件 → LAMMPS 计算分析 | 超过 64 MiB 的日志可增量读取、完整重读和按需查看原文，支持分段曲线、列含义确认、DAT 导出及结构关联 |
 | 绘制 LAMMPS 原子属性 | 打开文本 dump → 结构工作台 → 分析 → LAMMPS 原子属性历史 | 有符号分量和自定义列、力的大小和速率、按选中组或类型或分子统计、勾选曲线导出 DAT |
 | 制作 CP2K 输入 | 结构工作台 → 导出 | 回填晶胞优化与 MD 输出参数、网格初值、逐 KIND 设置赝势库并核对目标机条目、PBE0／HSE06 与 ADMM 预设、模块化 ZIP、本机模板和续跑核对 |
-| [查看电子结构结果](docs/使用手册.md#multiwfn) | 结构工作台 → 分析 → 电子结构结果 | 电荷、QTAIM、键级、弱相互作用等值面和散点图 |
+| [查看电子结构结果](https://gchenustc.github.io/MatHPC-Workbench/#zh/multiwfn) | 结构工作台 → 分析 → 电子结构结果 | 电荷、QTAIM、键级、弱相互作用等值面和散点图 |
 
-完整步骤、界面截图和常见提示见 [图文操作手册](docs/使用手册.md)。
+完整步骤、界面截图和常见提示见[在线图鉴](https://gchenustc.github.io/MatHPC-Workbench/#zh/workbench-256)。
 
 ![CP2K 预检逐个 KIND 核对基组和赝势](docs/images/182-cp2k-kind-library.png)
 
@@ -163,13 +163,13 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向�
 
 | 从什么文件开始 | 可以核对什么 | 操作示例 |
 | --- | --- | --- |
-| OUTCAR 或 ELASTIC_TENSOR.in | 各方向刚度、横向极值、符号和稳定性判据 | [三维弹性方向图](docs/使用手册.md#elastic) |
-| 含本征矢的 band.yaml 或力常数 | 原子振动、参与率、分支匹配疑点 | [声子与准谐近似](docs/使用手册.md#phonons) |
-| COHPCAR.lobster 或局域哈密顿量 | 成键和反键贡献、两组共有的键以及按键长分段的差值 | [COHP 组间比较](docs/使用手册.md#cohp) |
+| OUTCAR 或 ELASTIC_TENSOR.in | 各方向刚度、横向极值、符号和稳定性判据 | [三维弹性方向图](https://gchenustc.github.io/MatHPC-Workbench/#zh/elastic) |
+| 含本征矢的 band.yaml 或力常数 | 原子振动、参与率、分支匹配疑点 | [声子与准谐近似](https://gchenustc.github.io/MatHPC-Workbench/#zh/phonons) |
+| COHPCAR.lobster 或局域哈密顿量 | 成键和反键贡献、两组共有的键以及按键长分段的差值 | [COHP 组间比较](https://gchenustc.github.io/MatHPC-Workbench/#zh/cohp) |
 
 ![在三维弹性方向图上选择加载方向并读取横向范围](docs/images/v230-elastic-space-zh.png)
 
-[算例和批量任务](docs/使用手册.md#workflows) · [结构演化与科研出图](docs/使用手册.md#figures) · [VASP 输入与能带分析](docs/使用手册.md#vasp-project)
+[算例和批量任务](https://gchenustc.github.io/MatHPC-Workbench/#zh/workflows) · [结构演化与科研出图](https://gchenustc.github.io/MatHPC-Workbench/#zh/figures) · [VASP 输入与能带分析](https://gchenustc.github.io/MatHPC-Workbench/#zh/vasp-project)
 
 在「本地」或「文件」中选择算例目录，点击「材料分析」。也可从「结构工作台 → 分析 → 相互作用 → 成键、能带与热力学」进入。先选原子或键可定位对应投影或周期键。关联结果前请核对参考晶胞和原子顺序。分析标记只改变显示，工作副本与源文件保持原样。
 
@@ -191,7 +191,7 @@ MatHPC Workbench（材料计算工作台，原名 RemoteDrive-Term）是面向�
 
 ## 运行与构建
 
-安装版可从开始菜单启动。便携版请完整解压并运行 `MatHPC-Workbench.exe`，主程序和配套文件请保留在一起。升级前从托盘完全退出。两个版本默认各自保存连接数据。[查看安装、卸载和数据保留说明](docs/使用手册.md#upgrade)
+安装版可从开始菜单启动。便携版请完整解压并运行 `MatHPC-Workbench.exe`，主程序和配套文件请保留在一起。升级前从托盘完全退出。两个版本默认各自保存连接数据。[查看安装、卸载和数据保留说明](https://gchenustc.github.io/MatHPC-Workbench/#zh/upgrade)
 
 从本仓库打包时，需要 Windows、JDK 11 或更高版本、Node.js 22 或更高版本，以及已解压的 Electron Windows 运行时。将示例路径改为本机路径后，在 PowerShell 中执行。
 
@@ -236,7 +236,7 @@ VASP、CP2K 和 Multiwfn 的安装及许可由使用者分别管理。本项目�
 
 感谢 Tian Lu、Feiwu Chen 及 Multiwfn 开发团队提供的波函数分析工具、文档和示例。MatHPC Workbench 读取 Multiwfn 导出的原子电荷、QTAIM 拓扑、键级和弱相互作用网格，并将结果与结构关联显示。导入功能使用 Multiwfn 的示例及实际输出进行验证。
 
-「本地 → 计算结果 → Multiwfn 示例」提供[五组内置示例](docs/使用手册.md#multiwfn)，含实际计算输出，可直接离线打开，无需另装程序。文件解析、结构匹配和可视化由工作台自行实现。参见[示例来源](THIRD_PARTY_NOTICES.md#example-data)。
+「本地 → 计算结果 → Multiwfn 示例」提供[五组内置示例](https://gchenustc.github.io/MatHPC-Workbench/#zh/multiwfn)，含实际计算输出，可直接离线打开，无需另装程序。文件解析、结构匹配和可视化由工作台自行实现。参见[示例来源](THIRD_PARTY_NOTICES.md#example-data)。
 
 Multiwfn 官方网站 [www.umsyar.com/multiwfn/](https://www.umsyar.com/multiwfn/)
 
@@ -320,7 +320,7 @@ A. P. Thompson 等，*Computer Physics Communications* **271**, 108171 (2022)。
 
 在本地工具栏或工具搜索可打开 VASP 初始 NEB 路径和热修正。NEB 只导出检查过的线性插值 POSCAR，不设置计算参数或提交作业。热修正区分吸附态和理想气体，并保留虚频、排除频率的提示。不等价缺陷面板只准备空位和替位候选，不自动设置电荷态或计算形成能。
 
-在「设置 → 关于」点「检查更新」可查看 GitHub 正式版信息，也可选择在启动时检查。从 2.x 切换到 0.1.0，请[手动迁移](docs/使用手册.md#upgrade)，不要点「下载并安装」。对于支持原位更新的版本，请先保存编辑、等传输完成并关闭终端，再确认更新。软件会先校验对应版本的程序包，再替换程序文件。若没有可校验的程序包，请查看官方发布页。
+在「设置 → 关于」点「检查更新」可查看 GitHub 正式版信息，也可选择在启动时检查。从 2.x 切换到 0.1.0，请[手动迁移](https://gchenustc.github.io/MatHPC-Workbench/#zh/upgrade)，不要点「下载并安装」。对于支持原位更新的版本，请先保存编辑、等传输完成并关闭终端，再确认更新。软件会先校验对应版本的程序包，再替换程序文件。若没有可校验的程序包，请查看官方发布页。
 
 ## 功能目录与结构准备
 

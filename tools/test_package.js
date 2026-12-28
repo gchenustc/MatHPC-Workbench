@@ -23,14 +23,24 @@ check('desktop release version matches source', pkg.version === fs.readFileSync(
 const quickStart = fs.readFileSync(path.join(PKG, 'README.txt'), 'utf8');
 const published = fs.readFileSync(path.join(PKG, 'CHANGELOG.md'), 'utf8').match(/^## (\d+\.\d+\.\d+) · /m)?.[1];
 check('portable quick start identifies the built version', quickStart.startsWith('MatHPC Workbench ' + pkg.version + ' —'));
+const guideSite='https://gchenustc.github.io/MatHPC-Workbench/';
+const offlineGuide='https://github.com/gchenustc/MatHPC-Workbench/releases/download/v'+published+
+    '/MatHPC-Workbench-Guide-'+published+'.zip';
+const guideSource=fs.readFileSync(path.join(ROOT,'docs','guide.html'),'utf8');
+check('quick start opens both online editions and the offline download', ['en','zh'].every(lang =>
+    quickStart.includes(guideSite+'#'+lang+'/workbench-256')) &&
+    quickStart.includes(offlineGuide+'\r\n') && quickStart.includes(offlineGuide+'.sha256'));
 check('portable quick start distinguishes local builds from published guides', !!published && (pkg.version === published
-    ? ['docs/user-guide.en.md', 'docs/使用手册.md'].every(guide => {
-        const anchor = 'portable-262-to-' + published.replaceAll('.', '');
-        return quickStart.includes(guide + '#' + anchor) &&
-            fs.readFileSync(path.join(PKG, guide), 'utf8').includes('name="' + anchor + '"');
+    ? ['en','zh'].every(lang => {
+        const anchor='portable-262-to-'+published.replaceAll('.','');
+        return quickStart.includes(guideSite+'#'+lang+'/'+anchor) &&
+            guideSource.split('<template id="topics-'+lang+'">')[1].split('</template>')[0].includes('id="'+anchor+'"');
     })
     : quickStart.includes('public release ' + published) && quickStart.includes('公开版 ' + published) &&
         !quickStart.includes('portable-262-to-')));
+check('guide delivered separately for portable update compatibility',
+    !fs.existsSync(path.join(PKG,'docs','guide.html')) &&
+    !fs.existsSync(path.join(PKG,'docs','images','guide-crystal-coast.png')));
 check('main.js present', fs.existsSync(path.join(APP_DIR, 'electron', 'main.js')));
 
 const RT = path.join(APP_DIR, 'runtime');
@@ -71,12 +81,12 @@ for (const rel of ['web/index.html', 'web/i18n/locale.js', 'web/i18n/en.json', '
     const packaged = path.join(RT, rel);
     check(rel + ' matches source', fs.existsSync(packaged) && fs.readFileSync(packaged).equals(fs.readFileSync(path.join(ROOT, rel))));
 }
-for (const rel of ['README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'HANDOFF.md', 'THIRD_PARTY_NOTICES.md', 'docs/使用手册.md', 'docs/user-guide.en.md']) {
+for (const rel of ['README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'HANDOFF.md', 'THIRD_PARTY_NOTICES.md']) {
     check(rel + ' is bundled', fs.readFileSync(path.join(PKG, rel)).equals(fs.readFileSync(path.join(ROOT, rel))));
 }
-// Follow links in both READMEs and guides in the extracted package, where
+// Follow links in both READMEs in the extracted package, where
 // GitHub cannot resolve a missing file or a differently named copy.
-for (const rel of ['README.md', 'README.zh-CN.md', 'docs/使用手册.md', 'docs/user-guide.en.md']) {
+for (const rel of ['README.md', 'README.zh-CN.md']) {
     const doc = path.join(PKG, rel);
     const missing = [];
     for (const [,url] of fs.readFileSync(doc,'utf8').matchAll(/\]\(([^)\s]+)\)/g)) {

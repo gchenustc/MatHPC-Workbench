@@ -1,6 +1,6 @@
 # WB-12：首页与功能区开发验收指南
 
-本轮整理概览与「功能」目录，不改变原功能 ID、文件格式或数据。用户路径见[中文手册](使用手册.md#workspace-navigation-281)或 [English guide](user-guide.en.md#workspace-navigation-281)。测试脚本只在源仓中使用。
+本轮整理概览与「功能」目录，不改变原功能 ID、文件格式或数据。用户路径见[中文手册](https://gchenustc.github.io/MatHPC-Workbench/#zh/workspace-navigation-281)或 [English guide](https://gchenustc.github.io/MatHPC-Workbench/#en/workspace-navigation-281)。测试脚本只在源仓中使用。
 
 ## 布局与入口
 

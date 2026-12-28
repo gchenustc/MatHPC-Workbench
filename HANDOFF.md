@@ -56,7 +56,8 @@ MatHPC Workbench（原 RemoteDrive-Term）是 Windows 桌面工作台，用于�
 
 1. **确定本次范围。** 以上一次公开发布的正式标签为起点，核对至今累计的功能、兼容性变化和修复。逐项检查工作区、暂存区、未跟踪文件和将新增到远端的历史。只纳入本次应交付的公开内容；无关改动、私有开发祖先和证据不随发布推送。
 2. **版本与迁移。** 正式版本从 `0.1.0` 重新编号。旧版无需单独维护或发布过渡包。安装版从 `2.11.0` 切换时仅允许用户主动运行 `0.1.0` 安装程序。便携版使用新目录。自动更新不得将旧的 2.x 当作新版本。 日常提交不升公开版本号。发布默认只升末位，用户指定版本或增幅时按其要求执行。详见[更新说明](docs/local-update-notes.md)。
-3. **同步公开资料。** 更新 `VERSION`、[英文 README](README.md)、[中文 README](README.zh-CN.md)、[英文操作手册](docs/user-guide.en.md)和[中文操作手册](docs/使用手册.md)。按实际改动核对功能入口、操作步骤、截图、版本号和下载链接。英文页面使用英文界面截图，中文页面使用中文界面截图。只使用合成算例和实际引用的图片，默认英文，保留中文入口。
+3. **同步公开资料。** 更新 `VERSION`、[英文 README](README.md)、[中文 README](README.zh-CN.md)、[英文操作手册](https://gchenustc.github.io/MatHPC-Workbench/#en/workbench-256)和[中文操作手册](https://gchenustc.github.io/MatHPC-Workbench/#zh/workbench-256)。按实际改动核对功能入口、操作步骤、截图、版本号和下载链接。英文页面使用英文界面截图，中文页面使用中文界面截图。只使用合成算例和实际引用的图片，默认英文，保留中文入口。
+   - **在线图鉴与离线包共用源稿。** 在 `docs/guide.html` 中同步维护中文和英文条目、章节锚点及截图。阅读样式和交互在 `tools/guide-reader/`。用 Python 3.10+ 运行 `python -X utf8 tools/guide-reader/build.py test-run/guides`，目标目录须为空或尚未创建。离线 ZIP 保留生成的三个 HTML 文件及同级 `images/`。将相同文件与空的 `.nojekyll` 放在 `gh-pages` 分支根目录。README 图鉴链接使用 `#zh/章节锚点` 或 `#en/章节锚点`。核对线上和离线入口、章节直达、搜索和原图。单独维护站点或文档时只提交获准范围，保留原发行标签及附件。
 4. **编写更新日志。** 在 [CHANGELOG.md](CHANGELOG.md) 顶部为本次正式发布新增一节，标题为 `X.Y.Z · YYYY-MM-DD`，日期按正式发布当日的北京时间；跨零点重新核对日期和 README 链接。先英文、后简体中文，两种语言均先写「新增功能」，再写「问题修复」。沿用 2.6.2 的格式，每节按涉及的模块归为两类，从 1 开始编号，中英文逐条对应。不单列本地构建。README 链接更新日志，Release 正文采用本版双语说明，详见[更新流程](docs/local-update-notes.md)。
 5. **构建与验收。** 从同一个干净的发布提交构建便携版 ZIP 和安装版 Setup EXE，为两个包分别生成同名 `.sha256` 文件。如包内含有 Java 运行时，同时提供所需许可、对应源码和摘要。确认包内用户运行数据目录为空，验证便携启动、全新安装、升级、回滚、卸载及数据保留。按「Windows 桌面覆盖与验收」流程用同一发布提交更新并核验原桌面安装。
 6. **推送并发布。** 从主仓库的 `origin` 向 `gchenustc/MatHPC-Workbench` 推送 `main` 及指向发布提交的 `vX.Y.Z` 标签，保留既有正式标签。创建正式 GitHub Release，附上双语说明、两个程序包、校验文件及所需许可和源码附件。发布时同步公开版本和下载入口。每次推送后复核 GitHub 仓库首页的主题标签（Topics），按实际功能补充检索词并核对公开显示，避免无关或重复标签。
@@ -146,8 +147,8 @@ MatHPC Workbench（原 RemoteDrive-Term）是 Windows 桌面工作台，用于�
 
 - **0.1.0** 新编号起点。通用势工作台按需载入模型，三种输入生成器按任务展开参数。结构分析增加多起点 MSD、逐原子配位和参考帧位移等结果。构建及验证步骤见 [README](README.zh-CN.md)。
 - **2.11.0** 提供独立的[离线双语手册](https://github.com/gchenustc/MatHPC-Workbench/releases/download/v2.11.0/MatHPC-Workbench-Guide-2.11.0.zip)。完整解压后打开 `中文手册.html` 或 `English.html`，可搜索章节、换算压力单位和比较模型误差。构建时在仓库根目录运行 `python -X utf8 tools/guide-reader/build.py <新目录>`，使用脚本列出的依赖，保留图片的相对路径。
-- **2.10.0** 可先配置 CP2K、VASP、LAMMPS 控制文件，再选结构或轨迹帧。输入面板、完整生成器和结构工作台共用内置势单点计算。LAMMPS 按单位制分别保留设置，显示时间、压力、速度与力的单位。外部结构依赖和导出流程见[中文手册](docs/使用手册.md)和 [English guide](docs/user-guide.en.md)。
-- **2.9.0** 支持双语 CP2K 输入实验室、LAMMPS 多阶段流程及内置 NEP89 和 MatterSim 1M 的能量与力计算器。预设与适用范围见[中文手册](docs/使用手册.md)和 [English guide](docs/user-guide.en.md)。测试数据和发布包分开维护。
-- 早期正式版本见 [更新日志](CHANGELOG.md)，安装方法和下载校验见[中文手册](docs/使用手册.md#upgrade)及 [English guide](docs/user-guide.en.md#upgrade)。历史程序包以对应正式标签的下载页为准。
+- **2.10.0** 可先配置 CP2K、VASP、LAMMPS 控制文件，再选结构或轨迹帧。输入面板、完整生成器和结构工作台共用内置势单点计算。LAMMPS 按单位制分别保留设置，显示时间、压力、速度与力的单位。外部结构依赖和导出流程见[中文手册](https://gchenustc.github.io/MatHPC-Workbench/#zh/workbench-256)和 [English guide](https://gchenustc.github.io/MatHPC-Workbench/#en/workbench-256)。
+- **2.9.0** 支持双语 CP2K 输入实验室、LAMMPS 多阶段流程及内置 NEP89 和 MatterSim 1M 的能量与力计算器。预设与适用范围见[中文手册](https://gchenustc.github.io/MatHPC-Workbench/#zh/workbench-256)和 [English guide](https://gchenustc.github.io/MatHPC-Workbench/#en/workbench-256)。测试数据和发布包分开维护。
+- 早期正式版本见 [更新日志](CHANGELOG.md)，安装方法和下载校验见[中文手册](https://gchenustc.github.io/MatHPC-Workbench/#zh/upgrade)及 [English guide](https://gchenustc.github.io/MatHPC-Workbench/#en/upgrade)。历史程序包以对应正式标签的下载页为准。
 - **WB-11：计算结果核对和桌面更新。** 主要涉及运行清单、配方迁移、跨目录对照、三引擎分析、离线示例及单独导出来源记录。见 [WB-11 开发验收指南](docs/WB11-ACCEPTANCE.md)，其中按入口说明夹具、回读条件与未覆盖的科学或系统行为。
 - **WB-12：概览和功能目录。** 六个主要任务放入概览子栏，全目录和原有按钮保留。见 [WB-12 开发验收指南](docs/WB12-ACCEPTANCE.md)，其中说明首用窄屏、键盘、选取权限和实际路由的核对方法。

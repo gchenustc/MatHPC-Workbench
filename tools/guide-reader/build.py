@@ -1,30 +1,33 @@
-"""Build the bilingual HTML reader from the two Markdown manuals.
+"""Validate docs/guide.html and build the online and offline illustrated guide.
 
-Use Python 3.10+ with markdown-it-py 4. From the repository root, run
-python tools/guide-reader/build.py test-run/guides
-Open index.html in that directory. Keep its images folder alongside it.
-This output is separate from the desktop updater's program files.
+With Python 3.10+ run python tools/guide-reader/build.py test-run/guides
+from the repository root. Open index.html beside the images directory.
+Without an output directory the command validates the source only.
 """
 import argparse
+import base64
+import hashlib
 import html
-import json
 import math
 import re
 import shutil
 import struct
+from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import quote, unquote, urlsplit
-
-from markdown_it import MarkdownIt
+from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 DOCS = ROOT / 'docs'
+SOURCE = DOCS / 'guide.html'
+GUIDES = ('en', 'zh')
 VERSION = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
-GUIDES = {'zh': '使用手册.md', 'en': 'user-guide.en.md'}
-ANCHOR = r'<a name="([\w.-]+)"></a>'
-HEADING = re.compile(r'((?:^<a name="[\w.-]+"></a>\s*)+)^(#{2,4}) (.+)$', re.M)
-MARKUP = MarkdownIt('commonmark', {'html': False}).enable(['table', 'strikethrough'])
+HERO = 'images/guide-crystal-coast.png'
+SECTION = re.compile(
+    r'<section id="([\w.-]+)"(?: data-aliases="([\w. -]+)")?>\s*'
+    r'<h([234])>([^<]+)</h\3>\s*(.*?)\s*</section>', re.S)
+STYLE = '<link rel="stylesheet" href="../tools/guide-reader/reader.css">'
+SCRIPT = '<script src="../tools/guide-reader/reader.js"></script>'
 
 
 def read(file):
@@ -32,129 +35,159 @@ def read(file):
 
 
 def resource(name):
+    if not re.fullmatch(r'images/[\w.-]+\.png', name):
+        raise ValueError(f'Unexpected file in guide: {name}')
     loc = (DOCS / name).resolve()
-    if not loc.is_relative_to(ROOT) or not loc.is_file():
-        raise ValueError(f'Unexpected file in manual: {name}')
+    if loc.parent != DOCS / 'images' or not loc.is_file():
+        raise ValueError(f'Missing or redirected image: {name}')
     return loc
 
 
-def image_tag(match, images):
-    src, alt = match.groups()
-    name = unquote(src)
-    if not re.fullmatch(r'images/[\w.-]+\.png', name) or not alt.strip():
-        raise ValueError(f'Expected a captioned PNG: {name}')
-    image = resource(name)
-    with image.open('rb') as stream:
+def png_size(name):
+    with resource(name).open('rb') as stream:
         header = stream.read(24)
-    if header[:8] != b'\x89PNG\r\n\x1a\n' or header[12:16] != b'IHDR':
-        raise ValueError(name)
-    w, h = struct.unpack('>II', header[16:24])
-    images.add(name)
-    return (f'<figure><button class="view" type="button" aria-haspopup="dialog">'
-            f'<img loading="lazy" decoding="async" src="{src}" alt="{alt}" '
-            f'width="{w}" height="{h}"></button><figcaption>{alt}</figcaption></figure>')
+    if len(header) != 24 or header[:8] != b'\x89PNG\r\n\x1a\n' or header[12:16] != b'IHDR':
+        raise ValueError(f'Invalid image: {name}')
+    size = struct.unpack('>II', header[16:24])
+    if not all(size):
+        raise ValueError(f'Empty image: {name}')
+    return tuple(map(str, size))
 
 
-def link(match, images):
-    href = html.unescape(match[1])
-    url = urlsplit(href)
-    if href.startswith('#'):
-        return match[0]
-    if not url.scheme:
-        rel = resource(unquote(url.path)).relative_to(ROOT).as_posix()
-        if re.fullmatch(r'images/[\w.-]+\.png', rel.removeprefix('docs/')) and rel.startswith('docs/'):
-            name = rel.removeprefix('docs/')
-            images.add(name)
-            return f'<a class="photo" href="{quote(name)}" aria-haspopup="dialog">'
-        if not rel.endswith('.md'):
-            raise ValueError(f'Unexpected reference: {href}')
-        href = f'https://github.com/gchenustc/MatHPC-Workbench/blob/v{VERSION}/{quote(rel)}'
-        if url.fragment:
-            href += '#' + url.fragment
-    elif url.scheme not in ('https', 'http') or not url.hostname:
-        raise ValueError(f'Unsupported reference: {href}')
-    return f'<a href="{html.escape(href, quote=True)}" target="_blank" rel="noopener noreferrer">'
+class Topic(HTMLParser):
+    """Validate hand-edited chapter content independently of the reader shell."""
+    plain = {'li', 'strong', 'figure', 'figcaption', 'tr', 'table', 'thead', 'tbody', 'ul', 'pre'}
+    optional = {'th': {'style': 'text-align:right'}, 'td': {'style': 'text-align:right'},
+                'code': {'class': 'language-powershell'}, 'p': {'class': 'guide-nav'}}
+
+    def __init__(self, images):
+        super().__init__()
+        self.images = images
+        self.targets = set()
+        self.anchors = []
+        self.stack = []
+
+    def valid(self, tag, attr):
+        if tag in self.plain:
+            return not attr
+        if tag in self.optional:
+            return not attr or attr == self.optional[tag]
+        if tag == 'ol':
+            return not attr or (attr.keys() == {'start'} and attr['start'].isdigit())
+        if tag == 'button':
+            return attr == {'class': 'view', 'type': 'button', 'aria-haspopup': 'dialog'}
+        if tag == 'div':
+            return attr == {'class': 'scroll'}
+        if tag == 'span' and attr.keys() == {'id'} and re.fullmatch(r'[\w.-]+', attr['id']):
+            self.anchors.append(attr['id'])
+            return True
+        if tag == 'img':
+            name = attr.get('src', '')
+            alt = attr.get('alt', '')
+            w, h = png_size(name)
+            self.images.add(name)
+            return alt.strip() and attr == {'src': name, 'alt': alt, 'width': w, 'height': h,
+                                             'loading': 'lazy', 'decoding': 'async'}
+        if tag == 'a':
+            href = attr.get('href', '')
+            if href.startswith('#'):
+                self.targets.add(href[1:])
+                return attr.keys() == {'href'}
+            if href.startswith('images/'):
+                png_size(href)
+                self.images.add(href)
+                return attr == {'href': href, 'class': 'photo', 'aria-haspopup': 'dialog'}
+            url = urlsplit(href)
+            return url.scheme == 'https' and url.hostname and attr == {
+                'href': href, 'target': '_blank', 'rel': 'noopener noreferrer'}
+        return False
+
+    def handle_starttag(self, tag, attrs):
+        if (len(attrs) != len(dict(attrs)) or any(v is None for k, v in attrs)
+                or not self.valid(tag, dict(attrs))):
+            raise ValueError(f'Unexpected markup: {self.get_starttag_text()[:130]}')
+        if tag != 'img':
+            self.stack.append(tag)
+
+    def handle_endtag(self, tag):
+        if not self.stack or self.stack.pop() != tag:
+            raise ValueError(f'Unexpected closing tag: {tag}')
+
+    def handle_startendtag(self, tag, attrs):
+        raise ValueError(f'Unexpected self-closing tag: {tag}')
+
+    def close(self):
+        super().close()
+        if self.stack:
+            raise ValueError(f'Missing closing tag: {self.stack[-1]}')
 
 
-def render(body, images):
-    # Only known manual destinations become HTML. Source tags are otherwise escaped.
-    body = re.sub(ANCHOR, r'MWHANDLE\1MWEND', body)
-    doc = MARKUP.render(body)
-    doc = re.sub(r'(?:<p>)?MWHANDLE([\w.-]+)MWEND(?:</p>)?', r'<span id="\1"></span>', doc)
-    doc = re.sub(r'<a href="([^"]+)">', lambda m: link(m, images), doc)
-    doc = re.sub(r'<p><img src="([^"]+)" alt="([^"]*)"\s*/?></p>',
-                 lambda m: image_tag(m, images), doc)
-    if doc.count('<figure>') != len(re.findall(r'^!\[', body, re.M)):
-        raise ValueError(f'Unexpected image markup near {body[:65]}')
-    if re.search(r'<h[234]>|MWHANDLE|&lt;a name=', doc):
-        raise ValueError(f'Every heading needs a destination near {body[:65]}')
-    return doc.replace('<table>', '<div class="scroll"><table>').replace('</table>', '</table></div>')
+def check_table(key, markup):
+    if key == 'potential-checks':
+        rows = re.findall(r'<tr>(.+?)</tr>', markup, re.S)
+        cells = [re.findall(r'<td[^>]*>([^<]+)</td>', row) for row in rows[1:]]
+        if len(cells) != 4 or any(len(r) != 4 for r in cells):
+            raise ValueError('Update the pressure/force chart for the new benchmark table')
+        for col in (2, 3):
+            if any(not math.isfinite(v) or v < 0 for v in (float(r[col]) for r in cells)):
+                raise ValueError('Benchmark errors must be non-negative and finite')
+        if cells[0][0] != cells[1][0] or cells[2][0] != cells[3][0] or cells[0][0] == cells[2][0]:
+            raise ValueError('Benchmark rows must be grouped by test set')
+    if key in {'choose-run-outputs', 'workbench-256', 'lammps-units', 'task-atlas'} and '<table>' not in markup:
+        raise ValueError(f'Missing table for {key}')
 
 
-def compile_guide(lang, images):
-    source = read(DOCS / GUIDES[lang])
-    headings = list(HEADING.finditer(source))
-    if len(headings) != len(re.findall(r'^#{2,4} ', source, re.M)):
-        raise ValueError(f'Unanchored heading in {lang}')
-    intro = source[:headings[0].start()].strip().split('\n\n') if headings else []
-    if not headings or headings[0][2] != '##' or len(intro) < 3:
-        raise ValueError(f'Expected a guide title, language links and introduction in {lang}')
-    pages = []
-    destinations = {}
-    for i, match in enumerate(headings):
-        ids = re.findall(ANCHOR, match[1])
-        end = headings[i+1].start() if i+1 < len(headings) else len(source)
-        body = source[match.end():end].strip()
-        level = len(match[2])
-        key = ids[-1]
-        for ident in ids + re.findall(ANCHOR, body):
-            if ident in destinations:
-                raise ValueError(f'Duplicate anchor: {ident}')
-            destinations[ident] = key
-        markup = render(body, images)
-        if key == 'workbench-256':
-            # The download instructions only apply to readers of the Markdown source.
-            opening = [p for p in intro[2:] if '/MatHPC-Workbench-Guide-' not in p]
-            markup = render('\n\n'.join(opening), images) + markup
-        if key == 'potential-checks':
-            cells = re.findall(r'<tr>(.+?)</tr>', markup, re.S)
-            vals = [re.findall(r'<td[^>]*>([^<]+)</td>', row) for row in cells[1:]]
-            if len(vals) != 4 or any(len(r) != 4 for r in vals):
-                raise ValueError('Update the pressure/force chart for the new benchmark table')
-            for col in (2, 3):
-                values = [float(r[col]) for r in vals]
-                if any(not math.isfinite(v) or v < 0 for v in values):
-                    raise ValueError('Benchmark errors must be non-negative and finite')
-            if vals[0][0] != vals[1][0] or vals[2][0] != vals[3][0] or vals[0][0] == vals[2][0]:
-                raise ValueError('Benchmark rows must be grouped by test set')
-        if key in {'choose-run-outputs', 'workbench-256', 'lammps-units'} and '<table>' not in markup:
-            raise ValueError(f'Missing table for {key}')
-        pages.append(dict(key=key, level=level, title=match[3], html=markup))
-    missing = set(re.findall(r'\]\(#([\w.-]+)\)', source)) - set(destinations)
+def compile_guide(lang, images, source=None):
+    source = read(SOURCE) if source is None else source
+    start = f'<template id="topics-{lang}">'
+    if source.count(start) != 1:
+        raise ValueError(f'Expected one {lang} manual')
+    markup, close, _ = source.split(start, 1)[1].partition('</template>')
+    if not close or SECTION.sub('', markup).strip():
+        raise ValueError(f'Malformed topic or heading in {lang}')
+    pages, dest, links = [], {}, set()
+    for key, aliases, level, title, body in SECTION.findall(markup):
+        topic = Topic(images)
+        try:
+            topic.feed(body)
+            topic.close()
+            check_table(key, body)
+        except ValueError as exc:
+            raise ValueError(f'{lang}/{key}: {exc}') from exc
+        for anchor in [key, *aliases.split(), *topic.anchors]:
+            if anchor in dest:
+                raise ValueError(f'Duplicate anchor: {anchor}')
+            dest[anchor] = key
+        links.update(topic.targets)
+        pages.append(dict(key=key, level=int(level), title=html.unescape(title), html=body+'\n'))
+    if not pages or pages[0]['key'] != 'workbench-256' or pages[0]['level'] != 2:
+        raise ValueError('Expected the quick start as the first topic')
+    missing = links - dest.keys()
     if missing:
         raise ValueError(f'Unresolved targets in {lang}: {missing}')
-    return pages, destinations
+    return pages, dest
 
 
 def compile_reader():
-    images = set()
-    zh, dest = compile_guide('zh', images)
-    en, other = compile_guide('en', images)
-    outline = lambda pages: [(p['key'], p['level']) for p in pages]
-    if not zh or zh[0]['key'] != 'workbench-256':
-        raise ValueError('Expected the quick start as the first topic')
-    if dest != other or outline(zh) != outline(en):
-        raise ValueError('Manuals do not have matching anchors and heading levels')
-    payload = json.dumps(dict(zh=zh, en=en, dest=dest, version=VERSION),
-                         ensure_ascii=False, separators=(',', ':')).replace('<', r'\u003c')
-    page = read(HERE / 'reader.html')
-    for tag, content in [('STYLE', read(HERE / 'reader.css')), ('SCRIPT', read(HERE / 'reader.js')),
-                         ('DATA', payload)]:
-        placeholder = f'/*{tag}*/'
-        if page.count(placeholder) != 1 or '</script' in content.lower():
-            raise ValueError(tag)
-        page = page.replace(placeholder, content)
-    print(f'{VERSION} | {len(zh)} topics per language | {len(dest)} destinations | {len(images)} PNGs')
+    page = read(SOURCE)
+    images = {HERO}
+    png_size(HERO)
+    zh, dest = compile_guide('zh', images, page)
+    en, other = compile_guide('en', images, page)
+    if dest != other or [(p['key'], p['level']) for p in zh] != [(p['key'], p['level']) for p in en]:
+        raise ValueError('Translations do not have matching anchors and heading levels')
+    css, js = read(HERE / 'reader.css'), read(HERE / 'reader.js')
+    if '</script' in js.lower() or '</style' in css.lower():
+        raise ValueError('Cannot embed this script or stylesheet')
+    # Bundles need no external dependencies, even when opened from disk.
+    digest = base64.b64encode(hashlib.sha256(js.encode()).digest()).decode('ascii')
+    for marker, content in [(STYLE, f'<style>{css}</style>'), (SCRIPT, f'<script>{js}</script>'),
+                            ("script-src 'self' file:", f"script-src 'sha256-{digest}'"),
+                            ("style-src 'self' file: 'unsafe-inline'", "style-src 'unsafe-inline'")]:
+        if page.count(marker) != 1:
+            raise ValueError(f'Unexpected guide shell: {marker}')
+        page = page.replace(marker, content)
+    print(f'{len(zh)} topics per language | {len(dest)} destinations | {len(images)} PNGs')
     return page, images
 
 

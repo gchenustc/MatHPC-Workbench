@@ -1826,7 +1826,7 @@ These notes describe local source revisions, not separate GitHub Releases. The o
 
 ### MatHPC Workbench 2.5.0 · Source changes / 源码变更
 
-[English guide](docs/user-guide.en.md) · [简体中文](#source-250-zh) · [2.4.4](#source-244-en)
+[English guide](https://gchenustc.github.io/MatHPC-Workbench/#en/workbench-256) · [简体中文](#source-250-zh) · [2.4.4](#source-244-en)
 
 #### English
 
@@ -1834,23 +1834,23 @@ These changes follow the local 2.4.4 source. This page describes the code throug
 
 ##### Structure and trajectory
 
-1. **[Pin measurements](docs/user-guide.en.md#bonds-measure).** Keep up to 32 completed measurements, hide or copy individual readings, and export the list before closing. Labels disappear when the frame or sites no longer match and stay out of clean image exports.
-2. **[Measure a signed height](docs/user-guide.en.md#bonds-measure).** Pick A, B and C to orient the plane, then D to see its height and projection. Swapping B and C reverses the sign. The minimum-image calculation uses A as the common anchor and rejects ambiguous images or degenerate planes.
-3. **[Move a selection as a rigid group](docs/user-guide.en.md#edit).** Preview translation or rotation on a working copy. Check constraints and close contacts before applying. Stored coordinates are not automatically unwrapped or folded into the cell. Undo the whole edit in one step.
-4. **[Track solvent-shell exchange](docs/user-guide.en.md#events).** Set entry and exit thresholds and a minimum stay. Distinguish complete visits from intervals cut off by sampling. A change in geometric membership is not proof of a reaction.
+1. **[Pin measurements](https://gchenustc.github.io/MatHPC-Workbench/#en/bonds-measure).** Keep up to 32 completed measurements, hide or copy individual readings, and export the list before closing. Labels disappear when the frame or sites no longer match and stay out of clean image exports.
+2. **[Measure a signed height](https://gchenustc.github.io/MatHPC-Workbench/#en/bonds-measure).** Pick A, B and C to orient the plane, then D to see its height and projection. Swapping B and C reverses the sign. The minimum-image calculation uses A as the common anchor and rejects ambiguous images or degenerate planes.
+3. **[Move a selection as a rigid group](https://gchenustc.github.io/MatHPC-Workbench/#en/edit).** Preview translation or rotation on a working copy. Check constraints and close contacts before applying. Stored coordinates are not automatically unwrapped or folded into the cell. Undo the whole edit in one step.
+4. **[Track solvent-shell exchange](https://gchenustc.github.io/MatHPC-Workbench/#en/events).** Set entry and exit thresholds and a minimum stay. Distinguish complete visits from intervals cut off by sampling. A change in geometric membership is not proof of a reaction.
 
 ##### Local files and handoff
 
-1. **[Audit a batch](docs/user-guide.en.md#export).** Pick the original output folder. Compare file sizes and SHA-256 digests, then confirm filling only missing files with verified first-write records and unchanged source and regenerated content. Existing files are never replaced.
-2. **[Compare the previous version](docs/user-guide.en.md#export).** Review both versions of a locally overwritten single-frame structure. Save the previous version to a new file in the same format without changing the current file or the encrypted recovery record. The exported copy is not encrypted.
-3. **[Check a handoff ZIP](docs/user-guide.en.md#handoff-240).** Choose or drop an original calculation or research handoff ZIP, up to 64 MiB and 128 entries. The local check reports missing, changed, extra and unverified files without extracting, running or uploading them. Matching digests do not prove who created the package.
+1. **[Audit a batch](https://gchenustc.github.io/MatHPC-Workbench/#en/export).** Pick the original output folder. Compare file sizes and SHA-256 digests, then confirm filling only missing files with verified first-write records and unchanged source and regenerated content. Existing files are never replaced.
+2. **[Compare the previous version](https://gchenustc.github.io/MatHPC-Workbench/#en/export).** Review both versions of a locally overwritten single-frame structure. Save the previous version to a new file in the same format without changing the current file or the encrypted recovery record. The exported copy is not encrypted.
+3. **[Check a handoff ZIP](https://gchenustc.github.io/MatHPC-Workbench/#en/handoff-240).** Choose or drop an original calculation or research handoff ZIP, up to 64 MiB and 128 entries. The local check reports missing, changed, extra and unverified files without extracting, running or uploading them. Matching digests do not prove who created the package.
 
 ##### Calculation review and desktop
 
-1. **[Joint VASP convergence](docs/user-guide.en.md#vasp-compare).** Compare an ENCUT × k-mesh grid against a reference using energy per atom, force and available pressure. Missing, incompatible, unverified or unconverged results block recommendations. A candidate applies only to the sampled grid and chosen tolerances.
-2. **[Project case library](docs/user-guide.en.md#cases).** Add cases explicitly and freeze reviewed evidence. A later manual comparison distinguishes changed results from unavailable sources and leaves the snapshot intact.
-3. **[Duplicate VASP inputs](docs/user-guide.en.md#batch).** Review digest-backed matches before submission. An optional prior directory is read-only. Missing evidence does not establish uniqueness, and a match never skips or submits a job automatically.
-4. **[Check the running version](docs/user-guide.en.md#desktop).** In About, compare available desktop, page, backend and standard shortcut evidence. Missing evidence differs from a mismatch. Copied diagnostics omit local paths and do not establish an online release.
+1. **[Joint VASP convergence](https://gchenustc.github.io/MatHPC-Workbench/#en/vasp-compare).** Compare an ENCUT × k-mesh grid against a reference using energy per atom, force and available pressure. Missing, incompatible, unverified or unconverged results block recommendations. A candidate applies only to the sampled grid and chosen tolerances.
+2. **[Project case library](https://gchenustc.github.io/MatHPC-Workbench/#en/cases).** Add cases explicitly and freeze reviewed evidence. A later manual comparison distinguishes changed results from unavailable sources and leaves the snapshot intact.
+3. **[Duplicate VASP inputs](https://gchenustc.github.io/MatHPC-Workbench/#en/batch).** Review digest-backed matches before submission. An optional prior directory is read-only. Missing evidence does not establish uniqueness, and a match never skips or submits a job automatically.
+4. **[Check the running version](https://gchenustc.github.io/MatHPC-Workbench/#en/desktop).** In About, compare available desktop, page, backend and standard shortcut evidence. Missing evidence differs from a mismatch. Copied diagnostics omit local paths and do not establish an online release.
 
 <a name="source-250-zh"></a>
 
@@ -1860,38 +1860,38 @@ These changes follow the local 2.4.4 source. This page describes the code throug
 
 ##### 结构与轨迹
 
-1. **[固定测量](docs/使用手册.md#bonds-measure)。** 可保留最多 32 条已完成的测量，逐条显隐或复制，关闭工作台前可导出列表。帧或位点不再对应时不画标注，干净出图也不含这些标注。
-2. **[测量点到局部平面的有向高度](docs/使用手册.md#bonds-measure)。** 依次选 A、B、C 定面，再选 D 看高度与垂足。交换 B、C 会反号。最小镜像模式以 A 为共同锚点，遇到等距镜像或退化平面时不给出猜测值。
-3. **[选区刚体变换](docs/使用手册.md#edit)。** 在工作副本上预览平移或旋转，核对约束和近接风险后再应用。按存储坐标变换，不自动跨周期边界展开或回卷。整次修改可一步撤销。
-4. **[溶剂壳层交换与驻留](docs/使用手册.md#events)。** 指定进出阈值和最短停留时间，区分完整驻留和采样首尾截断。几何壳层成员变化不等于发生化学反应。
+1. **[固定测量](https://gchenustc.github.io/MatHPC-Workbench/#zh/bonds-measure)。** 可保留最多 32 条已完成的测量，逐条显隐或复制，关闭工作台前可导出列表。帧或位点不再对应时不画标注，干净出图也不含这些标注。
+2. **[测量点到局部平面的有向高度](https://gchenustc.github.io/MatHPC-Workbench/#zh/bonds-measure)。** 依次选 A、B、C 定面，再选 D 看高度与垂足。交换 B、C 会反号。最小镜像模式以 A 为共同锚点，遇到等距镜像或退化平面时不给出猜测值。
+3. **[选区刚体变换](https://gchenustc.github.io/MatHPC-Workbench/#zh/edit)。** 在工作副本上预览平移或旋转，核对约束和近接风险后再应用。按存储坐标变换，不自动跨周期边界展开或回卷。整次修改可一步撤销。
+4. **[溶剂壳层交换与驻留](https://gchenustc.github.io/MatHPC-Workbench/#zh/events)。** 指定进出阈值和最短停留时间，区分完整驻留和采样首尾截断。几何壳层成员变化不等于发生化学反应。
 
 ##### 本地文件与交接
 
-1. **[验收上次本机批次](docs/使用手册.md#export)。** 选择原输出目录，核对字节数和 SHA-256。只有首次写入记录可核实、来源与重新生成内容仍匹配的缺失文件，才可确认补齐。已有文件不覆盖。
-2. **[比较本机上一版](docs/使用手册.md#export)。** 本机单帧覆盖后可先查看两版信息，再将上一版另存为同格式的新文件。当前文件和加密恢复记录均不变，另存副本不加密。
-3. **[验收交接 ZIP](docs/使用手册.md#handoff-240)。** 选择或拖入本应用生成的原始算例产物或科研交接包，最多 64 MiB、128 项。在本机检查缺失、改变、额外和未核实项，不解压、不执行、不上传。摘要一致不能证明作者身份。
+1. **[验收上次本机批次](https://gchenustc.github.io/MatHPC-Workbench/#zh/export)。** 选择原输出目录，核对字节数和 SHA-256。只有首次写入记录可核实、来源与重新生成内容仍匹配的缺失文件，才可确认补齐。已有文件不覆盖。
+2. **[比较本机上一版](https://gchenustc.github.io/MatHPC-Workbench/#zh/export)。** 本机单帧覆盖后可先查看两版信息，再将上一版另存为同格式的新文件。当前文件和加密恢复记录均不变，另存副本不加密。
+3. **[验收交接 ZIP](https://gchenustc.github.io/MatHPC-Workbench/#zh/handoff-240)。** 选择或拖入本应用生成的原始算例产物或科研交接包，最多 64 MiB、128 项。在本机检查缺失、改变、额外和未核实项，不解压、不执行、不上传。摘要一致不能证明作者身份。
 
 ##### 计算复核与桌面
 
-1. **[VASP 联合收敛](docs/使用手册.md#vasp-compare)。** 以选定结果为基准，在 ENCUT × k 网格上比较每原子能量、力和可用的压力。缺格、不相容、未核实或未收敛时不给推荐。候选只适用于当前采样矩阵和所选阈值。
-2. **[项目算例库](docs/使用手册.md#cases)。** 手动加入算例，核对后冻结证据。主动重读时区分结果变化与来源不可用，不替换原快照。
-3. **[VASP 输入查重](docs/使用手册.md#batch)。** 提交前查看有摘要依据的重复提示。选填的旧目录只读。缺少证据不能证明算例唯一，发现重复也不会自动跳过或提交作业。
-4. **[核对运行版本](docs/使用手册.md#desktop)。** 在「关于」比较桌面端、页面、后端和标准快捷方式的可用证据。缺少依据和版本不一致分开显示。复制的诊断不含本机路径，也不能据此认定已在线发布。
+1. **[VASP 联合收敛](https://gchenustc.github.io/MatHPC-Workbench/#zh/vasp-compare)。** 以选定结果为基准，在 ENCUT × k 网格上比较每原子能量、力和可用的压力。缺格、不相容、未核实或未收敛时不给推荐。候选只适用于当前采样矩阵和所选阈值。
+2. **[项目算例库](https://gchenustc.github.io/MatHPC-Workbench/#zh/cases)。** 手动加入算例，核对后冻结证据。主动重读时区分结果变化与来源不可用，不替换原快照。
+3. **[VASP 输入查重](https://gchenustc.github.io/MatHPC-Workbench/#zh/batch)。** 提交前查看有摘要依据的重复提示。选填的旧目录只读。缺少证据不能证明算例唯一，发现重复也不会自动跳过或提交作业。
+4. **[核对运行版本](https://gchenustc.github.io/MatHPC-Workbench/#zh/desktop)。** 在「关于」比较桌面端、页面、后端和标准快捷方式的可用证据。缺少依据和版本不一致分开显示。复制的诊断不含本机路径，也不能据此认定已在线发布。
 
 <a name="source-244-en"></a>
 
 ### MatHPC Workbench 2.4.4 · Source changes / 源码变更
 
-[English guide](docs/user-guide.en.md#view) · [简体中文](#source-244-zh) · [2.4.3](#source-243-en)
+[English guide](https://gchenustc.github.io/MatHPC-Workbench/#en/view) · [简体中文](#source-244-zh) · [2.4.3](#source-243-en)
 
 #### English
 
 These changes follow the 2.4.3 source at `40dd41c`. They describe the local build, not a new GitHub Release.
 
-1. **[Restore a local structure](docs/user-guide.en.md#export).** Before a confirmed single-frame overwrite, the desktop app keeps one encrypted previous version per path in the app profile. If the backup fails, the file stays unchanged. Choose **Restore previous local version**, select the unchanged file at its original path and confirm. The current version then becomes the one you can restore. Remote saves and batch exports are excluded.
-2. **[Selection history](docs/user-guide.en.md#edit).** If a filter or display range hides a selected atom, periodic image or bond, undoing that change restores the selection too. Manually widening a filter does not reselect anything.
-3. **[Six views](docs/user-guide.en.md#view).** Choose cell vectors, face normals or Cartesian axes, then click Front, Back, Left, Right, Top or Bottom. The view fits the window and can be undone without changing atomic coordinates.
-4. **[Basic style](docs/user-guide.en.md#appearance).** New presets include global and element-pair bond cutoffs. Cutoffs apply only when length units are verified to match. Older basic presets and unknown units leave the current cutoffs unchanged.
+1. **[Restore a local structure](https://gchenustc.github.io/MatHPC-Workbench/#en/export).** Before a confirmed single-frame overwrite, the desktop app keeps one encrypted previous version per path in the app profile. If the backup fails, the file stays unchanged. Choose **Restore previous local version**, select the unchanged file at its original path and confirm. The current version then becomes the one you can restore. Remote saves and batch exports are excluded.
+2. **[Selection history](https://gchenustc.github.io/MatHPC-Workbench/#en/edit).** If a filter or display range hides a selected atom, periodic image or bond, undoing that change restores the selection too. Manually widening a filter does not reselect anything.
+3. **[Six views](https://gchenustc.github.io/MatHPC-Workbench/#en/view).** Choose cell vectors, face normals or Cartesian axes, then click Front, Back, Left, Right, Top or Bottom. The view fits the window and can be undone without changing atomic coordinates.
+4. **[Basic style](https://gchenustc.github.io/MatHPC-Workbench/#en/appearance).** New presets include global and element-pair bond cutoffs. Cutoffs apply only when length units are verified to match. Older basic presets and unknown units leave the current cutoffs unchanged.
 
 <a name="source-244-zh"></a>
 
@@ -1899,26 +1899,26 @@ These changes follow the 2.4.3 source at `40dd41c`. They describe the local buil
 
 以下是 2.4.3（`40dd41c`）之后的本地版本变更，不代表已发布新的 GitHub Release。
 
-1. **[恢复本机结构文件](docs/使用手册.md#export)。** 在桌面版确认单帧覆盖后，应用会先在本机配置中为该路径加密保留上一版。备份失败则不覆盖。点「恢复本机上一版」，选择原路径下未另行修改的目标文件并确认。恢复后，当前版本成为可找回的上一版。远程保存和批量导出不生成此备份。
-2. **[选区历史](docs/使用手册.md#edit)。** 筛选或缩小显示范围使选中的原子、周期镜像或键消失时，撤销该操作会同时恢复选区。手动放宽筛选不会自动重选。
-3. **[六面观察](docs/使用手册.md#view)。** 先选晶胞矢量、晶面法向或笛卡尔轴，再点前、后、左、右、上或下。视图自动适应窗口，可以撤销，不改变原子坐标。
-4. **[基础样式](docs/使用手册.md#appearance)。** 新保存的基础样式包含统一和元素对成键截断。只有能确认长度单位相同时才应用这些截断。旧基础预设或单位不明确时，不改动当前截断。
+1. **[恢复本机结构文件](https://gchenustc.github.io/MatHPC-Workbench/#zh/export)。** 在桌面版确认单帧覆盖后，应用会先在本机配置中为该路径加密保留上一版。备份失败则不覆盖。点「恢复本机上一版」，选择原路径下未另行修改的目标文件并确认。恢复后，当前版本成为可找回的上一版。远程保存和批量导出不生成此备份。
+2. **[选区历史](https://gchenustc.github.io/MatHPC-Workbench/#zh/edit)。** 筛选或缩小显示范围使选中的原子、周期镜像或键消失时，撤销该操作会同时恢复选区。手动放宽筛选不会自动重选。
+3. **[六面观察](https://gchenustc.github.io/MatHPC-Workbench/#zh/view)。** 先选晶胞矢量、晶面法向或笛卡尔轴，再点前、后、左、右、上或下。视图自动适应窗口，可以撤销，不改变原子坐标。
+4. **[基础样式](https://gchenustc.github.io/MatHPC-Workbench/#zh/appearance)。** 新保存的基础样式包含统一和元素对成键截断。只有能确认长度单位相同时才应用这些截断。旧基础预设或单位不明确时，不改动当前截断。
 
 <a name="source-243-en"></a>
 
 ### MatHPC Workbench 2.4.3 · Source changes / 源码变更
 
-[English guide](docs/user-guide.en.md#view) · [简体中文](#source-243-zh) · [2.4.2](#source-242-en)
+[English guide](https://gchenustc.github.io/MatHPC-Workbench/#en/view) · [简体中文](#source-243-zh) · [2.4.2](#source-242-en)
 
 #### English
 
 These changes follow the 2.4.2 source at `0679e03`. This note does not announce a Windows package or a GitHub Release.
 
-1. **[Copies of a selected site](docs/user-guide.en.md#selection).** Dashed cyan rings identify visible periodic images and tracked supercell copies. They do not add atoms to the selection. Use **Select copies of this site** to include them.
-2. **[Measurement](docs/user-guide.en.md#bonds-measure).** Switch tools or collapse the sidebar to pause measurement. Ordinary picks no longer add points. Return to **Measure** to continue on the same frame. On narrow screens, enter the atom’s 1-based index in the current structure, not its ID.
-3. **[Single-frame export](docs/user-guide.en.md#export).** In the desktop save dialog or remote source folder, choose a filename that matches the export format. Check the full path before confirming. Only the current frame is written; other frames in the destination will be lost. The open remote source, batch exports and multi-file exports remain protected. Your browser handles ordinary downloads.
-4. **[Rotation axis](docs/user-guide.en.md#view).** Rotate about a structure axis, a lattice vector or a screen axis through the current rotation center. Positive angles follow the right-hand rule. Only the view changes.
-5. **[View direction](docs/user-guide.en.md#view).** Look toward the center from either side of a, b, c or X, Y, Z. In a skew cell, use the separate `a*`, `b*` or `c*` normal to look straight at the corresponding face.
+1. **[Copies of a selected site](https://gchenustc.github.io/MatHPC-Workbench/#en/selection).** Dashed cyan rings identify visible periodic images and tracked supercell copies. They do not add atoms to the selection. Use **Select copies of this site** to include them.
+2. **[Measurement](https://gchenustc.github.io/MatHPC-Workbench/#en/bonds-measure).** Switch tools or collapse the sidebar to pause measurement. Ordinary picks no longer add points. Return to **Measure** to continue on the same frame. On narrow screens, enter the atom’s 1-based index in the current structure, not its ID.
+3. **[Single-frame export](https://gchenustc.github.io/MatHPC-Workbench/#en/export).** In the desktop save dialog or remote source folder, choose a filename that matches the export format. Check the full path before confirming. Only the current frame is written; other frames in the destination will be lost. The open remote source, batch exports and multi-file exports remain protected. Your browser handles ordinary downloads.
+4. **[Rotation axis](https://gchenustc.github.io/MatHPC-Workbench/#en/view).** Rotate about a structure axis, a lattice vector or a screen axis through the current rotation center. Positive angles follow the right-hand rule. Only the view changes.
+5. **[View direction](https://gchenustc.github.io/MatHPC-Workbench/#en/view).** Look toward the center from either side of a, b, c or X, Y, Z. In a skew cell, use the separate `a*`, `b*` or `c*` normal to look straight at the corresponding face.
 
 <a name="source-243-zh"></a>
 
@@ -1926,17 +1926,17 @@ These changes follow the 2.4.2 source at `0679e03`. This note does not announce 
 
 以下是 2.4.2（`0679e03`）之后的源码更新，不代表已发布 Windows 程序包或 GitHub Release。
 
-1. **[同源原子标记](docs/使用手册.md#selection)。** 青色虚线圈标出可见的周期镜像和能追溯到同一位点的超胞副本，不增加选中数量。需一起选中时，点「选中同源原子」。
-2. **[测量](docs/使用手册.md#bonds-measure)。** 切换工具或收起侧栏后暂停测量，普通点选不再增加测量点。回到「测量」可在同一帧继续。窄屏下可输入当前结构中从 1 开始的原子序号，不是原子 ID。
-3. **[单帧导出](docs/使用手册.md#export)。** 在桌面版保存窗口或远程源目录选择已有文件时，文件名须匹配导出格式。核对完整路径并确认后才会覆盖。只写入当前帧，目标中的其他帧会丢失。仍保护当前打开的远程源文件；批量和多文件导出不覆盖已有文件。普通网页下载由浏览器处理。
-4. **[旋转轴](docs/使用手册.md#view)。** 可绕穿过当前旋转中心的结构轴、晶格矢量或屏幕轴旋转。正角遵循右手定则，只改视角，不改原子坐标。
-5. **[定向观察](docs/使用手册.md#view)。** 可从 a、b、c 或 X、Y、Z 的正侧或负侧看向中心。要正对斜晶胞的对应晶面，请另选晶面法向 `a*`、`b*` 或 `c*`。
+1. **[同源原子标记](https://gchenustc.github.io/MatHPC-Workbench/#zh/selection)。** 青色虚线圈标出可见的周期镜像和能追溯到同一位点的超胞副本，不增加选中数量。需一起选中时，点「选中同源原子」。
+2. **[测量](https://gchenustc.github.io/MatHPC-Workbench/#zh/bonds-measure)。** 切换工具或收起侧栏后暂停测量，普通点选不再增加测量点。回到「测量」可在同一帧继续。窄屏下可输入当前结构中从 1 开始的原子序号，不是原子 ID。
+3. **[单帧导出](https://gchenustc.github.io/MatHPC-Workbench/#zh/export)。** 在桌面版保存窗口或远程源目录选择已有文件时，文件名须匹配导出格式。核对完整路径并确认后才会覆盖。只写入当前帧，目标中的其他帧会丢失。仍保护当前打开的远程源文件；批量和多文件导出不覆盖已有文件。普通网页下载由浏览器处理。
+4. **[旋转轴](https://gchenustc.github.io/MatHPC-Workbench/#zh/view)。** 可绕穿过当前旋转中心的结构轴、晶格矢量或屏幕轴旋转。正角遵循右手定则，只改视角，不改原子坐标。
+5. **[定向观察](https://gchenustc.github.io/MatHPC-Workbench/#zh/view)。** 可从 a、b、c 或 X、Y、Z 的正侧或负侧看向中心。要正对斜晶胞的对应晶面，请另选晶面法向 `a*`、`b*` 或 `c*`。
 
 <a name="source-242-en"></a>
 
 ### MatHPC Workbench 2.4.2 · Source changes / 源码变更
 
-[English guide](docs/user-guide.en.md#modeling-242) · [简体中文](#source-242-zh) · [2.4.1](#source-241-en)
+[English guide](https://gchenustc.github.io/MatHPC-Workbench/#en/modeling-242) · [简体中文](#source-242-zh) · [2.4.1](#source-241-en)
 
 #### English
 
@@ -1951,7 +1951,7 @@ This note describes the local source update after 2.4.1. It does not announce an
 
 #### 简体中文
 
-以下是 2.4.1 之后的本地源码更新，不代表已制作安装包、升级桌面版或发布 GitHub Release。[操作手册](docs/使用手册.md#modeling-242)
+以下是 2.4.1 之后的本地源码更新，不代表已制作安装包、升级桌面版或发布 GitHub Release。[操作手册](https://gchenustc.github.io/MatHPC-Workbench/#zh/modeling-242)
 
 1. **原子序号。** 可显示总序号或元素内序号，也可只标某种元素。原子 ID 不变，隐藏不重排，周期镜像沿用源原子的序号。
 2. **建模配方。** 重放前核对源结构差异。可保留原绑定，或明确确认新来源后再重放，逐个复核构型。配方 v1 新增的可选分项摘要不替代总指纹检查。
@@ -1962,7 +1962,7 @@ This note describes the local source update after 2.4.1. It does not announce an
 
 ### MatHPC Workbench 2.4.1 · Source changes / 源码变更
 
-[English guide](docs/user-guide.en.md#workflows-240) · [简体中文](#source-241-zh)
+[English guide](https://gchenustc.github.io/MatHPC-Workbench/#en/workflows-240) · [简体中文](#source-241-zh)
 
 This is a source update relative to the published 2.3.0 packages, not a new installer or a GitHub Release. The in-app updater looks for verified release assets, not a source branch.
 
@@ -1983,7 +1983,7 @@ This is a source update relative to the published 2.3.0 packages, not a new inst
 
 #### 简体中文
 
-以下为相对已发布的 2.3.0 程序包的源码变更，不是新安装包或 GitHub Release。软件内更新只识别可验证的发布资产，不从源码分支安装。[操作手册](docs/使用手册.md#workflows-240)
+以下为相对已发布的 2.3.0 程序包的源码变更，不是新安装包或 GitHub Release。软件内更新只识别可验证的发布资产，不从源码分支安装。[操作手册](https://gchenustc.github.io/MatHPC-Workbench/#zh/workflows-240)
 
 ##### 结构与分析
 

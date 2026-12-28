@@ -21,6 +21,9 @@ const published = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8')
     .match(/^## (\d+\.\d+\.\d+) · /m)?.[1];
 if (!published) throw Error('Missing published version in CHANGELOG.md');
 const migration = 'portable-262-to-' + published.replaceAll('.', '');
+const guideSite = 'https://gchenustc.github.io/MatHPC-Workbench/';
+const offlineGuide = 'https://github.com/gchenustc/MatHPC-Workbench/releases/download/v'+published+
+    '/MatHPC-Workbench-Guide-'+published+'.zip';
 
 function rm(p) { fs.rmSync(p, { recursive: true, force: true }); }
 function copyDir(src, dst, exclude) {
@@ -84,7 +87,24 @@ fs.copyFileSync(path.join(ROOT, 'HANDOFF.md'), path.join(OUT, '开发交接.md')
 for (const name of ['AGENTS.md', 'HANDOFF.md', 'CHANGELOG.md', 'README.md', 'README.zh-CN.md', 'THIRD_PARTY_NOTICES.md']) {
     fs.copyFileSync(path.join(ROOT, name), path.join(OUT, name));
 }
-copyDir(path.join(ROOT, 'docs'), path.join(OUT, 'docs'));
+// The 0.1.0 portable updater rejects HTML in docs. The entire illustrated
+// guide ships separately. Keep the examples, notices and README images here.
+const docs=path.join(ROOT,'docs');
+const bookImages=new Set();
+for (const file of ['README.md','README.zh-CN.md']) {
+    const text=fs.readFileSync(path.join(ROOT,file),'utf8');
+    for (const [,name] of text.matchAll(/\]\(docs\/images\/([\w.-]+\.png)\)/gu)) bookImages.add(name);
+}
+fs.mkdirSync(path.join(OUT,'docs','images'),{recursive:true});
+for (const entry of fs.readdirSync(docs,{withFileTypes:true})) {
+    if (entry.name==='guide.html'||entry.name==='images') continue;
+    const source=path.join(docs,entry.name), dest=path.join(OUT,'docs',entry.name);
+    if (entry.isDirectory()) copyDir(source,dest);
+    else fs.copyFileSync(source,dest);
+}
+for (const name of bookImages) {
+    fs.copyFileSync(path.join(docs,'images',name),path.join(OUT,'docs','images',name));
+}
 fs.mkdirSync(path.join(APP, 'electron'), { recursive: true });
 for (const name of ['main.js', 'preload.js', 'structure-batch.js', 'structure-recovery.js', 'cp2k-check.js', 'generated-archive.js', 'local-workspace.js', 'job-notices.js', 'runtime-evidence.js', 'update-release.js', 'update-release-fallback.js', 'update-apply.js', 'update-windows.ps1', 'update-installed.ps1', 'cod-client.js']) {
     fs.copyFileSync(path.join(ROOT, 'electron', name), path.join(APP, 'electron', name));
@@ -136,20 +156,24 @@ fs.writeFileSync(path.join(OUT, 'README.txt'), [
     'SSH access, structure editing, job management and results analysis.',
     'Choose English or Simplified Chinese in Settings → Appearance & language → Display language.',
     version !== published
-        ? `Local build. The bundled manuals and downloads cover the public release ${published}. Keep the existing data directory. Keep your original portable folder intact.`
-        : `Switching from 2.x to ${version}? Back up your data and fully quit. For an installed 2.11.0 copy, run Setup in its existing location. For a portable copy, keep the original folder and extract the ZIP to a new empty folder. See docs/user-guide.en.md#${migration}.`,
+        ? `Local build. The illustrated guide and downloads cover the public release ${published}. Keep the existing data directory. Keep your original portable folder intact.`
+        : `Switching from 2.x to ${version}? Back up your data and fully quit. For an installed 2.11.0 copy, run Setup in its existing location. For a portable copy, keep the original folder and extract the ZIP to a new empty folder. See ${guideSite}#en/${migration}.`,
 
     'English README: README.md',
-    'English illustrated guide: docs/user-guide.en.md',
+    'Illustrated guide  '+guideSite+'#en/workbench-256',
+    'Offline guide  '+offlineGuide,
+    'SHA-256  '+offlineGuide+'.sha256',
     '',
     '双击 MatHPC-Workbench.exe 启动。材料计算工作台集成 SSH 连接、结构编辑、作业管理和结果分析。',
     '程序启动本机 Java 服务并打开窗口。可在「设置 → 外观与语言 → 界面语言」切换中英文。',
     version !== published
-        ? `本地构建。随附手册与下载链接对应公开版 ${published}。请保留原数据目录，请保留原便携版目录。`
-        : `从 2.x 切换到 ${version} 前，请备份数据并完全退出。2.11.0 安装版运行 Setup，沿用原安装位置。便携版保留原目录，将 ZIP 解压到新空目录，见 docs/使用手册.md#${migration}。`,
+        ? `本地构建。图鉴与下载链接对应公开版 ${published}。请保留原数据目录，请保留原便携版目录。`
+        : `从 2.x 切换到 ${version} 前，请备份数据并完全退出。2.11.0 安装版运行 Setup，沿用原安装位置。便携版保留原目录，将 ZIP 解压到新空目录，见 ${guideSite}#zh/${migration}。`,
 
     '中文 README：README.zh-CN.md',
-    '中文图文手册：docs/使用手册.md',
+    '在线操作图鉴  '+guideSite+'#zh/workbench-256',
+    '双语离线图鉴  '+offlineGuide,
+    'SHA-256  '+offlineGuide+'.sha256',
     '',
     '便携版需要本机安装 Java 11 或更高版本。安装版自带 Java 21，卸载时保留运行数据。',
     '数据保存在 resources/app/runtime/data 下。',
